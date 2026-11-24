@@ -39,6 +39,8 @@ var bulldoze_tool: Node3D
 var roundabout_tool: Node3D
 var zebra_tool: Node3D
 @onready var vegetation_tool = $"../VegetationTool"
+const TerrainBrushTool := preload("res://scripts/tools/terrain_brush_tool.gd")
+var terrain_brush := TerrainBrushTool.new()
 @onready var main_ui = $"../MainUI"
 @onready var agents_node = $"../Agents"
 @onready var buildings_node = $"../Buildings"
@@ -92,7 +94,12 @@ var _alt_orbit := false
 var _last_gesture := ""
 var _camera_window_focused := true
 
+func _init() -> void:
+	add_child(terrain_brush)
+
 func _ready():
+	terrain_brush.setup(self)
+	tool_changed.connect(func(tool: int): terrain_brush.set_active(tool == Tool.SCULPT))
 	get_window().focus_exited.connect(_on_camera_focus_exited)
 	get_window().focus_entered.connect(func(): _camera_window_focused = true)
 	# Camera input and native clearance settling must precede RoadTool's cursor sample.
@@ -223,6 +230,7 @@ func _cancel_camera_motion() -> void:
 
 func _on_camera_focus_exited() -> void:
 	_camera_window_focused = false
+	terrain_brush.interrupt()
 	_cancel_camera_motion()
 
 ## Whether the loaded world was handed over: false from a load until the terrain renderer settles.
@@ -317,7 +325,16 @@ func _on_load_cancel_requested() -> void:
 		_loading_screen.cancel_requested.disconnect(_on_load_cancel_requested)
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 
+## The terrain brush captures only the exposed world, like the vegetation brush.
+func terrain_brush_world_input() -> bool:
+	return _world_ready and _camera_window_focused and not _alt_orbit \
+		and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) and not _overlay_open()
+
 func _input(event):
+	# A release over a palette or popup still closes the world gesture that began it.
+	if event is InputEventMouseButton and not event.pressed \
+			and event.button_index == terrain_brush.stroke_button:
+		terrain_brush.release(event)
 	if not _world_ready or not _camera_window_focused:
 		return
 	# Godot 4.7.1 dispatches every gesture twice from Input._parse_input_event_impl: once from
@@ -332,7 +349,11 @@ func _input(event):
 		_last_gesture = key
 	# The pause menu and Options cover the city: the wheel scrolls them, it does not zoom.
 	if _ui_has_modal_popup() or _overlay_open():
+		terrain_brush.interrupt()
 		_cancel_camera_motion()
+		return
+	if current_tool == Tool.SCULPT and terrain_brush.apply_gesture(event):
+		get_viewport().set_input_as_handled()
 		return
 	var camera := get_viewport().get_camera_3d() as CameraNode
 	if not camera:
@@ -407,6 +428,10 @@ func _unhandled_input(event):
 			KEY_R: _toggle_tool(Tool.ROAD)
 			KEY_X: _toggle_tool(Tool.WALKWAY)
 			KEY_Y: _toggle_tool(Tool.SCULPT)
+			KEY_G:
+				if current_tool == Tool.SCULPT and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+					terrain_brush.cycle_strength()
+					get_viewport().set_input_as_handled()
 			KEY_B: _toggle_tool(Tool.BULLDOZE)
 			KEY_O: _toggle_tool(Tool.ROUNDABOUT)
 			KEY_E:
@@ -416,7 +441,12 @@ func _unhandled_input(event):
 			KEY_V: _toggle_tool(Tool.SELECT) # Moved from S to avoid WASD overlap
 			KEY_Z: 
 				if event.ctrl_pressed:
-					_handle_undo()
+					terrain_brush.end_stroke()
+					if event.shift_pressed:
+						simulation_node.redo_terrain_action()
+					else:
+						_handle_undo()
+					get_viewport().set_input_as_handled()
 				else:
 					if main_ui: main_ui._on_zoning_main_pressed()
 			KEY_S:
@@ -466,6 +496,10 @@ func _unhandled_input(event):
 				_handle_confirm()
 
 	if event is InputEventMouseButton:
+		if current_tool == Tool.SCULPT and event.pressed and terrain_brush_world_input() \
+				and terrain_brush.press(event):
+			get_viewport().set_input_as_handled()
+			return
 		_handle_mouse(event)
 
 func _handle_zoom_wheel(event: InputEventMouseButton) -> void:
@@ -514,7 +548,11 @@ func _handle_escape():
 		building_inspector.close_window()
 		get_viewport().set_input_as_handled()
 		return
-	if current_tool != Tool.NONE:
+	if current_tool == Tool.SCULPT and terrain_brush.can_step_back():
+		# Escape backs out of Flatten, Smooth or Ramp to Raise before it closes the brush.
+		terrain_brush.step_back()
+		get_viewport().set_input_as_handled()
+	elif current_tool != Tool.NONE:
 		_cancel_active_tool()
 	elif agent_inspector and agent_inspector.end_inspection():
 		get_viewport().set_input_as_handled()
@@ -690,6 +728,7 @@ func _refresh_after_world_load(preload_terrain := false):
 	_await_world_ready()
 
 func _handle_save_game():
+	terrain_brush.end_stroke()
 	SaveBrowser.open(_browser_parent(), SaveBrowser.MODE_SAVE, SAVES_DIR, _finish_save_game_selection, _default_save_name())
 
 func _handle_load_game():
@@ -867,10 +906,7 @@ func _on_agent_building_requested(world_pos: Vector3, screen_pos: Vector2) -> vo
 func _handle_right_click():
 	if (current_tool == Tool.ROAD or current_tool == Tool.WALKWAY) and road_tool.is_drawing():
 		road_tool.cancel_road()
-	elif current_tool == Tool.SCULPT:
-		pass # Right click is used for lowering ground during sculpting
-
-	else:
+	elif current_tool != Tool.SCULPT:
 		_cancel_active_tool()
 
 func _handle_confirm() -> void:
@@ -890,6 +926,7 @@ func menu_load_game() -> void:
 ## Loads the save at `path`; `preload_terrain` (a player's load, `TERRAIN-59`): the hand-over
 ## also waits for the base terrain's preload.
 func menu_load_game_from_path(path: String, preload_terrain := false) -> bool:
+	terrain_brush.end_stroke()
 	if path.is_empty():
 		return false
 	if simulation_node.load_game(path):
@@ -907,6 +944,7 @@ func world_load_error() -> String:
 
 ## Loads the world definition at `path` (`preload_terrain` as menu_load_game_from_path).
 func menu_load_world_definition(path: String, preload_terrain := false) -> bool:
+	terrain_brush.end_stroke()
 	if path.is_empty():
 		return false
 	if simulation_node.load_world_definition(path):
@@ -921,6 +959,7 @@ func menu_load_world_definition(path: String, preload_terrain := false) -> bool:
 ## Missing keys fall back to the Rust defaults, and Rust sanitises the values it receives.
 ## `preload_terrain` as menu_load_game_from_path.
 func menu_start_new_game(path: String, vegetation: Dictionary, preload_terrain := false) -> bool:
+	terrain_brush.end_stroke()
 	if path.is_empty():
 		return false
 	var defaults: Dictionary = VegetationOptions.new().get_default_config()

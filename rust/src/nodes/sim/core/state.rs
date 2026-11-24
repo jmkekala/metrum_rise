@@ -260,6 +260,8 @@ pub struct SimCore {
     pub(crate) debug_household_admissions_since_daily: u32,
     /// Undo history stack — kept in SimCore so all mutations are co-located.
     pub(crate) undo_stack: VecDeque<SimulationSnapshot>,
+    /// Forward snapshots for consecutive undos of gameplay terrain strokes.
+    pub(crate) terrain_redo: Vec<SimulationSnapshot>,
     /// The last undo group id handed out (`ROAD-112` round F): every pushed record takes a fresh
     /// one unless a batch holds `undo_batch_group` open.
     pub(crate) undo_group_counter: u64,
@@ -286,6 +288,15 @@ pub struct SimCore {
         Option<Box<crate::nodes::sim::world_definition::AuthoredWaterBook>>,
     /// True while the world editor is accumulating one terrain brush stroke.
     pub(crate) terrain_stroke_active: bool,
+    /// Fixed-step path sampler and frozen settings of the active gameplay stroke.
+    pub(crate) game_terrain_stroke: Option<crate::nodes::sim::editing::GameTerrainStroke>,
+    /// Reusable local protection mask, also consumed by the gameplay brush preview.
+    pub(crate) terrain_brush_protection: crate::nodes::sim::editing::TerrainProtection,
+    /// Whether gameplay strokes leave road beds free and move the roads with the ground at
+    /// release ("Roads follow"); off by default, so roads are protected.
+    pub(crate) game_terrain_roads_follow: bool,
+    /// Why the last released gameplay stroke was undone, for the brush to show once.
+    pub(crate) game_terrain_rejection: Option<&'static str>,
     /// True once the active terrain brush stroke has applied at least one terrain mutation.
     pub(crate) terrain_stroke_has_changes: bool,
     /// Set by terrain mutations until Godot acknowledges the exact dirty patch revisions.
@@ -468,6 +479,7 @@ impl SimCore {
             budget_history: VecDeque::new(),
             debug_household_admissions_since_daily: 0,
             undo_stack: VecDeque::new(),
+            terrain_redo: Vec::new(),
             undo_group_counter: 0,
             undo_batch_group: None,
             world_lake_fills: Vec::new(),
@@ -479,6 +491,10 @@ impl SimCore {
             authored_water_patch_fill_debug_cache: HashMap::new(),
             authored_water_book: None,
             terrain_stroke_active: false,
+            game_terrain_stroke: None,
+            terrain_brush_protection: Default::default(),
+            game_terrain_roads_follow: false,
+            game_terrain_rejection: None,
             terrain_stroke_has_changes: false,
             terrain_dirty: true,
             water_dirty: true,

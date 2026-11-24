@@ -616,6 +616,18 @@ impl TerrainSystem {
         }
     }
 
+    /// Writes one in-bounds source sample through [`Self::write_source`], so the source ceiling
+    /// (`VEG-36`) holds. The caller registers the changed rectangle in bulk.
+    pub(crate) fn set_source_sample(&mut self, x: usize, z: usize, value: f32) {
+        self.write_source(x, z, value);
+    }
+
+    /// Registers a local batch of source edits without requesting a full terrain payload.
+    pub(crate) fn record_live_source_edit(&mut self, [x0, z0, x1, z1]: [usize; 4]) {
+        self.source_generation = self.source_generation.wrapping_add(1);
+        self.record_height_grid_rect(x0, x1, z0, z1);
+    }
+
     /// Returns a dense row-major snapshot of the authoritative source terrain buffer (metres).
     pub(crate) fn clone_source_dense(&self) -> Vec<f32> {
         self.source_data.clone_dense()

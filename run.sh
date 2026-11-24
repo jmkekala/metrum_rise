@@ -605,7 +605,7 @@ godot_main_chain() {
         selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test terrain_relief_setting_test \
         network_tool_chunk_renderer_test road_benchmark_metrics_test road_preview_metrics_test \
         stream_benchmark_report_test \
-        vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test \
+        vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
         zoning_road_tool_test zoning_cells_tool_test zoning_stock_test debug_console_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \

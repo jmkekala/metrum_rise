@@ -24738,6 +24738,231 @@ Current deterministic rules:
 - the world-editor bottom toolbar is the primary authoring surface
 - a newly created blank world is dry and flat except for the authored base elevation
 
+### Gameplay terrain shaping
+
+**Y** opens Raise and lower. Pick a mode in the Terrain panel or cycle with **Shift + wheel**.
+**Ctrl + wheel** changes the diameter in 10 m steps from 20 to 200 m, starting at 60 m. **G**
+cycles Gentle, Normal and Strong. Raise and Lower move the centre by 3%, 10% and 30% of
+the diameter per second. Flatten, Ramp and Smooth reach the centre target in about 2.0,
+0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape in Flatten,
+Smooth and Ramp backs out one level: placed ramp anchors first, then back to Raise; Escape in
+Raise or Lower closes the brush. Selecting the active mode's button again also backs out. Size, strength and mode persist
+for the session.
+
+Flatten holds the source height sampled at press; pressed on a building's pad or paved yard,
+it holds that building's floor (support) height, so one stroke levels the yard flush with it.
+The preview and label show the same target. Smooth uses the pre-stroke heights in
+each sample's 3 × 3 neighbourhood. For Ramp, click A and B on the terrain, then drag.
+The target follows the grade between them and clamps at the ends. The label shows the
+target, anchor elevations and grade. Select Ramp again to reset the anchors.
+
+Open at the port to dev (2026-11-28, decision D1 of the merge audit): since T2 below, a held
+Flatten, Ramp or Smooth caps each sample at its falloff share of the target, so only the centre
+reaches it and the stroke leaves a bell, not a level interior. On dev's 8 m grid
+`gameplay_flatten_uses_the_height_at_press` ends 3.865 m against its 4.000 m target (its end
+point lies between samples; on the fork's 10 m grid it was a sample).
+
+The ramp guide and disc boundary use the road tool's pale cyan (0.55, 0.92, 1.0),
+a 2.5 px stroke and a one-pixel antialiased edge. The disc uses the vegetation brush's
+inset ring construction and light fill; cut/fill uses the road hue's 0.30 opacity.
+Endpoints reuse `road_tool_handle.gdshader` and its 14 px placed-end palette entry,
+with screen-space A/B letters. The tooltip uses the road HUD's panel, padding and font;
+heights and grade round to the displayed precision before formatting, including zero.
+
+**Edge diagnosis and kernel (T2, 2026-11-24):** the old gameplay kernel did not write
+a constant-height binary disc: Raise/Lower already weighted their displacement by a cosine.
+But it admitted only sample centres inside the radius, and target modes weighted only their
+speed. A held ramp eventually reached the full target at every admitted sample, leaving
+a sharp lattice-shaped boundary. The capture fixture uses **8 m source spacing and 8 m near
+mesh spacing** (`_mesh_subdivision_factor_for_patch` is 1; the owner's captures were taken on
+the fork's 10 m fallback world, before dev's 2, 4 or 8 m world rules), no roads or building
+sites, hence no graded layer. Raise/Lower's remaining facets follow that mesh;
+the slope material uses continuous `smoothstep` blends, not a binary material boundary.
+The same source kernel is tested at 2 m spacing. No global resolution or material threshold changes.
+
+Each source sample now has continuous radial coverage across one cell: for distance `d`
+and radius `r` in source cells, `c = clamp(r + 0.5 - d, 0, 1)` and the influence is
+`c² (3 - 2c) × (0.5 + 0.5 cos(π d / (r + 0.5)))`. It is exactly 1 at the centre,
+zero outside `r + 0.5`, and has zero derivative at its outer boundary. Raise/Lower weight
+their displacement; target modes also cap displacement from the pre-stroke source by that
+influence, so holding cannot remove the feather. A weaker passing dab cannot pull a sample
+back from an already stronger result. The source-sample support extends half a cell beyond
+the indicated radius; bilinear reconstruction can influence ground up to a further cell diagonal.
+Protection includes the same fringe. Undo/redo still store and restore the original f32 bits.
+Work is `O(D × (R/h + 1)²)` for D dabs, metric radius R and source spacing h, plus
+the existing local indexed protection queries and touched-patch bookkeeping. No city-wide pass
+or new per-sample allocation is introduced.
+
+T2 verification on Apple M2 Pro, Godot 4.7.2 Forward+/Metal, 2026-11-24:
+`cargo test --release --lib gameplay_ -- --test-threads=1` passes 17 tests (the opt-in
+timing test is ignored); the final release executable's `terrain_stroke` filter passes
+6 tests. Coverage, unchanged centre strength, retained held-ramp falloff, weaker-dab
+monotonicity and bitwise undo/redo are checked at 10 m and 2 m source spacing (on dev, at
+8 m and 2 m).
+`cargo clippy --all-targets` adds no warnings (one existing `needless_range_loop` in
+`walker_gait.rs`; release test compilation also retains two existing parking `bits` warnings).
+The displayed isolated `terrain_brush_tool_test.gd` passes with the changed release library,
+including A/B visibility and negative-zero checks. The extra `terrain_overlay_shader_test.gd`
+has two canopy-lighting failures on Metal, identical with the original and changed brush
+shaders; its overlay checks pass. This is not a passing full shader suite.
+
+`terrain_polish_capture.gd` uses a fresh 1280 m blank world (8 m cells on dev), a 38.1 m
+mound, guide views 60 m and 300 m from the target, a 60 m wide oblique dragged ramp, and 80 m
+diameter raised/lowered discs. The five matched PNGs per build are kept locally under
+`$ARTIFACTS/terrain-polish/{before,after}/`: `guide_60m`, `guide_300m`, `ramp_sides`,
+`raised_rim`, `lowered_rim`. Run each build with:
+
+```sh
+METRUM_TERRAIN_CAPTURE_PHASE=after python3 tools/godot_isolated.py run --display -- godot --path '{project}' --script res://tests/terrain_polish_capture.gd
+```
+
+Matched, unprofiled release apply measurement: control `566b98c6bf1a` with the same
+test-only timing fixture, executable SHA256 prefix `ec1bd145bbeb5eb8`; T2 executable
+`fb462083ee213fa7`. Eight Rayon workers, one test thread, unpinned macOS; the apply loop
+itself is serial, retaining the existing ordered source/journal writes. A 640 m empty world,
+100 m radius, 240 warm-up dabs, nine timed batches of 2400 dabs at amount 0.000001
+(neither implementation saturates). Source writes, cached protection lookup and dirty marks
+are included; setup, begin/end, history finalisation, texture upload and dependent rebuilds
+are excluded. Three runs each in C B B C C B order; median of the three per-run medians:
+
+| Source spacing | Mode | Before µs/dab | After µs/dab | Change |
+| --- | --- | ---: | ---: | ---: |
+| 10 m | Raise | 9.236 | 10.759 | +16.5% |
+| 10 m | Ramp | 13.542 | 16.568 | +22.3% |
+| 2 m | Raise | 232.017 | 243.314 | +4.9% |
+| 2 m | Ramp | 339.196 | 395.627 | +16.6% |
+
+The extra work pays for the fringe samples and persistent target weighting; it is not a
+speedup. These rows were measured on the fork at 10 m; at dev's 8 m a 100 m brush covers
+about 1.5 times the samples ((100/8 + 1)² against (100/10 + 1)²), so the 8 m dab is expected
+near that multiple of the 10 m row, not re-measured in the port. At 2 m spacing, multiplying the largest tested Ramp's dab cost by four gives an
+estimated 1.583 ms of apply work per 60 FPS frame, excluding the stages above. Reproduce the apply test on each release
+`$TEST_BINARY` with `gameplay_terrain_apply_timing --ignored --nocapture --test-threads=1`.
+The required round used:
+
+```sh
+./run.sh --timing --level R --control "$ARTIFACTS/control-tests" --branch "$TEST_BINARY" --control-cache "$ARTIFACTS/control-cache" --branch-cache "$ARTIFACTS/branch-cache" --artifacts "$ARTIFACTS/terrain-polish-timing" --workers 8 --wait-min 2 --bench nodes::sim::editing::terrain_brush::tests::gameplay_terrain_apply_timing
+```
+
+That round's 30k 32x C B B C rows all exited 0 with identical growth records, but the
+comparison exited 3: mean frame 3.743 → 3.826 ms (+2.2%), p99 5.762 → 6.325 ms,
+p99.9 7.240 → 8.382 ms and mean snapshot 0.7576 → 0.7870 ms were marked worse.
+The maximum was 8.50 ms in the control and 17.55 ms in T2; the runner applies the existing
+`PERF-17` acceptance exception to those rows. These city rows never exercise the brush;
+this unpinned round does not establish a passing city-performance comparison.
+A second C B B C round with the **same control executable on both sides**, reusing its
+prepared snapshot, also exited 3: maximum-frame comparison +19.3% on identical code.
+Its individual run means ranged from 3.825 to 4.272 ms and maxima from 15.17 to 26.02 ms.
+This demonstrates substantial host variance; it does not turn the first comparison into a pass.
+The broader city-performance gate remains inconclusive on this unpinned host.
+
+The shaders paint a disc on the world surface. The tint follows the tool's influence.
+Amber marks an active plain stroke, orange marks cut, and blue marks fill. Red marks
+source samples reserved by a road bed, a building's flat pad, a field or an extraction area,
+with a one-sample interpolation margin. Yard paving, parking and lot ground around the pad
+follow the source, so they are editable and re-laid on the new ground at release; the margin
+keeps the source under the pad, and so its support height, unchanged. Parking validation is
+plan-view and reads no ground height, so a reshaped yard keeps its parking. The brush edits every free sample and the
+label names the reserved kinds in the footprint. The stroke skips a fully protected
+footprint. Terrain beneath water is editable. Authored water follows the changed ground on
+release, in place (`TERRAIN-37`/`38`).
+
+Release, Escape, tool changes, focus loss and leaving the world end the stroke. Each
+rendered pointer sample reaches Rust in order. Rust splits each pointer segment into dabs
+at most 1/240 s and a quarter-radius apart, applying the entire segment that frame. The raycast
+reads the source during the drag. The renderer uploads live heights for the patches
+touched since the previous frame. The installed textures carry those heights until the
+committed patch payloads are ready. Time per dab is proportional to the brush samples
+plus local protection queries when the mask moves. The live upload is proportional to
+the affected patch textures.
+
+Release updates local grading, zoning and entrances and updates authored water in place
+when present (dev's `refresh_authored_water_after_terrain_change`, the one water update every
+terrain change goes through). The world editor's terrain-authoring path explicitly re-grades the whole network.
+Gameplay leaves the authored graph and roadbed in place unless **Roads follow** is on.
+
+**Roads follow** is a toggle beside the modes, off by default and kept for the session. While
+it is on, road beds are not reserved, so the brush also reshapes the ground under roads. At
+release the standard roads over the changed rectangle move with the ground: each control point
+and each node whose roads are all standard rises by the change of the source under it, so a road
+keeps its cut or fill. Points the stroke missed stay where they are. The moved profile is then
+built within the road grade rule inside the 5 m source band, holding those points and the node
+ends, as the editor's sync builds it (`ROAD-68` open question 37). Bridges, tunnels and nodes
+that join one hold their height. The moved roads' clips, junction profiles, lanes with their
+agents, roadbed, lots, doors and render chunks rebuild locally, as the border connection's
+in-place edit does (`ROAD-122`), and the routing hierarchy rebuilds off the edit's path. A
+stroke that would leave a road steeper than the 1:3 maximum, or a junction without a layout, is
+undone whole, and the label says why. Buildings keep the floor height they were placed at.
+The roads' undo record and the stroke's form one undo group, so Ctrl+Z restores both exactly
+and Ctrl+Shift+Z moves the roads again.
+
+The release cost follows the stroke, not the city. In a matched release test on the M2 Pro
+(a temporary probe test, since removed: one 300 m road under a 60 m Normal Raise,
+with 0, 500 and 2,000 background roads), the followed road was bit-identical at every size.
+The release took a median 0.43, 0.73 and 0.85 ms with Roads follow and 0.02 ms without. The
+growth is the routing rebuild's copy of the live graph, `O(graph)` and shared by every in-place
+road edit and undo; the road move itself stayed about 0.05 ms. The stroke stores the
+before-and-after source heights of its changed rectangle, including the half-cell fringe. On
+dev's 8 m grid a stationary stroke centred on a free sample stores 648 bytes of height data at
+60 m diameter (9 × 9 samples) and 5,000 bytes at 200 m (25 × 25), pinned by
+`gameplay_terrain_strength_scales_with_diameter` (392 and 3,528 bytes on the fork's 10 m
+grid). Ctrl+Z restores the rectangle and Ctrl+Shift+Z reapplies it. A new
+edit or an undo of another kind clears terrain redo history.
+
+The Phase 1 release probe on an Apple M2 Pro used the same paused test city and camera in Godot
+4.7.2 Forward+ (Metal, 1440 × 900, VSync off, `RAYON_NUM_THREADS=4`). A scripted pointer swept
+175 m in five seconds with Raise, 60 m diameter and 2 m/s strength. The control used the old
+immediate edit path at the matched diameter. Both runs started from the same saved terrain,
+three road edges, a power plant, a farm, a parking lot and an authored lake. The release
+builds were `2aadcc737` and the terrain-shaping worktree.
+
+| Wall time | Immediate edit | Batched stroke |
+|---|---:|---:|
+| Mean frame | 14.12 ms | 13.01 ms |
+| Max frame | 23.97 ms | 17.83 ms |
+| Mean brush call with preview or road-chunk update | 2.379 ms | 0.031 ms |
+| End-of-stroke call | Per-frame rebuild | 2.21 ms |
+
+The Phase 1 `./run.sh --timing --level F --base 2aadcc737 --workers 4` session used matched
+release test binaries and equal baseline snapshot keys. At 30k residents, the paired 32×
+mean was 4.89 → 4.82 ms and K22 click-to-ack was 7.16 → 7.26 ms. In the single 1× day per
+build, the mean was 2.79 → 2.68 ms and p99.9 was 6.82 → 8.47 ms. Both 1× runs missed the
+acceptance limit, with worst unpreempted frames of 57.95 and 58.49 ms. The 1× tail regression
+in this session remains unconfirmed by a repeat. The session report is at
+`$ARTIFACTS/level-f/summary.txt`.
+
+The round 2 probe used Godot 4.7.2 Forward+ on an M2 Pro at 1440 × 900, with VSync off
+and four Rayon workers. Each case swept 175 m in four seconds from the same save and camera.
+The script drove the Raise bridge directly with the preview hidden in both builds. The
+Phase 1 release library SHA-256 starts with `1f15346beaaf` and the round 2 release library with
+`6622cadec1f9`. The isolated run command is in `$ARTIFACTS/matched.py`, with the per-case records
+in `$ARTIFACTS/final-phase1.log` and `$ARTIFACTS/final-round2.log`.
+
+At 30 FPS the 200 m brush uploaded on 19 paused and 17 running frames
+in Phase 1 and on every sampled frame in round 2. At 200 m the mean live export and upload
+cost was 0.044–0.053 ms per frame, with a maximum of 0.11 ms. The longest capped frame
+was 34.31 ms in Phase 1 and 38.11 ms in round 2. The latter occurred in the 60 m running
+case. The synchronous release call took 1.95–2.36 ms in Phase 1 and 0.17–0.31 ms
+in round 2.
+
+A rendered probe with the disc visible found that shading across the whole screen and updating
+empty protection textures made the preview expensive. The preview now shades the footprint
+and Ramp guides and uploads a protection texture only where the mask is needed. At 30 FPS
+the visible probe averaged 33.33 ms. The 200 m, 1× case measured 34.15 ms at p99 and 34.31 ms
+maximum. In the paused 200 m case a live ray query waited about 34 ms for the core and the
+frame took 51.35 ms. The trace is in `$ARTIFACTS/visible-trace.log`. The core was held by
+the whole-world mist map rebuild (`render/mist.rs`), 27-36 ms on that city, which the
+stroke's terrain changes triggered every 500 ms. The mist now waits for the release. The same
+driver, run headless with `METRUM_DEBUG_PERF`, had longest per-frame brush work of 24.0 and
+31.8 ms at 60 and 200 m before the change and 1.0 and 9.5 ms after it. No paused stroke frame
+held the core for 8 ms or more. The release pays one rebuild. Headless frame pacing put p99
+near 42 ms in both builds, so the strict capped frame target needs a rendered rerun.
+
+The round 2 Level F session against `2aadcc737` used four workers and equal 30k snapshot keys.
+Both control and branch missed the 30k 1× tail limit. Branch p99 was 5.08 ms across two runs
+against 4.86 ms for the control. At 32× mean frame time was 4.91 → 5.02 ms and p99 was
+8.50 → 8.19 ms. See `$ARTIFACTS/level-f-final/summary.txt`.
+
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
