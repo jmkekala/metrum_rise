@@ -8,7 +8,8 @@ use crate::simulation::agriculture::{FieldClearanceIndex, PolygonFootprint};
 use crate::simulation::buildings::allocator::{BuildingAllocator, ExplicitSiteSnapshot};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::zoning::cells::{
-    CellBounds, CellLotSize, CellSelection, CellSelectionShape, CellStore, road_contact_interior,
+    CellBounds, CellLotSize, CellSelection, CellSelectionShape, CellStore,
+    cell_road_contact_interior, road_contact_interior,
 };
 use crate::simulation::zoning::{CellLotGeneration, CellLotPlanner, CellPaintUndo, CellZoningEdit};
 use glam::DVec2;
@@ -408,7 +409,9 @@ fn cell_site_blocked(
 // Whether a cell or lot footprint meets a field, an extraction area (`ZONE-11`, decision
 // D-extraction-blocks: zoned land taken by an area does not grow back in the pit), an explicit
 // cell site or a road on or above the ground. A tunnel's bore lies in the hill: the land over it
-// is used as if no tunnel ran under it (`ROAD-61` round R8h).
+// is used as if no tunnel ran under it (`ROAD-61` round R8h). Roads are tested against the
+// cell's road-contact interior less its corner cuts (`ZONE-16`): the square first, the cut
+// interior only when a road meets the square, so a cell clear of roads costs what it did.
 pub(super) fn footprint_blocked(
     fields: &FieldClearanceIndex,
     extraction: &FieldClearanceIndex,
@@ -420,8 +423,10 @@ pub(super) fn footprint_blocked(
     if footprint_blocked_by_sites(fields, extraction, sites, cell_m, corners) {
         return true;
     }
-    let points = road_contact_interior(corners).map(|p| [p.x, p.y]);
-    PolygonFootprint::from_precise_slice(&points).overlaps_exposed_roads(roads)
+    let square = road_contact_interior(corners).map(|p| [p.x, p.y]);
+    PolygonFootprint::from_precise_slice(&square).overlaps_exposed_roads(roads)
+        && PolygonFootprint::from_precise_slice(&cell_road_contact_interior(corners))
+            .overlaps_exposed_roads(roads)
 }
 
 // The field, extraction-area and explicit-site half of `footprint_blocked`. O(polygons and sites

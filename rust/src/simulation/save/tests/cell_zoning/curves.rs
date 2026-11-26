@@ -6,7 +6,7 @@ use super::*;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::network::topology;
 use crate::simulation::zoning::cells::CellLotSize;
-use crate::simulation::zoning::cells::road_contact_interior;
+use crate::simulation::zoning::cells::cell_road_contact_interior;
 
 fn curved_fixture() -> (RegionGraph, ZoningSystem, CellBounds) {
     let config = WorldConfig::new(640.0, 640.0, 10.0, 10.0);
@@ -58,12 +58,8 @@ fn curved_fixture() -> (RegionGraph, ZoningSystem, CellBounds) {
     crate::simulation::save::network::rebuild_loaded_graph_runtime(&graph, &mut network)
         .unwrap();
     let blocked = |corners: &[DVec2; 4]| {
-        PolygonFootprint::from_precise_points(
-            road_contact_interior(corners)
-                .into_iter()
-                .map(|p| [p.x, p.y]),
-        )
-        .overlaps_exposed_roads(&network.roadbed)
+        PolygonFootprint::from_precise_slice(&cell_road_contact_interior(corners))
+            .overlaps_exposed_roads(&network.roadbed)
     };
     // Retain the unsplit grids only where the final compiled junction permits paint.
     // Runtime generation supplies this same exclusion predicate.

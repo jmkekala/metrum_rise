@@ -585,8 +585,16 @@ impl SimCore {
         {
             return false;
         }
+        // The paint restore removes the lots its inherited cells hold before the parcels come
+        // back, so those are not counted.
         if let Some(zoning) = &state.zoning
-            && !self.zoning.can_restore_parcel_removal_undo(zoning)
+            && !self.zoning.can_restore_parcel_removal_undo(
+                zoning,
+                state
+                    .cells
+                    .as_ref()
+                    .map_or(0, |cells| self.zoning.inherited_paint_lots(cells).len()),
+            )
         {
             return false;
         }
@@ -684,16 +692,17 @@ impl SimCore {
             }
             sync_trans_graph = true;
         }
-        if let Some(zoning) = zoning {
-            self.zoning.restore_parcel_removal_undo(zoning);
-        }
         // The paint the new cells inherited goes, with its empty lots; lots re-derive from the
-        // restored paint (D6); the demolished buildings stay gone.
+        // restored paint (D6); the demolished buildings stay gone. Before the parcels come back:
+        // those lots came after the zoning capture, which counted the parcels without them.
         if let Some(cells) = cells
             && self.zoning.restore_cell_paint_undo(cells) > 0
         {
             // Pending spawns resolve their parcel when they start; ids are never reused.
             self.allocator.dirty = true;
+        }
+        if let Some(zoning) = zoning {
+            self.zoning.restore_parcel_removal_undo(zoning);
         }
         if let Some(runtime) = runtime {
             match runtime {

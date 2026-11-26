@@ -495,13 +495,7 @@ impl ZoningSystem {
     /// regions are queued so lots derive from the paint (decision D6). Returns how many lots it
     /// removed. O(erased + inherited cells).
     pub(crate) fn restore_cell_paint_undo(&mut self, undo: CellPaintUndo) -> usize {
-        let mut lots: Vec<u64> = undo
-            .inherited
-            .iter()
-            .filter_map(|&(key, _)| self.cells.lot(key).filter(|&lot| lot != 0))
-            .collect();
-        lots.sort_unstable();
-        lots.dedup();
+        let lots = self.inherited_paint_lots(&undo);
         let removed = self.remove_parcels_under_road(&lots);
         if !undo.inherited.is_empty() {
             let selection = CellSelection {
@@ -524,6 +518,19 @@ impl ZoningSystem {
         );
         self.bump_overlay_revision();
         removed
+    }
+
+    /// The lots on the cells that inherited `undo`'s paint, ascending and without repeats: the
+    /// lots [`Self::restore_cell_paint_undo`] removes. O(inherited cells).
+    pub(crate) fn inherited_paint_lots(&self, undo: &CellPaintUndo) -> Vec<u64> {
+        let mut lots: Vec<u64> = undo
+            .inherited
+            .iter()
+            .filter_map(|&(key, _)| self.cells.lot(key).filter(|&lot| lot != 0))
+            .collect();
+        lots.sort_unstable();
+        lots.dedup();
+        lots
     }
 
     /// Rejects a manual parcel wherever full cell paint or occupied coverage reserves its land.

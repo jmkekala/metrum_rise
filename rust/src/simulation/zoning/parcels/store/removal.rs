@@ -71,7 +71,23 @@ impl ParcelStore {
         original_count: usize,
         removed: &[(usize, ZoningParcel)],
     ) -> bool {
-        if self.parcels.len().saturating_add(removed.len()) != original_count {
+        self.can_restore_removed_after(original_count, removed, 0)
+    }
+
+    /// [`Self::can_restore_removed`] once `removed_first` parcels added since the removal, the
+    /// last ones in store order, are removed again.
+    pub(crate) fn can_restore_removed_after(
+        &self,
+        original_count: usize,
+        removed: &[(usize, ZoningParcel)],
+        removed_first: usize,
+    ) -> bool {
+        if self
+            .parcels
+            .len()
+            .checked_sub(removed_first)
+            .is_none_or(|len| len.saturating_add(removed.len()) != original_count)
+        {
             return false;
         }
         let mut previous_index = None;

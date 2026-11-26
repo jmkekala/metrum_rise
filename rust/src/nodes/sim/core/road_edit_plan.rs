@@ -16,9 +16,9 @@ use crate::simulation::network::road_edit::{
 use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::{
-    ZoningSystem,
+    RoadContact, ZoningSystem,
     cells::{CellBounds, CellKey, CellMaps, CellStore},
-    footprint_newly_covers, road_piece_newly_covers,
+    footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
 };
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
@@ -142,6 +142,15 @@ pub(crate) trait RoadLandSource {
     );
     /// The building standing on the parcel `lot`; `at` is a point inside the parcel.
     fn occupant(&self, lot: u64, at: DVec2) -> Option<Self::Building>;
+    /// Whether `test` holds for one of the wall rectangles (world XZ corners) of the building
+    /// standing on the parcel `lot`, `at` a point inside it; false without one (`ZONE-16`,
+    /// rule 2).
+    fn occupant_walls_meet(
+        &self,
+        lot: u64,
+        at: DVec2,
+        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+    ) -> bool;
     /// The asset of the building at `index` (an explicit site's), when the source holds the
     /// buildings: a refusal names it.
     fn building_asset(&self, _index: usize) -> Option<&str> {
@@ -226,6 +235,24 @@ impl RoadLandSource for CoreLand<'_> {
         self.zoning.parcel_by_raw_id(lot)?.occupied_building()
     }
 
+    fn occupant_walls_meet(
+        &self,
+        lot: u64,
+        at: DVec2,
+        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+    ) -> bool {
+        self.occupant(lot, at)
+            .and_then(|index| self.allocator.buildings.get(index))
+            .is_some_and(|building| {
+                self.allocator.any_wall_world(
+                    &building.asset_id,
+                    Vector2::new(building.center_x, building.center_y),
+                    building.facing_dir,
+                    test,
+                )
+            })
+    }
+
     fn building_asset(&self, index: usize) -> Option<&str> {
         self.allocator
             .buildings
@@ -241,7 +268,9 @@ impl RoadLandSource for CoreLand<'_> {
 /// overlapped any, a cell, lot or parcel when a new piece covers its road-contact interior and no
 /// replaced piece did ([`road_piece_newly_covers`]). An edit may take land beyond its pieces by
 /// the same rules, as extra footprints (a roundabout's island, decision D-ring:
-/// [`footprint_newly_covers`]). A plotted placement (`ZONE-11`) takes the land under its lot or
+/// [`footprint_newly_covers`]). A piece that meets a cell only inside its corner cuts takes the
+/// lot on it when it newly meets the walls of the building standing there (`ZONE-16`, rule 2),
+/// and nothing else. A plotted placement (`ZONE-11`) takes the land under its lot or
 /// polygon by the same rules, as one footprint and no pieces ([`RoadLandTake::of_footprint`]).
 /// `B` names the buildings as the source does ([`RoadLandSource::Building`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -325,11 +354,19 @@ impl Cover<'_> {
         }
     }
 
-    // Whether it newly covers a four-cornered footprint, `before` being the replaced pieces.
-    fn newly_covers(self, before: &[&PieceMesh], corners: &[DVec2; 4]) -> bool {
+    // Whether it newly covers a four-cornered footprint under `contact`, `before` being the
+    // replaced pieces.
+    fn newly_covers(
+        self,
+        before: &[&PieceMesh],
+        corners: &[DVec2; 4],
+        contact: RoadContact,
+    ) -> bool {
         match self {
-            Self::Piece(mesh) => road_piece_newly_covers(mesh, before, corners),
-            Self::Footprint(footprint) => footprint_newly_covers(footprint, before, corners),
+            Self::Piece(mesh) => road_piece_newly_covers(mesh, before, corners, contact),
+            Self::Footprint(footprint) => {
+                footprint_newly_covers(footprint, before, corners, contact)
+            }
         }
     }
 
@@ -398,10 +435,12 @@ impl<B: Copy + Ord> RoadLandTake<B> {
                 .chain(extra.iter().map(Cover::Footprint))
         };
         let cells_store = land.cells();
+        let mut cut_only = Vec::new();
         let mut keys = ZoningSystem::reserved_cells_newly_covered_by_road_pieces(
             cells_store,
-            pieces.iter().copied(),
+            pieces,
             before,
+            &mut cut_only,
         );
         if !extra.is_empty() && cells_store.has_reservations() {
             for cover in extra.iter().map(Cover::Footprint) {
@@ -411,7 +450,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
                     max: DVec2::new(max_x, max_z),
                 };
                 cells_store.visit_reserved_footprints_in_bounds(bounds, |key, corners| {
-                    if cover.newly_covers(before, &corners) {
+                    if cover.newly_covers(before, &corners, RoadContact::Cell) {
                         keys.push(key);
                     }
                 });
@@ -435,7 +474,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             let (min, max) = cover.query_box();
             land.visit_authored_parcels(min, max, |id, corners| {
                 let corners = corners.map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)));
-                if cover.newly_covers(before, &corners) {
+                if cover.newly_covers(before, &corners, RoadContact::Plot) {
                     lots.push((id, centroid(&corners)));
                 }
             });
@@ -444,6 +483,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         // order the pieces visit them in.
         lots.sort_by_key(|&(id, _)| id);
         lots.dedup_by_key(|&mut (id, _)| id);
+        Self::take_lots_whose_walls_meet(land, pieces, before, cut_only, &mut lots);
         let mut buildings: Vec<B> = lots
             .iter()
             .filter_map(|&(id, at)| land.occupant(id, at))
@@ -458,6 +498,45 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             lot_points,
             buildings,
         }
+    }
+
+    // Rule 2 of `ZONE-16`: of the cells a piece meets only inside their corner cuts, the lots
+    // whose building's walls that piece newly meets, added to `lots` (sorted by id, the first
+    // corner cell's centre as each one's point). O(corner cells * walls * the piece's triangles
+    // in a wall's bounds); nothing without corner cells.
+    fn take_lots_whose_walls_meet<S: RoadLandSource<Building = B>>(
+        land: &S,
+        pieces: &[&PieceMesh],
+        before: &[&PieceMesh],
+        mut cut_only: Vec<(CellKey, usize)>,
+        lots: &mut Vec<(u64, DVec2)>,
+    ) {
+        if cut_only.is_empty() {
+            return;
+        }
+        cut_only.sort_unstable();
+        cut_only.dedup();
+        let cells = land.cells();
+        let mut walled = Vec::new();
+        for (key, piece) in cut_only {
+            let (Some(lot), Some(frame)) = (cells.lot(key).filter(|&lot| lot != 0), cells.frame(key.grid))
+            else {
+                continue;
+            };
+            if lots.binary_search_by_key(&lot, |&(id, _)| id).is_ok()
+                || walled.iter().any(|&(id, _)| id == lot)
+            {
+                continue;
+            }
+            let at = centroid(&frame.corners(key.x, key.y));
+            if land.occupant_walls_meet(lot, at, |wall| {
+                road_piece_newly_meets(pieces[piece], before, wall)
+            }) {
+                walled.push((lot, at));
+            }
+        }
+        lots.extend(walled);
+        lots.sort_by_key(|&(id, _)| id);
     }
 
     /// The land a plotted placement takes (`ZONE-11`): [`Self::of`] of its lot or polygon
@@ -495,7 +574,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             let (min, max) = cover.query_box();
             land.first_explicit_site_lot(min, max, owner, |lot| {
                 let corners = lot.map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)));
-                cover.newly_covers(before, &corners)
+                cover.newly_covers(before, &corners, RoadContact::Plot)
             })
             .map(PlottedOverlap::Building)
         })

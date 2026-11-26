@@ -95,6 +95,9 @@ pub(crate) enum DemandSpawnPlacementRejection {
     NeighborSiteHeightConflict,
     /// The flat support footprint cannot tie into surrounding terrain or roads within slope limits.
     SiteSupportTieInInvalid,
+    /// The asset's walls would stand on a road (`ZONE-16`, rule 2): a flush design on a corner
+    /// lot, whose sidewalk rounds into the lot's corner. Another design may fit the lot.
+    WallsOnRoad,
 }
 
 /// Final allocator-side reason an explicit service placement could not be committed.

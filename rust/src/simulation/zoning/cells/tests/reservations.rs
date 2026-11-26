@@ -50,6 +50,57 @@ fn concave_reservations_keep_notches_and_shared_boundaries_free() {
     assert!(!zoning.overlaps_reservation(&overlap));
 }
 
+// `ZONE-16`, rule 1: a junction's sidewalk rounds the block corner with the sidewalk's corner
+// radius, so the sliver between the corner and the arc lies wholly in the cell's corner cut,
+// for every turn of the lattice, while a road a centimetre into the cell anywhere else meets it.
+#[test]
+fn a_cells_corner_cut_holds_the_sidewalk_rounding_and_nothing_more() {
+    use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M as R;
+    for (origin, angle) in [
+        (DVec2::ZERO, 0.0_f64),
+        (DVec2::new(10000.25, -10000.75), 0.35),
+    ] {
+        let frame = GridFrame::new(origin, DVec2::new(angle.cos(), angle.sin()), 10.0).unwrap();
+        let corners = frame.corners(0, 0);
+        let cut = cell_road_contact_interior(&corners);
+        let square = road_contact_interior(&corners).map(|p| [p.x, p.y]);
+        let world = |x: f64, y: f64| {
+            let p = frame.world(x / 10.0, y / 10.0);
+            [p.x, p.y]
+        };
+        // The sliver at the corner (0, 0): the corner, then the arc about (R, R) from (R, 0)
+        // to (0, R), sampled finely.
+        let mut sliver = vec![world(0.0, 0.0)];
+        for step in 0..=32 {
+            let a = std::f64::consts::FRAC_PI_2 * f64::from(step) / 32.0;
+            sliver.push(world(R - R * a.sin(), R - R * a.cos()));
+        }
+        let sliver = PolygonFootprint::from_precise_points(sliver.into_iter());
+        assert!(
+            sliver.overlaps_precise_points(&square),
+            "the square meets the rounding"
+        );
+        assert!(
+            !sliver.overlaps_precise_points(&cut),
+            "the cut holds the rounding"
+        );
+        // A centimetre-deep strip along the front edge, the frontage road's reach into it.
+        let strip = PolygonFootprint::from_precise_points(
+            [
+                world(0.0, 0.0),
+                world(10.0, 0.0),
+                world(10.0, 0.01),
+                world(0.0, 0.01),
+            ]
+            .into_iter(),
+        );
+        assert!(
+            strip.overlaps_precise_points(&cut),
+            "a road along the edge meets it"
+        );
+    }
+}
+
 #[test]
 fn road_contact_uses_precision_bound_without_allowing_millimetre_encroachment() {
     let (mut store, grid) = rectangular_cells(4, 2);

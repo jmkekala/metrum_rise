@@ -304,7 +304,7 @@ fn road_parcel_removal_and_undo_release_and_restore_cell_claims() {
     let undo = zoning.capture_parcel_removal_undo(0);
     assert_eq!(zoning.remove_parcels_attached_to_edge(0), 1);
     assert!(lot.cells().all(|key| zoning.cells.lot(key) == Some(0)));
-    assert!(zoning.can_restore_parcel_removal_undo(&undo));
+    assert!(zoning.can_restore_parcel_removal_undo(&undo, 0));
     zoning.restore_parcel_removal_undo(undo);
     assert!(
         lot.cells()

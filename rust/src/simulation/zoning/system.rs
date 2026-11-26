@@ -25,7 +25,9 @@ pub(crate) use cell_editing::{CellPaintUndo, CellZoningEdit, RoadPaint};
 pub(crate) use cell_lots::{
     CellLotGeneration, CellLotPlanner, CellLotRemovalUndo, PlannedCellLots,
 };
-pub(crate) use reservations::{footprint_newly_covers, road_piece_newly_covers};
+pub(crate) use reservations::{
+    RoadContact, footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
+};
 
 /// Road-aligned parcel zoning system.
 #[derive(Clone)]
@@ -262,18 +264,28 @@ impl ZoningSystem {
         }
     }
 
-    pub(crate) fn can_restore_parcel_removal_undo(&self, undo: &ZoningParcelRemovalUndo) -> bool {
-        self.parcels
-            .can_restore_removed(undo.original_parcel_count, &undo.parcels)
-            && undo.parcels.iter().all(|(_, parcel)| {
-                parcel
-                    .cell_lot()
-                    .is_none_or(|lot| self.cells.can_restore_lot(lot))
-            })
+    /// Whether `undo` restores onto the current parcels once `removed_first` of them are
+    /// removed: the lots an edit derived on the paint its new cells inherited, which the road
+    /// undo removes first ([`Self::inherited_paint_lots`], `ZONE-16`: an edit that re-lays a
+    /// junction corner derives a lot on its corner cell after its zoning-off capture).
+    pub(crate) fn can_restore_parcel_removal_undo(
+        &self,
+        undo: &ZoningParcelRemovalUndo,
+        removed_first: usize,
+    ) -> bool {
+        self.parcels.can_restore_removed_after(
+            undo.original_parcel_count,
+            &undo.parcels,
+            removed_first,
+        ) && undo.parcels.iter().all(|(_, parcel)| {
+            parcel
+                .cell_lot()
+                .is_none_or(|lot| self.cells.can_restore_lot(lot))
+        })
     }
 
     pub(crate) fn restore_parcel_removal_undo(&mut self, undo: ZoningParcelRemovalUndo) {
-        debug_assert!(self.can_restore_parcel_removal_undo(&undo));
+        debug_assert!(self.can_restore_parcel_removal_undo(&undo, 0));
         for (_, parcel) in &undo.parcels {
             if let Some(lot) = parcel.cell_lot() {
                 let restored = self.cells.restore_lot(lot, parcel.id().raw());

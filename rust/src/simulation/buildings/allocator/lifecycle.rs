@@ -78,6 +78,8 @@ pub(crate) struct DemandSpawnPlacementRejectionCounts {
     pub(crate) neighbor_site_height_conflict: usize,
     /// The flat support footprint could not tie into terrain/roads within slope limits.
     pub(crate) site_support_tie_in_invalid: usize,
+    /// The asset's walls would have stood on a road (`ZONE-16`).
+    pub(crate) walls_on_road: usize,
 }
 
 /// Why a building waits in the `building removals` queue (`SIM-02-J`).
@@ -242,6 +244,7 @@ impl DemandSpawnPlacementRejectionCounts {
             DemandSpawnPlacementRejection::SiteSupportTieInInvalid => {
                 self.site_support_tie_in_invalid += 1;
             }
+            DemandSpawnPlacementRejection::WallsOnRoad => self.walls_on_road += 1,
         }
     }
 
@@ -255,6 +258,7 @@ impl DemandSpawnPlacementRejectionCounts {
             + self.frontage_road_surface_missing
             + self.neighbor_site_height_conflict
             + self.site_support_tie_in_invalid
+            + self.walls_on_road
     }
 }
 

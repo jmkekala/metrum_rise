@@ -19,7 +19,7 @@ use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::zoning::cells::{
-    CellBounds, CellKey, CellSelection, convex_overlap_area, road_contact_interior,
+    CellBounds, CellKey, CellSelection, cell_road_contact_interior, convex_overlap_area,
 };
 use glam::DVec2;
 use godot::prelude::Vector2;
@@ -136,10 +136,11 @@ fn lots_of(core: &SimCore, houses: &[usize]) -> Vec<(u64, Vec<CellKey>)> {
         .collect()
 }
 
-// Whether a cell's road-contact interior lies under an exposed road piece.
+// Whether a cell's road-contact interior, less its corner cuts (`ZONE-16`), lies under an exposed
+// road piece.
 fn under_road(core: &SimCore, key: CellKey) -> bool {
     let frame = core.zoning.cells.frame(key.grid).unwrap();
-    let points = road_contact_interior(&frame.corners(key.x, key.y)).map(|p| [p.x, p.y]);
+    let points = cell_road_contact_interior(&frame.corners(key.x, key.y));
     PolygonFootprint::from_precise_slice(&points)
         .overlaps_exposed_roads(&core.transit_network.roadbed)
 }
@@ -1031,6 +1032,7 @@ fn a_bridge_deck_over_a_field_is_no_field_overlap() {
 
 mod batch;
 mod batch_preview;
+mod corners;
 mod dissolve;
 mod edits;
 mod placements;

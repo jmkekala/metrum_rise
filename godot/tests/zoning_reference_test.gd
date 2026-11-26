@@ -104,15 +104,17 @@ func _reference(fixture: Dictionary) -> void:
 	if fixture.name == "02_straight_six_rows":
 		_validate_straight_rows(geometry)
 	if fixture.name == "03_orthogonal_t":
-		# The compiled junction's curved sidewalk enters the nearest square on each corner.
-		_validate_lattice(geometry, Vector2(-110, -60), Vector2i(6, 6), fixture.name + " upper corner", [Vector2(-110, -10)])
-		_validate_lattice(geometry, Vector2(-110, 10), Vector2i(6, 6), fixture.name + " lower corner", [Vector2(-110, 10)])
+		# The junction's curved sidewalk enters each corner square only inside its corner cut
+		# (ZONE-16): both corner cells stand.
+		_validate_lattice(geometry, Vector2(-110, -60), Vector2i(6, 6), fixture.name + " upper corner")
+		_validate_lattice(geometry, Vector2(-110, 10), Vector2i(6, 6), fixture.name + " lower corner")
 		# The branch cannot rephase the backside; it keeps the trunk's own z = -190 endpoint phase.
 		_validate_lattice(geometry, Vector2(-180, -65), Vector2i(6, 14), fixture.name + " uninterrupted backside")
 	if fixture.name == "04_orthogonal_block":
-		_validate_lattice(geometry, Vector2(-90, -120), Vector2i(12, 25), fixture.name + " interior")
+		# The whole interior, its four corner cells included (ZONE-16).
+		_validate_lattice(geometry, Vector2(-90, -140), Vector2i(12, 29), fixture.name + " interior")
 	if fixture.name == "08_rotated_block":
-		_validate_lattice(geometry, Vector2(-90, -120), Vector2i(12, 25), fixture.name + " interior", [], fixture.rotation)
+		_validate_lattice(geometry, Vector2(-90, -140), Vector2i(12, 29), fixture.name + " interior", [], fixture.rotation)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(1440, fixture.get("height", 960))
 	viewport.own_world_3d = true

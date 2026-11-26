@@ -41,6 +41,8 @@ struct LandParcel {
     // The road it fronts, its frontage centre as a share of the road's physical length and its
     // frontage width: the stub guard's facts (`ROAD-118` round JS3).
     frontage: (usize, f32, f32),
+    // The occupant's wall rectangles (`ZONE-16`, rule 2), a range of its chunk's `walls`.
+    walls: (u32, u32),
 }
 
 /// The parcels one parcel chunk lists, ascending by id, at the chunk's revision.
@@ -48,6 +50,8 @@ struct LandParcel {
 struct LandChunk {
     revision: u64,
     parcels: Vec<LandParcel>,
+    // The occupants' wall rectangles as world XZ corners, in the order the parcels were read.
+    walls: Vec<[[f64; 2]; 4]>,
 }
 
 impl LandChunk {
@@ -85,8 +89,15 @@ impl RoadToolLand {
     }
 
     fn parcel(&self, lot: u64, at: DVec2) -> Option<&LandParcel> {
-        let chunk = chunk_key(Vector2::new(at.x as f32, at.y as f32));
-        self.chunks.get(&chunk)?.parcel(lot)
+        self.chunk_parcel(lot, at).map(|(_, parcel)| parcel)
+    }
+
+    // The parcel `lot` with the chunk that holds it, found by `at`, a point inside it.
+    fn chunk_parcel(&self, lot: u64, at: DVec2) -> Option<(&LandChunk, &LandParcel)> {
+        let chunk = self
+            .chunks
+            .get(&chunk_key(Vector2::new(at.x as f32, at.y as f32)))?;
+        Some((chunk, chunk.parcel(lot)?))
     }
 }
 
@@ -160,6 +171,20 @@ impl RoadLandSource for ViewLand<'_> {
 
     fn occupant(&self, lot: u64, at: DVec2) -> Option<u64> {
         self.land.parcel(lot, at)?.occupant
+    }
+
+    fn occupant_walls_meet(
+        &self,
+        lot: u64,
+        at: DVec2,
+        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+    ) -> bool {
+        self.land
+            .chunk_parcel(lot, at)
+            .is_some_and(|(chunk, parcel)| {
+                let (start, end) = parcel.walls;
+                chunk.walls[start as usize..end as usize].iter().any(test)
+            })
     }
 }
 
@@ -254,9 +279,10 @@ impl SimCore {
                 if land.chunks.get(&chunk).map(|held| held.revision) == Some(revision) {
                     continue;
                 }
+                let mut walls = Vec::new();
                 let mut held: Vec<_> = parcels
                     .chunk_parcels(chunk)
-                    .map(|parcel| land_parcel(parcel, handles))
+                    .map(|parcel| land_parcel(parcel, handles, allocator, &mut walls))
                     .collect();
                 held.sort_unstable_by_key(|parcel| parcel.id);
                 land.chunks.insert(
@@ -264,6 +290,7 @@ impl SimCore {
                     Arc::new(LandChunk {
                         revision,
                         parcels: held,
+                        walls,
                     }),
                 );
             }
@@ -312,13 +339,32 @@ impl SimCore {
 
 // One parcel as the land holds it; the occupant by its stable handle. A building without a
 // handle yet (none is published so) keeps a name of its own: its index with the top bit set.
+// The occupant's wall rectangles go to the end of `walls`. O(the occupant's mesh parts).
 fn land_parcel(
     parcel: &ZoningParcel,
     handles: &crate::simulation::core::handles::HandleTable<
         crate::simulation::buildings::allocator::Building,
     >,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    walls: &mut Vec<[[f64; 2]; 4]>,
 ) -> LandParcel {
+    let start = walls.len() as u32;
+    if let Some(building) = parcel
+        .occupied_building()
+        .and_then(|index| allocator.buildings.get(index))
+    {
+        allocator.any_wall_world(
+            &building.asset_id,
+            Vector2::new(building.center_x, building.center_y),
+            building.facing_dir,
+            |wall| {
+                walls.push(*wall);
+                false
+            },
+        );
+    }
     LandParcel {
+        walls: (start, walls.len() as u32),
         id: parcel.id().raw(),
         corners: parcel.corners(),
         aabb_min: parcel.aabb_min(),

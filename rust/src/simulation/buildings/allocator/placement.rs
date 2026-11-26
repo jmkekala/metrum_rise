@@ -1523,6 +1523,9 @@ impl BuildingAllocator {
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
     ) -> Result<(), DemandSpawnPlacementRejection> {
+        if self.placement_walls_meet_roads(placement, road_surface) {
+            return Err(DemandSpawnPlacementRejection::WallsOnRoad);
+        }
         let (preferred_height, connections) =
             self.resolve_site_support_connections(placement, graph, road_surface)?;
         placement.support_height_m = preferred_height;
@@ -1910,6 +1913,24 @@ impl BuildingAllocator {
         (min_x, min_z, max_x, max_z)
     }
 
+    // Whether the placement's walls meet an exposed road surface with positive area (`ZONE-16`,
+    // rule 2): a design built into its lot's corner, on a corner lot whose sidewalk rounds into
+    // that corner. A wall flush with a side line along a neighbouring lot, or with the street
+    // line, only touches. O(walls * road triangles in each wall's bounds), once per verdict (the
+    // site feasibility cache keeps it with the road pieces in the lot's reach).
+    fn placement_walls_meet_roads(
+        &self,
+        placement: &ResolvedPlacement,
+        road_surface: &RoadbedSystem,
+    ) -> bool {
+        self.any_wall_world(
+            &placement.asset_id,
+            placement.center_2d,
+            placement.facing_dir,
+            |wall| PolygonFootprint::from_precise_slice(wall).overlaps_exposed_roads(road_surface),
+        )
+    }
+
     fn placement_required_flat_support_footprint(
         &self,
         placement: &ResolvedPlacement,
@@ -2256,6 +2277,7 @@ fn explicit_rejection_from_site_rejection(
         DemandSpawnPlacementRejection::SiteSupportTieInInvalid => {
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid
         }
+        DemandSpawnPlacementRejection::WallsOnRoad => ExplicitServicePlacementRejection::RoadOverlap,
         DemandSpawnPlacementRejection::AssetUnavailable
         | DemandSpawnPlacementRejection::ParcelUnavailable
         | DemandSpawnPlacementRejection::SlotUnavailable => {

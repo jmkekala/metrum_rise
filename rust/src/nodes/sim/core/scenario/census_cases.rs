@@ -188,12 +188,14 @@ fn the_input_copy_follows_building_and_household_removals() {
     };
     // A household whose shopper is out advances its search cursor and drops its store when its
     // home or store goes, live state the copy taken before keeps as copied: the buildings
-    // removed are the first at or after each index that no such household uses.
+    // removed are the first at or after each index that no such household uses, or else the
+    // last before it.
     let unused_by_shoppers = |core: &SimCore, from: usize| {
         use crate::simulation::economy::households::{
             REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
         };
         (from..core.allocator.buildings.len())
+            .chain((0..from).rev())
             .find(|&index| {
                 !core.households.households.iter().any(|household| {
                     matches!(

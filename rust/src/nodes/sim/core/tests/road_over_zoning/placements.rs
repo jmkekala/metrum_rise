@@ -94,11 +94,11 @@ fn front(core: &SimCore, houses: &[usize]) -> f32 {
         .fold(f32::NEG_INFINITY, f32::max)
 }
 
-// Whether a cell's road-contact interior overlaps `polygon` with positive area: the oracle of
-// "under the placement".
+// Whether a cell's road-contact interior, less its corner cuts, overlaps `polygon` with positive
+// area: the oracle of "under the placement".
 pub(super) fn under(core: &SimCore, key: CellKey, polygon: &[Vector2]) -> bool {
     let frame = core.zoning.cells.frame(key.grid).unwrap();
-    let interior = road_contact_interior(&frame.corners(key.x, key.y)).map(|p| [p.x, p.y]);
+    let interior = cell_road_contact_interior(&frame.corners(key.x, key.y));
     PolygonFootprint::new(polygon).overlaps_precise_points(&interior)
 }
 

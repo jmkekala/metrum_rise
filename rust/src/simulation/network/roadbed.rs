@@ -31,7 +31,7 @@ pub(crate) use arms::{
     is_tunnel_approach, medians_line_up, node_role, painted_median_continues, road_end_neighbours,
     road_ends_among,
 };
-pub(crate) use layout::CROSSWALK_DEPTH_M;
+pub(crate) use layout::{CROSSWALK_DEPTH_M, SIDEWALK_CORNER_RADIUS_M};
 pub(crate) use span::NOSE_CLEARANCE_M;
 pub(crate) use geometry::CoverageTriangle;
 #[cfg(test)]

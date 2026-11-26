@@ -8,7 +8,7 @@
 use super::*;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::zoning::cells::{
-    CellBounds, GridFrame, interiors_overlap, overlaps_road_corridors, road_contact_interior,
+    CellBounds, GridFrame, cell_road_contact_interior, interiors_overlap, overlaps_road_corridors,
 };
 use glam::DVec2;
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,7 +69,7 @@ fn zoning(core: &mut SimCore, centre: DVec2) -> Zoning {
 // Whether road covers `cell`: a road's corridor or its compiled pavement, a taper included.
 fn under_road(core: &SimCore, (frame, x, y): Cell) -> bool {
     let corners = frame.corners(x, y);
-    let points = road_contact_interior(&corners).map(|p| [p.x, p.y]);
+    let points = cell_road_contact_interior(&corners);
     overlaps_road_corridors(&core.region_graph, &corners)
         || PolygonFootprint::from_precise_slice(&points)
             .overlaps_exposed_roads(&core.transit_network.roadbed)

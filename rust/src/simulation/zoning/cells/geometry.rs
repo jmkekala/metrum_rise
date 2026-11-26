@@ -2,6 +2,7 @@
 
 //! Canonical square lattice geometry and exact positive-area convex footprint predicates.
 
+use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
@@ -416,6 +417,31 @@ pub(crate) fn road_contact_interior(corners: &[DVec2; 4]) -> [DVec2; 4] {
         corners[2] - u - v,
         corners[3] + u - v,
     ]
+}
+
+/// A cell's (or a cell lot's) road-contact interior, [`road_contact_interior`] less a right
+/// triangle at each corner whose legs run [`SIDEWALK_CORNER_RADIUS_M`] along the two sides
+/// (`ZONE-16`, rule 1): a junction's sidewalk rounds the block corner with that radius, so the
+/// rounding lies wholly inside the triangle and a corner cell is not refused for it. Any road
+/// surface entering beyond a cut still meets the cell. The legs are capped at a quarter of the
+/// shorter side, which leaves every footprint of 8 m or more untouched, so the octagon never
+/// degenerates. Authored parcels and explicit sites keep the uncut interior. O(1).
+pub(crate) fn cell_road_contact_interior(corners: &[DVec2; 4]) -> [[f64; 2]; 8] {
+    let inner = road_contact_interior(corners);
+    let (u, v) = (inner[1] - inner[0], inner[3] - inner[0]);
+    let leg = SIDEWALK_CORNER_RADIUS_M.min(0.25 * u.length().min(v.length()));
+    let (cu, cv) = (u.normalize_or_zero() * leg, v.normalize_or_zero() * leg);
+    [
+        inner[0] + cv,
+        inner[0] + cu,
+        inner[1] - cu,
+        inner[1] + cv,
+        inner[2] - cv,
+        inner[2] - cu,
+        inner[3] + cu,
+        inner[3] - cv,
+    ]
+    .map(|p| [p.x, p.y])
 }
 
 fn convex_contains(polygon: &[DVec2; 4], point: DVec2) -> bool {

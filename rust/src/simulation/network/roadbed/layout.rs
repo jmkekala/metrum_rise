@@ -91,6 +91,12 @@ use std::ops::Range;
 
 // D1: the curb-return radius at the carriageway edge before fitting (user-confirmed 2026-10-24).
 const CURB_RETURN_RADIUS_M: f64 = 3.5;
+/// The radius of a right-angle junction's sidewalk back edge: every band boundary of a corner is
+/// an arc about the curb return's centre, so the back of the sidewalk rounds the block corner with
+/// the curb-return radius less the sidewalk width (2.0 m). Zoning cuts a triangle with legs of
+/// this length from each corner of a cell's road test (`ZONE-16`), which holds the whole rounding.
+pub(crate) const SIDEWALK_CORNER_RADIUS_M: f64 =
+    CURB_RETURN_RADIUS_M - crate::config::SIDEWALK_WIDTH as f64;
 // D1: the smallest radius is the corner's raised width plus this clearance, which keeps the
 // outermost boundary at least this far from the corner centre.
 const CURB_RETURN_CLEARANCE_M: f64 = 0.5;

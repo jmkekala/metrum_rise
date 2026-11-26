@@ -199,8 +199,7 @@ fn each_in_place_edit_takes_the_zoned_land_it_newly_covers() {
         let island = island.as_ref();
         for &(key, profile) in &painted_before {
             let on_island = island.is_some_and(|island| {
-                let interior = road_contact_interior(&corners(&core, key)).map(|p| [p.x, p.y]);
-                island.overlaps_precise_points(&interior)
+                island.overlaps_precise_points(&cell_road_contact_interior(&corners(&core, key)))
             });
             if under_road(&core, key) || on_island {
                 assert!(erased.contains(&(key, profile)), "{edit:?} {key:?} covered and erased");
@@ -241,8 +240,7 @@ fn a_ring_takes_the_lots_on_its_island() {
         core.zoning
             .cells
             .visit_reserved_footprints_in_bounds(AREA, |key, corners| {
-                let interior = road_contact_interior(&corners).map(|p| [p.x, p.y]);
-                if island.overlaps_precise_points(&interior) {
+                if island.overlaps_precise_points(&cell_road_contact_interior(&corners)) {
                     keys.push(key);
                 }
             });

@@ -356,6 +356,38 @@ impl BuildingAllocator {
         }
     }
 
+    /// Whether `test` holds for one of the wall rectangles of `asset_id` standing at `center`
+    /// facing `facing_dir`: the structure footprints ([`crate::assets::asset::structure_footprint`],
+    /// what the yard hedge plan and parking keep off) as world XZ corners, in mesh part order,
+    /// stopping at the first that passes. The rule that walls never stand on a road (`ZONE-16`,
+    /// rule 2) tests them against the compiled road. O(mesh parts), allocation-free.
+    pub(crate) fn any_wall_world(
+        &self,
+        asset_id: &str,
+        center: Vector2,
+        facing_dir: Vector2,
+        mut test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+    ) -> bool {
+        let Some(entry) = self.registry.get(asset_id) else {
+            return false;
+        };
+        let frontage_forward = entry.manifest.building_frontage_forward();
+        let (basis_x, basis_z) = building_local_xz_basis(facing_dir, frontage_forward);
+        entry
+            .manifest
+            .mesh_parts
+            .iter()
+            .filter_map(crate::assets::asset::structure_footprint)
+            .any(|[a, b]| {
+                let wall =
+                    [[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]]].map(|[x, z]| {
+                        let p = center + basis_x * x + basis_z * z;
+                        [f64::from(p.x), f64::from(p.y)]
+                    });
+                test(&wall)
+            })
+    }
+
     pub(crate) fn required_flat_support_footprint_world(
         &self,
         asset_id: &str,

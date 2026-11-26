@@ -17,7 +17,8 @@ mod store;
 
 pub(crate) use generation::{CellGeneration, overlaps_road_corridors};
 pub(crate) use geometry::{
-    CellBounds, GridFrame, convex_overlap_area, interiors_overlap, road_contact_interior,
+    CellBounds, GridFrame, cell_road_contact_interior, convex_overlap_area, interiors_overlap,
+    road_contact_interior,
 };
 pub(crate) use lots::{CellFrontage, CellLot};
 pub(crate) use selection::{CellEdit, CellSelection, CellSelectionShape};

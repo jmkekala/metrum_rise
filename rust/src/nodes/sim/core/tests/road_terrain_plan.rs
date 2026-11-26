@@ -1859,9 +1859,10 @@ fn assert_orthogonal_block_cells(
     let mut frame = None;
     let mut missing = Vec::new();
     let mut mismatched = Vec::new();
+    // The block's whole interior, its four corner cells included (`ZONE-16`).
     for x in 0..12 {
-        for y in 0..25 {
-            let point = u * (-90.0 + x as f64 * 10.0) + v * (-120.0 + y as f64 * 10.0);
+        for y in 0..29 {
+            let point = u * (-90.0 + x as f64 * 10.0) + v * (-140.0 + y as f64 * 10.0);
             let Some(cell) = core.zoning.cells.pick(point) else {
                 missing.push((x, y));
                 continue;

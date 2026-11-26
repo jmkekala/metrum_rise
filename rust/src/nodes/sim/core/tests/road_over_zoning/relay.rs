@@ -380,7 +380,8 @@ fn ring_at(node: u32) -> RoundaboutRequest {
     }
 }
 
-// Every cell, painted or not, whose road-contact interior the island overlaps.
+// Every cell, painted or not, whose road-contact interior (less its corner cuts) the island
+// overlaps.
 fn on_island(
     core: &SimCore,
     island: &crate::simulation::agriculture::PolygonFootprint,
@@ -388,8 +389,7 @@ fn on_island(
     cell_keys(core)
         .into_iter()
         .filter(|&key| {
-            let interior = road_contact_interior(&corners(core, key)).map(|p| [p.x, p.y]);
-            island.overlaps_precise_points(&interior)
+            island.overlaps_precise_points(&cell_road_contact_interior(&corners(core, key)))
         })
         .collect()
 }
