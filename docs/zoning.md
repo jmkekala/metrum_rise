@@ -1028,7 +1028,10 @@ the column behind it for a sliver. Any road surface beyond a cut still refuses t
 corridor test is unchanged. Generation, painting and its undo, the road take, the load check of
 saved roads and lot planning all use it; each tests the uncut square first and the cut interior
 only when a road meets the square, so a cell clear of roads costs one test as before (O(road
-triangles in the cell's bounds)). Authored parcels and explicit sites keep the uncut interior (a
+triangles in the cell's bounds)). In generation and lot planning both tests are convex against a
+road triangle, so the overlay's verdict comes from the exact geometry, with margins its snapping
+cannot cross, and the overlay itself runs only at a true near-contact
+(`convex_overlap_certified`, round Z16P below). Authored parcels and explicit sites keep the uncut interior (a
 4 m parcel would lose most of itself). A corner lot's paving, lawn and tint lie under the raised
 sidewalk in the cut, as a driveway apron's does. A generated cell's frontage comes from the
 current roads: a retained frame's link (continuity pinning) adds only to a boundary a current road
@@ -1071,8 +1074,37 @@ generation +3 to +5 %; `benchmark_cell_load_reservations` level (-18 to +5 % acr
 `benchmark_populated_cell_preparation` 2.47 to 3.32 ms median (+34 %), its 512 m neighbourhood now
 holding the corner cells and lots of the branch's city, each corner footprint scanning every road
 triangle in its bounds where the old rule stopped at its first hit; the first session's +19 %
-before testing the cut per triangle did not improve with it, so the difference is in the city's
-work, not measured further.
+before testing the cut per triangle did not improve with it (attributed in round Z16P).
+
+Round Z16P record (2026-11-27, branch `zone-16-perf`). The +34 % attributed with temporary
+counters per benchmark run and instruction-sampled call stacks (300 runs each), control
+`cf861269c` against `zone-16`. The branch's 10k city holds 7004 buildings in 16 building chunks
+(8169 in 24 on the control) and its 512 m neighbourhood makes 1575 footprint tests (1525, +3 %);
+the cost per footprint grew in two places. The road test: a corner cell, refused before at the
+first triangle of the junction's rounding, now scans every triangle in its bounds (3598 visited
+per run against 356), each meeting the square and then the cut through two `i_overlay` overlays
+(2378 overlays against 74), 10.6 G instructions against 0.3 G. Both polygons are convex, so
+`convex_overlap_certified` (`simulation/agriculture/clearance.rs`) decides a triangle from the
+exact geometry: a gap across an edge line of either polygon, or a point inside both, wider than
+16 times the overlay's snapping bound (the joint half-extent times 2^-29) gives the overlay's
+verdict; between the two it falls back to the overlay. Per run all 2342 triangle tests are
+decided without it; the road part costs 1.8 G instructions, O(|a| |b|) per triangle (an octagon
+against a triangle) without allocation. The explicit-site test of each footprint
+(`first_explicit_site_lot`) copied, sorted and deduplicated every building of the chunks it
+reaches: 569 candidates per query (502 on the control, 438 buildings a chunk against 340),
+17.9 G instructions against 13.5 G, 9.3 G of them the sort. It now reads the chunk lists in place
+for the lowest passing index, as `ExplicitSiteSnapshot::first_lot` does: 6.0 G, no allocation,
+O(sites in the chunks reached). The footprint pass costs 12.2 G instructions (17.8 G on the
+control). Products are bitwise those of `zone-16`: the dump's grown save, and the cells, saved
+cells and lots (digests) of the 10k and 30k populated cities and the 800 m zoned city
+regenerated whole. Timing, level R, release test binaries (control `47f6076f`, branch
+`31baf5c8`), P-cores, eight workers, same session, C B B C (`tools/timing_session.py --level R
+--k22` with the three cell benchmarks, `$ARTIFACTS/timing-P2`): cell preparation 2.52 ms median
+(control rounds 2.49 to 2.54) against 2.60 ms (2.58 to 2.62), +3.0 %, left to the city's
+workload: +3 % footprints, +10 % instructions in generation's pass after the road test
+(`visit_other_frame_footprints` +10 %) and the corner cells' 2342 decided triangle tests.
+Generation -2 to +3 %, the brush +0.2 to +0.6 %, the load check of reservations level (validation
+-25 to +4 %), 30k 32x level on every metric (mean +0.5 %, p99 +0.1 %), K22 7.68 to 7.48 ms.
 
 For incompatible frames, apply the stable ownership rule above before emitting cells. Prefer
 nearby frontage rows over distant rear rows and canonical geometry for ties. Painting a different
