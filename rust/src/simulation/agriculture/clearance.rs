@@ -155,6 +155,22 @@ impl<'a> PolygonFootprint<'a> {
             self.overlaps_road_polygon(&triangle)
         })
     }
+
+    /// [`Self::overlaps_exposed_roads`] of `inner`, a polygon inside this one (a cell less its
+    /// corner cuts, `ZONE-16`): each road triangle in these bounds is tested against this
+    /// polygon and only on an overlap against `inner`, so the triangles that merely touch it
+    /// cost one test, as they do in [`Self::overlaps_exposed_roads`]. A triangle overlaps
+    /// `inner` only if it overlaps this polygon, and the union of triangles overlaps it with
+    /// positive area only if one of them does, so the answer is `inner`'s.
+    pub(crate) fn exposed_roads_overlap_within(
+        &self,
+        inner: &PolygonFootprint<'_>,
+        roads: &RoadbedSystem,
+    ) -> bool {
+        roads.any_exposed_top_triangle_points_in_bounds(self.bounds_f64(), |triangle| {
+            self.overlaps_road_polygon(&triangle) && inner.overlaps_road_polygon(&triangle)
+        })
+    }
 }
 
 fn precise_bounds(points: impl Iterator<Item = [f64; 2]>) -> (Vector2, Vector2) {

@@ -519,8 +519,10 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         let cells = land.cells();
         let mut walled = Vec::new();
         for (key, piece) in cut_only {
-            let (Some(lot), Some(frame)) = (cells.lot(key).filter(|&lot| lot != 0), cells.frame(key.grid))
-            else {
+            let (Some(lot), Some(frame)) = (
+                cells.lot(key).filter(|&lot| lot != 0),
+                cells.frame(key.grid),
+            ) else {
                 continue;
             };
             if lots.binary_search_by_key(&lot, |&(id, _)| id).is_ok()

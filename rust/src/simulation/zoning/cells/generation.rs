@@ -229,13 +229,6 @@ impl<M: CellMaps> CellStore<M> {
         let mut priorities =
             CellMap::with_capacity_and_hasher(candidates.len(), Default::default());
         let mut frontages: CellMap<CellKey, Vec<CellRoadFrontage>> = CellMap::default();
-        // The boundaries the current roads front, per cell. A retained frame's link (continuity
-        // pinning) depends on the paint and claims around it at the time, so it may only add to
-        // a boundary a current road fronts (a split road's other half) or front a cell no
-        // current road fronts; on another boundary of a fronted cell, the corner cell of two
-        // lattices out of phase (`ZONE-16`), it would make a cell generated before that paint
-        // differ from one generated after it.
-        let mut current_fronts: CellMap<CellKey, u8> = CellMap::default();
         let mut sources = CellMap::default();
         // Current road candidates establish ownership first. A retained copy of the same
         // square must not promote its whole strip just because a cell was painted. Only
@@ -267,18 +260,25 @@ impl<M: CellMaps> CellStore<M> {
                 y: candidate.y,
             };
             raw.insert_unstamped(key);
+            // Per cell: its priority, its survival, each boundary's rows and the boundaries the
+            // current roads front.
             let entry = priorities
                 .entry(key)
-                .or_insert((candidate.priority(), false, [0_u8; 4]));
+                .or_insert((candidate.priority(), false, [0_u8; 4], 0_u8));
             entry.2[candidate.frontage.boundary as usize] |= 1 << candidate.row;
             if candidate.row == 0 {
-                // Candidates come current roads first (`pinned` sorts false first).
+                // A retained frame's link (continuity pinning) depends on the paint and claims
+                // around it at the time, so it may only add to a boundary a current road fronts
+                // (a split road's other half) or front a cell no current road fronts; on another
+                // boundary of a fronted cell, the corner cell of two lattices out of phase
+                // (`ZONE-16`), it would make a cell generated before that paint differ from one
+                // generated after it. Candidates come current roads first (`pinned` sorts false
+                // first).
                 let boundary = 1 << candidate.frontage.boundary as u8;
-                let fronted = current_fronts.entry(key).or_default();
                 if !candidate.pinned {
-                    *fronted |= boundary;
+                    entry.3 |= boundary;
                 }
-                if !candidate.pinned || *fronted == 0 || *fronted & boundary != 0 {
+                if !candidate.pinned || entry.3 == 0 || entry.3 & boundary != 0 {
                     frontages.entry(key).or_default().push(candidate.frontage);
                 }
             }

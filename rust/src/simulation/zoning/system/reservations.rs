@@ -165,7 +165,8 @@ impl ZoningSystem {
 
     /// Whether a top triangle of the road piece `mesh` overlaps the road-contact interior of a
     /// reserved cell, less its corner cuts ([`RoadContact::Cell`]), with positive area: the load
-    /// check of a saved road (`PERF-26`). Visits the reserved cells in the piece's bounds once through the cell chunk/mask index and each
+    /// check of a saved road (`PERF-26`). Visits the reserved cells in the piece's bounds once
+    /// through the cell chunk/mask index and each
     /// cell's candidate triangles through the piece's own query grid, the `ROAD-66` method,
     /// where the per-triangle form (`cells_overlap_road_points_world`, now test-only) ran one cell
     /// query, with its scan of the touched chunks' blocks, per triangle and grid cell. Each

@@ -357,8 +357,9 @@ impl BuildingAllocator {
     }
 
     /// Whether `test` holds for one of the wall rectangles of `asset_id` standing at `center`
-    /// facing `facing_dir`: the structure footprints ([`crate::assets::asset::structure_footprint`],
-    /// what the yard hedge plan and parking keep off) as world XZ corners, in mesh part order,
+    /// facing `facing_dir`: the structure footprints
+    /// ([`crate::assets::asset::structure_footprint`], what the yard hedge plan and parking keep
+    /// off) as world XZ corners, in mesh part order,
     /// stopping at the first that passes. The rule that walls never stand on a road (`ZONE-16`,
     /// rule 2) tests them against the compiled road. O(mesh parts), allocation-free.
     pub(crate) fn any_wall_world(

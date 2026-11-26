@@ -2277,7 +2277,9 @@ fn explicit_rejection_from_site_rejection(
         DemandSpawnPlacementRejection::SiteSupportTieInInvalid => {
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid
         }
-        DemandSpawnPlacementRejection::WallsOnRoad => ExplicitServicePlacementRejection::RoadOverlap,
+        DemandSpawnPlacementRejection::WallsOnRoad => {
+            ExplicitServicePlacementRejection::RoadOverlap
+        }
         DemandSpawnPlacementRejection::AssetUnavailable
         | DemandSpawnPlacementRejection::ParcelUnavailable
         | DemandSpawnPlacementRejection::SlotUnavailable => {

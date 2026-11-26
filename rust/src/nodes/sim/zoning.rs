@@ -410,8 +410,9 @@ fn cell_site_blocked(
 // D-extraction-blocks: zoned land taken by an area does not grow back in the pit), an explicit
 // cell site or a road on or above the ground. A tunnel's bore lies in the hill: the land over it
 // is used as if no tunnel ran under it (`ROAD-61` round R8h). Roads are tested against the
-// cell's road-contact interior less its corner cuts (`ZONE-16`): the square first, the cut
-// interior only when a road meets the square, so a cell clear of roads costs what it did.
+// cell's road-contact interior less its corner cuts (`ZONE-16`), each road triangle against the
+// square first and the cut interior only when it meets the square, so a cell clear of roads
+// costs what it did and a corner cell only a test per triangle of the rounding more.
 pub(super) fn footprint_blocked(
     fields: &FieldClearanceIndex,
     extraction: &FieldClearanceIndex,
@@ -424,9 +425,9 @@ pub(super) fn footprint_blocked(
         return true;
     }
     let square = road_contact_interior(corners).map(|p| [p.x, p.y]);
-    PolygonFootprint::from_precise_slice(&square).overlaps_exposed_roads(roads)
-        && PolygonFootprint::from_precise_slice(&cell_road_contact_interior(corners))
-            .overlaps_exposed_roads(roads)
+    let cut = cell_road_contact_interior(corners);
+    PolygonFootprint::from_precise_slice(&square)
+        .exposed_roads_overlap_within(&PolygonFootprint::from_precise_slice(&cut), roads)
 }
 
 // The field, extraction-area and explicit-site half of `footprint_blocked`. O(polygons and sites
