@@ -17,6 +17,7 @@ fn benchmark_cell_curve_frontage_locality() {
             profile: 1,
             width: 2,
             depth: 2,
+            corner: None,
         };
         let local_lots = zoning
             .derive_cell_lots(&graph, extent(), &[shape], |_, _| false)

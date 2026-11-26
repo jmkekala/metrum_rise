@@ -15,8 +15,11 @@ use crate::simulation::zoning::cells::{
 };
 use crate::simulation::zoning::parcels::{PlannedParcelChange, PlannedParcels};
 use crate::simulation::zoning::{
-    MAX_PARCEL_FRONTAGE_M, ParcelGeometry, ParcelId, ParcelStore, ZoningProfileRegistry, parcels,
+    CornerRoads, MAX_PARCEL_FRONTAGE_M, ParcelGeometry, ParcelId, ParcelStore, SideRoad,
+    ZoningProfileRegistry, parcels,
 };
+use crate::assets::CornerSide;
+use crate::simulation::zoning::cells::CellFrontage;
 use glam::DVec2;
 use godot::prelude::Vector2;
 use rayon::prelude::*;
@@ -534,8 +537,11 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             .par_iter()
             .flat_map_iter(|&seed| self.cell_lot_proposals(seed, graph, bounds, &sizes, blocked))
             .collect();
+        // Corner sizes claim corner sites first (`ZONE-15`), in the orientation their asset needs;
+        // without corner assets the leading key is constant and the order is as before.
         proposals.sort_unstable_by_key(|p| {
             (
+                p.size.corner.is_none(),
                 p.frame,
                 p.seed.x,
                 p.seed.y,
@@ -563,6 +569,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 proposal.frontage.side,
                 proposal.geometry.frontage_center_t,
                 proposal.size.profile,
+                proposal.geometry.corner_roads,
             ) {
                 report.created.push(id);
             }
@@ -605,10 +612,21 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                     // losing support must not transfer them to a nearby unrelated road.
                     return attachment.map(|(_, geometry)| (id, Some(geometry)));
                 }
-                let supported_asset = sizes.iter().any(|size| {
-                    size.profile == profile
-                        && f32::from(size.width) * cell_m <= parcel.frontage_m()
-                        && f32::from(size.depth) * cell_m <= parcel.depth_m()
+                // A corner size supports only a lot of exactly its size with a road on its hand.
+                let supported_asset = sizes.iter().any(|size| match size.corner {
+                    None => {
+                        size.profile == profile
+                            && f32::from(size.width) * cell_m <= parcel.frontage_m()
+                            && f32::from(size.depth) * cell_m <= parcel.depth_m()
+                    }
+                    Some(hand) => {
+                        size.profile == profile
+                            && size.width == lot.width()
+                            && size.depth == lot.depth()
+                            && attachment
+                                .as_ref()
+                                .is_some_and(|(_, geometry)| geometry.corner_roads.on(hand).is_some())
+                    }
                 });
                 let invalid = !supported_asset
                     || attachment.is_none()
@@ -634,6 +652,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                     parcel.edge_idx() != geometry.edge_idx
                         || parcel.side() != geometry.side
                         || parcel.frontage_center_t() != geometry.frontage_center_t
+                        || parcel.corner_roads() != geometry.corner_roads
                 }) {
                     self.parcels.replace_geometry(id, geometry);
                     reattached.push(id);
@@ -661,6 +680,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         side: i8,
         frontage_center_t: f32,
         profile: u16,
+        corner_roads: CornerRoads,
     ) -> Option<ParcelId> {
         if super::super::validation::validate_profile(self.profiles, profile).is_err()
             || !self.cells.can_claim_lot(lot, profile)
@@ -671,7 +691,8 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             return None;
         }
         let frame = self.cells.frame(lot.origin().grid)?;
-        let geometry = lot.geometry(frame, edge_idx, side, frontage_center_t);
+        let mut geometry = lot.geometry(frame, edge_idx, side, frontage_center_t);
+        geometry.corner_roads = corner_roads;
         if !parcels::geometry_inside_world(&geometry, self.config.width_m, self.config.height_m)
             || self.parcels.overlaps_existing(&geometry)
         {
@@ -733,7 +754,12 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 if !lot_bounds.intersects(bounds) {
                     continue;
                 }
-                if overlaps_road_corridors(graph, &corners) || blocked(&corners, profile) {
+                if size
+                    .corner
+                    .is_some_and(|hand| geometry.corner_roads.on(hand).is_none())
+                    || overlaps_road_corridors(graph, &corners)
+                    || blocked(&corners, profile)
+                {
                     continue;
                 }
                 proposals.push(Proposal {
@@ -749,6 +775,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         proposals
     }
 
+    // The lot's front road and geometry, with the roads along its sides (`ZONE-15` rule C1).
     fn cell_lot_road_geometry(
         &self,
         lot: CellLot,
@@ -756,7 +783,8 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         graph: &RegionGraph,
         occupied: bool,
     ) -> Option<(CellRoadFrontage, ParcelGeometry)> {
-        let frontage = self.cell_lot_frontage(lot, graph, occupied)?;
+        let frontage =
+            self.boundary_road(lot.frontage(), lot.frontage_cells(), graph, occupied)?;
         let mut geometry = lot.geometry(frame, frontage.edge, frontage.side, 0.0);
         let projection =
             parcels::project_point_to_edge(graph, frontage.edge, geometry.front_center)?;
@@ -764,17 +792,35 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             return None;
         }
         geometry.frontage_center_t = projection.s_m / projection.edge_len_m;
+        let side_road = |hand| {
+            let (boundary, cells) = lot.side_cells(hand);
+            self.boundary_road(boundary, cells, graph, occupied)
+                .map(|link| SideRoad {
+                    edge_idx: link.edge,
+                    side: link.side,
+                })
+        };
+        geometry.corner_roads = CornerRoads {
+            right: side_road(CornerSide::Right),
+            left: side_road(CornerSide::Left),
+        };
         Some((frontage, geometry))
     }
 
-    fn cell_lot_frontage(
+    // The road a lot fronts along `boundary`: every cell of the boundary's row or column
+    // (`cells`, in increasing lattice coordinates) holds whole, eligible link coverage on it,
+    // and the centre cell's link names the road. The front row's test, and rule C1's for a
+    // side column (`ZONE-15`): links exist only for roads sharing the lot's frame, so a side
+    // road holds only on one shared cell grid. O(cells × links).
+    fn boundary_road(
         &self,
-        lot: CellLot,
+        boundary: CellFrontage,
+        cells: impl Iterator<Item = CellKey> + Clone,
         graph: &RegionGraph,
         occupied: bool,
     ) -> Option<CellRoadFrontage> {
         let eligible = |link: &&CellRoadFrontage| {
-            link.boundary == lot.frontage()
+            link.boundary == boundary
                 && graph.get_edge(link.edge).is_some_and(|edge| {
                     (occupied || edge.zones_side(link.side))
                         && edge.primary_type == TransitType::Road
@@ -782,7 +828,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 })
         };
         let mut width = 0;
-        for key in lot.frontage_cells() {
+        for key in cells.clone() {
             let mut end = 0;
             // Store order is by boundary then interval start. Removing an ineligible road
             // cannot leave a falsely complete cell at a split, even before cache regeneration.
@@ -797,7 +843,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             }
             width += 1;
         }
-        let centre = lot.frontage_cells().nth(width / 2)?;
+        let centre = cells.clone().nth(width / 2)?;
         let position = if width % 2 == 0 {
             0
         } else {

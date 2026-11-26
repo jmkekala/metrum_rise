@@ -1281,6 +1281,7 @@ impl SimulationNode {
                 corners: parcel.corners(),
                 aabb_min: parcel.aabb_min(),
                 aabb_max: parcel.aabb_max(),
+                corner_roads: Default::default(),
             };
             let dict = zoning_parcel_geometry_dict(
                 &core,
@@ -1344,6 +1345,7 @@ impl SimulationNode {
                 corners: parcel.corners(),
                 aabb_min: parcel.aabb_min(),
                 aabb_max: parcel.aabb_max(),
+                corner_roads: Default::default(),
             };
             let corners = zoning_parcel_surface_corners(&core, &geometry);
             let color = zoning_parcel_color(

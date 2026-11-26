@@ -423,6 +423,7 @@ fn a_zoning_off_widening_captures_no_taken_lot() {
                 corners: [at(-130.0, -10.0), at(-126.0, -10.0), at(-126.0, -14.0), at(-130.0, -14.0)],
                 aabb_min: at(-130.0, -14.0),
                 aabb_max: at(-126.0, -10.0),
+                corner_roads: Default::default(),
             },
             profile,
         )
@@ -488,6 +489,7 @@ fn a_re_laid_junction_takes_none_of_the_land_it_already_covers() {
                 corners: [at(-2.0, -2.0), at(2.0, -2.0), at(2.0, 2.0), at(-2.0, 2.0)],
                 aabb_min: at(-2.0, -2.0),
                 aabb_max: at(2.0, 2.0),
+                corner_roads: Default::default(),
             },
             profile,
         )

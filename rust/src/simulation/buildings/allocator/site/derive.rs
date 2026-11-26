@@ -361,19 +361,30 @@ impl BuildingAllocator {
     /// ([`crate::assets::asset::structure_footprint`], what the yard hedge plan and parking keep
     /// off) as world XZ corners, in mesh part order,
     /// stopping at the first that passes. The rule that walls never stand on a road (`ZONE-16`,
-    /// rule 2) tests them against the compiled road. O(mesh parts), allocation-free.
+    /// rule 2) tests them against the compiled road. A corner asset's walls (`ZONE-15`) are
+    /// tested less the corner cut at its street corner: the triangle whose legs run
+    /// [`SIDEWALK_CORNER_RADIUS_M`] along the front and side lines of its lot, `lot_m` (width
+    /// and depth) centred on `center`, where the junction's sidewalk rounds the corner; such a
+    /// wall is a polygon of up to five corners. O(mesh parts), allocation-free.
     pub(crate) fn any_wall_world(
         &self,
         asset_id: &str,
         center: Vector2,
         facing_dir: Vector2,
-        mut test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+        lot_m: Vector2,
+        mut test: impl FnMut(&[[f64; 2]]) -> bool,
     ) -> bool {
         let Some(entry) = self.registry.get(asset_id) else {
             return false;
         };
         let frontage_forward = entry.manifest.building_frontage_forward();
         let (basis_x, basis_z) = building_local_xz_basis(facing_dir, frontage_forward);
+        let cut = entry
+            .manifest
+            .building
+            .as_ref()
+            .and_then(|building| building.corner_side)
+            .map(|hand| StreetCornerCut::new(center, facing_dir, lot_m, hand));
         entry
             .manifest
             .mesh_parts
@@ -385,7 +396,13 @@ impl BuildingAllocator {
                         let p = center + basis_x * x + basis_z * z;
                         [f64::from(p.x), f64::from(p.y)]
                     });
-                test(&wall)
+                match cut {
+                    None => test(&wall),
+                    Some(cut) => {
+                        let (polygon, len) = cut.clip(&wall);
+                        len >= 3 && test(&polygon[..len])
+                    }
+                }
             })
     }
 
@@ -599,4 +616,73 @@ fn lot_footprint_local(lot_half_width: f32, lot_half_depth: f32) -> Vec<Vector2>
         Vector2::new(lot_half_width, lot_half_depth),
         Vector2::new(lot_half_width, -lot_half_depth),
     ]
+}
+
+// The corner cut of a corner asset's street corner (`ZONE-15`): a wall keeps the points `p` of
+// its lot with `(corner - p) · side + (corner - p) · front >= leg`, the far side of the cut's
+// hypotenuse. The junction's sidewalk rounding (radius `SIDEWALK_CORNER_RADIUS_M`) lies wholly
+// inside the cut, touching its hypotenuse only at its ends.
+#[derive(Clone, Copy)]
+struct StreetCornerCut {
+    corner: [f64; 2],
+    // Unit vectors from the lot toward its side street and its front street.
+    side: [f64; 2],
+    front: [f64; 2],
+    leg: f64,
+}
+
+impl StreetCornerCut {
+    fn new(
+        center: Vector2,
+        facing_dir: Vector2,
+        lot_m: Vector2,
+        hand: crate::assets::CornerSide,
+    ) -> Self {
+        let front = if facing_dir.length_squared() > 1e-12 {
+            facing_dir.normalized()
+        } else {
+            Vector2::new(0.0, 1.0)
+        };
+        // The asset's +X for a +Z frontage, as `building_local_xz_basis` turns it.
+        let right = Vector2::new(front.y, -front.x);
+        let side = match hand {
+            crate::assets::CornerSide::Right => right,
+            crate::assets::CornerSide::Left => -right,
+        };
+        let corner = center + side * (lot_m.x * 0.5) + front * (lot_m.y * 0.5);
+        let f64v = |v: Vector2| [f64::from(v.x), f64::from(v.y)];
+        Self {
+            corner: f64v(corner),
+            side: f64v(side),
+            front: f64v(front),
+            leg: crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M,
+        }
+    }
+
+    // Signed distance beyond the hypotenuse, in units of the legs' sum: >= 0 is kept.
+    fn beyond(self, p: [f64; 2]) -> f64 {
+        let d = [self.corner[0] - p[0], self.corner[1] - p[1]];
+        d[0] * (self.side[0] + self.front[0]) + d[1] * (self.side[1] + self.front[1]) - self.leg
+    }
+
+    // `wall` clipped to the kept half-plane (one Sutherland-Hodgman pass): its corners and
+    // their count, at most five for a convex quadrilateral.
+    fn clip(self, wall: &[[f64; 2]; 4]) -> ([[f64; 2]; 5], usize) {
+        let mut out = [[0.0; 2]; 5];
+        let mut len = 0;
+        for i in 0..4 {
+            let (a, b) = (wall[i], wall[(i + 1) % 4]);
+            let (da, db) = (self.beyond(a), self.beyond(b));
+            if da >= 0.0 {
+                out[len] = a;
+                len += 1;
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let t = da / (da - db);
+                out[len] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                len += 1;
+            }
+        }
+        (out, len)
+    }
 }

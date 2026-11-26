@@ -3764,6 +3764,7 @@ mod tests {
                     profile: 1,
                     width: 2,
                     depth: 2,
+                    corner: None,
                 }],
                 |_, _| false,
             );

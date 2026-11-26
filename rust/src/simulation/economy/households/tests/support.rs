@@ -55,6 +55,7 @@ pub(super) fn make_building(
         front_gap_m: [0.0; 3],
         is_deserted: false,
         budget_distress: false,
+        side_road: None,
         edge_idx: 0,
         side: 1,
         cell_x: 0,
@@ -216,6 +217,7 @@ fn test_building_data(zone: Option<ZoneClass>) -> BuildingData {
         yard_hedge: None,
         yard_planting: Vec::new(),
         car_routes: None,
+        corner_side: None,
     }
 }
 

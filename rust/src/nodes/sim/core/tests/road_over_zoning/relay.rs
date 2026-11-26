@@ -669,6 +669,7 @@ fn a_taken_authored_parcels_halo_is_released() {
                 corners: [at(200.0, 0.0), at(210.0, 0.0), at(210.0, 10.0), at(200.0, 10.0)],
                 aabb_min: at(200.0, 0.0),
                 aabb_max: at(210.0, 10.0),
+                corner_roads: Default::default(),
             },
             profile,
         )

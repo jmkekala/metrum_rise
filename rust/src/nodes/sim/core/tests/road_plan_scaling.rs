@@ -1459,6 +1459,7 @@ fn insert_populated_site(core: &mut SimCore, mut building: Building) {
                 ],
                 aabb_min: p - Vector2::new(half, half),
                 aabb_max: p + Vector2::new(half, half),
+                corner_roads: Default::default(),
             },
             building.zone_profile_runtime_id,
         )

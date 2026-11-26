@@ -6,7 +6,12 @@ use super::SaveLoadError;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, VehicleFrontageAccess};
 
 /// Current save format version (`SIM-02` broke older saves).
-pub const SAVE_VERSION: i64 = 131;
+pub const SAVE_VERSION: i64 = 132;
+
+/// Format 131, saved before corner lots recorded their side streets (`ZONE-15`): it has no
+/// `cell_lot_side_roads` or `building_side_roads` table. It loads as format 132 does with no side
+/// street on any lot or building; a corner lot records its side streets at its next lot refresh.
+pub const PRE_CORNER_SAVE_VERSION: i64 = 131;
 
 /// Format 130, saved before terrain heights were metres: its terrain heights and base elevation
 /// are in units of 20 m (`LEGACY_HEIGHT_UNIT_M`), as are those of every older format below. It
@@ -89,6 +94,8 @@ pub const NONE_REF: i64 = -1;
 pub const SCHEMA: &str = r#"
 CREATE TABLE building_detached_poses(building_id INTEGER PRIMARY KEY, center_x REAL NOT NULL, center_z REAL NOT NULL, facing_x REAL NOT NULL, facing_z REAL NOT NULL, side_offset REAL NOT NULL, gap_left REAL NOT NULL, gap_center REAL NOT NULL, gap_right REAL NOT NULL);
 CREATE TABLE parking_state(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), data TEXT NOT NULL);
+CREATE TABLE cell_lot_side_roads(parcel_id INTEGER NOT NULL, hand INTEGER NOT NULL, edge_id INTEGER NOT NULL, side INTEGER NOT NULL, PRIMARY KEY(parcel_id, hand));
+CREATE TABLE building_side_roads(building_id INTEGER PRIMARY KEY, edge_id INTEGER NOT NULL, side INTEGER NOT NULL);
 CREATE TABLE save_meta(
     version INTEGER NOT NULL,
     saved_at_unix INTEGER NOT NULL,

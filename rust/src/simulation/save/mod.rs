@@ -582,6 +582,7 @@ pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
         row.get(0)
     })?;
     let retired_holes = version == SAVE_VERSION
+        || version == PRE_CORNER_SAVE_VERSION
         || version == PRE_METRES_SAVE_VERSION
         || version == PRE_CROSSING_SAVE_VERSION
         || version == PRE_KERB_FREIGHT_SAVE_VERSION
@@ -608,6 +609,7 @@ struct SaveHeader {
 fn loads_format(version: i64) -> bool {
     [
         SAVE_VERSION,
+        PRE_CORNER_SAVE_VERSION,
         PRE_METRES_SAVE_VERSION,
         PRE_CROSSING_SAVE_VERSION,
         PRE_KERB_FREIGHT_SAVE_VERSION,
@@ -661,7 +663,7 @@ fn read_save_header(conn: &Connection) -> Result<SaveHeader, Refused> {
         },
     )?;
     // Formats before 131 hold heights in units of 20 m.
-    if version != SAVE_VERSION {
+    if version != SAVE_VERSION && version != PRE_CORNER_SAVE_VERSION {
         config.terrain_base_elevation_m *= LEGACY_HEIGHT_UNIT_M;
     }
     config
@@ -698,8 +700,10 @@ pub(crate) fn load_from_sqlite(
     // stands (`PARK-23`), format 126 car places' long ways (`PARK-25`), format 127 the
     // fixed-look flag in an authored plant's variant byte (`VEG-29`), format 128 drop-offs
     // (`PARK-34`), format 130 vehicles crossing their road (`PARK-32`), format 131 terrain
-    // heights in metres (older formats hold units of 20 m, converted once below).
-    let heights_in_metres = version == SAVE_VERSION;
+    // heights in metres (older formats hold units of 20 m, converted once below), format 132
+    // corner lots' and buildings' side streets (`ZONE-15`).
+    let corner_roads_saved = version == SAVE_VERSION;
+    let heights_in_metres = corner_roads_saved || version == PRE_CORNER_SAVE_VERSION;
     let crossings_saved = heights_in_metres || version == PRE_METRES_SAVE_VERSION;
     let docks_saved = crossings_saved
         || version == PRE_CROSSING_SAVE_VERSION
@@ -793,9 +797,15 @@ pub(crate) fn load_from_sqlite(
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
     let mut graph = network::load_graph(&conn, ids_saved, retired_holes)?;
-    let (mut zoning, quarantined_parcels) = world::load_zoning(&conn, &config, &graph, ids_saved)?;
-    let mut allocator =
-        world::load_buildings(&conn, registry, &zoning.profiles, continuation_saved)?;
+    let (mut zoning, quarantined_parcels) =
+        world::load_zoning(&conn, &config, &graph, ids_saved, corner_roads_saved)?;
+    let mut allocator = world::load_buildings(
+        &conn,
+        registry,
+        &zoning.profiles,
+        continuation_saved,
+        corner_roads_saved,
+    )?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     let mut logistics = world::load_shipments(&conn)?;

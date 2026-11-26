@@ -30,7 +30,7 @@ pub(crate) use entrance::{
 pub(crate) use index::SavedVacancyOrder;
 #[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
-pub(crate) use lifecycle::{BuildingRemovalKind, BuildingRemovalRequest};
+pub(crate) use lifecycle::{BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow};
 pub(crate) use placement::BuildingSiteEnvironment;
 pub(crate) use placement::{ExplicitPlacementKind, ExplicitServicePlacementPreview};
 pub(crate) use placement::ExplicitSiteSnapshot;
@@ -215,6 +215,10 @@ pub struct Building {
     pub edge_idx: usize,
     /// Road side: `1` = left, `-1` = right.
     pub side: i8,
+    /// A corner asset's side street (`ZONE-15`): the road its lot records on the asset's
+    /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
+    /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
+    pub side_road: Option<crate::simulation::zoning::SideRoad>,
     /// Column index (along the road) of the building's leading cell.
     pub cell_x: usize,
     /// Depth offset of the building's leading cell (0 = frontage row).
@@ -717,6 +721,15 @@ impl LevelChangeLog {
 }
 
 impl Building {
+    /// Whether this building fronts one of `edges`, by its front road or, for a corner
+    /// building, its side street (`ZONE-15`). O(1).
+    pub(crate) fn fronts_any(&self, edges: &std::collections::HashSet<usize>) -> bool {
+        edges.contains(&self.edge_idx)
+            || self
+                .side_road
+                .is_some_and(|road| edges.contains(&road.edge_idx))
+    }
+
     /// Stable key selecting this instance's authored colour scheme.
     ///
     /// Keyed on the claimed parcel and its redevelopment generation, never on the allocator

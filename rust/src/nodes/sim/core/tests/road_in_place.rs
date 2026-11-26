@@ -1081,6 +1081,7 @@ fn sidewalks_added_next_to_a_parcel_take_it() {
             corners: [at(0.0, 0.0), at(0.0, size), at(size, size), at(size, 0.0)],
             aabb_min: at(0.0, 0.0),
             aabb_max: at(size, size),
+            corner_roads: Default::default(),
         },
         profile,
     );
@@ -1140,6 +1141,7 @@ fn a_sidewalk_added_on_the_shoulder_side_takes_the_parcels_beside_it() {
                 corners,
                 aabb_min: godot::prelude::Vector2::new(min_x, z0),
                 aabb_max: godot::prelude::Vector2::new(max_x, z0 + size),
+                corner_roads: Default::default(),
             },
             profile,
         )

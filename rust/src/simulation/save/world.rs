@@ -293,6 +293,32 @@ pub(super) fn save_world(
         }
     }
 
+    // A cell lot's side streets (`ZONE-15`): hand 0 is its right side, 1 its left. They are
+    // derived from the cells' frontage links, which a lot refresh re-reads: a record naming a
+    // road an edit removed before the refresh is dropped, as the refresh would drop it.
+    {
+        let mut side_stmt = tx.prepare(
+            "INSERT INTO cell_lot_side_roads(parcel_id, hand, edge_id, side) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for parcel in zoning.parcels() {
+            let roads = parcel.corner_roads();
+            for (hand, road) in [(0_i64, roads.right), (1, roads.left)] {
+                let Some((road, saved_eid)) =
+                    road.and_then(|road| Some((road, maps.edge(road.edge_idx)?)))
+                else {
+                    continue;
+                };
+                side_stmt.execute(params![
+                    i64::try_from(parcel.id().raw())
+                        .map_err(|_| SaveLoadError::custom("parcel id overflow"))?,
+                    hand,
+                    usize_to_i64(saved_eid)?,
+                    i64::from(road.side),
+                ])?;
+            }
+        }
+    }
+
     super::cell_zoning::save(tx, zoning, maps)?;
 
     // Buildings
@@ -302,6 +328,7 @@ pub(super) fn save_world(
     )?;
     let mut detached_stmt =
         tx.prepare("INSERT INTO building_detached_poses VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")?;
+    let mut side_road_stmt = tx.prepare("INSERT INTO building_side_roads VALUES (?1,?2,?3)")?;
     for (saved_bid, b) in buildings.buildings.iter().enumerate() {
         if !b.daily_city_funded_input_cost.is_finite() {
             return Err(SaveLoadError::custom("invalid city input cost"));
@@ -315,6 +342,16 @@ pub(super) fn save_world(
             validate_electricity_usage(usage)?;
         }
         let saved_bid_db = usize_to_i64(saved_bid)?;
+        if let Some(road) = b.side_road {
+            let saved_eid = maps
+                .edge(road.edge_idx)
+                .ok_or_else(|| SaveLoadError::custom("missing building side road edge mapping"))?;
+            side_road_stmt.execute(params![
+                saved_bid_db,
+                usize_to_i64(saved_eid)?,
+                i64::from(road.side)
+            ])?;
+        }
         let saved_eid = maps
             .edge(b.edge_idx)
             .map(usize_to_i64)
@@ -1460,6 +1497,7 @@ pub(super) fn load_zoning(
     config: &WorldConfig,
     graph: &RegionGraph,
     storage_order: bool,
+    corner_roads_saved: bool,
 ) -> SaveLoadResult<(ZoningSystem, Vec<u64>)> {
     let mut zoning = ZoningSystem::new(config);
     let mut cell_lots = super::cell_zoning::load(conn, &mut zoning, graph)?;
@@ -1536,6 +1574,9 @@ pub(super) fn load_zoning(
     if !cell_lots.is_empty() {
         return Err(SaveLoadError::custom("cell lot references missing parcel"));
     }
+    if corner_roads_saved {
+        load_cell_lot_side_roads(conn, &mut zoning, graph)?;
+    }
     super::cell_zoning::load_lot_queue(conn, &mut zoning)?;
     if !quarantined_parcels.is_empty() {
         crate::debug_log!(
@@ -1549,13 +1590,58 @@ pub(super) fn load_zoning(
     Ok((zoning, quarantined_parcels))
 }
 
+// Restores the cell lots' side streets (`ZONE-15`, format 132): each row names a cell lot and a
+// live road side. O(rows).
+fn load_cell_lot_side_roads(
+    conn: &Connection,
+    zoning: &mut ZoningSystem,
+    graph: &RegionGraph,
+) -> SaveLoadResult<()> {
+    let mut stmt = conn.prepare(
+        "SELECT parcel_id, hand, edge_id, side FROM cell_lot_side_roads ORDER BY parcel_id, hand",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id = crate::simulation::zoning::ParcelId::from_raw(i64_to_usize(row.get(0)?)? as u64);
+        let hand: i64 = row.get(1)?;
+        let road = saved_side_road(graph, i64_to_usize(row.get(2)?)?, i64_to_i8(row.get(3)?)?)?;
+        let parcel = zoning
+            .parcels
+            .get_mut(id)
+            .filter(|parcel| parcel.cell_lot().is_some())
+            .ok_or_else(|| SaveLoadError::custom("side road of a missing cell lot"))?;
+        let mut roads = parcel.corner_roads();
+        match hand {
+            0 => roads.right = Some(road),
+            1 => roads.left = Some(road),
+            _ => return Err(SaveLoadError::custom("invalid cell lot side road hand")),
+        }
+        parcel.set_corner_roads(roads);
+    }
+    Ok(())
+}
+
+// A saved side street: a live edge and a road side.
+fn saved_side_road(
+    graph: &RegionGraph,
+    edge_idx: usize,
+    side: i8,
+) -> SaveLoadResult<crate::simulation::zoning::SideRoad> {
+    if graph.get_edge(edge_idx).is_none_or(|edge| edge.deleted) || !matches!(side, -1 | 1) {
+        return Err(SaveLoadError::custom("invalid saved side road"));
+    }
+    Ok(crate::simulation::zoning::SideRoad { edge_idx, side })
+}
+
 /// Loads the buildings; `input_telemetry` is false for a save before format 120, which has no
-/// daily input values (they start at zero, as before `SAVE-09`).
+/// daily input values (they start at zero, as before `SAVE-09`), and `side_roads` false for one
+/// before format 132, whose buildings have no side street (`ZONE-15`).
 pub(super) fn load_buildings(
     conn: &Connection,
     registry: &crate::assets::AssetRegistry,
     profiles: &crate::simulation::zoning::profiles::ZoningProfileRegistry,
     input_telemetry: bool,
+    side_roads: bool,
 ) -> SaveLoadResult<BuildingAllocator> {
     let mut allocator = BuildingAllocator::new();
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
@@ -1643,6 +1729,7 @@ pub(super) fn load_buildings(
             front_gap_m: [0.0; 3],
             is_deserted: row.get::<_, i64>(25)? != 0,
             budget_distress: row.get::<_, i64>(26)? != 0,
+            side_road: None,
             edge_idx: db_to_optional_usize(row.get(2)?)?,
             side: i64_to_i8(row.get(4)?)?,
             cell_x: i64_to_usize(row.get(5)?)?,
@@ -1734,6 +1821,26 @@ pub(super) fn load_buildings(
             .any(|b| b.edge_idx == usize::MAX && b.facing_dir.length_squared() < 0.99)
         {
             return Err(SaveLoadError::custom("detached building has no saved pose"));
+        }
+    }
+    if side_roads {
+        let mut stmt = conn
+            .prepare("SELECT building_id, edge_id, side FROM building_side_roads ORDER BY building_id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let b = allocator
+                .buildings
+                .get_mut(i64_to_usize(row.get(0)?)?)
+                .filter(|b| b.parcel_id != 0)
+                .ok_or_else(|| SaveLoadError::custom("orphan building side road"))?;
+            let side = i64_to_i8(row.get(2)?)?;
+            if !matches!(side, -1 | 1) {
+                return Err(SaveLoadError::custom("invalid building side road"));
+            }
+            b.side_road = Some(crate::simulation::zoning::SideRoad {
+                edge_idx: i64_to_usize(row.get(1)?)?,
+                side,
+            });
         }
     }
     let mut stmt = conn.prepare(

@@ -36,7 +36,7 @@ fn products(core: &mut SimCore) -> [u64; 6] {
         .allocator
         .buildings
         .iter()
-        .map(|b| (b.parcel_id, b.edge_idx, b.frontage_t.to_bits()))
+        .map(|b| (b.parcel_id, b.edge_idx, b.frontage_t.to_bits(), b.side_road))
         .collect();
     [
         claims,

@@ -44,6 +44,7 @@ pub(crate) fn geometry_from_attachment(
         corners,
         aabb_min,
         aabb_max,
+        corner_roads: Default::default(),
     }
 }
 
@@ -73,6 +74,7 @@ pub(crate) fn geometry_for_parcel(parcel: &ZoningParcel) -> ParcelGeometry {
         corners: parcel.corners(),
         aabb_min: parcel.aabb_min(),
         aabb_max: parcel.aabb_max(),
+        corner_roads: parcel.corner_roads(),
     }
 }
 

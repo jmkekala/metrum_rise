@@ -80,6 +80,7 @@ fn curved_fixture() -> (RegionGraph, ZoningSystem, CellBounds) {
         profile: 1,
         width: 2,
         depth: 2,
+        corner: None,
     };
     assert!(
         !zoning
@@ -114,6 +115,7 @@ fn split_curved_grid_and_lots_survive_sqlite_round_trip() {
         profile: 1,
         width: 2,
         depth: 2,
+        corner: None,
     };
     let report = loaded
         .zoning

@@ -27,10 +27,18 @@ use crate::simulation::pathing::cch::CchCostsFrom;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoneType;
 use crate::simulation::zoning::ZoningSystem;
+use crate::simulation::zoning::{SideRoad, parcels::project_point_to_edge};
 use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
 use super::geometry::frontage_side_offset_m;
+
+/// One building's attachment before a road edit moved it, for the edit's undo: index, edge,
+/// leading cell, frontage parameter and side street (`ZONE-15`).
+pub(crate) type FrontageRow = (usize, usize, usize, f32, Option<SideRoad>);
+
+/// [`FrontageRow`] with the building's road side, for a dissolve that may turn it.
+pub(crate) type DissolveRow = (usize, usize, usize, f32, i8, Option<SideRoad>);
 
 const REZONE_GRACE_DAYS: u8 = 3;
 const FRONTAGE_ATTACHMENT_REPAIR_MIN_SEARCH_M: f32 = 50.0;
@@ -301,7 +309,7 @@ impl BuildingAllocator {
     }
 
     /// The buildings among `candidates` (the whole city with `None`) whose road is gone: their
-    /// edge is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
+    /// edge, or a corner building's side street (`ZONE-15`), is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
     /// a building for with no grace (`SAVE-07`). Ascending when `candidates` is.
     /// `O(candidates / P)`, `O(B / P)` for the whole city.
     pub(crate) fn buildings_on_removed_roads(
@@ -309,11 +317,12 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         candidates: Option<&[usize]>,
     ) -> Vec<usize> {
+        // A corner building's side street counts as its front road does (`ZONE-15`).
+        let removed = |edge_idx: usize| graph.get_edge(edge_idx).is_none_or(|edge| edge.deleted);
         let gone = |&index: &usize| {
             self.buildings.get(index).is_some_and(|building| {
-                graph
-                    .get_edge(building.edge_idx)
-                    .is_none_or(|edge| edge.deleted)
+                removed(building.edge_idx)
+                    || building.side_road.is_some_and(|road| removed(road.edge_idx))
             })
         };
         crate::thread_pools::install(|| match candidates {
@@ -370,7 +379,12 @@ impl BuildingAllocator {
     ) -> bool {
         let compatibility = {
             let b = &self.buildings[i];
-            let edge_ok = b.edge_idx < graph.edge_count() && !graph.edge(b.edge_idx).deleted;
+            let live = |edge_idx: usize| {
+                edge_idx < graph.edge_count() && !graph.edge(edge_idx).deleted
+            };
+            // A corner building's side street counts as its front road does (`ZONE-15`).
+            let edge_ok =
+                live(b.edge_idx) && b.side_road.is_none_or(|road| live(road.edge_idx));
             if !edge_ok || !graph.takes_buildings(b.edge_idx, b.side) {
                 None
             } else {
@@ -1079,35 +1093,24 @@ impl BuildingAllocator {
         split_x: usize,
         lengths_m: [f32; 2],
         cell_m: f32,
-        mut undo: Option<&mut Vec<(usize, usize, usize, f32)>>,
+        mut undo: Option<&mut Vec<FrontageRow>>,
     ) -> [usize; 2] {
         let traffic_debug = crate::debug::Channel::Traffic.enabled();
         let halves_edges = std::collections::HashSet::from([edge_id, new_edge_id]);
-        let fronting: Vec<usize> =
-            match self.attachment_repair_candidates(graph, &halves_edges, [], cell_m) {
-                Some(candidates) => candidates
-                    .into_iter()
-                    .filter(|&idx| self.buildings[idx].edge_idx == edge_id)
-                    .collect(),
-                None => (0..self.buildings.len())
-                    .filter(|&idx| self.buildings[idx].edge_idx == edge_id)
-                    .collect(),
-            };
-        debug_assert!(
-            self.buildings
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| b.edge_idx == edge_id)
-                .map(|(idx, _)| idx)
-                .eq(fronting.iter().copied()),
-            "the split's chunk candidates hold every building fronting edge {edge_id}"
-        );
+        let split_edge = std::collections::HashSet::from([edge_id]);
+        let fronting = self.buildings_fronting("split", graph, &split_edge, &halves_edges, cell_m);
         let mut moved = Vec::with_capacity(fronting.len());
         let mut halves = [0; 2];
         for building_idx in fronting {
-            let b = &mut self.buildings[building_idx];
+            let b = &self.buildings[building_idx];
             if let Some(undo) = undo.as_deref_mut() {
-                undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+                undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
+            }
+            self.remap_side_road(building_idx, graph, &split_edge, &[edge_id, new_edge_id]);
+            let b = &mut self.buildings[building_idx];
+            if b.edge_idx != edge_id {
+                moved.push(building_idx);
+                continue;
             }
             let (old_cell_x, old_frontage_t) = (b.cell_x, b.frontage_t);
             let half = if b.parcel_id != 0 {
@@ -1178,31 +1181,18 @@ impl BuildingAllocator {
         offset_cells: usize,
         length_m: f32,
         cell_m: f32,
-        undo: &mut Vec<(usize, usize, usize, f32)>,
+        undo: &mut Vec<FrontageRow>,
     ) -> usize {
         let edges = std::collections::HashSet::from([first, second]);
-        let fronting: Vec<usize> =
-            match self.attachment_repair_candidates(graph, &edges, [], cell_m) {
-                Some(candidates) => candidates
-                    .into_iter()
-                    .filter(|&idx| edges.contains(&self.buildings[idx].edge_idx))
-                    .collect(),
-                None => (0..self.buildings.len())
-                    .filter(|&idx| edges.contains(&self.buildings[idx].edge_idx))
-                    .collect(),
-            };
-        debug_assert!(
-            self.buildings
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| edges.contains(&b.edge_idx))
-                .map(|(idx, _)| idx)
-                .eq(fronting.iter().copied()),
-            "the join's chunk candidates hold every building fronting edges {first} and {second}"
-        );
+        let fronting = self.buildings_fronting("join", graph, &edges, &edges, cell_m);
         for &building_idx in &fronting {
+            let b = &self.buildings[building_idx];
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
+            self.remap_side_road(building_idx, graph, &edges, &[first]);
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+            if !edges.contains(&b.edge_idx) {
+                continue;
+            }
             if b.edge_idx == second {
                 b.edge_idx = first;
                 b.cell_x += offset_cells;
@@ -1232,36 +1222,30 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         dissolve: &crate::simulation::network::topology::JointDissolve,
         cell_m: f32,
-        undo: &mut Vec<(usize, usize, usize, f32, i8)>,
+        undo: &mut Vec<DissolveRow>,
     ) {
         let (from, into) = (dissolve.from, dissolve.into);
         let edges = std::collections::HashSet::from([from, into]);
-        let fronting: Vec<usize> =
-            match self.attachment_repair_candidates(graph, &edges, [], cell_m) {
-                Some(candidates) => candidates
-                    .into_iter()
-                    .filter(|&idx| edges.contains(&self.buildings[idx].edge_idx))
-                    .collect(),
-                None => (0..self.buildings.len())
-                    .filter(|&idx| edges.contains(&self.buildings[idx].edge_idx))
-                    .collect(),
-            };
-        debug_assert!(
-            self.buildings
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| edges.contains(&b.edge_idx))
-                .map(|(idx, _)| idx)
-                .eq(fronting.iter().copied()),
-            "the dissolve's chunk candidates hold every building fronting edges {from} and {into}"
-        );
+        let fronting = self.buildings_fronting("dissolve", graph, &edges, &edges, cell_m);
+        // A side street on the piece goes to the edge that took it; one beyond a trimmed piece
+        // may stay on the rest of its road.
+        let side_targets: &[usize] = if dissolve.trim {
+            &[into, from]
+        } else {
+            &[into]
+        };
         let cells = |metres: f32| (metres / cell_m).floor() as usize;
         let piece_cells = cells(dissolve.piece_m);
         let joined_m = dissolve.into_length_m + dissolve.piece_m;
         let rest_m = dissolve.from_length_m - dissolve.piece_m;
         for &building_idx in &fronting {
+            let b = &self.buildings[building_idx];
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side, b.side_road));
+            self.remap_side_road(building_idx, graph, &edges, side_targets);
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side));
+            if !edges.contains(&b.edge_idx) {
+                continue;
+            }
             let width_cells = usize::from(b.width_cells);
             if b.edge_idx == into {
                 let station_m = b.frontage_t * dissolve.into_length_m;
@@ -1320,7 +1304,7 @@ impl BuildingAllocator {
         stub_m: f32,
         from_length_m: f32,
         cell_m: f32,
-        undo: &mut Vec<(usize, usize, usize, f32)>,
+        undo: &mut Vec<FrontageRow>,
     ) {
         let edges = std::collections::HashSet::from([edge]);
         let fronting: Vec<usize> =
@@ -1337,7 +1321,7 @@ impl BuildingAllocator {
         let rest_m = from_length_m - stub_m;
         for &building_idx in &fronting {
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
             let station_m = b.frontage_t * from_length_m;
             b.cell_x = b.cell_x.saturating_sub(stub_cells);
             b.frontage_t = ((station_m - stub_m) / rest_m.max(0.001)).max(0.0);
@@ -1347,15 +1331,83 @@ impl BuildingAllocator {
         }
     }
 
+    // The buildings fronting one of `edges` by their front road or side street (`ZONE-15`) for
+    // the `edit` that renumbers them, in
+    // building order, among the 512 m chunk candidates of `reach`'s geometry: the attachment
+    // repair's candidates, which hold every building fronting them (test builds check it
+    // against the whole city). `O(candidates log candidates)`, `O(B)` while the index is stale.
+    fn buildings_fronting(
+        &self,
+        edit: &str,
+        graph: &RegionGraph,
+        edges: &std::collections::HashSet<usize>,
+        reach: &std::collections::HashSet<usize>,
+        cell_m: f32,
+    ) -> Vec<usize> {
+        let fronting: Vec<usize> = match self.attachment_repair_candidates(graph, reach, [], cell_m)
+        {
+            Some(candidates) => candidates
+                .into_iter()
+                .filter(|&idx| self.buildings[idx].fronts_any(edges))
+                .collect(),
+            None => (0..self.buildings.len())
+                .filter(|&idx| self.buildings[idx].fronts_any(edges))
+                .collect(),
+        };
+        debug_assert!(
+            self.buildings
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.fronts_any(edges))
+                .map(|(idx, _)| idx)
+                .eq(fronting.iter().copied()),
+            "the {edit}'s chunk candidates hold every building fronting edges {edges:?}"
+        );
+        fronting
+    }
+
+    // Moves a corner building's side street off an edit's `from` edges (`ZONE-15`), the one
+    // shared remap of every edit that renumbers a building's road: it takes the edge of `to`
+    // nearest the building's centre (ties to the first), on the side the centre stands. A
+    // building whose side street is elsewhere keeps it. O(|to| × edge vertices).
+    fn remap_side_road(
+        &mut self,
+        building_idx: usize,
+        graph: &RegionGraph,
+        from: &std::collections::HashSet<usize>,
+        to: &[usize],
+    ) {
+        let building = &self.buildings[building_idx];
+        let Some(road) = building.side_road.filter(|road| from.contains(&road.edge_idx)) else {
+            return;
+        };
+        let centre = Vector2::new(building.center_x, building.center_y);
+        let mut nearest: Option<(f32, SideRoad)> = None;
+        for &edge in to {
+            let Some(point) = project_point_to_edge(graph, edge, centre) else {
+                continue;
+            };
+            if nearest.is_none_or(|(dist_m, _)| point.dist_m < dist_m) {
+                let road = SideRoad {
+                    edge_idx: point.edge_idx,
+                    side: point.side,
+                };
+                nearest = Some((point.dist_m, road));
+            }
+        }
+        self.buildings[building_idx].side_road = Some(nearest.map_or(road, |(_, road)| road));
+    }
+
     /// Puts back the rows [`Self::migrate_dissolve_frontages`] moved, from its `undo` entries,
     /// and records them. O(rows).
-    pub(crate) fn restore_dissolve_frontages(&mut self, rows: &[(usize, usize, usize, f32, i8)]) {
-        for &(index, edge_idx, cell_x, frontage_t, side) in rows {
+    pub(crate) fn restore_dissolve_frontages(&mut self, rows: &[DissolveRow]) {
+        for &(index, edge_idx, cell_x, frontage_t, side, side_road) in rows {
             let building = &mut self.buildings[index];
             building.edge_idx = edge_idx;
             building.cell_x = cell_x;
             building.frontage_t = frontage_t;
             building.side = side;
+            building.side_road = side_road;
         }
         if !rows.is_empty() {
             self.record_building_changes(rows.iter().map(|row| row.0));
@@ -1374,7 +1426,7 @@ impl BuildingAllocator {
         dropped_cells: usize,
         length_m: f32,
         cell_m: f32,
-        undo: &mut Vec<(usize, usize, usize, f32)>,
+        undo: &mut Vec<FrontageRow>,
     ) {
         let edges = std::collections::HashSet::from([edge]);
         let fronting: Vec<usize> =
@@ -1389,7 +1441,7 @@ impl BuildingAllocator {
             };
         for &building_idx in &fronting {
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
             b.cell_x = b.cell_x.saturating_sub(dropped_cells);
             let half_cells = b.width_cells as f32 * 0.5;
             b.frontage_t = (b.cell_x as f32 + half_cells) * cell_m / length_m.max(0.001);
@@ -1401,12 +1453,13 @@ impl BuildingAllocator {
 
     /// Puts back the rows [`Self::migrate_split_frontages`] moved, from its `undo` entries,
     /// and records them. O(rows).
-    pub(crate) fn restore_split_frontages(&mut self, rows: &[(usize, usize, usize, f32)]) {
-        for &(index, edge_idx, cell_x, frontage_t) in rows {
+    pub(crate) fn restore_split_frontages(&mut self, rows: &[FrontageRow]) {
+        for &(index, edge_idx, cell_x, frontage_t, side_road) in rows {
             let building = &mut self.buildings[index];
             building.edge_idx = edge_idx;
             building.cell_x = cell_x;
             building.frontage_t = frontage_t;
+            building.side_road = side_road;
         }
         if !rows.is_empty() {
             self.record_building_changes(rows.iter().map(|row| row.0));
@@ -1640,6 +1693,14 @@ impl BuildingAllocator {
         let Some(parcel) = zoning.parcel_by_raw_id(building.parcel_id) else {
             return false;
         };
+        // A corner building whose side street an edit took away (an undo of its split, say)
+        // takes its lot's road on that side again, or goes with the street (`ZONE-15`).
+        if building
+            .side_road
+            .is_some_and(|road| graph.get_edge(road.edge_idx).is_none_or(|edge| edge.deleted))
+        {
+            return true;
+        }
         let cell_lot = parcel.cell_lot().is_some();
         if !cell_lot
             && !self.parcel_attachment_is_plausible(
@@ -1729,6 +1790,7 @@ impl BuildingAllocator {
         let parcel_frontage_m = parcel.frontage_m();
         let parcel_depth_m = parcel.depth_m();
         let cell_lot = parcel.cell_lot().is_some();
+        let corner_roads = parcel.corner_roads();
         let frontage_center =
             building_frontage_center(&self.buildings[building_idx], zoning.config.zone_cell_m);
 
@@ -1779,6 +1841,7 @@ impl BuildingAllocator {
             return false;
         };
 
+        let side_road_changed = self.align_side_road(building_idx, corner_roads);
         if !parcel_attachment_differs(
             &self.buildings[building_idx],
             target_edge_idx,
@@ -1787,7 +1850,7 @@ impl BuildingAllocator {
             cell_lot,
             edge,
         ) {
-            return repaired_parcel;
+            return repaired_parcel || side_road_changed;
         }
         let building = &mut self.buildings[building_idx];
         building.edge_idx = target_edge_idx;
@@ -1811,6 +1874,31 @@ impl BuildingAllocator {
             self.record_building_site_change(building_idx, self.site_change(building_idx));
         }
         true
+    }
+
+    // A corner building takes its lot's road on its asset's hand (`ZONE-15`). A lot that lost
+    // that road leaves the building's record as it is, as a lost front road leaves the front:
+    // a removed side street then removes the building. Returns whether the record changed.
+    // O(1).
+    fn align_side_road(
+        &mut self,
+        building_idx: usize,
+        roads: crate::simulation::zoning::CornerRoads,
+    ) -> bool {
+        let building = &self.buildings[building_idx];
+        let Some(road) = self
+            .registry
+            .get(&building.asset_id)
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .and_then(|asset| asset.corner_side)
+            .and_then(|hand| roads.on(hand))
+        else {
+            return false;
+        };
+        let building = &mut self.buildings[building_idx];
+        let changed = building.side_road != Some(road);
+        building.side_road = Some(road);
+        changed
     }
 
     fn parcel_attachment_is_plausible(

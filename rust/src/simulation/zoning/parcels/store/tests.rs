@@ -24,6 +24,7 @@ fn geometry(edge_idx: usize, origin: Vector2) -> ParcelGeometry {
         ],
         aabb_min: origin,
         aabb_max: origin + Vector2::new(10.0, 10.0),
+        corner_roads: Default::default(),
     }
 }
 

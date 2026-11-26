@@ -123,12 +123,12 @@ pub(super) enum RoadSplitDependentsUndo {
     Split {
         edge_id: usize,
         new_edge_id: usize,
-        buildings: Vec<(usize, usize, usize, f32)>,
+        buildings: Vec<crate::simulation::buildings::allocator::FrontageRow>,
         occupancy: Option<crate::simulation::buildings::allocator::EdgeOccupancy>,
     },
     Dissolve {
         // Each moved building's previous edge, cell, frontage and side.
-        buildings: Vec<(usize, usize, usize, f32, i8)>,
+        buildings: Vec<crate::simulation::buildings::allocator::DissolveRow>,
         // Both edges' occupancy before the transfer.
         occupancy: [(usize, Option<crate::simulation::buildings::allocator::EdgeOccupancy>); 2],
     },
@@ -136,7 +136,7 @@ pub(super) enum RoadSplitDependentsUndo {
     Stub {
         edge: usize,
         // Each moved building's previous edge, cell and frontage.
-        buildings: Vec<(usize, usize, usize, f32)>,
+        buildings: Vec<crate::simulation::buildings::allocator::FrontageRow>,
         occupancy: Option<crate::simulation::buildings::allocator::EdgeOccupancy>,
     },
 }
@@ -1838,6 +1838,7 @@ mod tests {
                     yard_hedge: None,
                     yard_planting: Vec::new(),
                     car_routes: None,
+                    corner_side: None,
                 }),
                 prop: None,
                 vehicle: None,
@@ -2255,6 +2256,7 @@ mod tests {
                 front_gap_m: [0.0; 3],
                 is_deserted: false,
                 budget_distress: false,
+                side_road: None,
                 edge_idx: edge_id,
                 side: 1,
                 cell_x: 8,

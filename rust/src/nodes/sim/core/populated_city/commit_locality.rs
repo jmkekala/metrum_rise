@@ -206,6 +206,7 @@ pub(super) fn add_background(core: &mut SimCore, count: usize) {
                     ],
                     aabb_min: center - Vector2::new(half, half),
                     aabb_max: center + Vector2::new(half, half),
+                    corner_roads: Default::default(),
                 },
                 building.zone_profile_runtime_id,
             )

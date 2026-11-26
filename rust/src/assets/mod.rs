@@ -24,6 +24,7 @@ pub mod scanner;
 
 pub use asset::{
     Anchor, AnchorType, ArchetypeFamily, AssetClass, AssetManifest, BuildingData, CharacterData,
+    CornerSide,
     LodEntry, MeshPart, PropData, SiteSurface, SiteSurfaceMaterial, SkinVariant,
     SnapMode, TerrainBehavior, VehicleClass, VehicleData, VehicleFamily, ZoneClass,
 };

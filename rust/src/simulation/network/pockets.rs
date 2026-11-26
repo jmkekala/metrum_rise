@@ -574,11 +574,11 @@ pub(crate) struct PocketDependentsUndo {
 enum DependentsEntry {
     Split(RoadSplitDependentsUndo),
     Join {
-        rows: Vec<(usize, usize, usize, f32)>,
+        rows: Vec<crate::simulation::buildings::allocator::FrontageRow>,
         occupancy: [(usize, Option<EdgeOccupancy>); 2],
     },
     Trim {
-        rows: Vec<(usize, usize, usize, f32)>,
+        rows: Vec<crate::simulation::buildings::allocator::FrontageRow>,
         edge: usize,
         occupancy: Option<EdgeOccupancy>,
     },

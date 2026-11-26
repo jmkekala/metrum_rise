@@ -29,6 +29,7 @@ fn size() -> CellLotSize {
         profile: 1,
         width: 3,
         depth: 2,
+        corner: None,
     }
 }
 

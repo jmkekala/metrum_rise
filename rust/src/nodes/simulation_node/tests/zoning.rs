@@ -26,6 +26,7 @@ fn zoning_parcel_surface_corners_use_visible_world_surface_height() {
         ],
         aabb_min: Vector2::new(-5.0, -5.0),
         aabb_max: Vector2::new(5.0, 5.0),
+        corner_roads: Default::default(),
     };
 
     let corners = zoning_parcel_surface_corners(&core, &geometry);

@@ -75,6 +75,7 @@ impl BuildingAllocator {
                     profile,
                     width,
                     depth,
+                    corner: params.corner_side,
                 });
             }
         }
@@ -426,9 +427,12 @@ impl BuildingAllocator {
                 {
                     continue;
                 }
+                // A corner asset resolves only on a lot with its side street (`ZONE-15`),
+                // so on a corner lot it comes before the ordinary assets of equal need.
                 let selection_key = (
                     priority,
                     candidate.store_rank,
+                    candidate.params.corner_side.is_none(),
                     stable_parcel_selection_hash(
                         profile_runtime_id,
                         parcel.id().raw(),
@@ -541,6 +545,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
+            corner_side: building.corner_side,
         })
     }
 
@@ -601,6 +606,7 @@ impl BuildingAllocator {
             frontage_t: parcel.frontage_center_t(),
             side_offset_m,
             front_gap_m: [0.0; 3],
+            side_road: params.side_road(parcel),
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
             return None;
@@ -970,6 +976,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
+            corner_side: None,
         })
     }
 
@@ -1043,6 +1050,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
+            corner_side: None,
         })
     }
 
@@ -1095,6 +1103,7 @@ impl BuildingAllocator {
             frontage_t: projection.t,
             side_offset_m: frontage_side_offset_m(edge, projection.side),
             front_gap_m: [0.0; 3],
+            side_road: None,
         })
     }
 
@@ -1520,6 +1529,7 @@ impl BuildingAllocator {
             frontage_t: building.frontage_t,
             side_offset_m: frontage_side_offset_m(edge, building.side),
             front_gap_m: [0.0; 3],
+            side_road: building.side_road,
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
             return false;
@@ -1951,10 +1961,15 @@ impl BuildingAllocator {
         placement: &ResolvedPlacement,
         road_surface: &RoadbedSystem,
     ) -> bool {
+        let lot_m = Vector2::new(
+            placement.width_cells as f32 * placement.zone_cell_m,
+            placement.depth_cells as f32 * placement.zone_cell_m,
+        );
         self.any_wall_world(
             &placement.asset_id,
             placement.center_2d,
             placement.facing_dir,
+            lot_m,
             |wall| PolygonFootprint::from_precise_slice(wall).overlaps_exposed_roads(road_surface),
         )
     }
@@ -2127,6 +2142,7 @@ impl BuildingAllocator {
             rezone_grace_days_remaining: 0,
             is_deserted: false,
             budget_distress: false,
+            side_road: placement.side_road,
         });
         self.building_handles
             .register_appended(self.buildings.len());
@@ -2406,6 +2422,8 @@ struct AssetPlacementParams {
     width_cells: usize,
     depth_cells: usize,
     initial_level: u8,
+    // The side a corner asset needs a road on (`ZONE-15`); `None` for an ordinary asset.
+    corner_side: Option<crate::assets::CornerSide>,
 }
 
 impl AssetPlacementParams {
@@ -2420,6 +2438,25 @@ impl AssetPlacementParams {
             <= parcel.frontage_m() + f32::EPSILON
             && self.depth_cells as f32 * zoning.config.zone_cell_m
                 <= parcel.depth_m() + f32::EPSILON
+            && self.fits_corner(parcel)
+    }
+
+    // Never mid-block (`ZONE-15`): a corner asset stands only on a cell lot of exactly its
+    // size whose lot records a road on its hand; authored parcels never take one. Ordinary
+    // assets fit corner lots as any other.
+    fn fits_corner(&self, parcel: &ZoningParcel) -> bool {
+        let Some(hand) = self.corner_side else {
+            return true;
+        };
+        parcel.cell_lot().is_some_and(|lot| {
+            usize::from(lot.width()) == self.width_cells
+                && usize::from(lot.depth()) == self.depth_cells
+        }) && parcel.corner_roads().on(hand).is_some()
+    }
+
+    // The side road a building of this asset records on `parcel` (`ZONE-15`).
+    fn side_road(&self, parcel: &ZoningParcel) -> Option<crate::simulation::zoning::SideRoad> {
+        parcel.corner_roads().on(self.corner_side?)
     }
 }
 
@@ -2478,6 +2515,8 @@ struct ResolvedPlacement {
     side_offset_m: f32,
     // See `Building::front_gap_m`; measured with the site support, before commit.
     front_gap_m: [f32; 3],
+    // See `Building::side_road`.
+    side_road: Option<crate::simulation::zoning::SideRoad>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -2804,6 +2843,7 @@ mod tests {
             frontage_t: 0.5,
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
+            side_road: None,
         };
         let overlapping = ResolvedPlacement {
             build_generation: 0,
@@ -2825,6 +2865,7 @@ mod tests {
             frontage_t: 0.5,
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
+            side_road: None,
         };
 
         assert!(!allocator.placement_overlaps_existing_flat_support(&touching));

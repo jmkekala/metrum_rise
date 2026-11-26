@@ -59,6 +59,7 @@ fn benchmark_demand_action_lookup() {
                     ],
                     aabb_min: min,
                     aabb_max: max,
+                    corner_roads: Default::default(),
                 },
                 0,
             );

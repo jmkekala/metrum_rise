@@ -19,7 +19,8 @@ pub use constants::{
     MAX_PARCEL_GAP_M, MIN_PARCEL_DEPTH_M, MIN_PARCEL_FRONTAGE_M, MIN_PARCEL_GAP_M,
 };
 pub use parcels::{
-    ParcelGeometry, ParcelId, ParcelPlacementError, ParcelStore, SharedParcelStore, ZoningParcel,
+    CornerRoads, ParcelGeometry, ParcelId, ParcelPlacementError, ParcelStore, SharedParcelStore,
+    SideRoad, ZoningParcel,
 };
 pub use profiles::{
     ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,

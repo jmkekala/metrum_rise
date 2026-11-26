@@ -252,7 +252,7 @@ impl SimCore {
             &self.region_graph,
             &mut self.zoning,
             candidates.as_deref(),
-            |building| closure.contains(&building.edge_idx),
+            |building| building.fronts_any(&closure),
         );
         // The visited buildings hold every one of an edge the edit removed (the closure holds
         // the edit's edges), with an undo's `fronting` those of edges it took away; those the

@@ -75,6 +75,7 @@ fn outside_lot(deg: f32) -> ParcelGeometry {
         corners,
         aabb_min: min,
         aabb_max: max,
+        corner_roads: Default::default(),
     }
 }
 

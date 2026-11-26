@@ -14,7 +14,9 @@ const ROAD_OVERLAP_QUERY_PAD_M: f32 = 128.0;
 
 pub use store::{ParcelStore, SharedParcelStore};
 pub(crate) use store::{PlannedParcelChange, PlannedParcels, frontage_meets, road_span_chunks};
-pub use types::{ParcelGeometry, ParcelId, ParcelPlacementError, ZoningParcel};
+pub use types::{
+    CornerRoads, ParcelGeometry, ParcelId, ParcelPlacementError, SideRoad, ZoningParcel,
+};
 
 pub(crate) use geometry::{
     chunk_key, chunks_for_aabb, geometries_overlap, geometry_for_parcel, geometry_from_attachment,

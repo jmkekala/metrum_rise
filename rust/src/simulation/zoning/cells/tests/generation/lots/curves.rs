@@ -112,6 +112,7 @@ fn curved_split_preserves_painted_frontages_and_existing_lots() {
             profile: 1,
             width: 2,
             depth: 2,
+            corner: None,
         };
         let created = zoning
             .derive_cell_lots(&graph, extent(), &[shape], |_, _| false)
@@ -195,6 +196,7 @@ fn curved_sources_round_trip_before_split_and_restored_geometry() {
                 profile: 1,
                 width: 2,
                 depth: 2,
+                corner: None,
             };
             let lots = zoning
                 .derive_cell_lots(&graph, bounds, &[shape], |_, _| false)
@@ -228,6 +230,7 @@ fn reversing_current_curve_keeps_existing_lots_and_flips_attachment_side() {
         profile: 1,
         width: 2,
         depth: 2,
+        corner: None,
     };
     let ids = zoning
         .derive_cell_lots(&graph, extent(), &[shape], |_, _| false)

@@ -68,6 +68,10 @@ pub(crate) struct CellLotSize {
     pub(crate) width: u16,
     /// Number of cells extending away from the road, at most six.
     pub(crate) depth: u8,
+    /// The side a corner asset of this size needs a road on (`ZONE-15`); none for ordinary
+    /// assets, and then left out of the saved catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) corner: Option<crate::assets::CornerSide>,
 }
 // Storage tiles are independent of roadside groups and must never create fill boundaries.
 const BLOCK_SIDE: i32 = 8;

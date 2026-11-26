@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Corner lots and corner assets (`ZONE-15` round C1): a lot fronts a side street when every
+//! cell of that side column holds whole frontage to it (rule C1, one shared cell grid); a corner
+//! asset declares the side (`corner_side`) and grows only on a corner lot of exactly its size
+//! with a road there, in the orientation its hand needs; lot and building record the side street,
+//! saved; a removed side street removes the corner building as a removed front road does.
+
+use super::*;
+use crate::assets::CornerSide;
+use crate::simulation::zoning::SideRoad;
+use crate::simulation::zoning::cells::CellSelectionShape;
+
+// A 2 x 2 house declaring its side street on `hand`, local -z its front.
+fn corner_house(hand: &str) -> String {
+    format!(
+        r#"
+asset_id = "building.residential.corner_house_{hand}"
+display_name = "Corner House"
+
+[building]
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "low"
+lot_width_cells = 2
+lot_depth_cells = 2
+frontage_forward = [0, 0, -1]
+level = 1
+household_capacity = 1
+flat_size_m2 = 100.0
+corner_side = "{hand}"
+
+[[mesh_parts]]
+name = "walls"
+position = [0, 0, 0]
+rotation_degrees = [0, 0, 0]
+scale = 1
+
+[[mesh_parts.lods]]
+file = "building-type-b.glb"
+distance_min_m = 0
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0, 0, -10]
+forward = [0, 0, -1]
+"#
+    )
+}
+
+// The ordinary 2 x 2 house: `corner_house` without `corner_side`.
+fn ordinary_house() -> String {
+    corner_house("right")
+        .replace("corner_house_right", "ordinary_house")
+        .replace("corner_side = \"right\"\n", "")
+}
+
+// Walls clear of the lot lines.
+const CLEAR_WALLS: [[f32; 3]; 2] = [[-6.0, 0.0, -6.0], [6.0, 6.0, 6.0]];
+
+// Walls over the whole front half of the 20 m lot, built to both front corners and side lines.
+const FLUSH_WALLS: [[f32; 3]; 2] = [[-10.0, 0.0, -10.0], [10.0, 6.0, 0.0]];
+
+// A street along x and, unless `side` is `None`, a side street into it from the south (`SIDE`,
+// or the 45-degree `DIAGONAL`); `houses` registered (manifests, their one mesh part imported
+// with `walls`); the street's south rows painted from x -60 to 60 and grown, every lot that
+// takes a house. Returns the buildings grown.
+fn grown_t(
+    houses: &[String],
+    walls: [[f32; 3]; 2],
+    side: Option<&[Vector3]>,
+) -> (SimCore, Vec<usize>) {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.treasury.balance = 1.0e9;
+    for house in houses {
+        let mut manifest: crate::assets::AssetManifest = toml::from_str(house).unwrap();
+        manifest.validate().unwrap();
+        manifest.mesh_parts[0].imported_bounds = Some(walls);
+        core.allocator
+            .registry
+            .register("kenney", manifest, String::new());
+    }
+    commit_ready(
+        &mut core,
+        vec![
+            Vector3::new(-150.0, 0.0, 0.0),
+            Vector3::new(150.0, 0.0, 0.0),
+        ],
+    );
+    if let Some(side) = side {
+        assert_eq!(commit(&mut core, side), "");
+        core.adopt_pending_cell_lots();
+    }
+    let cell_m = core.config.zone_cell_m;
+    let path = [
+        DVec2::new(-60.0, -f64::from(5.0 + cell_m)),
+        DVec2::new(60.0, -f64::from(5.0 + cell_m)),
+    ];
+    let brush = CellSelectionShape::Brush {
+        radius_m: f64::from(0.6 * cell_m),
+    };
+    let preview = core.preview_cell_selection_internal(brush, &path);
+    assert!(core.apply_cell_selection_internal(&preview, 1));
+    core.prepare_cell_lots_internal();
+    let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
+        &core.zoning,
+        &core.region_graph,
+        core.demand.runtime_catalog(),
+        &[],
+        BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+        },
+    );
+    let mut grown = Vec::new();
+    for candidate in &candidates.residential {
+        if let Ok(index) = core.allocator.execute_demand_spawn_action(
+            &candidate.action,
+            &mut core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        ) {
+            grown.push(index);
+        }
+    }
+    core.rebuild_building_entrances_internal();
+    (core, grown)
+}
+
+// The live edge whose every point lies on x = 0: the T's side street.
+fn side_street(core: &SimCore) -> usize {
+    (0..core.region_graph.edge_count())
+        .find(|&edge| {
+            let edge = core.region_graph.edge(edge);
+            !edge.deleted && edge.physical_geometry.iter().all(|p| p.x.abs() < 1e-3)
+        })
+        .expect("the side street")
+}
+
+// Where building `index`'s road `edge` (the street along z = 0 or the side street along x = 0)
+// lies from its centre: the nearest point of the road's centreline.
+fn road_offset(core: &SimCore, index: usize, edge: usize) -> Vector2 {
+    let b = &core.allocator.buildings[index];
+    let points = &core.region_graph.edge(edge).physical_geometry;
+    if points.iter().all(|p| p.x.abs() < 1e-3) {
+        Vector2::new(-b.center_x, 0.0)
+    } else {
+        Vector2::new(0.0, -b.center_y)
+    }
+}
+
+// Rule C1 and the hand: on a T, a corner asset grows on both corner lots, each claimed in the
+// orientation its hand needs (the side street on the asset's right, +X for a +Z frontage, or
+// its left), and nowhere mid-block. Lot and building record the side street.
+#[test]
+fn a_corner_asset_grows_on_both_corner_lots_of_a_t_in_its_hand() {
+    for (hand, name) in [(CornerSide::Right, "right"), (CornerSide::Left, "left")] {
+        let (core, grown) = grown_t(&[corner_house(name)], CLEAR_WALLS, Some(&SIDE));
+        let side = side_street(&core);
+        assert_eq!(grown.len(), 2, "{name}: one house on each corner lot");
+        let mut xs = Vec::new();
+        for &index in &grown {
+            let b = &core.allocator.buildings[index];
+            let parcel = core.zoning.parcel_by_raw_id(b.parcel_id).unwrap();
+            let road = parcel
+                .corner_roads()
+                .on(hand)
+                .expect("the lot's side street");
+            assert_eq!(b.side_road, Some(road), "{name}");
+            // The two roads of the T: the front one and the side street, either way round.
+            assert_ne!(road.edge_idx, b.edge_idx, "{name}");
+            assert!(road.edge_idx == side || b.edge_idx == side, "{name}");
+            // The side street lies on the asset's hand, the front road ahead of it.
+            let right = Vector2::new(b.facing_dir.y, -b.facing_dir.x);
+            let hand_dir = if hand == CornerSide::Right {
+                right
+            } else {
+                -right
+            };
+            let to_side = road_offset(&core, index, road.edge_idx);
+            let to_front = road_offset(&core, index, b.edge_idx);
+            assert!(
+                to_side.normalized().dot(hand_dir) > 0.99,
+                "{name}: {to_side:?}"
+            );
+            assert!(to_front.normalized().dot(b.facing_dir) > 0.99, "{name}");
+            // The lot's two street lines: the half lot, a sidewalk and a half road away.
+            assert!(
+                (to_side.length() - 15.0).abs() < 0.01,
+                "{name}: {to_side:?}"
+            );
+            xs.push(b.center_x);
+        }
+        xs.sort_by(f32::total_cmp);
+        assert!(xs[0] < -14.0 && xs[1] > 14.0, "{name}: {xs:?}");
+        // Only the corner size exists, so no lot is claimed mid-block.
+        assert!(core.zoning.parcels().iter().all(|parcel| {
+            parcel.cell_lot().is_some() && parcel.corner_roads().on(hand).is_some()
+        }));
+    }
+}
+
+// Rule C1 needs one shared cell grid: a side street at 45 degrees gives its corner lots no side
+// street, and the corner asset grows nowhere. Ordinary assets grow there as before.
+#[test]
+fn a_diagonal_side_street_makes_no_corner_lot() {
+    let (core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&DIAGONAL));
+    assert!(grown.is_empty(), "{grown:?}");
+    assert!(core.zoning.parcels().is_empty());
+    let (core, grown) = grown_t(&[ordinary_house()], CLEAR_WALLS, Some(&DIAGONAL));
+    assert!(!grown.is_empty());
+    assert!(
+        grown
+            .iter()
+            .all(|&b| core.allocator.buildings[b].side_road.is_none())
+    );
+}
+
+// On a corner lot a corner asset comes before an ordinary one of equal need; mid-block lots take
+// the ordinary asset, which records no side street on a corner lot.
+#[test]
+fn corner_lots_prefer_the_corner_asset_and_the_block_grows_ordinary_houses() {
+    let (core, grown) = grown_t(
+        &[corner_house("right"), ordinary_house()],
+        CLEAR_WALLS,
+        Some(&SIDE),
+    );
+    let corner: Vec<_> = grown
+        .iter()
+        .filter(|&&b| {
+            core.allocator.buildings[b]
+                .asset_id
+                .contains("corner_house")
+        })
+        .collect();
+    assert_eq!(corner.len(), 2, "both corner lots");
+    assert!(grown.len() > 2, "ordinary houses mid-block");
+    for &b in &grown {
+        let building = &core.allocator.buildings[b];
+        assert_eq!(
+            building.side_road.is_some(),
+            building.asset_id.contains("corner_house"),
+            "{}",
+            building.asset_id
+        );
+    }
+}
+
+// The wall cut (`ZONE-15`): a corner asset built flush to both front corners and side lines
+// stands on its corner lot, its walls tested less the corner where the junction's sidewalk
+// rounds; the same walls on an ordinary asset stay refused there (`ZONE-16`, rule 2).
+#[test]
+fn a_flush_corner_asset_stands_on_a_corner_lot() {
+    let (_, grown) = grown_t(&[corner_house("right")], FLUSH_WALLS, Some(&SIDE));
+    assert_eq!(grown.len(), 2, "both corner lots");
+    let (core, grown) = grown_t(&[ordinary_house()], FLUSH_WALLS, Some(&SIDE));
+    assert!(
+        grown
+            .iter()
+            .all(|&b| core.allocator.buildings[b].center_x.abs() > 20.0),
+        "no flush ordinary house on a corner lot"
+    );
+}
+
+// The user's rule (2026-11-26): a removed side street removes its corner buildings at the edit,
+// as a removed front road does; an ordinary building on a corner lot records no side street and
+// stays.
+#[test]
+fn a_removed_side_street_removes_its_corner_buildings_only() {
+    let (mut core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&SIDE));
+    assert_eq!(grown.len(), 2);
+    let side = side_street(&core);
+    assert!(core.bulldoze_road_edge_for_test(side));
+    assert!(
+        core.allocator.buildings.is_empty(),
+        "both corner buildings went"
+    );
+
+    // The ordinary houses: one on the east corner lot fronts the side street and goes with it;
+    // the one on the west corner lot sides it and stays, as every other does.
+    let (mut core, grown) = grown_t(&[ordinary_house()], CLEAR_WALLS, Some(&SIDE));
+    let side = side_street(&core);
+    let staying = |core: &SimCore| -> Vec<(i32, i32)> {
+        let mut at: Vec<_> = core
+            .allocator
+            .buildings
+            .iter()
+            .filter(|b| b.edge_idx != side)
+            .map(|b| (b.center_x.round() as i32, b.center_y.round() as i32))
+            .collect();
+        at.sort_unstable();
+        at
+    };
+    let before = staying(&core);
+    assert!(before.contains(&(-15, -15)), "{before:?}");
+    assert!(
+        grown.len() > before.len(),
+        "one house fronts the side street"
+    );
+    assert!(core.bulldoze_road_edge_for_test(side));
+    assert_eq!(core.allocator.buildings.len(), before.len());
+    assert_eq!(
+        staying(&core),
+        before,
+        "ordinary houses beside the side street stay"
+    );
+}
+
+// A side street split by a road joining it keeps its corner buildings: their side street moves
+// to the half beside them, a live edge (the shared remap of every road-renumbering edit), and
+// undo restores every record.
+#[test]
+fn a_split_side_street_keeps_its_corner_buildings() {
+    let (mut core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&SIDE));
+    assert_eq!(grown.len(), 2);
+    let before: Vec<_> = core
+        .allocator
+        .buildings
+        .iter()
+        .map(|b| (b.asset_id.clone(), b.center_x, b.center_y))
+        .collect();
+    let records: Vec<_> = core
+        .allocator
+        .buildings
+        .iter()
+        .map(|b| (b.edge_idx, b.side_road))
+        .collect();
+    assert_eq!(
+        commit(
+            &mut core,
+            &[
+                Vector3::new(-60.0, 0.0, -45.0),
+                Vector3::new(0.0, 0.0, -45.0)
+            ]
+        ),
+        ""
+    );
+    core.adopt_pending_cell_lots();
+    let after: Vec<_> = core
+        .allocator
+        .buildings
+        .iter()
+        .map(|b| (b.asset_id.clone(), b.center_x, b.center_y))
+        .collect();
+    assert_eq!(before, after, "the corner buildings stand");
+    // The side street's half beside the corner lots: the live edge on x = 0 reaching z = 0.
+    let half = (0..core.region_graph.edge_count())
+        .find(|&edge| {
+            let edge = core.region_graph.edge(edge);
+            !edge.deleted
+                && edge.physical_geometry.iter().all(|p| p.x.abs() < 1e-3)
+                && edge.physical_geometry.iter().any(|p| p.z.abs() < 1e-3)
+        })
+        .unwrap();
+    for b in &core.allocator.buildings {
+        let road = b.side_road.expect("a side street");
+        assert!(!core.region_graph.edge(road.edge_idx).deleted);
+        // The building on the west corner sides the side street, the east one fronts it.
+        assert!(road.edge_idx == half || b.edge_idx == half, "{road:?}");
+    }
+    assert!(
+        core.allocator
+            .buildings_on_removed_roads(&core.region_graph, None)
+            .is_empty()
+    );
+    // Undo puts the side street back whole and every record with it.
+    assert!(core.undo_action_internal());
+    let undone: Vec<_> = core
+        .allocator
+        .buildings
+        .iter()
+        .map(|b| (b.edge_idx, b.side_road))
+        .collect();
+    assert_eq!(undone, records);
+}
+
+// Save format 132 keeps the lots' and buildings' side streets; a format-131 save (no side-street
+// tables) loads with none.
+#[test]
+fn corner_side_streets_save_and_load() {
+    let (mut core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&SIDE));
+    assert_eq!(grown.len(), 2);
+    let records = |core: &SimCore| -> Vec<(Option<SideRoad>, Option<SideRoad>, Option<SideRoad>)> {
+        core.allocator
+            .buildings
+            .iter()
+            .map(|b| {
+                let roads = core
+                    .zoning
+                    .parcel_by_raw_id(b.parcel_id)
+                    .unwrap()
+                    .corner_roads();
+                (b.side_road, roads.right, roads.left)
+            })
+            .collect()
+    };
+    let saved = records(&core);
+    assert!(saved.iter().all(|(b, right, _)| b.is_some() && b == right));
+    let save = temp_save_path("zone15_corner_lots");
+    core.save_game_settled_at(save.to_str().unwrap(), None, 0)
+        .unwrap();
+    let mut loaded = test_core();
+    loaded.allocator.registry = core.allocator.registry.clone();
+    let result = loaded.load_game_internal(save.to_str().unwrap());
+    result.unwrap();
+    assert_eq!(records(&loaded), saved);
+
+    let conn = rusqlite::Connection::open(&save).unwrap();
+    conn.execute_batch(
+        "DROP TABLE cell_lot_side_roads; DROP TABLE building_side_roads; UPDATE save_meta SET version = 131;",
+    )
+    .unwrap();
+    drop(conn);
+    let mut old = test_core();
+    old.allocator.registry = core.allocator.registry.clone();
+    let result = old.load_game_internal(save.to_str().unwrap());
+    let _ = std::fs::remove_file(&save);
+    result.unwrap();
+    assert_eq!(old.allocator.buildings.len(), 2);
+    assert!(
+        old.allocator
+            .buildings
+            .iter()
+            .all(|b| b.side_road.is_none())
+    );
+}

@@ -58,6 +58,8 @@ struct UnfamiliedTier {
     lot_width_cells: u16,
     lot_depth_cells: u16,
     level: u8,
+    // A level change keeps a corner asset's hand (`ZONE-15`).
+    corner_side: Option<super::CornerSide>,
 }
 
 impl UnfamiliedTier {
@@ -67,6 +69,7 @@ impl UnfamiliedTier {
             lot_width_cells: building.lot_width_cells,
             lot_depth_cells: building.lot_depth_cells,
             level,
+            corner_side: building.corner_side,
         }
     }
 }
@@ -220,13 +223,21 @@ impl AssetRegistry {
     }
 
     // O(1) hash lookups; a family is explicit, so a member never falls back to unfamilied assets.
+    // A family member changes level only to a member of the same corner hand (`ZONE-15`).
     fn level_target(&self, manifest: &AssetManifest, level: u8, selection: u64) -> Option<&str> {
         if let Some(asset_set) = manifest.asset_set.as_deref() {
+            let corner = manifest.building.as_ref().and_then(|b| b.corner_side);
             return self
                 .upgrade_index
                 .get(usize::from(level))?
                 .get(asset_set)
-                .map(String::as_str);
+                .map(String::as_str)
+                .filter(|target| {
+                    self.entries
+                        .get(*target)
+                        .and_then(|entry| entry.manifest.building.as_ref())
+                        .is_some_and(|building| building.corner_side == corner)
+                });
         }
         let building = manifest.building.as_ref()?;
         if !building.is_zoned_private() {
@@ -478,6 +489,7 @@ mod tests {
                 yard_hedge: None,
                 yard_planting: Vec::new(),
                 car_routes: None,
+                corner_side: None,
             }),
             prop: None,
             vehicle: None,

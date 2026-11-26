@@ -3,7 +3,7 @@
 //! Building asset schema and frontage compatibility rules.
 
 use super::{AnchorType, AssetManifest};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const ANCHOR_FORWARD_UNIT_EPS: f32 = 0.02;
 const DEFAULT_BUILDING_FRONTAGE_FORWARD: [f32; 3] = [0.0, 0.0, 1.0];
@@ -102,6 +102,23 @@ pub struct BuildingData {
     /// the populated fixtures still until the `PARK-07` rebaseline removes it.
     #[serde(default)]
     pub car_routes: Option<CarRoutes>,
+    /// The lot side fronting a side street when this is a corner asset (`ZONE-15`): seen from
+    /// the front street facing the building, `right` is asset +X when the frontage is +Z.
+    /// Absent for an ordinary asset; zoned-private only. A corner asset grows only on a corner
+    /// lot of exactly its size with a road on that side; it is never mirrored.
+    #[serde(default)]
+    pub corner_side: Option<CornerSide>,
+}
+
+/// The side of a corner asset's lot that fronts its side street (`ZONE-15`), seen from the
+/// front street facing the building.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerSide {
+    /// The side street runs along the lot's right side (asset +X for a +Z frontage).
+    Right,
+    /// The side street runs along the lot's left side (asset -X for a +Z frontage).
+    Left,
 }
 
 /// A pin on how cars reach a lot's parking places (`PARK-24`). Temporary, with

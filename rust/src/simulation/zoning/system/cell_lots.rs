@@ -159,7 +159,14 @@ impl ZoningSystem {
         profile: u16,
     ) -> Option<ParcelId> {
         let mut planner = self.cell_lot_planner();
-        let id = planner.claim_prevalidated_cell_lot(lot, edge_idx, side, frontage_center_t, profile);
+        let id = planner.claim_prevalidated_cell_lot(
+            lot,
+            edge_idx,
+            side,
+            frontage_center_t,
+            profile,
+            Default::default(),
+        );
         let plan = planner.finish();
         self.install_cell_lot_plan(plan);
         id

@@ -165,6 +165,12 @@ impl AssetManifest {
                     }
                 }
                 PlacementMode::Explicit => {
+                    if b.corner_side.is_some() {
+                        return Err(ManifestError::Validation(format!(
+                            "asset_id '{}': corner_side is for zoned_private buildings only",
+                            self.asset_id
+                        )));
+                    }
                     if b.zone_type.is_some() || b.density.is_some() {
                         return Err(ManifestError::Validation(format!(
                             "asset_id '{}': explicit buildings must not declare zone_type or density",

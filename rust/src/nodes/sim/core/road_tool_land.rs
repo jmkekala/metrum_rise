@@ -50,8 +50,9 @@ struct LandParcel {
 struct LandChunk {
     revision: u64,
     parcels: Vec<LandParcel>,
-    // The occupants' wall rectangles as world XZ corners, in the order the parcels were read.
-    walls: Vec<[[f64; 2]; 4]>,
+    // The occupants' walls as world XZ corners, in the order the parcels were read: rectangles,
+    // or a corner asset's cut at its street corner (`ZONE-15`), with their corner count.
+    walls: Vec<([[f64; 2]; 5], u8)>,
 }
 
 impl LandChunk {
@@ -177,13 +178,15 @@ impl RoadLandSource for ViewLand<'_> {
         &self,
         lot: u64,
         at: DVec2,
-        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+        mut test: impl FnMut(&[[f64; 2]]) -> bool,
     ) -> bool {
         self.land
             .chunk_parcel(lot, at)
             .is_some_and(|(chunk, parcel)| {
                 let (start, end) = parcel.walls;
-                chunk.walls[start as usize..end as usize].iter().any(test)
+                chunk.walls[start as usize..end as usize]
+                    .iter()
+                    .any(|(wall, len)| test(&wall[..usize::from(*len)]))
             })
     }
 }
@@ -346,7 +349,7 @@ fn land_parcel(
         crate::simulation::buildings::allocator::Building,
     >,
     allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
-    walls: &mut Vec<[[f64; 2]; 4]>,
+    walls: &mut Vec<([[f64; 2]; 5], u8)>,
 ) -> LandParcel {
     let start = walls.len() as u32;
     if let Some(building) = parcel
@@ -357,8 +360,11 @@ fn land_parcel(
             &building.asset_id,
             Vector2::new(building.center_x, building.center_y),
             building.facing_dir,
+            Vector2::new(parcel.frontage_m(), parcel.depth_m()),
             |wall| {
-                walls.push(*wall);
+                let mut corners = [[0.0; 2]; 5];
+                corners[..wall.len()].copy_from_slice(wall);
+                walls.push((corners, wall.len() as u8));
                 false
             },
         );

@@ -149,7 +149,7 @@ pub(crate) trait RoadLandSource {
         &self,
         lot: u64,
         at: DVec2,
-        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+        test: impl FnMut(&[[f64; 2]]) -> bool,
     ) -> bool;
     /// The asset of the building at `index` (an explicit site's), when the source holds the
     /// buildings: a refusal names it.
@@ -238,16 +238,21 @@ impl RoadLandSource for CoreLand<'_> {
     fn occupant_walls_meet(
         &self,
         lot: u64,
-        at: DVec2,
-        test: impl FnMut(&[[f64; 2]; 4]) -> bool,
+        _at: DVec2,
+        test: impl FnMut(&[[f64; 2]]) -> bool,
     ) -> bool {
-        self.occupant(lot, at)
+        let Some(parcel) = self.zoning.parcel_by_raw_id(lot) else {
+            return false;
+        };
+        parcel
+            .occupied_building()
             .and_then(|index| self.allocator.buildings.get(index))
             .is_some_and(|building| {
                 self.allocator.any_wall_world(
                     &building.asset_id,
                     Vector2::new(building.center_x, building.center_y),
                     building.facing_dir,
+                    Vector2::new(parcel.frontage_m(), parcel.depth_m()),
                     test,
                 )
             })
