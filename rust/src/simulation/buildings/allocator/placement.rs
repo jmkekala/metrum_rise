@@ -1344,8 +1344,9 @@ impl BuildingAllocator {
     /// The lowest-index explicit cell site (a plotted building: no parcel, no zone) other than
     /// `ignore` whose lot bounds meet `min`..`max` and whose lot passes `test` (`ZONE-09`: a
     /// road piece over it; `ZONE-11`: a placement's lot or polygon, its owner ignored). Read
-    /// with the site query index prepared, else every site is a candidate. O(sites in the
-    /// chunks the bounds touch, widened by the largest lot).
+    /// with the site query index prepared, else every site is a candidate. `test` must not
+    /// depend on the order it is called in. O(sites in the chunks the bounds touch, widened by
+    /// the largest lot), allocation-free with the index prepared.
     pub(crate) fn first_explicit_site_lot(
         &self,
         min: Vector2,
@@ -1357,12 +1358,7 @@ impl BuildingAllocator {
         if !self.has_explicit_cell_sites() {
             return None;
         }
-        let candidate_indices = self.lot_candidate_indices_for_bounds(
-            (min.x, min.y, max.x, max.y),
-            zone_cell_m,
-            ignore,
-        );
-        candidate_indices.into_iter().find(|&building_idx| {
+        let mut passes = |building_idx: usize| {
             let (Some(building), Some(site)) = (
                 self.buildings.get(building_idx),
                 self.building_sites.get(building_idx),
@@ -1375,7 +1371,39 @@ impl BuildingAllocator {
             let (site_min_x, site_min_z, site_max_x, site_max_z) = site.lot_bounds();
             !(site_min_x > max.x || site_max_x < min.x || site_min_z > max.y || site_max_z < min.y)
                 && test(&site.lot_footprint_world)
-        })
+        };
+        if !self.site_chunks_ready() {
+            return self
+                .lot_candidate_indices_for_bounds((min.x, min.y, max.x, max.y), zone_cell_m, ignore)
+                .into_iter()
+                .find(|&building_idx| passes(building_idx));
+        }
+        // The chunk lists read in place, as `ExplicitSiteSnapshot::first_lot` reads its own: the
+        // lowest passing index of their union, which the ascending scan of the merged, sorted
+        // lists finds first, without copying and sorting every building of those chunks per
+        // query (a cell's site test, `ZONE-16` round Z16P). An index at or above the lowest
+        // found is skipped, so repeats across lists need no merge.
+        let [min_chunk_x, min_chunk_z, max_chunk_x, max_chunk_z] = lot_candidate_chunks(
+            (min.x, min.y, max.x, max.y),
+            self.max_lot_radius_cells,
+            zone_cell_m,
+        );
+        let mut first = None;
+        for chunk_x in min_chunk_x..=max_chunk_x {
+            for chunk_z in min_chunk_z..=max_chunk_z {
+                let indices = self.building_chunks.get(&(chunk_x, chunk_z));
+                for &building_idx in indices.into_iter().flatten() {
+                    if first.is_none_or(|first| building_idx < first)
+                        && building_idx < self.building_sites.len()
+                        && Some(building_idx) != ignore
+                        && passes(building_idx)
+                    {
+                        first = Some(building_idx);
+                    }
+                }
+            }
+        }
+        first
     }
 
     fn placement_overlaps_existing_flat_support(&self, placement: &ResolvedPlacement) -> bool {
