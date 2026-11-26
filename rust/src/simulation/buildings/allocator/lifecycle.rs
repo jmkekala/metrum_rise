@@ -322,7 +322,7 @@ impl BuildingAllocator {
         let gone = |&index: &usize| {
             self.buildings.get(index).is_some_and(|building| {
                 removed(building.edge_idx)
-                    || building.side_road.is_some_and(|road| removed(road.edge_idx))
+                    || building.side_road.is_some_and(|road| removed(road.edge_idx()))
             })
         };
         crate::thread_pools::install(|| match candidates {
@@ -384,7 +384,7 @@ impl BuildingAllocator {
             };
             // A corner building's side street counts as its front road does (`ZONE-15`).
             let edge_ok =
-                live(b.edge_idx) && b.side_road.is_none_or(|road| live(road.edge_idx));
+                live(b.edge_idx) && b.side_road.is_none_or(|road| live(road.edge_idx()));
             if !edge_ok || !graph.takes_buildings(b.edge_idx, b.side) {
                 None
             } else {
@@ -1378,7 +1378,7 @@ impl BuildingAllocator {
         to: &[usize],
     ) {
         let building = &self.buildings[building_idx];
-        let Some(road) = building.side_road.filter(|road| from.contains(&road.edge_idx)) else {
+        let Some(road) = building.side_road.filter(|road| from.contains(&road.edge_idx())) else {
             return;
         };
         let centre = Vector2::new(building.center_x, building.center_y);
@@ -1387,11 +1387,9 @@ impl BuildingAllocator {
             let Some(point) = project_point_to_edge(graph, edge, centre) else {
                 continue;
             };
-            if nearest.is_none_or(|(dist_m, _)| point.dist_m < dist_m) {
-                let road = SideRoad {
-                    edge_idx: point.edge_idx,
-                    side: point.side,
-                };
+            if nearest.is_none_or(|(dist_m, _)| point.dist_m < dist_m)
+                && let Some(road) = SideRoad::new(point.edge_idx, point.side)
+            {
                 nearest = Some((point.dist_m, road));
             }
         }
@@ -1697,7 +1695,7 @@ impl BuildingAllocator {
         // takes its lot's road on that side again, or goes with the street (`ZONE-15`).
         if building
             .side_road
-            .is_some_and(|road| graph.get_edge(road.edge_idx).is_none_or(|edge| edge.deleted))
+            .is_some_and(|road| graph.get_edge(road.edge_idx()).is_none_or(|edge| edge.deleted))
         {
             return true;
         }

@@ -304,7 +304,7 @@ pub(super) fn save_world(
             let roads = parcel.corner_roads();
             for (hand, road) in [(0_i64, roads.right), (1, roads.left)] {
                 let Some((road, saved_eid)) =
-                    road.and_then(|road| Some((road, maps.edge(road.edge_idx)?)))
+                    road.and_then(|road| Some((road, maps.edge(road.edge_idx())?)))
                 else {
                     continue;
                 };
@@ -313,7 +313,7 @@ pub(super) fn save_world(
                         .map_err(|_| SaveLoadError::custom("parcel id overflow"))?,
                     hand,
                     usize_to_i64(saved_eid)?,
-                    i64::from(road.side),
+                    i64::from(road.side()),
                 ])?;
             }
         }
@@ -344,12 +344,12 @@ pub(super) fn save_world(
         let saved_bid_db = usize_to_i64(saved_bid)?;
         if let Some(road) = b.side_road {
             let saved_eid = maps
-                .edge(road.edge_idx)
+                .edge(road.edge_idx())
                 .ok_or_else(|| SaveLoadError::custom("missing building side road edge mapping"))?;
             side_road_stmt.execute(params![
                 saved_bid_db,
                 usize_to_i64(saved_eid)?,
-                i64::from(road.side)
+                i64::from(road.side())
             ])?;
         }
         let saved_eid = maps
@@ -1627,10 +1627,9 @@ fn saved_side_road(
     edge_idx: usize,
     side: i8,
 ) -> SaveLoadResult<crate::simulation::zoning::SideRoad> {
-    if graph.get_edge(edge_idx).is_none_or(|edge| edge.deleted) || !matches!(side, -1 | 1) {
-        return Err(SaveLoadError::custom("invalid saved side road"));
-    }
-    Ok(crate::simulation::zoning::SideRoad { edge_idx, side })
+    crate::simulation::zoning::SideRoad::new(edge_idx, side)
+        .filter(|_| graph.get_edge(edge_idx).is_some_and(|edge| !edge.deleted))
+        .ok_or_else(|| SaveLoadError::custom("invalid saved side road"))
 }
 
 /// Loads the buildings; `input_telemetry` is false for a save before format 120, which has no
@@ -1833,14 +1832,12 @@ pub(super) fn load_buildings(
                 .get_mut(i64_to_usize(row.get(0)?)?)
                 .filter(|b| b.parcel_id != 0)
                 .ok_or_else(|| SaveLoadError::custom("orphan building side road"))?;
-            let side = i64_to_i8(row.get(2)?)?;
-            if !matches!(side, -1 | 1) {
-                return Err(SaveLoadError::custom("invalid building side road"));
-            }
-            b.side_road = Some(crate::simulation::zoning::SideRoad {
-                edge_idx: i64_to_usize(row.get(1)?)?,
-                side,
-            });
+            let road = crate::simulation::zoning::SideRoad::new(
+                i64_to_usize(row.get(1)?)?,
+                i64_to_i8(row.get(2)?)?,
+            )
+            .ok_or_else(|| SaveLoadError::custom("invalid building side road"))?;
+            b.side_road = Some(road);
         }
     }
     let mut stmt = conn.prepare(

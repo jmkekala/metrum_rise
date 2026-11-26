@@ -6,13 +6,33 @@ use crate::assets::CornerSide;
 use crate::simulation::zoning::cells::CellLot;
 use godot::prelude::Vector2;
 
-/// A road a cell lot fronts along one of its sides, beside its front road (`ZONE-15`).
+/// A road a cell lot fronts along one of its sides, beside its front road (`ZONE-15`). Eight
+/// bytes with its `None` (a 32-bit edge id and a nonzero side): every building carries one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SideRoad {
+    edge: u32,
+    side: std::num::NonZeroI8,
+}
+
+impl SideRoad {
+    /// The road `edge_idx` on road side `side`; `None` unless the side is `1` or `-1` and the
+    /// edge id fits 32 bits.
+    pub fn new(edge_idx: usize, side: i8) -> Option<Self> {
+        Some(Self {
+            edge: u32::try_from(edge_idx).ok()?,
+            side: std::num::NonZeroI8::new(side).filter(|side| side.get().abs() == 1)?,
+        })
+    }
+
     /// Road edge index running along the lot side.
-    pub edge_idx: usize,
+    pub fn edge_idx(self) -> usize {
+        self.edge as usize
+    }
+
     /// Road side the lot stands on: `1` or `-1`.
-    pub side: i8,
+    pub fn side(self) -> i8 {
+        self.side.get()
+    }
 }
 
 /// The roads along a cell lot's right and left sides, seen from its front road facing the lot

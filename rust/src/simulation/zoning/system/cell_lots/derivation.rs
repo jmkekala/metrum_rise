@@ -795,10 +795,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         let side_road = |hand| {
             let (boundary, cells) = lot.side_cells(hand);
             self.boundary_road(boundary, cells, graph, occupied)
-                .map(|link| SideRoad {
-                    edge_idx: link.edge,
-                    side: link.side,
-                })
+                .and_then(|link| SideRoad::new(link.edge, link.side))
         };
         geometry.corner_roads = CornerRoads {
             right: side_road(CornerSide::Right),

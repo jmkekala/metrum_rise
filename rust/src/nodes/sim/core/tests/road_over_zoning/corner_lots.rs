@@ -173,8 +173,8 @@ fn a_corner_asset_grows_on_both_corner_lots_of_a_t_in_its_hand() {
                 .expect("the lot's side street");
             assert_eq!(b.side_road, Some(road), "{name}");
             // The two roads of the T: the front one and the side street, either way round.
-            assert_ne!(road.edge_idx, b.edge_idx, "{name}");
-            assert!(road.edge_idx == side || b.edge_idx == side, "{name}");
+            assert_ne!(road.edge_idx(), b.edge_idx, "{name}");
+            assert!(road.edge_idx() == side || b.edge_idx == side, "{name}");
             // The side street lies on the asset's hand, the front road ahead of it.
             let right = Vector2::new(b.facing_dir.y, -b.facing_dir.x);
             let hand_dir = if hand == CornerSide::Right {
@@ -182,7 +182,7 @@ fn a_corner_asset_grows_on_both_corner_lots_of_a_t_in_its_hand() {
             } else {
                 -right
             };
-            let to_side = road_offset(&core, index, road.edge_idx);
+            let to_side = road_offset(&core, index, road.edge_idx());
             let to_front = road_offset(&core, index, b.edge_idx);
             assert!(
                 to_side.normalized().dot(hand_dir) > 0.99,
@@ -359,9 +359,9 @@ fn a_split_side_street_keeps_its_corner_buildings() {
         .unwrap();
     for b in &core.allocator.buildings {
         let road = b.side_road.expect("a side street");
-        assert!(!core.region_graph.edge(road.edge_idx).deleted);
+        assert!(!core.region_graph.edge(road.edge_idx()).deleted);
         // The building on the west corner sides the side street, the east one fronts it.
-        assert!(road.edge_idx == half || b.edge_idx == half, "{road:?}");
+        assert!(road.edge_idx() == half || b.edge_idx == half, "{road:?}");
     }
     assert!(
         core.allocator

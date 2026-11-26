@@ -727,7 +727,7 @@ impl Building {
         edges.contains(&self.edge_idx)
             || self
                 .side_road
-                .is_some_and(|road| edges.contains(&road.edge_idx))
+                .is_some_and(|road| edges.contains(&road.edge_idx()))
     }
 
     /// Stable key selecting this instance's authored colour scheme.
