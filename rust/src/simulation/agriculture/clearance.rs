@@ -7,6 +7,7 @@
 
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceMesh, RoadVec3, RoadbedSystem};
+use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 use i_overlay::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
 use i_overlay::float::single::SingleFloatOverlay;
@@ -121,16 +122,19 @@ impl<'a> PolygonFootprint<'a> {
         [self.min.x, self.min.y, self.max.x, self.max.y].map(f64::from)
     }
 
-    fn overlaps_road_polygon(&self, points: &[RoadVec3]) -> bool {
-        // The bounds test `overlaps_points` makes on the outward-rounded f32 bounds of `points`,
-        // without rounding: no f32 lies strictly between a value and its directed rounding, so
-        // `F < round_up(v)` exactly when `F < v`, and `F > round_down(v)` when `F > v`.
+    // The bounds test `overlaps_points` makes on the outward-rounded f32 bounds of `points`,
+    // without rounding: no f32 lies strictly between a value and its directed rounding, so
+    // `F < round_up(v)` exactly when `F < v`, and `F > round_down(v)` when `F > v`.
+    fn road_bounds_overlap(&self, points: &[RoadVec3]) -> bool {
         let [min_x, min_z, max_x, max_z] = self.bounds_f64();
-        if !(points.iter().any(|p| p.x > min_x)
+        points.iter().any(|p| p.x > min_x)
             && points.iter().any(|p| p.x < max_x)
             && points.iter().any(|p| p.z > min_z)
-            && points.iter().any(|p| p.z < max_z))
-        {
+            && points.iter().any(|p| p.z < max_z)
+    }
+
+    fn overlaps_road_polygon(&self, points: &[RoadVec3]) -> bool {
+        if !self.road_bounds_overlap(points) {
             return false;
         }
         // Compiled span triangles/quads need no temporary heap contour.
@@ -161,16 +165,138 @@ impl<'a> PolygonFootprint<'a> {
     /// polygon and only on an overlap against `inner`, so the triangles that merely touch it
     /// cost one test, as they do in [`Self::overlaps_exposed_roads`]. A triangle overlaps
     /// `inner` only if it overlaps this polygon, and the union of triangles overlaps it with
-    /// positive area only if one of them does, so the answer is `inner`'s.
+    /// positive area only if one of them does, so the answer is `inner`'s. Both polygons are
+    /// convex, so each test is the overlay's verdict decided without the overlay away from
+    /// contact ([`convex_overlap_certified`]): a corner cell's rounding, which no longer ends the
+    /// scan at its first triangle, costs a few products per triangle (round Z16P).
     pub(crate) fn exposed_roads_overlap_within(
         &self,
         inner: &PolygonFootprint<'_>,
         roads: &RoadbedSystem,
     ) -> bool {
         roads.any_exposed_top_triangle_points_in_bounds(self.bounds_f64(), |triangle| {
-            self.overlaps_road_polygon(&triangle) && inner.overlaps_road_polygon(&triangle)
+            self.convex_overlaps_road_triangle(&triangle)
+                && inner.convex_overlaps_road_triangle(&triangle)
         })
     }
+
+    // `overlaps_road_polygon` of a road triangle for a convex polygon: the same bounds test, then
+    // the certified verdict, and the overlay only near contact, where none is certain.
+    fn convex_overlaps_road_triangle(&self, triangle: &[RoadVec3; 3]) -> bool {
+        if !self.road_bounds_overlap(triangle) {
+            return false;
+        }
+        let points = triangle.map(|p| [p.x, p.z]);
+        convex_overlap_certified(&self.points, &points)
+            .unwrap_or_else(|| self.overlay_overlaps(&points))
+    }
+}
+
+// The verdict `overlay_overlaps` gives on two convex polygons, where the exact geometry makes it
+// certain; `None` near contact. The overlay snaps both polygons to one integer grid whose step is
+// at most `h * 2^-28.5`, `h` the larger half-extent of their joint bounds (`i_float`'s
+// `FloatPointAdapter::new` rounds `log2 h` to the nearest integer), so no vertex moves further
+// than half a step's diagonal, `h * 2^-29`; `snap` is four times that, plus the rounding of the
+// adapter's offset subtraction. A gap wider
+// than `2 * snap` across an edge line of either polygon survives the snapping: no overlap. A
+// point deeper than `snap` inside both stays inside both while the vertices move (no boundary
+// point moves further): an overlap of positive area. Both are tested with margins of
+// `16 * snap`, leaving room for this function's own rounding, a few ulps of the joint extent.
+// Lattice contacts keep micrometre gaps (`road_contact_interior`) against nanometre snaps, so
+// the overlay runs only for true near-contacts. O(|a| * |b|) without allocation; `None` for
+// more than 12 vertices together, a zero-length edge or a polygon without area.
+fn convex_overlap_certified(a: &[[f64; 2]], b: &[[f64; 2]]) -> Option<bool> {
+    // Each half-plane clip below adds at most one vertex to a convex polygon, so a triangle
+    // clipped to 12 edges stays within this; a larger `b` that would not is left undecided.
+    const CAPACITY: usize = 16;
+    if a.len() < 3
+        || b.len() < 3
+        || a.len() + b.len() > 12
+        || !a.iter().chain(b).flatten().all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let point = |[x, y]: [f64; 2]| DVec2::new(x, y);
+    let (mut min, mut max) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+    for &p in a.iter().chain(b) {
+        (min, max) = (min.min(point(p)), max.max(point(p)));
+    }
+    let half = (max - min).max_element() * 0.5;
+    if half == 0.0 {
+        return None;
+    }
+    let magnitude = min.abs().max(max.abs()).max_element();
+    let margin = 16.0 * (half * 2f64.powi(-27) + magnitude * 2f64.powi(-50));
+    // Coordinates relative to one vertex, so city coordinates cost no precision.
+    let origin = point(a[0]);
+    let local = |p: [f64; 2]| point(p) - origin;
+    // +1 for a counterclockwise polygon (its interior on each edge's left), -1 clockwise.
+    let orientation = |polygon: &[[f64; 2]]| {
+        let twice: f64 = (0..polygon.len())
+            .map(|i| local(polygon[i]).perp_dot(local(polygon[(i + 1) % polygon.len()])))
+            .sum();
+        (twice != 0.0).then(|| twice.signum())
+    };
+    let (a_sign, b_sign) = (orientation(a)?, orientation(b)?);
+    // Each edge as (start, inward unit normal), so `normal.dot(p - start)` is p's depth inside it.
+    let mut edges = [(DVec2::ZERO, DVec2::ZERO); 12];
+    let mut count = 0;
+    for (polygon, sign) in [(a, a_sign), (b, b_sign)] {
+        for i in 0..polygon.len() {
+            let start = local(polygon[i]);
+            let edge = local(polygon[(i + 1) % polygon.len()]) - start;
+            let length = edge.length();
+            if length == 0.0 {
+                return None;
+            }
+            edges[count] = (start, edge.perp() * (sign / length));
+            count += 1;
+        }
+    }
+    let (a_edges, b_edges) = edges[..count].split_at(a.len());
+    let depth = |(start, normal): (DVec2, DVec2), p: DVec2| normal.dot(p - start);
+    // A separating edge line of either polygon, the other wholly beyond it by the margin.
+    for (own, other) in [(a_edges, b), (b_edges, a)] {
+        if own
+            .iter()
+            .any(|&edge| other.iter().all(|&p| depth(edge, local(p)) < -margin))
+        {
+            return Some(false);
+        }
+    }
+    // `b` clipped (Sutherland-Hodgman) to every edge of both, each moved inward by the margin:
+    // any point left lies that deep inside both.
+    let mut polygon = [DVec2::ZERO; CAPACITY];
+    let mut clipped = [DVec2::ZERO; CAPACITY];
+    for (target, &p) in polygon.iter_mut().zip(b) {
+        *target = local(p);
+    }
+    let mut len = b.len();
+    for &edge in &edges[..count] {
+        let inside = |p: DVec2| depth(edge, p) - margin;
+        let mut kept = 0;
+        for current in 0..len {
+            let (p, q) = (polygon[(current + len - 1) % len], polygon[current]);
+            let (dp, dq) = (inside(p), inside(q));
+            if kept + 2 > CAPACITY {
+                return None;
+            }
+            if (dp >= 0.0) != (dq >= 0.0) {
+                clipped[kept] = p + (q - p) * (dp / (dp - dq));
+                kept += 1;
+            }
+            if dq >= 0.0 {
+                clipped[kept] = q;
+                kept += 1;
+            }
+        }
+        std::mem::swap(&mut polygon, &mut clipped);
+        len = kept;
+        if len == 0 {
+            return None;
+        }
+    }
+    Some(true)
 }
 
 fn precise_bounds(points: impl Iterator<Item = [f64; 2]>) -> (Vector2, Vector2) {
@@ -621,5 +747,86 @@ mod tests {
         assert!(!index.overlaps(&local, Some(2)));
         index.remove_and_remap(2, 2);
         assert!(!index.overlaps(&local, None));
+    }
+
+    #[test]
+    fn certified_convex_verdicts_match_the_overlay() {
+        use crate::simulation::zoning::cells::{cell_road_contact_interior, road_contact_interior};
+        // Deterministic triangles about a 10 m cell at city coordinates and three rotations:
+        // a junction's rounding of its corner (a fan from outside and from the corner itself),
+        // scattered triangles, and triangles with an edge on a side line or the corner cut moved
+        // by 0 to 1 mm. Wherever the certified test decides, the overlay agrees; it decides
+        // every rounding triangle and every triangle 1 mm clear of contact or deep in it.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        let (mut decided, mut total) = (0, 0);
+        for (origin, angle) in [
+            (DVec2::new(0.0, 0.0), 0.0_f64),
+            (DVec2::new(4096.5, -1024.25), 0.3),
+            (DVec2::new(-9000.125, 7000.75), 1.1),
+        ] {
+            let (u, v) = (DVec2::from_angle(angle), DVec2::from_angle(angle).perp());
+            let world = |x: f64, y: f64| origin + u * x + v * y;
+            let corners = [
+                world(0.0, 0.0),
+                world(10.0, 0.0),
+                world(10.0, 10.0),
+                world(0.0, 10.0),
+            ];
+            let square = road_contact_interior(&corners).map(|p| [p.x, p.y]);
+            let cut = cell_road_contact_interior(&corners);
+            let mut check = |triangle: [DVec2; 3], must_decide: bool| {
+                let points = triangle.map(|p| [p.x, p.y]);
+                for polygon in [&square[..], &cut[..]] {
+                    let expected =
+                        PolygonFootprint::from_precise_slice(polygon).overlay_overlaps(&points);
+                    let certified = convex_overlap_certified(polygon, &points);
+                    assert!(
+                        certified.is_none_or(|verdict| verdict == expected),
+                        "{triangle:?} against {polygon:?}"
+                    );
+                    assert!(
+                        !must_decide || certified.is_some(),
+                        "{triangle:?} undecided"
+                    );
+                    total += 1;
+                    decided += usize::from(certified.is_some());
+                }
+            };
+            let arc = |i: usize| {
+                let t = std::f64::consts::FRAC_PI_2 * i as f64 / 16.0;
+                world(2.0 - 2.0 * t.cos(), 2.0 - 2.0 * t.sin())
+            };
+            for apex in [world(0.0, 0.0), world(-1.5, -1.5)] {
+                for i in 0..16 {
+                    check([apex, arc(i), arc(i + 1)], true);
+                }
+            }
+            for _ in 0..400 {
+                let mut point = || world(next() * 16.0 - 3.0, next() * 16.0 - 3.0);
+                check([point(), point(), point()], false);
+            }
+            for offset in [-1e-3, -1e-6, -1e-8, 0.0, 1e-8, 1e-6, 1e-3] {
+                let clear = f64::abs(offset) >= 1e-3;
+                // An edge along the side line y = 0, the triangle below or above it.
+                check(
+                    [world(1.0, offset), world(9.0, offset), world(5.0, -3.0)],
+                    clear,
+                );
+                check(
+                    [world(1.0, offset), world(5.0, 3.0), world(9.0, offset)],
+                    clear,
+                );
+                // An edge along the corner cut x + y = 2, the triangle in the corner or past it.
+                let cut_at = |t: f64| world(2.0 * t + offset, 2.0 * (1.0 - t) + offset);
+                check([cut_at(0.1), cut_at(0.9), world(-0.5, -0.5)], false);
+                check([cut_at(0.1), world(3.0, 3.0), cut_at(0.9)], false);
+            }
+        }
+        // Lattice contacts decided too, not only the far cases: most tests skip the overlay.
+        assert!(decided * 10 >= total * 9, "{decided} of {total} decided");
     }
 }
