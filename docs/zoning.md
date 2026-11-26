@@ -1017,6 +1017,63 @@ The current parcel SAT predicate permits a 1 mm overlap tolerance; do not inheri
 as permission for overlapping cell interiors. Precision normalization must precede ownership
 tests, with zero positive-area overlap in the authoritative representation.
 
+**Block corners (`ZONE-16`, the user's decisions of 2026-11-26).** A cell's (and a cell lot's) road
+test leaves out a right triangle at each of its corners whose legs run `SIDEWALK_CORNER_RADIUS_M`
+along its sides (`cell_road_contact_interior`, `simulation/zoning/cells/geometry.rs`): 2.0 m, the
+curb-return radius 3.5 m less the 1.5 m sidewalk, exported by the roadbed layout so the two cannot
+drift. A junction's sidewalk back edge rounds the block corner with that radius, so the rounding
+(0.86 m² of the 100 m² square, 0.59 m deep on the diagonal) lies wholly inside the cut: every
+right-angle block corner has its cell, and a ring's arm or a turn pocket no longer takes a cell and
+the column behind it for a sliver. Any road surface beyond a cut still refuses the cell, and the
+corridor test is unchanged. Generation, painting and its undo, the road take, the load check of
+saved roads and lot planning all use it; each tests the uncut square first and the cut interior
+only when a road meets the square, so a cell clear of roads costs one test as before (O(road
+triangles in the cell's bounds)). Authored parcels and explicit sites keep the uncut interior (a
+4 m parcel would lose most of itself). A corner lot's paving, lawn and tint lie under the raised
+sidewalk in the cut, as a driveway apron's does. A generated cell's frontage comes from the
+current roads: a retained frame's link (continuity pinning) adds only to a boundary a current road
+fronts, or fronts a cell no current road fronts. Without that rule the corner cell of two lattices
+out of phase gained or lost its second road with the paint around it, so a cell generated before
+painting differed from one generated after (the `ROAD-68-G` narrow-marks fixture).
+
+**Walls (`ZONE-16`).** Buildings may stand flush with their street and with each other (city
+blocks): the asset editor sets no margin. At placement an asset whose wall rectangles
+(`structure_footprint`, the rectangles the yard hedge and parking keep off) meet an exposed road
+surface with positive area is refused for that lot (`WallsOnRoad`, `placement_walls_meet_roads`),
+and another design may take it. A mid-block flush design only touches its street and neighbours
+and is always allowed; on a corner lot the junction's rounding enters its corner, so a flush design
+is refused there and a closed block's corner takes a non-flush design until corner buildings
+(`ZONE-15`). A road edit that meets a building's walls takes its lot (rule 3 of the next
+subsection). O(walls * road triangles in a wall's bounds), once per placement verdict.
+
+**Hedges at a corner lot (`ZONE-16`).** On every lot side that borders a road, the front and on a
+corner lot its street side, the yard hedge row stands `FRONT_INSET_M` (0.75 m) inside the lot line,
+clear of the sidewalk, so no module is skipped for standing on it. The street side is found when
+the yard is laid (`publish_yards`): a 0.5 m strip outside each hedged lot line, kept 2 m clear of
+its corners, tested against the exposed roads; a corner lot's rows are then planned again with
+that side inset. Where two street rows meet the corner stays open, each row ending square: joined,
+the L's outer corner would stand 0.75 m less half the hedge width in from both lot lines, inside
+the rounding. Rows between neighbouring lots join and are shared as before. No shipped or player
+pack has a fence (2026-11-26); one modelled as a mesh part would count as walls.
+
+Round Z16 record (2026-11-26, branch `zone-16`). The user's dump re-generated with each rule on a
+copy: 732 cells (716 under the uncut square), the 16 added each meeting the road only inside a
+corner cut, none lost. Painted whole and grown with a hedged test house (and again with a flush row
+house beside it): 88 houses on 88 lots, 12 of them corner lots meeting a road only inside their
+corner cuts, no wall and no hedge module on a road, the 36 rows the street sides moved inward laid
+whole (beside a flush neighbour one such row loses 9 modules to the neighbour's wall, none to a
+road). The 800 m grid fixture keeps its 6874 cells (its lattices leave its corner squares clear of
+the rounding); its corner lots, refused before for the rounding entering a lot's corner, now grow
+(the parking fixture's new digests). The shipped Kuopio world has no roads. Timing, level R against
+`dev` `cf861269c`, release test binaries, P-cores, same session, C B B C (`$ARTIFACTS/timing-R2`):
+30k 32x level on every metric (mean +0.7 %, p99 +0.8 %); `benchmark_cell_zoning_locality`
+generation +3 to +5 %; `benchmark_cell_load_reservations` level (-18 to +5 % across its rows);
+`benchmark_populated_cell_preparation` 2.47 to 3.32 ms median (+34 %), its 512 m neighbourhood now
+holding the corner cells and lots of the branch's city, each corner footprint scanning every road
+triangle in its bounds where the old rule stopped at its first hit; the first session's +19 %
+before testing the cut per triangle did not improve with it, so the difference is in the city's
+work, not measured further.
+
 For incompatible frames, apply the stable ownership rule above before emitting cells. Prefer
 nearby frontage rows over distant rear rows and canonical geometry for ties. Painting a different
 profile must not itself move the grid or change geometric ownership. The first geometry milestone
@@ -1088,7 +1145,10 @@ the night delegation, for review):
    painted and free (and are re-laid by rule 5).
 2. Plotted land refuses the edit or placement before anything is written, with the reasons below.
 3. "Newly covered": a cell, lot or parcel when a new piece covers its road-contact interior and no
-   piece the edit replaces did (`road_piece_newly_covers`, `simulation/zoning/system/reservations.rs`);
+   piece the edit replaces did (`road_piece_newly_covers`, `simulation/zoning/system/reservations.rs`;
+   a cell's or cell lot's interior less its corner cuts, `ZONE-16`). A piece that meets a cell only
+   inside its corner cuts takes nothing there, except the lot whose building's walls it newly
+   meets (`road_piece_newly_meets`; the road tool's view publishes each occupant's walls);
    a field or area when a new piece overlaps one and no replaced piece overlapped any. A re-laid
    junction over land already under it takes nothing. Tunnels (buried pieces) and bridge decks
    take nothing; approaches and grounded mouths do (`PieceMesh::grounded`, decision D2).
@@ -1203,7 +1263,10 @@ only one on the new road's front row (D5-ext (a)); undo is atomic like every und
 restores the road, removes the empty lots on inherited cells, erases the inherited paint, restores the erased
 paint (re-inserting cells regeneration dropped) and queues the lot regions: lots re-derive from the
 paint, not by id; buildings are not restored. The old cells then stand with their old paint and
-pin the regeneration, so the layout is the pre-edit one.
+pin the regeneration, so the layout is the pre-edit one. The lots on inherited cells go before the
+parcels a zoning-off capture removed come back, and the capture's parcel count leaves them out:
+they came after it (`ZONE-16`: a widening that re-lays a junction corner derives a lot on its new
+corner cell).
 
 **Extraction areas block** (D-extraction-blocks (a), D-extraction-rules (a)). Areas block cells
 and parcels as fields do (`footprint_blocked` reads the extraction index live, in the deferred
@@ -2170,8 +2233,9 @@ pose remain unchanged; lot/building frontage and entrance attachments follow the
 `godot/tests/zoning_reference_test.gd` now reproduces all seven supplied arrangements through
 native preview/commit and the production road/cell renderers. It checks square dimensions,
 unique ownership, exported-cell non-overlap, six unobstructed rows, shared T/block frames,
-complete chunk uploads and mixed paint colours. The T fixture excludes the two squares actually
-occupied by the compiled junction sidewalk. Rust retains the exact integer cell-overlap check;
+complete chunk uploads and mixed paint colours. The T fixture expects the two corner squares
+beside the junction, whose road test leaves out the sidewalk's rounding, and the block fixtures
+the whole interior, corner cells included (`ZONE-16`). Rust retains the exact integer cell-overlap check;
 the independent exported-f32 check permits only its documented 0.1 mm representation bound.
 The headless fixture is included in `run.sh --test`; image capture requires a real renderer.
 

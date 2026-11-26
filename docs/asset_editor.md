@@ -957,7 +957,10 @@ the opaque house still hides the labels behind it (`UI-07`). Rust plans them (`p
 lot geometry alone, so the preview and a spawned building lay the same rows:
 
 - Side and back rows run on the lot line, where an adjoining lot's hedge stands too; the front row
-  stands `0.75 m` inside the lot, clear of the sidewalk.
+  stands `0.75 m` inside the lot, clear of the sidewalk. In the game a side or back that borders a
+  road too (a corner lot's street side) stands inset the same, and the corner between two such
+  rows stays open ([`ZONE-16`](zoning.md#non-overlap-and-coexistence)); the editor's lot has no
+  roads.
 - A row is cut where it would pass within `0.6 m` of a yard surface (driveway, walkway) or of a
   mesh part's footprint (its imported bounds, axis-aligned in the lot frame), and the front row is
   also cut `0.8 m` either side of the main entrance. Pieces under `1 m` are dropped. The game reads
