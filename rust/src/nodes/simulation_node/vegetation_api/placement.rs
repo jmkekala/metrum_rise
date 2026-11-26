@@ -449,6 +449,7 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 if let Some(preset) =
                     hedge.and_then(|hedge| preset(HEDGE_LOW_PRESET + hedge.index() as i64))
                 {
+                    replan_street_sides(core, key, &mut rows);
                     // On a curve the hedge between two lots stands on the wedge's centre line.
                     yard::fit_rows_to_shared_sides(
                         &mut rows,
@@ -499,6 +500,39 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 }
             }
         }
+    }
+}
+
+// A corner lot's street side (`ZONE-16`): when a hedged lot line other than the front borders a
+// road, the building's rows are planned again with that side's row inset as the front row is,
+// clear of the road's sidewalk, instead of on the lot line where every module would stand on it.
+// O(hedged sides) strip tests against the roads, and one more plan on a corner lot.
+fn replan_street_sides(
+    core: &SimCore,
+    key: yard::YardKey,
+    rows: &mut Vec<yard::YardHedgeRowWorld>,
+) {
+    let Some(index) = core
+        .zoning
+        .parcel_by_raw_id(key.0)
+        .and_then(|parcel| parcel.occupied_building())
+        .filter(|&index| {
+            core.allocator
+                .buildings
+                .get(index)
+                .is_some_and(|building| building.build_generation == key.1)
+        })
+    else {
+        return;
+    };
+    let cell_m = core.config.zone_cell_m;
+    let roads = &core.transit_network.roadbed;
+    let street = core.allocator.yard_street_edges(index, cell_m, |strip| {
+        crate::simulation::agriculture::PolygonFootprint::from_precise_slice(strip)
+            .overlaps_exposed_roads(roads)
+    });
+    if !street.is_empty() {
+        *rows = core.allocator.yard_hedge_rows(index, cell_m, &street);
     }
 }
 

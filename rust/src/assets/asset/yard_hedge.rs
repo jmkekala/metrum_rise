@@ -111,6 +111,68 @@ pub struct YardLot<'a> {
     /// X and Z. A row keeps off them as off a surface, which is also where the game refuses a
     /// plant, so a planned row is never cut in the world.
     pub structures: &'a [[[f32; 2]; 2]],
+    /// The lot's edges other than the front that border a road too (`ZONE-16`): a corner lot's
+    /// street side. Their rows stand `FRONT_INSET_M` inside the lot like the front row, clear of
+    /// that road's sidewalk. Empty in the asset editor, which has no roads.
+    pub street_edges: &'a [LotEdge],
+}
+
+impl YardLot<'_> {
+    // The frontage snapped to a lot axis, the right-hand side as seen from the street, and the
+    // half extents along each.
+    fn frame(&self) -> ([f32; 2], [f32; 2], f32, f32) {
+        let front = if self.frontage[0].abs() > self.frontage[1].abs() {
+            [self.frontage[0].signum(), 0.0]
+        } else {
+            [0.0, if self.frontage[1] < 0.0 { -1.0 } else { 1.0 }]
+        };
+        let right = [front[1], -front[0]];
+        let half =
+            |axis: [f32; 2]| axis[0].abs() * self.half_width_m + axis[1].abs() * self.half_depth_m;
+        (front, right, half(front), half(right))
+    }
+
+    // Whether `edge` borders a road: the front, or one of `street_edges`.
+    fn on_street(&self, edge: LotEdge) -> bool {
+        edge == LotEdge::Front || self.street_edges.contains(&edge)
+    }
+
+    // How far inside its lot line the row of `edge` stands.
+    fn inset(&self, edge: LotEdge) -> f32 {
+        if self.on_street(edge) {
+            FRONT_INSET_M
+        } else {
+            0.0
+        }
+    }
+
+    /// The strip just outside lot edge `edge`, `depth` deep and kept `trim` clear of each of the
+    /// edge's corners, as four asset-local `[x, z]` corners: where a road along that lot line
+    /// lies. Trimmed past the corners' rounding, a road met only round a corner is not along it.
+    pub fn outside_strip(&self, edge: LotEdge, depth: f32, trim: f32) -> [[f32; 2]; 4] {
+        let (front, right, along_front, across) = self.frame();
+        let at = |f: f32, r: f32| [front[0] * f + right[0] * r, front[1] * f + right[1] * r];
+        // (f range, r range) of the strip.
+        let ((f0, f1), (r0, r1)) = match edge {
+            LotEdge::Front => (
+                (along_front, along_front + depth),
+                (trim - across, across - trim),
+            ),
+            LotEdge::Back => (
+                (-along_front - depth, -along_front),
+                (trim - across, across - trim),
+            ),
+            LotEdge::Left => (
+                (trim - along_front, along_front - trim),
+                (-across - depth, -across),
+            ),
+            LotEdge::Right => (
+                (trim - along_front, along_front - trim),
+                (across, across + depth),
+            ),
+        };
+        [at(f0, r0), at(f1, r0), at(f1, r1), at(f0, r1)]
+    }
 }
 
 /// Mesh parts no taller than this are ground dressing (paint, kerbs): cars and hedges may
@@ -174,45 +236,56 @@ const ENTRANCE_GAP_HALF_M: f32 = 0.8;
 const MIN_PIECE_M: f32 = 1.0;
 
 /// Plans the hedge rows of `edges` in `lot`. Front and back rows run across the lot and the
-/// side rows from the back to the front row's line, all on the lot line except the front row,
-/// which stands `FRONT_INSET_M` inside it; side and back rows on the lot line are where a
-/// neighbour's hedge stands too, so adjoining lots share them. Every row is cut where it would
-/// cross a yard surface or the building's walls, and the front row also in front of the entrance.
-/// O((L / SAMPLE_M) * V) for row length L and V surface and wall vertices.
+/// side rows from the back row's line to the front row's, all on the lot line except the rows
+/// on a street side, the front and `street_edges`, which stand `FRONT_INSET_M` inside it; side
+/// and back rows on the lot line are where a neighbour's hedge stands too, so adjoining lots
+/// share them. Every row is cut where it would cross a yard surface or the building's walls, and
+/// the front row also in front of the entrance. Two street rows meeting at a corner (a corner
+/// lot's, `ZONE-16`) end square without joining: a joined corner would reach into the
+/// sidewalk's rounding there. O((L / SAMPLE_M) * V) for row length L and V surface and wall
+/// vertices.
 pub fn plan_yard_hedge(lot: &YardLot<'_>, edges: &[LotEdge]) -> Vec<YardHedgeRow> {
-    // Frontage snapped to a lot axis, and the right-hand side as seen from the street.
-    let front = if lot.frontage[0].abs() > lot.frontage[1].abs() {
-        [lot.frontage[0].signum(), 0.0]
-    } else {
-        [0.0, if lot.frontage[1] < 0.0 { -1.0 } else { 1.0 }]
-    };
-    let right = [front[1], -front[0]];
-    let half = |axis: [f32; 2]| axis[0].abs() * lot.half_width_m + axis[1].abs() * lot.half_depth_m;
-    let (along_front, across) = (half(front), half(right));
-    let front_line = along_front - FRONT_INSET_M;
+    let (front, right, along_front, across) = lot.frame();
+    // The lines the rows stand on: front and back across the frontage axis, left and right
+    // across the side axis.
+    let front_line = along_front - lot.inset(LotEdge::Front);
+    let back_line = lot.inset(LotEdge::Back) - along_front;
+    let left_line = lot.inset(LotEdge::Left) - across;
+    let right_line = across - lot.inset(LotEdge::Right);
     let at = |f: f32, r: f32| [front[0] * f + right[0] * r, front[1] * f + right[1] * r];
+    // Whether the row ends at the corner of `a` and `b` may join: not between two streets.
+    let joins = |a: LotEdge, b: LotEdge| !(lot.on_street(a) && lot.on_street(b));
+    // A row's point at an offset along it.
+    type RowLine<'a> = Box<dyn Fn(f32) -> [f32; 2] + 'a>;
     let mut rows = Vec::new();
     for &edge in LotEdge::ALL.iter().filter(|edge| edges.contains(edge)) {
-        // Each row as (start, end, offset along it -> point).
-        let (length, point): (f32, Box<dyn Fn(f32) -> [f32; 2]>) = match edge {
-            LotEdge::Front => (2.0 * across, Box::new(move |s| at(front_line, s - across))),
+        // Each row as (length, offset along it -> point, whether its start and end may join).
+        let (length, point, corners): (f32, RowLine<'_>, [bool; 2]) = match edge {
+            LotEdge::Front => (
+                right_line - left_line,
+                Box::new(move |s| at(front_line, s + left_line)),
+                [joins(edge, LotEdge::Left), joins(edge, LotEdge::Right)],
+            ),
             LotEdge::Back => (
-                2.0 * across,
-                Box::new(move |s| at(-along_front, s - across)),
+                right_line - left_line,
+                Box::new(move |s| at(back_line, s + left_line)),
+                [joins(edge, LotEdge::Left), joins(edge, LotEdge::Right)],
             ),
             LotEdge::Left => (
-                front_line + along_front,
-                Box::new(move |s| at(s - along_front, -across)),
+                front_line - back_line,
+                Box::new(move |s| at(s + back_line, left_line)),
+                [joins(edge, LotEdge::Back), joins(edge, LotEdge::Front)],
             ),
             LotEdge::Right => (
-                front_line + along_front,
-                Box::new(move |s| at(s - along_front, across)),
+                front_line - back_line,
+                Box::new(move |s| at(s + back_line, right_line)),
+                [joins(edge, LotEdge::Back), joins(edge, LotEdge::Front)],
             ),
         };
         let entrance_s = (edge == LotEdge::Front)
             .then_some(lot.entrance)
             .flatten()
-            .map(|e| e[0] * right[0] + e[1] * right[1] + across);
+            .map(|e| e[0] * right[0] + e[1] * right[1] - left_line);
         let blocked = |s: f32| {
             let p = point(s);
             entrance_s.is_some_and(|e| (s - e).abs() < ENTRANCE_GAP_HALF_M)
@@ -239,8 +312,8 @@ pub fn plan_yard_hedge(lot: &YardLot<'_>, edges: &[LotEdge]) -> Vec<YardHedgeRow
                         rows.push(YardHedgeRow {
                             from: point(s0),
                             to: point(s1),
-                            join_from: first == 0,
-                            join_to: i - 1 == samples,
+                            join_from: first == 0 && corners[0],
+                            join_to: i - 1 == samples && corners[1],
                         });
                     }
                     start = None;
@@ -288,6 +361,7 @@ mod tests {
             surfaces,
             entrance,
             structures: &[],
+            street_edges: &[],
         }
     }
 
@@ -303,6 +377,35 @@ mod tests {
         assert_eq!((rows[2].from, rows[2].to), ([-10.0, -10.0], [-10.0, 9.25]));
         assert_eq!((rows[3].from, rows[3].to), ([10.0, -10.0], [10.0, 9.25]));
         assert!(rows.iter().all(|row| row.join_from && row.join_to));
+    }
+
+    #[test]
+    fn a_corner_lots_street_side_row_stands_inset_and_its_street_corner_stays_open() {
+        // The lot's left side borders a side street (`ZONE-16`).
+        let lot = YardLot {
+            street_edges: &[LotEdge::Left],
+            ..lot(&[], None)
+        };
+        let rows = plan_yard_hedge(&lot, &LotEdge::ALL);
+        assert_eq!(rows.len(), 4);
+        // Front and back rows end at the left row's inset line; the left row runs from the
+        // back lot line to the front row's line, 0.75 m inside the side street.
+        assert_eq!((rows[0].from, rows[0].to), ([-9.25, 9.25], [10.0, 9.25]));
+        assert_eq!((rows[1].from, rows[1].to), ([-9.25, -10.0], [10.0, -10.0]));
+        assert_eq!((rows[2].from, rows[2].to), ([-9.25, -10.0], [-9.25, 9.25]));
+        // Only the corner between the two streets stays open.
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.join_from, row.join_to))
+                .collect::<Vec<_>>(),
+            vec![(false, true), (true, true), (true, false), (true, true)]
+        );
+        // The strip a road along the left lot line would cover, clear of its corners.
+        let strip = lot.outside_strip(LotEdge::Left, 0.5, 2.0);
+        assert_eq!(
+            strip,
+            [[-10.5, -8.0], [-10.5, 8.0], [-10.0, 8.0], [-10.0, -8.0]]
+        );
     }
 
     #[test]

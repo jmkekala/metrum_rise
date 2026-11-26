@@ -318,6 +318,7 @@ pub(crate) fn yard_hedge_rows(data: &Value, structures: &[[[f32; 2]; 2]]) -> Val
         surfaces: &surfaces,
         entrance,
         structures,
+        street_edges: &[],
     };
     json!(
         super::asset::plan_yard_hedge(&lot, &edges)

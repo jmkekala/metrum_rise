@@ -9,8 +9,10 @@
 use super::BuildingAllocator;
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
-    AnchorType, YardHedgeKind, YardLot, YardPlantKind, plan_yard_hedge, structure_footprint,
+    AnchorType, LotEdge, YardHedge, YardHedgeKind, YardLot, YardPlantKind, plan_yard_hedge,
+    structure_footprint,
 };
+use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
@@ -52,6 +54,10 @@ pub(crate) enum YardEvent {
     /// A zoned building was removed.
     Removed(YardKey),
 }
+
+// How deep beyond a lot line a road must reach for the line to border it: a road's sidewalk back
+// edge lies on the line of the lattice it laid, so any positive depth finds it there.
+const STREET_SIDE_PROBE_M: f32 = 0.5;
 
 // How far apart the front corners of two lots may stand and still share a side line: the wedge
 // a curve leaves between rigid lots opens at most this wide at the street.
@@ -188,47 +194,9 @@ impl BuildingAllocator {
             return;
         }
         let frontage = manifest.building_frontage_forward();
-        let rows = match &data.yard_hedge {
-            Some(yard) => {
-                let surfaces: Vec<Vec<[f32; 2]>> = manifest
-                    .site_surfaces
-                    .iter()
-                    .map(|surface| surface.vertices.clone())
-                    .collect();
-                let structures: Vec<_> = manifest
-                    .mesh_parts
-                    .iter()
-                    .filter_map(structure_footprint)
-                    .collect();
-                let entrance = manifest
-                    .anchors
-                    .iter()
-                    .find(|anchor| {
-                        anchor.anchor_type == AnchorType::Entrance && anchor.name == "main"
-                    })
-                    .map(|anchor| [anchor.position[0], anchor.position[2]]);
-                let lot = YardLot {
-                    half_width_m: f32::from(building.width_cells) * zone_cell_m * 0.5,
-                    half_depth_m: f32::from(building.depth_cells) * zone_cell_m * 0.5,
-                    frontage: [frontage[0], frontage[2]],
-                    surfaces: &surfaces,
-                    entrance,
-                    structures: &structures,
-                };
-                let world =
-                    |p: [f32; 2]| building_local_xz_pos(building, [p[0], 0.0, p[1]], frontage);
-                plan_yard_hedge(&lot, &yard.edges)
-                    .into_iter()
-                    .map(|row| YardHedgeRowWorld {
-                        from: world(row.from),
-                        to: world(row.to),
-                        join_from: row.join_from,
-                        join_to: row.join_to,
-                    })
-                    .collect()
-            }
-            None => Vec::new(),
-        };
+        // The lot's street sides beyond its front are found against the roads when the yard is
+        // laid (`publish_yards`), which plans the rows again for a corner lot.
+        let rows = self.yard_hedge_rows(building_idx, zone_cell_m, &[]);
         let (basis_x, basis_z) = building_local_xz_basis(building.facing_dir, frontage);
         let origin = Vector2::new(building.center_x, building.center_y);
         let planting = data
@@ -249,6 +217,105 @@ impl BuildingAllocator {
             planting,
         };
         self.pending_yards.push(event);
+    }
+
+    // The building at `building_idx` with its asset's manifest and yard hedge, if it authors one.
+    fn yard_hedge_of(
+        &self,
+        building_idx: usize,
+    ) -> Option<(&super::Building, &crate::assets::AssetManifest, &YardHedge)> {
+        let building = self.buildings.get(building_idx)?;
+        let manifest = &self.registry.get(&building.asset_id)?.manifest;
+        let yard = manifest.building.as_ref()?.yard_hedge.as_ref()?;
+        Some((building, manifest, yard))
+    }
+
+    /// The yard hedge rows of the building at `building_idx` in world metres, the rows of
+    /// `street_edges` inset as the front row is (`ZONE-16`); none when its asset authors no
+    /// hedge. O(rows * samples * surface and wall vertices).
+    pub(crate) fn yard_hedge_rows(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        street_edges: &[LotEdge],
+    ) -> Vec<YardHedgeRowWorld> {
+        let Some((building, manifest, yard)) = self.yard_hedge_of(building_idx) else {
+            return Vec::new();
+        };
+        let frontage = manifest.building_frontage_forward();
+        let surfaces: Vec<Vec<[f32; 2]>> = manifest
+            .site_surfaces
+            .iter()
+            .map(|surface| surface.vertices.clone())
+            .collect();
+        let structures: Vec<_> = manifest
+            .mesh_parts
+            .iter()
+            .filter_map(structure_footprint)
+            .collect();
+        let entrance = manifest
+            .anchors
+            .iter()
+            .find(|anchor| anchor.anchor_type == AnchorType::Entrance && anchor.name == "main")
+            .map(|anchor| [anchor.position[0], anchor.position[2]]);
+        let lot = YardLot {
+            half_width_m: f32::from(building.width_cells) * zone_cell_m * 0.5,
+            half_depth_m: f32::from(building.depth_cells) * zone_cell_m * 0.5,
+            frontage: [frontage[0], frontage[2]],
+            surfaces: &surfaces,
+            entrance,
+            structures: &structures,
+            street_edges,
+        };
+        let world = |p: [f32; 2]| building_local_xz_pos(building, [p[0], 0.0, p[1]], frontage);
+        plan_yard_hedge(&lot, &yard.edges)
+            .into_iter()
+            .map(|row| YardHedgeRowWorld {
+                from: world(row.from),
+                to: world(row.to),
+                join_from: row.join_from,
+                join_to: row.join_to,
+            })
+            .collect()
+    }
+
+    /// The hedged edges of the lot of the building at `building_idx`, other than its front,
+    /// that border a road (`ZONE-16`): a corner lot's street side. `meets_road` is asked about
+    /// the strip just outside each such lot line as four world XZ corners, kept clear of the
+    /// line's corners by the sidewalk's corner radius so the front road's rounding at a corner
+    /// does not count. O(hedged edges) calls of `meets_road`.
+    pub(crate) fn yard_street_edges(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        mut meets_road: impl FnMut(&[[f64; 2]; 4]) -> bool,
+    ) -> Vec<LotEdge> {
+        let Some((building, manifest, yard)) = self.yard_hedge_of(building_idx) else {
+            return Vec::new();
+        };
+        let frontage = manifest.building_frontage_forward();
+        let lot = YardLot {
+            half_width_m: f32::from(building.width_cells) * zone_cell_m * 0.5,
+            half_depth_m: f32::from(building.depth_cells) * zone_cell_m * 0.5,
+            frontage: [frontage[0], frontage[2]],
+            surfaces: &[],
+            entrance: None,
+            structures: &[],
+            street_edges: &[],
+        };
+        [LotEdge::Back, LotEdge::Left, LotEdge::Right]
+            .into_iter()
+            .filter(|edge| yard.edges.contains(edge))
+            .filter(|&edge| {
+                let strip = lot
+                    .outside_strip(edge, STREET_SIDE_PROBE_M, SIDEWALK_CORNER_RADIUS_M as f32)
+                    .map(|p| {
+                        let world = building_local_xz_pos(building, [p[0], 0.0, p[1]], frontage);
+                        [f64::from(world.x), f64::from(world.y)]
+                    });
+                meets_road(&strip)
+            })
+            .collect()
     }
 
     // Queues the removal of a zoned building's yard. SimCore ignores a yard it laid no hedge for.

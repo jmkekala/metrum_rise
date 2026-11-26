@@ -1380,6 +1380,7 @@ fn a_house_reaching_its_back_line_lays_every_planned_module() {
         surfaces: &surfaces,
         entrance: None,
         structures: &structures,
+        street_edges: &[],
     };
     let edges = manifest
         .building

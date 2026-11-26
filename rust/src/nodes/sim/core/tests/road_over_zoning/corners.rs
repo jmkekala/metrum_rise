@@ -4,7 +4,8 @@
 //! where a junction's sidewalk rounds the block corner, so every corner keeps its cell and a
 //! side street drawn flush beside a lot takes only the lot under it (rule 1). A building's walls
 //! never stand on a road: a design built into its lot's corner is refused on a corner lot, and a
-//! road that meets such walls takes the lot (rule 2).
+//! road that meets such walls takes the lot (rule 2). A corner lot's hedge on its street side
+//! stands inset as its front row does, clear of the sidewalk, every module laid.
 
 use super::*;
 use crate::nodes::sim::core::tests::road_crosswalks::{arm_towards, live_arms};
@@ -468,6 +469,54 @@ name = "main"
 position = [4.03, 0, -2.71]
 forward = [0, 0, -1]
 "#;
+
+// Rule 3 of the user's decisions: on a corner lot the hedge row beside the side street stands
+// `FRONT_INSET_M` inside the lot line, as the front row does, and every module of it is laid:
+// none stands on the side street's sidewalk. The rows two neighbouring lots share still stand
+// once, on their common lot line.
+#[test]
+fn a_corner_lots_hedge_runs_whole_inside_its_street_side() {
+    use crate::assets::asset::FRONT_INSET_M;
+    let (mut core, houses) = street_grown_with(HEDGED_HOUSE, HOUSE_MODEL, true);
+    crate::nodes::simulation_node::vegetation_api::publish_yards(&mut core);
+    let modules: Vec<_> = core
+        .vegetation_edits
+        .yard_hedges()
+        .flat_map(|(_, laid)| laid.iter().map(|(_, plant)| (plant.x, plant.z)))
+        .collect();
+    // The houses grow west of the side street (`street_grown_with`): the corner lot there runs
+    // from the side street's sidewalk at x -5 to x -25.
+    assert!(
+        houses.iter().any(|&house| {
+            let x = core.allocator.buildings[house].center_x;
+            (-25.0..-5.0).contains(&x)
+        }),
+        "a house on the corner lot"
+    );
+    let on_lot_depth = |z: f32| z < -5.0 && z > -25.5;
+    // Its street-side row stands inset from the sidewalk, from its back line (25 m from the
+    // street's centreline) to its front row's line: 19.25 m and the half width it runs on into
+    // the back row, 20 modules, none skipped; no module stands on the sidewalk's edge.
+    let line = -(5.0 + FRONT_INSET_M);
+    let row = modules
+        .iter()
+        .filter(|(x, z)| (x - line).abs() < 0.05 && on_lot_depth(*z))
+        .count();
+    assert_eq!(row, 20, "the corner lot's street-side row: {modules:?}");
+    assert!(
+        modules
+            .iter()
+            .all(|(x, z)| !(on_lot_depth(*z) && (x + 5.0).abs() < 0.3)),
+        "no module on the side street's sidewalk edge"
+    );
+    // The lot line between the corner lot and its neighbour carries one row, shared: along
+    // its 18 m between the front and back rows' ends, one module a metre, not two.
+    let shared = modules
+        .iter()
+        .filter(|(x, z)| (x + 25.0).abs() < 0.3 && *z < -6.5 && *z > -24.5)
+        .count();
+    assert!((16..=20).contains(&shared), "one shared row: {shared}");
+}
 
 // A painted corner cell, whose square the junction's sidewalk rounding enters, saves and loads:
 // the load check of the saved roads against the reserved cells tests the same footprint.
