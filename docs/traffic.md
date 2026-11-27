@@ -2408,6 +2408,23 @@ lot (`service_class = "parking"`) is refused on such a frontage in its placement
 commit (`NoCarAccess`), with the same words; another building with a few bays may still stand on a
 walkway, its bays unused. The check reads the frontage edge's car flag, O(1).
 
+**Corner buildings (`ZONE-15`).** A corner asset has two streets: its front road and the side
+street it records (`Building::side_road`). Each Driveway serves the street whose lot edge it lies
+on (`Building::street_road`): the lot proof tests it inward against that edge, connects it to that
+road and, for a corner building, adds the side street's span to the support; a bay whose entry
+edge lies on the side edge opens onto the side street (a bay entered straight from a street tries
+the front street first). A place records whether it is reached from the side street (`side_street`
+on the place rows, saved in format 132 only when set), from which its access, its kerb blockers
+and a freight gate's arrival take the side road; a dock's exit takes its exit Driveway's street
+(`ParkingSystem::dock_streets`), so a truck may arrive by one street and leave by the other. A
+corner asset's kerb cut lies wholly on its road's span between the junction mouths (`start_clip`
+to `length - end_clip`, `kerb_cut_clear_of_junctions`); otherwise its bays are rejected with
+`KERB_CUT_IN_JUNCTION` and placement refuses the asset for that lot. Routing and walking read the
+same access rows; a far-side access near a junction is already same-side only
+(`CROSSING_JUNCTION_CLEARANCE_M`). Ordinary assets keep one street. The trial
+`grocery_store_1_corner` reaches all 17 of its spots with a side Driveway at the aisle; the stills
+and their record are in [zoning.md](zoning.md), "Corner lots and corner assets".
+
 The bundled `parking` pack follows Finnish practice: 2.5 × 5 m bays at right angles to a central
 7 m two-way aisle, kerb stones at the bay heads, one two-socket engine-heater post per pair of bays
 on the strip behind the kerb, and a P sign at the entrance. Its bay lines are the generated ones

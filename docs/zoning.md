@@ -1106,6 +1106,81 @@ workload: +3 % footprints, +10 % instructions in generation's pass after the roa
 Generation -2 to +3 %, the brush +0.2 to +0.6 %, the load check of reservations level (validation
 -25 to +4 %), 30k 32x level on every metric (mean +0.5 %, p99 +0.1 %), K22 7.68 to 7.48 ms.
 
+**Corner lots and corner assets (`ZONE-15`, rounds C1 to C3, decisions of 2026-11-26).** A corner
+lot fronts a second road along its left or right side: rule C1 holds when every cell of that side
+column has whole, eligible frontage on that side's boundary, the front row's test
+(`boundary_road`, `cell_lots/derivation.rs`) given the boundary. Links exist only for roads that
+share the lot's cell frame and coordinates, so corner lots form only at exactly 90 degrees on one
+shared cell grid: a side street whose distance from the block's first side street is no whole
+number of cells stops the block's last column short of its back-of-sidewalk line, and that lot
+records no side street (test `a_side_street_out_of_phase_with_the_block_makes_no_corner_lot`: a
+block 60 m between side streets has a corner lot at both, at 63 m only at the first). No junction
+test is needed. Every cell lot records the road on each side (`CornerRoads { right, left }` on
+its parcel geometry), refreshed with its front road; a changed side road counts as reattached.
+
+A corner asset declares `[building] corner_side = "right" | "left"` (zoned-private only): the lot
+side on its side street, seen from the front street facing the building. It is never mirrored:
+each corner lot has exactly one of its two streets from which the corner lies on the right, so
+rotation fits a right-hand asset to every corner, and a left-hand design is another asset. A
+corner asset grows only on a cell lot of exactly its size recording a road on its hand, never
+mid-block and never on an authored parcel. Lot sizes gain `corner` (left out of the catalog JSON
+when none); a corner size is proposed only where C1 holds on its hand, corner proposals sort
+before ordinary ones, and among assets fitting a lot the key is `(need, store rank, corner match,
+hashes...)`. An empty lot supported only by a corner size is retired when its side road goes. A
+corner asset's walls are tested less a right triangle of `SIDEWALK_CORNER_RADIUS_M` legs at its
+street corner (`any_wall_world`), which holds the sidewalk rounding wholly: a chamfer of 2 m legs
+or a round of at least 2 m radius stands flush on a corner lot. A level change keeps
+`corner_side`. Ordinary assets on corner lots are as before.
+
+Two streets (round C2). The building records its side road (`Building::side_road`, eight bytes)
+beside the front road, copied at placement and on reattachment. The main entrance's
+`street = "side"` puts the door on the side street (default front, the creator's choice); a
+Driveway lies on the lot edge of the street it serves, the frontage edge or the side edge, and
+points into the lot. The lot proof takes each Driveway's road by its edge, adds the side street's
+span to a corner building's support, lets a bay open onto either street and saves which street a
+place is reached from (`side_street`); a dock's exit takes its exit Driveway's street, so a truck
+may drive through between streets. Junction rule: a corner asset's kerb cut lies wholly on its
+road's span between the junction mouths (`kerb_cut_clear_of_junctions`), checked at placement
+(`DrivewayAtJunction`) and in the lot proof with the same words; ordinary assets do not take it
+(their kerb cuts at corner lots are `ZONE-17`'s). A removed side street removes the corner
+building at the edit, as a removed front road does (user, 2026-11-26); split, joined and
+dissolved side streets are remapped with the front road through one helper. Save format 132
+(`PRE_CORNER_SAVE_VERSION = 131`) adds the side-road columns of cell-lot parcels and buildings and
+the place's street flag; a 131 save loads with none, and corner lots gain their record at their
+next refresh. The editor's side of corner assets is in
+[asset_editor.md](asset_editor.md#corner-assets-zone-15).
+
+Cost: the corner test is O(lot depth x links) per lot and hand inside the existing derivation
+bound; the side street's span joins a lot proof's support only for corner buildings; the wall cut
+is a five-vertex polygon per rectangle of a corner asset; asset choice gains one key part. No
+per-tick or per-agent work.
+
+Round C3 record (2026-11-27, branch `zone-15-c3`). Trial: `building.commercial.grocery_store_1_corner`
+on a copy of the Kuopio pack in an isolated profile ([asset editor](asset_editor.md#corner-assets-zone-15)).
+A T and two Ls (one turning each way), each junction's south corner lots painted commercial-low and
+grown with one grocery asset registered, rendered in gamescope headless from above and at street
+level (`$ARTIFACTS/stills`): with `grocery_store_1` the T's and the L's south-west corner lots stay
+empty and the grocery stands one cell off the corner, while on the south-east lots it already
+stands in the corner's hand; with the corner variant all four corner lots take it, its chamfer at
+the junction, its door and side Driveway on the side street. Both cities were built by the round's
+binary: without a corner asset its lots and buildings equal the control's (round C1's bar), so
+they stand for `zone-16`. The scene has no households, so no walkers or cars are shown. A town
+whose corner lots took a corner variant of the fixture grocery runs on identically for 30 days
+after a save and load (`a_town_with_corner_buildings_continues_identically_after_save_load`).
+Timing, level R, release test binaries (control `7d39455a7`, the round's base, built in its own
+worktree with its own snapshot cache; branch built before two editor-only edits), P-cores, eight
+workers, same session, C B B C (`$ARTIFACTS/timing-R1`, one rerun): the cell benchmarks level
+(generation -2 to +4 %, brush and pick level, cell preparation 2.595 to 2.591 ms, the load check
+of reservations -7 to +4 % on the medians; lot derivation's first scenario +22 % and +8 % on the
+rerun, its other two level, as in round C2 a first-scenario effect); K22 click-to-ack 7.51 to
+7.69 ms. 30k 32x: mean 3.903 to 3.977 ms (+1.9 %, over the 1.4 % tolerance) and 3.960 to 4.033 ms
+(+1.8 %) on the rerun, every other metric level; on the rerun both branch rows failed the
+acceptance on the worst unpreempted frame (8.09 and 8.14 ms against 8.0 ms), the control passed
+(7.77, 7.66 ms). The round adds no work to a frame or a slot (export, editor commands, the
+editor's lot check and test code); 745 of the 5135 agent, frame and network functions the two
+release binaries share differ in compiled size, so the miss is read as code layout, not measured
+further: a bar missed, for the landing's timing to decide.
+
 For incompatible frames, apply the stable ownership rule above before emitting cells. Prefer
 nearby frontage rows over distant rear rows and canonical geometry for ties. Painting a different
 profile must not itself move the grid or change geometric ownership. The first geometry milestone

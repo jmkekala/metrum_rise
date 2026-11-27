@@ -91,6 +91,7 @@ The authoritative placement-side fields on each building are:
 - `frontage_t`
 - `asset_id`
 - `level`
+- `side_road`: a corner building's side street (`ZONE-15`), edge and side, or none
 
 These fields define where the building is attached, how large its footprint is, and which asset and
 growth tier it represents. `zone_profile_runtime_id` is the authoritative zoning-side legality key
@@ -222,6 +223,19 @@ exception; compatible assets are ranked deterministically within each parcel.
 4. that `ZoneProfile` accepts the candidate asset's baseline `zone_type`, `density`, and authored
    tag filters
 5. the asset footprint fits inside the parcel frontage and depth
+6. a corner asset (`corner_side`, `ZONE-15`) only on a cell lot of exactly its size whose parcel
+   records a road on its hand, and with every Driveway's kerb cut between its road's junction
+   mouths (`DrivewayAtJunction`); an authored parcel never takes one
+
+**Corner buildings (`ZONE-15`).** Among the assets fitting a lot the ranking key is `(need, store
+rank, corner match, hashes...)`: a corner asset wins a corner lot of its hand only on a tie of need
+and rank. The building's `side_road` is copied from the parcel at placement and on reattachment,
+saved (format 132), rewritten by every road edit that rewrites `edge_idx` through one shared helper
+(`buildings_fronting`, `remap_side_road`: split, join, dissolve, and their undo rows), and a
+removed side street removes the building as a removed front road does. Its walls are tested less
+the 2 m corner cut at its street corner. The door's road (`door_road`) and each Driveway's road
+(`Building::street_road`) follow the asset's `street` choices. Rules and the record:
+[zoning.md](zoning.md), "Corner lots and corner assets".
 
 Candidate discovery also checks the shared site-support solution for every compatible initial
 asset before deterministic hash ranking (commercial output priorities remain primary). A rejected

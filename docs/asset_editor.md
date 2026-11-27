@@ -702,8 +702,9 @@ stores and edits that entrance in the same anchor list as the optional site-layo
 - `vehicle_class` on a driveway or a bay (`car`, `freight`, `service`; the Vehicle class field of
   Access points). Cars use every driveway; trucks only `freight` driveways of at least 4 m
 - All building anchor positions must remain inside the authored lot footprint. `driveway` anchors
-  must lie on the frontage edge; the editor lets them slide along that edge and derives their
-  inward direction from the building frontage. For `driveway`, `parking`, and `loading_bay`, the
+  must lie on the frontage edge, or on a corner asset's side street edge
+  ([corner assets](#corner-assets-zone-15)); the editor lets them slide along their street's edge
+  and derives their inward direction from that edge. For `driveway`, `parking`, and `loading_bay`, the
   whole authored footprint/rectangle must remain inside the lot; the anchor handle alone being
   inside is not enough. Driveway footprint length is derived by the editor from `width_m` in v1.
   All anchor `forward` vectors must be finite non-zero unit vectors.
@@ -907,6 +908,56 @@ each panel only lists and sends input.
   yards owner decision 8). For the machinery factory it places the bay at `[16, 0, -1.5729]`
   facing -X, where the hand-placed bay stood at `[16, 0, -1.6]` (the 0.1 m field step had rounded
   the door's centre).
+
+### Corner assets (`ZONE-15`)
+
+A corner asset is built for a street corner: it fronts its street and a side street along one lot
+side ([zoning](zoning.md), "Corner lots and corner assets"). Every rule is in Rust; the panels list
+and send commands, one undo step each.
+
+- **Corner lot** (Site → Footprint & frontage): No (the default, no key), "Side street on the
+  right" or "Side street on the left": `corner_side`, the lot side on the side street seen from the
+  front street facing the building (right is asset +X for a +Z frontage). Zoned assets only. It
+  survives Set frontage from view (the hand is relative to the frontage), which puts every
+  Driveway back on the front street, as before. A left-hand design is a
+  separate asset: the game never mirrors one.
+- **Street** (Site → Access points, `asset_editor/street_panel.gd`; command `street`,
+  `assets/authoring/corner.rs`): for the main entrance and Driveways of a corner asset, Front street
+  or Side street. The entrance writes `street = "side"` or drops the key (front); its door is then
+  reached from that street. A Driveway's street is the lot edge it lies on: choosing the other street
+  moves it onto that edge at the same distance from the lot's street corner, clamped as a drag is,
+  and turns it to point into the lot. Dragging keeps a Driveway on its own street's edge
+  (`AssetAuthoringPolicy.place_driveway`: a Driveway facing in from the side edge serves the side
+  street). The side street is refused without a corner lot ("Only a corner lot has a side street:
+  choose Corner lot under Site → Footprint & frontage first"). The row also shows for an anchor left
+  on the side street after the corner lot was cleared, so it can be put back on the front.
+- **Lot check**: with a corner lot the assumed side street lies beyond the side edge as the street
+  does beyond the frontage; the two stop at each other's edge line (the junction square is no
+  support). A Driveway whose kerb cut comes within 5.0 m of the lot's street corner along either
+  edge (`JUNCTION_STRETCH_M`: the sidewalk's 2.0 m corner rounding and the 3.0 m crosswalk of a
+  right-angle crossing) is rejected with the placed proof's words; the placed game reads the real
+  junction mouths.
+- **Preview**: the side street outlined (dashed) and labelled, and hatched in orange the sidewalk's
+  corner rounding inside the lot at its street corner and the junction stretch along both street
+  edges. Rust lays the outlines and every hatch line (`corner` in the lot check's payload,
+  `editor.rs`); the preview only draws them.
+- **Validation**: a Driveway on the side edge or `street = "side"` without `corner_side`, `street` on
+  another anchor, and a side Driveway without `frontage_forward` are manifest errors shown under
+  Validate & export.
+- **Files**: `corner_side` and `street` are written only when authored, and come back in the load
+  JSON only when present, so an unchanged ordinary asset opens and publishes byte identical
+  (`round_trip_keeps_a_corner_assets_hand_and_door_street`). A pack using them does not load in an
+  older game (`deny_unknown_fields`).
+- Not done: a footprint check against the sidewalk rounding from a model draft ledger's plan
+  outline. The game tests a corner asset's walls less the 2 m corner cut, so a design whose real
+  walls fill that corner (no chamfer or round) is not caught in the editor.
+
+The trial asset (2026-11-27, on a copy of the Kuopio pack): `building.commercial.grocery_store_1_corner`,
+from `grocery_store_1`'s model and textures unchanged (whose chamfer is at its front right):
+`corner_side = "right"`, the main entrance on the side street (4.5 m from the side line), a 4 m car
+Driveway on the side edge at z 11.5 (the aisle) with the paving run out to that line, and the
+freight gate and loading bay on the front street. The lot check accepts all 17 spots. `grocery_store_1`
+stays an ordinary asset (saves hold it).
 
 ### Building Site Surfaces
 
@@ -2582,6 +2633,10 @@ Optional fields:
   a lot axis), `width_m`, `length_m` (depth from the mouth), `clear_height_m` (all positive) and
   `through` (default false). The passage opens the part's wall rectangle for each vehicle class
   whose clear height it meets ([freight yards](traffic.md#stage-a1-docks-park-19-as-built))
+- `corner_side`: `right` or `left`, zoned-private only: a corner asset, which grows only on a corner
+  lot of exactly its size with a road on that side ([corner assets](#corner-assets-zone-15)).
+  `[[anchors]] street = "front" | "side"` names the main entrance's street (default front); no other
+  anchor takes it, and `side` needs `corner_side`
 - `service_class`: enum, one of `none`, `police`, `fire`, `healthcare`, `education`, `power`, `water`, `waste`, `transit`, `parks`, `government`; default `none`. Non-`none` service classes are valid only for `placement_mode = "explicit"` in baseline `v1`.
 - `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
