@@ -33,9 +33,10 @@ impl ZoningSystem {
     }
 
     /// Clears a parcel building claim and returns its cell lot to free paint (`ZONE-22`): the
-    /// lot's cells keep their paint and lose the claim, the parcel goes, and the old lot's halo
-    /// regenerates and derives at the next lot service, which cuts the freed front cells with
-    /// the free cells beside them by the frontage-run rule. Empty lots elsewhere stay as they are.
+    /// lot's cells keep their paint and lose the claim, the parcel goes, and the old lot derives
+    /// again at the next lot service (its halo regenerates only when its paint changed), which
+    /// cuts the freed front cells with the free cells beside them by the frontage-run rule.
+    /// Empty lots elsewhere stay as they are.
     /// An authored parcel only loses its claim. O(lot cells + touched chunks).
     pub(crate) fn vacate_parcel(&mut self, parcel_id: u64) -> bool {
         self.clear_occupancy(parcel_id, true)

@@ -96,9 +96,10 @@ impl ZoningSystem {
             debug_assert!(restored);
             let restored = self.parcels.restore_local(before);
             debug_assert!(restored);
-            // Released claims are an input of cell generation: their halo regenerates.
+            // Their cells keep their paint: only their lots derive again (see
+            // `release_empty_cell_lot`).
             for bounds in regions {
-                self.mark_cell_lots_dirty(bounds);
+                self.mark_cell_lots_for_derivation(bounds);
             }
         }
         self.bump_overlay_revision();
@@ -228,17 +229,21 @@ impl ZoningSystem {
         if !parcel.is_available() {
             return;
         }
-        let released = (release || self.cells.lot_profile(lot).is_none())
-            && self.cells.release_lot(lot, id.raw());
+        let painted = self.cells.lot_profile(lot).is_some();
+        let released = (release || !painted) && self.cells.release_lot(lot, id.raw());
         // A road may have disappeared while the occupied coverage was pinned. Even intact
         // paint needs a local frontage refresh once the building releases its footprint.
         if let Some(frame) = self.cells.frame(lot.origin().grid) {
             let bounds = CellBounds::from_points(lot.corners(frame));
-            if released {
-                // Released claims are an input of cell generation: their halo regenerates.
+            if released && !painted {
+                // Claims on unpainted cells are an input of cell generation: their halo
+                // regenerates.
                 self.mark_cell_lots_dirty(bounds);
             } else {
-                // A kept lot changes no input of cell generation, so only its lots derive again.
+                // Paint pins a cell as its claim does, so a kept lot, or one released with its
+                // paint (`ZONE-22`), changes no input of cell generation but a claimed cell's
+                // link to a no-build road, which no free lot may use: only its lots derive
+                // again.
                 self.mark_cell_lots_for_derivation(bounds);
             }
         }
