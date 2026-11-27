@@ -1215,7 +1215,7 @@ The two workflows share these reservation rules:
 | Generated, unpainted cell | Available space only; does not block parcel or road placement. |
 | Painted cell | Reserves zoning intent; a manual parcel cannot claim the same land. A road, road edit or explicit placement takes it (its paint is erased; [`ZONE-09`-`ZONE-11`](#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)). |
 | Authored parcel, including profile `0` | Keeps its existing reservation and suppresses conflicting generated cells. A road, road edit or explicit placement over it removes it with its building. |
-| Growable building's lot (a cell lot or an authored parcel claimed by demand) | Keeps its cells claimed; a road, road edit or explicit placement over any of its cells removes the whole lot and demolishes the building. |
+| Growable building's lot (a cell lot or an authored parcel claimed by demand) | Keeps its cells claimed; a road, road edit or explicit placement over any of its cells removes the whole lot and demolishes the building. Any other removal of its building returns a cell lot to free paint ([`ZONE-22`](#released-lots-zone-22)). |
 | Plotted land: an explicit (service or industry) site's lot, a farm field, a mine's extraction area | Uses the existing reservation owner; conflicting cells are unavailable. Refuses roads, road edits and other placements over it (`field_overlap`, `extraction_area_overlap`, `plotted_building_overlap`). |
 
 Placement and painting both check the other workflow within one authoritative transaction.
@@ -1237,8 +1237,9 @@ before mutation and refreshes cells at both the released and claimed footprints.
 
 Demolition undo also rechecks reservations made since removal. Restored building lots must
 clear current fields; lots without a parcel owner and restored field polygons must clear both
-zoning workflows. Existing cell-lot inverse validation still applies to retained paint and claims.
-A conflict leaves authority and the inverse journal unchanged, allowing retry after land is
+zoning workflows. Existing cell-lot inverse validation still applies to retained paint and claims;
+a released cell lot's cells may be held only by the empty lots its demolition's own lot service
+cut from them, which the undo removes ([`ZONE-22`](#released-lots-zone-22)). A conflict leaves authority and the inverse journal unchanged, allowing retry after land is
 released. These checks use current local indices before restoration mutates simulation state.
 
 ### Roads, road edits and placements over zoned land (`ZONE-09`, `ZONE-10`, `ZONE-11`)
@@ -1821,10 +1822,12 @@ explicit sites contribute exclusion envelopes, kept separately until they enter 
 512 m dirty-chunk set. Ordinary parcel buildings do not exclude cells, so placing or resizing
 them does not regenerate the rectangle spanning unrelated sites. Clearing a cell-lot occupant
 still queues its local frontage revalidation through the parcel lifecycle, including erased
-paint and roads lost during occupied grace. When the lot keeps its claims (intact paint), the
-region derives the lots without invalidating the generated cells, since no input of their
-generation changed; a release that frees the claims invalidates their halo (`SIM-02-K`). Field
-removals retain their full-polygon invalidation.
+paint and roads lost during occupied grace. When the lot keeps its claims (a road edit's
+demolitions, whose edit then takes the land) or its paint (every other removal releases it since
+`ZONE-22`, [Released lots](#released-lots-zone-22)), the region derives the lots without
+invalidating the generated cells, since no input of their generation changed: paint pins a cell
+as a claim does; a release that frees the claims of unpainted cells invalidates their halo
+(`SIM-02-K`). Field removals retain their full-polygon invalidation.
 
 The parcel store maintains an authored-parcel count alongside its existing indices. When that
 count is zero, generated-cell exclusion skips parcel lookup in O(1): cell-derived lots never
@@ -1920,7 +1923,8 @@ two chunks met on a street the two fills were out of step. The user's decisions 
   high end keeps each offset's best cut of the rest (cells covered, minus lots, leftover score);
   lots are claimed from the low end, so their ids rise along the run.
 - **R4, lots never move.** Empty or occupied, an existing lot ends the runs beside it; paint
-  added beside an empty lot does not re-cut it (erase and repaint does).
+  added beside an empty lot does not re-cut it (erase and repaint does). A demolished building's
+  lot is released instead ([Released lots](#released-lots-zone-22)).
 - **R5, corners first.** Corner sizes (`ZONE-15`) claim their corner sites before any run is
   cut, from every cell of the found runs; a run then starts flush against a corner lot. Runs are
   cut in the order of their first cell (grid, x, y), then boundary, as lots were claimed by their
@@ -2076,9 +2080,9 @@ user's rule (2026-11-27):
   those change only with the zoning overlay revision, which rebuilds every row.
 - **Unchanged.** A plot that equals its lot (every corner asset, `ZONE-15`, which needs an exact
   lot); authored parcels; occupied lots (a level change already needs the same plot); old saves,
-  whose lots and buildings load as saved (no re-cut on load). An empty lot keeps its plot after
-  its building goes, so a demolition's undo returns the building to it; lots never move
-  (`ZONE-20` R4), so a larger asset waits for paint that is cut again.
+  whose lots and buildings load as saved (no re-cut on load). Round P2 kept an empty lot's plot
+  after its building went; since `ZONE-22` a demolished building's plot returns to free paint and
+  is cut again with the free cells beside it ([Released lots](#released-lots-zone-22)).
 
 Cost: `building_plot` is two cell lookups for a lot larger than the plot, then the plot's road test
 (`O(plot cells × links + front road segments)`), in the existing parallel candidate collection and
@@ -2142,6 +2146,126 @@ The two cities are bitwise the same city, so the like-for-like rows are the C B 
 1x day; every acceptance row passes. Gates: `./run.sh --test` passed (Rust 3426, Godot main and
 vehicle chains), debug `cargo test --lib` 3422 passed; clippy adds no warning in the changed
 files.
+
+### Released lots (`ZONE-22`)
+
+Found by the user 2026-11-27 reading the `ZONE-21` record: a demolished building's lot stayed as
+it was (a kiosk's 1x1 lot stayed 1x1), so a larger building could grow there only after the
+player repainted it. The user's rule (2026-11-27): "if the building is deleted it should not need
+repainting. it comes back on usage and if there are other free cells available nearby it becomes
+part of the bigger cells."
+
+- **The release.** When a building leaves a cell lot, one zoning call
+  (`ZoningSystem::vacate_parcel`) clears its claim and returns the lot to free paint: the cells
+  keep their paint and lose the claim, the parcel goes (a parcel layout change), and the old
+  lot derives again at the next lot service, which cuts the freed front cells with the free cells
+  beside them by the frontage-run rule ([`ZONE-20`](#frontage-runs-zone-20)): a kiosk between two
+  free cells of the sizes 1 to 4 becomes one 3-wide lot. Rear cells no road reaches stay free
+  paint.
+- **No regeneration.** Paint pins a cell in generation exactly as a claim does; the one thing a
+  claim adds is a cell's link to a no-build road, which derivation refuses for a free lot
+  (`link_eligible`). So a lot released with its paint changes no generation input that matters,
+  and only its lots derive (`mark_cell_lots_for_derivation`), as a kept lot did (`SIM-02-K`). A lot
+  whose paint changed during grace regenerates its halo, as before. (Round P3's first version
+  regenerated every released lot's halo, as a `ZONE-21` trim does: 3 ms in one lot service of
+  the 30k day, the 32x day's worst frame; see the record.)
+- **Who releases.** The player's bulldoze (`remove_building_for_bulldoze`), the demand's
+  clearance of a deserted building, in the hour's actions or the `building removals` queue
+  (`remove_evacuated_building`), and an expired compatibility served by that queue
+  (`remove_incompatible_building` with `VacatedLot::Release`). A road edit's demolitions keep the
+  lot for the edit to take or retire (`ZONE-09`..`ZONE-11`, unchanged): the take's
+  `remove_building_for_road`, the buildings of a removed road and the no-build and zoning-off
+  edits' maintenance (`VacatedLot::Keep`). An authored parcel only loses its claim, as before.
+- **Unchanged.** Empty lots that were never built on stay as they are (`ZONE-20` R4): a house
+  demolished beside one leaves it, and its own cells are cut alone. Authored parcels; old saves,
+  whose lots load as saved (an empty lot in an old save is not re-cut on load); a release pending
+  at a save is the saved lot queue's region, served after loading as before saving.
+- **Demolition undo.** The bulldoze runs its lot service at once (its entrance rebuild), before
+  the undo record is sealed, so the record's cell revision already includes the new cut. The undo
+  then restores the building on its old lot exactly: the cells must still be free or held only by
+  empty cell lots (necessarily the ones cut from them; ids are never reused), which it removes and
+  whose regions it queues, so their other cells are cut again beside the restored lot. A
+  building on one of them, or any later cell change, refuses the undo as before (refused undo
+  stays on the stack). The restored parcel is appended to the parcel store, so its storage order
+  can differ from before the demolition.
+
+Cost: the release is `O(lot cells + touched chunks)` once per removal, plus the region's
+derivation at the next lot service (the existing lot-queue work, as for a kept lot). The undo adds
+`O(lot cells)` to find the cut lots. Nothing per tick, no new index or saved state.
+
+**Round P3 record (2026-11-27, branch `zone-22`, for review).** The removal paths and what each
+did with a cell lot before the round: the lifecycle's removal (`remove_building_at_index`) and
+the incompatible removal cleared the claim (`clear_parcel_occupancy`), which released the lot only
+when its paint was no longer one profile and otherwise kept it, queued for derivation alone. That
+served the bulldoze (`SimCore::bulldoze_building` through `remove_building_for_bulldoze`, then its
+entrance rebuild runs the lot service and seals the undo record), the demand's clearance (the
+hour's actions and the `building removals` queue, `remove_evacuated_building`), the queue's
+expired compatibility, a road take (`demolish_for_road`, `remove_building_for_road`, then the
+take's `remove_parcels_under_road`), the buildings of a removed road and the no-build and
+zoning-off edits' maintenance (`remove_incompatible_building`), and the load's legacy quarantine
+(authored parcels only, unaffected). The round threads `VacatedLot` through them as listed above.
+
+Tests (`cells/tests/generation/lots/released.rs`, `core/tests/road_over_zoning/released.rs`): a
+kiosk's 1x1 lot between two free cells, released, is cut with them into one 3x3 lot (sizes 1x1 to
+4x4), the lots at both ends unchanged, and the undo removes that lot and restores the kiosk's,
+refused while a building stands on it; a released 3x2 lot beside an empty one is cut alone though
+the two would take a 6x2; a road edit's clearing keeps the lot; the road tool's persistent cell
+copy follows a release; on a street grown by the demand path, a bulldozed 1x1 house and the two
+cells its trim freed take one 3x3 lot at the bulldoze, its neighbour unchanged, and the undo
+returns the house to its plot and the freed cells take a 2x2 lot; a bulldoze's undo is refused
+once a house stands on the new lot; a bulldozed house beside an empty, never built 2x2 lot leaves
+it as it was; the demand's clearance of a deserted house releases its lot, and a save with that
+release pending loads equal and cuts the cells as the continuous city does; a street grown,
+every second house demolished, saved with the releases pending and grown again is equal loaded
+and continuous, for one and four workers and either asset order. Changed tests: round P2's
+save/undo test (the plot is released and its cell cut again; the undo comparison reads lots by
+id, since a restored lot is appended to the store), the preview test whose bulldoze now changes
+the cells (the view is published again before comparing), and the parking construction-site test,
+which spawns on the lot cut from the released cells instead of the old parcel id.
+
+Changed digests: none of the recorded ones (the parking fixture's and the Godot zoning references
+pass unchanged; the envelope gate was not run). The fixture cities against `dev` (every table
+of the prepared snapshots): the 10k and 30k populated cities and the 30k commit city are bitwise
+equal but the save time (they demolish nothing before saving); the fiscal-stress cities, whose
+preparation removes buildings, keep every building and differ in their lots: at 10k, 54 empty lots
+of removed buildings are released and cut again on exactly the same cells (new ids, build
+generation 0); at 30k, 188, of which 184 on the same cells and 4 one cell over, joined to a free
+leftover cell beside them. The derive-only release saves these cities bitwise as the regenerating
+first version did. The timed 30k day removes one building (both binaries), the 30k fiscal-stress
+day 287.
+
+The user's dump regrown (`regrow_saved_city_lots`): the cut is equal (33 lots on 341 cells); the
+three days' growth gives 30 buildings on 328 cells against 27 on 322 on `dev`. The difference is
+the diagnostic's own first step, which bulldozes every building: each bulldoze now cuts the
+released lot again at once, so the regrown lots carry ids 22 higher, and the growth, which reads
+parcel ids, takes another order.
+
+Timing, level F against `dev` `341d35a10` (P-cores, eight workers, release test binaries, each its
+own snapshot cache, C B B C; `$ARTIFACTS/timing-F`, `$ARTIFACTS/timing-F2`). The first session
+(19:15-19:27) timed the regenerating version during a desktop lag (IO stall); every row was set
+aside, but one finding was reproducible: in both 32x branch rows the frame of the day's one removal
+(minute 904) spent 5.7-6.1 ms in its minute work with no wait, the rows' worst unpreempted frames
+(9.91 and 8.96 ms, the acceptance failed); the 30k day's lot service took 3.1 ms against 0.45 ms
+and the 30k fiscal day's 354 ms against 38 ms (87 services, 287 releases). The derive-only release
+above removes it. The second session (branch `fa1f111b8`) with the flagged and lag-window rows
+timed again once (the noisy 32x control row, the 1x rows of both sides, the contract's control):
+
+| Row | Control | Branch | Change |
+| --- | ---: | ---: | --- |
+| `benchmark_cell_lot_derivation_locality` (0 / 1,024 / 10,000 distant lots) | 23.70 / 24.13 / 24.69 µs | 25.28 / 23.89 / 24.16 µs | level (first row warm-up) |
+| `benchmark_cell_zoning_locality` generation, pick, brush | | | level (-2 to +5 %) |
+| `benchmark_populated_cell_preparation` median | 2.780 ms | 2.817 ms | level (+1.3 %) |
+| `benchmark_cell_load_reservations` | | | level (noise both ways) |
+| 30k 32x | mean 4.091, p99 7.13, p99.9 8.67, max unpreempted 7.69 ms | 4.153, 7.10, 7.85, 7.77 ms | level but the mean, +1.5 % (tolerance 1.4 %), in agent (+2.4 %) and snapshot (+1.9 %) time; the slot time, which holds the lot service, -0.1 %; the removal's frame is no longer among either branch row's 12 worst; both branch rows pass the acceptance, one control row fails it |
+| 30k 1x | mean 1.681, p99.9 4.35, max unpreempted 4.56 ms | 1.689, 4.15, 4.18 ms | level, max unpreempted better |
+| K22 commit (30k) | click-to-ack 7.87 ms | 7.72 ms | level |
+| Economy contract | 10k hour 0.8 ms, 30k hour 3.4 ms | 0.9, 3.4 ms | passed |
+| 30k day, `lots` phase (one removal) | 0.45 ms | 0.52 ms | the released lot's derivation |
+| 30k fiscal day, `lots` phase (287 removals) | 38.8 ms | 47.6 ms | +0.03 ms a release |
+
+Gates: `./run.sh --test` passed (one run failed `placement_demolition_test` with "Simulation
+busy" under load; it passed 5 of 5 alone and in the next gate), debug `cargo test --lib` 3430
+passed; clippy adds no warning in the changed files.
 
 ### External placement reservation checkpoint
 

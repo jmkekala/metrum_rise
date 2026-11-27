@@ -142,6 +142,12 @@ private removal path so parcel occupancy is cleared, agents are evicted, househo
 invalidate building references, swap-removed building IDs are remapped through dependent stores,
 site terrain bounds are marked dirty, and entrance caches are rebuilt.
 
+A removal's cell lot goes as the caller's `VacatedLot` says (`ZONE-22`,
+[`zoning.md`](zoning.md#released-lots-zone-22)): the bulldoze, the demand's clearance and an
+expired compatibility in the `building removals` queue release it to free paint
+(`ZoningSystem::vacate_parcel`), to be cut again with the free cells beside it at the next lot
+service; a road edit's demolitions keep it for the edit's own take.
+
 Production-site remaps are published after ordinary cleanup as well as player demolition.
 Field reservations follow swap-removal immediately and are restored with their saved polygons
 on demolition undo (`ECON-07`; see [`economy.md`](economy.md#field-placement-and-editing-econ-07)).
