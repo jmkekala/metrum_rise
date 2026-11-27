@@ -8,7 +8,7 @@ use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::types::NodeType;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::cells::{CellBounds, CellLotSize, CellSelectionShape};
+use crate::simulation::zoning::cells::{CellBounds, CellKey, CellLotSize, CellSelectionShape};
 use glam::DVec2;
 
 const BOUNDS: CellBounds = CellBounds {
@@ -64,34 +64,66 @@ fn painted_side() -> (RegionGraph, ZoningSystem, u16) {
     (graph, zoning, profile)
 }
 
-// Cuts the side's free cells into lots `width` cells wide, only those starting at `columns`
-// when given.
+// The side's front cells by column, from the road's start: the cells' lattice need not start at a
+// whole 10 m, so columns are read from the cells themselves.
+fn front_row(zoning: &ZoningSystem) -> Vec<CellKey> {
+    (0..12)
+        .map(|column| {
+            let key = zoning
+                .cells
+                .pick(DVec2::new(5.0 + 10.0 * f64::from(column), 12.0));
+            key.expect("a front cell")
+        })
+        .collect()
+}
+
+// Cuts the side's free cells into lots of the given widths, only those starting at `columns`
+// when given. An empty lot of a width not given retires, as when its size leaves the catalog.
 fn cut(
     graph: &RegionGraph,
     zoning: &mut ZoningSystem,
     profile: u16,
-    width: u16,
-    columns: Option<&[i32]>,
+    widths: &[u16],
+    columns: Option<&[usize]>,
 ) {
-    let sizes = [CellLotSize {
-        profile,
-        width,
-        depth: 2,
-        corner: None,
-    }];
+    let starts: Vec<_> = front_row(zoning)
+        .into_iter()
+        .map(|key| {
+            let frame = zoning.cells.frame(key.grid).unwrap();
+            CellBounds::from_points(frame.corners(key.x, key.y)).min.x
+        })
+        .collect();
+    let sizes: Vec<_> = widths
+        .iter()
+        .map(|&width| CellLotSize {
+            profile,
+            width,
+            depth: 2,
+            corner: None,
+        })
+        .collect();
     zoning.derive_cell_lots(graph, BOUNDS, &sizes, |corners, _| {
-        let column = (CellBounds::from_points(*corners).min.x / 10.0).round() as i32;
-        columns.is_some_and(|columns| !columns.contains(&column))
+        let min = CellBounds::from_points(*corners).min.x;
+        let column = starts.iter().position(|start| (start - min).abs() < 0.5);
+        columns.is_some_and(|columns| !column.is_some_and(|column| columns.contains(&column)))
     });
 }
 
-// The first column of a lot, counted from the road's start.
-fn column(zoning: &ZoningSystem, parcel_id: u64) -> i32 {
-    let parcel = zoning.parcel_by_raw_id(parcel_id).unwrap();
-    ((parcel.front_center().x - parcel.frontage_m() * 0.5) / 10.0).round() as i32
+// The first column of a lot.
+fn column(zoning: &ZoningSystem, parcel_id: u64) -> usize {
+    let lot = zoning
+        .parcel_by_raw_id(parcel_id)
+        .unwrap()
+        .cell_lot()
+        .unwrap();
+    let row = front_row(zoning);
+    lot.frontage_cells()
+        .filter_map(|key| row.iter().position(|&cell| cell == key))
+        .min()
+        .expect("a lot on the front row")
 }
 
-fn occupy_at(zoning: &mut ZoningSystem, at: i32) {
+fn occupy_at(zoning: &mut ZoningSystem, at: usize) {
     let id = zoning
         .parcels()
         .iter()
@@ -125,7 +157,7 @@ fn spawn_candidates(
         .residential
 }
 
-fn columns(zoning: &ZoningSystem, homes: &[DemandSpawnAction]) -> Vec<i32> {
+fn columns(zoning: &ZoningSystem, homes: &[DemandSpawnAction]) -> Vec<usize> {
     homes
         .iter()
         .map(|home| column(zoning, home.parcel_id))
@@ -133,36 +165,36 @@ fn columns(zoning: &ZoningSystem, homes: &[DemandSpawnAction]) -> Vec<i32> {
 }
 
 // Rule G's second case: every free lot touching the building is refused (here no legal
-// level-one asset resolves there: the 2-wide house does not fit their 1-wide lots), so the
+// level-one asset resolves there: the 3-wide house does not fit their 2-wide lots), so the
 // side's growth starts at its lowest key elsewhere, the run's low end.
 #[test]
 fn growth_starts_elsewhere_when_every_touching_lot_is_refused() {
     let (graph, mut zoning, profile) = painted_side();
-    cut(&graph, &mut zoning, profile, 2, Some(&[4]));
-    occupy_at(&mut zoning, 4);
-    cut(&graph, &mut zoning, profile, 1, Some(&[3, 6]));
-    cut(&graph, &mut zoning, profile, 2, None);
+    cut(&graph, &mut zoning, profile, &[2], Some(&[5]));
+    occupy_at(&mut zoning, 5);
+    cut(&graph, &mut zoning, profile, &[2], Some(&[3, 7]));
+    cut(&graph, &mut zoning, profile, &[2, 3], None);
     let touching: Vec<_> = zoning
         .parcels()
         .iter()
         .filter(|parcel| zoning.lot_beside_building(parcel))
         .map(|parcel| column(&zoning, parcel.id().raw()))
         .collect();
-    assert_eq!(touching, [3, 6], "two free 1-wide lots touch the building");
+    assert_eq!(touching, [3, 7], "two free 2-wide lots touch the building");
     let mut allocator = BuildingAllocator::new();
-    register_test_asset(&mut allocator, "home", ZoneType::Residential);
+    let asset = register_test_asset(&mut allocator, "home", ZoneType::Residential);
+    let mut manifest = allocator.registry.get(&asset).unwrap().manifest.clone();
+    manifest.building.as_mut().unwrap().lot_width_cells = 3;
+    allocator.registry.register("test", manifest, String::new());
     let candidates = spawn_candidates(&allocator, &graph, &zoning);
     let order: Vec<_> = candidates
         .iter()
         .map(|candidate| column(&zoning, candidate.action.parcel_id))
         .collect();
-    assert!(!order.contains(&3) && !order.contains(&6), "{order:?}");
+    assert_eq!(order, [0, 9], "only the 3-wide lots take the house");
     let mut optional = Vec::new();
     let homes = select_residential_spawns(&allocator, candidates, 1, &mut optional);
-    assert_eq!(
-        columns(&zoning, &homes),
-        [order.iter().copied().min().unwrap()]
-    );
+    assert_eq!(columns(&zoning, &homes), [0]);
 }
 
 // Rule G's third case: the pass builds more than the touching lots. The key is read once at the
@@ -171,7 +203,7 @@ fn growth_starts_elsewhere_when_every_touching_lot_is_refused() {
 #[test]
 fn a_pass_building_more_than_the_touching_lots_continues_in_lot_order() {
     let (graph, mut zoning, profile) = painted_side();
-    cut(&graph, &mut zoning, profile, 2, None);
+    cut(&graph, &mut zoning, profile, &[2], None);
     assert_eq!(zoning.parcels().len(), 6);
     occupy_at(&mut zoning, 8);
     let mut allocator = BuildingAllocator::new();
