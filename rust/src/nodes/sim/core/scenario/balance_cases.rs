@@ -100,8 +100,11 @@ fn regrow_saved_city_lots() {
                     || (edge.end_clip > 0.0 && s > edge.physical_length - edge.end_clip - 5.0)
             })
             .count();
+        // Driveways whose kerb cut reaches into a junction, the `ZONE-19` concern.
+        let [driveways, in_junction, _] = core.junction_kerb_cuts();
         serde_json::json!({ "lots": lots.len(), "cells": cells, "built": built,
             "doors_near_mouth": near_mouth, "entrances": core.allocator.entrances.len(),
+            "driveways": driveways, "driveways_in_junction": in_junction,
             "painted": core.zoning.cells.saved_cells().len(), "sizes": format!("{sizes:?}") })
     };
     eprintln!("REGROW_SAVED {}", count(core));

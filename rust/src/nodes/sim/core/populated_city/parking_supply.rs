@@ -257,3 +257,66 @@ fn lot_paint_cost_on_a_prepared_city() {
         lines * 2
     );
 }
+
+#[cfg(test)]
+impl SimCore {
+    /// `ZONE-19`'s count: every built Driveway, those whose kerb cut reaches into a junction
+    /// (the placed proof's `kerb_cut_clear_of_junctions`, applied to every asset), and the
+    /// buildings with at least one such Driveway. A diagnostic over the whole city.
+    pub(crate) fn junction_kerb_cuts(&self) -> [usize; 3] {
+        use crate::assets::AnchorType;
+        use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
+        use crate::simulation::parking::{driveway_street, kerb_cut_clear_of_junctions};
+        use godot::prelude::Vector2;
+        let mut counts = [0; 3];
+        for building in &self.allocator.buildings {
+            let Some(asset) = self.allocator.registry.get(&building.asset_id) else {
+                continue;
+            };
+            let (bx, bz) = building_local_xz_basis(
+                building.facing_dir,
+                asset.manifest.building_frontage_forward(),
+            );
+            let center = Vector2::new(building.center_x, building.center_y);
+            let mut any = false;
+            for anchor in asset.manifest.anchors.iter() {
+                if anchor.anchor_type != AnchorType::Driveway {
+                    continue;
+                }
+                let street = driveway_street(&asset.manifest, anchor);
+                let Some(edge) = building
+                    .street_road(street)
+                    .and_then(|(edge, _)| self.region_graph.get_edge(edge))
+                    .filter(|edge| !edge.deleted)
+                else {
+                    continue;
+                };
+                let pos = center + bx * anchor.position[0] + bz * anchor.position[2];
+                let station =
+                    BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, pos);
+                let width = anchor.width_m.unwrap_or(3.0);
+                let clear = kerb_cut_clear_of_junctions(edge, station, width);
+                counts[0] += 1;
+                counts[1] += usize::from(!clear);
+                any |= !clear;
+            }
+            counts[2] += usize::from(any);
+        }
+        counts
+    }
+}
+
+// `ZONE-19`'s count on the cached populated city of METRUM_PERF_RESIDENTS (METRUM_PERF_CACHE):
+// a branch binary loads a control's city too, its saved lots and buildings as saved.
+#[test]
+#[ignore = "manual ZONE-19 count on a cached populated city"]
+fn count_junction_kerb_cuts_on_the_cached_city() {
+    let residents = super::contract::residents();
+    let city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    let [driveways, in_junction, buildings] = city.core.junction_kerb_cuts();
+    println!(
+        "JUNCTION_KERB_CUTS buildings={} lots={} driveways={driveways} in_junction={in_junction} buildings_with_one={buildings}",
+        city.core.allocator.buildings.len(),
+        city.core.zoning.parcels().len()
+    );
+}
