@@ -561,6 +561,19 @@ updates, including cleanup after zoning or road attachments become illegal. It d
 growth policy or calculate admission pressure. Execution revalidates the current geometry even
 when demand already accepted a candidate.
 
+The demand pass walks its free-lot candidates in one sorted order: road edge index, side, then
+(`ZONE-20` rule G, 2026-11-27) whether the lot touches a building, then the asset's cell size,
+profile and parcel id. A free cell lot touches a building when the front cell just past either
+end of its front row belongs to an occupied lot (`ZoningSystem::lot_beside_building`), so within
+one road side growth continues beside the buildings already there; the order between roads is
+unchanged. A side's first building still takes its lowest key (the run's low end, where lot ids
+rise from). Growth starts elsewhere on that side only when no free lot touches a building (the
+cells beside it are a leftover, another zone, a corner or lots already built), when every
+touching lot was tried and refused (no legal asset, its business proof or the store size rule),
+or when the pass builds more than the touching lots, since the key is read once at the pass's
+start. Two cell lookups and at most two parcel lookups per free lot, inside the existing
+parallel collection; nothing is cached, and authored parcels never touch.
+
 Selected despawn and level-change actions resolve the parcel's current occupant through the existing
 stable-ID map, then compare all action-key fields against that building. This follows allocator
 swap-removes without a temporary table or asset-string copies and rejects stale/replaced actions.

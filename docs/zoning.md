@@ -1756,8 +1756,9 @@ cannot produce a landlocked building lot. Local candidates use compatible initia
 footprints from the allocator's existing profile/content/economy selector, capped at six depth
 cells and the existing 80 m maximum frontage. Missing assets leave paint available for later growth.
 
-Proposals are generated in parallel, sorted by canonical frame/frontage address, then decreasing
-area/width/depth and road identity. Cell claims publish sequentially in that order.
+Lots are cut per free frontage run since `ZONE-20` ([Frontage runs](#frontage-runs-zone-20)):
+corner sizes claim first, then each run is cut whole, whichever region asks. Proposals are tested
+in parallel; cell claims publish sequentially.
 Since `ROAD-68-E` round 5 one planner (`CellLotPlanner`) does all of it: cell generation and lot
 claims on a cell store and lot queue it changes in place, against a parcel store it only reads
 through `PlannedParcels`, which answers reads as the store would after the plan's own
@@ -1888,6 +1889,52 @@ simulation::zoning::cells::tests::generation::lots::benchmark_cell_lot_derivatio
 `563eb7ea66a8be92e13cdcf1ee5dff77ba7ae199d835f8055fda13aa1a187aac`. No competing build/test work ran
 during measurements. This isolates Rust geometry/lot ownership; it does not establish end-to-end
 compiled-surface, populated-building/agent, memory or rendering acceptance.
+
+### Frontage runs (`ZONE-20`)
+
+Found by the user 2026-11-27 (dump `dump-2026-11-27_07-58-30`): one-cell gaps along streets.
+Lots were cut one 512 m chunk at a time and each chunk admitted only lots touching it, so where
+two chunks met on a street the two fills were out of step. The user's decisions (2026-11-27,
+`ZONE-20` row) are the rules below.
+
+- **A run** is a row of consecutive cells of one grid with the same paint, no lot, and whole
+  eligible frontage on the same boundary (`boundary_road`'s cell test, `fronts_whole`). It ends at
+  a corner or junction mouth, a paint change, an existing lot or a blocked cell
+  (`cell_lots/derivation/runs.rs`).
+- **R1, whole runs.** A region's seeds are its free front cells (widened by the largest size, as
+  before); each seed's run is followed both ways beyond the region, and the cells a run's cut reads
+  (its row `depth` cells past each end, `2 depth - 1` rows deep) are generated first: a walk over
+  stale or cold cells generates their chunks and walks again (new cells over a road stroke's
+  erased paint inherit it first, `ZONE-09`). Runs whose lots could share a cell (a block's corner,
+  the two sides of a thin block) are found with them, so a region cuts the same lots as any other
+  region would. The old test that a lot touch the region is gone. A run follows at most 64 cells
+  (640 m) from where it was found: this bounds what one region reads and generates beyond its
+  chunk to two or three chunks; a longer unbroken frontage is cut in windows of 64 cells and may
+  keep one joint per window.
+- **R2, the exact cut.** A run's free stretch is cut to cover the most front cells, then with the
+  fewest lots: 11 cells of industrial (5 and 6 wide) take 6 + 5, where largest-first took one 6.
+- **R3, the leftover.** Cells no size can fill go to the middle of the stretch; when exactly one
+  end touches an occupied lot, the lots stand contiguously from that building and the leftover
+  goes to the far end. Ties go to the larger lot nearer the low end. One pass from the stretch's
+  high end keeps each offset's best cut of the rest (cells covered, minus lots, leftover score);
+  lots are claimed from the low end, so their ids rise along the run.
+- **R4, lots never move.** Empty or occupied, an existing lot ends the runs beside it; paint
+  added beside an empty lot does not re-cut it (erase and repaint does).
+- **R5, corners first.** Corner sizes (`ZONE-15`) claim their corner sites before any run is
+  cut, from every cell of the found runs; a run then starts flush against a corner lot. Runs are
+  cut in the order of their first cell (grid, x, y), then boundary, as lots were claimed by their
+  first front cell before, so `ZONE-15`'s corner contention keeps its winner; each run reads what
+  is still free when its turn comes.
+- **Saved cities.** Saved lots load as saved; with the same packs nothing derives on load
+  (`restore_cell_lot_assets`), so an old save keeps every lot and gap until its stretch is
+  repainted or its chunk derives again, and then only free cells gain lots.
+- **Growth (rule G).** Within a road side, a free lot whose front row's neighbouring front cell
+  belongs to an occupied lot comes first in the demand pass's candidate order
+  ([`building_allocator.md`](building_allocator.md#growth-policy-and-lifecycle-responsibilities)).
+
+Cost: proposals `O(C·S·A)` in parallel over the runs' cells as before; finding the runs one lookup
+per box cell, `O(runs · (L + 2D) · 2D)` for runs of `L` cells and sizes `D` deep; the cut
+`O(L·S)` per run. Lot-queue and edit work only, nothing per tick, no new index or saved state.
 
 ### External placement reservation checkpoint
 
