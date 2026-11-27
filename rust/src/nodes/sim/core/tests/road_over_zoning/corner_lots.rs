@@ -566,4 +566,43 @@ fn a_painted_block_grows_its_corner_asset_at_its_four_corners() {
     assert_eq!(at, vec![(-25, -25), (-25, 25), (25, -25), (25, 25)], "{:?}", grown_records(&core));
 }
 
+// Out of phase (`ZONE-15` bar): a block between two side streets whose span is no whole number
+// of cells. The main street's cells run in from the first side street's back-of-sidewalk line,
+// so at the second side street the last column stops short of its line: that corner lot holds no
+// whole frontage to it and is no corner lot, while a block of whole cells has corner lots at
+// both its side streets. Corner lots are only where both streets share one cell grid.
+#[test]
+fn a_side_street_out_of_phase_with_the_block_makes_no_corner_lot() {
+    let houses = [corner_house("right"), corner_house("left")];
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
+    let on_x = |core: &SimCore, x: f32| {
+        (0..core.region_graph.edge_count())
+            .find(|&edge| {
+                let edge = core.region_graph.edge(edge);
+                !edge.deleted && edge.physical_geometry.iter().all(|p| (p.x - x).abs() < 1e-3)
+            })
+            .expect("the second side street")
+    };
+    let corner_lots_at = |x2: f32| {
+        let second = [Vector3::new(x2, 0.0, -70.0), Vector3::new(x2, 0.0, 0.0)];
+        let (core, grown) = grown_on(&houses, CLEAR_WALLS, &street, Some(&SIDE), |core| {
+            assert_eq!(commit(core, &second), "");
+            core.adopt_pending_cell_lots();
+        });
+        let edge = on_x(&core, x2);
+        let fronting = grown
+            .iter()
+            .filter(|&&b| {
+                let b = &core.allocator.buildings[b];
+                b.edge_idx == edge || b.side_road.is_some_and(|side| side.edge_idx() == edge)
+            })
+            .count();
+        (fronting, grown_records(&core))
+    };
+    let (whole, records) = corner_lots_at(60.0);
+    assert_eq!(whole, 1, "a block of whole cells has a corner lot at its second side street: {records:?}");
+    let (shifted, records) = corner_lots_at(63.0);
+    assert_eq!(shifted, 0, "a side street out of phase with the block takes no corner lot: {records:?}");
+}
+
 mod streets;

@@ -183,7 +183,60 @@ fn busy_city_continues_identically_after_save_load() {
     assert_growth_continues_after_reload(source);
 }
 
-fn assert_growth_continues_after_reload(mut source: GrowthScenario) {
+// A starter town whose registry also holds a right-hand corner variant of its small grocery
+// (`ZONE-15`): its door on the side street, otherwise the shipped asset. The cached lot sizes are
+// dropped so the corner size is proposed.
+fn corner_grocery_town() -> GrowthScenario {
+    let mut scenario = GrowthScenario::starter_town();
+    let core = &mut scenario.core;
+    let entry = core
+        .allocator
+        .registry
+        .get("kenney:building.commercial.small_grocery_store")
+        .expect("the fixture grocery");
+    let (mut manifest, dir) = (entry.manifest.clone(), entry.asset_dir.clone());
+    manifest.asset_id = "building.commercial.small_grocery_store_corner".into();
+    manifest.building.as_mut().unwrap().corner_side = Some(crate::assets::CornerSide::Right);
+    let door = manifest.anchors.iter_mut().find(|a| a.name == "main").unwrap();
+    door.street = Some(crate::assets::AnchorStreet::Side);
+    manifest.validate().unwrap();
+    core.allocator.registry.register("kenney", manifest, dir);
+    core.zoning.cell_lot_sizes = None;
+    scenario
+}
+
+// Loaded equals continuous with corner buildings placed (`ZONE-15`): a growing town whose corner
+// lots took the corner grocery runs on alike after a save and load, frame by frame for 30 days.
+#[test]
+fn a_town_with_corner_buildings_continues_identically_after_save_load() {
+    let mut source = corner_grocery_town();
+    let corner = |scenario: &GrowthScenario| {
+        scenario
+            .core
+            .allocator
+            .buildings
+            .iter()
+            .filter(|b| b.asset_id.ends_with("_corner") && b.side_road.is_some())
+            .count()
+    };
+    while corner(&source) == 0 {
+        assert!(source.core.time.day_index < 20, "no corner grocery grew");
+        source.core.step_frame(FRAME_DT_S);
+    }
+    source.run_days(2);
+    assert!(corner(&source) > 0);
+    assert_growth_continues_after_reload_into(source, corner_grocery_town);
+}
+
+fn assert_growth_continues_after_reload(source: GrowthScenario) {
+    assert_growth_continues_after_reload_into(source, GrowthScenario::starter_town);
+}
+
+// `fresh` makes the scenario the save loads into: its registry must hold the saved assets.
+fn assert_growth_continues_after_reload_into(
+    mut source: GrowthScenario,
+    fresh: fn() -> GrowthScenario,
+) {
     let path = std::env::temp_dir().join(format!(
         "metrum-demand-continuation-{}-{}.sqlite",
         std::process::id(),
@@ -193,7 +246,7 @@ fn assert_growth_continues_after_reload(mut source: GrowthScenario) {
         .core
         .save_game_internal(path.to_str().unwrap(), None)
         .unwrap();
-    let mut loaded = GrowthScenario::starter_town();
+    let mut loaded = fresh();
     loaded
         .core
         .load_game_internal(path.to_str().unwrap())
