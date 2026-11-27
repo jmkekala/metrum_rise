@@ -1977,6 +1977,76 @@ and the per-run proposal tables; it is lot-queue work only. Run-length series
 fixture's cities hold 21717 lots on both sides (its grid's runs are whole multiples); agents
 33375 against 33145 from the growth order.
 
+**Round P1b record (2026-11-27, branch `zone-20`, for review).** The cost misses attributed with
+temporary counters per derivation and instruction-sampled call stacks (`perf record --call-graph
+lbr -e instructions:u`, release test binaries; a scratch build keeping the run functions out of
+line), control `ebd734203` against `f26ac7b26`. `benchmark_cell_lot_derivation_locality` derives
+one 120 m frontage: 12 seeds, one run, 14 cells walked (each a whole-frontage test), 48 cells in
+the run's box (12 with road links), 12 cells' proposals and one generation check per derivation.
+The branch ran about 11.6 k instructions more per derivation than the control (105.7 k against
+94.1 k on the deriving thread); the run search accounts for 11.5 k of it (the walk 4.9 k, the box
+and the found runs about 5 k, the generation check 0.6 k), the proposals cost the same on both
+sides (about 58 k). Avoidable work removed, lots unchanged: the found runs hashed with SipHash
+(now the cell maps' fixed hasher), every proposal of the first cut tested free a second time
+before any claim of the derivation could have taken a cell, a size list and a proposal table
+allocated per run (now one per profile and one for all runs, the cut's buffer reused), and the
+paint and lot read for every rear cell of the box before its road links. In the profile the cell
+store's paint reads fell from +1222 to +145 samples against the control and the lot-cell scans
+and SipHash from +1308 to none. What remains is the work the rule needs by design (finding each
+run whole: its walk and its box). `benchmark_populated_cell_preparation` plans
+1.8 regions a preparation; a derivation there finds 63 runs from 218 seeds, walks 389 cells, scans
+1547 box cells (431 with links), tests 262 cells' proposals and makes 63 generation checks, about
+1.1 µs a run for the +5 %: the same (a) work at city scale. A quick same-session check before the
+timing (three alternated rounds, not acceptance): derivation 22.2-23.8 µs against 22.5-24.4 µs on
+`f26ac7b26` and 20.1-21.7 µs on the control; preparation medians 2.71-2.84 ms against 2.74-2.88
+and 2.57-2.70 ms. Products are bitwise those of `f26ac7b26`: the runs' unit cases; the dump
+regrown and grown three days (every table equal but the save time and the freight route cache's
+validity flag, which round P1's earlier save took before the diagnostic rebuilt the entrances); the
+30k fixture city (every table but the save time).
+
+Tests added: rule G's second case (both free lots beside a building are 2 wide and the 3-wide
+house fits neither, so the side's growth starts at its lowest key elsewhere) and third case (a
+pass housing three homes takes the two lots beside the building, then the lowest lot id, not the
+lot beside a home it chose; `economy/demand/tests/growth_order.rs`).
+
+`ZONE-19`, Driveways whose kerb cut reaches into a junction (`kerb_cut_clear_of_junctions`
+applied to every built Driveway, `SimCore::junction_kerb_cuts`): the dump regrown and grown three
+days, `dev` 0 of 8 and the branch 1 of 10 (the user's save as saved: 1 of 9); doors within 5 m of
+a mouth 1 and 1. The 30k fixture city: `dev` 220 and the branch 255 of 22037 Driveways (one per
+building, the same lots, the asset mix changed with the growth order).
+
+Timing, level F against `dev` `ebd734203` (the runner's path rule; one session, C B B C, P-cores,
+eight workers; release test binaries, control as in round P1, branch `8d22634f0`; each binary its
+own snapshot cache; `$ARTIFACTS/timing-F`, the like-for-like rows `$ARTIFACTS/timing-like` and
+`$ARTIFACTS/timing-like1x`):
+
+| Row | Control | Branch | Change |
+| --- | ---: | ---: | --- |
+| `benchmark_cell_lot_derivation_locality`, derive + retire (1,024 / 10,000 distant lots; rounds) | 20.3-20.6 / 20.3-20.9 µs | 21.7-22.0 / 21.7-23.0 µs | +1.3 to +1.6 µs (+7 %, P1 +2.8 µs), flat across the background: a missed bar, the run search's own work above |
+| `benchmark_cell_zoning_locality` generation, pick, brush | | | level (-1 to +2 %) |
+| `benchmark_populated_cell_preparation` median | 2.692 ms | 2.793 ms | +3.8 % (P1 +5 %): a missed bar, the same work, 1.1 µs a run |
+| `benchmark_cell_load_reservations` | | | level (-28 to +27 % across rows, noise both ways) |
+| 30k 32x, each binary its own city | mean 4.004, p99 7.038, max unpreempted 7.987 ms | 3.976, 6.771, 7.617 ms | level, p99 better; both branch rows pass the acceptance, one control row failed (8.01 ms) |
+| 30k 32x, branch on the control's city | mean 4.022, p99 6.968, max unpreempted 7.932 ms | 3.994, 6.993, 7.689 ms | level on every metric |
+| 30k 1x, each binary its own city (and its rerun) | mean 1.600 (1.549), p99.9 3.70 (3.59), max unpreempted 4.26 (4.41) ms | 1.581 (1.532), 3.64 (3.62), 5.71 (5.76) ms | level but the worst unpreempted frame, +34 % and +31 % (tolerance 8.5 %); acceptance passes |
+| 30k 1x, branch on the control's city | mean 1.554, p99.9 3.60, max unpreempted 4.56 ms | 1.544, 3.60, 4.56 ms | level on every metric |
+
+The 1x day's worst frame: on its own city the branch's one worst unpreempted frame lies at a
+different minute in each run (807 and 1307: snapshot 3.0 and agent 3.6 ms, no hourly or lot work
+in either), and on the control's city the branch binary is level with the control (4.56 against
+4.56 ms). The branch's fixture city is not the control's (agents 33375 against 33145 from the
+growth order, P1 above); the worst frame follows the city, not the code. Run-length series
+(`benchmark_cell_lot_run_cut`, three runs): 12 / 48 / 192 cells take 20.5-21.5 / 45.7-46.1 /
+132-135 µs, 0.69-0.70 µs a cell at 192: linear in the run.
+
+Rendered stills with the Kuopio buildings (the method of `ZONE-15` round C3: an isolated profile
+with copies of the dump's packs enabled, gamescope headless), from above at the four screenshot
+spots and an overview, with and without the zoning overlay: the dump as saved, `dev`'s regrowth
+and the branch's (three days each), `$ARTIFACTS/stills/` (`sheet.png`, `sheet-zoning.png`). The
+rowhouse street carries three flush rowhouses on the branch where `dev` leaves the one-cell gap,
+and the industrial block holds two factories on each long side where `dev` has one. The
+regrowth bulldozes every building first, the parking lot of the dump included.
+
 ### External placement reservation checkpoint
 
 Field previews/commits and explicit service/industry previews/commits now query the shared zoning
