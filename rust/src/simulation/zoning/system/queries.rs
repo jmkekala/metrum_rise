@@ -24,6 +24,22 @@ impl ZoningSystem {
         self.parcels.get(ParcelId::from_raw(parcel_id))
     }
 
+    /// Whether the front cell just past either end of a cell lot's front row belongs to a lot
+    /// with a building (`ZONE-20` rule G: growth on a road side prefers the free lot beside a
+    /// building). Authored parcels have no cell row and answer false. O(1): two cell lookups and
+    /// at most two parcel lookups.
+    pub(crate) fn lot_beside_building(&self, parcel: &ZoningParcel) -> bool {
+        parcel.cell_lot().is_some_and(|lot| {
+            lot.frontage_neighbours().into_iter().any(|key| {
+                self.cells
+                    .lot(key)
+                    .filter(|&id| id != 0 && id != parcel.id().raw())
+                    .and_then(|id| self.parcels.get(ParcelId::from_raw(id)))
+                    .is_some_and(|neighbour| !neighbour.is_available())
+            })
+        })
+    }
+
     /// Returns one mutable authored parcel by stable raw id.
     pub fn parcel_by_raw_id_mut(&mut self, parcel_id: u64) -> Option<&mut ZoningParcel> {
         self.parcels.get_mut(ParcelId::from_raw(parcel_id))

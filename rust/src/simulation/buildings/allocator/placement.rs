@@ -195,7 +195,10 @@ impl BuildingAllocator {
                             return candidates;
                         };
 
-                        let sort_key = DemandSpawnCandidateSortKey::from_resolved(&resolved);
+                        let sort_key = DemandSpawnCandidateSortKey::from_resolved(
+                            &resolved,
+                            zoning.lot_beside_building(parcel),
+                        );
                         candidates.push_zone_type(
                             zone_type,
                             sort_key,
@@ -2593,6 +2596,9 @@ struct ResolvedPlacement {
 struct DemandSpawnCandidateSortKey {
     edge_idx: usize,
     side_order: u8,
+    // 0 for a free lot touching a building on its front row, else 1: within a road side, growth
+    // continues beside the buildings already there (`ZONE-20` rule G).
+    beside_order: u8,
     cell_x: usize,
     width_cells: usize,
     depth_cells: usize,
@@ -2601,10 +2607,11 @@ struct DemandSpawnCandidateSortKey {
 }
 
 impl DemandSpawnCandidateSortKey {
-    fn from_resolved(placement: &ResolvedPlacement) -> Self {
+    fn from_resolved(placement: &ResolvedPlacement, beside_building: bool) -> Self {
         Self {
             edge_idx: placement.edge_idx,
             side_order: spawn_side_order(placement.side),
+            beside_order: u8::from(!beside_building),
             cell_x: placement.cell_x,
             width_cells: placement.width_cells,
             depth_cells: placement.depth_cells,
@@ -2957,6 +2964,7 @@ mod tests {
                 DemandSpawnCandidateSortKey {
                     edge_idx: 3,
                     side_order: 0,
+                    beside_order: 1,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -2969,6 +2977,7 @@ mod tests {
                 DemandSpawnCandidateSortKey {
                     edge_idx: 2,
                     side_order: 1,
+                    beside_order: 1,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -2981,6 +2990,7 @@ mod tests {
                 DemandSpawnCandidateSortKey {
                     edge_idx: 2,
                     side_order: 0,
+                    beside_order: 1,
                     cell_x: 1,
                     width_cells: 2,
                     depth_cells: 2,
@@ -2993,6 +3003,7 @@ mod tests {
                 DemandSpawnCandidateSortKey {
                     edge_idx: 2,
                     side_order: 0,
+                    beside_order: 1,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -3010,6 +3021,40 @@ mod tests {
             .collect();
 
         assert_eq!(parcel_ids, vec![40, 30, 20, 10]);
+    }
+
+    // `ZONE-20` rule G: within a road side the free lot beside a building comes first, whatever
+    // its id; the order between roads and sides is unchanged.
+    #[test]
+    fn a_lot_beside_a_building_leads_its_road_side_only() {
+        let key = |edge_idx, side_order, beside_order, parcel_id| {
+            (
+                DemandSpawnCandidateSortKey {
+                    edge_idx,
+                    side_order,
+                    beside_order,
+                    cell_x: 0,
+                    width_cells: 2,
+                    depth_cells: 2,
+                    zone_profile_runtime_id: 1,
+                    parcel_id,
+                },
+                spawn_candidate(parcel_id),
+            )
+        };
+        let mut candidates = vec![
+            key(1, 0, 1, 1),
+            key(1, 0, 0, 9),
+            key(1, 1, 0, 2),
+            key(2, 0, 0, 3),
+            key(1, 0, 1, 4),
+        ];
+        sort_demand_spawn_candidates(&mut candidates);
+        let parcel_ids: Vec<_> = candidates
+            .iter()
+            .map(|(_, candidate)| candidate.action.parcel_id)
+            .collect();
+        assert_eq!(parcel_ids, vec![9, 1, 4, 2, 3]);
     }
 
     #[test]

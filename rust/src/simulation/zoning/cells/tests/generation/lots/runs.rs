@@ -226,6 +226,44 @@ fn a_run_beside_a_building_is_cut_contiguously_from_it() {
 }
 
 #[test]
+fn growth_prefers_the_free_lot_touching_a_building() {
+    let (zoning, building, _) = beside(false, true);
+    let touching = zoning
+        .parcels()
+        .iter()
+        .find(|p| p.id() != building)
+        .unwrap();
+    assert!(zoning.lot_beside_building(touching));
+    assert!(!zoning.lot_beside_building(zoning.parcel_by_raw_id(building.raw()).unwrap()));
+    // No building at all: beside an empty lot nothing is preferred.
+    let (zoning, _, _) = beside(true, false);
+    assert!(
+        zoning
+            .parcels()
+            .iter()
+            .all(|p| !zoning.lot_beside_building(p))
+    );
+    // Started elsewhere (rule G's first case): the cell beside the building is left over, so no
+    // free lot touches it.
+    let (graph, mut zoning) = frontage(0.0, 0.0, 11, 2, extent());
+    zoning.derive_cell_lots(&graph, extent(), &sizes(&[(4, 2)]), |corners, _| {
+        CellBounds::from_points(*corners).max.x > 41.0
+    });
+    let building = zoning.parcels()[0].id();
+    assert!(zoning.occupy_parcel(building.raw(), 0));
+    zoning.derive_cell_lots(&graph, extent(), &sizes(&[(3, 2)]), |corners, _| {
+        CellBounds::from_points(*corners).min.x < 49.0
+    });
+    assert_eq!(cut(&zoning, 0.0), vec![(0, 4, 2), (5, 3, 2), (8, 3, 2)]);
+    assert!(
+        zoning
+            .parcels()
+            .iter()
+            .all(|p| !zoning.lot_beside_building(p))
+    );
+}
+
+#[test]
 fn the_cut_is_linear_in_the_run() {
     // Runs of 12, 48 and 192 cells (the run-length series of round P1's timing): a run longer
     // than the followed window keeps one joint per window and every window is cut whole.

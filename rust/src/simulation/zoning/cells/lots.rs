@@ -69,6 +69,35 @@ impl CellLot {
         })
     }
 
+    /// The two cells just past the ends of the road-facing row, on the same row: the lower end's
+    /// first (`ZONE-20`).
+    pub(crate) fn frontage_neighbours(self) -> [CellKey; 2] {
+        let first = self.frontage_cells().next().unwrap_or(self.origin);
+        let last = self.frontage_cells().last().unwrap_or(self.origin);
+        match self.frontage {
+            CellFrontage::MinY | CellFrontage::MaxY => [
+                CellKey {
+                    x: first.x - 1,
+                    ..first
+                },
+                CellKey {
+                    x: last.x + 1,
+                    ..last
+                },
+            ],
+            CellFrontage::MinX | CellFrontage::MaxX => [
+                CellKey {
+                    y: first.y - 1,
+                    ..first
+                },
+                CellKey {
+                    y: last.y + 1,
+                    ..last
+                },
+            ],
+        }
+    }
+
     /// The boundary of the lot's right or left side, seen from its front road facing the lot
     /// (`ZONE-15`; right is the asset's +X for a +Z frontage), and that side column's cells in
     /// increasing canonical lattice coordinates.
