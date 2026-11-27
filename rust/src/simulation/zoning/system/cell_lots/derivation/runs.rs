@@ -239,7 +239,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 !covered(found, row, along)
                     && self.cells.profile(key) == Some(profile)
                     && self.cells.lot(key) == Some(0)
-                    && self.fronts_whole(key, row.boundary, graph, false)
+                    && self.cells.fronts_whole(key, row.boundary, graph, false)
             })
         };
         if !free(Some(along)) {

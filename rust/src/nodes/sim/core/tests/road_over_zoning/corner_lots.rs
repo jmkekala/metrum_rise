@@ -98,7 +98,7 @@ fn grown_on(
 }
 
 // A test core with `houses` registered, their one mesh part imported with `walls`.
-fn with_houses(houses: &[String], walls: [[f32; 3]; 2]) -> SimCore {
+pub(super) fn with_houses(houses: &[String], walls: [[f32; 3]; 2]) -> SimCore {
     let mut core = test_core();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;

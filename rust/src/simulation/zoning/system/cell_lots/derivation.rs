@@ -571,7 +571,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 let attachment = self
                     .cells
                     .frame(lot.origin().grid)
-                    .and_then(|frame| self.cell_lot_road_geometry(lot, frame, graph, occupied));
+                    .and_then(|frame| self.cells.lot_road_geometry(lot, frame, graph, occupied));
                 if occupied {
                     // Geometry refresh preserves occupied reservations; allocator maintenance
                     // owns road-policy removal and redevelopment. Use complete current frontage;
@@ -690,7 +690,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         if !self.cells.can_claim_lot(lot, size.profile) {
             return None;
         }
-        let (frontage, geometry) = self.cell_lot_road_geometry(lot, frame, graph, false)?;
+        let (frontage, geometry) = self.cells.lot_road_geometry(lot, frame, graph, false)?;
         let corners = lot.corners(frame);
         if size
             .corner
@@ -709,9 +709,13 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             geometry,
         })
     }
+}
 
-    // The lot's front road and geometry, with the roads along its sides (`ZONE-15` rule C1).
-    fn cell_lot_road_geometry(
+// A lot's road tests read only the cell store, so a free lot's plot (`ZONE-21`) is tested as a
+// planned lot is.
+impl<M: CellMaps> CellStore<M> {
+    /// The lot's front road and geometry, with the roads along its sides (`ZONE-15` rule C1).
+    pub(in crate::simulation::zoning::system) fn lot_road_geometry(
         &self,
         lot: CellLot,
         frame: GridFrame,
@@ -764,8 +768,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         } else {
             CELL_FRONTAGE_UNITS / 2
         };
-        self.cells
-            .frontages(centre)
+        self.frontages(centre)
             .iter()
             .filter(|link| link_eligible(link, boundary, graph, occupied))
             .filter(|link| link.start <= position && link.end >= position)
@@ -786,7 +789,6 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         // Store order is by boundary then interval start. Removing an ineligible road cannot
         // leave a falsely complete cell at a split, even before cache regeneration.
         for link in self
-            .cells
             .frontages(key)
             .iter()
             .filter(|link| link_eligible(link, boundary, graph, occupied))

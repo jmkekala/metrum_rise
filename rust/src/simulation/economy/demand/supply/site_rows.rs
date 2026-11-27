@@ -4,7 +4,9 @@
 //!
 //! Rows sort by owner, then key. Building owners are building indices; parcel owners are
 //! the live building count plus the parcel storage index. A building row depends only on
-//! its building and that building's parcel; a parcel row only on its parcel. Registry,
+//! its building and that building's parcel; a parcel row only on its parcel and, where an
+//! asset's plot is smaller than the lot (`ZONE-21`), the paint and claims of the cells beside
+//! its front row, which change only with the zoning overlay revision. Registry,
 //! zoning-overlay, parcel-layout and network changes rebuild every row.
 
 use crate::simulation::buildings::allocator::BuildingAllocator;

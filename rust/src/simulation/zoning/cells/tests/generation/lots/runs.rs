@@ -8,7 +8,7 @@ use crate::simulation::zoning::ParcelId;
 
 // A straight road from `(x, z)` along +X of `cells` 10 m columns, its +Z side painted `rows`
 // rows deep with profile 1, generated over `bounds`.
-fn frontage(
+pub(super) fn frontage(
     x: f32,
     z: f32,
     cells: i32,
@@ -41,7 +41,7 @@ fn frontage(
     (graph, zoning)
 }
 
-fn sizes(shapes: &[(u16, u8)]) -> Vec<CellLotSize> {
+pub(super) fn sizes(shapes: &[(u16, u8)]) -> Vec<CellLotSize> {
     shapes
         .iter()
         .map(|&(width, depth)| CellLotSize {
@@ -54,7 +54,7 @@ fn sizes(shapes: &[(u16, u8)]) -> Vec<CellLotSize> {
 }
 
 // Each lot's (first column from the road's start at `x`, width, depth), in id order.
-fn cut(zoning: &ZoningSystem, x: f32) -> Vec<(i32, i32, i32)> {
+pub(super) fn cut(zoning: &ZoningSystem, x: f32) -> Vec<(i32, i32, i32)> {
     let mut lots: Vec<_> = zoning
         .parcels()
         .iter()

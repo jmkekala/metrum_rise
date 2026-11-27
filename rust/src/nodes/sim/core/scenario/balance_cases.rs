@@ -57,8 +57,9 @@ fn load_saved_scenario(source: &str, mods: &str) -> GrowthScenario {
 }
 
 // `ZONE-20`: a saved city's lots cut again from its paint, its zoned buildings removed first,
-// the counts reported; with METRUM_DIAG_DAYS it then grows that many days and with
-// METRUM_DIAG_OUT saves the regrown city for stills.
+// the counts reported (with `ZONE-21`'s buildings on a lot larger than their plot); with
+// METRUM_DIAG_DAYS it then grows that many days and with METRUM_DIAG_OUT saves the regrown city
+// for stills.
 #[test]
 #[ignore = "manual saved-city lot regrowth; requires METRUM_DIAG_SAVE and METRUM_DIAG_MODS"]
 fn regrow_saved_city_lots() {
@@ -102,7 +103,22 @@ fn regrow_saved_city_lots() {
             .count();
         // Driveways whose kerb cut reaches into a junction, the `ZONE-19` concern.
         let [driveways, in_junction, _] = core.junction_kerb_cuts();
+        // Buildings on a cell lot larger than their asset's plot, the `ZONE-21` concern.
+        let oversized = core
+            .allocator
+            .buildings
+            .iter()
+            .filter_map(|b| {
+                let lot = core.zoning.parcel_by_raw_id(b.parcel_id)?.cell_lot()?;
+                Some((b, lot))
+            })
+            .filter(|(b, lot)| {
+                (usize::from(lot.width()), usize::from(lot.depth()))
+                    != (b.width_cells as usize, b.depth_cells as usize)
+            })
+            .count();
         serde_json::json!({ "lots": lots.len(), "cells": cells, "built": built,
+            "oversized_lots": oversized,
             "doors_near_mouth": near_mouth, "entrances": core.allocator.entrances.len(),
             "driveways": driveways, "driveways_in_junction": in_junction,
             "painted": core.zoning.cells.saved_cells().len(), "sizes": format!("{sizes:?}") })

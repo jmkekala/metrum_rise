@@ -276,8 +276,11 @@ impl BuildingAllocator {
         verdict
     }
 
-    /// Drops results for removed, occupied, rezoned or reattached parcels during hourly collection.
-    pub(crate) fn prune_site_feasibility(&self, zoning: &ZoningSystem) {
+    /// Drops results for removed, occupied, rezoned or reattached parcels during hourly
+    /// collection, and poses that are no longer where the asset's plot stands on its lot
+    /// (`ZONE-21`: a trimmed plot follows its neighbouring cells). O(cached poses), plus the
+    /// plot's road test for each pose of an asset smaller than its lot.
+    pub(crate) fn prune_site_feasibility(&self, zoning: &ZoningSystem, graph: &RegionGraph) {
         self.site_feasibility.zoning.prune(zoning);
         for shard in &self.site_feasibility.entries {
             shard.lock().unwrap().retain(|asset, poses| {
@@ -295,18 +298,26 @@ impl BuildingAllocator {
                         return false;
                     }
                     zoning.parcel_by_raw_id(key.parcel).is_some_and(|p| {
-                        let center = p.front_center()
-                            + p.normal() * (key.depth as f32 * f32::from_bits(key.bits[5]) * 0.5);
-                        let facing = -p.normal();
                         p.is_available()
-                            && p.edge_idx() == key.edge
-                            && p.side() == key.side
                             && p.zone_profile_runtime_id() == key.profile
-                            && p.frontage_center_t().to_bits() == key.bits[4]
-                            && center.x.to_bits() == key.bits[0]
-                            && center.y.to_bits() == key.bits[1]
-                            && facing.x.to_bits() == key.bits[2]
-                            && facing.y.to_bits() == key.bits[3]
+                            && zoning
+                                .building_plot(p, key.width, key.depth, graph)
+                                .is_some_and(|plot| {
+                                    let g = plot.geometry;
+                                    let center = g.front_center
+                                        + g.normal
+                                            * (key.depth as f32
+                                                * f32::from_bits(key.bits[5])
+                                                * 0.5);
+                                    let facing = -g.normal;
+                                    g.edge_idx == key.edge
+                                        && g.side == key.side
+                                        && g.frontage_center_t.to_bits() == key.bits[4]
+                                        && center.x.to_bits() == key.bits[0]
+                                        && center.y.to_bits() == key.bits[1]
+                                        && facing.x.to_bits() == key.bits[2]
+                                        && facing.y.to_bits() == key.bits[3]
+                                })
                     })
                 });
                 !poses.is_empty()

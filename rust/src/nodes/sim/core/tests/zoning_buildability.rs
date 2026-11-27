@@ -415,7 +415,7 @@ fn feasibility_invalidates_changed_terrain_and_assets() {
         "changed lot dimensions must use their own terrain footprint"
     );
     core.zoning.clear();
-    core.allocator.prune_site_feasibility(&core.zoning);
+    core.allocator.prune_site_feasibility(&core.zoning, &core.region_graph);
     core.zoning
         .restore_parcel_from_attachment(
             7,

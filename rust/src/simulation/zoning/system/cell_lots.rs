@@ -4,6 +4,7 @@
 
 mod derivation;
 mod dirty;
+mod plot;
 pub(crate) use derivation::{CellLotGeneration, CellLotPlanner, PlannedCellLots};
 pub(super) use dirty::CellLotQueue;
 

@@ -587,17 +587,28 @@ impl BuildingAllocator {
         let parcel = zoning.parcel_by_raw_id(parcel_id)?;
         let asset = self.registry.get(asset_id)?;
         let authored = asset.manifest.building.as_ref()?;
-        let (center, facing) = if let Some(index) = parcel.occupied_building() {
+        let (center, facing, road) = if let Some(index) = parcel.occupied_building() {
             let building = self.buildings.get(index)?;
             (
                 Vector2::new(building.center_x, building.center_y),
                 building.facing_dir,
+                (parcel.edge_idx(), parcel.side()),
             )
         } else {
+            // A free lot's building stands on its asset's plot (`ZONE-21`).
+            let plot = zoning
+                .building_plot(
+                    parcel,
+                    authored.lot_width_cells as usize,
+                    authored.lot_depth_cells as usize,
+                    graph,
+                )?
+                .geometry;
             let depth = authored.lot_depth_cells as f32 * zoning.config.zone_cell_m;
             (
-                parcel.front_center() + parcel.normal() * (depth * 0.5),
-                -parcel.normal(),
+                plot.front_center + plot.normal * (depth * 0.5),
+                -plot.normal,
+                (plot.edge_idx, plot.side),
             )
         };
         let door = Self::site_door_position(center, facing, Some(asset));
@@ -609,9 +620,7 @@ impl BuildingAllocator {
                 main_entrance_anchor(&asset.manifest.anchors).is_some_and(|d| d.on_side_street())
             })
             .and_then(|hand| parcel.corner_roads().on(hand))
-            .map_or((parcel.edge_idx(), parcel.side()), |road| {
-                (road.edge_idx(), road.side())
-            });
+            .map_or(road, |road| (road.edge_idx(), road.side()));
         let key = DemandSiteEntranceKey {
             door: door.map(|door| [door.x.to_bits(), door.y.to_bits()]),
             edge,

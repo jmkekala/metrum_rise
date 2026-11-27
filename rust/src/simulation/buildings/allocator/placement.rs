@@ -122,7 +122,7 @@ impl BuildingAllocator {
             crate::debug::work::Work::SpawnParcelsScanned,
             zoning.parcels().len() as u64,
         );
-        self.prune_site_feasibility(zoning);
+        self.prune_site_feasibility(zoning, graph);
         let candidates = crate::thread_pools::install(|| {
             zoning
                 .parcels()
@@ -572,11 +572,9 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         replaced_building: Option<usize>,
     ) -> Option<ResolvedPlacement> {
-        let edge_idx = parcel.edge_idx();
-        let edge = graph.edge(edge_idx);
-        let side_offset_m = frontage_side_offset_m(edge, parcel.side());
         let zone_cell_m = zoning.config.zone_cell_m;
-        if parcel.occupied_building().is_some() || !graph.takes_buildings(edge_idx, parcel.side())
+        if parcel.occupied_building().is_some()
+            || !graph.takes_buildings(parcel.edge_idx(), parcel.side())
         {
             return None;
         }
@@ -585,9 +583,18 @@ impl BuildingAllocator {
         if !params.fits_zoned_parcel(parcel, zoning) {
             return None;
         }
+        // A building keeps exactly its asset's plot (`ZONE-21`): on a larger cell lot it stands
+        // on the trimmed plot, which the commit makes the lot.
+        let plot = zoning.building_plot(parcel, params.width_cells, params.depth_cells, graph)?;
+        let geometry = plot.geometry;
+        let edge_idx = geometry.edge_idx;
+        if plot.trim.is_some() && !graph.takes_buildings(edge_idx, geometry.side) {
+            return None;
+        }
+        let side_offset_m = frontage_side_offset_m(graph.edge(edge_idx), geometry.side);
 
         let depth_m = params.depth_cells as f32 * zone_cell_m;
-        let center_2d = parcel.front_center() + parcel.normal() * (depth_m * 0.5);
+        let center_2d = geometry.front_center + geometry.normal * (depth_m * 0.5);
 
         let placement = ResolvedPlacement {
             replaced_building,
@@ -598,18 +605,19 @@ impl BuildingAllocator {
             initial_level: params.initial_level,
             parcel_id: parcel.id().raw(),
             edge_idx,
-            side: parcel.side(),
+            side: geometry.side,
             cell_x: 0,
             width_cells: params.width_cells,
             depth_cells: params.depth_cells,
             zone_cell_m,
             center_2d,
             support_height_m: 0.0,
-            facing_dir: parcel.normal() * -1.0,
-            frontage_t: parcel.frontage_center_t(),
+            facing_dir: geometry.normal * -1.0,
+            frontage_t: geometry.frontage_center_t,
             side_offset_m,
             front_gap_m: [0.0; 3],
             side_road: params.side_road(parcel),
+            plot: plot.trim.map(|lot| (lot, geometry)),
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
             return None;
@@ -626,6 +634,10 @@ impl BuildingAllocator {
         tuning: &RuntimeEconomyTuning,
     ) -> usize {
         let parcel_id = placement.parcel_id;
+        if let Some((plot, geometry)) = placement.plot {
+            let trimmed = zoning.trim_cell_lot(parcel_id, plot, geometry);
+            debug_assert!(trimmed, "a resolved plot trims its free lot");
+        }
         let building_idx = self.place_building_instance(placement, applicant_seed, catalog, tuning);
         zoning.occupy_parcel(parcel_id, building_idx);
         debug_log!(
@@ -1107,6 +1119,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, projection.side),
             front_gap_m: [0.0; 3],
             side_road: None,
+            plot: None,
         })
     }
 
@@ -1533,6 +1546,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, building.side),
             front_gap_m: [0.0; 3],
             side_road: building.side_road,
+            plot: None,
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
             return false;
@@ -2590,6 +2604,12 @@ struct ResolvedPlacement {
     front_gap_m: [f32; 3],
     // See `Building::side_road`.
     side_road: Option<crate::simulation::zoning::SideRoad>,
+    // The plot a free cell lot is trimmed to when this placement commits, and its geometry
+    // (`ZONE-21`); `None` when the building keeps its whole lot or site.
+    plot: Option<(
+        crate::simulation::zoning::cells::CellLot,
+        crate::simulation::zoning::ParcelGeometry,
+    )>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -2921,6 +2941,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
+            plot: None,
         };
         let overlapping = ResolvedPlacement {
             build_generation: 0,
@@ -2943,6 +2964,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
+            plot: None,
         };
 
         assert!(!allocator.placement_overlaps_existing_flat_support(&touching));

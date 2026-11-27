@@ -1037,6 +1037,7 @@ mod corners;
 mod dissolve;
 mod edits;
 mod placements;
+mod plots;
 mod preview;
 mod relay;
 
