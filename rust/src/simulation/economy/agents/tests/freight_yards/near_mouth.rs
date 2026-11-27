@@ -153,12 +153,10 @@ fn a_truck_leaves_a_gate_8_6_m_before_the_mouth_across_the_road() {
     });
     assert!(crossed, "it never crossed holding the near lane");
     assert_eq!(yard.agents.agents.current_lane_id[truck], westbound);
-    let a = &yard.agents.agents;
-    let lane = &yard.network.lane_system.lanes[westbound];
-    let start = BuildingAllocator::sample_pos_on_lane(lane, 0.0);
+    let joined_at = yard.agents.agents.pos_x[truck];
     assert!(
-        (Vector2::new(a.pos_x[truck], a.pos_y[truck]).x - (start.x - 8.6)).abs() < 1.0,
-        "it joined the far lane beside its gate"
+        (joined_at - gate).abs() < 1.0,
+        "it joined the far lane at {joined_at}, not by its gate"
     );
 }
 
