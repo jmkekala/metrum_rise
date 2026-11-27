@@ -937,6 +937,30 @@ and send commands, one undo step each.
   edge (`JUNCTION_STRETCH_M`: the sidewalk's 2.0 m corner rounding and the 3.0 m crosswalk of a
   right-angle crossing) is rejected with the placed proof's words; the placed game reads the real
   junction mouths.
+- **Side-edge warnings** (`TOOLS-50`, ordinary assets): a lot whose side meets a junction (a
+  corner lot from `ZONE-16`, or a lot facing a T's mouth) has the street's junction mouth
+  `JUNCTION_STRETCH_M` beyond that side edge, and the lanes end there. The lot check measures
+  each freight Driveway along the frontage from both side edges and gives one entry, the
+  stronger level, that never blocks export (`blocks` false, `level`; the access list's note and
+  a line under Validate & export after the issues):
+  - **Warning**: its kerb cut within 5.0 m of a side edge (`JUNCTION_STRETCH_M`, less the
+    junction rule's 1 mm slack, so a cut exactly at 5.0 m is clear): on such a lot the cut lies
+    in the junction and placement refuses the asset for it (`ZONE-23`), for example "Truck
+    driveway 'truck_gate' is within 5 m of the lot's right side (its kerb cut 2.0 m from it):
+    on a corner lot where that side meets a junction the kerb cut lies in the junction, and the
+    game will not build this asset there (ZONE-23)". On a copy of the Kuopio pack it is given
+    for the machinery factory's `truck_gate`, the food processing factory's `truck_gate` and
+    the coal mine's `truck_in` (kerb cuts 2.0, 0.6 and 0.3 m from the side), not its `truck_out`.
+  - **Note**: otherwise its road connection (the Driveway's centre) within 13 m of a side edge
+    (`JUNCTION_STRETCH_M` plus `CROSSING_JUNCTION_CLEARANCE_M`, one truck length, less that
+    rule's 1 mm slack): on such a lot vehicles reach it from their own side of the road only, so
+    they turn right into and out of it (`PARK-37`).
+
+  Car Driveways get neither: no placement rule refuses them yet (`ZONE-19`), and on a one-cell
+  (10 m) lot no car Driveway could keep clear of both sides. A corner asset keeps its rejection at
+  its street corner and gets no side-edge entries. The editor assumes the narrowest roads'
+  right-angle crossing, as for the corner rule; the placed game reads the real mouths. Rust lays
+  the entries (`side_edge_notes`, `parking/validation/editor.rs`); GDScript only lists them.
 - **Preview**: the side street outlined (dashed) and labelled, and hatched in orange the sidewalk's
   corner rounding inside the lot at its street corner and the junction stretch along both street
   edges. Rust lays the outlines and every hatch line (`corner` in the lot check's payload,
