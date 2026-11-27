@@ -40,15 +40,20 @@ pub(crate) const KERB_CUT_IN_JUNCTION: &str =
 
 /// Whether a kerb cut `width_m` wide centred at `station_m` along `edge` lies wholly on the road's
 /// span between its two junction mouths (`start_clip`, `end_clip`), on whichever street it
-/// serves (`ZONE-15`): cars turning in never stop in the junction. O(1).
+/// serves (`ZONE-15`): cars turning in never stop in the junction. A cut touching a mouth is
+/// clear, within [`KERB_CUT_MOUTH_SLACK_M`]. O(1).
 pub(crate) fn kerb_cut_clear_of_junctions(
     edge: &crate::simulation::network::graph::Edge,
     station_m: f32,
     width_m: f32,
 ) -> bool {
-    let half = width_m * 0.5;
+    let half = width_m * 0.5 - KERB_CUT_MOUTH_SLACK_M;
     station_m - half >= edge.start_clip && station_m + half <= edge.physical_length - edge.end_clip
 }
+
+// The float slack of the junction rule (`ZONE-23`): a cut authored to end exactly at a mouth
+// computes a few micrometres past it (the dump's lots touching a mouth: 4 to 8 um).
+const KERB_CUT_MOUTH_SLACK_M: f32 = 1e-3;
 
 // How far a bay's entry edge may sit from the lot's street edge and still count as reached
 // straight from the street.
@@ -472,6 +477,23 @@ pub(super) fn is_dock_class(class: Option<&str>) -> bool {
 mod tests {
     use super::super::geometry::precise;
     use super::*;
+
+    // The junction rule's slack (`ZONE-23`), on the dump's numbers: `b28`'s 6 m cut ends 4 um
+    // past its end mouth by float rounding and is clear; 1 cm past is not, nor is `b22`'s cut
+    // 3 m into its start junction.
+    #[test]
+    fn a_kerb_cut_touching_the_mouth_is_clear_of_the_junction() {
+        let edge = crate::simulation::network::graph::Edge {
+            physical_length: 60.0,
+            start_clip: 10.000_004,
+            end_clip: 7.000_000_5,
+            ..Default::default()
+        };
+        assert!(kerb_cut_clear_of_junctions(&edge, 50.000_004, 6.0));
+        assert!(!kerb_cut_clear_of_junctions(&edge, 50.01, 6.0));
+        assert!(kerb_cut_clear_of_junctions(&edge, 13.0, 6.0));
+        assert!(!kerb_cut_clear_of_junctions(&edge, 10.000_004, 6.0));
+    }
     // A loading bay at `x`, its entry edge on z = 0 facing +z, reached from a gate at
     // (0, -20) facing +z, on a yard paved 40 m square, with one wall box. The dock proof as
     // `lot_proof` runs it, without a city: the gate's road connection a metre outside it.

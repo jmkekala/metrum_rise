@@ -605,4 +605,5 @@ fn a_side_street_out_of_phase_with_the_block_makes_no_corner_lot() {
     assert_eq!(shifted, 0, "a side street out of phase with the block takes no corner lot: {records:?}");
 }
 
+mod freight_gates;
 mod streets;

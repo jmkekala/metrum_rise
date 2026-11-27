@@ -100,7 +100,8 @@ pub(crate) enum DemandSpawnPlacementRejection {
     /// The asset's walls would stand on a road (`ZONE-16`, rule 2): a flush design on a corner
     /// lot, whose sidewalk rounds into the lot's corner. Another design may fit the lot.
     WallsOnRoad,
-    /// A Driveway's kerb cut would reach into a junction on the street it serves (`ZONE-15`).
+    /// A Driveway's kerb cut would reach into a junction on the street it serves: a corner
+    /// asset's (`ZONE-15`) or a freight one (`ZONE-23`).
     DrivewayAtJunction,
 }
 
@@ -146,7 +147,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     FieldOverlap,
     /// The selected lot overlaps a mine's extraction area (`ZONE-11`).
     ExtractionAreaOverlap,
-    /// A Driveway's kerb cut would reach into a junction on the street it serves (`ZONE-15`).
+    /// A Driveway's kerb cut would reach into a junction on the street it serves: a corner
+    /// asset's (`ZONE-15`) or a freight one (`ZONE-23`).
     DrivewayAtJunction,
 }
 

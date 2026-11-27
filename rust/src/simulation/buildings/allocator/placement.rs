@@ -1713,23 +1713,27 @@ impl BuildingAllocator {
         Err(DemandSpawnPlacementRejection::FrontageRoadSurfaceMissing)
     }
 
-    // Whether a corner asset's Driveway cuts its kerb into a junction on the street it serves
-    // (`ZONE-15`): the lot proof's rule, so the asset is refused for this lot rather than built
-    // with bays it cannot reach. An ordinary asset keeps its lots as before. O(anchors).
+    // Whether a Driveway under the junction rule (a corner asset's, `ZONE-15`, or a freight one,
+    // `ZONE-23`) cuts its kerb into a junction on the street it serves: the lot proof's rule, so
+    // the asset is refused for this lot rather than built with bays or docks it cannot reach. An
+    // asset with no such Driveway projects nothing. O(anchors).
     fn placement_driveway_at_junction(
         &self,
         placement: &ResolvedPlacement,
         graph: &RegionGraph,
     ) -> bool {
-        let corner = self
-            .registry
-            .get(&placement.asset_id)
-            .and_then(|entry| entry.manifest.building.as_ref())
-            .is_some_and(|building| building.corner_side.is_some());
-        corner
+        use crate::simulation::parking::obeys_junction_rule;
+        let Some(manifest) = self.registry.get(&placement.asset_id).map(|entry| &entry.manifest)
+        else {
+            return false;
+        };
+        let ruled = |anchor: &crate::assets::Anchor| {
+            anchor.anchor_type == AnchorType::Driveway && obeys_junction_rule(manifest, anchor)
+        };
+        manifest.anchors.iter().any(ruled)
             && self
                 .placement_driveways(placement, graph)
-                .any(|driveway| !driveway.clear_of_junctions)
+                .any(|driveway| ruled(driveway.anchor) && !driveway.clear_of_junctions)
     }
 
     // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):

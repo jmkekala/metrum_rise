@@ -55,6 +55,18 @@ pub(crate) fn driveway_street(manifest: &crate::assets::AssetManifest, driveway:
         .unwrap_or(AnchorStreet::Front)
 }
 
+/// Whether `driveway` of `manifest` obeys the junction rule, its kerb cut wholly between the
+/// junction mouths: every Driveway of a corner asset, whose lot is built to the junction
+/// (`ZONE-15`), and every freight Driveway, whose dock a truck cannot reach from the junction
+/// (`ZONE-23`). An ordinary asset's car Driveway keeps its lot as before (`ZONE-19`). O(1).
+pub(crate) fn obeys_junction_rule(
+    manifest: &crate::assets::AssetManifest,
+    driveway: &Anchor,
+) -> bool {
+    manifest.building.as_ref().is_some_and(|b| b.corner_side.is_some())
+        || is_freight_driveway(driveway)
+}
+
 /// [`lot_proof`]'s car half, for the callers that read no dock. Same bound.
 pub(crate) fn lot_bays(
     allocator: &BuildingAllocator,
@@ -192,9 +204,7 @@ pub(crate) fn lot_proof(
             .map(|([x, z], _)| direction([x, 0.0, z])),
     };
     // A Driveway's road, its length and the Driveway's station on it, and whether its kerb cut
-    // lies clear of the junctions (`ZONE-15`): a corner asset's rule, whose lot is built to the
-    // junction; an ordinary asset keeps its lot as before.
-    let corner = asset.manifest.building.as_ref().is_some_and(|b| b.corner_side.is_some());
+    // lies clear of the junctions where the junction rule applies to it.
     let driveway_station = |driveway: &Anchor, start: Vector2| {
         let (edge_idx, side) = building.street_road(driveway_street(&asset.manifest, driveway))?;
         let edge = graph
@@ -202,8 +212,8 @@ pub(crate) fn lot_proof(
             .filter(|e| !e.deleted && e.allowed_types & TransitFlags::CAR != 0)?;
         let station =
             BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, start);
-        let clear =
-            !corner || kerb_cut_clear_of_junctions(edge, station, driveway.width_m.unwrap_or(3.0));
+        let clear = !obeys_junction_rule(&asset.manifest, driveway)
+            || kerb_cut_clear_of_junctions(edge, station, driveway.width_m.unwrap_or(3.0));
         Some((edge_idx, side, edge.physical_length, station, clear))
     };
     let geometry = |list: &[(u32, Vector2, Vector2, f32, f32)]| -> Vec<_> {
