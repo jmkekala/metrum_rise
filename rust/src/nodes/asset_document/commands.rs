@@ -131,6 +131,11 @@ fn edit(
             resolved.len() == 1 && matches!(resolved[0].3, ObjectKind::Loading | ObjectKind::Parking)
         }
         "move_site" => resolved.is_empty(),
+        // A corner asset's two streets (`ZONE-15`): the main entrance's or a Driveway's.
+        "street" => {
+            resolved.len() == 1
+                && matches!(resolved[0].3, ObjectKind::Entrance | ObjectKind::Driveway)
+        }
         "bay_at_door" => resolved.len() == 1 && resolved[0].3 == ObjectKind::Mesh,
         _ => false,
     };
@@ -343,6 +348,7 @@ fn edit(
             "route" if text(args, "op") == "arc" => arc_route(&params, *index, &mut entry, args)?,
             "route" if text(args, "op") == "pin" => pin_route(&params, *index, &mut entry, args)?,
             "route" => edit_route(&mut entry, args)?,
+            "street" => street_edit(&params, *index, &mut entry, args)?,
             _ => return Err("Unsupported edit".into()),
         }
         entries.set(*index, &entry.to_variant());
@@ -717,6 +723,32 @@ fn move_site(params: &mut VarDictionary, args: &VarDictionary) -> Result<(), Str
     write("site_surfaces", &mut |i, surface| {
         surface.set("vertices", points(&moved.surfaces[i]));
     });
+    Ok(())
+}
+
+// The Street control (`ZONE-15`): anchor `index` (the main entrance or a Driveway) onto the
+// front or the side street (`street`), by `corner::set_street`'s rule. The entrance writes or
+// drops its `street` key; a Driveway writes only its `position` and `forward`. O(params).
+fn street_edit(
+    params: &VarDictionary,
+    index: usize,
+    anchor: &mut VarDictionary,
+    args: &VarDictionary,
+) -> Result<(), String> {
+    use crate::assets::authoring::corner::{StreetEdit, set_street};
+    let json: serde_json::Value =
+        serde_json::from_str(&Json::stringify(&params.to_variant()).to_string())
+            .map_err(|e| e.to_string())?;
+    match set_street(&json, index, &text(args, "street"))? {
+        StreetEdit::Entrance(Some(street)) => anchor.set("street", street),
+        StreetEdit::Entrance(None) => {
+            anchor.remove("street");
+        }
+        StreetEdit::Driveway { position, forward } => {
+            anchor.set("position", vec3(position));
+            anchor.set("forward", vec3(forward));
+        }
+    }
     Ok(())
 }
 

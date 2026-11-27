@@ -73,7 +73,7 @@ func set_field(key: String, value: Variant) -> void:
 			if not tag.strip_edges().is_empty():
 				tags.append(tag.strip_edges())
 		value = tags
-	elif key in ["asset_set", "economy_profile"] and str(value).is_empty():
+	elif key in ["asset_set", "economy_profile", "corner_side"] and str(value).is_empty():
 		value = null
 	document.set_parameter(key, value, "Edit " + key)
 
@@ -168,6 +168,10 @@ func _update_choices(key: String, control: OptionButton, value: Variant) -> void
 			choices.append({"id": hedge, "label": hedge.capitalize()})
 		if selected.is_empty():
 			selected = "none"
+	elif key == "corner_side":
+		# `ZONE-15`: no key is an ordinary asset; Rust validates the hand and its anchors.
+		for choice in [["", "No"], ["right", "Side street on the right"], ["left", "Side street on the left"]]:
+			choices.append({"id": choice[0], "label": choice[1]})
 	elif key == "economy_profile":
 		choices.append({"id": "", "label": "Unassigned"})
 		for profile: Dictionary in descriptor.get("profiles", []):

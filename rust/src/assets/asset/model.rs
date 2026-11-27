@@ -219,6 +219,16 @@ pub enum AnchorStreet {
     Side,
 }
 
+impl AnchorStreet {
+    /// The manifest's key for this street, `"front"` or `"side"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Front => "front",
+            Self::Side => "side",
+        }
+    }
+}
+
 /// How a truck stands in a loading bay (`PARK-23`). Either way it travels the same proven way in
 /// and back out along it; only which end leads changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

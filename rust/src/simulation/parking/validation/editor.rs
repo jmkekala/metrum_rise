@@ -49,6 +49,10 @@ const DEFAULT_DRIVEWAY_WIDTH_M: f64 = 3.0;
 const JUNCTION_STRETCH_M: f32 = (crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M
     + crate::simulation::network::roadbed::CROSSWALK_DEPTH_M) as f32;
 
+// The spacing of the preview's hatch lines over a corner asset's sidewalk rounding and junction
+// stretches (`ZONE-15`).
+const CORNER_HATCH_STEP_M: f32 = 0.4;
+
 // How far off its lot edge a Driveway may lie and still count as on it, as asset validation
 // reads it.
 const EDGE_EPS_M: f32 = crate::assets::asset::validation::ANCHOR_FRONTAGE_EDGE_EPS_M;
@@ -154,10 +158,10 @@ impl<'a> EditorLot<'a> {
             .zip(half_extents);
         // The side street's outward axis: the frontage turned a quarter right, `[f.z, -f.x]`,
         // as `AssetManifest::street_edge` turns it.
-        let side = street.and_then(|(outward, _)| match params["corner_side"].as_str() {
-            Some("right") => Some(Vector2::new(outward.y, -outward.x)),
-            Some("left") => Some(Vector2::new(-outward.y, outward.x)),
-            _ => None,
+        let side = street.and_then(|(outward, _)| {
+            let hand = crate::assets::CornerSide::from_name(params["corner_side"].as_str()?)?;
+            let [x, z] = hand.side_axis([outward.x, outward.y]);
+            Some(Vector2::new(x, z))
         });
         if let Some((outward, half)) = street {
             // The open street: from the lot's street edge outward, and past both side edges; a
@@ -590,6 +594,77 @@ impl<'a> EditorLot<'a> {
         Some(payload)
     }
 
+    // A corner asset's streets for the preview (`ZONE-15`), asset-local `[x, z]`: the assumed
+    // side street beyond its side edge (`street`, the lot check's support there); the sidewalk's
+    // corner rounding inside the lot at its street corner (`rounding`: the corner, then the
+    // arc of `SIDEWALK_CORNER_RADIUS_M` from the side edge to the front edge); the junction
+    // stretch along both street edges, where no kerb cut may lie (`junction`: two quads
+    // `JUNCTION_STRETCH_M` long, one street depth beyond each edge); and the hatch lines of the
+    // rounding and the stretches (`hatch`, segments at 45° to the edges). `None` for an
+    // ordinary asset. O(1): a fixed number of lines.
+    fn corner_json(&self) -> Option<Value> {
+        let ((outward, half), side) = (self.street?, self.side?);
+        let corner = outward * edge_distance(outward, half) + side * edge_distance(side, half);
+        let r = crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M as f32;
+        // Corner frame: `u` from the corner back along an edge (`along`), `v` across it
+        // (`across`: into the lot for the rounding, into the street for a stretch).
+        let at = |along: Vector2, across: Vector2, u: f32, v: f32| corner - along * u + across * v;
+        let mut rounding = vec![point(corner)];
+        const ARC_STEPS: usize = 8;
+        rounding.extend((0..=ARC_STEPS).map(|step| {
+            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / ARC_STEPS as f32;
+            let (u, v) = (r - r * angle.cos(), r - r * angle.sin());
+            point(at(side, -outward, u, v))
+        }));
+        let mut hatch = Vec::new();
+        // The rounding: lines u + v = c; past c = 2r(1 - 1/√2) the arc's disc (centre (r, r))
+        // takes the middle of each line, leaving a piece at either edge.
+        let mut c = CORNER_HATCH_STEP_M * 0.5;
+        while c < r {
+            let reach = r * r * 0.5 - (r - c * 0.5).powi(2);
+            let t = if reach > 0.0 { reach.sqrt() } else { 0.0 };
+            let ends = [(c, 0.0, c * 0.5 + t), (0.0, c, c * 0.5 - t)];
+            for (u0, v0, u1) in ends {
+                if reach > 0.0 {
+                    let a = at(side, -outward, u0, v0);
+                    let b = at(side, -outward, u1, c - u1);
+                    hatch.push([point(a), point(b)]);
+                }
+            }
+            if reach <= 0.0 {
+                hatch.push([point(at(side, -outward, c, 0.0)), point(at(side, -outward, 0.0, c))]);
+            }
+            c += CORNER_HATCH_STEP_M;
+        }
+        // Each street's stretch runs from the corner back along its edge, one street depth out:
+        // lines u + w = c clipped to [0, L] x [0, D].
+        let (length, depth) = (JUNCTION_STRETCH_M, EDITOR_STREET_DEPTH_M);
+        let mut stretch = |street: Vector2, along: Vector2| {
+            let mut c = CORNER_HATCH_STEP_M;
+            while c < length + depth {
+                let (u0, u1) = ((c - depth).max(0.0), c.min(length));
+                hatch.push([point(at(along, street, u0, c - u0)), point(at(along, street, u1, c - u1))]);
+                c += CORNER_HATCH_STEP_M;
+            }
+            [(0.0, 0.0), (length, 0.0), (length, depth), (0.0, depth)]
+                .map(|(u, w)| point(at(along, street, u, w)))
+        };
+        let junction = [stretch(outward, side), stretch(side, outward)];
+        // The side edge runs along the front axis, the lot's whole extent that way.
+        let street = rectangle(
+            side * (edge_distance(side, half) + EDITOR_STREET_DEPTH_M * 0.5),
+            side,
+            2.0 * edge_distance(outward, half),
+            EDITOR_STREET_DEPTH_M,
+        );
+        Some(json!({
+            "street": street.map(point),
+            "rounding": rounding,
+            "junction": junction,
+            "hatch": hatch,
+        }))
+    }
+
     // Every passage's ground rectangle (no eaves margin), its mouth and far end, for drawing.
     // A passage off a lot axis has no rectangle; manifest validation names it.
     fn passages_json(&self) -> Vec<Value> {
@@ -820,10 +895,7 @@ pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<V
     let building = manifest.building.as_ref()?;
     Some(json!({
         "car_routes": building.car_routes.map(|_| "direct"),
-        "corner_side": building.corner_side.map(|hand| match hand {
-            crate::assets::CornerSide::Right => "right",
-            crate::assets::CornerSide::Left => "left",
-        }),
+        "corner_side": building.corner_side.map(crate::assets::CornerSide::name),
         "frontage_forward": manifest.building_frontage_forward(),
         "lot_half_extents": [
             f32::from(building.lot_width_cells) * 5.0,
@@ -866,6 +938,9 @@ pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let mut rows = Vec::new();
     paint_rows(&paint_segments(paint), |_, _| 0.0, &mut rows);
     payload.insert("paint_rows".into(), json!(rows));
+    if let Some(corner) = lot.corner_json() {
+        payload.insert("corner".into(), corner);
+    }
     Value::Object(payload)
 }
 

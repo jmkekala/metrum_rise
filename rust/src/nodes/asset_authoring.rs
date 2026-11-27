@@ -6,6 +6,7 @@ use crate::assets::authoring;
 use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, load_runtime_economy_catalog,
 };
+use godot::builtin::vdict;
 use godot::prelude::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -179,31 +180,36 @@ impl AssetAuthoringPolicy {
         Vector2::new(result[0], result[1])
     }
 
-    /// Clamp a dragged Driveway onto the lot edge of a street it may serve (`ZONE-15`): the
-    /// frontage edge facing `outward` or, for a corner asset (`corner_side` "right" or "left"),
-    /// its side street's edge, whichever is nearer, `width_m` kept inside the edge. Constant work.
+    /// A dragged Driveway kept on the lot edge of its street (`ZONE-15`): the front street's
+    /// edge facing `outward`, or for a corner asset (`corner_side` "right" or "left") the side
+    /// street's when the Driveway faces in from it (`forward`), `width_m` kept inside the edge.
+    /// Returns `{position, forward}`: the clamped position and the inward heading of that edge.
+    /// Constant work.
     #[func]
-    pub fn clamp_driveway(
+    pub fn place_driveway(
         &self,
         half_lot: Vector2,
         outward: Vector2,
         corner_side: GString,
         width_m: f32,
         position: Vector2,
-    ) -> Vector2 {
-        let side = match corner_side.to_string().as_str() {
-            "right" => Some([outward.y, -outward.x]),
-            "left" => Some([-outward.y, outward.x]),
-            _ => None,
-        };
-        let [x, z] = crate::assets::asset::geometry::clamp_driveway_to_street_edge(
+        forward: Vector2,
+    ) -> VarDictionary {
+        use crate::assets::asset::geometry::{clamp_driveway_to_street_edge, driveway_street_axis};
+        let outward = [outward.x, outward.y];
+        let side = crate::assets::CornerSide::from_name(&corner_side.to_string())
+            .map(|hand| hand.side_axis(outward));
+        let street = driveway_street_axis(outward, side, [forward.x, forward.y]);
+        let [x, z] = clamp_driveway_to_street_edge(
             [half_lot.x, half_lot.y],
-            [outward.x, outward.y],
-            side,
+            street,
             width_m * 0.5,
             [position.x, position.y],
         );
-        Vector2::new(x, z)
+        vdict! {
+            "position": Vector2::new(x, z),
+            "forward": Vector2::new(-street[0], -street[1]),
+        }
     }
 
     /// Clamp an authored frontage coordinate, centering widths larger than the available edge.

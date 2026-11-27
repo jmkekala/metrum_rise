@@ -132,6 +132,6 @@ func restore(state: Dictionary) -> void:
 func _geometry_input(state: Dictionary) -> Dictionary:
 	var input := {"sources": state.get("sources", [])}
 	var params: Dictionary = state.get("params", {})
-	for key in ["mesh_parts", "anchors", "site_surfaces", "frontage_forward", "lot_width_cells", "lot_depth_cells"]:
+	for key in ["mesh_parts", "anchors", "site_surfaces", "frontage_forward", "lot_width_cells", "lot_depth_cells", "corner_side"]:
 		input[key] = params.get(key)
 	return input

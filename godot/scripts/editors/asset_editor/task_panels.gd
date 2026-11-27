@@ -106,6 +106,8 @@ func _site() -> void:
 	v._frontage_lbl = _label(footprint, "Frontage")
 	v.geometry_button(footprint, "Set frontage from view", e._on_set_front_from_view)
 	v.geometry_button(footprint, "Move main entrance to frontage", e._on_reset_main_entrance_pressed)
+	v.choice_field(footprint, "corner_side", "Corner lot · the side street, seen from the front street")
+	v.rows["corner_side"].tooltip_text = "A corner asset grows only on a corner lot of exactly its size, with a road along this side as well as the front. Its main entrance and Driveways then choose their street under Access points."
 	v.choice_field(footprint, "yard_hedge", "Yard hedge · laid when the building spawns")
 	var edges := HFlowContainer.new()
 	for edge in ["front", "back", "left", "right"]:
@@ -150,6 +152,7 @@ func _access(box: Control) -> void:
 	v._site_anchor_vehicle_class_btn = v.choice_field(body, "_anchor_vehicle", "Vehicle class", ["car", "freight", "service"])
 	v._site_anchor_vehicle_class_btn.item_selected.connect(e._on_site_anchor_vehicle_class_selected)
 	v._site_anchor_vehicle_class_btn.item_selected.connect(func(_index): e._session.capture_geometry("Change access class"))
+	e._streets.build(v, body)
 	v._site_anchor_x_spin = _position_number(body, "_anchor_x", "Position X (m)", e._on_site_anchor_spin_changed.bind("x"))
 	v._site_anchor_y_spin = _position_number(body, "_anchor_y", "Position Y (m)", e._on_site_anchor_spin_changed.bind("y"))
 	v._site_anchor_z_spin = _position_number(body, "_anchor_z", "Position Z (m)", e._on_site_anchor_spin_changed.bind("z"))

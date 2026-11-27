@@ -68,6 +68,11 @@ pub struct AnchorParams {
     /// manifest's validation refuses any other value.
     #[serde(default)]
     pub stand: Option<String>,
+    /// The street a corner asset's main entrance opens onto, `"front"` or `"side"`
+    /// (`ZONE-15`); written only when authored. The manifest's validation refuses it on any
+    /// other anchor and `"side"` without the building's `corner_side`.
+    #[serde(default)]
+    pub street: Option<String>,
 }
 
 /// Visual yard surface entry sent from the building importer form.
@@ -223,6 +228,10 @@ pub struct ExportParams {
     /// drive lines. Temporary: kept so a pinned test-pack asset exports as authored.
     #[serde(default)]
     pub car_routes: Option<String>,
+    /// The lot side fronting a corner asset's side street, `"right"` or `"left"` (`ZONE-15`);
+    /// absent (or empty) for an ordinary asset, which then exports as before.
+    #[serde(default)]
+    pub corner_side: Option<String>,
 
     /// Building mesh parts. Each part owns its own LOD entries.
     #[serde(default)]
@@ -344,6 +353,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             out.push_str(&format!("level = {}\n", p.level));
             if let Some(routes) = non_empty_optional_string(&p.car_routes) {
                 out.push_str(&format!("car_routes = {}\n", toml_string(routes)));
+            }
+            if let Some(hand) = non_empty_optional_string(&p.corner_side) {
+                out.push_str(&format!("corner_side = {}\n", toml_string(hand)));
             }
             // Export authored values, not effective runtime defaults. Hidden/dormant
             // fields may only be cleared by an explicit, confirmed editor command.
@@ -484,6 +496,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             && !stand.trim().is_empty()
         {
             out.push_str(&format!("stand = {}\n", toml_string(stand.trim())));
+        }
+        if let Some(street) = non_empty_optional_string(&anchor.street) {
+            out.push_str(&format!("street = {}\n", toml_string(street)));
         }
     }
 
@@ -989,6 +1004,10 @@ pub fn get_asset_manifest_json_internal(
             if a.backs_in() {
                 entry["stand"] = serde_json::json!("tail_in");
             }
+            // Only an entrance naming its street carries the key (`ZONE-15`).
+            if let Some(street) = a.street {
+                entry["street"] = serde_json::json!(street.name());
+            }
             entry
         }).collect::<Vec<_>>(),
         "site_surfaces": m.site_surfaces.iter().map(|s| serde_json::json!({
@@ -1004,6 +1023,10 @@ pub fn get_asset_manifest_json_internal(
         // Only a pinned lot carries the key (`PARK-24`), so other documents stay as they were.
         if b.car_routes == Some(crate::assets::asset::CarRoutes::Direct) {
             obj["car_routes"] = serde_json::json!("direct");
+        }
+        // Only a corner asset carries the key (`ZONE-15`), so other documents stay as they were.
+        if let Some(hand) = b.corner_side {
+            obj["corner_side"] = serde_json::json!(hand.name());
         }
         obj["appearance"] = serde_json::json!(b.appearance);
         obj["placement_mode"] = serde_json::json!(match b.placement_mode {
@@ -1344,6 +1367,62 @@ mod tests {
             d["anchors"][1]["exit"] = "door".into();
         });
         assert!(exit.contains("leaves it forward the way it came in"), "{exit}");
+    }
+
+    // `ZONE-15`: a corner asset's `corner_side` and its main entrance's `street` go to the TOML,
+    // come back in the editor's load JSON and export byte for byte the same; an ordinary asset's
+    // JSON carries neither key, so it opens and publishes as before.
+    #[test]
+    fn round_trip_keeps_a_corner_assets_hand_and_door_street() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.corner")).unwrap();
+        data["corner_side"] = "right".into();
+        data["frontage_forward"] = serde_json::json!([0.0, 0.0, 1.0]);
+        data["anchors"][0]["street"] = "side".into();
+        data["anchors"].as_array_mut().unwrap().push(serde_json::json!({
+            "anchor_type": "driveway", "name": "side", "position": [10.0, 0.0, 5.0],
+            "forward": [-1.0, 0.0, 0.0], "width_m": 3.0, "vehicle_class": "car"}));
+        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        assert!(toml.contains("level = 1\ncorner_side = \"right\"\n"), "{toml}");
+        assert!(toml.contains("forward = [0, 0, 1]\nstreet = \"side\"\n"), "{toml}");
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", AssetManifest::from_str(&toml).unwrap(), String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.corner",
+        ))
+        .unwrap();
+        assert_eq!(loaded["corner_side"], "right");
+        assert_eq!(loaded["anchors"][0]["street"], "side");
+        assert!(loaded["anchors"][1].get("street").is_none());
+        let mut again = data.clone();
+        again["corner_side"] = loaded["corner_side"].clone();
+        again["anchors"] = loaded["anchors"].clone();
+        let again: ExportParams = serde_json::from_value(again).unwrap();
+        assert_eq!(validated_tomls(&again).unwrap().0, toml);
+        // An ordinary asset: no key either way.
+        let plain: ExportParams =
+            serde_json::from_str(&minimal_building_json("building.residential.plain")).unwrap();
+        let (plain_toml, _) = validated_tomls(&plain).unwrap();
+        assert!(!plain_toml.contains("corner_side") && !plain_toml.contains("street ="));
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", AssetManifest::from_str(&plain_toml).unwrap(), String::new());
+        let opened: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.plain",
+        ))
+        .unwrap();
+        assert!(opened.get("corner_side").is_none() && opened["anchors"][0].get("street").is_none());
+        // The side street needs the hand; the door's street is refused on another anchor.
+        let issue = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut data = data.clone();
+            edit(&mut data);
+            validate_asset_params_internal(&data.to_string())
+        };
+        assert!(issue(&|d| d["corner_side"] = serde_json::Value::Null).contains("needs the building's corner_side"));
+        assert!(issue(&|d| d["corner_side"] = "up".into()).contains("unknown variant `up`"));
+        assert!(issue(&|d| d["anchors"][1]["street"] = "side".into()).contains("only the main entrance carries"));
     }
 
     // `PARK-26`: a parking spot's own route goes to the TOML as `route_in`, comes back in the

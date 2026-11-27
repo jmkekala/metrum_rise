@@ -10,6 +10,7 @@ use crate::simulation::economy::definitions::{
 use serde_json::{Value, json};
 
 pub(crate) mod colours;
+pub(crate) mod corner;
 pub(crate) mod document;
 pub(crate) mod door_bay;
 pub(crate) mod edits;
@@ -164,6 +165,7 @@ pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) ->
         fields.extend([
             "yard_hedge",
             "yard_hedge_edges",
+            "corner_side",
             "density",
             "min_zone_width_cells",
             "min_zone_depth_cells",

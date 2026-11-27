@@ -29,6 +29,7 @@ const RoutePanel = preload("res://scripts/editors/asset_editor/route_panel.gd")
 const TaskPanels = preload("res://scripts/editors/asset_editor/task_panels.gd")
 const SiteMovePanel = preload("res://scripts/editors/asset_editor/site_move_panel.gd")
 const DoorBayPanel = preload("res://scripts/editors/asset_editor/door_bay_panel.gd")
+const StreetPanel = preload("res://scripts/editors/asset_editor/street_panel.gd")
 const SurfacePanel = preload("res://scripts/editors/asset_editor/surface_panel.gd")
 
 const PANEL_GAP := EditorSpacing.CONTROL_GAP
@@ -66,6 +67,7 @@ var _passages := PassagePanel.new()
 var _routes := RoutePanel.new()
 var _site_move := SiteMovePanel.new()
 var _door_bays := DoorBayPanel.new()
+var _streets := StreetPanel.new()
 var _surface_vertices := SurfacePanel.new()
 
 @onready var sim: SimulationNode = $SimulationNode
@@ -1091,10 +1093,11 @@ func _update_site_anchor_controls() -> void:
 	_view._site_anchor_length_spin.value = _anchor_number(anchor, "length_m", 0.0) if has_length else 0.0
 	_view._site_anchor_name_edit.editable = has_anchor and not is_entrance
 	_view._site_anchor_vehicle_class_btn.disabled = not has_size
-	var frontage_outward := _frontage_edge_outward()
-	_view._site_anchor_x_spin.editable = has_anchor and not (is_driveway and absf(frontage_outward.x) > 0.5)
+	# A Driveway slides along its street's edge only (`ZONE-15`: the front or a corner's side).
+	var street_outward := -_driveway_anchor_forward(anchor) if is_driveway else Vector3.ZERO
+	_view._site_anchor_x_spin.editable = has_anchor and not (absf(street_outward.x) > 0.5)
 	_view._site_anchor_y_spin.editable = has_anchor
-	_view._site_anchor_z_spin.editable = has_anchor and not (is_driveway and absf(frontage_outward.z) > 0.5)
+	_view._site_anchor_z_spin.editable = has_anchor and not (absf(street_outward.z) > 0.5)
 	_view._site_anchor_yaw_spin.editable = has_anchor and not is_driveway
 	_view._site_anchor_width_spin.editable = has_size
 	_view._site_anchor_length_spin.editable = has_length
@@ -1102,6 +1105,7 @@ func _update_site_anchor_controls() -> void:
 	_updating_site_anchor_controls = false
 	_routes.refresh()
 	_door_bays.refresh()
+	_streets.refresh()
 	if _session != null:
 		_session.selection_changed()
 
@@ -1167,7 +1171,9 @@ func _parking_diagnostics() -> Dictionary:
 		"frontage_forward": [_frontage_fwd.x, _frontage_fwd.y, _frontage_fwd.z],
 		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0],
 		# A lot pinned to the straight path (`PARK-24`; only the test pack, until `PARK-07`).
-		"car_routes": _session.params.get("car_routes")}
+		"car_routes": _session.params.get("car_routes"),
+		# A corner asset's side street (`ZONE-15`): the lot check assumes it beyond that edge.
+		"corner_side": _session.params.get("corner_side")}
 	return JSON.parse_string(_session.policy.parking_diagnostics_json(
 		JSON.stringify(params), _session.part_bounds()))
 
@@ -1226,7 +1232,7 @@ func _set_site_anchor_yaw(index: int, yaw_degrees: float) -> void:
 	var anchor_type := str(_site_anchors_data[index].get("anchor_type", "")).strip_edges()
 	var resolved_forward := _forward_from_yaw(_snap_rotation_y_to_cardinal_if_close(yaw_degrees))
 	if anchor_type == "driveway":
-		resolved_forward = _driveway_anchor_forward()
+		resolved_forward = _driveway_anchor_forward(_site_anchors_data[index])
 	_site_anchors_data[index]["forward"] = _vector3_to_array(
 		resolved_forward,
 		0.001
@@ -1532,8 +1538,14 @@ func _frontage_edge_outward() -> Vector3:
 		flat = Vector3.FORWARD
 	return _snap_xz_to_cardinal(flat.normalized())
 
-func _driveway_anchor_forward() -> Vector3:
-	return -_frontage_edge_outward()
+## The inward heading of the street edge Driveway `anchor` lies on: the frontage's, or a corner
+## asset's side street's when it faces in from that edge (Rust's rule, `ZONE-15`). A new
+## Driveway (`anchor` empty) faces in from the frontage.
+func _driveway_anchor_forward(anchor: Dictionary = {}) -> Vector3:
+	if anchor.is_empty():
+		return -_frontage_edge_outward()
+	var forward: Vector2 = _place_driveway(anchor, _anchor_position(anchor))["forward"]
+	return Vector3(forward.x, 0.0, forward.y)
 
 func _set_main_entrance_forward(fwd: Vector3) -> void:
 	var resolved := fwd
@@ -1565,17 +1577,22 @@ func _clamp_site_anchor_position_to_lot(anchor: Dictionary, pos: Vector3) -> Vec
 	var point: Vector2 = _session.policy.clamp_lot_translation(bounds, _lot_half_extents(), Vector2(pos.x, pos.z))
 	return Vector3(point.x, pos.y, point.y)
 
-# The edge rule lives in Rust (`ZONE-15`): the frontage edge, or a corner asset's side edge.
+# The edge rule lives in Rust (`ZONE-15`): the edge of the Driveway's own street.
 func _clamp_driveway_anchor_position_to_frontage(anchor: Dictionary, pos: Vector3) -> Vector3:
+	var clamped: Vector2 = _place_driveway(anchor, pos)["position"]
+	return Vector3(clamped.x, pos.y, clamped.y)
+
+func _place_driveway(anchor: Dictionary, pos: Vector3) -> Dictionary:
 	var outward := _frontage_edge_outward()
-	var clamped: Vector2 = _session.policy.clamp_driveway(
+	var forward := _anchor_forward(anchor)
+	return _session.policy.place_driveway(
 		Vector2(float(_view._width_spin.value), float(_view._depth_spin.value)) * 5.0,
 		Vector2(outward.x, outward.z),
-		str(_session.params.get("corner_side", "")),
+		str(_session.params.get("corner_side")) if _session.params.get("corner_side") is String else "",
 		maxf(0.1, _anchor_number(anchor, "width_m", SITE_ANCHOR_DRAG_RADIUS_M)),
-		Vector2(pos.x, pos.z)
+		Vector2(pos.x, pos.z),
+		Vector2(forward.x, forward.z)
 	)
-	return Vector3(clamped.x, pos.y, clamped.y)
 
 func _site_anchor_footprint_offsets(anchor: Dictionary) -> Array:
 	var anchor_type := str(anchor.get("anchor_type", "")).strip_edges()
@@ -1625,6 +1642,7 @@ func _clamp_site_anchors_to_lot() -> void:
 	for i in _site_anchors_data.size():
 		var anchor := _site_anchors_data[i]
 		if str(anchor.get("anchor_type", "")).strip_edges() == "driveway":
+			# A new frontage puts every Driveway on the front street (`ZONE-15`).
 			var inward := _driveway_anchor_forward()
 			if _anchor_forward(anchor).distance_squared_to(inward) > 0.0001:
 				anchor["forward"] = _vector3_to_array(inward, 0.001)

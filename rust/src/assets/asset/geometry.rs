@@ -30,27 +30,60 @@ pub(crate) fn clamp_interval(value: f32, min: f32, max: f32) -> f32 {
     }
 }
 
-/// A dragged Driveway's position on the lot edge of a street it may serve (`ZONE-15`): the
-/// frontage edge (`outward`, a cardinal lot axis in `[x, z]`), or a corner asset's side edge
-/// (`side`), whichever `pos` is nearer, its centre kept `half_width` inside the edge's ends.
-/// The asset editor's driveway clamp; constant work.
-pub(crate) fn clamp_driveway_to_street_edge(
-    half_lot: [f32; 2],
+// The distance from the lot centre (`±half_lot`) to its edge facing `axis`, a lot axis.
+fn edge_distance(half_lot: [f32; 2], axis: [f32; 2]) -> f32 {
+    axis[0].abs() * half_lot[0] + axis[1].abs() * half_lot[1]
+}
+
+fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+/// The outward lot axis of the street a Driveway facing `forward` serves (`ZONE-15`): a corner
+/// asset's side street (`side`) when the Driveway points in from that edge, else the front
+/// street (`outward`). The editor's Street control turns a Driveway to face in from its
+/// street's edge, so its heading names its street while it is dragged. Constant work.
+pub(crate) fn driveway_street_axis(
     outward: [f32; 2],
     side: Option<[f32; 2]>,
+    forward: [f32; 2],
+) -> [f32; 2] {
+    side.filter(|&side| dot(forward, side) < -0.5)
+        .unwrap_or(outward)
+}
+
+/// A Driveway's position on the lot edge facing `street` (an outward cardinal lot axis in
+/// `[x, z]`): `pos` moved onto that edge and along it, its centre kept `half_width` inside the
+/// edge's ends. The asset editor's driveway clamp; constant work.
+pub(crate) fn clamp_driveway_to_street_edge(
+    half_lot: [f32; 2],
+    street: [f32; 2],
     half_width: f32,
     pos: [f32; 2],
 ) -> [f32; 2] {
-    let dot = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1];
-    let edge = |n: [f32; 2]| n[0].abs() * half_lot[0] + n[1].abs() * half_lot[1];
-    let street = side
-        .filter(|&side| edge(side) - dot(pos, side) < edge(outward) - dot(pos, outward))
-        .unwrap_or(outward);
     // Along the edge: the axis a quarter turn from the street's.
     let along = [-street[1], street[0]];
-    let extent = edge(along);
+    let extent = edge_distance(half_lot, along);
     let t = clamp_interval(dot(pos, along), -extent + half_width, extent - half_width);
-    std::array::from_fn(|i| street[i] * edge(street) + along[i] * t)
+    std::array::from_fn(|i| street[i] * edge_distance(half_lot, street) + along[i] * t)
+}
+
+/// A Driveway at `pos` on the lot edge facing `from` moved to the edge facing `to`, the other
+/// street of a corner lot (`ZONE-15`, the editor's Street control): it keeps its distance from
+/// the lot's street corner, where the two edges meet, and is clamped onto the new edge as a
+/// drag is. Constant work.
+pub(crate) fn driveway_to_other_street(
+    half_lot: [f32; 2],
+    from: [f32; 2],
+    to: [f32; 2],
+    half_width: f32,
+    pos: [f32; 2],
+) -> [f32; 2] {
+    let from_corner = edge_distance(half_lot, to) - dot(pos, to);
+    let target: [f32; 2] = std::array::from_fn(|i| {
+        to[i] * edge_distance(half_lot, to) + from[i] * (edge_distance(half_lot, from) - from_corner)
+    });
+    clamp_driveway_to_street_edge(half_lot, to, half_width, target)
 }
 
 /// Whether a plan rectangle `[min, max]` lies inside the lot `±half_lot` grown by `tolerance`:
@@ -169,6 +202,27 @@ mod tests {
             clamp_translation([-12.0, 1.0], [16.0, 2.0], [10.0, 10.0], [50.0, 0.0]),
             [-2.0, 0.0]
         );
+    }
+
+    // `ZONE-15`: a Driveway's street follows its heading; a drag keeps it on that street's
+    // edge; switching street keeps its distance from the lot's street corner.
+    #[test]
+    fn a_driveway_stays_on_its_street_and_switches_about_the_corner() {
+        let half = [20.0, 20.0];
+        let front = [0.0, 1.0];
+        let right = Some([1.0, 0.0]);
+        assert_eq!(driveway_street_axis(front, right, [0.0, -1.0]), front);
+        assert_eq!(driveway_street_axis(front, right, [-1.0, 0.0]), [1.0, 0.0]);
+        assert_eq!(driveway_street_axis(front, None, [-1.0, 0.0]), front);
+        // Dragged towards the side edge, a front Driveway stays on the front edge.
+        assert_eq!(clamp_driveway_to_street_edge(half, front, 2.0, [19.5, 12.0]), [18.0, 20.0]);
+        assert_eq!(clamp_driveway_to_street_edge(half, [1.0, 0.0], 2.0, [3.0, 11.5]), [20.0, 11.5]);
+        // 8.5 m from the corner on the side edge is 8.5 m from it on the front edge, and back.
+        let on_front = driveway_to_other_street(half, [1.0, 0.0], front, 2.0, [20.0, 11.5]);
+        assert_eq!(on_front, [11.5, 20.0]);
+        assert_eq!(driveway_to_other_street(half, front, [1.0, 0.0], 2.0, on_front), [20.0, 11.5]);
+        // Past the new edge's far end it is clamped as a drag is.
+        assert_eq!(driveway_to_other_street([20.0, 5.0], front, [1.0, 0.0], 2.0, [-18.0, 5.0]), [20.0, -3.0]);
     }
 
     #[test]

@@ -121,6 +121,34 @@ pub enum CornerSide {
     Left,
 }
 
+impl CornerSide {
+    /// The manifest's key for this side, `"right"` or `"left"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Right => "right",
+            Self::Left => "left",
+        }
+    }
+
+    /// The side named `name` (`"right"` or `"left"`), or `None`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "right" => Some(Self::Right),
+            "left" => Some(Self::Left),
+            _ => None,
+        }
+    }
+
+    /// The outward axis of this side's lot edge for a front street whose outward axis is
+    /// `front` (`[x, z]`): the frontage turned a quarter right, `[f.z, -f.x]`, for `right`.
+    pub fn side_axis(self, front: [f32; 2]) -> [f32; 2] {
+        match self {
+            Self::Right => [front[1], -front[0]],
+            Self::Left => [-front[1], front[0]],
+        }
+    }
+}
+
 /// A pin on how cars reach a lot's parking places (`PARK-24`). Temporary, with
 /// [`BuildingData::car_routes`]: removed at the `PARK-07` rebaseline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -268,10 +296,7 @@ impl AssetManifest {
         let front = [cardinal(x)?, cardinal(z)?];
         let outward = match street {
             AnchorStreet::Front => front,
-            AnchorStreet::Side => match building.corner_side? {
-                CornerSide::Right => [front[1], -front[0]],
-                CornerSide::Left => [-front[1], front[0]],
-            },
+            AnchorStreet::Side => building.corner_side?.side_axis(front),
         };
         let half = [
             f32::from(building.lot_width_cells) * 5.0,

@@ -218,7 +218,7 @@ func _capture_origins() -> void:
 				var anchor: Dictionary = editor._site_anchors_data[object.index]
 				if anchor.get("anchor_type") == "driveway":
 					_frontage_bound = true
-					anchor.forward = editor._vector3_to_array(editor._driveway_anchor_forward(), 0.001)
+					anchor.forward = editor._vector3_to_array(editor._driveway_anchor_forward(anchor), 0.001)
 					anchor.position = editor._vector3_to_array(editor._clamp_site_anchor_position_to_lot(anchor, editor._anchor_position(anchor)), 0.01)
 				_positions[slot] = editor._anchor_position(anchor)
 				_angles[slot] = editor._yaw_from_forward(editor._anchor_forward(anchor))

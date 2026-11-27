@@ -54,6 +54,11 @@ const CAR_ROUTE_GAP_M := 0.35
 const DOCK_ROUTE_Y_M := 0.16
 const WAYPOINT_Y_M := 0.2
 const PASSAGE_COLOR := Color(1.0, 0.75, 0.2)
+# A corner asset's side street and the stretches where a Driveway may not cut the kerb
+# (`ZONE-15`): the street outlined, the sidewalk rounding and the junction stretch hatched.
+const SIDE_STREET_COLOR := Color(0.7, 0.75, 0.85)
+const CORNER_HATCH_COLOR := Color(1.0, 0.55, 0.2)
+const CORNER_Y_M := 0.13
 # The truck standing in the selected loading bay (`PARK-23`): the freight proof's body (2.6 m by
 # 8 m, `ProofClass::Freight` in `parking/validation.rs`), its cab filled at the nose end, so the
 # author sees which end of the bay the tail is at.
@@ -149,6 +154,10 @@ var _parking_rejection_routes: Dictionary = {}
 var _car_routes_visible := false
 # Every passage's ground rectangle and ends, as the lot check reports them.
 var _passages: Array = []
+# A corner asset's streets from the lot check (`ZONE-15`): {street, rounding, junction, hatch} in
+# asset-local XZ, or {} for an ordinary asset.
+var _corner: Dictionary = {}
+var _side_street_label: Label3D
 # The truck drawn standing in the selected loading bay: {"anchor", "nose" (the unit direction
 # its cab points, asset-local XZ), "cab" (the cab's centre)}, or {} when none is selected.
 var _standing_truck: Dictionary = {}
@@ -245,6 +254,9 @@ func _ready() -> void:
 
 	_frontage_label = _new_overlay_label("Frontage")
 	add_child(_frontage_label)
+	_side_street_label = _new_overlay_label("Side street")
+	add_child(_side_street_label)
+	_side_street_label.visible = false
 
 	_site_surface_label_root = Node3D.new()
 	add_child(_site_surface_label_root)
@@ -299,7 +311,7 @@ func begin_thumbnail_capture() -> Dictionary:
 	var visibility := {}
 	for helper in [_selection_overlay, _hover_outline, _site_surface_overlay,
 		_site_anchor_overlay, _lot_overlay, _frontage_arrow, _ground_grid,
-		_scale_reference, _frontage_label, _site_surface_label_root,
+		_scale_reference, _frontage_label, _side_street_label, _site_surface_label_root,
 		_site_anchor_label_root, _ghost_root]:
 		visibility[helper] = helper.visible
 		helper.hide()
@@ -614,6 +626,7 @@ func set_parking_diagnostics(payload: Dictionary) -> void:
 		if dock.has("route_in"):
 			_dock_ways[int(dock["anchor"])] = dock
 	_passages = payload.get("passages", [])
+	_corner = payload.get("corner", {})
 	_set_lot_paint(PackedFloat32Array(payload.get("paint_rows", [])))
 
 # The game's bay paint of the accepted spots and docks (`PARK-30`): the placed lots' own instance
@@ -791,6 +804,8 @@ func clear() -> void:
 	clear_site_anchors()
 	_frontage_arrow.mesh = null
 	_frontage_label.visible = false
+	_corner = {}
+	_side_street_label.visible = false
 
 ## Clear only active mesh parts. The explicit comparison ghost remains loaded.
 func clear_mesh_parts() -> void:
@@ -1337,7 +1352,8 @@ func _build_site_anchor_overlay() -> void:
 	if not _site_anchor_overlay:
 		return
 	_clear_site_anchor_labels()
-	if _site_anchors.is_empty() and _passages.is_empty():
+	_place_side_street_label()
+	if _site_anchors.is_empty() and _passages.is_empty() and _corner.is_empty():
 		_site_anchor_overlay.mesh = null
 		return
 
@@ -1484,6 +1500,7 @@ func _build_site_anchor_overlay() -> void:
 	_draw_waypoints(im)
 	_draw_standing_truck(im)
 	_draw_passages(im)
+	_draw_corner(im)
 	im.surface_end()
 
 	im.surface_set_material(0, _new_overlay_material())
@@ -1606,6 +1623,33 @@ func _draw_passages(im: ImmediateMesh) -> void:
 		var half := 0.5 * absf(diagonal.dot(across))
 		for end in [mouth, far] if bool(passage.get("through", false)) else [mouth]:
 			_draw_thick_line(im, end - across * half, end + across * half, PASSAGE_COLOR, DOCK_ROUTE_WIDTH_M)
+
+# A corner asset's side street, outlined, and the sidewalk's corner rounding and the junction
+# stretches, filled faintly and hatched (`ZONE-15`); Rust lays every line.
+func _draw_corner(im: ImmediateMesh) -> void:
+	if _corner.is_empty():
+		return
+	var street: Array = _corner["street"]
+	for corner in 4:
+		var a: Array = street[corner]
+		var b: Array = street[(corner + 1) % 4]
+		_draw_dashed_line(im, Vector3(a[0], CORNER_Y_M, a[1]), Vector3(b[0], CORNER_Y_M, b[1]), SIDE_STREET_COLOR, ANCHOR_BORDER_WIDTH_M, ANCHOR_DASH_M, ANCHOR_GAP_M)
+	var fill := Color(CORNER_HATCH_COLOR, 0.18)
+	for quad: Array in _corner["junction"]:
+		_draw_quad_fill(im, quad.map(func(p): return Vector3(p[0], CORNER_Y_M, p[1])), fill)
+	_draw_polygon_fill(im, (_corner["rounding"] as Array).map(func(p): return Vector3(p[0], CORNER_Y_M, p[1])), fill)
+	for line: Array in _corner["hatch"]:
+		_draw_thick_line(im, Vector3(line[0][0], CORNER_Y_M, line[0][1]), Vector3(line[1][0], CORNER_Y_M, line[1][1]), CORNER_HATCH_COLOR, LOT_BORDER_WIDTH_M)
+
+func _place_side_street_label() -> void:
+	_side_street_label.visible = not _corner.is_empty()
+	if _corner.is_empty():
+		return
+	var street: Array = _corner["street"]
+	var centre := Vector3.ZERO
+	for p: Array in street:
+		centre += Vector3(p[0], 0.0, p[1]) * 0.25
+	_style_overlay_label(_side_street_label, "Side street", SIDE_STREET_COLOR, centre + Vector3(0.0, LABEL_HEIGHT_M, 0.0))
 
 func _draw_quad_fill(im: ImmediateMesh, corners: Array, color: Color) -> void:
 	if corners.size() != 4:
