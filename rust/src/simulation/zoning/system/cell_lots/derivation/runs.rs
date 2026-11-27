@@ -19,6 +19,7 @@ use glam::DVec2;
 use rayon::prelude::*;
 use std::cmp::{Reverse, min};
 use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 
 // The most cells one run follows from the cell it was found at. It bounds the cells a region
 // reads and generates beyond its own chunk (a run's reach is generated before it is read) to
@@ -99,8 +100,8 @@ impl Run {
     }
 }
 
-// The runs found so far, by row, as inclusive intervals.
-type FoundRuns = HashMap<Row, Vec<(i32, i32)>>;
+// The runs found so far, by row, as inclusive intervals; on the fixed hasher, as the cell maps.
+type FoundRuns = HashMap<Row, Vec<(i32, i32)>, foldhash::fast::FixedState>;
 
 fn covered(found: &FoundRuns, row: Row, along: i32) -> bool {
     found
@@ -119,8 +120,11 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         let mut seeds = Vec::new();
         self.cells.visit_reserved_in_bounds(bounds, |key| {
             if self.cells.profile(key).is_some_and(|p| p != 0) && self.cells.lot(key) == Some(0) {
+                // Links are stored by boundary, so one boundary's links are adjacent.
                 for link in self.cells.frontages(key) {
-                    seeds.push((key, link.boundary));
+                    if seeds.last() != Some(&(key, link.boundary)) {
+                        seeds.push((key, link.boundary));
+                    }
                 }
             }
         });
@@ -142,7 +146,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         depth: i32,
         site_blocked: &(dyn Fn(&[DVec2; 4]) -> bool + Sync),
     ) -> Vec<Run> {
-        let mut found = FoundRuns::new();
+        let mut found = FoundRuns::default();
         let mut runs = Vec::new();
         let mut queue = VecDeque::from(seeds);
         while let Some((key, boundary)) = queue.pop_front() {
@@ -157,13 +161,16 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             found.entry(row).or_default().push((run.lo, run.hi));
             for along in run.lo - depth..=run.hi + depth {
                 for inward in 0..2 * depth - 1 {
+                    // Most of the box is rear cells with no road link: read those first.
                     let key = row.key(along, inward);
-                    if self.cells.profile(key) != Some(run.profile)
+                    let links = self.cells.frontages(key);
+                    if links.is_empty()
+                        || self.cells.profile(key) != Some(run.profile)
                         || self.cells.lot(key) != Some(0)
                     {
                         continue;
                     }
-                    for link in self.cells.frontages(key) {
+                    for link in links {
                         let other = Row::of(key, link.boundary);
                         if other != row && !covered(&found, other, other.along(key)) {
                             queue.push_back((key, link.boundary));
@@ -266,30 +273,41 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         sizes: &[CellLotSize],
         blocked: &(dyn Fn(&[DVec2; 4], u16) -> bool + Sync),
     ) -> (usize, Vec<ParcelId>) {
-        // Each profile's ordinary sizes in the order a cut prefers on a tie: larger area, then
-        // width, then depth.
-        let preferred = |profile: u16| {
-            let mut ordinary: Vec<_> = sizes
-                .iter()
-                .copied()
-                .filter(|size| size.profile == profile && size.corner.is_none())
-                .collect();
-            ordinary.sort_unstable_by_key(|size| {
-                (
-                    Reverse(u32::from(size.width) * u32::from(size.depth)),
-                    Reverse(size.width),
-                    Reverse(size.depth),
-                )
-            });
-            ordinary
+        // Every profile's ordinary sizes, by profile and then in the order a cut prefers on a tie:
+        // larger area, then width, then depth. A run cuts with its profile's slice.
+        let mut ordinary: Vec<_> = sizes
+            .iter()
+            .copied()
+            .filter(|size| size.corner.is_none())
+            .collect();
+        ordinary.sort_unstable_by_key(|size| {
+            (
+                size.profile,
+                Reverse(u32::from(size.width) * u32::from(size.depth)),
+                Reverse(size.width),
+                Reverse(size.depth),
+            )
+        });
+        let preferred = |profile: u16| -> Range<usize> {
+            ordinary.partition_point(|size| size.profile < profile)
+                ..ordinary.partition_point(|size| size.profile <= profile)
         };
-        let preferences: Vec<_> = runs.iter().map(|run| preferred(run.profile)).collect();
+        // One table of every run's tested proposals, `run.len() * sizes` slots a run from its
+        // `start`.
+        let mut layout = Vec::with_capacity(runs.len());
+        let mut slots = 0;
+        for run in runs {
+            let sizes = preferred(run.profile);
+            layout.push((slots, sizes.clone()));
+            slots += run.len() * sizes.len();
+        }
         let cells: Vec<_> = runs
             .iter()
             .enumerate()
             .flat_map(|(index, run)| (0..run.len()).map(move |offset| (index, offset)))
             .collect();
         let planner = &*self;
+        let (ordinary, layout) = (&ordinary, &layout);
         // Inside `derive`'s pool this runs inline (CODE-17).
         let tested: Vec<_> = crate::thread_pools::install(|| {
             cells
@@ -297,7 +315,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 .flat_map_iter(|&(index, offset)| {
                     let run = runs[index];
                     let seed = run.row.key(run.lo + offset as i32, 0);
-                    let ordinary = preferences[index].iter().enumerate();
+                    let ordinary = ordinary[layout[index].1.clone()].iter().enumerate();
                     let corners = sizes
                         .iter()
                         .filter(move |size| size.profile == run.profile && size.corner.is_some())
@@ -311,17 +329,14 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 .collect()
         });
         let candidates = tested.len();
-        let mut tables: Vec<Vec<Option<Proposal>>> = runs
-            .iter()
-            .zip(&preferences)
-            .map(|(run, sizes)| (0..run.len() * sizes.len()).map(|_| None).collect())
-            .collect();
+        let mut table: Vec<Option<Proposal>> = (0..slots).map(|_| None).collect();
         let mut corners = Vec::new();
         for (index, offset, slot, proposal) in tested {
             if slot == usize::MAX {
                 corners.push(proposal);
             } else {
-                tables[index][offset * preferences[index].len() + slot] = Some(proposal);
+                let (start, sizes) = &layout[index];
+                table[start + offset * sizes.len() + slot] = Some(proposal);
             }
         }
         // Corner sizes claim corner sites first, in the orientation their asset needs.
@@ -344,7 +359,10 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         }
         // Claims depend on earlier ones, so publication is deliberately ordered. It adds only
         // within the found runs; there is no removal or repacking cascade.
-        for ((run, table), sizes) in runs.iter().zip(&mut tables).zip(&preferences) {
+        let mut best = Vec::new();
+        for (run, (start, sizes)) in runs.iter().zip(layout) {
+            let sizes = &ordinary[sizes.clone()];
+            let table = &mut table[*start..*start + run.len() * sizes.len()];
             let free = |planner: &Self, offset: usize| {
                 planner.cells.lot(run.row.key(run.lo + offset as i32, 0)) == Some(0)
             };
@@ -358,7 +376,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 while end + 1 < run.len() && free(self, end + 1) {
                     end += 1;
                 }
-                self.cut_stretch(*run, start, end, table, sizes, &mut created);
+                self.cut_stretch(*run, (start, end), table, sizes, &mut best, &mut created);
                 start = end + 1;
             }
         }
@@ -370,17 +388,20 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
     // exactly one end of the stretch touches an occupied lot, to the far end, so the new lots
     // stand contiguously from that building (`ZONE-20` rules R2 and R3). Ties go to the larger
     // lot nearer the low end. One pass from the high end keeps each offset's best cut of the
-    // rest; the lots are then claimed from the low end. O(stretch cells * sizes).
+    // rest; the lots are then claimed from the low end. O(stretch cells * sizes). `best` is the
+    // pass's buffer, reused across stretches.
     fn cut_stretch(
         &mut self,
         run: Run,
-        start: usize,
-        end: usize,
+        (start, end): (usize, usize),
         table: &mut [Option<Proposal>],
         sizes: &[CellLotSize],
+        best: &mut Vec<(CutScore, Option<usize>)>,
         created: &mut Vec<ParcelId>,
     ) {
         let cells = end - start + 1;
+        // The proposals were tested free before any claim: only a claim since can take a cell.
+        let recheck = !created.is_empty();
         let low_built = self.occupied(run.row.key(run.lo + start as i32 - 1, 0));
         let high_built = self.occupied(run.row.key(run.lo + end as i32 + 1, 0));
         let leftover = |offset: usize| {
@@ -392,7 +413,8 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         };
         let slot = |offset: usize, size: usize| (start + offset) * sizes.len() + size;
         // best[offset]: the best cut of `offset..cells` and its first choice (a size or a skip).
-        let mut best: Vec<(CutScore, Option<usize>)> = vec![((0, 0, 0), None); cells + 1];
+        best.clear();
+        best.resize(cells + 1, ((0, 0, 0), None));
         for offset in (0..cells).rev() {
             let mut top: Option<(CutScore, Option<usize>)> = None;
             for (index, size) in sizes.iter().enumerate() {
@@ -403,7 +425,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 let Some(proposal) = &table[slot(offset, index)] else {
                     continue;
                 };
-                if !self.cells.can_claim_lot(proposal.lot, run.profile) {
+                if recheck && !self.cells.can_claim_lot(proposal.lot, run.profile) {
                     continue;
                 }
                 let rest = best[offset + width].0;
