@@ -277,3 +277,46 @@ fn the_cut_is_linear_in_the_run() {
         assert_eq!(report.created.len(), cells as usize / 4, "{cells} cells");
     }
 }
+
+// Round P1's run-length series: one painted frontage of 12, 48 and 192 cells derived and its
+// empty lots retired, setup excluded. The cut is linear in the run: a run past 64 cells is cut
+// in windows, each found and cut whole.
+#[test]
+#[ignore = "matched release timing of the frontage run cut by run length, excluding setup"]
+fn benchmark_cell_lot_run_cut() {
+    use std::hint::black_box;
+    use std::time::Instant;
+    let bounds = CellBounds {
+        min: DVec2::splat(-100.0),
+        max: DVec2::new(2100.0, 300.0),
+    };
+    let shapes = sizes(&[(4, 2), (3, 2)]);
+    for cells in [12, 48, 192] {
+        let (graph, mut zoning) = frontage(0.0, 0.0, cells, 2, bounds);
+        let run = |zoning: &mut ZoningSystem| {
+            let report = zoning.derive_cell_lots(&graph, bounds, &shapes, |_, _| false);
+            assert_eq!(report.created.len(), cells as usize / 4);
+            let retired = zoning.derive_cell_lots(&graph, bounds, &[], |_, _| false);
+            assert_eq!(retired.retired, report.created);
+            black_box(report.candidates)
+        };
+        for _ in 0..16 {
+            run(&mut zoning);
+        }
+        let mut samples = [0.0_f64; 21];
+        let mut proposals = 0;
+        for sample in &mut samples {
+            let start = Instant::now();
+            for _ in 0..16 {
+                proposals = run(black_box(&mut zoning));
+            }
+            *sample = start.elapsed().as_secs_f64() * 1e6 / 16.0;
+        }
+        samples.sort_unstable_by(f64::total_cmp);
+        println!(
+            "run_cells={cells} proposals={proposals} derive_retire_us={:.3} per_cell_us={:.3}",
+            samples[10],
+            samples[10] / f64::from(cells)
+        );
+    }
+}

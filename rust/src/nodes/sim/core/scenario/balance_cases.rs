@@ -56,6 +56,62 @@ fn load_saved_scenario(source: &str, mods: &str) -> GrowthScenario {
     }
 }
 
+// `ZONE-20`: a saved city's lots cut again from its paint, its zoned buildings removed first,
+// the counts reported; with METRUM_DIAG_DAYS it then grows that many days and with
+// METRUM_DIAG_OUT saves the regrown city for stills.
+#[test]
+#[ignore = "manual saved-city lot regrowth; requires METRUM_DIAG_SAVE and METRUM_DIAG_MODS"]
+fn regrow_saved_city_lots() {
+    let source = std::env::var("METRUM_DIAG_SAVE").expect("input save path");
+    let mods = std::env::var("METRUM_DIAG_MODS").expect("matching asset pack directory");
+    let days: u32 = std::env::var("METRUM_DIAG_DAYS")
+        .map_or(0, |days| days.parse().unwrap());
+    let mut scenario = load_saved_scenario(&source, &mods);
+    let core = &mut scenario.core;
+    let count = |core: &SimCore| {
+        let lots: Vec<_> = core
+            .zoning
+            .parcels()
+            .iter()
+            .filter_map(|parcel| parcel.cell_lot())
+            .collect();
+        let cells: usize = lots.iter().map(|lot| lot.cells().count()).sum();
+        let mut sizes: Vec<_> = lots
+            .iter()
+            .map(|lot| (lot.width(), lot.depth()))
+            .collect();
+        sizes.sort_unstable();
+        let built = core
+            .zoning
+            .parcels()
+            .iter()
+            .filter(|parcel| parcel.cell_lot().is_some() && !parcel.is_available())
+            .count();
+        serde_json::json!({ "lots": lots.len(), "cells": cells, "built": built,
+            "painted": core.zoning.cells.saved_cells().len(), "sizes": format!("{sizes:?}") })
+    };
+    eprintln!("REGROW_SAVED {}", count(core));
+    while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
+        assert!(core.bulldoze_building(last));
+    }
+    core.prepare_cell_lots_internal();
+    // No size supports any lot: every empty lot retires; then the catalog's sizes cut the paint.
+    core.zoning.invalidate_cell_lot_assets();
+    core.zoning.cell_lot_sizes = Some(Vec::new());
+    core.prepare_cell_lots_internal();
+    assert!(core.zoning.parcels().iter().all(|p| p.cell_lot().is_none()));
+    core.zoning.invalidate_cell_lot_assets();
+    core.prepare_cell_lots_internal();
+    eprintln!("REGROW_CUT {}", count(core));
+    if days > 0 {
+        scenario.run_days(days);
+        eprintln!("REGROW_GROWN {}", count(&scenario.core));
+    }
+    if let Ok(out) = std::env::var("METRUM_DIAG_OUT") {
+        scenario.core.save_game_internal(&out, None).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "manual saved-city replay; requires METRUM_REPLAY_SAVE and METRUM_REPLAY_MODS"]
 fn replay_saved_city_without_impossible_turns() {
