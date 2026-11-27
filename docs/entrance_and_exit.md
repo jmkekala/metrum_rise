@@ -130,7 +130,9 @@ arrival ticks move.
 1. **Where.** One crossing rule (`lane_crossing`): on a road without a raised median (the edge's
    own policy, `ROAD-80`: a raised median is how a player forbids crossing), the far lane
    crosses at most `MAX_CROSSED_LANES` (1) vehicle lane to reach the access's kerb, at a station
-   `CROSSING_JUNCTION_CLEARANCE_M` (15 m) from both ends of every vehicle lane of the road.
+   `CROSSING_JUNCTION_CLEARANCE_M` from both ends of every vehicle lane of the road: one truck
+   length, 8 m, since `PARK-37` (15 m before; a gate exactly 8.0 m away counts, the test allowing
+   1 mm of float slack).
    Lanes are counted across the road by `lane_idx`. Lots, driveways, docks and freight gates
    are two-sided exactly where the rule holds (`BuildingAllocator::vehicle_access_at`) and
    same-side elsewhere: both sides of a 1+1 road away from its junctions, the far kerb of a
@@ -139,10 +141,69 @@ arrival ticks move.
    one on a one-way road whose lanes do not serve its kerb takes the same rule. A building door,
    with the `PARK-34` and `PARK-36` kerb stops (the door's entrance), keeps the reach it had
    before: both sides on any road without a raised median. Where the rule holds a door's far
-   side is crossed as below; elsewhere (two or more lanes, or within 15 m of a lane end) it is
+   side is crossed as below; elsewhere (two or more lanes, or within 8 m of a lane end) it is
    crossed as before `PARK-32`, with no gap test and no hold, so no door loses access. Before,
    every lot, driveway and yard was same-side (a lot left of a one-way road's lane had no car
    access at all).
+
+   **`PARK-37`, measured** (2026-11-27, branch `park-37`). The 15 m sized "a truck and a car
+   behind it wait between the crossing and the mouth"; on the short blocks of the user's town
+   (dump 2026-11-27: 15 roads, all 1+1, lanes 40 to 155 m) it refused 8 of 17 freight gates,
+   among them the grocery's (14.25 m from the lanes' end) and its food factory's (8.6 m), so the
+   grocery's supply drove two blocks round. At 8 m a crossing truck's body (half 4 m) stands
+   clear of the mouth; a car coming off the connector onto the crossed lane, which the gap test
+   does not see, is held on the connector by the entry-slot test or stopped short behind it
+   (tested on a 1+1 road between T junctions, the car arriving at every moment around the
+   crossing). Gates 3 to 5 m from a lane end stay same-side (the owner's choice, no placement
+   rule); bends and dead ends count as lane ends like junctions. The dump replayed 10 days at
+   4x from its load (debug test build, the analysis's probe on a copy of the save and packs):
+
+   | | 15 m (`dev`) | 8 m |
+   | --- | --- | --- |
+   | freight gates two-sided | 9 of 17 | 13 of 17 |
+   | truck departures across the road | 128 of 290 (44 %) | 144 (50 %) |
+   | truck legs at a two-sided access, leaving / entering | 185 / 181 (64 % / 62 %) | 237 / 234 (82 % / 81 %) |
+   | truck-km, mean truck trip | 132.8 km, 458 m in 45.7 s | 127.2 km, 439 m in 43.5 s |
+   | food factory `b26` to the grocery `b42`, and back | 615 m, 445 m | 160 m, 165 m |
+   | `b26` / `b42` departures on the far lane | 0 of 17 / 0 of 8 | 8 of 17 / 8 of 8 |
+   | longest wait to cross, give-ups | 6.1 s, 0 | 6.1 s, 0 |
+   | car legs across the road (of 205) | 103 | 103 |
+
+   The 30k test city has no docks; there the change reaches car lots between 8 and 15 m from
+   a lane end. Fresh 30k city, 15 days, days 4 to 18, the lane-entry audit with
+   `METRUM_AUDIT_FRESH=1 METRUM_AUDIT_DAYS=15`, eight workers, release test binaries of `dev`
+   34ab58f67 and the branch (mean a day, the day range in brackets):
+
+   | 30k, days 4 to 18 | `dev` | 8 m |
+   | --- | --- | --- |
+   | car trips, mean trip | 27,352; 1,243 m in 152 s | 27,409; 1,239 m in 151 s |
+   | truck trips, mean trip | 4,503; 2,264 m in 242 s | 4,513; 2,245 m in 239 s |
+   | car / truck trips crossing entering | 43.7 % / 45.1 % | 44.1 % / 45.3 % |
+   | waits to cross entering, mean, longest | 3,180, 4.5 s, 29.9 s | 3,211, 4.5 s, 29.9 s |
+   | waits to cross leaving, mean, longest | 5,026, 4.6 s, 397 s | 5,122, 4.8 s, 259 s |
+   | give-ups entering | 177 (104 to 243) | 173 (91 to 217) |
+   | give-ups leaving | 84 (47 to 136) | 123 (75 to 172) |
+   | full lanes | 11.1 (1 to 54) | 12.3 (0 to 47) |
+   | trucks stationary 240 / 720 min | 57 (0 to 517) / 8.4 (0 to 71) | 65 (0 to 639) / 6.4 (0 to 68) |
+   | cars stationary 240 min | 0 | 0.07 (one, day 14) |
+   | trip failures, wait cycles | 0, 0 | 0, 0 |
+
+   Traced (a throwaway build of the audit counting by the access's distance to its road's
+   nearest lane end, its day lines otherwise equal to the branch's): the leaving give-ups over
+   `dev`'s range are all at the newly two-sided accesses 8 to 15 m from a lane end, 39 a day
+   against 92 crossings a day there (85 a day at 15 m and more, `dev`'s 84). There a car
+   waits its 30 s and then leaves on the near lane as `dev` sent it at once; near a mouth the
+   far lane's slot lies in the junction's queue more often. Entering give-ups there: 7 a day.
+   The trucks stationary 240 min over `dev`'s worst day are day 13's freight surge, as on
+   `dev`: trucks waiting for a first lane at the border entry nodes (842 over an hour against
+   `dev`'s 701 that day); the one car over 240 min was not traced to its place: day 14 is the
+   branch's road-jam day (cars over an hour behind a leader on a lane or connector: 48 at the
+   day's end), which `dev` has on day 13 (85).
+
+   With it, a drive-through dock's exit gate (`PARK-21`) takes the rule at the exit itself: on
+   the same street it kept its way in's side, so a truck could plan to leave across the road at
+   an exit near a lane end that the building's leaving gate holds same-side
+   (`refresh_dock_exit`; the analysis's side finding, tested by a T junction).
 2. **Routing.** Unchanged machinery: with both lanes valid, the planner prices each end's
    candidates and picks by trip cost, entering and leaving. The far lane's local access is the
    straight crossover (below) plus `CROSSING_PENALTY_S` (5 s) for the expected wait, in both
@@ -251,7 +312,9 @@ arrival ticks move.
     the edge × their points) for the clearance plus O(log bucket) per tested lane; the bucket
     fill reads one more column for access agents only; no allocation, no per-tick scan.
 13. **Limits.** A car leaving a junction connector into the margin is not seen until it is on
-    the crossed lane (the clearance keeps the crossing off the junction mouth). A tested
+    the crossed lane. The clearance keeps the crossing truck's body off the junction mouth; such a
+    car is held on the connector by the entry-slot test or stopped short behind the crossing
+    (tested, `PARK-37`). A tested
     crossing over more than one lane would need an entry per lane; a door's crossing outside
     the rule is untested, as it was before.
 14. **Measured** (2026-11-23, rounds 2 and 3, release test binaries, fresh 30k and 10k cities
