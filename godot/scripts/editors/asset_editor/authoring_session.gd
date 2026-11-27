@@ -28,6 +28,9 @@ var _guard: ConfirmationDialog
 var _after_save: Callable
 var _catalog_error := ""
 var _issues: Array = []
+# The lot check's non-blocking warnings and notes on Driveways by a side edge (`TOOLS-50`): listed
+# under Validate & export after the issues, never blocking export.
+var _warnings: Array = []
 
 func _init(editor: Node) -> void:
 	_editor = editor
@@ -92,6 +95,7 @@ func _document_changed() -> void:
 		colours.refresh(state)
 		descriptor = {}
 		_issues.clear()
+		_warnings.clear()
 		_editor.get_window().title = "Asset editor — Metrum Rise"
 		rendering = false
 		return
@@ -544,7 +548,8 @@ func revalidate() -> void:
 	validate()
 	var time := Time.get_time_string_from_system()
 	if _issues.is_empty():
-		_show_result(_editor._view.validate_result, "Checked at %s: no issues, ready to export." % time, true)
+		var warned := "" if _warnings.is_empty() else ", %d warning(s) listed below" % _warnings.size()
+		_show_result(_editor._view.validate_result, "Checked at %s: no issues%s, ready to export." % [time, warned], true)
 	else:
 		_show_result(_editor._view.validate_result, "Checked at %s: %d issue(s), listed below." % [time, _issues.size()], false)
 
@@ -567,8 +572,12 @@ func validate() -> void:
 	# a note on the bay (`PARK-19`).
 	var list: ItemList = _editor._view._site_anchor_list
 	var diagnostics: Dictionary = _editor._parking_diagnostics()
+	_warnings.clear()
 	for rejected: Dictionary in diagnostics.get("rejected", []) + diagnostics.get("dock_rejected", []):
 		if not bool(rejected.get("blocks", true)):
+			if rejected.has("level"):
+				_warnings.append({"section": "site", "field": "anchors", "anchor": int(rejected["anchor"]),
+					"message": "%s: %s" % ["Warning" if rejected["level"] == "warning" else "Note", str(rejected["reason"])]})
 			continue
 		var anchor := int(rejected["anchor"])
 		var name := list.get_item_text(anchor) if list and anchor < list.item_count else "Access point %d" % (anchor + 1)
@@ -587,6 +596,10 @@ func validate() -> void:
 	for issue: Dictionary in _issues:
 		var button: Button = view.button(view.issues_box, str(issue["message"]), func(): resolve_issue(issue))
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for warning: Dictionary in _warnings:
+		var button: Button = view.button(view.issues_box, str(warning["message"]), func(): resolve_issue(warning))
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.add_theme_color_override("font_color", _editor.NOTE_COLOR)
 	view.status.text = "%s\n%s" % ["Unsaved changes" if document.is_dirty() else "No unsaved changes", "Ready to export" if _issues.is_empty() else "%d issue(s) — open Validate & export" % _issues.size()]
 	view._apply_editor_theme(view.issues_box)
 

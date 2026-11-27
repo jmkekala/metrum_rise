@@ -30,7 +30,9 @@ use crate::assets::asset::passage::{
     check_passages_in_bounds, class_structure_footprints, lot_axis_forward, passage_rectangle,
 };
 use crate::assets::asset::{MeshPart, Passage};
-use crate::simulation::buildings::allocator::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
+use crate::simulation::buildings::allocator::{
+    BUILDING_SITE_ROAD_SAMPLE_INSET_M, CROSSING_CLEARANCE_SLACK_M, CROSSING_JUNCTION_CLEARANCE_M,
+};
 use crate::simulation::parking::paint::{PaintPlace, paint_rows, paint_segments};
 use godot::prelude::Vector2;
 use serde_json::{Map, Value, json};
@@ -353,6 +355,82 @@ impl<'a> EditorLot<'a> {
             .enumerate()
             .filter(|(_, a)| a["anchor_type"] == "driveway" && self.in_junction_stretch(a))
             .map(|(index, _)| json!({"anchor":index, "reason":KERB_CUT_IN_JUNCTION, "shape":null}))
+    }
+
+    // One entry per freight Driveway of an ordinary asset that lies near a side edge of its lot
+    // (`TOOLS-50`), the stronger level only; none blocks export. On a corner lot (`ZONE-16`) or a
+    // lot facing a T's mouth, where that side meets a junction, the street's lanes end at the
+    // mouth `JUNCTION_STRETCH_M` beyond the side edge. A kerb cut nearer the edge than that lies
+    // in the junction and placement refuses the asset for the lot (`ZONE-23`): a `warning`. A
+    // road connection nearer than the mouth plus `CROSSING_JUNCTION_CLEARANCE_M` is reached
+    // from its own side of the road only (`PARK-37`): a `note`. Each takes its rule's float
+    // slack, so a cut or connection exactly at the limit is clear. A car Driveway is not tested:
+    // no placement rule refuses it yet (`ZONE-19`), and on a one-cell (10 m) lot no car
+    // Driveway could keep clear of both sides. A corner asset's street corner is a rejection
+    // (`junction_rejections`). O(anchors).
+    fn side_edge_notes(&self) -> Vec<Value> {
+        let Some((outward, half)) = self.street.filter(|_| self.side.is_none()) else {
+            return Vec::new();
+        };
+        let refusal = JUNCTION_STRETCH_M - super::KERB_CUT_MOUTH_SLACK_M;
+        let crossing =
+            JUNCTION_STRETCH_M + CROSSING_JUNCTION_CLEARANCE_M - CROSSING_CLEARANCE_SLACK_M;
+        let sides = [crate::assets::CornerSide::Right, crate::assets::CornerSide::Left].map(
+            |hand| {
+                let [x, z] = hand.side_axis([outward.x, outward.y]);
+                (hand.name(), Vector2::new(x, z))
+            },
+        );
+        let mut notes = Vec::new();
+        for (index, a) in self.anchors.iter().enumerate() {
+            if a["anchor_type"] != "driveway" || !is_freight_class(a["vehicle_class"].as_str()) {
+                continue;
+            }
+            let position = vector(&a["position"]);
+            let half_width = number(a, "width_m", DEFAULT_DRIVEWAY_WIDTH_M) * 0.5;
+            // The road connection's distance from each side edge, measured along the frontage.
+            let from =
+                sides.map(|(name, axis)| (name, edge_distance(axis, half) - position.dot(axis)));
+            // The side or sides nearer than `limit` once `width` is taken off, as (the words
+            // for them, then for the distance's reference), and the nearest such distance.
+            let near = |limit: f32, width: f32| {
+                let hit: Vec<_> = from.iter().filter(|&&(_, d)| d - width < limit).collect();
+                let nearest = hit.iter().map(|&&(_, d)| d - width).reduce(f32::min)?;
+                let side = match hit.as_slice() {
+                    [(name, _)] => (format!("the lot's {name} side"), "it"),
+                    _ => ("both sides of the lot".to_owned(), "the nearer"),
+                };
+                Some((side, nearest))
+            };
+            let name = a["name"].as_str().unwrap_or_default().trim();
+            let driveway = if name.is_empty() {
+                "A truck driveway".to_owned()
+            } else {
+                format!("Truck driveway '{name}'")
+            };
+            let (level, reason) = if let Some(((side, it), cut)) = near(refusal, half_width) {
+                let reason = format!(
+                    "{driveway} is within {JUNCTION_STRETCH_M} m of {side} (its kerb cut \
+                     {cut:.1} m from {it}): on a corner lot where that side meets a junction the \
+                     kerb cut lies in the junction, and the game will not build this asset there \
+                     (ZONE-23)"
+                );
+                ("warning", reason)
+            } else if let Some(((side, it), connection)) = near(crossing, 0.0) {
+                let reason = format!(
+                    "{driveway} is within {} m of {side} (its road connection {connection:.1} m \
+                     from {it}): on a corner lot where that side meets a junction, vehicles can \
+                     only turn right into and out of it (PARK-37)",
+                    JUNCTION_STRETCH_M + CROSSING_JUNCTION_CLEARANCE_M
+                );
+                ("note", reason)
+            } else {
+                continue;
+            };
+            notes.push(json!({"anchor":index, "reason":reason, "shape":null, "blocks":false,
+                "level":level}));
+        }
+        notes
     }
 
     fn collision(&self, class: ProofClass) -> impl Fn(&[Vector2]) -> bool + '_ {
@@ -924,15 +1002,22 @@ pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<V
     }))
 }
 
-/// The car rejections, the accepted spots' routes (`spots`, `PARK-24`) and, for an asset with a
-/// truck's loading bay or a passage, its docks' routes, its loading bays' rejections (`blocks`
-/// only when it has a freight gate), its passages' rectangles and their issues (`PARK-19`); and
-/// the bay paint of the accepted spots and docks (`paint_rows`, `PARK-30`), the game's own
-/// instance rows on the flat lot at height 0 (12 floats a line). Same bound, with docks for bays.
+/// The car rejections with the side-edge notes of an ordinary asset's freight Driveways
+/// (`TOOLS-50`: `blocks` false, `level` `warning` or `note`), the accepted spots' routes
+/// (`spots`, `PARK-24`) and, for an asset with a truck's loading bay or a passage, its docks'
+/// routes, its loading bays' rejections (`blocks` only when it has a freight gate), its
+/// passages' rectangles and their issues (`PARK-19`); and the bay paint of the accepted spots
+/// and docks (`paint_rows`, `PARK-30`), the game's own instance rows on the flat lot at height 0
+/// (12 floats a line). Same bound, with docks for bays.
 pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let lot = EditorLot::parse(params, part_bounds);
     let mut paint = Vec::new();
     let (mut payload, spots) = lot.car_payload(&mut paint);
+    // An ordinary asset's freight Driveways by a side edge (`TOOLS-50`): non-blocking entries
+    // the editor shows as notes, kept out of the car half the fixtures' digest reads.
+    if let Some(Value::Array(rejected)) = payload.get_mut("rejected") {
+        rejected.extend(lot.side_edge_notes());
+    }
     payload.insert("spots".into(), Value::Array(spots));
     payload.extend(lot.dock_payload(&mut paint).into_iter().flatten());
     let mut rows = Vec::new();

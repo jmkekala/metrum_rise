@@ -568,3 +568,108 @@ fn the_corner_grocerys_side_driveway_reaches_every_spot_and_the_preview_draws_it
     let ordinary = editor_lot_payload(&corner_grocery(None), &[]);
     assert!(ordinary.get("corner").is_none());
 }
+
+// An ordinary 50 m lot facing +z (the right side at x 25, seen from the street) with one 6 m
+// freight Driveway named `gate` on the street edge at `x` (`TOOLS-50`).
+fn freight_gate_lot(x: f32) -> Value {
+    json!({"frontage_forward":[0,0,1], "lot_half_extents":[25,15],
+        "anchors":[{"anchor_type":"driveway", "name":"gate", "position":[x,0,15],
+            "forward":[0,0,-1], "width_m":6.0, "vehicle_class":"freight"}],
+        "site_surfaces":[{"material":"asphalt", "vertices":[[-25,-15],[25,-15],[25,15],[-25,15]]}]})
+}
+
+// The side-edge entries of a lot check, as (anchor, level, reason).
+fn side_notes(params: &Value) -> Vec<(u64, String, String)> {
+    editor_lot_payload(params, &[])["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry.get("level").is_some())
+        .inspect(|entry| assert_eq!(entry["blocks"], false, "{entry}"))
+        .map(|entry| {
+            let text = |key: &str| entry[key].as_str().unwrap().to_owned();
+            (entry["anchor"].as_u64().unwrap(), text("level"), text("reason"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_freight_driveway_by_a_side_edge_is_warned_of_by_band_on_both_sides() {
+    // (distance of the kerb cut or road connection from the side edge, gate centre from that
+    // edge, expected level): a cut 3 m from the edge lies in a corner lot's junction (`ZONE-23`);
+    // a cut exactly 5.0 m from it touches the mouth and is clear, its connection 8 m from it is
+    // same-side only (`PARK-37`), as is one 10 m from it; 15 m and mid-frontage are clear.
+    let bands = [
+        (6.0, Some("warning")),
+        (8.0, Some("note")),
+        (10.0, Some("note")),
+        (15.0, None),
+        (25.0, None),
+    ];
+    for (side, sign) in [("right", 1.0), ("left", -1.0)] {
+        for (centre, level) in bands {
+            let notes = side_notes(&freight_gate_lot(sign * (25.0 - centre)));
+            match level {
+                None => assert!(notes.is_empty(), "{side} {centre}: {notes:?}"),
+                Some(level) => {
+                    assert_eq!(notes.len(), 1, "{side} {centre}: {notes:?}");
+                    let (anchor, found, reason) = &notes[0];
+                    assert_eq!((*anchor, found.as_str()), (0, level), "{side} {centre}: {reason}");
+                    assert!(reason.starts_with("Truck driveway 'gate' is within"), "{reason}");
+                    assert!(reason.contains(&format!("the lot's {side} side")), "{reason}");
+                }
+            }
+        }
+    }
+    let (_, _, warning) = &side_notes(&freight_gate_lot(19.0))[0];
+    assert_eq!(
+        warning,
+        "Truck driveway 'gate' is within 5 m of the lot's right side (its kerb cut 3.0 m from \
+         it): on a corner lot where that side meets a junction the kerb cut lies in the junction, \
+         and the game will not build this asset there (ZONE-23)"
+    );
+    let (_, _, note) = &side_notes(&freight_gate_lot(-15.0))[0];
+    assert_eq!(
+        note,
+        "Truck driveway 'gate' is within 13 m of the lot's left side (its road connection 10.0 m \
+         from it): on a corner lot where that side meets a junction, vehicles can only turn right \
+         into and out of it (PARK-37)"
+    );
+    // A car Driveway is not tested (`ZONE-19`), and the notes stay out of the car digest's half.
+    let mut car = freight_gate_lot(19.0);
+    car["anchors"][0]["vehicle_class"] = json!("car");
+    assert!(side_notes(&car).is_empty());
+    let params = freight_gate_lot(19.0);
+    assert_eq!(editor_payload(&params, &[])["rejected"], json!([]));
+}
+
+#[test]
+fn a_corner_assets_driveway_at_its_street_corner_is_rejected_once_and_not_warned_of() {
+    let mut params = corner_grocery(Some("right"));
+    // The freight gate 2 m from the street corner: the existing rejection, nothing more.
+    params["anchors"][0]["position"] = json!([15.0, 0, 20]);
+    let rejected = editor_lot_payload(&params, &[])["rejected"].clone();
+    let gate: Vec<_> = rejected.as_array().unwrap().iter().filter(|e| e["anchor"] == 0).collect();
+    assert_eq!(gate.len(), 1, "{rejected}");
+    assert_eq!(gate[0]["reason"], KERB_CUT_IN_JUNCTION);
+    assert!(gate[0].get("blocks").is_none() && gate[0].get("level").is_none(), "{rejected}");
+    // The same lot as an ordinary asset: the gate is warned of at its right side instead.
+    params["corner_side"] = Value::Null;
+    let notes = side_notes(&params);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!((notes[0].0, notes[0].1.as_str()), (0, "warning"));
+}
+
+// The Kuopio `machinery_factory_1`'s lot (from a copy of the installed pack, 2026-11-27): five
+// cells by three facing +z, its 6 m truck gate at x 20, its kerb cut 2 m from the right side.
+#[test]
+fn the_kuopio_machinery_factorys_truck_gate_is_warned_of() {
+    let params = json!({"frontage_forward":[0,0,1], "lot_half_extents":[25,15],
+        "anchors":[{"anchor_type":"driveway", "name":"truck_gate", "position":[20,0,15],
+            "forward":[0,0,-1], "width_m":6.0, "vehicle_class":"freight"}]});
+    let notes = side_notes(&params);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].1, "warning");
+    let expected = "Truck driveway 'truck_gate' is within 5 m of the lot's right side (its kerb cut 2.0 m";
+    assert!(notes[0].2.starts_with(expected), "{}", notes[0].2);
+}

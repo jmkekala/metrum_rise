@@ -24,7 +24,8 @@ pub(crate) use tests::support::indexed_test_building;
 
 pub(crate) use admission_order::ChunkBounds;
 pub(crate) use entrance::{
-    BuildingEntranceKey, CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess,
+    BuildingEntranceKey, CROSSING_CLEARANCE_SLACK_M, CROSSING_JUNCTION_CLEARANCE_M,
+    CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess,
     building_local_xz_basis, door_road, main_entrance_anchor, tested_crossing,
 };
 pub(crate) use index::SavedVacancyOrder;

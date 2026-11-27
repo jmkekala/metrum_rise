@@ -189,6 +189,13 @@ func _run() -> void:
 	diagnostics = editor._parking_diagnostics()
 	expect(diagnostics.get("dock_rejected", []).is_empty() and diagnostics.get("docks", []).size() == 1, "the passage opens the bunker for the truck: %s" % diagnostics)
 	expect(not _loading_bay_issue(), "a proven dock is no export issue")
+	# `TOOLS-50`: the gate's kerb cut, 4.5 m from the lot's left side, is warned of under Validate
+	# & export and in the access list, and blocks nothing.
+	var warnings: Array = editor._session._warnings
+	expect(warnings.size() == 1 and int(warnings[0]["anchor"]) == 1 and str(warnings[0]["message"]).begins_with("Warning: Truck driveway 'truck_in' is within 5 m of the lot's left side"), "the gate by the side edge is warned of: %s" % [warnings])
+	expect(not editor._session._issues.any(func(issue): return issue.get("anchor", -1) == 1), "the warning is no export issue: %s" % [editor._session._issues])
+	expect(editor._view.issues_box.get_children().any(func(child): return child is Button and not child.is_queued_for_deletion() and child.text == str(warnings[0]["message"]) if not warnings.is_empty() else false), "Validate & export lists the warning")
+	expect(editor._preview.parking_note(1).ends_with("(ZONE-23)"), "the access list notes the gate: %s" % editor._preview.parking_note(1))
 	expect(diagnostics.get("passages", []).size() == 1 and editor._preview._passages.size() == 1, "the preview draws the passage")
 	editor._set_selected_site_anchors([2], 2)
 	expect(editor._preview._dock_routes.has(2), "the preview holds the dock's route")
@@ -218,6 +225,7 @@ func _run() -> void:
 	expect(str(diagnostics["dock_rejected"][0]["reason"]) == "unused: no freight Driveway" and not bool(diagnostics["dock_rejected"][0]["blocks"]), "without a freight Driveway the bay is a note")
 	expect(not _loading_bay_issue(), "a note does not block export")
 	expect(editor._preview.parking_note(2) == "unused: no freight Driveway", "the preview shows the note")
+	expect(editor._session._warnings.is_empty(), "a car Driveway by the side edge is not warned of: %s" % [editor._session._warnings])
 	editor.free()
 	await process_frame
 	if failures == 0:

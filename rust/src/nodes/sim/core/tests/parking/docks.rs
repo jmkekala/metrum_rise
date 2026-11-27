@@ -457,10 +457,12 @@ fn the_editor_rejects_the_way_in_from_the_driveway_as_the_placed_lot_does() {
         let handle = core.allocator.building_handles.handle(index).to_bits();
         let placed: Vec<_> = core.parking_rejections(index).into_owned();
         let editor = editor_payload_of(&core, &id);
+        // The editor's non-blocking side-edge notes (`TOOLS-50`) have no placed counterpart.
         let edited: Vec<_> = editor["rejected"]
             .as_array()
             .unwrap()
             .iter()
+            .filter(|r| r["blocks"] != false)
             .map(|r| format!("{id} parking anchor {}: {}", r["anchor"], r["reason"].as_str().unwrap()))
             .collect();
         assert_eq!(edited, placed, "paving to z {front}");

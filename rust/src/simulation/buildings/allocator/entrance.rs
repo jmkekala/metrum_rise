@@ -28,9 +28,9 @@ pub(crate) const MAX_CROSSED_LANES: usize = 1;
 /// far from a lane end, so the test allows [`CROSSING_CLEARANCE_SLACK_M`].
 pub(crate) const CROSSING_JUNCTION_CLEARANCE_M: f32 = crate::config::TRUCK_BODY_LENGTH_M;
 
-// The float slack of the clearance test: a gate exactly [`CROSSING_JUNCTION_CLEARANCE_M`] from a
-// lane end projects within a few f32 steps of it either way (lane clips and the station's sample).
-const CROSSING_CLEARANCE_SLACK_M: f32 = 1e-3;
+/// The float slack of the clearance test: a gate exactly [`CROSSING_JUNCTION_CLEARANCE_M`] from a
+/// lane end projects within a few f32 steps of it either way (lane clips and the station's sample).
+pub(crate) const CROSSING_CLEARANCE_SLACK_M: f32 = 1e-3;
 
 /// What a far-side access costs in the plan beyond its driven path (`PARK-32`): the expected wait
 /// for a gap, a fixed price since the wait is not known when the trip is planned.
