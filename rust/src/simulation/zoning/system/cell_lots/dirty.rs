@@ -110,9 +110,11 @@ impl ZoningSystem {
     }
 
     /// Checks the sizes a loaded save derived its lots with (left in `cell_lot_sizes` by the
-    /// loader) against the live catalog's `live` sizes. Equal sizes derive the same lots, so
-    /// only the generated cells, which saves leave out, are invalidated; otherwise every painted
-    /// chunk is re-derived as after a catalog refresh. O(sizes).
+    /// loader) against the live catalog's `live` sizes. With equal sizes nothing derives on
+    /// load: only the generated cells, which saves leave out, are invalidated, and the saved lots
+    /// stand as saved, also those an older rule cut (`ZONE-20`: lots never move, so a save from
+    /// before it keeps its gaps until their stretch is repainted). Otherwise every painted chunk
+    /// is re-derived as after a catalog refresh, which only adds lots on free cells. O(sizes).
     pub(crate) fn restore_cell_lot_assets(&mut self, live: Vec<CellLotSize>) {
         if self.cell_lot_sizes.as_ref() == Some(&live) {
             self.cells.invalidate_all_generated_cells();

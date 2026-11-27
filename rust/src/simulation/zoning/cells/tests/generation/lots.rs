@@ -5,6 +5,7 @@
 use super::*;
 
 mod curves;
+mod runs;
 
 fn painted_road(angle: f64) -> (RegionGraph, ZoningSystem) {
     let direction = DVec2::new(angle.cos(), angle.sin());

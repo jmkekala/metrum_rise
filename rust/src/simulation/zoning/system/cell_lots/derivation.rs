@@ -23,8 +23,9 @@ use crate::simulation::zoning::cells::CellFrontage;
 use glam::DVec2;
 use godot::prelude::Vector2;
 use rayon::prelude::*;
-use std::cmp::Reverse;
 use std::sync::Arc;
+
+mod runs;
 
 /// Work and stable ids changed by one local derivation transaction.
 #[derive(Debug, Default)]
@@ -287,7 +288,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         self.inherit_paint();
         let inheritance_ms = phase.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0);
         let phase = phase.map(|_| std::time::Instant::now());
-        let report = self.derive_cell_lots(graph, bounds, sizes, |corners, _| blocked(corners));
+        let report = self.derive(graph, bounds, sizes, &|corners, _| blocked(corners), blocked);
         crate::debug_log!(
             "economy_phases",
             "cell_lot_detail generation_ms={:.3} inheritance_ms={:.3} derivation_ms={:.3} candidates={} created={} retired={} reattached={}",
@@ -459,9 +460,12 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
     }
 
     /// Derives new disjoint lots around a changed painted area using compatible asset sizes.
-    /// Existing lots remain fixed. At each canonical frontage address, larger footprints get
-    /// first claim; other proposals remain paint when their coverage is already claimed.
-    /// Source frontage and all coverage are checked before publishing any parcel.
+    /// Existing lots remain fixed. Every free frontage run the area's front cells lie on is cut
+    /// whole, also beyond the area (`ZONE-20`, [`runs`]); its cells beyond the generated ones
+    /// generate without site blockers, as the tests' entries prepare them. Source frontage and
+    /// all coverage are checked before publishing any parcel. Tests' entry; a region plans
+    /// through [`Self::plan_region`].
+    #[cfg(test)]
     pub(crate) fn derive_cell_lots(
         &mut self,
         graph: &RegionGraph,
@@ -469,25 +473,27 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         sizes: &[CellLotSize],
         blocked: impl Fn(&[DVec2; 4], u16) -> bool + Sync,
     ) -> CellLotGeneration {
-        self.derive(graph, bounds, sizes, &blocked)
+        self.derive(graph, bounds, sizes, &blocked, &|_| false)
     }
 
     // The one compiled copy of the derivation pipeline per map kind (`CODE-28`): `blocked` is a
     // trait object, so a caller's closure costs one indirect call per tested footprint instead
-    // of its own instance of the parallel refresh and proposal passes.
+    // of its own instance of the parallel refresh and proposal passes. `site_blocked` is the
+    // generation's blocker for the cells a run reaches beyond the prepared region.
     fn derive(
         &mut self,
         graph: &RegionGraph,
         bounds: CellBounds,
         sizes: &[CellLotSize],
         blocked: &(dyn Fn(&[DVec2; 4], u16) -> bool + Sync),
+        site_blocked: &(dyn Fn(&[DVec2; 4]) -> bool + Sync),
     ) -> CellLotGeneration {
         if !bounds.is_valid() {
             return CellLotGeneration::default();
         }
         // Godot's main thread derives lots after its zoning edits, outside any pool (CODE-17).
         crate::thread_pools::install(|| {
-            self.derive_cell_lots_in_pool(graph, bounds, sizes, blocked)
+            self.derive_cell_lots_in_pool(graph, bounds, sizes, blocked, site_blocked)
         })
     }
 
@@ -497,6 +503,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         bounds: CellBounds,
         sizes: &[CellLotSize],
         blocked: &(dyn Fn(&[DVec2; 4], u16) -> bool + Sync),
+        site_blocked: &(dyn Fn(&[DVec2; 4]) -> bool + Sync),
     ) -> CellLotGeneration {
         let cell_m = f64::from(self.config.zone_cell_m);
         let mut sizes: Vec<_> = sizes
@@ -523,58 +530,17 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         };
         // A changed rear cell can enable a lot whose frontage lies outside the edit rectangle.
         // The maximum supported asset extent bounds this dependency; existing lots never move.
-        let mut seeds = Vec::new();
-        self.cells
-            .visit_reserved_in_bounds(bounds.expanded(f64::from(reach) * cell_m), |key| {
-                if self.cells.profile(key).is_some_and(|p| p != 0)
-                    && self.cells.lot(key) == Some(0)
-                    && !self.cells.frontages(key).is_empty()
-                {
-                    seeds.push(key);
-                }
-            });
-        let mut proposals: Vec<_> = seeds
-            .par_iter()
-            .flat_map_iter(|&seed| self.cell_lot_proposals(seed, graph, bounds, &sizes, blocked))
-            .collect();
-        // Corner sizes claim corner sites first (`ZONE-15`), in the orientation their asset needs;
-        // without corner assets the leading key is constant and the order is as before.
-        proposals.sort_unstable_by_key(|p| {
-            (
-                p.size.corner.is_none(),
-                p.frame,
-                p.seed.x,
-                p.seed.y,
-                p.frontage.boundary,
-                Reverse(u32::from(p.size.width) * u32::from(p.size.depth)),
-                Reverse(p.size.width),
-                Reverse(p.size.depth),
-                p.frontage.edge,
-                p.frontage.side,
-            )
-        });
-        let mut report = CellLotGeneration {
-            candidates: proposals.len(),
-            created: Vec::new(),
+        let seeds = self.run_seeds(bounds.expanded(f64::from(reach) * cell_m));
+        let depth = sizes.iter().map(|size| i32::from(size.depth)).max().unwrap_or(1);
+        let runs = self.frontage_runs(graph, seeds, depth, site_blocked);
+        let (candidates, created) = self.cut_runs(graph, &runs, &sizes, blocked);
+        CellLotGeneration {
+            candidates,
+            created,
             retired,
             reattached,
             inherited: None,
-        };
-        // Claims depend on earlier proposals, so publication is deliberately ordered. It adds
-        // only within this bounded neighborhood; there is no removal/repacking cascade.
-        for proposal in proposals {
-            if let Some(id) = self.claim_prevalidated_cell_lot(
-                proposal.lot,
-                proposal.frontage.edge,
-                proposal.frontage.side,
-                proposal.geometry.frontage_center_t,
-                proposal.size.profile,
-                proposal.geometry.corner_roads,
-            ) {
-                report.created.push(id);
-            }
         }
-        report
     }
 
     fn refresh_existing_cell_lots(
@@ -708,71 +674,40 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         Some(id)
     }
 
-    fn cell_lot_proposals(
+    // The lot of `size` whose lowest front cell is `seed` on `boundary`, when its cells are
+    // free with the size's paint, its whole front row fronts one eligible road, a corner size
+    // has its side road, and no road corridor or blocker meets it.
+    fn cell_lot_proposal(
         &self,
         seed: CellKey,
+        boundary: CellFrontage,
+        size: CellLotSize,
         graph: &RegionGraph,
-        bounds: CellBounds,
-        sizes: &[CellLotSize],
         blocked: &(dyn Fn(&[DVec2; 4], u16) -> bool + Sync),
-    ) -> Vec<Proposal> {
-        let Some(frame) = self.cells.frame(seed.grid) else {
-            return Vec::new();
-        };
-        let Some(profile) = self.cells.profile(seed) else {
-            return Vec::new();
-        };
-        let first = sizes.partition_point(|size| size.profile < profile);
-        let end = sizes.partition_point(|size| size.profile <= profile);
-        let mut proposals = Vec::new();
-        let seed_frontages = self.cells.frontages(seed);
-        for (index, &frontage) in seed_frontages.iter().enumerate() {
-            // A boundary can have multiple interval suppliers after a split. It still
-            // proposes each asset size once; the centre interval chooses its attachment.
-            if seed_frontages[..index]
-                .iter()
-                .any(|other| other.boundary == frontage.boundary)
-            {
-                continue;
-            }
-            for &size in &sizes[first..end] {
-                let Some(lot) =
-                    CellLot::from_frontage(seed, size.width, size.depth, frontage.boundary)
-                else {
-                    continue;
-                };
-                if !self.cells.can_claim_lot(lot, profile) {
-                    continue;
-                }
-                let Some((frontage, geometry)) =
-                    self.cell_lot_road_geometry(lot, frame, graph, false)
-                else {
-                    continue;
-                };
-                let corners = lot.corners(frame);
-                let lot_bounds = CellBounds::from_points(corners);
-                if !lot_bounds.intersects(bounds) {
-                    continue;
-                }
-                if size
-                    .corner
-                    .is_some_and(|hand| geometry.corner_roads.on(hand).is_none())
-                    || overlaps_road_corridors(graph, &corners)
-                    || blocked(&corners, profile)
-                {
-                    continue;
-                }
-                proposals.push(Proposal {
-                    seed,
-                    frame,
-                    frontage,
-                    size,
-                    lot,
-                    geometry,
-                });
-            }
+    ) -> Option<Proposal> {
+        let frame = self.cells.frame(seed.grid)?;
+        let lot = CellLot::from_frontage(seed, size.width, size.depth, boundary)?;
+        if !self.cells.can_claim_lot(lot, size.profile) {
+            return None;
         }
-        proposals
+        let (frontage, geometry) = self.cell_lot_road_geometry(lot, frame, graph, false)?;
+        let corners = lot.corners(frame);
+        if size
+            .corner
+            .is_some_and(|hand| geometry.corner_roads.on(hand).is_none())
+            || overlaps_road_corridors(graph, &corners)
+            || blocked(&corners, size.profile)
+        {
+            return None;
+        }
+        Some(Proposal {
+            seed,
+            frame,
+            frontage,
+            size,
+            lot,
+            geometry,
+        })
     }
 
     // The lot's front road and geometry, with the roads along its sides (`ZONE-15` rule C1).
@@ -816,26 +751,9 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         graph: &RegionGraph,
         occupied: bool,
     ) -> Option<CellRoadFrontage> {
-        let eligible = |link: &&CellRoadFrontage| {
-            link.boundary == boundary
-                && graph.get_edge(link.edge).is_some_and(|edge| {
-                    (occupied || edge.zones_side(link.side))
-                        && edge.primary_type == TransitType::Road
-                        && graph.fronts_ground(link.edge)
-                })
-        };
         let mut width = 0;
         for key in cells.clone() {
-            let mut end = 0;
-            // Store order is by boundary then interval start. Removing an ineligible road
-            // cannot leave a falsely complete cell at a split, even before cache regeneration.
-            for link in self.cells.frontages(key).iter().filter(&eligible) {
-                if link.start > end {
-                    return None;
-                }
-                end = end.max(link.end);
-            }
-            if end != CELL_FRONTAGE_UNITS {
+            if !self.fronts_whole(key, boundary, graph, occupied) {
                 return None;
             }
             width += 1;
@@ -849,9 +767,50 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
         self.cells
             .frontages(centre)
             .iter()
-            .filter(&eligible)
+            .filter(|link| link_eligible(link, boundary, graph, occupied))
             .filter(|link| link.start <= position && link.end >= position)
             .min_by_key(|link| (link.edge, link.side))
             .copied()
     }
+
+    // Whether `key` holds whole, eligible link coverage on `boundary`: one cell of
+    // [`Self::boundary_road`]'s test, and a frontage run's cell test (`ZONE-20`).
+    fn fronts_whole(
+        &self,
+        key: CellKey,
+        boundary: CellFrontage,
+        graph: &RegionGraph,
+        occupied: bool,
+    ) -> bool {
+        let mut end = 0;
+        // Store order is by boundary then interval start. Removing an ineligible road cannot
+        // leave a falsely complete cell at a split, even before cache regeneration.
+        for link in self
+            .cells
+            .frontages(key)
+            .iter()
+            .filter(|link| link_eligible(link, boundary, graph, occupied))
+        {
+            if link.start > end {
+                return false;
+            }
+            end = end.max(link.end);
+        }
+        end == CELL_FRONTAGE_UNITS
+    }
+}
+
+// A link on `boundary` to a ground road that zones its side (any side for an occupied lot).
+fn link_eligible(
+    link: &CellRoadFrontage,
+    boundary: CellFrontage,
+    graph: &RegionGraph,
+    occupied: bool,
+) -> bool {
+    link.boundary == boundary
+        && graph.get_edge(link.edge).is_some_and(|edge| {
+            (occupied || edge.zones_side(link.side))
+                && edge.primary_type == TransitType::Road
+                && graph.fronts_ground(link.edge)
+        })
 }
