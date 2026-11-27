@@ -384,9 +384,11 @@ impl ParkingSystem {
     }
 
     // Derives the access of a dock row's exit gate (`PARK-21`), as its own access is derived but
-    // at its way out's last point; none for a dock without a way out. O(the host's entrance
-    // copy + one projection on its road).
-    // An exit on the other street (`ZONE-15`) is on that street's road, entered as it allows.
+    // at its way out's last point; none for a dock without a way out. The side it may be left
+    // to is the crossing rule's at the exit itself (`PARK-37`), as the building's leaving gate
+    // has it: an exit near a lane end is same-side only though its way in is not. O(the host's
+    // entrance copy + one projection on its road + the rule, O(lanes on the edge × their
+    // points)). An exit on the other street (`ZONE-15`) is on that street's road.
     fn refresh_dock_exit(
         &mut self,
         dock: Handle<Place>,
@@ -415,15 +417,13 @@ impl ParkingSystem {
             let kerb = godot::prelude::Vector2::new(x, z);
             exit.entrance_s_m = BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, kerb);
             exit.curb_pos = kerb;
-            if other.is_some() {
-                exit.vehicle_frontage_access = BuildingAllocator::vehicle_access_at(
-                    graph,
-                    exit.edge_idx,
-                    exit.side,
-                    exit.entrance_s_m,
-                    &network.lane_system,
-                );
-            }
+            exit.vehicle_frontage_access = BuildingAllocator::vehicle_access_at(
+                graph,
+                exit.edge_idx,
+                exit.side,
+                exit.entrance_s_m,
+                &network.lane_system,
+            );
         } else {
             exit = Default::default();
         }

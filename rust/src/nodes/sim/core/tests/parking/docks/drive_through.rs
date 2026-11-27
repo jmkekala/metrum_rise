@@ -476,3 +476,66 @@ fn a_drive_through_way_is_drawn_on_its_chords_as_before() {
     assert!(pulled_in, "it pulled into the dock");
     assert!(rounded_chords > 0, "the chords are rounded");
 }
+
+// `PARK-37` (the analysis's side finding): a drive-through yard whose way in lies more than a
+// truck length from the lanes' end and whose way out lies within one, by a T junction beyond the
+// exit. The building's leaving gate is derived at the exit (same side only there), and a truck
+// leaving the dock joins the road by the exit's access as the rule gives it at the exit, not the
+// way in's.
+#[test]
+fn a_drive_through_exit_by_a_mouth_leaves_by_the_rule_at_the_exit() {
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use crate::simulation::network::types::VehicleFrontageAccess::{BothSides, SameSideOnly};
+    // Where the yard's way in and way out meet the road, placed alone.
+    let (core0, building0, _) = place_drive_through();
+    let dock0 = first_dock(&core0, building0);
+    let entry_x = core0.parking.dock_kerb(dock0).unwrap()[0];
+    let exit_x = core0.parking.dock_departure_kerb(dock0).unwrap()[0];
+    let east = exit_x > entry_x;
+    // How far a T junction south of the road clips the lanes on the exit's side of it.
+    let mut probe = core();
+    commit(&mut probe, (60.0, 0.0), (60.0, 60.0));
+    let lanes = &probe.transit_network.lane_system;
+    let ends = lanes
+        .lanes
+        .iter()
+        .filter(|lane| lane.lane_type == crate::simulation::network::lanes::LaneType::Vehicle)
+        .filter_map(|lane| Some([*lane.geometry.first()?, *lane.geometry.last()?]))
+        .flatten()
+        .filter(|p| p.z.abs() < 5.0)
+        .map(|p| p.x);
+    let clip = if east {
+        60.0 - ends.filter(|&x| (30.0..60.0).contains(&x)).fold(f32::MAX, f32::min)
+    } else {
+        ends.filter(|&x| x > 60.0 && x < 90.0).fold(f32::MIN, f32::max) - 60.0
+    };
+    // The junction's mouth 5 m beyond the exit: the way in is 20 m from it.
+    let junction = if east { exit_x + 5.0 + clip } else { exit_x - 5.0 - clip };
+    let manifest = drive_through_manifest(true);
+    let id = manifest.qualified_id("freight");
+    let mut core = core();
+    commit(&mut core, (junction, 0.0), (junction, 60.0));
+    core.allocator.registry.register("freight", manifest, String::new());
+    let index = core.place_service_building_internal(&id, 0.0, -40.0).unwrap();
+    core.publish_pending_building_site_changes();
+    let building = core.allocator.building_handles.handle(index).to_bits();
+    let dock = first_dock(&core, building);
+    assert_eq!(core.parking.dock_departure_kerb(dock).unwrap()[0], exit_x, "the yard moved");
+    let gate = &core.allocator.freight_gates[&building];
+    let rule = |entrance: &crate::simulation::buildings::allocator::BuildingEntrance| {
+        BuildingAllocator::vehicle_access_at(
+            &core.region_graph,
+            entrance.edge_idx,
+            entrance.side,
+            entrance.entrance_s_m,
+            &core.transit_network.lane_system,
+        )
+    };
+    assert_eq!((rule(&gate.arrive), gate.arrive.vehicle_frontage_access), (BothSides, BothSides));
+    assert_eq!((rule(&gate.leave), gate.leave.vehicle_frontage_access), (SameSideOnly, SameSideOnly));
+    let departure = core
+        .parking
+        .dock_departure(dock, &core.transit_network, &core.region_graph)
+        .unwrap();
+    assert_eq!(departure.vehicle_frontage_access, SameSideOnly, "the exit's access");
+}
