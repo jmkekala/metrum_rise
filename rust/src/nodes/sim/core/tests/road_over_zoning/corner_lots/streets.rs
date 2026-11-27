@@ -303,7 +303,7 @@ fn a_side_street_gate_brings_trucks_from_the_side_street() {
 }
 
 // Save format 132 keeps a place's street: a loaded city's doors, bays, docks and freight gates on
-// the side street equal the continuous city's.
+// the side street equal the continuous city's, at the load and over the frames after it.
 #[test]
 fn side_street_access_saves_and_loads() {
     for (asset, walls) in [
@@ -352,6 +352,20 @@ fn side_street_access_saves_and_loads() {
         let _ = std::fs::remove_file(&save);
         result.unwrap();
         assert_eq!(products(&loaded), before);
+        // Loaded equals continuous: both games run on alike, frame by frame.
+        loaded.time.speed_multiplier = core.time.speed_multiplier;
+        for frame in 0..600 {
+            core.step_frame(crate::nodes::sim::core::frame::FRAME_DT_S);
+            loaded.step_frame(crate::nodes::sim::core::frame::FRAME_DT_S);
+            if frame % 60 == 0 {
+                assert_eq!(products(&loaded), products(&core), "frame {frame}");
+            }
+        }
+        assert_eq!(products(&loaded), products(&core));
+        assert_eq!(
+            loaded.allocator.buildings.len(),
+            core.allocator.buildings.len()
+        );
     }
 }
 
