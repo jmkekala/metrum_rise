@@ -55,7 +55,5 @@
 1 simulation/zoning/cells/generation/continuity.rs::pinned_candidates
 # In a pool only: called by generate_in_pool alone.
 1 simulation/zoning/cells/generation/curves.rs::pinned_candidates
-# In a pool only: the inner half of CellLotPlanner::derive, called inside its install alone.
-1 simulation/zoning/system/cell_lots/derivation.rs::CellLotPlanner::derive_cell_lots_in_pool
 # In a pool only: called by derive_cell_lots_in_pool alone.
 1 simulation/zoning/system/cell_lots/derivation.rs::CellLotPlanner::refresh_existing_cell_lots

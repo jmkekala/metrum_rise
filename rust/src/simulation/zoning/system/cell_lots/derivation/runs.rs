@@ -290,23 +290,26 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             .flat_map(|(index, run)| (0..run.len()).map(move |offset| (index, offset)))
             .collect();
         let planner = &*self;
-        let tested: Vec<_> = cells
-            .par_iter()
-            .flat_map_iter(|&(index, offset)| {
-                let run = runs[index];
-                let seed = run.row.key(run.lo + offset as i32, 0);
-                let ordinary = preferences[index].iter().enumerate();
-                let corners = sizes
-                    .iter()
-                    .filter(move |size| size.profile == run.profile && size.corner.is_some())
-                    .map(|size| (usize::MAX, size));
-                ordinary.chain(corners).filter_map(move |(slot, &size)| {
-                    planner
-                        .cell_lot_proposal(seed, run.row.boundary, size, graph, blocked)
-                        .map(|proposal| (index, offset, slot, proposal))
+        // Inside `derive`'s pool this runs inline (CODE-17).
+        let tested: Vec<_> = crate::thread_pools::install(|| {
+            cells
+                .par_iter()
+                .flat_map_iter(|&(index, offset)| {
+                    let run = runs[index];
+                    let seed = run.row.key(run.lo + offset as i32, 0);
+                    let ordinary = preferences[index].iter().enumerate();
+                    let corners = sizes
+                        .iter()
+                        .filter(move |size| size.profile == run.profile && size.corner.is_some())
+                        .map(|size| (usize::MAX, size));
+                    ordinary.chain(corners).filter_map(move |(slot, &size)| {
+                        planner
+                            .cell_lot_proposal(seed, run.row.boundary, size, graph, blocked)
+                            .map(|proposal| (index, offset, slot, proposal))
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        });
         let candidates = tested.len();
         let mut tables: Vec<Vec<Option<Proposal>>> = runs
             .iter()

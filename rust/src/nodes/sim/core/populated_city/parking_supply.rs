@@ -199,7 +199,10 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     assert!(core.allocator.freight_gates.is_empty());
     let digest = [lots, reasons, editor];
     // `ZONE-16`: the grid's block corners gained their cells, and corner lots their buildings.
-    let recorded = [0xa689_b9b1_47e7_fe59, 0xdafb_1ac2_6b4e_693e, 0xbf68_7441_d5fc_8bfa];
+    // `ZONE-20`: 79 of the 1104 lots stand elsewhere (a run's leftover in its middle, runs whole
+    // across chunk lines) and growth fills each road side from its buildings, so the asset mix
+    // and the bays changed (1925 to 1852 places); every lot is still built.
+    let recorded = [0x939d_9b2e_6ccb_f39a, 0xf6e4_5f9a_6236_7342, 0xbf68_7441_d5fc_8bfa];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 
