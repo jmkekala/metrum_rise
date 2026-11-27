@@ -11,7 +11,7 @@ pub(super) use dirty::CellLotQueue;
 use super::ZoningSystem;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitType;
-use crate::simulation::zoning::cells::{CellLot, overlaps_road_corridors};
+use crate::simulation::zoning::cells::{CellBounds, CellLot, overlaps_road_corridors};
 use crate::simulation::zoning::{ParcelId, ParcelPlacementError, ZoningParcel, parcels};
 
 /// Local lot state needed to undo demolition without losing erased coverage or its generation.
@@ -40,6 +40,8 @@ impl ZoningSystem {
     }
 
     /// Rejects restoration across paint edits, replacement claims or a new overlapping parcel.
+    /// The cell revision is sealed after the demolition's own lot service, so the empty lots it
+    /// cut from a released lot's cells do not refuse it; a building on one does (`ZONE-22`).
     pub(crate) fn can_restore_cell_lot_removal_undo(&self, undo: &CellLotRemovalUndo) -> bool {
         if undo.expected_cell_revision != self.cells.revision() {
             return false;
@@ -58,27 +60,68 @@ impl ZoningSystem {
                     .cells()
                     .all(|key| self.cells.lot(key) == Some(before.id().raw()))
         } else {
-            self.cells.can_restore_lot(lot)
-                && !self
-                    .parcels
-                    .overlaps_existing(&parcels::geometry_for_parcel(before))
+            // The released cells are free, or held by empty lots the demolition's own lot
+            // service cut from them (`ZONE-22`); those go with the undo.
+            let Some(cut) = self.lots_cut_from(lot) else {
+                return false;
+            };
+            let mut skipped = cut.iter().map(|&id| ParcelId::from_raw(id)).collect();
+            !self
+                .parcels
+                .overlaps_existing_with_scratch(&parcels::geometry_for_parcel(before), &mut skipped)
         }
     }
 
     /// Restores the parcel/coverage before the building lifecycle restores its occupant index.
+    /// The empty lots cut from a released lot's cells are removed first, and their regions
+    /// queued, so their other cells are cut again beside the restored lot (`ZONE-22`).
     pub(crate) fn restore_cell_lot_removal_undo(&mut self, undo: CellLotRemovalUndo) {
         debug_assert!(self.can_restore_cell_lot_removal_undo(&undo));
         let mut before = undo.parcel;
         if let Some(parcel) = self.parcels.get_mut(before.id()) {
             parcel.set_build_generation(before.build_generation());
         } else if let Some(lot) = before.cell_lot() {
+            let cut = self.lots_cut_from(lot).unwrap_or_default();
+            let regions: Vec<_> = cut
+                .iter()
+                .filter_map(|&id| {
+                    let cut = self.parcels.get(ParcelId::from_raw(id))?.cell_lot()?;
+                    let frame = self.cells.frame(cut.origin().grid)?;
+                    Some(CellBounds::from_points(cut.corners(frame)))
+                })
+                .collect();
+            self.remove_parcels_under_road(&cut);
             before.set_occupied_building(None);
             let restored = self.cells.restore_lot(lot, before.id().raw());
             debug_assert!(restored);
             let restored = self.parcels.restore_local(before);
             debug_assert!(restored);
+            // Released claims are an input of cell generation: their halo regenerates.
+            for bounds in regions {
+                self.mark_cell_lots_dirty(bounds);
+            }
         }
         self.bump_overlay_revision();
+    }
+
+    // The empty cell lots holding cells of `lot` (ascending ids): after its demolition released
+    // it, the lots its lot service cut from its cells (`ZONE-22`). `None` when a cell is missing
+    // or held by anything else. O(lot cells).
+    fn lots_cut_from(&self, lot: CellLot) -> Option<Vec<u64>> {
+        let mut cut = Vec::new();
+        for key in lot.cells() {
+            let owner = self.cells.lot(key)?;
+            if owner == 0 || cut.contains(&owner) {
+                continue;
+            }
+            let parcel = self.parcels.get(ParcelId::from_raw(owner))?;
+            if parcel.cell_lot().is_none() || !parcel.is_available() {
+                return None;
+            }
+            cut.push(owner);
+        }
+        cut.sort_unstable();
+        Some(cut)
     }
 
     /// Restores a cell lot's exact footprint and claim, including mixed paint during grace.
@@ -173,8 +216,9 @@ impl ZoningSystem {
         id
     }
 
-    /// Releases incompatible paint and queues road revalidation after the occupant is cleared.
-    pub(super) fn release_invalid_empty_cell_lot(&mut self, id: ParcelId) {
+    /// Releases incompatible paint and queues road revalidation after the occupant is cleared;
+    /// with `release`, a lot whose paint is intact is released too (`ZONE-22`).
+    pub(super) fn release_empty_cell_lot(&mut self, id: ParcelId, release: bool) {
         let Some(parcel) = self.parcels.get(id) else {
             return;
         };
@@ -184,13 +228,12 @@ impl ZoningSystem {
         if !parcel.is_available() {
             return;
         }
-        let released =
-            self.cells.lot_profile(lot).is_none() && self.cells.release_lot(lot, id.raw());
+        let released = (release || self.cells.lot_profile(lot).is_none())
+            && self.cells.release_lot(lot, id.raw());
         // A road may have disappeared while the occupied coverage was pinned. Even intact
         // paint needs a local frontage refresh once the building releases its footprint.
         if let Some(frame) = self.cells.frame(lot.origin().grid) {
-            let bounds =
-                crate::simulation::zoning::cells::CellBounds::from_points(lot.corners(frame));
+            let bounds = CellBounds::from_points(lot.corners(frame));
             if released {
                 // Released claims are an input of cell generation: their halo regenerates.
                 self.mark_cell_lots_dirty(bounds);

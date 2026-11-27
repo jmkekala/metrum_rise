@@ -28,7 +28,7 @@ use super::state::SimCore;
 use crate::debug::work::{Work, add as add_work};
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{
-    BuildingRemovalKind, BuildingRemovalRequest, BuildingSiteEnvironment,
+    BuildingRemovalKind, BuildingRemovalRequest, BuildingSiteEnvironment, VacatedLot,
 };
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, LevelChangeRefusal};
 use crate::simulation::economy::households::QueuedAdmission;
@@ -238,6 +238,7 @@ impl SimCore {
                             &mut self.households,
                             &mut self.logistics,
                             &mut self.treasury.balance,
+                            VacatedLot::Release,
                         );
                     }
                     expired_any |= expired;

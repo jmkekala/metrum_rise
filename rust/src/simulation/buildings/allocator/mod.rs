@@ -30,7 +30,9 @@ pub(crate) use entrance::{
 pub(crate) use index::SavedVacancyOrder;
 #[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
-pub(crate) use lifecycle::{BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow};
+pub(crate) use lifecycle::{
+    BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
+};
 pub(crate) use placement::BuildingSiteEnvironment;
 pub(crate) use placement::{ExplicitPlacementKind, ExplicitServicePlacementPreview};
 pub(crate) use placement::ExplicitSiteSnapshot;

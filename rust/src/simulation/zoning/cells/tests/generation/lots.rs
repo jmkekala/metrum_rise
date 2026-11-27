@@ -6,6 +6,7 @@ use super::*;
 
 mod curves;
 mod plots;
+mod released;
 mod runs;
 
 fn painted_road(angle: f64) -> (RegionGraph, ZoningSystem) {

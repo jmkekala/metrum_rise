@@ -122,6 +122,28 @@ impl BuildingRemovalKind {
     }
 }
 
+/// What a building's removal does with its cell lot (`ZONE-22`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VacatedLot {
+    /// The lot returns to free paint and is cut again with the free cells beside it
+    /// ([`ZoningSystem::vacate_parcel`]): a player's demolition, the demand's clearance, an
+    /// expired compatibility.
+    Release,
+    /// The lot stays for the road edit removing the building, which takes or retires the land
+    /// itself (`ZONE-09`..`ZONE-11`, [`ZoningSystem::clear_parcel_occupancy`]).
+    Keep,
+}
+
+impl VacatedLot {
+    // Clears `parcel_id`'s claim as this says.
+    fn vacate(self, zoning: &mut ZoningSystem, parcel_id: u64) {
+        match self {
+            Self::Release => zoning.vacate_parcel(parcel_id),
+            Self::Keep => zoning.clear_parcel_occupancy(parcel_id),
+        };
+    }
+}
+
 /// A queued building removal: the slot that queued it, the building and why (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildingRemovalRequest {
@@ -358,6 +380,8 @@ impl BuildingAllocator {
         if !self.compatibility_expired(i, elapsed_days, zoning, graph) {
             return false;
         }
+        // Editing paths' maintenance (the no-build and zoning-off road edits) take the land
+        // themselves.
         self.remove_incompatible_building(
             i,
             zoning,
@@ -365,6 +389,7 @@ impl BuildingAllocator {
             households,
             logistics,
             treasury_balance,
+            VacatedLot::Keep,
         );
         true
     }
@@ -464,8 +489,10 @@ impl BuildingAllocator {
     }
 
     /// Swap-removes building `i`, whose compatibility expired ([`Self::compatibility_expired`]),
-    /// with every reference repair of a removal. The caller bumps the building revision and
-    /// repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps.
+    /// with every reference repair of a removal, its lot as `lot` says. The caller bumps the
+    /// building revision and repairs the derived caches once. O(1) plus the removal's parallel
+    /// O(A + H) remaps.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn remove_incompatible_building(
         &mut self,
         i: usize,
@@ -474,6 +501,7 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        lot: VacatedLot,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;
@@ -483,7 +511,7 @@ impl BuildingAllocator {
         if let Some(zone_idx) = baseline_private_zone_slot(b_zone) {
             self.dirty_zones[zone_idx] = true;
         }
-        zoning.clear_parcel_occupancy(b_parcel_id);
+        lot.vacate(zoning, b_parcel_id);
 
         let referencing = agents.agents_referencing_buildings(i, i);
         agents.evict_building_unhousing_arrivals(i, &referencing, households, self);
@@ -945,6 +973,7 @@ impl BuildingAllocator {
             treasury_balance,
             Some(&candidates),
             None,
+            VacatedLot::Release,
         )
     }
 
@@ -2300,7 +2329,7 @@ impl BuildingAllocator {
     // else changed agents' references; eviction and the agent remap then visit them alone,
     // unless a cancelled shipment removed a carrier meanwhile (the remap then scans every
     // agent). The households are then `households_among`, found as the agents were, or found
-    // here by `HouseholdSystem::households_referencing_buildings`.
+    // here by `HouseholdSystem::households_referencing_buildings`. Its lot goes as `lot` says.
     #[allow(clippy::too_many_arguments)]
     fn remove_building_at_index(
         &mut self,
@@ -2312,6 +2341,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         candidates: Option<&[usize]>,
         households_among: Option<&[usize]>,
+        lot: VacatedLot,
     ) -> bool {
         let Some((parcel_id, zone_type)) = self
             .buildings
@@ -2324,7 +2354,7 @@ impl BuildingAllocator {
         // its own building, the network and the asset registry alone (`SIM-02-K`).
         let entrances_clean = !self.entrances_dirty && self.entrances.len() == self.buildings.len();
         self.record_building_site_change(building_idx, self.site_change(building_idx));
-        zoning.clear_parcel_occupancy(parcel_id);
+        lot.vacate(zoning, parcel_id);
 
         let last_idx = self.buildings.len().saturating_sub(1);
         // The households naming either building, found as the agents were: the invalidation
@@ -2448,10 +2478,12 @@ impl BuildingAllocator {
             treasury_balance,
             Some(candidates),
             Some(households_among),
+            VacatedLot::Keep,
         )
     }
 
-    /// Removes one building through the normal lifecycle hooks used by demand redevelopment.
+    /// Removes one building through the normal lifecycle hooks used by demand redevelopment;
+    /// its cell lot returns to free paint (`ZONE-22`).
     pub(crate) fn remove_building_for_bulldoze(
         &mut self,
         building_idx: usize,
@@ -2470,6 +2502,7 @@ impl BuildingAllocator {
             treasury_balance,
             None,
             None,
+            VacatedLot::Release,
         )
     }
 }

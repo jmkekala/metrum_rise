@@ -26,13 +26,28 @@ impl ZoningSystem {
         changed
     }
 
-    /// Clears a parcel building claim.
+    /// Clears a parcel building claim. A cell lot stays a lot while its paint is intact: for a
+    /// road edit, which takes or retires the land itself (`ZONE-09`..`ZONE-11`).
     pub fn clear_parcel_occupancy(&mut self, parcel_id: u64) -> bool {
+        self.clear_occupancy(parcel_id, false)
+    }
+
+    /// Clears a parcel building claim and returns its cell lot to free paint (`ZONE-22`): the
+    /// lot's cells keep their paint and lose the claim, the parcel goes, and the old lot's halo
+    /// regenerates and derives at the next lot service, which cuts the freed front cells with
+    /// the free cells beside them by the frontage-run rule. Empty lots elsewhere stay as they are.
+    /// An authored parcel only loses its claim. O(lot cells + touched chunks).
+    pub(crate) fn vacate_parcel(&mut self, parcel_id: u64) -> bool {
+        self.clear_occupancy(parcel_id, true)
+    }
+
+    // Clears the claim; `release` returns a cell lot with intact paint to free paint too.
+    fn clear_occupancy(&mut self, parcel_id: u64, release: bool) -> bool {
         let changed = self
             .parcels
             .clear_occupied_building(ParcelId::from_raw(parcel_id));
         if changed {
-            self.release_invalid_empty_cell_lot(ParcelId::from_raw(parcel_id));
+            self.release_empty_cell_lot(ParcelId::from_raw(parcel_id), release);
             self.record_parcel_occupancy_change(parcel_id);
         }
         changed

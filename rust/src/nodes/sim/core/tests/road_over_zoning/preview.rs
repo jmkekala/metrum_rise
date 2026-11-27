@@ -232,9 +232,13 @@ fn the_preview_land_follows_the_buildings() {
         ))
         .expect("a previewed house");
     assert!(core.bulldoze_building(first));
-    context.land = core
-        .refresh_road_tool_land()
-        .expect("a demolition changes the land");
+    assert!(
+        core.refresh_road_tool_land().is_some(),
+        "a demolition changes the land"
+    );
+    // The demolished house's lot was released and its cells cut again (`ZONE-22`): the view's
+    // cells follow at its next publication.
+    let mut context = tool_context(&mut core);
     let after = assert_takes_equal(&mut context, &core, &SIDE);
     assert_eq!(after.buildings.len(), take.buildings.len() - 1);
 }

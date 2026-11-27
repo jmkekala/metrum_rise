@@ -17,6 +17,7 @@ use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M}
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
     ExplicitPlacementKind, ExplicitServicePlacementPreview, ExplicitServicePlacementRejection,
+    VacatedLot,
 };
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
@@ -477,6 +478,7 @@ impl SimCore {
         );
         crate::thread_pools::install(|| {
             for &building_idx in stale.iter().rev() {
+                // The edit takes or retires their lots itself (`ZONE-09`).
                 self.allocator.remove_incompatible_building(
                     building_idx,
                     &mut self.zoning,
@@ -484,6 +486,7 @@ impl SimCore {
                     &mut self.households,
                     &mut self.logistics,
                     &mut self.treasury.balance,
+                    VacatedLot::Keep,
                 );
             }
             self.allocator.bump_building_ref_revision();

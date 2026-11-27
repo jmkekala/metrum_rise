@@ -12,7 +12,7 @@ use crate::simulation::zoning::cells::{CellLot, CellSelectionShape};
 
 // A `width` x `depth` residential house of `level`, local -z its front, its door on the front
 // lot line; with a hedge round its yard when `hedge`.
-fn plot_house(width: u8, depth: u8, level: u8, hedge: bool) -> String {
+pub(super) fn plot_house(width: u8, depth: u8, level: u8, hedge: bool) -> String {
     let hedge = if hedge {
         "\n[building.yard_hedge]\nhedge = \"medium\"\n"
     } else {
@@ -54,7 +54,7 @@ forward = [0, 0, -1]
     )
 }
 
-fn house_id(width: u8, depth: u8, level: u8) -> String {
+pub(super) fn house_id(width: u8, depth: u8, level: u8) -> String {
     format!("kenney:building.residential.plot_house_{width}x{depth}_{level}")
 }
 
@@ -63,7 +63,7 @@ const SMALL_WALLS: [[f32; 3]; 2] = [[-3.0, 0.0, -3.0], [3.0, 6.0, 3.0]];
 
 // The street along x from -150 to 150 with `houses` registered, its south side painted three rows
 // deep from x -60 to 60 and its lots cut: 3x3 lots where the 1x1, 2x2 and 3x3 houses are offered.
-fn painted_street(houses: &[String]) -> SimCore {
+pub(super) fn painted_street(houses: &[String]) -> SimCore {
     let mut core = with_houses(houses, SMALL_WALLS);
     commit_ready(
         &mut core,
@@ -79,7 +79,7 @@ fn painted_street(houses: &[String]) -> SimCore {
     core
 }
 
-fn every_size() -> Vec<String> {
+pub(super) fn every_size() -> Vec<String> {
     vec![
         plot_house(1, 1, 1, false),
         plot_house(2, 2, 1, false),
@@ -88,7 +88,7 @@ fn every_size() -> Vec<String> {
 }
 
 // The street's cell lots as (west x, east x, parcel id), west to east.
-fn street_lots(core: &SimCore) -> Vec<(i32, i32, u64)> {
+pub(super) fn street_lots(core: &SimCore) -> Vec<(i32, i32, u64)> {
     let mut lots: Vec<_> = core
         .zoning
         .parcels()
@@ -107,7 +107,7 @@ fn street_lots(core: &SimCore) -> Vec<(i32, i32, u64)> {
 }
 
 // Two neighbouring 3x3 lots, west to east.
-fn two_3x3_lots(core: &SimCore) -> [(i32, i32, u64); 2] {
+pub(super) fn two_3x3_lots(core: &SimCore) -> [(i32, i32, u64); 2] {
     let lots = street_lots(core);
     lots.windows(2)
         .find(|pair| pair[0].1 == pair[1].0 && pair.iter().all(|lot| lot.1 - lot.0 == 30))
@@ -117,7 +117,7 @@ fn two_3x3_lots(core: &SimCore) -> [(i32, i32, u64); 2] {
 
 // Places `asset_id` on `parcel_id` as the demand pass does. No lot service runs (an entrance
 // rebuild would run one first).
-fn place(core: &mut SimCore, parcel_id: u64, asset_id: String) -> usize {
+pub(super) fn place(core: &mut SimCore, parcel_id: u64, asset_id: String) -> usize {
     core.allocator
         .execute_demand_spawn_action(
             &DemandSpawnAction {
@@ -136,7 +136,7 @@ fn place(core: &mut SimCore, parcel_id: u64, asset_id: String) -> usize {
 
 // Asserts that building `index` stands exactly on its lot, which it returns: the lot is the
 // asset's plot and the building is centred on it, so it never stands across a cell line.
-fn assert_on_its_plot(core: &SimCore, index: usize) -> CellLot {
+pub(super) fn assert_on_its_plot(core: &SimCore, index: usize) -> CellLot {
     let b = &core.allocator.buildings[index];
     let parcel = core.zoning.parcel_by_raw_id(b.parcel_id).unwrap();
     let lot = parcel.cell_lot().unwrap();
@@ -156,7 +156,7 @@ fn assert_on_its_plot(core: &SimCore, index: usize) -> CellLot {
 }
 
 // The owners of `lot`'s front cells now.
-fn front_owners(core: &SimCore, lot: CellLot) -> Vec<u64> {
+pub(super) fn front_owners(core: &SimCore, lot: CellLot) -> Vec<u64> {
     lot.frontage_cells()
         .map(|key| core.zoning.cells.lot(key).unwrap())
         .collect()
@@ -281,7 +281,8 @@ fn a_trimmed_lot_saves_loads_undoes_and_changes_level_on_its_plot() {
     let house = place(&mut core, id, house_id(1, 1, 1));
     let plot = assert_on_its_plot(&core, house);
     let products = |core: &SimCore| {
-        let parcels: Vec<_> = core
+        // By id: an undo restores a released lot at the store's end (`ZONE-22`).
+        let mut parcels: Vec<_> = core
             .zoning
             .parcels()
             .iter()
@@ -293,6 +294,7 @@ fn a_trimmed_lot_saves_loads_undoes_and_changes_level_on_its_plot() {
                 )
             })
             .collect();
+        parcels.sort_unstable_by_key(|parcel| parcel.0);
         let buildings: Vec<_> = core
             .allocator
             .buildings
@@ -321,14 +323,14 @@ fn a_trimmed_lot_saves_loads_undoes_and_changes_level_on_its_plot() {
     loaded.prepare_cell_lots_internal();
     assert_eq!(products(&loaded), products(&core));
 
-    // Demolition and its undo: the lot keeps its plot, the house comes back on it.
+    // Demolition releases the plot (`ZONE-22`) and the bulldoze's lot service cuts its cell again
+    // (one cell between two lots: a 1x1 lot); the undo takes that lot away and puts the house
+    // back on its plot.
     let before = products(&core);
     assert!(core.bulldoze_building(house));
-    assert_eq!(
-        core.zoning.parcel_by_raw_id(id).unwrap().cell_lot(),
-        Some(plot),
-        "an empty lot keeps its plot"
-    );
+    assert!(core.zoning.parcel_by_raw_id(id).is_none(), "the plot is released");
+    let recut = front_owners(&core, plot)[0];
+    assert!(recut != 0 && recut != id, "its cell is cut again");
     assert!(core.undo_action_internal());
     assert_eq!(products(&core), before);
     let house = core

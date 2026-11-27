@@ -1040,6 +1040,7 @@ mod placements;
 mod plots;
 mod preview;
 mod relay;
+mod released;
 
 #[test]
 fn road_type_pockets_undo_composes_erased_and_inherited_paint() {
