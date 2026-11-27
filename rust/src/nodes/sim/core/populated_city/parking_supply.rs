@@ -133,11 +133,20 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
         .expect("a zoned building with a lot");
     let building = &core.allocator.buildings[built];
     let zone = building.zone_type;
-    let action = DemandSpawnAction {
-        parcel_id: building.parcel_id,
-        asset_id: building.asset_id.clone(),
-    };
+    let asset_id = building.asset_id.clone();
+    let front = core
+        .zoning
+        .parcel_by_raw_id(building.parcel_id)
+        .and_then(|parcel| parcel.cell_lot())
+        .expect("a cell lot")
+        .origin();
     assert!(core.bulldoze_building(built));
+    // The bulldoze released the lot and its lot service cut the cells again (`ZONE-22`): the
+    // spawn takes the lot now on them.
+    let action = DemandSpawnAction {
+        parcel_id: core.zoning.cells.lot(front).expect("a generated cell"),
+        asset_id,
+    };
     let sites = core.allocator.buildings.len();
     core.transit_network.roadbed.compile_dirty(&core.region_graph);
     core.allocator.execute_single_demand_spawn_action(
