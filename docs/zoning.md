@@ -1936,6 +1936,47 @@ Cost: proposals `O(C·S·A)` in parallel over the runs' cells as before; finding
 per box cell, `O(runs · (L + 2D) · 2D)` for runs of `L` cells and sizes `D` deep; the cut
 `O(L·S)` per run. Lot-queue and edit work only, nothing per tick, no new index or saved state.
 
+**Round P1 record (2026-11-27, branch `zone-20`, for review).** Tests: the screenshots' runs
+(12 cells of 4-wide rowhouses give three flush lots; 11 cells of 5x3 and 6x3 give 6 + 5; the
+3-deep commercial strip 3, 3, 3, 2; 10, 15 and 16 cells of {5, 6} leave nothing; 11 cells of {4}
+give lots at both ends and three cells in the middle), one frontage across x = 512 m cut alike
+whichever chunk is served first, by the lot queue with every cell stale, and away from the line;
+lots never move; a run beside an occupied lot cut contiguously from it; rule G's key and its
+"starts elsewhere" case of a leftover beside the building (`cells/tests/generation/lots/runs.rs`,
+the allocator's sort test). The `ZONE-15` corner tests pass unchanged once runs are cut by their
+first cell (cut by boundary first, the side street's run took a T's corner from the main
+street's). Changed digest: the parking fixture's (`parking_supply.rs`): 1104 lots before and after,
+all built, 79 at other cells; places 1925 to 1852 and the asset mix changed with the growth order.
+
+The user's dump (`dump-2026-11-27_07-58-30`) regrown from its paint with its packs (zoned
+buildings removed, every lot retired, the paint cut again; the ignored
+`regrow_saved_city_lots`): `dev` 30 lots on 303 cells, equal to the save; the branch 33 lots on
+341 cells (rowhouse lots 20 against 19, industrial 9 against 7), as the analysis' replay
+predicted. Three days' growth then: 24 and 26 buildings, one door each within 5 m of a junction
+mouth (`ZONE-17`; driveways not counted). Stills and lot maps:
+`$ARTIFACTS/stills/` (`map-*.png`; rendered stills show buildings as placeholders in the isolated
+profile).
+
+Timing, level R against `dev` `ebd734203` (same session, C B B C, P-cores, 8 workers; each
+binary its own snapshot cache; the runner's path rule says F for `placement.rs`, whose change is in
+the hourly candidate collection):
+
+| Row | Control | Branch | Change |
+| --- | ---: | ---: | --- |
+| `benchmark_cell_lot_derivation_locality`, derive + retire (0 / 1,024 / 10,000 distant lots) | 20.16 / 20.27 / 20.95 µs | 28.15 / 23.24 / 23.21 µs | about +2.8 µs a frontage (+11 to +15 %; the first row's +40 % is first-row warm-up on both sides), flat across the background |
+| `benchmark_cell_zoning_locality` generation | 66.2-67.3 µs | 66.0-68.0 µs | level |
+| `benchmark_populated_cell_preparation` median | 2.599 ms | 2.729 ms | +5.0 % |
+| `benchmark_cell_load_reservations` | | | level (-56 to +10 % across rows, noise) |
+| 30k 32x, branch's own city | mean 3.948, p99 6.986, max unpreempted 7.776 ms | 3.918, 6.749, 7.683 ms | level on every metric |
+| 30k 32x, branch on the control's city | mean 3.972, p99 7.046, max unpreempted 7.850 ms | 3.984, 7.044, 7.718 ms | level on every metric |
+
+The added derivation cost is finding the runs (a hash map of found rows, a queue, the box scan)
+and the per-run proposal tables; it is lot-queue work only. Run-length series
+(`benchmark_cell_lot_run_cut`, branch, three runs): 12 / 48 / 192 cells take 23-27 / 51-52 /
+154-162 µs to derive and retire, 0.80-0.84 µs a cell at 192: linear in the run. The 30k
+fixture's cities hold 21717 lots on both sides (its grid's runs are whole multiples); agents
+33375 against 33145 from the growth order.
+
 ### External placement reservation checkpoint
 
 Field previews/commits and explicit service/industry previews/commits now query the shared zoning
