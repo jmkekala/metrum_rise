@@ -1565,22 +1565,17 @@ func _clamp_site_anchor_position_to_lot(anchor: Dictionary, pos: Vector3) -> Vec
 	var point: Vector2 = _session.policy.clamp_lot_translation(bounds, _lot_half_extents(), Vector2(pos.x, pos.z))
 	return Vector3(point.x, pos.y, point.y)
 
+# The edge rule lives in Rust (`ZONE-15`): the frontage edge, or a corner asset's side edge.
 func _clamp_driveway_anchor_position_to_frontage(anchor: Dictionary, pos: Vector3) -> Vector3:
-	var lot_half_w := float(_view._width_spin.value) * 10.0 * 0.5
-	var lot_half_d := float(_view._depth_spin.value) * 10.0 * 0.5
 	var outward := _frontage_edge_outward()
-	var side := Vector3(-outward.z, 0.0, outward.x)
-	var edge_distance := lot_half_w if absf(outward.x) > 0.5 else lot_half_d
-	var side_extent := lot_half_d if absf(outward.x) > 0.5 else lot_half_w
-	var half_width := maxf(0.1, _anchor_number(anchor, "width_m", SITE_ANCHOR_DRAG_RADIUS_M)) * 0.5
-	var side_coord: float = _session.policy.clamp_interval(
-		pos.dot(side),
-		-side_extent + half_width,
-		side_extent - half_width
+	var clamped: Vector2 = _session.policy.clamp_driveway(
+		Vector2(float(_view._width_spin.value), float(_view._depth_spin.value)) * 5.0,
+		Vector2(outward.x, outward.z),
+		str(_session.params.get("corner_side", "")),
+		maxf(0.1, _anchor_number(anchor, "width_m", SITE_ANCHOR_DRAG_RADIUS_M)),
+		Vector2(pos.x, pos.z)
 	)
-	var edge_coord := edge_distance if outward.dot(outward) > 0.0 else 0.0
-	var clamped := outward * edge_coord + side * side_coord
-	return Vector3(clamped.x, pos.y, clamped.z)
+	return Vector3(clamped.x, pos.y, clamped.y)
 
 func _site_anchor_footprint_offsets(anchor: Dictionary) -> Array:
 	var anchor_type := str(anchor.get("anchor_type", "")).strip_edges()

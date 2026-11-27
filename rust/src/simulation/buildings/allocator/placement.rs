@@ -1564,6 +1564,9 @@ impl BuildingAllocator {
         if self.placement_walls_meet_roads(placement, road_surface) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
         }
+        if self.placement_driveway_at_junction(placement, graph) {
+            return Err(DemandSpawnPlacementRejection::DrivewayAtJunction);
+        }
         let (preferred_height, connections) =
             self.resolve_site_support_connections(placement, graph, road_surface)?;
         placement.support_height_m = preferred_height;
@@ -1693,6 +1696,78 @@ impl BuildingAllocator {
         Err(DemandSpawnPlacementRejection::FrontageRoadSurfaceMissing)
     }
 
+    // Whether a corner asset's Driveway cuts its kerb into a junction on the street it serves
+    // (`ZONE-15`): the lot proof's rule, so the asset is refused for this lot rather than built
+    // with bays it cannot reach. An ordinary asset keeps its lots as before. O(anchors).
+    fn placement_driveway_at_junction(
+        &self,
+        placement: &ResolvedPlacement,
+        graph: &RegionGraph,
+    ) -> bool {
+        let corner = self
+            .registry
+            .get(&placement.asset_id)
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .is_some_and(|building| building.corner_side.is_some());
+        corner
+            && self
+                .placement_driveways(placement, graph)
+                .any(|driveway| !driveway.clear_of_junctions)
+    }
+
+    // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
+    // its world position, road and station. A side-street Driveway without a recorded side
+    // street, or on a dead or degenerate road, is left out. O(anchors).
+    fn placement_driveways<'a>(
+        &'a self,
+        placement: &'a ResolvedPlacement,
+        graph: &'a RegionGraph,
+    ) -> impl Iterator<Item = PlacedDriveway<'a>> + 'a {
+        let entry = self.registry.get(&placement.asset_id);
+        let manifest = entry.map(|entry| &entry.manifest);
+        let basis = manifest.map(|manifest| {
+            crate::simulation::buildings::allocator::entrance::building_local_xz_basis(
+                placement.facing_dir,
+                manifest.building_frontage_forward(),
+            )
+        });
+        manifest
+            .into_iter()
+            .flat_map(|manifest| manifest.anchors.iter().enumerate())
+            .filter(|(_, anchor)| anchor.anchor_type == AnchorType::Driveway)
+            .filter_map(move |(authored_order, anchor)| {
+                let manifest = manifest?;
+                let (basis_x, basis_z) = basis?;
+                let street = crate::simulation::parking::driveway_street(manifest, anchor);
+                let (edge_idx, side) = match street {
+                    crate::assets::AnchorStreet::Front => (placement.edge_idx, placement.side),
+                    crate::assets::AnchorStreet::Side => {
+                        let road = placement.side_road?;
+                        (road.edge_idx(), road.side())
+                    }
+                };
+                let edge = graph.get_edge(edge_idx).filter(|edge| {
+                    !edge.deleted && edge.physical_length > 1e-6 && edge.physical_geometry.len() >= 2
+                })?;
+                let pos =
+                    placement.center_2d + basis_x * anchor.position[0] + basis_z * anchor.position[2];
+                let station_m = Self::project_point_to_polyline_s(&edge.physical_geometry, pos);
+                Some(PlacedDriveway {
+                    anchor,
+                    authored_order,
+                    pos,
+                    edge_idx,
+                    side,
+                    edge_t: station_m / edge.physical_length,
+                    clear_of_junctions: crate::simulation::parking::kerb_cut_clear_of_junctions(
+                        edge,
+                        station_m,
+                        anchor.width_m.unwrap_or(3.0),
+                    ),
+                })
+            })
+    }
+
     fn driveway_anchor_count(&self, placement: &ResolvedPlacement) -> usize {
         self.registry
             .get(&placement.asset_id)
@@ -1713,21 +1788,12 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
     ) -> Vec<DrivewayConnectionCandidate> {
-        let Some(entry) = self.registry.get(&placement.asset_id) else {
-            return Vec::new();
-        };
         let Some(edge) = graph.get_edge(placement.edge_idx) else {
             return Vec::new();
         };
         if edge.deleted || edge.physical_length <= 1e-6 || edge.physical_geometry.len() < 2 {
             return Vec::new();
         };
-        let frontage_forward = entry.manifest.building_frontage_forward();
-        let (basis_x, basis_z) =
-            crate::simulation::buildings::allocator::entrance::building_local_xz_basis(
-                placement.facing_dir,
-                frontage_forward,
-            );
         let frontage_center = placement.center_2d
             + placement.facing_dir * (placement.depth_cells as f32 * placement.zone_cell_m * 0.5);
         let inward_dir = if placement.facing_dir.length_squared() > 1e-12 {
@@ -1735,32 +1801,22 @@ impl BuildingAllocator {
         } else {
             Vector2::new(0.0, 1.0)
         };
-        let mut driveways = entry
-            .manifest
-            .anchors
-            .iter()
-            .enumerate()
-            .filter_map(|(authored_order, anchor)| {
-                if anchor.anchor_type != AnchorType::Driveway {
-                    return None;
-                }
-                let pos = placement.center_2d
-                    + basis_x * anchor.position[0]
-                    + basis_z * anchor.position[2];
-                let edge_s_m = Self::project_point_to_polyline_s(&edge.physical_geometry, pos);
-                let edge_t = edge_s_m / edge.physical_length;
+        // Each Driveway connects to the road of the street it serves (`ZONE-15`).
+        let mut driveways = self
+            .placement_driveways(placement, graph)
+            .filter_map(|driveway| {
                 let connection_pos = Self::claimed_road_side_connection_pos(
                     graph,
-                    placement.edge_idx,
-                    placement.side,
-                    edge_t,
+                    driveway.edge_idx,
+                    driveway.side,
+                    driveway.edge_t,
                 )?;
                 let height_m = road_surface.height_at(connection_pos.x, connection_pos.y);
                 Some(DrivewayConnectionCandidate {
                     connection_pos,
-                    name: anchor.name.clone(),
-                    authored_order,
-                    distance_to_frontage_m: (pos - frontage_center).dot(inward_dir).abs(),
+                    name: driveway.anchor.name.clone(),
+                    authored_order: driveway.authored_order,
+                    distance_to_frontage_m: (driveway.pos - frontage_center).dot(inward_dir).abs(),
                     height_m,
                 })
             })
@@ -2253,6 +2309,17 @@ const BUILDING_SITE_NEIGHBOR_EPS_M: f32 = 0.05;
 // assumes the same connection on its street (`PARK-18`).
 pub(crate) const BUILDING_SITE_ROAD_SAMPLE_INSET_M: f32 = 0.05;
 
+// One Driveway of a placement on its street's road (`ZONE-15`).
+struct PlacedDriveway<'a> {
+    anchor: &'a crate::assets::Anchor,
+    authored_order: usize,
+    pos: Vector2,
+    edge_idx: usize,
+    side: i8,
+    edge_t: f32,
+    clear_of_junctions: bool,
+}
+
 struct DrivewayConnectionCandidate {
     connection_pos: Vector2,
     name: String,
@@ -2323,6 +2390,9 @@ fn explicit_rejection_from_site_rejection(
         }
         DemandSpawnPlacementRejection::WallsOnRoad => {
             ExplicitServicePlacementRejection::RoadOverlap
+        }
+        DemandSpawnPlacementRejection::DrivewayAtJunction => {
+            ExplicitServicePlacementRejection::DrivewayAtJunction
         }
         DemandSpawnPlacementRejection::AssetUnavailable
         | DemandSpawnPlacementRejection::ParcelUnavailable

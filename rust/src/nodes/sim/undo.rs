@@ -835,7 +835,7 @@ impl SimCore {
             let changed: Vec<usize> = crate::thread_pools::install(|| {
                 (0..buildings.len())
                     .into_par_iter()
-                    .filter(|&index| closure.contains(&buildings[index].edge_idx))
+                    .filter(|&index| buildings[index].fronts_any(&closure))
                     .collect()
             });
             allocator.rebuild_entrances_of(&changed, &self.region_graph, lanes);

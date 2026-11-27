@@ -634,6 +634,13 @@ impl ParkingSystem {
             .building_handles
             .resolve(Handle::from_bits(building))?;
         let mut entrance = allocator.entrances.get(host)?.clone();
+        // Its access is on the street its Driveway serves (`ZONE-15`), not the door's.
+        let street = if self.places.side_street[p] {
+            crate::assets::AnchorStreet::Side
+        } else {
+            crate::assets::AnchorStreet::Front
+        };
+        (entrance.edge_idx, entrance.side) = allocator.buildings.get(host)?.street_road(street)?;
         let edge = graph.get_edge(entrance.edge_idx).filter(|e| !e.deleted)?;
         let path = self.places.path[p];
         let curb = Vector2::new(path[0][0], path[0][1]);

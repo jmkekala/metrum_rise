@@ -179,6 +179,33 @@ impl AssetAuthoringPolicy {
         Vector2::new(result[0], result[1])
     }
 
+    /// Clamp a dragged Driveway onto the lot edge of a street it may serve (`ZONE-15`): the
+    /// frontage edge facing `outward` or, for a corner asset (`corner_side` "right" or "left"),
+    /// its side street's edge, whichever is nearer, `width_m` kept inside the edge. Constant work.
+    #[func]
+    pub fn clamp_driveway(
+        &self,
+        half_lot: Vector2,
+        outward: Vector2,
+        corner_side: GString,
+        width_m: f32,
+        position: Vector2,
+    ) -> Vector2 {
+        let side = match corner_side.to_string().as_str() {
+            "right" => Some([outward.y, -outward.x]),
+            "left" => Some([-outward.y, outward.x]),
+            _ => None,
+        };
+        let [x, z] = crate::assets::asset::geometry::clamp_driveway_to_street_edge(
+            [half_lot.x, half_lot.y],
+            [outward.x, outward.y],
+            side,
+            width_m * 0.5,
+            [position.x, position.y],
+        );
+        Vector2::new(x, z)
+    }
+
     /// Clamp an authored frontage coordinate, centering widths larger than the available edge.
     #[func]
     pub fn clamp_interval(&self, value: f32, min: f32, max: f32) -> f32 {

@@ -189,6 +189,10 @@ pub struct Anchor {
     /// How a truck stands in a loading bay (`PARK-23`). Absent: `nose_in`.
     #[serde(default)]
     pub stand: Option<BayStand>,
+    /// The street a corner asset's main entrance opens onto (`ZONE-15`). Absent: the front
+    /// street. Only the main entrance carries it; a Driveway's street is the lot edge it lies on.
+    #[serde(default)]
+    pub street: Option<AnchorStreet>,
 }
 
 impl Anchor {
@@ -196,6 +200,23 @@ impl Anchor {
     pub fn backs_in(&self) -> bool {
         self.stand == Some(BayStand::TailIn)
     }
+
+    /// Whether this anchor names the side street (`ZONE-15`): a corner asset's main entrance
+    /// with `street = "side"`.
+    pub fn on_side_street(&self) -> bool {
+        self.street == Some(AnchorStreet::Side)
+    }
+}
+
+/// One of a corner lot's two streets (`ZONE-15`): the front street a building faces, or the side
+/// street along its lot side (`corner_side`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorStreet {
+    /// The street the building fronts.
+    Front,
+    /// The side street of a corner asset.
+    Side,
 }
 
 /// How a truck stands in a loading bay (`PARK-23`). Either way it travels the same proven way in

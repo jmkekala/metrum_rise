@@ -214,7 +214,7 @@ fn an_older_save_derives_the_docks_a_fresh_validation_gives() {
     let gates = core.allocator.freight_gates.clone();
     assert_eq!(rows.len(), 1);
     // The save an older build wrote: no dock row.
-    core.parking.replace_docks(building, &[], &[], &[]);
+    core.parking.replace_docks(building, &[], &[], &[], &[]);
     core.allocator.freight_gates.clear();
     let path = std::env::temp_dir().join(format!("metrum_old_docks_{}.sqlite", std::process::id()));
     let path_text = path.to_str().expect("a temporary path");
@@ -333,7 +333,7 @@ fn a_drive_through_dock_keeps_its_ways_on_its_row_and_in_a_save() {
             crate::simulation::save::schema::PRE_ROUTES_SAVE_VERSION
         ))
         .unwrap();
-    core.parking.replace_docks(building, &[], &[], &[]);
+    core.parking.replace_docks(building, &[], &[], &[], &[]);
     core.load_game_internal(path_text).expect("format 123 loads");
     let _ = std::fs::remove_file(&path);
     assert_eq!(core.parking.dock_rows(), rows);

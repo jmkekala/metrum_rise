@@ -2,7 +2,7 @@
 
 //! Building asset schema and frontage compatibility rules.
 
-use super::{AnchorType, AssetManifest};
+use super::{AnchorStreet, AnchorType, AssetManifest};
 use serde::{Deserialize, Serialize};
 
 const ANCHOR_FORWARD_UNIT_EPS: f32 = 0.02;
@@ -245,6 +245,50 @@ impl AssetManifest {
                 let horizontal_len = (x * x + z * z).sqrt();
                 (horizontal_len > ANCHOR_FORWARD_UNIT_EPS)
                     .then(|| [-x / horizontal_len, 0.0, -z / horizontal_len])
+            })
+    }
+
+    /// The lot edge facing `street` (`ZONE-15`), in asset-local `[x, z]`: its outward unit
+    /// normal and its distance from the lot centre. The front street's edge is the frontage
+    /// edge; a corner asset's side street's edge is the lot side on its `corner_side` (the
+    /// frontage turned a quarter right, `[f.z, -f.x]`, for `right`). `None` for a side street
+    /// of an ordinary asset, for a non-building and for a frontage that is not cardinal. O(1).
+    pub(crate) fn street_edge(&self, street: AnchorStreet) -> Option<([f32; 2], f32)> {
+        let building = self.building.as_ref()?;
+        let [x, _, z] = self.building_frontage_forward();
+        let cardinal = |v: f32| {
+            if v.abs() >= 1.0 - ANCHOR_FORWARD_UNIT_EPS {
+                Some(v.signum())
+            } else if v.abs() <= ANCHOR_FORWARD_UNIT_EPS {
+                Some(0.0)
+            } else {
+                None
+            }
+        };
+        let front = [cardinal(x)?, cardinal(z)?];
+        let outward = match street {
+            AnchorStreet::Front => front,
+            AnchorStreet::Side => match building.corner_side? {
+                CornerSide::Right => [front[1], -front[0]],
+                CornerSide::Left => [-front[1], front[0]],
+            },
+        };
+        let half = [
+            f32::from(building.lot_width_cells) * 5.0,
+            f32::from(building.lot_depth_cells) * 5.0,
+        ];
+        Some((outward, outward[0].abs() * half[0] + outward[1].abs() * half[1]))
+    }
+
+    /// The street whose lot edge `position` lies on (`ZONE-15`), within `eps` metres: the front
+    /// street first, then a corner asset's side street. `None` off both edges. O(1).
+    pub(crate) fn lot_edge_street(&self, position: [f32; 3], eps: f32) -> Option<AnchorStreet> {
+        [AnchorStreet::Front, AnchorStreet::Side]
+            .into_iter()
+            .find(|&street| {
+                self.street_edge(street).is_some_and(|(n, d)| {
+                    (n[0] * position[0] + n[1] * position[2] - d).abs() <= eps
+                })
             })
     }
 }

@@ -314,8 +314,8 @@ fn build(s: &mut ParkingSystem) -> Vec<u64> {
 fn a_changed_site_rebuilds_only_its_own_paint_and_custody_rebuilds_nothing() {
     let mut s = ParkingSystem::default();
     // Two buildings 600 m apart, in two chunks; a kerb bay beside the first.
-    s.replace_building(1, &[(0, bay(10.0, 10.0)), (1, bay(12.5, 10.0))], &[]);
-    s.replace_building(2, &[(0, bay(610.0, 10.0))], &[]);
+    s.replace_building(1, &[(0, bay(10.0, 10.0)), (1, bay(12.5, 10.0))], &[], &[]);
+    s.replace_building(2, &[(0, bay(610.0, 10.0))], &[], &[]);
     s.replace_kerb(7, &[vec![bay(20.0, 10.0)], Vec::new()]);
     assert_eq!(build(&mut s), vec![1, 2]);
     let first = s.paint_publication();
@@ -341,6 +341,7 @@ fn a_changed_site_rebuilds_only_its_own_paint_and_custody_rebuilds_nothing() {
             },
         )],
         &[],
+        &[],
     );
     assert_eq!(build(&mut s), vec![2]);
     let second = s.paint_publication();
@@ -351,11 +352,11 @@ fn a_changed_site_rebuilds_only_its_own_paint_and_custody_rebuilds_nothing() {
     );
     assert_eq!(second.chunks[&(1, 0)].version, second.revision);
     // Rebuilding unchanged paint publishes nothing new.
-    s.replace_building(1, &[(0, bay(10.0, 10.0)), (1, bay(12.5, 10.0))], &[]);
+    s.replace_building(1, &[(0, bay(10.0, 10.0)), (1, bay(12.5, 10.0))], &[], &[]);
     build(&mut s);
     assert_eq!(s.paint_publication().revision, second.revision);
     // A demolished site's chunk keeps an empty entry, so the renderer clears it.
-    s.replace_building(2, &[], &[]);
+    s.replace_building(2, &[], &[], &[]);
     build(&mut s);
     let third = s.paint_publication();
     assert!(third.chunks[&(1, 0)].is_empty());
@@ -370,20 +371,20 @@ fn docks_paint_from_their_own_chunk_list_through_removal() {
         length: 15.0,
         ..bay(x, 10.0)
     };
-    s.replace_docks(5, &[(0, dock(10.0)), (1, dock(20.0))], &[], &[]);
+    s.replace_docks(5, &[(0, dock(10.0)), (1, dock(20.0))], &[], &[], &[]);
     build(&mut s);
     assert_eq!(
         s.paint_publication().chunks[&(0, 0)].rows().len(),
         16 * STRIDE
     );
     // The first dock goes: the second keeps its row and its slot is fixed up.
-    s.replace_docks(5, &[(1, dock(20.0))], &[], &[]);
+    s.replace_docks(5, &[(1, dock(20.0))], &[], &[], &[]);
     assert_eq!(build(&mut s), vec![5]);
     assert_eq!(
         s.paint_publication().chunks[&(0, 0)].rows().len(),
         8 * STRIDE
     );
-    s.replace_docks(5, &[], &[], &[]);
+    s.replace_docks(5, &[], &[], &[], &[]);
     build(&mut s);
     assert!(s.paint_publication().chunks[&(0, 0)].is_empty());
     assert!(s.paint.docks.is_empty());
@@ -392,8 +393,8 @@ fn docks_paint_from_their_own_chunk_list_through_removal() {
 #[test]
 fn a_chunk_shows_its_buildings_paint_one_after_another_and_a_ground_change_repaints_its_lots() {
     let mut s = ParkingSystem::default();
-    s.replace_building(1, &[(0, bay(10.0, 10.0))], &[]);
-    s.replace_building(2, &[(0, bay(40.0, 10.0))], &[]);
+    s.replace_building(1, &[(0, bay(10.0, 10.0))], &[], &[]);
+    s.replace_building(2, &[(0, bay(40.0, 10.0))], &[], &[]);
     build(&mut s);
     let both = s.paint_publication();
     assert_eq!(both.chunks[&(0, 0)].rows().len(), 6 * STRIDE);
@@ -401,7 +402,7 @@ fn a_chunk_shows_its_buildings_paint_one_after_another_and_a_ground_change_repai
     s.invalidate_ground([39.0, 9.0, 41.0, 11.0]);
     assert_eq!(s.take_paint_dirty(), vec![2]);
     // Its lot gone, the chunk keeps the first lot's rows, as they were.
-    s.replace_building(2, &[], &[]);
+    s.replace_building(2, &[], &[], &[]);
     build(&mut s);
     let one = s.paint_publication();
     assert_eq!(
@@ -421,7 +422,7 @@ fn a_burst_of_marked_lots_paints_over_snapshots_to_the_rows_of_one_build() {
                 (1, bay(x + 2.5, 10.0)),
                 (2, bay(x + 5.0, 10.0)),
             ];
-            s.replace_building(lot + 1, &bays, &[]);
+            s.replace_building(lot + 1, &bays, &[], &[]);
         }
     };
     let mut s = ParkingSystem::default();

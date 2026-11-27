@@ -121,6 +121,9 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid => {
                 "building site cannot tie into surrounding terrain"
             }
+            ExplicitServicePlacementRejection::DrivewayAtJunction => {
+                crate::simulation::parking::KERB_CUT_IN_JUNCTION
+            }
             ExplicitServicePlacementRejection::SiteOverlap => {
                 "building lot overlaps a placed building's lot"
             }
@@ -182,6 +185,9 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid => {
                 "building site cannot tie into surrounding terrain"
+            }
+            ExplicitServicePlacementRejection::DrivewayAtJunction => {
+                crate::simulation::parking::KERB_CUT_IN_JUNCTION
             }
             ExplicitServicePlacementRejection::SiteOverlap => {
                 "building lot overlaps a placed building's lot"

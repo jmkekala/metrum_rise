@@ -7,6 +7,7 @@
 //! only the parking phase's ordered commit reads and writes a dock's holder (`PARK-20`).
 
 use super::*;
+use crate::assets::{AnchorStreet, AnchorType};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
@@ -24,6 +25,7 @@ impl ParkingSystem {
         docks: &[(u32, Bay)],
         ways: &[(u32, DockWay)],
         tail_in: &[u32],
+        side_street: &[u32],
     ) {
         let mut sources = self.building_docks.remove(&building).unwrap_or_default();
         sources.extend(
@@ -39,7 +41,8 @@ impl ParkingSystem {
             };
             let bay = docks.iter().find(|(a, _)| *a == anchor).map(|(_, bay)| bay);
             let way = ways.iter().find(|(a, _)| *a == anchor).map(|(_, way)| way);
-            self.replace_dock_source(source, bay, way, tail_in.contains(&anchor));
+            let street = side_street.contains(&anchor);
+            self.replace_dock_source(source, bay, way, tail_in.contains(&anchor), street);
         }
         sources.retain(|source| self.sources.contains_key(source));
         if !sources.is_empty() {
@@ -55,6 +58,7 @@ impl ParkingSystem {
         bay: Option<&Bay>,
         way: Option<&DockWay>,
         tail_in: bool,
+        side_street: bool,
     ) {
         let mut old = self.sources.get(&source).cloned().unwrap_or_default();
         old.sort_unstable();
@@ -82,6 +86,7 @@ impl ParkingSystem {
                     self.places.path[p] = bay.path;
                     self.places.width[p] = bay.width;
                     self.places.length[p] = bay.length;
+                    self.places.side_street[p] = side_street;
                     self.set_dock_way(handle, way);
                     self.set_dock_stand(handle, tail_in);
                 }
@@ -90,6 +95,8 @@ impl ParkingSystem {
         }
         if let (false, Some(bay)) = (kept, bay) {
             let handle = self.add_dock(source, *bay);
+            let p = self.place_handles.resolve(handle).expect("new dock row");
+            self.places.side_street[p] = side_street;
             self.set_dock_way(handle, way);
             self.set_dock_stand(handle, tail_in);
         }
@@ -128,6 +135,7 @@ impl ParkingSystem {
             position: bay.position,
             path: bay.path,
             way: ways::NO_WAY,
+            side_street: false,
             access: Default::default(),
             heading: bay.heading,
             width: bay.width,
@@ -320,6 +328,42 @@ impl ParkingSystem {
             .copied()
     }
 
+    /// The streets a truck at `dock` arrives from and leaves by (`ZONE-15`): its arrival gate's,
+    /// as the lot proof recorded it, and its exit Driveway's lot edge, or the arrival street for
+    /// a dock without a way out. `None` for a row that is no dock or whose building is gone.
+    /// O(the asset's anchors).
+    pub(crate) fn dock_streets(
+        &self,
+        dock: Handle<Place>,
+        allocator: &BuildingAllocator,
+    ) -> Option<(AnchorStreet, AnchorStreet)> {
+        let p = self.place_handles.resolve(dock)?;
+        let PlaceSource::Dock { building, anchor } = self.places.source[p] else {
+            return None;
+        };
+        let arrive = if self.places.side_street[p] {
+            AnchorStreet::Side
+        } else {
+            AnchorStreet::Front
+        };
+        let leave = self
+            .dock_ways
+            .get(&dock)
+            .filter(|way| !way.route_out.as_slice().is_empty())
+            .and_then(|_| {
+                let host = allocator.building_handles.resolve(Handle::from_bits(building))?;
+                let manifest = &allocator.registry.get(&allocator.buildings[host].asset_id)?.manifest;
+                let exit = manifest.anchors.get(anchor as usize)?.exit.as_deref()?.trim();
+                let gate = manifest
+                    .anchors
+                    .iter()
+                    .find(|a| a.anchor_type == AnchorType::Driveway && a.name.trim() == exit)?;
+                Some(super::lots::driveway_street(manifest, gate))
+            })
+            .unwrap_or(arrive);
+        Some((arrive, leave))
+    }
+
     /// Publishes the access of the building's docks from the current door and roads, as a bay's
     /// (`derive_place_entrance`, whose kerb is the route's first point). O(its docks × the
     /// host's entrance copy).
@@ -335,24 +379,51 @@ impl ParkingSystem {
         let docks: Vec<_> = self.building_dock_rows(building).collect();
         for dock in docks {
             self.refresh_place_access(dock, allocator, network, graph);
-            self.refresh_dock_exit(dock, graph);
+            self.refresh_dock_exit(dock, allocator, network, graph);
         }
     }
 
     // Derives the access of a dock row's exit gate (`PARK-21`), as its own access is derived but
     // at its way out's last point; none for a dock without a way out. O(the host's entrance
     // copy + one projection on its road).
-    fn refresh_dock_exit(&mut self, dock: Handle<Place>, graph: &RegionGraph) {
+    // An exit on the other street (`ZONE-15`) is on that street's road, entered as it allows.
+    fn refresh_dock_exit(
+        &mut self,
+        dock: Handle<Place>,
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) {
         let Some(&[.., [x, z]]) = self.dock_ways.get(&dock).map(|way| way.route_out.as_slice()) else {
             self.dock_exits.remove(&dock);
             return;
         };
         let p = self.place_handles.resolve(dock).expect("dock row");
         let mut exit = self.places.access[p].clone();
+        let other = self.dock_streets(dock, allocator).and_then(|(arrive, leave)| {
+            let PlaceSource::Dock { building, .. } = self.places.source[p] else {
+                return None;
+            };
+            let host = allocator.building_handles.resolve(Handle::from_bits(building))?;
+            (arrive != leave).then(|| allocator.buildings[host].street_road(leave)).flatten()
+        });
+        if let Some((edge_idx, side)) = other {
+            exit.edge_idx = edge_idx;
+            exit.side = side;
+        }
         if let Some(edge) = graph.get_edge(exit.edge_idx).filter(|e| !e.deleted) {
             let kerb = godot::prelude::Vector2::new(x, z);
             exit.entrance_s_m = BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, kerb);
             exit.curb_pos = kerb;
+            if other.is_some() {
+                exit.vehicle_frontage_access = BuildingAllocator::vehicle_access_at(
+                    graph,
+                    exit.edge_idx,
+                    exit.side,
+                    exit.entrance_s_m,
+                    &network.lane_system,
+                );
+            }
         } else {
             exit = Default::default();
         }

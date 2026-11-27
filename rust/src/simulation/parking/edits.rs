@@ -265,6 +265,7 @@ impl ParkingSystem {
         building: u64,
         bays: &[(u32, Bay)],
         ways: &[(u32, DockRoute)],
+        side_street: &[u32],
     ) {
         let way_of = |anchor: u32| {
             ways.iter()
@@ -284,6 +285,13 @@ impl ParkingSystem {
         for &(anchor, bay) in bays {
             let source = PlaceSource::Building { building, anchor };
             self.replace_source_ways(source, &[bay], &[way_of(anchor)]);
+            // The street its access is on (`ZONE-15`), before any access is derived.
+            let street = side_street.contains(&anchor);
+            for &h in self.sources.get(&source).into_iter().flatten() {
+                if let Some(p) = self.place_handles.resolve(h) {
+                    self.places.side_street[p] = street;
+                }
+            }
         }
         let sources: Vec<_> = bays
             .iter()

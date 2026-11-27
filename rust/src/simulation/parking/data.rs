@@ -39,6 +39,9 @@ pub(crate) struct Place {
     // second to last and last points `path` holds; `ways::NO_WAY` when `path` is the whole way.
     // A column, so it moves with the row on swap removal.
     pub way: u32,
+    // Whether a lot bay or dock is reached from its corner building's side street (`ZONE-15`):
+    // its access is on that road. Saved, written only when set.
+    pub side_street: bool,
     pub access: crate::simulation::buildings::allocator::BuildingEntrance,
     pub heading: f32,
     pub width: f32,

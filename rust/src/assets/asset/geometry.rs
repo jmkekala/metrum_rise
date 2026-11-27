@@ -30,6 +30,29 @@ pub(crate) fn clamp_interval(value: f32, min: f32, max: f32) -> f32 {
     }
 }
 
+/// A dragged Driveway's position on the lot edge of a street it may serve (`ZONE-15`): the
+/// frontage edge (`outward`, a cardinal lot axis in `[x, z]`), or a corner asset's side edge
+/// (`side`), whichever `pos` is nearer, its centre kept `half_width` inside the edge's ends.
+/// The asset editor's driveway clamp; constant work.
+pub(crate) fn clamp_driveway_to_street_edge(
+    half_lot: [f32; 2],
+    outward: [f32; 2],
+    side: Option<[f32; 2]>,
+    half_width: f32,
+    pos: [f32; 2],
+) -> [f32; 2] {
+    let dot = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1];
+    let edge = |n: [f32; 2]| n[0].abs() * half_lot[0] + n[1].abs() * half_lot[1];
+    let street = side
+        .filter(|&side| edge(side) - dot(pos, side) < edge(outward) - dot(pos, outward))
+        .unwrap_or(outward);
+    // Along the edge: the axis a quarter turn from the street's.
+    let along = [-street[1], street[0]];
+    let extent = edge(along);
+    let t = clamp_interval(dot(pos, along), -extent + half_width, extent - half_width);
+    std::array::from_fn(|i| street[i] * edge(street) + along[i] * t)
+}
+
 /// Whether a plan rectangle `[min, max]` lies inside the lot `±half_lot` grown by `tolerance`:
 /// the editor's mesh part fit (`_mesh_part_fits_in_lot`, `CODE-36`). Constant work.
 pub(crate) fn fits_lot(plan: [[f32; 2]; 2], half_lot: [f32; 2], tolerance: f32) -> bool {

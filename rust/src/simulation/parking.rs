@@ -29,6 +29,8 @@ mod tests;
 
 use crate::simulation::core::handles::{Handle, HandleTable};
 pub(crate) use data::{Bay, DockRoute, DockWay, ParkingCost, Place, PlaceSource, Vehicle};
+pub(crate) use lots::driveway_street;
+pub(crate) use validation::{KERB_CUT_IN_JUNCTION, kerb_cut_clear_of_junctions};
 use data::{Chunk, chunk_at};
 pub(crate) use paint::PaintPublication;
 pub(crate) use render::{ParkedLooks, ParkedPublication};
@@ -166,6 +168,7 @@ impl ParkingSystem {
             position: bay.position,
             path: bay.path,
             way: ways::NO_WAY,
+            side_street: false,
             access: Default::default(),
             heading: bay.heading,
             width: bay.width,

@@ -3,7 +3,7 @@
 //! Kerbside parallel bays along a road's parking lanes (`PARK-05`), from its roadbed sections.
 
 use super::Bay;
-use crate::assets::AnchorType;
+use crate::assets::{AnchorStreet, AnchorType};
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, building_local_xz_basis, main_entrance_anchor,
 };
@@ -181,18 +181,21 @@ fn bay_at(
 /// Stretches of the building's frontage its driveways and street-entered lot bays need clear.
 /// A building without driveway anchors keeps a drive clear opposite its main entrance, where
 /// its deliveries and drop-offs pull in. O(anchors + bays), allocation bounded by them.
+/// A corner building's side-street Driveways and bays (`side_street`, by anchor) keep the side
+/// street's kerb clear (`ZONE-15`).
 pub(crate) fn kerb_blockers(
     allocator: &BuildingAllocator,
     index: usize,
     graph: &RegionGraph,
     lot_bays: &[(u32, Bay)],
+    side_street: &[u32],
 ) -> Vec<KerbBlocker> {
     let Some(building) = allocator.buildings.get(index) else {
         return Vec::new();
     };
-    let Some(edge) = graph.get_edge(building.edge_idx).filter(|e| !e.deleted) else {
+    if graph.get_edge(building.edge_idx).is_none_or(|e| e.deleted) {
         return Vec::new();
-    };
+    }
     let Some(asset) = allocator.registry.get(&building.asset_id) else {
         return Vec::new();
     };
@@ -201,27 +204,38 @@ pub(crate) fn kerb_blockers(
         asset.manifest.building_frontage_forward(),
     );
     let center = Vector2::new(building.center_x, building.center_y);
-    let blocker = |point: Vector2, half_m: f32| KerbBlocker {
-        edge: building.edge_idx as u32,
-        right: building.side == -1,
-        s_m: BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, point),
-        half_m,
+    let blocker = |street: AnchorStreet, point: Vector2, half_m: f32| {
+        let (edge_idx, side) = building.street_road(street)?;
+        let edge = graph.get_edge(edge_idx).filter(|e| !e.deleted)?;
+        Some(KerbBlocker {
+            edge: edge_idx as u32,
+            right: side == -1,
+            s_m: BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, point),
+            half_m,
+        })
     };
     let anchors = &asset.manifest.anchors;
     let at = |a: &crate::assets::Anchor| center + bx * a.position[0] + bz * a.position[2];
     let mut out: Vec<_> = anchors
         .iter()
         .filter(|a| a.anchor_type == AnchorType::Driveway)
-        .map(|a| blocker(at(a), 0.5 * a.width_m.unwrap_or(DRIVEWAY_WIDTH_M)))
+        .filter_map(|a| {
+            let street = super::lots::driveway_street(&asset.manifest, a);
+            blocker(street, at(a), 0.5 * a.width_m.unwrap_or(DRIVEWAY_WIDTH_M))
+        })
         .collect();
     if out.is_empty() {
-        out.extend(main_entrance_anchor(anchors).map(|a| blocker(at(a), 0.5 * DRIVEWAY_WIDTH_M)));
+        out.extend(main_entrance_anchor(anchors).and_then(|a| {
+            blocker(AnchorStreet::Front, at(a), 0.5 * DRIVEWAY_WIDTH_M)
+        }));
     }
-    out.extend(lot_bays.iter().map(|(_, bay)| {
-        blocker(
-            Vector2::new(bay.path[0][0], bay.path[0][1]),
-            0.5 * bay.width,
-        )
+    out.extend(lot_bays.iter().filter_map(|(anchor, bay)| {
+        let street = if side_street.contains(anchor) {
+            AnchorStreet::Side
+        } else {
+            AnchorStreet::Front
+        };
+        blocker(street, Vector2::new(bay.path[0][0], bay.path[0][1]), 0.5 * bay.width)
     }));
     out
 }

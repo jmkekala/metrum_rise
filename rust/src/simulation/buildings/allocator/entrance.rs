@@ -382,16 +382,18 @@ impl BuildingAllocator {
 
     // `ROAD-109`, in test builds: every building on a live road stands on a side walked to. A
     // bulldozed road's buildings are not the rule's case. O(buildings).
+    // A corner building's side-street door is walked to as well (`ZONE-15`).
     #[cfg(debug_assertions)]
     fn check_doors_are_walked(&self, graph: &RegionGraph) {
         for (index, building) in self.buildings.iter().enumerate() {
-            if let Some(edge) = graph.get_edge(building.edge_idx).filter(|edge| !edge.deleted) {
-                assert!(
-                    edge.walked_on_side(building.side),
-                    "building {index} stands on side {} of edge {}, which has no sidewalk",
-                    building.side,
-                    building.edge_idx
-                );
+            let door = door_road(building, &self.registry);
+            for (edge_idx, side) in [(building.edge_idx, building.side), door] {
+                if let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) {
+                    assert!(
+                        edge.walked_on_side(side),
+                        "building {index} stands on side {side} of edge {edge_idx}, which has no sidewalk",
+                    );
+                }
             }
         }
     }
@@ -542,12 +544,14 @@ impl BuildingAllocator {
         lanes: &LaneSystem,
         registry: &crate::assets::AssetRegistry,
     ) -> BuildingEntrance {
+        let asset = registry.get(&building.asset_id);
+        let (edge_idx, side) = door_road(building, registry);
         Self::derive_site_entrance(
             Vector2::new(building.center_x, building.center_y),
             building.facing_dir,
-            building.edge_idx,
-            building.side,
-            registry.get(&building.asset_id),
+            edge_idx,
+            side,
+            asset,
             graph,
             lanes,
         )
@@ -597,10 +601,21 @@ impl BuildingAllocator {
             )
         };
         let door = Self::site_door_position(center, facing, Some(asset));
+        // A corner asset's side-street door opens onto the side street its lot records
+        // (`ZONE-15`), as the placed building's will.
+        let (edge, side) = authored
+            .corner_side
+            .filter(|_| {
+                main_entrance_anchor(&asset.manifest.anchors).is_some_and(|d| d.on_side_street())
+            })
+            .and_then(|hand| parcel.corner_roads().on(hand))
+            .map_or((parcel.edge_idx(), parcel.side()), |road| {
+                (road.edge_idx(), road.side())
+            });
         let key = DemandSiteEntranceKey {
             door: door.map(|door| [door.x.to_bits(), door.y.to_bits()]),
-            edge: parcel.edge_idx(),
-            side: parcel.side(),
+            edge,
+            side,
             topology,
             lanes: lanes.revision(),
         };
@@ -950,6 +965,21 @@ fn entrance_lane_fields_changed(old: &BuildingEntrance, new: &BuildingEntrance) 
 
 fn entrance_has_foot_access_debug(entrance: &BuildingEntrance) -> bool {
     entrance.foot_lane_fwd != INVALID_LANE_ID || entrance.foot_lane_bkw != INVALID_LANE_ID
+}
+
+/// The road `(edge, side)` building's door opens onto: a corner asset's side street when its main
+/// entrance says `street = "side"` and the building records one (`ZONE-15`), else its front road.
+/// O(the asset's anchors).
+pub(crate) fn door_road(
+    building: &Building,
+    registry: &crate::assets::AssetRegistry,
+) -> (usize, i8) {
+    registry
+        .get(&building.asset_id)
+        .and_then(|asset| main_entrance_anchor(&asset.manifest.anchors))
+        .filter(|door| door.on_side_street())
+        .and(building.side_road)
+        .map_or((building.edge_idx, building.side), |road| (road.edge_idx(), road.side()))
 }
 
 pub(crate) fn main_entrance_anchor(

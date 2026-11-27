@@ -465,6 +465,7 @@ mod tests {
                 route_in: Vec::new(),
                 route_out: Vec::new(),
                 stand: None,
+                street: None,
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {

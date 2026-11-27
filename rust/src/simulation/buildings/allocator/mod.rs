@@ -25,7 +25,7 @@ pub(crate) use tests::support::indexed_test_building;
 pub(crate) use admission_order::ChunkBounds;
 pub(crate) use entrance::{
     BuildingEntranceKey, CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess,
-    building_local_xz_basis, main_entrance_anchor, tested_crossing,
+    building_local_xz_basis, door_road, main_entrance_anchor, tested_crossing,
 };
 pub(crate) use index::SavedVacancyOrder;
 #[cfg(test)]
@@ -98,6 +98,8 @@ pub(crate) enum DemandSpawnPlacementRejection {
     /// The asset's walls would stand on a road (`ZONE-16`, rule 2): a flush design on a corner
     /// lot, whose sidewalk rounds into the lot's corner. Another design may fit the lot.
     WallsOnRoad,
+    /// A Driveway's kerb cut would reach into a junction on the street it serves (`ZONE-15`).
+    DrivewayAtJunction,
 }
 
 /// Final allocator-side reason an explicit service placement could not be committed.
@@ -142,6 +144,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     FieldOverlap,
     /// The selected lot overlaps a mine's extraction area (`ZONE-11`).
     ExtractionAreaOverlap,
+    /// A Driveway's kerb cut would reach into a junction on the street it serves (`ZONE-15`).
+    DrivewayAtJunction,
 }
 
 /// The applicant seeds of buildings placed outside the demand queue (`SIM-02-I`): this bit
@@ -721,6 +725,17 @@ impl LevelChangeLog {
 }
 
 impl Building {
+    /// The road `(edge, side)` an anchor on `street` reaches (`ZONE-15`): the front road, or a
+    /// corner building's recorded side street; `None` for a side street it does not record. O(1).
+    pub(crate) fn street_road(&self, street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
+        match street {
+            crate::assets::AnchorStreet::Front => Some((self.edge_idx, self.side)),
+            crate::assets::AnchorStreet::Side => {
+                self.side_road.map(|road| (road.edge_idx(), road.side()))
+            }
+        }
+    }
+
     /// Whether this building fronts one of `edges`, by its front road or, for a corner
     /// building, its side street (`ZONE-15`). O(1).
     pub(crate) fn fronts_any(&self, edges: &std::collections::HashSet<usize>) -> bool {

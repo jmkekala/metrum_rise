@@ -23,7 +23,7 @@ pub mod registry;
 pub mod scanner;
 
 pub use asset::{
-    Anchor, AnchorType, ArchetypeFamily, AssetClass, AssetManifest, BuildingData, CharacterData,
+    Anchor, AnchorStreet, AnchorType, ArchetypeFamily, AssetClass, AssetManifest, BuildingData, CharacterData,
     CornerSide,
     LodEntry, MeshPart, PropData, SiteSurface, SiteSurfaceMaterial, SkinVariant,
     SnapMode, TerrainBehavior, VehicleClass, VehicleData, VehicleFamily, ZoneClass,

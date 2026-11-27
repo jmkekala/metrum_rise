@@ -85,6 +85,7 @@ fn register_test_utility_asset(
                 route_in: Vec::new(),
                 route_out: Vec::new(),
                 stand: None,
+                street: None,
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {
@@ -148,6 +149,7 @@ fn register_explicit_profile_asset(
                 route_in: Vec::new(),
                 route_out: Vec::new(),
                 stand: None,
+                street: None,
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {
@@ -262,6 +264,7 @@ fn register_family_asset_with_economy_profile_and_flat_size(
             route_in: Vec::new(),
             route_out: Vec::new(),
             stand: None,
+            street: None,
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

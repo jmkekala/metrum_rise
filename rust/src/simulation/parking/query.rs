@@ -49,6 +49,10 @@ impl ParkingSystem {
                 words.extend(self.places.path[p].iter().flatten().map(|v| u64::from(v.to_bits())));
                 // A long way (`PARK-25`) adds its points; a row without one hashes as before.
                 words.extend(self.place_way(p).iter().flatten().map(|v| u64::from(v.to_bits())));
+                // A side-street row (`ZONE-15`) adds its street; every other row hashes as before.
+                if self.places.side_street[p] {
+                    words.push(u64::MAX);
+                }
                 (self.places.source[p], self.places.identity[p], words)
             })
             .collect();

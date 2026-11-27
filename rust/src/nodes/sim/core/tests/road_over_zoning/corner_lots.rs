@@ -71,6 +71,34 @@ fn grown_t(
     walls: [[f32; 3]; 2],
     side: Option<&[Vector3]>,
 ) -> (SimCore, Vec<usize>) {
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
+    grown_on(houses, walls, &street, side, |_| {})
+}
+
+// `grown_t` with its street `street` (two points) in place of the T's, `prepare` run on the
+// roads before the paint.
+fn grown_on(
+    houses: &[String],
+    walls: [[f32; 3]; 2],
+    street: &[Vector3; 2],
+    side: Option<&[Vector3]>,
+    prepare: impl FnOnce(&mut SimCore),
+) -> (SimCore, Vec<usize>) {
+    let mut core = with_houses(houses, walls);
+    commit_ready(&mut core, street.to_vec());
+    if let Some(side) = side {
+        assert_eq!(commit(&mut core, side), "");
+        core.adopt_pending_cell_lots();
+    }
+    prepare(&mut core);
+    let cell_m = f64::from(core.config.zone_cell_m);
+    let path = [DVec2::new(-60.0, -(5.0 + cell_m)), DVec2::new(60.0, -(5.0 + cell_m))];
+    let grown = paint_and_grow(&mut core, &path, 0.6 * cell_m);
+    (core, grown)
+}
+
+// A test core with `houses` registered, their one mesh part imported with `walls`.
+fn with_houses(houses: &[String], walls: [[f32; 3]; 2]) -> SimCore {
     let mut core = test_core();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
@@ -82,26 +110,14 @@ fn grown_t(
             .registry
             .register("kenney", manifest, String::new());
     }
-    commit_ready(
-        &mut core,
-        vec![
-            Vector3::new(-150.0, 0.0, 0.0),
-            Vector3::new(150.0, 0.0, 0.0),
-        ],
-    );
-    if let Some(side) = side {
-        assert_eq!(commit(&mut core, side), "");
-        core.adopt_pending_cell_lots();
-    }
-    let cell_m = core.config.zone_cell_m;
-    let path = [
-        DVec2::new(-60.0, -f64::from(5.0 + cell_m)),
-        DVec2::new(60.0, -f64::from(5.0 + cell_m)),
-    ];
-    let brush = CellSelectionShape::Brush {
-        radius_m: f64::from(0.6 * cell_m),
-    };
-    let preview = core.preview_cell_selection_internal(brush, &path);
+    core
+}
+
+// Paints residential along `path` with a brush of `radius_m` and grows every lot that takes a
+// house. Returns the buildings grown.
+fn paint_and_grow(core: &mut SimCore, path: &[DVec2], radius_m: f64) -> Vec<usize> {
+    let brush = CellSelectionShape::Brush { radius_m };
+    let preview = core.preview_cell_selection_internal(brush, path);
     assert!(core.apply_cell_selection_internal(&preview, 1));
     core.prepare_cell_lots_internal();
     let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
@@ -129,7 +145,7 @@ fn grown_t(
         }
     }
     core.rebuild_building_entrances_internal();
-    (core, grown)
+    grown
 }
 
 // The live edge whose every point lies on x = 0: the T's side street.
@@ -429,3 +445,125 @@ fn corner_side_streets_save_and_load() {
             .all(|b| b.side_road.is_none())
     );
 }
+
+// The buildings grown, as (asset, centre, facing, front road, side street), in index order.
+fn grown_records(core: &SimCore) -> Vec<(String, [u32; 4], usize, Option<SideRoad>)> {
+    core.allocator
+        .buildings
+        .iter()
+        .map(|b| {
+            let at = [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits);
+            (b.asset_id.clone(), at, b.edge_idx, b.side_road)
+        })
+        .collect()
+}
+
+// Determinism: registering the assets in the other order grows the same buildings.
+#[test]
+fn corner_growth_does_not_follow_asset_registration_order() {
+    let houses = [corner_house("right"), corner_house("left"), ordinary_house()];
+    let (core, _) = grown_t(&houses, CLEAR_WALLS, Some(&SIDE));
+    let reversed: Vec<_> = houses.iter().rev().cloned().collect();
+    let (other, _) = grown_t(&reversed, CLEAR_WALLS, Some(&SIDE));
+    assert_eq!(grown_records(&core), grown_records(&other));
+    assert!(grown_records(&core).iter().filter(|r| r.3.is_some()).count() == 2);
+}
+
+// Determinism: one worker or four grow the same buildings on the same corner lots.
+#[test]
+fn corner_growth_does_not_follow_the_worker_count() {
+    let houses = [corner_house("right"), corner_house("left"), ordinary_house()];
+    let grow = |workers: usize| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap()
+            .install(|| {
+                let (core, _) = grown_t(&houses, CLEAR_WALLS, Some(&SIDE));
+                let mut lots: Vec<_> = core
+                    .zoning
+                    .parcels()
+                    .iter()
+                    .map(|parcel| (parcel.id(), parcel.corner_roads()))
+                    .collect();
+                lots.sort_unstable_by_key(|(id, _)| *id);
+                (grown_records(&core), lots)
+            })
+    };
+    assert_eq!(grow(1), grow(4));
+}
+
+// Rule C1 on an L: only the inner corner lot holds both streets. Either hand grows there alone,
+// each fronting the street from which the corner lies on its hand: a right-hand asset the street,
+// a left-hand one the side street.
+#[test]
+fn an_l_has_one_corner_lot() {
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
+    for (hand, fronts_side_street) in [("right", false), ("left", true)] {
+        let (core, grown) =
+            grown_on(&[corner_house(hand)], CLEAR_WALLS, &street, Some(&SIDE), |_| {});
+        assert_eq!(grown.len(), 1, "{hand}: {:?}", grown_records(&core));
+        let b = &core.allocator.buildings[grown[0]];
+        assert!((b.center_x + 15.0).abs() < 0.01 && (b.center_y + 15.0).abs() < 0.01, "{hand}");
+        assert!(b.side_road.is_some(), "{hand}");
+        assert_eq!(b.edge_idx == side_street(&core), fronts_side_street, "{hand}");
+    }
+}
+
+// A crossing's south corner lots are corner lots as a T's are.
+#[test]
+fn a_crossing_has_corner_lots_on_both_sides_of_the_side_street() {
+    let crossing = [Vector3::new(0.0, 0.0, -70.0), Vector3::new(0.0, 0.0, 70.0)];
+    let (core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&crossing));
+    assert_eq!(grown.len(), 2, "{:?}", grown_records(&core));
+    assert!(grown.iter().all(|&b| core.allocator.buildings[b].side_road.is_some()));
+}
+
+// A side street whose sides take no buildings gives no lot a side street: the corner asset grows
+// nowhere, and ordinary houses beside it record none.
+#[test]
+fn a_no_build_side_street_makes_no_corner_lot() {
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
+    let no_build = |core: &mut SimCore| {
+        let side = side_street(core);
+        core.region_graph.edge_mut(side).no_building_spawn = true;
+    };
+    let (core, grown) =
+        grown_on(&[corner_house("right")], CLEAR_WALLS, &street, Some(&SIDE), no_build);
+    assert!(grown.is_empty(), "{:?}", grown_records(&core));
+    let (core, grown) =
+        grown_on(&[ordinary_house()], CLEAR_WALLS, &street, Some(&SIDE), no_build);
+    assert!(!grown.is_empty());
+    assert!(grown.iter().all(|&b| core.allocator.buildings[b].side_road.is_none()));
+}
+
+// A whole city block painted with only a corner asset registered grows it on the block's four
+// corner lots alone, each in the orientation its hand needs: never mid-block, and not on the
+// outer side of the block's corners, which hold one street each.
+#[test]
+fn a_painted_block_grows_its_corner_asset_at_its_four_corners() {
+    let mut core = with_houses(&[corner_house("right")], CLEAR_WALLS);
+    let corner = |x: f32, z: f32| Vector3::new(x, 0.0, z);
+    commit_ready(&mut core, vec![corner(-40.0, -40.0), corner(40.0, -40.0)]);
+    for road in [
+        [corner(40.0, -40.0), corner(40.0, 40.0)],
+        [corner(40.0, 40.0), corner(-40.0, 40.0)],
+        [corner(-40.0, 40.0), corner(-40.0, -40.0)],
+    ] {
+        assert_eq!(commit(&mut core, &road), "");
+        core.adopt_pending_cell_lots();
+    }
+    let grown = paint_and_grow(&mut core, &[DVec2::new(0.0, 0.0), DVec2::new(0.0, 0.1)], 43.0);
+    let mut at: Vec<_> = grown
+        .iter()
+        .map(|&b| {
+            let b = &core.allocator.buildings[b];
+            assert!(b.side_road.is_some());
+            (b.center_x.round() as i32, b.center_y.round() as i32)
+        })
+        .collect();
+    at.sort_unstable();
+    assert_eq!(at, vec![(-25, -25), (-25, 25), (25, -25), (25, 25)], "{:?}", grown_records(&core));
+}
+
+mod streets;

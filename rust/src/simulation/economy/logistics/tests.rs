@@ -527,6 +527,7 @@ fn register_test_asset_with_profile(
             route_in: Vec::new(),
             route_out: Vec::new(),
             stand: None,
+            street: None,
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {
@@ -591,6 +592,7 @@ fn register_test_city_service_asset(
             route_in: Vec::new(),
             route_out: Vec::new(),
             stand: None,
+            street: None,
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {
@@ -653,6 +655,7 @@ fn register_test_field_asset(
             route_in: Vec::new(),
             route_out: Vec::new(),
             stand: None,
+            street: None,
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

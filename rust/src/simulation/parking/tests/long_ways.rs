@@ -45,7 +45,7 @@ fn publish(s: &mut ParkingSystem, b: u64, n: usize) {
             ways.push((anchor, route(&points)));
         }
     }
-    s.replace_building(b, &bays, &ways);
+    s.replace_building(b, &bays, &ways, &[]);
 }
 
 fn place(s: &ParkingSystem, building: u64, anchor: u32) -> Handle<Place> {
@@ -62,14 +62,14 @@ fn a_four_point_way_is_stored_exactly_as_before() {
     let bays: Vec<_> = (0..3u32)
         .map(|a| (a, bay_on(&way(a as f32 * 10.0, 4))))
         .collect();
-    plain.replace_building(7, &bays, &[]);
+    plain.replace_building(7, &bays, &[], &[]);
     let ways: Vec<_> = bays.iter().map(|&(a, bay)| (a, route(&bay.path))).collect();
-    routed.replace_building(7, &bays, &ways);
+    routed.replace_building(7, &bays, &ways, &[]);
     assert!((0..3).all(|a| routed.long_way(place(&routed, 7, a)).is_none()));
     assert_eq!(routed.check_car_ways(), Ok(0));
     // Published again, the same four points journal nothing for the doors.
     routed.place_changes.clear();
-    routed.replace_building(7, &bays, &ways);
+    routed.replace_building(7, &bays, &ways, &[]);
     assert!(routed.place_changes.is_empty());
     let saved = routed.save_json(|s| s).unwrap();
     assert_eq!(saved, plain.save_json(|s| s).unwrap());
@@ -123,7 +123,7 @@ fn edits_and_removals_free_and_reuse_the_pool() {
             )
         })
         .collect();
-    s.replace_building(7, &bays, &[(1, route(&moved))]);
+    s.replace_building(7, &bays, &[(1, route(&moved))], &[]);
     assert_eq!(s.long_way(place(&s, 7, 1)), Some(moved));
     assert_eq!(s.place_changes.len(), 1);
     assert_eq!(s.check_car_ways(), Ok(15));
@@ -132,7 +132,7 @@ fn edits_and_removals_free_and_reuse_the_pool() {
     publish(&mut s, 7, 4);
     assert!(s.long_way(place(&s, 7, 1)).is_none());
     assert_eq!(s.check_car_ways(), Ok(15));
-    s.replace_building(8, &[], &[]);
+    s.replace_building(8, &[], &[], &[]);
     publish(&mut s, 9, 6);
     publish(&mut s, 7, 9);
     assert_eq!(s.check_car_ways(), Ok(15), "both runs reused");
@@ -154,7 +154,7 @@ fn edits_and_removals_free_and_reuse_the_pool() {
     );
     assert!(s.occupy(car, place(&s, 7, 2)));
     assert!(s.reserve_trip(car, AgentHandle::from_parts(1, 0), held));
-    s.replace_building(9, &[], &[]);
+    s.replace_building(9, &[], &[], &[]);
     assert_eq!(s.long_way(held), Some(way(10.0, 6)));
     assert_eq!(s.check_car_ways(), Ok(15));
     s.clear_retired_places(car);

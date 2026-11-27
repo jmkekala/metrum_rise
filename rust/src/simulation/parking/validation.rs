@@ -33,6 +33,23 @@ pub(super) fn driveway_points_inward(forward: Vector2, outward: Vector2) -> bool
     forward.dot(-outward) >= 0.9
 }
 
+/// Why a Driveway serves no bay when its kerb cut reaches into a junction (`ZONE-15`), in the
+/// placed game's lot proof and the asset editor's lot check alike.
+pub(crate) const KERB_CUT_IN_JUNCTION: &str =
+    "its kerb cut reaches into the junction: a Driveway lies wholly between the junction mouths";
+
+/// Whether a kerb cut `width_m` wide centred at `station_m` along `edge` lies wholly on the road's
+/// span between its two junction mouths (`start_clip`, `end_clip`), on whichever street it
+/// serves (`ZONE-15`): cars turning in never stop in the junction. O(1).
+pub(crate) fn kerb_cut_clear_of_junctions(
+    edge: &crate::simulation::network::graph::Edge,
+    station_m: f32,
+    width_m: f32,
+) -> bool {
+    let half = width_m * 0.5;
+    station_m - half >= edge.start_clip && station_m + half <= edge.physical_length - edge.end_clip
+}
+
 // How far a bay's entry edge may sit from the lot's street edge and still count as reached
 // straight from the street.
 const STREET_EDGE_TOLERANCE_M: f32 = 0.6;

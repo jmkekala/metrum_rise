@@ -144,6 +144,7 @@ fn register_test_asset(
             route_in: Vec::new(),
             route_out: Vec::new(),
             stand: None,
+            street: None,
             width_m: None,
             length_m: None,
         }],
