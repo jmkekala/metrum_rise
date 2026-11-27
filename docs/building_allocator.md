@@ -226,6 +226,10 @@ exception; compatible assets are ranked deterministically within each parcel.
 6. a corner asset (`corner_side`, `ZONE-15`) only on a cell lot of exactly its size whose parcel
    records a road on its hand, and with every Driveway's kerb cut between its road's junction
    mouths (`DrivewayAtJunction`); an authored parcel never takes one
+7. the asset's plot (`ZONE-21`): on a cell lot larger than the asset's `lot_width_cells` x
+   `lot_depth_cells`, the placement stands on that plot of the lot, flush to the end with no free
+   paint of the lot's profile beside it, and its road, frontage parameter and pose are the
+   plot's (`ZoningSystem::building_plot`); a plot fronting no eligible road whole is refused
 
 **Corner buildings (`ZONE-15`).** Among the assets fitting a lot the ranking key is `(need, store
 rank, corner match, hashes...)`: a corner asset wins a corner lot of its hand only on a tie of need
@@ -253,10 +257,16 @@ building's lot"), fields and extraction areas by their polygons; the old axis-al
 every building site and `validate_explicit_zoning_reservation` are gone. Surface-height, terrain and
 bulldoze queries retain their support-footprint bounds. Both use the same building chunk index.
 
-Committing placement appends the building and derived site, marks `dirty`, `dirty_index`,
-`entrances_dirty` and the relevant `dirty_zones` entry, then claims parcel occupancy in `ZoningSystem`.
+Committing placement first trims a cell lot larger than the asset's plot to the plot
+(`ZoningSystem::trim_cell_lot`: the other cells return to free paint and their lot service is
+queued, [zoning.md](zoning.md#building-plots-zone-21)), then appends the building and derived
+site, marks `dirty`, `dirty_index`, `entrances_dirty` and the relevant `dirty_zones` entry, and
+claims parcel occupancy in `ZoningSystem`. The site support cache's hourly prune keeps a pose
+only while it is the pose `building_plot` answers for its lot, and the demand pass's free-lot
+entrances stand at the plot too.
 
-The committed building center is still `front_center + parcel.normal * depth / 2`. Only the
+The committed building center is still `front_center + parcel.normal * depth / 2`, on the trimmed
+lot's geometry, so the building fills its lot. Only the
 frontage orientation flips: `Building::facing_dir = -parcel.normal`. Runtime render and entrance
 transforms then align the asset's authored `main` entrance `forward` vector to `facing_dir`.
 

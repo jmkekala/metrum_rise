@@ -352,7 +352,8 @@ The building allocator consumes parcels as private-building candidate authority.
   suitable assets makes them eligible through the existing discovery and registry invalidation path.
   The palette greys such a profile's tile ([stock](#4-public-runtime-api)).
 - Zone legality comes from parcel runtime profile id plus `ZoningProfileRegistry`.
-- Placement claims a parcel through `ZoningSystem::occupy_parcel`.
+- Placement claims a parcel through `ZoningSystem::occupy_parcel`, after trimming a cell lot
+  larger than the asset's plot to the plot (`ZONE-21`, [Building plots](#building-plots-zone-21)).
 - Removal or allocator remap clears/remaps parcel occupancy through zoning helpers.
 - Buildings save their claimed parcel id.
 - Each single-parcel occupancy change also logs that parcel's storage row against the occupancy
@@ -2046,6 +2047,101 @@ and the branch's (three days each), `$ARTIFACTS/stills/` (`sheet.png`, `sheet-zo
 rowhouse street carries three flush rowhouses on the branch where `dev` leaves the one-cell gap,
 and the industrial block holds two factories on each long side where `dev` has one. The
 regrowth bulldozes every building first, the parking lot of the dump included.
+
+### Building plots (`ZONE-21`)
+
+Found by the user 2026-11-27 (dump `dump-2026-11-27_07-58-30`, `3.png`): a 1x1 kiosk stood across
+a cell line on a 2x2 lot and in the middle of a 3x3 lot, reserving 4 and 9 cells. Lots are cut
+largest first and any asset no larger than a lot could take it, centred on its frontage. The
+user's rule (2026-11-27):
+
+- **A building keeps exactly its asset's declared plot**, `lot_width_cells` x `lot_depth_cells`
+  (the creator's yard, hedges, paving, parking and bays all inside it), not its walls.
+- **The trim.** An asset placed on a cell lot larger than its plot stands on the lot's front
+  `lot_depth_cells` rows and `lot_width_cells` of its front cells, flush to the end whose
+  neighbouring front cell (`CellLot::frontage_neighbours`) is not free paint of the lot's
+  profile, the low lattice end when both are or neither is: the freed cells then join the free
+  paint beside them in one run. The building is centred on that plot. When it is placed
+  (`commit_resolved_slot`) one zoning call (`ZoningSystem::trim_cell_lot`) releases the lot's
+  other cells, gives the parcel the plot's cells and geometry (a parcel layout change) and marks
+  the old lot's halo dirty: released claims are an input of cell generation, so the halo
+  regenerates and derives again at the next `cell lots` service, which cuts the freed front cells
+  into new lots by the frontage-run rule; rear cells no road reaches stay free paint.
+- **One pose for every reader.** Resolution, the site support cache's pruning and the demand
+  pass's free-lot entrances read the plot from `ZoningSystem::building_plot`: the whole lot's own
+  geometry when the plot fills it or the parcel is authored, else the plot's cells and the
+  geometry and road a new lot of those cells takes (the derivation's road test,
+  `CellStore::lot_road_geometry`). A plot that fronts no eligible road whole is refused. A free
+  lot's prepared site rows now also read the paint and claims of the cells beside its front row;
+  those change only with the zoning overlay revision, which rebuilds every row.
+- **Unchanged.** A plot that equals its lot (every corner asset, `ZONE-15`, which needs an exact
+  lot); authored parcels; occupied lots (a level change already needs the same plot); old saves,
+  whose lots and buildings load as saved (no re-cut on load). An empty lot keeps its plot after
+  its building goes, so a demolition's undo returns the building to it; lots never move
+  (`ZONE-20` R4), so a larger asset waits for paint that is cut again.
+
+Cost: `building_plot` is two cell lookups for a lot larger than the plot, then the plot's road test
+(`O(plot cells × links + front road segments)`), in the existing parallel candidate collection and
+per cached pose in the hourly prune; a whole lot copies its geometry, `O(1)`. The trim is
+`O(lot cells + touched chunks)`, once per placement. The freed cells' lot service is the existing
+lot-queue work. Nothing per tick, no new index or saved state.
+
+**Round P2 record (2026-11-27, branch `zone-21`, for review).** Tests
+(`cells/tests/generation/lots/plots.rs`, `core/tests/road_over_zoning/plots.rs`): the kiosks'
+strip (11 cells 3 deep, sizes 1x1 to 4x4, cut 3, 3, 3, 2): a kiosk on the second 3x3 lot keeps
+its low end cell and the two freed front cells take one 2x2 lot, the cells behind the kiosk stay
+free paint; with free paint beside its low end a lot's plot stands at its high end, and the two
+trims' freed cells take one 3x3 lot between them; a plot that fills its lot keeps the lot's own
+geometry; an occupied lot is never trimmed; the road tool's persistent cell copy follows a trim
+through the journal. On a street grown by the demand path: a 1x1 house on a 3x3 lot between two
+lots stands centred in one end cell and the freed front cells take a 2x2 lot at the next lot
+service; a second house beside the freed cells stands flush away from them; a trimmed lot saves
+and loads with its pending lot service and both cities cut the freed cells alike; bulldozing and
+undo return the house to its plot; a level change to a 1x1 asset keeps the plot, a 2x2 one is
+refused; a hedged 2x2 house on a 3x3 lot lays every hedge module inside its plot; the street
+grown twice with a lot service between is equal for one and four workers and either asset order,
+every building on exactly its plot.
+
+The user's dump regrown from its paint and grown three days (`regrow_saved_city_lots`, which now
+counts buildings on a lot larger than their plot), `dev` against the branch: 26 against 27
+buildings; 33 against 36 lots on 341 against 322 claimed cells; buildings on an oversized lot 5
+(25 reserved cells beyond their plots) against 0; the dump as saved has 6 (25 cells). The commercial
+strip: `dev` three 3x3 lots (two kiosks, a pharmacy) and a 2x2 (a hair salon); the branch a 3x3
+(the pharmacy), two 2x2 (the salon, one free) and four 1x1 (three kiosks, one free): the freed
+cells took the third kiosk's and the free lots. Residential and industrial are equal (13
+rowhouses, 9 factories). Doors within 5 m of a junction mouth 1 and 1; Driveways with a kerb cut
+in a junction 1 of 10 and 1 of 10.
+
+Rendered stills from above with the Kuopio buildings (round P1b's method), the dump as saved,
+`dev`'s regrowth (round P1b's stills, the same code) and the branch's: `$ARTIFACTS/stills/out/`
+(`sheet.png`, `sheet-zoning.png`, `br-kiosks[-zoning].png`). On the branch the three kiosks stand
+each in one cell beside one another and no building stands across a cell line on a larger lot.
+
+Changed digests: none. Every recorded digest test passes unchanged (the parking fixture's, the
+Godot zoning references), and the 10k and 30k fixture cities and the fiscal-stress cities are
+bitwise equal to `dev`'s (every table but the save time; 22037 buildings on 21717 lots at 30k):
+their assets fill their lots, so nothing is trimmed. Only the regrown dump changes.
+
+Timing, level F against `dev` `e14c6190f` (one session, P-cores, eight workers, release test
+binaries, each its own snapshot cache, `$ARTIFACTS/timing-F`; the like-for-like rows, the branch on
+the control's city, `$ARTIFACTS/timing-like`, C B B C):
+
+| Row | Control | Branch | Change |
+| --- | ---: | ---: | --- |
+| `benchmark_cell_lot_derivation_locality` (0 / 1,024 / 10,000 distant lots) | 21.43 / 21.75 / 22.38 µs | 21.97 / 21.77 / 21.91 µs | level |
+| `benchmark_cell_zoning_locality` generation, pick, brush | | | level (-1 to 0 %) |
+| `benchmark_populated_cell_preparation` median | 2.802 ms | 2.765 ms | level |
+| `benchmark_cell_load_reservations` | | | level (noise both ways) |
+| 30k 32x, own cities | mean 3.949, p99 6.797, max unpreempted 7.589 ms | 3.946, 6.716, 7.256 ms | level |
+| 30k 32x, branch on the control's city | mean 3.973, p99 6.824, max unpreempted 7.508 ms | 3.949, 6.729, 7.500 ms | level |
+| 30k 1x, own cities (C B B) | mean 1.561, p99.9 3.94, max unpreempted 4.11 ms | 1.586, 4.11, 4.92 ms | level but the worst unpreempted frame, from the row the runner flagged noisy (5430 preempted frames, twice the others; the other branch row 4.17 ms) |
+| 30k 1x, branch on the control's city (C B B C) | mean 1.587, p99.9 4.37, max unpreempted 4.14 ms | 1.549, 3.75, 4.41 ms | level on every metric |
+| Economy contract | 10k hour 0.8 ms, 30k hour 3.1 ms | 0.8, 3.1 ms | passed, equal |
+
+The two cities are bitwise the same city, so the like-for-like rows are the C B B C rerun of the
+1x day; every acceptance row passes. Gates: `./run.sh --test` passed (Rust 3426, Godot main and
+vehicle chains), debug `cargo test --lib` 3422 passed; clippy adds no warning in the changed
+files.
 
 ### External placement reservation checkpoint
 
