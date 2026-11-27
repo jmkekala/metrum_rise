@@ -200,6 +200,21 @@ arrival ticks move.
    branch's road-jam day (cars over an hour behind a leader on a lane or connector: 48 at the
    day's end), which `dev` has on day 13 (85).
 
+   Timing (level F, 2026-11-27, C B B C, eight workers on the performance cores, each binary
+   its own snapshot cache): the 30k 1× day is level (mean 1.722 to 1.738 ms, +0.9 %; p99, p99.9
+   and the worst unpreempted frame lower). The 30k 32× day (day 13) is a miss: mean 4.003 to
+   4.169 ms (+4.1 %), p99 7.02 to 7.38 (+5.1 %), agent +4.3 %, slot +5.9 %; worst unpreempted
+   frame 7.68 to 7.41. Eight more rows on the control's day-12 city (C B B C twice, the branch
+   binary on the same city): mean 4.122 to 4.185 (+1.5 %), agent 1.946 to 2.007 (+3.2 %), slot
+   and snapshot level, p99.9 8.12 to 8.59, worst unpreempted 7.76 to 7.85 (one branch row
+   8.23; the control fails `PERF-07`'s p99.9 limit in two of its four rows). Attributed, not
+   relaxed: the rule's own work is unchanged (one comparison); the busier mouths cost movement
+   work (leaving waits +96 a day and +6 % vehicle-seconds waiting at a mouth, which runs in the
+   movement pass's serial part, `PERF-33`; 39 more leaving give-ups, each a plan, and about 160
+   more crossings a day, all at the 8 to 15 m accesses), and on each binary's own city day 13's
+   freight surge is larger (trucks stationary 240 min 639 against 517). For the owner: accept
+   the cost as `PERF-33`'s busier city was accepted, or a follow-up.
+
    With it, a drive-through dock's exit gate (`PARK-21`) takes the rule at the exit itself: on
    the same street it kept its way in's side, so a truck could plan to leave across the road at
    an exit near a lane end that the building's leaving gate holds same-side
