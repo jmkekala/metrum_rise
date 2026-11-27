@@ -1142,8 +1142,10 @@ span to a corner building's support, lets a bay open onto either street and save
 place is reached from (`side_street`); a dock's exit takes its exit Driveway's street, so a truck
 may drive through between streets. Junction rule: a corner asset's kerb cut lies wholly on its
 road's span between the junction mouths (`kerb_cut_clear_of_junctions`), checked at placement
-(`DrivewayAtJunction`) and in the lot proof with the same words; ordinary assets do not take it
-(their kerb cuts at corner lots are `ZONE-17`'s). A removed side street removes the corner
+(`DrivewayAtJunction`) and in the lot proof with the same words; since `ZONE-23` the rule also
+covers every freight Driveway of any asset ([Freight gates at junctions](#freight-gates-at-junctions-zone-23));
+an ordinary asset's car Driveways do not take it (their kerb cuts at corner lots are `ZONE-17`'s
+and `ZONE-19`'s). A removed side street removes the corner
 building at the edit, as a removed front road does (user, 2026-11-26); split, joined and
 dissolved side streets are remapped with the front road through one helper. Save format 132
 (`PRE_CORNER_SAVE_VERSION = 131`) adds the side-road columns of cell-lot parcels and buildings and
@@ -2266,6 +2268,89 @@ timed again once (the noisy 32x control row, the 1x rows of both sides, the cont
 Gates: `./run.sh --test` passed (one run failed `placement_demolition_test` with "Simulation
 busy" under load; it passed 5 of 5 alone and in the next gate), debug `cargo test --lib` 3430
 passed; clippy adds no warning in the changed files.
+
+### Freight gates at junctions (`ZONE-23`)
+
+Found 2026-11-27 (the user's dump `dump-2026-11-27_16-36-09`, analysis `trucks` A2): three
+`machinery_factory_1` buildings had no loading bay. Their truck gate's kerb cut lay in a
+junction's stretch (two corner lots from `ZONE-16`, whose lot starts 5 m from the node with the
+mouth at 10 m and the gate 5 m from the lot's side; one lot facing a T's mouth), so the dock
+proof refused the truck's way in, while placement tested junctions only for corner assets.
+The user's decisions (2026-11-27):
+
+- **The junction rule covers every freight Driveway**, on any asset: placement refuses an asset
+  for a lot where one of its freight Driveways (`vehicle_class = "freight"`) would cut its kerb
+  into a junction on the street it serves (`DrivewayAtJunction`). The lot takes another asset or
+  stays free. One helper, `parking::obeys_junction_rule` (a corner asset's Driveways, or a
+  freight one), decides for placement (`placement_driveway_at_junction`) and the lot proof alike,
+  so an existing dockless factory's inspector line names the junction (`KERB_CUT_IN_JUNCTION`).
+  Car Driveways of ordinary assets stay with `ZONE-19`.
+- **A cut touching a mouth is clear.** `kerb_cut_clear_of_junctions` allows 1 mm of float slack
+  (`KERB_CUT_MOUTH_SLACK_M`): the dump's three gates authored to end on the mouth computed 4 to
+  8 µm past it, and kept their docks only because ordinary assets were not tested.
+- **Old saves are not supported:** a factory built without its dock stays as saved; nothing is
+  checked or removed on load.
+- **A road edit that moves a mouth over a placed gate** (a wider crossing road, say) is unchanged:
+  the existing building's site check does not run the junction rule, so the building stays and
+  the next lot proof retires its dock with the junction reason, as for a corner asset.
+
+The Kuopio assets with a truck gate 3 to 5 m from the lot's side (`machinery_factory_1`,
+`food_processing_factory_1`, `coal_mine_1`) are refused on a corner lot whose gate side faces the
+junction; a mirrored variant would let those corners take them (for the models session).
+
+Cost: placement first scans the asset's anchors for a ruled Driveway, `O(anchors)`; only an asset
+with one projects its Driveways onto their roads, as corner assets already did. The test runs in
+the cached site support (`prepare_site_support_cached`), so a refused pose costs one solve per
+cache epoch. The lot proof's test is the same `O(1)` per Driveway. Nothing per tick, no new state.
+
+**Round T2 record (2026-11-27, branch `zone-23`, for review).** Tests: an ordinary yard with a
+6 m freight gate 5 m from its lot's side, grown on a T (`core/tests/road_over_zoning/corner_lots/freight_gates.rs`):
+with the gate towards the junction both corner lots stay free and a forced placement there is
+refused with `DrivewayAtJunction`, the mid-block lots take the yard with its dock, and with the
+mirrored yard registered the corner lots take that one; a gate whose cut ends on the mouth grows
+on both corner lots and proves its dock, and with the mouth moved 3 m over it the same building
+proves none and the lot proof names the junction; the slack on the dump's numbers
+(`parking/validation.rs`). With the rule or the slack taken out, those tests fail.
+
+The dump (a copy, with a copy of the mods folder; an ignored probe, not committed), `dev` against
+the branch:
+
+| Check | `dev` | Branch |
+| --- | --- | --- |
+| Loaded: dock rows, place digest | 17 docks of 20 freight buildings | equal, the same digest |
+| `b22`, `b32`, `b34` | 0 of 1, "leaves the paved yard" | 0 of 1, the junction reason first |
+| 10 days replayed | no freight building built | equal (digest equal) |
+| `b22` demolished, 10 days | its lot regrows `machinery_factory_1`, 0 of 1 docks | its lot regrows a Kenney milling machine (no loading bay) |
+| All 20 freight buildings demolished, 10 days | 5 regrown with bays, 1 without its dock | 5 regrown, every one with its dock (the `b28` lot, touching its mouth, among them) |
+
+The dump's three dockless factories keep their state as saved (old saves are not supported); on
+the branch their inspector lists the junction reason, then the dock's own "the Driveway must sit
+at the street edge" (the gate it would use is refused), as for a corner asset.
+
+Changed digests: none. The test and bootstrap packs hold no freight Driveway and no corner asset,
+so the fixture cities take neither rule: the `SIM-02` envelope and determinism records of the
+branch and `dev` (`sim02_gate.py envelope determinism`, release test binaries, six workers) are
+equal on every metric, both passing.
+
+Timing, level F against `dev` `fd6db9d29` (the runner's path rule; P-cores, eight workers,
+release test binaries, each its own snapshot cache, `$ARTIFACTS/timing-F2`). The first session
+(`$ARTIFACTS/timing-F`) ran on a loaded machine (load average 17 to 19, the 32x rows preempted on
+almost every frame, both binaries alike) and is not evidence; the one rerun ran with the desktop
+in use:
+
+| Row | Control | Branch | Change |
+| --- | ---: | ---: | --- |
+| 30k 32x, C B B C | mean 4.104, p99 7.48, p99.9 9.71, max unpreempted 7.46 ms | 3.954, 7.04, 8.11, 7.35 ms | level (mean -3.6 %, noise; the control's first row flagged noisy) |
+| 30k 1x day | mean 1.641, p99 3.49, p99.9 4.16, max unpreempted 4.50 ms | 1.628, 3.44, 4.03, 4.35 ms | level on every metric |
+
+Acceptance: the branch's 1x day passes; the control's misses on preempted frames less wait (9.08
+ms). At 32x both binaries miss alike (p99.9 or preempted frames less wait over 8 ms in three of
+the four rows: control 11.46 and 8.80 ms in its first row; branch 8.51 ms and 8.05 ms; frames over
+8 ms per run, control 12.5 and branch 4): `dev`'s own 32x margin on a used desktop, not this
+change, which the fixture cities reach only as one scan of each placed asset's anchors.
+
+Gates: `./run.sh --test` passed (Rust 3429, Godot main and vehicle chains), debug
+`cargo test --lib` 3425 passed; clippy adds no warning in the changed files.
 
 ### External placement reservation checkpoint
 
