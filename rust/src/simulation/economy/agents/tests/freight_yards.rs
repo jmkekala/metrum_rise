@@ -52,13 +52,25 @@ fn yard_with(source_docks: u32, docks: u32) -> Yard {
 // [`yard_with`] with each gate `gate_offset` metres east of its building's door.
 fn yard_with_gate(source_docks: u32, docks: u32, gate_offset: f32) -> Yard {
     let (network, graph, _, _) = setup_straight_road();
+    yard_on(network, graph, [SOURCE_X, YARD_X], [source_docks, docks], [gate_offset; 2])
+}
+
+// The processor and the grocery at `xs` on side -1 of edge 0 of `network` (a road along +x), with
+// `docks` loading bays behind a gate `gate_offsets` metres east of each door.
+fn yard_on(
+    network: TransitNetwork,
+    graph: RegionGraph,
+    xs: [f32; 2],
+    docks: [u32; 2],
+    gate_offsets: [f32; 2],
+) -> Yard {
     let mut allocator = BuildingAllocator::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let source = register_test_asset(&mut allocator, "yard", "source", ZoneClass::Industrial);
     let grocery = register_test_asset(&mut allocator, "yard", "grocery", ZoneClass::Commercial);
     for (x, asset, zone, profile) in [
-        (SOURCE_X, source, ZoneType::Industrial, "food_processor_basic"),
-        (YARD_X, grocery, ZoneType::Commercial, "grocery_basic"),
+        (xs[0], source, ZoneType::Industrial, "food_processor_basic"),
+        (xs[1], grocery, ZoneType::Commercial, "grocery_basic"),
     ] {
         let mut b = create_test_building(0, -1);
         b.center_x = x;
@@ -74,9 +86,10 @@ fn yard_with_gate(source_docks: u32, docks: u32, gate_offset: f32) -> Yard {
         .register_appended(allocator.buildings.len());
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let mut parking = ParkingSystem::default();
-    for (building, count) in [(0, source_docks), (1, docks)] {
-        if count > 0 {
-            publish_docks(&mut parking, &mut allocator, &network, &graph, building, count, gate_offset);
+    for building in 0..2 {
+        if docks[building] > 0 {
+            let (count, offset) = (docks[building], gate_offsets[building]);
+            publish_docks(&mut parking, &mut allocator, &network, &graph, building, count, offset);
         }
     }
     Yard {
@@ -1139,3 +1152,4 @@ fn the_leg_timeout_ends_a_wait_in_the_yard_and_frees_the_dock() {
 mod drive_through;
 mod far_side;
 mod gate_line;
+mod near_mouth;

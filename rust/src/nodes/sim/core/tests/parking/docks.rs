@@ -1439,3 +1439,54 @@ fn write_the_freight_yard_still_save() {
 mod backs_in;
 mod kerb_freight;
 mod drive_through;
+
+// `PARK-37`: a truck entering a yard whose gate lies between one and two truck lengths from a
+// junction mouth, crossing the lane that starts there from the far lane (the clearance of
+// `PARK-32` refused it before), saved mid-crossing: the loaded city continues as the live one.
+#[test]
+fn a_save_mid_crossing_by_a_junction_mouth_continues_equally() {
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use crate::simulation::economy::agents::TRANSIT_ACCESS_INGRESS;
+    use crate::simulation::network::lanes::LaneType;
+    // The yard's gate where `place_yard` puts it, and a T junction south of the road a little
+    // over two truck lengths east of it.
+    let gate_point = |core: &SimCore| {
+        let handle = core.allocator.building_handles.handle(0).to_bits();
+        let gate = core
+            .allocator
+            .freight_gate_entrance(handle, &core.region_graph, &core.transit_network.lane_system)
+            .unwrap();
+        let length = core.region_graph.edge(gate.edge_idx).physical_length;
+        let point = BuildingAllocator::sample_pos_on_edge(&core.region_graph, gate.edge_idx, gate.entrance_s_m / length);
+        (gate, point)
+    };
+    let gate_x = gate_point(&place_yard(true, "6").0).1.x;
+    let mut core = core();
+    commit(&mut core, (gate_x + 18.0, 0.0), (gate_x + 18.0, 60.0));
+    let id = register_yard(&mut core, true, "6");
+    let yard = core.place_service_building_internal(&id, 0.0, -40.0).unwrap();
+    let source = core.place_service_building_internal(&id, -70.0, -40.0).unwrap();
+    core.publish_pending_building_site_changes();
+    assert_eq!(yard, 0);
+    let (gate, point) = gate_point(&core);
+    let lanes = &core.transit_network.lane_system;
+    let to_end = lanes.edge_lanes[&gate.edge_idx]
+        .iter()
+        .map(|&id| &lanes.lanes[id])
+        .filter(|lane| lane.lane_type == LaneType::Vehicle)
+        .map(|lane| {
+            let d = BuildingAllocator::project_point_to_polyline_s(&lane.geometry, point);
+            d.min(lane.length - d)
+        })
+        .fold(f32::MAX, f32::min);
+    assert!((8.0..15.0).contains(&to_end), "the gate is {to_end} m from a lane end");
+    let building = core.allocator.building_handles.handle(yard).to_bits();
+    let carrier = dispatch_shipment(&mut core, 0, source);
+    tick_truck_until(&mut core, carrier, |core, i| {
+        core.agents.parking_trip[i].target == building
+            && core.agents.transit[i] == TRANSIT_ACCESS_INGRESS
+            && core.agents.crossing_lane[i] != u32::MAX
+    });
+    let live = save_and_continue(&mut core, "mid_crossing_by_a_mouth", 300, 0, |_| {});
+    assert!(live.iter().any(|t| t.3.contains("AtDock")), "it docks: {:?}", live.last());
+}

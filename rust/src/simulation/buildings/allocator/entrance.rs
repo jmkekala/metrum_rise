@@ -22,8 +22,15 @@ const INVALID_LANE_ID: usize = usize::MAX;
 pub(crate) const MAX_CROSSED_LANES: usize = 1;
 
 /// How far a far-side access must lie from both ends of every vehicle lane of its road
-/// (`PARK-32`): a truck and a car can wait between the crossing and the junction mouth.
-pub(crate) const CROSSING_JUNCTION_CLEARANCE_M: f32 = 15.0;
+/// (`PARK-32`, `PARK-37`): one truck length, so a crossing truck stands clear of the junction
+/// mouth. A car coming off a connector behind it stops short or is held on the connector by the
+/// entry-slot test; the gap test does not see it there. Gates on the 8 m grid lie exactly this
+/// far from a lane end, so the test allows [`CROSSING_CLEARANCE_SLACK_M`].
+pub(crate) const CROSSING_JUNCTION_CLEARANCE_M: f32 = crate::config::TRUCK_BODY_LENGTH_M;
+
+// The float slack of the clearance test: a gate exactly [`CROSSING_JUNCTION_CLEARANCE_M`] from a
+// lane end projects within a few f32 steps of it either way (lane clips and the station's sample).
+const CROSSING_CLEARANCE_SLACK_M: f32 = 1e-3;
 
 /// What a far-side access costs in the plan beyond its driven path (`PARK-32`): the expected wait
 /// for a gap, a fixed price since the wait is not known when the trip is planned.
@@ -88,7 +95,7 @@ fn crossing_rule(
         return (LaneCrossing::Untested, 0.0);
     }
     let point = point();
-    // A truck and a car can wait between the crossing and the junction mouth at either end.
+    // A crossing truck stands clear of the junction mouth at either end (`PARK-37`).
     // The crossed lane is one of them: its projection is the crossing's distance on it.
     let mut crossed_d = 0.0;
     let clear = lanes.edge_lanes.get(&lanes.lanes[lane_id].edge_id).is_some_and(|ids| {
@@ -100,8 +107,8 @@ fn crossing_rule(
                 if id == nearest {
                     crossed_d = d;
                 }
-                d >= CROSSING_JUNCTION_CLEARANCE_M
-                    && lane.length - d >= CROSSING_JUNCTION_CLEARANCE_M
+                let clearance = CROSSING_JUNCTION_CLEARANCE_M - CROSSING_CLEARANCE_SLACK_M;
+                d >= clearance && lane.length - d >= clearance
             })
     });
     if clear {
@@ -1815,10 +1822,10 @@ mod tests {
         );
     }
 
-    // `PARK-32`: the far side where a vehicle crosses at most one lane, 15 m from the lanes'
-    // ends; a one-way road's only lane serves both kerbs anywhere; the edge's stored policy
-    // still forbids it. A door keeps the far side it had before wherever the edge allows it,
-    // crossed untested where the rule does not hold.
+    // `PARK-32`: the far side where a vehicle crosses at most one lane, a truck length from the
+    // lanes' ends (`PARK-37`); a one-way road's only lane serves both kerbs anywhere; the edge's
+    // stored policy still forbids it. A door keeps the far side it had before wherever the edge
+    // allows it, crossed untested where the rule does not hold.
     #[test]
     fn far_side_access_follows_lanes_crossed_and_junction_clearance() {
         use VehicleFrontageAccess::{BothSides, SameSideOnly};
@@ -1845,14 +1852,17 @@ mod tests {
         let cases = [
             (1, 1, -1, 50.0, BothSides),
             (1, 1, 1, 50.0, BothSides),
-            (1, 1, 1, 10.0, SameSideOnly),
-            (1, 1, -1, 90.0, SameSideOnly),
+            (1, 1, 1, 10.0, BothSides),
+            (1, 1, -1, 90.0, BothSides),
+            (1, 1, 1, 5.0, SameSideOnly),
+            (1, 1, -1, 97.0, SameSideOnly),
             (2, 2, 1, 50.0, SameSideOnly),
             (2, 2, -1, 50.0, SameSideOnly),
             (1, 0, 1, 5.0, BothSides),
             (1, 0, -1, 50.0, SameSideOnly),
             (2, 0, 1, 50.0, BothSides),
-            (2, 0, 1, 10.0, SameSideOnly),
+            (2, 0, 1, 10.0, BothSides),
+            (2, 0, 1, 5.0, SameSideOnly),
             (3, 0, 1, 50.0, SameSideOnly),
         ];
         for (fwd, bkw, side, station, want) in cases {
@@ -1882,6 +1892,41 @@ mod tests {
                     LaneCrossing::Nothing | LaneCrossing::Tested(_)
                 );
                 assert_eq!(tested, want == BothSides, "{fwd}+{bkw} side {side} at {station} m");
+            }
+        }
+        // `PARK-37`: the dump's gate distances from the nearest lane end of a 1+1 road, at either
+        // end and on either side; 8.0 m counts, as gates on the 8 m grid lie exactly there.
+        let attributes =
+            crate::simulation::network::road_types::RoadAttributes::of_edge(graph.edge(id));
+        graph.set_edge_cross_section(id, 1, 1, None, Default::default(), attributes);
+        let mut lanes = LaneSystem::new();
+        lanes.rebuild(&mut graph);
+        let vehicle_xs = || {
+            lanes.edge_lanes[&id]
+                .iter()
+                .map(|&lane| &lanes.lanes[lane])
+                .filter(|lane| lane.lane_type == LaneType::Vehicle)
+                .flat_map(|lane| [lane.geometry[0].x, lane.geometry[lane.geometry.len() - 1].x])
+        };
+        // The lanes' ends nearest the middle of the road, where the clearance counts from.
+        let west = vehicle_xs().filter(|&x| x < 50.0).fold(f32::MIN, f32::max);
+        let east = vehicle_xs().filter(|&x| x > 50.0).fold(f32::MAX, f32::min);
+        for (to_end, want) in [
+            (14.25, BothSides),
+            (10.0, BothSides),
+            (8.6, BothSides),
+            (8.0, BothSides),
+            (5.0, SameSideOnly),
+            (3.0, SameSideOnly),
+        ] {
+            for station in [west + to_end, east - to_end] {
+                for side in [-1, 1] {
+                    assert_eq!(
+                        BuildingAllocator::vehicle_access_at(&graph, id, side, station, &lanes),
+                        want,
+                        "side {side} {to_end} m from a lane end at {station} m"
+                    );
+                }
             }
         }
         graph.edge_mut(id).vehicle_frontage_access = SameSideOnly;
