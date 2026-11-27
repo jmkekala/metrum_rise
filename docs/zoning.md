@@ -1181,6 +1181,25 @@ editor's lot check and test code); 745 of the 5135 agent, frame and network func
 release binaries share differ in compiled size, so the miss is read as code layout, not measured
 further: a bar missed, for the landing's timing to decide.
 
+Landing timing (2026-11-27, level L, `zone-15-c3` against dev `91263805c`, release test binaries
+built from scratch, each preparing its own snapshot cache since the save formats differ (131 and
+132), P-cores, eight workers, one boot, C B B C; rows a player's game overlapped rerun on a quiet
+machine; `$ARTIFACTS/timing-L1`): the 30k 32x acceptance passes on both branch rows (worst
+unpreempted frame 7.81 and 7.78 ms, p99.9 7.73 ms; one dev control row failed on its own at
+8.23 ms); the 30k 1x acceptance passes; the economy contract passes (hour 0.8 ms at 10k, 3.1 ms at
+30k); the cell benchmarks pass (cell preparation 2.55-2.64 against 2.48-2.50 ms; lot derivation's
+first scenario again higher, its locality holding). 32x mean -0.4 % and mean agent -4.6 %, but p99
++6.5 % (tolerance 3.4 %), mean snapshot +4.7 % (2.5 %) and mean slot +3.1 % (2.5 %) read WORSE;
+K22 click-to-ack 7.42 to 7.66 ms. Attribution: the branch's 30k fixture city is larger by design,
+the junction corner cells (`ZONE-16`) giving it corner lots the control's city cannot form: 21,717 against 21,096 lots
+(+621, equal to its 621 lots with a recorded side street), 22,037 against 21,416 buildings, 32,488 against 31,291 residents
+(+3.8 %), 42,452 against 40,677 jobs. Per resident, snapshot +0.8 %, slot -0.7 % and p99 +2.6 %,
+inside their tolerances. `perf stat` over the whole 32x row: instructions +1.7 %, cycles +1.7 %,
+IPC equal (1.685 and 1.686), fewer instruction-cache misses on the branch, so the cost is more
+work, not a layout effect; per symbol the growth is in work that scales with the city (CCH sweeps,
+grounded seams, site pads, trip scheduling) while movement work fell. Round C3's code-layout
+reading is not supported.
+
 For incompatible frames, apply the stable ownership rule above before emitting cells. Prefer
 nearby frontage rows over distant rear rows and canonical geometry for ties. Painting a different
 profile must not itself move the grid or change geometric ownership. The first geometry milestone
