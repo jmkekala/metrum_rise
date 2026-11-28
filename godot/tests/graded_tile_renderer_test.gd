@@ -628,6 +628,7 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	var grass := GrassRenderer.new()
 	grass.name = "Grass"
 	host.add_child(grass)
+	_check_grass_cards(grass)
 	for frame in 3:
 		await process_frame
 	var idle_before := graded.get_pool_counters()
@@ -695,6 +696,24 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	terrain.free()
 	camera.free()
 	water.free()
+
+# VEG-38: every grass layer draws the card mesh (three quads a cell, UV2 across each card, the
+# shader's mesh contract), and the blades' own light() takes the cloud shadow on the sun as the
+# terrain's does (`docs/terrain.md` lighting rules: a shader with its own light() multiplies its
+# directional term by weather_cloud_sun()). Source contract: the cloud shadow map is not baked here.
+func _check_grass_cards(grass: Node3D) -> void:
+	for draw: MultiMeshInstance3D in grass._draws + grass._near_draws:
+		var mesh := draw.multimesh.mesh
+		var format := int(RenderingServer.mesh_get_surface(mesh.get_rid(), 0).get("format", 0))
+		_expect(format & Mesh.ARRAY_FORMAT_TEX_UV2 != 0, "the grass cards carry UV2")
+		_expect(mesh.surface_get_array_len(0) == 18 and mesh.surface_get_array_index_len(0) == 36,
+			"the grass draws three two-segment cards a cell")
+	var code: String = (grass._draws[0].material_override as ShaderMaterial).shader.code
+	_expect(code.contains("grass_cloud_sun = weather_cloud_sun("),
+		"the grass sets its cloud transmission in fragment()")
+	var light := code.substr(code.find("void light()"))
+	_expect(light.contains("if (LIGHT_IS_DIRECTIONAL)") and light.contains("* soft_facing * grass_cloud_sun;"),
+		"the grass's light() dims only the sun by the clouds")
 
 # VEG-23: the grass masks carry the graded ground's rise and cut against the source heightmap. A
 # hill raised beside the main road is cut back to the road's level, and the blades on that cut

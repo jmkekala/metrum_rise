@@ -41,6 +41,10 @@ void fragment() {
 	vec3 color = terrain_surface_color(world_pos.y, macro_mask, 0.0);
 	color = apply_natural_land_variation(color, world_pos.xz, 0.0, 0.0, 0.0, 0.0, 0.0);
 	color = apply_grass_detail(color, world_pos, 1.0);
+	// The terrain's turf (`VEG-38`), its sward's shade included, so the lawn matches open ground.
+	vec2 turf_tilt;
+	color = apply_grass_turf(color, world_pos, 1.0, length(CAMERA_POSITION_WORLD - world_pos), 1.0,
+		turf_tilt);
 
 	float shade = hillshade_mask(normalize(world_normal));
 	vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, shade);
@@ -56,6 +60,7 @@ void fragment() {
 	EMISSION = color * clamp(ground_shadow_ambient, 0.0, 1.0) * scene_ambient_light.rgb;
 	ROUGHNESS = site_roughness;
 	SPECULAR = 0.08;
+	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);
 	if (zoning_mask_enabled) {
 		apply_zoning_ground(world_pos, CAMERA_POSITION_WORLD, ALBEDO, EMISSION);
 	}

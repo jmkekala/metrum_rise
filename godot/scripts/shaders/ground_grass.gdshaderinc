@@ -338,6 +338,106 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 	);
 }
 
+// --- The ground carries the lawn (`VEG-38`) -----------------------------------------------------
+// A turf layer under and between the blades, a magnified nap that tells a meadow from paint from
+// gameplay height, and the ground's mean colour, which the blades (grass.gdshader) take at their
+// roots, with the ground's light, so a blade that has faded with distance is the ground's colour.
+
+// The turf layer's tile on the ground (1 / metres): the lawn photo at about life size, under the
+// micro layer's 2.9 m tile, which draws its leaves two to three times too large to pass for the
+// ground between blades.
+const float GRASS_TURF_SCALE = 1.25;
+// Distances over which the turf layer and the sward's shade fade out; the blades thin over the
+// same range (grass.gdshader), so the ground returns to its far colour where they end.
+const vec2 GRASS_TURF_FADE_M = vec2(28.0, 60.0);
+// Value swing of the turf layer about its mean: blade tips light, the gaps between them dark.
+const float GRASS_TURF_CONTRAST = 1.1;
+// The ground between standing blades is their shaded depth; blade bases start from this value.
+const float GRASS_TURF_SHADE = 0.95;
+// Lean of the ground's normal per unit of height difference between neighbouring texels.
+const float GRASS_TURF_TILT = 4.0;
+// The height photo's mean, which the layers below swing about.
+const float GRASS_HEIGHT_MEAN = 0.34;
+// The nap: the same height photo magnified to a 50 m tile, so its leaves and gaps become tufts
+// and hollows 0.2 to 1 m across. From 20 to 80 m up, where the life-size layers have averaged to
+// one flat green, this is what still tells a meadow from paint.
+const float GRASS_NAP_SCALE = 0.02;
+const float GRASS_NAP_CONTRAST = 0.9;
+const vec2 GRASS_NAP_FADE_M = vec2(260.0, 420.0);
+// Span on the ground over which a blade's colour averages the lawn photo (metres).
+const float GRASS_MEAN_SPAN_M = 1.6;
+
+// Patches of taller, drier grass and shorter, greener grass tens of metres across, in [0, 1]:
+// the meadow variation's own mid field, so the tall patches are the ones it already draws drier.
+float grass_patch(vec2 world_xz) {
+	return warped_noise(world_xz, 0.026, vec2(11.0, 131.0));
+}
+
+vec3 sample_grass_albedo_stochastic_lod(vec2 uv, float salt, float lod) {
+	vec2 cell = floor(uv);
+	vec2 local = fract(uv);
+	vec2 blend = local * local * (3.0 - 2.0 * local);
+	vec3 sample_00 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell, salt), lod).rgb;
+	vec3 sample_10 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(1.0, 0.0), salt), lod).rgb;
+	vec3 sample_01 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(0.0, 1.0), salt), lod).rgb;
+	vec3 sample_11 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(1.0, 1.0), salt), lod).rgb;
+	return mix(mix(sample_00, sample_10, blend.x), mix(sample_01, sample_11, blend.x), blend.y);
+}
+
+// The ground's grass colour at a point without its blade-scale detail: apply_grass_detail's
+// three photo layers, each read at the mip whose texel spans GRASS_MEAN_SPAN_M of ground. A blade
+// takes this at its root: apply_grass_detail there would read mip 0 (a root has no screen
+// derivative), one random texel of the photo a blade, a different value and hue each.
+vec3 grass_ground_mean(vec3 color, vec3 grass_position) {
+	float texels = float(textureSize(terrain_grass_albedo, 0).x) * GRASS_MEAN_SPAN_M;
+	vec3 macro_grass = sample_grass_albedo_stochastic_lod(grass_position.xz * terrain_grass_macro_scale, 11.0,
+		max(log2(texels * terrain_grass_macro_scale), 0.0));
+	vec3 mid_grass = sample_grass_albedo_stochastic_lod(grass_position.xz * terrain_grass_mid_scale, 29.0,
+		max(log2(texels * terrain_grass_mid_scale), 0.0));
+	vec3 micro_grass = textureLod(terrain_grass_albedo, grass_position.xz * terrain_grass_detail_scale,
+		max(log2(texels * terrain_grass_detail_scale), 0.0)).rgb;
+	float master_strength = clamp(terrain_grass_albedo_strength, 0.0, 1.0);
+	color = mix(color, grass_material_layer(color, macro_grass, grass_position.xz, 0.90, 0.50),
+		master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0));
+	color = mix(color, grass_material_layer(color, mid_grass, grass_position.xz, 1.10, 0.58),
+		master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0));
+	color = mix(color, grass_material_layer(color, micro_grass, grass_position.xz, 1.35, 0.42),
+		master_strength * clamp(terrain_grass_micro_strength, 0.0, 1.0));
+	return color;
+}
+
+// Share of the turf layer at a distance from the camera.
+float grass_turf_near(float distance_m) {
+	return 1.0 - smoothstep(GRASS_TURF_FADE_M.x, GRASS_TURF_FADE_M.y, distance_m);
+}
+
+// The lawn photo's height map at life size as light blade tips over dark
+// gaps, the sward's shade where blades stand (`sward`, 0 to 1), and in `tilt` the world XZ lean
+// of the ground's normal from the same map, so the sun rakes the turf instead of lighting flat
+// paint. Three texture reads within GRASS_TURF_FADE_M of the camera and the nap's two within
+// GRASS_NAP_FADE_M, none beyond; the map's mips fade each layer where a pixel covers more than its
+// detail.
+vec3 apply_grass_turf(vec3 color, vec3 grass_position, float grass_mask, float distance_m, float sward, out vec2 tilt) {
+	tilt = vec2(0.0);
+	float nap = grass_mask * (1.0 - smoothstep(GRASS_NAP_FADE_M.x, GRASS_NAP_FADE_M.y, distance_m));
+	if (nap > 0.0) {
+		float nap_height = sample_grass_height_cross(grass_position.xz, GRASS_NAP_SCALE);
+		color *= 1.0 + clamp((nap_height - GRASS_HEIGHT_MEAN) * GRASS_NAP_CONTRAST, -0.22, 0.22) * nap;
+	}
+	float near = grass_mask * grass_turf_near(distance_m);
+	if (near <= 0.0) {
+		return color;
+	}
+	vec2 uv = grass_position.xz * GRASS_TURF_SCALE;
+	float texel = 1.5 / float(textureSize(terrain_grass_height, 0).x);
+	float height = texture(terrain_grass_height, uv).r;
+	vec2 slope = vec2(texture(terrain_grass_height, uv + vec2(texel, 0.0)).r,
+		texture(terrain_grass_height, uv + vec2(0.0, texel)).r) - height;
+	tilt = -slope * GRASS_TURF_TILT * near;
+	float relief = clamp((height - GRASS_HEIGHT_MEAN) * GRASS_TURF_CONTRAST, -0.30, 0.35);
+	return color * (1.0 + relief * near) * mix(1.0, GRASS_TURF_SHADE, near * sward);
+}
+
 float hillshade_mask(vec3 normal) {
 	// Held at the authored cartographic angle rather than following the live sun. This mask is
 	// a readability device baked into albedo, so swinging it with the day cycle would double

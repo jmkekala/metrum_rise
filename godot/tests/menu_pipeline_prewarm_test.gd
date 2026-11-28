@@ -5,7 +5,7 @@
 ## flight, the project MSAA setting holds the mirror's only while a mirror group is in its first
 ## draw and is back at its launch value after the prewarm and after a menu left in the middle of
 ## a mirror group, the root viewport's MSAA never changes, and the templates of static meshes
-## (the street lights, the signs) have their real meshes' vertex formats.
+## (the street lights, the signs, the grass cards) have their real meshes' vertex formats.
 extends SceneTree
 
 const MenuPipelinePrewarm := preload("res://scripts/core/menu_pipeline_prewarm.gd")
@@ -13,6 +13,7 @@ const PipelinePrewarm := preload("res://scripts/renderers/pipeline_prewarm.gd")
 const WaterReflection := preload("res://scripts/renderers/water_reflection.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const RoadSigns := preload("res://scripts/renderers/road_signs.gd")
+const GrassRenderer := preload("res://scripts/renderers/grass.gd")
 const PipelineInventory := preload("res://scripts/benchmarks/pipeline_inventory.gd")
 const MSAA_SETTING := "rendering/anti_aliasing/quality/msaa_3d"
 const MAX_FRAMES := 6000
@@ -91,7 +92,7 @@ func _test_exit_in_mirror(setting: Variant, root_msaa: Viewport.MSAA) -> void:
 	view.free()
 	await process_frame
 
-# The street lights' merged meshes and the signs' meshes are static: their templates must have
+# The street lights' merged meshes, the signs' meshes and the grass's card mesh are static: their templates must have
 # their vertex formats, or the templates compile pipelines nothing draws.
 func _test_formats() -> void:
 	StreetLights._ensure_meshes()
@@ -110,6 +111,10 @@ func _test_formats() -> void:
 			continue
 		for format: int in _formats(mesh):
 			_expect(format in sign_templates, "a sign's format %d is a template's %s" % [format, str(sign_templates)])
+	var grass_template := _formats(GrassRenderer.pipeline_prewarm_cards()[0][0] as Mesh)
+	var cards := _formats(GrassRenderer._card_mesh())
+	_expect(cards == grass_template, "the grass cards' format %s is their template's %s" % [
+		str(cards), str(grass_template)])
 
 # Each surface's vertex format as a pipeline sees it (`PipelineInventory.FORMAT_MASK`).
 func _formats(mesh: Mesh) -> Array[int]:

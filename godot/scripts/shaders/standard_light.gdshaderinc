@@ -46,10 +46,6 @@ void light() {
 	vec3 half_vector = normalize(VIEW + LIGHT);
 	float c_l_dot_h = clamp(dot(LIGHT, half_vector), 0.0, 1.0);
 	if (METALLIC < 1.0) {
-#ifdef STANDARD_LIGHT_GRASS_TRANSMISSION
-		// Thin grass transmits a little back-facing sun, with the same cloud/shadow attenuation.
-		DIFFUSE_LIGHT += LIGHT_COLOR * vec3(0.12, 0.16, 0.07) * max(-n_dot_l, 0.0) / PI * attenuation;
-#endif
 #ifdef STANDARD_LIGHT_DIFFUSE_BURLEY
 		float fd90_minus_1 = 2.0 * c_l_dot_h * c_l_dot_h * ROUGHNESS - 0.5;
 		float fd_v = 1.0 + fd90_minus_1 * standard_light_schlick(c_n_dot_v);

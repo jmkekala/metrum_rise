@@ -956,6 +956,11 @@ void fragment() {
 			SPECULAR = PAVING_SPECULAR;
 		} else {
 			color = apply_grass_detail(color, var_world_pos, clamp(grass_detail_mask, 0.0, 1.0));
+			// The turf under and between the blades (`VEG-38`). The forest floor keeps a quarter of
+			// the meadow's blades (grass.gdshader), so a quarter of their shade.
+			vec2 turf_tilt;
+			color = apply_grass_turf(color, var_world_pos, clamp(grass_detail_mask, 0.0, 1.0),
+				var_view_distance_m, 1.0 - 0.76 * floor_cover, turf_tilt);
 			// Litter, moss and duff replace grass hue at the same albedo luminance. The floor is
 			// darker than a meadow because of the light that reaches it, not because of its albedo:
 			// the tree shadows remove the sun, and the sky term below removes the sky the crowns hide.
@@ -1165,6 +1170,8 @@ void fragment() {
 				* scene_ambient_light.rgb;
 			ROUGHNESS = ground_roughness;
 			SPECULAR = 0.08;
+			// light() reads the turf's lean, so the sun rakes it.
+			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);
 #ifdef TERRAIN_BACKDROP
 			// Flat water where the cell's ground lies under it: the wet lattice points' level about
 			// the fragment above its interpolated ground (`TERRAIN-60`: the water's own rule, surface

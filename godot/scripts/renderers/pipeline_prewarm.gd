@@ -94,13 +94,13 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(VegetationRenderer.pipeline_prewarm_surfaces(TreeSpecies.build_meshes()))
 		return pairs))
 	# The sets the world scene makes at its start, before any content: the cars, their lamps and
-	# beams, the walkers, the site batches, the grass clumps and the world's borders.
+	# beams, the walkers, the site batches, the grass cards and the world's borders.
 	out.append(_group("first_frame", func() -> Array:
 		var pairs := VehicleResources.pipeline_prewarm_surfaces()
 		pairs.append_array(VehicleLamps.pipeline_prewarm_surfaces())
 		pairs.append_array(AgentsRenderer.pipeline_prewarm_surfaces())
 		pairs.append_array(BuildingsRenderer.pipeline_prewarm_surfaces())
-		pairs.append_array(GrassRenderer.pipeline_prewarm_clumps())
+		pairs.append_array(GrassRenderer.pipeline_prewarm_cards())
 		pairs.append_array(TerrainRenderer.pipeline_prewarm_border())
 		pairs.append_array(WaterRenderer.pipeline_prewarm_border())
 		return pairs))

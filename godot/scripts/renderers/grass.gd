@@ -2,7 +2,8 @@
 
 ## Cosmetic GPU grass window. Reuses resident terrain textures and mesh coverage; never places
 ## simulation vegetation. CPU work is bounded by the four patches touching the 140 m window, each
-## drawn by a far layer and a denser near layer.
+## drawn by a far layer and a denser near layer. Each cell draws three alpha-tested cards of thin
+## blades (`VEG-38`, grass.gdshader), over the turf the terrain draws (ground_grass.gdshaderinc).
 extends Node3D
 
 const GameSettings := preload("res://scripts/core/game_settings.gd")
@@ -12,14 +13,14 @@ const GRADED_MASK_SHADER := preload("res://scripts/shaders/grass_graded_mask.gds
 const GradedTiles := preload("res://scripts/renderers/terrain_graded_tiles.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
 const CELL_M := 0.8
-# Farthest a clump draws (grain; meadow fades out by 60 m, see grass.gdshader). The vertex shader
-# runs for every cell of the window whether its clump draws or not, so the window is no larger
+# Farthest a card draws (grain; meadow shrinks into the ground by 60 m, see grass.gdshader). The
+# vertex shader runs for every cell of the window whether its cards draw or not, so the window is no larger
 # than the fade, and it shrinks as the camera rises: a camera RADIUS_M above the ground draws
 # none, and the terrain's wind waves (grass_wind.gdshaderinc) carry the wind from there.
 const RADIUS_M := 70.0
 const WINDOW_CELLS := 177
-# Near layer: a second grid of clumps at half the spacing, between the far layer's, so the
-# ground reads as turf rather than tufts where the camera can see single blades. It fades out
+# Near layer: a second grid of cards at a finer spacing, between the far layer's, so the sward is
+# dense where the camera can see single blades. It fades out
 # over NEAR_FADE_M, inside its window, and costs only its own few thousand instances.
 const NEAR_CELL_M := 0.5
 const NEAR_RADIUS_M := 24.0
@@ -39,6 +40,7 @@ const TERRAIN_PARAMETERS := [
 	&"terrain_grain_tint", &"terrain_grain_brightness", &"terrain_grain_mix_strength",
 	&"terrain_grain_macro_strength", &"terrain_grass_albedo", &"terrain_grass_height",
 	&"ground_shadow_ambient", &"canopy_floor_sky_transmission",
+	&"ground_shadow_sun_strength", &"ground_shadow_min_visibility",
 ]
 
 @onready var _terrain = $"../Terrain"
@@ -65,7 +67,7 @@ func _ready() -> void:
 	if not GameSettings.GRASS_ENABLED:
 		set_process(false)
 		return
-	var mesh := _clump_mesh()
+	var mesh := _card_mesh()
 	for slot in PATCH_SLOTS:
 		_create_mask()
 		var draw := _create_draw(mesh, RADIUS_M, WINDOW_CELLS, slot)
@@ -178,7 +180,7 @@ func _process(_delta: float) -> void:
 
 # Binds one layer's draw (index into _draws then _near_draws) to the part of its window over a
 # patch. Both patches submit a cell straddling their seam; the shader's half-open root test
-# chooses exactly one owner after jitter, so crossing a seam cannot move a clump.
+# chooses exactly one owner after jitter, so crossing a seam cannot move a card.
 func _place_layer(
 	index: int, source: MeshInstance3D, terrain_material: ShaderMaterial, patch_min: Vector2,
 	patch_size: Vector2, mask_bounds: Vector4, center: Vector2, cell_m: float, half_cells: int
@@ -212,12 +214,13 @@ func _set_binding(index: int, parameter: StringName, value: Variant) -> void:
 		(_draw_at(index).material_override as ShaderMaterial).set_shader_parameter(parameter, value)
 		_bindings[index][parameter] = value
 
-## The menu's pipeline prewarm template of the clumps (`RENDER-43`): their shader on the clump
-## meshes' vertex format (positions, normals, tangents, UVs).
-static func pipeline_prewarm_clumps() -> Array:
+## The menu's pipeline prewarm template of the cards (`RENDER-43`): their shader on the card
+## mesh's vertex format (positions, normals, tangents, UVs, UV2s).
+static func pipeline_prewarm_cards() -> Array:
 	if not GameSettings.GRASS_ENABLED:
 		return []
-	var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_TEX_UV
+	var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_TEX_UV \
+		| Mesh.ARRAY_FORMAT_TEX_UV2
 	return [[PipelineTemplate.format_mesh(format), PipelineTemplate.bare(GRASS_SHADER)]]
 
 ## The menu's pipeline prewarm templates (`RENDER-43`): the masks' surface shader on a terrain
@@ -336,30 +339,34 @@ func _render_mask_once(slot: int) -> void:
 	mask_renders += 1
 	_masks[slot].render_target_update_mode = SubViewport.UPDATE_ONCE
 
-func _clump_mesh() -> ArrayMesh:
+# Three cards a cell crossing at 60 degrees, each a quad of unit width in two segments (so it bends
+# with the wind): 18 vertices / 12 triangles. The shader sizes a card to its layer's cell, stands
+# a meadow card on its own root and draws its row of thin blades (grass.gdshader's mesh contract).
+static func _card_mesh() -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var indices := PackedInt32Array()
-	# Five tapered, two-segment blades fanned around the clump: 25 vertices / 15 triangles. A
-	# blade is a few pixels wide at gameplay distances; three 9 cm blades read as specks.
-	for blade in 5:
-		var angle := float(blade) * TAU / 5.0 + 0.4 * sin(float(blade) * 2.3)
+	for card in 3:
+		var angle := float(card) * PI / 3.0 + 0.2
 		var across := Vector3(cos(angle), 0.0, sin(angle))
-		var root := across * (0.10 + 0.08 * float(blade % 2))
 		var base := vertices.size()
-		for point in [Vector2(-0.07, 0), Vector2(0.07, 0),
-				Vector2(-0.045, 0.55), Vector2(0.045, 0.55), Vector2(0.02, 1)]:
-			vertices.append(root + across * point.x + Vector3.UP * point.y)
-			normals.append(Vector3.UP)
-			uvs.append(Vector2(float(blade) / 5.0, point.y))
-		for index in [0, 2, 1, 1, 2, 3, 2, 4, 3]:
+		for row in 3:
+			for side in 2:
+				var offset := float(side) - 0.5
+				vertices.append(across * offset + Vector3.UP * (float(row) * 0.5))
+				normals.append(Vector3.UP)
+				uvs.append(Vector2(float(card), float(row) * 0.5))
+				uv2s.append(Vector2(offset, float(side)))
+		for index in [0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5]:
 			indices.append(base + index)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
