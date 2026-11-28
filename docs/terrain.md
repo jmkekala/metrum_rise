@@ -24924,7 +24924,9 @@ that join one hold their height. The moved roads' clips, junction profiles, lane
 agents, roadbed, lots, doors and render chunks rebuild locally, as the border connection's
 in-place edit does (`ROAD-122`), and the routing hierarchy rebuilds off the edit's path. A
 stroke that would leave a road steeper than the 1:3 maximum, or a junction without a layout, is
-undone whole, and the label says why. Buildings keep the floor height they were placed at.
+undone whole, and the label says why. Walkways are standard edges, so they follow the ground as
+roads do and are held to the same limit; the label then reads "A road or path would be steeper
+than 1:3" (round TL, the walkways merge). Buildings keep the floor height they were placed at.
 The roads' undo record and the stroke's form one undo group, so Ctrl+Z restores both exactly
 and Ctrl+Shift+Z moves the roads again.
 
@@ -25035,6 +25037,56 @@ probe runs (M13).
   bell leaves orange and blue across the disc; the flat interior leaves the tint on the shoulder
   only). Kept locally under `$ARTIFACTS/tb1-stills/{old-bell,new-flat}/` with `side_*.png`
   pairs; the capture script is throwaway, not committed.
+
+**Landing round TL (2026-11-28, branch `terrain-shaping`, for review).** The branch rebased onto
+dev `85b4b33f4` (the walkways merge: per-side sidewalk widths, save 133, walkways, the Zebra
+tool). Only `docs/project.md` conflicted, twice (both lines kept); rerere replayed nothing; the
+owner's two commits keep his authorship. Roads follow recompiles moved roads through the
+roadbed, which per-side widths change: the Roads follow tests pass unchanged. Walkways are
+standard edges, so they follow too and are held to the same 1:3 limit, with the label "A road
+or path would be steeper than 1:3" (the merge analysis's recommendation;
+`gameplay_roads_follow_moves_a_walkway_and_holds_it_to_the_limit`). All results fresh, this
+boot, eight P-cores and eight workers for every timed row:
+
+- Gate: `./run.sh --test` passes (rust 3496 of 3496, 268 skipped; both Godot chains). The
+  rendered `terrain_brush_tool_test` passes in gamescope's headless backend and quits cleanly
+  (decision D7). Debug `cargo test --lib`: 3492 passed, 0 failed. Clippy: no new warning.
+- Determinism, on runs that never open the brush: the SIM-02 envelope (4 cities x 14 days)
+  equals dev's day by day, with the same notes; the determinism check finds no difference
+  (repeat, reload, 1 and 3 threads); the 30k end-of-day record is identical in all 12 `PERF-07`
+  runs of both builds.
+- Saves, a dev-written 133 save (the 30k commit city): it loads and re-saves equal table by
+  table except the header's save time and the speed, which a load sets to paused, and a second
+  load and re-save is byte-equal. After a stroke without Roads follow the save loads to
+  bit-identical terrain and roads and re-saves byte-equal. After a stroke with Roads follow
+  (the city's longest street raised, the street moved) the save loads to bit-identical terrain
+  and roads; its re-save differs in one field, `freight_route_validity` (0, then 2), which dev
+  shows the same way after a routing rebuild alone (`SAVE-12`). The probes were uncommitted
+  tests, kept under `$ARTIFACTS`.
+- Level L (`./run.sh --timing --level L --merge --k22 --contract`, control built from dev
+  `85b4b33f4`, one snapshot cache: both builds write format 133 with equal keys). 30k 32x:
+  mean 4.038 -> 4.022 ms, p99 6.984 -> 6.965 ms, p99.9 7.852 -> 7.781 ms, max unpreempted
+  7.76 -> 7.60 ms, all level; acceptance passes in all four rows. 30k 1x: the first pass read
+  max unpreempted 4.249 -> 4.627 ms (+8.9 %, tolerance 6 %), one frame (agent 2.9 ms and
+  snapshot 1.9 ms, no wait, the same split as the control's worst); the one rerun of the four
+  1x rows read 4.985 -> 4.325 ms (-13.2 %), so the single-frame maximum is noise (the control
+  alone spans 4.23 to 5.20 ms across the passes). In the rerun mean 1.587 -> 1.574 ms, p99
+  3.321 -> 3.299 ms, p99.9 3.834 -> 3.791 ms, load 2.332 -> 2.325 s, all level; acceptance
+  passes in all eight 1x rows. Mean pathing reads +12 to +22 % in all three comparisons, about
+  0.00004 ms a frame, 100 times under the comparison's floor. K22 click to ack 7.94 -> 7.52 ms.
+  The economy contract passes in both (10k hour 0.8 ms, 30k hour 3.1 ms).
+- Own rows (release `$TEST_BINARY`, `--ignored --nocapture --test-threads=1`, under the run and
+  timing locks). The dab benchmark `gameplay_terrain_apply_timing` (100 m radius, median of nine
+  batches of 2400 dabs): 8 m cells Raise 10.2 us, Ramp 11.5 us; 2 m cells Raise 250 us, Ramp
+  280 us (four dabs a frame at 2 m: about 1.1 ms of apply work). The locality check without
+  Roads follow (`populated_gameplay_terrain_stroke_scaling`): release 0.006 / 0.003 / 0.005 ms,
+  undo 0.12 / 0.08 / 0.11 ms, redo 0.08 / 0.006 / 0.12 ms at 0 / 10k / 30k remote houses, equal
+  local products, no entrance rebuilt. With Roads follow
+  (`populated_gameplay_terrain_stroke_roads_follow_scaling`, new: a 40 m Raise on the street):
+  release 0.64 / 0.76 / 1.09 ms, undo 0.57 / 0.67 / 0.93 ms, redo 0.43 / 0.55 / 0.88 ms, equal
+  local products (samples, the street's profile, the entrance revision's change). That release
+  grows with the city: the routing rebuild's copy of the whole graph and the scan of every
+  building for fronting doors, dev's in-place edit path (`TERRAIN-71`).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
