@@ -848,7 +848,13 @@ impl SimulationNode {
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
     ) -> VarDictionary {
-        let attributes = (speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths);
+        let attributes = (
+            speed_kmh,
+            sidewalks,
+            zoning,
+            street_lights,
+            sidewalk_widths.as_slice(),
+        );
         let mut core = self.lock_core();
         let current = usize::try_from(edge_id)
             .ok()
@@ -859,7 +865,7 @@ impl SimulationNode {
             parking,
             attributes,
             current,
-            &footpath_width,
+            footpath_width.as_slice(),
         )
         .and_then(|(median, parking, attributes)| {
             core.preview_edge_cross_section_internal(
@@ -913,7 +919,13 @@ impl SimulationNode {
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
     ) -> bool {
-        let attributes = (speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths);
+        let attributes = (
+            speed_kmh,
+            sidewalks,
+            zoning,
+            street_lights,
+            sidewalk_widths.as_slice(),
+        );
         self.publish_road_edit(|core| {
             let current = usize::try_from(edge_id)
                 .ok()
@@ -924,7 +936,7 @@ impl SimulationNode {
                 parking,
                 attributes,
                 current,
-                &footpath_width,
+                footpath_width.as_slice(),
             ) else {
                 return false;
             };
@@ -1220,9 +1232,9 @@ fn cross_section_spec(
     median_style: i32,
     median_width: f32,
     parking: i32,
-    (speed_kmh, sidewalks, zoning, street_lights, widths): (i32, i32, bool, bool, PackedFloat32Array),
+    (speed_kmh, sidewalks, zoning, street_lights, widths): (i32, i32, bool, bool, &[f32]),
     current: Option<&Edge>,
-    footpath_width: &PackedFloat32Array,
+    footpath_width: &[f32],
 ) -> Result<(Option<RoadMedian>, RoadParking, RoadAttributes), RoadRejection> {
     let median = RoadMedian::from_tool(median_style, median_width)
         .map_err(|reason| RoadRejection::new(reason, "the median's style or width"))?;
@@ -1246,7 +1258,7 @@ fn cross_section_spec(
     if let Some(speed) = existing_speed {
         attributes.speed_ms = speed;
     }
-    let widths = match widths.as_slice() {
+    let widths = match widths {
         [] => current.map_or(SidewalkWidths::DEFAULT, |edge| edge.sidewalk_widths),
         &[left_m, right_m] => SidewalkWidths::new(left_m, right_m).map_err(|reason| {
             RoadRejection::new(reason, format!("sidewalk widths ({left_m}, {right_m})"))
@@ -1260,7 +1272,7 @@ fn cross_section_spec(
     };
     if let Some(edge) = current.filter(|edge| edge.primary_type == TransitType::Foot) {
         let refusal = |reason| RoadRejection::new(reason, "the walkway's width");
-        attributes.footpath_width_m = match footpath_width.as_slice() {
+        attributes.footpath_width_m = match footpath_width {
             [] => edge.width,
             &[width] => {
                 validate_footpath_width(width).map_err(refusal)?;
@@ -1336,5 +1348,42 @@ impl SimulationNode {
                 completion,
             });
         self.road_commit_request_id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::KMH_TO_MPS;
+
+    // L4 of the walkways merge (`ROAD-129`): a saved road at a speed off the menu's list (90 or
+    // 110 km/h) keeps it, bitwise, through a width edit that sends that speed back; a different
+    // speed off the list is still refused.
+    #[test]
+    fn a_width_edit_keeps_a_saved_road_speed_off_the_list() {
+        for kmh in [90, 110] {
+            let edge = Edge {
+                primary_type: TransitType::Road,
+                speed_limit: f32::from(kmh as u16) * KMH_TO_MPS,
+                ..Edge::default()
+            };
+            let spec = |speed_kmh| {
+                cross_section_spec(
+                    0,
+                    0.0,
+                    0,
+                    (speed_kmh, 3, true, true, &[3.0, 2.5]),
+                    Some(&edge),
+                    &[],
+                )
+            };
+            let (_, _, attributes) = spec(kmh).unwrap();
+            assert_eq!(attributes.speed_ms.to_bits(), edge.speed_limit.to_bits());
+            assert_eq!(
+                attributes.sidewalk_widths,
+                SidewalkWidths::new(3.0, 2.5).unwrap()
+            );
+            assert_eq!(spec(kmh - 5).unwrap_err().reason, "speed_out_of_range");
+        }
     }
 }
