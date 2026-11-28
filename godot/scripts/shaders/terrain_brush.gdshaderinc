@@ -20,7 +20,11 @@ void apply_terrain_brush(vec3 world, inout vec3 albedo, inout vec3 emission) {
 		float disc = 1.0 - smoothstep(-aa, aa, edge_distance);
 		float stroke = min(2.5 * pixel_m, radius * 0.4);
 		float edge = smoothstep(-stroke - aa, -stroke + aa, edge_distance);
-		float falloff = 0.5 + 0.5 * cos(3.14159265 * min(distance_m / radius, 1.0));
+		// Raise and Lower weigh by a bell; Flatten, Smooth and Ramp take full weight in the inner
+		// 60 % of the radius and a shoulder to the rim (`TERRAIN-67` D1, the Rust kernels).
+		float falloff = terrain_brush_grade.x >= 2.0
+			? 1.0 - smoothstep(0.6 * radius, radius, distance_m)
+			: 0.5 + 0.5 * cos(3.14159265 * min(distance_m / radius, 1.0));
 		vec3 ring_color = vec3(0.55, 0.92, 1.0);
 		vec3 ink = terrain_brush_cursor.w > 1.5 ? vec3(1.0, 0.70, 0.19) : ring_color;
 		float opacity = disc * max(0.24 * falloff, 0.85 * edge);

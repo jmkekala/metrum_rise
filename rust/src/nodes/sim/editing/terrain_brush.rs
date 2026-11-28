@@ -12,6 +12,9 @@ use std::sync::Arc;
 const MAX_DAB_INTERVAL_SEC: f64 = 1.0 / 240.0;
 const RAISE_PER_DIAMETER: [f32; 3] = [0.03, 0.10, 0.30];
 const TARGET_SECONDS: [f32; 3] = [2.0, 0.7, 0.2];
+// The share of a target mode's radius (Flatten, Smooth, Ramp) that takes full weight, so a held
+// stroke reaches its target across that inner disc (`TERRAIN-67`, decision D1).
+const TARGET_INNER_SHARE: f32 = 0.6;
 const ROAD: u8 = 1;
 const BUILDING: u8 = 2;
 const FIELD: u8 = 8;
@@ -179,6 +182,10 @@ impl GameTerrainStroke {
         let mut changed = None;
         let mut protected = 0;
         let mut free = false;
+        let weight = match self.dab.mode {
+            TerrainBrushMode::Raise | TerrainBrushMode::Lower => brush_weight,
+            _ => target_weight,
+        };
         let terrain = &mut core.heightmap;
         for (x, z, distance) in brush_samples(terrain, center, radius) {
             let kind = core.terrain_brush_protection.at(x, z);
@@ -187,7 +194,7 @@ impl GameTerrainStroke {
                 continue;
             }
             free = true;
-            let falloff = brush_weight(distance, radius);
+            let falloff = weight(distance, radius);
             if falloff == 0.0 {
                 continue;
             }
@@ -318,6 +325,17 @@ fn brush_weight(distance: f32, radius: f32) -> f32 {
     let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
     let coverage = coverage * coverage * (3.0 - 2.0 * coverage);
     coverage * (0.5 + 0.5 * (distance / (radius + 0.5) * std::f32::consts::PI).cos())
+}
+
+// The target modes' weight: exactly 1 inside the inner disc, then a C2 shoulder (smootherstep)
+// that meets zero at the outside of the coverage band, at least one cell wide so a small brush
+// keeps a soft rim. Raise and Lower keep the bell (`brush_weight`). The polynomial runs in f64:
+// near its flat ends f32 rounding alone made it step up as the distance grew.
+fn target_weight(distance: f32, radius: f32) -> f32 {
+    let outer = f64::from(radius) + 0.5;
+    let width = (outer * f64::from(1.0 - TARGET_INNER_SHARE)).clamp(1.0_f64.min(outer), outer);
+    let t = ((outer - f64::from(distance)) / width).clamp(0.0, 1.0);
+    (t * t * t * (t * (6.0 * t - 15.0) + 10.0)) as f32
 }
 
 impl SimCore {
@@ -738,19 +756,80 @@ mod tests {
 
     #[test]
     fn gameplay_terrain_coverage_is_continuous_and_compact() {
-        for radius in [1.0, 4.0, 50.0] {
-            assert_eq!(brush_weight(0.0, radius).to_bits(), 1.0_f32.to_bits());
-            let mut previous = 1.0;
-            for step in 1..=1000 {
-                let d = (radius + 0.5) * step as f32 / 1000.0;
-                let weight = brush_weight(d, radius);
-                assert!((0.0..=previous).contains(&weight));
-                assert!(previous - weight < 0.005);
-                previous = weight;
+        for kernel in [brush_weight, target_weight] {
+            for radius in [1.0, 4.0, 50.0] {
+                assert_eq!(kernel(0.0, radius).to_bits(), 1.0_f32.to_bits());
+                let mut previous = 1.0;
+                for step in 1..=1000 {
+                    let d = (radius + 0.5) * step as f32 / 1000.0;
+                    let weight = kernel(d, radius);
+                    assert!((0.0..=previous).contains(&weight));
+                    assert!(previous - weight < 0.005);
+                    previous = weight;
+                }
+                assert_eq!(previous, 0.0);
+                assert!(kernel(radius, radius) > 0.0);
+                assert_eq!(kernel(radius + 0.6, radius), 0.0);
             }
-            assert_eq!(previous, 0.0);
-            assert!(brush_weight(radius, radius) > 0.0);
-            assert_eq!(brush_weight(radius + 0.6, radius), 0.0);
+        }
+        // The target modes' inner disc takes full weight (`TERRAIN-67` D1).
+        for radius in [4.0, 50.0] {
+            let inner = (radius + 0.5) * TARGET_INNER_SHARE;
+            assert_eq!(target_weight(inner, radius).to_bits(), 1.0_f32.to_bits());
+            assert!(target_weight(inner + 0.1, radius) < 1.0);
+        }
+    }
+
+    // A held Flatten on a 10 % slope levels the whole inner disc to the height at press, at
+    // 8 m and 2 m cells (`TERRAIN-67` D1): the bell reached the target only at the centre.
+    #[test]
+    fn gameplay_flatten_levels_the_inner_disc_on_a_slope() {
+        for cell_m in [8.0, 2.0] {
+            let mut core = brush_core(cell_m);
+            for z in 0..core.heightmap.height {
+                for x in 0..core.heightmap.width {
+                    let (wx, _) = core.heightmap.grid_to_world_coords(x, z);
+                    core.heightmap.set_height(x, z, 0.1 * wx);
+                }
+            }
+            let at = Vector2::new(13.0, -7.0);
+            let radius = 50.0;
+            let target = core.game_terrain_flatten_height_m(at);
+            core.begin_game_terrain_stroke(
+                TerrainBrushMode::Flatten,
+                at,
+                radius,
+                1.0,
+                Vector3::ZERO,
+                Vector3::ZERO,
+            );
+            for _ in 0..60 {
+                assert_eq!(core.game_terrain_stroke_step(at, 1.0 / 60.0), 0);
+            }
+            assert!(core.finish_game_terrain_stroke());
+            let inner = (radius + 0.5 * cell_m) * TARGET_INNER_SHARE;
+            let mut levelled = 0;
+            for z in 0..core.heightmap.height {
+                for x in 0..core.heightmap.width {
+                    let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);
+                    if Vector2::new(wx, wz).distance_to(at) <= inner {
+                        let height = core.heightmap.get_height(x, z);
+                        assert!(
+                            (height - target).abs() < 0.01,
+                            "cell {cell_m} m: {height} at {wx},{wz} against {target}"
+                        );
+                        levelled += 1;
+                    }
+                }
+            }
+            assert!(levelled > 20);
+            // The ground just outside the brush is the slope it was.
+            let (rim_x, rim_z) = core.heightmap.world_to_grid_coords(at.x + radius + cell_m, at.y);
+            let rim = core.heightmap.get_height(rim_x.round() as usize, rim_z.round() as usize);
+            let (rx, _) = core
+                .heightmap
+                .grid_to_world_coords(rim_x.round() as usize, rim_z.round() as usize);
+            assert_eq!(rim.to_bits(), (0.1 * rx).to_bits());
         }
     }
 
@@ -786,7 +865,10 @@ mod tests {
                 // The old strict centre-in-disc test left this sample completely unchanged.
                 let edge_x = gx as usize + (radius / cell_m) as usize;
                 let edge = core.heightmap.get_height(edge_x, gz as usize).abs();
-                assert!(edge > 0.0 && edge < centre.abs() * 0.05);
+                // The bell's rim keeps under 5 % of the centre's change; the target modes'
+                // shoulder (`TERRAIN-67` D1) is wider at 8 m cells: 2.4 m of a 30 m ramp end.
+                let rim_share = if matches!(mode, TerrainBrushMode::Ramp) { 0.15 } else { 0.05 };
+                assert!(edge > 0.0 && edge < centre.abs() * rim_share);
                 for z in 0..core.heightmap.height {
                     for x in 0..core.heightmap.width {
                         let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);

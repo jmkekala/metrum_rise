@@ -1710,6 +1710,8 @@ fn yard_hedges_stand_on_the_graded_lawn_of_a_sloping_yard() {
 
 #[test]
 fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
+    use crate::nodes::sim::editing::TerrainBrushMode;
+
     let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
     let mut core = road_edit_order::committed(&strokes, &[0], true);
     let asset = register_yard(&mut core);
@@ -1732,4 +1734,42 @@ fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
         core.game_terrain_flatten_height_m(outside).to_bits(),
         core.get_height_at_internal(outside).to_bits()
     );
+
+    // One held Flatten pressed on the yard levels the free ground around the building flush
+    // with its floor across the brush's inner disc (`TERRAIN-67` D1); the pad, the street and
+    // their one-sample margins stay protected (at 8 m cells they cover the 20 m lot itself).
+    let radius = 50.0;
+    let off_floor = |core: &SimCore| {
+        let mask = &core.terrain_brush_protection;
+        let inner = (radius + 0.5 * core.heightmap.cell_size_m()) * 0.6;
+        let mut free = Vec::new();
+        for (k, &kind) in mask.samples.iter().enumerate() {
+            let x = mask.origin[0] + (k % mask.side) as i32;
+            let z = mask.origin[1] + (k / mask.side) as i32;
+            let (x, z) = (x as usize, z as usize);
+            let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);
+            if kind == 0 && Vector2::new(wx, wz).distance_to(yard) <= inner {
+                free.push((core.heightmap.get_height(x, z) - support).abs());
+            }
+        }
+        free
+    };
+    core.game_terrain_brush_status(yard, radius, false);
+    let before = off_floor(&core);
+    assert!(before.len() > 4 && before.iter().any(|&d| d > 0.05), "{before:?}");
+    core.begin_game_terrain_stroke(
+        TerrainBrushMode::Flatten,
+        yard,
+        radius,
+        1.0,
+        Vector3::ZERO,
+        Vector3::ZERO,
+    );
+    for _ in 0..60 {
+        core.game_terrain_stroke_step(yard, 1.0 / 60.0);
+    }
+    assert!(core.finish_game_terrain_stroke());
+    core.game_terrain_brush_status(yard, radius, false);
+    let after = off_floor(&core);
+    assert!(after.iter().all(|&d| d < 0.01), "{after:?}");
 }
