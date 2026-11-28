@@ -71,8 +71,7 @@ func _run() -> void:
 	var b := Vector3(end.x, _sim.get_world_surface_height(end), end.y)
 	_sim.begin_game_terrain_stroke(4, start, 30.0, 1.0, a, b)
 	for step in range(1, 61):
-		_sim.game_terrain_stroke_step(start.lerp(end, step / 60.0), 1.0 / 12.0)
-	_terrain.apply_game_terrain_heights(_sim.refresh_game_terrain_stroke_visuals())
+		_step(start.lerp(end, step / 60.0), 30.0, 1.0 / 12.0)
 	_sim.end_game_terrain_stroke()
 	_terrain.finish_game_terrain_heights()
 	_camera.position = Vector3(88, 83, 130)
@@ -94,10 +93,15 @@ func _stroke(mode: int, at: Vector2, radius: float, seconds: float) -> void:
 	var a: Vector3 = _tool._anchor_a
 	var b: Vector3 = _tool._anchor_b
 	_sim.begin_game_terrain_stroke(mode, at, radius, 1.0, a, b)
-	_sim.game_terrain_stroke_step(at, seconds)
-	_terrain.apply_game_terrain_heights(_sim.refresh_game_terrain_stroke_visuals())
+	_step(at, radius, seconds)
 	_sim.end_game_terrain_stroke()
 	_terrain.finish_game_terrain_heights()
+
+# One stroke frame at `at`, by a ray straight down onto it, and its live heights installed.
+func _step(at: Vector2, radius: float, seconds: float) -> void:
+	var frame := _sim.game_terrain_stroke_frame(Vector3(at.x, 5000.0, at.y), Vector3.DOWN, seconds,
+		radius, -1, Image.new())
+	_terrain.apply_game_terrain_heights(frame.get("patches", []))
 
 func _capture(label: String) -> void:
 	var deadline := Time.get_ticks_msec() + 30000

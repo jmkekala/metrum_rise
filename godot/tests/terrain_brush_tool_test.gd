@@ -28,6 +28,14 @@ func _mouse(button: MouseButton, pressed: bool, position: Vector2) -> InputEvent
 	event.position = position
 	return event
 
+# Blocking waits for the core on the main thread since the last take, over every call site.
+func _core_waits(sim: SimulationNode) -> int:
+	var waits := 0
+	var stats: Dictionary = sim.take_core_lock_stats()
+	for site: String in stats:
+		waits += (stats[site] as PackedInt64Array)[2]
+	return waits
+
 func _expect_height(sim: SimulationNode, expected: float, message: String) -> void:
 	var deadline := Time.get_ticks_msec() + 2000
 	while not is_equal_approx(sim.get_height_at(Vector2.ZERO), expected) and Time.get_ticks_msec() < deadline:
@@ -127,6 +135,7 @@ func _run() -> void:
 		var enabled := disc_probe.get_texture().get_image().get_pixel(1, 1)
 		_expect(enabled.r > 0.9 and enabled.g > 0.9, "The shader should receive an enabled footprint")
 
+	_expect(not tool.roads_follow, "Roads follow should be off by default")
 	tool.set_roads_follow(true)
 	tool._show_preview(Vector3.ZERO, cursor)
 	_expect(tool.roads_follow and tool._label.text.contains("Roads follow"), "The label should show Roads follow")
@@ -152,12 +161,23 @@ func _run() -> void:
 	_expect(not tool._label.text.contains("-0.0"), "Flatten should round away negative zero too")
 	tool.select_mode(tool.Mode.RAISE)
 	var initial_height := sim.get_height_at(Vector2.ZERO)
+	# Main-thread core locks per frame (`CODE-26`): hovering waits for the core never, a held
+	# stroke's frame once.
+	sim.set_core_lock_stats(true)
+	for frame in 4:
+		tool._frame(cursor)
+	_expect(_core_waits(sim) == 0, "A hover frame must not wait for the simulation core")
 	manager._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, cursor))
 	_expect(tool.stroke_button == MOUSE_BUTTON_LEFT, "World press should start a stroke")
-	for step in 4:
-		tool._advance(Vector3.ZERO, 1.0 / 60.0)
-		_expect(sim.refresh_game_terrain_stroke_visuals().is_empty(),
-			"The tool must consume each frame's changed patches immediately")
+	sim.take_core_lock_stats()
+	for frame in 4:
+		var stepped: Dictionary = tool._stroke_frame(cursor)
+		_expect(stepped.get("hit") is Vector3 and stepped.get("preview", PackedFloat32Array()).size() == 5,
+			"A stroke frame should return the live hit and the preview")
+		_expect(frame > 0 or not (stepped.get("patches", []) as Array).is_empty(),
+			"The first stroke frame should hand over the changed live heights")
+	_expect(_core_waits(sim) == 4, "A stroke frame must wait for the simulation core exactly once")
+	sim.set_core_lock_stats(false)
 	tool._show_preview(Vector3.ZERO, cursor)
 	_expect(tool._cursor.w == 2.0 and tool._preview_enabled, "The disc should show the active stroke")
 	manager._input(_mouse(MOUSE_BUTTON_LEFT, false, cursor))

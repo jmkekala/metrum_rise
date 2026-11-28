@@ -57,6 +57,7 @@ var _mask_texture: ImageTexture
 var _mask_revision := -1
 var _mask_texture_revision := -1
 var _mask_grid := Vector4.ZERO
+var _mask_origin := Vector2.ZERO
 var _cell_m := 0.0
 var _notice := ""
 var _notice_left := 0.0
@@ -232,9 +233,7 @@ func _press(hit: Vector3, button: MouseButton) -> void:
 
 func release(event: InputEventMouseButton) -> void:
 	if _manager.terrain_brush_world_input() and get_viewport().gui_get_hovered_control() == null:
-		var hit: Variant = _probe(event.position, true)
-		if hit is Vector3:
-			_advance_pointer(hit)
+		_stroke_frame(event.position)
 	end_stroke()
 
 func end_stroke() -> void:
@@ -260,20 +259,25 @@ func _process(delta: float) -> void:
 		interrupt()
 		return
 	_notice_left = maxf(0.0, _notice_left - delta)
-	var hit: Variant = _probe(mouse, stroke_button != MOUSE_BUTTON_NONE)
+	if stroke_button != MOUSE_BUTTON_NONE and not Input.is_mouse_button_pressed(stroke_button):
+		end_stroke()
+	_frame(mouse)
+
+# One frame of the brush at `mouse`. Hovering reads the published surface and the preview without
+# waiting for the simulation core; a held stroke waits for it once, for its whole frame.
+func _frame(mouse: Vector2) -> void:
+	var hit: Variant
+	var preview := PackedFloat32Array()
+	if stroke_button != MOUSE_BUTTON_NONE:
+		var frame := _stroke_frame(mouse)
+		hit = frame.get("hit")
+		preview = frame.get("preview", preview)
+	else:
+		hit = _probe(mouse, false)
 	if not hit is Vector3:
 		interrupt()
 		return
-	if stroke_button != MOUSE_BUTTON_NONE:
-		if Input.is_mouse_button_pressed(stroke_button):
-			_advance_pointer(hit)
-			# Movement of the ground can move the ray's intersection under a stationary mouse.
-			var live_hit: Variant = _probe(mouse, true)
-			if live_hit is Vector3:
-				hit = live_hit
-		else:
-			end_stroke()
-	_show_preview(hit, mouse)
+	_show_preview(hit, mouse, preview)
 
 func _probe(mouse: Vector2, wait: bool) -> Variant:
 	var camera := get_viewport().get_camera_3d()
@@ -283,28 +287,42 @@ func _probe(mouse: Vector2, wait: bool) -> Variant:
 	var direction := camera.project_ray_normal(mouse)
 	return _sim.game_terrain_brush_hit(origin, direction, wait)
 
-func _advance_pointer(hit: Vector3) -> void:
+# Steps the held stroke to the live ground under `mouse` over the time since the last step, and
+# installs the live heights it changed: one visit to the core. Empty when the ray misses.
+func _stroke_frame(mouse: Vector2) -> Dictionary:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return {}
 	var now := Time.get_ticks_usec()
 	var elapsed := (now - _last_sample_us) * 0.000001
 	_last_sample_us = now
-	_advance(hit, elapsed)
-
-func _advance(hit: Vector3, delta: float) -> void:
-	_sim.game_terrain_stroke_step(Vector2(hit.x, hit.z), delta)
-	_manager.terrain_node.apply_game_terrain_heights(_sim.refresh_game_terrain_stroke_visuals())
+	var frame := _sim.game_terrain_stroke_frame(camera.project_ray_origin(mouse),
+		camera.project_ray_normal(mouse), elapsed, diameter_m * 0.5, _mask_revision, _mask_image)
+	if frame.has("patches"):
+		_manager.terrain_node.apply_game_terrain_heights(frame["patches"])
+	return frame
 
 func _show_notice(message: String) -> void:
 	_notice = message
 	_notice_left = 2.5
 
-func _show_preview(hit: Vector3, mouse: Vector2) -> void:
+# `preview`: a stroke frame's preview; empty while hovering, when it is asked for here without
+# waiting for the core. Still empty (the core was busy), the last preview stays.
+func _show_preview(hit: Vector3, mouse: Vector2, preview := PackedFloat32Array()) -> void:
 	var radius := diameter_m * 0.5
 	var pos := Vector2(hit.x, hit.z)
-	var mask := _sim.game_terrain_brush_preview(pos, radius, _mask_revision, _mask_image)
-	if int(mask.z) != _status:
-		_status = int(mask.z)
-		_protection_text = _reason(_status)
-	_mask_revision = int(mask.w)
+	if preview.is_empty() and stroke_button == MOUSE_BUTTON_NONE:
+		preview = _sim.game_terrain_brush_preview(pos, radius, _mask_revision, _mask_image)
+	# Mask origin XZ, protection status, mask revision, Flatten's target under the cursor.
+	if preview.size() == 5:
+		if int(preview[2]) != _status:
+			_status = int(preview[2])
+			_protection_text = _reason(_status)
+		_mask_revision = int(preview[3])
+		_mask_origin = Vector2(preview[0], preview[1])
+		if stroke_button == MOUSE_BUTTON_NONE:
+			# On a building's pad or paved yard the target is its floor height.
+			_flatten_height = preview[4]
 	var mask_grid := Vector4.ZERO
 	if _status & 15 and not _mask_image.is_empty():
 		var side := _mask_image.get_width()
@@ -316,7 +334,7 @@ func _show_preview(hit: Vector3, mouse: Vector2) -> void:
 				RenderingServer.global_shader_parameter_set(MASK, _mask_texture)
 			else:
 				_mask_texture.update(_mask_image)
-		mask_grid = Vector4(mask.x, mask.y, _cell_m, side)
+		mask_grid = Vector4(_mask_origin.x, _mask_origin.y, _cell_m, side)
 	if mask_grid != _mask_grid:
 		if _mask_grid == Vector4.ZERO:
 			RenderingServer.global_shader_parameter_set(MASK, _mask_texture)
@@ -330,9 +348,6 @@ func _show_preview(hit: Vector3, mouse: Vector2) -> void:
 	var shown_mode := mode if stroke_button == MOUSE_BUTTON_NONE else _stroke_mode
 	var target := 0.0
 	if shown_mode == Mode.FLATTEN:
-		if stroke_button == MOUSE_BUTTON_NONE:
-			# On a building's pad or paved yard the target is its floor height.
-			_flatten_height = _sim.game_terrain_flatten_height(pos)
 		target = _flatten_height
 	var grade := Vector4(shown_mode, target, _anchor_a.y, _anchor_b.y)
 	if grade != _grade:

@@ -64,48 +64,29 @@ impl SimulationNode {
     }
 
     /// Returns Flatten's target height in metres under `pos`: a building's floor height on its
-    /// pad or paved yard, otherwise the source terrain height.
+    /// pad or paved yard, otherwise the source terrain height. Waits for the core: for a press.
     #[func]
     pub fn game_terrain_flatten_height(&self, pos: Vector2) -> f32 {
         self.lock_core().game_terrain_flatten_height_m(pos)
     }
 
-    /// Returns the footprint's protection kinds, and exports the mask only when it changes.
+    /// The hover preview under `pos`, without waiting for the core (`CODE-26`): the protection
+    /// mask's first sample XZ, the footprint's protection kinds, the mask's revision and
+    /// Flatten's target height there. `image` receives the mask only when its revision differs
+    /// from `seen_revision`. Empty while the simulation holds the core: the tool keeps its last
+    /// preview (`TERRAIN-67`).
     #[func]
     pub fn game_terrain_brush_preview(
         &self,
         pos: Vector2,
         radius: f32,
         seen_revision: i32,
-        mut image: Gd<godot::classes::Image>,
-    ) -> Vector4 {
-        let mut core = self.lock_core();
-        let status = core.game_terrain_brush_status(pos, radius, true);
-        let margin = core.heightmap.cell_size_m();
-        let (half_x, half_z) = core.heightmap.half_world_extents();
-        let mask = &core.terrain_brush_protection;
-        let revision = (mask.revision & 0x00ff_ffff) as i32;
-        if revision != seen_revision && mask.side != 0 {
-            let side = mask.side as i32;
-            if image.get_width() != side {
-                let mut bytes = PackedByteArray::new();
-                bytes.resize(mask.samples.len());
-                image.set_data(side, side, false, godot::classes::image::Format::R8, &bytes);
-            }
-            // The preview uses binary red coverage. The local kind bits stay in the cache.
-            for (z, row) in mask.samples.chunks_exact(mask.side).enumerate() {
-                for (x, &kind) in row.iter().enumerate() {
-                    let coverage = if kind == 0 { 0.0 } else { 1.0 };
-                    image.set_pixel(x as i32, z as i32, Color::from_rgb(coverage, 0.0, 0.0));
-                }
-            }
-        }
-        Vector4::new(
-            mask.origin[0] as f32 * margin - half_x,
-            mask.origin[1] as f32 * margin - half_z,
-            status as f32,
-            revision as f32,
-        )
+        image: Gd<godot::classes::Image>,
+    ) -> PackedFloat32Array {
+        let Some(mut core) = self.try_lock_core() else {
+            return PackedFloat32Array::new();
+        };
+        Self::game_terrain_preview(&mut core, pos, radius, seen_revision, image)
     }
 
     /// Captures gameplay brush settings and the flatten target for a new stroke.
@@ -125,33 +106,59 @@ impl SimulationNode {
         }
     }
 
-    /// Applies the elapsed pointer segment in order, waiting for the current simulation tick.
+    /// One frame of the open stroke in one wait for the core (`TERRAIN-67`): the ray's hit on
+    /// the live ground, the stroke's step to it over `elapsed` seconds, the hit again on the
+    /// moved ground, the preview there (as [`Self::game_terrain_brush_preview`] gives it) and
+    /// the live height textures the step changed. `{"hit": Vector3, "preview":
+    /// PackedFloat32Array, "patches": Array}`, or empty when the ray misses the ground.
     #[func]
-    pub fn game_terrain_stroke_step(&mut self, pos: Vector2, elapsed: f64) -> i32 {
-        self.lock_core().game_terrain_stroke_step(pos, elapsed)
-    }
-
-    /// Exports the live height textures affected since the previous rendered frame.
-    #[func]
-    pub fn refresh_game_terrain_stroke_visuals(&mut self) -> VarArray {
+    pub fn game_terrain_stroke_frame(
+        &mut self,
+        origin: Vector3,
+        direction: Vector3,
+        elapsed: f64,
+        radius: f32,
+        seen_revision: i32,
+        image: Gd<godot::classes::Image>,
+    ) -> VarDictionary {
+        let mut frame = VarDictionary::new();
+        let mut core = self.lock_core();
+        let Some(pointer) = core.intersect_terrain_internal(origin, direction) else {
+            return frame;
+        };
+        core.game_terrain_stroke_step(Vector2::new(pointer.x, pointer.z), elapsed);
+        // Movement of the ground can move the ray's intersection under a stationary mouse.
+        let hit = core
+            .intersect_terrain_internal(origin, direction)
+            .unwrap_or(pointer);
+        let preview = Self::game_terrain_preview(
+            &mut core,
+            Vector2::new(hit.x, hit.z),
+            radius,
+            seen_revision,
+            image,
+        );
         let mut patches = VarArray::new();
-        self.lock_core()
-            .visit_game_terrain_visual_patches(|terrain, (x, z)| {
-                if let Some(patch) = terrain.source_patch_snapshot(x, z) {
-                    let mut data = VarDictionary::new();
-                    data.set("key", Vector2i::new(x as i32, z as i32));
-                    data.set(
-                        "size",
-                        Vector2i::new(patch.texture_width as i32, patch.texture_height as i32),
-                    );
-                    data.set(
-                        "bytes",
-                        PackedByteArray::from(Self::f32_bytes_vec(&patch.height_data).as_slice()),
-                    );
-                    patches.push(&data.to_variant());
-                }
-            });
-        patches
+        core.visit_game_terrain_visual_patches(|terrain, (x, z)| {
+            if let Some(patch) = terrain.source_patch_snapshot(x, z) {
+                let mut data = VarDictionary::new();
+                data.set("key", Vector2i::new(x as i32, z as i32));
+                data.set(
+                    "size",
+                    Vector2i::new(patch.texture_width as i32, patch.texture_height as i32),
+                );
+                data.set(
+                    "bytes",
+                    PackedByteArray::from(Self::f32_bytes_vec(&patch.height_data).as_slice()),
+                );
+                patches.push(&data.to_variant());
+            }
+        });
+        drop(core);
+        frame.set("hit", hit);
+        frame.set("preview", preview);
+        frame.set("patches", patches);
+        frame
     }
 
     /// Finalizes a gameplay stroke and publishes the committed payload revisions, and the
@@ -979,6 +986,44 @@ impl SimulationNode {
 
 impl SimulationNode {
     // The terrain hit as a `Vector3`, or `null` for none.
+    // The brush preview under `pos` ([`Self::game_terrain_brush_preview`]): the protection
+    // status, the mask exported as one byte per sample in one `set_data` when its revision
+    // moved (`TERRAIN-67`; it was one `set_pixel` call a sample), and Flatten's target.
+    fn game_terrain_preview(
+        core: &mut SimCore,
+        pos: Vector2,
+        radius: f32,
+        seen_revision: i32,
+        mut image: Gd<godot::classes::Image>,
+    ) -> PackedFloat32Array {
+        let status = core.game_terrain_brush_status(pos, radius, true);
+        let flatten = core.game_terrain_flatten_height_m(pos);
+        let margin = core.heightmap.cell_size_m();
+        let (half_x, half_z) = core.heightmap.half_world_extents();
+        let mask = &core.terrain_brush_protection;
+        let revision = (mask.revision & 0x00ff_ffff) as i32;
+        if revision != seen_revision && mask.side != 0 {
+            // Binary red coverage; the local kind bits stay in the cache.
+            let bytes: PackedByteArray = mask
+                .samples
+                .iter()
+                .map(|&kind| if kind == 0 { 0 } else { 255 })
+                .collect();
+            let side = mask.side as i32;
+            image.set_data(side, side, false, godot::classes::image::Format::R8, &bytes);
+        }
+        PackedFloat32Array::from(
+            [
+                mask.origin[0] as f32 * margin - half_x,
+                mask.origin[1] as f32 * margin - half_z,
+                status as f32,
+                revision as f32,
+                flatten,
+            ]
+            .as_slice(),
+        )
+    }
+
     fn terrain_hit(core: &SimCore, ray_origin: Vector3, ray_dir: Vector3) -> Variant {
         core.intersect_terrain_internal(ray_origin, ray_dir)
             .map_or_else(Variant::nil, |p| p.to_variant())
