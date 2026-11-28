@@ -1738,8 +1738,8 @@ fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
     );
 
     // One held Flatten pressed on the yard levels the free ground around the building flush
-    // with its floor across the brush's inner disc (`TERRAIN-67` D1); the pad, the street and
-    // their one-sample margins stay protected (at 8 m cells they cover the 20 m lot itself).
+    // with its floor across the brush's inner disc (`TERRAIN-67` D1); the pad's and the street's
+    // own samples stay protected (`TERRAIN-74`).
     let radius = 50.0;
     let off_floor = |core: &SimCore| {
         let mask = &core.terrain_brush_protection;

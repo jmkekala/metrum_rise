@@ -426,3 +426,70 @@ fn a_stroke_holds_the_drawn_pad_until_release() {
     );
     assert!(core.finish_game_terrain_stroke());
 }
+
+// A save after a stroke over a yard loads to the same ground, sites and hedge heights, and so
+// does a save of the loaded game (`TERRAIN-74`).
+#[test]
+fn a_reshaped_yard_round_trips_through_a_save() {
+    let Yards {
+        mut core,
+        touched,
+        lawn,
+        ..
+    } = yards();
+    core.begin_game_terrain_stroke(
+        TerrainBrushMode::Raise,
+        lawn,
+        20.0,
+        2.0,
+        Vector3::ZERO,
+        Vector3::ZERO,
+    );
+    for _ in 0..30 {
+        core.game_terrain_stroke_step(lawn, 1.0 / 30.0);
+    }
+    assert!(core.finish_game_terrain_stroke());
+    core.prepare_site_queries();
+    let products = |core: &SimCore| {
+        let sites: Vec<_> = core
+            .allocator
+            .building_sites
+            .iter()
+            .map(|site| {
+                format!(
+                    "{:?} {}",
+                    site.footprint_world,
+                    site.support_height_m.to_bits()
+                )
+            })
+            .collect();
+        let hedge: Vec<_> = hedge_modules(core, touched)
+            .into_iter()
+            .map(|(p, y)| [p.x, y, p.y].map(f32::to_bits))
+            .collect();
+        let source: Vec<_> = core
+            .heightmap
+            .clone_source_dense()
+            .iter()
+            .map(|h| h.to_bits())
+            .collect();
+        (sites, hedge, source)
+    };
+    let before = products(&core);
+    let path = temp_save_path("reshaped_yard");
+    let again = temp_save_path("reshaped_yard_again");
+    core.save_game_settled(path.to_str().unwrap(), None)
+        .unwrap();
+    core.load_game_internal(path.to_str().unwrap()).unwrap();
+    core.precompute_road_mesh_data();
+    core.prepare_site_queries();
+    assert_eq!(products(&core), before);
+    core.save_game_settled(again.to_str().unwrap(), None)
+        .unwrap();
+    core.load_game_internal(again.to_str().unwrap()).unwrap();
+    core.precompute_road_mesh_data();
+    core.prepare_site_queries();
+    assert_eq!(products(&core), before);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&again);
+}
