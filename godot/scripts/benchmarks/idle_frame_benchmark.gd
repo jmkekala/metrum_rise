@@ -14,12 +14,18 @@
 ## METRUM_IDLE_BENCH_VIEWS adds explicit camera views, "name:x,z,yaw,pitch,distance;...".
 ## METRUM_IDLE_BENCH_TREE_FAR_M draws trees out to that distance, for comparing far stands drawn
 ## as trees with the terrain standing in for them.
+## METRUM_IDLE_BENCH_FIELD="x,z,width,depth" (world metres) paints a grain field's overlay over that
+## rectangle for the renderers only (no farm, no simulation state), so a save without fields still
+## shows the grain's ground and blades.
+## METRUM_IDLE_BENCH_RENDER_SCALE=0.67 (say) renders the 3D at that scale upscaled with FSR 2, as the
+## Graphics setting does (benchmark runs otherwise ignore the player's settings).
 ## METRUM_IDLE_BENCH_TERRAIN is retained as an ignored matrix label for old launch scripts; every
 ## pose now uses the production graded terrain.
 extends RefCounted
 
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 const InputManager := preload("res://scripts/core/input_manager.gd")
+const GameSettings := preload("res://scripts/core/game_settings.gd")
 
 # Offsets are from the world centre, so poses stay meaningful for any pinned world.
 const POSES := [
@@ -60,7 +66,7 @@ const RELIEF_VARIANTS := {"relief_0": Vector2(0.0, 0.0), "relief_05": Vector2(0.
 	"relief_10": Vector2(1.0, 0.0), "relief_15": Vector2(1.5, 0.0), "relief_ratio": Vector2(1.0, 1.0),
 	"relief_ratio2": Vector2(2.0, 1.0)}
 const RELIEF_GLOBAL := "terrain_relief_light"
-const VARIANTS := ["full", "relief_0", "relief_05", "relief_10", "relief_15", "relief_ratio", "relief_ratio2", "no_vegetation", "no_ssil_glow", "no_ssil", "no_glow", "no_shadows", "minimal", "no_water", "no_terrain", "no_clouds", "no_cloud_shadows", "no_pcss", "no_blend_splits", "filter2", "filter3", "low", "no_casters"]
+const VARIANTS := ["full", "relief_0", "relief_05", "relief_10", "relief_15", "relief_ratio", "relief_ratio2", "no_vegetation", "no_grass", "no_ssil_glow", "no_ssil", "no_glow", "no_shadows", "minimal", "no_water", "no_terrain", "no_clouds", "no_cloud_shadows", "no_pcss", "no_blend_splits", "filter2", "filter3", "low", "no_casters"]
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 # This matrix's names for the shared shadow variants; any other variant keeps full shadows.
 const SHADOW_VARIANTS := {"no_shadows": "none", "minimal": "none", "no_blend_splits": "no_blend"}
@@ -201,6 +207,17 @@ func run(bench: Node) -> void:
 		bench._fail("the cell set builds did not finish", load_builds)
 		return
 
+	var field_text := OS.get_environment("METRUM_IDLE_BENCH_FIELD").split(",", false)
+	if field_text.size() == 4:
+		_paint_field(Vector4(float(field_text[0]), float(field_text[1]), float(field_text[2]),
+			float(field_text[3])), int(bench.simulation_node.get_agriculture_field_overlay_revision()))
+	var render_scale := OS.get_environment("METRUM_IDLE_BENCH_RENDER_SCALE")
+	if render_scale.is_valid_float():
+		var root := bench.get_tree().root
+		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		root.scaling_3d_scale = float(render_scale)
+		root.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		_report["render_scale"] = float(render_scale)
 	var centre := Vector2.ZERO
 	var centre_text := OS.get_environment("METRUM_IDLE_BENCH_CENTRE").split(",", false)
 	if centre_text.size() == 2:
@@ -373,6 +390,10 @@ static func _counter_delta(before: Dictionary, after: Dictionary) -> Dictionary:
 func _apply_variant(variant: String) -> void:
 	var minimal := variant == "minimal"
 	_vegetation.enabled = not (minimal or variant == "no_vegetation")
+	# The grass's whole share of the frame: its window and its masks stop.
+	var grass := variant != "no_grass"
+	_grass.set_process(grass and GameSettings.GRASS_ENABLED)
+	_grass.visible = grass
 	var effects := not (minimal or variant == "no_ssil_glow")
 	# The day cycle writes ssil_enabled every frame (on only while windows can be lit).
 	_lighting.ssil_allowed = effects and variant != "no_ssil"
@@ -387,6 +408,20 @@ func _apply_variant(variant: String) -> void:
 	RenderingServer.global_shader_parameter_set(RELIEF_GLOBAL, RELIEF_VARIANTS.get(variant, relief_default))
 	if minimal:
 		_lighting.cloud_shadows_allowed = false
+
+# A render-only grain field over `bounds` (x, z, width, depth): the terrain and the grass read only
+# the overlay, so the field looks as a farm's would. Its revision is the simulation's, so the
+# terrain keeps it until a real field changes.
+func _paint_field(bounds: Vector4, revision: int) -> void:
+	# One texel of margin keeps the field's edge inside the overlay's bounds.
+	var image := Image.create(64, 64, false, Image.FORMAT_L8)
+	image.fill_rect(Rect2i(1, 1, 62, 62), Color.WHITE)
+	_terrain.field_overlay_image = image
+	_terrain.field_overlay_texture = ImageTexture.create_from_image(image)
+	_terrain.field_overlay_world_bounds = bounds
+	_terrain.field_overlay_dirty = false
+	_terrain.cached_field_overlay_revision = revision
+	_terrain._apply_field_overlay_texture()
 
 # Screenshot-only: TreeSpecies caches every vegetation ShaderMaterial in static containers.
 func _set_vegetation_wind(strength: float) -> void:
