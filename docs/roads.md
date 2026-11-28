@@ -11471,9 +11471,22 @@ A removal of a plain split pair reuses the turn pocket's pair join, including fa
 arm remapping and dependent frontage migration. Parcel buildings keep their road station
 during either join. Their frontage fraction locates the door along its original edge. The cell
 index is zero for parcel buildings and locates only cell-based frontages. The node leaves the
-graph and its live cut journal restores the original
-control and profile knots. A join after loading a save keeps the cut point because the existing
-save fields carry the two half-polylines without the cut journal. A node with
+graph and the rejoined road keeps one road point at the cut, in a live session and after a load
+alike, as a removed turn pocket's does (decision D2 of the walkways merge, 2026-11-28: the fork's
+in-memory cut journal, which restored the absorbed knots only in the session that made the cut
+and was never cleared by a later profile solve or node move, is gone). Ctrl+Z still restores the
+road bitwise from its undo record. A cut that snaps onto a knot of both polylines rejoins
+bitwise (`zebra_tool_half_millimetre_cut_snaps_and_restores_original_knots_bitwise`); a zebra
+added, saved, loaded and removed gives the products of one added and removed in one session, flat
+and on a 5 % slope (`a_zebra_removed_after_a_load_matches_one_removed_in_the_session`). A cut
+within the split's 0.2 m end guard (`topology::split_clear_of_ends`) is refused on hover and on
+click before the graph changes; the click no longer panics (round W2, L2,
+`a_refused_zebra_split_returns_its_refusal_on_hover_and_click`). The Select tool's green and red
+crossing boxes are gone (decision D5): forcing a second crossing on at an existing two-arm node,
+or one where a raised median runs through, is done with a mid-road zebra beside it. A zebra over
+a freight Driveway's kerb cut removes its dock (the lot proof refuses the Driveway, `ZONE-23`)
+with no red ghost: `ROAD-138`. The ghost's stripes are drawn from constants copied in GDScript:
+`CODE-38`. A node with
 attachments, a lane transition, or other authored road properties keeps its topology and uses
 the arm toggle. The crossing overrides use the existing `road_crosswalks` table.
 
@@ -11481,7 +11494,8 @@ Picking visits the road R-tree and the incident arms of the selected edge's endp
 Validation compiles the touched roadbed closure. The commit uses the existing network
 maintenance for lanes, agents, frontages, routing and publication.
 
-**Edit locality, 2026-11-25.** Unprofiled release test on Apple M2 Pro, branch
+**Edit locality, the owner's record, 2026-11-25** (evidence for the fork's build; this machine's
+merge record is in [Walkways merge record](#walkways-merge-record-2026-11-28)). Unprofiled release test on Apple M2 Pro, branch
 `feat/zebra-tool` on `2fd413788`, with four Rayon workers and 20 measured edits per row.
 The test excludes fixture setup and checks matching local span and lane products.
 Run `RAYON_NUM_THREADS=4 METRUM_DEBUG=0 "$TEST_BINARY" populated_zebra_scaling --ignored --nocapture`.
@@ -11497,7 +11511,7 @@ The plan stays near its initial cost. The core edit also runs the shared agent l
 passes and copies the graph for the deferred routing rebuild. Those steps scale with the
 city. Godot chunk publication is outside the core edit measurement.
 
-**Level F timing, 2026-11-25.** Unprofiled release runs on Apple M2 Pro with eight
+**Level F timing, the owner's record, 2026-11-25.** Unprofiled release runs on Apple M2 Pro with eight
 workers, control `2fd413788` (binary `d569abad051590fd`) and Zebra review branch
 (binary `cd948a98b4293c09`), from the same 30k snapshot key `689eedd159cc582f`.
 The session ran with `--perf07 30000:32:ctl,br,br,ctl --perf07 30000:1:ctl,br,ctl,br,ctl,br`.
@@ -12233,7 +12247,18 @@ controls presence. Rust refuses off-grid widths with `sidewalk_width_out_of_rang
 A new part and a road-type library part without `width_m` both start at 1.5 m.
 
 Save format 133 stores the left and right widths beside the edge's sidewalk mask. Format
-132 and the earlier formats supported by the loader supply 1.5 m per sidewalk. Splits, road
+132 and the earlier formats supported by the loader supply 1.5 m per sidewalk. The format is
+133 on `dev` because the fork's 130 already meant `PARK-32` there; a save written by the fork's
+own build says 130 and does not load. `PRE_SIDEWALK_WIDTH_SAVE_VERSION` is 132, and
+`load_graph` takes `widths_saved` (`version == SAVE_VERSION`) from its caller, as it takes
+`saved_ids` and `retired_holes`. Three format switches merged without a conflict and had to
+name 132 as well: the loader's list of readable formats (`loads_format`), the header's height
+unit (a 132 save's base elevation is metres, not multiplied by 20) and `corner_roads_saved`
+(true for 133 and 132, so a 132 save keeps its corner lots' side streets).
+`formats_before_sidewalk_widths_load_with_heights_and_side_streets` saves a city in 133, drops
+its two width columns and loads it as 132 and as 131 through `load_game_internal`: 1.5 m on
+every edge, the same base elevation (37.5 m, where the 20x unit would show) and, at 132, the
+corner lots' side streets; reverting any one of the three switches fails it (round W1). Splits, road
 end growth and undo carry the edge's widths. Roads with the same cross-section across a
 joint compare widths in a common direction before joining. Road Properties shows the
 width of each side and uses the current in-place edit path for width and type changes.
@@ -12253,12 +12278,16 @@ queries.
 | One-Way 1L | Local lane | 2.0 m | 2.0 m |
 | One-Way 2L | Collector | 2.5 m | 2.5 m |
 
-New roads drawn with these types use the preset widths. A player can explicitly apply a
+New roads drawn with these types use the preset widths (decision D1, the user 2026-11-28;
+existing roads and saves keep 1.5 m, and a new road continuing an old one keeps a joint where
+the width changes, with the lots stepping there). A player can explicitly apply a
 type to a built road through the same in-place checks. Loading a city keeps its stored
 widths. The deterministic gameplay and Kuopio replay fixtures request the original
 1.5 m widths through Rust so their products can still be compared across builds.
 
-Fresh Level F timing (2026-11-25, unprofiled Apple M2 Pro, eight Rayon workers,
+The owner's records below are from his machine on the fork's base (evidence for that build); the
+merged tree's fresh numbers are in [Walkways merge record](#walkways-merge-record-2026-11-28).
+Owner's Level F timing (2026-11-25, unprofiled Apple M2 Pro, eight Rayon workers,
 unpinned, control `b1758fb4e`, release test binaries `ea46c4d9b6bfe8fa` and
 `26475dbc5315525a`). The matched 30k control/branch/branch/control 1× day means were
 1.724 / 1.664 / 1.747 / 1.707 ms. The branch mean was 0.6% lower, within the runner's
@@ -12267,7 +12296,7 @@ The 1× absolute worst-frame check failed on both builds. The 32× means were
 3.691 / 3.550 / 3.598 / 3.745 ms. K22 30k click-to-ack was 7.21 / 7.22 ms with
 matching graded tile digests.
 
-The widening locality run (`$TEST_BINARY populated_sidewalk_width_edit_scaling --ignored
+The owner's widening locality run (`$TEST_BINARY populated_sidewalk_width_edit_scaling --ignored
 --nocapture --test-threads=1`, release binary `ffdb508cd1e9b578`, eight Rayon workers)
 held the T junction and four occupied lots fixed and grew the background to 100,000
 buildings and parcels, 600,000 agents and 391 roads. The left sidewalk grew from 1.5 to
@@ -12307,7 +12336,8 @@ of the joint mesh lies within half the path width plus 1 mm of at least one inci
 centreline ray. At a road sidewalk, the raised footpath ribbon runs to the sidewalk's
 outer vertices. Its mesh carries the footpath material through the join.
 
-Fresh comparison with the ROAD-135 control, with eight Rayon workers on an M2 Pro.
+The owner's comparison with the ROAD-135 control (2026-11-25, eight Rayon workers on an M2 Pro;
+this machine's merge record is in [Walkways merge record](#walkways-merge-record-2026-11-28)).
 All 17 gameplay commit records and 78 Kuopio commit records match in every field.
 Of the 180 roadbed fixture records, four change. The new inside mitre moves the
 mouths, trims the adjoining spans and changes the derived lanes, outlines and queries.
@@ -12321,7 +12351,7 @@ The four fixture hashes and their strip hashes were recorded on Linux x86-64 wit
 | `path_t/false` | Graph clips, node mesh, layout, spans, walkways, lanes, queries and strips |
 | `path_t/true` | Same on the 2.5% slope |
 
-Unprofiled release locality used `$TEST_BINARY populated_footpath_width_edit_scaling
+The owner's unprofiled release locality used `$TEST_BINARY populated_footpath_width_edit_scaling
 --ignored --nocapture --test-threads=1`. Widening the same 2 m approach to 5 m at a
 sidewalk junction gave verdict p50 of 0.252 / 0.232 / 0.230 / 0.249 ms at 0 / 1k /
 10k / 100k remote buildings. The largest tier held 600,024 agents, 100,004 parcels
@@ -12330,7 +12360,7 @@ and lanes matched across tiers, undo restored both, and each edit published one 
 The largest tier's commit and undo took 1.414 and 1.984 ms p50 over 20 samples. Fixture
 setup was outside the timings.
 
-Fresh Level F timing used `./run.sh --timing --level F --base 43e0b03be` with
+The owner's Level F timing used `./run.sh --timing --level F --base 43e0b03be` with
 eight Rayon workers, unpinned release binaries `c77ca67e308e3c27` and
 `b9b9c326faef0240`. At 30k, the 32× control/branch/branch/control means were
 3.856 / 3.795 / 3.702 / 3.751 ms. The 1× means were 1.674 and 1.686 ms, within the
@@ -12343,6 +12373,78 @@ On macOS the broader release suite passed 925 tests and reproduced seven control
 failures. The isolated Godot builder, lane edit, cross-section, types, walkway preset,
 mixed-junction, render publication and rejection tests passed. The rendered junction
 reference reported the same terrain-pinhole count on both builds.
+
+#### Walkways merge record (2026-11-28)
+
+Veeti Reis's `feat/walkways` (`ROAD-135`, `ROAD-136`, `ROAD-137`) merged onto `dev` `f5dd07bed`
+on branch `walkways-merge`: the merge commit with its conflict resolutions and the three silent
+save switches (round W1), then the user's decisions D2 to D5 and the review's L2 and L4 (round
+W2), then this proof (round W3). Fresh on this machine (one boot, Linux x86-64), against a control
+built from `f5dd07bed`; release test binaries control `94f1d07d6d019704`, branch
+`204b382c5027291d` (the zebra locality rerun `1aa63329571252b8`: the same tree plus the adapted zebra
+locality test). The owner's records in the three sections above are from his machine and the
+fork's base, kept as dated history.
+
+- **Determinism.** The 30k cities rebuilt by each binary (snapshot keys differ only by the save
+  format, 132 against 133) end their day with the same record at 1x and at 32x in all eight
+  `PERF-07` runs, and K22's commit city gives the same five graded digests. `tools/sim02_gate.py
+  envelope determinism` (`RAYON_NUM_THREADS=8`): the day-by-day fingerprints of the four envelope
+  cities (baseline and fiscal stress, 10k and 30k, 14 days each) are equal between control and
+  branch, the envelope metrics and notes are identical, and the determinism check (repeat,
+  reload, 1 and 3 threads) finds no difference on either. Both builds read the same eight notes
+  against `tools/sim02_envelope_baseline.json`, which predates `dev`'s present fixture; neither
+  fails. Products (`commit_products.gd`, the release libraries, each side's own scripts): the 17
+  headless gameplay fixture commits and Kuopio's 39 strokes (78 commits, the drag probe PASS on
+  both) are EQUAL in request, graph, counters, published meshes and graded tiles. Of the roadbed
+  probe records only the four walkway fixtures change (`path_bend` and `path_t`, flat and on the
+  2.5% slope), the joints `ROAD-136` re-lays; their records are re-recorded on the branch.
+- **Locality** (release, unprofiled, `taskset` to the performance cores, exclusive run and timing
+  locks; `$TEST_BINARY <test> --ignored --exact --nocapture --test-threads=1` with
+  `METRUM_DEBUG=0`; fixture setup untimed). Every tier's local products match (the tests assert
+  it), so the cost follows the edited neighbourhood:
+
+  | Remote buildings | Zebra add plan / add / remove plan / remove p50 ms (4 workers) | Sidewalk 1.5 to 4.0 m verdict / commit / undo p50 ms (8 workers) | Walkway 2 to 5 m verdict / commit / undo p50 ms (8 workers) |
+  | ---: | --- | --- | --- |
+  | 0 | 0.544 / 1.79 / 0.419 / 1.75 | 0.343 / 1.06 / 1.23 | 0.336 / 1.31 / 1.68 |
+  | 1,000 | 0.674 / 2.37 / 0.520 / 1.91 | 0.365 / 0.95 / 1.15 | 0.248 / 0.58 / 0.81 |
+  | 10,000 | 0.375 / 1.23 / 0.266 / 1.10 | 0.273 / 0.76 / 0.93 | 0.221 / 0.89 / 1.18 |
+  | 100,000 | 0.282 / 1.51 / 0.182 / 1.27 | 0.367 / 1.42 / 3.09 | 0.309 / 1.42 / 2.62 |
+
+  The 100,000 tier holds 600,024 agents, 100,004 parcels and 391 remote roads. Planning stays
+  level; commit and undo grow a little at the largest tier through the shared lane-membership
+  passes and the routing graph copy every road edit pays (L5, accepted as D6). Each width edit
+  published four chunks. `populated_zebra_scaling` failed first as merged: it still asserted that
+  a removal restores the road bitwise, which held only with the dropped cut journal (D2) and which
+  the gate never runs (the test is ignored). It now takes the first removal's road, with its one
+  point at the cut, as the reference that every later add and removal at that cut must restore
+  bitwise, and compares that road across tiers too.
+- **Timing, level L in merge form** (`./run.sh --timing --level L --merge --k22 --contract`,
+  each binary its own snapshot cache, eight workers pinned to the performance cores, 16:18-16:30,
+  no build, Godot or `restic` during the timed rows). The 30k acceptance passes on all eight
+  days (worst unpreempted / p99.9 / preempted less wait: 1x 4.10-5.00 / 3.67-3.85 / 3.69-5.15 ms,
+  32x 7.37-7.64 / 7.51-7.99 / 6.11-7.24 ms), and every compared metric is level with the control:
+
+  | 30k, mean of two runs | Control | Branch | Delta | Tolerance |
+  | --- | ---: | ---: | ---: | ---: |
+  | 1x mean / p99 / p99.9 ms | 1.539 / 3.271 / 3.798 | 1.550 / 3.254 / 3.715 | +0.7% / -0.5% / -2.2% | 1.4% / 3.4% / 8.0% |
+  | 1x load s | 2.292 | 2.313 | +0.9% | 7.0% |
+  | 32x mean / p99 / p99.9 ms | 3.990 / 6.884 / 7.660 | 3.976 / 6.917 / 7.752 | -0.4% / +0.5% / +1.2% | 1.4% / 3.4% / 8.0% |
+  | 32x worst unpreempted ms | 7.513 | 7.477 | -0.5% | 6.0% |
+
+  K22 at 30k: click to acknowledgement 7.47 ms (control) and 7.50 ms (branch), commit 7.44 and
+  7.47 ms. The economy contract passes on both, 10k hour 0.8 ms and 30k hour 3.1 ms each.
+- **Gates** after the last code change (the adapted zebra locality test): `env -u DISPLAY -u
+  WAYLAND_DISPLAY ./run.sh --test` PASS (Rust 3,473 of 3,473, 263 skipped; both Godot chains),
+  debug `cargo test --lib` 3,469 passed, 0 failed, 262 ignored; `cargo clippy --all-targets` 16
+  warnings, all in code neither the merge nor its rounds changed.
+- **Stills** for the user (gamescope's headless backend, isolated profiles): streets with lots and
+  houses at 1.5, 2.0, 3.0 and 4.0 m, corners of the 2-Lane and 4-Lane types and of 1.5 against
+  4.0 m (the bare-ground wedge, `ROAD-139`), the Road Properties rows, walkway bends and Ts at 1.5,
+  2 and 5 m beside `dev`'s 2 m, a walkway leaving a sidewalk, the Zebra ghost (allowed and
+  `zebra_near_junction` red) and a junction under the Select tool without its boxes, beside
+  `dev`'s. The street and corner cities are written by an uncommitted ignored fixture (T blocks
+  committed through `commit_road` with each width, painted and filled through the demand
+  executor with the test pack), kept with the round's artifacts.
 
 #### The road builder (ROAD-101, round RB2)
 

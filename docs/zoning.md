@@ -1040,6 +1040,26 @@ fronts, or fronts a cell no current road fronts. Without that rule the corner ce
 out of phase gained or lost its second road with the paint around it, so a cell generated before
 painting differed from one generated after (the `ROAD-68-G` narrow-marks fixture).
 
+**The cut at every sidewalk width (`ROAD-135`, decision D3 of the walkways merge, 2026-11-28).**
+With per-side sidewalk widths the cut stays the fixed 2.0 m; no corner rule reads an edge's own
+width. The junction fits its corner's kerb-return radius in `[max(w_a, w_b) + 0.5,
+max(3.5, that)]` (`fit_corner`), so the sidewalk's back edge of an equal-width corner rounds with
+`max(3.5 - w, 0.5)` m: 2.0, 1.5, 1.0, 0.5, 0.5 and 0.5 m for 1.5 to 4.0 m. That is never more than
+the 1.5 m sidewalk's 2.0 m, so `SIDEWALK_CORNER_RADIUS_M` is the largest rounding. At unequal
+widths the rounding into the block is smaller still: each band boundary's radius is
+interpolated round the corner, which pulls the wider sidewalk's back edge in near the corner
+(about 0.2 m at 2.0 against 3.0 m, about 0.7 m at 1.5 against 4.0 m) and leaves a narrow wedge of
+bare ground between it and the lot (`ROAD-139`). The same bound holds for a corner asset's walls
+(`StreetCornerCut`) and the street-side hedge (`yard_street_edges`). The asset editor's
+`JUNCTION_STRETCH_M` (5.0 m, `TOOLS-50`) is the longest stretch of any equal-width corner (3.5 m
+at a 3 m sidewalk and wider), so its warning stays on the safe side, and placement tests real
+mouths (`ZONE-23`). Tests at 3.0 and 4.0 m: `wide_sidewalks_keep_every_corner_cell_and_the_street_side_hedge`
+(every corner cell, the hedge inset with every module laid) and
+`a_flush_corner_asset_stands_on_its_corner_lots_beside_wide_sidewalks`; with
+`SIDEWALK_CORNER_RADIUS_M` set to 0.4 both fail at 3 m (6 corner cells lost, no corner lot grown).
+The merge's analysis probe (36 width pairs from 1.5 to 4.0 m, main road x side road, 10 m cells)
+lost no corner cell to the road test.
+
 **Walls (`ZONE-16`).** Buildings may stand flush with their street and with each other (city
 blocks): the asset editor sets no margin. At placement an asset whose wall rectangles
 (`structure_footprint`, the rectangles the yard hedge and parking keep off) meet an exposed road
