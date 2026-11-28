@@ -1616,3 +1616,151 @@ fn insert_populated_site(core: &mut SimCore, mut building: Building) {
     }
     core.allocator.buildings.push(building);
 }
+
+// The populated-map locality check of a gameplay terrain stroke's release, undo and redo
+// (`TERRAIN-67`, `M7`): the street and four houses at the origin and a Raise beside them held
+// fixed while 0, 10k and 30k houses on remote streets are added. The local products (the source
+// samples around the stroke and the entrance revision) must match at every tier, and the
+// release, undo and redo times must stay level: without "Roads follow" none of them rebuilds an
+// entrance or visits a building outside the stroke. Fixture construction is never timed.
+#[test]
+#[ignore = "unprofiled locality measurement; run alone with --release --ignored --nocapture"]
+fn populated_gameplay_terrain_stroke_scaling() {
+    use crate::nodes::sim::editing::TerrainBrushMode;
+
+    let mut core = test_core();
+    road_terrain_plan::commit_ready(
+        &mut core,
+        vec![Vector3::new(-96.0, 0.0, 0.0), Vector3::new(96.0, 0.0, 0.0)],
+    );
+    let asset = register_test_asset(&mut core.allocator, "scaling_site", ZoneType::Residential);
+    add_test_complete_building(&mut core, asset, ZoneType::Residential);
+    let template = core.allocator.buildings[0].clone();
+    core.allocator.buildings.clear();
+    for x in [-72.0, -24.0, 24.0, 72.0] {
+        let mut building = template.clone();
+        building.center_x = x;
+        building.center_y = 32.0;
+        building.frontage_t = (x + 96.0) / 192.0;
+        building.facing_dir = Vector2::new(0.0, -1.0);
+        building.width_cells = 1;
+        building.depth_cells = 1;
+        building.occupancy = 6;
+        insert_populated_site(&mut core, building);
+    }
+    let edge_template = core.region_graph.edge(0).clone();
+    let mut background_roads = 0;
+    let mut previous_products = None;
+    let at = Vector2::new(0.0, 120.0);
+    let local = |core: &SimCore| {
+        let (gx, gz) = core.heightmap.world_to_grid_coords(at.x, at.y);
+        let reach = (60.0 / core.heightmap.cell_size_m()) as usize;
+        let mut bits = Vec::new();
+        for z in gz as usize - reach..=gz as usize + reach {
+            for x in gx as usize - reach..=gx as usize + reach {
+                bits.push(core.heightmap.get_height(x, z).to_bits());
+            }
+        }
+        bits
+    };
+    for remote_buildings in [0usize, 10_000, 30_000] {
+        let target_roads = remote_buildings.div_ceil(256);
+        while background_roads < target_roads {
+            let x = -8204.0;
+            let z = 1014.0 + background_roads as f32 * 20.0;
+            let mut edge = edge_template.clone();
+            edge.geometry = vec![Vector3::new(x, 0.0, z), Vector3::new(x + 6144.0, 0.0, z)];
+            edge.physical_geometry = edge.geometry.clone();
+            edge.start_node = core
+                .region_graph
+                .add_node(edge.geometry[0], NodeType::Junction);
+            edge.end_node = core
+                .region_graph
+                .add_node(edge.geometry[1], NodeType::Junction);
+            edge.start_clip = 0.0;
+            edge.end_clip = 0.0;
+            edge.physical_length = 6144.0;
+            let id = core.region_graph.add_edge(edge);
+            core.transit_network.roadbed.mark_edge_dirty(id);
+            background_roads += 1;
+        }
+        while core.allocator.buildings.len() < remote_buildings + 4 {
+            let index = core.allocator.buildings.len() - 4;
+            let mut building = template.clone();
+            building.center_x = -8192.0 + (index % 256) as f32 * 24.0;
+            building.center_y = 1024.0 + (index / 256) as f32 * 20.0;
+            building.width_cells = 1;
+            building.depth_cells = 1;
+            building.facing_dir = Vector2::new(0.0, -1.0);
+            building.edge_idx = 1 + index / 256;
+            building.frontage_t = ((index % 256) as f32 * 24.0 + 12.0) / 6144.0;
+            building.occupancy = 1;
+            insert_populated_site(&mut core, building);
+        }
+        core.region_graph.rebuild_adjacency_list();
+        core.allocator.dirty_index = true;
+        core.allocator
+            .rebuild_building_site_clients(core.config.zone_cell_m);
+        core.allocator
+            .prepare_building_site_query_index(core.config.zone_cell_m);
+        core.precompute_road_mesh_data();
+        core.rebuild_building_entrances_internal();
+        assert!(core.transit_network.roadbed.is_current());
+        let source = core.heightmap.clone_source_dense();
+        let mut times = [Vec::new(), Vec::new(), Vec::new()];
+        let mut products = None;
+        for round in 0..9 {
+            let entrances = core.allocator.entrance_ref_revision();
+            core.begin_game_terrain_stroke(
+                TerrainBrushMode::Raise,
+                at,
+                30.0,
+                1.0,
+                Vector3::ZERO,
+                Vector3::ZERO,
+            );
+            for _ in 0..30 {
+                assert_eq!(core.game_terrain_stroke_step(at, 1.0 / 60.0), 0);
+            }
+            let start = Instant::now();
+            assert!(core.finish_game_terrain_stroke());
+            times[0].push(start.elapsed().as_secs_f64() * 1000.0);
+            let raised = local(&core);
+            let start = Instant::now();
+            assert!(core.undo_action_internal());
+            times[1].push(start.elapsed().as_secs_f64() * 1000.0);
+            let start = Instant::now();
+            assert!(core.redo_terrain_action_internal());
+            times[2].push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(local(&core), raised);
+            assert!(core.undo_action_internal());
+            assert!(core.heightmap.clone_source_dense() == source);
+            let round_products = (raised, core.allocator.entrance_ref_revision() - entrances);
+            if round == 0 {
+                products = Some(round_products);
+            } else {
+                assert!(products.as_ref() == Some(&round_products));
+            }
+        }
+        let products = products.unwrap();
+        assert_eq!(products.1, 0, "a stroke rebuilt entrances");
+        if let Some(previous) = &previous_products {
+            assert!(previous == &products, "remote population changed local products");
+        }
+        previous_products = Some(products);
+        let median = |values: &mut Vec<f64>| {
+            values.sort_by(f64::total_cmp);
+            values[values.len() / 2]
+        };
+        println!(
+            "GAMEPLAY_TERRAIN_STROKE_SCALING {}",
+            serde_json::json!({
+                "remote_buildings": remote_buildings,
+                "buildings": core.allocator.buildings.len(),
+                "release_ms_p50": median(&mut times[0]),
+                "undo_ms_p50": median(&mut times[1]),
+                "redo_ms_p50": median(&mut times[2]),
+            })
+        );
+    }
+}

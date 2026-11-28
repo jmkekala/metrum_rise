@@ -738,8 +738,11 @@ impl SimCore {
 
     fn finish_game_terrain_dependents(&mut self) {
         // The editor re-grades the whole RegionGraph with sync_to_terrain. Gameplay keeps the
-        // source under road beds unless "Roads follow" moved the roads locally at release.
-        self.rebuild_building_entrances_internal();
+        // source under road beds unless "Roads follow" moved the roads locally at release, and
+        // that move placed their doors itself (`place_doors_on_lifted_lanes`). Entrances read
+        // no terrain, so the stroke rebuilds none: only the cell lots it marked dirty refresh,
+        // O(the stroke's lot regions), independent of the city (`TERRAIN-67`).
+        self.prepare_cell_lots_internal();
         // The authored water follows the changed ground in place (`TERRAIN-37`/`38`).
         self.refresh_authored_water_after_terrain_change();
     }
@@ -914,6 +917,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    // Without "Roads follow" a stroke's release, undo and redo rebuild no entrance: entrances
+    // read no terrain, and the city-wide rebuild cost O(buildings) per release (`TERRAIN-67`).
+    #[test]
+    fn gameplay_stroke_release_undo_and_redo_rebuild_no_entrance() {
+        let mut core = brush_core(8.0);
+        let entrances = core.allocator.entrance_ref_revision();
+        core.begin_game_terrain_stroke(
+            TerrainBrushMode::Raise,
+            Vector2::ZERO,
+            30.0,
+            1.0,
+            Vector3::ZERO,
+            Vector3::ZERO,
+        );
+        core.game_terrain_stroke_step(Vector2::ZERO, 0.5);
+        assert!(core.finish_game_terrain_stroke());
+        assert_eq!(core.allocator.entrance_ref_revision(), entrances);
+        assert!(core.undo_action_internal());
+        assert_eq!(core.allocator.entrance_ref_revision(), entrances);
+        assert!(core.redo_terrain_action_internal());
+        assert_eq!(core.allocator.entrance_ref_revision(), entrances);
     }
 
     // The dab loop's allocations, for Heaptrack (`--record-only`, then `heaptrack_print` on the
