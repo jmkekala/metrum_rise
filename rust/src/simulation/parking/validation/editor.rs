@@ -47,7 +47,10 @@ const DEFAULT_DRIVEWAY_WIDTH_M: f64 = 3.0;
 
 // How far from a corner lot's street corner, along either street edge, a right-angle crossing's
 // mouth lies (`ZONE-15`): the sidewalk's corner rounding, then the crosswalk. Vehicle lanes
-// start at the mouth, so no kerb cut lies nearer the corner.
+// start at the mouth, so no kerb cut lies nearer the corner. With the largest rounding (the
+// 1.5 m sidewalk's) this is the longest stretch of any equal-width corner (3.5 m from a 3 m
+// sidewalk on, `ROAD-135`), so the warning stays on the safe side; placement tests the real
+// mouths (`ZONE-23`).
 const JUNCTION_STRETCH_M: f32 = (crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M
     + crate::simulation::network::roadbed::CROSSWALK_DEPTH_M) as f32;
 

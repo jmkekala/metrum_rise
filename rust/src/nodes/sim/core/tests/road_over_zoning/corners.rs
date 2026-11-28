@@ -518,6 +518,97 @@ fn a_corner_lots_hedge_runs_whole_inside_its_street_side() {
     assert!((16..=20).contains(&shared), "one shared row: {shared}");
 }
 
+// `street_grown_with` on a T whose street and side street both have `sidewalk_m` sidewalks.
+fn t_grown_with_sidewalks(
+    house: &str,
+    bounds: [[f32; 3]; 2],
+    sidewalk_m: f32,
+) -> (SimCore, Vec<usize>) {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.treasury.balance = 1.0e9;
+    let mut manifest: crate::assets::AssetManifest = toml::from_str(house).unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some(bounds);
+    core.allocator
+        .registry
+        .register("kenney", manifest, String::new());
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
+    for points in [&street, &SIDE] {
+        assert_eq!(commit_with_sidewalks(&mut core, points, sidewalk_m), "");
+        core.adopt_pending_cell_lots();
+    }
+    let street = (0..core.region_graph.edge_count())
+        .filter(|&edge| !core.region_graph.edge(edge).deleted)
+        .find(|&edge| {
+            let points = &core.region_graph.edge(edge).physical_geometry;
+            points.iter().all(|p| p.z.abs() < 1e-3) && points.iter().any(|p| p.x < -1.0)
+        })
+        .expect("the street west of the side street");
+    let houses = grow(&mut core, street, -1.0, [-60.0, 60.0]);
+    (core, houses)
+}
+
+// D3 of the walkways merge (`ROAD-135`): the corner rules keep their fixed 2.0 m cut, the
+// rounding of the narrowest sidewalk, and at 3 m and 4 m sidewalks it still holds the junction's
+// (smaller) rounding. Every right angle of a block keeps its corner cell, and a corner lot's
+// hedge on its street side (`yard_street_edges`) stands inset from the side street's sidewalk as
+// at 1.5 m, every module laid, none on the sidewalk's edge.
+#[test]
+fn wide_sidewalks_keep_every_corner_cell_and_the_street_side_hedge() {
+    use crate::assets::asset::FRONT_INSET_M;
+    for sidewalk_m in [3.0_f32, 4.0] {
+        let label = format!("{sidewalk_m} m sidewalks");
+        let mut core = scenario_core();
+        for points in [
+            [(-120.0, 0.0), (120.0, 0.0)],
+            [(-120.0, 0.0), (-120.0, 140.0)],
+            [(120.0, 0.0), (120.0, 140.0)],
+            [(-120.0, 140.0), (120.0, 140.0)],
+            [(0.0, 0.0), (0.0, 140.0)],
+            [(0.0, 0.0), (0.0, -140.0)],
+        ] {
+            let points = points.map(|(x, z)| Vector3::new(x, 0.0, z));
+            assert_eq!(commit_with_sidewalks(&mut core, &points, sidewalk_m), "");
+        }
+        let cells = assert_no_cell_lost(&mut core, &label);
+        // The inner corner of each of the four Ls, two at the T, four at the crossing.
+        let offset =
+            f64::from(core.region_graph.edges()[0].width) * 0.5 + f64::from(sidewalk_m) + 5.0;
+        assert_eq!(corner_cells(&core, &cells, offset), 4 + 2 + 4, "{label}");
+
+        let (mut core, houses) = t_grown_with_sidewalks(HEDGED_HOUSE, HOUSE_MODEL, sidewalk_m);
+        crate::nodes::simulation_node::vegetation_api::publish_yards(&mut core);
+        let modules: Vec<_> = core
+            .vegetation_edits
+            .yard_hedges()
+            .flat_map(|(_, laid)| laid.iter().map(|(_, plant)| (plant.x, plant.z)))
+            .collect();
+        // The side street's sidewalk ends `kerb` from its centreline; the corner lot runs from
+        // there 20 m west, and from the street's sidewalk 20 m south.
+        let kerb = 3.5 + sidewalk_m;
+        assert!(
+            houses.iter().any(|&house| {
+                let x = core.allocator.buildings[house].center_x;
+                (-(kerb + 20.0)..-kerb).contains(&x)
+            }),
+            "{label}: a house on the corner lot"
+        );
+        let on_lot_depth = |z: f32| z < -kerb && z > -(kerb + 20.5);
+        let line = -(kerb + FRONT_INSET_M);
+        let row = modules
+            .iter()
+            .filter(|(x, z)| (x - line).abs() < 0.05 && on_lot_depth(*z))
+            .count();
+        assert_eq!(row, 20, "{label}: the corner lot's street-side row: {modules:?}");
+        assert!(
+            modules
+                .iter()
+                .all(|(x, z)| !(on_lot_depth(*z) && (x + kerb).abs() < 0.3)),
+            "{label}: no module on the side street's sidewalk edge"
+        );
+    }
+}
+
 // A painted corner cell, whose square the junction's sidewalk rounding enters, saves and loads:
 // the load check of the saved roads against the reserved cells tests the same footprint.
 #[test]

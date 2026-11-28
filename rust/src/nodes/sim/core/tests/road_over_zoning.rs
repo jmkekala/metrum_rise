@@ -40,6 +40,13 @@ const AREA: CellBounds = CellBounds {
 // Commits one stroke through the player's path (`commit_road`, no preview) and returns its
 // rejection reason, empty when the stroke was committed.
 fn commit(core: &mut SimCore, points: &[Vector3]) -> String {
+    commit_with_sidewalks(core, points, 1.5)
+}
+
+// `commit` with a sidewalk of `sidewalk_m` on both sides (`ROAD-135`).
+fn commit_with_sidewalks(core: &mut SimCore, points: &[Vector3], sidewalk_m: f32) -> String {
+    let widths = crate::simulation::network::graph::SidewalkWidths::new(sidewalk_m, sidewalk_m)
+        .expect("a sidewalk width on the half-metre grid");
     core.precompute_road_mesh_data();
     core.commit_road(
         RoadCommitRequest {
@@ -50,7 +57,8 @@ fn commit(core: &mut SimCore, points: &[Vector3]) -> String {
             profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
             median: None,
             parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT
+                .with_sidewalk_widths(widths),
             preview: None,
         },
         std::time::Instant::now(),

@@ -283,6 +283,57 @@ fn a_flush_corner_asset_stands_on_a_corner_lot() {
     );
 }
 
+// `grown_t` on a T whose street and side street both have `sidewalk_m` sidewalks.
+fn grown_t_with_sidewalks(
+    houses: &[String],
+    walls: [[f32; 3]; 2],
+    sidewalk_m: f32,
+) -> (SimCore, Vec<usize>) {
+    let mut core = with_houses(houses, walls);
+    let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
+    for points in [&street, &SIDE] {
+        assert_eq!(commit_with_sidewalks(&mut core, points, sidewalk_m), "");
+        core.adopt_pending_cell_lots();
+    }
+    let cell_m = f64::from(core.config.zone_cell_m);
+    let row = -(3.5 + f64::from(sidewalk_m) + cell_m);
+    let path = [DVec2::new(-60.0, row), DVec2::new(60.0, row)];
+    let grown = paint_and_grow(&mut core, &path, 0.6 * cell_m);
+    (core, grown)
+}
+
+// D3 of the walkways merge (`ROAD-135`): at 3 m and 4 m sidewalks the fixed 2.0 m wall cut
+// (`StreetCornerCut`) still holds the junction's smaller rounding. A corner asset built flush to
+// both front corners stands on both corner lots of the T, its lot lines a half lot, the sidewalk
+// and a half road from both streets; the same walls on an ordinary house stay off them.
+#[test]
+fn a_flush_corner_asset_stands_on_its_corner_lots_beside_wide_sidewalks() {
+    for sidewalk_m in [3.0_f32, 4.0] {
+        let (core, grown) =
+            grown_t_with_sidewalks(&[corner_house("right")], FLUSH_WALLS, sidewalk_m);
+        assert_eq!(grown.len(), 2, "{sidewalk_m} m: both corner lots");
+        for &index in &grown {
+            let b = &core.allocator.buildings[index];
+            let side = b.side_road.expect("the lot's side street");
+            for edge in [side.edge_idx(), b.edge_idx] {
+                let to_road = road_offset(&core, index, edge);
+                assert!(
+                    (to_road.length() - (13.5 + sidewalk_m)).abs() < 0.01,
+                    "{sidewalk_m} m: {to_road:?}"
+                );
+            }
+        }
+        let (core, grown) = grown_t_with_sidewalks(&[ordinary_house()], FLUSH_WALLS, sidewalk_m);
+        assert!(!grown.is_empty(), "{sidewalk_m} m: flush houses mid-block");
+        assert!(
+            grown
+                .iter()
+                .all(|&b| core.allocator.buildings[b].center_x.abs() > 23.5 + sidewalk_m),
+            "{sidewalk_m} m: no flush ordinary house on a corner lot"
+        );
+    }
+}
+
 // The user's rule (2026-11-26): a removed side street removes its corner buildings at the edit,
 // as a removed front road does; an ordinary building on a corner lot records no side street and
 // stays.
