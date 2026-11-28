@@ -40,7 +40,10 @@
 //!
 //! The lots' bay paint (`PARK-30`) draws through a second layer of this kind, one bucket a chunk
 //! (the paint quad, [`PAINT_BUCKET`]), its own draw distance ([`PAINT_DRAW_DISTANCE_M`]), no
-//! shadow casting and rows of the pose alone: a line has no custom data.
+//! shadow casting and rows of the pose alone: a line has no custom data. The lots' paving edges
+//! (`RENDER-83`) draw through a third, one bucket a chunk (the edge piece, [`EDGE_BUCKET`], both
+//! kinds: the custom data picks the profile), to [`EDGE_DRAW_DISTANCE_M`], no shadow casting, rows
+//! of the pose and four floats of custom data.
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
@@ -68,6 +71,11 @@ pub(crate) const PAINT_BUCKET: u32 = 0;
 /// How far the bay paint draws, metres: a 0.10 m line is about a quarter pixel there at a
 /// 1080-line, 60 degree view, so its batch is dropped unseen.
 pub(crate) const PAINT_DRAW_DISTANCE_M: f32 = 400.0;
+/// The paving edges' one bucket: the edge piece, kerb and flush row alike (`RENDER-83`).
+pub(crate) const EDGE_BUCKET: u32 = 0;
+/// How far the paving edges draw, metres: a 0.15 m kerb is about a pixel at 280 m on a
+/// 2160-line, 60 degree view, so beyond this its batch is dropped unseen (`RENDER-83`).
+pub(crate) const EDGE_DRAW_DISTANCE_M: f32 = 300.0;
 /// Cells a side the near tiers split a parking chunk into (`RENDER-69`): 4, 128 m cells. Measured
 /// on the 30k city (`docs/vehicles.md`): 64 m cells shade 0.05 ms less on the GPU but take 3.3
 /// times the slots (5,860 of the pool's 8,192) and more render CPU.
@@ -82,7 +90,9 @@ const POSE: usize = 12;
 const STRIDE: usize = crate::nodes::sim::render::car_visual::ROW;
 // A paint line's row: its pose alone (`PARK-30`).
 const PAINT_STRIDE: usize = crate::simulation::parking::paint::STRIDE;
-const _: () = assert!(PAINT_STRIDE == POSE && STRIDE > POSE);
+// A paving edge piece's row: its pose and its custom data (`RENDER-83`).
+const EDGE_STRIDE: usize = crate::simulation::buildings::allocator::edging::STRIDE;
+const _: () = assert!(PAINT_STRIDE == POSE && STRIDE > POSE && EDGE_STRIDE == POSE + 4);
 // A batch of a chunk: its bucket and its cell, row-major across the chunk (`WHOLE` for a
 // bucket drawn as one batch a chunk).
 type Batch = (u32, u16);
@@ -165,6 +175,15 @@ impl ParkedLayer {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, PAINT_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
         layer.stride = PAINT_STRIDE;
+        layer
+    }
+
+    /// The paving edges' layer: rows of the pose and custom data, no shadow casting
+    /// (`RENDER-83`, decision D8), one slot a chunk with edges.
+    pub(crate) fn lot_edges() -> Self {
+        let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, EDGE_DRAW_DISTANCE_M);
+        layer.cast_shadows = false;
+        layer.stride = EDGE_STRIDE;
         layer
     }
 

@@ -145,8 +145,22 @@ impl SimulationNode {
     #[func]
     pub fn get_lot_paint(&self, epoch: i64, revision: i64) -> VarDictionary {
         let snapshot = self.snapshot.read().unwrap();
-        pack_lot_paint(
+        pack_lot_rows(
             &snapshot.lot_paint,
+            snapshot.vehicle_world_epoch,
+            epoch as u64,
+            revision as u64,
+        )
+    }
+
+    /// The paving edges of the lots (`RENDER-83`) the renderer does not hold, as
+    /// [`Self::get_lot_paint`] answers the paint: each `chunk`'s `rows` 16 floats a piece (pose,
+    /// then the mitres, flags and kind, `allocator/site/edging.rs`). O(1) when nothing changed.
+    #[func]
+    pub fn get_lot_edges(&self, epoch: i64, revision: i64) -> VarDictionary {
+        let snapshot = self.snapshot.read().unwrap();
+        pack_lot_rows(
+            &snapshot.lot_edges,
             snapshot.vehicle_world_epoch,
             epoch as u64,
             revision as u64,
@@ -164,13 +178,13 @@ impl SimulationNode {
     }
 }
 
-// The bay paint payload `parked_cars.gd` hands to the stream node (`PARK-30`): nothing when the
-// renderer holds `epoch` and `revision` already; else every chunk changed after `revision`, or
-// every chunk with paint when `epoch` is another world's or `revision` a replaced store's (`full`:
-// the renderer clears first).
-// O(1) unchanged, else O(painted chunks + changed rows).
-pub(super) fn pack_lot_paint(
-    paint: &crate::simulation::parking::PaintPublication,
+// The bay paint or paving edge payload `parked_cars.gd` hands to the stream node (`PARK-30`,
+// `RENDER-83`): nothing when the renderer holds `epoch` and `revision` already; else every chunk
+// changed after `revision`, or every chunk with rows when `epoch` is another world's or
+// `revision` a replaced store's (`full`: the renderer clears first).
+// O(1) unchanged, else O(chunks with rows + changed rows).
+pub(super) fn pack_lot_rows(
+    paint: &crate::simulation::buildings::lot_rows::RowsPublication,
     world: u64,
     epoch: u64,
     revision: u64,

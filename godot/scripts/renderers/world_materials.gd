@@ -37,6 +37,7 @@ const ROAD_PATH_SHADER := "res://assets/materials/road_path.gdshader"
 # Procedural aggregate detail for road_surface_finnish.gdshaderinc: R aggregate, GB slopes, A relief.
 const ROAD_AGGREGATE_DETAIL := "res://assets/textures/road/finnish/aggregate_packed.png"
 const ROAD_FACE_SHADER := "res://scripts/shaders/road_sidewalk_face.gdshader"
+const LOT_EDGE_SHADER := "res://scripts/shaders/lot_edge.gdshader"
 const CONCRETE_SHADER := "res://assets/materials/concrete.gdshader"
 const TUNNEL_LINING_SHADOW_SHADER := "res://assets/materials/tunnel_lining_shadow.gdshader"
 const SITE_SURFACE_SHADER := "res://scripts/shaders/site_surface.gdshader"
@@ -50,6 +51,7 @@ static var _shader_cache = {}
 static var _road_asphalt_material: ShaderMaterial
 static var _road_marking_material: ShaderMaterial
 static var _lot_paint_mesh: ArrayMesh
+static var _lot_edge_mesh: ArrayMesh
 static var _road_sidewalk_material: ShaderMaterial
 static var _road_sidewalk_face_material: ShaderMaterial
 static var _road_skirt_material: ShaderMaterial
@@ -132,6 +134,59 @@ static func lot_paint_mesh() -> ArrayMesh:
 		_lot_paint_mesh.surface_set_material(0, paint)
 	return _lot_paint_mesh
 
+## The lots' paving edge piece (`RENDER-83`), shared by the game's edge batches and the asset
+## editor's preview: one metre along x about its origin, z into the paving from the outer line,
+## y up from the ground, each face its own four corners so the stone shades flat. VERTEX is the
+## raised kerb (0.15 m wide, 0.12 m high, a 2 cm chamfer on the paving side, reaching 5 cm under
+## the ground), UV2 (z, y) the flush stone row at the same corner (0.14 m at the ground, 2 cm
+## proud, sloped sides) and UV (y, z) that row's face normal; `lot_edge.gdshader` picks one by the
+## instance's kind and shapes its tapers and mitres. 8 triangles a piece.
+static func lot_edge_mesh() -> ArrayMesh:
+	if _lot_edge_mesh == null:
+		# Per face: its two profile points (z, y) for the kerb, then for the flush row, then the
+		# kerb's and the row's face normals (y, z).
+		var r := Vector2(0.581, 0.814)
+		var faces := [
+			[Vector2(0.0, -0.05), Vector2(0.0, 0.12), Vector2(-0.03, -0.05), Vector2(0.02, 0.02),
+				Vector2(0.0, -1.0), Vector2(r.x, -r.y)],
+			[Vector2(0.0, 0.12), Vector2(0.13, 0.12), Vector2(0.02, 0.02), Vector2(0.12, 0.02),
+				Vector2(1.0, 0.0), Vector2(1.0, 0.0)],
+			[Vector2(0.13, 0.12), Vector2(0.15, 0.10), Vector2(0.12, 0.02), Vector2(0.12, 0.02),
+				Vector2(0.7071, 0.7071), Vector2(1.0, 0.0)],
+			[Vector2(0.15, 0.10), Vector2(0.15, -0.05), Vector2(0.12, 0.02), Vector2(0.17, -0.05),
+				Vector2(0.0, 1.0), r],
+		]
+		var vertices := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var uv2s := PackedVector2Array()
+		var indices := PackedInt32Array()
+		for face: Array in faces:
+			var base := vertices.size()
+			for corner in 4:
+				var x := -0.5 if corner == 0 or corner == 3 else 0.5
+				var point: int = 0 if corner < 2 else 1
+				var kerb: Vector2 = face[point]
+				vertices.append(Vector3(x, kerb.y, kerb.x))
+				normals.append(Vector3(0.0, face[4].x, face[4].y))
+				uv2s.append(face[2 + point])
+				uvs.append(face[5])
+			indices.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		arrays[Mesh.ARRAY_INDEX] = indices
+		_lot_edge_mesh = ArrayMesh.new()
+		_lot_edge_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		# The road kerb's stone (`kerb_stone.gdshaderinc`) under the lots' own shader.
+		var stone := _new_road_face_material(LOT_EDGE_SHADER)
+		stone.resource_name = "lot_edge_granite"
+		_lot_edge_mesh.surface_set_material(0, stone)
+	return _lot_edge_mesh
+
 static func road_sidewalk_material() -> ShaderMaterial:
 	if _road_sidewalk_material == null:
 		# Same paving look on roadside sidewalks; footpath stretches switch to the path surface.
@@ -155,9 +210,9 @@ static func road_skirt_material() -> ShaderMaterial:
 		_road_skirt_material.set_shader_parameter("skirt", true)
 	return _road_skirt_material
 
-static func _new_road_face_material() -> ShaderMaterial:
+static func _new_road_face_material(shader := ROAD_FACE_SHADER) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
-	material.shader = _load_shader(ROAD_FACE_SHADER)
+	material.shader = _load_shader(shader)
 	_apply_pbr_textures(material, SIDEWALK_ASPHALT_DIFF, SIDEWALK_ASPHALT_NORMAL, SIDEWALK_ASPHALT_ROUGH)
 	material.set_shader_parameter("uv_scale", Vector2(0.12, 0.12))
 	material.set_shader_parameter("vertical_uv_scale", Vector2(0.12, 0.12))

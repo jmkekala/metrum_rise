@@ -13,7 +13,9 @@
 ## Rust from the mesh bounds registered here.
 ## The lots' bay paint (`PARK-30`) is Rust's too: one line quad with the road marking material is
 ## registered here, and each frame one call asks whether the paint changed (nothing to do when
-## not); changed chunks go to the stream node, which draws one batch a parking chunk.
+## not); changed chunks go to the stream node, which draws one batch a parking chunk. The lots'
+## paving edges (`RENDER-83`) go the same way: one edge piece mesh (`WorldMaterials.lot_edge_mesh`)
+## registered here, one question a frame, one batch a chunk.
 extends Node3D
 
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
@@ -29,6 +31,9 @@ var _fresh := false
 var _paint_mesh: ArrayMesh
 var _paint_epoch := -1
 var _paint_revision := 0
+var _edge_mesh: ArrayMesh
+var _edge_epoch := -1
+var _edge_revision := 0
 
 func _ready() -> void:
 	_resources.lamps_enabled = false
@@ -39,6 +44,8 @@ func _ready() -> void:
 		_stream.set_parked_scenario(get_world_3d().scenario)
 		_paint_mesh = WorldMaterials.lot_paint_mesh()
 		_stream.register_lot_paint_mesh(_paint_mesh.get_rid(), _paint_mesh.get_aabb())
+		_edge_mesh = WorldMaterials.lot_edge_mesh()
+		_stream.register_lot_edge_mesh(_edge_mesh.get_rid(), _edge_mesh.get_aabb())
 
 func _process(_delta: float) -> void:
 	if _stream == null:
@@ -48,6 +55,10 @@ func _process(_delta: float) -> void:
 	if not payload.is_empty() and _stream.apply_lot_paint(payload):
 		_paint_epoch = payload["epoch"]
 		_paint_revision = payload["revision"]
+	var edges: Dictionary = simulation_node.get_lot_edges(_edge_epoch, _edge_revision)
+	if not edges.is_empty() and _stream.apply_lot_edges(edges):
+		_edge_epoch = edges["epoch"]
+		_edge_revision = edges["revision"]
 
 func _exit_tree() -> void:
 	if _stream != null:
@@ -75,11 +86,12 @@ func apply_publication(payload: Dictionary) -> void:
 		_resources.refresh(simulation_node)
 	var epoch: int = payload["epoch"]
 	if epoch != _epoch:
-		# Clears the paint too: it is asked for whole again.
+		# Clears the paint and the edges too: they are asked for whole again.
 		_stream.clear_parked_chunks()
 		_versions.clear()
 		_epoch = epoch
 		_paint_epoch = -1
+		_edge_epoch = -1
 	if payload["full"]:
 		_full = false
 	# Motion vectors (TAA, FSR 2) keep a buffer's previous upload: reused slots take fresh storage.
