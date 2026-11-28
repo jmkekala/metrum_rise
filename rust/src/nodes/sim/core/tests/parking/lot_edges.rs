@@ -577,16 +577,44 @@ fn write_the_edge_still_save() {
             .unwrap()
     };
     let main_west = edge_near(&c, Vector2::new(-70.0, 0.0));
-    for (asset, side, t) in [
-        (kuopio_ids[0].clone(), -1.0, 0.55),
-        (kuopio_ids[1].clone(), -1.0, 0.6),
-        (kuopio_ids[2].clone(), -1.0, 0.8),
-        (kuopio_ids[0].clone(), 1.0, 0.25),
+    // A zoned asset on a parcel of its lot size whose centre is `at`, on the edge `edge`.
+    let zoned = |c: &mut SimCore, edge: usize, at: Vector2, asset: &str| -> Result<(), String> {
+        let building = c.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
+        let (width, depth) = (
+            building.lot_width_cells as f32 * c.config.zone_cell_m,
+            building.lot_depth_cells as f32 * c.config.zone_cell_m,
+        );
+        let zone =
+            crate::simulation::buildings::allocator::zone_class_to_zone_type(building.zone_type.unwrap());
+        let profile = c.zoning.profiles.default_runtime_id_for_zone_type(zone).unwrap();
+        let parcel = c
+            .zoning
+            .place_or_rezone_parcel_at(at.x, at.y, profile, width, depth, &c.region_graph)
+            .map_err(|e| format!("parcel: {e:?}"))?;
+        let _ = edge;
+        let catalog = load_runtime_economy_catalog().unwrap();
+        c.allocator
+            .execute_demand_spawn_action(
+                &DemandSpawnAction { parcel_id: parcel.raw(), asset_id: asset.to_owned() },
+                &mut c.zoning,
+                &c.region_graph,
+                &c.transit_network.roadbed,
+                &c.heightmap,
+                &catalog,
+                c.demand.runtime_tuning(),
+            )
+            .map_err(|e| format!("spawn: {e:?}"))?;
+        c.publish_pending_building_site_changes();
+        Ok(())
+    };
+    for (asset, x, z) in [
+        (kuopio_ids[0].clone(), 0.0, -25.0),
+        (kuopio_ids[1].clone(), 22.0, -25.0),
+        (kuopio_ids[2].clone(), 70.0, -30.0),
+        (kuopio_ids[1].clone(), -150.0, 25.0),
     ] {
-        match super::super::building_site_terrain::place_yard_at(&mut c, main_west, side, t, &asset)
-        {
-            Ok(_) => {}
-            Err(error) => eprintln!("K2_STILL no {asset} at {side} {t}: {error:?}"),
+        if let Err(error) = zoned(&mut c, main_west, Vector2::new(x, z), &asset) {
+            eprintln!("K2_STILL no {asset} at {x} {z}: {error}");
         }
     }
     for (asset, x, z) in [

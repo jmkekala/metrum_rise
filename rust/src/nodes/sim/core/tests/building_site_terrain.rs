@@ -34,7 +34,7 @@ fn place_yard(
     place_yard_at(core, edge, side, 0.5, asset)
 }
 
-pub(in crate::nodes::sim::core::tests) fn place_yard_at(
+fn place_yard_at(
     core: &mut SimCore,
     edge: usize,
     side: f32,

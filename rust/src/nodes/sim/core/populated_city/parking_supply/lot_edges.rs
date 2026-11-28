@@ -203,21 +203,28 @@ fn lot_edge_locality_as_the_background_grows() {
             [building.center_x, building.center_y].map(|v| (v * 100.0).round() as i64)
         };
         let victim_centre = centre(&core, victim);
-        assert!(core.bulldoze_building(victim));
-        let started = Instant::now();
-        core.publish_pending_building_site_changes();
-        let publish_ms = started.elapsed().as_secs_f64() * 1000.0;
-        // The ground reach of the change alone (round K2), which the publication computed.
+        // The ground reach of the victim's removal alone (round K2), which its publication
+        // computes: its site's bounds at its support height.
+        let site = &core.allocator.building_sites[victim];
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let change = crate::simulation::buildings::allocator::SiteChange {
+            bounds: [min_x, min_z, max_x, max_z],
+            support_height_m: site.support_height_m,
+        };
         let started = Instant::now();
         let mut reaches = Vec::new();
         crate::simulation::terrain::graded::site_change_reaches(
             &core.heightmap,
             &core.transit_network.roadbed,
             &core.allocator,
-            &core.last_site_terrain_changes,
+            &[change],
             &mut reaches,
         );
         let reach_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        assert!(core.bulldoze_building(victim));
+        core.publish_pending_building_site_changes();
+        let publish_ms = started.elapsed().as_secs_f64() * 1000.0;
         core.prepare_site_queries();
         let marked = core.lot_edges.marked();
         let by_handle = |core: &SimCore, id: u64| {
@@ -246,7 +253,7 @@ fn lot_edge_locality_as_the_background_grows() {
             "LOT_EDGE_LOCALITY {}",
             serde_json::json!({"background": background, "buildings": core.allocator.buildings.len(),
                 "marked": marked.len(), "removed": gone, "build_ms": build_ms,
-                "publish_ms": publish_ms, "reach_ms": reach_ms, "reaches": reaches,
+                "demolish_ms": publish_ms, "reach_ms": reach_ms, "reaches": reaches,
                 "victim": victim_centre})
         );
         let products = (victim_centre, gone, products);
