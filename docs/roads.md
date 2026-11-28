@@ -12232,8 +12232,8 @@ including the 0.15 m kerb. Click the sidewalk to open its width stepper. Its che
 controls presence. Rust refuses off-grid widths with `sidewalk_width_out_of_range`.
 A new part and a road-type library part without `width_m` both start at 1.5 m.
 
-Save format 130 stores the left and right widths beside the edge's sidewalk mask. Format
-129 and the earlier formats supported by the loader supply 1.5 m per sidewalk. Splits, road
+Save format 133 stores the left and right widths beside the edge's sidewalk mask. Format
+132 and the earlier formats supported by the loader supply 1.5 m per sidewalk. Splits, road
 end growth and undo carry the edge's widths. Roads with the same cross-section across a
 joint compare widths in a common direction before joining. Road Properties shows the
 width of each side and uses the current in-place edit path for width and type changes.
@@ -12278,7 +12278,7 @@ largest tier commit and undo took 1.430 and 2.119 ms p50 over 20 samples, includ
 the existing lane and entrance update paths. Fixture construction was outside the
 measured operations.
 
-The format-129 test preserves lane geometry bits and the format-130 round-trip
+The format-132 test (format 129 on the fork) preserves lane geometry bits and the format-133 round-trip
 restores both widths. Against `b1758fb4e`, all 17 headless gameplay commit records
 and all 78 rendered Kuopio commit records match in every product field, including
 published mesh and graded tile digests. The 186 roadbed probe records also match
@@ -12293,7 +12293,7 @@ cross-section, lane edit, road types and rejection suites pass.
 Select the built-in Walkway in the road builder to start a custom type. Click its part or
 use the stepper in Road Properties to choose 1.5 to 5.0 m in 0.5 m steps. Rust reports
 `footpath_width_out_of_range` for values outside the grid. A new type or a library part
-without `width_m` starts at 2.0 m. Save format 130 already carries the built width in
+without `width_m` starts at 2.0 m. Save format 133 already carries the built width in
 `network_edges.width`. In-place changes use the cross-section edit's widening checks,
 demolition confirmation and undo. The walkway keeps a centreline lane in each direction.
 Lane ends and junction connectors use the width-dependent mouth rows. Path lights use the

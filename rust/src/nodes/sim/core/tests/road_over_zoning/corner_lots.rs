@@ -446,6 +446,88 @@ fn corner_side_streets_save_and_load() {
     );
 }
 
+// Formats 132 and 131 hold no sidewalk widths (`ROAD-135`): a city saved by this build, its two
+// width columns dropped, loads through the game's load with 1.5 m sidewalks on every edge, its
+// heights and base elevation in metres as saved, and in format 132 its corner lots' and
+// buildings' side streets. Format 131 has no side-street tables (`ZONE-15`) and loads with none.
+#[test]
+fn formats_before_sidewalk_widths_load_with_heights_and_side_streets() {
+    use crate::simulation::network::graph::SidewalkWidths;
+    use crate::simulation::save::schema::{
+        PRE_CORNER_SAVE_VERSION, PRE_SIDEWALK_WIDTH_SAVE_VERSION,
+    };
+    let (mut core, grown) = grown_t(&[corner_house("right")], CLEAR_WALLS, Some(&SIDE));
+    assert_eq!(grown.len(), 2);
+    let side_streets = |core: &SimCore| -> Vec<(Option<SideRoad>, Option<SideRoad>)> {
+        core.allocator
+            .buildings
+            .iter()
+            .map(|b| {
+                let roads = core.zoning.parcel_by_raw_id(b.parcel_id).unwrap().corner_roads();
+                (b.side_road, roads.right)
+            })
+            .collect()
+    };
+    let saved = side_streets(&core);
+    assert!(saved.iter().all(|(b, right)| b.is_some() && b == right));
+    let heights = core.heightmap.clone_source_dense();
+    let save = temp_save_path("road135_pre_width_formats");
+    core.save_game_settled_at(save.to_str().unwrap(), None, 0)
+        .unwrap();
+    // A base elevation the 20 m unit of formats before 131 would change.
+    const BASE_M: f32 = 37.5;
+    let conn = rusqlite::Connection::open(&save).unwrap();
+    conn.execute_batch(&format!(
+        "UPDATE world_config SET terrain_base_elevation_m = {BASE_M};
+         ALTER TABLE network_edges DROP COLUMN sidewalk_left_m;
+         ALTER TABLE network_edges DROP COLUMN sidewalk_right_m;"
+    ))
+    .unwrap();
+    drop(conn);
+    let load = |version: i64, drop_side_streets: bool| {
+        let conn = rusqlite::Connection::open(&save).unwrap();
+        if drop_side_streets {
+            conn.execute_batch("DROP TABLE cell_lot_side_roads; DROP TABLE building_side_roads;")
+                .unwrap();
+        }
+        conn.execute("UPDATE save_meta SET version = ?1", [version])
+            .unwrap();
+        drop(conn);
+        let mut loaded = test_core();
+        loaded.allocator.registry = core.allocator.registry.clone();
+        let result = loaded.load_game_internal(save.to_str().unwrap());
+        result.map(|_| loaded)
+    };
+    let cases = [
+        (PRE_SIDEWALK_WIDTH_SAVE_VERSION, false),
+        (PRE_CORNER_SAVE_VERSION, true),
+    ];
+    for (version, drop_side_streets) in cases {
+        let loaded = load(version, drop_side_streets);
+        let loaded = match loaded {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let _ = std::fs::remove_file(&save);
+                panic!("a format-{version} save loads: {error}");
+            }
+        };
+        let edges = loaded.region_graph.edges().iter().filter(|e| !e.deleted);
+        assert!(edges.clone().count() > 0);
+        for edge in edges {
+            assert_eq!(edge.sidewalk_widths, SidewalkWidths::DEFAULT, "format {version}");
+        }
+        assert_eq!(loaded.config.terrain_base_elevation_m, BASE_M, "format {version}");
+        assert_eq!(loaded.heightmap.clone_source_dense(), heights, "format {version}");
+        assert_eq!(loaded.allocator.buildings.len(), 2, "format {version}");
+        if drop_side_streets {
+            assert!(side_streets(&loaded).iter().all(|&streets| streets == (None, None)));
+        } else {
+            assert_eq!(side_streets(&loaded), saved, "format {version}");
+        }
+    }
+    let _ = std::fs::remove_file(&save);
+}
+
 // The buildings grown, as (asset, centre, facing, front road, side street), in index order.
 fn grown_records(core: &SimCore) -> Vec<(String, [u32; 4], usize, Option<SideRoad>)> {
     core.allocator
