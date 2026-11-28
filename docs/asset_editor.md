@@ -1013,7 +1013,123 @@ Rules:
 - The editor can create rectangular starting surfaces, then authors can move the whole polygon,
   drag vertices, right-click an edge to add a vertex, and right-click an existing vertex to delete it
   while preserving the minimum three-vertex polygon.
-- Painted decals, curbs, markings, and per-material texture selection are later extensions.
+- Edges where paving meets bare ground are generated ([paving edges](#paving-edges-render-83));
+  painted decals and per-material texture selection are later extensions.
+
+### Paving edges (`RENDER-83`)
+
+Where a site surface meets bare ground, the game lays an edge along its outline, inside the
+polygon, so asphalt and concrete do not stop at grass with nothing between them. No asset models
+it. Planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`), in
+round K1 (2026-11-28, branch `kerbs`, for review); the render, the editor's Edge control and
+preview and the parking pack change are round K2.
+
+```toml
+[[site_surfaces]]
+material = "asphalt"
+edge = "flush"        # kerb | flush | none; absent: kerb for asphalt, flush for concrete
+vertices = [...]
+```
+
+- Kinds: `kerb`, a raised kerb with the road kerb's size (0.15 m wide, `CURB_BAND_WIDTH_M`; 0.12 m
+  high, `CURB_STEP_HEIGHT_M`), the default for `asphalt`; `flush`, a 0.14 m stone row 2 cm proud
+  of the paving, the default for `concrete`; `none`. The field is optional; an older game rejects a
+  manifest that carries it, as the strict schema does any new field.
+- The rule, for every side of every surface whose kind is not `none`: the part of a side gets no
+  edge where what lies just beyond it (5 cm outside) is
+  1. other paving: another surface of the site or a neighbour's (read through the allocator's
+     64 m site cells), so two lots paved to a shared line, or a walk against a car park, have
+     nothing between them;
+  2. a road, sidewalk or walkway road: the grounded roadbed's top, cut exactly where its outer
+     seam crosses the side, at any per-side sidewalk width (`ROAD-135`); a bridge deck or a tunnel
+     cuts nothing;
+  3. a wall: a mesh part's footprint (`structure_world`, the rectangles the yard hedge keeps off;
+     ground dressing no taller than 0.15 m is none), the site's or a neighbour's;
+  and, for a `kerb` only, where the side lies
+  4. in a Driveway's rectangle (its authored footprint, grown 1 cm), so a car never drives
+     through a kerb;
+  5. within 0.8 m either side of where the line from the main entrance straight to the lot's
+     front line crosses it (the hedge's walkway gap), so a walk that ends short of the door
+     (Kuopio `house_1`) stays open.
+  A `flush` row runs on across Driveways and the entrance walk.
+- Collinear pieces of one kind with the paving on the same side merge where they overlap or touch
+  (1 cm), a kerb wins where a flush row lies on the same line, and stretches under 0.3 m go. The
+  result is sorted and does not depend on the order of surfaces, vertices, neighbours or walls.
+- Corners: two stretches of one kind ending within 2 cm of each other meet in a mitre: both run to
+  the outer corner and the inner edge runs to where the two inner edges cross (one width short of
+  a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
+  Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
+  stretch when that is shorter.
+- On the ground: each stretch stands on the visible surface along its centre line through one
+  graded gather per building; a level pad gives one piece, a stretch over a graded tie-in is
+  halved where the ground bends by more than 2 cm, down to 0.5 m pieces (the bay markings' rule,
+  `simulation/buildings/lot_rows.rs`, shared with `PARK-30`).
+- Rows: one instance per piece, 16 floats: a row-major 3 × 4 transform (x along the piece's outer
+  line, its length and tilt; y up; z the horizontal unit into the paving, the profile authored in
+  metres; the origin at the outer line's middle on the ground), then custom data: the inner edge's
+  mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
+  flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
+  building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
+  1 flush).
+- Store: the bay markings' per-building store (`lot_rows::LotRows`, shared with the paint): each
+  building's rows, published by 512 m chunk under a revision; a snapshot plans up to 96 surface
+  sides of marked buildings in parallel and republishes only chunks whose rows changed bit for
+  bit; a load or a ground reset plans every building at once. Marked: a changed site (placement,
+  rebuild, removal, its undo), the sites whose bounds touch its old or new bounds (rule 1), the
+  sites a changed road piece meets (rule 2), and the buildings with a piece off their pad within a
+  ground change's rectangle (a terrain stroke, an undo or redo, a road's or a site's graded
+  reach, `GRADED_CHANGE_REACH_M`). Nothing runs on a frame without a change. Render data only:
+  nothing in the simulation reads it and nothing is saved.
+- Bounds: planning one site is O(S × (N + W + D + R) + S²) for its S sides and the N paving sides,
+  W walls, D Driveways and R road seam segments within reach; laying it O(pieces) height reads
+  after one gather; an edit costs the changed site, its touching neighbours and the buildings in a
+  changed ground or road rectangle, never the city.
+
+#### Round K1 record (2026-11-28)
+
+Branch `kerbs`, for review; the render and the editor are round K2.
+
+- Tests (fresh, debug): the planner on hand-made sites (a lone lot with four mitred corners and
+  either winding, two lots paved to a shared line, a partial neighbour, a reflex corner and an L
+  of two surfaces as one outline, Driveway and entrance gaps in a kerb and none in a flush row,
+  walls, a road seam, the result under reordered surfaces, vertices, neighbours and walls, the
+  Kuopio `house_1` drive and walk, level and bent ground); placed bundled lots (the road clip at
+  1.5, 3 and 4 m sidewalks: back and sides edged, both sides end free within a centimetre of the
+  outer seam, the seam 1.5 and 2.5 m further out; a load plans the same rows bit for bit; a
+  demolition clears its chunk; two lots paved to a shared line, placed in either order, plan the
+  same edges with none on the line; which edits mark which lots).
+- The bay paint's store and halving moved to `lot_rows` unchanged: a digest of the paint rows of
+  three lots on a 1:8 slope (876 floats) equal before and after, and the paint tests pass.
+- Measured (fresh, diagnostic, not acceptance timing; release `$TEST_BINARY` of the branch, 8
+  workers on the P-cores, the prepared 30k city; three runs:
+  `METRUM_PERF_RESIDENTS=30000 METRUM_PERF_CACHE=<cache> $TEST_BINARY
+  nodes::sim::core::populated_city::parking_supply::lot_edges::lot_edge_cost_on_a_prepared_city
+  --exact --ignored --nocapture`):
+
+  | Buildings | Surface sides | Stretches (kerb, flush) | Edge length | Pieces (kerb, flush) | Tapers | Triangles (8 a kerb piece, 6 a flush one) | Chunks | Largest chunk | Load build | Dearest building |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 22,037, every one edged | 150,832 | 124,516 (84,231, 40,285) | 928 km | 407,664 (321,077, 86,587) | 60,756 | 3.09 million | 64 | 9,418 pieces | 184-225 ms | 0.17 ms |
+
+  The fixture's lots are mostly house drives on graded ground, so a stretch averages 3.3 pieces
+  (the bay paint's lines 2.4); the triangles are three times the analysis's estimate, about
+  75,000 in the largest chunk. Planning alone, serially, is 48 ms for the city (2.2 µs a
+  building); the rest of a load build is the gathers and height reads.
+- Locality (fresh; `lot_edge_locality_as_the_background_grows`, the zoned 800 m neighbourhood
+  and `commit_locality`'s background of 0, 10,000 and 30,000 sites): demolishing the
+  neighbourhood's building with the most paving sides marks the same 30 buildings at every tier
+  (it, the lots touching it and those with an edge off their pad within the graded change's
+  reach), plans the same rows bit for bit, and their planning takes 0.39, 0.43 and 0.52 ms.
+- Level R (fresh, `./run.sh --timing --level R --k22`, control `dev`'s code; the path rule says
+  F for the snapshot, parking and buildings paths; no 1× day was run): 30k 32× C B B C level on
+  every compared row (mean -0.5 %, p99 -1.2 %, p99.9 +2.7 % within 8 %, worst unpreempted
+  +0.1 %, snapshot +1.3 %), K22 30k level (commit 7.37 against 7.36 ms). One branch run's p99.9
+  read 8.08 ms (the controls 7.86 and 7.72); its one rerun, timed alone after the session, read
+  8.07 ms again and the snapshot component +4.3 % (0.948 to 0.988 ms, outside the 2.5 %
+  tolerance; the other rows level). The frames over 8 ms are not building-change frames (minutes
+  5:43, 10:07 and 12:53, their agent step and wait 2 to 6 ms, the snapshot 1.0 to 1.9 ms), but
+  the snapshot's mean grows by the edges replanned after site changes (each placement or
+  demolition replans about 30 buildings, most for the graded reach), so the round is handed back
+  for an F-level session against a same-session control before landing (`RENDER-83`).
 
 ### Yard Hedges
 
@@ -2604,6 +2720,8 @@ Optional `[[site_surfaces]]` table for building visual yard polygons:
 - `name`: optional editor label
 - `y_m`: optional finite offset for the flat asset-editor preview, default `0.0`; gameplay paving
   is a material partition on physical ground, not an elevated overlay or platform
+- `edge`: optional enum, one of `kerb`, `flush` or `none`; absent takes `kerb` for `asphalt` and
+  `flush` for `concrete` ([paving edges](#paving-edges-render-83))
 - `vertices`: at least three `[x, z]` pairs in asset-local metres, in winding order
 - `vertices` must define a finite, non-self-intersecting polygon fully inside the authored lot
 
