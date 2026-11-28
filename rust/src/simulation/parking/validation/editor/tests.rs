@@ -193,6 +193,9 @@ fn an_asset_without_a_loading_bay_or_passage_gets_the_car_payload_alone() {
     assert_eq!(spots[0]["kind"], "straight");
     let paint = payload.as_object_mut().unwrap().remove("paint_rows").unwrap();
     assert_eq!(paint.as_array().unwrap().len(), 3 * 12);
+    // And its paving edges' rows (`RENDER-83`), 16 floats a piece.
+    let edges = payload.as_object_mut().unwrap().remove("edge_rows").unwrap();
+    assert_eq!(edges.as_array().unwrap().len() % 16, 0);
     assert_eq!(payload, editor_payload(&params, &[]));
 }
 

@@ -1020,9 +1020,9 @@ Rules:
 
 Where a site surface meets bare ground, the game lays an edge along its outline, inside the
 polygon, so asphalt and concrete do not stop at grass with nothing between them. No asset models
-it. Planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`), in
-round K1 (2026-11-28, branch `kerbs`, for review); the render, the editor's Edge control and
-preview and the parking pack change are round K2.
+it. Planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`, round
+K1) and drawn, previewed in the editor and authored per surface since round K2 (2026-11-29,
+branch `kerbs`, for review).
 
 ```toml
 [[site_surfaces]]
@@ -1060,10 +1060,15 @@ vertices = [...]
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
   stretch when that is shorter.
-- On the ground: each stretch stands on the visible surface along its centre line through one
-  graded gather per building; a level pad gives one piece, a stretch over a graded tie-in is
-  halved where the ground bends by more than 2 cm, down to 0.5 m pieces (the bay markings' rule,
-  `simulation/buildings/lot_rows.rs`, shared with `PARK-30`).
+- On the ground: a stretch whose centre line lies at least 0.75 m inside its building's pad (one
+  diagonal of the 0.5 m `GL0` lattice, so every ground triangle under it has its corners on the
+  pad) stands at the pad's support height and reads no surface; the others stand on the visible
+  surface along their centre lines through one graded gather over their own points (none when
+  every stretch is deep on the pad). A level stretch is one piece; a stretch over a graded
+  tie-in is halved where the ground bends by more than 2 cm, down to 0.5 m pieces (the bay
+  markings' rule, `simulation/buildings/lot_rows.rs`, shared with `PARK-30`), and two halves
+  whose shared end lies within 5 mm of the line joining their far ends are one piece again (a
+  merged piece merges no further).
 - Rows: one instance per piece, 16 floats: a row-major 3 × 4 transform (x along the piece's outer
   line, its length and tilt; y up; z the horizontal unit into the paving, the profile authored in
   metres; the origin at the outer line's middle on the ground), then custom data: the inner edge's
@@ -1078,8 +1083,40 @@ vertices = [...]
   rebuild, removal, its undo), the sites whose bounds touch its old or new bounds (rule 1), the
   sites a changed road piece meets (rule 2), and the buildings with a piece off their pad within a
   ground change's rectangle (a terrain stroke, an undo or redo, a road's or a site's graded
-  reach, `GRADED_CHANGE_REACH_M`). Nothing runs on a frame without a change. Render data only:
-  nothing in the simulation reads it and nothing is saved.
+  reach). A site change's ground reach is the graded selection's own for the change
+  (`graded::site_change_reaches`: the band of its bounds, the `GL0` pass-1 bins where its pad
+  seams may bind the base and its lift reach over its window's floor, the same tests
+  `dirty_tiles_for_site_changes` makes, one window per change), not the 64 m cap; a road
+  change keeps `GRADED_CHANGE_REACH_M` and a base edit its samples' support. Nothing runs on a
+  frame without a change. Render data only: nothing in the simulation reads it and nothing is
+  saved.
+- Drawing (round K2): one unit piece (`WorldMaterials.lot_edge_mesh`, 8 triangles, each face its
+  own corners so the stone shades flat) carries the raised kerb's profile in `VERTEX` (0.15 m
+  wide, 0.12 m high, a 2 cm chamfer on the paving side, reaching 5 cm under the ground) and the
+  flush row's in `UV2`/`UV` (0.14 m at the ground, 2 cm proud, sloped sides); `lot_edge.gdshader`
+  picks one by the instance's kind, scales the stone above the ground down to nothing at a
+  tapered end, runs the mitres in proportion to the depth across the stone, and adds a held
+  terrain stroke's live change (`TERRAIN-74`, `terrain_stroke_change.gdshaderinc`) to every
+  piece not flagged on a pad. The stone is the road kerb's: its fragment lives in
+  `kerb_stone.gdshaderinc`, which `road_sidewalk_face.gdshader` and `lot_edge.gdshader` both
+  include (cloud shadow, rain, street lamps). The stream node draws one batch a 512 m chunk
+  through a third parked-style layer (`ParkedLayer::lot_edges`, both kinds in one `MultiMesh`),
+  to 300 m (a 0.15 m kerb is about a pixel at 280 m on a 2160-line, 60 degree view), no shadow
+  pass (decision D8); `SimulationNode.get_lot_edges` hands changed chunks over as the bay paint's
+  packer does, one question a frame in `parked_cars.gd`.
+- Editor (round K2): Site > Surfaces has an `Edge` choice per paving surface (Auto, Kerb, Flush,
+  None; Auto writes no key). The lot check's payload carries `edge_rows`, the game's planner and
+  rows over the asset's paving, its mesh parts' walls, its Driveways, the entrance walk to the
+  street edge and the assumed street as the road, on level ground; the preview draws them with
+  the game's piece mesh on the paving's preview fill. Export writes `edge` and opening an asset
+  reads it back.
+- The bundled parking lots (round K2, pack 0.2.0): their modelled `kerbs` parts and `.glb` files
+  are gone; the paving runs 0.15 m further at both sides (to the old kerbs' outer face), so the
+  generated kerb stands where the boxes stood and the bays stay clear; the rear already met the
+  lot line, so the rear kerb now stands 7.5 cm further in. Without the kerbs' bounds the lots'
+  pad no longer reaches the lot line: their paving's outer two metres are a graded tie-in, as
+  every other asset's are. A player's edited copy of the pack keeps its own kerbs (Options >
+  Mods > Restore, `TOOLS-17`).
 - Bounds: planning one site is O(S × (N + W + D + R) + S²) for its S sides and the N paving sides,
   W walls, D Driveways and R road seam segments within reach; laying it O(pieces) height reads
   after one gather; an edit costs the changed site, its touching neighbours and the buildings in a
@@ -1130,6 +1167,57 @@ Branch `kerbs`, for review; the render and the editor are round K2.
   the snapshot's mean grows by the edges replanned after site changes (each placement or
   demolition replans about 30 buildings, most for the graded reach), so the round is handed back
   for an F-level session against a same-session control before landing (`RENDER-83`).
+
+#### Round K2 record (2026-11-29)
+
+Branch `kerbs`, for review: the cost cut, the drawing, the editor field and the pack change.
+
+- Cost (fresh, diagnostic, release `$TEST_BINARY` of the branch, 8 workers on the P-cores, the
+  prepared 30k city, the K1 census command): 22,037 buildings, 124,516 stretches (unchanged),
+  365,781 pieces (294,492 kerb, 71,289 flush; K1 407,664), 2.78 million triangles (K1 3.09),
+  the largest chunk 8,469 pieces (K1 9,418), the load build 174 ms (K1 184-225), the dearest
+  building 0.066 ms (K1 0.17). 19,822 stretches stand deep on their pad and read no surface;
+  every building has a piece off its pad, so every one still gathers. The rows equal those read
+  from the surface everywhere for all 22,037 buildings, bit for bit; the 10 % fewer pieces are
+  the planar merge's.
+- Locality (fresh, `lot_edge_locality_as_the_background_grows`, the K1 command): the demolition
+  marks 2 buildings at 0, 10,000 and 30,000 background sites (K1: 30, most for the 67.5 m cap),
+  plans them in 0.13-0.30 ms, the same rows at every tier; the change's ground reach is one
+  17 x 20 m rectangle around the lot and takes 0.10-0.11 ms. (The whole demolition, bulldoze and
+  publication, took 3.0, 10.7 and 18.6 ms at the three tiers; that path is not this round's and
+  was not attributed.)
+- Tests (fresh, debug): a site change on a 1:8 rise replans exactly the lots it can move and
+  publishes what replanning every lot does, after a placement and a removal; every lot's rows
+  equal the read-everywhere rows; planar halves merge and only deep stretches skip the ground;
+  the editor plans a placed bundled lot's stretches (both lots) and lays them on level ground as
+  `edge_rows`; an authored `edge` exports, loads and opens again. Gate (fresh,
+  `env -u DISPLAY -u WAYLAND_DISPLAY ./run.sh --test`): passed, 3,519 Rust tests (the test
+  profile, debug assertions on) and the Godot stages; its first run failed two tests this round
+  had left behind (the lot check payload's new key, the pack test's version), fixed. Clippy
+  (`--all-targets`): no warning in the changed code.
+- Level F (fresh, `./run.sh --timing --level F --k22`, control `dev` `0da1fd4cf`'s code built in
+  its own worktree, branch rebased on it; one session, 8 workers on the P-cores; the branch's
+  30k city is its own fixture, whose two bundled lots changed): every compared row level. 30k
+  32x C B B C: mean 3.900 against 3.918 ms (+0.5 %), p99 +0.3 %, p99.9 8.04 against 7.41 ms,
+  worst unpreempted +1.7 %, agent +1.2 %, snapshot 0.983 against 0.983 ms (+0.1 %; K1's lone
+  rerun read +4.3 %), slot -0.2 %; the acceptance passes on both branch runs (p99.9 7.53 and
+  7.28 ms) and on one of the two control runs (8.14 ms on the other). 30k 1x day: mean 1.488
+  against 1.497 ms (+0.7 %), p99 -0.7 %, p99.9 +0.9 %, snapshot +0.3 %, agent +0.8 %. K22 30k:
+  click-to-ack 7.94 against 7.79 ms, commit 7.91 against 7.76 ms.
+- Draw cost (fresh, one rendered census, not a timing: the branch's debug library, gamescope
+  headless at 1920 x 1080, the branch's prepared 30k city loaded in the game with the bundled and
+  Kuopio packs, the camera 120 m up and 160 m back over the chunk with the most pieces): 64 edge
+  batches city-wide holding 347,510 pieces; 5 within the 300 m draw distance (37,312 pieces);
+  hiding the edge batches takes the frame from 1,215 to 1,212 draw calls and from 29.60 to
+  29.42 million primitives (183,528 edge triangles drawn, 0.6 % of the frame).
+- Stills (gamescope headless, isolated profile, the round's street from
+  `write_the_edge_still_save` with the Kuopio houses 1 and 2, the grocery and the bundled lots;
+  control: `dev`'s library and scripts with the pack as shipped): the lot and its sidewalk join,
+  the join in rain, the lot at night, a kerb under a fair-weather cloud deck, two lots side by
+  side, the grocery, both houses' drives, a lot on a 1:8 rise and a corner lot, before and after,
+  side by side under `$ARTIFACTS/stills` for the user's look. Where the modelled kerb stopped
+  in a blunt flat-grey box at the lot line, the generated one runs on in granite and tapers into
+  the sidewalk.
 
 ### Yard Hedges
 
