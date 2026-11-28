@@ -4649,6 +4649,72 @@ mod tests {
         assert_eq!(road_bits(&core), before);
     }
 
+    // "Roads follow" moves only standard roads, so the ground under a bridge's deck and over a
+    // tunnel's bed stays protected with it on, as with it off (`TERRAIN-68`): before, a Raise
+    // went 6 m through the bridge's bed and a Lower 6 m under the tunnel's, and the stroke stood.
+    #[test]
+    fn gameplay_roads_follow_keeps_bridge_and_tunnel_ground_protected() {
+        use crate::simulation::network::types::EdgeClass;
+        for (class, y, mode) in [
+            (EdgeClass::Bridge, 6.0, TerrainBrushMode::Raise),
+            (EdgeClass::Tunnel, -6.0, TerrainBrushMode::Lower),
+        ] {
+            let mut core = test_core();
+            let a = core
+                .region_graph
+                .add_node(Vector3::new(-150.0, y, 0.0), NodeType::Junction);
+            let b = core
+                .region_graph
+                .add_node(Vector3::new(150.0, y, 0.0), NodeType::Junction);
+            let edge = add_test_road_edge(&mut core.region_graph, a, b);
+            core.region_graph.edge_mut(edge).class = class;
+            core.region_graph.rebuild_adjacency_list();
+            finalize_network_render_for_test(&mut core);
+            let at = Vector2::ZERO;
+            let held = core.game_terrain_brush_status(at, 10.0, true);
+            assert_ne!(held & 1, 0);
+            core.game_terrain_roads_follow = true;
+            assert_eq!(core.game_terrain_brush_status(at, 10.0, true), held);
+            let before = road_bits(&core);
+            let samples = core.heightmap.clone_source_dense();
+            core.begin_game_terrain_stroke(mode, at, 10.0, 1.0, Vector3::ZERO, Vector3::ZERO);
+            assert_eq!(core.game_terrain_stroke_step(at, 0.5), held);
+            assert!(!core.finish_game_terrain_stroke(), "nothing to shape");
+            assert_eq!(road_bits(&core), before);
+            assert!(
+                core.heightmap
+                    .clone_source_dense()
+                    .iter()
+                    .zip(&samples)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
+        }
+    }
+
+    // Roads follow is off by default, and with it on the roads move only at release: the stroke's
+    // frames leave the road where it was (`TERRAIN-68`, decision D3).
+    #[test]
+    fn gameplay_roads_follow_is_off_by_default_and_moves_roads_only_at_release() {
+        assert!(!test_core().game_terrain_roads_follow);
+        let mut core = roads_follow_core();
+        let before = road_bits(&core);
+        let at = Vector2::ZERO;
+        core.begin_game_terrain_stroke(
+            TerrainBrushMode::Raise,
+            at,
+            30.0,
+            1.0,
+            Vector3::ZERO,
+            Vector3::ZERO,
+        );
+        for _ in 0..30 {
+            assert_eq!(core.game_terrain_stroke_step(at, 1.0 / 60.0), 0);
+            assert_eq!(road_bits(&core), before);
+        }
+        assert!(core.finish_game_terrain_stroke());
+        assert_ne!(road_bits(&core), before);
+    }
+
     #[test]
     fn gameplay_roads_follow_undoes_a_stroke_too_steep_for_the_road() {
         let mut core = roads_follow_core();

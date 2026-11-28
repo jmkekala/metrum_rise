@@ -121,6 +121,23 @@ impl RegionGraph {
         self.finalize_junction_endpoint_profiles(&nodes, Some(terrain), &mut HashSet::new());
     }
 
+    /// Whether [`Self::follow_local_ground_change`] can move edge `edge`: a live standard road.
+    /// Bridges and tunnels keep their profiles. `O(1)`.
+    pub(crate) fn edge_follows_ground(&self, edge: usize) -> bool {
+        let edge = &self.edges[edge];
+        !edge.deleted && edge.class == EdgeClass::Standard && edge.geometry.len() >= 2
+    }
+
+    /// Whether [`Self::follow_local_ground_change`] can move node `node`: every live road at it
+    /// is standard, as in the sync; a node a bridge or tunnel meets holds its height.
+    /// `O(degree)`.
+    pub(crate) fn node_follows_ground(&self, node: u32) -> bool {
+        self.adjacency[node as usize].iter().all(|&edge| {
+            let edge = &self.edges[edge];
+            edge.deleted || edge.class == EdgeClass::Standard
+        })
+    }
+
     /// Moves the standard roads among `candidates` (edge ids, ascending) with a local change of
     /// the source ground: every control point and every node whose roads are all standard rises
     /// by `ground_delta_m` at its XZ, the change a gameplay brush stroke made there (zero where
@@ -140,22 +157,16 @@ impl RegionGraph {
         changed_edges: &mut HashSet<usize>,
         changed_nodes: &mut HashSet<u32>,
     ) {
-        let standard = |edge: &crate::simulation::network::graph::Edge| {
-            !edge.deleted && edge.class == EdgeClass::Standard && edge.geometry.len() >= 2
-        };
         // Nodes first: a node moves only when every live road at it is standard, as in the sync.
         let mut nodes: Vec<u32> = candidates
             .iter()
-            .filter(|&&edge| standard(&self.edges[edge]))
+            .filter(|&&edge| self.edge_follows_ground(edge))
             .flat_map(|&edge| [self.edges[edge].start_node, self.edges[edge].end_node])
             .collect();
         nodes.sort_unstable();
         nodes.dedup();
         for node in nodes {
-            let snappable = self.adjacency[node as usize].iter().all(|&edge| {
-                let edge = &self.edges[edge];
-                edge.deleted || edge.class == EdgeClass::Standard
-            });
+            let snappable = self.node_follows_ground(node);
             let pos = self.nodes[node as usize].pos;
             let delta = ground_delta_m(pos.x, pos.z);
             if snappable && delta != 0.0 {
@@ -166,7 +177,7 @@ impl RegionGraph {
         let mut scratch = GradeScratch::default();
         let mut moved = Vec::new();
         for &edge_idx in candidates {
-            if !standard(&self.edges[edge_idx]) {
+            if !self.edge_follows_ground(edge_idx) {
                 continue;
             }
             let (start, end) = (

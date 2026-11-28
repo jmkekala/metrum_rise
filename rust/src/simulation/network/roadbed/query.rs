@@ -611,6 +611,21 @@ impl RoadbedSystem {
         })
     }
 
+    /// [`Self::any_top_triangle_points_in_bounds`] over the pieces `keep` accepts by id.
+    pub fn any_top_triangle_points_of_pieces_in_bounds(
+        &self,
+        bounds_xz: [f64; 4],
+        mut keep: impl FnMut(PieceId) -> bool,
+        mut visit: impl FnMut([RoadVec3; 3]) -> bool,
+    ) -> bool {
+        self.any_piece_in_bounds(bounds_xz, |id, mesh, _| {
+            keep(id)
+                && mesh.any_top_triangle_in_bounds(bounds_xz, |triangle| {
+                    visit(mesh.triangle_points(triangle))
+                })
+        })
+    }
+
     /// [`Self::any_top_triangle_points_in_bounds`] over the pieces on or above the ground: a
     /// buried piece ([`Self::exposed_height_at`]) lies under the terrain (`ROAD-61`).
     pub fn any_exposed_top_triangle_points_in_bounds(

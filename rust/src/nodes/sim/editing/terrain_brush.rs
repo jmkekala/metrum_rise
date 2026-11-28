@@ -414,14 +414,8 @@ impl SimCore {
             mask.origin[1] as f32 * margin - half_z,
         );
         let padding = Vector2::new(margin, margin);
-        // "Roads follow" frees the road beds: the roads move with the ground at release.
-        let candidates = if self.game_terrain_roads_follow {
-            !ROAD
-        } else {
-            u8::MAX
-        };
         let broad =
-            self.protection_in_rect(origin - padding, origin + padding * side as f32, candidates);
+            self.protection_in_rect(origin - padding, origin + padding * side as f32, u8::MAX);
         if broad != 0 {
             for (j, row) in mask.samples.chunks_exact_mut(side).enumerate() {
                 for (i, sample) in row.iter_mut().enumerate() {
@@ -436,22 +430,13 @@ impl SimCore {
     }
 
     // A sample is reserved when its interpolation cell (`min..max`, one sample of margin) meets
-    // a road bed, a work area or a building's flat pad. The yard paving and lot ground around
-    // the pad follow the source, so the brush may reshape them; the margin keeps the source
-    // under the pad, and so its support height, unchanged.
+    // a held road bed, a work area or a building's flat pad. The yard paving and lot ground
+    // around the pad follow the source, so the brush may reshape them; the margin keeps the
+    // source under the pad, and so its support height, unchanged.
     fn protection_in_rect(&self, min: Vector2, max: Vector2, candidates: u8) -> u8 {
         let rect = [min.x, min.y, max.x, max.y].map(f64::from);
         let mut status = 0;
-        if candidates & ROAD != 0
-            && self
-                .transit_network
-                .roadbed
-                .any_top_triangle_points_in_bounds(rect, |triangle| {
-                    let mut intersects = false;
-                    clip_triangle_to_rect(triangle, rect, |_| intersects = true);
-                    intersects
-                })
-        {
+        if candidates & ROAD != 0 && self.held_road_bed_in_rect(rect) {
             status |= ROAD;
         }
         if candidates & BUILDING != 0 && self.allocator.any_site_pad_in_bounds(rect) {
@@ -474,6 +459,31 @@ impl SimCore {
             }
         }
         status
+    }
+
+    // Whether a road bed the ground must not move meets `rect`: every bed, or with "Roads follow"
+    // on only the beds that will not follow the ground at release (`TERRAIN-68`): bridge and
+    // tunnel spans and the nodes that hold their height, the pieces `follow_local_ground_change`
+    // leaves where they are. O(pieces in rect x their triangles in rect).
+    fn held_road_bed_in_rect(&self, rect: [f64; 4]) -> bool {
+        use crate::simulation::network::roadbed::PieceId;
+        let graph = &self.region_graph;
+        let follow = self.game_terrain_roads_follow;
+        self.transit_network.roadbed.any_top_triangle_points_of_pieces_in_bounds(
+            rect,
+            |piece| {
+                !follow
+                    || match piece {
+                        PieceId::Span(edge) => !graph.edge_follows_ground(edge),
+                        PieceId::Node(node) => !graph.node_follows_ground(node),
+                    }
+            },
+            |triangle| {
+                let mut intersects = false;
+                clip_triangle_to_rect(triangle, rect, |_| intersects = true);
+                intersects
+            },
+        )
     }
 
     /// Flatten's target under `pos`, in metres: a building's floor height on its pad or paved
@@ -945,7 +955,8 @@ mod tests {
     // The dab loop's allocations, for Heaptrack (`--record-only`, then `heaptrack_print` on the
     // stacks through `GameTerrainStroke::apply`): a 200 m Raise swept 400 m across ground the
     // stroke has not touched at 2 m cells, then (`touched`) swept back over it. Fresh ground may
-    // allocate only per storage chunk or render patch first written; touched ground not at all.
+    // allocate only once per storage chunk and height-revision region first written, and the
+    // mask's buffer once; touched ground not at all.
     fn sweep_for_allocations(touched: bool) {
         let mut core = brush_core(2.0);
         core.begin_game_terrain_stroke(
