@@ -24765,7 +24765,8 @@ Flatten now leaves every sample of the inner disc within 1 cm of the target at 8
 (`gameplay_flatten_levels_the_inner_disc_on_a_slope`), and pressed on a yard it levels the free
 ground around the building flush with the floor
 (`gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor`; at 8 m cells the pad's and the
-street's one-sample margins cover a 20 m lot itself, so the levelled ground is around it).
+street's one-sample margins covered a 20 m lot itself, so the levelled ground was around it;
+round TB2 frees the lot, below).
 
 The ramp guide and disc boundary use the road tool's pale cyan (0.55, 0.92, 1.0),
 a 2.5 px stroke and a one-pixel antialiased edge. The disc uses the vegetation brush's
@@ -24869,10 +24870,14 @@ The broader city-performance gate remains inconclusive on this unpinned host.
 
 The shaders paint a disc on the world surface. The tint follows the tool's influence.
 Amber marks an active plain stroke, orange marks cut, and blue marks fill. Red marks
-source samples reserved by a road bed, a building's flat pad, a field or an extraction area,
-with a one-sample interpolation margin. Yard paving, parking and lot ground around the pad
-follow the source, so they are editable and re-laid on the new ground at release; the margin
-keeps the source under the pad, and so its support height, unchanged. Parking validation is
+reserved source samples: a sample whose own point lies on a grounded road bed or in a building's
+flat pad, and a sample whose interpolation cell (one sample of margin) meets a bridge or tunnel
+bed, a field or an extraction area (`TERRAIN-74`, round TB2). The graded terrain draws a grounded
+road and a pad from their own heights, not the base, and ties the ground beside them in at their
+seams, so a freed neighbour reshapes the yard while the pad, its support height and the street
+keep their bits; under a bridge's deck and over a tunnel's bed the drawn ground is the base
+itself, so a structure keeps the margin. Yard paving outside the pad, lawn, hedges, parked cars
+and bay paint follow the ground at release, undo and redo. Parking validation is
 plan-view and reads no ground height, so a reshaped yard keeps its parking. The brush edits every free sample and the
 label names the reserved kinds in the footprint. The stroke skips a fully protected
 footprint. Terrain beneath water is editable. Authored water follows the changed ground on
@@ -25087,6 +25092,68 @@ boot, eight P-cores and eight workers for every timed row:
   local products (samples, the street's profile, the entrance revision's change). That release
   grows with the city: the routing rebuild's copy of the whole graph and the scan of every
   building for fronting doors, dev's in-place edit path (`TERRAIN-71`).
+
+**Yards, round TB2 (2026-11-28, branch `terrain-74`, for review; `TERRAIN-74`).** At 8 m cells
+the pad's and the street's one-sample margins reserved a whole 20 m lot (round TB1's finding), so
+Flatten pressed on a yard levelled the ground around the lot. The user's decision (2026-11-28):
+reserve only the pad and the street surfaces themselves.
+
+- Protection (`protection_at` in `nodes/sim/editing/terrain_brush.rs`): a pad holds a sample by
+  the allocator's point-in-footprint test (`any_site_pad_at`, the graded `Pad` class's own
+  predicate), a grounded road bed by the roadbed's coverage predicate at the sample; bridge and
+  tunnel beds (the pieces Roads follow leaves where they are) and work areas keep the cell test.
+  The mask is rebuilt as before, only when the brush moves a cell: one point query a sample in
+  place of a rectangle query, O(candidate pieces and sites at the sample).
+- The drawn pad during a stroke: a graded cell draws as the live base plus its pre-stroke graded
+  delta, so a freed sample next to a pad moved the drawn pad with the live change of its
+  neighbours (a probe on the test lot below: a one-second Strong 40 m Raise beside it moved 686
+  of 738 pad points by more than 5 cm, by up to 6.8 m). The live height textures therefore keep
+  the changed samples whose cell meets a pad at their pre-stroke heights until release
+  (`held_live`; the stroke's samples beside pads, recorded when they change, O(1) each; the
+  export overwrites them in the touched patches, O(held samples) a patch). The pad draws within
+  1e-4 m of its height through the stroke; ground a cell clear of every pad shows the live
+  change; the band within a cell of a pad shows its new shape at release. At 8 m cells that band
+  covers a 20 m lot's whole yard, so on such lots the yard's reshaping appears at release, not
+  live; at 2 m cells it is 2 m wide.
+- What stands in the yard follows the ground through the paths that already serve every terrain
+  change: hedge modules and yard plants read the visible surface when their vegetation patch is
+  rebuilt, which the terrain patch's surface commit after release, undo and redo triggers; parked
+  cars' poses and the bay paint are invalidated by the graded base edit (`record_graded_base_edit`,
+  `invalidate_parked_ground`) and re-solved on the new surface; yard paving outside the pad is a
+  material of the graded ground itself; the building, its parts and its pad stand at the support
+  height, which no stroke changes. Drawn heights of these items during a held stroke do not follow
+  the live ground yet (below).
+- Tests (all fail on this tree with dev's protection put back, `$ARTIFACTS/t-control.log`):
+  `a_held_flatten_levels_a_small_lot_up_to_its_pad_and_street` (a 20 x 30 m lot with a lawn on an
+  8 m grid: every free sample of the inner disc inside the lot within 1 cm of the target; the pad's
+  and the street's samples, the drawn pad, the support height and the road top unchanged; dev
+  frees no sample of the lot), `a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground`
+  (a Raise and a Lower on the lot's back lawn: every hedge module 0.05 m into the lawn and the
+  parked car on a fresh ground solve after release, undo and redo; the car moves more than 0.5 m,
+  undo restores both bitwise, redo repeats them; the lot across the street bitwise unchanged) and
+  `a_stroke_holds_the_drawn_pad_until_release`; `a_reshaped_yard_round_trips_through_a_save` (a
+  save after a stroke over the yard loads, twice, to the same source bits, sites and hedge
+  heights). `gameplay_terrain_keeps_protected_road_samples_and_graph`
+  now expects the free ground beside a road in a 10 m brush on it (dev reserved the footprint); the
+  bridge and tunnel test passes unchanged. The locality check's plain stroke
+  (`populated_gameplay_terrain_stroke_scaling`) now lies over the houses' yards and pins their
+  support heights: on the release `$TEST_BINARY` (`--ignored --nocapture --test-threads=1`, eight
+  P-cores, `RAYON_NUM_THREADS=8`, under the run and timing locks) equal local products at 0 / 10k /
+  30k remote houses, medians release 0.005 / 0.004 / 0.006 ms, undo 0.073 / 0.065 / 0.069 ms, redo
+  0.012 / 0.006 / 0.006 ms.
+- Checks, fresh: `./run.sh --test` rust 3499 of 3499 at the code commit with both Godot chains
+  passing on the one rerun (the first run's `road_tool_demolition_test` "the stroke over the house
+  commits" is a known flake of other rounds); the save test, added after, passes alone and in the
+  debug `cargo test --lib` (3496 passed, 0 failed). Clippy: no warning in the changed files. Not
+  run: level F timing, SIM-02 (the change touches only the brush's stroke, mask and live export,
+  which a run without the brush never calls), stills and the mid-stroke clip.
+- Not done in TB2 (`TERRAIN-74` stays open): the yard items' drawn height following the live
+  ground during a held stroke, and with it an exact live yard next to pads. The planned way: a pad
+  bit in the graded texels' material word (the bake knows each lattice point's `Pad` class), a
+  global texture of the stroke's per-sample live change, the graded vertex shader subtracting that
+  change at pad vertices, and the vegetation, parked car and bay paint vertex shaders adding it at
+  their instance origins (zero cost without a stroke: one branch on a global). That replaces the
+  hold above.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
