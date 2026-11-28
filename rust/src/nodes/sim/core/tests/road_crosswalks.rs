@@ -150,6 +150,16 @@ fn crossing_lanes(core: &SimCore, node: u32, edge: usize) -> usize {
     })
 }
 
+// `points`, a road running along +x, with `point` added in order unless it is one of them: the
+// road a removed zebra leaves (one point at its cut, as a removed turn pocket leaves).
+fn with_point(points: &[Vector3], point: Vector3) -> Vec<Vector3> {
+    let mut out = points.to_vec();
+    if !out.contains(&point) {
+        out.insert(out.partition_point(|p| p.x < point.x), point);
+    }
+    out
+}
+
 fn crossing_signs(core: &mut SimCore) -> usize {
     core.precompute_road_mesh_data();
     let mesh = core
@@ -161,9 +171,11 @@ fn crossing_signs(core: &mut SimCore) -> usize {
 
 #[test]
 fn zebra_tool_round_trips_products_and_connects_both_sidewalks() {
-    let (mut core, _, _, _) = t_junction();
+    let (mut core, _, _, west) = t_junction();
     let point = Vector3::new(-56.5, 0.0, 0.0);
     let before = products(&mut core);
+    let control = core.region_graph.edge(west).geometry.clone();
+    let profile = core.region_graph.edge(west).physical_geometry.clone();
     let node = core.region_graph.node_count() as u32;
     let tail = core.region_graph.edge_count();
     let preview = core.road_edit_site().preview_zebra(point);
@@ -207,10 +219,16 @@ fn zebra_tool_round_trips_products_and_connects_both_sidewalks() {
 
     core.edit_zebra(centre).unwrap();
     assert!(core.region_graph.is_retired_node(node));
-    assert!(
-        products(&mut core) == before,
-        "removal rejoins the original road"
+    let cut = core.region_graph.node(node).pos;
+    let road = core.region_graph.edge(west);
+    assert_eq!(
+        (&road.geometry, &road.physical_geometry),
+        (&with_point(&control, cut), &with_point(&profile, cut)),
+        "removal rejoins the road with one point at the cut"
     );
+    assert_eq!(crossing_lanes(&core, node, west), 0);
+    let removed = products(&mut core);
+    assert!(removed != added && removed != before);
     assert!(core.undo_action_internal());
     assert!(
         products(&mut core) == added,
@@ -286,6 +304,93 @@ fn zebra_tool_split_and_join_survive_save() {
     assert!(loaded.road_edit_site().preview_zebra(point).removing);
     loaded.edit_zebra(point).unwrap();
     assert!(loaded.region_graph.is_retired_node(node));
+}
+
+// A straight 2-lane street from x -100 to 100 on a blank world, flat or rising 5 % along x
+// (12.8 m over the 256 m round the centre), its points on the ground.
+fn zebra_street(sloped: bool) -> SimCore {
+    use crate::nodes::sim::core::road_commit::RoadCommitRequest;
+    use godot::prelude::Vector2;
+
+    let mut core = test_core();
+    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
+        .unwrap();
+    core.treasury.balance = 1.0e7;
+    if sloped {
+        core.slope_terrain_internal(
+            Vector2::ZERO,
+            256.0,
+            Vector2::new(-128.0, 0.0),
+            0.0,
+            Vector2::new(128.0, 0.0),
+            12.8,
+            20.0,
+        );
+    }
+    let points = [-100.0, 100.0]
+        .map(|x| {
+            let ground = core.get_world_surface_height_internal(Vector2::new(x, 0.0));
+            Vector3::new(x, ground, 0.0)
+        })
+        .to_vec();
+    core.precompute_road_mesh_data();
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points,
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        std::time::Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.committed, "{}", outcome.rejection);
+    let profile = &core.region_graph.edge(0).physical_geometry;
+    let grade = (profile[profile.len() - 1].y - profile[0].y) / 200.0;
+    assert!((grade - if sloped { 0.05 } else { 0.0 }).abs() < 0.005, "{grade}");
+    core
+}
+
+// D2 of the walkways merge (no Zebra cut journal): a zebra added, saved, loaded and removed
+// leaves the same products as one added and removed in a single session, on flat ground and on
+// a 5 % slope. The removal leaves the road one point at the cut either way.
+#[test]
+fn a_zebra_removed_after_a_load_matches_one_removed_in_the_session() {
+    for sloped in [false, true] {
+        let point = Vector3::new(-40.0, 0.0, 0.0);
+        let mut session = zebra_street(sloped);
+        let node = session.region_graph.node_count() as u32;
+        session.edit_zebra(point).unwrap();
+        let path = temp_save_path(if sloped {
+            "zebra_reload_sloped"
+        } else {
+            "zebra_reload_flat"
+        });
+        session
+            .save_game_settled_at(path.to_str().unwrap(), None, 0)
+            .unwrap();
+        let mut loaded = test_core();
+        loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            products(&mut loaded) == products(&mut session),
+            "sloped {sloped}: the load keeps the zebra"
+        );
+        for core in [&mut session, &mut loaded] {
+            assert!(core.road_edit_site().preview_zebra(point).removing);
+            core.edit_zebra(point).unwrap();
+            assert!(core.region_graph.is_retired_node(node));
+        }
+        assert!(
+            products(&mut loaded) == products(&mut session),
+            "sloped {sloped}: the removal after a load equals the session's"
+        );
+    }
 }
 
 #[test]

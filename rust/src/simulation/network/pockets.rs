@@ -559,18 +559,7 @@ pub(crate) fn join_zebra_pair(
     node: u32,
 ) -> PocketApplied {
     let first_length_m = graph.edge(first).physical_length;
-    let head = graph.edge(first);
-    let control_joint = head.geometry.len() - 1;
-    let physical_joint = head.physical_geometry.len() - 1;
-    let mut base = joined_edge(graph, [first, second], first);
-    if let Some(knots) = graph.nodes[node as usize].zebra_cut_knots.take() {
-        base.geometry
-            .splice(control_joint..=control_joint, knots.control);
-        base.physical_geometry
-            .splice(physical_joint..=physical_joint, knots.physical);
-    }
-    (base.base_cost, base.physical_length) =
-        crate::simulation::pathing::cost::CostCalculator::calculate_costs(&base);
+    let base = joined_edge(graph, [first, second], first);
     install_joined_pair(graph, [first, second], node, base);
     graph.retire_node(node);
     PocketApplied {

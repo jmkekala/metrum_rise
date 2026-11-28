@@ -15,7 +15,7 @@ use crate::simulation::network::roadbed::{
     ArmKey, CROSSWALK_DEPTH_M, EdgeEnd, MAX_ROADBED_HALF_WIDTH_M, crossing_arm_eligible,
     plain_road_joint, visual_roadbed_half_width_m,
 };
-use crate::simulation::network::topology::{SPLIT_KNOT_MERGE_M, split_edge_for_crossing};
+use crate::simulation::network::topology::{SPLIT_KNOT_MERGE_M, split_edge_graph};
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType};
 use crate::simulation::network::validate::centreline;
 
@@ -398,7 +398,7 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             Action::Split { edge, segment, cut } => {
                 let end_clip = self.graph.edge(edge).end_clip;
                 let node = self.graph.add_node(cut, NodeType::Junction);
-                let split = split_edge_for_crossing(self.graph, edge, segment, node)
+                let split = split_edge_graph(self.graph, edge, segment, node, None)
                     .expect("the Zebra cut is clear of both ends");
                 let second = split.new_edge_id;
                 self.graph.edge_mut(second).end_clip = end_clip;
