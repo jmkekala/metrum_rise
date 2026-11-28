@@ -197,56 +197,88 @@ are startup observations, not a statistically established timing difference.
 
 ## GPU grass prototype — VEG-23
 
-`grass.gd` / `grass.gdshader` add cosmetic blades in the gameplay scene. The prototype
-switch is `GameSettings.GRASS_ENABLED`; it has no saved simulation state and no graphics UI yet.
+`grass.gd` / `grass.gdshader` add cosmetic grass in the gameplay scene, and the terrain draws the
+turf it grows from (`ground_grass.gdshaderinc`). Since `VEG-38` (round G2, 2026-11-28) the grass
+is three things together, chosen by the user from the prototype's options A+B+C: the ground
+carries the lawn, the blades stand evenly, and each cell draws cards of thin blades. The switch
+is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graphics UI yet.
 
-- A 0.8 m world grid follows a camera-centred window of at most 177 × 177 cells (70 m), which
-  shrinks with the camera's height above the ground (one `get_world_surface_height` call a
-  frame) and is empty once the camera is 70 m up: the vertex shader runs for every cell of the
-  window whether its clump draws or not, and a 301-cell window cost `1.4-2.4 ms` everywhere,
-  the overview included, where no blade was visible. Integer world-cell hashes
-  select jitter, height and density; crossing a camera cell changes instance addresses, never
-  a retained clump's world position. Up to four MultiMeshes bind the terrain patches the window
-  touches. Boundary cells are submitted on both sides and a half-open world-root test chooses
-  one patch, so cells do not duplicate or disappear at a seam.
-- Height, water depth, accepted crown coverage, coal-pit and grain-field overlays use the
-  terrain material's existing textures and exact world/texel mappings. No heightmap readback,
-  second height upload, Rust placement or per-frame CPU instance loop. Terrain only publishes
-  **patch-local** maps, hence patch binding slots instead of one world-wide texture.
-- Roads and building sites are holes in the terrain CDT, and graded frontage uses its blue
-  vertex colour. There is no existing exclusion texture. Each binding slot rasterizes that
-  **existing mesh** into a private 1024² top-down GPU coverage mask when the mesh or patch changes;
-  it does not run every frame. Four footprint taps exclude edge roots, wet cells, coal pits
-  and slopes over about 31 degrees. This is an extra mask draw, not a terrain/placement rebuild.
-- The graded cells also write their ground's rise and cut against the source heightmap into the
-  mask's green and blue channels (an RGBA16F target, 8 MiB a slot). The same four taps give each
-  root its graded height and slope, so blades on the cut or fill beside a road or building site
-  stand on the ground the terrain draws; at source height they floated over cuts and sank into
-  fills. The rendered `graded_tile_renderer_test` matches the mask to
-  `get_world_surface_height` within 5 cm on a cut beside a road.
-- Clumps are five tapered blades fanned about 0.2 m wide, darker at the base, lighter and
-  drier at the tip, varying from clump to clump, so they read against the ground they are tinted
-  from. Meadow blades are 0.25–0.5 m, thinning from 28 to 60 m camera distance. Closed canopy uses
-  terrain's 0.35/0.7 cover thresholds, 24% density, 55% height and 35% wind, with litter hue and
-  reduced sky light. Grain uses 0.8–1 m golden blades in world-Z rows, thinning from 45 to 70 m.
-  Its colour function is shared with terrain in `terrain_grain.gdshaderinc`; meadow uses the
-  existing ground-grass palette/detail include. Terrain texture remains underneath and beyond.
-- Wind uses `weather_wind`, `weather_gust_factor()`, `weather_storminess()` and
+- **Window.** A 0.8 m world grid follows a camera-centred window of at most 177 × 177 cells
+  (70 m), which shrinks with the camera's height above the ground (one
+  `get_world_surface_height` call a frame) and is empty once the camera is 70 m up: the vertex
+  shader runs for every cell of the window whether its cards draw or not, and a 301-cell window
+  cost `1.4-2.4 ms` everywhere, the overview included, where no blade was visible. A near layer
+  of 0.5 m cells within 24 m, with its own hash salt, fades out over 14-22 m (`grass.gd`
+  `NEAR_*`). Integer world-cell hashes select roots, height and angle; crossing a camera cell
+  changes instance addresses, never a retained card's world position. Up to four MultiMeshes a
+  layer bind the terrain patches the window touches. Boundary cells are submitted on both sides
+  and a half-open world-root test chooses one patch, so cells do not duplicate or disappear at a
+  seam.
+- **Inputs.** Height, water depth, accepted crown coverage, coal-pit and grain-field overlays use
+  the terrain material's existing textures and exact world/texel mappings, and the blades take
+  the patch's ground light parameters (`ground_shadow_sun_strength`,
+  `ground_shadow_min_visibility`). No heightmap readback, second height upload, Rust placement
+  or per-frame CPU instance loop. Terrain only publishes **patch-local** maps, hence patch
+  binding slots instead of one world-wide texture.
+- **Masks.** Roads and building sites are holes in the terrain CDT, and graded frontage uses its
+  blue vertex colour. Each binding slot rasterizes that **existing mesh** into a private 1024²
+  top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. Four
+  footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
+- **Graded ground.** The graded cells also write their ground's rise and cut against the source
+  heightmap into the mask's green and blue channels (an RGBA16F target, 8 MiB a slot). The same
+  four taps give each root its graded height and slope, so blades on the cut or fill beside a
+  road or building site stand on the ground the terrain draws (`VEG-37`). The rendered
+  `graded_tile_renderer_test` matches the mask to `get_world_surface_height` within 5 cm on a
+  cut beside a road. Every class-0 graded cell outside a road seam (a lot's ground included)
+  keeps its grass; what a lot lacks is a mown lawn (`VEG-39`).
+- **The ground carries the lawn (A).** On natural and site ground within 28-60 m of the camera a
+  turf layer, the lawn photo's height map at life size (0.8 m tile, three reads), draws light
+  blade tips over dark gaps, shades the sward to 0.95 where blades stand (a quarter of that on
+  the forest floor) and leans the ground's normal so the sun rakes it. Out to 260-420 m a nap,
+  the same map magnified to a 50 m tile (two reads), gives tufts and hollows 0.2-1 m across, so
+  from 20-80 m up a meadow reads as grass rather than paint (`GRASS_NAP_CONTRAST` 0.9). A blade
+  takes the ground's mean colour at its root (the three photo layers at the mip whose texel
+  spans 1.6 m, so no blade carries one random texel of the photo) and the ground's light: its
+  `light()` is the terrain's sun model (shadow floor, soft facing, relief term) with the cloud
+  shadow, and Lambert with a little back-facing transmission for local lights. A blade runs from
+  the sward's shade at its base to 1.14 at its tip; one that has shrunk with distance is exactly
+  the ground's colour. Lit by two models before, the blades came out paler and yellower than the
+  ground and read as specks from 30 m up; the near meadow is now the ground's deeper green.
+- **Even coverage (B).** Each meadow card stands on its own root, a cell's three on a
+  low-discrepancy set (the R2 sequence from a per-cell start), each on its own angle; there is
+  no clump. Height (0.27-0.48 m) and tone follow a 38 m patch field, the meadow variation's own,
+  so tall grass is where the ground is already drier, plus or minus a tenth per card. No meadow
+  card drops out with distance: every blade shrinks into the ground over 28-60 m. The forest
+  floor keeps 24 % of the cards, 55 % height and 35 % wind, with litter hue and reduced sky light.
+- **Cards (C).** Three crossed quads a cell (`grass.gd` `_card_mesh`: 18 vertices / 12
+  triangles, two segments so they bend), each 95 % of its cell wide, alpha tested.
+  `fragment()` draws a row of thin tapered blades, 30 a metre, each with its own height, lean and
+  width, from three hashes of card-local values a pixel and no texture. Blade slots double in
+  width until one covers 1.5 pixels, so far cards neither shimmer nor vanish. This breaks the
+  first prototype's "no alpha-scissor overdraw" rule on purpose; that is C's cost.
+- **Grain** keeps its cell's root on straight world-Z rows (jitter only along them), three cards
+  crossing there, 0.8-1 m, thinning cell by cell over 45-70 m and absent from the near layer.
+  Its colour function is shared with terrain in `terrain_grain.gdshaderinc`; the tip tint
+  (`GRAIN_TIP_TINT`) and a slight desaturation (`GRAIN_BLADE_SATURATION`) undo what the ground's
+  squared-albedo light did to it, so the field is not more orange than the blades were.
+- **Wind** uses `weather_wind`, `weather_gust_factor()`, `weather_storminess()` and
   `weather_wind_omega()`, with the trees' fixed (1, 0.35) direction, so grass takes the same
-  gusts as the trees. A 14 m travelling
-  phase bends tips downwind/downwards; a storm adds sustained lean, larger waves and tip sheen.
-  Frequencies complete whole cycles per clock wrap; pausing holds the blades. No `TIME`.
-- Opaque, two-sided tapered geometry uses `standard_light.gdshaderinc`, including cloud shadows
-  and a grass-only cheap backlight branch. Grass receives shadows but casts none. Rejected
-  cells become degenerate triangles, with no alpha blending or alpha-scissor overdraw.
+  gusts as the trees. A 14 m travelling phase bends tips downwind/downwards; a storm adds
+  sustained lean, larger waves and tip sheen. Frequencies complete whole cycles per clock wrap;
+  pausing holds the blades. No `TIME`.
+- **Light rule.** The blades have their own `light()` rather than `standard_light.gdshaderinc`,
+  because a blade of the ground's albedo must be the ground's colour under any sun; it multiplies
+  the directional term by `weather_cloud_sun()` as the terrain does (the lighting rules below).
+  `graded_tile_renderer_test` holds that as a source contract, with the card mesh's UV2.
+  Grass receives shadows but casts none. Rejected cells become degenerate triangles.
 
-**Budget:** five two-segment blades per clump, **25 vertices / 15 triangles**; at most 31,329
-clumps a slot. Release, M2 Pro, 1080p, alternating with `GRASS_ENABLED` off: Kuopio
-`city_low` (20 m up) `8.20 -> 8.82 ms`, the lake shore of `reflections-noisy.sqlite` `18.74 ->
-19.25 ms`; the overview and the town (`12.23 -> 12.23`, `21.96 -> 21.92 ms`) cost nothing, the
-camera being above the grass's reach. From those heights the blades are sparse specks; they
-read only within a few tens of metres, and doubling their density would cost about four times
-as much. What carries the wind from a gameplay camera is the terrain's grass shading:
+**Budget:** three two-segment cards a cell, **18 vertices / 12 triangles**; at most 31,329 cells
+a slot. Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
+off: Kuopio `city_low` (20 m up) `8.20 -> 8.82 ms`, the lake shore of
+`reflections-noisy.sqlite` `18.74 -> 19.25 ms`; the overview and the town cost nothing, the camera
+being above the grass's reach. The near layer then measured `12.12 -> 12.45 ms` p50 on
+`trees-water.sqlite` from its saved camera (`+0.33 ms`; a 0.4 m grid to 30 m, `+0.9 ms`). Round
+G2's own numbers (RX 7900 XTX) are in its record below.
 
 **Wind waves on the ground** (`grass_wind.gdshaderinc`). As a gust bends a stretch of blades
 their paler sides turn up, so bands of light roll downwind over meadows and grain (honami). The
@@ -259,24 +291,58 @@ waves only grain; meadows wave in strong wind. Measured (alternating, same batch
 in a storm over the Kuopio overview (`12.04 -> 12.31`) and `+0.15 ms` in the storm town
 (`22.15 -> 22.30`); gated to fields in fair weather, `+0.1-0.2 ms` against an earlier batch.
 
-**Near layer.** Up close the 0.8 m grid read as separate tufts. A second grid of clumps at 0.5 m
-spacing, with its own hash salt so its clumps fall between the far layer's, draws within 24 m of
-the camera and fades out over 14-22 m (`grass.gd` `NEAR_*`; `cell_m`, `layer_salt` and
-`near_fade_m` in `grass.gdshader`). It shares the far layer's per-patch surface masks and skips
-grain, whose rows stay on the far grid. Within 14 m that is about 2.5 times the clumps. Release,
-M2 Pro, two alternating rounds on `trees-water.sqlite` from its saved camera: `12.12 -> 12.45 ms`
-p50 (`+0.33 ms`); the island view is unchanged (`15.85 -> 15.89`). A 0.4 m grid to 30 m read as
-a continuous meadow but cost `+0.9 ms` there (`12.12 -> 13.01`).
+**Limits / next steps:** grain has no seed heads, crop lifecycle or per-field row orientation;
+lots have meadow, not a mown lawn (`VEG-39`); the nap is the lawn photo magnified, not a meadow
+texture, and its leaves read as oversized blades in some 30 m views. A bilinear height sample
+can differ from the terrain's triangulated or engineered surface between samples. Mask
+clearance is raster-resolution dependent, does not account for the whole bent tip, and covers
+only exclusions present in terrain geometry. Existing bushes/rocks have no separate exclusion.
+Layouts with terrain patches smaller than 241.6 m disable the grass rather than sampling
+unbound patches.
 
-**Limits / next steps:** this is still clumps rather than a continuous turf carpet; grain has no
-seed heads, crop lifecycle or per-field row orientation. Density changes can pop individual
-clumps during motion. A bilinear height sample can differ from the terrain's triangulated or
-engineered surface between samples; graded site lawns are intentionally excluded with sites.
-Mask clearance is raster-resolution dependent, does not account for the whole bent tip, and
-covers only exclusions present in terrain geometry. Existing bushes/rocks have no separate
-exclusion. Layouts with terrain patches smaller than 241.6 m disable the prototype rather than
-sampling unbound patches. Camera-motion, terrain/site-edit and field close-up acceptance,
-plus matched GPU timing by the performance owner, remain VEG-23 work.
+### Round G2 (`VEG-38`)
+
+Round G2 (2026-11-28, branch `grass`, for review) made the prototype's A+B+C (branch
+`grass-proto`, the user's pick of 2026-11-28: A's deeper green, nap contrast 0.9, C's cost
+accepted, no D, E later as `VEG-39`) the grass, without its switch: no `grass_proto` global, no
+`set_prototype`, no `METRUM_GRASS_PROTO`, no clump mesh or per-clump sine hash, no D or E code,
+and `standard_light.gdshaderinc` lost its grass-only transmission branch (the blades' own
+`light()` keeps it for local lights). Site ground takes the turf with the sward's full shade, so a
+kerbed grass median matches open ground (`plot_material_lighting_test`).
+
+- **Grain under A.** The ground's light squares the albedo, so with the clumps' tip tint the cards
+  turned a field orange: the 7 m field's mean read hue 39.7 degrees and saturation 0.432 against
+  the clumps' 41.0 and 0.392. A base tint (0.965, 1, 1), a tip tint (1.035, 1.02, 0.837) and a
+  blade saturation of 0.88 bring it to 40.4 and 0.395 (30 m: 41.3 and 0.424 against 41.6 and
+  0.425).
+- **Cloud shadow.** The blades' `light()` multiplies the sun by `weather_cloud_sun()` as the
+  terrain's does (the lighting rule's own-`light()` form, below). Checked on a fair-cumulus edge
+  across a meadow with the `no_cloud_shadows` variant as reference: the ratio of the two frames
+  through the blades' band falls 0.99 to 0.88 toward the edge, row for row the same as the clumps'
+  on `dev`, with the same 0.010 spread within a row (blades and ground take the same shadow).
+  `graded_tile_renderer_test` holds it as a source contract, with the card mesh's UV2;
+  `menu_pipeline_prewarm_test` checks the card mesh's format against its prewarm template.
+- **Motion.** A 40-frame pan over the meadow (0.23 m a frame, 25 m orbit): the mean absolute second
+  difference between frames over the grass, which shimmer raises, is 6.6 against the clumps' 10.0
+  (of 255). No tone hash is left; the cards' blade hashes are of card-local values.
+- **Night, rain, storm, FSR 2 (0.67) and Compatibility** stills match `dev`'s look in each mode;
+  the shaders compile on both renderers (no shader error in any run).
+- **Tests.** Two rendered shader tests compared ground near and far or under an unbound lawn
+  height map, which the turf now changes by design: `terrain_overlay_shader_test` compares bare
+  ground at one distance with the far canopy term on and off, `terrain_relief_light_test` binds
+  the lawn height at its mean and lights its slope at 6 instead of 4, which resolves the 0.01
+  asked for in more than two steps of 1/255.
+- **Timing (open).** The level F rows are the prototype's cameras, C B B C by load (control `dev`
+  with the benchmark harness commit, then the branch twice, then the control; 400 frames after
+  100, GPU p50, 1080p and 4K, release library, P-cores, gamescope headless). Round G2 could not
+  take them on a quiet machine: other sessions' timing runners overlapped every window it had,
+  and its partial rows were discarded. The prototype's own rows (A+B+C against the clumps in one
+  load: +0.09 ms mean, +0.14 ms worst at 1080p, +0.50 / +0.63 ms at 4K) are the estimate until
+  they are taken. The branch changes no Rust (`rust/` is the same tree as `dev`'s), so the 30k
+  1× day measures nothing it changed.
+- **Gates.** `./run.sh --test` passes (Rust 3496 of 3496 under nextest, both Godot chains), on a
+  quiet machine; one earlier run failed in `terrain_memory_setting_test` (a frame's install
+  ledger over its budget, 3,161 us, nothing the grass touches), which passed on the rerun.
 
 ## Local vegetation experiment (V01)
 
