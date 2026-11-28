@@ -594,7 +594,8 @@ pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
         || version == PRE_ROUTES_SAVE_VERSION
         || version == PRE_DOCKS_SAVE_VERSION;
     let saved_ids = retired_holes || version == PRE_RETIRED_NODES_SAVE_VERSION;
-    let mut graph = network::load_graph(&conn, saved_ids, retired_holes)?;
+    let widths_saved = version == SAVE_VERSION;
+    let mut graph = network::load_graph(&conn, saved_ids, retired_holes, widths_saved)?;
     graph.rebuild_adjacency_list();
     Ok(graph)
 }
@@ -706,9 +707,10 @@ pub(crate) fn load_from_sqlite(
     // fixed-look flag in an authored plant's variant byte (`VEG-29`), format 128 drop-offs
     // (`PARK-34`), format 130 vehicles crossing their road (`PARK-32`), format 131 terrain
     // heights in metres (older formats hold units of 20 m, converted once below), format 132
-    // corner lots' and buildings' side streets (`ZONE-15`).
-    let corner_roads_saved =
-        version == SAVE_VERSION || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION;
+    // corner lots' and buildings' side streets (`ZONE-15`), format 133 per-side sidewalk widths
+    // (`ROAD-135`).
+    let widths_saved = version == SAVE_VERSION;
+    let corner_roads_saved = widths_saved || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION;
     let heights_in_metres = corner_roads_saved || version == PRE_CORNER_SAVE_VERSION;
     let crossings_saved = heights_in_metres || version == PRE_METRES_SAVE_VERSION;
     let docks_saved = crossings_saved
@@ -802,7 +804,7 @@ pub(crate) fn load_from_sqlite(
     let pollution = world::load_grid_system::<PollutionSystem>(&conn, &config, "pollution_state")?;
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
-    let mut graph = network::load_graph(&conn, ids_saved, retired_holes)?;
+    let mut graph = network::load_graph(&conn, ids_saved, retired_holes, widths_saved)?;
     let (mut zoning, quarantined_parcels) =
         world::load_zoning(&conn, &config, &graph, ids_saved, corner_roads_saved)?;
     let mut allocator = world::load_buildings(

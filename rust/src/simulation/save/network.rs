@@ -12,7 +12,7 @@ use crate::simulation::network::validate::{
     RoadGeometryLimits, RoadGeometryTier, RoadGeometryViolation, grade_violation,
 };
 use godot::prelude::{Vector2, Vector3};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use std::collections::HashMap;
 
 use super::schema::*;
@@ -219,12 +219,14 @@ fn save_crosswalks(tx: &Transaction, graph: &RegionGraph, maps: &SnapshotMaps) -
 /// the holes between them, merged nodes and deleted edges, are recreated at theirs from the
 /// saved counts and alias table, so the loaded graph has the saved game's ids; an older save's
 /// ids are contiguous. With `retired_holes` (format 122, `ROAD-124`) a node hole without an
-/// alias is a retired node; format 121 refuses one. O(saved nodes + edges + aliases + geometry
-/// points).
+/// alias is a retired node; format 121 refuses one. With `widths_saved` (format 133, `ROAD-135`)
+/// each edge reads its two sidewalk widths; older formats have no such columns and load 1.5 m
+/// sidewalks. O(saved nodes + edges + aliases + geometry points).
 pub(super) fn load_graph(
     conn: &Connection,
     saved_ids: bool,
     retired_holes: bool,
+    widths_saved: bool,
 ) -> SaveLoadResult<RegionGraph> {
     let mut graph = RegionGraph::new();
     let counts = if saved_ids {
@@ -295,14 +297,7 @@ pub(super) fn load_graph(
     }
 
     {
-        // Graph-only test fixtures have the current schema but no metadata row. A legacy
-        // city is read without touching its file or requiring the new columns.
-        let widths_saved = conn
-            .query_row("SELECT version FROM save_meta LIMIT 1", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .optional()?
-            .is_none_or(|version| version == SAVE_VERSION);
+        // An older city is read without touching its file or requiring the new columns.
         let widths = if widths_saved {
             "sidewalk_left_m, sidewalk_right_m"
         } else {
