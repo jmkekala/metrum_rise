@@ -12376,7 +12376,7 @@ reference reported the same terrain-pinhole count on both builds.
 
 #### Walkways merge record (2026-11-28)
 
-Veeti Reis's `feat/walkways` (`ROAD-135`, `ROAD-136`, `ROAD-137`) merged onto `dev` `f5dd07bed`
+The fork's `feat/walkways` (`ROAD-135`, `ROAD-136`, `ROAD-137`) merged onto `dev` `f5dd07bed`
 on branch `walkways-merge`: the merge commit with its conflict resolutions and the three silent
 save switches (round W1), then the user's decisions D2 to D5 and the review's L2 and L4 (round
 W2), then this proof (round W3). Fresh on this machine (one boot, Linux x86-64), against a control
