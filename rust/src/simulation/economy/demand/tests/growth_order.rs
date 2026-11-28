@@ -25,6 +25,7 @@ fn painted_side() -> (RegionGraph, ZoningSystem, u16) {
     let points = vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(120.0, 0.0, 0.0)];
     graph.add_edge(Edge {
         parking: Default::default(),
+        sidewalk_widths: Default::default(),
         start_node: a,
         end_node: b,
         primary_type: TransitType::Road,

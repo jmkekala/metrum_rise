@@ -4,11 +4,13 @@
 
 use super::*;
 use crate::nodes::sim::core::RoadRejection;
-use crate::simulation::network::graph::{RoadMedian, RoadParking};
 use crate::nodes::sim::road_tool::batch::draft_requests;
 use crate::nodes::sim::road_tool::height::{DraftSection, draft_batch, segment_draft};
+use crate::nodes::sim::zebra::ZebraPreview;
+use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkWidths};
 use crate::simulation::network::road_edit::RoadProfile;
-use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::network::road_types::{RoadAttributes, validate_footpath_width};
+use crate::simulation::network::types::TransitType;
 
 mod road_holds;
 pub(super) mod road_tool;
@@ -699,12 +701,58 @@ impl SimulationNode {
         }
     }
 
+    /// Finds and validates a Zebra click on the published road view without waiting for the core.
+    #[func]
+    pub fn preview_zebra(&self, point: Vector3) -> VarDictionary {
+        let land = self.road_tool.land();
+        let mut context = self
+            .road_tool
+            .context
+            .lock()
+            .expect("road tool context lock poisoned");
+        context.land = land;
+        let ZebraPreview {
+            pose,
+            removing,
+            rejection,
+        } = context.road_edit_site().preview_zebra(point);
+        let mut output = zebra_verdict(rejection);
+        output.set("removing", removing);
+        if let Some((kerbs, slope)) = pose {
+            output.set("kerbs", PackedVector3Array::from_iter(kerbs));
+            output.set("slope", slope);
+        }
+        output
+    }
+
+    /// Revalidates and applies one Zebra click, returning a player-facing verdict.
+    #[func]
+    pub fn edit_zebra(&mut self, point: Vector3) -> VarDictionary {
+        let mut rejection = None;
+        self.publish_road_edit(|core| match core.edit_zebra(point) {
+            Ok(()) => true,
+            Err(error) => {
+                debug_log!(
+                    "road",
+                    "zebra_edit_rejected point={point:?} reason={} detail={}",
+                    error.reason,
+                    error.detail
+                );
+                rejection = Some(error);
+                false
+            }
+        });
+        zebra_verdict(rejection)
+    }
+
     /// Road `edge_id`'s cross-section for the Road Properties window (`ROAD-80`): `fwd_lanes`,
     /// `bkw_lanes`, `width` (carriageway metres), `class`, `median_style`, `median_width`,
     /// `parking` (`PARK-05`: bit 0 left kerb, bit 1 right),
     /// `editable` (a live road with vehicle lanes, which [`Self::set_edge_cross_section`] can
     /// change), `sidewalks` (`ROAD-107`: the sides with one in the road's forward direction, 0
     /// none, 1 left, 2 right, 3 both; 0 for a walkway),
+    /// `sidewalk_left_m` and `sidewalk_right_m` (widths including the kerb),
+    /// `footpath_width_m` on a walkway,
     /// `speed_kmh` (the speed limit in whole km/h), `zoning` (lots and buildings along it) and
     /// `street_lights`, and `road_type` (the id of the first usable road type, built-ins first,
     /// whose layout builds exactly this cross-section, sidewalks included, at this speed with
@@ -732,7 +780,7 @@ impl SimulationNode {
                 "median_style": i64::from(RoadMedian::style_code(edge.median)),
                 "median_width": edge.median.map_or(0.0, |median| median.width_m),
                 "parking": i64::from(edge.parking.code()),
-                "editable": edge
+                "editable": edge.primary_type == TransitType::Road && edge
                     .validate_cross_section(
                         edge.fwd_lanes,
                         edge.bkw_lanes,
@@ -746,7 +794,12 @@ impl SimulationNode {
                 crate::simulation::network::road_types::RoadCrossSection::of_edge(edge);
             let speed_kmh = RoadAttributes::speed_kmh_of(edge.speed_limit);
             result.set("sidewalks", i64::from(section.sidewalks.bits()));
+            result.set("sidewalk_left_m", section.sidewalk_widths.on_lateral(false));
+            result.set("sidewalk_right_m", section.sidewalk_widths.on_lateral(true));
             result.set("speed_kmh", i64::from(speed_kmh));
+            if edge.primary_type == TransitType::Foot {
+                result.set("footpath_width_m", edge.width);
+            }
             result.set("zoning", !edge.no_building_spawn);
             result.set("street_lights", !edge.no_street_lights);
             result.set("lanes", lane_rows(edge));
@@ -775,7 +828,9 @@ impl SimulationNode {
     /// road's length, never negative), `demolish_count` and `demolish_lots` (the widening's land
     /// take: its buildings, and four corners per lot as the road preview's); when refused
     /// `invalid_reason` (stable key) and `detail`.
-    /// The same check as [`Self::set_edge_cross_section`].
+    /// The same check as [`Self::set_edge_cross_section`]. `sidewalk_widths` is
+    /// a two-element array in metres, left then right. Omit it to keep both widths.
+    /// A walkway can receive one width in metres in `footpath_width`. Omit it to keep the stored width.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn preview_edge_cross_section(
@@ -790,20 +845,32 @@ impl SimulationNode {
         sidewalks: i32,
         zoning: bool,
         street_lights: bool,
+        #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
+        #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
     ) -> VarDictionary {
-        let attributes = (speed_kmh, sidewalks, zoning, street_lights);
+        let attributes = (speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths);
         let mut core = self.lock_core();
-        let verdict = cross_section_spec(median_style, median_width, parking, attributes)
-            .and_then(|(median, parking, attributes)| {
-                core.preview_edge_cross_section_internal(
-                    edge_id,
-                    lanes_u8(fwd),
-                    lanes_u8(bkw),
-                    median,
-                    parking,
-                    attributes,
-                )
-            });
+        let current = usize::try_from(edge_id)
+            .ok()
+            .and_then(|id| core.region_graph.get_edge(id));
+        let verdict = cross_section_spec(
+            median_style,
+            median_width,
+            parking,
+            attributes,
+            current,
+            &footpath_width,
+        )
+        .and_then(|(median, parking, attributes)| {
+            core.preview_edge_cross_section_internal(
+                edge_id,
+                lanes_u8(fwd),
+                lanes_u8(bkw),
+                median,
+                parking,
+                attributes,
+            )
+        });
         match verdict {
             Ok(verdict) => vdict! {
                 "is_valid": true,
@@ -828,7 +895,7 @@ impl SimulationNode {
     /// zoning off demolished stay demolished, as with the "No buildings" checkbox); its pieces
     /// publish now, as a crossing toggle's do, and the verdict's `cost_delta` is charged.
     /// Returns whether it was applied: a refused edit (see [`Self::preview_edge_cross_section`])
-    /// changes nothing.
+    /// changes nothing. Pass `footpath_width` to resize a walkway.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn set_edge_cross_section(
@@ -843,14 +910,24 @@ impl SimulationNode {
         sidewalks: i32,
         zoning: bool,
         street_lights: bool,
+        #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
+        #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
     ) -> bool {
-        let attributes = (speed_kmh, sidewalks, zoning, street_lights);
-        let Ok((median, parking, attributes)) =
-            cross_section_spec(median_style, median_width, parking, attributes)
-        else {
-            return false;
-        };
+        let attributes = (speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths);
         self.publish_road_edit(|core| {
+            let current = usize::try_from(edge_id)
+                .ok()
+                .and_then(|id| core.region_graph.get_edge(id));
+            let Ok((median, parking, attributes)) = cross_section_spec(
+                median_style,
+                median_width,
+                parking,
+                attributes,
+                current,
+                &footpath_width,
+            ) else {
+                return false;
+            };
             core.set_edge_cross_section_internal(
                 edge_id,
                 lanes_u8(fwd),
@@ -1143,19 +1220,66 @@ fn cross_section_spec(
     median_style: i32,
     median_width: f32,
     parking: i32,
-    (speed_kmh, sidewalks, zoning, street_lights): (i32, i32, bool, bool),
+    (speed_kmh, sidewalks, zoning, street_lights, widths): (i32, i32, bool, bool, PackedFloat32Array),
+    current: Option<&Edge>,
+    footpath_width: &PackedFloat32Array,
 ) -> Result<(Option<RoadMedian>, RoadParking, RoadAttributes), RoadRejection> {
     let median = RoadMedian::from_tool(median_style, median_width)
         .map_err(|reason| RoadRejection::new(reason, "the median's style or width"))?;
     let parking = RoadParking::from_code(parking).ok_or_else(|| {
         RoadRejection::new("parking_code_out_of_range", format!("parking code {parking}"))
     })?;
-    let attributes =
-        RoadAttributes::from_tool(speed_kmh.into(), sidewalks.into(), zoning, street_lights)
+    // A saved road can still have a formerly posted limit. Width and parking edits keep it.
+    let existing_speed = current
+        .map(|edge| edge.speed_limit)
+        .filter(|&speed| i32::from(RoadAttributes::speed_kmh_of(speed)) == speed_kmh);
+    let checked_speed = if existing_speed.is_some() {
+        i64::from(crate::simulation::network::road_types::DEFAULT_SPEED_KMH)
+    } else {
+        i64::from(speed_kmh)
+    };
+    let mut attributes =
+        RoadAttributes::from_tool(checked_speed, sidewalks.into(), zoning, street_lights)
             .map_err(|reason| {
                 RoadRejection::new(reason, format!("{speed_kmh} km/h, sidewalks {sidewalks}"))
             })?;
-    Ok((median, parking, attributes))
+    if let Some(speed) = existing_speed {
+        attributes.speed_ms = speed;
+    }
+    let widths = match widths.as_slice() {
+        [] => current.map_or(SidewalkWidths::DEFAULT, |edge| edge.sidewalk_widths),
+        &[left_m, right_m] => SidewalkWidths::new(left_m, right_m).map_err(|reason| {
+            RoadRejection::new(reason, format!("sidewalk widths ({left_m}, {right_m})"))
+        })?,
+        _ => {
+            return Err(RoadRejection::new(
+                "sidewalk_width_out_of_range",
+                "expected two sidewalk widths",
+            ));
+        }
+    };
+    if let Some(edge) = current.filter(|edge| edge.primary_type == TransitType::Foot) {
+        let refusal = |reason| RoadRejection::new(reason, "the walkway's width");
+        attributes.footpath_width_m = match footpath_width.as_slice() {
+            [] => edge.width,
+            &[width] => {
+                validate_footpath_width(width).map_err(refusal)?;
+                width
+            }
+            _ => return Err(refusal("footpath_width_out_of_range")),
+        };
+        // A walkway has its own pedestrian lanes, independent of the sidewalk mask.
+        attributes.sidewalks = crate::simulation::network::graph::SidewalkSides::NONE;
+        attributes.speed_ms = edge.speed_limit;
+    }
+    Ok((median, parking, attributes.with_sidewalk_widths(widths)))
+}
+
+fn zebra_verdict(rejection: Option<RoadRejection>) -> VarDictionary {
+    match rejection {
+        Some(error) => vdict! { "is_valid": false, "invalid_reason": error.reason },
+        None => vdict! { "is_valid": true },
+    }
 }
 
 impl SimulationNode {

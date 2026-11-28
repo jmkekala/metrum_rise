@@ -28,8 +28,8 @@ pub use arms::NodeRole;
 pub(crate) use arms::{
     NodeArms, arm_edge_needed_m, arm_max_station_m, crossing_arm_eligible, directions_pass_through,
     edges_pass_through, empty_joint, far_end_is_road_end, has_vehicle_turn_rules,
-    is_tunnel_approach, medians_line_up, node_role, painted_median_continues, road_end_neighbours,
-    road_ends_among,
+    is_tunnel_approach, medians_line_up, node_role, painted_median_continues, plain_road_joint,
+    road_end_neighbours, road_ends_among,
 };
 pub(crate) use layout::{CROSSWALK_DEPTH_M, SIDEWALK_CORNER_RADIUS_M};
 pub(crate) use span::NOSE_CLEARANCE_M;
@@ -50,9 +50,9 @@ pub(crate) use node::{check_node, terminal_plane};
 pub use node::{NodeError, NodePiece};
 pub use profile::{BandKind, CURB_STEP_HEIGHT_M, Level, MedianEdges, ProfileBand, RoadProfile};
 pub(crate) use profile::{
-    FOOTPATH_MIN_WIDTH_M, LEFT_POCKET_TAPER_M, PocketNarrowing, SHOULDER_BAND_WIDTH_M,
-    preview_candidate_roadbed_half_width_m,
-    side_band_width_m, visual_roadbed_half_width_m, widest_side_band_width_m,
+    LEFT_POCKET_TAPER_M, MAX_ROADBED_HALF_WIDTH_M, PocketNarrowing, SHOULDER_BAND_WIDTH_M,
+    preview_candidate_roadbed_half_width_m, side_band_width_m, visual_roadbed_half_width_m,
+    widest_side_band_width_m,
 };
 pub(crate) use query::{GroundedPieceScratch, LocalSurfaceQuery};
 pub use query::{LaneSurfaceQuery, PieceId, WallSegment};

@@ -116,7 +116,12 @@ fn grid_snap_on_a_road_takes_the_centreline_at_the_grid_position() {
             NetworkSnapTarget::Edge(edge) => edge_direction_at(&graph, edge, xz_of(snap.position)),
             NetworkSnapTarget::Node(_) => None,
         };
-        let (point, on) = grid.snap_road_cursor_on(&graph, raw, None, width);
+        let (point, on) = grid.snap_road_cursor_on(
+            &graph,
+            raw,
+            None,
+            width * 0.5 + f64::from(crate::config::SIDEWALK_WIDTH),
+        );
         SnapInput {
             raw,
             anchor: None,
@@ -258,7 +263,7 @@ fn grid_off_frames_are_unchanged() {
     assert!(frames.iter().any(|frame| frame.contains("snap: Node")));
     assert_eq!(
         (frames.len(), frames_digest(&frames)),
-        (36, 0x9ec0_7cae_572c_1b29)
+        (36, 0xf086_f754_4633_add7)
     );
 }
 

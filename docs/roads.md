@@ -191,19 +191,18 @@ plane over exactly the node piece's extent. Heights never feed back into layout.
 
 ### Cross-section profile
 
-`RoadProfile` is a pure function of the edge (`primary_type`, `allowed_types`, `sidewalks`,
-`width`, `class`), ported unchanged from the legacy band rule and applied per side since
-`ROAD-107`: each side of a car road with a sidewalk (`Edge::sidewalks`, left = negative lateral)
-has the curb and sidewalk, each side without one the shoulder. Bands are listed left to right in
-the edge's forward frame:
+`RoadProfile` reads the edge's carriageway and shoulder or sidewalk bands. The left
+side is negative lateral in the edge's forward frame. On each side with a sidewalk,
+its authored width includes the 0.15 m kerb. In the table, `sL` and `sR` are the left
+and right total widths. See [Per-side sidewalk widths](#per-side-sidewalk-widths-road-132).
 
 | Edge | Bands | Levels |
 | --- | --- | --- |
-| Car road with sidewalks | sidewalk 1.35 m, curb 0.15 m, carriageway `w/2`, carriageway `w/2`, curb, sidewalk | raised, raised, ground, ground, raised, raised |
+| Car road with sidewalks | sidewalk `sL - 0.15 m`, curb 0.15 m, carriageway `w/2`, carriageway `w/2`, curb 0.15 m, sidewalk `sR - 0.15 m` | raised, raised, ground, ground, raised, raised |
 | Car road without sidewalks | shoulder 0.75 m, carriageway `w/2`, carriageway `w/2`, shoulder | raised, ground, ground, raised |
-| Car road with the left sidewalk only (`ROAD-107`) | sidewalk 1.35 m, curb 0.15 m, carriageway `w/2`, carriageway `w/2`, shoulder 0.75 m | raised, raised, ground, ground, raised |
-| Car road with the right sidewalk only (`ROAD-107`) | shoulder 0.75 m, carriageway `w/2`, carriageway `w/2`, curb 0.15 m, sidewalk 1.35 m | raised, ground, ground, raised, raised |
-| Footpath | footpath `max(edge.width, 2 m)` | ground |
+| Car road with the left sidewalk only (`ROAD-107`) | sidewalk `sL - 0.15 m`, curb 0.15 m, carriageway `w/2`, carriageway `w/2`, shoulder 0.75 m | raised, raised, ground, ground, raised |
+| Car road with the right sidewalk only (`ROAD-107`) | shoulder 0.75 m, carriageway `w/2`, carriageway `w/2`, curb 0.15 m, sidewalk `sR - 0.15 m` | raised, ground, ground, raised, raised |
+| Footpath | footpath `max(edge.width, 1.5 m)` | ground |
 | Divided body (`body_for_edge`, [Medians](#medians-road-80)) | the car road's bands with the split opened into kerb, median, kerb | ..., ground, raised, raised, raised, ground, ... |
 
 `w` is `max(edge.width, LANE_WIDTH)`; `Edge::width` includes a median (`ROAD-80`). The profile, not the `Edge::width` doc comment, defines what
@@ -1488,10 +1487,12 @@ mouth. The outer chain is cut at each attached arm: one chain ends along its rig
 mouth corner, the next starts along its left edge. Attached arms are ordered by sector and along
 its outer path, which in a sector through angle zero (a road end's cap) is not angle order. An
 edge that meets no boundary inside the node, a ribbon outline that is not simple, or two ribbons
-that touch or overlap fail with `LayoutError::FootpathDoesNotJoin { arm }`. Where only footpaths meet, they are ordinary arms
-with one ground-level band per side, laid out by the corner and round-join rules above; a
-straight pair of footpaths is a pass-through pair, but a footpath continuing a road end
-straight on attaches to its cap.
+that touch or overlap fail with `LayoutError::FootpathDoesNotJoin { arm }`. Walkway-only junctions
+have one ground-level band per side. Inside corners meet at the first intersection of the arms'
+outer offsets. Outside corners and end caps use the round-join rule. Each arm at an inside
+corner reserves a metre of run beyond the mitre for a separate mouth row. A straight pair of
+equal-width footpaths passes through. A footpath continuing a road end attaches to its cap.
+See [Walkway width and joints](#walkway-width-and-joints-road-133).
 
 **Fitting.** Each end may use its edge's length less what the far end needs (`ROAD-118` round
 JS1): a road end (a node where only this standard edge meets) needs only its cap's
@@ -11390,23 +11391,15 @@ crossings and its legacy migration.
   `NodeArms` or `pass_through_crossings`. `crossing_arm_eligible` is the set that rule ranges
   over: a car road with sidewalks at a node of two or more road arms, which at a pass-through
   node must hold the strip on its span. `O(degree)` per node, unchanged.
-- **Toggle.** The select tool shows a toggle on each eligible arm of the selected junction
-  (`can_toggle_crosswalk`), labelled with its state. Hovering asks for the commit's verdict
-  (`preview_crosswalk`, the commit's own `try_graph_edit` check run and put back), and a click
-  commits only an accepted toggle (`set_crosswalk_override`, which returns whether it applied).
-  A refused toggle (an arm that cannot cross, a node that no longer lays out, pieces over a
-  field or painted cells) changes nothing and the label names the reason. Each toggle has an
-  undo record. An applied toggle marks a render generation and publishes its pieces at once
+- **Toggle.** The [Zebra tool](#zebra-tool-road-134) targets the published crossing strip
+  directly. The arm edit uses `try_graph_edit` for the verdict and `apply_crosswalk_toggle`
+  for the new override, clips and profiles. A refusal leaves the arm as it was and displays
+  one line with the reason. Each accepted toggle has an undo record and publishes at once
   through the removal's path (`SimCore::finalize_network_render_products`: compile, terrain
   changes, changed chunks, the road tool's view), so the junction redraws in the same frame;
-  until the user's play-test of round R6 it marked none and the old paint stayed drawn
-  (`a_toggle_and_its_undo_publish_the_chunks_a_full_emission_draws`,
-  `godot/tests/crosswalk_toggle_test.gd` on the real bridge). The click finds its point with the
-  world raycast that waits for the core (`intersect_world_surface`'s `wait`); the per-frame one
-  answers `null` while the simulation thread holds the core, and a click in a tick deselected the
-  junction as if it hit nothing (`CODE-20`, found under load). Crossing edits do not appear in the road-attempt replay, which records strokes.
-  Cost: one node closure compile per hovered toggle and per click, bounded by the node's
-  neighbourhood (its arms, their spans and far-end pieces).
+  (`a_toggle_and_its_undo_publish_the_chunks_a_full_emission_draws` and
+  `godot/tests/crosswalk_toggle_test.gd`). Crossing edits do not appear in the road-attempt
+  replay, which records strokes.
 - **Remaps.** Overrides are keyed by edge per node. A split moves the far end's override onto
   the second half (`topology::split_edge`); a node merge copies the removed node's overrides to
   the survivor (`unite_nodes`); the road tool's validation excerpt copies the overrides of its
@@ -11457,7 +11450,79 @@ crossings and its legacy migration.
   restores it, preview = commit, undo, refusal, a split through an authored arm and its undo, a
   road removed and drawn again, the save file), `crosswalk_overrides_round_trip_through_their_table`,
   `node_merge_replaces_its_original_spatial_entry`, the degree-two cases in `lanes::tests::crossings`
-  and the walking tests above; `godot/tests/selection_gesture_test.gd` covers the tool.
+  and the walking tests above.
+
+### Zebra tool (ROAD-134)
+
+The Zebra tile follows Edit roads in the Roads tool group and uses the next number key, 0.
+Hovering a road shows a crossing across its carriageway. Hovering its published zebra
+highlights removal. Click once to apply the edit and press Ctrl+Z to undo it.
+Each click stores one record. Edit roads continues to own junction lanes and pockets.
+
+A mid-road add uses the stroke's graph split. The degree-two node sits at the leading edge
+of the strip so its crossing line follows the pointer. It explicitly enables the crossing
+on one half and disables the default on the other. Roadbed sections supply the preview kerbs,
+the rendered crossing and the pedestrian connectors. The road needs car lanes and two
+sidewalks on the ground. The existing mouth stations, span strip and half-span limits
+determine the clearance. The cut snaps to the nearest control or profile knot within the
+stroke splitter's merge distance. A refused pose shows a red ghost and one line from road wording.
+
+A removal of a plain split pair reuses the turn pocket's pair join, including far-end
+arm remapping and dependent frontage migration. Parcel buildings keep their road station
+during either join. Their frontage fraction locates the door along its original edge. The cell
+index is zero for parcel buildings and locates only cell-based frontages. The node leaves the
+graph and its live cut journal restores the original
+control and profile knots. A join after loading a save keeps the cut point because the existing
+save fields carry the two half-polylines without the cut journal. A node with
+attachments, a lane transition, or other authored road properties keeps its topology and uses
+the arm toggle. The crossing overrides use the existing `road_crosswalks` table.
+
+Picking visits the road R-tree and the incident arms of the selected edge's endpoints.
+Validation compiles the touched roadbed closure. The commit uses the existing network
+maintenance for lanes, agents, frontages, routing and publication.
+
+**Edit locality, 2026-11-25.** Unprofiled release test on Apple M2 Pro, branch
+`feat/zebra-tool` on `2fd413788`, with four Rayon workers and 20 measured edits per row.
+The test excludes fixture setup and checks matching local span and lane products.
+Run `RAYON_NUM_THREADS=4 METRUM_DEBUG=0 "$TEST_BINARY" populated_zebra_scaling --ignored --nocapture`.
+
+| Remote buildings | Remote roads | Agents | Parcels | Add plan p50 ms | Remove plan p50 ms | Add core p50 ms | Remove core p50 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 24 | 4 | 0.219 | 0.196 | 0.786 | 0.739 |
+| 1,000 | 4 | 6,024 | 1,004 | 0.184 | 0.166 | 0.672 | 0.645 |
+| 10,000 | 40 | 60,024 | 10,004 | 0.199 | 0.161 | 0.798 | 0.736 |
+| 100,000 | 391 | 600,024 | 100,004 | 0.201 | 0.189 | 1.260 | 1.247 |
+
+The plan stays near its initial cost. The core edit also runs the shared agent lane-membership
+passes and copies the graph for the deferred routing rebuild. Those steps scale with the
+city. Godot chunk publication is outside the core edit measurement.
+
+**Level F timing, 2026-11-25.** Unprofiled release runs on Apple M2 Pro with eight
+workers, control `2fd413788` (binary `d569abad051590fd`) and Zebra review branch
+(binary `cd948a98b4293c09`), from the same 30k snapshot key `689eedd159cc582f`.
+The session ran with `--perf07 30000:32:ctl,br,br,ctl --perf07 30000:1:ctl,br,ctl,br,ctl,br`.
+
+| 30k 1× run | Mean ms | p99 ms | p99.9 ms | Max ms | Frames over 8 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 1.729 | 2.700 | 3.414 | 24.64 | 18 |
+| Branch 1 | 1.704 | 2.682 | 5.224 | 39.14 | 34 |
+| Control 2 | 1.754 | 3.027 | 5.244 | 41.59 | 40 |
+| Branch 2 | 1.723 | 2.734 | 3.356 | 12.90 | 16 |
+| Control 3 | 1.683 | 2.644 | 3.240 | 15.21 | 13 |
+| Branch 3 | 1.679 | 2.609 | 3.281 | 31.32 | 8 |
+
+The average of the 1× maxima was 27.15 / 27.79 ms (control / branch, +2.4% within
+the 4.9% tolerance). Mean and p99 improved and p99.9 stayed level. Every 1× run exceeded
+the 8 ms maximum. The largest control and branch frames occurred at different simulation
+minutes. Agent ticks accounted for 38.86 ms of the 41.59 ms control frame and 33.38 ms
+of the 39.14 ms branch frame. All six runs produced the same end-of-day record.
+The benchmark steps the core and builds snapshots without running any Zebra interaction.
+macOS supplies no scheduler wait measurements to the benchmark, so the cause of the
+sporadic stalls within those phases remains unresolved.
+
+The 32× comparison stayed within tolerance or improved, with raw maximum misses on both sides
+reported under `PERF-17`. K22 click to acknowledgement was 7.11 ms on the control and
+7.78 ms on the branch (one run each).
 
 Footpaths (`TransitType::Foot`, `ROAD-55`) join the same junction graph as one-mouth arms. Until
 `ROAD-55` the builder skipped them, so their lanes had no junction connectors and walkers could
@@ -11921,9 +11986,10 @@ controls (Tool mode, Snapping and Structure stay), and the lane and median keys 
 `[` / Down, `.`, `,`, N, `;`, `'`) are gone; T still toggles the tunnel.
 
 - **Model** (`simulation/network/road_types.rs`, engine-free). A layout is an ordered list of
-  parts, left to right looking along the road's forward direction: `Sidewalk` (1.5 m,
-  `SIDEWALK_WIDTH`), `CarLane { forward }` (3.5 m), at most one `Median` (style and width in the
-  style's range), `Footpath` (2 m, the Walkway's only part, valid only alone) and `Parking`
+  parts, left to right looking along the road's forward direction. It can hold `Sidewalk { width_m }`
+  (1.5 to 4.0 m including the kerb, in 0.5 m steps), `CarLane { forward }` (3.5 m), at most one
+  `Median` (style and width in the
+  style's range), `Footpath { width_m }` (1.5 to 5.0 m, the Walkway's only part) and `Parking`
   (2.5 m kerbside parking lane at a kerb, next to a sidewalk on its own side, `PARK-05`,
   `layout_parking_needs_sidewalk`,
   [`traffic.md`](traffic.md#kerbside-parking-lanes-park-05)). One check
@@ -12159,6 +12225,125 @@ D1-D5, D22, D23).
   instructions 123,409 -> 123,155 and branches 16,628 -> 16,513 fall, while cycles
   40,179 -> 41,581, branch misses 4.5 -> 6.0 and L1 instruction misses 1,626 -> 1,683 rise.
 
+#### Per-side sidewalk widths (ROAD-132)
+
+The road builder's sidewalk part holds a width from 1.5 to 4.0 m in 0.5 m steps,
+including the 0.15 m kerb. Click the sidewalk to open its width stepper. Its checkbox
+controls presence. Rust refuses off-grid widths with `sidewalk_width_out_of_range`.
+A new part and a road-type library part without `width_m` both start at 1.5 m.
+
+Save format 130 stores the left and right widths beside the edge's sidewalk mask. Format
+129 and the earlier formats supported by the loader supply 1.5 m per sidewalk. Splits, road
+end growth and undo carry the edge's widths. Roads with the same cross-section across a
+joint compare widths in a common direction before joining. Road Properties shows the
+width of each side and uses the current in-place edit path for width and type changes.
+The placed-building lot refusal is `plotted_building_overlap`. Taking zoned buildings
+uses the existing confirmation.
+
+The roadbed, pedestrian lanes, walkway endpoints, lights and frontage all read their
+own side. Symmetric corridors use the wider side under `ROAD-107` D4. Each width
+lookup is constant time. Widening uses the existing local roadbed closure and spatial
+queries.
+
+| Built-in type | Street role | Left sidewalk | Right sidewalk |
+| --- | --- | --- | --- |
+| Walkway | Pedestrian path | — | — |
+| 2-Lane Road | Residential street | 2.0 m | 2.0 m |
+| 4-Lane Road | Main street | 3.0 m | 3.0 m |
+| One-Way 1L | Local lane | 2.0 m | 2.0 m |
+| One-Way 2L | Collector | 2.5 m | 2.5 m |
+
+New roads drawn with these types use the preset widths. A player can explicitly apply a
+type to a built road through the same in-place checks. Loading a city keeps its stored
+widths. The deterministic gameplay and Kuopio replay fixtures request the original
+1.5 m widths through Rust so their products can still be compared across builds.
+
+Fresh Level F timing (2026-11-25, unprofiled Apple M2 Pro, eight Rayon workers,
+unpinned, control `b1758fb4e`, release test binaries `ea46c4d9b6bfe8fa` and
+`26475dbc5315525a`). The matched 30k control/branch/branch/control 1× day means were
+1.724 / 1.664 / 1.747 / 1.707 ms. The branch mean was 0.6% lower, within the runner's
+comparison tolerance. The earlier 1× pair had shown +3.2%, which did not reproduce.
+The 1× absolute worst-frame check failed on both builds. The 32× means were
+3.691 / 3.550 / 3.598 / 3.745 ms. K22 30k click-to-ack was 7.21 / 7.22 ms with
+matching graded tile digests.
+
+The widening locality run (`$TEST_BINARY populated_sidewalk_width_edit_scaling --ignored
+--nocapture --test-threads=1`, release binary `ffdb508cd1e9b578`, eight Rayon workers)
+held the T junction and four occupied lots fixed and grew the background to 100,000
+buildings and parcels, 600,000 agents and 391 roads. The left sidewalk grew from 1.5 to
+4.0 m. Verdict p50 at 0 / 1k / 10k / 100k remote buildings was 0.346 / 0.307 / 0.306 /
+0.348 ms over 100 checks per tier. The local mesh and lane products matched across all
+tiers and undo restored them at every tier. Publication touched one chunk. At the
+largest tier commit and undo took 1.430 and 2.119 ms p50 over 20 samples, including
+the existing lane and entrance update paths. Fixture construction was outside the
+measured operations.
+
+The format-129 test preserves lane geometry bits and the format-130 round-trip
+restores both widths. Against `b1758fb4e`, all 17 headless gameplay commit records
+and all 78 rendered Kuopio commit records match in every product field, including
+published mesh and graded tile digests. The 186 roadbed probe records also match
+the upstream run. These comparisons used the existing goldens. The targeted
+release suite passed 909 tests, with four failures reproduced on the upstream
+build and 58 ignored. Clippy adds no warning. The isolated Godot builder,
+cross-section, lane edit, road types and rejection suites pass.
+
+
+#### Walkway width and joints (ROAD-133)
+
+Select the built-in Walkway in the road builder to start a custom type. Click its part or
+use the stepper in Road Properties to choose 1.5 to 5.0 m in 0.5 m steps. Rust reports
+`footpath_width_out_of_range` for values outside the grid. A new type or a library part
+without `width_m` starts at 2.0 m. Save format 130 already carries the built width in
+`network_edges.width`. In-place changes use the cross-section edit's widening checks,
+demolition confirmation and undo. The walkway keeps a centreline lane in each direction.
+Lane ends and junction connectors use the width-dependent mouth rows. Path lights use the
+outer edge of the footpath band. The preview, parcel corridor, water and geometry-radius
+checks read the same edge width. Width lookup is constant time and widening compiles the
+existing local roadbed closure.
+
+An inside mitre fills the intersection of the path strips. The outside join rounds about
+the node. In the 90° bend and T fixtures, tested at 1.5, 2.0 and 5.0 m, each sampled point
+of the joint mesh lies within half the path width plus 1 mm of at least one incident
+centreline ray. At a road sidewalk, the raised footpath ribbon runs to the sidewalk's
+outer vertices. Its mesh carries the footpath material through the join.
+
+Fresh comparison with the ROAD-132 control, with eight Rayon workers on an M2 Pro.
+All 17 gameplay commit records and 78 Kuopio commit records match in every field.
+Of the 180 roadbed fixture records, four change. The new inside mitre moves the
+mouths, trims the adjoining spans and changes the derived lanes, outlines and queries.
+The four fixture hashes and their strip hashes were recorded on Linux x86-64 with Rust
+1.98.1.
+
+| Fixture | Changed products |
+| --- | --- |
+| `path_bend/false` | Graph clips, node mesh, layout, spans, walkways, lanes, queries and strips |
+| `path_bend/true` | Same on the 2.5% slope |
+| `path_t/false` | Graph clips, node mesh, layout, spans, walkways, lanes, queries and strips |
+| `path_t/true` | Same on the 2.5% slope |
+
+Unprofiled release locality used `$TEST_BINARY populated_footpath_width_edit_scaling
+--ignored --nocapture --test-threads=1`. Widening the same 2 m approach to 5 m at a
+sidewalk junction gave verdict p50 of 0.252 / 0.232 / 0.230 / 0.249 ms at 0 / 1k /
+10k / 100k remote buildings. The largest tier held 600,024 agents, 100,004 parcels
+and 391 remote roads. Each tier reused the four local occupied lots. Local mesh
+and lanes matched across tiers, undo restored both, and each edit published one chunk.
+The largest tier's commit and undo took 1.414 and 1.984 ms p50 over 20 samples. Fixture
+setup was outside the timings.
+
+Fresh Level F timing used `./run.sh --timing --level F --base 43e0b03be` with
+eight Rayon workers, unpinned release binaries `c77ca67e308e3c27` and
+`b9b9c326faef0240`. At 30k, the 32× control/branch/branch/control means were
+3.856 / 3.795 / 3.702 / 3.751 ms. The 1× means were 1.674 and 1.686 ms, within the
+run's comparison tolerance. Both builds failed the 1× absolute worst-frame gate
+at 16.16 and 12.10 ms respectively. K22 click-to-ack was 6.93 and 7.30 ms with
+identical commit products.
+
+The focused Linux release suite passed 216 tests, including the re-recorded fixtures.
+On macOS the broader release suite passed 925 tests and reproduced seven control
+failures. The isolated Godot builder, lane edit, cross-section, types, walkway preset,
+mixed-junction, render publication and rejection tests passed. The rendered junction
+reference reported the same terrain-pinhole count on both builds.
+
 #### The road builder (ROAD-101, round RB2)
 
 **Built-in turn pockets (`ROAD-128`, Veeti Reis's `feat/road-type-pockets`, merged with the icon UI
@@ -12224,20 +12409,20 @@ Opening re-reads the library file and starts a new layout, the 2-Lane Road's.
   hatching, a kerbed grass or paving median. Above each part a procedural `_draw()` glyph (an
   arrow up for a forward lane, down for a backward one; the median's surface; a pedestrian for a
   sidewalk), under it Rust's width, and beside the strip the lane split ("2 + 2"), the road
-  width (between the sidewalks) and the total width. A sidewalk is fixed at its end; it cannot
-  be moved, removed or opened. An end without one (round RB3c, each end on its own since
+  width (between the sidewalks) and the total width. Each sidewalk stays at its end. Click its pavement to adjust its width. An end without one (round RB3c, each end on its own since
   `ROAD-107`) is the roadbed's 0.75 m shoulder band, drawn as gravel between edge lines, never a
   part sent to Rust. Every change asks `check_road_layout`; an invalid layout is
   tinted red with Rust's reason (`road_reason_text.gd`) under the strip, never auto-sorted.
 - **Parts in.** Six tiles: Backward lane, Forward lane, Painted median, Grass median, Paving
-  median (each median at its style's default width) and Parking lane (`PARK-05`); no footpath
-  tile: the Walkway stays a built-in. Both gestures: click a "+" slot between two parts and then a tile (the tile goes
+  median (each median at its style's default width) and Parking lane (`PARK-05`). Start a
+  walkway from the built-in Walkway template. For a car layout, click a "+" slot between two parts and then a tile (the tile goes
   there and the next slot is selected; the slot before the right sidewalk is selected at
   first), or drag a tile into the strip (a marker shows the boundary it lands on). A part
   dragged along the strip moves; dragged off it, it is removed.
 - **Part popup.** Clicking a part opens a `PopupPanel`: for a median its style (Painted, Grass,
   Paving) and width in 0.5 m steps within the style's range (`median_controls.gd`, without
-  None), and for any part Move left / Move right (swaps with an interior neighbour) and Remove.
+  None). Sidewalks and walkways use the width stepper. Interior parts can move left or right
+  or be removed.
 - **Attributes** (round RB3c). Under the strip: **Left sidewalk** and **Right sidewalk**
   (`ROAD-107`: one per end, left and right as the road is drawn; a type without one sends no
   sidewalk part at that end), **Speed** (Finnish speed limit signs on Rust's grid,
@@ -12259,8 +12444,8 @@ Opening re-reads the library file and starts a new layout, the 2-Lane Road's.
   written; the line under the strip gives the first reason it is not. Enter creates, Esc and
   Cancel close without writing. Create and Save write the library and close the builder; a
   created type becomes the road tool's, ready to draw.
-- **Library column.** The built-ins (selecting one starts a new type from its layout; Duplicate
-  does the same; the Walkway cannot be duplicated), then the player's types (select to edit,
+- **Library column.** The built-ins come first. Selecting or duplicating one starts a new
+  type from its layout. The player's types follow (select to edit,
   Duplicate, Delete after a `ConfirmationDialog` naming the type and that built roads keep their
   layout). An unusable entry is greyed with its reason ("Broken Road: Lanes against traffic go on
   the left"); selecting it opens it for editing so it can be fixed and saved. When the file does
@@ -19498,21 +19683,17 @@ residential. Lane-line quads stay continuous geometry; `road_marking.gdshader` c
 from UV.x (metres) and the pattern in UV.y (2 solid, 3 short, 4 long). Paint opacity rose from
 0.35 to 0.8. Edge lines (K6), warning lines (K4), wetness from weather, gravel roads and footpath surface variants are not wired yet.
 
-Footpaths draw as Finnish light-traffic asphalt (`godot/assets/materials/road_path.gdshader`,
-functions in `godot/scripts/shaders/path_surface_finnish.gdshaderinc`, also from Codex look-dev):
-finer and darker than the carriageway, no wheel ruts, frost cracks across, root heave and
-patches with age, and a crumbling margin. The sidewalk layer's material switched to this shader,
-but roadside sidewalks still take its first branch and look exactly as before; only footpath
-geometry carries the marker:
+A paved walkway (surface kind 0) draws with the roadside sidewalk's paving
+(`godot/assets/materials/road_path.gdshader`): it is a sidewalk away from a road, so the two
+meet without a change of colour. The unpaved kinds draw as Finnish light-traffic paths
+(`godot/scripts/shaders/path_surface_finnish.gdshaderinc`) in road space.
 
-- Footpath span quads get road-space UVs and COLOR = (half-width in decimetres, 255 marker,
-  surface kind 0 = asphalt, 128 + 127 × age).
-- Node pieces where only footpaths meet get the marker with a zero half-width: the path surface
-  in world space, age 0, so no cracks line up with the world axes.
-- The stone-dust and forest-trail variants exist in the include (surface kinds 1 and 2) but no
-  edge can select them yet: that needs a per-path surface setting in the tool and the save.
-- The path mesh ends at the path edge, so the grass blend has nowhere to go and the edge reads
-  as a hard line. A narrow apron strip beyond the edge would let it blend.
+- Footpath span quads carry road-space UVs and COLOR = (half-width in decimetres, 255
+  footpath marker, surface kind 0 for paved, 128 + 127 × age).
+- Footpath bands in node pieces carry the same marker with zero half-width and age.
+  This selects world space through bends, end caps and the ribbons that reach sidewalks.
+  Roadside sidewalk bands use the shared paving material.
+- Stone-dust and forest-trail surface kinds remain in the shader include for future use.
 
 Frame cost, measured 2026-10-09 on the M2 Pro (release, 1080p, `kuopio-city.sqlite` at 12:00,
 `--gameplay-road-benchmark` idle matrix, 210 warm-up and 120 measured frames, before = `c848c7f3`

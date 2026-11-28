@@ -6,7 +6,10 @@ use super::SaveLoadError;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, VehicleFrontageAccess};
 
 /// Current save format version (`SIM-02` broke older saves).
-pub const SAVE_VERSION: i64 = 132;
+pub const SAVE_VERSION: i64 = 133;
+
+/// Format 132, before per-side sidewalk widths: each sidewalk loads as exactly 1.5 m.
+pub const PRE_SIDEWALK_WIDTH_SAVE_VERSION: i64 = 132;
 
 /// Format 131, saved before corner lots recorded their side streets (`ZONE-15`): it has no
 /// `cell_lot_side_roads` or `building_side_roads` table. It loads as format 132 does with no side
@@ -377,6 +380,8 @@ CREATE TABLE network_edges(
     pocket_end INTEGER NOT NULL DEFAULT 0,
     pocket_roles INTEGER NOT NULL DEFAULT 0,
     sidewalks INTEGER NOT NULL DEFAULT 0,
+    sidewalk_left_m REAL NOT NULL DEFAULT 1.5,
+    sidewalk_right_m REAL NOT NULL DEFAULT 1.5,
     parking INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE network_edge_geometry(

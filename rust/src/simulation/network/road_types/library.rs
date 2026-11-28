@@ -85,6 +85,10 @@ fn default_speed_kmh() -> u16 {
     DEFAULT_SPEED_KMH
 }
 
+fn default_sidewalk_width() -> f32 {
+    crate::config::SIDEWALK_WIDTH
+}
+
 fn default_true() -> bool {
     true
 }
@@ -92,11 +96,26 @@ fn default_true() -> bool {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum StoredPart {
-    Sidewalk,
-    CarLane { forward: bool },
-    Median { style: String, width_m: f32 },
-    Footpath,
+    Sidewalk {
+        #[serde(default = "default_sidewalk_width")]
+        width_m: f32,
+    },
+    CarLane {
+        forward: bool,
+    },
+    Median {
+        style: String,
+        width_m: f32,
+    },
+    Footpath {
+        #[serde(default = "default_footpath_width_m")]
+        width_m: f32,
+    },
     Parking,
+}
+
+fn default_footpath_width_m() -> f32 {
+    super::FOOTPATH_DEFAULT_WIDTH_M
 }
 
 const STYLE_KEYS: [(MedianStyle, &str); 3] = [
@@ -108,7 +127,7 @@ const STYLE_KEYS: [(MedianStyle, &str); 3] = [
 impl StoredPart {
     fn from_part(part: RoadPart) -> Self {
         match part {
-            RoadPart::Sidewalk => Self::Sidewalk,
+            RoadPart::Sidewalk { width_m } => Self::Sidewalk { width_m },
             RoadPart::CarLane { forward } => Self::CarLane { forward },
             RoadPart::Median(median) => Self::Median {
                 style: STYLE_KEYS
@@ -118,14 +137,14 @@ impl StoredPart {
                     .unwrap_or_default(),
                 width_m: median.width_m,
             },
-            RoadPart::Footpath => Self::Footpath,
+            RoadPart::Footpath { width_m } => Self::Footpath { width_m },
             RoadPart::Parking => Self::Parking,
         }
     }
 
     fn to_part(&self) -> Result<RoadPart, &'static str> {
         Ok(match self {
-            Self::Sidewalk => RoadPart::Sidewalk,
+            Self::Sidewalk { width_m } => RoadPart::Sidewalk { width_m: *width_m },
             Self::CarLane { forward } => RoadPart::CarLane { forward: *forward },
             Self::Median { style, width_m } => RoadPart::Median(RoadMedian {
                 style: STYLE_KEYS
@@ -135,7 +154,7 @@ impl StoredPart {
                     .ok_or("unknown_median_style")?,
                 width_m: *width_m,
             }),
-            Self::Footpath => RoadPart::Footpath,
+            Self::Footpath { width_m } => RoadPart::Footpath { width_m: *width_m },
             Self::Parking => RoadPart::Parking,
         })
     }

@@ -582,6 +582,7 @@ pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
         row.get(0)
     })?;
     let retired_holes = version == SAVE_VERSION
+        || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION
         || version == PRE_CORNER_SAVE_VERSION
         || version == PRE_METRES_SAVE_VERSION
         || version == PRE_CROSSING_SAVE_VERSION
@@ -609,6 +610,7 @@ struct SaveHeader {
 fn loads_format(version: i64) -> bool {
     [
         SAVE_VERSION,
+        PRE_SIDEWALK_WIDTH_SAVE_VERSION,
         PRE_CORNER_SAVE_VERSION,
         PRE_METRES_SAVE_VERSION,
         PRE_CROSSING_SAVE_VERSION,
@@ -663,7 +665,10 @@ fn read_save_header(conn: &Connection) -> Result<SaveHeader, Refused> {
         },
     )?;
     // Formats before 131 hold heights in units of 20 m.
-    if version != SAVE_VERSION && version != PRE_CORNER_SAVE_VERSION {
+    if version != SAVE_VERSION
+        && version != PRE_SIDEWALK_WIDTH_SAVE_VERSION
+        && version != PRE_CORNER_SAVE_VERSION
+    {
         config.terrain_base_elevation_m *= LEGACY_HEIGHT_UNIT_M;
     }
     config
@@ -702,7 +707,8 @@ pub(crate) fn load_from_sqlite(
     // (`PARK-34`), format 130 vehicles crossing their road (`PARK-32`), format 131 terrain
     // heights in metres (older formats hold units of 20 m, converted once below), format 132
     // corner lots' and buildings' side streets (`ZONE-15`).
-    let corner_roads_saved = version == SAVE_VERSION;
+    let corner_roads_saved =
+        version == SAVE_VERSION || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION;
     let heights_in_metres = corner_roads_saved || version == PRE_CORNER_SAVE_VERSION;
     let crossings_saved = heights_in_metres || version == PRE_METRES_SAVE_VERSION;
     let docks_saved = crossings_saved
