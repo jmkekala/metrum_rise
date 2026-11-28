@@ -1001,8 +1001,11 @@ fn measure_zebra(core: &mut SimCore, buildings: usize, roads: usize) -> String {
         }
         products
     };
-    let before = local(core, &[0]);
     let mut products = String::new();
+    // A removed zebra leaves one road point at its cut (decision D2 of the walkways merge: no cut
+    // journal), so the first removal's road is the reference: every later cut there snaps onto
+    // that point and rejoins it bitwise. The removal's road is a local product too.
+    let mut removed = String::new();
     let mut timings: [Vec<f64>; 4] = Default::default();
     for iteration in 0..23 {
         let start = Instant::now();
@@ -1022,7 +1025,12 @@ fn measure_zebra(core: &mut SimCore, buildings: usize, roads: usize) -> String {
         let start = Instant::now();
         core.edit_zebra(point).unwrap();
         let remove = start.elapsed().as_secs_f64() * 1000.0;
-        assert_eq!(local(core, &[0]), before);
+        if iteration == 0 {
+            removed = local(core, &[0]);
+            products += &removed;
+        } else {
+            assert_eq!(local(core, &[0]), removed);
+        }
         if iteration >= 3 {
             for (samples, value) in timings.iter_mut().zip([add_plan, add, remove_plan, remove]) {
                 samples.push(value);
