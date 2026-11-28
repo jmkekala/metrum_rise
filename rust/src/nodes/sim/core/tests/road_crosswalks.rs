@@ -393,6 +393,30 @@ fn a_zebra_removed_after_a_load_matches_one_removed_in_the_session() {
     }
 }
 
+// L2 of the walkways merge: a split the graph refuses (a cut within 0.2 m of the road's end)
+// returns `zebra_near_junction` on hover and on click, and changes nothing: no node, no edge, no
+// undo record, the same products.
+#[test]
+fn a_refused_zebra_split_returns_its_refusal_on_hover_and_click() {
+    let (mut core, _, _, west) = t_junction();
+    let cut = core.region_graph.edge(west).geometry[0] + Vector3::RIGHT * 0.1;
+    let before = products(&mut core);
+    let counts = |core: &SimCore| {
+        (
+            core.region_graph.node_count(),
+            core.region_graph.edge_count(),
+            core.undo_stack.len(),
+        )
+    };
+    let unchanged = counts(&core);
+    for click in [false, true] {
+        let refusal = core.zebra_split_for_test(west, 0, cut, click).unwrap_err();
+        assert_eq!(refusal.reason, "zebra_near_junction", "click {click}");
+        assert_eq!(counts(&core), unchanged, "click {click}");
+    }
+    assert!(products(&mut core) == before);
+}
+
 #[test]
 fn zebra_tool_refusals_match_click_and_leave_history() {
     use crate::simulation::network::graph::SidewalkSides;

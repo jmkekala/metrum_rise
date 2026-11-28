@@ -15,7 +15,9 @@ use crate::simulation::network::roadbed::{
     ArmKey, CROSSWALK_DEPTH_M, EdgeEnd, MAX_ROADBED_HALF_WIDTH_M, crossing_arm_eligible,
     plain_road_joint, visual_roadbed_half_width_m,
 };
-use crate::simulation::network::topology::{SPLIT_KNOT_MERGE_M, split_edge_graph};
+use crate::simulation::network::topology::{
+    SPLIT_KNOT_MERGE_M, split_clear_of_ends, split_edge_graph,
+};
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType};
 use crate::simulation::network::validate::centreline;
 
@@ -340,10 +342,7 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             {
                 return Err(refusal("zebra_near_junction"));
             }
-            if [record.geometry[0], *record.geometry.last().unwrap()]
-                .iter()
-                .any(|end| cut.distance_to(*end) < 0.2)
-            {
+            if !split_clear_of_ends(&record.geometry, cut) {
                 return Err(refusal("zebra_near_junction"));
             }
             Ok(Action::Split { edge, segment, cut })
@@ -353,7 +352,9 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
     }
 
     fn try_zebra(&mut self, action: Action) -> Result<TriedZebra<L::Building>, RoadRejection> {
+        action.split_refusal(self.graph)?;
         let (edges, nodes) = action.scope(self.graph);
+        let mut refused = None;
         let target = match action {
             Action::Split { .. } => Some((self.graph.node_count() as u32, self.graph.edge_count())),
             Action::Override {
@@ -363,11 +364,17 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             } => Some((node, edge)),
             _ => None,
         };
-        self.try_graph_edit_with(
+        let tried = self.try_graph_edit_with(
             &edges,
             &nodes,
             &[],
-            |site| site.apply_zebra(action).0,
+            |site| match site.apply_zebra(action) {
+                Ok((changed, _)) => changed,
+                Err(rejection) => {
+                    refused = Some(rejection);
+                    HashSet::new()
+                }
+            },
             |graph, delta| {
                 let (node, edge) = target?;
                 let end = if graph.edge(edge).start_node == node {
@@ -377,11 +384,20 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
                 };
                 delta.crossing_kerbs(node, ArmKey { edge, end })
             },
-        )
+        );
+        match refused {
+            Some(rejection) => Err(rejection),
+            None => tried,
+        }
     }
 
-    fn apply_zebra(&mut self, action: Action) -> (HashSet<usize>, Option<PocketApplied>) {
-        match action {
+    // A refused split (`zebra_near_junction`) leaves the graph as it was.
+    fn apply_zebra(
+        &mut self,
+        action: Action,
+    ) -> Result<(HashSet<usize>, Option<PocketApplied>), RoadRejection> {
+        action.split_refusal(self.graph)?;
+        Ok(match action {
             Action::Override {
                 node,
                 edge,
@@ -399,7 +415,7 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
                 let end_clip = self.graph.edge(edge).end_clip;
                 let node = self.graph.add_node(cut, NodeType::Junction);
                 let split = split_edge_graph(self.graph, edge, segment, node, None)
-                    .expect("the Zebra cut is clear of both ends");
+                    .ok_or_else(|| refusal("zebra_near_junction"))?;
                 let second = split.new_edge_id;
                 self.graph.edge_mut(second).end_clip = end_clip;
                 self.graph.set_crosswalk_override(node, edge, false);
@@ -415,11 +431,23 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
                 };
                 (changed, Some(edit))
             }
-        }
+        })
     }
 }
 
 impl Action {
+    // The split's own guard ([`split_clear_of_ends`]), checked before the graph changes.
+    fn split_refusal(self, graph: &RegionGraph) -> Result<(), RoadRejection> {
+        match self {
+            Self::Split { edge, cut, .. }
+                if !split_clear_of_ends(&graph.edge(edge).geometry, cut) =>
+            {
+                Err(refusal("zebra_near_junction"))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn scope(self, graph: &RegionGraph) -> (HashSet<usize>, HashSet<u32>) {
         match self {
             Self::Split { edge, .. } => {
@@ -459,17 +487,23 @@ impl SimCore {
         self.adopt_pending_cell_lots();
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
-        let mut site = self.road_edit_site();
-        let (action, preview) = site
+        let (action, preview) = self
+            .road_edit_site()
             .zebra_at(point)
             .ok_or_else(|| refusal("zebra_no_road"))?;
-        let action = action?;
+        self.commit_zebra(action?, preview.removing)
+    }
+
+    // The click's edit of a resolved `action`: tried as the hover tries it, then applied with its
+    // undo record and the local lane, entrance and routing repairs.
+    fn commit_zebra(&mut self, action: Action, removing: bool) -> Result<(), RoadRejection> {
+        let mut site = self.road_edit_site();
         let (TriedGraphEdit { checkpoint, take }, kerbs) = site.try_zebra(action)?;
-        if !preview.removing && kerbs.is_none() {
+        if !removing && kerbs.is_none() {
             return Err(refusal("crosswalk_arm_not_eligible"));
         }
         let (mut edges, nodes) = action.scope(site.graph);
-        let (changed, topology) = site.apply_zebra(action);
+        let (changed, topology) = site.apply_zebra(action)?;
         edges.extend(changed);
         let alignments = self.zoning.cells.road_alignment_records();
         let regeneration = topology.as_ref().map(|_| {
@@ -501,5 +535,25 @@ impl SimCore {
             self.plan_lots_after_erase();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+impl SimCore {
+    /// A Zebra split of `edge` at `cut` on its control segment `segment`, tried as a hover tries
+    /// it (`click` false) or committed as a click (`click` true), past the pointer's own checks.
+    pub(crate) fn zebra_split_for_test(
+        &mut self,
+        edge: usize,
+        segment: usize,
+        cut: Vector3,
+        click: bool,
+    ) -> Result<(), RoadRejection> {
+        let action = Action::Split { edge, segment, cut };
+        if click {
+            self.commit_zebra(action, false)
+        } else {
+            self.road_edit_site().try_zebra(action).map(|_| ())
+        }
     }
 }

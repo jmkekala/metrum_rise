@@ -1359,6 +1359,12 @@ pub(crate) struct SplitHalves {
     pub(crate) second_length_m: f32,
 }
 
+/// Whether [`split_edge_graph`] can split a road with control points `geometry` at `at`: the
+/// point lies 0.2 m or more from both ends. O(1).
+pub(crate) fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
+    at.distance_to(geometry[0]) >= 0.2 && at.distance_to(*geometry.last().unwrap()) >= 0.2
+}
+
 /// Splits edge `edge_id` at node `junction_node_id`, on its control segment `segment_idx`, on
 /// the graph alone: the first half keeps the id and runs to the node, the second half runs from
 /// it to the old end, in slot `reuse` (a deleted edge's, so an edit that joins and splits again
@@ -1379,12 +1385,11 @@ pub(crate) fn split_edge_graph(
     let geometry = &old_edge.geometry;
     let split_pos = graph.node(junction_node_id).pos;
 
-    // Physical distance guard: Don't split if too close to either end (e.g. < 0.2m)
-    let start_pos = geometry[0];
-    let end_pos = *geometry.last().unwrap();
-    if split_pos.distance_to(start_pos) < 0.2 || split_pos.distance_to(end_pos) < 0.2 {
+    if !split_clear_of_ends(geometry, split_pos) {
         return None;
     }
+    let start_pos = geometry[0];
+    let end_pos = *geometry.last().unwrap();
 
     let old_end_node = old_edge.end_node;
 
