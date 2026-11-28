@@ -91,6 +91,10 @@ pub struct SiteSurfaceParams {
     pub y_m: f32,
     /// Local `[x, z]` polygon vertices in winding order.
     pub vertices: Vec<[f32; 2]>,
+    /// The edge where it meets bare ground (`RENDER-83`): `"kerb"`, `"flush"` or `"none"`;
+    /// absent (or empty) takes the material's default and writes no key.
+    #[serde(default)]
+    pub edge: Option<String>,
 }
 
 /// One renderable mesh part sent from the building importer form.
@@ -512,6 +516,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             out.push_str(&format!("name = {}\n", toml_string(&surface.name)));
         }
         out.push_str(&format!("y_m = {}\n", surface.y_m));
+        if let Some(edge) = non_empty_optional_string(&surface.edge) {
+            out.push_str(&format!("edge = {}\n", toml_string(edge)));
+        }
         out.push_str(&format!("vertices = {}\n", toml_polygon(&surface.vertices)));
     }
 
@@ -1010,12 +1017,20 @@ pub fn get_asset_manifest_json_internal(
             }
             entry
         }).collect::<Vec<_>>(),
-        "site_surfaces": m.site_surfaces.iter().map(|s| serde_json::json!({
-            "material": site_surface_material_key(s.material),
-            "name": s.name,
-            "y_m": s.y_m,
-            "vertices": s.vertices,
-        })).collect::<Vec<_>>(),
+        "site_surfaces": m.site_surfaces.iter().map(|s| {
+            let mut entry = serde_json::json!({
+                "material": site_surface_material_key(s.material),
+                "name": s.name,
+                "y_m": s.y_m,
+                "vertices": s.vertices,
+            });
+            // Only an authored edge carries the key (`RENDER-83`), so other documents stay as
+            // they were.
+            if let Some(edge) = s.edge {
+                entry["edge"] = serde_json::json!(edge.name());
+            }
+            entry
+        }).collect::<Vec<_>>(),
     });
 
     if let Some(b) = &m.building {
@@ -1232,6 +1247,34 @@ mod tests {
                 validate_asset_params_internal(&data.to_string()).contains("window_brightness")
             );
         }
+    }
+
+    // `RENDER-83`: an authored paving edge exports, loads and opens again; an absent one writes
+    // no key and opens without one.
+    #[test]
+    fn a_site_surface_edge_round_trips() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.edged")).unwrap();
+        let square = [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
+        data["site_surfaces"] = serde_json::json!([
+            {"material": "asphalt", "edge": "flush", "vertices": square},
+            {"material": "concrete", "vertices": square},
+        ]);
+        let params: ExportParams = serde_json::from_value(data).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        assert_eq!(toml.matches("edge = ").count(), 1, "{toml}");
+        let manifest = AssetManifest::from_str(&toml).unwrap();
+        let edges: Vec<_> = manifest.site_surfaces.iter().map(|s| s.edge).collect();
+        assert_eq!(edges, [Some(crate::assets::SiteSurfaceEdge::Flush), None]);
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", manifest, String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.edged",
+        ))
+        .unwrap();
+        assert_eq!(loaded["site_surfaces"][0]["edge"], "flush");
+        assert!(loaded["site_surfaces"][1].get("edge").is_none());
     }
 
     #[test]

@@ -302,6 +302,17 @@ pub struct SiteSurface {
     pub edge: Option<SiteSurfaceEdge>,
 }
 
+impl SiteSurfaceEdge {
+    /// The manifest's name of the kind: `kerb`, `flush` or `none`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Kerb => "kerb",
+            Self::Flush => "flush",
+            Self::None => "none",
+        }
+    }
+}
+
 impl SiteSurface {
     /// The surface's edge: the authored one, else a kerb for asphalt and a flush row for
     /// concrete (`RENDER-83`, decision D1).

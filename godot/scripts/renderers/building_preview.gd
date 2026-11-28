@@ -84,6 +84,7 @@ var _lot_plane: MeshInstance3D
 var _ground: MeshInstance3D
 var _site_surface_fill: MeshInstance3D
 var _lot_paint: MultiMeshInstance3D
+var _lot_edges: MultiMeshInstance3D
 var _site_surface_overlay: MeshInstance3D
 var _site_anchor_overlay: MeshInstance3D
 var _lot_overlay: MeshInstance3D
@@ -240,6 +241,15 @@ func _ready() -> void:
 	_lot_paint.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_lot_paint.multimesh.mesh = WorldMaterials.lot_paint_mesh()
 	add_child(_lot_paint)
+
+	_lot_edges = MultiMeshInstance3D.new()
+	_lot_edges.name = "LotEdges"
+	_lot_edges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lot_edges.multimesh = MultiMesh.new()
+	_lot_edges.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_lot_edges.multimesh.use_custom_data = true
+	_lot_edges.multimesh.mesh = WorldMaterials.lot_edge_mesh()
+	add_child(_lot_edges)
 
 	_site_anchor_overlay = MeshInstance3D.new()
 	add_child(_site_anchor_overlay)
@@ -628,6 +638,7 @@ func set_parking_diagnostics(payload: Dictionary) -> void:
 	_passages = payload.get("passages", [])
 	_corner = payload.get("corner", {})
 	_set_lot_paint(PackedFloat32Array(payload.get("paint_rows", [])))
+	_set_lot_edges(PackedFloat32Array(payload.get("edge_rows", [])))
 
 # The game's bay paint of the accepted spots and docks (`PARK-30`): the placed lots' own instance
 # rows, built in Rust for the flat lot, raised onto the highest authored paving's preview fill.
@@ -640,6 +651,16 @@ func _set_lot_paint(rows: PackedFloat32Array) -> void:
 	for surface in _site_surfaces:
 		top = maxf(top, PreviewGeometry.number(surface, "y_m", 0.01))
 	_lot_paint.position.y = SITE_SURFACE_FILL_Y + top
+
+# The game's paving edges of the lot (`RENDER-83`): the placed lots' own planner and rows (16
+# floats a piece: the pose, then the mitres, flags and kind), built in Rust for the flat lot
+# with the assumed street as its road, standing on the paving's preview fill as the paint does.
+func _set_lot_edges(rows: PackedFloat32Array) -> void:
+	var count := rows.size() / 16
+	_lot_edges.multimesh.instance_count = count
+	if count > 0:
+		_lot_edges.multimesh.buffer = rows
+	_lot_edges.position.y = _lot_paint.position.y
 
 ## Parking anchor `index`'s accepted spot as last proven (`PARK-24`): {"route", "kind",
 ## "envelopes"} in asset-local XZ, or {} when it is rejected.

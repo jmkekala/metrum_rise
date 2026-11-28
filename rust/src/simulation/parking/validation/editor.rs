@@ -70,6 +70,8 @@ struct EditorLot<'a> {
     street: Option<(Vector2, Vector2)>,
     // A corner asset's lot axis pointing at its side street (`ZONE-15`).
     side: Option<Vector2>,
+    // The assumed streets' rectangles beyond the lot's street edges.
+    streets: Vec<[Vector2; 4]>,
     // The mesh parts with their passages and the bounds the editor imported, if any.
     parts: Vec<MeshPart>,
     // The structure rectangles each class meets, by `ProofClass` index.
@@ -168,6 +170,7 @@ impl<'a> EditorLot<'a> {
             let [x, z] = hand.side_axis([outward.x, outward.y]);
             Some(Vector2::new(x, z))
         });
+        let mut streets = Vec::new();
         if let Some((outward, half)) = street {
             // The open street: from the lot's street edge outward, and past both side edges; a
             // corner asset's two streets stop at each other's edge line, so the junction square
@@ -189,6 +192,7 @@ impl<'a> EditorLot<'a> {
                     EDITOR_STREET_DEPTH_M,
                 );
                 support.push(precise(&road));
+                streets.push(road);
             };
             open(outward, side);
             if let Some(side) = side {
@@ -253,6 +257,7 @@ impl<'a> EditorLot<'a> {
             support,
             street,
             side,
+            streets,
             parts,
             walls,
             passage_errors,
@@ -1011,7 +1016,8 @@ pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<V
 /// routes, its loading bays' rejections (`blocks` only when it has a freight gate), its
 /// passages' rectangles and their issues (`PARK-19`); and the bay paint of the accepted spots
 /// and docks (`paint_rows`, `PARK-30`), the game's own instance rows on the flat lot at height 0
-/// (12 floats a line). Same bound, with docks for bays.
+/// (12 floats a line), and the paving edges (`edge_rows`, `RENDER-83`), the game's own planner's
+/// rows there (16 floats a piece). Same bound, with docks for bays, plus the edges' planning.
 pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let lot = EditorLot::parse(params, part_bounds);
     let mut paint = Vec::new();
@@ -1026,10 +1032,121 @@ pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let mut rows = Vec::new();
     paint_rows(&paint_segments(paint), |_, _| 0.0, &mut rows);
     payload.insert("paint_rows".into(), json!(rows));
+    payload.insert("edge_rows".into(), json!(lot.edge_rows(params)));
     if let Some(corner) = lot.corner_json() {
         payload.insert("corner".into(), corner);
     }
     Value::Object(payload)
+}
+
+impl EditorLot<'_> {
+    // The paving edges a placed lot of this asset plans, laid on level ground (`RENDER-83`):
+    // the game's planner and rows over the paving (each surface's `edge`, absent: its material's
+    // default), the mesh parts' walls, the Driveways, the entrance walk to the street edge and
+    // the assumed streets as the road, cut at their edge. Asset-local rows at height 0.
+    // O(the planner's bound + pieces).
+    fn edge_rows(&self, params: &Value) -> Vec<f32> {
+        let mut rows = Vec::new();
+        let stretches = self.edge_stretches(params);
+        crate::simulation::buildings::allocator::edging::edge_rows(
+            &stretches,
+            |_, _, _| 0.0,
+            |_| true,
+            &mut rows,
+        );
+        rows
+    }
+
+    // The stretches of `edge_rows`, planned on the flat lot. O(the planner's bound).
+    fn edge_stretches(
+        &self,
+        params: &Value,
+    ) -> Vec<crate::simulation::buildings::allocator::edging::EdgeStretch> {
+        use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
+        use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
+        let mut surfaces = Vec::new();
+        let mut kinds = Vec::new();
+        for surface in params["site_surfaces"].as_array().into_iter().flatten() {
+            let material = match surface["material"].as_str() {
+                Some("asphalt") => SiteSurfaceMaterial::Asphalt,
+                Some("concrete") => SiteSurfaceMaterial::Concrete,
+                _ => continue,
+            };
+            kinds.push(match surface["edge"].as_str() {
+                Some("kerb") => SiteSurfaceEdge::Kerb,
+                Some("flush") => SiteSurfaceEdge::Flush,
+                Some("none") => SiteSurfaceEdge::None,
+                _ if material == SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
+                _ => SiteSurfaceEdge::Flush,
+            });
+            let vertices_world = waypoints(surface, "vertices");
+            surfaces.push(crate::simulation::buildings::allocator::BuildingSiteSurfaceClient {
+                material,
+                name: String::new(),
+                vertices_world,
+            });
+        }
+        let corners = |[a, b]: [[f32; 2]; 2]| {
+            [[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]]].map(|[x, z]| Vector2::new(x, z))
+        };
+        let walls: Vec<[Vector2; 4]> = (self.parts.iter())
+            .filter_map(crate::assets::asset::structure_footprint)
+            .map(corners)
+            .collect();
+        let driveways: Vec<[Vector2; 4]> = (self.anchors.iter())
+            .filter(|a| a["anchor_type"] == "driveway")
+            .filter_map(|a| {
+                let (width, length) =
+                    crate::assets::asset::validation::driveway_extent(number(a, "width_m", 0.0));
+                let rect = crate::assets::asset::validation::anchor_rectangle(
+                    triple(&a["position"], [0.0; 3]),
+                    triple(&a["forward"], [0.0; 3]),
+                    width,
+                    length,
+                )?;
+                Some(rect.map(|[x, z]| Vector2::new(x, z)))
+            })
+            .collect();
+        let mut mains = self
+            .anchors
+            .iter()
+            .filter(|a| a["anchor_type"] == "entrance" && a["name"] == "main");
+        let main = mains.next().filter(|_| mains.next().is_none());
+        let entrance_walk = main.zip(self.street).and_then(|(door, (outward, half))| {
+            let door = vector(&door["position"]);
+            let run = edge_distance(outward, half) - door.dot(outward);
+            (run > 0.0).then(|| [door, door + outward * run])
+        });
+        let seams: Vec<[Vector2; 2]> = (self.streets.iter())
+            .flat_map(|road| (0..4).map(move |i| [road[i], road[(i + 1) % 4]]))
+            .collect();
+        let streets = &self.streets;
+        let on_road = |p: Vector2| {
+            streets.iter().any(|road| {
+                crate::simulation::buildings::allocator::site_footprint_contains(road, p)
+            })
+        };
+        edging::plan_edges(&EdgeSite {
+            surfaces: &surfaces,
+            kinds: &kinds,
+            other_paving: &[],
+            walls: &walls,
+            driveways: &driveways,
+            entrance_walk,
+            road_seams: &seams,
+            on_road: &on_road,
+        })
+    }
+}
+
+/// The paving edges the editor plans for the asset `params` describes (`editor_lot_payload`'s
+/// `edge_rows` before they are laid on level ground; tests compare them with a placed lot's).
+#[cfg(test)]
+pub(crate) fn editor_lot_edges(
+    params: &Value,
+    part_bounds: &[f32],
+) -> Vec<crate::simulation::buildings::allocator::edging::EdgeStretch> {
+    EditorLot::parse(params, part_bounds).edge_stretches(params)
 }
 
 // An accepted spot's or dock's paint rectangle, in asset-local XZ.

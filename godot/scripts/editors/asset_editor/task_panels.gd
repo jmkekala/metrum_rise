@@ -186,6 +186,13 @@ func _surfaces(box: Control) -> void:
 		v._site_surface_material_btn.set_item_text(index, e._site_surface_material_label(v._site_surface_material_btn.get_item_metadata(index)))
 	v._site_surface_material_btn.item_selected.connect(e._on_site_surface_material_selected)
 	v._site_surface_material_btn.item_selected.connect(func(_value): e._session.capture_geometry("Change surface material"))
+	# The generated edge where the paving meets bare ground (`RENDER-83`): Auto is a kerb for
+	# asphalt and a flush stone row for concrete; the preview draws what Rust plans.
+	v._site_surface_edge_btn = v.choice_field(body, "_surface_edge", "Edge", e.SITE_SURFACE_EDGES.map(func(m): return m.id))
+	for index in v._site_surface_edge_btn.item_count:
+		v._site_surface_edge_btn.set_item_text(index, e.SITE_SURFACE_EDGES[index].label)
+	v._site_surface_edge_btn.item_selected.connect(e._on_site_surface_edge_selected)
+	v._site_surface_edge_btn.item_selected.connect(func(_value): e._session.capture_geometry("Change surface edge"))
 	v._site_surface_y_spin = _geometry_number(body, "_surface_y", "Height (m)", -50, 50, 0.01, e._on_site_surface_spin_changed)
 	_label(body, "Drag vertices in the viewport. Right-click an edge to add a vertex, or a vertex to remove it. Or type them under Vertices as numbers.")
 	e._surface_vertices.build(v, body)

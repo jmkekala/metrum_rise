@@ -532,17 +532,31 @@ fn validate_building_anchor_position(
 /// for other anchors and for a forward without a horizontal part. Constant work.
 pub(crate) fn site_anchor_footprint(anchor: &Anchor) -> Option<[[f32; 2]; 4]> {
     let (anchor_width, anchor_length) = match anchor.anchor_type {
-        AnchorType::Driveway => {
-            let width = anchor.width_m.unwrap_or(0.0);
-            (width, (width * 1.4).max(1.5))
-        }
+        AnchorType::Driveway => driveway_extent(anchor.width_m.unwrap_or(0.0)),
         AnchorType::Parking | AnchorType::LoadingBay => (
             anchor.width_m.unwrap_or(0.0),
             anchor.length_m.unwrap_or(0.0),
         ),
         _ => return None,
     };
-    let [forward_x, _, forward_z] = anchor.forward;
+    anchor_rectangle(anchor.position, anchor.forward, anchor_width, anchor_length)
+}
+
+/// The width and length a Driveway of authored width `width` claims: the length 1.4 widths, at
+/// least 1.5 m. O(1).
+pub(crate) fn driveway_extent(width: f32) -> (f32, f32) {
+    (width, (width * 1.4).max(1.5))
+}
+
+/// The plan rectangle `[x, z]` of `width` across `forward` and `length` along it from
+/// `position`, asset-local; `None` for a forward without a horizontal part. O(1).
+pub(crate) fn anchor_rectangle(
+    position: [f32; 3],
+    forward: [f32; 3],
+    anchor_width: f32,
+    anchor_length: f32,
+) -> Option<[[f32; 2]; 4]> {
+    let [forward_x, _, forward_z] = forward;
     let horizontal_len = (forward_x * forward_x + forward_z * forward_z).sqrt();
     if horizontal_len <= ANCHOR_FORWARD_UNIT_EPS {
         return None;
@@ -564,11 +578,7 @@ pub(crate) fn site_anchor_footprint(anchor: &Anchor) -> Option<[[f32; 2]; 4]> {
             -side_z * half_anchor_width + fwd_z * anchor_length,
         ),
     ];
-    Some(
-        offsets.map(|(offset_x, offset_z)| {
-            [anchor.position[0] + offset_x, anchor.position[2] + offset_z]
-        }),
-    )
+    Some(offsets.map(|(offset_x, offset_z)| [position[0] + offset_x, position[2] + offset_z]))
 }
 
 fn validate_building_site_anchor_footprint(
