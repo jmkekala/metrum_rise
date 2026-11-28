@@ -194,7 +194,7 @@ plane over exactly the node piece's extent. Heights never feed back into layout.
 `RoadProfile` reads the edge's carriageway and shoulder or sidewalk bands. The left
 side is negative lateral in the edge's forward frame. On each side with a sidewalk,
 its authored width includes the 0.15 m kerb. In the table, `sL` and `sR` are the left
-and right total widths. See [Per-side sidewalk widths](#per-side-sidewalk-widths-road-132).
+and right total widths. See [Per-side sidewalk widths](#per-side-sidewalk-widths-road-135).
 
 | Edge | Bands | Levels |
 | --- | --- | --- |
@@ -1492,7 +1492,7 @@ have one ground-level band per side. Inside corners meet at the first intersecti
 outer offsets. Outside corners and end caps use the round-join rule. Each arm at an inside
 corner reserves a metre of run beyond the mitre for a separate mouth row. A straight pair of
 equal-width footpaths passes through. A footpath continuing a road end attaches to its cap.
-See [Walkway width and joints](#walkway-width-and-joints-road-133).
+See [Walkway width and joints](#walkway-width-and-joints-road-136).
 
 **Fitting.** Each end may use its edge's length less what the far end needs (`ROAD-118` round
 JS1): a road end (a node where only this standard edge meets) needs only its cap's
@@ -11391,7 +11391,7 @@ crossings and its legacy migration.
   `NodeArms` or `pass_through_crossings`. `crossing_arm_eligible` is the set that rule ranges
   over: a car road with sidewalks at a node of two or more road arms, which at a pass-through
   node must hold the strip on its span. `O(degree)` per node, unchanged.
-- **Toggle.** The [Zebra tool](#zebra-tool-road-134) targets the published crossing strip
+- **Toggle.** The [Zebra tool](#zebra-tool-road-137) targets the published crossing strip
   directly. The arm edit uses `try_graph_edit` for the verdict and `apply_crosswalk_toggle`
   for the new override, clips and profiles. A refusal leaves the arm as it was and displays
   one line with the reason. Each accepted toggle has an undo record and publishes at once
@@ -11452,7 +11452,7 @@ crossings and its legacy migration.
   `node_merge_replaces_its_original_spatial_entry`, the degree-two cases in `lanes::tests::crossings`
   and the walking tests above.
 
-### Zebra tool (ROAD-134)
+### Zebra tool (ROAD-137)
 
 The Zebra tile follows Edit roads in the Roads tool group and uses the next number key, 0.
 Hovering a road shows a crossing across its carriageway. Hovering its published zebra
@@ -12225,7 +12225,7 @@ D1-D5, D22, D23).
   instructions 123,409 -> 123,155 and branches 16,628 -> 16,513 fall, while cycles
   40,179 -> 41,581, branch misses 4.5 -> 6.0 and L1 instruction misses 1,626 -> 1,683 rise.
 
-#### Per-side sidewalk widths (ROAD-132)
+#### Per-side sidewalk widths (ROAD-135)
 
 The road builder's sidewalk part holds a width from 1.5 to 4.0 m in 0.5 m steps,
 including the 0.15 m kerb. Click the sidewalk to open its width stepper. Its checkbox
@@ -12288,7 +12288,7 @@ build and 58 ignored. Clippy adds no warning. The isolated Godot builder,
 cross-section, lane edit, road types and rejection suites pass.
 
 
-#### Walkway width and joints (ROAD-133)
+#### Walkway width and joints (ROAD-136)
 
 Select the built-in Walkway in the road builder to start a custom type. Click its part or
 use the stepper in Road Properties to choose 1.5 to 5.0 m in 0.5 m steps. Rust reports
@@ -12307,7 +12307,7 @@ of the joint mesh lies within half the path width plus 1 mm of at least one inci
 centreline ray. At a road sidewalk, the raised footpath ribbon runs to the sidewalk's
 outer vertices. Its mesh carries the footpath material through the join.
 
-Fresh comparison with the ROAD-132 control, with eight Rayon workers on an M2 Pro.
+Fresh comparison with the ROAD-135 control, with eight Rayon workers on an M2 Pro.
 All 17 gameplay commit records and 78 Kuopio commit records match in every field.
 Of the 180 roadbed fixture records, four change. The new inside mitre moves the
 mouths, trims the adjoining spans and changes the derived lanes, outlines and queries.
