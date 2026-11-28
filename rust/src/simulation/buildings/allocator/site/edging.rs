@@ -542,8 +542,8 @@ pub(crate) fn edge_gather_square(stretches: &[EdgeStretch]) -> Option<([f64; 2],
 /// length, tilted with the ground), y up, z into the paving (one metre; the profile is authored
 /// in metres), the origin at the outer line's middle on the ground; then the custom data: the
 /// inner edge's mitre run at the start and at the end (metres, on the stretch's first and last
-/// piece), the `FLAG_*` bits and the `KIND_*` code. O(pieces) height reads; a level stretch with no free
-/// end is one row and five reads.
+/// piece), the `FLAG_*` bits and the `KIND_*` code. O(pieces) height reads; a level stretch with
+/// no free end is one row and five reads.
 pub(crate) fn edge_rows(
     stretches: &[EdgeStretch],
     mut height: impl FnMut(f32, f32) -> f32,
@@ -551,7 +551,9 @@ pub(crate) fn edge_rows(
     rows: &mut Vec<f32>,
 ) -> Option<[f32; 4]> {
     let mut bounds: Option<[f32; 4]> = None;
-    let mut pieces: Vec<([f32; 2], [f32; 2], f32, f32, u32)> = Vec::new();
+    // Each piece's ends, their heights and its taper flags.
+    type GroundPiece = ([f32; 2], [f32; 2], f32, f32, u32);
+    let mut pieces: Vec<GroundPiece> = Vec::new();
     for stretch in stretches {
         let half = edge_width(stretch.kind) * 0.5;
         let inset = [stretch.inward[0] * half, stretch.inward[1] * half];

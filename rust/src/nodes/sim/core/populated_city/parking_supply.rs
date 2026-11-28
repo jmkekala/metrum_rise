@@ -8,6 +8,10 @@ use super::{CROSS_SPACING_M, ROW_BLOCKS_PER_LOT, zoned_city};
 use crate::simulation::network::graph::{RoadParking, SidewalkSides};
 use crate::simulation::parking::PlaceSource;
 
+// The paving edges' census and locality (`RENDER-83`), which read the prepared city as the bay
+// paint's census here does.
+mod lot_edges;
+
 #[test]
 fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
     let side_m = 2.0 * CROSS_SPACING_M;

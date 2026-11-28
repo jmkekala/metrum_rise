@@ -287,7 +287,7 @@ impl SimCore {
             .resolve(Handle::from_bits(id))
             .expect("a building with stretches is live");
         let pad = &self.allocator.building_sites[index].footprint_world;
-        let mut rows = Vec::new();
+        let mut rows = Vec::with_capacity(stretches.len() * edging::STRIDE);
         let off_pad = self.with_graded_surface(|surface, scratch| {
             surface.gather_near(x, z, reach, scratch);
             let height = |x: f32, z: f32| {

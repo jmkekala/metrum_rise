@@ -24,9 +24,10 @@ fn handles(core: &SimCore) -> Vec<u64> {
 #[test]
 #[ignore = "RENDER-83 lot edge census on a prepared city; run alone, release"]
 fn lot_edge_cost_on_a_prepared_city() {
-    super::contract::timing_mode();
-    let residents = super::contract::residents();
-    let mut city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    super::super::contract::timing_mode();
+    let residents = super::super::contract::residents();
+    let mut city =
+        super::super::snapshot::load_snapshot(residents, &super::super::contract::cache_dir());
     let core = &mut city.core;
     core.prepare_site_queries();
     let ids = handles(core);
@@ -44,8 +45,8 @@ fn lot_edge_cost_on_a_prepared_city() {
             .filter(|s| s.kind == SiteSurfaceEdge::Flush)
             .count();
     }
-    for b in 0..core.allocator.buildings.len() {
-        sides += core.allocator.building_sites[b]
+    for site in &core.allocator.building_sites {
+        sides += site
             .surfaces
             .iter()
             .map(|s| s.vertices_world.len())
@@ -117,7 +118,7 @@ fn lot_edge_cost_on_a_prepared_city() {
 #[test]
 #[ignore = "RENDER-83 lot edge locality; builds each tier's neighbourhood and background, release"]
 fn lot_edge_locality_as_the_background_grows() {
-    super::contract::timing_mode();
+    super::super::contract::timing_mode();
     let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
         .map(|value| {
             value
@@ -128,12 +129,12 @@ fn lot_edge_locality_as_the_background_grows() {
         .unwrap_or_else(|_| vec![0, 10_000, 30_000]);
     let mut reference = None;
     for background in tiers {
-        let mut core = super::zoned_city_in_world(
-            super::commit_locality::NEIGHBOURHOOD_SIDE_M,
-            super::commit_locality::WORLD_M,
+        let mut core = super::super::zoned_city_in_world(
+            super::super::commit_locality::NEIGHBOURHOOD_SIDE_M,
+            super::super::commit_locality::WORLD_M,
         );
         let local = core.allocator.buildings.len();
-        super::commit_locality::add_background(&mut core, background);
+        super::super::commit_locality::add_background(&mut core, background);
         core.prepare_site_queries();
         core.mark_all_lot_edges();
         core.build_lot_edges();

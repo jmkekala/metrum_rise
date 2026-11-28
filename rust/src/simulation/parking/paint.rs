@@ -22,7 +22,7 @@
 //! reads it, and it is never saved.
 
 use super::*;
-use crate::simulation::buildings::lot_rows::{self, LotRows, OnLine, RowsChunk, RowsPublication};
+use crate::simulation::buildings::lot_rows::{self, LotRows, OnLine, RowsPublication};
 
 /// Width of every bay line and corner mark, metres: the Finnish lane line's 0.10 m.
 pub(crate) const LINE_WIDTH_M: f32 = 0.10;
@@ -88,7 +88,8 @@ pub(crate) type Segment = [[f32; 2]; 2];
 
 /// One chunk's published paint: its buildings' instance rows, one after another in building id
 /// order, each list shared with the store, and the store revision that last changed them.
-pub(crate) type PaintChunk = RowsChunk;
+#[cfg(test)]
+pub(crate) type PaintChunk = lot_rows::RowsChunk;
 
 /// The paint half of a render snapshot: every chunk that ever held paint (an empty one was
 /// cleared at `version`) and the newest revision. Cloning copies one `Arc`.
