@@ -26,7 +26,8 @@ pub(crate) use admission_order::ChunkBounds;
 pub(crate) use entrance::{
     BuildingEntranceKey, CROSSING_CLEARANCE_SLACK_M, CROSSING_JUNCTION_CLEARANCE_M,
     CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess,
-    building_local_xz_basis, door_road, main_entrance_anchor, tested_crossing,
+    building_local_xz_basis, building_local_xz_pos, door_road, main_entrance_anchor,
+    tested_crossing,
 };
 pub(crate) use index::SavedVacancyOrder;
 #[cfg(test)]
@@ -43,6 +44,7 @@ pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 #[cfg(test)]
 pub(crate) use site::SiteRoads;
 pub(crate) use site::BuildingSiteSurfaceClient;
+pub(crate) use site::edging;
 
 use crate::assets::{AssetRegistry, ZoneClass};
 use crate::debug_log;

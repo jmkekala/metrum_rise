@@ -238,6 +238,8 @@ pub struct SimCore {
     pub agents: AgentSystem,
     /// Persistent physical parking supply and parked vehicles; PARK-01 does not alter trips.
     pub(crate) parking: crate::simulation::parking::ParkingSystem,
+    /// The paving edges' rows by chunk (`RENDER-83`): render data, never saved.
+    pub(crate) lot_edges: crate::nodes::sim::core::lot_edges::LotEdges,
     /// Explicit household runtime records and first-pass daily economy logic.
     pub households: HouseholdSystem,
     /// Active building-level freight reservations and delayed deliveries.
@@ -468,6 +470,7 @@ impl SimCore {
             stocked_zone_profiles: Vec::new(),
             agents: AgentSystem::new(),
             parking: Default::default(),
+            lot_edges: Default::default(),
             households: HouseholdSystem::new(),
             logistics: ShipmentSystem::new(),
             config,
@@ -1934,6 +1937,11 @@ impl SimCore {
         );
         let changes = std::mem::take(&mut self.last_site_terrain_changes);
         self.record_graded_site_edit(&changes, every_site);
+        // The changed sites and those touching their old or new bounds plan their edges again
+        // (`RENDER-83`), from the stable-handle journal the parking publication consumes next.
+        let handles = std::mem::take(&mut self.allocator.parking_site_changes);
+        self.mark_lot_edge_sites(&handles, changes.iter().map(|change| change.bounds));
+        self.allocator.parking_site_changes = handles;
         self.last_site_terrain_changes = changes;
         self.publish_parking_sites();
         self.publish_pending_production_site_removals();

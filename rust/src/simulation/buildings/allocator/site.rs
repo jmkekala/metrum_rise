@@ -4,6 +4,7 @@
 
 mod cells;
 mod derive;
+pub(crate) mod edging;
 mod geometry;
 mod grading;
 mod model;

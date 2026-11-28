@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The paving edges' store on the simulation core (`RENDER-83`): which buildings' kerbs and stone
+//! rows to plan again, their planning on the live site, roads and ground, and their rows by
+//! 512 m chunk (the bay markings' store, `simulation::buildings::lot_rows`).
+//!
+//! A building is marked when its own site changes, when a site whose bounds touch its own
+//! changes (its neighbour's paving, rule 1), when a road piece changes over its site (rule 2) and
+//! when the ground changes under one of its pieces off its pad (a terrain stroke, an undo, a
+//! road's or a site's graded reach); a load or a ground reset marks every building. A snapshot
+//! plans up to `EDGE_SIDES_PER_SNAPSHOT` surface sides of marked buildings in parallel and
+//! republishes the chunks whose rows changed. Render data only: nothing reads it in the
+//! simulation and nothing is saved.
+
+use std::collections::HashMap;
+
+use godot::prelude::Vector2;
+use rayon::prelude::*;
+
+use crate::assets::{AnchorType, SiteSurfaceEdge};
+use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
+use crate::simulation::buildings::allocator::{
+    Building, building_local_xz_pos, main_entrance_anchor, site_footprint_contains,
+};
+use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
+use crate::simulation::core::handles::Handle;
+use crate::simulation::network::graph::RegionGraph;
+
+// The surface sides of the marked buildings one snapshot plans at most (one building at least);
+// the others wait, in id order, for the next snapshots, still drawn as they were.
+const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
+// How far around a site its neighbours' paving and walls are read, and how far around a change a
+// touching site is marked: beyond the planner's probe.
+const NEIGHBOUR_REACH_M: f32 = 0.1;
+
+/// The paving edges' store: the rows by chunk and, per building with pieces off its pad, the
+/// bounds of those pieces, which a ground change there marks.
+#[derive(Debug, Default)]
+pub(crate) struct LotEdges {
+    rows: LotRows,
+    off_pad: HashMap<u64, [f32; 4]>,
+}
+
+impl LotEdges {
+    /// The edges' half of a render snapshot. O(1).
+    pub(crate) fn publication(&self) -> RowsPublication {
+        self.rows.publication()
+    }
+
+    /// Whether any building waits to be planned again. O(1).
+    pub(crate) fn has_dirty(&self) -> bool {
+        self.rows.has_dirty()
+    }
+
+    /// The marked buildings, in id order (tests).
+    #[cfg(test)]
+    pub(crate) fn marked(&self) -> Vec<u64> {
+        self.rows.marked()
+    }
+}
+
+fn grown(rect: [f32; 4], by: f32) -> [f32; 4] {
+    [rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by]
+}
+
+fn meets(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+// The 512 m chunk a building's rows publish in: its centre's.
+fn building_chunk(building: &Building) -> (i32, i32) {
+    let size = RegionGraph::CHUNK_SIZE;
+    (
+        (building.center_x / size).floor() as i32,
+        (building.center_y / size).floor() as i32,
+    )
+}
+
+impl SimCore {
+    // The live buildings whose site bounds meet `rect`, by handle bits. O(sites in its cells).
+    fn visit_sites_meeting(&self, rect: [f32; 4], mut visit: impl FnMut(usize, u64)) {
+        self.allocator.site_cells.visit(rect, |index| {
+            if index < self.allocator.buildings.len() {
+                visit(
+                    index,
+                    self.allocator.building_handles.handle(index).to_bits(),
+                );
+            }
+        });
+    }
+
+    /// Marks the edges of the buildings in `handles` (their sites were placed, rebuilt or
+    /// removed) and of every site whose bounds touch one of `bounds`, the changed sites' old and
+    /// new bounds (rule 1: a neighbour's paving came or went). O(changes x sites in their cells).
+    pub(crate) fn mark_lot_edge_sites(
+        &mut self,
+        handles: &[Handle<Building>],
+        bounds: impl IntoIterator<Item = [f32; 4]>,
+    ) {
+        let mut marked = Vec::new();
+        for rect in bounds {
+            self.visit_sites_meeting(grown(rect, NEIGHBOUR_REACH_M), |_, id| marked.push(id));
+        }
+        marked.extend(handles.iter().map(|handle| handle.to_bits()));
+        for id in marked {
+            self.lot_edges.rows.mark(id);
+        }
+    }
+
+    /// Marks the edges of every site whose bounds meet one of `rects`, changed road pieces'
+    /// bounds (rule 2: the road's seam moved over them). O(rectangles x sites in their cells).
+    pub(crate) fn mark_lot_edge_roads(&mut self, rects: impl IntoIterator<Item = [f64; 4]>) {
+        let mut marked = Vec::new();
+        for rect in rects {
+            let rect = grown(rect.map(|v| v as f32), NEIGHBOUR_REACH_M);
+            self.visit_sites_meeting(rect, |_, id| marked.push(id));
+        }
+        for id in marked {
+            self.lot_edges.rows.mark(id);
+        }
+    }
+
+    /// Marks the edges of every building with a piece off its pad within `rect`, whose ground
+    /// changed (world `[min_x, min_z, max_x, max_z]`). O(sites in its cells).
+    pub(crate) fn mark_lot_edge_ground(&mut self, rect: [f32; 4]) {
+        let mut marked = Vec::new();
+        self.visit_sites_meeting(rect, |_, id| {
+            if self
+                .lot_edges
+                .off_pad
+                .get(&id)
+                .is_some_and(|b| meets(*b, rect))
+            {
+                marked.push(id);
+            }
+        });
+        for id in marked {
+            self.lot_edges.rows.mark(id);
+        }
+    }
+
+    /// Marks every building's edges, planned at the next snapshot at once: a load, a ground
+    /// reset. O(buildings log buildings).
+    pub(crate) fn mark_all_lot_edges(&mut self) {
+        let handles = &self.allocator.building_handles;
+        let live = (0..self.allocator.buildings.len()).map(|i| handles.handle(i).to_bits());
+        self.lot_edges.rows.mark_all(live);
+    }
+
+    /// Plans the edges of the next marked buildings (a snapshot's share, `EDGE_SIDES_PER_SNAPSHOT`
+    /// sides; every one after a load or a ground reset) in parallel and republishes their chunks.
+    /// Waits while the site index is being rebuilt. O(the taken buildings' planning and pieces +
+    /// their chunks' buildings); nothing when none is marked.
+    pub(crate) fn build_lot_edges(&mut self) {
+        if !self.lot_edges.has_dirty()
+            || self.allocator.building_sites.len() != self.allocator.buildings.len()
+        {
+            return;
+        }
+        let allocator = &self.allocator;
+        let sides = |id: u64| {
+            let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+                return 1;
+            };
+            let site = &allocator.building_sites[index];
+            site.surfaces.iter().map(|s| s.vertices_world.len()).sum()
+        };
+        let taken = self.lot_edges.rows.take(EDGE_SIDES_PER_SNAPSHOT, sides);
+        let built = self.plan_lot_edges(taken);
+        for ((id, _, _), off_pad) in &built {
+            match off_pad {
+                Some(bounds) => self.lot_edges.off_pad.insert(*id, *bounds),
+                None => self.lot_edges.off_pad.remove(id),
+            };
+        }
+        self.lot_edges
+            .rows
+            .install(built.into_iter().map(|(rows, _)| rows).collect());
+    }
+
+    /// The planned rows of `buildings` and the bounds of their pieces off the pad, in parallel
+    /// over them. O(their planning + one gather each + their pieces' height reads).
+    pub(crate) fn plan_lot_edges(&self, buildings: Vec<u64>) -> Vec<(BuiltRows, Option<[f32; 4]>)> {
+        crate::thread_pools::install(|| {
+            buildings
+                .into_par_iter()
+                .map(|id| self.plan_building_edges(id))
+                .collect()
+        })
+    }
+
+    /// The planned stretches of the building with handle bits `id`, on its site as placed;
+    /// nothing for a removed building or one without paving. O(planning, the module's bound).
+    pub(crate) fn lot_edge_stretches(&self, id: u64) -> Vec<edging::EdgeStretch> {
+        let allocator = &self.allocator;
+        let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+            return Vec::new();
+        };
+        let site = &allocator.building_sites[index];
+        if site.surfaces.is_empty() {
+            return Vec::new();
+        }
+        let building = &allocator.buildings[index];
+        let manifest = allocator
+            .registry
+            .get(&building.asset_id)
+            .map(|a| &a.manifest);
+        let kinds: Vec<SiteSurfaceEdge> = site
+            .surfaces
+            .iter()
+            .enumerate()
+            .map(|(i, surface)| {
+                manifest.and_then(|m| m.site_surfaces.get(i)).map_or(
+                    match surface.material {
+                        crate::assets::SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
+                        crate::assets::SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
+                    },
+                    |authored| authored.edge_kind(),
+                )
+            })
+            .collect();
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let reach = grown([min_x, min_z, max_x, max_z], NEIGHBOUR_REACH_M);
+        let mut other_paving: Vec<&[Vector2]> = Vec::new();
+        let mut walls: Vec<[Vector2; 4]> = site.structure_world.clone();
+        allocator.site_cells.visit(reach, |other| {
+            if other == index || other >= allocator.building_sites.len() {
+                return;
+            }
+            let neighbour = &allocator.building_sites[other];
+            other_paving.extend(neighbour.surfaces.iter().map(|s| &s.vertices_world[..]));
+            walls.extend(neighbour.structure_world.iter().copied());
+        });
+        let mut driveways = Vec::new();
+        let mut entrance_walk = None;
+        if let Some(manifest) = manifest {
+            let forward = manifest.building_frontage_forward();
+            let world = |[x, z]: [f32; 2]| building_local_xz_pos(building, [x, 0.0, z], forward);
+            driveways.extend(
+                manifest
+                    .anchors
+                    .iter()
+                    .filter(|a| a.anchor_type == AnchorType::Driveway)
+                    .filter_map(crate::assets::asset::validation::site_anchor_footprint)
+                    .map(|corners| corners.map(world)),
+            );
+            entrance_walk = main_entrance_anchor(&manifest.anchors).and_then(|door| {
+                let door = building_local_xz_pos(building, door.position, forward);
+                let facing = building.facing_dir.normalized();
+                let half_depth = building.depth_cells as f32 * self.config.zone_cell_m * 0.5;
+                let lot_front =
+                    Vector2::new(building.center_x, building.center_y) + facing * half_depth;
+                let run = (lot_front - door).dot(facing);
+                (run > 0.0).then(|| [door, door + facing * run])
+            });
+        }
+        let roadbed = &self.transit_network.roadbed;
+        let mut seams = Vec::new();
+        let mut pieces = Vec::new();
+        roadbed.for_each_grounded_seam_in_bounds(reach.map(f64::from), &mut pieces, |[a, b], _| {
+            seams.push([a, b].map(|p| Vector2::new(p.x as f32, p.z as f32)));
+        });
+        let on_road = |p: Vector2| roadbed.grounded_height_at(p.x, p.y).is_some();
+        edging::plan_edges(&EdgeSite {
+            surfaces: &site.surfaces,
+            kinds: &kinds,
+            other_paving: &other_paving,
+            walls: &walls,
+            driveways: &driveways,
+            entrance_walk,
+            road_seams: &seams,
+            on_road: &on_road,
+        })
+    }
+
+    // One building's rows on the visible ground through one graded gather, and the bounds of
+    // its pieces off its pad.
+    fn plan_building_edges(&self, id: u64) -> (BuiltRows, Option<[f32; 4]>) {
+        let stretches = self.lot_edge_stretches(id);
+        let Some(([x, z], reach)) = edging::edge_gather_square(&stretches) else {
+            return ((id, None, Vec::new()), None);
+        };
+        let index = self
+            .allocator
+            .building_handles
+            .resolve(Handle::from_bits(id))
+            .expect("a building with stretches is live");
+        let pad = &self.allocator.building_sites[index].footprint_world;
+        let mut rows = Vec::new();
+        let off_pad = self.with_graded_surface(|surface, scratch| {
+            surface.gather_near(x, z, reach, scratch);
+            let height = |x: f32, z: f32| {
+                surface.surface_height_near(f64::from(x), f64::from(z), scratch) as f32
+            };
+            edging::edge_rows(
+                &stretches,
+                height,
+                |p| site_footprint_contains(pad, Vector2::new(p[0], p[1])),
+                &mut rows,
+            )
+        });
+        let chunk = building_chunk(&self.allocator.buildings[index]);
+        ((id, Some(chunk), rows), off_pad)
+    }
+}

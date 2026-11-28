@@ -3,3 +3,4 @@
 //! Building placement and lifecycle. See [`allocator::BuildingAllocator`].
 
 pub mod allocator;
+pub(crate) mod lot_rows;

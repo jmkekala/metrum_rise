@@ -816,10 +816,17 @@ impl SimCore {
         reach: f64,
     ) {
         self.vehicle_ground_generation += 1;
-        let reach = reach + f64::from(self.vehicle_contact_reach_m());
+        let car_reach = reach + f64::from(self.vehicle_contact_reach_m());
         for [min_x, min_z, max_x, max_z] in changed {
-            self.parking
-                .invalidate_ground([min_x - reach, min_z - reach, max_x + reach, max_z + reach]);
+            self.parking.invalidate_ground([
+                min_x - car_reach,
+                min_z - car_reach,
+                max_x + car_reach,
+                max_z + car_reach,
+            ]);
+            // The lot edges off their pads stand on the same ground (`RENDER-83`).
+            let ground = [min_x - reach, min_z - reach, max_x + reach, max_z + reach];
+            self.mark_lot_edge_ground(ground.map(|v| v as f32));
         }
     }
 }

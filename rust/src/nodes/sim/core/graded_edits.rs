@@ -156,6 +156,8 @@ impl SimCore {
             changes,
         );
         self.terrain_query_index_update_us = started.elapsed().as_micros() as u64;
+        // A lot's edges stop at the road's seam (`RENDER-83`): the sites the pieces meet.
+        self.mark_lot_edge_roads(changes.pieces.iter().copied());
         // `pieces` holds every old and new piece, bridges and tunnels too, and a changed segment
         // lies in one of them.
         self.invalidate_parked_ground(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
@@ -280,6 +282,7 @@ impl SimCore {
         self.terrain_query_index_update_us = started.elapsed().as_micros() as u64;
         self.parking.invalidate_all_ground();
         self.parking.mark_all_paint();
+        self.mark_all_lot_edges();
         self.vehicle_ground_generation += 1;
         if self.graded_edits.enabled {
             self.graded_edits.roadbed = Some(self.transit_network.roadbed.clone());

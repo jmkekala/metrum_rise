@@ -17,6 +17,7 @@ mod graded_edits;
 mod graded_stage;
 mod household_requests;
 mod lot_adoption;
+pub(crate) mod lot_edges;
 mod parking;
 mod populated_city;
 mod road_batch;

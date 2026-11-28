@@ -33,6 +33,8 @@ mod load_check;
 #[cfg(test)]
 mod parking_supply;
 #[cfg(test)]
+mod lot_edges;
+#[cfg(test)]
 mod routing_benchmark;
 #[cfg(test)]
 mod snapshot;

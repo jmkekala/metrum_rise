@@ -25,7 +25,7 @@ pub use building::{
 pub use character::{ArchetypeFamily, CharacterData, SkinVariant};
 pub use model::{
     Anchor, AnchorStreet, AnchorType, AssetClass, AssetManifest, BayStand, LodEntry, MeshPart, PASSAGE_EAVES_MARGIN_M,
-    Passage, PropData, SiteSurface, SiteSurfaceMaterial, SnapMode, TerrainBehavior,
+    Passage, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SnapMode, TerrainBehavior,
 };
 pub use vehicle::{
     BodyClass, DoorRow, DoorSide, LampColour, LampGroup, LampPosition, MAX_PAINTS, MAX_WHEELS,

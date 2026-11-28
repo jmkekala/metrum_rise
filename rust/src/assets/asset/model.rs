@@ -265,6 +265,19 @@ pub enum SiteSurfaceMaterial {
     Concrete,
 }
 
+/// The edge a site surface gets where it meets bare ground (`RENDER-83`): the generated stone
+/// along its outline, inside the polygon (`allocator/site/edging.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteSurfaceEdge {
+    /// A raised kerb, the road kerb's 0.15 m width and 0.12 m height; the default for asphalt.
+    Kerb,
+    /// A row of stone 2 cm proud of the paving; the default for concrete.
+    Flush,
+    /// No edge.
+    None,
+}
+
 /// One authored polygon ground-treatment surface inside a building lot.
 ///
 /// Runtime includes the yard interior in the level support pad, retaining graded lot-edge tie-ins.
@@ -283,6 +296,21 @@ pub struct SiteSurface {
     pub y_m: f32,
     /// Local-space `[x, z]` polygon vertices, in winding order, relative to the asset origin.
     pub vertices: Vec<[f32; 2]>,
+    /// The edge along its outline where it meets bare ground; absent takes the material's
+    /// default ([`Self::edge_kind`]).
+    #[serde(default)]
+    pub edge: Option<SiteSurfaceEdge>,
+}
+
+impl SiteSurface {
+    /// The surface's edge: the authored one, else a kerb for asphalt and a flush row for
+    /// concrete (`RENDER-83`, decision D1).
+    pub fn edge_kind(&self) -> SiteSurfaceEdge {
+        self.edge.unwrap_or(match self.material {
+            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
+            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
+        })
+    }
 }
 
 /// Placement grid behaviour for a prop asset.

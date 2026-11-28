@@ -670,6 +670,8 @@ pub struct RenderSnapshot {
     pub(crate) parked: crate::simulation::parking::ParkedPublication,
     /// The bay paint of every lot (`PARK-30`), with the vehicle world epoch below.
     pub(crate) lot_paint: crate::simulation::parking::PaintPublication,
+    /// The paving edges of every lot (`RENDER-83`), with the vehicle world epoch below.
+    pub(crate) lot_edges: crate::simulation::buildings::lot_rows::RowsPublication,
     /// World identity of the coherent vehicle frame.
     pub(crate) vehicle_world_epoch: u64,
     /// What a drawn car's ground solve depends on besides its pose and the camera: the world,
@@ -800,6 +802,7 @@ impl Default for RenderSnapshot {
         Self {
             parked: Default::default(),
             lot_paint: Default::default(),
+            lot_edges: Default::default(),
             vehicle_world_epoch: 0,
             vehicle_ground_key: [0; 3],
             vehicle_catalogue_revision: 0,
@@ -960,6 +963,8 @@ impl SimCore {
         self.publish_parked_chunks(&mut snapshot.parked);
         self.build_lot_paint();
         snapshot.lot_paint = self.parking.paint_publication();
+        self.build_lot_edges();
+        snapshot.lot_edges = self.lot_edges.publication();
         snapshot.vehicle_world_epoch = self.world_epoch;
         snapshot.vehicle_catalogue_revision = self.vehicle_catalogue.revision;
         self.vehicle_catalogue

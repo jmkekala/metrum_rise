@@ -22,7 +22,7 @@
 //! reads it, and it is never saved.
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::simulation::buildings::lot_rows::{self, LotRows, OnLine, RowsChunk, RowsPublication};
 
 /// Width of every bay line and corner mark, metres: the Finnish lane line's 0.10 m.
 pub(crate) const LINE_WIDTH_M: f32 = 0.10;
@@ -30,9 +30,8 @@ pub(crate) const LINE_WIDTH_M: f32 = 0.10;
 pub(crate) const CORNER_LEG_M: f32 = 0.8;
 // How far a line floats above the surface: the road markings' decal lift.
 const LIFT_M: f32 = crate::config::ROAD_DECAL_RENDER_Z_BIAS_M;
-// Collinear lines closer than these (angle in radians, offset and gap in metres) are one line.
-const ANGLE_STEP_RAD: f32 = 1.0e-4;
-const OFFSET_STEP_M: f32 = 0.01;
+// Collinear lines closer than this gap (metres) are one line; `lot_rows::OnLine` keys a line by
+// its direction and offset.
 const MERGE_GAP_M: f32 = 0.01;
 // A line follows the surface to this tolerance, half the lift, so it never sinks into it; it is
 // split no shorter than `MIN_PIECE_M`, the finest graded lattice.
@@ -89,71 +88,25 @@ pub(crate) type Segment = [[f32; 2]; 2];
 
 /// One chunk's published paint: its buildings' instance rows, one after another in building id
 /// order, each list shared with the store, and the store revision that last changed them.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PaintChunk {
-    pub version: u64,
-    pub buildings: Arc<[Arc<[f32]>]>,
-}
-
-impl PaintChunk {
-    /// The floats of the chunk's rows. O(its buildings).
-    pub(crate) fn len(&self) -> usize {
-        self.buildings.iter().map(|rows| rows.len()).sum()
-    }
-
-    /// Whether the chunk holds no paint (it lost its last lot). O(1).
-    pub(crate) fn is_empty(&self) -> bool {
-        self.buildings.is_empty()
-    }
-
-    /// Copies the chunk's rows into `out`, which is [`Self::len`] floats long. O(rows).
-    pub(crate) fn copy_rows(&self, out: &mut [f32]) {
-        let mut start = 0;
-        for rows in self.buildings.iter() {
-            out[start..start + rows.len()].copy_from_slice(rows);
-            start += rows.len();
-        }
-    }
-
-    /// The chunk's rows, joined (tests).
-    #[cfg(test)]
-    pub(crate) fn rows(&self) -> Vec<f32> {
-        let mut out = vec![0.0; self.len()];
-        self.copy_rows(&mut out);
-        out
-    }
-}
+pub(crate) type PaintChunk = RowsChunk;
 
 /// The paint half of a render snapshot: every chunk that ever held paint (an empty one was
 /// cleared at `version`) and the newest revision. Cloning copies one `Arc`.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PaintPublication {
-    pub revision: u64,
-    pub chunks: Arc<BTreeMap<(i32, i32), PaintChunk>>,
-}
+pub(crate) type PaintPublication = RowsPublication;
 
-/// The paint store: the docks' chunk lists, the buildings to repaint, each building's rows and
-/// chunk, each chunk's buildings, and the published rows.
+/// The paint store: the docks' chunk lists and the buildings' rows (`lot_rows::LotRows`: the
+/// buildings to repaint, each painted building's chunk, that of its first painted place, and
+/// rows, each chunk's buildings, and the published rows).
 #[derive(Debug, Default)]
 pub(super) struct LotPaint {
     // The dock rows of each chunk (docks are in no car chunk list), for a ground change's
     // rectangle; `Place::chunk_slot` of a dock is its slot here, so removal is O(1).
     pub(super) docks: HashMap<(i32, i32), Vec<Handle<Place>>>,
-    dirty: BTreeSet<u64>,
-    // Every building was marked at once (a load, a ground reset): the next snapshot rebuilds all.
-    full: bool,
-    // Each painted building's chunk (that of its first painted place) and rows.
-    buildings: HashMap<u64, BuildingPaint>,
-    // Each chunk's painted buildings, in publication order.
-    chunk_buildings: HashMap<(i32, i32), BTreeSet<u64>>,
-    published: PaintPublication,
+    rows: LotRows,
 }
 
-// A painted building's chunk and rows, shared with the chunks published since.
-type BuildingPaint = ((i32, i32), Arc<[f32]>);
-
 /// One building's rebuilt paint: its id, its chunk (none without a painted place) and rows.
-pub(crate) type BuiltPaint = (u64, Option<(i32, i32)>, Vec<f32>);
+pub(crate) type BuiltPaint = lot_rows::BuiltRows;
 
 fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] + b[0], a[1] + b[1]]
@@ -216,59 +169,6 @@ pub(crate) fn place_marks(place: &PaintPlace, out: &mut Vec<EdgeMark>) {
             edge: [p, add(p, scale(in_a, leg_a))],
             inward: in_f,
         });
-    }
-}
-
-// A segment on its line: the line's key (rounded angle and offset), its interval along the
-// line's direction, the direction and the segment's own offset.
-#[derive(Clone, Copy)]
-struct OnLine {
-    key: (i64, i64),
-    start: f32,
-    end: f32,
-    direction: [f32; 2],
-    offset: f32,
-}
-
-impl OnLine {
-    fn of([a, b]: Segment) -> Option<Self> {
-        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-        if (dx * dx + dz * dz).sqrt() <= f32::EPSILON {
-            return None;
-        }
-        // A line's direction, either way along it: angle in [0, pi).
-        let mut angle = dz.atan2(dx);
-        if angle < 0.0 {
-            angle += std::f32::consts::PI;
-        }
-        if angle >= std::f32::consts::PI - ANGLE_STEP_RAD * 0.5 {
-            angle = 0.0;
-        }
-        let angle_key = (angle / ANGLE_STEP_RAD).round() as i64;
-        let snapped = angle_key as f32 * ANGLE_STEP_RAD;
-        let direction = [snapped.cos(), snapped.sin()];
-        let offset = dot(Self::normal(direction), a);
-        let (ta, tb) = (dot(direction, a), dot(direction, b));
-        Some(Self {
-            key: (angle_key, (offset / OFFSET_STEP_M).round() as i64),
-            start: ta.min(tb),
-            end: ta.max(tb),
-            direction,
-            offset,
-        })
-    }
-
-    // The line's left normal; its offset is measured along it.
-    fn normal(direction: [f32; 2]) -> [f32; 2] {
-        [-direction[1], direction[0]]
-    }
-
-    fn segment(&self) -> Segment {
-        let base = scale(Self::normal(self.direction), self.offset);
-        [
-            add(base, scale(self.direction, self.start)),
-            add(base, scale(self.direction, self.end)),
-        ]
     }
 }
 
@@ -392,15 +292,7 @@ pub(crate) fn paint_segments(places: impl IntoIterator<Item = PaintPlace>) -> Ve
 /// centre and half side, the segments' bounds plus a centimetre; none without a segment. Every
 /// point read lies on a segment, inside it. O(segments).
 pub(crate) fn gather_square(segments: &[Segment]) -> Option<([f64; 2], f64)> {
-    let mut points = segments.iter().flatten();
-    let first = *points.next()?;
-    let [min_x, min_z, max_x, max_z] = points.fold(
-        [first[0], first[1], first[0], first[1]],
-        |[a, b, c, d], p| [a.min(p[0]), b.min(p[1]), c.max(p[0]), d.max(p[1])],
-    );
-    let centre = [(min_x + max_x) * 0.5, (min_z + max_z) * 0.5].map(f64::from);
-    let half = ((max_x - min_x) * 0.5).max((max_z - min_z) * 0.5);
-    Some((centre, f64::from(half) + 0.01))
+    lot_rows::gather_square(segments.iter().flatten())
 }
 
 /// Appends the instance rows of `segments` to `rows`, each line lying on the surface `height`
@@ -415,35 +307,17 @@ pub(crate) fn paint_rows(
 ) {
     for &[a, b] in segments {
         let (ha, hb) = (height(a[0], a[1]), height(b[0], b[1]));
-        piece(a, b, ha, hb, &mut height, rows);
+        lot_rows::ground_pieces(
+            a,
+            b,
+            ha,
+            hb,
+            HEIGHT_TOLERANCE_M,
+            MIN_PIECE_M,
+            &mut height,
+            &mut |a, b, ha, hb| push_instance(a, b, ha, hb, rows),
+        );
     }
-}
-
-fn piece(
-    a: [f32; 2],
-    b: [f32; 2],
-    ha: f32,
-    hb: f32,
-    height: &mut impl FnMut(f32, f32) -> f32,
-    rows: &mut Vec<f32>,
-) {
-    let at = |t: f32| add(a, scale([b[0] - a[0], b[1] - a[1]], t));
-    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-    if length > MIN_PIECE_M * 2.0 {
-        let mid = at(0.5);
-        let hm = height(mid[0], mid[1]);
-        let bent = (hm - (ha + hb) * 0.5).abs() > HEIGHT_TOLERANCE_M
-            || [0.25, 0.75].into_iter().any(|t| {
-                let p = at(t);
-                (height(p[0], p[1]) - (ha + (hb - ha) * t)).abs() > HEIGHT_TOLERANCE_M
-            });
-        if bent {
-            piece(a, mid, ha, hm, height, rows);
-            piece(mid, b, hm, hb, height, rows);
-            return;
-        }
-    }
-    push_instance(a, b, ha, hb, rows);
 }
 
 // One line from `a` to `b` (heights `ha`, `hb`): the unit quad's x along the line (tilted with
@@ -485,7 +359,7 @@ impl ParkingSystem {
     pub(super) fn mark_paint(&mut self, source: PlaceSource) {
         if let PlaceSource::Building { building, .. } | PlaceSource::Dock { building, .. } = source
         {
-            self.paint.dirty.insert(building);
+            self.paint.rows.mark(building);
         }
     }
 
@@ -493,13 +367,8 @@ impl ParkingSystem {
     /// a load, a ground reset (a reloaded world, a dense terrain undo). O(buildings log
     /// buildings).
     pub(crate) fn mark_all_paint(&mut self) {
-        self.paint.full = true;
-        let buildings = self
-            .building_sources
-            .keys()
-            .chain(self.building_docks.keys())
-            .chain(self.paint.buildings.keys());
-        self.paint.dirty.extend(buildings);
+        let buildings = self.building_sources.keys().chain(self.building_docks.keys());
+        self.paint.rows.mark_all(buildings.copied());
     }
 
     // The buildings with a place or dock centred within `rect` (world `[min_x, min_z, max_x,
@@ -518,7 +387,7 @@ impl ParkingSystem {
                         && let PlaceSource::Building { building, .. }
                         | PlaceSource::Dock { building, .. } = self.places.source[p]
                     {
-                        self.paint.dirty.insert(building);
+                        self.paint.rows.mark(building);
                     }
                 }
             }
@@ -556,29 +425,25 @@ impl ParkingSystem {
     /// one), or every one after [`Self::mark_all_paint`]; the store forgets them.
     /// O(taken x (log marked + their places)).
     pub(crate) fn take_paint_dirty(&mut self) -> Vec<u64> {
-        if std::mem::take(&mut self.paint.full) {
-            return std::mem::take(&mut self.paint.dirty).into_iter().collect();
-        }
-        let mut taken = Vec::new();
-        let mut places = 0;
-        while places < PLACES_PER_SNAPSHOT
-            && let Some(building) = self.paint.dirty.pop_first()
-        {
-            // A building without places (a demolished lot clears its paint) counts as one.
-            places += (self
-                .source_rows(self.building_sources.get(&building))
+        let (sources, building_sources, building_docks) =
+            (&self.sources, &self.building_sources, &self.building_docks);
+        let rows = |list: Option<&Vec<PlaceSource>>| {
+            list.into_iter()
+                .flatten()
+                .filter_map(|source| sources.get(source))
+                .flatten()
                 .count()
-                + self.source_rows(self.building_docks.get(&building)).count())
-            .max(1);
-            taken.push(building);
-        }
-        taken
+        };
+        // A building without places (a demolished lot clears its paint) counts as one.
+        self.paint.rows.take(PLACES_PER_SNAPSHOT, |building| {
+            rows(building_sources.get(&building)) + rows(building_docks.get(&building))
+        })
     }
 
     /// Marks one building's paint for a rebuild, as an edit of its lot does (tests, diagnostics).
     #[cfg(test)]
     pub(crate) fn repaint_building(&mut self, building: u64) {
-        self.paint.dirty.insert(building);
+        self.paint.rows.mark(building);
     }
 
     // The place rows of every source in `list`. O(rows).
@@ -624,77 +489,17 @@ impl ParkingSystem {
     /// O(rebuilt rows + the changed chunks' buildings), plus one copy of the chunk map while a
     /// snapshot holds it: a chunk's rows are shared, never copied.
     pub(crate) fn install_paint(&mut self, built: Vec<BuiltPaint>) {
-        let paint = &mut self.paint;
-        let mut changed = BTreeSet::new();
-        for (building, chunk, rows) in built {
-            let same = |(old, old_rows): &BuildingPaint| {
-                Some(*old) == chunk
-                    && old_rows.len() == rows.len()
-                    && old_rows
-                        .iter()
-                        .zip(&rows)
-                        .all(|(a, b)| a.to_bits() == b.to_bits())
-            };
-            if paint.buildings.get(&building).is_some_and(same)
-                || (rows.is_empty() && !paint.buildings.contains_key(&building))
-            {
-                continue;
-            }
-            if let Some((old, _)) = paint.buildings.remove(&building) {
-                changed.insert(old);
-                if let Some(set) = paint.chunk_buildings.get_mut(&old) {
-                    set.remove(&building);
-                }
-            }
-            if let (Some(chunk), false) = (chunk, rows.is_empty()) {
-                changed.insert(chunk);
-                paint
-                    .chunk_buildings
-                    .entry(chunk)
-                    .or_default()
-                    .insert(building);
-                paint.buildings.insert(building, (chunk, rows.into()));
-            }
-        }
-        if changed.is_empty() {
-            return;
-        }
-        let revision = paint.published.revision + 1;
-        paint.published.revision = revision;
-        let chunks = Arc::make_mut(&mut paint.published.chunks);
-        for key in changed {
-            let buildings: Arc<[Arc<[f32]>]> = paint
-                .chunk_buildings
-                .get(&key)
-                .into_iter()
-                .flatten()
-                .map(|building| Arc::clone(&paint.buildings[building].1))
-                .collect();
-            if paint
-                .chunk_buildings
-                .get(&key)
-                .is_some_and(BTreeSet::is_empty)
-            {
-                paint.chunk_buildings.remove(&key);
-            }
-            chunks.insert(
-                key,
-                PaintChunk {
-                    version: revision,
-                    buildings,
-                },
-            );
-        }
+        self.paint.rows.install(built);
     }
 
     /// The paint half of a snapshot. O(1).
     pub(crate) fn paint_publication(&self) -> PaintPublication {
-        self.paint.published.clone()
+        self.paint.rows.publication()
     }
 
     /// Whether any building's paint waits to be rebuilt. O(1).
     pub(crate) fn has_paint_dirty(&self) -> bool {
-        !self.paint.dirty.is_empty()
+        self.paint.rows.has_dirty()
     }
 }
 

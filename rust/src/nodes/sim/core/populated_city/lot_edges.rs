@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Paving edges at city scale (`RENDER-83`): the census and build time on a prepared city, and
+//! the locality of a demolition's replanning as a remote background grows. Diagnostics, not
+//! acceptance timing; release, run alone.
+
+use std::time::Instant;
+
+use crate::assets::SiteSurfaceEdge;
+use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::buildings::allocator::edging::{self, STRIDE};
+
+fn handles(core: &SimCore) -> Vec<u64> {
+    (0..core.allocator.buildings.len())
+        .map(|b| core.allocator.building_handles.handle(b).to_bits())
+        .collect()
+}
+
+/// The paving edges of a prepared city (`METRUM_PERF_RESIDENTS`, `METRUM_PERF_CACHE`) as a load
+/// plans them (every building at once), then the dearest building planned alone. Prints
+/// `LOT_EDGES` with the stretches by kind, the pieces (instances) by kind and their triangles
+/// (8 a kerb piece, 6 a flush one, the planned profiles), the chunks and the largest chunk's
+/// pieces, and the milliseconds of both builds.
+#[test]
+#[ignore = "RENDER-83 lot edge census on a prepared city; run alone, release"]
+fn lot_edge_cost_on_a_prepared_city() {
+    super::contract::timing_mode();
+    let residents = super::contract::residents();
+    let mut city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    let core = &mut city.core;
+    core.prepare_site_queries();
+    let ids = handles(core);
+    let started = Instant::now();
+    let stretches: Vec<_> = ids.iter().map(|&id| core.lot_edge_stretches(id)).collect();
+    let plan_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let (mut kerbs, mut flush, mut sides) = (0, 0, 0);
+    for list in &stretches {
+        kerbs += list
+            .iter()
+            .filter(|s| s.kind == SiteSurfaceEdge::Kerb)
+            .count();
+        flush += list
+            .iter()
+            .filter(|s| s.kind == SiteSurfaceEdge::Flush)
+            .count();
+    }
+    for b in 0..core.allocator.buildings.len() {
+        sides += core.allocator.building_sites[b]
+            .surfaces
+            .iter()
+            .map(|s| s.vertices_world.len())
+            .sum::<usize>();
+    }
+    let edged = stretches.iter().filter(|list| !list.is_empty()).count();
+    let metres: f32 = stretches
+        .iter()
+        .flatten()
+        .map(|s| ((s.to[0] - s.from[0]).powi(2) + (s.to[1] - s.from[1]).powi(2)).sqrt())
+        .sum();
+    core.mark_all_lot_edges();
+    let started = Instant::now();
+    core.build_lot_edges();
+    let load_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let publication = core.lot_edges.publication();
+    let chunks = publication
+        .chunks
+        .values()
+        .filter(|c| !c.is_empty())
+        .count();
+    let mut pieces = [0usize; 2];
+    let mut biggest = 0;
+    let mut tapers = 0;
+    for chunk in publication.chunks.values() {
+        let rows = chunk.rows();
+        biggest = biggest.max(rows.len() / STRIDE);
+        for row in rows.chunks(STRIDE) {
+            pieces[usize::from(row[15] == edging::KIND_FLUSH)] += 1;
+            tapers +=
+                usize::from(row[14] as u32 & (edging::FLAG_START_LOW | edging::FLAG_END_LOW) != 0);
+        }
+    }
+    let triangles = pieces[0] * 8 + pieces[1] * 6;
+    // The building with the most surface sides, planned again alone, as an edit of it does.
+    let dearest = ids
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by_key(|&(b, _)| {
+            core.allocator.building_sites[b]
+                .surfaces
+                .iter()
+                .map(|s| s.vertices_world.len())
+                .sum::<usize>()
+        })
+        .map(|(_, id)| id)
+        .expect("a building");
+    let started = Instant::now();
+    let _ = core.plan_lot_edges(vec![dearest]);
+    let one_ms = started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "LOT_EDGES residents={residents} buildings={} edged={edged} sides={sides} \
+         stretches_kerb={kerbs} stretches_flush={flush} metres={metres:.0} \
+         pieces_kerb={} pieces_flush={} tapers={tapers} triangles={triangles} chunks={chunks} \
+         biggest_chunk_pieces={biggest} serial_plan_ms={plan_ms:.1} load_ms={load_ms:.2} \
+         dearest_ms={one_ms:.3}",
+        ids.len(),
+        pieces[0],
+        pieces[1],
+    );
+}
+
+/// Locality (`RENDER-83`): the zoned 800 m neighbourhood held fixed while a remote background
+/// grows (`METRUM_LOCALITY_TIERS`, default 0, 10,000 and 30,000 sites; `commit_locality`'s
+/// background); a demolition in the neighbourhood marks the same buildings and plans the same
+/// rows at every tier. Prints `LOT_EDGE_LOCALITY` per tier with the buildings marked and the
+/// milliseconds their planning took.
+#[test]
+#[ignore = "RENDER-83 lot edge locality; builds each tier's neighbourhood and background, release"]
+fn lot_edge_locality_as_the_background_grows() {
+    super::contract::timing_mode();
+    let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
+        .map(|value| {
+            value
+                .split(',')
+                .map(|t| t.trim().parse().unwrap())
+                .collect()
+        })
+        .unwrap_or_else(|_| vec![0, 10_000, 30_000]);
+    let mut reference = None;
+    for background in tiers {
+        let mut core = super::zoned_city_in_world(
+            super::commit_locality::NEIGHBOURHOOD_SIDE_M,
+            super::commit_locality::WORLD_M,
+        );
+        let local = core.allocator.buildings.len();
+        super::commit_locality::add_background(&mut core, background);
+        core.prepare_site_queries();
+        core.mark_all_lot_edges();
+        core.build_lot_edges();
+        assert!(!core.lot_edges.has_dirty());
+        // The neighbourhood's building with the most paving sides goes.
+        let victim = (0..local)
+            .max_by_key(|&b| {
+                let site = &core.allocator.building_sites[b];
+                (
+                    site.surfaces
+                        .iter()
+                        .map(|s| s.vertices_world.len())
+                        .sum::<usize>(),
+                    std::cmp::Reverse(b),
+                )
+            })
+            .expect("a neighbourhood");
+        let centre = |core: &SimCore, b: usize| {
+            let building = &core.allocator.buildings[b];
+            [building.center_x, building.center_y].map(|v| (v * 100.0).round() as i64)
+        };
+        let victim_centre = centre(&core, victim);
+        assert!(core.bulldoze_building(victim));
+        core.publish_pending_building_site_changes();
+        core.prepare_site_queries();
+        let marked = core.lot_edges.marked();
+        let by_handle = |core: &SimCore, id: u64| {
+            core.allocator
+                .building_handles
+                .resolve(crate::simulation::core::handles::Handle::from_bits(id))
+        };
+        let started = Instant::now();
+        core.build_lot_edges();
+        let build_ms = started.elapsed().as_secs_f64() * 1000.0;
+        // The marked buildings by place, with their rows' bits; the victim has none.
+        let mut products: Vec<_> = marked
+            .iter()
+            .filter_map(|&id| by_handle(&core, id).map(|b| (b, id)))
+            .map(|(b, id)| {
+                let ((_, _, rows), _) = &core.plan_lot_edges(vec![id])[0];
+                (
+                    centre(&core, b),
+                    rows.iter().map(|f| f.to_bits()).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        products.sort();
+        let gone = marked.len() - products.len();
+        eprintln!(
+            "LOT_EDGE_LOCALITY {}",
+            serde_json::json!({"background": background, "buildings": core.allocator.buildings.len(),
+                "marked": marked.len(), "removed": gone, "build_ms": build_ms,
+                "victim": victim_centre})
+        );
+        let products = (victim_centre, gone, products);
+        match &reference {
+            None => reference = Some(products),
+            Some(reference) => assert!(
+                &products == reference,
+                "a remote background of {background} changed the demolition's local edges"
+            ),
+        }
+    }
+}

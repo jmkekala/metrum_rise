@@ -26,8 +26,9 @@ pub(crate) const MAX_ROADBED_HALF_WIDTH_M: f32 = 4.0 * config::LANE_WIDTH
     + crate::simulation::network::graph::SIDEWALK_WIDTH_MAX_M;
 
 // Lateral widths of the raised bands beside the carriageway; a car road without sidewalks has
-// only the shoulder (`ROAD-101`'s road types say so in their widths).
-const CURB_BAND_WIDTH_M: f32 = 0.15;
+// only the shoulder (`ROAD-101`'s road types say so in their widths). The lot kerb
+// (`RENDER-83`) shares the curb's.
+pub(crate) const CURB_BAND_WIDTH_M: f32 = 0.15;
 pub(crate) const SHOULDER_BAND_WIDTH_M: f32 = 0.75;
 // `(sidewalk, curb or shoulder)` widths of one side of a car road (`ROAD-107`): the sidewalk
 // proper and its curb, which together are the authored side width, or the shoulder alone.
