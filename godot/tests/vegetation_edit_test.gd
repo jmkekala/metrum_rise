@@ -281,12 +281,15 @@ func _run() -> void:
 		and not tool._point_tinted_blocked,
 		"a ghost shown again on clear ground after a refusal must drop the blocked tint")
 	_expect(simulation.undo_action(), "point undo must queue")
+	# A busy preview (the simulation thread holding the core) leaves the clear spot's empty reason
+	# in place, so only an answer for `point` itself shows the undo has landed (`VEG-40`).
 	for _i in range(100):
 		await create_timer(0.01).timeout
 		tool._update_point_preview(point)
-		if tool._point_reason.is_empty():
+		if tool._point_pos == point and tool._point_reason.is_empty():
 			break
-	_expect(tool._point_ghost.visible and tool._point_reason.is_empty(), "undo must refresh a stationary ghost")
+	_expect(tool._point_ghost.visible and tool._point_pos == point and tool._point_reason.is_empty(),
+		"undo must refresh a stationary ghost")
 	_expect(tool.apply_at(point) == 1, "the point must be plantable again after undo")
 	tool.mode = VegetationTool.Mode.REMOVE
 	tool._unhandled_input(up)
