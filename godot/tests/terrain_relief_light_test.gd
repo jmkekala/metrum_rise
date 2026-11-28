@@ -66,6 +66,12 @@ func _material(shader: Shader, heightmap: Texture2D) -> ShaderMaterial:
 	material.set_shader_parameter("inner_sample_offset_texels", Vector2(2.0, 2.0))
 	material.set_shader_parameter("inner_sample_size_texels", Vector2(4.0, 4.0))
 	material.set_shader_parameter("terrain_grass_albedo", ImageTexture.create_from_image(flat))
+	# The lawn's height map at its mean (ground_grass.gdshaderinc GRASS_HEIGHT_MEAN): the turf and
+	# the nap (`VEG-38`) then leave the ground's value alone. Unbound, the map reads black, and the
+	# nap would darken the ground by a fifth, under the sun term this test measures.
+	var lawn := Image.create(2, 2, false, Image.FORMAT_R8)
+	lawn.fill(Color(0.34, 0.34, 0.34))
+	material.set_shader_parameter("terrain_grass_height", ImageTexture.create_from_image(lawn))
 	var dry := Image.create(2, 2, false, Image.FORMAT_RGBA8)
 	dry.fill(Color.BLACK)
 	material.set_shader_parameter("watermap", ImageTexture.create_from_image(dry))
@@ -96,8 +102,10 @@ func _run() -> void:
 	camera.current = true
 	# A low sun from +x, so the slope (rising along +x) faces away from it.
 	var sun := DirectionalLight3D.new()
-	# Bright enough that the term is not lost in the capture's eight bits.
-	sun.light_energy = 4.0
+	# Bright enough that the term is not lost in the capture's eight bits: at 4 the slope's
+	# darkening was 2 to 3 steps of 1/255 against the 0.01 asked, so which side it fell on followed
+	# the albedo's rounding (`VEG-38`'s mean lawn height moved it by a step).
+	sun.light_energy = 6.0
 	viewport.add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, Vector3(-cos(deg_to_rad(20.0)), -sin(deg_to_rad(20.0)), 0.0))
 	var mesh := MeshInstance3D.new()
