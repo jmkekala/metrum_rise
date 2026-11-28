@@ -24877,7 +24877,8 @@ road and a pad from their own heights, not the base, and ties the ground beside 
 seams, so a freed neighbour reshapes the yard while the pad, its support height and the street
 keep their bits; under a bridge's deck and over a tunnel's bed the drawn ground is the base
 itself, so a structure keeps the margin. Yard paving outside the pad, lawn, hedges, parked cars
-and bay paint follow the ground at release, undo and redo. Parking validation is
+and bay paint follow the ground live while a stroke is held and at release, undo and redo (round
+TB3, below). Parking validation is
 plan-view and reads no ground height, so a reshaped yard keeps its parking. The brush edits every free sample and the
 label names the reserved kinds in the footprint. The stroke skips a fully protected
 footprint. Terrain beneath water is editable. Authored water follows the changed ground on
@@ -25147,13 +25148,90 @@ reserve only the pad and the street surfaces themselves.
   debug `cargo test --lib` (3496 passed, 0 failed). Clippy: no warning in the changed files. Not
   run: level F timing, SIM-02 (the change touches only the brush's stroke, mask and live export,
   which a run without the brush never calls), stills and the mid-stroke clip.
-- Not done in TB2 (`TERRAIN-74` stays open): the yard items' drawn height following the live
-  ground during a held stroke, and with it an exact live yard next to pads. The planned way: a pad
-  bit in the graded texels' material word (the bake knows each lattice point's `Pad` class), a
-  global texture of the stroke's per-sample live change, the graded vertex shader subtracting that
-  change at pad vertices, and the vegetation, parked car and bay paint vertex shaders adding it at
-  their instance origins (zero cost without a stroke: one branch on a global). That replaces the
-  hold above.
+- Not done in TB2: the yard items' drawn height following the live ground during a held stroke,
+  and with it an exact live yard next to pads; round TB3 (below) builds it and replaces the hold
+  above.
+
+**Yard items follow the live ground, round TB3 (2026-11-28, branch `terrain-74`, for review;
+`TERRAIN-74`).** TB2's hold kept the drawn pad but made a small lot's whole yard wait for release
+at 8 m cells. TB3 draws the yard's new shape and what stands in it every frame of the stroke:
+
+- The live change: `game_terrain_stroke_change` (`nodes/sim/editing/terrain_brush.rs`) exports,
+  with each stroke frame that changed samples, the live height minus the pre-stroke height per
+  source sample over the stroke's changed rectangle and one sample of zeros around it (R32F,
+  O(the rectangle's samples) into a buffer the stroke keeps). `terrain.gd` installs it as the
+  global texture `terrain_stroke_change` with `terrain_stroke_change_grid` (first sample, spacing,
+  `w` 1 while drawn); `terrain_stroke_change.gdshaderinc` reads it bilinearly with exact texel
+  reads. It is drawn until the last patch drawing live heights commits its payload, then `w`
+  goes to 0. TB2's `held_live` set and the mask's pad-cell query per sample are gone.
+- The pad: the graded texels' material word carries a pad bit (`16 (e + 1) + 8 pad + class`,
+  `tile.rs` `PAD_BIT`: in a pad and under no road, the bake's `Class::Pad`); the shader reads
+  the class as `word & 7`. In live mode a pad vertex takes its base as the live samples less the
+  change, its pre-stroke base, so the pad keeps its height under its pre-stroke delta while the
+  yard's vertices show the live ground.
+- What stands in the yard adds the change at its origin in its vertex shader: plants, hedge
+  modules and trees (`vegetation_wind`, `vegetation_wind_cards`, the impostor and its shadow
+  caster), the distant hedge runs (`building_windows` built with `WINDOW_FOLLOWS_GROUND`, the
+  hedge run materials only), parked cars (`vehicle_body`, a bit above the lamp bits of
+  `INSTANCE_CUSTOM.z` that Rust sets for a lot bay's or dock's car off every pad,
+  `parked_follows_stroke`, once a pose solve) and the bay paint (its own copy of the road
+  marking material, per vertex; a line on a building's pad has its normal axis doubled by Rust,
+  `PAD_LINE_NORMAL_SCALE`, and keeps its height). Kerb cars, moving cars and road lines keep
+  theirs; yard paving is graded ground and follows by itself; grass already follows the live
+  ground (`VEG-37`).
+- Cost: without a stroke one branch on a global per vertex of those materials (the hedge runs'
+  define leaves every building material unchanged); during a stroke, outside the rectangle the
+  rectangle test, inside it four texel reads per vertex (and a 3 x 3 inverse for object-space
+  items). The simulation-side state (parking poses, entrances, yard records) still commits at
+  release, undo and redo, as TB2 built it.
+- Which items hold (decisions for review): plants and trees follow everywhere in the stroke's
+  rectangle, as their patches rebuild everywhere at release (none stands on a pad); a parked car
+  follows when its bay is a lot bay or dock off every building's pad (`ground_follows`, derived
+  with the pose, never saved), so kerb bays' cars and cars under a passage hold; a parking lot
+  building's bays lie on its own pad, so its cars and paint hold, as its ground does. The paint
+  follows per vertex, so a long straight line follows at its ends only and may cut the live
+  ground between them until release splits it where the surface bends.
+- After release the change is drawn until the last patch drawing live heights commits; a product
+  rebuilt before then (a parked chunk) draws the change twice for those frames, one rebuilt after
+  (a vegetation patch, a graded tile) its old height. The pad's hold applies in live mode only, so
+  between a patch's commit and its tiles' re-bake the pad draws on the new base (TB2's hold had
+  the same window). Exact hand-over would need each batch's bake generation in its instance data.
+- Tests: `a_strokes_live_change_holds_the_drawn_pad_and_carries_the_lawn` (replaces TB2's hold
+  test: after a one-second Strong Raise beside the lot the pad's points, read as the shader does,
+  within 1 mm of their pre-stroke height while more than 100 of them have a live base 5 cm off;
+  the lawn's change equals its live rise within 1 mm; zero far off), `lawn_cars_and_paint_follow_a_stroke_and_pad_and_kerb_ones_hold`,
+  the pad bit in `pads_hold_their_support_height_and_surfaces_their_partition_class`, and the
+  rendered `terrain_brush_tool_test` reading the items' lookup on the GPU mid-stroke (within 5 cm
+  of the live ground, zero off the stroke, zero once the terrain committed). The test reads the
+  one function every item's shader calls, not each item's pixels.
+- Stills and clip (`$ARTIFACTS`, Forward+ in gamescope's headless backend, 1280 x 800, the
+  same script on this branch and on TB2's library and scripts): a street of Kuopio houses with
+  hedges, paving and parked cars on the reference terrain at 8 m cells; a mound raised in one back
+  yard, then one Flatten pressed on the house (its floor height) over the lot; a Lower on another
+  back yard; a clip of the three strokes and the frames after each release. Mid-stroke this
+  branch draws the yard, its hedges and plants on the live ground where TB2 held them (29,866 and
+  36,316 pixels differ by more than 24 levels); before and after release the two builds draw the
+  same pixels (0 and 1 differing), so the committed result is TB2's.
+- Frame cost (same captures, vsync-paced at 60 Hz, not acceptance timing): idle frames 16.0 to
+  16.6 ms on both; stroke frames 17.9 to 19.8 ms on both, within 0.3 ms of each other; the stroke
+  call on the main thread (step, export, uploads) 0.27 to 0.33 ms against TB2's 0.26 to 0.32 ms.
+- Level F timing (`./run.sh --timing --level F`, the release `$TEST_BINARY` of the branch against
+  dev `33855629a`'s, eight P-cores, the runner's quiet-machine check passing): 30k 32x C B B C
+  level on every component (mean 3.904 / 3.923 ms, p99 level, p99.9 better); K22 30k
+  click-to-ack 7.60 / 7.82 ms. 30k 1x: every row passes acceptance, but the comparison reads
+  worse: C B B mean 1.541 / 1.616 / 1.626 ms (+5.2%), the one rerun B C 1.635 / 1.583 ms (+3.3%,
+  tolerance 1.7%), the agent and snapshot components both +3 to +5% and the slot and pathing
+  components level. Nothing this branch adds runs in the agent step (a parked chunk's rebuild
+  sets one more custom bit, a new pose solve one site query, a paint rebuild one site query a
+  line), so it reads as drift between the days, but it is not attributed: `TERRAIN-74` stays in
+  progress until it is.
+- Checks, fresh: `./run.sh --test` at the docs commit: Rust 3501 of 3501, both Godot chains
+  passing (the first two runs found an untyped constant in the car shader that the headless
+  chains reject, and a probe that read the published, pre-stroke heights; both fixed in the
+  feature commit); debug `cargo test --lib` 3497 passed, 0 failed; `SIM-02` envelope and
+  determinism on the release `$TEST_BINARY` of the branch and of dev `33855629a`: every
+  fingerprint and figure equal (only the build and run seconds differ; both differ alike from the
+  stored pre-refactor baseline), determinism passing; clippy: no warning in the changed files.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
