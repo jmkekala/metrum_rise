@@ -38,6 +38,9 @@ const WINDOW_PAD_M: f64 = 1.0;
 // tile's dear samples lie in a few rows near the road, and finer bands spread them (round 5:
 // the worst Kuopio tile alone on four workers 2.67 -> 2.30 ms, bitwise).
 const BAND_ROWS: usize = 4;
+// The material word's pad bit (`TilePayload::texels`): bit 3, above the class's values 0-2 and
+// below the edge's multiples of 16. The shader reads the class as `word & 7`.
+const PAD_BIT: f32 = 8.0;
 
 /// A 64 m tile: `floor(x / 64 m)`, `floor(z / 64 m)`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -195,9 +198,11 @@ pub struct TilePayload {
     /// Per lattice point, rows along +z, points along +x: `delta` (graded minus base, metres),
     /// `sdf` (distance to the nearest road seam clamped to the band, negative under a road;
     /// near a bridge or tunnel mouth the nearer of it and the mouth's row), that seam's index in [`Self::seams`] within the band or `-1`, and the
-    /// material word `16 (e + 1) + class`: `class` the material class of the first site
-    /// surface holding the point (0 none, 1 asphalt, 2 concrete), `e` the nearest material
-    /// edge's index in [`Self::edges`] within the band, else `-1`.
+    /// material word `16 (e + 1) + 8 pad + class`: `class` the material class of the first site
+    /// surface holding the point (0 none, 1 asphalt, 2 concrete), `pad` 1 where the point takes
+    /// a building pad's height (in a pad, under no road; the live terrain brush holds those
+    /// points, `TERRAIN-74`), `e` the nearest material edge's index in [`Self::edges`] within
+    /// the band, else `-1`.
     pub texels: Vec<[f32; 4]>,
     /// The road seams the texels name, tile-local `[ax, az, bx, bz]` (metres from the tile
     /// origin), road on the left, in key order, then the bridge and tunnel mouth rows they
@@ -1006,14 +1011,20 @@ fn bake_tile(
             ]);
         }
     }
-    let words = classes.iter().zip(edges_near.iter());
-    for (texel, (&class, &(named, _))) in out.texels.iter_mut().zip(words) {
+    let words = classes.iter().zip(edges_near.iter()).zip(pads.iter().zip(road.iter()));
+    for (texel, ((&class, &(named, _)), (&site, &covered))) in out.texels.iter_mut().zip(words) {
         let edge = if named == NO_SITE {
             -1.0
         } else {
             row_of[named as usize] as f32
         };
-        texel[3] = 16.0 * (edge + 1.0) + f32::from(class);
+        // The pad bit: the point takes the pad's height (`Class::Pad`: in a pad, under no road).
+        let pad = if site != NO_SITE && covered == f32::NEG_INFINITY {
+            PAD_BIT
+        } else {
+            0.0
+        };
+        texel[3] = 16.0 * (edge + 1.0) + pad + f32::from(class);
     }
     graded |= !out.edges.is_empty() || classes.iter().any(|&class| class != 0);
 

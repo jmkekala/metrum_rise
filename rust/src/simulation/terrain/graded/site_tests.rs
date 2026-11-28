@@ -160,10 +160,15 @@ fn window_tiles() -> Vec<TileKey> {
 const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
 
 /// The material class (0 none, 1 asphalt, 2 concrete) and edge row index of a texel's material
-/// word `16 (e + 1) + class`.
+/// word `16 (e + 1) + 8 pad + class`.
 pub(crate) fn material_word(texel: [f32; 4]) -> (u8, i32) {
     let word = texel[3] as i32;
-    ((word % 16) as u8, word / 16 - 1)
+    ((word & 7) as u8, word / 16 - 1)
+}
+
+/// Whether a texel's material word carries the pad bit (`TERRAIN-74`).
+pub(crate) fn pad_bit(texel: [f32; 4]) -> bool {
+    texel[3] as i32 & 8 != 0
 }
 
 fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
@@ -292,11 +297,15 @@ fn pads_hold_their_support_height_and_surfaces_their_partition_class() {
                         .iter()
                         .find(|site| site_footprint_contains(&site.footprint, point))
                     else {
+                        // The pad bit marks pad points only (`TERRAIN-74`).
+                        assert!(!pad_bit(texel), "{level:?} off the pads ({x}, {z})");
                         continue;
                     };
                     if texel[1] < 0.0 {
+                        assert!(!pad_bit(texel), "{level:?} under a road ({x}, {z})");
                         continue; // a road covers it: the road class comes first
                     }
+                    assert!(pad_bit(texel), "{level:?} pad bit ({x}, {z})");
                     let base = surface.base_height_at(x, z, &mut scratch);
                     let want = (f64::from(site.height) - base) as f32;
                     assert_eq!(

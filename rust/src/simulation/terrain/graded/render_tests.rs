@@ -301,7 +301,7 @@ fn bake_level(
 
 // Whether a texel renders differently from the base: graded, covered or painted.
 fn texel_renders(texel: [f32; 4]) -> bool {
-    texel[0] != 0.0 || texel[1] < 0.0 || (texel[3] as i32) & 15 != 0
+    texel[0] != 0.0 || texel[1] < 0.0 || (texel[3] as i32) & 7 != 0
 }
 
 #[test]

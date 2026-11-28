@@ -205,6 +205,13 @@ float cell_delta_m(CellFrame frame, ivec2 p) {
 	return cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot).r;
 }
 
+// Whether a mesh vertex (hm) takes a building pad's height: the pad bit of its texel's material
+// word (tile.rs `PAD_BIT`, `TERRAIN-74`).
+bool cell_pad_vertex(CellFrame frame, ivec2 p) {
+	vec4 texel = cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot);
+	return (int(texel.a) & 8) != 0;
+}
+
 // Central difference of delta at a lattice vertex over its neighbours, per metre.
 vec2 cell_delta_gradient(CellFrame frame, ivec2 p) {
 	ivec2 i = ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y));
@@ -333,9 +340,9 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			mask.road_top = mix(heights.x, heights.y, best.along);
 		}
 	}
-	// The material word: 16 (edge + 1) + class.
+	// The material word: 16 (edge + 1) + 8 pad + class.
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
-	mask.class_id = int(t[nearest].a) & 15;
+	mask.class_id = int(t[nearest].a) & 7;
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 	for (int c = 0; c < 4; c++) {
 		int index = int(t[c].a) / 16 - 1;
@@ -365,7 +372,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			float d = distance(corner, p);
 			if (corner_inside == inside && d < best_d) {
 				best_d = d;
-				mask.class_id = int(t[c].a) & 15;
+				mask.class_id = int(t[c].a) & 7;
 			}
 		}
 	}
