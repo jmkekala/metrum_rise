@@ -30,9 +30,11 @@ pub(super) fn first_water_surfaces_for_rays(
 }
 
 // Exact source revisions, not render acknowledgements: the march reads base terrain and depth.
+// The terrain's is the published copy's generation, which an open gameplay stroke holds until
+// release (`terrain_copy_key`, `TERRAIN-67`).
 fn reflection_sources(core: &SimCore) -> [i64; 3] {
     [
-        core.heightmap.source_generation() as i64,
+        core.terrain_copy_key().1 as i64,
         core.watermap.render_generation() as i64,
         i64::from(core.watermap.has_water()),
     ]
@@ -755,5 +757,22 @@ mod tests {
         core.heightmap.set_height(3, 3, 20.0);
         assert_ne!(reflection_sources(&core)[0], dry[0]);
         assert_eq!(reflection_sources(&core)[2], 0);
+    }
+
+    // A gameplay stroke holds the reflection's terrain source until release (`TERRAIN-67`).
+    #[test]
+    fn an_open_gameplay_stroke_holds_the_reflection_sources_until_release() {
+        use crate::nodes::sim::editing::TerrainBrushMode;
+
+        let mut core = SimCore::new(crate::simulation::core::config::WorldConfig::new(
+            640.0, 640.0, 10.0, 10.0,
+        ));
+        let sources = reflection_sources(&core);
+        let (at, zero) = (Vector2::ZERO, Vector3::ZERO);
+        core.begin_game_terrain_stroke(TerrainBrushMode::Raise, at, 40.0, 1.0, zero, zero);
+        assert_eq!(core.game_terrain_stroke_step(at, 0.5), 0);
+        assert_eq!(reflection_sources(&core), sources);
+        assert!(core.finish_game_terrain_stroke());
+        assert_ne!(reflection_sources(&core)[0], sources[0]);
     }
 }

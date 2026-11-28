@@ -57,12 +57,14 @@ impl SimulationNode {
     }
 }
 
-/// The key of the core's sources now. `O(1)`.
+/// The key of the core's sources now. `O(1)`. The terrain's is the published copy's
+/// generation (`terrain_copy_key`): an open gameplay stroke holds it until release, so the
+/// stroke starts no job before then and one after (`TERRAIN-67`).
 pub(crate) fn source_key(core: &SimCore) -> SourceKey {
     let terrain = &core.heightmap;
     SourceKey {
         epoch: core.world_epoch,
-        terrain: terrain.source_generation(),
+        terrain: core.terrain_copy_key().1,
         water: core.watermap.baseline_depth_address(),
         layout: Layout::new(
             [terrain.render_patch_cols(), terrain.render_patch_rows()],
@@ -313,6 +315,26 @@ mod tests {
             0,
             build_blocks(&taken.terrain, &taken.water, &taken.layout),
         )
+    }
+
+    // A gameplay stroke holds the terrain's key until release (`TERRAIN-67`): it starts no
+    // sampling job while it is open, and its release moves the key once.
+    #[test]
+    fn an_open_gameplay_stroke_holds_the_key_until_release() {
+        use crate::nodes::sim::editing::TerrainBrushMode;
+
+        let mut core = world();
+        let key = source_key(&core);
+        let (at, zero) = (Vector2::new(1_000.0, 1_000.0), Vector3::ZERO);
+        core.begin_game_terrain_stroke(TerrainBrushMode::Raise, at, 40.0, 1.0, zero, zero);
+        for _ in 0..10 {
+            assert_eq!(core.game_terrain_stroke_step(at, 0.05), 0);
+            assert_eq!(source_key(&core), key, "a stroke frame starts no backdrop job");
+        }
+        assert!(core.finish_game_terrain_stroke());
+        let released = source_key(&core);
+        assert_ne!(released.terrain, key.terrain, "the release starts one");
+        assert_eq!(source_key(&core), released);
     }
 
     // The live core's copy-on-write: a sculpt and an in-place water write leave the held sources'

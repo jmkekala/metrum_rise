@@ -41,25 +41,23 @@ const MIST_REBUILD_INTERVAL: std::time::Duration = std::time::Duration::from_mil
 
 impl SimCore {
     /// Rebuilds the mist map when the world, its visible water or its visual terrain has
-    /// changed since it was built, at most once per `MIST_REBUILD_INTERVAL` within one world,
-    /// and not while a gameplay terrain stroke is open.
+    /// changed since it was built, at most once per `MIST_REBUILD_INTERVAL` within one world.
+    /// The terrain's key is the published copy's generation (`terrain_copy_key`), which an open
+    /// gameplay stroke holds: a whole-world rebuild holds the core for tens of milliseconds on a
+    /// large map, so the mist waits for the release (`TERRAIN-67`).
     /// Snapshots share the result.
     pub(crate) fn refresh_mist_map(&mut self) {
+        let terrain = self.terrain_copy_key().1;
         let key = [
             self.world_epoch,
             self.watermap.render_generation(),
-            self.heightmap.source_generation(),
-            self.heightmap.source_generation(),
+            terrain,
+            terrain,
         ];
         if key == self.mist_map_key {
             return;
         }
         let same_world = key[0] == self.mist_map_key[0];
-        // A whole-world rebuild holds the core for tens of milliseconds on a large map, and the
-        // gameplay brush reads the core every frame of a stroke: the mist waits for the release.
-        if same_world && self.game_terrain_stroke.is_some() {
-            return;
-        }
         if same_world
             && self
                 .mist_map_built_at
