@@ -25233,6 +25233,29 @@ at 8 m cells. TB3 draws the yard's new shape and what stands in it every frame o
   fingerprint and figure equal (only the build and run seconds differ; both differ alike from the
   stored pre-refactor baseline), determinism passing; clippy: no warning in the changed files.
 
+**TB3's 30k 1x reading attributed, round TB4 (2026-11-28/29, branch `terrain-74-fix` from dev
+`12c562f8c`, for review; `TERRAIN-74`).** A code generation change, not added work, and fixed:
+
+- Session spread (the same release `$TEST_BINARY`s as TB3, one level F session, 30k 1x C B B C C
+  B B C, eight P-cores, `$ARTIFACTS/timing`): control 1.536 / 1.518 / 1.514 / 1.536 ms (A/A
+  spread 1.5%), branch 1.593 / 1.554 / 1.561 ms (2.5%) and one row a disturbance overlapped
+  (14,953 preempted frames, rerun at 1.579 ms). Every branch row lies above every control row:
+  mean +3.0%, agent +3.0%, snapshot +3.2%, slot and pathing level, so not noise.
+- Work (`perf stat` of the whole day, C B B C; `perf record` C B, user cycles and instructions):
+  the same city and day record on both, instructions +3.4% (4.72 to 4.88 x 10^12, each pair
+  within 0.1%), cycles and on-CPU time within 1%. The branch's new site query
+  (`any_site_pad_at`) retires 0.2 x 10^9 instructions in the day. The growth is in the graded
+  terrain's per-frame queries (+11% of their instructions): `GradedSurface::prepare` no longer
+  inlined `RoadbedSystem::for_each_grounded_seam_from_pieces`, and the allocator's
+  `sites_in_bounds` no longer inlined `SiteCells::visit` (which `any_site_pad_at` instantiates a
+  second time), the compiler's inlining choices moved by the added code.
+- Fix: `#[inline]` on those two functions. Their release `$TEST_BINARY` (the landed code plus
+  the two attributes) retires the control's instructions (4.703 x 10^12) and times level with
+  the control in one session, C B B C: 1.549 / 1.503 / 1.494 / 1.504 ms, mean -1.9%, agent
+  -1.8%, snapshot -1.8%, every acceptance passing (`$ARTIFACTS/timing-exp`). The day records
+  are equal on all three builds. K22 30k click-to-ack still reads 7.38 / 7.63 ms (it did on
+  TB3's binary, 7.41 / 7.69 ms in the TB4 session), reported, outside this round.
+
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
