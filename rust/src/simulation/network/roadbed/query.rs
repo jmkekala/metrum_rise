@@ -740,6 +740,10 @@ impl RoadbedSystem {
     /// pieces share is visited twice (`ROAD-116`: a caller that keeps a few of them sorts only
     /// those). `O(V / 8 + S)` for the pieces' seam blocks and the `S` segments of the blocks
     /// that meet the bounds.
+    // Inlined into `GradedSurface::prepare`, which every per-frame ground query runs: left to
+    // the compiler's choice it was outlined after `TERRAIN-74`, and the 30k 1x day ran +3 %
+    // (round TB4).
+    #[inline]
     pub(crate) fn for_each_grounded_seam_from_pieces(
         &self,
         bounds_xz: [f64; 4],

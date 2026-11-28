@@ -100,6 +100,10 @@ impl SiteCells {
     /// Visits once each site whose bounds meet the closed rectangle `[min_x, min_z, max_x,
     /// max_z]`, from the cell holding the lower corner of the overlap. `O(cells the rectangle
     /// meets + sites in them)`.
+    // Inlined into `sites_in_bounds`, the graded terrain's per-frame site gather: left to the
+    // compiler's choice it was outlined once `any_site_pad_at` came, and the 30k 1x day ran
+    // +3 % (`TERRAIN-74` round TB4).
+    #[inline]
     pub(crate) fn visit(&self, rect: [f32; 4], mut visit: impl FnMut(usize)) {
         let Some([x0, z0, x1, z1]) = cell_range(rect) else {
             return;
