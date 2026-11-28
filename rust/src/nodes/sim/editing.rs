@@ -4562,6 +4562,11 @@ mod tests {
 
     // A straight 300 m road along x with a control point every 10 m, its products built.
     fn roads_follow_core() -> SimCore {
+        roads_follow_core_with(false)
+    }
+
+    // `roads_follow_core` with its one edge a car road or a 2 m walkway (no car lane).
+    fn roads_follow_core_with(walkway: bool) -> SimCore {
         let mut core = test_core();
         let a = core
             .region_graph
@@ -4576,6 +4581,14 @@ mod tests {
         let record = core.region_graph.edge_mut(edge);
         record.geometry.clone_from(&points);
         record.physical_geometry = points;
+        if walkway {
+            record.primary_type = TransitType::Foot;
+            record.allowed_types = TransitFlags::FOOT;
+            record.width = 2.0;
+            record.fwd_lanes = 0;
+            record.bkw_lanes = 0;
+            record.sidewalks = crate::simulation::network::graph::SidewalkSides::NONE;
+        }
         core.region_graph.rebuild_adjacency_list();
         finalize_network_render_for_test(&mut core);
         core.game_terrain_roads_follow = true;
@@ -4715,6 +4728,34 @@ mod tests {
         assert_ne!(road_bits(&core), before);
     }
 
+    // A walkway is a standard edge, so with "Roads follow" on it follows the ground as a road
+    // does and is held to the same 1:3 limit (walkways merge, analysis recommendation).
+    #[test]
+    fn gameplay_roads_follow_moves_a_walkway_and_holds_it_to_the_limit() {
+        let mut core = roads_follow_core_with(true);
+        let walkway = core.region_graph.edge(0);
+        assert!(walkway.fwd_lanes == 0 && walkway.bkw_lanes == 0);
+        let before = road_bits(&core);
+        let at = Vector2::ZERO;
+        let ground = core.get_height_at_internal(at);
+        assert!(raise_at(&mut core, at, 30.0, 1.0, 0.5));
+        let rise = core.get_height_at_internal(at) - ground;
+        assert!(rise > 1.0);
+        let middle = core.region_graph.edge(0).geometry[15];
+        assert!((middle.y - rise).abs() < 0.01, "{} vs {rise}", middle.y);
+        assert!(core.undo_action_internal());
+        assert_eq!(road_bits(&core), before);
+
+        let mut core = roads_follow_core_with(true);
+        raise_at(&mut core, at, 10.0, 2.0, 4.0);
+        assert_eq!(
+            core.game_terrain_rejection,
+            Some("A road or path would be steeper than 1:3")
+        );
+        assert_eq!(road_bits(&core), before);
+        assert!(core.undo_stack.is_empty());
+    }
+
     #[test]
     fn gameplay_roads_follow_undoes_a_stroke_too_steep_for_the_road() {
         let mut core = roads_follow_core();
@@ -4724,7 +4765,7 @@ mod tests {
         assert!(raise_at(&mut core, Vector2::ZERO, 10.0, 2.0, 4.0));
         assert_eq!(
             core.game_terrain_rejection,
-            Some("A road would be steeper than 1:3")
+            Some("A road or path would be steeper than 1:3")
         );
         assert_eq!(road_bits(&core), before);
         assert!(

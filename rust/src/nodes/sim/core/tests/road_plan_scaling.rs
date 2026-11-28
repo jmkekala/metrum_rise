@@ -1626,6 +1626,20 @@ fn insert_populated_site(core: &mut SimCore, mut building: Building) {
 #[test]
 #[ignore = "unprofiled locality measurement; run alone with --release --ignored --nocapture"]
 fn populated_gameplay_terrain_stroke_scaling() {
+    measure_gameplay_terrain_stroke_scaling(false);
+}
+
+// The same check with "Roads follow" on and the Raise on the street (`TERRAIN-68`, analysis
+// L4): the release moves the street and rebuilds what stands on it locally; the local products
+// (the samples, the street's profile and the entrance revision's change) must match at every
+// tier and the release, undo and redo times stay level.
+#[test]
+#[ignore = "unprofiled locality measurement; run alone with --release --ignored --nocapture"]
+fn populated_gameplay_terrain_stroke_roads_follow_scaling() {
+    measure_gameplay_terrain_stroke_scaling(true);
+}
+
+fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
     use crate::nodes::sim::editing::TerrainBrushMode;
 
     let mut core = test_core();
@@ -1651,7 +1665,21 @@ fn populated_gameplay_terrain_stroke_scaling() {
     let edge_template = core.region_graph.edge(0).clone();
     let mut background_roads = 0;
     let mut previous_products = None;
-    let at = Vector2::new(0.0, 120.0);
+    core.game_terrain_roads_follow = follow;
+    // On the street, short of the houses' lots, when the street follows; beside them otherwise.
+    let (at, radius) = if follow {
+        (Vector2::ZERO, 20.0)
+    } else {
+        (Vector2::new(0.0, 120.0), 30.0)
+    };
+    let street = |core: &SimCore| -> Vec<u32> {
+        let edge = core.region_graph.edge(0);
+        edge.geometry
+            .iter()
+            .chain(&edge.physical_geometry)
+            .map(|p| p.y.to_bits())
+            .collect()
+    };
     let local = |core: &SimCore| {
         let (gx, gz) = core.heightmap.world_to_grid_coords(at.x, at.y);
         let reach = (60.0 / core.heightmap.cell_size_m()) as usize;
@@ -1661,6 +1689,7 @@ fn populated_gameplay_terrain_stroke_scaling() {
                 bits.push(core.heightmap.get_height(x, z).to_bits());
             }
         }
+        bits.extend(street(core));
         bits
     };
     for remote_buildings in [0usize, 10_000, 30_000] {
@@ -1711,10 +1740,11 @@ fn populated_gameplay_terrain_stroke_scaling() {
         let mut products = None;
         for round in 0..9 {
             let entrances = core.allocator.entrance_ref_revision();
+            let flat_street = street(&core);
             core.begin_game_terrain_stroke(
                 TerrainBrushMode::Raise,
                 at,
-                30.0,
+                radius,
                 1.0,
                 Vector3::ZERO,
                 Vector3::ZERO,
@@ -1725,6 +1755,8 @@ fn populated_gameplay_terrain_stroke_scaling() {
             let start = Instant::now();
             assert!(core.finish_game_terrain_stroke());
             times[0].push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(core.game_terrain_rejection, None);
+            assert_eq!(street(&core) != flat_street, follow, "the street followed");
             let raised = local(&core);
             let start = Instant::now();
             assert!(core.undo_action_internal());
@@ -1735,6 +1767,7 @@ fn populated_gameplay_terrain_stroke_scaling() {
             assert_eq!(local(&core), raised);
             assert!(core.undo_action_internal());
             assert!(core.heightmap.clone_source_dense() == source);
+            assert!(street(&core) == flat_street);
             let round_products = (raised, core.allocator.entrance_ref_revision() - entrances);
             if round == 0 {
                 products = Some(round_products);
@@ -1743,7 +1776,9 @@ fn populated_gameplay_terrain_stroke_scaling() {
             }
         }
         let products = products.unwrap();
-        assert_eq!(products.1, 0, "a stroke rebuilt entrances");
+        if !follow {
+            assert_eq!(products.1, 0, "a stroke rebuilt entrances");
+        }
         if let Some(previous) = &previous_products {
             assert!(previous == &products, "remote population changed local products");
         }
@@ -1755,6 +1790,7 @@ fn populated_gameplay_terrain_stroke_scaling() {
         println!(
             "GAMEPLAY_TERRAIN_STROKE_SCALING {}",
             serde_json::json!({
+                "roads_follow": follow,
                 "remote_buildings": remote_buildings,
                 "buildings": core.allocator.buildings.len(),
                 "release_ms_p50": median(&mut times[0]),

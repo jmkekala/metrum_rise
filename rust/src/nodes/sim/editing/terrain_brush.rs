@@ -651,7 +651,8 @@ impl SimCore {
         false
     }
 
-    // Moves the standard roads under a stroke with the ground (`follow_local_ground_change`)
+    // Moves the standard roads under a stroke with the ground (`follow_local_ground_change`),
+    // walkways among them: a footpath is a standard edge, held to the same 1:3 limit,
     // and rebuilds what stands on them locally, as the border connection's in-place edit does
     // (`ROAD-122`): the graph's undo record first, then the routing graph, lots, roadbed,
     // render chunks, lanes with their agents, and the doors. Returns the reason to undo the
@@ -716,7 +717,7 @@ impl SimCore {
             return Some("A junction can't follow this ground");
         }
         crate::nodes::sim::core::steepened_profile(&self.region_graph, &edges, &grades_before)
-            .map(|_| "A road would be steeper than 1:3")
+            .map(|_| "A road or path would be steeper than 1:3")
     }
 
     /// Restores the rectangle captured by gameplay terrain history.
