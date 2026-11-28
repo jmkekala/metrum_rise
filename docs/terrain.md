@@ -24743,8 +24743,8 @@ Current deterministic rules:
 **Y** opens Raise and lower. Pick a mode in the Terrain panel or cycle with **Shift + wheel**.
 **Ctrl + wheel** changes the diameter in 10 m steps from 20 to 200 m, starting at 60 m. **G**
 cycles Gentle, Normal and Strong. Raise and Lower move the centre by 3%, 10% and 30% of
-the diameter per second. Flatten, Ramp and Smooth reach the centre target in about 2.0,
-0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape in Flatten,
+the diameter per second. Flatten, Ramp and Smooth reach their target across the inner disc
+in about 2.0, 0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape in Flatten,
 Smooth and Ramp backs out one level: placed ramp anchors first, then back to Raise; Escape in
 Raise or Lower closes the brush. Selecting the active mode's button again also backs out. Size, strength and mode persist
 for the session.
@@ -24752,15 +24752,20 @@ for the session.
 Flatten holds the source height sampled at press; pressed on a building's pad or paved yard,
 it holds that building's floor (support) height, so one stroke levels the yard flush with it.
 The preview and label show the same target. Smooth uses the pre-stroke heights in
-each sample's 3 × 3 neighbourhood. For Ramp, click A and B on the terrain, then drag.
+each sample's 3 × 3 neighbourhood (its reach therefore depends on the cell size, `TERRAIN-72`). For Ramp, click A and B on the terrain, then drag.
 The target follows the grade between them and clamps at the ends. The label shows the
 target, anchor elevations and grade. Select Ramp again to reset the anchors.
 
-Open at the port to dev (2026-11-28, decision D1 of the merge audit): since T2 below, a held
-Flatten, Ramp or Smooth caps each sample at its falloff share of the target, so only the centre
-reaches it and the stroke leaves a bell, not a level interior. On dev's 8 m grid
-`gameplay_flatten_uses_the_height_at_press` ends 3.865 m against its 4.000 m target (its end
-point lies between samples; on the fork's 10 m grid it was a sample).
+**Flat interior (decision D1, round TB1, 2026-11-28):** Flatten, Ramp and Smooth take full
+weight inside the inner 60 % of the radius and a soft shoulder to the rim; Raise and Lower keep
+the bell (below). Before, a held target stroke capped each sample at its bell share of the
+target, so only the centre reached it and the stroke left a bell: on dev's 8 m grid
+`gameplay_flatten_uses_the_height_at_press` ended 3.865 m against its 4.000 m target. A held
+Flatten now leaves every sample of the inner disc within 1 cm of the target at 8 m and 2 m cells
+(`gameplay_flatten_levels_the_inner_disc_on_a_slope`), and pressed on a yard it levels the free
+ground around the building flush with the floor
+(`gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor`; at 8 m cells the pad's and the
+street's one-sample margins cover a 20 m lot itself, so the levelled ground is around it).
 
 The ramp guide and disc boundary use the road tool's pale cyan (0.55, 0.92, 1.0),
 a 2.5 px stroke and a one-pixel antialiased edge. The disc uses the vegetation brush's
@@ -24784,8 +24789,14 @@ Each source sample now has continuous radial coverage across one cell: for dista
 and radius `r` in source cells, `c = clamp(r + 0.5 - d, 0, 1)` and the influence is
 `c² (3 - 2c) × (0.5 + 0.5 cos(π d / (r + 0.5)))`. It is exactly 1 at the centre,
 zero outside `r + 0.5`, and has zero derivative at its outer boundary. Raise/Lower weight
-their displacement; target modes also cap displacement from the pre-stroke source by that
-influence, so holding cannot remove the feather. A weaker passing dab cannot pull a sample
+their displacement; target modes also cap displacement from the pre-stroke source by their
+influence, so holding cannot remove the feather. Since round TB1 the target modes' influence is
+their own: with `o = r + 0.5` and a shoulder width `w = max(0.4 o, 1)` cells, `t = clamp((o - d)
+/ w, 0, 1)` and the influence is the smootherstep `t³ (t (6t - 15) + 10)`, exactly 1 inside
+`o - w` (60 % of the reach) and zero at `o`, C2 at both ends; it is evaluated in f64, since in
+f32 its flat end stepped up by rounding as the distance grew. The ground shader's cut and fill
+tint takes the same flat interior. At 8 m cells an 80 m Ramp's rim sample takes about 8 % of its
+change (the bell's, under 5 %). A weaker passing dab cannot pull a sample
 back from an already stronger result. The source-sample support extends half a cell beyond
 the indicated radius; bilinear reconstruction can influence ground up to a further cell diagonal.
 Protection includes the same fringe. Undo/redo still store and restore the original f32 bits.
@@ -24876,13 +24887,34 @@ committed patch payloads are ready. Time per dab is proportional to the brush sa
 plus local protection queries when the mask moves. The live upload is proportional to
 the affected patch textures.
 
-Release updates local grading, zoning and entrances and updates authored water in place
-when present (dev's `refresh_authored_water_after_terrain_change`, the one water update every
+The main thread's visits to the simulation core (round TB1, `CODE-26`'s rule): a hover frame
+reads the hit from the published surface and the preview (status, mask, Flatten's target)
+through `try_lock_core`, keeping the last preview while the core is busy, so it never waits;
+a stroke frame is one call (`game_terrain_stroke_frame`: the live hit, the step, the hit on the
+moved ground, the preview and the live height export), one wait. Before, a hover frame waited
+once (twice in Flatten) and a stroke frame five times; each wait can last a simulation slot.
+`terrain_brush_tool_test` counts the waits with the perf channel's lock counts. The protection
+mask goes to Godot as one byte array and one `set_data` when its revision moves (before, one
+`set_pixel` call a sample: 784 for a 200 m brush at 8 m cells, 10,816 at 2 m). The stroke reads
+its pre-stroke heights from the terrain copy its press published (O(1), nothing grows per dab;
+before, a hash map keyed by sample).
+
+Release updates local grading and the cell lots the stroke marked dirty, and updates authored
+water in place when present (dev's `refresh_authored_water_after_terrain_change`, the one water update every
 terrain change goes through). The world editor's terrain-authoring path explicitly re-grades the whole network.
 Gameplay leaves the authored graph and roadbed in place unless **Roads follow** is on.
+Entrances read no terrain, so release, undo and redo rebuild none (round TB1; before, each ran
+`rebuild_building_entrances_internal`, a serial pass over every building, a rebuild of every
+entrance and all three zones' flow-field sources marked for comparison); Roads follow places the
+moved roads' doors itself.
 
 **Roads follow** is a toggle beside the modes, off by default and kept for the session. While
-it is on, road beds are not reserved, so the brush also reshapes the ground under roads. At
+it is on, the beds of the roads that will move are not reserved, so the brush also reshapes the
+ground under them; bridge and tunnel spans and the nodes they meet stay reserved, since they
+hold their height (round TB1: before, a Raise went 6 m through a bridge's bed and a Lower 6 m
+under a tunnel's, and the stroke stood). The rule is one pair of graph helpers
+(`edge_follows_ground`, `node_follows_ground`) the follow and the protection share. Roads move
+only at release. At
 release the standard roads over the changed rectangle move with the ground: each control point
 and each node whose roads are all standard rises by the change of the source under it, so a road
 keeps its cut or fill. Points the stroke missed stay where they are. The moved profile is then
@@ -24952,7 +24984,11 @@ the visible probe averaged 33.33 ms. The 200 m, 1× case measured 34.15 ms at p9
 maximum. In the paused 200 m case a live ray query waited about 34 ms for the core and the
 frame took 51.35 ms. The trace is in `$ARTIFACTS/visible-trace.log`. The core was held by
 the whole-world mist map rebuild (`render/mist.rs`), 27-36 ms on that city, which the
-stroke's terrain changes triggered every 500 ms. The mist now waits for the release. The same
+stroke's terrain changes triggered every 500 ms. The mist now waits for the release: since round
+TB1 it keys, as the backdrop's sampling job and the water reflection's sources do, on the
+published terrain copy's generation (`terrain_copy_key`), which an open stroke holds until
+release, so a stroke starts none of them before release and one of each after (before TB1 the
+backdrop job restarted every stroke frame and took the core). The same
 driver, run headless with `METRUM_DEBUG_PERF`, had longest per-frame brush work of 24.0 and
 31.8 ms at 60 and 200 m before the change and 1.0 and 9.5 ms after it. No paused stroke frame
 held the core for 8 ms or more. The release pays one rebuild. Headless frame pacing put p99
@@ -24962,6 +24998,43 @@ The round 2 Level F session against `2aadcc737` used four workers and equal 30k 
 Both control and branch missed the 30k 1× tail limit. Branch p99 was 5.08 ms across two runs
 against 4.86 ms for the control. At 32× mean frame time was 4.91 → 5.02 ms and p99 was
 8.50 → 8.19 ms. See `$ARTIFACTS/level-f-final/summary.txt`.
+
+**Fix round TB1 (2026-11-28, branch `terrain-shaping`, for review).** The merge audit's fixes
+M5 (above), M7, M8, M9, M10, M11, M13 and L1, each with a test that fails on a control build
+(this round's tree with the old kernel, the city-wide entrance rebuild, the live-generation keys
+and the unfiltered Roads follow put back): `gameplay_terrain_coverage_is_continuous_and_compact`,
+`gameplay_flatten_levels_the_inner_disc_on_a_slope`, `gameplay_flatten_uses_the_height_at_press`,
+`gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor`,
+`gameplay_stroke_release_undo_and_redo_rebuild_no_entrance`,
+`an_open_gameplay_stroke_holds_the_key_until_release` (backdrop),
+`an_open_gameplay_stroke_holds_the_reflection_sources_until_release` and
+`gameplay_roads_follow_keeps_bridge_and_tunnel_ground_protected` fail there and pass here;
+`gameplay_roads_follow_is_off_by_default_and_moves_roads_only_at_release` pins decision D3 in
+both. `terrain_brush_tool_test` also runs in the gate's rendered Forward+ chain, so its disc
+probe runs (M13).
+
+- Locality (M7), `populated_gameplay_terrain_stroke_scaling` on the release `$TEST_BINARY`
+  (`--ignored --nocapture --test-threads=1`, eight P-cores, `RAYON_NUM_THREADS=8`, under the run
+  and timing locks): a street, four houses and a 60 m Raise beside them, 0 / 10k / 30k houses on
+  remote streets, nine rounds a tier; equal local products at every tier, no entrance rebuilt.
+  Medians: release 0.003 / 0.004 / 0.006 ms, undo 0.045 / 0.083 / 0.056 ms, redo 0.006 / 0.007
+  / 0.012 ms.
+- Allocations (L1), Heaptrack `--record-only` on the opt-in probes
+  `gameplay_terrain_dab_allocations_fresh_ground` and `_touched_ground` (a 200 m Raise swept
+  400 m at 2 m cells), counting the stacks through `apply`: 9 before, 8 after on fresh ground
+  (the hash map's growth gone; left: five storage chunks and two height-revision regions first
+  written, the mask buffer once), and no further allocation on touched ground in either build.
+- Core waits (M8), the perf channel's main-thread lock counts: four hover frames wait 0 times
+  in Raise and in Flatten, four stroke frames 4 times (`terrain_brush_tool_test` asserts it);
+  the fork's tool and bridge, driven as its `_process` drove them, waited 4, 8 and 20 times.
+- Side-by-side stills for the user (D1), gamescope headless, isolated profile with the player's
+  packs copied, 1280 x 800, the same blank 8 m world, strokes and cameras in a control build with
+  the bell and in this round's: a held 120 m Flatten on a slope, a held 100 m Flatten pressed on
+  a parking lot beside a street, and an 80 m Ramp swept between two anchors, each from above and
+  at an angle, plain and with the brush's cut and fill tint against the stroke's target (the
+  bell leaves orange and blue across the disc; the flat interior leaves the tint on the shoulder
+  only). Kept locally under `$ARTIFACTS/tb1-stills/{old-bell,new-flat}/` with `side_*.png`
+  pairs; the capture script is throwaway, not committed.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
