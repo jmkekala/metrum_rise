@@ -356,6 +356,81 @@ pub fn dirty_tiles_for_base_area(
     dirty_tiles_for_base_change(terrain, samples, level, out);
 }
 
+/// Where the site changes `changes` can alter the graded ground (`RENDER-83`, the paving edges'
+/// ground marks): one rectangle per change, outside which no `GL0` value and no point between
+/// lattice points moves. The selection's own tests on a rectangle the change's cap holds: the
+/// band of its bounds (the pad and material classes), the bins of `GL0`'s pass 1 where its pad
+/// seams, standing for one seam spanning the bounds at the support height ([`box_seam`]), may
+/// bind the base, and its lower bound's lift reach over the floor of that rectangle's window
+/// (the lowest `h_lo + k D` of the window's road and pad seams and the changed ones, as
+/// [`dirty_tiles_for_site_changes`] reads them), each grown by a lattice spacing. `sites` holds
+/// the sites after the changes. A superset is safe. `O(changes x (window seams + blocks + bins
+/// listed))`.
+pub fn site_change_reaches(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    changes: &[SiteChange],
+    out: &mut Vec<[f64; 4]>,
+) {
+    out.clear();
+    let level = Level::Gl0;
+    let grid = BaseGrid::of(terrain);
+    let band = level.band_m(grid.cell_m);
+    let apron = level.spacing_m(grid.cell_m);
+    let changed: Vec<Seam> = changes
+        .iter()
+        .map(|change| {
+            box_seam(
+                change.bounds.map(f64::from),
+                f64::from(change.support_height_m),
+            )
+        })
+        .collect();
+    let union = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    CANDIDATE.with_borrow_mut(|candidate| {
+        for seam in &changed {
+            let area = seam.box_xz();
+            // Every lattice point the seam can reach at all, and the window its bake reads.
+            let rect = grown(area, CAP_M.max(band) + apron);
+            let window = window(rect, band);
+            let lowest =
+                |s: &Seam| s.height_range().0 + TIE_IN_SLOPE * box_distance(s.box_xz(), rect);
+            let mut floor = (changed.iter().filter(|s| meets(s.box_xz(), window)))
+                .map(lowest)
+                .fold(f64::INFINITY, f64::min);
+            roadbed.for_each_grounded_seam_in_bounds(window, &mut candidate.pieces, |[a, b], _| {
+                floor = floor.min(lowest(&road_seam(a, b)));
+            });
+            if sites.ready() {
+                candidate.sites.gather_unordered(sites, window);
+                candidate
+                    .sites
+                    .for_each_pad_seam(|s| floor = floor.min(lowest(&s)));
+            } else {
+                floor = f64::NEG_INFINITY;
+            }
+            let mut reach = grown(area, band);
+            let lift = lift_reach(seam.height_range().1, floor);
+            if lift > 0.0 {
+                reach = union(reach, grown(area, lift));
+            }
+            candidate.base.fill(terrain, window);
+            candidate
+                .bins
+                .fill(&candidate.base, rect, bin_side(apron));
+            let slope = candidate.base.slope();
+            let (base, bins) = (&candidate.base, &candidate.bins);
+            let (range, _) = bins.first_range(seam, base, slope, band);
+            bins.first_bins(seam, range, band, |bin, _| {
+                reach = union(reach, bins.bin_rect(bin));
+                false
+            });
+            out.push(grown(reach, apron));
+        }
+    });
+}
+
 /// How far beyond a change's bounds the road and site selections at `level` read building
 /// sites (`TERRAIN-07-D`): a candidate tile meets the change's bounds grown by the cap or band
 /// and an apron, its lattice lies within the tile and an apron, and the floor reads that

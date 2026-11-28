@@ -104,6 +104,12 @@ impl BinGrid {
         (((value - self.rect[axis]) / self.side).floor().max(0.0) as u32).min(self.count[axis] - 1)
     }
 
+    /// The rectangle of the bin at row-major `index` ([`Self::index`]).
+    pub(super) fn bin_rect(&self, index: usize) -> [f64; 4] {
+        let columns = self.count[0] as usize;
+        self.bounds((index % columns) as u32, (index / columns) as u32)
+    }
+
     // A bin's rectangle; the last bin of an axis may reach beyond the lattice.
     fn bounds(&self, bx: u32, bz: u32) -> [f64; 4] {
         let x = self.rect[0] + f64::from(bx) * self.side;

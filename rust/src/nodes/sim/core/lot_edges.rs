@@ -140,6 +140,19 @@ impl SimCore {
         }
     }
 
+    /// [`Self::mark_lot_edge_ground`] for each of `changed` grown by `reach`: the ground a road,
+    /// site or base change can move. O(rectangles x sites in their cells).
+    pub(crate) fn mark_lot_edge_ground_near(
+        &mut self,
+        changed: impl IntoIterator<Item = [f64; 4]>,
+        reach: f64,
+    ) {
+        for [min_x, min_z, max_x, max_z] in changed {
+            let ground = [min_x - reach, min_z - reach, max_x + reach, max_z + reach];
+            self.mark_lot_edge_ground(ground.map(|v| v as f32));
+        }
+    }
+
     /// Marks every building's edges, planned at the next snapshot at once: a load, a ground
     /// reset. O(buildings log buildings).
     pub(crate) fn mark_all_lot_edges(&mut self) {
@@ -274,32 +287,48 @@ impl SimCore {
         })
     }
 
-    // One building's rows on the visible ground through one graded gather, and the bounds of
-    // its pieces off its pad.
+    // One building's rows on the visible ground, and the bounds of its pieces off its pad. A
+    // stretch deep on the pad stands at the pad's own height, read from no surface; the others
+    // read the visible surface through one graded gather over their own points, none when every
+    // stretch is deep on the pad.
     fn plan_building_edges(&self, id: u64) -> (BuiltRows, Option<[f32; 4]>) {
         let stretches = self.lot_edge_stretches(id);
-        let Some(([x, z], reach)) = edging::edge_gather_square(&stretches) else {
+        if stretches.is_empty() {
             return ((id, None, Vec::new()), None);
-        };
-        let index = self
-            .allocator
+        }
+        let allocator = &self.allocator;
+        let index = allocator
             .building_handles
             .resolve(Handle::from_bits(id))
             .expect("a building with stretches is live");
-        let pad = &self.allocator.building_sites[index].footprint_world;
+        let site = &allocator.building_sites[index];
+        let (pad, support) = (&site.footprint_world, site.support_height_m);
+        let deep: Vec<bool> = stretches
+            .iter()
+            .map(|s| edging::deep_on_pad(s, pad))
+            .collect();
+        // A point on any pad keeps its height under a held terrain stroke (`TERRAIN-74`): the
+        // building's own first, then its neighbours'.
+        let on_pad = |[x, z]: [f32; 2]| {
+            let p = Vector2::new(x, z);
+            site_footprint_contains(pad, p) || allocator.any_site_pad_at(p)
+        };
+        let off = stretches.iter().zip(&deep).filter(|(_, deep)| !**deep);
         let mut rows = Vec::with_capacity(stretches.len() * edging::STRIDE);
-        let off_pad = self.with_graded_surface(|surface, scratch| {
-            surface.gather_near(x, z, reach, scratch);
-            let height = |x: f32, z: f32| {
-                surface.surface_height_near(f64::from(x), f64::from(z), scratch) as f32
-            };
-            edging::edge_rows(
-                &stretches,
-                height,
-                |p| site_footprint_contains(pad, Vector2::new(p[0], p[1])),
-                &mut rows,
-            )
-        });
+        let off_pad = match edging::edge_gather_square(off.map(|(s, _)| s)) {
+            None => edging::edge_rows(&stretches, |_, _, _| support, on_pad, &mut rows),
+            Some(([x, z], reach)) => self.with_graded_surface(|surface, scratch| {
+                surface.gather_near(x, z, reach, scratch);
+                let height = |stretch: usize, x: f32, z: f32| {
+                    if deep[stretch] {
+                        support
+                    } else {
+                        surface.surface_height_near(f64::from(x), f64::from(z), scratch) as f32
+                    }
+                };
+                edging::edge_rows(&stretches, height, on_pad, &mut rows)
+            }),
+        };
         let chunk = building_chunk(&self.allocator.buildings[index]);
         ((id, Some(chunk), rows), off_pad)
     }

@@ -161,6 +161,8 @@ impl SimCore {
         // `pieces` holds every old and new piece, bridges and tunnels too, and a changed segment
         // lies in one of them.
         self.invalidate_parked_ground(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
+        // The lot edges off their pads stand on the same ground (`RENDER-83`).
+        self.mark_lot_edge_ground_near(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
         if !self.graded_edits.enabled {
             return;
         }
@@ -233,6 +235,19 @@ impl SimCore {
             changes.iter().map(|change| change.bounds.map(f64::from)),
             GRADED_CHANGE_REACH_M,
         );
+        // The lot edges off their pads within the ground the changes can move (`RENDER-83`):
+        // the selection's own reach of each change, not the cap.
+        if !changes.is_empty() {
+            let mut reaches = Vec::new();
+            crate::simulation::terrain::graded::site_change_reaches(
+                &self.heightmap,
+                &self.transit_network.roadbed,
+                &self.allocator,
+                changes,
+                &mut reaches,
+            );
+            self.mark_lot_edge_ground_near(reaches, 0.0);
+        }
         if !self.graded_edits.enabled || changes.is_empty() {
             return;
         }
@@ -269,6 +284,7 @@ impl SimCore {
         // and the rectangle's outward rounding, as `dirty_tiles_for_base_area` selects.
         let cell_m = f64::from(self.heightmap.cell_size_m());
         self.invalidate_parked_ground([rect], 2.0 * cell_m + 1.0);
+        self.mark_lot_edge_ground_near([rect], 2.0 * cell_m + 1.0);
         if self.graded_edits.enabled {
             self.push_graded_edit(GradedEditKind::Base(rect));
         }

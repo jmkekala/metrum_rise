@@ -70,6 +70,16 @@ const MAX_MITRE_WIDTHS: f32 = 4.0;
 // the profile reaches 5 cm under its base, so a 2 cm bend opens no gap.
 const HEIGHT_TOLERANCE_M: f32 = 0.02;
 const MIN_PIECE_M: f32 = 0.5;
+// Two pieces of a halved stretch whose shared end lies this close to the line joining their far
+// ends become one: the ground is planar across them (within the halving's own tolerance and
+// this, together under the profile's 5 cm reach below its base).
+const PLANAR_MERGE_M: f32 = 0.005;
+// A ground piece's private mark: it is two merged halves.
+const MERGED: u32 = 1 << 8;
+/// How far inside the pad's outline a stretch's centre line must stay to stand at the pad's
+/// height without reading the surface: one diagonal of the `GL0` lattice (0.5 m), so every
+/// drawn ground triangle under it has its corners on the pad.
+pub(crate) const PAD_DEPTH_M: f32 = 0.75;
 
 /// What one end of a stretch does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -519,34 +529,76 @@ fn mitre(a: &EdgeStretch, end_a: usize, b: &EdgeStretch, end_b: usize, width: f3
     (t, u)
 }
 
+// A stretch's centre line, where its heights are read: the outer line moved half its width in.
+fn centre_line(stretch: &EdgeStretch) -> [[f32; 2]; 2] {
+    let half = edge_width(stretch.kind) * 0.5;
+    let inset = [stretch.inward[0] * half, stretch.inward[1] * half];
+    [stretch.from, stretch.to].map(|p| [p[0] + inset[0], p[1] + inset[1]])
+}
+
+// The distance between the segments `a`-`b` and `c`-`d`, 0 where they cross. O(1).
+fn segment_distance(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> f32 {
+    let point = |p: Vector2, s: Vector2, e: Vector2| {
+        let along = e - s;
+        let t = if along.length_squared() <= f32::EPSILON {
+            0.0
+        } else {
+            ((p - s).dot(along) / along.length_squared()).clamp(0.0, 1.0)
+        };
+        p.distance_to(s + along * t)
+    };
+    if crossing(a, b, c, d).is_some() {
+        return 0.0;
+    }
+    point(a, c, d)
+        .min(point(b, c, d))
+        .min(point(c, a, b))
+        .min(point(d, a, b))
+}
+
+/// Whether `stretch`'s centre line lies inside the pad `footprint` and at least
+/// [`PAD_DEPTH_M`] from its outline: the ground there is the pad, level at its support height,
+/// and a held terrain stroke does not move it. O(footprint corners).
+pub(crate) fn deep_on_pad(stretch: &EdgeStretch, footprint: &[Vector2]) -> bool {
+    let [a, b] = centre_line(stretch).map(vec2);
+    if footprint.len() < 3 || !super::geometry::point_in_polygon_slice(a, footprint) {
+        return false;
+    }
+    (0..footprint.len()).all(|i| {
+        let (c, d) = (footprint[i], footprint[(i + 1) % footprint.len()]);
+        segment_distance(a, b, c, d) >= PAD_DEPTH_M
+    })
+}
+
 /// The square a graded gather covers for every height [`edge_rows`] reads on `stretches`: the
 /// centre lines' ends. O(stretches).
-pub(crate) fn edge_gather_square(stretches: &[EdgeStretch]) -> Option<([f64; 2], f64)> {
+pub(crate) fn edge_gather_square<'a>(
+    stretches: impl IntoIterator<Item = &'a EdgeStretch>,
+) -> Option<([f64; 2], f64)> {
     let points: Vec<[f32; 2]> = stretches
-        .iter()
-        .flat_map(|s| {
-            let half = edge_width(s.kind) * 0.5;
-            [s.from, s.to].map(|p| [p[0] + s.inward[0] * half, p[1] + s.inward[1] * half])
-        })
+        .into_iter()
+        .flat_map(centre_line)
         .collect();
     crate::simulation::buildings::lot_rows::gather_square(&points)
 }
 
 /// Appends the instance rows of `stretches` to `rows` and returns the bounds `[min_x, min_z,
 /// max_x, max_z]` of the pieces not wholly on the pad (whose ground a change can move; none
-/// without one). Each stretch stands on the surface `height` gives (world `x`, `z` to `y`) along
-/// its centre line: a free kerb end is a taper piece of `TAPER_M` or half the stretch, and the
-/// rest is one piece where the ground is straight under it, else halved where it bends by more
-/// than 2 cm, down to 0.5 m pieces (the bay markings' rule). `on_pad` tells a point on the
-/// building's pad. Each piece is one row: the unit profile's x along the piece's outer line (its
-/// length, tilted with the ground), y up, z into the paving (one metre; the profile is authored
-/// in metres), the origin at the outer line's middle on the ground; then the custom data: the
+/// without one). Each stretch stands on the surface `height` gives (the stretch's index, world
+/// `x`, `z` to `y`) along its centre line: a free kerb end is a taper piece of `TAPER_M` or half
+/// the stretch, and the rest is one piece where the ground is straight under it, else halved
+/// where it bends by more than 2 cm, down to 0.5 m pieces (the bay markings' rule), and two
+/// halves meeting where the ground is planar across them (`PLANAR_MERGE_M`) one piece again.
+/// `on_pad` tells a point on a pad. Each piece is one row: the unit profile's x along the
+/// piece's outer line (its length, tilted with the ground), y up, z into the paving (one metre;
+/// the profile is authored in metres), the origin at the outer line's middle on the ground; then
+/// the custom data: the
 /// inner edge's mitre run at the start and at the end (metres, on the stretch's first and last
 /// piece), the `FLAG_*` bits and the `KIND_*` code. O(pieces) height reads; a level stretch with
 /// no free end is one row and five reads.
 pub(crate) fn edge_rows(
     stretches: &[EdgeStretch],
-    mut height: impl FnMut(f32, f32) -> f32,
+    mut height: impl FnMut(usize, f32, f32) -> f32,
     on_pad: impl Fn([f32; 2]) -> bool,
     rows: &mut Vec<f32>,
 ) -> Option<[f32; 4]> {
@@ -554,7 +606,8 @@ pub(crate) fn edge_rows(
     // Each piece's ends, their heights and its taper flags.
     type GroundPiece = ([f32; 2], [f32; 2], f32, f32, u32);
     let mut pieces: Vec<GroundPiece> = Vec::new();
-    for stretch in stretches {
+    for (index, stretch) in stretches.iter().enumerate() {
+        let mut height = |x: f32, z: f32| height(index, x, z);
         let half = edge_width(stretch.kind) * 0.5;
         let inset = [stretch.inward[0] * half, stretch.inward[1] * half];
         let (a, b) = (
@@ -592,7 +645,19 @@ pub(crate) fn edge_rows(
                 HEIGHT_TOLERANCE_M,
                 MIN_PIECE_M,
                 &mut height,
-                &mut |p, q, hp, hq| pieces.push((p, q, hp, hq, 0)),
+                &mut |p, q, hp, hq| {
+                    // The previous piece and this one, if planar across their shared end, are
+                    // one: the shared end lies on the line joining their far ends. A merged
+                    // piece merges no further, so no earlier joint drifts off its line.
+                    if let Some(last) = pieces.last_mut()
+                        && last.4 == 0
+                        && planar_across(*last, (p, q, hp, hq))
+                    {
+                        (last.1, last.3, last.4) = (q, hq, MERGED);
+                        return;
+                    }
+                    pieces.push((p, q, hp, hq, 0));
+                },
             );
         }
         if t1 > 0.0 {
@@ -605,7 +670,7 @@ pub(crate) fn edge_rows(
         let count = pieces.len();
         for (k, &(p, q, hp, hq, low)) in pieces.iter().enumerate() {
             let mid = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
-            let mut flags = low;
+            let mut flags = low & !MERGED;
             if on_pad(mid) {
                 flags |= FLAG_ON_PAD;
             }
@@ -643,6 +708,22 @@ pub(crate) fn edge_rows(
         }
     }
     bounds
+}
+
+// Whether two consecutive pieces of one straight centre line, `a` ending where `b` starts, are
+// planar across their shared end: its height lies within `PLANAR_MERGE_M` of the line joining
+// `a`'s start and `b`'s end. O(1).
+fn planar_across(
+    (p, m, hp, hm, _): ([f32; 2], [f32; 2], f32, f32, u32),
+    (_, q, _, hq): ([f32; 2], [f32; 2], f32, f32),
+) -> bool {
+    let length = |a: [f32; 2], b: [f32; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let (first, whole) = (length(p, m), length(p, q));
+    if whole <= f32::EPSILON {
+        return false;
+    }
+    let t = first / whole;
+    (hm - (hp + (hq - hp) * t)).abs() <= PLANAR_MERGE_M
 }
 
 // One piece on the centre line from `p` to `q` (ground heights `hp`, `hq`) as a row: x along

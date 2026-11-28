@@ -1352,10 +1352,10 @@ impl SimCore {
             // The restored client above records no site change, so the journal's records never
             // see this ground come back.
             let (min_x, min_z, max_x, max_z) = bounds;
-            self.invalidate_parked_ground(
-                [[min_x, min_z, max_x, max_z].map(f64::from)],
-                crate::simulation::terrain::graded::GRADED_CHANGE_REACH_M,
-            );
+            let ground = [[min_x, min_z, max_x, max_z].map(f64::from)];
+            let reach = crate::simulation::terrain::graded::GRADED_CHANGE_REACH_M;
+            self.invalidate_parked_ground(ground, reach);
+            self.mark_lot_edge_ground_near(ground, reach);
         }
         // The bulldoze took the yard's hedge with it; restoring the building lays it again,
         // skipping whatever of it still stands.

@@ -81,6 +81,23 @@ fn lot_edge_cost_on_a_prepared_city() {
         }
     }
     let triangles = pieces[0] * 8 + pieces[1] * 6;
+    // Round K2: the stretches deep on their pad stand at its height without a surface read, and
+    // a building with none off its pad gathers nothing; every building's rows equal those read
+    // from the surface everywhere (K1's way), bit for bit.
+    let (mut deep, mut no_gather, mut differing) = (0, 0, 0);
+    for (&id, list) in ids.iter().zip(&stretches) {
+        let index = core
+            .allocator
+            .building_handles
+            .resolve(crate::simulation::core::handles::Handle::from_bits(id))
+            .expect("live");
+        let pad = &core.allocator.building_sites[index].footprint_world;
+        let on_pad = list.iter().filter(|s| edging::deep_on_pad(s, pad)).count();
+        deep += on_pad;
+        no_gather += usize::from(!list.is_empty() && on_pad == list.len());
+        let stored = &core.plan_lot_edges(vec![id])[0].0.2;
+        differing += usize::from(read_everywhere(core, id, list) != *stored);
+    }
     // The building with the most surface sides, planned again alone, as an edit of it does.
     let dearest = ids
         .iter()
@@ -103,11 +120,40 @@ fn lot_edge_cost_on_a_prepared_city() {
          stretches_kerb={kerbs} stretches_flush={flush} metres={metres:.0} \
          pieces_kerb={} pieces_flush={} tapers={tapers} triangles={triangles} chunks={chunks} \
          biggest_chunk_pieces={biggest} serial_plan_ms={plan_ms:.1} load_ms={load_ms:.2} \
-         dearest_ms={one_ms:.3}",
+         dearest_ms={one_ms:.3} deep_stretches={deep} no_gather_buildings={no_gather} \
+         differing_from_read_everywhere={differing}",
         ids.len(),
         pieces[0],
         pieces[1],
     );
+}
+
+// A building's rows with every stretch read from the visible surface through one gather over
+// all of them (round K1's way), to compare with the store's.
+fn read_everywhere(core: &SimCore, id: u64, stretches: &[edging::EdgeStretch]) -> Vec<f32> {
+    let mut rows = Vec::new();
+    let Some(([x, z], reach)) = edging::edge_gather_square(stretches) else {
+        return rows;
+    };
+    let index = core
+        .allocator
+        .building_handles
+        .resolve(crate::simulation::core::handles::Handle::from_bits(id))
+        .expect("live");
+    let pad = &core.allocator.building_sites[index].footprint_world;
+    let on_pad = |[x, z]: [f32; 2]| {
+        let p = godot::prelude::Vector2::new(x, z);
+        crate::simulation::buildings::allocator::site_footprint_contains(pad, p)
+            || core.allocator.any_site_pad_at(p)
+    };
+    core.with_graded_surface(|surface, scratch| {
+        surface.gather_near(x, z, reach, scratch);
+        let height = |_: usize, x: f32, z: f32| {
+            surface.surface_height_near(f64::from(x), f64::from(z), scratch) as f32
+        };
+        edging::edge_rows(stretches, height, on_pad, &mut rows);
+    });
+    rows
 }
 
 /// Locality (`RENDER-83`): the zoned 800 m neighbourhood held fixed while a remote background
@@ -158,7 +204,20 @@ fn lot_edge_locality_as_the_background_grows() {
         };
         let victim_centre = centre(&core, victim);
         assert!(core.bulldoze_building(victim));
+        let started = Instant::now();
         core.publish_pending_building_site_changes();
+        let publish_ms = started.elapsed().as_secs_f64() * 1000.0;
+        // The ground reach of the change alone (round K2), which the publication computed.
+        let started = Instant::now();
+        let mut reaches = Vec::new();
+        crate::simulation::terrain::graded::site_change_reaches(
+            &core.heightmap,
+            &core.transit_network.roadbed,
+            &core.allocator,
+            &core.last_site_terrain_changes,
+            &mut reaches,
+        );
+        let reach_ms = started.elapsed().as_secs_f64() * 1000.0;
         core.prepare_site_queries();
         let marked = core.lot_edges.marked();
         let by_handle = |core: &SimCore, id: u64| {
@@ -187,6 +246,7 @@ fn lot_edge_locality_as_the_background_grows() {
             "LOT_EDGE_LOCALITY {}",
             serde_json::json!({"background": background, "buildings": core.allocator.buildings.len(),
                 "marked": marked.len(), "removed": gone, "build_ms": build_ms,
+                "publish_ms": publish_ms, "reach_ms": reach_ms, "reaches": reaches,
                 "victim": victim_centre})
         );
         let products = (victim_centre, gone, products);

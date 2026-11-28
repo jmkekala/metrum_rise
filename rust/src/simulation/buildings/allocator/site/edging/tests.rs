@@ -353,7 +353,7 @@ fn rows_halve_on_a_slope_and_taper_free_ends() {
     let stretches = case.plan();
     // Level ground: every stretch one piece, plus a taper at each of the two free ends.
     let mut rows = Vec::new();
-    let off_pad = edge_rows(&stretches, |_, _| 0.0, |_| true, &mut rows);
+    let off_pad = edge_rows(&stretches, |_, _, _| 0.0, |_| true, &mut rows);
     assert_eq!(rows.len() / STRIDE, stretches.len() + 2, "{stretches:#?}");
     assert!(off_pad.is_none());
     let flags: Vec<u32> = rows.chunks(STRIDE).map(|r| r[14] as u32).collect();
@@ -374,7 +374,7 @@ fn rows_halve_on_a_slope_and_taper_free_ends() {
     let mut sloped = Vec::new();
     let bounds = edge_rows(
         &stretches,
-        |x, _| (x * 0.7).sin() * 0.3,
+        |_, x, _| (x * 0.7).sin() * 0.3,
         |p| p[0] < 4.0,
         &mut sloped,
     );
@@ -385,4 +385,32 @@ fn rows_halve_on_a_slope_and_taper_free_ends() {
     }
     let [min_x, _, max_x, _] = bounds.expect("pieces off the pad");
     assert!(min_x < 4.0 && max_x > 7.9);
+}
+
+#[test]
+fn planar_halves_merge_and_only_deep_stretches_skip_the_ground() {
+    let stretch = EdgeStretch {
+        kind: SiteSurfaceEdge::Flush,
+        from: [0.0, 0.0],
+        to: [8.0, 0.0],
+        inward: [0.0, 1.0],
+        ends: [EdgeEnd::Corner { mitre_m: 0.0 }; 2],
+    };
+    // Level to x = 6, then bending up: the halving keeps [0, 4] and [4, 6] apart, which are one
+    // plane, so they are one piece.
+    let ground = |_: usize, x: f32, _: f32| (x - 6.0).max(0.0).powi(2) * 0.2;
+    let mut rows = Vec::new();
+    edge_rows(&[stretch], ground, |_| false, &mut rows);
+    let lengths: Vec<f32> = rows
+        .chunks(STRIDE)
+        .map(|row| (row[0].powi(2) + row[8].powi(2)).sqrt())
+        .collect();
+    assert!(close(lengths[0], 6.0), "{lengths:?}");
+    assert!(lengths[1..].iter().all(|&l| l < 2.0 + 1.0e-3), "{lengths:?}");
+    assert!(close(lengths.iter().sum(), 8.0));
+    // A centre line 0.75 m inside a pad stands on it; one nearer its outline does not.
+    let pad = rect(-1.0, -1.0, 9.0, 4.0);
+    assert!(deep_on_pad(&EdgeStretch { from: [0.0, 0.0], to: [8.0, 0.0], ..stretch }, &pad));
+    assert!(!deep_on_pad(&EdgeStretch { from: [0.0, -0.5], to: [8.0, -0.5], ..stretch }, &pad));
+    assert!(!deep_on_pad(&EdgeStretch { from: [0.0, 0.0], to: [8.5, 0.0], ..stretch }, &pad));
 }

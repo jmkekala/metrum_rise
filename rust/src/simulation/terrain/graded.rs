@@ -42,7 +42,7 @@ pub use seams::{Seam, SeamKind};
 pub use select::{
     SelectScratch, dirty_tiles_for_base_area, dirty_tiles_for_base_change,
     dirty_tiles_for_road_changes, dirty_tiles_for_road_changes_where, dirty_tiles_for_site_changes,
-    road_change_extent, selection_site_reach_m,
+    road_change_extent, selection_site_reach_m, site_change_reaches,
 };
 pub use sites::{NoSites, SiteBuffer, SiteSource};
 pub use stage::{
