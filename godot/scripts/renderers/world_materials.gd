@@ -124,7 +124,12 @@ static func lot_paint_mesh() -> ArrayMesh:
 		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
 		_lot_paint_mesh = ArrayMesh.new()
 		_lot_paint_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_lot_paint_mesh.surface_set_material(0, road_marking_material())
+		# The road marking look on its own material, which follows a held terrain stroke's live
+		# ground (`TERRAIN-74`): road lines keep their height.
+		var paint := road_marking_material().duplicate() as ShaderMaterial
+		paint.resource_name = "lot_paint_finnish"
+		paint.set_shader_parameter("follows_terrain_stroke", true)
+		_lot_paint_mesh.surface_set_material(0, paint)
 	return _lot_paint_mesh
 
 static func road_sidewalk_material() -> ShaderMaterial:

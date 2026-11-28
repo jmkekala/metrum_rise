@@ -3,6 +3,7 @@ render_mode cull_disabled, unshaded;
 
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
 #include "res://scripts/shaders/vegetation_impostor.gdshaderinc"
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
 // The shadow caster for trees whose visible level is the impostor. It draws the same baked
 // forms as vegetation_impostor.gdshader, but chooses and faces the views toward the light
@@ -82,6 +83,12 @@ void vertex() {
 	frame_uv2 = project_frame(offset, cell2);
 	cells01 = vec4(cell0, cell1);
 	cell2_layer = vec3(cell2, float(layer));
+	// A held terrain stroke's live change at the tree's foot, in object space: it stands on the
+	// live ground.
+	float stroke_lift = terrain_stroke_change_at(MODEL_MATRIX[3].xz);
+	if (stroke_lift != 0.0) {
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, stroke_lift, 0.0);
+	}
 	// A tree that still casts from its branches draws no caster.
 	if (distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) < tree_shadow_handover_m) {
 		VERTEX = vec3(0.0);

@@ -48,8 +48,11 @@ varying flat float draw_fade;
 #include "res://scripts/shaders/weather_rain.gdshaderinc"
 #include "res://scripts/shaders/weather_wind.gdshaderinc"
 #include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
-// Lamp bits of INSTANCE_CUSTOM.z (docs/vehicles.md "Per-car data").
+// Lamp bits of INSTANCE_CUSTOM.z (docs/vehicles.md "Per-car data"), and above them a parked
+// car's: it follows a held terrain stroke's live change (Rust's `FOLLOWS_STROKE`, `TERRAIN-74`).
+const int FOLLOWS_STROKE = 256;
 const int LIGHTS_ON = 1;
 const int BRAKE = 2;
 const int INDICATOR_LEFT = 4;
@@ -105,6 +108,13 @@ void vertex() {
 	float blink = step(0.5, fract(weather_wind.x * 1.5 + blink_offset));
 	int surface = int(ids.g);
 	lamp_gain = surface >= 1 && surface <= 15 ? lamp_share(surface, lamps, night, blink) : 0.0;
+	// A parked car on a lot the stroke reshapes stands on the live ground, in object space.
+	if ((int(INSTANCE_CUSTOM.z + 0.5) & FOLLOWS_STROKE) != 0) {
+		float lift = terrain_stroke_change_at(MODEL_MATRIX[3].xz);
+		if (lift != 0.0) {
+			VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
+		}
+	}
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
 	// The fade's distance, so the shadow passes keep the tier the main view draws.
 	float eye = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);

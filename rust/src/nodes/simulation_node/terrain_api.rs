@@ -109,8 +109,10 @@ impl SimulationNode {
     /// One frame of the open stroke in one wait for the core (`TERRAIN-67`): the ray's hit on
     /// the live ground, the stroke's step to it over `elapsed` seconds, the hit again on the
     /// moved ground, the preview there (as [`Self::game_terrain_brush_preview`] gives it) and
-    /// the live height textures the step changed. `{"hit": Vector3, "preview":
-    /// PackedFloat32Array, "patches": Array}`, or empty when the ray misses the ground.
+    /// the live height textures the step changed, with the stroke's live change when they did
+    /// (`TERRAIN-74`: `{"origin": Vector2, "cell_m": float, "size": Vector2i, "bytes"}`, R32F
+    /// rows along +z). `{"hit": Vector3, "preview": PackedFloat32Array, "patches": Array,
+    /// "change": Dictionary}`, or empty when the ray misses the ground.
     #[func]
     pub fn game_terrain_stroke_frame(
         &mut self,
@@ -139,7 +141,7 @@ impl SimulationNode {
             image,
         );
         let mut patches = VarArray::new();
-        core.visit_game_terrain_visual_patches(|(x, z), patch| {
+        let changed = core.visit_game_terrain_visual_patches(|(x, z), patch| {
             let mut data = VarDictionary::new();
             data.set("key", Vector2i::new(x as i32, z as i32));
             data.set(
@@ -152,6 +154,20 @@ impl SimulationNode {
             );
             patches.push(&data.to_variant());
         });
+        if changed && let Some(change) = core.game_terrain_stroke_change() {
+            let mut data = VarDictionary::new();
+            data.set("origin", Vector2::new(change.origin[0], change.origin[1]));
+            data.set("cell_m", change.cell_m);
+            data.set(
+                "size",
+                Vector2i::new(change.size[0] as i32, change.size[1] as i32),
+            );
+            data.set(
+                "bytes",
+                PackedByteArray::from(Self::f32_bytes_vec(change.samples).as_slice()),
+            );
+            frame.set("change", data);
+        }
         drop(core);
         frame.set("hit", hit);
         frame.set("preview", preview);

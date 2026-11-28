@@ -300,6 +300,8 @@ func _stroke_frame(mouse: Vector2) -> Dictionary:
 		camera.project_ray_normal(mouse), elapsed, diameter_m * 0.5, _mask_revision, _mask_image)
 	if frame.has("patches"):
 		_manager.terrain_node.apply_game_terrain_heights(frame["patches"])
+	if frame.has("change"):
+		_manager.terrain_node.apply_game_terrain_change(frame["change"])
 	return frame
 
 func _show_notice(message: String) -> void:

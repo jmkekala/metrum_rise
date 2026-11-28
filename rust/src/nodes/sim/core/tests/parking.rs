@@ -1121,6 +1121,8 @@ fn a_lots_paint_reads_the_gathered_surface_as_point_queries_do() {
                 |x: f32, z: f32| surface.surface_height_at(f64::from(x), f64::from(z), scratch) as f32;
             paint::paint_rows(&lines, height, &mut point);
         });
+        // The lines on the lot's pad keep their height under a held stroke (`TERRAIN-74`).
+        c.mark_paint_on_pads(&mut point);
         assert_eq!(bits(&rows), bits(&point), "building {building}");
     }
 }

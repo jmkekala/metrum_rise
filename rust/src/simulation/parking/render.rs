@@ -191,7 +191,7 @@ pub(crate) type PublishedPose = (u8, PlaceSource, [f32; 3], f32, [f32; 12]);
 pub(crate) struct ChunkJob {
     key: (i32, i32),
     chunk: Option<Arc<ParkedChunk>>,
-    solved: Vec<(usize, u8, [f32; 12])>,
+    solved: Vec<(usize, u8, ([f32; 12], bool))>,
 }
 
 #[cfg(test)]
@@ -201,6 +201,11 @@ impl ChunkJob {
         self.solved.capacity()
     }
 }
+
+// A car's instance custom data `z` (its lamp bits, 0-255; parked cars light none) gains this
+// when the car follows a held terrain stroke's live change (`vehicle_body.gdshader`,
+// `TERRAIN-74`). Below 2048, so the Compatibility renderer's half floats keep it exact.
+const FOLLOWS_STROKE: f32 = 256.0;
 
 // A load solves every car at once; a slot keeps no more than a busy frame's arrivals need.
 const SOLVED_KEPT: usize = 64;
@@ -213,11 +218,16 @@ thread_local! {
     static PARKED_ORDER: Cell<ParkedOrder> = const { Cell::new(Vec::new()) };
 }
 
-// A car's pose on flat ground with no contacts, for tests.
+// A car's pose on flat ground with no contacts, for tests; it follows no stroke.
 #[cfg(test)]
-pub(super) fn flat_pose(_: u8, _: PlaceSource, [x, y, z]: [f32; 3], heading: f32) -> [f32; 12] {
+pub(super) fn flat_pose(
+    _: u8,
+    _: PlaceSource,
+    [x, y, z]: [f32; 3],
+    heading: f32,
+) -> ([f32; 12], bool) {
     let (s, c) = heading.sin_cos();
-    [c, 0.0, s, x, 0.0, 1.0, 0.0, y, -s, 0.0, c, z]
+    ([c, 0.0, s, x, 0.0, 1.0, 0.0, y, -s, 0.0, c, z], false)
 }
 
 impl ParkingSystem {
@@ -258,7 +268,7 @@ impl ParkingSystem {
     #[cfg(test)]
     pub(crate) fn build_dirty_chunks_with(
         &mut self,
-        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> [f32; 12] + Sync,
+        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
     ) {
         let mut jobs = self.take_dirty_jobs();
         self.solve_dirty_chunks(&mut jobs, &SavedLooks, pose);
@@ -302,7 +312,7 @@ impl ParkingSystem {
         &self,
         jobs: &mut [ChunkJob],
         looks: &impl ParkedLooks,
-        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> [f32; 12] + Sync,
+        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
     ) {
         let jobs = &mut jobs[..self.dirty.len()];
         crate::thread_pools::install(|| {
@@ -335,7 +345,7 @@ impl ParkingSystem {
             let model =
                 looks.ground_model(self.vehicles.model[v], self.vehicles.colour[v], identity);
             if self.places.ground_model[p] != model {
-                job.solved.push((p, model, [0.0; 12]));
+                job.solved.push((p, model, ([0.0; 12], false)));
             }
         }
         job.solved.sort_unstable_by_key(|&(p, ..)| p);
@@ -371,12 +381,16 @@ impl ParkingSystem {
         payload.clear();
         payload.version = chunk.version + 1;
         for &(bucket, _, p, model, custom) in &parked {
-            let grounded = if self.places.ground_model[p] == model {
-                self.places.ground[p]
+            let (grounded, follows) = if self.places.ground_model[p] == model {
+                (self.places.ground[p], self.places.ground_follows[p])
             } else {
                 let i = job.solved.binary_search_by_key(&p, |&(p, ..)| p);
                 job.solved[i.expect("a solved pose")].2
             };
+            let mut custom = custom;
+            if follows {
+                custom[2] += FOLLOWS_STROKE;
+            }
             payload.push(bucket, &grounded, custom, self.parked_identity(p));
         }
         PARKED_ORDER.set(parked);
@@ -392,8 +406,9 @@ impl ParkingSystem {
         self.publication.serial += 1;
         let serial = self.publication.serial;
         for job in &mut jobs[..self.dirty.len()] {
-            for (p, model, pose) in job.solved.drain(..) {
+            for (p, model, (pose, follows)) in job.solved.drain(..) {
                 self.places.ground[p] = pose;
+                self.places.ground_follows[p] = follows;
                 self.places.ground_model[p] = model;
             }
             if job.solved.capacity() > SOLVED_KEPT {

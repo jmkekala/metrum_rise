@@ -27,7 +27,7 @@ fn scanned(s: &ParkingSystem, key: (i32, i32)) -> Rows {
     let mut rows = Rows::new();
     for (_, p, v) in parked {
         let model = s.vehicles.model[v];
-        let pose = flat_pose(
+        let (pose, _) = flat_pose(
             model,
             s.places.source[p],
             s.places.position[p],

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode world_vertex_coords, cull_disabled;
 
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
 uniform sampler2D foliage_mask : source_color, filter_linear_mipmap, repeat_enable;
 // Mean linear shade the atlas bake scales each cell's opaque texels to; see
@@ -67,6 +68,8 @@ void vertex() {
 		VERTEX = vegetation_caster_setback(VERTEX, MODEL_MATRIX[3].xyz, length(MODEL_MATRIX[1].xyz),
 			INV_VIEW_MATRIX[2].xyz);
 	}
+	// A held terrain stroke's live change at the plant's foot: it stands on the live ground.
+	VERTEX.y += terrain_stroke_change_at(MODEL_MATRIX[3].xz);
 }
 
 void fragment() {

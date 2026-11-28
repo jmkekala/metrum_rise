@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
 #include "res://scripts/shaders/vegetation_impostor.gdshaderinc"
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
 uniform sampler2DArray albedo_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2DArray normal_atlas : filter_linear_mipmap, repeat_disable;
@@ -151,6 +152,12 @@ void vertex() {
 		distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz));
 	cell2_layer_fade = vec4(cell2, float(layer), crossfade);
 	tint_far = vec4(INSTANCE_CUSTOM.yzw, far_fade);
+	// A held terrain stroke's live change at the tree's foot, in object space: it stands on the
+	// live ground.
+	float stroke_lift = terrain_stroke_change_at(MODEL_MATRIX[3].xz);
+	if (stroke_lift != 0.0) {
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, stroke_lift, 0.0);
+	}
 	// A tree still wholly branched, or wholly given to the ground, draws no impostor.
 	if (crossfade <= 0.0 || far_fade >= 1.0) {
 		VERTEX = vec3(0.0);

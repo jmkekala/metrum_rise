@@ -326,6 +326,7 @@ impl ParkingSystem {
                 parked_slot: super::data::NOT_PARKED,
                 ground: [0.0; 12],
                 ground_model: super::data::GROUND_UNSOLVED,
+                ground_follows: false,
             });
             if let Some(chunk) = chunk {
                 if place.active {

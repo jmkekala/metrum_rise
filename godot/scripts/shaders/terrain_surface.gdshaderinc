@@ -155,6 +155,7 @@ uniform float contour_flat_relief_start_m = 0.10;
 uniform float contour_flat_relief_end_m = 1.25;
 
 #include "res://scripts/shaders/terrain_cells.gdshaderinc"
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 #include "res://scripts/shaders/zoning_ground.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 
@@ -647,6 +648,15 @@ void vertex() {
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_delta_m(cell, cell_p);
 		cell_delta_gradient_m = cell_delta_gradient(cell, cell_p);
+		// A held stroke's live base under a pre-stroke delta: a pad vertex takes its pre-stroke
+		// base (the live samples less the stroke's change), so the pad keeps its height while
+		// the yard beside it follows the live ground (`TERRAIN-74`).
+		if (terrain_brush_live_height && terrain_stroke_change_grid.w > 0.0
+				&& cell_pad_vertex(cell, cell_p)) {
+			ivec2 world_hm = cell.origin_hm + cell_p;
+			base_m = cell_base_height_m(world_hm, cell_hm)
+				- terrain_stroke_change_at(vec2(world_hm) * 0.5);
+		}
 #endif
 		// base + delta in f32, the same expression on both sides of a shared vertex.
 		VERTEX.y = base_m + var_cell_delta;

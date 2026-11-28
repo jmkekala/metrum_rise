@@ -47,8 +47,19 @@ instance uniform bool water_reflection_proxy = false;
 uniform vec2 draw_fade_m = vec2(1.0e9, 2.0e9);
 varying flat float draw_fade;
 #endif
+// Distant hedge runs only (window_materials.gd `create`'s `follows_ground`, `TERRAIN-74`).
+#ifdef WINDOW_FOLLOWS_GROUND
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
+#endif
 
 void vertex() {
+#ifdef WINDOW_FOLLOWS_GROUND
+	// A distant hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
+	float stroke_lift = terrain_stroke_change_at(MODEL_MATRIX[3].xz);
+	if (stroke_lift != 0.0) {
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, stroke_lift, 0.0);
+	}
+#endif
 	// A reflection instance lifts whatever lies below its mirror's water plane onto the plane,
 	// so a shore building's foundation never stands in the mirror under the water. Per vertex
 	// and only for those instances: a fragment discard cost the main view's buildings 0.3-0.4 ms.

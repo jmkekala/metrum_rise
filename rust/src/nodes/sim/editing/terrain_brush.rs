@@ -113,21 +113,29 @@ pub(crate) struct TerrainProtection {
     pub(crate) samples: Vec<u8>,
     /// Changes when the mask is regenerated.
     pub(crate) revision: u64,
-    // Per sample, whether it is free and its interpolation cell meets a building's pad: the
-    // samples the drawn pad's height reads during a stroke (see `GameTerrainStroke::held_live`).
-    pad_cells: Vec<bool>,
 }
 
 impl TerrainProtection {
-    fn index(&self, x: usize, z: usize) -> usize {
+    fn at(&self, x: usize, z: usize) -> u8 {
         let i = x as i32 - self.origin[0];
         let j = z as i32 - self.origin[1];
-        j as usize * self.side + i as usize
+        self.samples[j as usize * self.side + i as usize]
     }
+}
 
-    fn at(&self, x: usize, z: usize) -> u8 {
-        self.samples[self.index(x, z)]
-    }
+/// A held stroke's live change for the renderer (`TERRAIN-74`), from
+/// [`SimCore::game_terrain_stroke_change`]: the live height minus the pre-stroke height per
+/// source sample, rows along +z, over the stroke's changed rectangle and one sample of zeros
+/// around it (clamped to the grid).
+pub(crate) struct TerrainStrokeChange<'a> {
+    /// World XZ of the first sample, metres.
+    pub(crate) origin: [f32; 2],
+    /// Sample spacing, metres.
+    pub(crate) cell_m: f32,
+    /// Samples along x and z.
+    pub(crate) size: [usize; 2],
+    /// The changes, `size[0] * size[1]`.
+    pub(crate) samples: &'a [f32],
 }
 
 #[derive(Clone, Copy)]
@@ -154,13 +162,10 @@ pub(crate) struct GameTerrainStroke {
     patch_scratch: Vec<PatchKey>,
     visual_patches: HashSet<PatchKey>,
     affected_patches: HashMap<PatchKey, GridRect>,
-    // The changed free samples next to a building's pad, which the live height textures keep at
-    // their pre-stroke heights until release (`TERRAIN-74`). The renderer draws a graded cell
-    // during a stroke as the live base plus its pre-stroke graded delta, so a pad vertex read
-    // the live change of its free neighbours and the pad moved by up to the stroke's change near
-    // its edge (a probe: 6.8 m after a one-second Strong 40 m Raise beside a 20 m lot). Grows by
-    // the stroke's samples beside pads only, not per dab.
-    held_live: HashSet<(usize, usize)>,
+    // The live change over `bounds` grown by a sample, rebuilt for each frame that changed
+    // samples (`SimCore::game_terrain_stroke_change`); kept, so a frame allocates only when the
+    // rectangle grows.
+    change: Vec<f32>,
 }
 
 fn union([x0, z0, x1, z1]: GridRect, [a0, b0, a1, b1]: GridRect) -> GridRect {
@@ -247,10 +252,6 @@ impl GameTerrainStroke {
             if next.to_bits() != current.to_bits() {
                 terrain.set_source_sample(x, z, next);
                 include(&mut changed, [x, z, x, z]);
-                let mask = &core.terrain_brush_protection;
-                if mask.pad_cells[mask.index(x, z)] {
-                    self.held_live.insert((x, z));
-                }
             }
         }
         if let Some(rect) = changed {
@@ -425,8 +426,6 @@ impl SimCore {
         mask.revision = mask.revision.wrapping_add(1);
         mask.samples.resize(side * side, 0);
         mask.samples.fill(0);
-        mask.pad_cells.resize(side * side, false);
-        mask.pad_cells.fill(false);
         let margin = self.heightmap.cell_size_m();
         let (half_x, half_z) = self.heightmap.half_world_extents();
         let origin = Vector2::new(
@@ -441,12 +440,6 @@ impl SimCore {
                 let at = origin + Vector2::new((k % side) as f32, (k / side) as f32) * margin;
                 if at.x.abs() <= half_x && at.y.abs() <= half_z {
                     *sample = self.protection_at(at, padding, broad);
-                    mask.pad_cells[k] = *sample == 0
-                        && broad & BUILDING != 0
-                        && self.allocator.any_site_pad_in_bounds(
-                            [at.x - margin, at.y - margin, at.x + margin, at.y + margin]
-                                .map(f64::from),
-                        );
                 }
             }
         }
@@ -611,7 +604,7 @@ impl SimCore {
             patch_scratch: Vec::with_capacity(4),
             visual_patches: HashSet::with_capacity(4),
             affected_patches: HashMap::with_capacity(4),
-            held_live: HashSet::new(),
+            change: Vec::new(),
         });
     }
 
@@ -631,9 +624,7 @@ impl SimCore {
     }
 
     /// Visits the render patches that need new live heights since the last refresh, with their
-    /// live heights: the source, but the changed samples next to a building's pad at their
-    /// pre-stroke heights, so the drawn pad keeps its height until release (`held_live`).
-    /// O(the patches' samples + the held samples) per patch.
+    /// live source heights. O(the patches' samples) per patch.
     pub(crate) fn visit_game_terrain_visual_patches(
         &mut self,
         mut visit: impl FnMut(PatchKey, crate::simulation::terrain::TerrainPatchSnapshot),
@@ -643,30 +634,38 @@ impl SimCore {
         };
         let changed = !stroke.visual_patches.is_empty();
         for key in stroke.visual_patches.drain() {
-            let Some(mut patch) = self.heightmap.source_patch_snapshot(key.0, key.1) else {
-                continue;
-            };
-            if !stroke.held_live.is_empty() {
-                let (gx, gz) = self
-                    .heightmap
-                    .world_to_grid_coords(patch.world_origin_x, patch.world_origin_z);
-                let first = [
-                    gx.round() as i64 - patch.inner_offset_x as i64,
-                    gz.round() as i64 - patch.inner_offset_z as i64,
-                ];
-                for &(x, z) in &stroke.held_live {
-                    let (i, j) = (x as i64 - first[0], z as i64 - first[1]);
-                    if (0..patch.texture_width as i64).contains(&i)
-                        && (0..patch.texture_height as i64).contains(&j)
-                    {
-                        patch.height_data[j as usize * patch.texture_width + i as usize] =
-                            stroke.original.get_height(x, z);
-                    }
-                }
+            if let Some(patch) = self.heightmap.source_patch_snapshot(key.0, key.1) {
+                visit(key, patch);
             }
-            visit(key, patch);
         }
         changed
+    }
+
+    /// The open stroke's live change ([`TerrainStrokeChange`]), or `None` before it changed a
+    /// sample. The renderer draws a graded cell during a stroke as the live base plus its
+    /// pre-stroke graded delta, so without it a pad vertex read the live change of its free
+    /// neighbours and the pad moved (a probe: by up to 6.8 m after a one-second Strong 40 m Raise
+    /// beside a 20 m lot); with it the pad's vertices take their pre-stroke base and the yard's
+    /// items follow the live ground. O(the changed rectangle's samples), into the stroke's own
+    /// buffer.
+    pub(crate) fn game_terrain_stroke_change(&mut self) -> Option<TerrainStrokeChange<'_>> {
+        let stroke = self.game_terrain_stroke.as_mut()?;
+        let [x0, z0, x1, z1] = stroke.bounds?;
+        let terrain = &self.heightmap;
+        let [x0, z0] = [x0.saturating_sub(1), z0.saturating_sub(1)];
+        let [x1, z1] = [(x1 + 1).min(terrain.width - 1), (z1 + 1).min(terrain.height - 1)];
+        let original = &stroke.original;
+        stroke.change.clear();
+        stroke.change.extend((z0..=z1).flat_map(|z| {
+            (x0..=x1).map(move |x| terrain.get_height(x, z) - original.get_height(x, z))
+        }));
+        let (x, z) = terrain.grid_to_world_coords(x0, z0);
+        Some(TerrainStrokeChange {
+            origin: [x, z],
+            cell_m: terrain.cell_size_m(),
+            size: [x1 - x0 + 1, z1 - z0 + 1],
+            samples: &stroke.change,
+        })
     }
 
     /// Closes a stroke and rebuilds the dependent terrain without regrading the graph.

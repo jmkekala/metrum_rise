@@ -50,6 +50,14 @@ terrain_brush_ramp_count={
 "type": "int",
 "value": 0
 }
+terrain_stroke_change={
+"type": "sampler2D",
+"value": ""
+}
+terrain_stroke_change_grid={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 
 zoning_mask_enabled={
 "type": "bool",

@@ -148,6 +148,7 @@ impl ParkingSystem {
             parked_slot: data::NOT_PARKED,
             ground: [0.0; 12],
             ground_model: data::GROUND_UNSOLVED,
+            ground_follows: false,
         });
         self.place_handles.register_appended(self.places.len());
         let handle = self.place_handles.handle(self.places.len() - 1);

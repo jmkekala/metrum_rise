@@ -66,6 +66,48 @@ void fragment() {
 	viewport.add_child(card)
 	return viewport
 
+# The live change of a held stroke as the yard items' shaders read it (`TERRAIN-74`): one pixel a
+# point, the shared lookup's value in millimetres plus 64 m over three bytes.
+const CHANGE_POINTS := [Vector2.ZERO, Vector2(8.0, 3.0), Vector2(-14.0, 9.0), Vector2(22.0, -17.0),
+	Vector2(300.0, 300.0)]
+
+func _change_probe() -> SubViewport:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(CHANGE_POINTS.size(), 1)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var card := ColorRect.new()
+	card.size = Vector2(viewport.size)
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
+uniform vec2 points[8];
+void fragment() {
+	float change = terrain_stroke_change_at(points[int(FRAGCOORD.x)]);
+	uint q = uint(clamp(round((change + 64.0) * 1000.0), 0.0, 16777215.0));
+	COLOR = vec4(float(q & 255u), float((q >> 8u) & 255u), float((q >> 16u) & 255u), 255.0) / 255.0;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	var points := PackedVector2Array(CHANGE_POINTS)
+	points.resize(8)
+	material.set_shader_parameter("points", points)
+	card.material = material
+	viewport.add_child(card)
+	return viewport
+
+func _probed_changes(probe: SubViewport) -> PackedFloat32Array:
+	await RenderingServer.frame_post_draw
+	var image := probe.get_texture().get_image()
+	var changes := PackedFloat32Array()
+	for i in CHANGE_POINTS.size():
+		var pixel := image.get_pixel(i, 0)
+		var q := roundi(pixel.r * 255.0) + (roundi(pixel.g * 255.0) << 8) + (roundi(pixel.b * 255.0) << 16)
+		changes.append(q * 0.001 - 64.0)
+	return changes
+
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://mods"))
 	var scene: Node = load("res://scenes/Main.tscn").instantiate()
@@ -81,6 +123,7 @@ func _run() -> void:
 	manager._unhandled_input(_key(KEY_Y))
 	var tool: Node = manager.terrain_brush
 	var disc_probe := _disc_probe() if DisplayServer.get_name() != "headless" else null
+	var change_probe := _change_probe() if disc_probe != null else null
 	_expect(tool.active, "Y should activate the gameplay brush")
 	tool.set_process(false)
 
@@ -161,6 +204,9 @@ func _run() -> void:
 	_expect(not tool._label.text.contains("-0.0"), "Flatten should round away negative zero too")
 	tool.select_mode(tool.Mode.RAISE)
 	var initial_height := sim.get_height_at(Vector2.ZERO)
+	var before := PackedFloat32Array()
+	for point: Vector2 in CHANGE_POINTS:
+		before.append(sim.get_height_at(point))
 	# Main-thread core locks per frame (`CODE-26`): hovering waits for the core never, a held
 	# stroke's frame once.
 	sim.set_core_lock_stats(true)
@@ -178,12 +224,38 @@ func _run() -> void:
 			"The first stroke frame should hand over the changed live heights")
 	_expect(_core_waits(sim) == 4, "A stroke frame must wait for the simulation core exactly once")
 	sim.set_core_lock_stats(false)
+	if change_probe != null:
+		# Mid-stroke, the items' lookup reads the live ground's change from the press (`TERRAIN-74`):
+		# what a hedge, a parked car or a bay line adds at its origin.
+		# A whole frame's step, so the centre has risen a measurable amount.
+		await process_frame
+		tool._stroke_frame(cursor)
+		var probed: PackedFloat32Array = await _probed_changes(change_probe)
+		var worst := 0.0
+		for i in CHANGE_POINTS.size():
+			# The live ground under the point (a held stroke's raycast reads the edited heights;
+			# the published surface keeps the pre-stroke ones until release).
+			var point: Vector2 = CHANGE_POINTS[i]
+			var live: Variant = sim.game_terrain_brush_hit(Vector3(point.x, 2000.0, point.y), Vector3.DOWN, true)
+			if live is Vector3:
+				worst = maxf(worst, absf(probed[i] - ((live as Vector3).y - before[i])))
+		_expect(probed[0] > 0.01, "The held Raise should lift the centre in the items' lookup: %.3f" % probed[0])
+		_expect(worst < 0.05, "The items' lookup should follow the live ground within 5 cm: %.4f" % worst)
+		_expect(probed[CHANGE_POINTS.size() - 1] == 0.0, "Off the stroke the lookup reads no change")
 	tool._show_preview(Vector3.ZERO, cursor)
 	_expect(tool._cursor.w == 2.0 and tool._preview_enabled, "The disc should show the active stroke")
 	manager._input(_mouse(MOUSE_BUTTON_LEFT, false, cursor))
 	_expect(tool.stroke_button == MOUSE_BUTTON_NONE, "Release should end the stroke")
 	var raised := sim.get_height_at(Vector2.ZERO)
 	_expect(raised > initial_height, "The released stroke should raise the ground")
+	if change_probe != null:
+		# The committed payloads carry the change from then on: once the live patches have
+		# committed, the lookup reads none.
+		var deadline := Time.get_ticks_msec() + 20000
+		var settled: PackedFloat32Array = await _probed_changes(change_probe)
+		while settled[0] != 0.0 and Time.get_ticks_msec() < deadline:
+			settled = await _probed_changes(change_probe)
+		_expect(settled[0] == 0.0, "The committed terrain should end the live change: %.4f" % settled[0])
 	var history := _key(KEY_Z)
 	history.ctrl_pressed = true
 	manager._unhandled_input(history)

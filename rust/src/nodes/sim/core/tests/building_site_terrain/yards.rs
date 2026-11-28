@@ -332,12 +332,13 @@ fn a_held_flatten_levels_a_small_lot_up_to_its_pad_and_street() {
     assert_eq!(after.support_height_m.to_bits(), support.to_bits());
 }
 
-// During a stroke beside a lot the live height textures keep the samples the drawn pad reads at
-// their pre-stroke heights, so the pad keeps its height on screen until release; the ground a
-// cell clear of the pad shows the live change. Without the hold, a one-second Strong Raise beside the lot moved
-// the drawn pad by up to 6.8 m (686 of 738 probe points over 5 cm).
+// During a stroke beside a lot the renderer draws the live base under the pre-stroke graded
+// delta, and the graded cells' pad vertices take away the stroke's exported live change
+// (`TERRAIN-74`), so the drawn pad keeps its height until release while the lawn beside it, and
+// what stands there, follow the live ground. Without the change, a one-second Strong Raise beside
+// the lot moved the drawn pad by up to 6.8 m (686 of 738 probe points over 5 cm).
 #[test]
-fn a_stroke_holds_the_drawn_pad_until_release() {
+fn a_strokes_live_change_holds_the_drawn_pad_and_carries_the_lawn() {
     let Yards {
         mut core,
         touched,
@@ -360,8 +361,8 @@ fn a_stroke_holds_the_drawn_pad_until_release() {
     }
     assert!(pad.len() > 100);
     let lawn_before = core.get_height_at_internal(lawn);
-    let beyond_before =
-        core.get_height_at_internal(lawn + (lawn - pad_centre(&site)).normalized() * 12.0);
+    let far = Vector2::new(lawn.x + 300.0, lawn.y);
+    let far_before = core.get_height_at_internal(far);
     core.begin_game_terrain_stroke(
         TerrainBrushMode::Raise,
         lawn,
@@ -370,61 +371,88 @@ fn a_stroke_holds_the_drawn_pad_until_release() {
         Vector3::ZERO,
         Vector3::ZERO,
     );
+    assert!(core.game_terrain_stroke_change().is_none(), "nothing changed yet");
     for _ in 0..30 {
         core.game_terrain_stroke_step(lawn, 1.0 / 30.0);
     }
-    // The drawn base: bilinear over the exported textures, as the shader reads them.
-    let mut shown = std::collections::HashMap::new();
-    let terrain = core.heightmap.clone();
-    assert!(core.visit_game_terrain_visual_patches(|_, patch| {
-        let (gx, gz) = terrain.world_to_grid_coords(patch.world_origin_x, patch.world_origin_z);
-        let first = (
-            gx.round() as i64 - patch.inner_offset_x as i64,
-            gz.round() as i64 - patch.inner_offset_z as i64,
-        );
-        for j in 0..patch.texture_height {
-            for i in 0..patch.texture_width {
-                shown.insert(
-                    (first.0 + i as i64, first.1 + j as i64),
-                    patch.height_data[j * patch.texture_width + i],
-                );
-            }
+    // The change as the shader reads it: bilinear over the samples, zero off the rectangle.
+    let change = core.game_terrain_stroke_change().expect("a live change");
+    let (origin, cell, size) = (change.origin, change.cell_m, change.size);
+    let samples = change.samples.to_vec();
+    assert_eq!(samples.len(), size[0] * size[1]);
+    let border = (0..size[0])
+        .flat_map(|i| [i, (size[1] - 1) * size[0] + i])
+        .chain((0..size[1]).flat_map(|j| [j * size[0], j * size[0] + size[0] - 1]));
+    assert!(
+        border.clone().all(|k| samples[k] == 0.0),
+        "a sample of zeros rings the change"
+    );
+    let change_at = |p: Vector2| {
+        let s = ((p.x - origin[0]) / cell, (p.y - origin[1]) / cell);
+        let last = ((size[0] - 1) as f32, (size[1] - 1) as f32);
+        if s.0 < 0.0 || s.1 < 0.0 || s.0 > last.0 || s.1 > last.1 {
+            return 0.0;
         }
-    }));
-    let drawn = |p: Vector2| {
-        let (gx, gz) = core.heightmap.world_to_grid_coords(p.x, p.y);
-        let (x, z) = (gx.floor() as i64, gz.floor() as i64);
-        let (tx, tz) = (gx - gx.floor(), gz - gz.floor());
-        let h = |i, j| shown[&(i, j)];
-        let row = |j| h(x, j) * (1.0 - tx) + h(x + 1, j) * tx;
-        row(z) * (1.0 - tz) + row(z + 1) * tz
+        let t0 = (
+            (s.0.floor() as usize).min(size[0] - 2),
+            (s.1.floor() as usize).min(size[1] - 2),
+        );
+        let f = (s.0 - t0.0 as f32, s.1 - t0.1 as f32);
+        let h = |i: usize, j: usize| samples[j * size[0] + i];
+        let row = |j| h(t0.0, j) * (1.0 - f.0) + h(t0.0 + 1, j) * f.0;
+        row(t0.1) * (1.0 - f.1) + row(t0.1 + 1) * f.1
     };
     let worst = pad
         .iter()
-        .map(|&(p, before)| (drawn(p) - before).abs())
+        .map(|&(p, before)| (core.get_height_at_internal(p) - change_at(p) - before).abs())
         .fold(0.0f32, f32::max);
-    assert!(worst < 1e-4, "the drawn pad moved by {worst} m");
-    // At 8 m cells the lot's whole lawn lies within a cell of its pad and waits for release;
-    // ground a cell clear of the pad shows the live change.
-    let held = core.get_height_at_internal(lawn);
-    assert!(held - lawn_before > 1.0, "the stroke raised the lawn");
-    assert_eq!(
-        drawn(lawn).to_bits(),
-        lawn_before.to_bits(),
-        "the lawn waits"
-    );
-    let beyond = lawn + (lawn - pad_centre(&site)).normalized() * 12.0;
-    let live = core.get_height_at_internal(beyond);
+    assert!(worst < 1e-3, "the drawn pad moved by {worst} m");
+    let moved = pad
+        .iter()
+        .filter(|&&(p, before)| (core.get_height_at_internal(p) - before).abs() > 0.05)
+        .count();
+    assert!(moved > 100, "the live base under the pad moved: {moved}");
+    // The lawn's items add the change at their origin and stand on the live ground.
+    let live = core.get_height_at_internal(lawn);
+    assert!(live - lawn_before > 1.0, "the stroke raised the lawn");
     assert!(
-        live - beyond_before > 0.5,
-        "the stroke raised the ground behind the lot"
+        (lawn_before + change_at(lawn) - live).abs() < 1e-3,
+        "the lawn's change is the live rise"
     );
-    assert_eq!(
-        drawn(beyond).to_bits(),
-        live.to_bits(),
-        "it shows the live ground"
-    );
+    assert_eq!(change_at(far), 0.0);
+    assert_eq!(core.get_height_at_internal(far).to_bits(), far_before.to_bits());
     assert!(core.finish_game_terrain_stroke());
+    assert!(core.game_terrain_stroke_change().is_none(), "released");
+}
+
+// What follows a held stroke's live change on screen (`TERRAIN-74`): a lot bay's car and bay
+// paint on the lawn do, a kerb bay's car and a line on the pad do not.
+#[test]
+fn lawn_cars_and_paint_follow_a_stroke_and_pad_and_kerb_ones_hold() {
+    let Yards {
+        core,
+        touched,
+        lawn,
+        ..
+    } = yards();
+    let pad = pad_centre(&core.allocator.building_sites[touched]);
+    let lot = PlaceSource::Building {
+        building: 0,
+        anchor: 0,
+    };
+    let kerb = PlaceSource::Kerb {
+        edge: 0,
+        right: false,
+    };
+    let at = |p: Vector2| [p.x, 0.0, p.y];
+    assert!(core.parked_follows_stroke(lot, at(lawn)));
+    assert!(!core.parked_follows_stroke(lot, at(pad)));
+    assert!(!core.parked_follows_stroke(kerb, at(lawn)));
+    let line = |p: Vector2| [2.0, 0.0, 0.0, p.x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1, p.y];
+    let mut rows: Vec<f32> = [line(lawn), line(pad)].concat();
+    core.mark_paint_on_pads(&mut rows);
+    assert_eq!(&rows[..12], &line(lawn)[..], "the lawn's line keeps a unit normal");
+    assert_eq!(rows[12 + 5], 2.0, "the pad's line is marked");
 }
 
 // A save after a stroke over a yard loads to the same ground, sites and hedge heights, and so

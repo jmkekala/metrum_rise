@@ -725,11 +725,28 @@ impl SimCore {
                             };
                             paint::paint_rows(&lines, height, &mut rows);
                         });
+                        self.mark_paint_on_pads(&mut rows);
                     }
                     (building, chunk, rows)
                 })
                 .collect()
         })
+    }
+
+    // Lines standing on a building's pad keep their height under a held terrain stroke: their
+    // instance's y axis (the quad's normal; the unit quad is flat, so it shapes nothing but the
+    // normal's length, which shading normalises) is doubled, and the lot paint's vertex shader
+    // adds the stroke's live change only to lines with a unit y axis (`TERRAIN-74`,
+    // `road_marking.gdshader`). O(lines × sites at each), with the paint's rebuild.
+    pub(super) fn mark_paint_on_pads(&self, rows: &mut [f32]) {
+        for row in rows.as_chunks_mut::<{ paint::STRIDE }>().0 {
+            let at = godot::prelude::Vector2::new(row[3], row[11]);
+            if self.allocator.any_site_pad_at(at) {
+                for k in [1, 5, 9] {
+                    row[k] *= paint::PAD_LINE_NORMAL_SCALE;
+                }
+            }
+        }
     }
 
     /// Rebuilds dirty parked chunks from the cached poses; a place without a pose for its car's
@@ -743,9 +760,24 @@ impl SimCore {
         let looks = crate::nodes::sim::render::vehicle_catalogue::CatalogueLooks(&self.vehicle_catalogue);
         self.parking
             .solve_dirty_chunks(&mut jobs, &looks, |model, source, pos, heading| {
-                self.parked_ground_pose(model, source, pos, heading)
+                (
+                    self.parked_ground_pose(model, source, pos, heading),
+                    self.parked_follows_stroke(source, pos),
+                )
             });
         self.parking.install_dirty_chunks(jobs);
+    }
+
+    // Whether a parked car's drawn height follows a held terrain stroke's live change
+    // (`TERRAIN-74`): a lot bay's or dock's car standing off every building's pad, whose ground
+    // the stroke may reshape. A kerb bay's car stands on its street and a car on a pad (under a
+    // passage) on the pad, which no stroke moves. With its pose, once a solve: O(sites at the
+    // bay).
+    pub(super) fn parked_follows_stroke(&self, source: PlaceSource, pos: [f32; 3]) -> bool {
+        !matches!(source, PlaceSource::Kerb { .. })
+            && !self
+                .allocator
+                .any_site_pad_at(godot::prelude::Vector2::new(pos[0], pos[2]))
     }
 
     // A parked car's row-major instance pose, on its own street or lot. A bay on a bridge or in

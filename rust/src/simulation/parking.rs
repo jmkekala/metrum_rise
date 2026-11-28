@@ -181,6 +181,7 @@ impl ParkingSystem {
             parked_slot: data::NOT_PARKED,
             ground: [0.0; 12],
             ground_model: data::GROUND_UNSOLVED,
+            ground_follows: false,
         });
         self.usable_places += 1;
         self.place_handles.register_appended(self.places.len());

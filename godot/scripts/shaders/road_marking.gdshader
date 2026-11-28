@@ -9,6 +9,22 @@ uniform float specular = 0.5;
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 
 uniform float opacity : hint_range(0.0, 1.0) = 0.8;
+// The lots' bay paint (`PARK-30`) follows a held terrain stroke's live change at each vertex
+// (`TERRAIN-74`), except a line standing on a building's pad, whose y axis Rust doubles
+// (`PAD_LINE_NORMAL_SCALE`); road lines keep their height.
+uniform bool follows_terrain_stroke = false;
+
+#include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
+
+void vertex() {
+	if (follows_terrain_stroke && terrain_stroke_change_grid.w > 0.0
+			&& length(MODEL_MATRIX[1].xyz) < 1.5) {
+		float lift = terrain_stroke_change_at((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz);
+		if (lift != 0.0) {
+			VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.0, lift, 0.0);
+		}
+	}
+}
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
 

@@ -22,9 +22,11 @@ static func channel(index: int) -> Vector4:
 # `draw_fade_m`, when set, is a car's draw distance fade band from the camera in metres
 # (agents.gd, parked_cars.gd; `RENDER-28`, `RENDER-48`): the material dithers the car out over it.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
-		draw_fade_m := Vector2.ZERO) -> ShaderMaterial:
+		draw_fade_m := Vector2.ZERO, follows_ground := false) -> ShaderMaterial:
 	var flags := ""
 	if draw_fade_m != Vector2.ZERO: flags += "#define AGENT_DRAW_FADE\n"
+	# A yard's hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
+	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
 	if source.normal_enabled: flags += "#define WINDOW_NORMAL\n"
 	if source.ao_enabled: flags += "#define WINDOW_AO\n"

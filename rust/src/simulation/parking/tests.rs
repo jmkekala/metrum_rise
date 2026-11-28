@@ -182,7 +182,10 @@ fn a_chunk_rebuild_solves_no_unchanged_place() {
     let solves = AtomicUsize::new(0);
     let solve = |model: u8, _: PlaceSource, position: [f32; 3], _: f32| {
         solves.fetch_add(1, Ordering::Relaxed);
-        [f32::from(model), position[0], position[2], 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        (
+            [f32::from(model), position[0], position[2], 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            false,
+        )
     };
     let count = |s: &mut ParkingSystem| {
         solves.store(0, Ordering::Relaxed);
@@ -236,7 +239,7 @@ fn invalidated_ground_solves_its_places_again_and_no_others() {
     s.fill_test_fleet();
     let solve = |_: u8, _: PlaceSource, _: [f32; 3], _: f32| {
         solves.fetch_add(1, Ordering::Relaxed);
-        [0.0; 12]
+        ([0.0; 12], false)
     };
     s.build_dirty_chunks_with(solve);
     assert_eq!(solves.swap(0, Ordering::Relaxed), 4);

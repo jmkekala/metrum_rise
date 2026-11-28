@@ -307,7 +307,8 @@ static func hedge_run_mesh(hedge: int) -> BoxMesh:
 			var material := StandardMaterial3D.new()
 			material.albedo_color = HEDGE_RUN_COLORS[index]
 			material.roughness = 0.9
-			mesh.material = WindowMaterials.create(material)
+			mesh.material = WindowMaterials.create(material, false,
+				WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, true)
 			_hedge_run_sources.append(material)
 			_hedge_run_meshes.append(mesh)
 	return _hedge_run_meshes[hedge]

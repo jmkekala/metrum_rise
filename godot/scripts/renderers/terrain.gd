@@ -279,6 +279,14 @@ var _terrain_debug_border_ms_total: float = 0.0
 var _terrain_debug_water_sync_ms_total: float = 0.0
 # Patch textures written since press, awaiting the release's payload generations.
 var _game_brush_keys: Dictionary[Vector2i, bool] = {}
+# A held stroke's live change (`TERRAIN-74`, terrain_stroke_change.gdshaderinc), drawn while any
+# patch still draws its live heights: the patches that do, and the change's image and texture.
+var _stroke_change_live: Dictionary[Vector2i, bool] = {}
+var _stroke_change_image: Image
+var _stroke_change_texture: ImageTexture
+var _stroke_change_shown := false
+const STROKE_CHANGE := &"terrain_stroke_change"
+const STROKE_CHANGE_GRID := &"terrain_stroke_change_grid"
 var _terrain_debug_patch_creates: int = 0
 var _terrain_debug_patch_removes: int = 0
 var _terrain_debug_patch_uploads: int = 0
@@ -1141,6 +1149,7 @@ func apply_game_terrain_heights(updates: Array) -> void:
 			continue
 		var first := not patch.has("live_brush_generation")
 		_game_brush_keys[key] = true
+		_stroke_change_live[key] = true
 		patch["live_brush_generation"] = -1
 		height_image.set_data(size.x, size.y, false, Image.FORMAT_RF, update["bytes"])
 		height_texture.update(height_image)
@@ -1151,6 +1160,32 @@ func apply_game_terrain_heights(updates: Array) -> void:
 			_graded_material_changed(key)
 			# The water reflection's copy follows the switch (`RENDER-75`).
 			_patch_parameters_changed(patch, LIVE_HEIGHT_PARAMETERS)
+
+## Installs a held stroke's live change (`game_terrain_stroke_frame`'s "change": the first
+## sample's world XZ, the spacing, the size and the R32F rows), which the graded pads, the
+## vegetation, the parked cars and the bay paint read until the last live patch commits.
+## O(the change's samples): one upload.
+func apply_game_terrain_change(change: Dictionary) -> void:
+	var size: Vector2i = change["size"]
+	if _stroke_change_image == null:
+		_stroke_change_image = Image.new()
+	_stroke_change_image.set_data(size.x, size.y, false, Image.FORMAT_RF, change["bytes"])
+	if _stroke_change_texture == null or _stroke_change_texture.get_size() != Vector2(size):
+		_stroke_change_texture = ImageTexture.create_from_image(_stroke_change_image)
+		RenderingServer.global_shader_parameter_set(STROKE_CHANGE, _stroke_change_texture)
+	else:
+		_stroke_change_texture.update(_stroke_change_image)
+	var origin: Vector2 = change["origin"]
+	RenderingServer.global_shader_parameter_set(STROKE_CHANGE_GRID,
+		Vector4(origin.x, origin.y, float(change["cell_m"]), 1.0))
+	_stroke_change_shown = true
+
+# The live patch `key` committed or left: the change stops once no patch draws live heights.
+func _stroke_change_patch_done(key: Vector2i) -> void:
+	_stroke_change_live.erase(key)
+	if _stroke_change_shown and _stroke_change_live.is_empty():
+		_stroke_change_shown = false
+		RenderingServer.global_shader_parameter_set(STROKE_CHANGE_GRID, Vector4.ZERO)
 
 ## A staged payload from a previous stroke must not replace a newer live texture.
 func finish_game_terrain_heights() -> void:
@@ -1302,6 +1337,7 @@ func _commit_staged_patch_data(
 			patch.erase("live_brush_texture")
 			patch.erase("live_brush_image")
 			material.set_shader_parameter("terrain_brush_live_height", false)
+			_stroke_change_patch_done(key)
 		material.set_shader_parameter("heightmap", stage["height_texture"])
 	# The water over the patch reads its ground from the shown texture (the live brush texture
 	# while a stroke's payload has not landed): bound to it in the same frame, not left on one
@@ -1508,6 +1544,7 @@ func _free_patch(key: Vector2i) -> void:
 	_drop_spares(patch)
 	_release_terrain_patch_resources(patch)
 	patches.erase(key)
+	_stroke_change_patch_done(key)
 	resident_patch_lookup.erase(key)
 	_dirty_stages.erase(key)
 	_land_cover_landed.erase(key)

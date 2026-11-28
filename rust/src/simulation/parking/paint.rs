@@ -48,6 +48,10 @@ const MIN_PIECE_M: f32 = 0.5;
 const PLACES_PER_SNAPSHOT: usize = 32;
 /// Floats per instance: a row-major 3 x 4 transform, as `MultiMesh` takes it.
 pub(crate) const STRIDE: usize = 12;
+/// The length of a line's y axis (its normal) when it stands on a building's pad: such a line
+/// keeps its height under a held terrain stroke, the others follow its live change
+/// (`TERRAIN-74`, `road_marking.gdshader`'s lot paint). Lines elsewhere keep a unit normal.
+pub(crate) const PAD_LINE_NORMAL_SCALE: f32 = 2.0;
 
 /// One place's rectangle as the paint reads it: the centre, the heading the place rows keep
 /// (the forward axis, entry to head, is `(-sin, -cos)`), the width and the length, and whether it

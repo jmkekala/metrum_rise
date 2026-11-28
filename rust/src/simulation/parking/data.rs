@@ -61,6 +61,9 @@ pub(crate) struct Place {
     // it is now. A car's contacts belong to its model, so the pose is one model's.
     pub ground: [f32; 12],
     pub ground_model: u8,
+    // Derived with `ground`, never saved: whether the drawn car follows a held terrain stroke's
+    // live change (`TERRAIN-74`): a lot bay or dock off every building's pad, not a kerb bay.
+    pub ground_follows: bool,
 }
 
 /// `Place::ground_model` of a place with no valid pose: new, loaded, or its ground moved.
