@@ -137,7 +137,9 @@ pub(crate) struct GameTerrainStroke {
     cursor: Vector2,
     /// The source revision published to asynchronous terrain readers until release.
     pub(crate) published_source_generation: u64,
-    original: HashMap<(usize, usize), f32>,
+    // The source as it stood at press: the shared terrain copy the press published, which the
+    // stroke freezes until release (`terrain_copy_key`). O(1) reads, nothing grows per dab.
+    original: Arc<TerrainSystem>,
     bounds: Option<GridRect>,
     patch_scratch: Vec<PatchKey>,
     visual_patches: HashSet<PatchKey>,
@@ -201,7 +203,7 @@ impl GameTerrainStroke {
                         TerrainBrushMode::Smooth => self.original_average(terrain, x, z),
                         _ => unreachable!(),
                     };
-                    let original = self.original.get(&(x, z)).copied().unwrap_or(current);
+                    let original = self.original.get_height(x, z);
                     let step = strength * (target - original).abs();
                     // Falloff weights the final displacement too. Otherwise a long hold
                     // saturates every interior sample and leaves a hard, lattice-shaped rim.
@@ -222,7 +224,6 @@ impl GameTerrainStroke {
                 }
             };
             if next.to_bits() != current.to_bits() {
-                self.original.entry((x, z)).or_insert(current);
                 terrain.set_source_sample(x, z, next);
                 include(&mut changed, [x, z, x, z]);
             }
@@ -242,11 +243,7 @@ impl GameTerrainStroke {
         let mut count = 0;
         for j in z.saturating_sub(1)..=(z + 1).min(terrain.height - 1) {
             for i in x.saturating_sub(1)..=(x + 1).min(terrain.width - 1) {
-                sum += self
-                    .original
-                    .get(&(i, j))
-                    .copied()
-                    .unwrap_or_else(|| terrain.get_height(i, j));
+                sum += self.original.get_height(i, j);
                 count += 1;
             }
         }
@@ -479,10 +476,8 @@ impl SimCore {
         anchor_a: Vector3,
         anchor_b: Vector3,
     ) {
-        let Some((_, radius_cells)) = self.game_terrain_brush_grid(pos, radius) else {
-            return;
-        };
-        if self.terrain_stroke_active
+        if self.game_terrain_brush_grid(pos, radius).is_none()
+            || self.terrain_stroke_active
             || ![0.0, 1.0, 2.0].contains(&strength)
             || !anchor_a.is_finite()
             || !anchor_b.is_finite()
@@ -491,8 +486,9 @@ impl SimCore {
         }
         self.start_terrain_stroke_internal();
         // Asynchronous render readers retain the committed surface while the live textures
-        // are installed directly. They only receive a new payload revision at release.
-        self.shared_terrain_copy();
+        // are installed directly. They only receive a new payload revision at release. The
+        // stroke reads its pre-stroke heights from the same copy.
+        let original = self.shared_terrain_copy();
         let index = strength as usize;
         let speed = match mode {
             TerrainBrushMode::Raise | TerrainBrushMode::Lower => {
@@ -500,7 +496,6 @@ impl SimCore {
             }
             _ => TARGET_SECONDS[index].recip(),
         };
-        let side = (2.0 * (radius_cells + 0.5).ceil() + 2.0) as usize;
         self.game_terrain_stroke = Some(GameTerrainStroke {
             dab: TerrainDab {
                 mode,
@@ -517,7 +512,7 @@ impl SimCore {
             roads_follow: self.game_terrain_roads_follow,
             cursor: pos,
             published_source_generation: self.heightmap.source_generation(),
-            original: HashMap::with_capacity(side * side),
+            original,
             bounds: None,
             patch_scratch: Vec::with_capacity(4),
             visual_patches: HashSet::with_capacity(4),
@@ -568,9 +563,8 @@ impl SimCore {
         let mut after = Vec::with_capacity(before.capacity());
         for z in z0..=z1 {
             for x in x0..=x1 {
-                let current = self.heightmap.get_height(x, z);
-                before.push(stroke.original.get(&(x, z)).copied().unwrap_or(current));
-                after.push(current);
+                before.push(stroke.original.get_height(x, z));
+                after.push(self.heightmap.get_height(x, z));
             }
         }
         let heights = TerrainStrokeHeights {
@@ -840,6 +834,44 @@ mod tests {
         }
     }
 
+    // The dab loop's allocations, for Heaptrack (`--record-only`, then `heaptrack_print` on the
+    // stacks through `GameTerrainStroke::apply`): a 200 m Raise swept 400 m across ground the
+    // stroke has not touched at 2 m cells, then (`touched`) swept back over it. Fresh ground may
+    // allocate only per storage chunk or render patch first written; touched ground not at all.
+    fn sweep_for_allocations(touched: bool) {
+        let mut core = brush_core(2.0);
+        core.begin_game_terrain_stroke(
+            TerrainBrushMode::Raise,
+            Vector2::new(-200.0, 0.0),
+            100.0,
+            1.0,
+            Vector3::ZERO,
+            Vector3::ZERO,
+        );
+        let mut stroke = core.game_terrain_stroke.take().unwrap();
+        let path = |frame: usize| Vector2::new(-200.0 + frame as f32 * 4.0, 0.0);
+        if touched {
+            for frame in 0..=100 {
+                stroke.apply(&mut core, path(frame), 0.01);
+            }
+        }
+        for frame in 0..=100 {
+            std::hint::black_box(stroke.apply(&mut core, path(frame), 0.01));
+        }
+    }
+
+    #[test]
+    #[ignore = "Heaptrack allocation probe; run alone under heaptrack --record-only"]
+    fn gameplay_terrain_dab_allocations_fresh_ground() {
+        sweep_for_allocations(false);
+    }
+
+    #[test]
+    #[ignore = "Heaptrack allocation probe; run alone under heaptrack --record-only"]
+    fn gameplay_terrain_dab_allocations_touched_ground() {
+        sweep_for_allocations(true);
+    }
+
     // Measures only midpoint-dab apply: source writes, local protection and dirty tracking.
     // Setup, begin, history finalisation, payload upload and dependency rebuilds are untimed.
     // Total integrated amount stays below 1, so both kernels keep writing in every round.
@@ -888,3 +920,4 @@ mod tests {
         }
     }
 }
+
