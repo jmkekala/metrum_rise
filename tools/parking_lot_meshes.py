@@ -1,4 +1,5 @@
-# Blender script: builds the parking pack's lot meshes as glTF binaries.
+# Blender script: builds the parking pack's lot meshes as glTF binaries (the kerbs are generated
+# in game, `RENDER-83`).
 # Usage: blender -b -P tools/parking_lot_meshes.py -- <out_dir>
 # Game axes: +Y up, lot front (street) at +Z. Blender exports (x, y, z) as glTF (x, z, -y),
 # so a game point (gx, gy, gz) is built at Blender (gx, -gz, gy).
@@ -11,7 +12,6 @@ import bpy
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 
-KERB = (0.55, 0.55, 0.53, 1.0)
 POST = (0.62, 0.64, 0.66, 1.0)
 POST_HEAD = (0.30, 0.32, 0.34, 1.0)
 # Blender colours are linear. The sign takes the road-sign atlas's values (godot/assets/models/
@@ -54,20 +54,6 @@ def export(path):
     bpy.ops.object.join()
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
                               export_apply=True)
-
-
-def lot_kerbs(path, aisle_half, bay_len, asphalt_rear, lot_front):
-    # Kerbs along the asphalt edge behind both rows of bays and across the rear. The bay lines
-    # are generated from the anchors in game (`PARK-30`), so the lot models no paint.
-    reset()
-    kerb = material("kerb", KERB)
-    for side in (-1, 1):
-        outer = side * (aisle_half + bay_len)
-        x0, x1 = sorted((outer, outer + side * 0.15))
-        box(f"kerb_{side}", kerb, x0, x1, 0.0, 0.12, asphalt_rear - 0.15, lot_front)
-    box("kerb_rear", kerb, -(aisle_half + bay_len), aisle_half + bay_len, 0.0, 0.12,
-        asphalt_rear - 0.15, asphalt_rear)
-    export(path)
 
 
 def heating_post(path):
@@ -141,7 +127,5 @@ def p_sign(path):
     export(path)
 
 
-lot_kerbs(f"{OUT}/small_lot_kerbs.glb", 3.5, 5.0, -10.0, 10.0)
-lot_kerbs(f"{OUT}/medium_lot_kerbs.glb", 3.5, 5.0, -15.0, 15.0)
 heating_post(f"{OUT}/heating_post.glb")
 p_sign(f"{OUT}/p_sign.glb")

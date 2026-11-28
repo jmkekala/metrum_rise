@@ -13,14 +13,6 @@ household_capacity = 0
 window_brightness = 0
 
 [[mesh_parts]]
-name = "kerbs"
-position = [0, 0, 0]
-scale = 1
-[[mesh_parts.lods]]
-file = "medium_lot_kerbs.glb"
-distance_min_m = 0
-
-[[mesh_parts]]
 name = "p_sign"
 position = [9.3, 0, 14.4]
 scale = 1
@@ -124,7 +116,7 @@ vehicle_class = "car"
 [[site_surfaces]]
 material = "asphalt"
 y_m = 0.01
-vertices = [[-8.5, -15.0], [8.5, -15.0], [8.5, 15.0], [-8.5, 15.0]]
+vertices = [[-8.65, -15.0], [8.65, -15.0], [8.65, 15.0], [-8.65, 15.0]]
 
 [[anchors]]
 type = "parking"

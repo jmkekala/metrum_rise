@@ -101,7 +101,6 @@ fn register_lot_toml(core: &mut SimCore, toml: &str) -> String {
     // The bounds the game imports from the lot's glb files.
     for part in &mut manifest.mesh_parts {
         part.imported_bounds = Some(match part.name.as_str() {
-            "kerbs" => [[-8.65, 0.0, -10.15], [8.65, 0.12, 10.0]],
             "p_sign" => [[-0.3, 0.0, -0.03], [0.3, 2.6, 0.07]],
             _ => [[-0.12, 0.0, -0.1], [0.12, 1.36, 0.1]],
         });
@@ -1038,8 +1037,9 @@ fn a_placed_lot_paints_its_bays_as_the_editor_draws_them() {
         .values()
         .flat_map(|chunk| chunk.rows())
         .collect();
-    // Two rows of six: seven side lines and one head line each.
-    assert_eq!(rows.len(), 16 * STRIDE);
+    // Two rows of six: seven side lines and one head line each, the lines over the lot's back
+    // two metres (a graded tie-in since the pack's kerb mesh went, `RENDER-83`) in pieces.
+    assert!(rows.len() >= 16 * STRIDE);
     let manifest = c.allocator.registry.get(&id).unwrap().manifest.clone();
     let params = crate::simulation::parking::validation::editor_params(&manifest).unwrap();
     let bounds: Vec<f32> = manifest
@@ -1048,10 +1048,12 @@ fn a_placed_lot_paints_its_bays_as_the_editor_draws_them() {
         .flat_map(|p| p.imported_bounds.unwrap_or_default().into_iter().flatten())
         .collect();
     let editor = crate::simulation::parking::validation::editor_lot_payload(&params, &bounds);
-    assert_eq!(editor["paint_rows"].as_array().unwrap().len(), rows.len());
-    // Every line lies on the lot's pad, at its support height plus the decal lift.
+    assert_eq!(editor["paint_rows"].as_array().unwrap().len(), 16 * STRIDE);
+    // Every line deep on the lot's pad lies at its support height plus the decal lift.
     let support = c.allocator.building_sites[0].support_height_m;
-    for row in rows.as_chunks::<STRIDE>().0 {
+    let pad = c.allocator.building_sites[0].footprint_world.clone();
+    let lines = rows.as_chunks::<STRIDE>().0;
+    for row in lines.iter().filter(|row| lot_edges::deep_on_pad(&row[..], &pad)) {
         let lift = row[7] - support;
         assert!((lift - crate::config::ROAD_DECAL_RENDER_Z_BIAS_M).abs() < 1e-3, "{row:?}");
         assert!(row[4].abs() < 1e-4, "a level pad tilts no line: {row:?}");
