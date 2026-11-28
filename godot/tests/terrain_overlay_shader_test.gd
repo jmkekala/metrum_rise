@@ -121,16 +121,19 @@ func _run() -> void:
 						"terrain_floor_shade cover=%.1f sky=%.2f strength=%.1f height=%.0f shade=%.6f"
 						% [cover, transmission, strength, height, shade]
 					)
-	var bare_near: float = floor_shade_samples[Vector4(0.0, sky_share, 1.0, 10.0)]
+	# Bare ground is compared at one distance with the far term off: near the camera the grass's
+	# turf (`VEG-38`, ground_grass.gdshaderinc) shades the sward its blades stand in, so near and
+	# far bare ground differ by design.
 	var bare_far: float = floor_shade_samples[Vector4(0.0, sky_share, 1.0, 600.0)]
+	var bare_far_unshaded: float = floor_shade_samples[Vector4(0.0, sky_share, 0.0, 600.0)]
 	var open_sky_near: float = floor_shade_samples[Vector4(1.0, 1.0, 1.0, 10.0)]
 	var covered_near: float = floor_shade_samples[Vector4(1.0, sky_share, 1.0, 10.0)]
 	var covered_far: float = floor_shade_samples[Vector4(1.0, sky_share, 1.0, 600.0)]
 	var unshaded_near: float = floor_shade_samples[Vector4(1.0, sky_share, 0.0, 10.0)]
 	var unshaded_far: float = floor_shade_samples[Vector4(1.0, sky_share, 0.0, 600.0)]
 	_expect(
-		absf(bare_far - bare_near) < 0.002,
-		"ground with no crown over it must not darken with distance"
+		absf(bare_far - bare_far_unshaded) < 0.002,
+		"ground with no crown over it must not darken past the cascades"
 	)
 	_expect(
 		absf(covered_near - unshaded_near) < 0.002,
@@ -166,6 +169,12 @@ func _run() -> void:
 			var cast_image := await _capture(viewport)
 			sun_side[Vector2(sun_x, height)] = _rgb(cast_image.get_pixel(32, 32)).length()
 			print("terrain_floor_cast sun_x=%.1f height=%.0f shade=%.6f" % [sun_x, height, sun_side[Vector2(sun_x, height)]])
+	# The open ground away from the sun past the cascades with the far term off, to compare at one
+	# distance (the turf differs between near and far, above).
+	material.set_shader_parameter("canopy_floor_shade", 0.0)
+	var away_image := await _capture(viewport)
+	var away_unshaded := _rgb(away_image.get_pixel(32, 32)).length()
+	material.set_shader_parameter("canopy_floor_shade", 1.0)
 	RenderingServer.global_shader_parameter_set("scene_sun_direction",
 		ProjectSettings.get_setting("shader_globals/scene_sun_direction")["value"])
 	_expect(
@@ -177,7 +186,7 @@ func _run() -> void:
 		"past the cascades a stand toward the sun must shade the open ground before it"
 	)
 	_expect(
-		absf(sun_side[Vector2(-0.8, 600.0)] - sun_side[Vector2(-0.8, 10.0)]) < 0.002,
+		absf(sun_side[Vector2(-0.8, 600.0)] - away_unshaded) < 0.002,
 		"past the cascades a stand away from the sun must not shade the open ground before it"
 	)
 	material.set_shader_parameter("land_cover_world_bounds", Vector4(-1.0, -1.0, 2.0, 2.0))
