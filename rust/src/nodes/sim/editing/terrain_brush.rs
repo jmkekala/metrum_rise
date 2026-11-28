@@ -113,13 +113,20 @@ pub(crate) struct TerrainProtection {
     pub(crate) samples: Vec<u8>,
     /// Changes when the mask is regenerated.
     pub(crate) revision: u64,
+    // Per sample, whether it is free and its interpolation cell meets a building's pad: the
+    // samples the drawn pad's height reads during a stroke (see `GameTerrainStroke::held_live`).
+    pad_cells: Vec<bool>,
 }
 
 impl TerrainProtection {
-    fn at(&self, x: usize, z: usize) -> u8 {
+    fn index(&self, x: usize, z: usize) -> usize {
         let i = x as i32 - self.origin[0];
         let j = z as i32 - self.origin[1];
-        self.samples[j as usize * self.side + i as usize]
+        j as usize * self.side + i as usize
+    }
+
+    fn at(&self, x: usize, z: usize) -> u8 {
+        self.samples[self.index(x, z)]
     }
 }
 
@@ -147,6 +154,13 @@ pub(crate) struct GameTerrainStroke {
     patch_scratch: Vec<PatchKey>,
     visual_patches: HashSet<PatchKey>,
     affected_patches: HashMap<PatchKey, GridRect>,
+    // The changed free samples next to a building's pad, which the live height textures keep at
+    // their pre-stroke heights until release (`TERRAIN-74`). The renderer draws a graded cell
+    // during a stroke as the live base plus its pre-stroke graded delta, so a pad vertex read
+    // the live change of its free neighbours and the pad moved by up to the stroke's change near
+    // its edge (a probe: 6.8 m after a one-second Strong 40 m Raise beside a 20 m lot). Grows by
+    // the stroke's samples beside pads only, not per dab.
+    held_live: HashSet<(usize, usize)>,
 }
 
 fn union([x0, z0, x1, z1]: GridRect, [a0, b0, a1, b1]: GridRect) -> GridRect {
@@ -233,6 +247,10 @@ impl GameTerrainStroke {
             if next.to_bits() != current.to_bits() {
                 terrain.set_source_sample(x, z, next);
                 include(&mut changed, [x, z, x, z]);
+                let mask = &core.terrain_brush_protection;
+                if mask.pad_cells[mask.index(x, z)] {
+                    self.held_live.insert((x, z));
+                }
             }
         }
         if let Some(rect) = changed {
@@ -407,6 +425,8 @@ impl SimCore {
         mask.revision = mask.revision.wrapping_add(1);
         mask.samples.resize(side * side, 0);
         mask.samples.fill(0);
+        mask.pad_cells.resize(side * side, false);
+        mask.pad_cells.fill(false);
         let margin = self.heightmap.cell_size_m();
         let (half_x, half_z) = self.heightmap.half_world_extents();
         let origin = Vector2::new(
@@ -417,71 +437,117 @@ impl SimCore {
         let broad =
             self.protection_in_rect(origin - padding, origin + padding * side as f32, u8::MAX);
         if broad != 0 {
-            for (j, row) in mask.samples.chunks_exact_mut(side).enumerate() {
-                for (i, sample) in row.iter_mut().enumerate() {
-                    let at = origin + Vector2::new(i as f32, j as f32) * margin;
-                    if at.x.abs() <= half_x && at.y.abs() <= half_z {
-                        *sample = self.protection_in_rect(at - padding, at + padding, broad);
-                    }
+            for (k, sample) in mask.samples.iter_mut().enumerate() {
+                let at = origin + Vector2::new((k % side) as f32, (k / side) as f32) * margin;
+                if at.x.abs() <= half_x && at.y.abs() <= half_z {
+                    *sample = self.protection_at(at, padding, broad);
+                    mask.pad_cells[k] = *sample == 0
+                        && broad & BUILDING != 0
+                        && self.allocator.any_site_pad_in_bounds(
+                            [at.x - margin, at.y - margin, at.x + margin, at.y + margin]
+                                .map(f64::from),
+                        );
                 }
             }
         }
         self.terrain_brush_protection = mask;
     }
 
-    // A sample is reserved when its interpolation cell (`min..max`, one sample of margin) meets
-    // a held road bed, a work area or a building's flat pad. The yard paving and lot ground
-    // around the pad follow the source, so the brush may reshape them; the margin keeps the
-    // source under the pad, and so its support height, unchanged.
+    // Kinds whose footprint meets `[min, max]`: the window's broad test, before the samples.
     fn protection_in_rect(&self, min: Vector2, max: Vector2, candidates: u8) -> u8 {
         let rect = [min.x, min.y, max.x, max.y].map(f64::from);
         let mut status = 0;
-        if candidates & ROAD != 0 && self.held_road_bed_in_rect(rect) {
+        if candidates & ROAD != 0 && self.held_road_bed_meets(rect, |_| Some(None)) {
             status |= ROAD;
         }
         if candidates & BUILDING != 0 && self.allocator.any_site_pad_in_bounds(rect) {
             status |= BUILDING;
         }
-        if candidates & FIELD != 0 {
-            let corners = [
-                min,
-                Vector2::new(max.x, min.y),
-                max,
-                Vector2::new(min.x, max.y),
-            ];
-            if self.allocator.field_clearance.overlaps_polygon(&corners)
-                || self
-                    .allocator
-                    .extraction_clearance
-                    .overlaps_polygon(&corners)
-            {
-                status |= FIELD;
-            }
+        if candidates & FIELD != 0 && self.work_area_in_rect(min, max) {
+            status |= FIELD;
         }
         status
     }
 
-    // Whether a road bed the ground must not move meets `rect`: every bed, or with "Roads follow"
-    // on only the beds that will not follow the ground at release (`TERRAIN-68`): bridge and
-    // tunnel spans and the nodes that hold their height, the pieces `follow_local_ground_change`
-    // leaves where they are. O(pieces in rect x their triangles in rect).
-    fn held_road_bed_in_rect(&self, rect: [f64; 4]) -> bool {
-        use crate::simulation::network::roadbed::PieceId;
+    // A sample is reserved when its own point lies on a grounded road bed's top or in a
+    // building's flat pad (`TERRAIN-74`, the user's decision of 2026-11-28), or when its
+    // interpolation cell (`at ± padding`, one sample of margin) meets a bridge or tunnel bed or
+    // a work area. The graded terrain draws a grounded road and a pad from their own heights, not
+    // the base (`Class::Road`, `Class::Pad`), and ties the ground beside them in at their seams,
+    // so the free sample next to one reshapes the yard and leaves the pad, its support height and
+    // the street unchanged. Under a bridge's deck and over a tunnel's bed the drawn ground is the
+    // base itself, so its whole interpolation cell stays reserved there, or a reshaped neighbour
+    // would pull the ground through the structure. Before, grounded roads and pads kept that
+    // margin too: at 8 m cells it reserved a 20 m lot. O(candidate pieces and sites at the
+    // sample).
+    fn protection_at(&self, at: Vector2, padding: Vector2, candidates: u8) -> u8 {
+        let (x, z) = (f64::from(at.x), f64::from(at.y));
+        let cell = [at - padding, at + padding].map(|p| [p.x, p.y].map(f64::from));
+        let cell = [cell[0][0], cell[0][1], cell[1][0], cell[1][1]];
+        let mut status = 0;
+        if candidates & ROAD != 0
+            && (self.held_road_bed_meets([x, z, x, z], |grounded| grounded.then_some(Some((x, z))))
+                || self.held_road_bed_meets(cell, |grounded| (!grounded).then_some(None)))
+        {
+            status |= ROAD;
+        }
+        if candidates & BUILDING != 0 && self.allocator.any_site_pad_at(at) {
+            status |= BUILDING;
+        }
+        if candidates & FIELD != 0 && self.work_area_in_rect(at - padding, at + padding) {
+            status |= FIELD;
+        }
+        status
+    }
+
+    fn work_area_in_rect(&self, min: Vector2, max: Vector2) -> bool {
+        let corners = [
+            min,
+            Vector2::new(max.x, min.y),
+            max,
+            Vector2::new(min.x, max.y),
+        ];
+        self.allocator.field_clearance.overlaps_polygon(&corners)
+            || self
+                .allocator
+                .extraction_clearance
+                .overlaps_polygon(&corners)
+    }
+
+    // Whether a road bed the ground must not move has a top triangle in `rect`: every bed, or
+    // with "Roads follow" on only the beds that will not follow the ground at release
+    // (`TERRAIN-68`): bridge and tunnel spans and the nodes that hold their height, the pieces
+    // `follow_local_ground_change` leaves where they are. `test` takes whether the piece is a
+    // grounded one (it follows the ground when allowed to) and answers `None` to skip the piece,
+    // `Some(None)` to take a triangle meeting the rectangle, or `Some(Some(point))` to take a
+    // triangle holding that point. O(pieces in rect x their triangles in rect).
+    fn held_road_bed_meets(
+        &self,
+        rect: [f64; 4],
+        test: impl Fn(bool) -> Option<Option<(f64, f64)>>,
+    ) -> bool {
+        use crate::simulation::network::roadbed::{CoverageTriangle, PieceId};
         let graph = &self.region_graph;
         let follow = self.game_terrain_roads_follow;
+        // The piece being visited's answer, from `keep` to the triangles' test.
+        let wanted = std::cell::Cell::new(None);
         self.transit_network.roadbed.any_top_triangle_points_of_pieces_in_bounds(
             rect,
             |piece| {
-                !follow
-                    || match piece {
-                        PieceId::Span(edge) => !graph.edge_follows_ground(edge),
-                        PieceId::Node(node) => !graph.node_follows_ground(node),
-                    }
+                let grounded = match piece {
+                    PieceId::Span(edge) => graph.edge_follows_ground(edge),
+                    PieceId::Node(node) => graph.node_follows_ground(node),
+                };
+                wanted.set(test(grounded));
+                (!follow || !grounded) && wanted.get().is_some()
             },
-            |triangle| {
-                let mut intersects = false;
-                clip_triangle_to_rect(triangle, rect, |_| intersects = true);
-                intersects
+            |triangle| match wanted.get().flatten() {
+                Some((x, z)) => CoverageTriangle::new(&triangle).is_some_and(|t| t.holds(x, z)),
+                None => {
+                    let mut intersects = false;
+                    clip_triangle_to_rect(triangle, rect, |_| intersects = true);
+                    intersects
+                }
             },
         )
     }
@@ -545,6 +611,7 @@ impl SimCore {
             patch_scratch: Vec::with_capacity(4),
             visual_patches: HashSet::with_capacity(4),
             affected_patches: HashMap::with_capacity(4),
+            held_live: HashSet::new(),
         });
     }
 
@@ -563,17 +630,41 @@ impl SimCore {
         status
     }
 
-    /// Visits the render patches that need new live heights since the last refresh.
+    /// Visits the render patches that need new live heights since the last refresh, with their
+    /// live heights: the source, but the changed samples next to a building's pad at their
+    /// pre-stroke heights, so the drawn pad keeps its height until release (`held_live`).
+    /// O(the patches' samples + the held samples) per patch.
     pub(crate) fn visit_game_terrain_visual_patches(
         &mut self,
-        mut visit: impl FnMut(&TerrainSystem, PatchKey),
+        mut visit: impl FnMut(PatchKey, crate::simulation::terrain::TerrainPatchSnapshot),
     ) -> bool {
         let Some(stroke) = &mut self.game_terrain_stroke else {
             return false;
         };
         let changed = !stroke.visual_patches.is_empty();
         for key in stroke.visual_patches.drain() {
-            visit(&self.heightmap, key);
+            let Some(mut patch) = self.heightmap.source_patch_snapshot(key.0, key.1) else {
+                continue;
+            };
+            if !stroke.held_live.is_empty() {
+                let (gx, gz) = self
+                    .heightmap
+                    .world_to_grid_coords(patch.world_origin_x, patch.world_origin_z);
+                let first = [
+                    gx.round() as i64 - patch.inner_offset_x as i64,
+                    gz.round() as i64 - patch.inner_offset_z as i64,
+                ];
+                for &(x, z) in &stroke.held_live {
+                    let (i, j) = (x as i64 - first[0], z as i64 - first[1]);
+                    if (0..patch.texture_width as i64).contains(&i)
+                        && (0..patch.texture_height as i64).contains(&j)
+                    {
+                        patch.height_data[j as usize * patch.texture_width + i as usize] =
+                            stroke.original.get_height(x, z);
+                    }
+                }
+            }
+            visit(key, patch);
         }
         changed
     }

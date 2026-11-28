@@ -346,6 +346,11 @@ impl CoverageTriangle {
         Some(self.interpolate(wa, wb))
     }
 
+    /// Whether the closed triangle holds the point: the coverage predicate alone. `O(1)`.
+    pub(crate) fn holds(&self, x: f64, z: f64) -> bool {
+        self.held_height(x, z).is_some()
+    }
+
     /// The heights at the points `(xs[i], z)` the closed triangle holds, as `visit(i, height)`
     /// in order of `i`: bit for bit the predicate's at each, and no other point. `xs` is
     /// sorted. The held points of a row are one run (the triangle is convex and the predicate

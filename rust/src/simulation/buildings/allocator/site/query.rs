@@ -130,6 +130,21 @@ impl BuildingAllocator {
         found
     }
 
+    /// Whether any site's flat support pad holds `pos` (the graded terrain's `Pad` class at that
+    /// point, [`site_footprint_contains`]). O(candidate sites in the 64 m cell × footprint
+    /// corners).
+    pub(crate) fn any_site_pad_at(&self, pos: Vector2) -> bool {
+        let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
+        let query = SiteRectQuery::new(rect, self.max_site_radius_m);
+        let mut found = false;
+        self.site_cells.visit(query.rect, |idx| {
+            found |= self.building_sites.get(idx).is_some_and(|site| {
+                query.holds(site) && site_footprint_contains(&site.footprint_world, pos)
+            });
+        });
+        found
+    }
+
     /// The support height of the site whose pad or paved surfaces hold `pos`, if any. When
     /// sites overlap, the lowest index wins so the answer does not depend on cell order.
     pub(crate) fn site_support_height_at(&self, pos: Vector2) -> Option<f32> {

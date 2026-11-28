@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Yards under a gameplay stroke (`TERRAIN-74`): the brush reshapes a lot's yard up to its
+//! building's pad and the street, and what stands in the yard (its hedge, a parked car, the
+//! paving) stands on the new ground after release, undo and redo; untouched buildings keep
+//! their bits.
+
+use super::*;
+use crate::nodes::sim::editing::TerrainBrushMode;
+use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
+use crate::simulation::parking::{Bay, PlaceSource};
+
+// House 1's 20 x 30 m lot: the fixture's house and entrance, a front walk to the street, a lawn
+// round the rest, hedged on every side.
+fn register_lawn_yard(core: &mut SimCore) -> String {
+    let mut manifest: AssetManifest = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/building-site.toml"
+    )))
+    .unwrap();
+    manifest.asset_id = "building.residential.lawn_yard".to_owned();
+    manifest.mesh_parts[0].imported_bounds = Some([[-0.75, 0.0, -0.75], [0.75, 1.0, 0.75]]);
+    manifest.site_surfaces[0].vertices =
+        vec![[-1.5, -15.0], [1.5, -15.0], [1.5, -3.5], [-1.5, -3.5]];
+    let building = manifest.building.as_mut().unwrap();
+    building.lot_depth_cells = 3;
+    building.yard_hedge = Some(crate::assets::asset::YardHedge {
+        hedge: crate::assets::asset::YardHedgeKind::Medium,
+        edges: crate::assets::asset::LotEdge::ALL.to_vec(),
+    });
+    let id = format!("test:{}", manifest.asset_id);
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+    id
+}
+
+fn pad_centre(site: &crate::simulation::buildings::allocator::BuildingSiteClient) -> Vector2 {
+    site.footprint_world.iter().copied().sum::<Vector2>() / site.footprint_world.len() as f32
+}
+
+struct Yards {
+    core: SimCore,
+    // The lot the strokes reshape, and one across the street they never reach.
+    touched: usize,
+    untouched: usize,
+    // A point of the touched lot's back lawn, clear of its pad.
+    lawn: Vector2,
+}
+
+fn yards() -> Yards {
+    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
+    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let asset = register_lawn_yard(&mut core);
+    let touched = place_yard(&mut core, 0, 1.0, &asset).expect("touched lawn yard");
+    let untouched = place_yard(&mut core, 0, -1.0, &asset).expect("untouched lawn yard");
+    publish_yards(&mut core);
+    core.prepare_site_queries();
+    let site = &core.allocator.building_sites[touched];
+    let centre = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
+    // The lot's back half lies away from the street, which runs along x through the origin.
+    let back = Vector2::new(0.0, centre.y.signum());
+    let lawn = centre + back * 11.0;
+    assert!(
+        !core.allocator.any_site_pad_at(lawn),
+        "the back lawn is free"
+    );
+    Yards {
+        core,
+        touched,
+        untouched,
+        lawn,
+    }
+}
+
+// The hedge modules of `building`'s lot, in export order: position and drawn height.
+fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f32)> {
+    let site = &core.allocator.building_sites[building];
+    let (min_x, min_z, max_x, max_z) = site.lot_bounds();
+    let origin = Vector2::new(min_x, min_z).floor() - Vector2::splat(2.0);
+    let span = (max_x - min_x).max(max_z - min_z).ceil() + 4.0;
+    let packed = scatter_layer(
+        core,
+        origin,
+        span,
+        core.vegetation.canopy_cell_m,
+        CANOPY_SALT,
+        true,
+    );
+    packed
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .filter(|plant| plant[5] as u32 & 3 == 2 && plant[5] as u32 >> 2 > 12)
+        .map(|plant| (Vector2::new(plant[0], plant[2]), plant[1]))
+        .filter(|&(pos, _)| {
+            (min_x - 1.0..=max_x + 1.0).contains(&pos.x)
+                && (min_z - 1.0..=max_z + 1.0).contains(&pos.y)
+        })
+        .collect()
+}
+
+// Every module stands 0.05 m into the lawn under it, and the car on the visible ground, as a
+// fresh solve puts it. Returns the modules' heights and the car's.
+fn assert_standing(core: &mut SimCore, building: usize, stage: &str) -> (Vec<f32>, f32) {
+    core.prepare_site_queries();
+    let modules = hedge_modules(core, building);
+    assert!(modules.len() > 40, "{stage}: modules {}", modules.len());
+    for &(pos, y) in &modules {
+        let lawn = core.get_world_surface_height_internal(pos);
+        assert!(
+            (y + 0.05 - lawn).abs() < 0.001,
+            "{stage}: module at {pos:?} y={y} lawn={lawn}"
+        );
+    }
+    core.build_snapshot();
+    let poses = core.parking.published_poses();
+    assert_eq!(poses.len(), 1, "{stage}");
+    let (model, source, position, heading, pose) = poses[0];
+    let fresh = core.parked_ground_pose(model, source, position, heading);
+    assert_eq!(
+        pose.map(f32::to_bits),
+        fresh.map(f32::to_bits),
+        "{stage}: the parked car's pose is stale"
+    );
+    (modules.into_iter().map(|(_, y)| y).collect(), pose[7])
+}
+
+// The untouched lot's products, bit for bit: its site, its hedge's drawn heights.
+fn untouched_bits(core: &SimCore, building: usize) -> (String, Vec<u32>) {
+    let site = &core.allocator.building_sites[building];
+    (
+        format!(
+            "{:?}",
+            (
+                &site.footprint_world,
+                site.support_height_m.to_bits(),
+                &site.lot_footprint_world
+            )
+        ),
+        hedge_modules(core, building)
+            .into_iter()
+            .map(|(_, y)| y.to_bits())
+            .collect(),
+    )
+}
+
+#[test]
+fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
+    for mode in [TerrainBrushMode::Raise, TerrainBrushMode::Lower] {
+        let Yards {
+            mut core,
+            touched,
+            untouched,
+            lawn,
+        } = yards();
+        let y = core.get_world_surface_height_internal(lawn);
+        core.parking.add_place(
+            PlaceSource::Kerb {
+                edge: u32::MAX,
+                right: false,
+            },
+            Bay {
+                identity: [1, 0],
+                position: [lawn.x, y, lawn.y],
+                path: [[lawn.x, lawn.y]; 4],
+                heading: 0.0,
+                width: 2.5,
+                length: 5.0,
+            },
+        );
+        core.parking.fill_test_fleet();
+        let site = core.allocator.building_sites[touched].clone();
+        let pad_point = pad_centre(&site);
+        let pad_surface = core.get_world_surface_height_internal(pad_point).to_bits();
+        let (hedge_before, car_before) = assert_standing(&mut core, touched, "before");
+        let far = untouched_bits(&core, untouched);
+
+        core.begin_game_terrain_stroke(mode, lawn, 20.0, 2.0, Vector3::ZERO, Vector3::ZERO);
+        for _ in 0..30 {
+            core.game_terrain_stroke_step(lawn, 1.0 / 30.0);
+        }
+        assert!(core.finish_game_terrain_stroke());
+        let (hedge_after, car_after) = assert_standing(&mut core, touched, "release");
+        let sign = if matches!(mode, TerrainBrushMode::Raise) {
+            1.0
+        } else {
+            -1.0
+        };
+        assert!(
+            sign * (car_after - car_before) > 0.5,
+            "the car moves: {car_before} {car_after}"
+        );
+        let moved = hedge_before
+            .iter()
+            .zip(&hedge_after)
+            .filter(|(a, b)| sign * (*b - *a) > 0.05)
+            .count();
+        assert!(moved > 10, "the back hedge moves with the lawn: {moved}");
+        // The building's pad is not ground: its site and drawn surface keep their bits.
+        let after = &core.allocator.building_sites[touched];
+        assert_eq!(
+            after.support_height_m.to_bits(),
+            site.support_height_m.to_bits()
+        );
+        assert_eq!(after.footprint_world, site.footprint_world);
+        assert_eq!(
+            core.get_world_surface_height_internal(pad_point).to_bits(),
+            pad_surface
+        );
+        assert_eq!(untouched_bits(&core, untouched), far);
+
+        assert!(core.undo_action_internal());
+        let (hedge_undone, car_undone) = assert_standing(&mut core, touched, "undo");
+        assert_eq!(car_undone.to_bits(), car_before.to_bits());
+        assert_eq!(
+            hedge_undone.iter().map(|y| y.to_bits()).collect::<Vec<_>>(),
+            hedge_before.iter().map(|y| y.to_bits()).collect::<Vec<_>>()
+        );
+        assert!(core.redo_terrain_action_internal());
+        let (hedge_redone, car_redone) = assert_standing(&mut core, touched, "redo");
+        assert_eq!(car_redone.to_bits(), car_after.to_bits());
+        assert_eq!(
+            hedge_redone.iter().map(|y| y.to_bits()).collect::<Vec<_>>(),
+            hedge_after.iter().map(|y| y.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(untouched_bits(&core, untouched), far);
+    }
+}
+
+// One held Flatten pressed on a 20 m lot's lawn levels the lot itself: every free sample of the
+// brush's inner disc inside the lot ends within 1 cm of the lawn's height at press, the
+// building's pad and the street's beds keep their samples, and the pad its drawn surface.
+// Before `TERRAIN-74` the pad's and the street's one-sample margins reserved the whole lot at
+// 8 m cells, so the stroke levelled only the ground around it.
+#[test]
+fn a_held_flatten_levels_a_small_lot_up_to_its_pad_and_street() {
+    let Yards {
+        mut core,
+        touched,
+        lawn,
+        ..
+    } = yards();
+    let site = core.allocator.building_sites[touched].clone();
+    let support = site.support_height_m;
+    let target = core.game_terrain_flatten_height_m(lawn);
+    let (min_x, min_z, max_x, max_z) = site.lot_bounds();
+    let in_lot = |p: Vector2| (min_x..=max_x).contains(&p.x) && (min_z..=max_z).contains(&p.y);
+    let radius = 40.0;
+    let inner = (radius + 0.5 * core.heightmap.cell_size_m()) * 0.6;
+    let reserved = |core: &SimCore, kind: u8| -> Vec<(usize, usize, u32)> {
+        let mask = &core.terrain_brush_protection;
+        mask.samples
+            .iter()
+            .enumerate()
+            .filter(|&(_, &k)| k & kind != 0)
+            .map(|(k, _)| {
+                let x = (mask.origin[0] + (k % mask.side) as i32) as usize;
+                let z = (mask.origin[1] + (k / mask.side) as i32) as usize;
+                (x, z, core.heightmap.get_height(x, z).to_bits())
+            })
+            .collect()
+    };
+    let lot_samples = |core: &SimCore| -> Vec<f32> {
+        let mask = &core.terrain_brush_protection;
+        let mut free = Vec::new();
+        for (k, &kind) in mask.samples.iter().enumerate() {
+            let x = (mask.origin[0] + (k % mask.side) as i32) as usize;
+            let z = (mask.origin[1] + (k / mask.side) as i32) as usize;
+            let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);
+            let at = Vector2::new(wx, wz);
+            if kind == 0 && in_lot(at) && at.distance_to(lawn) <= inner {
+                free.push(core.heightmap.get_height(x, z) - target);
+            }
+        }
+        free
+    };
+    let status = core.game_terrain_brush_status(lawn, radius, false);
+    assert_eq!(
+        status & 3,
+        3,
+        "the footprint holds the pad and the street: {status}"
+    );
+    let before = lot_samples(&core);
+    assert!(before.len() >= 3, "the lot has free samples: {before:?}");
+    assert!(before.iter().any(|d| d.abs() > 0.05), "{before:?}");
+    let pads = reserved(&core, 2);
+    let beds = reserved(&core, 1);
+    assert!(!pads.is_empty() && !beds.is_empty());
+    let probes: Vec<_> = site
+        .footprint_world
+        .iter()
+        .map(|&corner| corner.lerp(pad_centre(&site), 0.05))
+        .chain([pad_centre(&site)])
+        .map(|p| (p, core.get_world_surface_height_internal(p).to_bits()))
+        .collect();
+    let street = Vector2::new(lawn.x, 0.0);
+    let street_top = core.transit_network.roadbed.height_at(street.x, street.y);
+    assert!(street_top.is_some());
+
+    core.begin_game_terrain_stroke(
+        TerrainBrushMode::Flatten,
+        lawn,
+        radius,
+        1.0,
+        Vector3::ZERO,
+        Vector3::ZERO,
+    );
+    for _ in 0..60 {
+        core.game_terrain_stroke_step(lawn, 1.0 / 60.0);
+    }
+    assert!(core.finish_game_terrain_stroke());
+    core.game_terrain_brush_status(lawn, radius, false);
+    let after = lot_samples(&core);
+    assert_eq!(after.len(), before.len());
+    assert!(after.iter().all(|d| d.abs() < 0.01), "{after:?}");
+    assert_eq!(reserved(&core, 2), pads, "the pad's samples");
+    assert_eq!(reserved(&core, 1), beds, "the street's samples");
+    core.prepare_site_queries();
+    for (p, bits) in probes {
+        assert_eq!(
+            core.get_world_surface_height_internal(p).to_bits(),
+            bits,
+            "pad at {p:?}"
+        );
+    }
+    assert_eq!(
+        core.transit_network.roadbed.height_at(street.x, street.y),
+        street_top
+    );
+    let after = &core.allocator.building_sites[touched];
+    assert_eq!(after.support_height_m.to_bits(), support.to_bits());
+}
+
+// During a stroke beside a lot the live height textures keep the samples the drawn pad reads at
+// their pre-stroke heights, so the pad keeps its height on screen until release; the ground a
+// cell clear of the pad shows the live change. Without the hold, a one-second Strong Raise beside the lot moved
+// the drawn pad by up to 6.8 m (686 of 738 probe points over 5 cm).
+#[test]
+fn a_stroke_holds_the_drawn_pad_until_release() {
+    let Yards {
+        mut core,
+        touched,
+        lawn,
+        ..
+    } = yards();
+    let site = core.allocator.building_sites[touched].clone();
+    let (min_x, min_z, max_x, max_z) = site.bounds();
+    let mut pad = Vec::new();
+    for j in 0..=((max_z - min_z) * 2.0) as i32 {
+        for i in 0..=((max_x - min_x) * 2.0) as i32 {
+            let p = Vector2::new(min_x + i as f32 * 0.5, min_z + j as f32 * 0.5);
+            if crate::simulation::buildings::allocator::site_footprint_contains(
+                &site.footprint_world,
+                p,
+            ) {
+                pad.push((p, core.get_height_at_internal(p)));
+            }
+        }
+    }
+    assert!(pad.len() > 100);
+    let lawn_before = core.get_height_at_internal(lawn);
+    let beyond_before =
+        core.get_height_at_internal(lawn + (lawn - pad_centre(&site)).normalized() * 12.0);
+    core.begin_game_terrain_stroke(
+        TerrainBrushMode::Raise,
+        lawn,
+        20.0,
+        2.0,
+        Vector3::ZERO,
+        Vector3::ZERO,
+    );
+    for _ in 0..30 {
+        core.game_terrain_stroke_step(lawn, 1.0 / 30.0);
+    }
+    // The drawn base: bilinear over the exported textures, as the shader reads them.
+    let mut shown = std::collections::HashMap::new();
+    let terrain = core.heightmap.clone();
+    assert!(core.visit_game_terrain_visual_patches(|_, patch| {
+        let (gx, gz) = terrain.world_to_grid_coords(patch.world_origin_x, patch.world_origin_z);
+        let first = (
+            gx.round() as i64 - patch.inner_offset_x as i64,
+            gz.round() as i64 - patch.inner_offset_z as i64,
+        );
+        for j in 0..patch.texture_height {
+            for i in 0..patch.texture_width {
+                shown.insert(
+                    (first.0 + i as i64, first.1 + j as i64),
+                    patch.height_data[j * patch.texture_width + i],
+                );
+            }
+        }
+    }));
+    let drawn = |p: Vector2| {
+        let (gx, gz) = core.heightmap.world_to_grid_coords(p.x, p.y);
+        let (x, z) = (gx.floor() as i64, gz.floor() as i64);
+        let (tx, tz) = (gx - gx.floor(), gz - gz.floor());
+        let h = |i, j| shown[&(i, j)];
+        let row = |j| h(x, j) * (1.0 - tx) + h(x + 1, j) * tx;
+        row(z) * (1.0 - tz) + row(z + 1) * tz
+    };
+    let worst = pad
+        .iter()
+        .map(|&(p, before)| (drawn(p) - before).abs())
+        .fold(0.0f32, f32::max);
+    assert!(worst < 1e-4, "the drawn pad moved by {worst} m");
+    // At 8 m cells the lot's whole lawn lies within a cell of its pad and waits for release;
+    // ground a cell clear of the pad shows the live change.
+    let held = core.get_height_at_internal(lawn);
+    assert!(held - lawn_before > 1.0, "the stroke raised the lawn");
+    assert_eq!(
+        drawn(lawn).to_bits(),
+        lawn_before.to_bits(),
+        "the lawn waits"
+    );
+    let beyond = lawn + (lawn - pad_centre(&site)).normalized() * 12.0;
+    let live = core.get_height_at_internal(beyond);
+    assert!(
+        live - beyond_before > 0.5,
+        "the stroke raised the ground behind the lot"
+    );
+    assert_eq!(
+        drawn(beyond).to_bits(),
+        live.to_bits(),
+        "it shows the live ground"
+    );
+    assert!(core.finish_game_terrain_stroke());
+}

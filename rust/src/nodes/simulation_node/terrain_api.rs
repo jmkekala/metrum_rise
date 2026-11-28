@@ -139,20 +139,18 @@ impl SimulationNode {
             image,
         );
         let mut patches = VarArray::new();
-        core.visit_game_terrain_visual_patches(|terrain, (x, z)| {
-            if let Some(patch) = terrain.source_patch_snapshot(x, z) {
-                let mut data = VarDictionary::new();
-                data.set("key", Vector2i::new(x as i32, z as i32));
-                data.set(
-                    "size",
-                    Vector2i::new(patch.texture_width as i32, patch.texture_height as i32),
-                );
-                data.set(
-                    "bytes",
-                    PackedByteArray::from(Self::f32_bytes_vec(&patch.height_data).as_slice()),
-                );
-                patches.push(&data.to_variant());
-            }
+        core.visit_game_terrain_visual_patches(|(x, z), patch| {
+            let mut data = VarDictionary::new();
+            data.set("key", Vector2i::new(x as i32, z as i32));
+            data.set(
+                "size",
+                Vector2i::new(patch.texture_width as i32, patch.texture_height as i32),
+            );
+            data.set(
+                "bytes",
+                PackedByteArray::from(Self::f32_bytes_vec(&patch.height_data).as_slice()),
+            );
+            patches.push(&data.to_variant());
         });
         drop(core);
         frame.set("hit", hit);

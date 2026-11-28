@@ -4487,19 +4487,10 @@ mod tests {
         add_test_road_edge(&mut core.region_graph, a, b);
         core.region_graph.rebuild_adjacency_list();
         finalize_network_render_for_test(&mut core);
+        // The samples on the road's bed are reserved and the ground beside it is free
+        // (`TERRAIN-74`): before, the bed's one-sample margin reserved this whole footprint.
         let at = Vector2::ZERO;
-        assert_eq!(core.game_terrain_brush_status(at, 10.0, true), 65);
-        core.begin_game_terrain_stroke(
-            TerrainBrushMode::Raise,
-            at,
-            10.0,
-            1.0,
-            Vector3::ZERO,
-            Vector3::ZERO,
-        );
-        assert_eq!(core.game_terrain_stroke_step(at, 0.1), 65);
-        assert!(!core.finish_game_terrain_stroke());
-        assert!(core.undo_stack.is_empty());
+        assert_eq!(core.game_terrain_brush_status(at, 10.0, true), 1);
 
         let at = Vector2::new(0.0, 10.0);
         assert_eq!(core.game_terrain_brush_status(at, 30.0, true), 1);

@@ -8,6 +8,8 @@ use crate::simulation::terrain::graded::{
 };
 use godot::prelude::Vector2;
 
+mod yards;
+
 fn register_yard(core: &mut SimCore) -> String {
     let mut manifest: AssetManifest = toml::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

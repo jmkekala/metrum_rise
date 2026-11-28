@@ -1666,11 +1666,12 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
     let mut background_roads = 0;
     let mut previous_products = None;
     core.game_terrain_roads_follow = follow;
-    // On the street, short of the houses' lots, when the street follows; beside them otherwise.
+    // On the street, short of the houses' lots, when the street follows; otherwise over the two
+    // middle houses' yards, which the brush reshapes up to their pads (`TERRAIN-74`).
     let (at, radius) = if follow {
         (Vector2::ZERO, 20.0)
     } else {
-        (Vector2::new(0.0, 120.0), 30.0)
+        (Vector2::new(0.0, 40.0), 30.0)
     };
     let street = |core: &SimCore| -> Vec<u32> {
         let edge = core.region_graph.edge(0);
@@ -1690,6 +1691,11 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
             }
         }
         bits.extend(street(core));
+        bits.extend(
+            core.allocator.building_sites[..4]
+                .iter()
+                .map(|site| site.support_height_m.to_bits()),
+        );
         bits
     };
     for remote_buildings in [0usize, 10_000, 30_000] {
