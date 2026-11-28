@@ -332,14 +332,17 @@ kerbed grass median matches open ground (`plot_material_lighting_test`).
   ground at one distance with the far canopy term on and off, `terrain_relief_light_test` binds
   the lawn height at its mean and lights its slope at 6 instead of 4, which resolves the 0.01
   asked for in more than two steps of 1/255.
-- **Timing (open).** The level F rows are the prototype's cameras, C B B C by load (control `dev`
-  with the benchmark harness commit, then the branch twice, then the control; 400 frames after
-  100, GPU p50, 1080p and 4K, release library, P-cores, gamescope headless). Round G2 could not
-  take them on a quiet machine: other sessions' timing runners overlapped every window it had,
-  and its partial rows were discarded. The prototype's own rows (A+B+C against the clumps in one
-  load: +0.09 ms mean, +0.14 ms worst at 1080p, +0.50 / +0.63 ms at 4K) are the estimate until
-  they are taken. The branch changes no Rust (`rust/` is the same tree as `dev`'s), so the 30k
-  1× day measures nothing it changed.
+- **Timing.** Level F, the prototype's cameras, C B B C by load (control `dev` with the benchmark
+  harness commit `c95d88b75`, then the branch twice, then the control; 400 frames after 100, GPU
+  p50, release library, P-cores, gamescope headless), taken 2026-11-29 01:12-01:23 on a quiet
+  machine (a 5 s activity probe logged no foreign build, timing runner or Godot during any row).
+  GPU p50 delta against the control, ms, 1080p: meadow 2 m +0.12, meadow 10 m +0.14, yard 8 m
+  +0.05, houses 30 m +0.06, houses 80 m +0.03, forest edge +0.16, grain 7 m +0.12, grain 30 m
+  +0.03: mean +0.09, worst +0.16 (prototype +0.09 / +0.14). 4K: meadow 2 m +0.59, meadow 10 m
+  +0.64, forest edge +0.54, houses 30 m +0.25: mean +0.50, worst +0.64 (prototype +0.50 / +0.63).
+  Control spread 0.00-0.02 ms. Frame p50 at 1080p level (CPU bound). Within the prototype's rows;
+  the worst rows' +0.01 / +0.02 ms lie within the control spread. The branch changes no Rust, so
+  the 30k day is not run.
 - **Gates.** `./run.sh --test` passes (Rust 3496 of 3496 under nextest, both Godot chains), on a
   quiet machine; one earlier run failed in `terrain_memory_setting_test` (a frame's install
   ledger over its budget, 3,161 us, nothing the grass touches), which passed on the rerun.
