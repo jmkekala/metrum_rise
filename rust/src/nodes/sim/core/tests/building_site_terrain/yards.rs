@@ -521,3 +521,65 @@ fn a_reshaped_yard_round_trips_through_a_save() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&again);
 }
+
+// The rendered stills' street (`TERRAIN-74` round TB3): the reference street with Kuopio houses
+// (the asset folder `METRUM_TB3_HOUSE`, registered in pack `kuopio`) on both sides, their yards
+// planted and a car on every place. Writes `yards.sqlite` and `yards.json` (each house's lot
+// centre, pad centre and back lawn point) into `METRUM_TB3_OUT`.
+#[test]
+#[ignore = "manual fixture for rendered yard stills; requires METRUM_TB3_HOUSE and METRUM_TB3_OUT"]
+fn write_the_yard_still_save() {
+    let var = |name| std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"));
+    let (house, out) = (var("METRUM_TB3_HOUSE"), var("METRUM_TB3_OUT"));
+    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
+    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    core.treasury.balance = 10_000_000.0;
+    let dir = std::path::Path::new(&house);
+    let text = std::fs::read_to_string(dir.join("asset.toml")).unwrap();
+    let mut manifest = AssetManifest::from_str(&text).unwrap();
+    // The mesh's bounds as Godot's import measures them (house 1's lod0: 10.7 x 9.56 x 14.08 m);
+    // without them the support footprint would be the whole lot.
+    manifest.mesh_parts[0].imported_bounds = Some([[-5.35, 0.0, -7.04], [5.35, 9.56, 7.04]]);
+    let id = manifest.qualified_id("kuopio");
+    core.allocator
+        .registry
+        .register("kuopio", manifest, dir.to_string_lossy().into_owned());
+    let mut houses = Vec::new();
+    for (side, t) in [(1.0, 0.35), (1.0, 0.5), (1.0, 0.65), (-1.0, 0.42), (-1.0, 0.58)] {
+        match place_yard_at(&mut core, 0, side, t, &id) {
+            Ok(building) => houses.push(building),
+            Err(error) => eprintln!("TB3_STILL no house at {side} {t}: {error:?}"),
+        }
+    }
+    assert!(houses.len() >= 2, "houses placed: {}", houses.len());
+    for &building in &houses {
+        core.complete_construction_site(building);
+    }
+    publish_yards(&mut core);
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.build_snapshot();
+    eprintln!(
+        "TB3_STILL places {:?} cars {} diagnostics {:?}",
+        core.parking.counts(),
+        core.parking.fill_test_fleet(),
+        core.parking.diagnostics
+    );
+    let out = std::path::Path::new(&out);
+    std::fs::create_dir_all(out).unwrap();
+    core.save_game_settled_at(out.join("yards.sqlite").to_str().unwrap(), None, 0)
+        .expect("the still street saves");
+    let rows: Vec<_> = houses
+        .iter()
+        .map(|&b| {
+            let site = &core.allocator.building_sites[b];
+            let lot = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
+            let pad = pad_centre(site);
+            let back = lot + Vector2::new(0.0, lot.y.signum()) * 11.0;
+            serde_json::json!({ "lot": [lot.x, lot.y], "pad": [pad.x, pad.y],
+                "lawn": [back.x, back.y], "support": site.support_height_m })
+        })
+        .collect();
+    std::fs::write(out.join("yards.json"), serde_json::json!({ "houses": rows }).to_string())
+        .unwrap();
+}
