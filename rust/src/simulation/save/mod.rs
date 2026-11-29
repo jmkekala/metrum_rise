@@ -582,6 +582,7 @@ pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
         row.get(0)
     })?;
     let retired_holes = version == SAVE_VERSION
+        || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION
         || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION
         || version == PRE_CORNER_SAVE_VERSION
         || version == PRE_METRES_SAVE_VERSION
@@ -594,8 +595,11 @@ pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
         || version == PRE_ROUTES_SAVE_VERSION
         || version == PRE_DOCKS_SAVE_VERSION;
     let saved_ids = retired_holes || version == PRE_RETIRED_NODES_SAVE_VERSION;
-    let widths_saved = version == SAVE_VERSION;
+    let widths_saved = version == SAVE_VERSION || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION;
     let mut graph = network::load_graph(&conn, saved_ids, retired_holes, widths_saved)?;
+    if version != SAVE_VERSION {
+        network::reprice_edges(&mut graph);
+    }
     graph.rebuild_adjacency_list();
     Ok(graph)
 }
@@ -611,6 +615,7 @@ struct SaveHeader {
 fn loads_format(version: i64) -> bool {
     [
         SAVE_VERSION,
+        PRE_FLAT_ROUTE_COST_SAVE_VERSION,
         PRE_SIDEWALK_WIDTH_SAVE_VERSION,
         PRE_CORNER_SAVE_VERSION,
         PRE_METRES_SAVE_VERSION,
@@ -667,6 +672,7 @@ fn read_save_header(conn: &Connection) -> Result<SaveHeader, Refused> {
     )?;
     // Formats before 131 hold heights in units of 20 m.
     if version != SAVE_VERSION
+        && version != PRE_FLAT_ROUTE_COST_SAVE_VERSION
         && version != PRE_SIDEWALK_WIDTH_SAVE_VERSION
         && version != PRE_CORNER_SAVE_VERSION
     {
@@ -708,8 +714,10 @@ pub(crate) fn load_from_sqlite(
     // (`PARK-34`), format 130 vehicles crossing their road (`PARK-32`), format 131 terrain
     // heights in metres (older formats hold units of 20 m, converted once below), format 132
     // corner lots' and buildings' side streets (`ZONE-15`), format 133 per-side sidewalk widths
-    // (`ROAD-135`).
-    let widths_saved = version == SAVE_VERSION;
+    // (`ROAD-135`), format 134 route costs without a steepness term (`TRAFFIC-46`; older
+    // formats' costs are recomputed once below).
+    let costs_flat = version == SAVE_VERSION;
+    let widths_saved = costs_flat || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION;
     let corner_roads_saved = widths_saved || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION;
     let heights_in_metres = corner_roads_saved || version == PRE_CORNER_SAVE_VERSION;
     let crossings_saved = heights_in_metres || version == PRE_METRES_SAVE_VERSION;
@@ -805,6 +813,9 @@ pub(crate) fn load_from_sqlite(
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
     let mut graph = network::load_graph(&conn, ids_saved, retired_holes, widths_saved)?;
+    if !costs_flat {
+        network::reprice_edges(&mut graph);
+    }
     let (mut zoning, quarantined_parcels) =
         world::load_zoning(&conn, &config, &graph, ids_saved, corner_roads_saved)?;
     let mut allocator = world::load_buildings(
@@ -981,7 +992,8 @@ pub(crate) fn load_from_sqlite(
         &mut households,
         &allocator,
         &transit_network,
-        quarantined_parcels.is_empty(),
+        // Quotes priced on an older format's slope-penalised costs are dropped (`TRAFFIC-46`).
+        quarantined_parcels.is_empty() && costs_flat,
     )?;
 
     // Desirability is a function of pollution and noise: the front of the fronts, and the back

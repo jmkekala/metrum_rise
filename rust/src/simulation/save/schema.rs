@@ -6,7 +6,12 @@ use super::SaveLoadError;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, VehicleFrontageAccess};
 
 /// Current save format version (`SIM-02` broke older saves).
-pub const SAVE_VERSION: i64 = 133;
+pub const SAVE_VERSION: i64 = 134;
+
+/// Format 133, saved before route costs lost their steepness term (`TRAFFIC-46`): each edge's
+/// saved `base_cost` may hold the old slope penalty. It loads as format 134 does, with every
+/// edge's cost recomputed from its geometry and speed limit.
+pub const PRE_FLAT_ROUTE_COST_SAVE_VERSION: i64 = 133;
 
 /// Format 132, before per-side sidewalk widths: each sidewalk loads as exactly 1.5 m.
 pub const PRE_SIDEWALK_WIDTH_SAVE_VERSION: i64 = 132;

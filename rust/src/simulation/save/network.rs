@@ -11,6 +11,7 @@ use crate::simulation::network::roundabouts::validate_ring_edge;
 use crate::simulation::network::validate::{
     RoadGeometryLimits, RoadGeometryTier, RoadGeometryViolation, grade_violation,
 };
+use crate::simulation::pathing::cost::CostCalculator;
 use godot::prelude::{Vector2, Vector3};
 use rusqlite::{Connection, Transaction, params};
 use std::collections::HashMap;
@@ -493,6 +494,18 @@ pub(super) fn load_graph(
     }
     // add_node/add_edge already maintained adjacency and both spatial indices.
     Ok(graph)
+}
+
+/// Recomputes every live edge's route cost from its geometry and speed limit, for a save of a
+/// format before `TRAFFIC-46` whose costs may hold the old slope penalty. O(edges + geometry
+/// points).
+pub(super) fn reprice_edges(graph: &mut RegionGraph) {
+    for id in 0..graph.edge_count() {
+        let edge = graph.edge_mut(id);
+        if !edge.deleted {
+            edge.base_cost = CostCalculator::calculate_costs(edge).0;
+        }
+    }
 }
 
 // The saved merge aliases (`SAVE-11`): every alias is a hole, and each chain ends at a saved

@@ -1374,6 +1374,25 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         legacy.config.terrain_base_elevation_m,
         config.terrain_base_elevation_m * 20.0
     );
+    // The current format loads route costs as saved; format 133 and older may hold the slope
+    // penalty and load with each edge's cost recomputed from its geometry (`TRAFFIC-46`).
+    let repriced =
+        crate::simulation::pathing::cost::CostCalculator::calculate_costs(graph.edge(edge_id)).0;
+    assert_ne!(graph.edge(edge_id).base_cost, repriced);
+    assert_eq!(
+        current.graph.edge(edge_id).base_cost,
+        graph.edge(edge_id).base_cost
+    );
+    assert_eq!(legacy.graph.edge(edge_id).base_cost, repriced);
+    conn.execute(
+        "UPDATE save_meta SET version = ?1",
+        [PRE_FLAT_ROUTE_COST_SAVE_VERSION],
+    )
+    .unwrap();
+    let format_133 =
+        load_from_sqlite(&path, &allocator.registry).expect("a format-133 save loads");
+    listing_agrees(&path, &allocator.registry, None, "format 133");
+    assert_eq!(format_133.graph.edge(edge_id).base_cost, repriced);
     // `SIM-02` cut over the format: a save of any other version must not load, but for format
     // 118 before the congestion state (`PRE_CONGESTION_SAVE_VERSION`, `TRAFFIC-17`).
     for version in [PRE_CONGESTION_SAVE_VERSION - 1, SAVE_VERSION + 1] {
@@ -2586,7 +2605,7 @@ fn sidewalk_widths_round_trip_and_load_before_widths_bitwise() {
         tx.commit().unwrap();
         conn
     };
-    assert_eq!(SAVE_VERSION, 133);
+    assert_eq!(SAVE_VERSION, 134);
     let conn = save(&current, SAVE_VERSION);
     let loaded = network::load_graph(&conn, true, true, true).unwrap();
     assert_eq!(loaded.edge(1).sidewalk_widths, widths);
@@ -2758,7 +2777,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 133);
+    assert_eq!(SAVE_VERSION, 134);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
