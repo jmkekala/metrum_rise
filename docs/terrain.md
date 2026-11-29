@@ -25593,7 +25593,8 @@ answer from the baked lattice bitwise. No save change (format 134).
 - Bar 5: pruned equals unpruned, batch order and worker count, stitched borders,
   queries from the baked lattice: passing unchanged. Changed tests: the two `grid_alignment`
   digests (default world, Kuopio) re-recorded under bar 4's proof (those two inputs in the
-  census); `borders_and_levels_share_their_samples_bitwise` shares a coarse level's covered
+  census; the coarse levels' digests carry the bake's candidate counts, which the coarse bins
+  change); `borders_and_levels_share_their_samples_bitwise` shares a coarse level's covered
   samples inside its tiles only within the level; the fill bound of
   `gl0_triangles_stay_at_or_below_the_seam_height_across_straight_edges` is the rule's
   `(k + 0.02) 0.5√2 / 4` (9.2 cm; the fill there falls at the cone and still sags 6.24 cm);
