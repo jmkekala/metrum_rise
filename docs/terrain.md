@@ -25915,8 +25915,12 @@ P-cores (four for the four-worker readings), C B B C rounds under `.run.lock` th
   The resolve: `O(hull corners + seams in the strip's box x breakpoints)` a site; a road change
   resolves the sites within 7.05 m of its pieces through the 64 m site cells, flat in city size by
   construction; not measured on the populated city in this round.
-- Not run in this round: timing level R with K22 30k, the `SIM-02` envelope and determinism
-  (`tools/sim02_gate.py`).
+- Gates: `env -u DISPLAY -u WAYLAND_DISPLAY ./run.sh --test` passed (Rust 3 min 26 s, Godot
+  5 min 11 s and 1 min 21 s), the test-profile `cargo test --lib` 3,536 passed, none failed;
+  clippy `--all-targets`: no warning in the changed files. `SIM-02` (`tools/sim02_gate.py envelope
+  determinism`, each side's release `$TEST_BINARY`): the envelope report equal to dev's in every
+  figure but its build and run times, determinism passing on both.
+- Not run in this round: timing level R with K22 30k.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
