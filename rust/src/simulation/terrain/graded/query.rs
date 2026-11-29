@@ -19,8 +19,8 @@
 use super::coverage::{
     covered_height_in, gather as gather_coverage, gather_from_pieces, mark_covered_cells,
 };
-use super::edge::{Hidden, NEIGHBOURS, hidden_value, may_cross};
-use super::grade::{CAP_M, INSIDE_REACH_M, continues_ground, may_bind, may_lift};
+use super::edge::{CROSSING_REACH_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
+use super::grade::{CAP_M, continues_ground, may_bind, may_lift};
 use super::portal::PortalWindow;
 use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
@@ -1071,7 +1071,9 @@ impl GradedSurface<'_> {
     // crossing reach. `O(6 x (K + candidates))` once per preparation, the neighbours' own values
     // included.
     fn hidden_edge_value(&self, x: f64, z: f64, first: &Value, scratch: &mut QueryScratch) -> f64 {
-        if first.nearest == NO_SEAM || first.nearest_distance >= INSIDE_REACH_M {
+        // Deeper than the crossing reach no lattice edge from the point crosses a seam, and the
+        // rule leaves the arm.
+        if first.nearest == NO_SEAM || first.nearest_distance >= CROSSING_REACH_M {
             return first.height;
         }
         let at = scratch.window[first.nearest as usize].at(x, z);

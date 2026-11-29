@@ -8,10 +8,10 @@
 //! bytes never depend on the batch, tile order or worker count.
 
 use super::behind::rises_above_a_seam;
-use super::coverage::{covered_height_in, covering_triangles, rasterize, triangle_box};
-use super::edge::{EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
+use super::coverage::{covered_height_in_boxed, covering_triangles, rasterize, triangle_box};
+use super::edge::{CROSSING_REACH_M, EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::extras::{ExtraScratch, Named, square_extras};
-use super::grade::{CAP_M, INSIDE_REACH_M, continues_ground, inside};
+use super::grade::{CAP_M, continues_ground, inside};
 use super::portal::PortalWindow;
 use super::prune::{
     BinGrid, BinLists, Lifted, ListChunk, bin_side, finish_second_pass, list_first_pass,
@@ -371,7 +371,7 @@ pub(super) struct BakeScratch {
     // The edge rule's candidate seams of one hidden sample, and the covering triangles that may
     // hold a neighbour it reads off the lattice (`TERRAIN-79`).
     edge_candidates: Vec<u32>,
-    edge_triangles: Vec<[RoadVec3; 3]>,
+    edge_triangles: Vec<([f64; 4], [RoadVec3; 3])>,
 }
 
 // One row band's sampling products (`TERRAIN-07-E`): its ground samples left below their base
@@ -656,6 +656,8 @@ fn continue_ground_at_mouths(
 struct EdgePass<'a> {
     level: Level,
     tile: TileKey,
+    // The rectangle the bins cover: a point outside it is evaluated over every window seam.
+    binned: [f64; 4],
     xs: &'a [f64],
     zs: &'a [f64],
     columns: &'a [(u32, AxisStop)],
@@ -682,13 +684,14 @@ impl EdgePass<'_> {
     // `GL0`, else the value evaluated at the point (the neighbours one step outside a `GL0`
     // lattice, and every neighbour at a coarse level), with its coverage from `triangles` (the
     // covering triangles that may hold such a point, reused) and its first-pass list from its
-    // bin, finished over every window seam where a cut holds it below its base, so it is the
-    // bake's value there bitwise. `O(points + hidden points beside an edge x (6 + candidates x
+    // bin, finished over every window seam where a cut holds it below its base (a coarse apron
+    // corner's neighbour, outside the bins: over every window seam), so it is the bake's value
+    // there bitwise. `O(points + hidden points beside an edge x (6 + candidates x
     // 6) + points read off the lattice x their candidates)`, allocation-free once warm.
     fn run(
         &self,
         covering: &[[RoadVec3; 3]],
-        triangles: &mut Vec<[RoadVec3; 3]>,
+        triangles: &mut Vec<([f64; 4], [RoadVec3; 3])>,
         candidates: &mut Vec<u32>,
         texels: &mut [[f32; 4]],
     ) {
@@ -718,10 +721,11 @@ impl EdgePass<'_> {
             ]
         };
         triangles.clear();
-        triangles.extend(covering.iter().copied().filter(|triangle| {
-            let area = triangle_box(triangle);
-            strips.iter().any(|&strip| meets(area, strip))
-        }));
+        triangles.extend(
+            (covering.iter())
+                .map(|triangle| (triangle_box(triangle), *triangle))
+                .filter(|(area, _)| strips.iter().any(|&strip| meets(*area, strip))),
+        );
         let base_at = |i: usize, j: usize| {
             self.base
                 .at_stops(&self.columns[i].1, &self.base.stop(1, zs[j]))
@@ -733,6 +737,18 @@ impl EdgePass<'_> {
                     continue;
                 }
                 let index = j * width + i;
+                // A covered `GL0` point inside the lattice whose six neighbours are all covered
+                // keeps its arm (no visible neighbour gives a line): skipped before its seam.
+                let interior = (1..width - 1).contains(&i) && (1..height - 1).contains(&j);
+                if fine
+                    && interior
+                    && NEIGHBOURS.iter().all(|&[di, dj]| {
+                        let n = (j as i64 + dj) as usize * width + (i as i64 + di) as usize;
+                        self.road[n] > f32::NEG_INFINITY
+                    })
+                {
+                    continue;
+                }
                 let Some(hidden) = self.hidden(i, j, index) else {
                     continue;
                 };
@@ -765,8 +781,9 @@ impl EdgePass<'_> {
     }
 
     // The lattice point `(i, j)` (texel `index`) as a hidden sample of the rule: covered, its
-    // nearest road seam ordinary and within the inside rule's reach, not continuing the ground
-    // at a structure mouth. Its arm is the inside rule's value, the same bits as the sampling's.
+    // nearest road seam ordinary and within the crossing reach (deeper, no edge from it crosses a
+    // seam and the rule leaves the arm), not continuing the ground at a structure mouth. Its arm
+    // is the inside rule's value, the same bits as the sampling's.
     fn hidden(&self, i: usize, j: usize, index: usize) -> Option<Hidden> {
         let named = self.nearest[index];
         if self.road[index] == f32::NEG_INFINITY
@@ -778,7 +795,7 @@ impl EdgePass<'_> {
         }
         let (x, z) = (self.xs[i], self.zs[j]);
         let at = self.seams[named as usize].at(x, z);
-        (at.distance < INSIDE_REACH_M).then(|| Hidden {
+        (at.distance < CROSSING_REACH_M).then(|| Hidden {
             at: [x, z],
             arm: inside(at.height, at.distance),
             height: at.height,
@@ -794,7 +811,7 @@ impl EdgePass<'_> {
             .bins
             .index(self.columns[i].0, self.bins.of(1, self.zs[j]));
         for listed in self.first.of(bin) {
-            if listed.distance > super::edge::CROSSING_REACH_M {
+            if listed.distance > CROSSING_REACH_M {
                 break;
             }
             if (listed.index as usize) < self.road_count
@@ -809,13 +826,20 @@ impl EdgePass<'_> {
     // the value a `GL0` bake gives the point, through the first pass over its bin's list and,
     // where a cut holds it below its base, over every window seam (the reference the pruning
     // equals), the base plus the `f32` delta.
-    fn ground_off_lattice(&self, x: f64, z: f64, triangles: &[[RoadVec3; 3]]) -> Option<f64> {
-        if covered_height_in(triangles, x, z).is_some() {
+    fn ground_off_lattice(
+        &self,
+        x: f64,
+        z: f64,
+        triangles: &[([f64; 4], [RoadVec3; 3])],
+    ) -> Option<f64> {
+        if covered_height_in_boxed(triangles, x, z).is_some() {
             return None;
         }
         let base = self.base.at(x, z);
         let site = self.sites.pad_at(x, z);
         let pad = (site != NO_SITE).then(|| self.sites.height(site));
+        let binned = self.binned;
+        let in_bins = (binned[0]..=binned[2]).contains(&x) && (binned[1]..=binned[3]).contains(&z);
         let bin = self.bins.index(self.bins.of(0, x), self.bins.of(1, z));
         let at = |candidates: &mut dyn Iterator<Item = Listed>| {
             evaluate(
@@ -831,9 +855,13 @@ impl EdgePass<'_> {
                 self.troughs[bin],
             )
         };
+        let every = || (0..self.seams.len() as u32).map(Listed::unbounded);
+        if !in_bins {
+            return Some(base + f64::from((at(&mut every()).height - base) as f32));
+        }
         let mut value = at(&mut self.first.of(bin).iter().copied());
         if self.evaluation != Evaluation::Unpruned && value.ground && value.height < base {
-            value = at(&mut (0..self.seams.len() as u32).map(Listed::unbounded));
+            value = at(&mut every());
         }
         Some(base + f64::from((value.height - base) as f32))
     }
@@ -977,9 +1005,15 @@ fn bake_tile(
 
     // Pass 1's seams in each bin over the lattice, beside the coverage raster on the shared
     // pool (`TERRAIN-14`): their inputs and products are disjoint.
-    // Grown by the edge reach, so a list holds every seam that may change the ground of the
-    // neighbours a hidden apron sample reads off the lattice (`TERRAIN-79`).
-    bins.fill(base, grown(rect, level.edge_reach_m()), bin_side(spacing));
+    // At `GL0` grown by the edge reach, so a list holds every seam that may change the ground of
+    // the neighbours a hidden apron sample reads off the lattice (`TERRAIN-79`); a coarse level
+    // reads such neighbours only at its apron's corners, over every window seam.
+    let binned = if level == Level::Gl0 {
+        grown(rect, level.edge_reach_m())
+    } else {
+        rect
+    };
+    bins.fill(base, binned, bin_side(spacing));
     let prune = evaluation != Evaluation::Unpruned;
     crate::thread_pools::install(|| {
         rayon::join(
@@ -1132,6 +1166,7 @@ fn bake_tile(
     let edges = EdgePass {
         level,
         tile,
+        binned,
         xs,
         zs,
         columns,

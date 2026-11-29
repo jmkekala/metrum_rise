@@ -215,6 +215,27 @@ pub(super) fn covered_height_in(triangles: &[[RoadVec3; 3]], x: f64, z: f64) -> 
     (best > f32::NEG_INFINITY).then_some(best)
 }
 
+/// [`covered_height_in`] over triangles listed with their closed XZ boxes ([`triangle_box`]),
+/// the same bits: the predicate holds no point outside a triangle's closed box, so a triangle
+/// whose box misses the point is skipped unasked (`TERRAIN-79`, the few points a bake reads off
+/// its lattice).
+pub(super) fn covered_height_in_boxed(
+    triangles: &[([f64; 4], [RoadVec3; 3])],
+    x: f64,
+    z: f64,
+) -> Option<f32> {
+    let mut best = f32::NEG_INFINITY;
+    for (area, triangle) in triangles {
+        if x < area[0] || x > area[2] || z < area[1] || z > area[3] {
+            continue;
+        }
+        if let Some(height) = RoadbedSystem::top_triangle_height_at(triangle, x, z) {
+            best = best.max(height + 0.0);
+        }
+    }
+    (best > f32::NEG_INFINITY).then_some(best)
+}
+
 /// Marks each cell of the grid with sides `xs` x `zs` (sorted; cell `(i, j)` the closed rectangle
 /// `[xs[i], xs[i + 1]] x [zs[j], zs[j + 1]]`, `out` row-major by `z`) that a grounded top
 /// triangle meets: some point of the closed cell is held by the roadbed's coverage predicate
