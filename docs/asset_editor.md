@@ -1072,7 +1072,8 @@ vertices = [...]
   merged piece merges no further).
 - Rows: one instance per piece, 16 floats: a row-major 3 × 4 transform (x along the piece's outer
   line, its length and tilt; y up; z the horizontal unit into the paving, the profile authored in
-  metres; the origin at the outer line's middle on the ground), then custom data: the inner edge's
+  metres; the origin at the outer line's middle on the ground; the basis right-handed, so x runs
+  with the paving on its left), then custom data: the inner edge's
   mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
   flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
   building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
@@ -1219,6 +1220,44 @@ Branch `kerbs`, for review: the cost cut, the drawing, the editor field and the 
   side by side under `$ARTIFACTS/stills` for the user's look. Where the modelled kerb stopped
   in a blunt flat-grey box at the lot line, the generated one runs on in granite and tapers into
   the sidewalk.
+
+#### Fix record (2026-11-29)
+
+Branch `kerb-fixes`, for review: two faults the user found in play, and a third look.
+
+- Dark kerbs ("totally dark sometimes when the other sides are brown"). Cause: each row's basis
+  was the piece's direction, up and the inward unit, so a piece whose paving lay right of its
+  direction had a mirrored basis (`edging::push_instance`). A MultiMesh does not flip a mirrored
+  instance's winding: the rasteriser took that piece's outer faces for back faces and the
+  two-sided material turned their normals inward, so every lit face of such a kerb drew dark (on
+  a house drive, the walk's side; on a lot, one or two of its sides). Fix: such a piece runs the
+  other way, its mitres and taper flags swapped with its ends. The shader's normals now also
+  follow a taper and a tilted piece: the shaped face's normal through the inverse transpose of
+  the row's basis (a MultiMesh turns `NORMAL` by the basis itself, which left a tapered or
+  sloped piece's top facing straight up).
+- Tests (fresh): `every_row_is_right_handed_in_every_direction` (a lot of either winding turned
+  to the four quarters, with free ends on a slope; it fails on the old rows); the rendered
+  `lot_edge_lighting_test` in the gate's Forward+ chain (a square of paving kerbed on all four
+  sides by the editor's planner, seen four times with the camera and the sun turned together a
+  quarter at a time: the spread of each screen region's mean kerb brightness over the turns was
+  0.08 to 0.32 before and at most 0.001 after).
+- A kerb ending short and a grass notch at a corner (Kuopio `house_2`, where the drive's back
+  meets the walk). Not the mitre, merge or free-end rules. The kerb: rule 3 reads a mesh part's
+  bounding rectangle as its wall; `house_2`'s reaches its front steps at local z 9.98 m and the
+  drive's back lies at 10.0 m, within the 5 cm probe, so 3.66 m of the drive's back keeps no kerb
+  although 0.8 m of lawn lies between it and the porch. The rule acts as specified on the data
+  it has (the analysis named the bounding-rectangle limit); a ground-level outline of mesh parts
+  would fix it. The notch: the graded terrain's material class near a polygon vertex
+  (`terrain_cells.gdshaderinc` `cell_mask`): a fragment takes the class of the nearest corner
+  sample on its side of one edge's infinite line, and within a texel of a vertex that sample can
+  lie across the other edge, so lawn shows inside the paving there or paving spills into the
+  lawn. Neither is changed here, and the asset is unchanged; both are follow-ups for rows.
+- Bay lines and kerbs waving on a lot: the ground. Paving off the pad lies on the graded
+  tie-in, which follows the natural ground; the paving, the bay lines and the kerb pieces (halved
+  at 2 cm bends, as specified) all follow it. Not changed.
+- Stills (gamescope headless, isolated profile, the K2 street fixture, top and low views of
+  every lot, before and after; and the lighting test's four frames, before and after) under
+  `$ARTIFACTS/stills`.
 
 ### Yard Hedges
 
