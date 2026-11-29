@@ -4031,12 +4031,17 @@ For a world point `p`, in `f64`:
    inside the edge). The queries answer from the `GL0` lattice, so they apply the rule at every
    lattice point; the coarse levels apply it in the `GL0` form on their tiles' sides only, so
    stitched borders between levels share their samples, and their inner hidden samples keep the
-   arm (under a pixel at 256 m and beyond). A tile's hidden apron samples (at `GL0` any, at a
+   arm (the coarse levels draw from 64 m at `GL1` and 128 m at `GL2`, `LEVEL_END_M`, so dev's
+   sag inside their tiles, up to 12.5 and 25 cm on a lattice edge, is up to about two pixels
+   there at 1920x1080; round G, analysis F section 4.4). A tile's hidden apron samples (at `GL0` any, at a
    coarse level where a side's line crosses the apron) read neighbours one `GL0` step outside
    its lattice, so its bins, coverage triangles and portal rows, and the dirty selections,
    reach that step further (`Level::edge_reach_m`). Cost per hidden sample
    beside an edge: six neighbour reads and `O(6 x candidates)` crossings over the road seams
-   within `0.5√2 m` (from its bin's list in the bake, the prepared window in the queries).
+   within `0.5√2 m` (from its bin's list in the bake, the prepared window in the queries). The
+   bake's row bands list the covered samples within that reach of their nearest seam while they
+   sample, and the pass computes those over the bands on the pool before it writes them (a
+   sample reads only uncovered texels), so it scans no lattice (round G).
 8. **Delta.** `delta = g - b`, rounded to `f32` once.
 9. **Footprint distance.** The distance to the nearest road seam within the level's band `B`
    (`B` where there is none), negative for `Road`. Pads are not part of the mask.
@@ -25654,6 +25659,119 @@ answer from the baked lattice bitwise. No save change (format 134).
   falling from the sidewalk: the hidden sample may not rise above the edge) stays with
   `TERRAIN-79`'s second step (continuing the line both ways, a shader rule change) and
   `TERRAIN-78`'s ramp.
+
+**The edge rule's cost, round G (2026-11-29, branch `terrain-79-g` on `terrain-79`, for review;
+`TERRAIN-79`).** Analysis F located round E's cost misses (the pass scanned every lattice point
+of every tile, ran on one thread, and finished the off-lattice neighbours over every window seam;
+a query's hidden vertex tested its neighbours' coverage over every gathered triangle) and
+prototyped the cuts; this round builds them. The user's decisions on analysis F (2026-11-29
+night): the bake limits for this rule are 10 % at `GL0` and 6 % at the other levels at eight
+workers (one worker reported beside them); the coarse levels keep round E's side rule (decision 2
+(a)); two `GL3` tiles of the Kuopio reference save (+8.1 mm on a rise of 208 mm and +20.5 mm on
+713 mm) and one `GL0` tile (+1.2 mm on 11.1 mm), all flagged behind the road on dev too, stay over
+bar 3 and are accepted; the inline commit `9bb0f71c3` stays.
+
+- The bake (`graded/tile.rs`): the row bands list the rule's candidates while they sample (a
+  covered sample within the crossing reach of its nearest seam; at a coarse level only on the
+  tile's sides), so the pass scans no lattice and a tile without one returns at once; the
+  candidates' values are computed band by band on the shared pool, then written (a candidate
+  reads only uncovered texels and writes only its own covered one, so the order changes no bit);
+  the covering triangles a neighbour off the lattice may lie in are listed only around the
+  candidates that read one, and filtered to each candidate's step once; such a neighbour that a
+  cut holds below its base finishes over its bin's list and the window seams that may lift its
+  first-pass value (`may_lift`), as the queries finish a point, instead of every window seam.
+  Bound: `O(C x (6 + 6 x crossing candidates) + R x (near triangles + listed or lifting seams))`
+  for the `C` candidates of which `R` read off the lattice, plus `O(T)` once for the `T` covering
+  triangles where some do; allocation-free once warm.
+- `graded/coverage.rs`: the covering triangles beyond the lattice (the edge reach's ring) go to
+  their own list with their boxes, so the raster never visits them; the inputs keep every
+  triangle's bits. The point coverage test skips a triangle whose closed box misses the point in
+  its loop, one side at a time, before the predicate's call (the predicate tests the same box
+  first: the same bits). Computing the whole box before comparing cost the four-contact gather
+  29 % against this form (an intermediate build against the final one, C B B C, two rounds;
+  the tile bakes level between them).
+- `graded/edge.rs`: a crossing whose numerator's sign or size puts the quotient outside `[0, 1]`
+  is rejected before its two divisions (the same answers: a negative quotient rounds to `-0.0`
+  only below `2^-1075`, out of reach for a numerator over `1e-300` and a denominator under
+  `4e23`).
+- `graded/query.rs`: the delta memo holds each lattice point's coverage with its delta, so a
+  hidden vertex's neighbour is tested at most once.
+- `#[inline]` on `CoverageTriangle::held_height`: not added. The profile of the tile benchmark
+  (`perf record -e cycles:u`, the same workload) keeps it inlined in the raster's loop (the
+  raster closure 2,369 samples on dev, 2,353 on the branch; `held_height`'s own symbol 32 of
+  45,906, from the off-lattice tests). The whole benchmark: 44,035 samples on dev, 45,906 on the
+  branch (+4.2 %; round E +7.0 %).
+- Bar 1, products: the census (`edge_census`, the release `$TEST_BINARY` of the branch: the
+  seven reference fixtures, the default world with the grid alignment's roads, the Kuopio
+  reference save and the 30k city, `GL0`, `GL1`, `GL2` and `GL3` steps 2, 4 and 8, 27,140 tile
+  records) equals round E's census at `4cb245e81` in every field of every record: every digest,
+  rise and flag. No digest re-recorded. One test changed: the coverage raster test gathers with the edge
+  reach (was none), so the raster from the lattice's own list is checked against the predicate
+  at every lattice point with the ring split off.
+- Bar 2, cost (release `$TEST_BINARY`s of dev `a741509ad` and the branch, C B B C, medians summed
+  over the seven fixtures, `$ARTIFACTS/cmp/f8`, `$ARTIFACTS/cmp/f1`). `benchmark_graded_tiles`,
+  eight workers on the P-cores, three rounds: `GL0` 8.44 to 9.10 ms (+7.9 %; rounds +5.5, +7.9,
+  +7.3 %), `GL1` +3.5 % (+3.3, +4.2, +4.0), `GL2` +2.5 % (+2.2, +2.6, +3.5), `GL3` -1.7 % (+0.1,
+  -0.9, -2.8): within 10 % and 6 %, and within analysis F's estimates (6 to 8 %, 3 to 4 %); over
+  the earlier 5 % and 2 % at `GL0`, `GL1` and `GL2` (round E: +15.8, +7.2, +5.9, +2.8 %). One
+  worker (CPU 2), two rounds: `GL0` 55.46 to 58.08 ms (+4.7 %), `GL1` +1.6 %, `GL2` +1.5 %,
+  `GL3` +0.3 %. `benchmark_graded_point_queries` (reported): ground +9.6 %, surface +4.7 %, mask
+  +6.1 %, normal +19.1 %, the four-contact gather -20.0 % (round E: +10.9, +5.0, +6.4, +32.8,
+  +25.3 %). `benchmark_graded_tiles_locality` (`GL0`, a road edit's selection and bake of the
+  junction's four tiles, eight workers), two series (`$ARTIFACTS/cmp/f8`, three rounds, and
+  `$ARTIFACTS/cmp/loc2`, six): stage p50 medians 0.81 / 0.84 / 1.27 / 1.35 ms on dev against
+  0.90 / 0.93 / 1.44 / 1.42 ms at 7, 232, 1,832 and 7,112 background pieces in the second (+0.08,
+  +0.08, +0.17, +0.07 ms; +10.3, +10.0, +13.0, +5.3 %; the first +10.7, +7.6, +11.3, +3.6 %). The
+  added cost does not grow with the city (locality holds), but against 10 % it is over at three
+  of four sizes in the second series and two in the first, rounds ranging from -0.2 to +19 %:
+  **missed, for review.** Its four tiles all hold the T junction's road edges, where the rule's
+  samples gather (the batch benchmark's `GL0` mean includes tiles with few), so the edit stage
+  pays the rule's per-sample cost with little dilution; the next cut is the seam walk of analysis
+  F section 2.3 (an estimated factor 2 on the pass), which the user reserved for an edit or
+  streaming benchmark showing the cost matters.
+- Bar 4, level F (`tools/timing_session.py --level F --perf07 30000:1+32:ctl,br,br,ctl`, the
+  branch's release `$TEST_BINARY` against dev `a741509ad`'s, eight P-cores, each on its own
+  snapshot cache, `$ARTIFACTS/timing-F`): 30k 1x mean -0.7 %, agent -1.7 %, snapshot +0.9 %, all
+  level (two rows flagged noisy by their preempted frames, tolerances doubled); 30k 32x mean
+  +0.3 % level, snapshot +3.1 % against 2.5 % on two rows a side, whose control rows differ by
+  4.4 % themselves (1.007 and 0.964 ms). The one rerun, eight 32x rows
+  (`--perf07 30000:32:ctl,br,br,ctl,ctl,br,br,ctl`, `$ARTIFACTS/timing-F32`): snapshot 0.981 to
+  0.990 ms (+0.9 %, tolerance 1.8 %) level, mean -0.3 %, agent -1.8 % (better); over all six
+  rows a side 0.983 to 0.999 ms (+1.6 %), within 2.5 %. The 32x acceptance's p99.9 fails on
+  control and branch rows alike (the `PERF-17` exception). One profiled 32x row a side
+  (`perf record -e cycles:u`): all samples -0.2 %, the ground-query symbols (graded queries,
+  coverage, site buffer) +1.1 % (round E +3.3 % by analysis F's profile).
+- The inline commit, a tool verdict (`--perf07 30000:1:ctl,br,br,ctl`, `9bb0f71c3` against
+  `c4befeac9`, `$ARTIFACTS/timing-inl`): mean 1.527 to 1.534 ms (+0.4 %, tolerance 1.4 %), agent
+  +0.3 %, snapshot +0.6 %, p99 and p99.9 level; the largest unpreempted frame 4.34 to 4.82 ms
+  (+11.1 % against 6 %) reads worse (its rows 4.66 and 4.02 against 5.17 and 4.47 ms, one frame
+  each). Round E read +1.5 % on the mean; it is level here.
+- Bar 3, the road tool's tick bars (`ROAD-112` D2: main-thread cycles at the 3.2 GHz base
+  clock), the paused preview rows of R2-10's form (`gameplay-road-benchmark` preview matrix,
+  batches `sloped_t+sloped_branch`, `flat_cross+sloped_cross` and `dense`, gamescope headless
+  1920x1080, isolated profiles, four workers, 100 samples after 8 warm-ups; each run's main thread
+  counted by `perf stat -t`; R2-10's `il.py`), release libraries of dev `a741509ad` (its own
+  scripts) and the branch, C B B C, `$ARTIFACTS/tick`: the tick less the preview call, p95 a
+  group, T, branch and dense 134,120 cycles on dev and 135,813 on the branch (bar 160,000: met);
+  the two cross rows 164,698 on dev and 170,526 on the branch, both over the bar (dev's own two
+  batches 161,635 and 167,561; the branch's 171,257 and 169,699), at equal time (p95 96.6 us on
+  both sides, mean 56.9 and 57.0 us): over on dev as on the branch, the cycles' difference the
+  clock's (R2-10 read the cross rows at 157,837 cycles at 1.98 GHz; these at 1.84-1.85). The
+  graded share a tick stages (the bake, not under the bar) is dearer with the rule, as the bake
+  benchmarks: T, branch and dense p50 139.0 to 167.8 us, p95 230.6 to 253.0 us; cross p50 122.0
+  to 119.4 us. Not run: the still tick (R2-10's probe draws a blank world without roads, where no
+  sample is hidden beside an edge, so the rule does not run) and the overlay a drag frame (the
+  round changes no overlay code; not measured).
+- Checks on the tip: debug `cargo test --lib` 3533 passed, 0 failed (a run on an earlier build
+  failed `rayon_entries_stay_inside_the_extension_pools`: the pass's parallel region entered
+  Rayon outside the extension's pools; it now enters through `crate::thread_pools::install`,
+  inline on a pool worker, and the tip's census equals the earlier build's in all 27,140
+  records, its tile and query benchmarks level with it, C B B C); `./run.sh --test` passed (Rust
+  3537 of 3537, both Godot chains), its import repair skipped (`METRUM_SKIP_GODOT_IMPORT_REPAIR=1`)
+  after the worktree's import ran in an isolated profile, since the repair runs outside one
+  (`TOOLS-28`); clippy `--all-targets`: no warning in the changed files; `SIM-02`
+  (`tools/sim02_gate.py envelope determinism`, the tip's release `$TEST_BINARY`): the envelope
+  report equal to dev's in every figure, determinism passing.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
