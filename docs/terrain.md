@@ -25001,9 +25001,14 @@ in-place edit does (`ROAD-122`), and the routing hierarchy rebuilds off the edit
 stroke that would leave a road steeper than the 1:3 maximum, or a junction without a layout, is
 undone whole, and the label says why. Walkways are standard edges, so they follow the ground as
 roads do and are held to the same limit; the label then reads "A road or path would be steeper
-than 1:3" (round TL, the walkways merge). Buildings keep the floor height they were placed at.
-The roads' undo record and the stroke's form one undo group, so Ctrl+Z restores both exactly
-and Ctrl+Shift+Z moves the roads again.
+than 1:3" (round TL, the walkways merge). Buildings follow their street (`TERRAIN-75`): with
+Roads follow on, the pad of a building whose front road follows (`edge_follows_ground`) is not
+reserved either, and at release each building fronting a moved road is re-seated by the
+placement height rule on the moved road and the new ground, its level pad (house and paved yard)
+as one piece; a building with no allowed height keeps its own and the stroke stands. With Roads
+follow off a building keeps the floor height it was placed at, and the label reads "Building and
+paved yard kept". The roads' undo record, the buildings' and the stroke's form one undo group,
+so Ctrl+Z restores all three exactly and Ctrl+Shift+Z moves the roads and buildings again.
 
 The release cost follows the stroke, not the city. In a matched release test on the M2 Pro
 (a temporary probe test, since removed: one 300 m road under a 60 m Normal Raise,
@@ -25324,6 +25329,84 @@ at 8 m cells. TB3 draws the yard's new shape and what stands in it every frame o
   -1.8%, snapshot -1.8%, every acceptance passing (`$ARTIFACTS/timing-exp`). The day records
   are equal on all three builds. K22 30k click-to-ack still reads 7.38 / 7.63 ms (it did on
   TB3's binary, 7.41 / 7.69 ms in the TB4 session), reported, outside this round.
+
+**Buildings follow their street, rounds Y1 and Y2 (2026-11-29, branch `terrain-75`, for review;
+`TERRAIN-75`).** A house's paved yard could not be shaped ("Building kept") although its street
+could: the level pad is the hull of the building, its door landings and its paving (the
+level-yard decision of 2026-09-10), the pad is reserved, and Roads follow moved the street and
+left the house at its old height. The user's decisions (2026-11-29): buildings follow their
+street with the existing Roads follow switch; a building with no allowed height keeps it and the
+stroke stands; with Roads follow off the label reads "Building and paved yard kept".
+
+- Protection: with Roads follow on, `protection_at` skips the pads of buildings whose front road
+  follows (`edge_follows_ground`), through `any_site_pad_at_where`, the pad point test with a
+  filter asked only of a site whose pad holds the point (O(1) a site). Off, the mask is dev's.
+- Release (`reseat_buildings_on_followed_roads`): after the roads moved and the parcels on them
+  were re-expressed (`SAVE-13`), the buildings fronting a moved road (`buildings_fronting`, the
+  512 m chunks) are re-seated by the placement height rule on the new road and ground
+  (`reseated_support_height`: the connection-preferred support solve and the tie-in check, no
+  plan-view checks), as one group (`reseat_support_heights`): the solves run in parallel, and the
+  0.10 m touching-neighbour rule holds against buildings that keep their height, repeated until
+  no building is dropped, so the result does not depend on order. Each re-seat is an in-place site
+  change (`set_support_heights`: the client rebuilt, both sides recorded for the graded terrain,
+  lot edges, parking and yards, one building revision), so the instance, doors, hedges, parked
+  cars, bay paint and kerb rows stand on a fresh solve. The old heights, by building handle, join
+  the stroke's undo group between the roads' record and the terrain's; redo re-seats again. Cost:
+  at release only, O(buildings fronting the moved roads) support solves; no per-frame work, and a
+  run that never uses the brush is bit-identical. Format 133, no new saved state.
+- How a downhill lot moves: the re-seat reruns the placement rule, the height closest to the
+  street that the tie-ins and the 50 % driveway grade allow, so a house on a lot falling away
+  from its street rises or sinks with the street and its rear bank shrinks or grows; one on a lot
+  climbing from it does the same with its cut.
+- Tests (Y1, `building_site_terrain/street_follow.rs`): a held Flatten with Roads follow on a
+  sloping street with four houses (each on the placement height of the moved road, within 1 cm of
+  its connection; pads level; free inner samples within 1 cm of the target; one undo restores
+  terrain, street and sites bitwise, redo repeats them; hedges, parked cars and kerb rows on a
+  fresh solve throughout); an uphill and a downhill lot across a 10 % slope; two touching houses
+  re-seated together, and one beside a kept neighbour holding the 0.10 m rule; a house with no
+  allowed height keeping it; a save after a re-seat, now with four touching houses (round Y2,
+  after `SAVE-13`), loading every site, the source and the street bit for bit, twice. The rendered
+  `terrain_brush_tool_test` (Y2) loads a generated street across a 10 % slope with a house on each
+  side (`record_terrain_brush_street_fixture`): the pads are kept with Roads follow off ("...
+  building and paved yard kept") and free with it on; a Lower pressed on the street with Roads
+  follow sinks both houses with it, and the drawn house instance (the LOD batch's transform) stands
+  at the new height after release.
+- Locality (Y1, the release `$TEST_BINARY`, `populated_gameplay_terrain_stroke_scaling` with four
+  houses on the street, eight P-cores): equal local products at 0 / 10k / 30k remote houses; with
+  Roads follow the release takes 1.35 / 1.53 / 1.96 ms with the four houses re-seated against
+  dev's 0.65 / 0.80 / 1.14 ms (the growth with the city is dev's routing rebuild); the plain
+  stroke is level with dev.
+- Stills (`$ARTIFACTS`, Forward+ in gamescope's headless backend, 1280 x 800, the same script on
+  this branch and on dev `db159345b`): the yard still street of Kuopio houses with hedges, paving
+  and parked cars on a 10 % cross slope (`write_the_yard_still_save` with `METRUM_TB3_ACROSS=1`),
+  each stroke with Roads follow, before, held and after release, from beside an uphill and a
+  downhill lot. A Lower pressed on the street (2.1 m at the press point) sinks the uphill and
+  the downhill house beside it by 1.75 and 1.74 m with their paving, hedges and cars on the
+  branch; on dev the street drops and both houses stay 1.9 m above it. A Flatten pressed on an
+  uphill house's front walk brings the walk to the floor height (12.92 m) on the branch, where
+  dev's reserved pad leaves it at 13.33 m. Before the first stroke the builds draw
+  the same pixels (0 differing); after each release 16,423 to 115,109 pixels differ by more than 24
+  levels, the houses' new heights.
+- Level F timing (`./run.sh --timing --level F`, round Y2, the release `$TEST_BINARY` of the
+  branch against dev `db159345b`'s, eight P-cores, the runner's quiet-machine checks passing,
+  `$ARTIFACTS/timing`): 30k 32x C B B C mean 4.016 / 3.917 ms (-2.5%), every component level;
+  30k 1x C B B C mean 1.590 / 1.511 ms (-4.9%), agent -5.5%, snapshot -4.0%, slot and pathing
+  level, every branch row passing acceptance (two control rows fail it on preempted frames, one of
+  them flagged noisy). Nothing the branch adds runs in a frame, so the 1x reading is not claimed as
+  a gain: a control slower at both ends of the session, or the code layout (`TERRAIN-74` round
+  TB4's inlining), not work. The filtered pad query (`any_site_pad_at_where`) left the graded
+  per-frame queries level, so no `#[inline]` was added. K22 30k click-to-ack read 7.26 / 7.63 ms
+  in the session (C then B); the one rerun, in B C C B order, read 7.11 / 7.51 / 7.66 / 7.66 ms
+  (branch 7.39, control 7.58 on average), so the session's +5% was the rows' order and spread, not
+  the branch (its commit path changes only by `replacement_site_is_valid`'s shared
+  `standing_placement`).
+- Checks, fresh on the branch rebased onto dev `db159345b` (`SAVE-13`): `./run.sh --test` Rust
+  3529 of 3529, both Godot chains passing (its first run stopped at a water-renderer assertion in
+  the new test section, which loaded the street without rebuilding the water renderer; the test
+  now rebuilds water and vegetation as a load from the menu does); debug `cargo test --lib`
+  3525 passed, 0 failed; `SIM-02` envelope and determinism on the release `$TEST_BINARY` of the
+  branch and of dev: every fingerprint and figure equal (only the build and run seconds differ),
+  determinism passing on both; clippy `--all-targets`: no warning in the changed files.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 

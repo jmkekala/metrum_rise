@@ -116,6 +116,12 @@ Required rule:
 This rule applies equally to linear clients such as roads and to area clients such as placed flat
 building-site support footprints.
 
+The gameplay brush's **Roads follow** switch is that explicit edit (`TERRAIN-75`): with it on, the
+roads under a stroke move with the ground at release, and each building fronting a moved road is
+re-seated by the placement height rule ("Placement Chooses One Flat Foundation Height") on the
+moved road and the new ground, its pad, house and paved yard, as one level piece, in the stroke's
+undo group. With it off, roads and buildings keep their heights ([`terrain.md`](terrain.md#gameplay-terrain-shaping)).
+
 ### 5. Earthworks Derive From The Client Support Surface
 
 Earthworks must be generated from the client-owned support surface, not from ad hoc terrain
