@@ -4005,6 +4005,38 @@ For a world point `p`, in `f64`:
    terrain beyond it above the deck, where the structure wall then stood as a dark face. With the
    ground's value on both sides of the row the cut edge is the graded ground the abutment closes.
    Within one cell of a row's corner, a covered vertex nearer the side road seam keeps the arm.
+   Correction (`TERRAIN-79` round E, the user's decision 2026-11-29): the hidden samples beside a
+   road edge. A `GL0` lattice point `P` under a road (nearest an ordinary road seam within
+   `D_in`, not continuing the ground at a mouth) with a visible lattice neighbour (the six of the
+   mesh's triangles: both axes and the `(1, 1)` diagonal) continues those neighbours' ground
+   through the edge: for each visible neighbour `N`, `X` is where the lattice edge `N`-`P`
+   first crosses a road seam (least fraction along the edge, then least seam key), `h_X` the
+   seam's height there, and `N`'s drawn height `g_N` (base plus its `f32` delta) gives
+   `bound_N = h_X - s_N |XP|` with `s_N = max((g_N - h_X) / |NX|, -k)`; with `c` the
+   lowest seam height where a lattice edge from `P` to a hidden neighbour crosses a road seam
+   (where the road's outline is concave or two roads lie side by side),
+   `g = max(arm, min(h_s*, c, min_N bound_N) - 0.02 σ)`. The sample never stands above the
+   edge's height at its own nearest point or at such a crossing, falls at least 2 %
+   into the road, and never lies below the arm (a conflict keeps the arm and its wall). The
+   design clamped `s_N` to 1:2 on both sides; the rising side is not clamped (round E, for
+   review): where the ground beyond rises steeper than 1:2 along a lattice edge (a steep
+   street's side in Kuopio, the street climbing 33 %), the clamped line passed up to 1 cm above
+   the edge, while the unclamped one falls below the arm, which then stands as before. A visible neighbour whose edge crosses no road
+   seam, or no neighbour with a line, keeps the arm. On planar ground every neighbour gives the
+   ground's line, so the triangles straddling the edge pass through it less the 2 % margin: on a
+   street whose ground lies at its kerb line the sag went from up to 8.8 cm to 0.35 cm. Where
+   the ground falls away from the edge (a fill, the low end of a climbing street) the sample may
+   not rise, and about half of the old sag stays (the remainder of `TERRAIN-79`; continuing the
+   line both ways is a second step, since the ground would then stand above the road top just
+   inside the edge). The queries answer from the `GL0` lattice, so they apply the rule at every
+   lattice point; the coarse levels apply it in the `GL0` form on their tiles' sides only, so
+   stitched borders between levels share their samples, and their inner hidden samples keep the
+   arm (under a pixel at 256 m and beyond). A tile's hidden apron samples (at `GL0` any, at a
+   coarse level where a side's line crosses the apron) read neighbours one `GL0` step outside
+   its lattice, so its bins, coverage triangles and portal rows, and the dirty selections,
+   reach that step further (`Level::edge_reach_m`). Cost per hidden sample
+   beside an edge: six neighbour reads and `O(6 x candidates)` crossings over the road seams
+   within `0.5√2 m` (from its bin's list in the bake, the prepared window in the queries).
 8. **Delta.** `delta = g - b`, rounded to `f32` once.
 9. **Footprint distance.** The distance to the nearest road seam within the level's band `B`
    (`B` where there is none), negative for `Road`. Pads are not part of the mask.
@@ -4176,7 +4208,13 @@ the fragment's size from the derivatives of its tile-local position), a fragment
 terrain height lies at or below the road top at the seam's nearest point (the seam's end heights,
 packed after the edge row and interpolated), so the road hides it in depth; where the terrain
 stands above the road top it is discarded as before, so no terrain shows over a sidewalk. The
-overlap is rendering only: the payload, coverage and every query stay exact.
+overlap is rendering only: the payload, coverage and every query stay exact. "At or below" takes
+a 1 mm tolerance (`TERRAIN-79` round E): the edge rule's ground meets the road top within
+rounding, which a zero test would discard; the bake's behind flag takes the same 1 mm
+(`AT_ROAD_TOP_M`, set in `TERRAIN-77`), so an unflagged tile's cells discard nothing the flag let
+pass. The user adopted 0.5 mm (2026-11-29, to be measured in round E); measured, 0.5 mm flags 8
+more `GL0` tiles of the Kuopio reference save than the 1 mm flag (121 against 113), from
+roundings between 0.5 and 1 mm, so round E took 1 mm for both (for review).
 
 **Behind the road** ([T24](#terrain-07-open-questions) (a2), `TERRAIN-07-D` round 7; withdrawn in
 round 8; scoped back in by [T49](#terrain-07-open-questions) (c), `TERRAIN-07-G` round 4). Round 7
@@ -4188,7 +4226,8 @@ seam lies below the road top but at a conflict, so (a) keeps it, and the graded 
 `graded/behind.rs`) where its drawn terrain rises above the road top along a seam the mask may take
 in some square: per lattice triangle (the cells' `(i, j)`-`(i + 1, j + 1)` split) and candidate
 seam, the drawn terrain minus the road top is linear along the part of the seam inside the
-triangle, and the tile is flagged if it is positive at an end of that part. A flagged tile's cells
+triangle, and the tile is flagged if it exceeds 1 mm at an end of that part (the overlap's
+tolerance above). A flagged tile's cells
 draw in their level's behind-the-road MultiMesh with a third material variant
 (`terrain_graded_behind.gdshader`, `TERRAIN_GRADED_BEHIND`): (a2)'s depth push within one pixel
 inside a seam; every other cell keeps (a) and the early depth test. The rule (the mask) is the
@@ -4235,7 +4274,12 @@ facing away from the road, in the curb's concrete, casting no shadow (where the 
 skirt lies inside the ground). It goes through the chunk
 emission with the other piece layers, so the preview's skirt is the commit's. A vertex attribute
 marks the bottom vertices so the road shader can deepen them with distance
-([T5](#terrain-07-open-questions)). Pads need no skirt: the terrain is the pad. A node piece where
+([T5](#terrain-07-open-questions)). What it covers at `GL0` (`TERRAIN-79` round E): where the
+ground is level with or rises from the edge, at most the edge rule's 2 % margin over the lattice
+step (0.35 cm measured at every street angle); where it falls away (fills, the low end of a
+climbing street, a drive falling from the sidewalk), at most `(fall + 2 %)` times a quarter of
+the lattice edge, 9.2 cm for a fill at the 1:2 cone on the diagonal (the arm's bound was
+`k s / 2`, 12.5 cm). Pads need no skirt: the terrain is the pad. A node piece where
 only bridges and tunnels meet is part of the structure and hangs none (`TERRAIN-07-C` round 2,
 [T22](#terrain-07-open-questions)); a structure's free end is capped down to its strips' depth
 (a tunnel's to the skirt depth, in the skirt layer). Where a bridge's mouth row is shared with a
@@ -25489,6 +25533,122 @@ ground, its carriageway one kerb step below; old saves need no support.
   `cargo test --lib` 3530 passed, 0 failed; clippy `--all-targets`: no warning in the changed
   files. Not done: the rendered stills (street level, dev beside the branch) and the ignored
   30k grid-alignment digest.
+
+**The hidden samples beside a road edge, round E (2026-11-29, branch `terrain-79`, for review;
+`TERRAIN-79`).** On level ground the drawn terrain sagged up to 8.8 cm below a road's edge in the
+last lattice step (6.2 cm on the found dump's street, 5.2 degrees off the lattice), in a wave
+along streets off the lattice: a lattice point under the road took the edge's arm running down at
+1:2, so a triangle straddling the edge passed below it and the road's skirt showed. The rule
+(the user's decisions of 2026-11-29 on the `TERRAIN-78`/`79` design) is the grading function's
+inside-rule correction above; the bake applies it in a pass after the second pass and the mouth
+continuation (`graded/edge.rs`, `EdgePass` in `graded/tile.rs`), the queries in their delta
+evaluation (`GradedSurface::hidden_edge_value`), both from the same inputs, so the queries still
+answer from the baked lattice bitwise. No save change (format 134).
+
+- First, apart (its own commit): `TERRAIN-77`'s 30k 1x reading (+3.8 % mean, traced to the
+  compiler's inlining of unchanged per-frame code) with `#[inline]` on `point_in_polygon_slice`,
+  `walker_lateral_m` and the trip query scratch's `with_owned` (the `TERRAIN-74` round TB4
+  pattern). Level F rows, 30k 1x C B B C, eight P-cores, the same day record on every row
+  (`$ARTIFACTS/timing-inl-dev`, `$ARTIFACTS/timing-inl-c4b`): against dev `a741509ad` mean -2.7 %
+  (better), agent -3.8 %, snapshot level; against dev `c4befeac9` (before `TERRAIN-77`) mean
+  +1.5 % (tolerance 1.4 %, so one tenth of a point short of level), agent +1.1 % and snapshot
+  +2.0 % level. Kept for review: most of the reading is recovered, not all.
+- Changes from the design, for review: (1) the visible neighbour's line is not clamped on its
+  rising side (a steep street's side in the Kuopio reference save rose 1 cm over the edge with
+  the clamp); (2) an edge to a hidden neighbour that crosses a road seam caps the sample at that
+  seam's height (concave outlines, roads side by side); (3) the tolerance of the plain variant's
+  overlap test and of the behind flag is 1 mm, not 0.5 mm (above); (4) the candidate seams are
+  the road seams within `0.5√2 m` of the sample from its bin's list (the queries: the prepared
+  window), not the squares' named rows and extras, so no sample lacks its crossing; (5) every
+  level reads one `GL0` step beyond its lattice (`Level::edge_reach_m`), since a coarse tile's
+  apron corner on a side line needs it too.
+- Bar 1 (`edge_tests::gl0_terrain_meets_a_seated_street_edge_within_half_a_centimetre`, new):
+  streets at 0, 5.2, 17, 31 and 45 degrees on ground at the kerb line, level and climbing 8 %:
+  where the ground is level with or rises from the edge the `GL0` triangles lie at most 0.34-0.35 cm
+  below the road top along every seam (8.6-8.8 cm before), and nowhere above it (at most
+  -0.000 cm, the rounding of the `f32` heights). Reported: the falling ground at a climbing
+  street's low end 1.53-1.72 cm below; a street on a 10 % cross slope 2.88 cm (cut side) and
+  8.89 cm (fill side) below, 0.67 cm above (not compared with dev; the census below covers
+  the reference inputs).
+- Bar 2 (`level_yards`): the street 5.2 degrees off the lattice with four lawn-yard houses, and
+  after a held Flatten with Roads follow: the lot samples nearer the edge than 0.5 m now sag at
+  most 0.5 cm (asserted; 6.2 cm before).
+- Bars 3 and 4 (`edge_census`, release `$TEST_BINARY` of the branch and of dev `a741509ad`, every
+  tile within the cap of a road at `GL0`, `GL1`, `GL2` and `GL3` steps 2, 4 and 8 of the seven
+  reference fixtures, the Kuopio reference save, the default world with the grid alignment's roads
+  and the 30k city): every texel no road covers, every covered texel's distance, row and material
+  word, every seam, edge and extra row and every wall face is bitwise dev's in every tile; only
+  covered deltas differ (Kuopio `GL0` 181 of 509 tiles, the 30k city 918 of 3,660). The worst
+  rise of the drawn terrain over the road top equals dev's in every case and level but Kuopio
+  `GL2` (114.7 against 110.1 mm). Tiles flagged behind the road (1 mm): `GL0` equal to dev on
+  every input (Kuopio 113); per tile the rise exceeds dev's by over 0.1 mm in one Kuopio `GL0`
+  tile (12.3 against 11.1 mm, already flagged). **Miss at the coarse levels, attributed:** the
+  coarse tiles' side samples take the `GL0` form (so stitched borders share their samples), and
+  their coarse triangles, 1 m and more long, interpolate them against neighbours the `GL0` line
+  did not see: on Kuopio's curved ground the rise exceeds dev's in 17 tiles at `GL1` (up to
+  2.0 cm), 13 at `GL2` (up to 3.6 cm), 3, 2 and 1 at `GL3` steps 2, 4, 8; flagged tiles `GL1`
+  114 against 108, `GL2` 127 against 123, `GL3` equal. Those levels draw from 256 m, where 1 cm
+  is a tenth of a pixel; the flag draws those tiles behind the road. The 30k city, the default
+  world and the fixtures flag no more tiles at any level.
+- Bar 5: pruned equals unpruned, batch order and worker count, stitched borders,
+  queries from the baked lattice: passing unchanged. Changed tests: the two `grid_alignment`
+  digests (default world, Kuopio) re-recorded under bar 4's proof (those two inputs in the
+  census); `borders_and_levels_share_their_samples_bitwise` shares a coarse level's covered
+  samples inside its tiles only within the level; the fill bound of
+  `gl0_triangles_stay_at_or_below_the_seam_height_across_straight_edges` is the rule's
+  `(k + 0.02) 0.5√2 / 4` (9.2 cm; the fill there falls at the cone and still sags 6.24 cm);
+  `surface_queries_answer_from_the_graded_surface` counts off-road points whose graded ground
+  departs from the base by over 1e-6 m (3 of 393; by over 1 mm none remain on that flat street);
+  `level_yards` bars 2 and 3 from 7 cm to 0.5 cm.
+- Cost: per hidden sample within the crossing reach (0.71 m) of an edge six neighbour reads and
+  `O(6 x candidates)` crossings (candidates the road seams within that reach, typically 1-3); a
+  `GL0` tile's apron and a coarse tile's sides evaluate their off-lattice neighbours (first pass
+  over the bin's list, every window seam only where a cut holds one below its base or, at a
+  coarse apron corner, outside the bins). No allocation once the scratch is warm.
+- **Bar 6 missed (for review).** Release `$TEST_BINARY`s, eight P-cores, C B B C, three rounds,
+  medians summed over the reference fixtures (`$ARTIFACTS/bench`): `benchmark_graded_tiles`
+  `GL0` 8.40 to 9.72 ms (+15.8 %), `GL1` +7.2 %, `GL2` +5.9 %, `GL3` +2.8 % (bars 5 % and
+  2 %); `benchmark_graded_tiles_locality` stage p50 0.93 / 0.97 / 1.44 / 1.42 ms against
+  0.80 / 0.85 / 1.38 / 1.30 ms at 7, 232, 1,832 and 7,112 background pieces (+0.06 to +0.13 ms,
+  not growing with the city: locality held, the stage dearer); `benchmark_graded_point_queries` per query: ground +10.9 %,
+  surface +5.0 %, mask +6.4 %, normal +32.8 %, the four-contact gather +25.3 % (share of the
+  points beside an edge not counted). Attribution (`perf record`, the tile benchmark): the pass
+  itself is about 3 % of the bake's cycles and the boxes of the covering triangles 0.5 %; cycles
+  +9 % over the whole run; the rest of the wall time is the tiles' sequential set-up growing
+  with the wider reads (one `GL0` step more of coverage triangles and their sorted input bits,
+  the bins' shift) and is not located further; spreading the pass over the row bands on the
+  pool measured no better and was not kept. On the queries, the preparation now lists over its
+  rectangle grown by a `GL0` step and a hidden vertex within the reach evaluates up to six
+  neighbours (once a preparation). Two exact cuts are in: the rule stops at the crossing
+  reach instead of the inside rule's 2 m (`GL1`-`GL3` +17.6/+13.0/+9.8 % to the figures above,
+  queries' normal +60 % to +33 %), and coarse levels bin their lattice only.
+- Bar 9, level F (`./run.sh --timing --level F --perf07 30000:1+32:ctl,br,br,ctl`, the release
+  `$TEST_BINARY` of the branch tip against dev `a741509ad`'s, eight P-cores, the branch on its own
+  snapshot cache; `$ARTIFACTS/timing-F2`; an earlier session on the tip before the pass's cuts read
+  the same, `$ARTIFACTS/timing-F`): 30k 1x mean 1.583 to 1.545 ms (-2.4 %, the inline commit),
+  agent -4.5 %, snapshot +1.5 % level, every acceptance passing; 30k 32x mean +0.4 %, p99 +1.1 %,
+  p99.9 -3.3 %, agent -1.8 %, **snapshot +3.5 % (tolerance 2.5 %; +3.6 % in the first session):
+  missed, attributed** to the graded queries of the frame (vehicle contacts beside a road edge:
+  the wider preparation and the hidden vertices' neighbours, as `benchmark_graded_point_queries`
+  shows). The 32x acceptance's p99.9 failed on a control row and both branch rows alike (8.3-9.9 ms,
+  the `PERF-17` exception).
+- Bar 7, rendered (gamescope headless, isolated profile, `stream_benchmark.py stills capture`,
+  the branch's and dev's libraries, each with its own scripts; `$ARTIFACTS/stills2`): street-level
+  views of the seated street 5.2 degrees off the lattice (three views), the same street on a
+  10 % cross slope (cut and fill), the dump's street (its saved heights, the old step) and the
+  Kuopio T2 wall (two views), dev beside branch: by eye no visible change at these distances;
+  the byte comparison differs in 5,591-6,189 pixels on the seated street's views (max delta
+  75-105, along the edge), up to 195,083 on the dump's views (grass and paving near the edges,
+  max delta 43-73). Not done, attributed: the plan pinholes on the T24/T49 poses
+  (`road_junction_reference_test.gd` draws no terrain at all in this run, on dev and the branch
+  alike, so its pinhole counts are meaningless) and the GPU time (not run for lack of time).
+- Bar 8: `SIM-02` envelope and determinism (`tools/sim02_gate.py envelope determinism`) on the
+  release `$TEST_BINARY` of the branch and of dev: the envelope report equal to dev's in every
+  figure, determinism passing on both.
+- Not done here: the falling-ground remainder (fills, a climbing street's low end, a drive
+  falling from the sidewalk: the hidden sample may not rise above the edge) stays with
+  `TERRAIN-79`'s second step (continuing the line both ways, a shader rule change) and
+  `TERRAIN-78`'s ramp.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
