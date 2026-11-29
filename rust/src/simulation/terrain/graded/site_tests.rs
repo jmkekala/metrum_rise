@@ -12,7 +12,8 @@ use super::tile::{Evaluation, lattice};
 use super::*;
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::buildings::allocator::{
-    BuildingSiteSurfaceClient, SiteChange, site_footprint_contains,
+    BuildingSiteSurfaceClient, SiteChange, SiteRamp, TestSiteClient, resolve_ramps,
+    site_footprint_contains,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -22,19 +23,28 @@ use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::{Vector2, Vector3};
 use std::time::Instant;
 
-/// One test site: support footprint, support height and surfaces in authored order.
+/// One test site: support footprint, support height, surfaces in authored order and ramps
+/// (`TERRAIN-78`).
 #[derive(Clone, Debug)]
 pub(crate) struct TestSite {
     pub(crate) footprint: Vec<Vector2>,
     pub(crate) height: f32,
     pub(crate) surfaces: Vec<(SiteSurfaceMaterial, Vec<Vector2>)>,
+    pub(crate) ramps: Vec<SiteRamp>,
 }
 
 impl TestSite {
     fn bounds(&self) -> [f32; 4] {
+        let ramps = self
+            .ramps
+            .iter()
+            .flat_map(|ramp| &ramp.rulings)
+            .flat_map(|ruling| [ruling.pad, ruling.road]);
         self.footprint
             .iter()
-            .chain(self.surfaces.iter().flat_map(|(_, polygon)| polygon))
+            .copied()
+            .chain(self.surfaces.iter().flat_map(|(_, polygon)| polygon).copied())
+            .chain(ramps)
             .fold(
                 [
                     f32::INFINITY,
@@ -51,7 +61,13 @@ impl TestSite {
         SiteChange {
             bounds: self.bounds(),
             support_height_m: self.height,
-            ramp_heights_m: [self.height; 2],
+            ramp_heights_m: self
+                .ramps
+                .iter()
+                .flat_map(|ramp| &ramp.rulings)
+                .fold([self.height; 2], |[lo, hi], r| {
+                    [lo.min(r.road_height_m), hi.max(r.road_height_m)]
+                }),
         }
     }
 }
@@ -72,6 +88,9 @@ impl SiteSource for TestSites {
                 out.push_site(&site.footprint, site.height);
                 for (material, polygon) in &site.surfaces {
                     out.push_surface(*material, polygon);
+                }
+                for ramp in &site.ramps {
+                    out.push_ramp(ramp.facing, &ramp.rulings);
                 }
             }
         }
@@ -138,18 +157,184 @@ pub(crate) fn fixture_sites() -> TestSites {
                 (SiteSurfaceMaterial::Asphalt, apron),
                 (SiteSurfaceMaterial::Concrete, walk),
             ],
+            ramps: Vec::new(),
         },
         TestSite {
             footprint: rectangle([-25.0, -22.0], [6.0, 7.0], 0.0),
             height: -0.4,
             surfaces: vec![(SiteSurfaceMaterial::Concrete, ell)],
+            ramps: Vec::new(),
         },
         TestSite {
             footprint: rectangle([34.0, -14.5], [4.0, 3.0], 0.0),
             height: 6.0,
             surfaces: Vec::new(),
+            ramps: Vec::new(),
         },
     ])
+}
+
+// A house north of the sloped T's trunk at x = -6, its pad 6 x 8 m at `height` with its front
+// edge 2 m behind its lot's front line at z = -5.5, the trunk's outer edge, facing the trunk: its ramp, resolved by the
+// allocator against `roadbed` (`TERRAIN-78`).
+fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
+    let footprint = rectangle([-6.0, -11.5], [3.0, 4.0], 0.0);
+    let lot = rectangle([-6.0, -13.5], [5.0, 8.0], 0.0);
+    let client = TestSiteClient {
+        footprint_world: footprint.clone(),
+        lot_footprint_world: [lot[0], lot[1], lot[2], lot[3]],
+        support_height_m: height,
+        surfaces: Vec::new(),
+        structure_world: Vec::new(),
+        vehicle_structure_world: None,
+        planting_world: Vec::new(),
+        front_dir: Vector2::new(0.0, 1.0),
+        ramps: Vec::new(),
+    };
+    TestSite {
+        footprint,
+        height,
+        surfaces: vec![(
+            SiteSurfaceMaterial::Concrete,
+            rectangle([-6.0, -6.5], [1.5, 1.0], 0.0),
+        )],
+        ramps: resolve_ramps(&client, roadbed),
+    }
+}
+
+// `TERRAIN-78` bars 3 and 4 at the bake: with a ramp among the sites the pruned bake equals the
+// unpruned and scalar ones at any batch, order and worker count; the ramp's samples carry the
+// pad bit and its height; the queries answer from the baked lattice bitwise; the gathered
+// inputs are the bake's and change with the ramp; and a placement, a removal and a ramp that
+// changed with its street select every tile they alter.
+#[test]
+fn ramps_bake_exactly_read_back_and_select_their_tiles() {
+    let (graph, terrain) = (t_junction(true), sloped_terrain());
+    let roadbed = compiled(&graph);
+    let edge = roadbed.exposed_height_at(-6.0, -5.0).expect("the trunk's sidewalk");
+    let ramp = ramp_site(&roadbed, edge + 0.45);
+    assert_eq!(ramp.ramps.len(), 1, "{ramp:?}");
+    let mut sites = fixture_sites();
+    sites.0.push(ramp.clone());
+    let tiles = window_tiles();
+    let (conflicts, _) =
+        assert_exact_pruning(&terrain, &roadbed, &sites, &tiles, &[TileKey { x: -1, z: -1 }], "ramps");
+    assert!(conflicts > 0);
+    let payloads = bake_with(&terrain, &roadbed, &sites, &tiles, Level::Gl0, Evaluation::Lanes);
+    let surface = GradedSurface {
+        terrain: &terrain,
+        roadbed: &roadbed,
+        sites: &sites,
+        query_index: None,
+    };
+    let mut scratch = QueryScratch::default();
+    let mut buffer = SiteBuffer::default();
+    buffer.gather(&sites, [-12.0, -16.0, 0.0, -4.0]);
+    let mut held = 0;
+    for payload in &payloads {
+        let origin = payload.tile.origin();
+        let width = payload.samples[0];
+        for (k, texel) in payload.texels.iter().enumerate() {
+            let (i, j) = (k % width, k / width);
+            let (x, z) = (
+                origin[0] + (i as f64 - 1.0) * 0.5,
+                origin[1] + (j as f64 - 1.0) * 0.5,
+            );
+            if !(-12.0..=0.0).contains(&x) || !(-16.0..=-4.0).contains(&z) {
+                continue;
+            }
+            let base = surface.base_height_at(x, z, &mut scratch);
+            assert_eq!(
+                surface.ground_height_at(x, z, &mut scratch).to_bits(),
+                (base + f64::from(texel[0])).to_bits(),
+                "the query reads the baked lattice at ({x}, {z})"
+            );
+            if roadbed.exposed_height_at(x as f32, z as f32).is_some() {
+                continue;
+            }
+            let hold = buffer.hold_at(x, z);
+            assert_eq!(pad_bit(*texel), hold.is_some(), "pad bit at ({x}, {z})");
+            if let Some(height) = hold
+                && buffer.pad_at(x, z) == super::sites::NO_SITE
+            {
+                held += 1;
+                assert_eq!(
+                    texel[0].to_bits(),
+                    ((height - base) as f32).to_bits(),
+                    "ramp height at ({x}, {z})"
+                );
+                // The trunk is straight: the road edge's height is linear across the rulings.
+                let rulings = &ramp.ramps[0].rulings;
+                let (a, b) = (rulings[0], rulings[rulings.len() - 1]);
+                let u = (x - f64::from(a.road.x)) / f64::from(b.road.x - a.road.x);
+                let road = f64::from(a.road_height_m)
+                    + u * f64::from(b.road_height_m - a.road_height_m);
+                let pad = f64::from(ramp.height);
+                let line = pad + (z + 7.5) / (f64::from(a.road.y) + 7.5) * (road - pad);
+                assert!((height - line).abs() < 0.02, "({x}, {z}): {height} against {line}");
+            }
+        }
+    }
+    assert!(held > 20, "ramp samples {held}");
+    // The inputs are the bake's, and a ramp that changed changes them.
+    let mut lowered = sites.clone();
+    let last = lowered.0.len() - 1;
+    for ruling in &mut lowered.0[last].ramps[0].rulings {
+        ruling.road_height_m -= 0.3;
+    }
+    let lowered_bake = bake_with(&terrain, &roadbed, &lowered, &tiles, Level::Gl0, Evaluation::Lanes);
+    let mut differ = 0;
+    for (payload, low) in payloads.iter().zip(&lowered_bake) {
+        let mut inputs = TileInputs::default();
+        tile_inputs(&terrain, &roadbed, &sites, payload.tile, Level::Gl0, &mut inputs).unwrap();
+        assert_eq!(inputs, payload.inputs, "{:?}", payload.tile);
+        assert_eq!(low.inputs.sites != inputs.sites, low.inputs != inputs);
+        if low.texels != payload.texels {
+            assert_ne!(low.inputs, inputs, "a changed ramp is never adopted: {:?}", payload.tile);
+        }
+        differ += usize::from(low.inputs != inputs);
+    }
+    assert!(differ > 0);
+    // Selection: the ramp site placed, removed, and its ramp lowered with its street.
+    let mut without = sites.clone();
+    without.0.pop();
+    let edits = [
+        ("ramp placement", without.clone(), sites.clone(), vec![ramp.change()]),
+        ("ramp removal", sites.clone(), without, vec![ramp.change()]),
+        (
+            "ramp change",
+            sites.clone(),
+            lowered.clone(),
+            vec![ramp.change(), lowered.0[last].change()],
+        ),
+    ];
+    let tiles: Vec<TileKey> = (-3..3)
+        .flat_map(|x| (-3..3).map(move |z| TileKey { x, z }))
+        .collect();
+    for (name, before, after, changes) in edits {
+        for level in [Level::Gl0, Level::Gl2] {
+            let old = bake_with(&terrain, &roadbed, &before, &tiles, level, Evaluation::Lanes);
+            let new = bake_with(&terrain, &roadbed, &after, &tiles, level, Evaluation::Lanes);
+            let mut dirty = Vec::new();
+            dirty_tiles_for_site_changes(
+                &terrain,
+                &roadbed,
+                &after,
+                &changes,
+                level,
+                &mut SelectScratch::default(),
+                &mut dirty,
+            );
+            let mut changed = 0;
+            for (old, new) in old.iter().zip(&new) {
+                if old.texels != new.texels || old.edges != new.edges || old.walls != new.walls {
+                    changed += 1;
+                    assert!(dirty.contains(&old.tile), "{name} {level:?}: {:?}", old.tile);
+                }
+            }
+            assert!(changed > 0, "{name} {level:?} changes tiles");
+        }
+    }
 }
 
 fn window_tiles() -> Vec<TileKey> {
@@ -396,6 +581,7 @@ fn site_changes_select_every_tile_they_alter() {
             SiteSurfaceMaterial::Asphalt,
             rectangle([-16.0, 15.0], [2.0, 3.0], 0.0),
         )],
+        ramps: Vec::new(),
     };
     let mut raised = sites.clone();
     raised.0[0].height = 1.6;
@@ -1071,6 +1257,7 @@ fn benchmark_graded_site_placement() {
             SiteSurfaceMaterial::Asphalt,
             rectangle([-16.0, 15.0], [2.0, 3.0], 0.0),
         )],
+        ramps: Vec::new(),
     };
     let mut near = fixture_sites();
     near.0.push(placed.clone());

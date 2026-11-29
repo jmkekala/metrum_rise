@@ -46,7 +46,9 @@ pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 pub(crate) use site::SiteRoads;
 pub(crate) use site::BuildingSiteSurfaceClient;
 #[cfg(test)]
-pub(crate) use site::SiteRamp;
+pub(crate) use site::{SiteRamp, resolve_ramps};
+#[cfg(test)]
+pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
 
 use crate::assets::{AssetRegistry, ZoneClass};

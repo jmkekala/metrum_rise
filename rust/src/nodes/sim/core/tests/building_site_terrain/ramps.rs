@@ -388,3 +388,148 @@ fn drives_run_straight_from_the_pad_to_the_road_edge() {
     let curved = case_at("curved", |_| {}, &curve(), &[0.2, 0.8]);
     assert!(curved.widest_gap > 0.1, "a lot on the curve has a front gap: {curved:?}");
 }
+
+// Bar 5: every site's ramps equal a fresh resolve after each edit entry point.
+fn assert_fresh(core: &SimCore, stage: &str) {
+    let stale = core
+        .allocator
+        .stale_site_ramps(&core.transit_network.roadbed);
+    assert!(stale.is_empty(), "{stage}: stale ramps {stale:?}");
+    let with_ramps = core
+        .allocator
+        .building_sites
+        .iter()
+        .filter(|site| !site.ramps.is_empty())
+        .count();
+    assert!(with_ramps > 0, "{stage}: a house has a ramp");
+}
+
+// Each site's ramps, bit for bit, sorted (a load may renumber the buildings).
+fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
+    let mut bits: Vec<Vec<u32>> = core
+        .allocator
+        .building_sites
+        .iter()
+        .map(|site| {
+            site.ramps
+                .iter()
+                .flat_map(|ramp| &ramp.rulings)
+                .flat_map(|r| [r.pad.x, r.pad.y, r.road.x, r.road.y, r.road_height_m])
+                .map(f32::to_bits)
+                .collect()
+        })
+        .collect();
+    bits.sort();
+    bits
+}
+
+// `TERRAIN-78` bars 5 and 6: the ramps stay a fresh resolve through a placement, a removal and
+// its undo, a side street that splits the street and re-lays it (taking a house's land), a
+// "Roads follow" raise
+// that moves the street and re-seats the houses, the stroke's undo and redo, an asset reload and
+// a load; and a save loads its ramps and saves the same bytes twice (format unchanged).
+#[test]
+fn ramps_stay_fresh_through_edits_and_loads() {
+    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
+    let placed = houses(&mut core, &[0.25, 0.5, 0.75]);
+    assert_fresh(&core, "placement");
+    let placed_bits = ramp_bits(&core);
+    assert!(core.bulldoze_building(placed[1]), "removal");
+    core.prepare_site_queries();
+    assert_fresh(&core, "removal");
+    assert!(core.undo_action_internal(), "undo the removal");
+    core.prepare_site_queries();
+    assert_fresh(&core, "removal undo");
+    assert_eq!(ramp_bits(&core), placed_bits, "the removal's undo restores the ramps");
+    // Saves: nothing stored, the load resolves the same ramps, and a loaded save saves and
+    // loads to the same bytes again.
+    let (first, second, third) = (
+        temp_save_path("ramps_a"),
+        temp_save_path("ramps_b"),
+        temp_save_path("ramps_c"),
+    );
+    core.save_game_settled_at(first.to_str().unwrap(), None, 0)
+        .unwrap();
+    assert_fresh(&core, "save");
+    let saved = ramp_bits(&core);
+    let seams = |core: &SimCore| {
+        let mut out = Vec::new();
+        core.transit_network.roadbed.for_each_grounded_seam_in_bounds(
+            [-200.0, -200.0, 200.0, 200.0],
+            &mut Vec::new(),
+            |[a, b], _| out.push([a.x, a.y, a.z, b.x, b.y, b.z].map(f64::to_bits)),
+        );
+        out.sort();
+        out
+    };
+    let live_seams = seams(&core);
+    core.load_game_internal(first.to_str().unwrap()).unwrap();
+    assert_fresh(&core, "load");
+    assert!(seams(&core) == live_seams, "the load compiles the same road edges");
+    assert_eq!(ramp_bits(&core), saved, "the load resolves the same ramps");
+    core.save_game_settled_at(second.to_str().unwrap(), None, 0)
+        .unwrap();
+    core.load_game_internal(second.to_str().unwrap()).unwrap();
+    assert_fresh(&core, "second load");
+    assert_eq!(ramp_bits(&core), saved, "the second load resolves the same ramps");
+    core.save_game_settled_at(third.to_str().unwrap(), None, 0)
+        .unwrap();
+    let bytes = |p: &std::path::Path| std::fs::read(p).unwrap();
+    assert!(bytes(&second) == bytes(&third), "a loaded save saves the same bytes");
+    for path in [first, second, third] {
+        let _ = std::fs::remove_file(path);
+    }
+    // A side street from the street's middle south: the street splits there.
+    let side = [Vector2::new(0.0, 0.0), Vector2::new(0.0, -60.0)]
+        .map(|p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
+        .to_vec();
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points: side,
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        std::time::Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.committed, "{}", outcome.rejection);
+    core.prepare_site_queries();
+    assert_fresh(&core, "split");
+    let before = ramp_bits(&core);
+    // A held Raise with Roads follow over the street between the houses.
+    core.game_terrain_roads_follow = true;
+    let at = Vector2::new(0.0, 0.0);
+    assert!(super::street_follow::hold(
+        &mut core,
+        crate::nodes::sim::editing::TerrainBrushMode::Raise,
+        at,
+        30.0,
+        1.0,
+        0.5,
+    ));
+    core.prepare_site_queries();
+    assert_fresh(&core, "Roads follow release");
+    let released = ramp_bits(&core);
+    assert_ne!(released, before, "the ramps followed the street");
+    assert!(core.undo_action_internal(), "undo the stroke");
+    core.prepare_site_queries();
+    assert_fresh(&core, "stroke undo");
+    assert_eq!(ramp_bits(&core), before, "the stroke's undo restores the ramps");
+    assert!(core.redo_terrain_action_internal(), "redo the stroke");
+    core.prepare_site_queries();
+    assert_fresh(&core, "stroke redo");
+    assert_eq!(ramp_bits(&core), released, "redo repeats the ramps");
+    // An asset reload re-derives every site.
+    core.allocator
+        .refresh_building_sites_after_asset_reload(core.config.zone_cell_m);
+    core.rebuild_building_entrances_internal();
+    core.publish_reloaded_building_site_changes();
+    assert_fresh(&core, "asset reload");
+    assert_eq!(ramp_bits(&core), released, "a reload keeps the ramps");
+}

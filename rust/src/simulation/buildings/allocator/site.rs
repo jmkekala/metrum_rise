@@ -23,6 +23,8 @@ pub(crate) use model::BuildingSiteSurfaceClient;
 pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};
 #[cfg(test)]
 pub(crate) use model::SiteRamp;
+#[cfg(test)]
+pub(crate) use ramp::resolve_ramps_of as resolve_ramps;
 pub use model::SiteChange;
 pub(crate) use query::site_footprint_contains;
 pub(crate) use query::SiteSnapshot;

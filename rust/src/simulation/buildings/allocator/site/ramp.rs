@@ -238,6 +238,12 @@ fn road_edge(seams: &[[[f64; 3]; 2]], s: f64, pad: f64, reach: f64) -> Option<(f
     best
 }
 
+/// [`resolve_ramps`] with its own buffers, for tests that build sites by hand.
+#[cfg(test)]
+pub(crate) fn resolve_ramps_of(site: &BuildingSiteClient, roadbed: &RoadbedSystem) -> Vec<SiteRamp> {
+    resolve_ramps(site, roadbed, &mut RampScratch::default())
+}
+
 impl BuildingAllocator {
     /// Resolves the ramps of the sites at `indices` (`TERRAIN-78`) in parallel and installs each
     /// that changed, recording the change for the graded terrain, parking and lot rows as old and
