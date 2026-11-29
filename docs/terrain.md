@@ -25773,6 +25773,50 @@ bar 3 and are accepted; the inline commit `9bb0f71c3` stays.
   (`tools/sim02_gate.py envelope determinism`, the tip's release `$TEST_BINARY`): the envelope
   report equal to dev's in every figure, determinism passing.
 
+**The edge rule's rendered proof, round H (2026-11-29, branch `terrain-79-g`, for review;
+`TERRAIN-79`, `TERRAIN-36`).** Analysis F section 6, steps 1 to 4. Release libraries of dev
+`a741509ad` (with its own scripts) and the branch; every Godot run in an isolated profile
+(`tools/godot_isolated.py run`, the player's packs copied), gamescope's headless backend, eight
+P-cores, under `.run.lock` then `.timing.lock`.
+
+- `TERRAIN-36` (its own commit): `road_junction_reference_test.gd` gave its `SubViewport` a world
+  of its own (`own_world_3d`), while since `RENDER-32-K` the graded cell sets and walls draw in
+  the root window's world, so its terrain views showed only the plain patches. The viewport now
+  inherits the root world, as the game draws; the cells keep attaching to the main world. The
+  test only (no game code changes): `--check-only` and the test itself pass.
+- Pinholes (the test's `plan_terrain` background pixels, 1600x1000; fixtures `t`, `t_cutfill`,
+  `bend_45`, `kuopio_t2_wall`, and round E's edge saves through `METRUM_ROAD_JUNCTION_SAVE`: the
+  flat street's middle and end, the street across a 10 % slope, the dump's drive): 0 in every plan
+  view on dev and on the branch (12 plan views a side), the test passing on both. Images
+  differing between the sides: the edge rule's near views (up to 24,905 pixels, 4,103 over 8
+  levels); the `t` fixtures' far views 0.
+- GPU (`tools/stream_benchmark.py series`, C B B C, `compare --gpu`; the control dev's library
+  and scripts, `$ARTIFACTS/series`): the 30k city level or better in all 23 phases (sum of the
+  p50s 100.76 to 100.32 ms, -0.4 %). Kuopio (no save) +0.56 % over 31 phases, the one rerun
+  +0.42 %; flagged worse in both series `turn_repeat 0.5s` (+0.01, +0.02 ms at spreads 0.00,
+  0.02) and `pan_back 3s` (+0.02, +0.03 ms at spreads 0.02, 0.02); flags in one series only on
+  `jump`, `night_still`, `night_pan_back` (first) and two water turns (rerun). Not attributed
+  further: for review (the shader's added constant, and the coarse tiles round E flags behind
+  the road on Kuopio, draw on those poses). Frame times: Kuopio `jump`/`jump_back` p50 +0.5/+0.6
+  ms in the first series, level in the rerun.
+- Street stills (a throwaway script loading each save in the game's main scene, an explicit
+  camera 1.7 m above the ground, 1600x1000, with and without grass, `$ARTIFACTS/stills`; side by
+  side and diff images in `$ARTIFACTS/stills/side`):
+  - Along the flat street 5.2 degrees off the lattice (round E's save), from its end across
+    64 m and 128 m (the coarse levels' switches, `LEVEL_END_M`), from its middle and from the
+    grass 8 m beside it: within 64 m dev's dark band of skirt along the near edge is gone on the
+    branch (19,434 and 44,957 pixels differ there). Beyond 64 m the sides differ in 79-98 pixels
+    (64 to 128 m) and 5-11 (beyond 128 m), none over 8 levels: the coarse levels draw dev's look
+    (decision 2 (a)), and at this size no gap along the edge shows on either side there
+    (analysis F section 4.4).
+  - The flat on-lattice street with three houses (the yard still save,
+    `write_the_yard_still_save` with the street on level ground, five Kuopio houses, cars on
+    their places): four views (across the street, a drive, along the kerb, along the middle),
+    every pixel equal: the street lies on the lattice, where round E found no sag to remove.
+  - The dump's drive (the save's own view): alike by eye; 52,811 pixels differ, a shading speckle
+    on the sidewalk and the drive's edge. Its roads keep their saved heights (no migration), so
+    the drive's step of `TERRAIN-77` stays until the street is redrawn.
+
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
