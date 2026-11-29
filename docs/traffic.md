@@ -459,6 +459,63 @@ The simulation stores speeds in m/s. `KMH_TO_MPS = 1 / 3.6`.
 Normal road bends do not currently receive a curvature speed cap. A car on a curved road lane
 keeps the road speed limit unless traffic or upcoming connector / lane-change constraints slow it.
 
+### Route cost (`TRAFFIC-46`)
+
+An edge's free-flow route cost (`Edge::base_cost`, `CostCalculator::calculate_costs`) is its 3D
+length over its speed limit (at least `MIN_ROUTE_SPEED_MS`), in seconds; walking prices the same
+length at `AGENT_WALK_SPEED_MS` (`CostCalculator::walk_cost_s`). Grade adds nothing: no vehicle or
+walker moves slower on a slope, so a grade term would make the router avoid hills for time nobody
+loses. Before `TRAFFIC-46` (2026-11-29) the whole edge's time was multiplied by
+1 + (5 x its steepest segment's slope)^2 above a 10 % slope (x1.56 at 15 %, x2 at 20 %, x3.25 at
+30 %), and walking inherited it; on the Kuopio reference city a 15 m ramp added 53 s to a
+1,174 m road. The congestion metric (`TRAFFIC-17`) and every quote, sweep and flow field build on
+this cost, so they lost the term with it.
+
+A save stores each edge's cost. Save format 134 marks costs without the term; a format-133 or
+older save loads with every live edge's cost recomputed from its geometry and speed limit
+(`network::reprice_edges`, O(edges + geometry points), once at load) and without its saved
+workplace commute quotes, which were priced on the old costs and are rebuilt on demand. A
+format-134 save loads its costs as saved, so a game saved and loaded on this build continues
+as it would have.
+
+**Round S1 record (2026-11-29, branch `traffic-46`, against `dev` c045c7d1a).** Every grep hit
+for a grade in routing was this one function: CCH weights, walk costs, flow fields, freight
+quotes and the congestion metric all read `base_cost`; the road tool's slope and cost chips and
+the 1:3 grade rule are placement, not routing. Freshly run:
+- The recorded baselines did not change. The populated test cities (envelope, determinism,
+  economy contract, K22, `PERF-07`) lie on flat terrain, so no edge was penalised: the
+  `SIM-02` envelope's 14 day records of all four workloads (baseline and fiscal, 10k and 30k)
+  are identical to `dev`'s, with the same 8 band notes as `dev`; the `PERF-07` cities' day-13
+  records are identical (16,115 households, 32,349 residents, 21,980 employed). No digest or
+  fingerprint was re-recorded. Three unit tests asserted the penalty and now assert the plain
+  cost (a 30 % edge costs exactly length over speed; the router takes a short steep road over
+  a longer flat one; a node edit on a 20 % edge prices 10.198 s, not 20.396 s).
+- Determinism on the branch build: no difference on reload, repeat, 1 and 3 threads
+  (`sim02_gate.py determinism`, 10k, 64 hours).
+- A hilly city, static: on the 2026-11-15 Kuopio save (194 edges, 129 of them penalised, up to
+  x3.72; a pre-grid save the game no longer loads, so its saved graph was routed by the
+  analysis probe, not replayed), 410 of 890 car commutes and 71 of 257 shipments change route;
+  the mean network leg shortens from 1,942 to 1,845 m (commutes) and 1,784 to 1,698 m
+  (shipments), and its flat travel time from 86.8 to 81.4 s and 66.0 to 63.4 s.
+
+Level L timing (`./run.sh --timing --level L`, P-cores, 8 workers, `$ARTIFACTS/art-timing`, one
+rerun of the noisy 1x day and the two control rows the cache lacked):
+
+| Row | Target | Branch | Control |
+| --- | --- | --- | --- |
+| 30k 32x C B B C, worst unpreempted / p99.9 ms | 8 / 8 | 8.38, 7.87 / 7.90, 7.65 | 7.73, 7.63 / 8.40, 8.25 |
+| 30k 32x mean / agent ms | level | 4.013 / 1.871 | 4.025 / 1.872 |
+| 30k 1x day, worst unpreempted / p99.9 ms | 8 / 8 | 4.59, 4.82 / 3.97, 4.34 | 6.23 / 3.95 |
+| 30k 1x mean / agent ms | level | 1.579 / 0.973 | 1.589 / 0.973 |
+| K22 30k click-to-ack / commit ms | reported | 7.86 / 7.83 | 7.53 / 7.49 |
+| Economy contract, hour mean ms (10k / 30k) | limits | pass, 0.8 / 3.1 | pass, 0.8 / 3.1 |
+
+Every comparison is level (30k 1x worst unpreempted better). The 30k 32x tier misses on both
+sides: the control fails both runs on p99.9, and one branch run reads an 8.38 ms unpreempted
+agent frame (day 12 minute 1307, agent 4.6 ms) while the other passes. With the same city and
+bit-identical simulation work, that frame is run spread, not this change; the miss is attributed
+to `dev`'s 32x tier and stays a miss.
+
 ## Junction Connectors
 
 Vehicle junction movement uses explicit connector lanes generated in
