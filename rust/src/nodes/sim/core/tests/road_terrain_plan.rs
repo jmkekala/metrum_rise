@@ -1809,7 +1809,15 @@ fn orthogonal_zoning_block_at_angle(angle: f64) {
     let corner = rotate(30.0, -150.0);
     let junction = core
         .region_graph
-        .find_node_within(Vector3::new(corner.x as f32, 0.0, corner.y as f32), 0.001)
+        // On the ground less the kerb step (`TERRAIN-77`).
+        .find_node_within(
+            Vector3::new(
+                corner.x as f32,
+                -crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M,
+                corner.y as f32,
+            ),
+            0.001,
+        )
         .unwrap();
     if angle == 0.0 {
         assert_eq!(core.region_graph.node(junction).pos.x, 30.0);

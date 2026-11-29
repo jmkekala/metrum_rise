@@ -62,6 +62,9 @@ pub(super) fn lay(core: &SimCore, points: &[Vector2]) -> Vec<Vector3> {
 
 // The dump's roads but `left_out`, laid as its save holds them (each road between its own two
 // road ends, the touching ones unjoined) and loaded from a save; its edits record their undo.
+// They lie as a road drawn on the ground now lies, a kerb step below it (`TERRAIN-77`): a stroke
+// meeting them with Roads snap on, whose profile then pins to their carriageways, builds the same
+// road as with it off.
 fn dump_city_without(left_out: usize) -> SimCore {
     let mut core = test_core();
     core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
@@ -71,7 +74,10 @@ fn dump_city_without(left_out: usize) -> SimCore {
         .enumerate()
         .filter(|&(id, _)| id != left_out)
     {
-        let points = lay(&core, &road.points);
+        let mut points = lay(&core, &road.points);
+        for point in &mut points {
+            point.y -= crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
+        }
         let graph = &mut core.region_graph;
         let start = graph.add_node(points[0], NodeType::Junction);
         let end = graph.add_node(*points.last().unwrap(), NodeType::Junction);

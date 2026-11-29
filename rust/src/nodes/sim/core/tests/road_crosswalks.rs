@@ -160,6 +160,47 @@ fn with_point(points: &[Vector3], point: Vector3) -> Vec<Vector3> {
     out
 }
 
+// Whether two `products` texts agree: the same text, each decimal number within a micrometre.
+// The zebra tool's rejoin re-derives the road's physical profile at the far junction, which on a
+// road off zero height lands up to 1.5e-8 m off the drawn one (`ROAD-141`; dev's T at 0.12 m
+// already did): since `TERRAIN-77` the flat street lies at -0.12 m.
+fn products_match(a: &str, b: &str) -> bool {
+    let split = |text: &str| -> Vec<String> {
+        let mut tokens = Vec::new();
+        let mut word = String::new();
+        for c in text.chars() {
+            if c.is_ascii_digit() || matches!(c, '.' | '-' | 'e') {
+                word.push(c);
+            } else {
+                tokens.extend((!word.is_empty()).then(|| std::mem::take(&mut word)));
+                tokens.push(c.to_string());
+            }
+        }
+        tokens.extend((!word.is_empty()).then_some(word));
+        tokens
+    };
+    let (a, b) = (split(a), split(b));
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|(x, y)| {
+            x == y
+                || (x.contains('.')
+                    && y.contains('.')
+                    && matches!((x.parse::<f64>(), y.parse::<f64>()),
+                        (Ok(x), Ok(y)) if (x - y).abs() <= 1.0e-6))
+        })
+}
+
+// `profile` and `expected` point for point, within a micrometre in height (`products_match`).
+fn assert_profile_near(profile: &[Vector3], expected: &[Vector3], label: &str) {
+    assert_eq!(profile.len(), expected.len(), "{label}");
+    for (p, q) in profile.iter().zip(expected) {
+        assert!(
+            p.x == q.x && p.z == q.z && (p.y - q.y).abs() <= 1.0e-6,
+            "{label}: {p:?} vs {q:?}"
+        );
+    }
+}
+
 fn crossing_signs(core: &mut SimCore) -> usize {
     core.precompute_road_mesh_data();
     let mesh = core
@@ -221,11 +262,9 @@ fn zebra_tool_round_trips_products_and_connects_both_sidewalks() {
     assert!(core.region_graph.is_retired_node(node));
     let cut = core.region_graph.node(node).pos;
     let road = core.region_graph.edge(west);
-    assert_eq!(
-        (&road.geometry, &road.physical_geometry),
-        (&with_point(&control, cut), &with_point(&profile, cut)),
-        "removal rejoins the road with one point at the cut"
-    );
+    let label = "removal rejoins the road with one point at the cut";
+    assert_eq!(road.geometry, with_point(&control, cut), "{label}");
+    assert_profile_near(&road.physical_geometry, &with_point(&profile, cut), label);
     assert_eq!(crossing_lanes(&core, node, west), 0);
     let removed = products(&mut core);
     assert!(removed != added && removed != before);
@@ -272,8 +311,8 @@ fn zebra_tool_half_millimetre_cut_snaps_and_restores_original_knots_bitwise() {
     assert!(core.region_graph.is_retired_node(node));
     assert_eq!(core.region_graph.edge(west).geometry, control);
     assert!(
-        products(&mut core) == before,
-        "the direct join restores the road bitwise"
+        products_match(&products(&mut core), &before),
+        "the direct join restores the road (its knots bitwise, its profile within a micrometre)"
     );
     assert!(core.undo_action_internal());
     assert!(

@@ -505,8 +505,13 @@ fn profile_validation(
             .iter()
             .map(|point| point.y - terrain_height_m(terrain, point.x, point.z))
             .fold(f32::INFINITY, f32::min);
-        validation.required_clearance_m = 0.0;
-        if validation.clearance_m < -PREVIEW_BRIDGE_GROUND_TOLERANCE_M {
+        // The ramp may reach down to the ground a road on it takes: a car road's carriageway
+        // lies a kerb step below it (`TERRAIN-77`), where the ramp's grounded end joins one.
+        validation.required_clearance_m =
+            -roadbed::ground_seat_m(fwd_lanes == 0 && bkw_lanes == 0);
+        if validation.clearance_m
+            < validation.required_clearance_m - PREVIEW_BRIDGE_GROUND_TOLERANCE_M
+        {
             return validation.with_invalid_reason(PREVIEW_BRIDGE_CLEARANCE_REASON);
         }
     } else if prepared_points.len() > 2 {
@@ -1030,7 +1035,9 @@ impl Joins {
                     frontages,
                     (&drawn.points, end, far),
                     (node, road, reach_m),
-                    |x, z| terrain_height_m(terrain, x, z),
+                    // Only car roads touch: the corner stands where such a road on the ground
+                    // lays its carriageway, a kerb step below it (`TERRAIN-77`).
+                    |x, z| terrain_height_m(terrain, x, z) - roadbed::ground_seat_m(false),
                 )
             });
             match (corner, node) {

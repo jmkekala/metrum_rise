@@ -137,6 +137,7 @@ mod tests {
             &RoadbedSystem::new(30.0),
             false,
             crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            false,
         );
         let validation = validate_road_candidate_fast(&prepared, (1, 1), &terrain, &graph);
         (prepared, validation)

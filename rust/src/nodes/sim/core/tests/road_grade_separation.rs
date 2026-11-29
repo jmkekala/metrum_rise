@@ -14,6 +14,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::interaction::find_intersection_2d;
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::road_edit::RoadPreviewValidation;
+use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
 use crate::simulation::network::types::EdgeClass;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -174,9 +175,10 @@ fn assert_too_low(
 // Case 1 of `ROAD-99`: a road drawn on the ground across a bridge 6 m over it passes under it.
 // Before, every 6 m sample under the deck was pinned to the deck and the crossing became a
 // junction on the bridge (or the stroke too steep): no road passed under a bridge. Now it keeps
-// the ground, the bridge's edge, nodes and profiles stay as they were, and the hover check, the
-// preview and the commit agree; undo restores every piece. Under a deck 4 m over the ground the
-// road is refused as `bridge_too_low`.
+// the ground (its carriageway a kerb step below it, `TERRAIN-77`), the bridge's edge, nodes and
+// profiles stay as they were, and the hover check, the preview and the commit agree; undo
+// restores every piece. Under a deck 4 m over the ground the road is refused as
+// `bridge_too_low`, the decks 4.12 m apart.
 #[test]
 fn a_ground_road_passes_under_a_bridge() {
     for (deck_m, passes) in [(6.0, true), (4.0, false)] {
@@ -188,7 +190,8 @@ fn a_ground_road_passes_under_a_bridge() {
         let (before, before_pieces) = (network(&core), pieces(&core));
         let road = draw(&mut core, &UNDER, false, true);
         if !passes {
-            assert_too_low(&core, &road, deck_m, &before, &before_pieces, &case);
+            let apart_m = deck_m + CURB_STEP_HEIGHT_M;
+            assert_too_low(&core, &road, apart_m, &before, &before_pieces, &case);
             continue;
         }
         assert_eq!(road.reasons(), ["valid"; 3], "{case}");
@@ -208,7 +211,7 @@ fn a_ground_road_passes_under_a_bridge() {
         assert_eq!(roads.len(), 1, "{case}: the road is not split");
         let profile = &core.region_graph.edge(roads[0]).physical_geometry;
         assert!(
-            profile.iter().all(|p| p.y.abs() <= 0.05),
+            profile.iter().all(|p| (p.y + CURB_STEP_HEIGHT_M).abs() <= 0.05),
             "{case}: the road keeps the ground under the deck: {profile:?}"
         );
         assert!(core.undo_action_internal(), "{case}");
@@ -224,13 +227,14 @@ fn a_ground_road_passes_under_a_bridge() {
 // The mirror of case 1: a bridge drawn over a road on the ground, and over a lower bridge. Before,
 // a bridge within 4.5 m of the road split it and itself at the road's height (the deck dipped to
 // the ground), and above 4.5 m nothing checked the clearance. Now it crosses without a node while
-// the decks stand 4.85 m apart, and is refused as `bridge_too_low` closer.
+// the decks stand 4.85 m apart, and is refused as `bridge_too_low` closer. The road on the
+// ground lays its carriageway a kerb step below it (`TERRAIN-77`).
 #[test]
 fn a_bridge_passes_over_a_road_or_a_bridge() {
     let lower_bridge = [Vector3::new(0.0, 2.0, -40.0), Vector3::new(0.0, 2.0, 40.0)];
     for (under, under_m, deck_m, passes) in [
-        (UNDER, 0.0, 6.0, true),
-        (UNDER, 0.0, 4.0, false),
+        (UNDER, -CURB_STEP_HEIGHT_M, 6.0, true),
+        (UNDER, -CURB_STEP_HEIGHT_M, 4.0, false),
         (lower_bridge, 2.0, 7.5, true),
         (lower_bridge, 2.0, 6.0, false),
     ] {
@@ -451,7 +455,9 @@ fn a_road_ending_under_a_bridge_does_not_join_it() {
         let road = [Vector3::new(0.0, 0.0, 40.0), Vector3::ZERO];
         let drawn = draw(&mut core, &road, false, true);
         if !passes {
-            assert_too_low(&core, &drawn, deck_m, &before, &before_pieces, &case);
+            // The road's carriageway lies a kerb step below the ground (`TERRAIN-77`).
+            let apart_m = deck_m + CURB_STEP_HEIGHT_M;
+            assert_too_low(&core, &drawn, apart_m, &before, &before_pieces, &case);
             continue;
         }
         assert_eq!(drawn.reasons(), ["valid"; 3], "{case}");
@@ -511,14 +517,14 @@ fn a_road_ending_beside_a_bridge_stays_on_the_ground() {
         assert_eq!(roads.len(), 1, "{case}");
         let profile = &core.region_graph.edge(roads[0]).physical_geometry;
         assert!(
-            profile.iter().all(|p| p.y.abs() <= 0.05),
-            "{case}: on the ground: {profile:?}"
+            profile.iter().all(|p| (p.y + CURB_STEP_HEIGHT_M).abs() <= 0.05),
+            "{case}: on the ground, its carriageway a kerb step below it: {profile:?}"
         );
     }
 }
 
 // B1: a road ending on the hill right over a tunnel's bore commits, unjoined, at the hill's
-// height: the cursor never snaps to a buried bore (`StructureHit`), and an end on the hill stands
+// height (its carriageway a kerb step below it, `TERRAIN-77`): the cursor never snaps to a buried bore (`StructureHit`), and an end on the hill stands
 // nearer the ground than the bore. On the 1:2 hill the bore runs 25 m under (-30, 0).
 #[test]
 fn a_road_ending_on_the_hill_over_a_bore_stays_on_the_hill() {
@@ -541,8 +547,9 @@ fn a_road_ending_on_the_hill_over_a_bore_stays_on_the_hill() {
         .unwrap();
     let profile = &core.region_graph.edge(road).physical_geometry;
     let last = profile[profile.len() - 1];
+    let hill_m = core.get_height_at_internal(godot::prelude::Vector2::new(last.x, last.z));
     assert!(
-        (last.y - core.get_height_at_internal(godot::prelude::Vector2::new(last.x, last.z))).abs() <= 0.05,
+        (last.y + CURB_STEP_HEIGHT_M - hill_m).abs() <= 0.05,
         "the end at the hill's height: {last:?}"
     );
 }

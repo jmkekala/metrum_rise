@@ -250,7 +250,11 @@ fn session_grid_snap_on_a_road() {
 // the cursor, faint from 24 m): drawing only, as the frames without their gizmos hash the same
 // under the old and the new lengths (`0xb72e_a82f_7f69_a9a8`). Re-recorded by the icon UI merge
 // (round U1): the frame's road type prints the type's pockets (`ROAD-128`), none here; with each
-// frame's `pockets` field cut out, the old digest `0xa61a_7aa1_0ae5_fc7d` held.
+// frame's `pockets` field cut out, the old digest `0xa61a_7aa1_0ae5_fc7d` held. Re-recorded by
+// `TERRAIN-77` (a road on the ground lays its carriageway a kerb step below it): against the
+// control (`dev` c4befeac9) the frames' texts are equal but their numbers: 1,776 read 0.12 m
+// lower, 1,434 lower by a share of it (gizmo points between a road and the ground) and 40 lengths
+// and slopes move by the heights' change (at most 1e-3).
 #[test]
 fn grid_off_frames_are_unchanged() {
     let mut frames = Vec::new();
@@ -263,7 +267,7 @@ fn grid_off_frames_are_unchanged() {
     assert!(frames.iter().any(|frame| frame.contains("snap: Node")));
     assert_eq!(
         (frames.len(), frames_digest(&frames)),
-        (36, 0xf086_f754_4633_add7)
+        (36, 0x1609_6403_e881_6399)
     );
 }
 

@@ -103,7 +103,7 @@ fn front_walk(core: &SimCore, building: usize) -> Vector2 {
 }
 
 // Holds a stroke at `at` for `seconds` in 60 Hz frames and releases it.
-fn hold(
+pub(super) fn hold(
     core: &mut SimCore,
     mode: TerrainBrushMode,
     at: Vector2,

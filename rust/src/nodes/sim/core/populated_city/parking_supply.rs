@@ -215,7 +215,10 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // `ZONE-20`: 79 of the 1104 lots stand elsewhere (a run's leftover in its middle, runs whole
     // across chunk lines) and growth fills each road side from its buildings, so the asset mix
     // and the bays changed (1925 to 1852 places); every lot is still built.
-    let recorded = [0x939d_9b2e_6ccb_f39a, 0xf6e4_5f9a_6236_7342, 0xbf68_7441_d5fc_8bfa];
+    // `TERRAIN-77`: the streets lay their carriageways a kerb step below the ground, so the bays'
+    // heights move; the reasons and the editor's digests held, and against the control (`dev`
+    // c4befeac9) the city's every graph and roadbed height equal to the control's less the kerb step within 1e-5 m, every other coordinate equal.
+    let recorded = [0x8ea9_67e5_e49e_8e29, 0xf6e4_5f9a_6236_7342, 0xbf68_7441_d5fc_8bfa];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 

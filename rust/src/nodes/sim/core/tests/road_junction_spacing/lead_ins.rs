@@ -43,6 +43,7 @@ pub(super) fn drawn_of(core: &mut SimCore, points: &[Vector3]) -> Vec<Vector3> {
         &view.view.roadbed,
         false,
         RoadProfile::FollowGround,
+        false,
     )
     .points
 }

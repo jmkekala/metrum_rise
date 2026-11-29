@@ -210,7 +210,8 @@ fn a_road_over_a_tunnel_crosses_it_grade_separated() {
 // `tunnel_too_close`, with that height as the clearance, by the hover check, the preview and the
 // commit alike, and leaves the network as it was; no road geometry reaches the shell. A cut is
 // dug across the hill after the tunnel was built, 3 m and 5.2 m above the deck (round R8h's first
-// rule took 5 m and passed the second); the road follows it.
+// rule took 5 m and passed the second); the road follows it, its carriageway a kerb step below
+// the cut's floor (`TERRAIN-77`), 2.88 m and 5.08 m above the deck.
 #[test]
 fn a_road_too_close_above_a_tunnel_is_refused() {
     for height in [3.0, 5.2] {
@@ -223,8 +224,9 @@ fn a_road_too_close_above_a_tunnel_is_refused() {
                 validation.invalid_reason, "tunnel_too_close",
                 "{height}: {validation:?}"
             );
+            let clearance_m = height - crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
             assert!(
-                (validation.clearance_m - height).abs() < 0.1,
+                (validation.clearance_m - clearance_m).abs() < 0.1,
                 "{height}: {}",
                 validation.clearance_m
             );

@@ -756,17 +756,22 @@ impl RoadToolSession {
     }
 
     // The HUD's heights and slopes of the pose: each end's height above its support (a locked
-    // end's above the source terrain), the draft's slope between its ends over the guide's
-    // length, and each piece's (`RoadToolFrame::piece_slopes_percent`). `O(pieces)`, no
-    // allocation.
+    // end's above the segmentation's ground, `DraftGround`: a grounded road's carriageway,
+    // which lies one kerb step below the source terrain (`TERRAIN-77`), so an end on a road on
+    // the ground reads 0.0 m; else the source terrain), the draft's slope between its ends over
+    // the guide's length, and each piece's (`RoadToolFrame::piece_slopes_percent`). A draft
+    // that follows the ground measures its slopes on the source terrain, a locked end at its
+    // height above its ground. `O(pieces)`, no allocation.
     fn measure_heights(&mut self, view: &RoadToolQuerySnapshot, handles: &[HeightHandle; 2]) {
         let terrain = |at: DVec2| {
             let height = view.terrain.sample_height_world(at.x as f32, at.y as f32);
             f64::from(height)
         };
+        let ground = DraftGround::new(&view.terrain, &view.roadbed);
         let above = |handle: &HeightHandle| {
             if handle.locked {
-                f64::from(handle.height_m) - terrain(xz_of(handle.support))
+                let support = handle.support;
+                f64::from(handle.height_m - ground.height_at(support.x, support.z))
             } else {
                 f64::from(handle.offset_m)
             }
@@ -779,10 +784,17 @@ impl RoadToolSession {
         if length_m <= 0.0 {
             return;
         }
-        let ends = [f64::from(handles[0].height_m), f64::from(handles[1].height_m)];
+        let graded = frame.stroke.grade.is_some();
+        let end_m = |handle: &HeightHandle| {
+            if handle.locked && !graded {
+                terrain(xz_of(handle.support)) + above(handle)
+            } else {
+                f64::from(handle.height_m)
+            }
+        };
+        let ends = [end_m(&handles[0]), end_m(&handles[1])];
         let grade = (ends[1] - ends[0]) / length_m * 100.0;
         frame.hud.slope_percent = Some(grade);
-        let graded = frame.stroke.grade.is_some();
         let mut from = ends[0];
         for (index, segment) in segments.iter().enumerate() {
             let to = if index + 1 == segments.len() {

@@ -134,9 +134,12 @@ fn default_world_with_roads() -> SimCore {
 }
 
 // The pinned products, recorded by this test on A2's tree (equal at 2 and all workers).
-const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=84da27259bba8e38 \
-     gl1=a6a23b81391738f6 gl2=1a6c6b247fc1c638 gl3s2=187588c47115d559 gl3s4=245528a6d0ee5358 \
-     gl3s8=b85a8597aacd7281";
+// Re-recorded by `TERRAIN-77`: its roads lay their carriageways a kerb step below the ground, so
+// the graded tiles' heights move; the lists, patches and tiles held, and against the control
+// (`dev` c4befeac9) every graph and roadbed height equal to the control's less the kerb step within 1e-5 m, every other coordinate equal.
+const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=b93ceb2168988353 \
+     gl1=00281ff0a5e5ba5b gl2=4585a3ea7e100a66 gl3s2=6d1d181c3f0ed9d4 gl3s4=1e1c0250b9852df9 \
+     gl3s8=1837cf537ca72f54";
 const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=16bcc2ebd70ca028 \
      gl1=b9cde5aa9fe253c1 gl2=f52bd68d88705f88 gl3s2=e0698795c831d655 gl3s4=a5f340f6a8a6d043 \
      gl3s8=068a9c130fcb046f";

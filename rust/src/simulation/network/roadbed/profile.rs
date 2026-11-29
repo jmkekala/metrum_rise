@@ -17,6 +17,15 @@ use godot::prelude::Vector3;
 /// Height of raised bands (curb, shoulder, sidewalk) above the carriageway, in metres.
 pub const CURB_STEP_HEIGHT_M: f32 = 0.12;
 
+/// How far below the ground a road that takes its height from the ground lays its profile (its
+/// carriageway), in metres (`TERRAIN-77`): a car road's is [`CURB_STEP_HEIGHT_M`], so that its
+/// kerb line (the tops of kerb, sidewalk and shoulder) lies at the ground and the street, the
+/// pads, drives and lawns beside it meet level on flat ground; a walkway's (no car lane) is
+/// zero, as its footpath lies on the ground and meets a sidewalk at the kerb line already.
+pub(crate) fn ground_seat_m(walkway: bool) -> f32 {
+    if walkway { 0.0 } else { CURB_STEP_HEIGHT_M }
+}
+
 /// The widest roadbed half width a road can have (`ROAD-118` round JS4a): four lanes, a parking
 /// lane, half the widest (12 m) median and a sidewalk. The contact query pads an end's own half
 /// width by it, as the edge R-tree holds centreline bounds. A test holds the widest road to it.

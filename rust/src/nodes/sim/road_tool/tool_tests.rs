@@ -416,7 +416,8 @@ fn ack(session: &mut RoadToolSession, committed: bool) {
 // The straight two-point request, recorded (round R2-7): for clicks where no snap differs (open
 // ground, a junction node, an edge mid-span, a dead end) the session sends exactly these bits.
 // Recorded on `dev` `17207c94`, where they equalled the old cursor query's (`road_tool_cursor`,
-// removed in R2-7) two points bit for bit.
+// removed in R2-7) two points bit for bit. A point on a road stands on its carriageway, a kerb
+// step below the flat ground since `TERRAIN-77` (`0xbdf5c28f`, -0.12 m; it was 0.0).
 #[test]
 fn straight_mode_sends_the_recorded_two_point_request() {
     const SENT: [[[u32; 3]; 2]; 4] = [
@@ -425,16 +426,16 @@ fn straight_mode_sends_the_recorded_two_point_request() {
             [0xc3160000, 0x00000000, 0x43820000],
         ],
         [
-            [0x00000000, 0x00000000, 0x00000000],
+            [0x00000000, 0xbdf5c28f, 0x00000000],
             [0xc2a00000, 0x00000000, 0x42b40000],
         ],
         [
             [0xc3520000, 0x00000000, 0x42f00000],
-            [0x43166666, 0x00000000, 0x00000000],
+            [0x43166666, 0xbdf5c28f, 0x00000000],
         ],
         [
             [0xc3480000, 0x00000000, 0x437a0000],
-            [0xc2200000, 0x00000000, 0x43480000],
+            [0xc2200000, 0xbdf5c28f, 0x43480000],
         ],
     ];
     let cases = [

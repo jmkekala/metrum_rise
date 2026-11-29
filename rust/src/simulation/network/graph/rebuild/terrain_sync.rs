@@ -6,6 +6,8 @@ use super::super::data::RegionGraph;
 use crate::simulation::network::grade::{
     GradeScratch, SourcePoint, construct_within_bounds, source_bounds, source_ground_m,
 };
+use crate::simulation::network::graph::Edge;
+use crate::simulation::network::roadbed::ground_seat_m;
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::Vector3;
@@ -22,10 +24,14 @@ impl RegionGraph {
     /// builds each re-graded control within the road grade rule inside the source band, as the
     /// stroke solve does (`ROAD-68` open question 37): where the ground leaves no profile within
     /// 1:3, the control is built at the least grade it allows, steeper than the maximum. Refusing
-    /// such a terrain edit is open (`ROAD-68-K15` handoff).
+    /// such a terrain edit is open (`ROAD-68-K15` handoff). A car road is laid
+    /// [`ground_seat_m`] below the ground, its kerb line at the ground, and a node any car road
+    /// meets with it; a walkway and a node only walkways meet lie on the ground (`TERRAIN-77`).
     pub fn sync_to_terrain(&mut self, terrain: &TerrainSystem) {
-        // 0. Pre-calculate which nodes are snappable (Standard only)
+        // 0. Pre-calculate which nodes are snappable (Standard only), and each node's seat
+        // below the ground: the deepest of its live roads'.
         let mut node_snappable = vec![true; self.nodes.len()];
+        let mut node_seat_m = vec![0.0_f32; self.nodes.len()];
         for edge in &self.edges {
             if edge.deleted {
                 continue;
@@ -33,6 +39,11 @@ impl RegionGraph {
             if edge.class != EdgeClass::Standard {
                 node_snappable[edge.start_node as usize] = false;
                 node_snappable[edge.end_node as usize] = false;
+            }
+            let seat_m = edge_seat_m(edge);
+            for node in [edge.start_node, edge.end_node] {
+                let node_seat = &mut node_seat_m[node as usize];
+                *node_seat = node_seat.max(seat_m);
             }
         }
 
@@ -42,7 +53,7 @@ impl RegionGraph {
                 continue;
             }
             node.pos.y =
-                terrain.sample_height_world(node.pos.x, node.pos.z);
+                terrain.sample_height_world(node.pos.x, node.pos.z) - node_seat_m[i];
         }
 
         // 2. Re-interpolate edge geometry and smooth grades.
@@ -66,9 +77,10 @@ impl RegionGraph {
             edge.geometry[0] = self.nodes[edge.start_node as usize].pos;
             edge.geometry[count - 1] = self.nodes[edge.end_node as usize].pos;
 
+            let seat_m = edge_seat_m(edge);
             for point in &mut edge.geometry[1..count - 1] {
                 point.y =
-                    terrain.sample_height_world(point.x, point.z);
+                    terrain.sample_height_world(point.x, point.z) - seat_m;
             }
 
             if count > 2 {
@@ -238,6 +250,11 @@ impl RegionGraph {
             self.edges[edge_idx].physical_length = length;
         }
     }
+}
+
+// How far below the ground the sync lays `edge` ([`ground_seat_m`]): none for a walkway.
+fn edge_seat_m(edge: &Edge) -> f32 {
+    ground_seat_m(edge.fwd_lanes == 0 && edge.bkw_lanes == 0)
 }
 
 // Builds a road control profile within the grade rule inside the source band of `terrain`,

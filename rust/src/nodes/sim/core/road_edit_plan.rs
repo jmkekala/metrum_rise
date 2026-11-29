@@ -826,6 +826,7 @@ mod tests {
             &RoadbedSystem::new(16.0),
             true,
             crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            false,
         );
         let plan = RoadEditPlan::new(
             RoadPreviewRequest {

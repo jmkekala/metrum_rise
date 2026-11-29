@@ -54,6 +54,7 @@ impl Fixture {
             &self.network.roadbed,
             true,
             crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            false,
         );
         let (validation, plan) = validate_road_edit(&prepared, 1, 1, &self.terrain, &self.graph, &NoFrontages);
         assert!(validation.is_valid, "{validation:?}");
@@ -236,7 +237,9 @@ fn hillside_crossing_keeps_existing_corridor_authority_after_splits() {
         assert_cold_geometry_matches(&planned, &cold);
         for edge in planned.graph.edges().iter().filter(|edge| !edge.deleted) {
             for point in &edge.physical_geometry {
-                let source = planned.point(point.x, point.z);
+                // The road lies a kerb step below the ground (`TERRAIN-77`).
+                let source = planned.point(point.x, point.z)
+                    - Vector3::UP * crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
                 assert!(
                     (point.y - source.y).abs() < 0.05,
                     "splitting an existing hillside corridor must not flatten it: {point:?} vs {source:?}"
@@ -466,7 +469,9 @@ fn a_split_arm_keeps_the_far_junctions_turn_rules() {
     }
     // The arm of the junction at the origin whose far node lies to the west or east.
     let arm = |graph: &RegionGraph, west: bool| {
-        let junction = graph.find_node_within(Vector3::ZERO, 0.1).unwrap();
+        // On the ground less the kerb step (`TERRAIN-77`).
+        let at = Vector3::DOWN * crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
+        let junction = graph.find_node_within(at, 0.1).unwrap();
         let arm = graph
             .node_adjacency(junction)
             .iter()
@@ -574,6 +579,7 @@ impl Fixture {
             &self.network.roadbed,
             true,
             crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            false,
         )
     }
 

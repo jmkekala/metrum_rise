@@ -133,7 +133,8 @@ fn run_stroke(core: &mut SimCore, points: &[Vector3], tunnel: bool) -> ProbeResu
 
 // Without the tunnel intent no stroke becomes a tunnel (`ROAD-61` round R8f; before it the class
 // came from the stroke's two ends, and the second and third probe committed one tunnel edge):
-// the terrain-following solve commits each probe as a surface road at height 0, erasing its
+// the terrain-following solve commits each probe as a surface road at height 0 (its carriageway
+// a kerb step below, -0.12 m, `TERRAIN-77`), erasing its
 // buried interior and ends. A level road drawn into a hillside (R8d's finding: it committed a
 // tunnel under 1.2 m of cover) is a grounded road too: on the 15 % hill it climbs the hill, on
 // the 1:2 hill no grounded profile keeps the hard maximum grade and it is refused as too steep.
@@ -147,9 +148,10 @@ fn tunnel_probes_without_tunnel_intent() {
         assert_eq!(result.committed, "committed", "{case}");
         assert_eq!(result.edges.len(), 1, "{case}");
         let (edge_class, edge_low, vertices, lanes) = result.edges[0];
-        assert_eq!((edge_class, edge_low), (EdgeClass::Standard, 0.0), "{case}");
+        let seated = -crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
+        assert_eq!((edge_class, edge_low), (EdgeClass::Standard, seated), "{case}");
         assert!(vertices > 0 && lanes > 0, "{case}");
-        assert!(result.quick_heights.iter().all(|&y| y == 0.0), "{case}");
+        assert!(result.quick_heights.iter().all(|&y| y == seated), "{case}");
     }
     let level = [Vector3::new(-100.0, 0.0, 0.0), Vector3::new(-40.0, 0.0, 0.0)];
     for (slope, outcome) in [(0.15, "committed"), (0.5, "road_too_steep")] {
@@ -165,7 +167,9 @@ fn tunnel_probes_without_tunnel_intent() {
             "{case}"
         );
         if valid {
-            let top = 80.0 * slope - 40.0 * slope;
+            // The hill's height there less the kerb step (`TERRAIN-77`).
+            let top = 80.0 * slope - 40.0 * slope
+                - crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
             assert!(result.quick_heights.last() == Some(&top), "{case}: climbs the hill");
         }
     }

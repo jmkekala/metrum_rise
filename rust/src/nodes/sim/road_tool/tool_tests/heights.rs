@@ -13,6 +13,7 @@ use crate::nodes::sim::road_tool::session::{
     Pointer, PointerButton, RoadToolAction, RoadToolEvent, RoadToolOption, RoadToolSession,
 };
 use crate::simulation::network::road_edit::RoadProfile;
+use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
 use godot::prelude::Vector3;
 
 // A free stretch of the neighbourhood: no road within 50 m.
@@ -281,6 +282,24 @@ fn the_chain_starts_locked_at_the_raised_end() {
     assert!(start.locked);
     assert_eq!(start.height_m, ground(END).y + 5.0);
     assert_eq!(tool.frame().height_handles[1].unwrap().offset_m, 5.0);
+}
+
+// The HUD reads 0.0 m at an end locked on a road on the ground, whose carriageway lies a kerb
+// step below the ground (`TERRAIN-77`), and the draft from the free ground to it reads level.
+#[test]
+fn an_end_on_a_grounded_road_reads_zero() {
+    let mut tool = draft();
+    move_to(&mut tool, ray(-120.0, 120.0));
+    let frame = tool.frame();
+    let end = frame.height_handles[1].unwrap();
+    assert!(end.locked, "a dead end locks the live end");
+    let below = ground_at(-280.0, 250.0) - end.height_m;
+    assert!((below - CURB_STEP_HEIGHT_M).abs() < 1e-3, "the road lies {below} m below");
+    let read = frame.hud.end_height_m.unwrap();
+    assert!(read.abs() < 1e-3, "{read}");
+    assert_eq!(frame.hud.start_height_m, Some(0.0));
+    let slope = frame.hud.slope_percent.unwrap();
+    assert!(slope.abs() < 1e-3, "{slope}");
 }
 
 // A draft lowered 10 m at its far end on flat ground is one tunnel stroke (a cut ramp, then the

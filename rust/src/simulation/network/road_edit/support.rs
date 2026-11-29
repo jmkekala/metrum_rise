@@ -192,7 +192,7 @@ pub(crate) fn plan_road_edit(
             graph,
             roadbed,
             snap_to_existing_roads,
-            profile,
+            (profile, fwd_lanes == 0 && bkw_lanes == 0),
             &excluded,
         );
         prepared.median = median;

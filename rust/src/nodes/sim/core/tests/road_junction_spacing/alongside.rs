@@ -221,8 +221,10 @@ fn an_end_just_past_an_oblique_crossing_ends_at_the_crossing() {
             (lead_in.trim_m - past).abs() < 1.0e-3,
             "{label}: {lead_in:?}"
         );
+        // On the street's carriageway, a kerb step below the ground (`TERRAIN-77`).
+        let crossing_point = Vector3::new(10.0, -crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M, 0.0);
         assert!(
-            lead_in.target.distance_to(Vector3::new(10.0, 0.0, 0.0)) < 1.0e-3,
+            lead_in.target.distance_to(crossing_point) < 1.0e-3,
             "{label}: {lead_in:?}"
         );
         super::lead_ins::assert_drawn_kept(&drawn, built, preview.validation.lead_ins, &label);

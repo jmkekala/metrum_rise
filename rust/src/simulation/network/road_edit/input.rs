@@ -7,7 +7,7 @@ use crate::config;
 use crate::simulation::network::graph::{Edge, RegionGraph, RoadMedian};
 use crate::simulation::network::road_types::RoadAttributes;
 use super::support::{RebuiltPieces, StrokeSupport};
-use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
+use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, ground_seat_m};
 use crate::simulation::network::topology::StrokeGrade;
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::network::types::TransitType;
@@ -200,8 +200,16 @@ fn prepare_road_input_points(
     raw_points: &[Vector3],
     terrain: &TerrainSystem,
     profile: RoadProfile,
+    seat_m: f32,
 ) -> PreparedPoints {
-    prepare_road_input_points_with_support(raw_points, terrain, |_, _| None, [None; 2], profile)
+    prepare_road_input_points_with_support(
+        raw_points,
+        terrain,
+        |_, _| None,
+        [None; 2],
+        profile,
+        seat_m,
+    )
 }
 
 // Prepares road-tool input while using visible carriageways as hard profile pins.
@@ -216,6 +224,7 @@ fn prepare_road_input_points_to_visible_surface(
     terrain: &TerrainSystem,
     support: &mut StrokeSupport,
     profile: RoadProfile,
+    seat_m: f32,
 ) -> PreparedPoints {
     let end_heights = [support.end_height(0), support.end_height(1)];
     prepare_road_input_points_with_support(
@@ -224,6 +233,7 @@ fn prepare_road_input_points_to_visible_surface(
         |x, z| support.height_at(x, z),
         end_heights,
         profile,
+        seat_m,
     )
 }
 
@@ -237,9 +247,10 @@ fn prepare_snapped_road_input_to_visible_surface(
     graph: &RegionGraph,
     support: &mut StrokeSupport,
     profile: RoadProfile,
+    seat_m: f32,
 ) -> PreparedRoadInput {
     let (mut points, mut class, forced_grade, mut elevated_ends) =
-        prepare_road_input_points_to_visible_surface(raw_points, terrain, support, profile);
+        prepare_road_input_points_to_visible_surface(raw_points, terrain, support, profile, seat_m);
     snap_road_endpoints_to_existing_nodes(&mut points, graph);
     let joined_spans = snap_road_endpoints_to_structure_spans(
         &mut points,
@@ -317,7 +328,8 @@ fn snap_road_endpoints_to_structure_spans(
 /// to every visible carriageway: the first pass of [`super::plan_road_edit`], which the commit,
 /// the preview and the editor's checks use (`ROAD-68` open question 16), with the stroke's
 /// `profile` ([`RoadProfile`]): a tunnel keeps its authored profile on the tunnel lattice
-/// (`ROAD-61`).
+/// (`ROAD-61`). A `walkway` (a stroke with no car lane) lies on the ground where it takes its
+/// height from the ground; a car road lies [`ground_seat_m`] below it (`TERRAIN-77`).
 pub(crate) fn prepare_road_input_for_tool(
     raw_points: &[Vector3],
     terrain: &TerrainSystem,
@@ -325,6 +337,7 @@ pub(crate) fn prepare_road_input_for_tool(
     roadbed: &RoadbedSystem,
     snap_to_existing_roads: bool,
     profile: RoadProfile,
+    walkway: bool,
 ) -> PreparedRoadInput {
     let excluded = RebuiltPieces::default();
     prepare_road_input_excluding(
@@ -333,7 +346,7 @@ pub(crate) fn prepare_road_input_for_tool(
         graph,
         roadbed,
         snap_to_existing_roads,
-        profile,
+        (profile, walkway),
         &excluded,
     )
     .0
@@ -347,9 +360,10 @@ pub(super) fn prepare_road_input_excluding(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     snap_to_existing_roads: bool,
-    profile: RoadProfile,
+    (profile, walkway): (RoadProfile, bool),
     excluded: &RebuiltPieces,
 ) -> (PreparedRoadInput, Vec<PieceId>) {
+    let seat_m = ground_seat_m(walkway);
     if profile == RoadProfile::Tunnel {
         let prepared =
             super::tunnel::prepare_tunnel_input(raw_points, graph, snap_to_existing_roads);
@@ -363,12 +377,13 @@ pub(super) fn prepare_road_input_excluding(
             graph,
             &mut support,
             profile,
+            seat_m,
         );
         return (prepared, support.into_read());
     }
 
     let (points, class, forced_grade, elevated_ends) =
-        prepare_road_input_points(raw_points, terrain, profile);
+        prepare_road_input_points(raw_points, terrain, profile, seat_m);
     let prepared = PreparedRoadInput {
         points,
         class,
@@ -404,13 +419,15 @@ pub(super) fn snap_road_endpoints_to_existing_nodes(prepared_points: &mut [Vecto
 }
 
 // `end_heights` replace the support at the first and last point: the graph height of a node
-// the stroke's end joins, when its pieces are excluded from the support.
+// the stroke's end joins, when its pieces are excluded from the support. `seat_m`
+// ([`ground_seat_m`]): how far below the ground the profile lies off every carriageway.
 fn prepare_road_input_points_with_support(
     raw_points: &[Vector3],
     terrain: &TerrainSystem,
     visible_support_height_at: impl FnMut(f32, f32) -> Option<f32>,
     end_heights: [Option<f32>; 2],
     profile: RoadProfile,
+    seat_m: f32,
 ) -> PreparedPoints {
     // Taken for the solve, not borrowed: a solve nested on this thread (a pool job stolen while
     // a support query waits) starts from empty buffers instead of failing a borrow.
@@ -421,6 +438,7 @@ fn prepare_road_input_points_with_support(
         visible_support_height_at,
         end_heights,
         profile,
+        seat_m,
         &mut scratch,
     );
     STROKE_SCRATCH.set(scratch);
@@ -433,6 +451,7 @@ fn prepare_road_input_points_in(
     mut visible_support_height_at: impl FnMut(f32, f32) -> Option<f32>,
     end_heights: [Option<f32>; 2],
     profile: RoadProfile,
+    seat_m: f32,
     scratch: &mut StrokeScratch,
 ) -> PreparedPoints {
     let StrokeScratch {
@@ -483,6 +502,7 @@ fn prepare_road_input_points_in(
         terrain,
         &mut visible_support_height_at,
         profile == RoadProfile::HeldGround,
+        seat_m,
         samples,
     );
     // The two ends are pinned already; a joined node's graph height replaces their support.
@@ -615,12 +635,13 @@ pub(super) fn simplify_road_alignment_points(points: &[Vector3], simplified_poin
 
 // Into `samples`, which allocates only to grow. With `held` (`RoadProfile::HeldGround`) a sample
 // off every carriageway targets the alignment's own height, linear along its segment, in place
-// of the ground.
+// of the ground less `seat_m`.
 fn build_standard_road_profile_samples(
     alignment_points: &[Vector3],
     terrain: &TerrainSystem,
     visible_support_height_at: &mut impl FnMut(f32, f32) -> Option<f32>,
     held: bool,
+    seat_m: f32,
     samples: &mut Vec<RoadVerticalProfileSample>,
 ) {
     samples.clear();
@@ -638,6 +659,7 @@ fn build_standard_road_profile_samples(
                 visible_support_height_at,
                 (a.x, a.z),
                 held.then_some(a.y),
+                seat_m,
             );
         }
         let segment_count = (len_xz / ROAD_PROFILE_SAMPLE_STEP_M).ceil().max(1.0) as usize;
@@ -649,6 +671,7 @@ fn build_standard_road_profile_samples(
                 visible_support_height_at,
                 (a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t),
                 held.then_some(a.y + (b.y - a.y) * t),
+                seat_m,
             );
         }
     }
@@ -661,19 +684,24 @@ fn build_standard_road_profile_samples(
     }
 }
 
-// `held_m`: the held ground profile's target off the carriageways.
+// `held_m`: the held ground profile's target off the carriageways. Off them a follow-ground
+// sample targets the ground less `seat_m` (`TERRAIN-77`: a car road's kerb line at the ground);
+// on one it pins to the carriageway, and the support itself (the class inference's and the
+// structure snap's) stays the visible surface.
 fn push_standard_road_profile_sample(
     samples: &mut Vec<RoadVerticalProfileSample>,
     terrain: &TerrainSystem,
     visible_support_height_at: &mut impl FnMut(f32, f32) -> Option<f32>,
     (x, z): (f32, f32),
     held_m: Option<f32>,
+    seat_m: f32,
 ) {
     let (support_m, visible_support_found) =
         road_profile_support_height(terrain, visible_support_height_at, x, z);
     let target_y = match held_m {
-        Some(held_m) if !visible_support_found => held_m,
-        _ => support_m,
+        _ if visible_support_found => support_m,
+        Some(held_m) => held_m,
+        None => support_m - seat_m,
     };
     samples.push(RoadVerticalProfileSample {
         x,

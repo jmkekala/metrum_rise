@@ -228,9 +228,13 @@ fn todays_strokes_keep_the_branch_points_products() {
 // the lead-in runs on from it to the road (JS4a moved the end there). Re-recorded when heights
 // became metres (grid alignment A1): the hill's samples and the brush arithmetic are metres, so
 // the bits move; against the control the plans, commits and counts are equal and every height is
-// within 1.4e-5 m.
+// within 1.4e-5 m. The follow-ground digest re-recorded by `TERRAIN-77` (a road on the ground lays
+// its carriageway a kerb step below it): against the control (`dev` c4befeac9) every node, control
+// and physical height is the control's less 0.12 m within 1e-5 m and every roadbed vertex the
+// same, but 89 vertex coordinates on the hill's flank within 2e-6 m; the raised and tunnel digests
+// held.
 const BRANCH_POINT_DIGESTS: [u64; 3] = [
-    0x2046_970f_ef06_75d2,
+    0x7468_0e75_fbfb_faee,
     0x6d30_1655_d3ee_62e0,
     0x32c0_e185_fa25_f9d8,
 ];
