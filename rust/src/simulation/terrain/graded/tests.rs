@@ -554,7 +554,7 @@ fn coverage_equals_the_roadbed_height_query_at_every_lattice_point() {
 #[test]
 fn the_coverage_raster_equals_the_predicate_at_every_lattice_point() {
     let (mut xs, mut zs, mut pieces, mut road) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut triangles, mut bits) = (Vec::new(), Vec::new());
+    let (mut triangles, mut ring, mut bits) = (Vec::new(), Vec::new(), Vec::new());
     let (mut grounded, mut gathered) = (GroundedPieceScratch::default(), Vec::new());
     for (name, graph, terrain) in fixtures() {
         let roadbed = compiled(&graph);
@@ -565,9 +565,10 @@ fn the_coverage_raster_equals_the_predicate_at_every_lattice_point() {
                     &roadbed,
                     &xs,
                     &zs,
-                    0.0,
+                    level.edge_reach_m(),
                     &mut pieces,
                     &mut triangles,
+                    &mut ring,
                     &mut bits,
                 );
                 coverage::rasterize(&triangles, &xs, &zs, &mut Vec::new(), &mut road);

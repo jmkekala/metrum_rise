@@ -177,7 +177,9 @@ fn crossings(seams: &[Seam], candidates: &[u32], n: [f64; 2], p: [f64; 2]) -> Op
 }
 
 // Where the lattice edge from `n` to `p` crosses `seam` (both closed): the fraction along the
-// edge and the seam's height there. Parallel lines never cross.
+// edge and the seam's height there. Parallel lines never cross. Most candidate seams cross
+// none of a point's six edges, so a quotient the numerator's sign or size puts outside `[0, 1]`
+// is rejected before its division ([`outside_unit`]), with the same answers.
 fn crossing(seam: &Seam, n: [f64; 2], p: [f64; 2]) -> Option<(f64, f64)> {
     let d = [p[0] - n[0], p[1] - n[1]];
     let e = [seam.b[0] - seam.a[0], seam.b[2] - seam.a[2]];
@@ -186,10 +188,29 @@ fn crossing(seam: &Seam, n: [f64; 2], p: [f64; 2]) -> Option<(f64, f64)> {
         return None;
     }
     let f = [seam.a[0] - n[0], seam.a[2] - n[1]];
-    let along = (f[0] * e[1] - f[1] * e[0]) / denominator;
-    let t = (f[0] * d[1] - f[1] * d[0]) / denominator;
+    let along = f[0] * e[1] - f[1] * e[0];
+    if outside_unit(along, denominator) {
+        return None;
+    }
+    let t = f[0] * d[1] - f[1] * d[0];
+    if outside_unit(t, denominator) {
+        return None;
+    }
+    let (along, t) = (along / denominator, t / denominator);
     ((0.0..=1.0).contains(&along) && (0.0..=1.0).contains(&t))
         .then(|| (along, seam.a[1] + (seam.b[1] - seam.a[1]) * t))
+}
+
+// Whether the rounded quotient `numerator / denominator` (`denominator` nonzero) surely lies
+// outside the closed `[0, 1]`, so the division can be skipped. Opposite signs give a negative
+// quotient, which `[0, 1]` holds only if it rounds to `-0.0`: below `2^-1075` in magnitude, which
+// a numerator above `1e-300` cannot reach unless `|denominator|` exceeds `4e23` (it is a lattice
+// edge, under a metre, times a seam's length). A numerator above `|denominator| (1 + 1e-9)` gives
+// a quotient above 1 by far more than the product's and the division's rounding. Otherwise
+// `false`, and the caller divides. `O(1)`.
+fn outside_unit(numerator: f64, denominator: f64) -> bool {
+    (numerator.abs() > 1.0e-300 && (numerator < 0.0) != (denominator < 0.0))
+        || numerator.abs() > denominator.abs() * (1.0 + 1.0e-9)
 }
 
 #[cfg(test)]

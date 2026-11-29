@@ -16,11 +16,19 @@ use rayon::prelude::*;
 // `PIECE_PAD_M` assumes for the visited triangles (the coverage inputs).
 const PAD_M: f64 = 0.01;
 
+/// A grounded top triangle with its closed XZ box ([`triangle_box`]).
+pub(super) type BoxedTriangle = ([f64; 4], [RoadVec3; 3]);
+
 /// The grounded top triangles whose closed boxes, grown by the pad, meet the lattice `xs` x
-/// `zs` grown by `reach` (the points beyond the lattice a bake reads, `TERRAIN-79`): into `out` in the roadbed's visit order, and their bits, sorted and unique, into
-/// `bits`, the coverage inputs. One visit serves a tile's inputs and its raster
-/// ([`rasterize`]), so a stage that compares a tile's inputs before baking it visits the
-/// triangles once (`TERRAIN-07-E` round 3). `O(T log T)` for the `T` triangles met.
+/// `zs` grown by `reach` (the points beyond the lattice a bake reads, `TERRAIN-79`), and their
+/// bits, sorted and unique, into `bits`, the coverage inputs: into `out` in the roadbed's visit
+/// order those whose closed box meets the closed lattice, the only ones that can hold a lattice
+/// point, and into `ring`, with their boxes ([`triangle_box`]), the others, which only the
+/// points beyond the lattice read, so the raster never visits them. One visit serves a tile's
+/// inputs and its raster ([`rasterize`]), so a stage that compares a tile's inputs before baking
+/// it visits the triangles once (`TERRAIN-07-E` round 3). `O(T log T)` for the `T` triangles
+/// met.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn covering_triangles(
     roadbed: &RoadbedSystem,
     xs: &[f64],
@@ -28,11 +36,13 @@ pub(super) fn covering_triangles(
     reach: f64,
     pieces: &mut Vec<PieceId>,
     out: &mut Vec<[RoadVec3; 3]>,
+    ring: &mut Vec<BoxedTriangle>,
     bits: &mut Vec<[u64; 9]>,
 ) {
     out.clear();
+    ring.clear();
     bits.clear();
-    let Some(bounds) = lattice_bounds(xs, zs) else {
+    let (Some(bounds), Some(lattice)) = (lattice_bounds(xs, zs), lattice_rect(xs, zs)) else {
         return;
     };
     let bounds = [
@@ -43,7 +53,16 @@ pub(super) fn covering_triangles(
     ];
     roadbed.for_each_grounded_top_triangle_in_bounds(bounds, pieces, |triangle| {
         bits.push(triangle_bits(&triangle));
-        out.push(triangle);
+        let area = triangle_box(&triangle);
+        if area[0] <= lattice[2]
+            && lattice[0] <= area[2]
+            && area[1] <= lattice[3]
+            && lattice[1] <= area[3]
+        {
+            out.push(triangle);
+        } else {
+            ring.push((area, triangle));
+        }
     });
     bits.sort_unstable();
     bits.dedup();
@@ -97,17 +116,17 @@ pub(super) fn rasterize(
 // The rectangle whose triangles the coverage of a lattice visits: its closed box grown by the
 // pad.
 fn lattice_bounds(xs: &[f64], zs: &[f64]) -> Option<[f64; 4]> {
+    lattice_rect(xs, zs).map(|[x0, z0, x1, z1]| [x0 - PAD_M, z0 - PAD_M, x1 + PAD_M, z1 + PAD_M])
+}
+
+// The lattice's closed box `[min_x, min_z, max_x, max_z]` (`xs`, `zs` sorted).
+fn lattice_rect(xs: &[f64], zs: &[f64]) -> Option<[f64; 4]> {
     let (Some(&x_first), Some(&x_last), Some(&z_first), Some(&z_last)) =
         (xs.first(), xs.last(), zs.first(), zs.last())
     else {
         return None;
     };
-    Some([
-        x_first - PAD_M,
-        z_first - PAD_M,
-        x_last + PAD_M,
-        z_last + PAD_M,
-    ])
+    Some([x_first, z_first, x_last, z_last])
 }
 
 /// Raises each lattice point of `xs` x `zs` (row-major by `z`) that `triangle` covers by the
@@ -204,10 +223,22 @@ pub(super) fn gather_from_pieces(
     );
 }
 
-/// [`covered_height_at`] over triangles gathered once for a window.
+/// [`covered_height_at`] over triangles gathered once for a window. A triangle whose closed XZ
+/// box misses the point is skipped in the loop, before the predicate's call: the predicate holds
+/// no point outside that box (it tests the same box first), so the bits are the same
+/// (`TERRAIN-79`: the queries' hidden samples test six neighbours each). `O(T)`.
 pub(super) fn covered_height_in(triangles: &[[RoadVec3; 3]], x: f64, z: f64) -> Option<f32> {
     let mut best = f32::NEG_INFINITY;
     for triangle in triangles {
+        // Each side's test only when the ones before it pass: most triangles miss on the first.
+        let [a, b, c] = triangle;
+        if x < a.x.min(b.x).min(c.x)
+            || x > a.x.max(b.x).max(c.x)
+            || z < a.z.min(b.z).min(c.z)
+            || z > a.z.max(b.z).max(c.z)
+        {
+            continue;
+        }
         if let Some(height) = RoadbedSystem::top_triangle_height_at(triangle, x, z) {
             best = best.max(height + 0.0);
         }
@@ -220,7 +251,7 @@ pub(super) fn covered_height_in(triangles: &[[RoadVec3; 3]], x: f64, z: f64) -> 
 /// whose box misses the point is skipped unasked (`TERRAIN-79`, the few points a bake reads off
 /// its lattice).
 pub(super) fn covered_height_in_boxed(
-    triangles: &[([f64; 4], [RoadVec3; 3])],
+    triangles: &[BoxedTriangle],
     x: f64,
     z: f64,
 ) -> Option<f32> {

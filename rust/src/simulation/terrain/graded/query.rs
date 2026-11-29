@@ -1067,9 +1067,9 @@ impl GradedSurface<'_> {
 
     // The edge rule's value at the covered `GL0` lattice point `(x, z)` whose inside-rule value
     // is `first` ([`super::edge`]): its six neighbours' rendered heights (memoized per
-    // preparation; a neighbour a road covers is hidden) and the prepared road seams within the
-    // crossing reach. `O(6 x (K + candidates))` once per preparation, the neighbours' own values
-    // included.
+    // preparation with their coverage, so a neighbour's coverage is tested at most once; a
+    // neighbour a road covers is hidden) and the prepared road seams within the crossing reach.
+    // `O(6 x (K + candidates))` once per preparation, the neighbours' own values included.
     fn hidden_edge_value(&self, x: f64, z: f64, first: &Value, scratch: &mut QueryScratch) -> f64 {
         // Deeper than the crossing reach no lattice edge from the point crosses a seam, and the
         // rule leaves the arm.
@@ -1088,9 +1088,13 @@ impl GradedSurface<'_> {
         for (k, [di, dj]) in NEIGHBOURS.into_iter().enumerate() {
             let [ni, nj] = [i + di, j + dj];
             let (nx, nz) = (ni as f64 * GL0_M, nj as f64 * GL0_M);
-            if covered_height_in(&scratch.coverage, nx, nz).is_none() {
-                heights[k] = Some(self.vertex([ni, nj], scratch));
-            }
+            // A memoized neighbour's coverage is held with its delta: tested once.
+            heights[k] = match scratch.deltas.entry([ni, nj]) {
+                Some((delta, covered)) => (!covered).then(|| scratch.base.at(nx, nz) + delta),
+                None => covered_height_in(&scratch.coverage, nx, nz).is_none().then(|| {
+                    scratch.base.at(nx, nz) + self.evaluate_delta([ni, nj], None, scratch)
+                }),
+            };
         }
         if heights.iter().all(Option::is_none) {
             return first.height;
@@ -1150,9 +1154,16 @@ impl GradedSurface<'_> {
         }
         let (x, z) = (i as f64 * GL0_M, j as f64 * GL0_M);
         let road = covered_height_in(&scratch.coverage, x, z);
+        self.evaluate_delta([i, j], road, scratch)
+    }
+
+    // [`Self::delta`] at a lattice point the memo does not hold, whose coverage is `road`:
+    // evaluated and memoized with whether a road covers it.
+    fn evaluate_delta(&self, [i, j]: [i64; 2], road: Option<f32>, scratch: &mut QueryScratch) -> f64 {
+        let (x, z) = (i as f64 * GL0_M, j as f64 * GL0_M);
         let base = scratch.base.at(x, z);
         let delta = f64::from((self.evaluate(x, z, base, road, scratch) - base) as f32);
-        scratch.deltas.set([i, j], delta);
+        scratch.deltas.set([i, j], delta, road.is_some());
         delta
     }
 
@@ -1404,7 +1415,8 @@ const DELTA_SLOTS: usize = 256;
 
 // The lattice deltas ([`GradedSurface::delta`]) evaluated over the scratch's current inputs, so
 // that the clustered reads of one preparation (a vehicle's contacts on the same few cells, a
-// normal's stencil) evaluate each lattice point once. Direct-mapped by the low four bits of
+// normal's stencil) evaluate each lattice point once, each with whether a road covers it (the
+// edge rule's hidden samples test their neighbours' coverage, `TERRAIN-79`). Direct-mapped by the low four bits of
 // each index, so the points of any 16 x 16 block never evict each other; a slot is valid only
 // with the current stamp, so forgetting is `O(1)` (and `O(slots)` once in 2^32). Fixed-size:
 // no allocation.
@@ -1414,6 +1426,7 @@ struct DeltaMemo {
     stamps: [u32; DELTA_SLOTS],
     points: [[i64; 2]; DELTA_SLOTS],
     deltas: [f64; DELTA_SLOTS],
+    covered: [bool; DELTA_SLOTS],
 }
 
 impl Default for DeltaMemo {
@@ -1423,6 +1436,7 @@ impl Default for DeltaMemo {
             stamps: [0; DELTA_SLOTS],
             points: [[0; 2]; DELTA_SLOTS],
             deltas: [0.0; DELTA_SLOTS],
+            covered: [false; DELTA_SLOTS],
         }
     }
 }
@@ -1433,15 +1447,22 @@ impl DeltaMemo {
     }
 
     fn get(&self, point: [i64; 2]) -> Option<f64> {
-        let slot = Self::slot(point);
-        (self.stamps[slot] == self.stamp && self.points[slot] == point).then(|| self.deltas[slot])
+        self.entry(point).map(|(delta, _)| delta)
     }
 
-    fn set(&mut self, point: [i64; 2], delta: f64) {
+    // The held delta and whether a road covers the point.
+    fn entry(&self, point: [i64; 2]) -> Option<(f64, bool)> {
+        let slot = Self::slot(point);
+        (self.stamps[slot] == self.stamp && self.points[slot] == point)
+            .then(|| (self.deltas[slot], self.covered[slot]))
+    }
+
+    fn set(&mut self, point: [i64; 2], delta: f64, covered: bool) {
         let slot = Self::slot(point);
         self.stamps[slot] = self.stamp;
         self.points[slot] = point;
         self.deltas[slot] = delta;
+        self.covered[slot] = covered;
     }
 
     // Every held delta is stale: the inputs it was evaluated over are being replaced.
