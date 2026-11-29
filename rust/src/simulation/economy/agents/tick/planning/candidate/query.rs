@@ -492,6 +492,7 @@ impl TripQueryScratch {
     /// The previous TLS value is restored when the callback returns or unwinds, so nested
     /// planning helpers retain their existing TLS access without borrowing the TLS cell across
     /// the callback. The caller regains its updated scratch when the scope ends.
+    #[inline]
     pub(crate) fn with_owned<T>(owned: &mut Self, work: impl FnOnce() -> T) -> T {
         struct Restore<'a> {
             owned: &'a mut TripQueryScratch,

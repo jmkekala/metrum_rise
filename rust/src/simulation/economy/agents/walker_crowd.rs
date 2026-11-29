@@ -134,6 +134,7 @@ pub(crate) fn walker_lane_speed<'a>(
 /// seconds on, everyone moved on at `speed_of` (m/s): the drawn body turns toward it. O(log
 /// bucket).
 #[allow(clippy::too_many_arguments)]
+#[inline]
 pub(crate) fn walker_lateral_m(
     preferred: f32,
     d: f32,

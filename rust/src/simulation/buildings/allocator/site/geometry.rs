@@ -115,6 +115,7 @@ pub(super) fn update_site_plane_ray_hit(
     }
 }
 
+#[inline]
 pub(super) fn point_in_polygon_slice(pos: Vector2, polygon: &[Vector2]) -> bool {
     if polygon.len() < 3 {
         return false;
