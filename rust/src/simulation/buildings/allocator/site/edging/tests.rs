@@ -357,12 +357,22 @@ fn rows_halve_on_a_slope_and_taper_free_ends() {
     assert_eq!(rows.len() / STRIDE, stretches.len() + 2, "{stretches:#?}");
     assert!(off_pad.is_none());
     let flags: Vec<u32> = rows.chunks(STRIDE).map(|r| r[14] as u32).collect();
-    // Both free ends lie at x = 0, where both stretches (running east) start.
-    assert_eq!(
-        flags.iter().filter(|&&f| f & FLAG_START_LOW != 0).count(),
-        2
-    );
-    assert_eq!(flags.iter().filter(|&&f| f & FLAG_END_LOW != 0).count(), 0);
+    // Both free ends lie at x = 0: the south stretch's piece starts there, and the north one's,
+    // whose paving lies right of east, runs west and ends there.
+    let low_x = |row: &[f32], end: f32| row[3] + row[0] * 0.5 * end;
+    let lows: Vec<f32> = rows
+        .chunks(STRIDE)
+        .flat_map(|row| {
+            let f = row[14] as u32;
+            [
+                (f & FLAG_START_LOW != 0).then(|| low_x(row, -1.0)),
+                (f & FLAG_END_LOW != 0).then(|| low_x(row, 1.0)),
+            ]
+        })
+        .flatten()
+        .collect();
+    assert_eq!(lows.len(), 2, "{rows:?}");
+    assert!(lows.iter().all(|&x| close(x, 0.0)), "{lows:?}");
     assert!(flags.iter().all(|&f| f & FLAG_ON_PAD != 0));
     for row in rows.chunks(STRIDE) {
         let along = (row[0].powi(2) + row[4].powi(2) + row[8].powi(2)).sqrt();
@@ -413,4 +423,69 @@ fn planar_halves_merge_and_only_deep_stretches_skip_the_ground() {
     assert!(deep_on_pad(&EdgeStretch { from: [0.0, 0.0], to: [8.0, 0.0], ..stretch }, &pad));
     assert!(!deep_on_pad(&EdgeStretch { from: [0.0, -0.5], to: [8.0, -0.5], ..stretch }, &pad));
     assert!(!deep_on_pad(&EdgeStretch { from: [0.0, 0.0], to: [8.5, 0.0], ..stretch }, &pad));
+}
+
+// Every row's basis is right-handed (`RENDER-83` fix): the unit piece's faces wind for it, and a
+// mirrored instance draws its lit outer faces as back faces, dark. A lone lot of either winding,
+// turned to the four quarters, with free ends and a slope: each piece still covers its own
+// stretch of outer line, with its tapers at the stretch's free ends.
+#[test]
+fn every_row_is_right_handed_in_every_direction() {
+    for clockwise in [false, true] {
+        for quarter in 0..4 {
+            let turn = |(x, z): (f32, f32)| match quarter {
+                0 => (x, z),
+                1 => (-z, x),
+                2 => (-x, -z),
+                _ => (z, -x),
+            };
+            let mut points: Vec<(f32, f32)> = [(0.0, 0.0), (8.0, 0.0), (8.0, 5.0), (0.0, 5.0)]
+                .into_iter()
+                .map(turn)
+                .collect();
+            if clockwise {
+                points.reverse();
+            }
+            let mut case = Case::new(vec![surface(&points)]);
+            // A neighbour's paving along one short side: two free, tapered ends.
+            let n: Vec<Vector2> = [(-3.0, 0.0), (0.0, 0.0), (0.0, 5.0), (-3.0, 5.0)]
+                .into_iter()
+                .map(|p| {
+                    let (x, z) = turn(p);
+                    v(x, z)
+                })
+                .collect();
+            case.other.push(n);
+            let stretches = case.plan();
+            let mut rows = Vec::new();
+            edge_rows(&stretches, |_, x, z| (x + z) * 0.1, |_| true, &mut rows);
+            let mut tapers = 0;
+            for row in rows.chunks(STRIDE) {
+                let x = glam::Vec3::new(row[0], row[4], row[8]);
+                let y = glam::Vec3::new(row[1], row[5], row[9]);
+                let z = glam::Vec3::new(row[2], row[6], row[10]);
+                assert!(x.dot(y.cross(z)) > 0.0, "mirrored row {row:?}");
+                // The taper flags name the ends at the free ends (x = 0 before the turn).
+                let origin = glam::Vec2::new(row[3], row[11]);
+                let half = glam::Vec2::new(row[0], row[8]) * 0.5;
+                let free = |p: glam::Vec2| {
+                    let (x, z) = turn((0.0, 0.0));
+                    let (ex, ez) = turn((0.0, 1.0));
+                    // On the free side's line: x = 0 before the turn.
+                    (p - glam::Vec2::new(x, z)).dot(glam::Vec2::new(ez - z, -(ex - x))).abs()
+                        < 1.0e-3
+                };
+                let flags = row[14] as u32;
+                if flags & FLAG_START_LOW != 0 {
+                    assert!(free(origin - half), "{row:?}");
+                    tapers += 1;
+                }
+                if flags & FLAG_END_LOW != 0 {
+                    assert!(free(origin + half), "{row:?}");
+                    tapers += 1;
+                }
+            }
+            assert_eq!(tapers, 2, "{rows:?}");
+        }
+    }
 }

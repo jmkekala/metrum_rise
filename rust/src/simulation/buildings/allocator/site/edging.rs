@@ -702,7 +702,8 @@ pub(crate) fn edge_rows(
                 stretch.inward,
                 half,
                 ends,
-                [flags as f32, kind],
+                flags,
+                kind,
                 rows,
             );
         }
@@ -728,7 +729,11 @@ fn planar_across(
 
 // One piece on the centre line from `p` to `q` (ground heights `hp`, `hq`) as a row: x along
 // the outer line (the centre line moved `half` outward), tilted with the ground, y up, z the
-// horizontal inward unit, the origin at the outer line's middle.
+// horizontal inward unit, the origin at the outer line's middle. The basis is right-handed: a
+// piece whose paving lies right of `p`-`q` runs from `q` to `p`, its mitres and taper flags
+// swapped with its ends. A mirrored row would turn the unit piece inside out: a MultiMesh does
+// not flip a mirrored instance's winding, so the rasteriser takes its outer faces for back
+// faces and the two-sided material turns their normals inward, and a lit face draws dark.
 #[allow(clippy::too_many_arguments)]
 fn push_instance(
     p: [f32; 2],
@@ -738,9 +743,22 @@ fn push_instance(
     inward: [f32; 2],
     half: f32,
     mitres: [f32; 2],
-    [flags, kind]: [f32; 2],
+    flags: u32,
+    kind: f32,
     rows: &mut Vec<f32>,
 ) {
+    // x . (y x z) for y up and z the inward unit: the determinant's sign.
+    let mirrored = (q[0] - p[0]) * inward[1] - (q[1] - p[1]) * inward[0] < 0.0;
+    let (p, q, hp, hq, mitres, flags) = if mirrored {
+        let ends = FLAG_START_LOW | FLAG_END_LOW;
+        let swapped = (flags & !ends)
+            | if flags & FLAG_START_LOW != 0 { FLAG_END_LOW } else { 0 }
+            | if flags & FLAG_END_LOW != 0 { FLAG_START_LOW } else { 0 };
+        (q, p, hq, hp, [mitres[1], mitres[0]], swapped)
+    } else {
+        (p, q, hp, hq, mitres, flags)
+    };
+    let flags = flags as f32;
     let x_axis = [q[0] - p[0], hq - hp, q[1] - p[1]];
     let origin = [
         (p[0] + q[0]) * 0.5 - inward[0] * half,
