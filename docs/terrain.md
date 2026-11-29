@@ -25646,6 +25646,10 @@ answer from the baked lattice bitwise. No save change (format 134).
 - Bar 8: `SIM-02` envelope and determinism (`tools/sim02_gate.py envelope determinism`) on the
   release `$TEST_BINARY` of the branch and of dev: the envelope report equal to dev's in every
   figure, determinism passing on both.
+- Checks on the tip: `./run.sh --test` Rust 3537 of 3537, both Godot chains passing (an earlier
+  run before the pass's cuts failed the off-road graded count, since changed, and
+  `terrain_memory_setting_test`, `TERRAIN-53`); debug `cargo test --lib` 3533 passed, 0 failed;
+  clippy `--all-targets`: no warning in the changed files.
 - Not done here: the falling-ground remainder (fills, a climbing street's low end, a drive
   falling from the sidewalk: the hidden sample may not rise above the edge) stays with
   `TERRAIN-79`'s second step (continuing the line both ways, a shader rule change) and

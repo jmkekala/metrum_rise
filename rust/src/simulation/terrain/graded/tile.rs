@@ -99,7 +99,8 @@ impl Level {
     /// How far beyond its lattice a tile's values read the ground, metres (`TERRAIN-79`): a
     /// hidden apron sample (at `GL0` any, at a coarse level one where a tile side's line crosses
     /// the apron) continues the ground of its `GL0` neighbours, one `GL0` step outside the
-    /// lattice. The same at every level, so the bake and the selections take it alike.
+    /// lattice. The coverage triangles, the portal rows and the dirty selections reach it at
+    /// every level; the bins at `GL0` only (a coarse apron corner reads every window seam).
     pub(super) fn edge_reach_m(self) -> f64 {
         EDGE_STEP_M
     }
