@@ -52,6 +52,10 @@ The product geometry is far simpler than the legacy compiler assumed:
   sidewalk`, or shoulders in place of curb and sidewalk
 - there are exactly two height levels: ground (carriageway, footpath) and raised, `+0.12 m` (curb,
   sidewalk, shoulder)
+- a car road that takes its height from the ground lays its profile (the carriageway) one kerb
+  step below it, so its kerb line, the tops of kerb, sidewalk and shoulder, lies at the ground
+  (`TERRAIN-77`, [record](terrain.md#gameplay-terrain-shaping)); a footpath lies on the ground and
+  meets a sidewalk at the kerb line
 - every `Bend` and `JunctionN` already has one solved plane (`JunctionEndpointProfilePlane`), and
   span cross-sections reach it at full blend weight at the mouth
 

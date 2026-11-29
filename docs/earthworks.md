@@ -122,6 +122,12 @@ re-seated by the placement height rule ("Placement Chooses One Flat Foundation H
 moved road and the new ground, its pad, house and paved yard, as one level piece, in the stroke's
 undo group. With it off, roads and buildings keep their heights ([`terrain.md`](terrain.md#gameplay-terrain-shaping)).
 
+A road on the ground sits with its kerb line at the ground (`TERRAIN-77`): where a car road takes
+its height from the ground (the stroke solve, the editor's terrain sync), its carriageway lies one
+kerb step (`CURB_STEP_HEIGHT_M`, 0.12 m) below the ground, so on flat ground the sidewalk top, the
+pads that take their height from it, their drives and the lawns meet level. Roads follow moves a
+road by the ground's change, so a seated road stays seated ([`terrain.md`](terrain.md#gameplay-terrain-shaping)).
+
 ### 5. Earthworks Derive From The Client Support Surface
 
 Earthworks must be generated from the client-owned support surface, not from ad hoc terrain

@@ -25408,6 +25408,88 @@ stroke stands; with Roads follow off the label reads "Building and paved yard ke
   branch and of dev: every fingerprint and figure equal (only the build and run seconds differ),
   determinism passing on both; clippy `--all-targets`: no warning in the changed files.
 
+**Streets, pads and lawns meet level, round E1 (2026-11-29, branch `terrain-77`, for review;
+`TERRAIN-77`).** On a flat map house yards lay 0.12 m below the street: a road on the ground took
+the ground's height for its carriageway, so its kerb line (the tops of kerb, sidewalk and
+shoulder) stood a kerb step above the ground; a pad takes the kerb line's height at its driveway,
+and the strip in front of it and the lawn stayed on the ground, with 1:2 banks drawn on the
+0.5 m lattice. Flatten could not help (the map is already flat) and Roads follow rebuilt the
+step. The user's decision (2026-11-29): a road on the ground sits with its kerb line at the
+ground, its carriageway one kerb step below; old saves need no support.
+
+- Rule: where a car road takes its height from the ground, its profile is the ground less
+  `CURB_STEP_HEIGHT_M` (`roadbed::ground_seat_m`; a walkway's seat is zero). The stroke solve
+  targets it off every carriageway (`push_standard_road_profile_sample`; the support the class
+  inference and the structure snap read stays the visible surface, so the bridge and tunnel
+  classes are measured as before), the editor's terrain sync lays car roads and the nodes they
+  meet there (`sync_to_terrain`), and a corner grown to a road end stands there (`ROAD-118`
+  round JS5c's `corner`). Roads follow moves a road by the ground's change, so a seated road
+  stays seated. A ramp from a road on the ground to a bridge may reach down to that height (the
+  ground-transition check's `required_clearance_m` is minus the seat, the measured clearance
+  unchanged). Held heights (a graded draft, a bridge, a tunnel) are kept as drawn: a draft with
+  straight grade between two free ends on the ground holds the ground's height and keeps the old
+  step (decision for review).
+- Road tool: the HUD reads an end locked on a road against the segmentation's ground
+  (`DraftGround`: the grounded carriageway, else the terrain), so an end on a road on the ground
+  reads 0.0 m and a bridge or tunnel end reads as before; a follow-ground draft's slopes take a
+  locked end at the terrain plus that height, so a flat street reads 0 %.
+- Clearances, measured as before, move with the road: a road under a 4 m deck clears it by
+  4.12 m (refused, `bridge_too_low`, needing 4.85 m), a road in a cut 3 m over a tunnel's deck by
+  2.88 m (refused, `tunnel_too_close`).
+- Old saves (decision D2: no migration, format 134 unchanged): saved roads keep their heights,
+  so an old street keeps its step; the Kuopio reference save loads to its recorded graded
+  products. A new road meeting an old one pins to its carriageway (Roads snap on) and ramps the
+  0.12 m in its profile; the map editor's terrain sync, when run, seats every standard road.
+- Tests (`building_site_terrain/level_yards.rs`): a new street drawn by the stroke path on flat
+  ground with four lawn-yard houses (front paving to the street), on the lattice and 5.2 degrees
+  off it: the profile is -0.12 m, the carriageway reads -0.12 m and the sidewalk top 0.0 m along
+  the street, each pad stands at 0.0 m, every lot sample on a 0.125 m grid lies within 1 cm of
+  the ground from 0.5 m behind the road edge and never above the edge nearer it; the deepest sag
+  in that band is 0 on the lattice and 6.2 cm off it (`TERRAIN-79`); a held Flatten with Roads
+  follow on the skewed street ends level by the same bar; a footpath drawn to the street lies on
+  the ground and its join reads within 1 cm of the ground from the sidewalk out (it rose to the
+  kerb line over about 20 m before). `tool_tests::heights`: the HUD reads 0.0 m and 0 % at an end
+  locked on a road. Changed expectations (the road now lies a kerb step lower): five grade
+  separation tests, the tunnel clearance and the tunnel probes, the oblique lead-in's target, the
+  hillside corridor, two node look-ups at the ground (a split arm, the orthogonal blocks), the
+  straight request's three points on roads, and the dump fixture of the contact tests, whose
+  roads are now laid as new roads lie. The zebra tool's rejoin keeps its knots bitwise and its
+  profile within a micrometre: it re-derives the far junction's physical profile, which off zero
+  height lands up to 1.5e-8 m off (a T at 0.12 m on dev did too; `ROAD-141`). Re-recorded digests,
+  each against the control (`dev` c4befeac9, the same fixtures dumped by both builds): the
+  reference junction probe (all 24 entries), today's strokes' follow-ground digest, the default
+  world's graded tiles, the parking fixture's bays and the grid-off tool frames. In each, every
+  node, control, physical and roadbed vertex height is the control's less 0.12 m within 1e-5 m and
+  every other coordinate is equal, except 89 roadbed vertex coordinates on the 1:4 hill (within
+  2e-6 m) and the `t_footpath_beside_arm` footpath, now on the ground; the tool frames' texts are
+  equal but their numbers (1,776 lower by 0.12 m, 1,434 by a share of it, 40 lengths and slopes
+  by at most 1e-3). Bridges and tunnels drawn with explicit heights keep their digests.
+- Cost: one subtraction per profile sample and per synced point; the HUD's locked end reads one
+  `DraftGround` query (O(pieces in a query cell)) a pose. No hot-path change, no allocation.
+- Level F timing (`./run.sh --timing --level F --perf07 30000:1+32:ctl,br,br,ctl`, the release
+  `$TEST_BINARY` of the branch against dev c4befeac9's, eight P-cores, the branch on its own
+  snapshot cache, since its fixture city's streets now seat; quiet-machine checks passing,
+  `$ARTIFACTS/timing`): the day records are equal. 30k 32x C B B C mean 3.909 / 3.961 ms
+  (+1.3%, level), p99 and p99.9 level, agent +2.7% (worse); 30k 1x mean 1.502 / 1.559 ms
+  (+3.8%, worse), agent +4.6%, snapshot +2.6%, max unpreempted +20% (one branch row's 6.21 ms);
+  every branch row passing acceptance (a control 32x row fails it at p99.9). K22 30k
+  click-to-ack 7.97 / 7.61 ms. Attribution (`perf stat`, eight game hours at 1x, same session):
+  the control binary on the branch's city reads the control's agent time (0.879 ms against
+  0.875 / 0.879 on its own) and the branch binary on the control's city the branch's (0.910
+  against 0.914 / 0.920), so the cost follows the binary, not the seated roads; the branch
+  retires 0.7% more instructions, and an instruction-sampled profile shows unchanged per-frame
+  code inlined differently (`point_in_polygon_slice` out of `SiteBuffer::pad_at`,
+  `walker_lateral_m` out of `walker_side_m`, the trip query scratch out of the movement pass),
+  as in `TERRAIN-74` round TB4. Nothing this round changes runs in a frame. Not fixed here
+  (left for review).
+- Checks, fresh on the branch: `./run.sh --test` Rust 3534 of 3534, both Godot chains passing
+  (its first run failed two Godot checks the seat moves: the junction preview test read the
+  existing road at 0.0 m, and the graded tile renderer's flat fixture flagged tiles behind the
+  road from rounding at the kerb line; the second is fixed in `graded/behind.rs`); debug
+  `cargo test --lib` 3530 passed, 0 failed; clippy `--all-targets`: no warning in the changed
+  files. Not done: the rendered stills (street level, dev beside the branch) and the ignored
+  30k grid-alignment digest.
+
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
