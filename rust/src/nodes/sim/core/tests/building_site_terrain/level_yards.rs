@@ -143,12 +143,13 @@ fn a_new_flat_street_meets_its_yards_level() {
 }
 
 // Bar 2: the same on a street 5.2 degrees off the lattice, as the found dump's street lies. The
-// drawn ground's sag before the road edge is `TERRAIN-79`'s: 6.2 cm here, bounded at 7 cm.
+// drawn ground's sag before the road edge was 6.2 cm here; the hidden samples beside the edge
+// continue the level ground through it (`TERRAIN-79` bar 2): at most 0.5 cm.
 #[test]
 fn a_new_flat_street_off_the_lattice_meets_its_yards_level() {
     let (mut core, houses, dir) = street(5.2);
     let sag = assert_level(&mut core, &houses, dir, "off the lattice");
-    assert!(sag <= 0.07, "sag {sag} at the road edge");
+    assert!(sag <= 0.005, "sag {sag} at the road edge");
 }
 
 // Bar 3: a held Flatten with "Roads follow" pressed on a house's front walk on that street takes
@@ -166,7 +167,7 @@ fn a_held_flatten_with_roads_follow_keeps_the_street_and_yards_level() {
     hold(&mut core, TerrainBrushMode::Flatten, at, 40.0, 1.0, 2.0);
     assert_eq!(core.game_terrain_rejection, None);
     let sag = assert_level(&mut core, &houses, dir, "flatten");
-    assert!(sag <= 0.07, "sag {sag} at the road edge");
+    assert!(sag <= 0.005, "sag {sag} at the road edge");
 }
 
 // Bar 4: a footpath drawn on flat ground to the street's centreline lies on the ground and meets
@@ -210,4 +211,33 @@ fn a_footpath_meets_the_sidewalk_level() {
         assert!(h.abs() < LEVEL_M, "the footpath's join at {p:?} reads {h}");
         z += 0.05;
     }
+}
+
+// `TERRAIN-79` round E stills: the street 5.2 degrees off the lattice drawn by the stroke path on
+// a flat blank world (the found dump's layout, seated as a new street lies), or, with
+// `METRUM_EDGE_STILL_ACROSS=1`, on ground sloping 10 % across it (a cut on +z, a fill on -z),
+// saved to `METRUM_EDGE_STILL_OUT`, for the reference renders' save fixtures.
+#[test]
+#[ignore = "manual fixture for rendered edge stills; requires METRUM_EDGE_STILL_OUT"]
+fn write_the_seated_street_still_save() {
+    let out = std::env::var("METRUM_EDGE_STILL_OUT").expect("METRUM_EDGE_STILL_OUT");
+    let across = std::env::var("METRUM_EDGE_STILL_ACROSS").is_ok_and(|v| v == "1");
+    let dir = Vector2::from_angle(5.2_f32.to_radians());
+    let strokes = vec![([-dir * road_edit_order::ARM_M, dir * road_edit_order::ARM_M], 1)];
+    let mut core = road_edit_order::committed_with(512.0, &strokes, &[0], |core| {
+        if across {
+            core.slope_terrain_internal(
+                Vector2::ZERO,
+                256.0,
+                Vector2::new(0.0, -128.0),
+                0.0,
+                Vector2::new(0.0, 128.0),
+                25.6,
+                20.0,
+            );
+        }
+    });
+    core.treasury.balance = 10_000_000.0;
+    core.save_game_settled_at(&out, None, 0)
+        .expect("the still street saves");
 }

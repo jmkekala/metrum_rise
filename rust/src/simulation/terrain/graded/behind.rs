@@ -14,8 +14,13 @@ use super::tile::TilePayload;
 use rayon::prelude::*;
 
 // Terrain within this of the road top along a seam lies at it, metres: a road on the ground meets
-// the ground at its kerb line (`TERRAIN-77`), where the drawn terrain and the seam's `f32`
-// heights differ by their rounding only, which would flag every tile along a flat street.
+// the ground at its kerb line (`TERRAIN-77`) and the hidden samples beside an edge continue the
+// ground through it (`TERRAIN-79`), where the drawn terrain and the seam's `f32` heights differ
+// by their rounding only, which would flag every tile along a flat street. The plain variant's
+// shader keeps ground within the same 1 mm above the road top (`terrain_surface.gdshaderinc`),
+// so an unflagged tile's cells discard nothing the flag let pass (T24 (a), T49 (c)). 1 mm, not
+// the design's 0.5 mm: on the Kuopio reference save 0.5 mm flags 8 more `GL0` tiles than this
+// flag did before the edge rule, from roundings between 0.5 and 1 mm (`TERRAIN-79` round E).
 const AT_ROAD_TOP_M: f64 = 1.0e-3;
 
 /// Whether `payload`'s drawn terrain rises above the road top along a candidate seam of one of

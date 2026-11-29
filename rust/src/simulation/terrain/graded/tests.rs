@@ -472,8 +472,11 @@ fn borders_and_levels_share_their_samples_bitwise() {
             .map(|&level| bake(&terrain, &roadbed, &tiles, level, Evaluation::Lanes))
             .collect();
         // Every lattice point of every level and tile, by world position: equal delta, and
-        // equal footprint distance once clamped to the narrowest band.
-        let mut seen = std::collections::HashMap::<(u64, u64), [u32; 2]>::new();
+        // equal footprint distance once clamped to the narrowest band. A coarse level's hidden
+        // samples inside its tiles keep the inside rule's arm where `GL0` continues the ground
+        // beside a road edge (`TERRAIN-79`), so they are shared only within their level; its
+        // tile sides take the `GL0` form and are shared with every level.
+        let mut seen = std::collections::HashMap::<(u64, u64, u8), [u32; 2]>::new();
         let mut shared = 0;
         for payloads in &baked {
             for payload in payloads {
@@ -490,7 +493,14 @@ fn borders_and_levels_share_their_samples_bitwise() {
                             sdf.abs()
                         };
                         let value = [texel[0].to_bits(), sdf.to_bits()];
-                        let key = (x.to_bits(), z.to_bits());
+                        let side = i == 1 || i == xs.len() - 2 || j == 1 || j == zs.len() - 2;
+                        let own = level != Level::Gl0 && texel[1].is_sign_negative() && !side;
+                        let class = if own {
+                            1 + LEVELS.iter().position(|&l| l == level).unwrap_or(0) as u8
+                        } else {
+                            0
+                        };
+                        let key = (x.to_bits(), z.to_bits(), class);
                         if let Some(previous) = seen.insert(key, value) {
                             shared += 1;
                             assert_eq!(
@@ -555,6 +565,7 @@ fn the_coverage_raster_equals_the_predicate_at_every_lattice_point() {
                     &roadbed,
                     &xs,
                     &zs,
+                    0.0,
                     &mut pieces,
                     &mut triangles,
                     &mut bits,
@@ -693,7 +704,8 @@ fn a_missing_node_piece_uncovers_its_gap_and_flips_no_other_region() {
 // T34 (b) (`TERRAIN-07-D` round 8): under the cut arm the `GL0` triangles across a straight edge
 // stand at most at the seam's height on the seam, on the cut side through it and on the fill side
 // below it by at most `k s / 2`, the sag the skirt covers (the fill arm ran them through the seam
-// on a fill but above it where the ground beyond rose).
+// on a fill but above it where the ground beyond rose). Since `TERRAIN-79` the hidden samples
+// continue the fill's falling ground: the fill bound is the edge rule's.
 #[test]
 fn gl0_triangles_stay_at_or_below_the_seam_height_across_straight_edges() {
     // A level road on an 8% cross slope: a cut on one side, a fill on the other.
@@ -737,7 +749,12 @@ fn gl0_triangles_stay_at_or_below_the_seam_height_across_straight_edges() {
     }
     assert!(above < 1.0e-4, "the cut edge stands {above} m above the seam");
     assert!(cut_miss < 1.0e-4, "on the cut the graded ground misses the seam by {cut_miss} m");
-    assert!(sag > 0.0 && sag <= TIE_IN_SLOPE * 0.5 * 0.5 + 1.0e-4, "the fill sags {sag} m");
+    // The hidden samples continue the falling ground's line but never rise above the edge
+    // (`TERRAIN-79`): on a lattice edge of length `L` crossing at fraction `a`, the sag is at
+    // most `(g + 0.02) a (1 - a) L` for a fall `g` at most `k`, `(k + 0.02) L / 4` on the
+    // diagonal (`k s / 2` before). This fill falls at the cone: 6.24 cm, as before.
+    let bound = (TIE_IN_SLOPE + 0.02) * 0.5 * std::f64::consts::SQRT_2 / 4.0;
+    assert!(sag > 0.0 && sag <= bound + 1.0e-4, "the fill sags {sag} m");
 }
 
 // TD7 (`T2` (c)): at every seam vertex the graded ground is at least the seam height, exactly

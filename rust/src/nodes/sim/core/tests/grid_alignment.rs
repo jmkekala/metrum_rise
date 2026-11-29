@@ -115,7 +115,7 @@ fn aligned_products(core: &SimCore) -> String {
 
 // The default world (20,480 m, 8 m, flat) with a junction on the patch corner at the origin, a
 // road along x across four patches and a diagonal through a patch corner.
-fn default_world_with_roads() -> SimCore {
+pub(super) fn default_world_with_roads() -> SimCore {
     let strokes: [Stroke; 4] = [
         ([Vector2::new(-1100.0, 0.0), Vector2::new(1100.0, 0.0)], 1),
         ([Vector2::new(0.0, 0.0), Vector2::new(0.0, 300.0)], 1),
@@ -137,12 +137,16 @@ fn default_world_with_roads() -> SimCore {
 // Re-recorded by `TERRAIN-77`: its roads lay their carriageways a kerb step below the ground, so
 // the graded tiles' heights move; the lists, patches and tiles held, and against the control
 // (`dev` c4befeac9) every graph and roadbed height equal to the control's less the kerb step within 1e-5 m, every other coordinate equal.
-const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=b93ceb2168988353 \
-     gl1=00281ff0a5e5ba5b gl2=4585a3ea7e100a66 gl3s2=6d1d181c3f0ed9d4 gl3s4=1e1c0250b9852df9 \
-     gl3s8=1837cf537ca72f54";
-const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=16bcc2ebd70ca028 \
-     gl1=b9cde5aa9fe253c1 gl2=f52bd68d88705f88 gl3s2=e0698795c831d655 gl3s4=a5f340f6a8a6d043 \
-     gl3s8=068a9c130fcb046f";
+// Re-recorded by `TERRAIN-79` round E: the hidden samples beside a road edge continue the ground
+// through it; against the control (`dev` a741509ad, the `edge_census` of both builds) every
+// uncovered texel, every covered texel's other channels, every row and every wall are bitwise
+// equal, only covered samples' deltas (and with them the behind flags) differ.
+const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=322378b68b5123e5 \
+     gl1=11d3ccd576539ec2 gl2=5962a6b4a39a1e5a gl3s2=1b7a321e44dd7827 gl3s4=716025b1d033dc45 \
+     gl3s8=990ab3f53f3348ee";
+const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db7e0a91 \
+     gl1=ff5521645896784e gl2=1f8f519ebed0a6de gl3s2=514cfd156182e838 gl3s4=3714aa2b6bcbc909 \
+     gl3s8=325fac3bb3a7e237";
 const CITY_30K: &str = "lists=cb1e0a38dcc620d3 patches=70 tiles=3312 gl0=ae5f0cc3a1287cc7 \
      gl1=112887c14fcf8a21 gl2=d45358f328822ac6 gl3s2=a2ad4325822d4033 gl3s4=a278aa79ea23ef41 \
      gl3s8=f0f2c39361886d4d";

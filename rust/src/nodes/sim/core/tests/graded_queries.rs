@@ -44,7 +44,11 @@ fn surface_queries_answer_from_the_graded_surface() {
                 None => {
                     let base =
                         core.heightmap.sample_height_world(x, z);
-                    graded += usize::from((height - base).abs() > 1e-3);
+                    // On this flat ground with its street at the kerb line (`TERRAIN-77`) the
+                    // graded ground departs from the base only within the last half metre before
+                    // a road edge, by millimetres since the hidden samples continue the ground
+                    // through it (`TERRAIN-79`; up to 6 cm before).
+                    graded += usize::from((height - base).abs() > 1e-6);
                 }
             }
             // A vertical ray meets the same surface at the same point (one plane, two

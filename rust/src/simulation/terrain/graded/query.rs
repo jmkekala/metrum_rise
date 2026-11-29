@@ -19,11 +19,12 @@
 use super::coverage::{
     covered_height_in, gather as gather_coverage, gather_from_pieces, mark_covered_cells,
 };
-use super::grade::{CAP_M, continues_ground, may_bind, may_lift};
+use super::edge::{Hidden, NEIGHBOURS, hidden_value, may_cross};
+use super::grade::{CAP_M, INSIDE_REACH_M, continues_ground, may_bind, may_lift};
 use super::portal::PortalWindow;
 use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
-use super::sample::{BaseGrid, BaseWindow, Listed, Value, evaluate};
+use super::sample::{BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate};
 use super::seams::{Seam, road_seam};
 use super::sites::{NO_SITE, SiteBuffer, SiteSource};
 use super::tile::{Level, TILE_M, TileKey, grown, meets};
@@ -91,6 +92,8 @@ pub struct QueryScratch {
     portals: PortalWindow,
     // The lattice deltas evaluated since the inputs above were last replaced.
     deltas: DeltaMemo,
+    // The edge rule's candidate seams of one hidden point (`TERRAIN-79`).
+    edge_candidates: Vec<u32>,
     // The last tile the query index was asked about, with the index's identity and generation
     // then and its answer ([`GradedSurface::tile_is_quiet`]).
     quiet_tile: Option<((u64, u64, TileKey), Option<bool>)>,
@@ -712,16 +715,20 @@ impl GradedSurface<'_> {
             .map(|t| along(origin, direction, t))
     }
 
-    // Prepares the queries of the lattice points in `rect`: the base samples one base cell around
-    // it, the sites within the cap, and the seams within the cap the bake's first pass lists over
-    // the rectangle's exact base range (their cone may bind that base, or a road seam lies within
-    // the band): road seams in key order, then the pad seams. The runs of chain segments and the
-    // sites whose bounds fail that test hold no listed seam and are skipped; the other seams
-    // within the cap wait for [`Self::gather_rest`]. `O(P + V / 8 + K log K)` plus the sites, for
-    // the `K` seams of the runs and sites that may bind.
-    fn prepare(&self, rect: [f64; 4], scratch: &mut QueryScratch) {
+    // Prepares the queries of the lattice points in `prepared`, over `rect`, it grown by a `GL0`
+    // step (the neighbours a hidden point reads, `TERRAIN-79`): the base samples one base cell
+    // around it, the sites within the cap, and the seams within the cap the bake's first pass
+    // lists over the rectangle's exact base range (their cone may bind that base, or a road seam
+    // lies within the band): road seams in key order, then the pad seams. The runs of chain
+    // segments and the sites whose bounds fail that test hold no listed seam and are skipped; the
+    // other seams within the cap wait for [`Self::gather_rest`]. `O(P + V / 8 + K log K)` plus the
+    // sites, for the `K` seams of the runs and sites that may bind.
+    fn prepare(&self, prepared: [f64; 4], scratch: &mut QueryScratch) {
+        // A hidden lattice point reads its neighbours one step on (`TERRAIN-79`): the seams,
+        // coverage and base are those of the rectangle grown by that step.
+        let rect = grown(prepared, GL0_M);
         if let Some(index) = self.query_index.filter(|index| index.ready_for(rect)) {
-            if scratch.rect == Some(rect)
+            if scratch.rect == Some(prepared)
                 && scratch.index_identity == index.identity()
                 && scratch.index_generation == index.generation()
             {
@@ -830,7 +837,7 @@ impl GradedSurface<'_> {
                 scratch.walls.clear();
                 scratch.portals.gather(self.roadbed, rect, &[]);
             }
-            scratch.rect = Some(rect);
+            scratch.rect = Some(prepared);
             scratch.index_identity = index.identity();
             scratch.index_generation = index.generation();
             scratch.rest_ready = true;
@@ -906,7 +913,7 @@ impl GradedSurface<'_> {
                     ..road_seam(a, b)
                 }
             }));
-        scratch.rect = Some(rect);
+        scratch.rect = Some(prepared);
         scratch.rest_ready = false;
         scratch.base_range = base;
     }
@@ -915,9 +922,10 @@ impl GradedSurface<'_> {
     // preparation: the road and pad seams of the window the first pass does not list, with their
     // box's distance from the rectangle. `O(P + V)` plus the sites' corners.
     fn gather_rest(&self, scratch: &mut QueryScratch) {
-        let Some(rect) = scratch.rect.filter(|_| !scratch.rest_ready) else {
+        let Some(prepared) = scratch.rect.filter(|_| !scratch.rest_ready) else {
             return;
         };
+        let rect = grown(prepared, GL0_M);
         let window = grown(rect, CAP_M + WINDOW_PAD_M);
         let band = Level::Gl0.band_m(scratch.base.grid().cell_m);
         let (base, unpruned) = (scratch.base_range, Self::unpruned(scratch));
@@ -1020,6 +1028,11 @@ impl GradedSurface<'_> {
         if continued {
             first = self.value(x, z, base, None, true, scratch);
         }
+        // A covered point beside a road edge continues its visible neighbours' ground
+        // (`TERRAIN-79`), as the bake does.
+        if road.is_some() && !continued && !first.ground {
+            return self.hidden_edge_value(x, z, &first, scratch);
+        }
         // Only the overlap rule's values (a ground point's, or a covered one's naming a retained
         // seam, `ROAD-61` round R8e) can be lifted.
         if !first.ground || first.height >= base {
@@ -1050,6 +1063,46 @@ impl GradedSurface<'_> {
             scratch.lifts.set(scratch.lifts.get() + 1);
         }
         height
+    }
+
+    // The edge rule's value at the covered `GL0` lattice point `(x, z)` whose inside-rule value
+    // is `first` ([`super::edge`]): its six neighbours' rendered heights (memoized per
+    // preparation; a neighbour a road covers is hidden) and the prepared road seams within the
+    // crossing reach. `O(6 x (K + candidates))` once per preparation, the neighbours' own values
+    // included.
+    fn hidden_edge_value(&self, x: f64, z: f64, first: &Value, scratch: &mut QueryScratch) -> f64 {
+        if first.nearest == NO_SEAM || first.nearest_distance >= INSIDE_REACH_M {
+            return first.height;
+        }
+        let at = scratch.window[first.nearest as usize].at(x, z);
+        let hidden = Hidden {
+            at: [x, z],
+            arm: first.height,
+            height: at.height,
+            depth: at.distance,
+        };
+        let (i, j) = ((x / GL0_M) as i64, (z / GL0_M) as i64);
+        let mut heights = [None; 6];
+        for (k, [di, dj]) in NEIGHBOURS.into_iter().enumerate() {
+            let [ni, nj] = [i + di, j + dj];
+            let (nx, nz) = (ni as f64 * GL0_M, nj as f64 * GL0_M);
+            if covered_height_in(&scratch.coverage, nx, nz).is_none() {
+                heights[k] = Some(self.vertex([ni, nj], scratch));
+            }
+        }
+        if heights.iter().all(Option::is_none) {
+            return first.height;
+        }
+        let QueryScratch {
+            window,
+            edge_candidates,
+            ..
+        } = scratch;
+        edge_candidates.clear();
+        edge_candidates.extend(
+            (0..window.len() as u32).filter(|&index| may_cross(&window[index as usize], [x, z])),
+        );
+        hidden_value(&hidden, window, edge_candidates, |k| heights[k])
     }
 
     // The first-pass value at one point; with `continued`, the ground a covered point continues

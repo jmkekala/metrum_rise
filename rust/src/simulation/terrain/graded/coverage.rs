@@ -17,7 +17,7 @@ use rayon::prelude::*;
 const PAD_M: f64 = 0.01;
 
 /// The grounded top triangles whose closed boxes, grown by the pad, meet the lattice `xs` x
-/// `zs`: into `out` in the roadbed's visit order, and their bits, sorted and unique, into
+/// `zs` grown by `reach` (the points beyond the lattice a bake reads, `TERRAIN-79`): into `out` in the roadbed's visit order, and their bits, sorted and unique, into
 /// `bits`, the coverage inputs. One visit serves a tile's inputs and its raster
 /// ([`rasterize`]), so a stage that compares a tile's inputs before baking it visits the
 /// triangles once (`TERRAIN-07-E` round 3). `O(T log T)` for the `T` triangles met.
@@ -25,6 +25,7 @@ pub(super) fn covering_triangles(
     roadbed: &RoadbedSystem,
     xs: &[f64],
     zs: &[f64],
+    reach: f64,
     pieces: &mut Vec<PieceId>,
     out: &mut Vec<[RoadVec3; 3]>,
     bits: &mut Vec<[u64; 9]>,
@@ -34,6 +35,12 @@ pub(super) fn covering_triangles(
     let Some(bounds) = lattice_bounds(xs, zs) else {
         return;
     };
+    let bounds = [
+        bounds[0] - reach,
+        bounds[1] - reach,
+        bounds[2] + reach,
+        bounds[3] + reach,
+    ];
     roadbed.for_each_grounded_top_triangle_in_bounds(bounds, pieces, |triangle| {
         bits.push(triangle_bits(&triangle));
         out.push(triangle);

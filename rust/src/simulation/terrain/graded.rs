@@ -15,6 +15,7 @@
 
 mod behind;
 mod coverage;
+mod edge;
 mod extras;
 mod grade;
 mod portal;
@@ -58,6 +59,10 @@ pub use walls::WallFace;
 /// Maximum local reach considered by road and site grading selection.
 pub(crate) const INPUT_MAX_MARGIN_M: f32 = TILE_M as f32;
 
+#[cfg(test)]
+pub(crate) mod edge_census;
+#[cfg(test)]
+mod edge_tests;
 #[cfg(test)]
 mod portal_tests;
 #[cfg(test)]

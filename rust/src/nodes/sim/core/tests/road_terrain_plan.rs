@@ -741,6 +741,71 @@ fn kuopio_graded_census() {
     }
 }
 
+// `TERRAIN-79` census (diagnostics): the Kuopio reference save, and the saves named by
+// `METRUM_EDGE_CENSUS_SAVES` (`label=path,...`), at every level, appended to
+// `METRUM_EDGE_CENSUS` ([`crate::simulation::terrain::graded::edge_census::edge_census`]).
+#[test]
+#[ignore = "manual TERRAIN-79 census of saves"]
+fn edge_census_of_saves() {
+    use crate::simulation::terrain::graded::Level;
+    let path = std::env::var("METRUM_EDGE_CENSUS").expect("METRUM_EDGE_CENSUS");
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("census file");
+    let mut saves = vec![("kuopio".to_string(), KUOPIO_REFERENCE_SAVE.to_string())];
+    for entry in std::env::var("METRUM_EDGE_CENSUS_SAVES").unwrap_or_default().split(',') {
+        if let Some((label, save)) = entry.split_once('=') {
+            saves.push((label.to_string(), save.to_string()));
+        }
+    }
+    // The grid alignment's default world with its roads, built, not loaded.
+    let mut core = super::grid_alignment::default_world_with_roads();
+    if !core.allocator.building_site_query_index_ready() {
+        core.allocator
+            .prepare_building_site_query_index(core.config.zone_cell_m);
+    }
+    crate::simulation::terrain::graded::edge_census::edge_census(
+        "default_world",
+        &core.heightmap,
+        &core.transit_network.roadbed,
+        &core.allocator,
+        &[
+            Level::Gl0,
+            Level::Gl1,
+            Level::Gl2,
+            Level::Gl3 { step: 2 },
+            Level::Gl3 { step: 4 },
+            Level::Gl3 { step: 8 },
+        ],
+        &mut out,
+    );
+    for (label, save) in saves {
+        let mut core = test_core();
+        crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
+        core.load_game_internal(&save).unwrap();
+        core.precompute_road_mesh_data();
+        core.allocator
+            .prepare_building_site_query_index(core.config.zone_cell_m);
+        crate::simulation::terrain::graded::edge_census::edge_census(
+            &label,
+            &core.heightmap,
+            &core.transit_network.roadbed,
+            &core.allocator,
+            &[
+            Level::Gl0,
+            Level::Gl1,
+            Level::Gl2,
+            Level::Gl3 { step: 2 },
+            Level::Gl3 { step: 4 },
+            Level::Gl3 { step: 8 },
+        ],
+            &mut out,
+        );
+    }
+}
+
 // `TERRAIN-07-D` (`T7`): the slot rows of every tile a save's patches list, at every level and
 // `GL3` step, baked one tile at a time as the residency bakes them: the largest seam and edge
 // rows and every tile a level cannot represent. The save comes from `METRUM_GRADED_ROWS_SAVE`.

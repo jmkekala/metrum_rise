@@ -109,8 +109,9 @@ pub fn dirty_tiles_for_road_changes_where(
     out.clear();
     let grid = BaseGrid::of(terrain);
     let band = level.band_m(grid.cell_m);
-    // Lattice points lie at most one spacing (`GL3`: one step) beyond their tile.
-    let apron = level.spacing_m(grid.cell_m);
+    // Lattice points lie at most one spacing (`GL3`: one step) beyond their tile, and a tile
+    // reads the ground one `GL0` step beyond them (`TERRAIN-79`).
+    let apron = level.spacing_m(grid.cell_m) + level.edge_reach_m();
     scratch.candidates.clear();
     for bounds in &changes.pieces {
         push_tiles(grown(*bounds, apron + PIECE_PAD_M), &mut scratch.candidates);
@@ -185,7 +186,7 @@ pub fn dirty_tiles_for_site_changes(
     out.clear();
     let grid = BaseGrid::of(terrain);
     let band = level.band_m(grid.cell_m);
-    let apron = level.spacing_m(grid.cell_m);
+    let apron = level.spacing_m(grid.cell_m) + level.edge_reach_m();
     scratch.changed.clear();
     scratch.changed.extend(changes.iter().map(|change| {
         box_seam(
@@ -212,7 +213,7 @@ pub fn dirty_tiles_for_site_changes(
                     let (xs, zs) = (&candidate.xs, &candidate.zs);
                     let rect = grown(
                         [xs[0], zs[0], xs[xs.len() - 1], zs[zs.len() - 1]],
-                        band + PIECE_PAD_M,
+                        band + level.edge_reach_m() + PIECE_PAD_M,
                     );
                     changed.iter().any(|seam| meets(seam.box_xz(), rect))
                         || reached(terrain, roadbed, sites, changed, tile, level, &grid, candidate)
@@ -330,7 +331,10 @@ pub fn dirty_tiles_for_base_change(
         world(0, x1 + 1.0),
         world(1, z1 + 1.0),
     ];
-    push_tiles(grown(support, level.spacing_m(grid.cell_m)), out);
+    push_tiles(
+        grown(support, level.spacing_m(grid.cell_m) + level.edge_reach_m()),
+        out,
+    );
     sort_unique(out);
 }
 
@@ -426,7 +430,8 @@ pub fn site_change_reaches(
                 reach = union(reach, bins.bin_rect(bin));
                 false
             });
-            out.push(grown(reach, apron));
+            // A hidden sample reads its neighbours one step on (`TERRAIN-79`).
+            out.push(grown(reach, apron + level.edge_reach_m()));
         }
     });
 }
@@ -437,7 +442,10 @@ pub fn site_change_reaches(
 /// lattice's [`window`]. A site snapshot of the bounds grown by this answers every query of the
 /// selection.
 pub fn selection_site_reach_m(level: Level, cell_m: f64) -> f64 {
-    let (reach, apron) = (CAP_M.max(level.band_m(cell_m)), level.spacing_m(cell_m));
+    let (reach, apron) = (
+        CAP_M.max(level.band_m(cell_m)),
+        level.spacing_m(cell_m) + level.edge_reach_m(),
+    );
     // The window's pad and the piece pad are below 2 m.
     reach + apron + TILE_M + apron + reach + 2.0
 }
@@ -446,7 +454,10 @@ pub fn selection_site_reach_m(level: Level, cell_m: f64) -> f64 {
 /// ([`dirty_tiles_for_road_changes`]): the changed pieces, portals and segments grown by that
 /// level's reach. `None` for a change without pieces or segments. `O(changes)`.
 pub fn road_change_extent(changes: &TerrainChanges, level: Level, cell_m: f64) -> Option<[f64; 4]> {
-    let (band, apron) = (level.band_m(cell_m), level.spacing_m(cell_m));
+    let (band, apron) = (
+        level.band_m(cell_m),
+        level.spacing_m(cell_m) + level.edge_reach_m(),
+    );
     let reach = apron + PIECE_PAD_M + CAP_M.max(band) + TILE_M;
     let boxes = (changes.pieces.iter().copied())
         .chain(changes.portals.iter().copied())
@@ -482,12 +493,17 @@ fn reached(
 ) -> bool {
     let band = level.band_m(grid.cell_m);
     lattice(terrain, tile, level, &mut scratch.xs, &mut scratch.zs);
-    let rect = [
-        scratch.xs[0],
-        scratch.zs[0],
-        scratch.xs[scratch.xs.len() - 1],
-        scratch.zs[scratch.zs.len() - 1],
-    ];
+    // The lattice and the points one `GL0` step beyond it a tile reads (`TERRAIN-79`), as the
+    // bake's bins and coverage take them.
+    let rect = grown(
+        [
+            scratch.xs[0],
+            scratch.zs[0],
+            scratch.xs[scratch.xs.len() - 1],
+            scratch.zs[scratch.zs.len() - 1],
+        ],
+        level.edge_reach_m(),
+    );
     scratch.rect = rect;
     let window = window(rect, band);
     let in_window = |seam: &&Seam| meets(seam.box_xz(), window);

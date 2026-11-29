@@ -803,8 +803,12 @@ void fragment() {
 		}
 	}
 #else
+	// "At or below the road top" within the bake's behind-flag tolerance (`TERRAIN-79`, 1 mm,
+	// `AT_ROAD_TOP_M` in graded/behind.rs): where hidden samples continue the ground through the
+	// edge, the drawn ground meets the road top within rounding, which a zero test would discard.
 	cut = cell_mask_here.sdf < 0.0
-		&& (cell_mask_here.sdf <= -cell_pixel_m || var_world_pos.y > cell_mask_here.road_top);
+		&& (cell_mask_here.sdf <= -cell_pixel_m
+			|| var_world_pos.y > cell_mask_here.road_top + 0.001);
 #endif
 	vec4 graded_debug = vec4(var_cell_delta, cell_mask_here.sdf, float(var_cell.y), float(var_cell.x));
 	// The material class paints the site paving, with the yards' texture and lighting. The base
