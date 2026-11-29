@@ -714,12 +714,6 @@ fn validate_building_site_surface(
     building: &BuildingData,
     surface: &SiteSurface,
 ) -> Result<(), ManifestError> {
-    if !surface.y_m.is_finite() {
-        return Err(ManifestError::Validation(format!(
-            "asset_id '{}': site surface '{}' has invalid y_m {}; expected a finite value",
-            asset_id, surface.name, surface.y_m
-        )));
-    }
     validate_lot_polygon(
         asset_id,
         building,

@@ -384,8 +384,8 @@ steps needs walkable surfaces, which no sidecar version describes.
 **As built.**
 
 - **The game's ground carries vehicles and walkers, never the mesh.** Their height is the graded
-  terrain ([`terrain.md`](terrain.md)) plus the asset's site surfaces, drawn at about `y` 0.01
-  (`y_m = 0.01` in every reference asset). A walker reaches a door at ground height, 2 cm under a
+  terrain ([`terrain.md`](terrain.md)) plus the asset's site surfaces, drawn at about `y` 0.01.
+  A walker reaches a door at ground height, 2 cm under a
   slab's top; a car parks on the site surface.
 - **Floor slabs in door recesses.** Because the ground shows wherever the model has no upward face,
   every opening recessed at grade has a concrete slab filling its plan in the models: top 0.02 m

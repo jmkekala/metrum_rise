@@ -889,14 +889,11 @@ func _update_site_surface_controls() -> void:
 	_view._site_surface_name_edit.text = str(surface.get("name", "")) if has_surface else ""
 	_set_option_by_metadata(_view._site_surface_material_btn, str(surface.get("material", "asphalt")))
 	_set_option_by_metadata(_view._site_surface_edge_btn, str(surface.get("edge", "")))
-	_view._site_surface_y_spin.value = _anchor_number(surface, "y_m", 0.01) if has_surface else 0.0
 	_view._site_surface_name_edit.editable = has_surface
 	_view._site_surface_material_btn.disabled = not has_surface
 	_view._site_surface_edge_btn.disabled = not has_surface
-	_view._site_surface_y_spin.editable = has_surface
-	# A planting area is lawn: it has no paving height.
+	# A planting area is lawn: it has no paving edge.
 	var paving := str(surface.get("material", "")) not in ["trees", "bushes", "mixed", "flowers"]
-	_view.rows["_surface_y"].visible = paving
 	_view.rows["_surface_edge"].visible = paving
 	_updating_site_surface_controls = false
 	_surface_vertices.refresh()
@@ -918,11 +915,6 @@ func _on_site_surface_edge_selected(_index: int) -> void:
 		return
 	_apply_site_surface_controls("edge")
 
-func _on_site_surface_spin_changed(_value: float) -> void:
-	if _updating_site_surface_controls:
-		return
-	_apply_site_surface_controls("y_m")
-
 func _apply_site_surface_controls(field: String) -> void:
 	if _selected_site_surface_index < 0 or _selected_site_surface_index >= _site_surfaces_data.size():
 		return
@@ -930,7 +922,6 @@ func _apply_site_surface_controls(field: String) -> void:
 	match field:
 		"name": surface["name"] = _view._site_surface_name_edit.text.strip_edges()
 		"material": surface["material"] = _selected_option_metadata(_view._site_surface_material_btn, "asphalt")
-		"y_m": surface["y_m"] = float(_view._site_surface_y_spin.value)
 		"edge":
 			var edge := _selected_option_metadata(_view._site_surface_edge_btn, "")
 			if edge.is_empty():

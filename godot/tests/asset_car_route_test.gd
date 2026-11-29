@@ -70,7 +70,7 @@ func _run() -> void:
 	for k in 6:
 		anchors.append({"anchor_type": "parking", "name": "street %d" % (k + 1), "position": [-4.0 + 2.5 * k, 0.0, 15.0], "forward": [0.0, 0.0, 1.0], "width_m": 2.5, "length_m": 5.0, "vehicle_class": "car"})
 	params["anchors"] = anchors
-	params["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "y_m": 0.01, "vertices": [[-19.5, -18.35], [19.5, -18.35], [19.5, 20.0], [-19.5, 20.0]]}]
+	params["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "vertices": [[-19.5, -18.35], [19.5, -18.35], [19.5, 20.0], [-19.5, 20.0]]}]
 	document.reset(fixture)
 	for frame in 6:
 		await process_frame

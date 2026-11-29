@@ -86,7 +86,7 @@ func _run() -> void:
 	fixture["params"]["mesh_parts"][0]["position"] = [0.0, 0.0, 0.0]
 	fixture["params"]["mesh_parts"][1]["position"] = [0.0, -5.0, 0.0]
 	fixture["params"]["anchors"] = [{"anchor_type": "entrance", "name": "Door", "position": [0.0, 0.0, 0.0], "forward": [0.0, 0.0, 1.0]}]
-	fixture["params"]["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "y_m": 0.01, "vertices": [[-8.0, -8.0], [8.0, -8.0], [8.0, 8.0], [-8.0, 8.0]]}]
+	fixture["params"]["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "vertices": [[-8.0, -8.0], [8.0, -8.0], [8.0, 8.0], [-8.0, 8.0]]}]
 	for frame in 12:
 		await process_frame
 	editor._cam_input.set_process(false)
@@ -804,14 +804,21 @@ func _test_geometry() -> void:
 	editor._preview.set_mesh_part_lod(0, box_path)
 	expect(_has(_pick(Vector3(2, 20, 0), "mesh"), "mesh", 0), "return to cached LOD0 restores exact picking")
 	expect(editor._preview.pick_build_count == builds + 1, "LOD swaps and picks never rebuild triangle caches")
+	# A document from before the paving height was retired still carries `y_m`: the editor has
+	# no field for it, and the yard renders and picks on the lot plane all the same.
+	expect(not editor._view.rows.has("_surface_y"), "the editor has no paving height field")
 	data = fixture.duplicate(true)
 	data["params"]["site_surfaces"][0]["y_m"] = 25.0
 	data["params"]["anchors"][0]["position"] = [0.0, 26.0, 0.0]
 	editor._session.document.reset(data)
+	var plane: float = editor._preview.SITE_SURFACE_FILL_Y
 	var hits := _pick(Vector3.ZERO, "all")
-	expect(hits[0]["kind"] == "anchor" and hits[1]["kind"] == "surface", "elevated site geometry participates in actual depth order")
+	var yard := hits.filter(func(hit: Dictionary) -> bool: return hit["kind"] == "surface")
+	expect(hits[0]["kind"] == "anchor" and yard.size() == 1 and is_equal_approx(yard[0]["position"].y, plane),
+		"site geometry participates in actual depth order: the raised anchor first, the yard hit on the lot plane")
 	var rendered: Array = editor._preview._site_surface_vertices(data["params"]["site_surfaces"][0], editor._preview.SITE_SURFACE_FILL_Y)
-	expect(is_equal_approx(rendered[0].y, selection.picker.surface_height(0)), "yard rendering and picking agree on authored elevation")
+	expect(is_equal_approx(rendered[0].y, plane) and is_equal_approx(selection.picker.surface_height(0), plane),
+		"a retired y_m is ignored: the yard renders and picks on the lot plane")
 	camera.look_at_from_position(Vector3(0, 60, 0), Vector3(0, 100, 0), Vector3.FORWARD)
 	expect(_pick(Vector3.ZERO, "all").is_empty(), "objects behind the camera are not pickable")
 

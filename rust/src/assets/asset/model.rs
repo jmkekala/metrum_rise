@@ -5,6 +5,7 @@
 use super::{BuildingData, CharacterData, VehicleData};
 use crate::assets::ManifestError;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 /// One LOD tier entry inside an asset manifest.
 ///
@@ -291,9 +292,10 @@ pub struct SiteSurface {
     /// Optional editor label for this surface.
     #[serde(default)]
     pub name: String,
-    /// Vertical offset in metres for the flat asset-editor preview only; gameplay follows ground.
-    #[serde(default)]
-    pub y_m: f32,
+    // `y_m`, a retired key: the asset editor's preview height, which gameplay never read. It is
+    // still accepted, and ignored, so packs written before its removal keep loading.
+    #[serde(default, rename = "y_m")]
+    _retired_y_m: IgnoredAny,
     /// Local-space `[x, z]` polygon vertices, in winding order, relative to the asset origin.
     pub vertices: Vec<[f32; 2]>,
     /// The edge along its outline where it meets bare ground; absent takes the material's

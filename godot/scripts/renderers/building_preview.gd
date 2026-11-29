@@ -67,8 +67,11 @@ const TRUCK_BODY_LENGTH_M := 8.0
 const TRUCK_CAB_LENGTH_M := 2.2
 const TRUCK_COLOR := Color(0.95, 0.95, 0.95)
 const ANCHOR_GAP_M := 0.40
-const SITE_SURFACE_FILL_Y := 0.09
-const SITE_SURFACE_GUIDE_Y := 0.105
+# Every site surface previews on the lot plane: its fill, outline guide and label at fixed heights
+# (the authored `y_m` lift is retired; gameplay paving follows the ground).
+const SITE_SURFACE_FILL_Y := 0.10
+const SITE_SURFACE_GUIDE_Y := 0.115
+const SITE_SURFACE_LABEL_Y := 0.09
 const LOT_PLANE_Y := -0.025
 const LOT_GRID_Y := 0.012
 const GUIDE_HALO_ALPHA := 0.38
@@ -641,16 +644,13 @@ func set_parking_diagnostics(payload: Dictionary) -> void:
 	_set_lot_edges(PackedFloat32Array(payload.get("edge_rows", [])))
 
 # The game's bay paint of the accepted spots and docks (`PARK-30`): the placed lots' own instance
-# rows, built in Rust for the flat lot, raised onto the highest authored paving's preview fill.
+# rows, built in Rust for the flat lot, raised onto the paving's preview fill.
 func _set_lot_paint(rows: PackedFloat32Array) -> void:
 	var count := rows.size() / 12
 	_lot_paint.multimesh.instance_count = count
 	if count > 0:
 		_lot_paint.multimesh.buffer = rows
-	var top := 0.01 if _site_surfaces.is_empty() else -INF
-	for surface in _site_surfaces:
-		top = maxf(top, PreviewGeometry.number(surface, "y_m", 0.01))
-	_lot_paint.position.y = SITE_SURFACE_FILL_Y + top
+	_lot_paint.position.y = SITE_SURFACE_FILL_Y
 
 # The game's paving edges of the lot (`RENDER-83`): the placed lots' own planner and rows (16
 # floats a piece: the pose, then the mitres, flags and kind), built in Rust for the flat lot
@@ -1337,13 +1337,12 @@ func _append_polygon_triangles(out: PackedVector3Array, vertices: Array) -> void
 
 func _site_surface_vertices(surface: Dictionary, y: float) -> Array:
 	var result := []
-	y += PreviewGeometry.number(surface, "y_m", 0.01)
 	for vertex in PreviewGeometry.surface_vertices(surface):
 		result.append(Vector3(vertex.x, y, vertex.y))
 	return result
 
 func _site_surface_label_position(surface: Dictionary) -> Vector3:
-	var vertices := _site_surface_vertices(surface, 0.08)
+	var vertices := _site_surface_vertices(surface, SITE_SURFACE_LABEL_Y)
 	if vertices.is_empty():
 		return Vector3.ZERO
 	var center := Vector3.ZERO

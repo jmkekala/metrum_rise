@@ -100,7 +100,6 @@ fn building_manifest_round_trip() {
     assert_eq!(m.site_surfaces.len(), 1);
     assert_eq!(m.site_surfaces[0].material, SiteSurfaceMaterial::Concrete);
     assert_eq!(m.site_surfaces[0].name, "front_walk");
-    assert_eq!(m.site_surfaces[0].y_m, 0.01);
     assert_eq!(m.site_surfaces[0].vertices.len(), 4);
 }
 

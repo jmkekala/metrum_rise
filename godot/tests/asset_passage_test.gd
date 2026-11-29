@@ -162,7 +162,7 @@ func _run() -> void:
 		{"anchor_type": "driveway", "name": "truck_in", "position": [-7.5, 0.0, 20.0], "forward": [0.0, 0.0, -1.0], "width_m": 6.0, "vehicle_class": "freight"},
 		{"anchor_type": "loading_bay", "name": "bay", "position": [-7.5, 0.0, 6.0], "forward": [0.0, 0.0, -1.0], "width_m": 3.5, "length_m": 8.0, "vehicle_class": "freight"},
 	]
-	params["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "y_m": 0.01, "vertices": [[-15.0, -20.0], [15.0, -20.0], [15.0, 20.0], [-15.0, 20.0]]}]
+	params["site_surfaces"] = [{"name": "Yard", "material": "asphalt", "vertices": [[-15.0, -20.0], [15.0, -20.0], [15.0, 20.0], [-15.0, 20.0]]}]
 	document.reset(fixture)
 	for frame in 6:
 		await process_frame

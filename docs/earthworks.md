@@ -555,7 +555,7 @@ sample-only so neighboring site or road windows cannot gain extra hard CDT rails
 material regions on the final support triangles, such as asphalt, concrete, paved yards, or
 walkways. Outside the level support pad, those triangles can rise or fall to match the whole frontage.
 Partitioning preserves triangle planes and area; road boundary heights remain authoritative.
-Authored `y_m` is a flat-editor preview offset, not a gameplay displacement or raised-platform contract.
+The retired `y_m` key (once a flat-editor preview offset, now read and ignored; [asset editor](asset_editor.md)) was never a gameplay displacement or raised-platform contract.
 
 On a curved street a lot is still a rigid rectangle (`ZONE-04`), so its front line is a chord and
 the road bends away from it, up to about 1.5 m on the curves players draw (`ZONE-07`). Paving drawn

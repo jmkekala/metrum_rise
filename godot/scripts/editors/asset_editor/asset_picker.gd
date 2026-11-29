@@ -202,7 +202,7 @@ func _billboard_point(mouse: Vector2, camera: Camera3D, position: Vector3) -> Ve
 	return camera.project_position(mouse, -(camera.get_camera_transform().affine_inverse() * position).z)
 
 func surface_height(index: int) -> float:
-	return editor._anchor_number(editor._site_surfaces_data[index], "y_m", 0.01) + editor._preview.SITE_SURFACE_FILL_Y
+	return editor._preview.SITE_SURFACE_FILL_Y
 
 func surface_points(index: int) -> PackedVector3Array:
 	var points := PackedVector3Array()

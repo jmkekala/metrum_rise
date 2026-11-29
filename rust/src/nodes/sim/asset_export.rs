@@ -16,6 +16,7 @@ use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog,
 };
 use crate::simulation::zoning::load_builtin_profile_registry;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use std::path::Path;
 
@@ -86,9 +87,10 @@ pub struct SiteSurfaceParams {
     /// Optional editor label for this surface.
     #[serde(default)]
     pub name: String,
-    /// Local vertical offset relative to the building placement origin.
-    #[serde(default)]
-    pub y_m: f32,
+    // `y_m`, a retired key the editor no longer sends: still accepted, and ignored, so drafts
+    // saved before its removal keep exporting.
+    #[serde(default, rename = "y_m")]
+    _retired_y_m: IgnoredAny,
     /// Local `[x, z]` polygon vertices in winding order.
     pub vertices: Vec<[f32; 2]>,
     /// The edge where it meets bare ground (`RENDER-83`): `"kerb"`, `"flush"` or `"none"`;
@@ -515,7 +517,6 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         if !surface.name.is_empty() {
             out.push_str(&format!("name = {}\n", toml_string(&surface.name)));
         }
-        out.push_str(&format!("y_m = {}\n", surface.y_m));
         if let Some(edge) = non_empty_optional_string(&surface.edge) {
             out.push_str(&format!("edge = {}\n", toml_string(edge)));
         }
@@ -1021,7 +1022,6 @@ pub fn get_asset_manifest_json_internal(
             let mut entry = serde_json::json!({
                 "material": site_surface_material_key(s.material),
                 "name": s.name,
-                "y_m": s.y_m,
                 "vertices": s.vertices,
             });
             // Only an authored edge carries the key (`RENDER-83`), so other documents stay as
@@ -1092,7 +1092,6 @@ pub fn get_asset_manifest_json_internal(
                 serde_json::json!({
                     "material": area.plants.name(),
                     "name": area.name,
-                    "y_m": 0.0,
                     "vertices": area.vertices,
                 })
             }));
@@ -1275,6 +1274,38 @@ mod tests {
         .unwrap();
         assert_eq!(loaded["site_surfaces"][0]["edge"], "flush");
         assert!(loaded["site_surfaces"][1].get("edge").is_none());
+    }
+
+    // The retired `y_m` paving height: a manifest an older editor wrote with it still loads, the
+    // editor's load JSON leaves it out, and the export is that manifest without the key, byte
+    // for byte; a draft saved before the removal, still sending it, exports the same.
+    #[test]
+    fn a_retired_site_surface_height_loads_and_exports_without_it() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.raised")).unwrap();
+        let square = [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
+        data["site_surfaces"] =
+            serde_json::json!([{"material": "asphalt", "name": "yard", "vertices": square}]);
+        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        assert!(!toml.contains("y_m"), "{toml}");
+        let old = toml.replace("name = \"yard\"\n", "name = \"yard\"\ny_m = 25.0\n");
+        assert_ne!(old, toml);
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", AssetManifest::from_str(&old).unwrap(), String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.raised",
+        ))
+        .unwrap();
+        assert!(loaded["site_surfaces"][0].get("y_m").is_none(), "{loaded}");
+        let mut again = data.clone();
+        again["site_surfaces"] = loaded["site_surfaces"].clone();
+        let again: ExportParams = serde_json::from_value(again).unwrap();
+        assert_eq!(validated_tomls(&again).unwrap().0, toml);
+        data["site_surfaces"][0]["y_m"] = serde_json::json!(25.0);
+        let draft: ExportParams = serde_json::from_value(data).unwrap();
+        assert_eq!(validated_tomls(&draft).unwrap().0, toml);
     }
 
     #[test]

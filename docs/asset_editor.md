@@ -878,7 +878,7 @@ each panel only lists and sends input.
   moves it writes it). Passage fields keep their centimetre steps, but an X or Z edit keeps the
   stored other coordinate too. Drags and snaps in the view still land on the centimetre, and
   sizes, heights and angles keep their steps. Opening and publishing an asset unchanged stays byte
-  identical.
+  identical, except that a site surface's retired `y_m` line is dropped.
 - **Move whole site** (Site → Footprint & frontage, `asset_editor/site_move_panel.gd`; command
   `move_site`): moves everything on the lot by one X and Z offset: every mesh part (its passages
   are part-local and go with it), every access point, every site surface and planting vertex, and
@@ -994,13 +994,14 @@ Rules:
   instead of silently preserved or repaired; when the schema changes, authored assets must be
   re-exported into the current shape.
 - Building assets may define zero or more `[[site_surfaces]]` polygons.
-- A site surface has `material`, optional `name`, local vertical offset `y_m`, and local-space
-  polygon `vertices = [[x, z], ...]` in winding order.
+- A site surface has `material`, optional `name`, optional `edge`, and local-space polygon
+  `vertices = [[x, z], ...]` in winding order. The editor previews every surface on the lot
+  plane; the retired `y_m` key is still read and ignored (below).
 - Site surfaces must fit fully inside the authored lot rectangle.
 - Site surface polygons must have at least three vertices, non-zero area, and no self-intersection.
 - Site surfaces are authored material regions. Gameplay partitions the actual foundation/graded
-  terrain triangles; it does not draw a separate horizontal polygon or apply the editor's `y_m`
-  preview offset. These regions never become independent terrain-cut footprints.
+  terrain triangles; it does not draw a separate horizontal polygon. These regions never become
+  independent terrain-cut footprints.
 - The flat terrain-ownership footprint derives from mesh-part support, entrance landings and
   authored yard regions. Yard vertices are clamped to the lot's 2 m inset before joining the support
   hull; the remaining edge strips grade to roads, neighboring pads and terrain. Structural mesh
@@ -1734,13 +1735,11 @@ vehicle_class = "freight"
 [[site_surfaces]]
 material = "concrete"
 name = "front_walk"
-y_m = 0.01
 vertices = [[-0.7, 1.0], [0.7, 1.0], [0.7, 8.0], [-0.7, 8.0]]
 
 [[site_surfaces]]
 material = "asphalt"
 name = "driveway_pad"
-y_m = 0.01
 vertices = [[2.25, -2.0], [5.75, -2.0], [5.75, 6.0], [2.25, 6.0]]
 ```
 
@@ -2463,7 +2462,8 @@ V1 inspector and viewport contract:
   intercept a click. Anchor handles use a 12-logical-pixel radius, selected-yard vertices 8 pixels,
   independent of zoom and UI scale. Parking/loading/driveway rectangles and the visible billboard
   labels for anchors/yards are also pickable; text uses its rendered bounds, not its ground projection.
-- Point-picking uses actual 3D mesh triangles, authored yard/anchor heights and camera clipping.
+- Point-picking uses actual 3D mesh triangles, the lot-plane yard height, authored anchor heights
+  and camera clipping.
   Lot/frontage/site guides, labels, selection brackets and hover outlines use normal mesh depth
   testing. Hidden anchor/yard handles are omitted when their centres are occluded; hidden targets
   never take an ordinary click, including with explicit selection filters. Visible site labels,
@@ -2806,8 +2806,11 @@ Optional `[[site_surfaces]]` table for building visual yard polygons:
 
 - `material`: enum, one of `asphalt` or `concrete`
 - `name`: optional editor label
-- `y_m`: optional finite offset for the flat asset-editor preview, default `0.0`; gameplay paving
-  is a material partition on physical ground, not an elevated overlay or platform
+- `y_m`: retired (2026-11-29). It was a height for the asset-editor preview only, which gameplay
+  never read; the editor's "Height (m)" field that set it is gone. It is still accepted and
+  ignored, of any value, so packs and drafts written before the removal keep loading, and an
+  export no longer writes it. Gameplay paving is a material partition on physical ground, not an
+  elevated overlay or platform
 - `edge`: optional enum, one of `kerb`, `flush` or `none`; absent takes `kerb` for `asphalt` and
   `flush` for `concrete` ([paving edges](#paving-edges-render-83))
 - `vertices`: at least three `[x, z]` pairs in asset-local metres, in winding order
