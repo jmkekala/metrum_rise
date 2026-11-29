@@ -38,6 +38,8 @@ class TerrainStub extends Node3D:
 # The camera the graded levels are staged for: 90 m above the junction, so its tiles take GL1
 # and GL2 by distance.
 const GRADED_CAMERA := Vector3(0.0, 90.0, 0.0)
+# The kerb step (`roadbed::CURB_STEP_HEIGHT_M`): a road on the ground lies this far below it.
+const CURB_STEP_M := 0.12
 const GRADED_FIELDS := ["level", "step", "samples_x", "samples_z", "graded", "seam_count", "edge_count", "wall_count", "texels", "rows", "walls"]
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
@@ -483,7 +485,8 @@ func _ground_point(x: float, z: float) -> Vector3:
 	return Vector3(x, simulation.get_world_surface_height(Vector2(x, z)), z)
 
 func _expect_existing_road_height(preview: Dictionary) -> void:
-	# The previewed chunks keep the existing road at its committed, solved height.
+	# The previewed chunks keep the existing road at its committed, solved height: on the flat
+	# ground, one kerb step below it (`TERRAIN-77`).
 	var checked := 0
 	var raised := 0
 	for chunk in preview["road_chunks"]:
@@ -491,7 +494,7 @@ func _expect_existing_road_height(preview: Dictionary) -> void:
 		for local in chunk.get("road_vertices", PackedVector3Array()):
 			var point: Vector3 = local + origin
 			if point.x < -32.0 and absf(point.z) < 3.51:
-				if absf(point.y) >= 0.00001:
+				if absf(point.y + CURB_STEP_M) >= 0.00001:
 					raised += 1
 				checked += 1
 	_expect(checked > 0, "fixture must exercise an existing neighbor span")

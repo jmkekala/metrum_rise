@@ -13,6 +13,11 @@
 use super::tile::TilePayload;
 use rayon::prelude::*;
 
+// Terrain within this of the road top along a seam lies at it, metres: a road on the ground meets
+// the ground at its kerb line (`TERRAIN-77`), where the drawn terrain and the seam's `f32`
+// heights differ by their rounding only, which would flag every tile along a flat street.
+const AT_ROAD_TOP_M: f64 = 1.0e-3;
+
 /// Whether `payload`'s drawn terrain rises above the road top along a candidate seam of one of
 /// its squares, with `height(i, j)` the drawn terrain at lattice point `(i, j)` (world metres),
 /// `xs` and `zs` the lattice's world coordinates and `origin` the tile's. Squares as
@@ -70,8 +75,9 @@ pub(super) fn rises_above_a_seam(
 }
 
 // Whether the terrain of `triangle` (tile-local `[x, z, height]` vertices) lies above the road
-// top along the part of the seam `a`-`b` (heights `h`) inside the triangle, at either end of that
-// part (Cyrus-Beck clipping of the segment by the triangle's three edges).
+// top (by more than `AT_ROAD_TOP_M`) along the part of the seam `a`-`b` (heights `h`) inside the
+// triangle, at either end of that part (Cyrus-Beck clipping of the segment by the triangle's three
+// edges).
 fn rises_in(triangle: &[[f64; 3]; 3], a: [f64; 2], b: [f64; 2], h: [f64; 2]) -> bool {
     let d = [b[0] - a[0], b[1] - a[1]];
     // Orientation of the triangle, so each edge's inner side is known.
@@ -113,6 +119,6 @@ fn rises_in(triangle: &[[f64; 3]; 3], a: [f64; 2], b: [f64; 2], h: [f64; 2]) -> 
         let w2 = area(corner(0), corner(1), x) / total;
         let w0 = 1.0 - w1 - w2;
         let terrain = w0 * triangle[0][2] + w1 * triangle[1][2] + w2 * triangle[2][2];
-        terrain > h[0] + (h[1] - h[0]) * t
+        terrain > h[0] + (h[1] - h[0]) * t + AT_ROAD_TOP_M
     })
 }
