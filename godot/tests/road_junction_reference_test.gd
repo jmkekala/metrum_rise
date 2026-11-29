@@ -250,7 +250,8 @@ func _reference(fixture: Dictionary, slope_name: String, rise_m: float) -> void:
 	var state: Dictionary = simulation.get_road_benchmark_state()
 	var viewport := SubViewport.new()
 	viewport.size = CAPTURE_SIZE
-	viewport.own_world_3d = true
+	# The viewport shares the root window's world, where the graded cells and walls draw as in the
+	# game (`RENDER-32-K`, `TERRAIN-36`); its own world would show only the plain patches.
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var scene := Node3D.new()
