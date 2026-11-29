@@ -25722,13 +25722,16 @@ bar 3 and are accepted; the inline commit `9bb0f71c3` stays.
   `$ARTIFACTS/cmp/loc2`, six): stage p50 medians 0.81 / 0.84 / 1.27 / 1.35 ms on dev against
   0.90 / 0.93 / 1.44 / 1.42 ms at 7, 232, 1,832 and 7,112 background pieces in the second (+0.08,
   +0.08, +0.17, +0.07 ms; +10.3, +10.0, +13.0, +5.3 %; the first +10.7, +7.6, +11.3, +3.6 %). The
-  added cost does not grow with the city (locality holds), but against 10 % it is over at three
-  of four sizes in the second series and two in the first, rounds ranging from -0.2 to +19 %:
-  **missed, for review.** Its four tiles all hold the T junction's road edges, where the rule's
-  samples gather (the batch benchmark's `GL0` mean includes tiles with few), so the edit stage
-  pays the rule's per-sample cost with little dilution; the next cut is the seam walk of analysis
-  F section 2.3 (an estimated factor 2 on the pass), which the user reserved for an edit or
-  streaming benchmark showing the cost matters.
+  added cost does not grow with the city (locality holds). Six rounds cannot give a verdict per
+  size (one invocation's figure has a standard deviation of 6 to 9 % on dev alone). Analysis F2
+  (66 alternated rounds, `$ARTIFACTS/f2/cmp`): +9.8 % pooled at eight workers (95 %: 9.0 to
+  10.6; by size +9.3, +8.1, +11.6, +10.1 %), +6.4 % at four workers (5.5 to 7.2), +6.0 % at one:
+  **on the limit** at eight workers, not met with margin and not over it by an amount the
+  benchmark resolves. The added work is 6 % of the stage's CPU (0.06 to 0.18 ms an edit, in the
+  background job, with half the 3.0 ms stage budget free). Its four tiles all hold the T
+  junction's road edges, where the rule's samples gather. After this round's early-outs the
+  crossings are 23 % of the pass (1.2 % of the stage), so analysis F's seam walk would reach
+  about 9 % at best; no further round.
 - Bar 4, level F (`tools/timing_session.py --level F --perf07 30000:1+32:ctl,br,br,ctl`, the
   branch's release `$TEST_BINARY` against dev `a741509ad`'s, eight P-cores, each on its own
   snapshot cache, `$ARTIFACTS/timing-F`): 30k 1x mean -0.7 %, agent -1.7 %, snapshot +0.9 %, all
@@ -25755,11 +25758,12 @@ bar 3 and are accepted; the inline commit `9bb0f71c3` stays.
   group, T, branch and dense 134,120 cycles on dev and 135,813 on the branch (bar 160,000: met);
   the two cross rows 164,698 on dev and 170,526 on the branch, both over the bar (dev's own two
   batches 161,635 and 167,561; the branch's 171,257 and 169,699), at equal time (p95 96.6 us on
-  both sides, mean 56.9 and 57.0 us): over on dev as on the branch, the cycles' difference the
-  clock's (R2-10 read the cross rows at 157,837 cycles at 1.98 GHz; these at 1.84-1.85). The
-  graded share a tick stages (the bake, not under the bar) is dearer with the rule, as the bake
-  benchmarks: T, branch and dense p50 139.0 to 167.8 us, p95 230.6 to 253.0 us; cross p50 122.0
-  to 119.4 us. Not run: the still tick (R2-10's probe draws a blank world without roads, where no
+  both sides, mean 56.9 and 57.0 us): over on dev in both its runs, the difference between the
+  sides inside the runs' spread (permutation p 0.13 on the p95; the branch's p50 3.1 % and mean
+  1.2 % lower), time equal. Dev's tick has grown since R2-10 (152,954 cycles on these rows), not
+  this round's; tracked by `ROAD-142`. The graded share a tick stages (the bake, not under the
+  bar) is not resolved by these rows (58 to 220 us on shares counted 16 to 102 times); the stage
+  benchmark at four workers gives +6.4 %. Not run: the still tick (R2-10's probe draws a blank world without roads, where no
   sample is hidden beside an edge, so the rule does not run) and the overlay a drag frame (the
   round changes no overlay code; not measured).
 - Checks on the tip: debug `cargo test --lib` 3533 passed, 0 failed (a run on an earlier build
@@ -25795,9 +25799,12 @@ P-cores, under `.run.lock` then `.timing.lock`.
   p50s 100.76 to 100.32 ms, -0.4 %). Kuopio (no save) +0.56 % over 31 phases, the one rerun
   +0.42 %; flagged worse in both series `turn_repeat 0.5s` (+0.01, +0.02 ms at spreads 0.00,
   0.02) and `pan_back 3s` (+0.02, +0.03 ms at spreads 0.02, 0.02); flags in one series only on
-  `jump`, `night_still`, `night_pan_back` (first) and two water turns (rerun). Not attributed
-  further: for review (the shader's added constant, and the coarse tiles round E flags behind
-  the road on Kuopio, draw on those poses). Frame times: Kuopio `jump`/`jump_back` p50 +0.5/+0.6
+  `jump`, `night_still`, `night_pan_back` (first) and two water turns (rerun). Within resolution
+  (analysis F2): the same binary's two runs differ by 1.2 and 1.5 %, the branch holds both the
+  highest runs and the lowest, and the Kuopio series loads the bare world with no roads (no tile
+  flagged behind a road, every graded texel dev's), so only the shader's one added constant
+  differs on the GPU. Not measured: Kuopio's GPU with roads (the series with `--save` on the
+  Kuopio reference save). Frame times: Kuopio `jump`/`jump_back` p50 +0.5/+0.6
   ms in the first series, level in the rerun.
 - Street stills (a throwaway script loading each save in the game's main scene, an explicit
   camera 1.7 m above the ground, 1600x1000, with and without grass, `$ARTIFACTS/stills`; side by
