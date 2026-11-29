@@ -25913,14 +25913,64 @@ P-cores (four for the four-worker readings), C B B C rounds under `.run.lock` th
   (four rounds, eight workers): ground +1.2 %, surface +1.1 %, mask +1.6 %, normal +0.6 %, four
   contacts -0.1 % (each query tests the gathered sites' ramp boxes when no pad holds the point).
   The resolve: `O(hull corners + seams in the strip's box x breakpoints)` a site; a road change
-  resolves the sites within 7.05 m of its pieces through the 64 m site cells, flat in city size by
-  construction; not measured on the populated city in this round.
+  resolves the sites within 7.05 m of its pieces through the 64 m site cells.
+- Bar 7, populated locality (round R1b, `benchmark_ramp_edit_locality` in
+  `allocator/tests/ramps.rs`, branch release `$TEST_BINARY`). Sixteen houses with a 4 m front
+  drive on both sides of a 160 m street at the origin; the edit raises the street's middle node
+  0.6 m and lowers it again, so every one of the sixteen ramps changes. Beside them 0, 1,000,
+  10,000 and 100,000 background houses along a street grid (2 to 10,226 edges), starting 1,062 m
+  away, outside the 512 m site chunks the edit's site snapshots walk. Measured per edit: the
+  resolve (`resolve_site_ramps_near`), then the selection as the road publication runs it (the
+  site snapshot of the pieces' windows, `dirty_tiles_for_road_changes`, the site changes'
+  snapshot and `dirty_tiles_for_site_changes`, all at `GL0`). Setup (the city, the roadbeds, every
+  ramp resolved as at a load) is not timed. 40 rounds in one process, the sizes' order rotated
+  each round, each round the median of ten edits a size; the figure against the empty city is the
+  mean of the per-round ratios with its 95 % interval:
+
+  | Background houses (edges) | 0 (2) | 1,000 (114) | 10,000 (1,014) | 100,000 (10,226) |
+  | --- | ---: | ---: | ---: | ---: |
+  | resolve, eight workers | 17.3 us | -2.5 % (-6.3..+1.2) | 0.0 % (-4.4..+4.3) | 0.0 % (-3.4..+3.4) |
+  | selection, eight workers | 158 us | -1.3 % (-4.3..+1.8) | +0.2 % (-3.1..+3.6) | +1.1 % (-2.0..+4.3) |
+  | resolve, four workers | 15.4 us | -1.4 % (-4.4..+1.6) | +1.5 % (-2.6..+5.5) | +1.7 % (-3.4..+6.8) |
+  | selection, four workers | 250 us | +0.9 % (+0.1..+1.7) | +2.6 % (+1.0..+4.2) | +2.9 % (+1.0..+4.9) |
+
+  The products are equal at every size and asserted: in each direction 16 ramps changed, the same
+  ramps bit for bit, the same 32 site changes, 8 road tiles and 8 site tiles. The cost follows the
+  neighbourhood: 10,000 and 100,000 background houses cost the same. With the grid starting 362 m
+  away instead (an earlier run of the same benchmark), the 100,000 city put 212 background houses
+  in the local street's 512 m site chunks: the two site snapshots, which walk those chunks
+  (`graded_site_snapshot`), took 8.5 and 28.5 us against 5.8 and 18.6 (eight workers), the
+  selection +11.7 % (+10.0..+13.5); the tile selections themselves +3.8 % and +3.5 %. That is
+  the chunk's own density, the neighbourhood at the index's granularity, not the city's size; the
+  products were equal there too.
 - Gates: `env -u DISPLAY -u WAYLAND_DISPLAY ./run.sh --test` passed (Rust 3 min 26 s, Godot
   5 min 11 s and 1 min 21 s), the test-profile `cargo test --lib` 3,536 passed, none failed;
   clippy `--all-targets`: no warning in the changed files. `SIM-02` (`tools/sim02_gate.py envelope
   determinism`, each side's release `$TEST_BINARY`): the envelope report equal to dev's in every
   figure but its build and run times, determinism passing on both.
-- Not run in this round: timing level R with K22 30k.
+- Bar 8, timing level R (round R1b, `tools/timing_session.py --level R --k22 --k22-tiers 30000`,
+  control dev `0eb985e1b`, the branch at the round's test commit, each with its own snapshot
+  cache, `$ARTIFACTS/timing-R`; the path rule reads F, the brief R). `PERF-07` 30k 32x C B B C:
+  acceptance passes on all four runs (worst unpreempted 7.33-7.86 ms, p99.9 7.33-7.63). Against
+  the control: mean +1.2 % (tolerance 1.4 %), p99 +1.5 %, p99.9 +0.3 %, worst unpreempted
+  +2.4 %, agent -0.7 %, slot +0.7 %, `load_s` +0.4 %, all level; **snapshot +5.7 % (0.997 to
+  1.054 ms, tolerance 2.5 %): worse**, both branch runs (1.038, 1.069) above both control runs
+  (0.995, 0.999), and 1.099 against 1.008 in a profiled pair. Attribution (one profiled 32x day
+  a side, `perf record` at 1,999 Hz, 120k samples each): the graded queries' site gathering.
+  `SiteRectQuery::holds` computes each candidate's bounds afresh, now over its ramps' rulings
+  too, and no longer inline: `BuildingSiteClient::bounds` 3,260 samples plus `sites_in_bounds`
+  2,134, against 3,596 for `sites_in_bounds` alone (+1,798); the ramps pushed into the buffer
+  (`push_ramp` 496), the ramp hold test (`hold_at` 364, `ramp_height` 88) and `prepare` +417.
+  Not fixed in this round (no feature change): caching each site's bounds would remove the
+  first part. K22 30k C B: median click-to-ack 7.48 against 7.77 ms (samples 1 and 2 level:
+  7.48/7.77 and 6.37/6.24), but **the first sample's commit doubles, 14.40 to 31.77 ms**, the
+  same on a rerun (14.33 to 31.90) and profiled (14.97 to 32.51); its other components are
+  level (lots wait 24.1 against 24.1 ms). Not attributed: the profiles' call stacks are too
+  shallow to split the commit, and the build pair's symbols differ. Candidates are the ramp
+  resolve near the 36 changed pieces and the site publication it starts (decision 3 of round
+  R1). `benchmark_graded_site_placement` (the runner's three rounds a side gave no values it
+  parses; twelve C B B C rounds at eight workers and eight at four, from the same binaries):
+  stage +0.3 % (95 %: -6.4 to +7.0) and -2.6 % (-6.7 to +1.6), digests equal.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
