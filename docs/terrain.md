@@ -4311,9 +4311,43 @@ km.
   the overlap rule. The allocator keeps a frontage clearance between a pad and the sidewalk
   ([`earthworks.md`](earthworks.md#1-the-runtime-site-support-footprint-is-protected)), so the
   frontage strip is graded ground between the two seams.
+- **The ramp** (`TERRAIN-78`, round R1). In front of the pad, in the lot's front tie-in strip (the
+  2 m the level pad may not enter plus the verge a curve leaves before the road), the ground is
+  the straight line from the pad's edge to the road's outer edge on every line along the lot's
+  facing direction: `g = h_pad + v (h_road(u) - h_pad)`, `u` across between two rulings, `v`
+  along the point's own line. Lawn and paving alike (the user's decision 2026-11-29); corner
+  side-street strips come in R2.
+  - **Who owns it.** The allocator derives each site's ramps (`site/ramp.rs`, `resolve_ramps`): the
+    pad's extent across where it reaches within 5 cm of the strip's inner line, a ruling at each
+    end, at the pad's corners in the strip and at the road seams' ends between, each from the
+    pad's front edge to the first grounded, unretained outer-chain segment within 4.5 m past the
+    lot line (`MAX_FRONT_GAP_M` and slack), at that segment's height. A run of rulings that meet a
+    road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it.
+    `O(hull corners + seams in the strip's box x breakpoints)` a site, through the roadbed's piece
+    grid. Stored on the site client as `f32` world values, never saved (format 134 unchanged).
+  - **When it is resolved.** `publish_pending_site_changes_but_terrain` resolves the sites whose
+    changes were recorded since (`ramp_pending`, placement, removal, re-seat, parcel moves, asset
+    reload); `publish_roadbed_terrain_changes` resolves the sites whose footprints lie within
+    `RAMP_SEARCH_REACH_M` (7.05 m) of a changed piece, through the 64 m site cells, and publishes
+    the site changes when a ramp changed; a load resolves every site in parallel after the roadbed
+    compiles, before the graded reset rebuilds the query index. A ramp that changed records the
+    site's old and new sides (`SiteChange` carries the ramps' road heights,
+    `SiteChange::seam_heights`). A re-derived client keeps its ramps while its footprint, lot and
+    facing are bitwise unchanged, so between a mutator and its publication a site holds its
+    previous ramps. Test builds check after edits that every site's ramps equal a fresh resolve
+    (`stale_site_ramps`).
+  - **What the terrain reads.** `SiteBuffer::push_ramp`; class order `Road`, `Pad`, ramp, `Ground`:
+    a ramp sample enters the lanes as a pad sample with its own height (`RAMP_BIT` entries of the
+    rasterized pads index their heights), carries the pad bit, and ignores the cones. Each ramp's
+    first and last rulings are `Pad` seams from the pad's height to the road's, so the ground beside
+    it grades out of its side lines at 1:2. `SiteBuffer::hold_at` (pad, else the first ramp in
+    canonical order) answers the queries, the edge rule's off-lattice points and the residency
+    test; `GroundClass` is unchanged (a ramp point is `Paved` or `Graded`), the water mesh's held
+    cells include the ramps. The canonical order, the tile inputs (a site with ramps marks its
+    surface count's high bit and appends them) and the site bounds and radius include the ramps.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
-  terrain shader paints with the paving include. Outside the pad they follow the graded ground, as
-  today's paving triangles do.
+  terrain shader paints with the paving include. Outside the pad and its ramps they follow the
+  graded ground, as today's paving triangles do.
 - For consumers, `mask_at` reports `Pad` inside the footprint and `Paved` on a surface. `Road`
   comes first: covered by a grounded top triangle.
   Clarification (`TERRAIN-07-C`): `Pad` wins over `Paved`, so `Pad` is exactly the footprint
@@ -4323,10 +4357,11 @@ km.
 - A placement, removal, surface change or pad height change marks the tiles within its reach of the
   old and the new footprint. Built (`TERRAIN-07-C`, `dirty_tiles_for_site_changes`): the allocator
   records each change as the site before it, after it or both (`SiteChange`: the bounds of its
-  lot, footprint and surfaces and its support height), in the same mutators and outbox entries as
+  lot, footprint, surfaces and ramps, its support height and its ramps' road heights), in the
+  same mutators and outbox entries as
   the legacy terrain boxes; a tile is dirty when its lattice lies within the band of a change's
   bounds (class, pad and edges change only there), or where the bake's passes may list a pad seam
-  of the change, tested with one seam spanning the bounds at the support height: the passes read
+  of the change, tested with one seam spanning the bounds over its seams' heights: the passes read
   a seam's box and height range only, so every real pad seam's test passes there too. The floor of
   pass 2 takes the window's pad seams as it takes road seams, also for road changes.
 - The bake reads the sites through the allocator's 512 m site chunks (`SiteSource`): a source
@@ -25823,6 +25858,65 @@ P-cores, under `.run.lock` then `.timing.lock`.
   - The dump's drive (the save's own view): alike by eye; 52,811 pixels differ, a shading speckle
     on the sidewalk and the drive's edge. Its roads keep their saved heights (no migration), so
     the drive's step of `TERRAIN-77` stays until the street is redrawn.
+
+**The ramp core, round R1 (2026-11-30, branch `terrain-78`, for review; `TERRAIN-78`).** The rule
+and its owners are in "Sites, pads and paving". Fresh, unless said: the test-profile library
+suite and the release library test binaries of dev `0eb985e1b` (control) and the branch, eight
+P-cores (four for the four-worker readings), C B B C rounds under `.run.lock` then
+`.timing.lock`, `$ARTIFACTS/cmp`.
+
+- Bar 1, on the real placement path (`drives_run_straight_from_the_pad_to_the_road_edge`): houses
+  with a 3 m front drive on both sides of a street, at two places along it. In every case the
+  drawn `GL0` ground of the strip in front of each pad, on a 0.125 m grid where the lattice cell's
+  corners are all the pad's or the ramp's, lies within 1 cm of the straight line from the pad's
+  edge to the road's edge; the worst departure, and the same strips without ramps (before the
+  round):
+
+  | Street | with the ramp | without |
+  | --- | ---: | ---: |
+  | flat | 0.0 mm | 0.0 mm |
+  | across 10 % | 0.0 mm | -500 mm |
+  | climbing 2.5 % | 0.7 mm | -28 mm |
+  | climbing 8 % | 3.3 mm | -89 mm |
+  | climbing 10 % | 3.0 mm | +112 mm |
+  | 5.2 degrees off the lattice | 0.0 mm | -2.5 mm |
+  | 5.2 degrees, across 10 % | 0.0 mm | +477 mm |
+  | curved, front gap 0.93 m | 0.0 mm | -3.1 mm |
+
+  At the road's edge, where the edge rule reads only the pad's, the ramp's and the road's samples:
+  at most 2.4 mm below it where the ramp is level or rises (limit 5 mm), and at most 0.0005 mm
+  where it falls (allowance 3.6 to 6.0 mm). The cells that reach the lawn beside the ramp are
+  reported, not held to the line: up to 66 mm off it, and up to 29 mm of sag at the edge (the
+  skewed street across 10 %, where the lawn's cone pulls a hidden sample), as before the round:
+  beside the ramp the ground is unchanged in kind, and every lattice point within 1.5 m of a side
+  line keeps within its cone. The pad's lattice points hold the support height.
+- Bars 2 and 3. A tile with no ramp in its window is the control's bitwise: the recorded digests
+  pass (`grid_alignment`), and `benchmark_graded_site_placement` and `benchmark_graded_tiles` print
+  the control's digests at every background size and fixture. With a ramp among the sloped T's
+  sites (`ramps_bake_exactly_read_back_and_select_their_tiles`): pruned equals unpruned and
+  scalar at `GL0`, `GL2` and `GL3`, on one, four and eight workers, reversed and alone; the ramp's
+  samples carry the pad bit and the ramp's height; the queries answer from the baked lattice
+  bitwise; the gathered inputs are the bake's, and a changed ramp is never adopted.
+- Bar 4: a ramp site placed, removed, and its ramp lowered with its street select every tile they
+  alter at `GL0` and `GL2`.
+- Bars 5 and 6 (`ramps_stay_fresh_through_edits_and_loads`): every site's ramps equal a fresh
+  resolve after a placement, a removal and its undo, a side street that splits the street and
+  takes a house's land, a "Roads follow" raise, its undo and redo, an asset reload and two loads;
+  the undo, redo, reload and loads restore the ramps bit for bit; the loaded roadbed's edges are
+  the live ones, and a loaded save saves the same bytes again (format 134).
+- Bar 7, cost. `benchmark_graded_site_placement` (sites without ramps, 0 to 100k background
+  sites, every size the same tiles and digests): stage -0.6 % at eight workers (95 %: -5.4 to
+  +4.3, 24 rounds) and -2.4 % at four (-4.5 to -0.3, 16 rounds); its selection part, 0.05 to
+  0.09 ms, +24 % at eight workers (+7.8 to +40.3) and -4.9 % at four (-11.6 to +1.9).
+  `benchmark_graded_tiles`: -0.2 % (-0.7 to +0.3, six rounds) at eight, 0.0 % (-0.3 to +0.2,
+  four) at four; `benchmark_graded_tiles_locality` -0.9 % (-3.9 to +2.0). Point queries, reported
+  (four rounds, eight workers): ground +1.2 %, surface +1.1 %, mask +1.6 %, normal +0.6 %, four
+  contacts -0.1 % (each query tests the gathered sites' ramp boxes when no pad holds the point).
+  The resolve: `O(hull corners + seams in the strip's box x breakpoints)` a site; a road change
+  resolves the sites within 7.05 m of its pieces through the 64 m site cells, flat in city size by
+  construction; not measured on the populated city in this round.
+- Not run in this round: timing level R with K22 30k, the `SIM-02` envelope and determinism
+  (`tools/sim02_gate.py`).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
