@@ -7,7 +7,7 @@ use crate::simulation::pathing::cch::CchGraph;
 use godot::prelude::Vector3;
 
 #[test]
-fn test_slope_cost_calculation() {
+fn steep_edge_costs_length_over_speed() {
     let mut edge = Edge {
         sidewalk_widths: crate::simulation::network::graph::SidewalkWidths::DEFAULT,
         parking: Default::default(),
@@ -37,23 +37,18 @@ fn test_slope_cost_calculation() {
         roundabout: None,
     };
 
-    let (flat_cost, _) = cost::CostCalculator::calculate_costs(&edge);
+    // TRAFFIC-46: a 30% grade costs exactly its 3D length over the speed limit, no penalty.
+    edge.geometry[1] = Vector3::new(100.0, 30.0, 0.0);
+    edge.physical_geometry[1] = Vector3::new(100.0, 30.0, 0.0);
+    let (steep_cost, steep_length) = cost::CostCalculator::calculate_costs(&edge);
 
-    // Add a hill: 100m length, 50m height (50% slope)
-    edge.geometry[1] = Vector3::new(100.0, 50.0, 0.0);
-    edge.physical_geometry[1] = Vector3::new(100.0, 50.0, 0.0);
-    let (steep_cost, _) = cost::CostCalculator::calculate_costs(&edge);
-
-    assert!(
-        steep_cost > flat_cost * 2.0,
-        "Steep route cost ({}) should heavily penalize over flat route cost ({})",
-        steep_cost,
-        flat_cost
-    );
+    let length = Vector3::new(0.0, 0.0, 0.0).distance_to(Vector3::new(100.0, 30.0, 0.0));
+    assert_eq!(steep_length, length);
+    assert_eq!(steep_cost, length / 50.0);
 }
 
 #[test]
-fn test_pathing_avoids_steep_slope() {
+fn test_pathing_takes_short_steep_road() {
     let mut graph = RegionGraph::new();
     // A (0,0,0)
     let n_a = graph.add_node(Vector3::new(0.0, 0.0, 0.0), NodeType::Junction);
@@ -62,8 +57,8 @@ fn test_pathing_avoids_steep_slope() {
     // C (50, 0, 100) - Detour point
     let n_c = graph.add_node(Vector3::new(50.0, 0.0, 100.0), NodeType::Junction);
 
-    // 1. Short but very steep road: A -> B
-    // Slope = 50m height / 100m length = 50%.
+    // 1. Short but very steep road: A -> B (141.4 m)
+    // Slope = 50m height / 50m run = 100% per half, which costs no more than its length.
     let mut edge_ab = Edge {
         sidewalk_widths: crate::simulation::network::graph::SidewalkWidths::DEFAULT,
         parking: Default::default(),
@@ -105,7 +100,7 @@ fn test_pathing_avoids_steep_slope() {
     edge_ab.physical_length = dist_ab;
     graph.add_edge(edge_ab);
 
-    // 2. Long but flat detour: A -> C -> B
+    // 2. Long but flat detour: A -> C -> B (223.6 m)
     // A -> C (111.8m)
     let mut edge_ac = Edge {
         sidewalk_widths: crate::simulation::network::graph::SidewalkWidths::DEFAULT,
@@ -186,14 +181,9 @@ fn test_pathing_avoids_steep_slope() {
     assert!(path.is_some(), "Should find a path");
     let (_cost_found, _dist, nodes) = path.unwrap();
 
-    assert!(
-        nodes.contains(&n_c),
-        "Router should have detoured through node C (cost {}) to avoid the steep slope on A-B (cost {}). Path was: {:?}",
-        cost_ac + cost_cb,
-        cost_ab,
-        nodes
-    );
-    assert_eq!(nodes, vec![n_a, n_c, n_b]);
+    // TRAFFIC-46: grade adds no cost, so the shorter steep road wins.
+    assert!(cost_ab < cost_ac + cost_cb);
+    assert_eq!(nodes, vec![n_a, n_b]);
 }
 
 #[test]

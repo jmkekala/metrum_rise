@@ -141,7 +141,8 @@ fn node_edits_refresh_physical_length_and_routing_cost() {
 
         let edge = graph.edge(edge_id);
         assert!((edge.physical_length - 101.98039).abs() < 0.001);
-        assert!((edge.base_cost - 20.396078).abs() < 0.001);
+        // The 20% grade adds nothing: length over the speed limit (`TRAFFIC-46`).
+        assert!((edge.base_cost - 10.198039).abs() < 0.001);
     }
 }
 

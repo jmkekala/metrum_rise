@@ -85,7 +85,7 @@ pub struct Edge {
     pub bkw_lanes: u8,
     /// Design speed in m/s used for pathfinding cost calculation.
     pub speed_limit: f32,
-    /// Pre-computed traversal cost (seconds) at `speed_limit` with slope penalty applied.
+    /// Pre-computed traversal cost (seconds): the length at `speed_limit`, with no grade term.
     /// Updated by [`crate::simulation::pathing::cost::CostCalculator::calculate_costs`].
     pub base_cost: f32,
     /// Arc length of `physical_geometry` in metres.
