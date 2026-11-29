@@ -9,6 +9,7 @@ mod occupancy;
 mod preview;
 mod queries;
 mod reservations;
+mod profile_follow;
 mod restore;
 mod validation;
 
@@ -25,6 +26,7 @@ pub(crate) use cell_editing::{CellPaintUndo, CellZoningEdit, RoadPaint};
 pub(crate) use cell_lots::{
     CellLotGeneration, CellLotPlanner, CellLotRemovalUndo, PlannedCellLots,
 };
+pub(crate) use restore::respace_legacy_followed_attachments;
 pub(crate) use reservations::{
     RoadContact, footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
 };

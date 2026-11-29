@@ -138,7 +138,7 @@ fn slope(core: &mut SimCore) {
 }
 
 // As `committed_on`, with the blank world's terrain shaped by `shape` first.
-fn committed_with(
+pub(super) fn committed_with(
     world_m: f32,
     strokes: &[Stroke],
     order: &[usize],

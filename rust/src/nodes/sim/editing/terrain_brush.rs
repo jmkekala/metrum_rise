@@ -791,7 +791,28 @@ impl SimCore {
         if edges.is_empty() {
             return None;
         }
-        self.push_network_undo_delta(checkpoint, None, None);
+        // The parcels on the moved roads keep their plan place: their fractions of the roads'
+        // new 3D lengths are re-expressed, so a load rebuilds them where they stand (`SAVE-13`).
+        // The undo restores them after its graph checkpoint, the redo re-expresses them again.
+        let parcels = self
+            .zoning
+            .parcels_on_moved_profiles(&self.region_graph, edges.iter().copied());
+        let previous = self.set_parcel_geometries(&parcels);
+        self.push_undo_snapshot(crate::nodes::sim::core::SimulationSnapshot {
+            roadbed: None,
+            graded: None,
+            terrain: None,
+            water: None,
+            trans_graph: Some(checkpoint),
+            zoning: None,
+            cells: None,
+            alignments: None,
+            runtime: (!previous.is_empty()).then_some(
+                crate::nodes::sim::core::SimulationRuntimeSnapshot::ParcelGeometries(previous),
+            ),
+            group: 0,
+            charged: 0.0,
+        });
         self.schedule_cch_rebuild_of_live_graph();
         self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
@@ -808,6 +829,25 @@ impl SimCore {
         }
         crate::nodes::sim::core::steepened_profile(&self.region_graph, &edges, &grades_before)
             .map(|_| "A road or path would be steeper than 1:3")
+    }
+
+    // Gives the parcels of `rows` their geometry there and moves their buildings with them
+    // (`SAVE-13`); returns the geometries they had. O(rows).
+    pub(in crate::nodes::sim) fn set_parcel_geometries(
+        &mut self,
+        rows: &[(
+            crate::simulation::zoning::ParcelId,
+            crate::simulation::zoning::ParcelGeometry,
+        )],
+    ) -> Vec<(
+        crate::simulation::zoning::ParcelId,
+        crate::simulation::zoning::ParcelGeometry,
+    )> {
+        let previous = self.zoning.set_parcel_geometries(rows);
+        let ids: Vec<_> = rows.iter().map(|&(id, _)| id).collect();
+        self.allocator
+            .follow_parcel_geometries(&ids, &self.region_graph, &self.zoning);
+        previous
     }
 
     /// Restores the rectangle captured by gameplay terrain history.

@@ -1511,16 +1511,54 @@ pub(super) fn load_zoning(
     } else {
         "SELECT parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id, build_generation FROM zoning_parcels ORDER BY parcel_id"
     })?;
+    let mut saved = Vec::new();
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let parcel_id = i64_to_usize(row.get(0)?)? as u64;
-        let edge_idx = i64_to_usize(row.get(1)?)?;
-        let side = i64_to_i8(row.get(2)?)?;
-        let frontage_t: f32 = row.get(3)?;
-        let frontage_m: f32 = row.get(4)?;
-        let depth_m: f32 = row.get(5)?;
-        let profile_runtime_id = i64_to_u16(row.get(6)?)?;
-        let build_generation = i64_to_u32(row.get(7)?)?;
+        let attachment = (
+            i64_to_usize(row.get(0)?)? as u64,
+            i64_to_usize(row.get(1)?)?,
+            i64_to_i8(row.get(2)?)?,
+            row.get::<_, f32>(3)?,
+            row.get::<_, f32>(4)?,
+            row.get::<_, f32>(5)?,
+        );
+        saved.push((
+            attachment,
+            i64_to_u16(row.get(6)?)?,
+            i64_to_u32(row.get(7)?)?,
+        ));
+    }
+    // Road-attached lots a "Roads follow" stroke left overlapping in a save from before
+    // `SAVE-13` are re-spaced first; a save without such lots loads every fraction as saved.
+    let mut attachments: Vec<_> = saved
+        .iter()
+        .map(|&(attachment, ..)| attachment)
+        .filter(|&(parcel_id, ..)| !cell_lots.contains_key(&parcel_id))
+        .collect();
+    let respaced =
+        crate::simulation::zoning::respace_legacy_followed_attachments(graph, &mut attachments);
+    if respaced > 0 {
+        let respaced_t: std::collections::HashMap<u64, f32> = attachments
+            .iter()
+            .map(|&(parcel_id, _, _, t, ..)| (parcel_id, t))
+            .collect();
+        for ((parcel_id, _, _, t, ..), ..) in &mut saved {
+            if let Some(&respaced) = respaced_t.get(parcel_id) {
+                *t = respaced;
+            }
+        }
+        crate::debug_log!(
+            "save",
+            "legacy_followed_parcels_respaced count={}",
+            respaced
+        );
+    }
+    for (
+        (parcel_id, edge_idx, side, frontage_t, frontage_m, depth_m),
+        profile_runtime_id,
+        build_generation,
+    ) in saved
+    {
         let restored = if let Some(lot) = cell_lots.remove(&parcel_id) {
             zoning
                 .restore_saved_cell_lot(

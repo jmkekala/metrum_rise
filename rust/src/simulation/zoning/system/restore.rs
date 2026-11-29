@@ -205,3 +205,129 @@ impl ZoningSystem {
         Ok(())
     }
 }
+
+// How far the re-spacing below moves one lot: one run spacing search step. A stroke's drift
+// is millimetres to decimetres; a lot overlapping its neighbour by more is malformed saved data
+// and is quarantined as before.
+const LEGACY_FOLLOW_SLIDE_M: f32 = 0.5;
+
+/// One saved road-attached parcel row as the loader reads it: id, edge, side, frontage
+/// fraction, frontage and depth in metres.
+pub(crate) type SavedAttachment = (u64, usize, i8, f32, f32, f32);
+
+/// Re-spaces saved road-attached parcels that overlap the one before them on their road side:
+/// those of a save made before `SAVE-13` on a road a "Roads follow" stroke moved. Such a save
+/// kept each parcel's fraction of its road's 3D length while the stroke changed the length, so
+/// the load reads the lots on that road a few millimetres to centimetres from where they stood:
+/// the lots on either side of the moved stretch close up and overlap, the others spread. Where
+/// they stood is not in the save. Per road side, in station order, a lot that overlaps the one
+/// before it moves forward to the first station clear of it, at most 0.5 m (the run spacing
+/// solver); where a lot finds none (the side ran out of road), a backward pass moves each lot
+/// overlapping the one after it back, as far. A lot that still overlaps is quarantined.
+/// Lots clear of their neighbours keep their saved fractions bit for bit, so every other save,
+/// and every save this format's live game writes (whose lots never overlap), loads as before.
+/// Cell lots (absent from `rows`) and rows the load refuses anyway are left alone. Returns the
+/// number of rows moved. O(rows log rows) plus the solver's probes for the moved ones.
+pub(crate) fn respace_legacy_followed_attachments(
+    graph: &RegionGraph,
+    rows: &mut [SavedAttachment],
+) -> usize {
+    let side_of = |side: i8| if side >= 0 { 1 } else { -1 };
+    let usable = |&(_, edge_idx, _, t, frontage_m, _): &SavedAttachment| {
+        graph.get_edge(edge_idx).is_some_and(|edge| {
+            !edge.deleted
+                && edge.physical_geometry.len() >= 2
+                && edge.physical_length > frontage_m
+                && t.is_finite()
+        })
+    };
+    let mut order: Vec<usize> = (0..rows.len()).filter(|&i| usable(&rows[i])).collect();
+    order.sort_unstable_by(|&a, &b| {
+        let (ra, rb) = (rows[a], rows[b]);
+        (ra.1, side_of(ra.2))
+            .cmp(&(rb.1, side_of(rb.2)))
+            .then(ra.3.total_cmp(&rb.3))
+            .then(ra.0.cmp(&rb.0))
+    });
+    let geometry = |row: &SavedAttachment| {
+        let &(_, edge_idx, side, t, frontage_m, depth_m) = row;
+        parcels::geometry_from_attachment(graph, edge_idx, side_of(side), t, frontage_m, depth_m)
+    };
+    // Each road side's run of `order`, as index ranges: the loop below moves rows.
+    let key = |i: usize| (rows[i].1, side_of(rows[i].2));
+    let groups: Vec<_> = order
+        .chunk_by(|&a, &b| key(a) == key(b))
+        .map(|group| group.to_vec())
+        .collect();
+    let mut moved = 0;
+    for group in &groups {
+        let (edge_idx, side) = (rows[group[0]].1, side_of(rows[group[0]].2));
+        let length = graph.edge(edge_idx).physical_length;
+        let mut clear = |rows: &mut [SavedAttachment],
+                         index: usize,
+                         fixed: &parcels::ParcelGeometry,
+                         direction: f32| {
+            let cleared = clear_of(graph, &mut rows[index], side, length, fixed, direction);
+            moved += usize::from(cleared);
+            cleared
+        };
+        let mut stuck = false;
+        let mut previous: Option<parcels::ParcelGeometry> = None;
+        for &index in group {
+            if let Some(fixed) = previous
+                && parcels::geometries_overlap(&fixed, &geometry(&rows[index]))
+            {
+                stuck |= !clear(rows, index, &fixed, 1.0);
+            }
+            previous = Some(geometry(&rows[index]));
+        }
+        if !stuck {
+            continue;
+        }
+        let mut next: Option<parcels::ParcelGeometry> = None;
+        for &index in group.iter().rev() {
+            if let Some(fixed) = next
+                && parcels::geometries_overlap(&fixed, &geometry(&rows[index]))
+            {
+                clear(rows, index, &fixed, -1.0);
+            }
+            next = Some(geometry(&rows[index]));
+        }
+    }
+    moved
+}
+
+// Moves `row` along its road in `direction` to the first station clear of `fixed`, through the
+// run spacing solver; false (and `row` unchanged) when the road ends first.
+fn clear_of(
+    graph: &RegionGraph,
+    row: &mut SavedAttachment,
+    side: i8,
+    length: f32,
+    fixed: &parcels::ParcelGeometry,
+    direction: f32,
+) -> bool {
+    let (_, edge_idx, _, t, frontage_m, depth_m) = *row;
+    let station = t * length;
+    let limit = if direction > 0.0 {
+        (station + LEGACY_FOLLOW_SLIDE_M).min(length - frontage_m * 0.5)
+    } else {
+        (station - LEGACY_FOLLOW_SLIDE_M).max(frontage_m * 0.5)
+    };
+    let found = parcels::next_non_overlapping_run_geometry_with(
+        graph,
+        edge_idx,
+        side,
+        station,
+        limit,
+        direction,
+        length,
+        frontage_m,
+        depth_m,
+        |candidate| parcels::geometries_overlap(fixed, candidate),
+    );
+    if let Some((_, placed)) = found {
+        row.3 = placed.frontage_center_t;
+    }
+    found.is_some()
+}

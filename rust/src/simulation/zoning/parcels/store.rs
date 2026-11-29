@@ -236,6 +236,12 @@ impl ParcelStore {
         &self.parcels
     }
 
+    /// The ids of the parcels attached to `edge_idx`, in index order (not stable across
+    /// removals). O(1).
+    pub(crate) fn ids_on_edge(&self, edge_idx: usize) -> &[ParcelId] {
+        self.edge_index.get(&edge_idx).map_or(&[], Vec::as_slice)
+    }
+
     /// Returns the parcel for one stable id.
     pub fn get(&self, id: ParcelId) -> Option<&ZoningParcel> {
         let index = *self.id_to_index.get(&id)?;

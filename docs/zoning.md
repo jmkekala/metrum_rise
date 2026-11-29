@@ -72,7 +72,7 @@ rust/src/simulation/zoning/mod.rs
 rust/src/simulation/zoning/constants.rs
 rust/src/simulation/zoning/zone_type.rs
 rust/src/simulation/zoning/system.rs
-rust/src/simulation/zoning/system/{queries,preview,editing,restore,occupancy,validation}.rs
+rust/src/simulation/zoning/system/{queries,preview,editing,restore,profile_follow,occupancy,validation}.rs
 rust/src/simulation/zoning/profiles.rs
 rust/src/simulation/zoning/profiles/{runtime,registry,authored,compile}.rs
 rust/src/simulation/zoning/parcels.rs
@@ -94,7 +94,9 @@ rust/src/simulation/zoning/parcels/placement/run/spacing.rs
 - `system/queries.rs`: read-only parcel lookups
 - `system/preview.rs`: non-mutating parcel and stroke previews
 - `system/editing.rs`: mutating create, drag-run, and rezone operations
-- `system/restore.rs`: save/load parcel restoration from road attachment data
+- `system/restore.rs`: save/load parcel restoration from road attachment data, and the re-spacing
+  of an older save's lots on a followed road (`SAVE-13`)
+- `system/profile_follow.rs`: attachments re-expressed when a road's profile moves (`SAVE-13`)
 - `system/occupancy.rs`: building claim bookkeeping
 - `system/validation.rs`: shared parcel edit/profile validation
 - `profiles.rs`: profile module routing and public re-exports
@@ -393,6 +395,49 @@ Old save compatibility is best-effort and must preserve live invariants. The SQL
 quarantine malformed legacy parcel records, then remove buildings and pending demand spawns that
 referenced those quarantined parcel ids through the normal lifecycle invalidation hooks. This repair
 path is for invalid saved data only; it must never leave illegal parcel geometry in `ZoningSystem`.
+
+### Profile moves keep the attachment exact (`SAVE-13`)
+
+`frontage_center_t` is a fraction of the road's 3D physical length, so a move that changes only a
+road's heights (a gameplay terrain stroke with "Roads follow") keeps the plan polyline but names
+another plan point with the same fraction. Before the fix the live parcel stayed where it stood and
+a load rebuilt it from the old fraction on the new profile: the lots on that road moved by
+millimetres to centimetres, the two beside the moved stretch closed up, overlapped, and the later
+one was quarantined with its building.
+
+- **At the move** (`ZoningSystem::parcels_on_moved_profiles`, `system/profile_follow.rs`): each
+  road-attached parcel on a moved road takes back its kerb offset from its front centre, projects
+  that road point onto the new profile, and is rebuilt with `geometry_from_attachment` from the new
+  fraction, exactly as a load rebuilds it, so a save reproduces it bit for bit. Its plan place moves
+  by rounding only (well under the 1 mm overlap tolerance); its building follows the new geometry
+  as a load derives it (`BuildingAllocator::follow_parcel_geometries`). Cell lots stand on their
+  lattice and keep their geometry. The stroke's graph undo record carries the previous
+  geometries (`SimulationRuntimeSnapshot::ParcelGeometries`): undo restores them bit for bit after
+  the graph, redo re-expresses them again. O(parcels on the moved roads x their segments), through
+  the per-edge parcel index.
+- **Older saves** (`respace_legacy_followed_attachments`, `system/restore.rs`): a save made before
+  the fix after such a stroke holds the stale fractions, and where the lots stood is not in it.
+  Before restoring, the load walks each road side's attached parcels in station order: a lot that
+  overlaps the one before it moves forward to the first station clear of it, at most 0.5 m (one run
+  spacing search step; a stroke's drift is millimetres to decimetres); where a lot finds none, a
+  backward pass moves each lot overlapping the one after it back as far. A lot that still overlaps
+  (malformed data, or a larger drift) is quarantined as before. Lots clear of their neighbours keep their saved fractions bit for bit, so every other save,
+  and every save of this build (whose lots never overlap), loads as before. O(parcels log parcels)
+  once per load, plus solver probes only for the moved lots. Save format unchanged (133).
+- Tests (`building_site_terrain/followed_street_save.rs`; the first and third fail on dev
+  `c045c7d1a`, the load keeping 4 of 5 lots):
+  `side_by_side_lots_survive_a_save_after_their_street_followed_the_ground` (five touching 20 m
+  lots, a Raise with Roads follow in front of the middle ones; every parcel and building loads bit
+  for bit, twice), `undo_and_redo_of_a_followed_street_restore_its_lots`,
+  `a_save_from_before_the_fix_loads_its_followed_street_without_quarantine` (the pre-stroke
+  fractions written back into the save, as dev saves them: no lot quarantined, each within 5 cm,
+  none overlapping).
+- Not changed (same 3D-fraction drift, no lot lost): an explicitly placed service building's own
+  `frontage_t` (`explicit_frontage_transform` at load moves it by the same millimetres after a
+  followed road); the frontage fraction of a cell lot and of its building (geometry from the
+  lattice; the fraction only places the door connection, live and after a load alike); any other
+  edit that changes a road's heights in place, such as the editor's whole-graph terrain sync (not
+  audited here; only the "Roads follow" move calls the re-expression).
 
 ---
 

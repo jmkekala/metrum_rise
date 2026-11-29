@@ -1781,6 +1781,54 @@ impl BuildingAllocator {
         }
     }
 
+    /// Moves the buildings on `parcels` to their parcels' geometry, as a load derives them
+    /// (`recompute_derived_transforms`): centre, facing, frontage parameter and front gaps,
+    /// with each site's change recorded (`SAVE-13`: a road profile moved under them). Their
+    /// doors are the caller's: the moved roads' local entrance rebuild covers them. O(parcels).
+    pub(crate) fn follow_parcel_geometries(
+        &mut self,
+        parcels: &[crate::simulation::zoning::ParcelId],
+        graph: &RegionGraph,
+        zoning: &ZoningSystem,
+    ) {
+        let zone_cell_m = zoning.config.zone_cell_m;
+        let mut moved = Vec::new();
+        for &id in parcels {
+            let Some((parcel, index)) = zoning.parcels.get(id).and_then(|parcel| {
+                let index = parcel.occupied_building()?;
+                Some((parcel, index))
+            }) else {
+                continue;
+            };
+            let building = &mut self.buildings[index];
+            if building.parcel_id != id.raw() {
+                continue;
+            }
+            let depth_m = f32::from(building.depth_cells) * zone_cell_m;
+            let center_2d = parcel.front_center() + parcel.normal() * (depth_m * 0.5);
+            building.center_x = center_2d.x;
+            building.center_y = center_2d.y;
+            building.facing_dir = parcel.normal() * -1.0;
+            building.frontage_t = parcel.frontage_center_t();
+            building.front_gap_m = super::geometry::lot_front_gaps(
+                graph,
+                center_2d,
+                building.facing_dir,
+                f32::from(building.width_cells) * zone_cell_m * 0.5,
+                depth_m * 0.5,
+            );
+            let old_site = self.site_change(index);
+            self.rebuild_building_site_client(index, zone_cell_m);
+            self.record_building_site_change(index, old_site);
+            self.record_building_site_change(index, self.site_change(index));
+            moved.push(index);
+        }
+        if !moved.is_empty() {
+            self.dirty = true;
+            self.record_building_changes(moved);
+        }
+    }
+
     /// Updates only occupants of locally reattached cell lots; their transforms stay unchanged.
     pub(crate) fn sync_cell_lot_attachments(
         &mut self,

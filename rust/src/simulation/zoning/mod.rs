@@ -29,7 +29,7 @@ pub use system::ZoningSystem;
 pub(crate) use system::{
     CellLotGeneration, CellLotPlanner, CellLotRemovalUndo, CellPaintUndo, CellZoningEdit,
     PlannedCellLots, RoadContact, RoadPaint, ZoningParcelRemovalUndo, footprint_newly_covers,
-    road_piece_newly_covers, road_piece_newly_meets,
+    respace_legacy_followed_attachments, road_piece_newly_covers, road_piece_newly_meets,
 };
 pub use zone_type::ZoneType;
 pub(crate) use cells::RoadAlignmentRecords;

@@ -803,6 +803,10 @@ impl SimCore {
                 SimulationRuntimeSnapshot::RoadDependents(dependents) => {
                     dependents.restore(&mut self.allocator);
                 }
+                // On the restored profiles; the buildings' doors follow below, as above.
+                SimulationRuntimeSnapshot::ParcelGeometries(rows) => {
+                    self.set_parcel_geometries(&rows);
+                }
                 SimulationRuntimeSnapshot::VegetationEdit(journal) => {
                     // Every cell restores independently and every patch revision only has
                     // to change, so the hashed iteration order below cannot alter the
