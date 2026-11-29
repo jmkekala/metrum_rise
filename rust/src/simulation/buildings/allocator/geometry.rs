@@ -275,7 +275,7 @@ fn last_projected_tangent(points: &[Vector3], end_seg: usize) -> Option<Vector2>
 
 // Farthest a lot's front line can stand off its road and still front it. On a curve the line is
 // a chord of the road and stays within a few metres; past the end of the road there is none.
-const MAX_FRONT_GAP_M: f32 = 4.0;
+pub(crate) const MAX_FRONT_GAP_M: f32 = 4.0;
 // A gap below this is rounding: the lot line stands on the road's edge.
 const MIN_FRONT_GAP_M: f32 = 0.01;
 

@@ -10,6 +10,11 @@
 //! content (footprint, height, surfaces), never by building index, which a swap-remove far away
 //! renumbers: the first surface holding a point, in that order and then in authored order, sets
 //! its class.
+//!
+//! A site's ramps (`TERRAIN-78`) are sloped pads in front of its pad: the straight surface from
+//! the pad's edge to the road's edge along parallel rulings. A point no footprint holds takes the
+//! first ramp holding it, in the same order; each ramp's two outer rulings are `Pad` seams whose
+//! height runs from the pad's to the road's.
 
 use super::seams::{Seam, SeamAt, SeamKind, segment_at};
 use crate::assets::SiteSurfaceMaterial;
@@ -19,6 +24,12 @@ use std::cmp::Ordering;
 
 /// No site or edge index.
 pub(super) const NO_SITE: u32 = u32::MAX;
+// The bit of a rasterized pad entry that names a ramp sample: the rest indexes the buffer's ramp
+// heights ([`SiteBuffer::height`]). Also the input words' mark of a site with ramps.
+const RAMP_BIT: u32 = 1 << 31;
+// Bounds padding around a ramp: its predicate is a closed test on coordinates computed in `f64`
+// from the rulings' corners, which the box holds; rounding only lists more points.
+const RAMP_PAD_M: f64 = 1.0e-6;
 // Bounds padding around a footprint: the allocator's predicate accepts points up to 1 mm
 // outside an edge (`SITE_POINT_EPS_M`), and f32 rounding of the corners.
 const FOOTPRINT_PAD_M: f64 = 0.01;
@@ -55,14 +66,54 @@ impl SiteSource for NoSites {
     fn sites_in_bounds(&self, _: [f64; 4], _: &mut SiteBuffer) {}
 }
 
-// One site of a buffer: its footprint corners and surfaces (ranges into the buffer's points and
-// surfaces), the footprint's XZ bounds and its support height.
+// One site of a buffer: its footprint corners, surfaces and ramps (ranges into the buffer's
+// points, surfaces and ramps), the footprint's XZ bounds, its support height, and the bounds and
+// height range of all its pad seams (the footprint's sides and its ramps' outer rulings).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SiteRecord {
     footprint: (u32, u32),
     bounds: [f64; 4],
     height: f32,
     surfaces: (u32, u32),
+    ramps: (u32, u32),
+    seam_bounds: [f64; 4],
+    seam_heights: (f64, f64),
+}
+
+/// One ruling of a site's ramp (`TERRAIN-78`): the point on the pad's edge, the point where the
+/// line from it along the lot's facing direction meets the road's outer edge, and the edge's
+/// height there. World XZ, `f32` like the footprint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RampRuling {
+    /// Start on the pad's edge, at the support height.
+    pub pad: Vector2,
+    /// End on the road's outer edge.
+    pub road: Vector2,
+    /// The road edge's height at [`Self::road`], metres.
+    pub road_height_m: f32,
+}
+
+// One ramp: its unit facing direction and the tangent across it (`[fx, fz, tx, tz]`, the tangent
+// `(-fz, fx)`), the frame's origin (its first ruling's pad point), its XZ bounds, its rulings (a
+// range into the buffer's, by ascending `s`) and its facing as given.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RampRecord {
+    frame: [f64; 4],
+    origin: [f64; 2],
+    bounds: [f64; 4],
+    rulings: (u32, u32),
+    facing: Vector2,
+}
+
+// One ruling in its ramp's frame: its position `s` across, the pad's and the road's depths `t`
+// along the facing direction, the road edge's height, and the ruling as given.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RulingRecord {
+    s: f64,
+    pad_t: f64,
+    road_t: f64,
+    height: f64,
+    source: RampRuling,
 }
 
 // One surface polygon: its material, corners and XZ bounds.
@@ -81,6 +132,10 @@ pub struct SiteBuffer {
     sites: Vec<SiteRecord>,
     points: Vec<Vector2>,
     surfaces: Vec<SurfaceRecord>,
+    ramps: Vec<RampRecord>,
+    rulings: Vec<RulingRecord>,
+    // The heights of the ramp samples [`Self::rasterize_pads`] named (`RAMP_BIT`).
+    ramp_heights: Vec<f64>,
     // Site positions in canonical order.
     order: Vec<u32>,
     // Material edges, oriented with the surface's interior on the left, sorted by key and
@@ -96,13 +151,58 @@ impl SiteBuffer {
     pub fn push_site(&mut self, footprint: &[Vector2], support_height_m: f32) {
         let start = self.points.len() as u32;
         self.points.extend_from_slice(footprint);
-        let surfaces = self.surfaces.len() as u32;
+        let (surfaces, ramps) = (self.surfaces.len() as u32, self.ramps.len() as u32);
+        let bounds = bounds_of(footprint);
+        let height = f64::from(support_height_m);
         self.sites.push(SiteRecord {
             footprint: (start, self.points.len() as u32),
-            bounds: bounds_of(footprint),
+            bounds,
             height: support_height_m,
             surfaces: (surfaces, surfaces),
+            ramps: (ramps, ramps),
+            seam_bounds: bounds,
+            seam_heights: (height, height),
         });
+    }
+
+    /// Adds a ramp (`TERRAIN-78`) to the last site: its unit facing direction (world XZ) and its
+    /// rulings, by ascending position across the facing direction; fewer than two hold no point
+    /// and add nothing. `O(rulings)`.
+    pub fn push_ramp(&mut self, facing: Vector2, rulings: &[RampRuling]) {
+        let Some(site) = self.sites.last_mut() else {
+            return;
+        };
+        if rulings.len() < 2 {
+            return;
+        }
+        let (fx, fz) = (f64::from(facing.x), f64::from(facing.y));
+        let frame = [fx, fz, -fz, fx];
+        let origin = [f64::from(rulings[0].pad.x), f64::from(rulings[0].pad.y)];
+        let start = self.rulings.len() as u32;
+        let (mut bounds, mut heights) = (EMPTY_BOUNDS, site.seam_heights);
+        for &ruling in rulings {
+            let [pad, road] = [ruling.pad, ruling.road].map(|p| [f64::from(p.x), f64::from(p.y)]);
+            bounds = grow_bounds(grow_bounds(bounds, pad), road);
+            let height = f64::from(ruling.road_height_m);
+            heights = (heights.0.min(height), heights.1.max(height));
+            self.rulings.push(RulingRecord {
+                s: frame_s(frame, origin, pad),
+                pad_t: frame_t(frame, origin, pad),
+                road_t: frame_t(frame, origin, road),
+                height,
+                source: ruling,
+            });
+        }
+        self.ramps.push(RampRecord {
+            frame,
+            origin,
+            bounds,
+            rulings: (start, self.rulings.len() as u32),
+            facing,
+        });
+        site.ramps.1 = self.ramps.len() as u32;
+        site.seam_bounds = union_bounds(site.seam_bounds, bounds);
+        site.seam_heights = heights;
     }
 
     /// Adds a surface polygon (world XZ) to the last site, after its earlier surfaces.
@@ -123,6 +223,9 @@ impl SiteBuffer {
         self.sites.clear();
         self.points.clear();
         self.surfaces.clear();
+        self.ramps.clear();
+        self.rulings.clear();
+        self.ramp_heights.clear();
         self.order.clear();
         self.edges.clear();
     }
@@ -157,16 +260,12 @@ impl SiteBuffer {
     fn canonicalize(&mut self) {
         self.order.clear();
         self.order.extend(0..self.sites.len() as u32);
-        let Self {
-            sites,
-            points,
-            surfaces,
-            order,
-            ..
-        } = self;
+        let mut order = std::mem::take(&mut self.order);
+        let content = self.content();
         order.sort_unstable_by(|&a, &b| {
-            compare_sites(points, surfaces, &sites[a as usize], &sites[b as usize])
+            content.compare(&self.sites[a as usize], &self.sites[b as usize])
         });
+        self.order = order;
         self.edge_keys.clear();
         for surface in 0..self.surfaces.len() {
             self.oriented_ring(self.surfaces[surface].points);
@@ -213,15 +312,36 @@ impl SiteBuffer {
         &self.points[site.footprint.0 as usize..site.footprint.1 as usize]
     }
 
-    /// The support height of the site at buffer index `index` ([`Self::pad_at`]), metres.
+    /// The support height of the site at buffer index `index` ([`Self::pad_at`]), or the ramp
+    /// height of a sample [`Self::rasterize_pads`] named, metres.
     pub(super) fn height(&self, index: u32) -> f64 {
+        if index & RAMP_BIT != 0 {
+            return self.ramp_heights[(index & !RAMP_BIT) as usize];
+        }
         f64::from(self.sites[index as usize].height)
+    }
+
+    // What the canonical order compares.
+    fn content(&self) -> Content<'_> {
+        Content {
+            points: &self.points,
+            surfaces: &self.surfaces,
+            ramps: &self.ramps,
+            rulings: &self.rulings,
+        }
     }
 
     // Whether the site at buffer index `a` comes before the one at `b` in canonical order. Sites
     // equal in that order are equal in content, so either answers for both.
     fn precedes(&self, a: usize, b: usize) -> bool {
-        compare_sites(&self.points, &self.surfaces, &self.sites[a], &self.sites[b]).is_lt()
+        self.content()
+            .compare(&self.sites[a], &self.sites[b])
+            .is_lt()
+    }
+
+    // The rulings of `ramp`.
+    fn rulings_of(&self, ramp: &RampRecord) -> &[RulingRecord] {
+        &self.rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize]
     }
 
     /// The material edges, sorted by key: `[ax, az, bx, bz]`, interior on the left.
@@ -239,25 +359,27 @@ impl SiteBuffer {
 
     /// Visits the `Pad` seams of every site in the buffer's order: each footprint side at the
     /// support height, oriented counter-clockwise (positive signed area in XZ), each site's
-    /// sides from its first corner. A footprint of fewer than three corners holds no point and
-    /// gives none. `O(corners)`.
+    /// sides from its first corner, then each ramp's first and last rulings from the pad's
+    /// height to the road's, the ramp on their left. A footprint of fewer than three corners
+    /// holds no point and gives none. `O(corners + ramps)`.
     pub(super) fn for_each_pad_seam(&mut self, visit: impl FnMut(Seam)) {
         self.for_each_pad_seam_where(|_, _| true, visit);
     }
 
-    /// [`Self::for_each_pad_seam`] over the sites `keep` accepts by their footprint's XZ bounds
-    /// (`[min_x, min_z, max_x, max_z]`, which hold each of its pad seams) and support height
-    /// (every pad seam's), skipping the others' footprints (`TERRAIN-07-F`, T37 (b)).
-    /// `O(sites + corners of the sites kept)`.
+    /// [`Self::for_each_pad_seam`] over the sites `keep` accepts by the XZ bounds
+    /// (`[min_x, min_z, max_x, max_z]`) and height range (`(lowest, highest)`) of all their pad
+    /// seams, which hold each one's, skipping the others' footprints (`TERRAIN-07-F`, T37 (b)).
+    /// `O(sites + corners and ramps of the sites kept)`.
     pub(super) fn for_each_pad_seam_where(
         &mut self,
-        mut keep: impl FnMut([f64; 4], f64) -> bool,
+        mut keep: impl FnMut([f64; 4], (f64, f64)) -> bool,
         mut visit: impl FnMut(Seam),
     ) {
         for index in 0..self.sites.len() {
             let site = self.sites[index];
             let height = f64::from(site.height);
-            if site.footprint.1 - site.footprint.0 < 3 || !keep(site.bounds, height) {
+            if site.footprint.1 - site.footprint.0 < 3 || !keep(site.seam_bounds, site.seam_heights)
+            {
                 continue;
             }
             self.oriented_ring(site.footprint);
@@ -270,6 +392,28 @@ impl SiteBuffer {
                     kind: SeamKind::Pad,
                     retained: false,
                 });
+            }
+            for ramp in &self.ramps[site.ramps.0 as usize..site.ramps.1 as usize] {
+                let rulings = &self.rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize];
+                let point = |p: Vector2, h: f64| [f64::from(p.x), h, f64::from(p.y)];
+                let (first, last) = (rulings[0], rulings[rulings.len() - 1]);
+                for (a, b) in [
+                    (
+                        point(first.source.pad, height),
+                        point(first.source.road, first.height),
+                    ),
+                    (
+                        point(last.source.road, last.height),
+                        point(last.source.pad, height),
+                    ),
+                ] {
+                    visit(Seam {
+                        a,
+                        b,
+                        kind: SeamKind::Pad,
+                        retained: false,
+                    });
+                }
             }
         }
     }
@@ -289,6 +433,34 @@ impl SiteBuffer {
             }
         }
         first.map_or(NO_SITE, |index| index as u32)
+    }
+
+    /// The height the graded terrain holds the world point `(x, z)` at: the support height of
+    /// [`Self::pad_at`]'s site, else the height of the first ramp holding it, sites in canonical
+    /// order (`TERRAIN-78`); `None` where neither holds it. In any gather order, as
+    /// [`Self::pad_at`]. `O(sites x corners + ramps x log rulings)`.
+    pub(super) fn hold_at(&self, x: f64, z: f64) -> Option<f64> {
+        let site = self.pad_at(x, z);
+        if site != NO_SITE {
+            return Some(self.height(site));
+        }
+        let mut first: Option<(usize, f64)> = None;
+        for (index, site) in self.sites.iter().enumerate() {
+            if site.ramps.0 == site.ramps.1
+                || !inside_box(site.seam_bounds, x, z, RAMP_PAD_M)
+                || first.is_some_and(|(first, _)| !self.precedes(index, first))
+            {
+                continue;
+            }
+            let pad = f64::from(site.height);
+            let held = self.ramps[site.ramps.0 as usize..site.ramps.1 as usize]
+                .iter()
+                .find_map(|ramp| ramp_height(ramp, self.rulings_of(ramp), pad, x, z));
+            if let Some(height) = held {
+                first = Some((index, height));
+            }
+        }
+        first.map(|(_, height)| height)
     }
 
     /// The material of the first surface holding the world point `(x, z)` (closed), sites in
@@ -346,6 +518,52 @@ impl SiteBuffer {
                 }
             });
         }
+        self.rasterize_ramps(xs, zs, pads);
+    }
+
+    // The ramp samples (`TERRAIN-78`) after the pads: each point no pad holds takes the first
+    // ramp holding it in canonical order, its height kept in `ramp_heights` and its entry
+    // `RAMP_BIT` with that index. Pruned and unpruned alike over each ramp's box, where the
+    // predicate is exact. `O(points in the ramps' boxes x log rulings)`.
+    fn rasterize_ramps(&mut self, xs: &[f64], zs: &[f64], pads: &mut [u32]) {
+        let Self {
+            sites,
+            order,
+            ramps,
+            rulings: all_rulings,
+            ramp_heights,
+            ..
+        } = self;
+        ramp_heights.clear();
+        let width = xs.len();
+        for &index in order.iter() {
+            let site = sites[index as usize];
+            let pad = f64::from(site.height);
+            for ramp in &ramps[site.ramps.0 as usize..site.ramps.1 as usize] {
+                let rulings = &all_rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize];
+                let b = ramp.bounds;
+                let (i0, i1) = (
+                    xs.partition_point(|&x| x < b[0] - RAMP_PAD_M),
+                    xs.partition_point(|&x| x <= b[2] + RAMP_PAD_M),
+                );
+                let (j0, j1) = (
+                    zs.partition_point(|&z| z < b[1] - RAMP_PAD_M),
+                    zs.partition_point(|&z| z <= b[3] + RAMP_PAD_M),
+                );
+                for (j, &z) in zs.iter().enumerate().take(j1).skip(j0) {
+                    for (i, &x) in xs.iter().enumerate().take(i1).skip(i0) {
+                        let k = j * width + i;
+                        if pads[k] != NO_SITE {
+                            continue;
+                        }
+                        if let Some(height) = ramp_height(ramp, rulings, pad, x, z) {
+                            pads[k] = RAMP_BIT | ramp_heights.len() as u32;
+                            ramp_heights.push(height);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Marks each cell of the grid (as [`super::coverage::mark_covered_cells`]) that a support
@@ -360,6 +578,22 @@ impl SiteBuffer {
             }
             self.oriented_ring(site.footprint);
             super::coverage::mark_met_cells(xs, zs, &self.ring, out);
+            // A ramp is held ground like the pad (`TERRAIN-78`): its pad points across, then its
+            // road points back.
+            for ramp in site.ramps.0..site.ramps.1 {
+                let rulings = self.ramps[ramp as usize].rulings;
+                let rulings = &self.rulings[rulings.0 as usize..rulings.1 as usize];
+                let corner = |p: Vector2| [f64::from(p.x), f64::from(p.y)];
+                self.ring.clear();
+                self.ring
+                    .extend(rulings.iter().map(|ruling| corner(ruling.source.pad)));
+                self.ring
+                    .extend(rulings.iter().rev().map(|ruling| corner(ruling.source.road)));
+                if signed_area(&self.ring) < 0.0 {
+                    self.ring.reverse();
+                }
+                super::coverage::mark_met_cells(xs, zs, &self.ring, out);
+            }
         }
     }
 
@@ -461,8 +695,10 @@ impl SiteBuffer {
     }
 
     /// The sites' inputs for adoption, in canonical order: per site the footprint's corner count
-    /// and bits, the support height's bits, the surface count and per surface its material, corner
-    /// count and bits. Exact, compared as words.
+    /// and bits, the support height's bits, the surface count (with `RAMP_BIT` where the site has
+    /// ramps) and per surface its material, corner count and bits, then for a site with ramps
+    /// their count and per ramp its facing's bits, ruling count and rulings' bits. Exact,
+    /// compared as words.
     pub(super) fn inputs(&self, out: &mut Vec<u32>) {
         out.clear();
         let bits = |points: &[Vector2], out: &mut Vec<u32>| {
@@ -473,13 +709,18 @@ impl SiteBuffer {
             let site = self.ranked(rank);
             bits(self.footprint(site), out);
             out.push(site.height.to_bits());
-            out.push(site.surfaces.1 - site.surfaces.0);
+            let ramps = site.ramps.1 - site.ramps.0;
+            out.push((site.surfaces.1 - site.surfaces.0) | if ramps > 0 { RAMP_BIT } else { 0 });
             for surface in &self.surfaces[site.surfaces.0 as usize..site.surfaces.1 as usize] {
                 out.push(u32::from(material_class(surface.material)));
                 bits(
                     &self.points[surface.points.0 as usize..surface.points.1 as usize],
                     out,
                 );
+            }
+            if ramps > 0 {
+                out.push(ramps);
+                out.extend(self.content().ramp_words(site));
             }
         }
     }
@@ -498,33 +739,130 @@ fn edge_points(edge: &[f64; 4]) -> ([f64; 3], [f64; 3]) {
     ([edge[0], 0.0, edge[1]], [edge[2], 0.0, edge[3]])
 }
 
-// The content order of two sites: footprint corners, support height, then surfaces (material
-// and corners), by bits. Total over content, so only identical sites tie.
-fn compare_sites(
-    points: &[Vector2],
-    surfaces: &[SurfaceRecord],
-    a: &SiteRecord,
-    b: &SiteRecord,
-) -> Ordering {
-    let corners = |(start, end): (u32, u32)| {
-        points[start as usize..end as usize]
+// What the content order of sites reads of a buffer.
+struct Content<'a> {
+    points: &'a [Vector2],
+    surfaces: &'a [SurfaceRecord],
+    ramps: &'a [RampRecord],
+    rulings: &'a [RulingRecord],
+}
+
+impl Content<'_> {
+    // The content order of two sites: footprint corners, support height, surfaces (material and
+    // corners), then ramps (facing and rulings), by bits. Total over content, so only identical
+    // sites tie.
+    fn compare(&self, a: &SiteRecord, b: &SiteRecord) -> Ordering {
+        let points = self.points;
+        let corners = |(start, end): (u32, u32)| {
+            points[start as usize..end as usize]
+                .iter()
+                .flat_map(|p| [p.x.to_bits(), p.y.to_bits()])
+        };
+        let surface_list = |site: &SiteRecord| {
+            self.surfaces[site.surfaces.0 as usize..site.surfaces.1 as usize]
+                .iter()
+                .flat_map(move |surface| {
+                    std::iter::once(u32::from(material_class(surface.material)))
+                        .chain(std::iter::once(surface.points.1 - surface.points.0))
+                        .chain(corners(surface.points))
+                })
+        };
+        (a.footprint.1 - a.footprint.0)
+            .cmp(&(b.footprint.1 - b.footprint.0))
+            .then_with(|| corners(a.footprint).cmp(corners(b.footprint)))
+            .then_with(|| a.height.to_bits().cmp(&b.height.to_bits()))
+            .then_with(|| surface_list(a).cmp(surface_list(b)))
+            .then_with(|| (a.ramps.1 - a.ramps.0).cmp(&(b.ramps.1 - b.ramps.0)))
+            .then_with(|| self.ramp_words(a).cmp(self.ramp_words(b)))
+    }
+
+    // A site's ramps as words: per ramp its facing's bits, its ruling count and per ruling the
+    // pad point's, road point's and height's bits.
+    fn ramp_words(&self, site: &SiteRecord) -> impl Iterator<Item = u32> + '_ {
+        self.ramps[site.ramps.0 as usize..site.ramps.1 as usize]
             .iter()
-            .flat_map(|p| [p.x.to_bits(), p.y.to_bits()])
-    };
-    let surface_list = |site: &SiteRecord| {
-        surfaces[site.surfaces.0 as usize..site.surfaces.1 as usize]
-            .iter()
-            .flat_map(|surface| {
-                std::iter::once(u32::from(material_class(surface.material)))
-                    .chain(std::iter::once(surface.points.1 - surface.points.0))
-                    .chain(corners(surface.points))
+            .flat_map(move |ramp| {
+                let rulings = &self.rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize];
+                [
+                    ramp.facing.x.to_bits(),
+                    ramp.facing.y.to_bits(),
+                    rulings.len() as u32,
+                ]
+                .into_iter()
+                .chain(rulings.iter().flat_map(|ruling| {
+                    let RampRuling {
+                        pad,
+                        road,
+                        road_height_m,
+                    } = ruling.source;
+                    [pad.x, pad.y, road.x, road.y, road_height_m].map(f32::to_bits)
+                }))
             })
+    }
+}
+
+// The ramp's height at the world point `(x, z)` (`TERRAIN-78`), `None` outside it: between the
+// two rulings around the point's position across, its pad and road depths and the road edge's
+// height are linear, and along its own line the height runs linearly from `pad` at the pad's
+// depth to the road edge's at the road's. Closed at every side. `O(log rulings)`.
+fn ramp_height(
+    ramp: &RampRecord,
+    rulings: &[RulingRecord],
+    pad: f64,
+    x: f64,
+    z: f64,
+) -> Option<f64> {
+    if !inside_box(ramp.bounds, x, z, RAMP_PAD_M) {
+        return None;
+    }
+    let (s, t) = (
+        frame_s(ramp.frame, ramp.origin, [x, z]),
+        frame_t(ramp.frame, ramp.origin, [x, z]),
+    );
+    let last = rulings.len() - 1;
+    if !(s >= rulings[0].s && s <= rulings[last].s) {
+        return None;
+    }
+    let i = rulings.partition_point(|ruling| ruling.s <= s).clamp(1, last) - 1;
+    let (a, b) = (rulings[i], rulings[i + 1]);
+    let u = if b.s > a.s { (s - a.s) / (b.s - a.s) } else { 0.0 };
+    let lerp = |p: f64, q: f64| p + u * (q - p);
+    let (pad_t, road_t) = (lerp(a.pad_t, b.pad_t), lerp(a.road_t, b.road_t));
+    if !(t >= pad_t && t <= road_t) {
+        return None;
+    }
+    let road = lerp(a.height, b.height);
+    let v = if road_t > pad_t {
+        (t - pad_t) / (road_t - pad_t)
+    } else {
+        1.0
     };
-    (a.footprint.1 - a.footprint.0)
-        .cmp(&(b.footprint.1 - b.footprint.0))
-        .then_with(|| corners(a.footprint).cmp(corners(b.footprint)))
-        .then_with(|| a.height.to_bits().cmp(&b.height.to_bits()))
-        .then_with(|| surface_list(a).cmp(surface_list(b)))
+    Some(pad + v * (road - pad))
+}
+
+// A point's position across a ramp's frame, along its tangent from the origin.
+fn frame_s(frame: [f64; 4], origin: [f64; 2], p: [f64; 2]) -> f64 {
+    (p[0] - origin[0]) * frame[2] + (p[1] - origin[1]) * frame[3]
+}
+
+// A point's depth in a ramp's frame, along its facing direction from the origin.
+fn frame_t(frame: [f64; 4], origin: [f64; 2], p: [f64; 2]) -> f64 {
+    (p[0] - origin[0]) * frame[0] + (p[1] - origin[1]) * frame[1]
+}
+
+const EMPTY_BOUNDS: [f64; 4] = [
+    f64::INFINITY,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    f64::NEG_INFINITY,
+];
+
+fn grow_bounds(b: [f64; 4], p: [f64; 2]) -> [f64; 4] {
+    [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+}
+
+fn union_bounds(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
 // Visits the lattice points of `xs` x `zs` (row-major by `z`, as `(k, x, z, sure)`) the
@@ -667,18 +1005,9 @@ fn inside_box(area: [f64; 4], x: f64, z: f64, pad: f64) -> bool {
 }
 
 fn bounds_of(points: &[Vector2]) -> [f64; 4] {
-    points.iter().fold(
-        [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ],
-        |[min_x, min_z, max_x, max_z], p| {
-            let (x, z) = (f64::from(p.x), f64::from(p.y));
-            [min_x.min(x), min_z.min(z), max_x.max(x), max_z.max(z)]
-        },
-    )
+    points.iter().fold(EMPTY_BOUNDS, |bounds, p| {
+        grow_bounds(bounds, [f64::from(p.x), f64::from(p.y)])
+    })
 }
 
 // Twice the signed area in XZ, `sum(a.x b.z - b.x a.z)`: positive is the orientation the
@@ -728,14 +1057,15 @@ pub(super) fn polygon_holds(ring: &[[f64; 2]], x: f64, z: f64) -> bool {
     inside
 }
 
-/// A seam whose XZ box is `bounds` (`[min_x, min_z, max_x, max_z]`) and whose height is
-/// `height` along it: from one corner of the box to the other. The selection's tests read a
-/// seam's box and height range only, so this stands for every seam lying in the box at that
-/// height (a changed site's pad seams), each of whose tests it passes too.
-pub(super) fn box_seam(bounds: [f64; 4], height: f64) -> Seam {
+/// A seam whose XZ box is `bounds` (`[min_x, min_z, max_x, max_z]`) and whose height range is
+/// `heights` (`(lowest, highest)`): from one corner of the box at the lowest height to the other
+/// at the highest. The selection's tests read a seam's box and height range only, so this stands
+/// for every seam lying in the box within that range (a changed site's pad seams, its ramps'
+/// included), each of whose tests it passes too.
+pub(super) fn box_seam(bounds: [f64; 4], heights: (f64, f64)) -> Seam {
     Seam {
-        a: [bounds[0], height, bounds[1]],
-        b: [bounds[2], height, bounds[3]],
+        a: [bounds[0], heights.0, bounds[1]],
+        b: [bounds[2], heights.1, bounds[3]],
         kind: SeamKind::Pad,
         retained: false,
     }

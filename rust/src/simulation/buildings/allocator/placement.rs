@@ -3001,6 +3001,8 @@ mod tests {
             .push(super::super::site::BuildingSiteClient {
                 structure_world: Vec::new(),
                 vehicle_structure_world: None,
+                front_dir: Default::default(),
+                ramps: Vec::new(),
                 planting_world: Vec::new(),
                 footprint_world: square_footprint(0.0, 0.0, 10.0, 10.0),
                 lot_footprint_world: [

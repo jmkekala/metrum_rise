@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The ramp between a house pad and its street (`TERRAIN-78`), on the real placement path:
+//! houses with a front drive on both sides of a street, flat, across a 10 % slope, climbing
+//! 2.5, 8 and 10 %, skewed 5.2 degrees off the lattice and curved with a front gap. In the strip
+//! in front of each pad the drawn ground is the straight line from the pad's edge to the road's
+//! edge; at the road's edge it meets the edge within the edge rule's bounds; beside the ramp the
+//! ground keeps within its side line's cone; the pad holds its support height.
+
+use super::yards::register_lawn_yard;
+use super::*;
+use crate::simulation::buildings::allocator::SiteRamp;
+use crate::nodes::sim::core::road_commit::RoadCommitRequest;
+use crate::simulation::terrain::graded::RampRuling;
+
+// The drawn ground's departure from the straight ramp, at least this far inside a lattice cell
+// all of whose corners the pad or the ramp holds (bar 1).
+const LINE_TOLERANCE_M: f64 = 0.01;
+// The edge rule's bound where the ramp is level with or rises from the sidewalk (bar 1).
+const EDGE_LEVEL_M: f64 = 0.005;
+const STEP_M: f64 = 0.125;
+const GL0_M: f64 = 0.5;
+
+// A street through `points` (one stroke, followed ground) on a 512 m world shaped by `shape`.
+fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
+    let mut core = test_core();
+    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
+        .expect("blank world");
+    core.treasury.balance = 1.0e9;
+    shape(&mut core);
+    let points = points
+        .iter()
+        .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
+        .collect();
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points,
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        std::time::Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.committed, "{}", outcome.rejection);
+    core
+}
+
+// A plane rising `rise_m` over 256 m along `dir` through the centre.
+fn slope(core: &mut SimCore, dir: Vector2, rise_m: f32) {
+    core.slope_terrain_internal(
+        Vector2::ZERO,
+        256.0,
+        -dir * 128.0,
+        0.0,
+        dir * 128.0,
+        rise_m,
+        20.0,
+    );
+}
+
+fn straight(angle_deg: f32) -> Vec<Vector2> {
+    let dir = Vector2::from_angle(angle_deg.to_radians());
+    vec![-dir * 80.0, dir * 80.0]
+}
+
+// An arc of 60 m radius about (0, -60) through the origin, from -40 to 40 degrees.
+fn curve() -> Vec<Vector2> {
+    (-4..=4)
+        .map(|i| {
+            let a = (i as f32 * 10.0).to_radians();
+            Vector2::new(60.0 * a.sin(), -60.0 + 60.0 * a.cos())
+        })
+        .collect()
+}
+
+// A ruling in a ramp's frame: across, the pad's and the road's depth, the road height.
+fn frame_rulings(ramp: &SiteRamp) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
+    let (fx, fz) = (f64::from(ramp.facing.x), f64::from(ramp.facing.y));
+    let frame = [fx, fz, -fz, fx];
+    let o = ramp.rulings[0].pad;
+    let origin = [f64::from(o.x), f64::from(o.y)];
+    let local = |p: Vector2| {
+        let (dx, dz) = (f64::from(p.x) - origin[0], f64::from(p.y) - origin[1]);
+        [dx * frame[2] + dz * frame[3], dx * frame[0] + dz * frame[1]]
+    };
+    let rulings = ramp
+        .rulings
+        .iter()
+        .map(|&RampRuling { pad, road, road_height_m }| {
+            let (p, r) = (local(pad), local(road));
+            [p[0], p[1], r[1], f64::from(road_height_m)]
+        })
+        .collect();
+    (frame, origin, rulings)
+}
+
+// Between rulings at `s`: the pad's depth, the road's depth and the road height.
+fn at_s(rulings: &[[f64; 4]], s: f64) -> Option<[f64; 3]> {
+    let i = rulings.windows(2).position(|w| s >= w[0][0] && s <= w[1][0])?;
+    let (a, b) = (rulings[i], rulings[i + 1]);
+    let u = if b[0] > a[0] { (s - a[0]) / (b[0] - a[0]) } else { 0.0 };
+    let lerp = |p: f64, q: f64| p + u * (q - p);
+    Some([lerp(a[1], b[1]), lerp(a[2], b[2]), lerp(a[3], b[3])])
+}
+
+#[derive(Default, Debug)]
+struct RampReport {
+    ramps: usize,
+    samples: usize,
+    // Worst departure from the line where the cell's corners are all held, and anywhere.
+    worst_held: f64,
+    worst_any: f64,
+    // Worst sag below the road's edge where the ramp is level or rises, and where it falls
+    // with its allowance, and the highest rise above the edge.
+    worst_level_sag: f64,
+    worst_fall_sag: f64,
+    worst_fall_allowance: f64,
+    worst_rise: f64,
+    // Worst sag at edge points whose triangles reach the lawn beside the ramp.
+    worst_side_sag: f64,
+    // Worst excess beyond a side line's cone of a lattice point beside the ramp.
+    worst_cone: f64,
+    widest_gap: f32,
+}
+
+// Bar 1's measurements over every house's ramps, asserting its limits.
+fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
+    let mut report = RampReport::default();
+    for &house in houses {
+        let site = &core.allocator.building_sites[house];
+        let building = &core.allocator.buildings[house];
+        report.widest_gap = report
+            .widest_gap
+            .max(building.front_gap_m.iter().copied().fold(0.0, f32::max));
+        assert!(!site.ramps.is_empty(), "{label}: house {house} has a ramp");
+        let pad = f64::from(site.support_height_m);
+        // The pad holds its support height at every lattice point inside it (the base plus an
+        // `f32` delta).
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let mut x = (f64::from(min_x) / GL0_M).ceil() * GL0_M;
+        while x <= f64::from(max_x) {
+            let mut z = (f64::from(min_z) / GL0_M).ceil() * GL0_M;
+            while z <= f64::from(max_z) {
+                let p = Vector2::new(x as f32, z as f32);
+                if site.contains_point(p) && core.transit_network.roadbed.exposed_height_at(p.x, p.y).is_none() {
+                    let g = core.with_graded_surface(|s, scratch| s.ground_height_at(x, z, scratch));
+                    assert!((g - pad).abs() < 1e-5, "{label}: house {house} pad point {x},{z}: {g}");
+                }
+                z += GL0_M;
+            }
+            x += GL0_M;
+        }
+        for ramp in &site.ramps {
+            report.ramps += 1;
+            let (frame, origin, rulings) = frame_rulings(ramp);
+            let world = |s: f64, t: f64| {
+                [
+                    origin[0] + s * frame[2] + t * frame[0],
+                    origin[1] + s * frame[3] + t * frame[1],
+                ]
+            };
+            let local = |p: [f64; 2]| {
+                let (dx, dz) = (p[0] - origin[0], p[1] - origin[1]);
+                [dx * frame[2] + dz * frame[3], dx * frame[0] + dz * frame[1]]
+            };
+            let line = |s: f64, t: f64| {
+                let [p, r, h] = at_s(&rulings, s)?;
+                (t >= p && t <= r).then(|| {
+                    let v = if r > p { (t - p) / (r - p) } else { 1.0 };
+                    pad + v * (h - pad)
+                })
+            };
+            // A lattice point the pad or the ramp holds, under no road.
+            let held = |q: [f64; 2]| {
+                let p = Vector2::new(q[0] as f32, q[1] as f32);
+                if core.transit_network.roadbed.exposed_height_at(p.x, p.y).is_some() {
+                    return false;
+                }
+                let [s, t] = local(q);
+                site.contains_point(p) || line(s, t).is_some()
+            };
+            let (s0, s1) = (rulings[0][0], rulings[rulings.len() - 1][0]);
+            let mut s = s0;
+            while s <= s1 + 1e-9 {
+                let [p, r, h] = at_s(&rulings, s.min(s1)).unwrap();
+                let mut t = p;
+                while t < r {
+                    let [x, z] = world(s.min(s1), t);
+                    let g = core.with_graded_surface(|q, scratch| q.ground_height_at(x, z, scratch));
+                    let d = g - line(s.min(s1), t).unwrap();
+                    report.samples += 1;
+                    report.worst_any = if d.abs() > report.worst_any.abs() { d } else { report.worst_any };
+                    let (i, j) = ((x / GL0_M).floor(), (z / GL0_M).floor());
+                    let corners = [[i, j], [i + 1.0, j], [i, j + 1.0], [i + 1.0, j + 1.0]]
+                        .map(|[a, b]| [a * GL0_M, b * GL0_M]);
+                    if corners.iter().all(|&c| held(c)) {
+                        assert!(
+                            d.abs() <= LINE_TOLERANCE_M,
+                            "{label}: house {house} sample {x:.3},{z:.3}: {d:.4} m off the ramp"
+                        );
+                        if d.abs() > report.worst_held.abs() {
+                            report.worst_held = d;
+                        }
+                    }
+                    t += STEP_M;
+                }
+                // At the road's edge.
+                let [x, z] = world(s.min(s1), r);
+                let g = core.with_graded_surface(|q, scratch| q.ground_height_at(x, z, scratch));
+                let sag = h - g;
+                report.worst_rise = report.worst_rise.max(-sag);
+                // The ramp's own triangles: every visible lattice point within two steps of the
+                // edge point is the pad's or the ramp's, so no lawn beside it reaches the hidden
+                // samples there (the edge rule reads their visible neighbours). Elsewhere
+                // reported only.
+                let (ci, cj) = ((x / GL0_M).round(), (z / GL0_M).round());
+                let own = (-2..=2).all(|di| {
+                    (-2..=2).all(|dj| {
+                        let q = [(ci + f64::from(di)) * GL0_M, (cj + f64::from(dj)) * GL0_M];
+                        held(q)
+                            || core
+                                .transit_network
+                                .roadbed
+                                .exposed_height_at(q[0] as f32, q[1] as f32)
+                                .is_some()
+                    })
+                });
+                if !own {
+                    report.worst_side_sag = report.worst_side_sag.max(sag);
+                } else if h > pad + 1e-4 && r > p {
+                    let allowance = ((h - pad) / (r - p) + 0.02) * 0.18;
+                    assert!(
+                        sag <= allowance + 1e-6,
+                        "{label}: house {house} edge {x:.3},{z:.3} sags {sag:.4} (allowance {allowance:.4})"
+                    );
+                    if sag > report.worst_fall_sag {
+                        report.worst_fall_sag = sag;
+                        report.worst_fall_allowance = allowance;
+                    }
+                } else {
+                    assert!(
+                        sag <= EDGE_LEVEL_M,
+                        "{label}: house {house} edge {x:.3},{z:.3} sags {sag:.4}"
+                    );
+                    report.worst_level_sag = report.worst_level_sag.max(sag);
+                }
+                s += STEP_M;
+            }
+            // Beside the ramp: the lattice points within 1.5 m outside each side line, which
+            // neither the pad, the ramp nor a road holds, keep within that line's cone.
+            for (side, sign) in [(rulings[0], -1.0), (rulings[rulings.len() - 1], 1.0)] {
+                let [ss, p, r, h] = side;
+                let (a, b) = (world(ss, p), world(ss, r));
+                let box_ = [
+                    a[0].min(b[0]) - 1.5,
+                    a[1].min(b[1]) - 1.5,
+                    a[0].max(b[0]) + 1.5,
+                    a[1].max(b[1]) + 1.5,
+                ];
+                let mut x = (box_[0] / GL0_M).ceil() * GL0_M;
+                while x <= box_[2] {
+                    let mut z = (box_[1] / GL0_M).ceil() * GL0_M;
+                    while z <= box_[3] {
+                        let [qs, qt] = local([x, z]);
+                        let off = (qs - ss) * sign;
+                        let q = Vector2::new(x as f32, z as f32);
+                        if off > 1e-6
+                            && off <= 1.5
+                            && qt >= p
+                            && qt <= r
+                            && !held([x, z])
+                            && core.transit_network.roadbed.exposed_height_at(q.x, q.y).is_none()
+                            && !core.allocator.any_site_pad_at(q)
+                        {
+                            let v = if r > p { (qt - p) / (r - p) } else { 1.0 };
+                            let seam = pad + v * (h - pad);
+                            let g = core.with_graded_surface(|s, scratch| s.ground_height_at(x, z, scratch));
+                            let excess = (g - seam).abs() - 0.5 * off;
+                            report.worst_cone = report.worst_cone.max(excess);
+                        }
+                        z += GL0_M;
+                    }
+                    x += GL0_M;
+                }
+            }
+        }
+    }
+    assert!(
+        report.worst_cone <= 1e-6,
+        "{label}: beside a ramp the ground leaves its side line's cone by {:.4}",
+        report.worst_cone
+    );
+    eprintln!("TERRAIN-78 {label}: {report:?}");
+    report
+}
+
+// Houses on both sides of the street at `ts` of its first edge.
+fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
+    let asset = register_lawn_yard(core);
+    let mut placed = Vec::new();
+    for &t in ts {
+        for side in [1.0, -1.0] {
+            match place_yard_at(core, 0, side, t, &asset) {
+                Ok(b) => placed.push(b),
+                Err(error) => panic!("house at t {t} side {side}: {error:?}"),
+            }
+        }
+    }
+    core.prepare_site_queries();
+    placed
+}
+
+fn case(label: &str, shape: impl Fn(&mut SimCore), points: &[Vector2]) -> RampReport {
+    case_at(label, shape, points, &[0.35, 0.65])
+}
+
+fn case_at(
+    label: &str,
+    shape: impl Fn(&mut SimCore),
+    points: &[Vector2],
+    ts: &[f32],
+) -> RampReport {
+    let mut core = street_on(shape, points);
+    let houses = houses(&mut core, ts);
+    assert!(
+        core.allocator
+            .stale_site_ramps(&core.transit_network.roadbed)
+            .is_empty(),
+        "{label}: published ramps are fresh"
+    );
+    let report = measure(&core, &houses, label);
+    // The same strips without ramps, as before `TERRAIN-78`: reported.
+    let ramps: Vec<Vec<SiteRamp>> = houses
+        .iter()
+        .map(|&h| std::mem::take(&mut core.allocator.building_sites[h].ramps))
+        .collect();
+    core.allocator.reindex_site_clients();
+    core.record_graded_reset();
+    let mut worst = 0.0f64;
+    for (&house, ramps) in houses.iter().zip(&ramps) {
+        let pad = f64::from(core.allocator.building_sites[house].support_height_m);
+        for ramp in ramps {
+            let (frame, origin, rulings) = frame_rulings(ramp);
+            let (s0, s1) = (rulings[0][0], rulings[rulings.len() - 1][0]);
+            let mut s = s0;
+            while s <= s1 {
+                let [p, r, h] = at_s(&rulings, s).unwrap();
+                let mut t = p;
+                while t < r {
+                    let x = origin[0] + s * frame[2] + t * frame[0];
+                    let z = origin[1] + s * frame[3] + t * frame[1];
+                    let g = core.with_graded_surface(|q, scratch| q.ground_height_at(x, z, scratch));
+                    let line = pad + (t - p) / (r - p).max(1e-9) * (h - pad);
+                    if (g - line).abs() > worst.abs() {
+                        worst = g - line;
+                    }
+                    t += STEP_M;
+                }
+                s += STEP_M;
+            }
+        }
+    }
+    eprintln!("TERRAIN-78 {label} without ramps: worst departure {worst:.4} m");
+    report
+}
+
+#[test]
+fn drives_run_straight_from_the_pad_to_the_road_edge() {
+    let along = Vector2::new(1.0, 0.0);
+    let across = Vector2::new(0.0, 1.0);
+    case("flat", |_| {}, &straight(0.0));
+    case("across 10 %", |c| slope(c, across, 25.6), &straight(0.0));
+    case("along 2.5 %", |c| slope(c, along, 6.4), &straight(0.0));
+    case("along 8 %", |c| slope(c, along, 20.48), &straight(0.0));
+    case("along 10 %", |c| slope(c, along, 25.6), &straight(0.0));
+    case("skewed 5.2 degrees", |_| {}, &straight(5.2));
+    case(
+        "skewed 5.2 degrees across 10 %",
+        |c| slope(c, Vector2::from_angle(95.2_f32.to_radians()), 25.6),
+        &straight(5.2),
+    );
+    let curved = case_at("curved", |_| {}, &curve(), &[0.2, 0.8]);
+    assert!(curved.widest_gap > 0.1, "a lot on the curve has a front gap: {curved:?}");
+}

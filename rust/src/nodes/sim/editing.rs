@@ -3061,9 +3061,19 @@ impl SimCore {
         {
             return Vec::new();
         }
+        // The ramps of the sites in front of the changed pieces follow the road's edge
+        // (`TERRAIN-78`) before the road edit copies its sites; a ramp that changed is a site
+        // change, published with the road's.
+        let ramps = self.allocator.resolve_site_ramps_near(
+            changes.pieces.iter().copied(),
+            &self.transit_network.roadbed,
+        );
         let patches = self.bump_road_terrain_payload_generations(&changes);
         self.record_graded_road_edit(&changes);
         self.last_road_terrain_changes = changes;
+        if ramps > 0 {
+            self.publish_pending_building_site_changes();
+        }
         patches
     }
 

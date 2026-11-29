@@ -1930,6 +1930,10 @@ impl SimCore {
     // graded terrain's site changes, which replace the last publication's; `every_site` for a
     // whole-catalog reload's.
     fn publish_pending_site_changes_but_terrain(&mut self, every_site: bool) {
+        // The changed sites' ramps first (`TERRAIN-78`): a ramp that changed widens their
+        // records with its old and new sides.
+        self.allocator
+            .resolve_pending_site_ramps(&self.transit_network.roadbed);
         self.last_site_terrain_changes.clear();
         std::mem::swap(
             &mut self.last_site_terrain_changes,

@@ -210,6 +210,7 @@ fn lot_edge_locality_as_the_background_grows() {
         let change = crate::simulation::buildings::allocator::SiteChange {
             bounds: [min_x, min_z, max_x, max_z],
             support_height_m: site.support_height_m,
+            ramp_heights_m: site.ramp_heights_m(),
         };
         let started = Instant::now();
         let mut reaches = Vec::new();

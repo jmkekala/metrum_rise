@@ -256,6 +256,10 @@ impl SimCore {
         // A load is a world-scale road change: the reset below takes every road, not the
         // first road edit after it.
         self.subsume_world_scale_road_changes();
+        // Ramps are derived, never saved (`TERRAIN-78`): every site's against the loaded roads,
+        // before the reset below rebuilds the graded query index from the sites.
+        self.allocator
+            .resolve_all_site_ramps(&self.transit_network.roadbed);
         self.terrain_dirty = true;
         self.water_dirty = true;
         self.mark_network_render_dirty();

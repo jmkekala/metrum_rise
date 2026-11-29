@@ -9,6 +9,7 @@ mod geometry;
 mod grading;
 mod model;
 mod query;
+mod ramp;
 
 pub(crate) use cells::SiteCells;
 pub(crate) use derive::zoning_support_footprint;
@@ -20,6 +21,8 @@ pub(crate) use grading::{
 };
 pub(crate) use model::BuildingSiteSurfaceClient;
 pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};
+#[cfg(test)]
+pub(crate) use model::SiteRamp;
 pub use model::SiteChange;
 pub(crate) use query::site_footprint_contains;
 pub(crate) use query::SiteSnapshot;

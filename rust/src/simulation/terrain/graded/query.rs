@@ -890,7 +890,7 @@ impl GradedSurface<'_> {
         sites.gather_unordered(self.sites, window);
         // No sample names a pad seam, so it takes no band.
         sites.for_each_pad_seam_where(
-            |bounds, height| binds(bounds, (height, height), 0.0),
+            |bounds, heights| binds(bounds, heights, 0.0),
             |seam| {
                 if binds(seam.box_xz(), seam.height_range(), 0.0) {
                     listed.push(seam);
@@ -983,7 +983,7 @@ impl GradedSurface<'_> {
             return quiet;
         }
         self.gather_rest(scratch);
-        if scratch.sites.pad_at(x, z) != NO_SITE {
+        if scratch.sites.hold_at(x, z).is_some() {
             return false;
         }
         scratch
@@ -1133,8 +1133,7 @@ impl GradedSurface<'_> {
                     portals.hides_at_mouth(&seams[listed.index as usize], x, z, band)
                 }))
         });
-        let site = scratch.sites.pad_at(x, z);
-        let pad = (site != NO_SITE).then(|| scratch.sites.height(site));
+        let pad = scratch.sites.hold_at(x, z);
         let troughs = seams.iter().any(|seam| seam.retained);
         evaluate(x, z, base, road, pad, seams, all, band, portals, troughs)
     }

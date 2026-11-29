@@ -6,8 +6,8 @@ use super::geometry::{point_in_polygon_slice, site_lot_center};
 #[cfg(test)]
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
-    BuildingSiteClient, BuildingSiteTerrainClient, BuildingSiteTerrainSnapshot, SiteChange,
-    site_surface_bounds,
+    BuildingSiteClient, BuildingSiteSurfaceClient, BuildingSiteTerrainClient,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamp, site_surface_bounds,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
@@ -348,7 +348,11 @@ impl BuildingSiteTerrainSnapshot {
                         .enumerate()
                         .filter(|(_, site)| {
                             query.holds_parts(site.lot_center, || {
-                                site_surface_bounds(&site.footprint_world, &site.surfaces)
+                                site_surface_bounds(
+                                    &site.footprint_world,
+                                    &site.surfaces,
+                                    &site.ramps,
+                                )
                             })
                         })
                         .map(|(site, _)| (index as u32, site as u32)),
@@ -358,18 +362,20 @@ impl BuildingSiteTerrainSnapshot {
             candidates.dedup_by(|a, b| client(a).graded_content_cmp(client(b)).is_eq());
             for candidate in candidates.iter() {
                 let site = client(candidate);
-                out.push_site(&site.footprint_world, site.support_height_m);
-                for surface in &site.surfaces {
-                    out.push_surface(surface.material, &surface.vertices_world);
-                }
+                push_site_parts(
+                    (&site.footprint_world, site.support_height_m),
+                    &site.surfaces,
+                    &site.ramps,
+                    out,
+                );
             }
         });
     }
 }
 
 impl BuildingSiteTerrainClient {
-    // A total order on what the graded terrain reads of a site (support height, footprint and
-    // surfaces, by bits), so equal content sorts together whatever the building index.
+    // A total order on what the graded terrain reads of a site (support height, footprint,
+    // surfaces and ramps, by bits), so equal content sorts together whatever the building index.
     fn graded_content_cmp(&self, other: &Self) -> std::cmp::Ordering {
         fn bits(points: &[Vector2]) -> impl Iterator<Item = [u32; 2]> + '_ {
             points.iter().map(|p| [p.x.to_bits(), p.y.to_bits()])
@@ -391,13 +397,54 @@ impl BuildingSiteTerrainClient {
                     .find(|order| order.is_ne())
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
+            .then_with(|| ramp_bits(&self.ramps).cmp(ramp_bits(&other.ramps)))
     }
 }
 
+// A site's ramps as bits: per ramp its facing, ruling count and rulings.
+fn ramp_bits(ramps: &[SiteRamp]) -> impl Iterator<Item = u32> + '_ {
+    ramps.iter().flat_map(|ramp| {
+        [
+            ramp.facing.x.to_bits(),
+            ramp.facing.y.to_bits(),
+            ramp.rulings.len() as u32,
+        ]
+        .into_iter()
+        .chain(ramp.rulings.iter().flat_map(|ruling| {
+            [
+                ruling.pad.x,
+                ruling.pad.y,
+                ruling.road.x,
+                ruling.road.y,
+                ruling.road_height_m,
+            ]
+            .map(f32::to_bits)
+        }))
+    })
+}
+
 fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
-    out.push_site(&site.footprint_world, site.support_height_m);
-    for surface in &site.surfaces {
+    push_site_parts(
+        (&site.footprint_world, site.support_height_m),
+        &site.surfaces,
+        &site.ramps,
+        out,
+    );
+}
+
+// One site as the graded terrain reads it: its pad, its surfaces in authored order and its ramps.
+fn push_site_parts(
+    (footprint, support_height_m): (&[Vector2], f32),
+    surfaces: &[BuildingSiteSurfaceClient],
+    ramps: &[SiteRamp],
+    out: &mut SiteBuffer,
+) {
+    out.push_site(footprint, support_height_m);
+    for surface in surfaces {
         out.push_surface(surface.material, &surface.vertices_world);
+    }
+    for ramp in ramps {
+        out.push_ramp(ramp.facing, &ramp.rulings);
     }
 }
 
@@ -421,6 +468,7 @@ impl BuildingAllocator {
                         footprint_world: site.footprint_world.clone(),
                         support_height_m: site.support_height_m,
                         surfaces: site.surfaces.clone(),
+                        ramps: site.ramps.clone(),
                     }
                 })
             })
@@ -730,9 +778,11 @@ impl BuildingAllocator {
     /// site and after it for the new one.
     pub(crate) fn site_change(&self, building_idx: usize) -> Option<SiteChange> {
         let bounds = self.site_dirty_bounds(building_idx)?;
+        let site = &self.building_sites[building_idx];
         Some(SiteChange {
             bounds: bounds.into(),
-            support_height_m: self.building_sites[building_idx].support_height_m,
+            support_height_m: site.support_height_m,
+            ramp_heights_m: site.ramp_heights_m(),
         })
     }
 
@@ -753,11 +803,34 @@ impl BuildingAllocator {
     /// terrain's (`TERRAIN-07-C`). Ordinary parcels own their cell claims; clearing occupancy
     /// already queues their local frontage revalidation. Geometry work is bounded by edited
     /// sites, not their union's area.
+    /// The site's ramps resolve at the next publication (`TERRAIN-78`).
     pub(crate) fn record_building_site_change(
         &mut self,
         building_idx: usize,
         change: Option<SiteChange>,
     ) {
+        let bounds = self.record_site_ground_change(building_idx, change);
+        let handle = self.building_handles.handle(building_idx);
+        if !handle.is_none() {
+            self.ramp_pending.push(handle);
+        }
+        if self.buildings.get(building_idx).is_some_and(|building| {
+            building.parcel_id == 0
+                && building.zone_type == crate::simulation::zoning::ZoneType::None
+        }) && let Some(bounds) = bounds
+        {
+            self.cell_site_dirty_bounds.push(bounds);
+        }
+    }
+
+    /// The ground part of [`Self::record_building_site_change`]: parking's journal, the graded
+    /// terrain's outbox and the legacy one; a resolved ramp's change records only this (no cell
+    /// reads a ramp). Returns the change's bounds.
+    pub(super) fn record_site_ground_change(
+        &mut self,
+        building_idx: usize,
+        change: Option<SiteChange>,
+    ) -> Option<(f32, f32, f32, f32)> {
         let bounds = change.map(|change| {
             let [min_x, min_z, max_x, max_z] = change.bounds;
             (min_x, min_z, max_x, max_z)
@@ -768,13 +841,7 @@ impl BuildingAllocator {
         }
         self.graded_site_changes.extend(change);
         self.accumulate_pending_site_dirty_bounds(bounds);
-        if self.buildings.get(building_idx).is_some_and(|building| {
-            building.parcel_id == 0
-                && building.zone_type == crate::simulation::zoning::ZoneType::None
-        }) && let Some(bounds) = bounds
-        {
-            self.cell_site_dirty_bounds.push(bounds);
-        }
+        bounds
     }
 
     /// Drains one explicit-site exclusion edit, retaining the event buffer's capacity.

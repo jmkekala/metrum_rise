@@ -87,8 +87,8 @@ impl BuildingAllocator {
     pub(crate) fn rebuild_building_site_clients(&mut self, zone_cell_m: f32) {
         // Filled in place with spare rows, so the first building appended after a load, whose
         // rebuild sized the clients exactly, does not copy them (`SIM-02-K`).
-        let mut sites = std::mem::take(&mut self.building_sites);
-        sites.clear();
+        let mut old = std::mem::take(&mut self.building_sites);
+        let mut sites = Vec::new();
         crate::utils::storage::reserve_rows(&mut sites, self.buildings.len());
         // Main-thread index repair and asset reloads reach here outside any pool (CODE-17).
         crate::thread_pools::install(|| {
@@ -97,6 +97,16 @@ impl BuildingAllocator {
                 .map(|building| self.derive_building_site_client(building, zone_cell_m))
                 .collect_into_vec(&mut sites)
         });
+        // A site whose ramp inputs are unchanged keeps its ramps (`TERRAIN-78`); the others
+        // resolve at the next publication. O(sites x corners).
+        for (idx, site) in sites.iter_mut().enumerate() {
+            if !old.get_mut(idx).is_some_and(|old| carry_ramps(old, site)) {
+                let handle = self.building_handles.handle(idx);
+                if !handle.is_none() {
+                    self.ramp_pending.push(handle);
+                }
+            }
+        }
         self.building_sites = sites;
         self.site_cells.rebuild(&self.building_sites);
         self.recompute_max_site_radius_m();
@@ -109,8 +119,14 @@ impl BuildingAllocator {
         if self.building_sites.len() != self.buildings.len() {
             self.rebuild_building_site_clients(zone_cell_m);
         } else {
-            let client =
+            let mut client =
                 self.derive_building_site_client(&self.buildings[building_idx], zone_cell_m);
+            if !carry_ramps(&mut self.building_sites[building_idx], &mut client) {
+                let handle = self.building_handles.handle(building_idx);
+                if !handle.is_none() {
+                    self.ramp_pending.push(handle);
+                }
+            }
             let radius_m = site_radius_m(&client);
             let previous = site_radius_m(&self.building_sites[building_idx]);
             self.site_cells
@@ -183,7 +199,7 @@ impl BuildingAllocator {
 
     // A tied maximum survives local replacement/removal. Only losing its last owner
     // needs the existing O(site vertices) reduction; ordinary updates are O(local vertices).
-    fn update_site_radius(&mut self, previous: Option<f32>, current: Option<f32>) {
+    pub(super) fn update_site_radius(&mut self, previous: Option<f32>, current: Option<f32>) {
         if previous == Some(self.max_site_radius_m) {
             self.max_site_radius_count -= 1;
         }
@@ -353,6 +369,8 @@ impl BuildingAllocator {
             structure_world,
             vehicle_structure_world,
             planting_world,
+            front_dir: building.facing_dir,
+            ramps: Vec::new(),
         }
     }
 
@@ -439,6 +457,19 @@ impl BuildingAllocator {
             .map(|point| center + basis_x * point.x + basis_z * point.y)
             .collect()
     }
+}
+
+// Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot and the
+// facing direction) is bitwise unchanged, so the site holds them until its publication. Returns
+// whether they were unchanged.
+fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bool {
+    let same = old.footprint_world == new.footprint_world
+        && old.lot_footprint_world == new.lot_footprint_world
+        && old.front_dir == new.front_dir;
+    if same {
+        new.ramps = std::mem::take(&mut old.ramps);
+    }
+    same
 }
 
 pub(super) fn required_flat_support_footprint_local(
@@ -603,7 +634,7 @@ pub(crate) fn zoning_support_footprint(geometry: &ParcelGeometry) -> [Vector2; 4
     ]
 }
 
-fn lot_support_inset_m(lot_half_width: f32, lot_half_depth: f32) -> f32 {
+pub(super) fn lot_support_inset_m(lot_half_width: f32, lot_half_depth: f32) -> f32 {
     BUILDING_SITE_LOT_TIE_IN_WIDTH_M
         .min(lot_half_width.max(0.0) * 0.5)
         .min(lot_half_depth.max(0.0) * 0.5)

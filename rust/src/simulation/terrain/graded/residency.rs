@@ -7,7 +7,7 @@
 use super::grade::{CAP_M, TIE_IN_SLOPE};
 use super::sample::BaseWindow;
 use super::seams::{Seam, SeamScratch, gather_road_seams};
-use super::sites::{NO_SITE, SiteBuffer, SiteSource};
+use super::sites::{SiteBuffer, SiteSource};
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, grown, meets};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use crate::simulation::terrain::TerrainSystem;
@@ -120,7 +120,7 @@ pub fn graded_tiles_in_rect(
             0.5 * (tile.rect[0] + tile.rect[2]),
             0.5 * (tile.rect[1] + tile.rect[3]),
         ];
-        tile.graded = scratch.sites.pad_at(centre[0], centre[1]) != NO_SITE
+        tile.graded = scratch.sites.hold_at(centre[0], centre[1]).is_some()
             || scratch.sites.material_at(centre[0], centre[1]).is_some();
     }
     for tile in scratch.tiles.iter_mut().filter(|tile| !tile.graded) {

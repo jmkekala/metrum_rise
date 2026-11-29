@@ -51,6 +51,7 @@ impl TestSite {
         SiteChange {
             bounds: self.bounds(),
             support_height_m: self.height,
+            ramp_heights_m: [self.height; 2],
         }
     }
 }

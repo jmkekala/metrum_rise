@@ -166,7 +166,7 @@ pub fn dirty_tiles_for_road_changes_where(
 ///   material class and the nearest material edge change only there;
 /// - every tile where a changed site's pad seams may be listed by either pass of the bake's
 ///   pruning, as for a changed road segment, each change standing for its pad seams as one seam
-///   spanning its bounds at its support height ([`box_seam`]): the passes' tests read a seam's
+///   spanning its bounds over its seams' heights ([`box_seam`]): the passes' tests read a seam's
 ///   box and height range only, and every pad seam's box lies in the bounds, so a tile one of
 ///   them may change passes too.
 ///
@@ -189,10 +189,7 @@ pub fn dirty_tiles_for_site_changes(
     let apron = level.spacing_m(grid.cell_m) + level.edge_reach_m();
     scratch.changed.clear();
     scratch.changed.extend(changes.iter().map(|change| {
-        box_seam(
-            change.bounds.map(f64::from),
-            f64::from(change.support_height_m),
-        )
+        box_seam(change.bounds.map(f64::from), change.seam_heights())
     }));
     scratch.candidates.clear();
     for seam in &scratch.changed {
@@ -384,12 +381,7 @@ pub fn site_change_reaches(
     let apron = level.spacing_m(grid.cell_m);
     let changed: Vec<Seam> = changes
         .iter()
-        .map(|change| {
-            box_seam(
-                change.bounds.map(f64::from),
-                f64::from(change.support_height_m),
-            )
-        })
+        .map(|change| box_seam(change.bounds.map(f64::from), change.seam_heights()))
         .collect();
     let union = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
     CANDIDATE.with_borrow_mut(|candidate| {

@@ -45,6 +45,8 @@ pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 #[cfg(test)]
 pub(crate) use site::SiteRoads;
 pub(crate) use site::BuildingSiteSurfaceClient;
+#[cfg(test)]
+pub(crate) use site::SiteRamp;
 pub(crate) use site::edging;
 
 use crate::assets::{AssetRegistry, ZoneClass};
@@ -665,6 +667,12 @@ pub struct BuildingAllocator {
     /// Stable owners changed by the site journal or completed; consumed by physical parking
     /// publication.
     pub(crate) parking_site_changes: Vec<Handle<Building>>,
+    /// Stable owners whose sites changed since the last ramp resolve (`TERRAIN-78`): the node
+    /// layer's site publication resolves their ramps first.
+    pub(crate) ramp_pending: Vec<Handle<Building>>,
+    /// Whether every site's ramps resolve at the next publication: a road change met the site
+    /// clients while they were being rebuilt.
+    pub(crate) ramps_all_pending: bool,
     /// Separate explicit-site exclusion edits; ordinary parcel buildings do not block cells.
     /// Keeping envelopes separate avoids treating untouched land between sites as edited.
     pub(crate) cell_site_dirty_bounds: Vec<(f32, f32, f32, f32)>,
@@ -1097,6 +1105,8 @@ impl BuildingAllocator {
             building_site_dirty_bounds: Vec::new(),
             graded_site_changes: Vec::new(),
             parking_site_changes: Vec::new(),
+            ramp_pending: Vec::new(),
+            ramps_all_pending: false,
             cell_site_dirty_bounds: Vec::new(),
             site_feasibility: Default::default(),
             border_arrival: Default::default(),
@@ -1364,6 +1374,8 @@ impl BuildingAllocator {
         self.building_site_dirty_bounds.clear();
         self.graded_site_changes.clear();
         self.parking_site_changes.clear();
+        self.ramp_pending.clear();
+        self.ramps_all_pending = false;
         self.cell_site_dirty_bounds.clear();
         self.dirty = false;
         self.dirty_index = false;

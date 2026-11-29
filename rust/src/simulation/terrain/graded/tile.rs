@@ -905,8 +905,7 @@ impl EdgePass<'_> {
             return None;
         }
         let base = self.base.at(x, z);
-        let site = self.sites.pad_at(x, z);
-        let pad = (site != NO_SITE).then(|| self.sites.height(site));
+        let pad = self.sites.hold_at(x, z);
         let binned = self.binned;
         let in_bins = (binned[0]..=binned[2]).contains(&x) && (binned[1]..=binned[3]).contains(&z);
         let bin = self.bins.index(self.bins.of(0, x), self.bins.of(1, z));
