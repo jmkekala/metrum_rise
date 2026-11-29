@@ -791,6 +791,9 @@ impl SimCore {
                 SimulationRuntimeSnapshot::TerrainStroke(heights) => {
                     self.restore_game_terrain_heights(&heights);
                 }
+                SimulationRuntimeSnapshot::BuildingSupports(supports) => {
+                    self.restore_building_supports(&supports);
+                }
                 SimulationRuntimeSnapshot::PendingDemandSpawns(pending) => {
                     self.pending_demand_spawns = pending;
                     self.reschedule_construction_events();

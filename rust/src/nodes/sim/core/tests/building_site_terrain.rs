@@ -9,6 +9,7 @@ use crate::simulation::terrain::graded::{
 use godot::prelude::Vector2;
 
 mod followed_street_save;
+mod street_follow;
 mod yards;
 
 fn register_yard(core: &mut SimCore) -> String {

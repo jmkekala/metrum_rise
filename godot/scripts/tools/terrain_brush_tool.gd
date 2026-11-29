@@ -420,11 +420,14 @@ func _reason(status: int) -> String:
 	if (status & 15) == 0: return ""
 	var kinds := PackedStringArray()
 	if status & 1: kinds.append("road")
-	if status & 2: kinds.append("building")
+	# A pad holds the building and its paved yard at one height (`TERRAIN-75`, D4).
+	if status & 2: kinds.append_array(["building", "paved yard"])
 	if status & 8: kinds.append("work area")
-	var names := " and ".join(kinds)
-	if names.is_empty():
+	if kinds.is_empty():
 		return ""
+	var names := kinds[-1]
+	if kinds.size() > 1:
+		names = ", ".join(kinds.slice(0, -1)) + " and " + names
 	names = names.left(1).to_upper() + names.substr(1)
 	return names + (" protected" if status & ALL_PROTECTED else " kept")
 

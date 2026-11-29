@@ -510,6 +510,33 @@ impl BuildingAllocator {
         true
     }
 
+    // Moves one building's support from `old` to `new` in the support maximum, the building
+    // already holding `new` (`TERRAIN-75`'s re-seat): what a rebuild folds. O(1), or O(B) when the
+    // building was the maximum's last.
+    pub(super) fn reindex_support_height(&mut self, old: f32, new: f32) {
+        if exclude_maximum(
+            self.max_building_support_m,
+            &mut self.max_building_support_count,
+            old,
+        ) {
+            include_maximum(
+                &mut self.max_building_support_m,
+                &mut self.max_building_support_count,
+                new,
+            );
+            return;
+        }
+        self.max_building_support_m = f32::NEG_INFINITY;
+        self.max_building_support_count = 0;
+        for b in &self.buildings {
+            include_maximum(
+                &mut self.max_building_support_m,
+                &mut self.max_building_support_count,
+                b.support_height_m,
+            );
+        }
+    }
+
     /// Marks the zone index stale for its next reader's rebuild; an index kept across
     /// swap-removes then waits for a rebuild too.
     pub(crate) fn mark_index_stale(&mut self) {

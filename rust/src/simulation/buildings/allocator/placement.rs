@@ -1518,14 +1518,44 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
     ) -> bool {
-        let building = &self.buildings[building_idx];
-        let Some(edge) = graph
-            .get_edge(building.edge_idx)
-            .filter(|edge| !edge.deleted)
+        let Some(mut placement) = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)
         else {
             return false;
         };
-        let mut placement = ResolvedPlacement {
+        if self.placement_overlaps_existing_flat_support(&placement) {
+            return false;
+        }
+        let Ok((_, connections)) =
+            self.resolve_site_support_connections(&placement, graph, environment.road_surface)
+        else {
+            return false;
+        };
+        self.finalize_site_support(
+            &mut placement,
+            &connections,
+            &[],
+            graph,
+            environment.road_surface,
+            environment.terrain,
+        )
+        .is_ok()
+            && placement.support_height_m == self.buildings[building_idx].support_height_m
+    }
+
+    // Building `building_idx`'s placement as it stands, with `asset_id`, at its support height;
+    // `None` when its road is gone. O(1) beyond the asset id's copy.
+    fn standing_placement(
+        &self,
+        building_idx: usize,
+        asset_id: &str,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+    ) -> Option<ResolvedPlacement> {
+        let building = &self.buildings[building_idx];
+        let edge = graph
+            .get_edge(building.edge_idx)
+            .filter(|edge| !edge.deleted)?;
+        Some(ResolvedPlacement {
             replaced_building: Some(building_idx),
             asset_id: asset_id.to_owned(),
             build_generation: building.build_generation,
@@ -1547,25 +1577,83 @@ impl BuildingAllocator {
             front_gap_m: [0.0; 3],
             side_road: building.side_road,
             plot: None,
-        };
-        if self.placement_overlaps_existing_flat_support(&placement) {
-            return false;
-        }
-        let Ok((_, connections)) =
-            self.resolve_site_support_connections(&placement, graph, environment.road_surface)
-        else {
-            return false;
-        };
-        self.finalize_site_support(
-            &mut placement,
+        })
+    }
+
+    /// The support height placement would choose for building `building_idx` on the roads and
+    /// ground as they stand now (`TERRAIN-75`, "Roads follow"): the height closest to its street
+    /// connection that the tie-ins and the driveway grade allow, as placement solves it
+    /// (`prepare_site_support`), with its support footprint; `None` when no height is allowed.
+    /// The plan-view checks are not repeated: a re-seat moves nothing in plan. Neighbours are
+    /// not checked here ([`Self::support_height_fits_neighbours`]). O(one support solve).
+    pub(crate) fn reseated_support_height(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+    ) -> Option<(f32, Vec<Vector2>)> {
+        let asset_id = &self.buildings[building_idx].asset_id;
+        let mut placement = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)?;
+        let (preferred, connections) = self
+            .resolve_site_support_connections(&placement, graph, environment.road_surface)
+            .ok()?;
+        let footprint = self.placement_required_flat_support_footprint(&placement);
+        placement.support_height_m = super::site::solve_building_site_support_height(
+            &footprint,
+            preferred,
             &connections,
-            &[],
+            environment.terrain,
+            graph,
+            environment.road_surface,
+        )?;
+        self.validate_site_support_tie_in(
+            &placement,
             graph,
             environment.road_surface,
             environment.terrain,
         )
+        .ok()?;
+        Some((placement.support_height_m, footprint))
+    }
+
+    /// The street connection height placement prefers for building `building_idx` now: its
+    /// primary driveway's road height, else its frontage's.
+    #[cfg(test)]
+    pub(crate) fn support_connection_height(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        road_surface: &RoadbedSystem,
+    ) -> Option<f32> {
+        let asset_id = &self.buildings[building_idx].asset_id;
+        let placement = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)?;
+        self.resolve_site_support_connections(&placement, graph, road_surface)
+            .ok()
+            .map(|(height, _)| height)
+    }
+
+    /// Whether building `building_idx`'s support `footprint` at `height_m` keeps the placement
+    /// neighbour rule (touching sites within 0.10 m) against every site but its own and those of
+    /// `moving` (descending), the buildings re-seated with it, which are no fixed neighbours.
+    /// O(candidate sites near the footprint).
+    pub(crate) fn support_height_fits_neighbours(
+        &self,
+        building_idx: usize,
+        footprint: &[Vector2],
+        height_m: f32,
+        zone_cell_m: f32,
+        moving: &[usize],
+    ) -> bool {
+        self.validate_footprint_neighbor_height(
+            footprint,
+            height_m,
+            zone_cell_m,
+            Some(building_idx),
+            moving,
+        )
         .is_ok()
-            && placement.support_height_m == building.support_height_m
     }
 
     // All placement modes resolve and validate the same road-attached support plane. `taken`

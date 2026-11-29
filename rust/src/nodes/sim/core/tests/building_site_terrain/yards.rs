@@ -12,7 +12,7 @@ use crate::simulation::parking::{Bay, PlaceSource};
 
 // House 1's 20 x 30 m lot: the fixture's house and entrance, a front walk to the street, a lawn
 // round the rest, hedged on every side.
-fn register_lawn_yard(core: &mut SimCore) -> String {
+pub(super) fn register_lawn_yard(core: &mut SimCore) -> String {
     let mut manifest: AssetManifest = toml::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../benchmarks/fixtures/kuopio-terrain/building-site.toml"
@@ -35,7 +35,7 @@ fn register_lawn_yard(core: &mut SimCore) -> String {
     id
 }
 
-fn pad_centre(site: &crate::simulation::buildings::allocator::BuildingSiteClient) -> Vector2 {
+pub(super) fn pad_centre(site: &crate::simulation::buildings::allocator::BuildingSiteClient) -> Vector2 {
     site.footprint_world.iter().copied().sum::<Vector2>() / site.footprint_world.len() as f32
 }
 
@@ -74,7 +74,7 @@ fn yards() -> Yards {
 }
 
 // The hedge modules of `building`'s lot, in export order: position and drawn height.
-fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f32)> {
+pub(super) fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f32)> {
     let site = &core.allocator.building_sites[building];
     let (min_x, min_z, max_x, max_z) = site.lot_bounds();
     let origin = Vector2::new(min_x, min_z).floor() - Vector2::splat(2.0);

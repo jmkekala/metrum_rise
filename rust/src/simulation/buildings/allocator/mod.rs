@@ -14,6 +14,7 @@ mod index;
 mod lifecycle;
 mod placement;
 mod production_changes;
+mod reseat;
 mod site;
 pub(crate) mod yard;
 

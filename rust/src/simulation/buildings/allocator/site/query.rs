@@ -134,13 +134,19 @@ impl BuildingAllocator {
     /// point, [`site_footprint_contains`]). O(candidate sites in the 64 m cell × footprint
     /// corners).
     pub(crate) fn any_site_pad_at(&self, pos: Vector2) -> bool {
+        self.any_site_pad_at_where(pos, |_| true)
+    }
+
+    /// [`Self::any_site_pad_at`] among the buildings `keep` accepts (by index), which it asks only
+    /// of sites whose pad holds `pos`. Same cost.
+    pub(crate) fn any_site_pad_at_where(&self, pos: Vector2, keep: impl Fn(usize) -> bool) -> bool {
         let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         let mut found = false;
         self.site_cells.visit(query.rect, |idx| {
             found |= self.building_sites.get(idx).is_some_and(|site| {
                 query.holds(site) && site_footprint_contains(&site.footprint_world, pos)
-            });
+            }) && keep(idx);
         });
         found
     }

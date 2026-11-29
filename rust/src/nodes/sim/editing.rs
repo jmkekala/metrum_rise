@@ -5,7 +5,7 @@
 mod terrain_brush;
 
 pub(crate) use terrain_brush::{
-    GameTerrainStroke, TerrainBrushMode, TerrainProtection, TerrainStrokeHeights,
+    BuildingHandle, GameTerrainStroke, TerrainBrushMode, TerrainProtection, TerrainStrokeHeights,
 };
 
 use crate::config;

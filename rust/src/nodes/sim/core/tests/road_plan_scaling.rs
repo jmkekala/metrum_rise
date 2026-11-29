@@ -1630,9 +1630,10 @@ fn populated_gameplay_terrain_stroke_scaling() {
 }
 
 // The same check with "Roads follow" on and the Raise on the street (`TERRAIN-68`, analysis
-// L4): the release moves the street and rebuilds what stands on it locally; the local products
-// (the samples, the street's profile and the entrance revision's change) must match at every
-// tier and the release, undo and redo times stay level.
+// L4): the release moves the street and rebuilds what stands on it locally, and re-seats the
+// houses on it (`TERRAIN-75`); the local products (the samples, the street's profile, the
+// houses' heights and the entrance revision's change) must match at every tier and the
+// release, undo and redo times stay level.
 #[test]
 #[ignore = "unprofiled locality measurement; run alone with --release --ignored --nocapture"]
 fn populated_gameplay_terrain_stroke_roads_follow_scaling() {
@@ -1744,9 +1745,17 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
         let source = core.heightmap.clone_source_dense();
         let mut times = [Vec::new(), Vec::new(), Vec::new()];
         let mut products = None;
+        let supports = |core: &SimCore| -> Vec<u32> {
+            core.allocator.building_sites[..4]
+                .iter()
+                .map(|site| site.support_height_m.to_bits())
+                .collect()
+        };
+        let mut reseated = 0;
         for round in 0..9 {
             let entrances = core.allocator.entrance_ref_revision();
             let flat_street = street(&core);
+            let placed = supports(&core);
             core.begin_game_terrain_stroke(
                 TerrainBrushMode::Raise,
                 at,
@@ -1764,6 +1773,12 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
             assert_eq!(core.game_terrain_rejection, None);
             assert_eq!(street(&core) != flat_street, follow, "the street followed");
             let raised = local(&core);
+            reseated = supports(&core)
+                .iter()
+                .zip(&placed)
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(reseated > 0, follow, "the houses followed their street");
             let start = Instant::now();
             assert!(core.undo_action_internal());
             times[1].push(start.elapsed().as_secs_f64() * 1000.0);
@@ -1774,6 +1789,7 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
             assert!(core.undo_action_internal());
             assert!(core.heightmap.clone_source_dense() == source);
             assert!(street(&core) == flat_street);
+            assert!(supports(&core) == placed, "undo restores the houses' heights");
             let round_products = (raised, core.allocator.entrance_ref_revision() - entrances);
             if round == 0 {
                 products = Some(round_products);
@@ -1799,6 +1815,7 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
                 "roads_follow": follow,
                 "remote_buildings": remote_buildings,
                 "buildings": core.allocator.buildings.len(),
+                "reseated": reseated,
                 "release_ms_p50": median(&mut times[0]),
                 "undo_ms_p50": median(&mut times[1]),
                 "redo_ms_p50": median(&mut times[2]),

@@ -23,6 +23,9 @@ const WATER: i32 = 32;
 const ALL_PROTECTED: i32 = 64;
 
 type GridRect = [usize; 4];
+/// A building's stable handle, which a re-seat's undo record keys its old height by.
+pub(crate) type BuildingHandle =
+    crate::simulation::core::handles::Handle<crate::simulation::buildings::allocator::Building>;
 type PatchKey = (usize, usize);
 
 /// The five gameplay brush modes, in palette order.
@@ -484,13 +487,29 @@ impl SimCore {
         {
             status |= ROAD;
         }
-        if candidates & BUILDING != 0 && self.allocator.any_site_pad_at(at) {
+        // With "Roads follow" on, a pad whose front road follows the ground is free: release
+        // re-seats its building on the moved street (`TERRAIN-75`).
+        let follow = self.game_terrain_roads_follow;
+        if candidates & BUILDING != 0
+            && self
+                .allocator
+                .any_site_pad_at_where(at, |idx| !follow || !self.front_road_follows(idx))
+        {
             status |= BUILDING;
         }
         if candidates & FIELD != 0 && self.work_area_in_rect(at - padding, at + padding) {
             status |= FIELD;
         }
         status
+    }
+
+    // Whether building `idx`'s front road follows the ground at release (`edge_follows_ground`).
+    // O(1).
+    fn front_road_follows(&self, idx: usize) -> bool {
+        self.allocator.buildings.get(idx).is_some_and(|building| {
+            building.edge_idx < self.region_graph.edge_count()
+                && self.region_graph.edge_follows_ground(building.edge_idx)
+        })
     }
 
     fn work_area_in_rect(&self, min: Vector2, max: Vector2) -> bool {
@@ -715,10 +734,12 @@ impl SimCore {
     }
 
     /// Pushes a stroke's history, moving the roads with the ground first when the stroke had
-    /// "Roads follow" on: the roads' undo record and the terrain's form one group, the terrain's
-    /// on top, so undo restores both and redo finds the stroke. A move that leaves a road
-    /// steeper than the 1:3 maximum, or a junction without a layout, undoes the whole stroke and
-    /// leaves its reason in `game_terrain_rejection`. Returns whether the stroke stands.
+    /// "Roads follow" on, and then re-seating the buildings on the moved roads
+    /// (`TERRAIN-75`): the roads' undo record, the buildings' and the terrain's form one group,
+    /// the terrain's on top, so undo restores all three and redo finds the stroke. A move that
+    /// leaves a road steeper than the 1:3 maximum, or a junction without a layout, undoes the
+    /// whole stroke and leaves its reason in `game_terrain_rejection`. Returns whether the
+    /// stroke stands.
     pub(in crate::nodes::sim) fn record_game_terrain_stroke(
         &mut self,
         heights: Box<TerrainStrokeHeights>,
@@ -726,7 +747,13 @@ impl SimCore {
         let group = self.next_undo_group();
         self.undo_batch_group = Some(group);
         let rejection = if heights.roads_follow {
-            self.follow_roads_to_game_terrain(&heights)
+            match self.follow_roads_to_game_terrain(&heights) {
+                Ok(edges) => {
+                    self.reseat_buildings_on_followed_roads(&edges);
+                    None
+                }
+                Err(reason) => Some(reason),
+            }
         } else {
             None
         };
@@ -745,12 +772,13 @@ impl SimCore {
     // walkways among them: a footpath is a standard edge, held to the same 1:3 limit,
     // and rebuilds what stands on them locally, as the border connection's in-place edit does
     // (`ROAD-122`): the graph's undo record first, then the routing graph, lots, roadbed,
-    // render chunks, lanes with their agents, and the doors. Returns the reason to undo the
-    // stroke, if any. O(roads under the stroke and their lane closure), independent of the city.
+    // render chunks, lanes with their agents, and the doors. Returns the moved roads, or the
+    // reason to undo the stroke. O(roads under the stroke and their lane closure), independent
+    // of the city.
     fn follow_roads_to_game_terrain(
         &mut self,
         heights: &TerrainStrokeHeights,
-    ) -> Option<&'static str> {
+    ) -> Result<HashSet<usize>, &'static str> {
         let cell = self.heightmap.cell_size_m();
         let [x0, z0, x1, z1] = world_bounds(&self.heightmap, heights.bounds);
         // Bilinear reads reach one cell past the changed samples.
@@ -764,7 +792,7 @@ impl SimCore {
         candidates.sort_unstable();
         candidates.dedup();
         if candidates.is_empty() {
-            return None;
+            return Ok(HashSet::new());
         }
         let roads: HashSet<usize> = candidates.iter().copied().collect();
         let grades_before: HashMap<usize, f32> = candidates
@@ -789,7 +817,7 @@ impl SimCore {
             &mut nodes,
         );
         if edges.is_empty() {
-            return None;
+            return Ok(edges);
         }
         // The parcels on the moved roads keep their plan place: their fractions of the roads'
         // new 3D lengths are re-expressed, so a load rebuilds them where they stand (`SAVE-13`).
@@ -825,10 +853,94 @@ impl SimCore {
             .roadbed
             .compile_dirty(&self.region_graph);
         if !self.transit_network.roadbed.failed_nodes().is_empty() {
-            return Some("A junction can't follow this ground");
+            return Err("A junction can't follow this ground");
         }
-        crate::nodes::sim::core::steepened_profile(&self.region_graph, &edges, &grades_before)
-            .map(|_| "A road or path would be steeper than 1:3")
+        match crate::nodes::sim::core::steepened_profile(&self.region_graph, &edges, &grades_before)
+        {
+            Some(_) => Err("A road or path would be steeper than 1:3"),
+            None => Ok(edges),
+        }
+    }
+
+    // Re-seats the buildings fronting the roads a stroke moved (`TERRAIN-75`, decision D1 (b)):
+    // each takes the height placement chooses on the moved road and the new ground, as one
+    // group (`reseat_support_heights`); one with no allowed height keeps its own and the stroke
+    // stands (D3). Their old heights go on the stroke's undo group. O(buildings fronting the
+    // moved roads × one support solve) through the 512 m chunks, independent of the city.
+    fn reseat_buildings_on_followed_roads(&mut self, edges: &HashSet<usize>) {
+        if edges.is_empty() {
+            return;
+        }
+        let cell_m = self.config.zone_cell_m;
+        let candidates =
+            self.allocator
+                .buildings_fronting("re-seat", &self.region_graph, edges, edges, cell_m);
+        if candidates.is_empty() {
+            return;
+        }
+        let environment = crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+            road_surface: &self.transit_network.roadbed,
+            terrain: &self.heightmap,
+        };
+        let old = self.allocator.reseat_support_heights(
+            &candidates,
+            cell_m,
+            &self.region_graph,
+            environment,
+        );
+        if old.is_empty() {
+            return;
+        }
+        self.publish_pending_building_site_changes();
+        self.push_building_support_undo(old);
+    }
+
+    // The buildings' old support heights as one undo record, by stable handle: the simulation
+    // runs between release and undo, and a removal renumbers buildings. O(re-seated buildings).
+    fn push_building_support_undo(&mut self, old: Vec<(usize, f32)>) {
+        let allocator = &mut self.allocator;
+        allocator
+            .building_handles
+            .register_appended(allocator.buildings.len());
+        let supports = old
+            .into_iter()
+            .map(|(idx, height)| (allocator.building_handles.handle(idx), height))
+            .collect();
+        self.push_undo_snapshot(crate::nodes::sim::core::SimulationSnapshot {
+            roadbed: None,
+            graded: None,
+            terrain: None,
+            water: None,
+            trans_graph: None,
+            zoning: None,
+            cells: None,
+            alignments: None,
+            runtime: Some(
+                crate::nodes::sim::core::SimulationRuntimeSnapshot::BuildingSupports(supports),
+            ),
+            group: 0,
+            charged: 0.0,
+        });
+    }
+
+    /// Restores the support heights a re-seat recorded (`TERRAIN-75`), bit for bit; a building
+    /// removed since is skipped. O(recorded buildings).
+    pub(in crate::nodes::sim) fn restore_building_supports(
+        &mut self,
+        supports: &[(BuildingHandle, f32)],
+    ) {
+        let heights: Vec<(usize, f32)> = supports
+            .iter()
+            .filter_map(|&(handle, height)| {
+                Some((self.allocator.building_handles.resolve(handle)?, height))
+            })
+            .collect();
+        if heights.is_empty() {
+            return;
+        }
+        self.allocator
+            .set_support_heights(&heights, self.config.zone_cell_m);
+        self.publish_pending_building_site_changes();
     }
 
     // Gives the parcels of `rows` their geometry there and moves their buildings with them

@@ -1375,12 +1375,12 @@ impl BuildingAllocator {
         }
     }
 
-    // The buildings fronting one of `edges` by their front road or side street (`ZONE-15`) for
-    // the `edit` that renumbers them, in
-    // building order, among the 512 m chunk candidates of `reach`'s geometry: the attachment
-    // repair's candidates, which hold every building fronting them (test builds check it
-    // against the whole city). `O(candidates log candidates)`, `O(B)` while the index is stale.
-    fn buildings_fronting(
+    /// The buildings fronting one of `edges` by their front road or side street (`ZONE-15`) for
+    /// the `edit` that renumbers or moves them, in
+    /// building order, among the 512 m chunk candidates of `reach`'s geometry: the attachment
+    /// repair's candidates, which hold every building fronting them (test builds check it
+    /// against the whole city). `O(candidates log candidates)`, `O(B)` while the index is stale.
+    pub(crate) fn buildings_fronting(
         &self,
         edit: &str,
         graph: &RegionGraph,
