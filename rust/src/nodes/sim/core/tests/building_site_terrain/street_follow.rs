@@ -465,39 +465,20 @@ fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
     assert_pads_level(&mut core, &houses, "release");
 }
 
-// A save after a re-seat loads to the same support heights, twice (`TERRAIN-75`; the support
-// height is already saved, format 133), and the second load to the first's sites bit for bit.
-// The sites' plan positions move by about 2 cm at the first load: a parcel rebuilds from its
-// frontage parameter, measured along the street's 3D length, which the followed profile
-// changed. That is Roads follow's own (dev does it with no building re-seated), and with lots
-// side by side it makes the first load quarantine a parcel that now overlaps its neighbour, so
-// these lots stand half a lot apart.
+// A save after a re-seat loads to the same sites, twice (`TERRAIN-75`; the support height is
+// already saved, format 133): four touching houses on the followed street, every one of them
+// back at its support height and plan place, bit for bit. Before `SAVE-13` the first load
+// rebuilt each parcel from its frontage measured along the street's new 3D length, about 2 cm
+// off, and quarantined a lot that then overlapped its neighbour with its house.
 #[test]
 fn a_reseated_street_round_trips_through_a_save() {
-    let slots: Vec<(f32, f32)> = (0..3).map(|i| (1.0, 0.5 + (i as f32 - 1.0) * 1.5 * LOT_T)).collect();
-    let (mut core, houses) = street(along, &slots, None);
+    let (mut core, houses) = street(along, &four_houses(), None);
     let at = front_walk(&core, houses[1]);
     let heights: Vec<f32> = houses.iter().map(|&h| support(&core, h)).collect();
     assert!(hold(&mut core, TerrainBrushMode::Flatten, at, 40.0, 1.0, 1.0));
     assert!(houses.iter().zip(&heights).any(|(&h, &old)| support(&core, h) != old));
     core.prepare_site_queries();
-    let supports = |core: &SimCore| -> Vec<[u32; 2]> {
-        core.allocator
-            .building_sites
-            .iter()
-            .zip(&core.allocator.buildings)
-            .map(|(site, b)| [site.support_height_m, b.support_height_m].map(f32::to_bits))
-            .collect()
-    };
-    let before = (supports(&core), products(&core).1);
-    let footprints = |core: &SimCore| -> Vec<Vec<Vector2>> {
-        core.allocator
-            .building_sites
-            .iter()
-            .map(|site| site.footprint_world.clone())
-            .collect()
-    };
-    let plan = footprints(&core);
+    let before = products(&core);
     let path = temp_save_path("reseated_street");
     let again = temp_save_path("reseated_street_again");
     let load = |core: &mut SimCore, path: &std::path::Path| {
@@ -507,13 +488,10 @@ fn a_reseated_street_round_trips_through_a_save() {
         core.prepare_site_queries();
     };
     load(&mut core, &path);
-    assert_eq!((supports(&core), products(&core).1), before);
-    for (a, b) in plan.iter().flatten().zip(footprints(&core).iter().flatten()) {
-        assert!(a.distance_to(*b) < 0.05, "{a:?} {b:?}");
-    }
-    let loaded = products(&core);
+    assert_eq!(core.allocator.buildings.len(), houses.len(), "every house loads");
+    assert_eq!(products(&core), before, "the sites load where they stood");
     load(&mut core, &again);
-    assert_eq!(products(&core), loaded);
+    assert_eq!(products(&core), before);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&again);
 }
