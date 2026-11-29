@@ -4,6 +4,7 @@
 extends SceneTree
 
 const TerrainBrushTool := preload("res://scripts/tools/terrain_brush_tool.gd")
+const TestPacks := preload("res://tests/test_packs.gd")
 
 var _failures := 0
 
@@ -107,6 +108,117 @@ func _probed_changes(probe: SubViewport) -> PackedFloat32Array:
 		var q := roundi(pixel.r * 255.0) + (roundi(pixel.g * 255.0) << 8) + (roundi(pixel.b * 255.0) << 16)
 		changes.append(q * 0.001 - 64.0)
 	return changes
+
+# The drawn height of the building part nearest `at` (XZ) in the LOD batches, or NAN. The
+# dummy renderer keeps no MultiMesh buffers, so only a rendered run reads one.
+func _drawn_building_y(buildings: Node, at: Vector2) -> float:
+	var best := INF
+	var y := NAN
+	for identity: Dictionary in buildings.lod_renderer.drawn_batches():
+		# Twelve transform floats and four window parameters per instance.
+		var buffer := RenderingServer.multimesh_get_buffer(identity.multimesh)
+		for index in mini(int(identity.count), buffer.size() / 16):
+			var row := index * 16
+			var distance := Vector2(buffer[row + 3], buffer[row + 11]).distance_to(at)
+			if distance < best:
+				best = distance
+				y = buffer[row + 7]
+	return y if best < 8.0 else NAN
+
+# Buildings follow their street with Roads follow (`TERRAIN-75`), on the generated street across
+# a 10 % slope with a house on each side: the pads are protected with Roads follow off ("Building
+# and paved yard kept") and free with it on; a Lower on the street with Roads follow re-seats
+# both houses at release, and the drawn house stands at its new height.
+func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: SimulationNode, tool: Node) -> void:
+	var fixture := OS.get_environment("METRUM_TERRAIN_BRUSH_FIXTURE")
+	_expect(FileAccess.file_exists(fixture), "METRUM_TERRAIN_BRUSH_FIXTURE must name the street save, got '%s'" % fixture)
+	if not FileAccess.file_exists(fixture):
+		return
+	var rows: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".json"))
+	# The window has its focus back after the focus loss above; the test drives the brush's
+	# frames itself, as its reopening above restarted the tool's own.
+	manager._camera_window_focused = true
+	tool.set_process(false)
+	var warnings := sim.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kenney", "parking", "vehicles"]))
+	_expect(warnings.is_empty(), "The test packs load: " + warnings)
+	_expect(sim.load_game(fixture), "The street fixture must load")
+	manager.set_simulation_speed(0.0)
+	# The renderers that read the world rebuild from the loaded one, as a load from the menu
+	# does; the building packs stay the test packs loaded above.
+	manager.terrain_node.rebuild_from_simulation_state()
+	manager.water_node.rebuild_from_simulation_state()
+	scene.get_node("Vegetation").rebuild_from_simulation_state()
+	var buildings: Node = scene.get_node("Buildings")
+	buildings.lod_renderer.reload_resources()
+	var houses: Array = rows["houses"]
+	var centre := Vector2(houses[0]["centre"][0], houses[0]["centre"][1])
+	var pads: Array[Vector2] = []
+	var floors := PackedFloat32Array()
+	for house: Dictionary in houses:
+		pads.append(Vector2(house["pad"][0], house["pad"][1]))
+		floors.append(sim.get_world_surface_height(pads[-1]))
+		_expect(absf(floors[-1] - float(house["support"])) < 1e-3, "A pad reads its support height")
+	camera.focus_on(Vector3(centre.x, floors[0], 0.0), 60.0)
+	var street := Vector3(centre.x, sim.get_world_surface_height(Vector2(centre.x, 0.0)), 0.0)
+	await process_frame
+	var cursor := camera.unproject_position(street)
+	var hit: Variant = tool._probe(cursor, true)
+	_expect(hit is Vector3 and Vector2((hit as Vector3).x, (hit as Vector3).z).distance_to(Vector2(centre.x, 0.0)) < 1.0,
+		"The cursor should hit the street in front of the houses")
+	if not hit is Vector3:
+		return
+	# The disc covers both pads and the street.
+	tool.set_roads_follow(false)
+	tool._show_preview(hit, cursor)
+	_expect((tool._status & 2) != 0 and tool._label.text.contains("building and paved yard kept"),
+		"With Roads follow off the pads are kept: %d '%s'" % [tool._status, tool._label.text])
+	tool.set_roads_follow(true)
+	tool._show_preview(hit, cursor)
+	_expect((tool._status & 2) == 0, "With Roads follow on a following street's pads are free: %d" % tool._status)
+	var rendered := DisplayServer.get_name() != "headless"
+	var drawn := NAN
+	if rendered:
+		var deadline := Time.get_ticks_msec() + 20000
+		while is_nan(drawn) and Time.get_ticks_msec() < deadline:
+			await process_frame
+			drawn = _drawn_building_y(buildings, centre)
+		_expect(not is_nan(drawn), "The house is drawn")
+	tool.select_mode(tool.Mode.LOWER)
+	tool.strength_index = 1
+	tool._notice = ""
+	manager._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, cursor))
+	_expect(tool.stroke_button == MOUSE_BUTTON_LEFT, "The press on the street should start a Lower")
+	var until := Time.get_ticks_msec() + 500
+	while Time.get_ticks_msec() < until:
+		tool._stroke_frame(cursor)
+		await process_frame
+	manager._input(_mouse(MOUSE_BUTTON_LEFT, false, cursor))
+	_expect(tool.stroke_button == MOUSE_BUTTON_NONE and tool._notice.is_empty(),
+		"The Lower with Roads follow should stand: '%s'" % tool._notice)
+	# The pads read their new height once the site change is published.
+	var sunk := func() -> bool:
+		for i in pads.size():
+			if sim.get_world_surface_height(pads[i]) > floors[i] - 0.25:
+				return false
+		return true
+	var settle := Time.get_ticks_msec() + 5000
+	while not sunk.call() and Time.get_ticks_msec() < settle:
+		await process_frame
+	for i in pads.size():
+		var now := sim.get_world_surface_height(pads[i])
+		_expect(now < floors[i] - 0.25, "House %d should sink with its street: %.3f -> %.3f (street %.3f -> %.3f)" % [
+			i, floors[i], now, street.y, sim.get_world_surface_height(Vector2(centre.x, 0.0))])
+	if rendered and not is_nan(drawn):
+		# The house is drawn at the new height once the building's revision reaches the batches.
+		var expected := drawn + sim.get_world_surface_height(pads[0]) - floors[0]
+		var deadline := Time.get_ticks_msec() + 20000
+		var after := drawn
+		while absf(after - expected) > 1e-3 and Time.get_ticks_msec() < deadline:
+			await process_frame
+			after = _drawn_building_y(buildings, centre)
+		_expect(absf(after - expected) < 1e-3, "The house is drawn at its new height: %.3f, expected %.3f" % [after, expected])
+	tool.set_roads_follow(false)
+	tool.strength_index = 0
 
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://mods"))
@@ -281,6 +393,7 @@ func _run() -> void:
 		"Right mouse should invert Raise")
 	manager._on_camera_focus_exited()
 	_expect(tool.stroke_button == MOUSE_BUTTON_NONE, "Focus loss should close the stroke")
+	await _street_follow(scene, manager, camera, sim, tool)
 	tool.select_mode(tool.Mode.SMOOTH)
 	scene.queue_free()
 	await process_frame

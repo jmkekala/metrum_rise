@@ -599,6 +599,10 @@ run_profile_refusal_test() {
 godot_main_chain() {
     local script
     run_profile_refusal_test || return 1
+    # The sloping street with a house on each side the terrain brush test strokes with Roads
+    # follow (`TERRAIN-75`), written by Rust; its headless and rendered runs both read it.
+    export METRUM_TERRAIN_BRUSH_FIXTURE="$asset_test_profile/terrain-brush-street.sqlite"
+    run_rust_fixture_generator record_terrain_brush_street_fixture || return 1
     for script in \
         economy_machinery_test growth_meter_test field_edit_tool_test building_asset_reload_test \
         environment_overlay_test surface_patch_debug_test simulation_speed_input_test \

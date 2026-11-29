@@ -517,3 +517,40 @@ fn a_reseated_street_round_trips_through_a_save() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&again);
 }
+
+// The rendered `terrain_brush_tool_test`'s street (`TERRAIN-75`): the reference street across
+// the 10 % slope with a test-pack house on each side (one lot climbing from the street, one
+// falling away), built. Writes the save to `METRUM_TERRAIN_BRUSH_FIXTURE` and, beside it as
+// `.json`, each house's centre, pad centre and support height.
+#[test]
+#[ignore = "fixture generator for the rendered terrain brush test; requires METRUM_TERRAIN_BRUSH_FIXTURE"]
+fn record_terrain_brush_street_fixture() {
+    use crate::nodes::sim::core::tests::road_pockets::buildings::register_houses;
+    let path = std::env::var("METRUM_TERRAIN_BRUSH_FIXTURE")
+        .expect("METRUM_TERRAIN_BRUSH_FIXTURE: path of the fixture save to write");
+    fn kenney(core: &mut SimCore) -> String {
+        register_houses(core);
+        "kenney:building.residential.family_single_house".to_owned()
+    }
+    let (mut core, houses) = street(across, &[(-1.0, 0.5), (1.0, 0.5)], Some(kenney));
+    for &house in &houses {
+        core.complete_construction_site(house);
+    }
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.save_game_settled_at(&path, None, 0).unwrap();
+    let rows: Vec<_> = houses
+        .iter()
+        .map(|&house| {
+            let building = &core.allocator.buildings[house];
+            let pad = pad_centre(&core.allocator.building_sites[house]);
+            serde_json::json!({"centre": [building.center_x, building.center_y],
+                "pad": [pad.x, pad.y], "support": support(&core, house)})
+        })
+        .collect();
+    std::fs::write(
+        format!("{path}.json"),
+        serde_json::json!({ "houses": rows }).to_string(),
+    )
+    .unwrap();
+}
