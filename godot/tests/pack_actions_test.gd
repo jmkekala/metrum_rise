@@ -106,12 +106,12 @@ func _restore(manager: Node, actions) -> void:
 	if had_parking:
 		_remove_tree(PARKING.trim_suffix("/"))
 	UserDataBootstrap._copy_dir("res://bootstrap/mods/parking", PARKING.trim_suffix("/"))
-	var edited := FileAccess.get_file_as_string(PARKING + "pack.toml").replace("version = \"0.2.0\"", "version = \"0.0.9\"")
+	var edited := FileAccess.get_file_as_string(PARKING + "pack.toml").replace("version = \"0.2.1\"", "version = \"0.0.9\"")
 	_write(PARKING + "pack.toml", edited)
 	_write(RECEIPT, "[entries.\"mods/parking\"]\nrevision = \"%s\"\nowner = \"player\"\n" % "0".repeat(64))
 	manager.refresh()
 	var note: Label = manager.find_child("parking", true, false).find_child("PlayersCopy", true, false)
-	_expect(note != null and note.text == "Your changed copy: it no longer follows the game's updates. The game's version is v0.2.0.", "the player's bundled copy says so: %s" % (note.text if note else "no note"))
+	_expect(note != null and note.text == "Your changed copy: it no longer follows the game's updates. The game's version is v0.2.1.", "the player's bundled copy says so: %s" % (note.text if note else "no note"))
 	_expect(_button(manager, "parking", "Restore").visible, "the player's bundled copy offers Restore")
 	_expect(not _button(manager, LOCAL, "Restore").visible and manager.find_child(LOCAL, true, false).find_child("PlayersCopy", true, false) == null, "a player's own pack has no Restore")
 
