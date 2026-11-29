@@ -140,13 +140,15 @@ pub(super) fn default_world_with_roads() -> SimCore {
 // Re-recorded by `TERRAIN-79` round E: the hidden samples beside a road edge continue the ground
 // through it; against the control (`dev` a741509ad, the `edge_census` of both builds) every
 // uncovered texel, every covered texel's other channels, every row and every wall are bitwise
-// equal, only covered samples' deltas (and with them the behind flags) differ.
+// equal, only covered samples' deltas (and with them the behind flags) differ. The coarse
+// levels' digests also carry the bake's candidate counts, which their bins (over the lattice
+// alone again) change; their products are the census's.
 const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=322378b68b5123e5 \
-     gl1=11d3ccd576539ec2 gl2=5962a6b4a39a1e5a gl3s2=1b7a321e44dd7827 gl3s4=716025b1d033dc45 \
-     gl3s8=990ab3f53f3348ee";
+     gl1=bea4497937892dc6 gl2=4562d6eb03bb52bf gl3s2=6d1d181c3f0ed9d4 gl3s4=1e1c0250b9852df9 \
+     gl3s8=e0e24462cf191e5e";
 const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db7e0a91 \
-     gl1=ff5521645896784e gl2=1f8f519ebed0a6de gl3s2=514cfd156182e838 gl3s4=3714aa2b6bcbc909 \
-     gl3s8=325fac3bb3a7e237";
+     gl1=45addea23f41c9b0 gl2=71f40fa6705aeb1d gl3s2=16fdbdb8016b150a gl3s4=db030437310937d7 \
+     gl3s8=90cd03c27fd1c46a";
 const CITY_30K: &str = "lists=cb1e0a38dcc620d3 patches=70 tiles=3312 gl0=ae5f0cc3a1287cc7 \
      gl1=112887c14fcf8a21 gl2=d45358f328822ac6 gl3s2=a2ad4325822d4033 gl3s4=a278aa79ea23ef41 \
      gl3s8=f0f2c39361886d4d";
