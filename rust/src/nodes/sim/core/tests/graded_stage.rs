@@ -71,7 +71,7 @@ fn stroke(core: &SimCore, ends: [Vector2; 2]) -> Vec<Vector3> {
     .to_vec()
 }
 
-fn preview(context: &mut RoadPreviewContext, points: &[Vector3]) -> RoadPreview {
+pub(crate) fn preview(context: &mut RoadPreviewContext, points: &[Vector3]) -> RoadPreview {
     let surface_generation = context.view.surface_generation;
     context.preview_road(RoadPreviewRequest {
         surface_generation,
@@ -86,7 +86,7 @@ fn preview(context: &mut RoadPreviewContext, points: &[Vector3]) -> RoadPreview 
     })
 }
 
-fn commit(core: &mut SimCore, points: &[Vector3], preview: Option<Arc<RoadPreview>>) {
+pub(crate) fn commit(core: &mut SimCore, points: &[Vector3], preview: Option<Arc<RoadPreview>>) {
     let outcome = core.commit_road(
         RoadCommitRequest {
             points: points.to_vec(),
@@ -106,7 +106,7 @@ fn commit(core: &mut SimCore, points: &[Vector3], preview: Option<Arc<RoadPrevie
 }
 
 // What a tile's bytes and inputs are, bit for bit.
-type TileBits = (
+pub(crate) type TileBits = (
     Vec<[u32; 4]>,
     Vec<[u32; 4]>,
     Vec<[u32; 4]>,
@@ -115,7 +115,7 @@ type TileBits = (
     String,
 );
 // Each tile's bits by level and tile, in stage order.
-type StageBits = Vec<((Level, (i32, i32)), TileBits)>;
+pub(crate) type StageBits = Vec<((Level, (i32, i32)), TileBits)>;
 
 fn tile_bits(payload: &TilePayload) -> TileBits {
     let bits = |rows: &[[f32; 4]]| rows.iter().map(|row| row.map(f32::to_bits)).collect();
@@ -130,7 +130,7 @@ fn tile_bits(payload: &TilePayload) -> TileBits {
     )
 }
 
-fn stage_bits(stage: &TileStage) -> StageBits {
+pub(crate) fn stage_bits(stage: &TileStage) -> StageBits {
     stage
         .tiles()
         .iter()
@@ -144,7 +144,7 @@ fn stage_bits(stage: &TileStage) -> StageBits {
 }
 
 // The fresh bake of `stage`'s tiles over the given state.
-fn fresh(
+pub(crate) fn fresh(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: &impl SiteSource,
@@ -162,7 +162,7 @@ fn fresh(
         .collect()
 }
 
-fn live_fresh(core: &mut SimCore, stage: &TileStage) -> StageBits {
+pub(crate) fn live_fresh(core: &mut SimCore, stage: &TileStage) -> StageBits {
     if !core.allocator.building_site_query_index_ready() {
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
@@ -175,7 +175,7 @@ fn live_fresh(core: &mut SimCore, stage: &TileStage) -> StageBits {
     )
 }
 
-fn last_tiles(core: &SimCore) -> Arc<TileStage> {
+pub(crate) fn last_tiles(core: &SimCore) -> Arc<TileStage> {
     Arc::clone(
         core.last_graded_tiles
             .as_ref()

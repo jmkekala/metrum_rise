@@ -361,7 +361,7 @@ fn rows_read_everywhere(c: &SimCore, id: u64) -> Vec<u32> {
     let on_pad = |[x, z]: [f32; 2]| {
         let p = Vector2::new(x, z);
         crate::simulation::buildings::allocator::site_footprint_contains(pad, p)
-            || c.allocator.any_site_pad_at(p)
+            || c.allocator.any_site_hold_at(p)
     };
     let mut rows = Vec::new();
     c.with_graded_surface(|surface, scratch| {

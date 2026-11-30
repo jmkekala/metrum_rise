@@ -158,6 +158,7 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 		pads.append(Vector2(house["pad"][0], house["pad"][1]))
 		floors.append(sim.get_world_surface_height(pads[-1]))
 		_expect(absf(floors[-1] - float(house["support"])) < 1e-3, "A pad reads its support height")
+	_expect_ramps_join(sim, houses, "Before the stroke")
 	camera.focus_on(Vector3(centre.x, floors[0], 0.0), 60.0)
 	var street := Vector3(centre.x, sim.get_world_surface_height(Vector2(centre.x, 0.0)), 0.0)
 	await process_frame
@@ -208,6 +209,8 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 		var now := sim.get_world_surface_height(pads[i])
 		_expect(now < floors[i] - 0.25, "House %d should sink with its street: %.3f -> %.3f (street %.3f -> %.3f)" % [
 			i, floors[i], now, street.y, sim.get_world_surface_height(Vector2(centre.x, 0.0))])
+	# The release leaves street, ramp and pad joined (`TERRAIN-78`).
+	_expect_ramps_join(sim, houses, "After the Lower")
 	if rendered and not is_nan(drawn):
 		# The house is drawn at the new height once the building's revision reaches the batches.
 		var expected := drawn + sim.get_world_surface_height(pads[0]) - floors[0]
@@ -219,6 +222,18 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 		_expect(absf(after - expected) < 1e-3, "The house is drawn at its new height: %.3f, expected %.3f" % [after, expected])
 	tool.set_roads_follow(false)
 	tool.strength_index = 0
+
+# Each house's ramp runs straight from its pad's edge to the road's edge (`TERRAIN-78`): the point
+# halfway along it stands halfway between the two ends' heights.
+func _expect_ramps_join(sim: SimulationNode, houses: Array, when: String) -> void:
+	for house: Dictionary in houses:
+		var point := Vector2(house["ramp"][0], house["ramp"][1])
+		var pad := sim.get_world_surface_height(Vector2(house["ramp_pad"][0], house["ramp_pad"][1]))
+		var road := sim.get_world_surface_height(Vector2(house["ramp_road"][0], house["ramp_road"][1]))
+		var height := sim.get_world_surface_height(point)
+		_expect(absf(height - 0.5 * (pad + road)) < 0.01,
+			"%s the ramp at %s stands halfway between its pad and its road: %.3f (pad %.3f, road %.3f)" % [
+				when, point, height, pad, road])
 
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://mods"))

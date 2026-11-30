@@ -499,7 +499,8 @@ fn a_reseated_street_round_trips_through_a_save() {
 // The rendered `terrain_brush_tool_test`'s street (`TERRAIN-75`): the reference street across
 // the 10 % slope with a test-pack house on each side (one lot climbing from the street, one
 // falling away), built. Writes the save to `METRUM_TERRAIN_BRUSH_FIXTURE` and, beside it as
-// `.json`, each house's centre, pad centre and support height.
+// `.json`, each house's centre, pad centre and support height, and a point of its ramp with the
+// middles of the ramp's pad and road ends (`TERRAIN-78`).
 #[test]
 #[ignore = "fixture generator for the rendered terrain brush test; requires METRUM_TERRAIN_BRUSH_FIXTURE"]
 fn record_terrain_brush_street_fixture() {
@@ -521,9 +522,18 @@ fn record_terrain_brush_street_fixture() {
         .iter()
         .map(|&house| {
             let building = &core.allocator.buildings[house];
-            let pad = pad_centre(&core.allocator.building_sites[house]);
+            let site = &core.allocator.building_sites[house];
+            let pad = pad_centre(site);
+            // A point in the middle of the ramp's first quadrilateral (`TERRAIN-78`), with the
+            // middles of its pad and road ends: on the ramp it lies halfway between them.
+            let ramp = site.ramps.iter().next().expect("the house has a ramp");
+            let [a, b] = [ramp.rulings[0], ramp.rulings[1]];
+            let (ramp_pad, ramp_road) = ((a.pad + b.pad) * 0.5, (a.road + b.road) * 0.5);
+            let middle = (ramp_pad + ramp_road) * 0.5;
             serde_json::json!({"centre": [building.center_x, building.center_y],
-                "pad": [pad.x, pad.y], "support": support(&core, house)})
+                "pad": [pad.x, pad.y], "support": support(&core, house),
+                "ramp": [middle.x, middle.y], "ramp_pad": [ramp_pad.x, ramp_pad.y],
+                "ramp_road": [ramp_road.x, ramp_road.y]})
         })
         .collect();
     std::fs::write(

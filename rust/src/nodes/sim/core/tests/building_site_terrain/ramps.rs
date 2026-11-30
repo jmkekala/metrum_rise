@@ -22,7 +22,7 @@ const STEP_M: f64 = 0.125;
 const GL0_M: f64 = 0.5;
 
 // A street through `points` (one stroke, followed ground) on a 512 m world shaped by `shape`.
-fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
+pub(super) fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
     let mut core = test_core();
     core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
         .expect("blank world");
@@ -52,7 +52,7 @@ fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
 }
 
 // A plane rising `rise_m` over 256 m along `dir` through the centre.
-fn slope(core: &mut SimCore, dir: Vector2, rise_m: f32) {
+pub(super) fn slope(core: &mut SimCore, dir: Vector2, rise_m: f32) {
     core.slope_terrain_internal(
         Vector2::ZERO,
         256.0,
@@ -64,7 +64,7 @@ fn slope(core: &mut SimCore, dir: Vector2, rise_m: f32) {
     );
 }
 
-fn straight(angle_deg: f32) -> Vec<Vector2> {
+pub(super) fn straight(angle_deg: f32) -> Vec<Vector2> {
     let dir = Vector2::from_angle(angle_deg.to_radians());
     vec![-dir * 80.0, dir * 80.0]
 }
@@ -80,7 +80,7 @@ fn curve() -> Vec<Vector2> {
 }
 
 // A ruling in a ramp's frame: across, the pad's and the road's depth, the road height.
-fn frame_rulings(ramp: RampView) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
+pub(super) fn frame_rulings(ramp: RampView) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
     let (fx, fz) = (f64::from(ramp.facing.x), f64::from(ramp.facing.y));
     let frame = [fx, fz, -fz, fx];
     let o = ramp.rulings[0].pad;
@@ -101,7 +101,7 @@ fn frame_rulings(ramp: RampView) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
 }
 
 // Between rulings at `s`: the pad's depth, the road's depth and the road height.
-fn at_s(rulings: &[[f64; 4]], s: f64) -> Option<[f64; 3]> {
+pub(super) fn at_s(rulings: &[[f64; 4]], s: f64) -> Option<[f64; 3]> {
     let i = rulings.windows(2).position(|w| s >= w[0][0] && s <= w[1][0])?;
     let (a, b) = (rulings[i], rulings[i + 1]);
     let u = if b[0] > a[0] { (s - a[0]) / (b[0] - a[0]) } else { 0.0 };
@@ -110,7 +110,7 @@ fn at_s(rulings: &[[f64; 4]], s: f64) -> Option<[f64; 3]> {
 }
 
 #[derive(Default, Debug)]
-struct RampReport {
+pub(super) struct RampReport {
     ramps: usize,
     samples: usize,
     // Worst departure from the line where the cell's corners are all held, and anywhere.
@@ -130,7 +130,7 @@ struct RampReport {
 }
 
 // Bar 1's measurements over every house's ramps, asserting its limits.
-fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
+pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
     let mut report = RampReport::default();
     for &house in houses {
         let site = &core.allocator.building_sites[house];
@@ -183,7 +183,9 @@ fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
                     return false;
                 }
                 let [s, t] = local(q);
-                site.contains_point(p) || line(s, t).is_some()
+                // A point a touching neighbour's pad or ramp holds too is the shared line's.
+                (site.contains_point(p) || line(s, t).is_some())
+                    && !core.allocator.any_site_hold_at_where(p, |other| other != house)
             };
             let (s0, s1) = (rulings[0][0], rulings[rulings.len() - 1][0]);
             let mut s = s0;
@@ -253,7 +255,8 @@ fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
                 s += STEP_M;
             }
             // Beside the ramp: the lattice points within 1.5 m outside each side line, which
-            // neither the pad, the ramp nor a road holds, keep within that line's cone.
+            // neither a road nor any site's pad or ramp holds (a touching neighbour's ramp abuts it), keep
+            // within that line's cone.
             for (side, sign) in [(rulings[0], -1.0), (rulings[rulings.len() - 1], 1.0)] {
                 let [ss, p, r, h] = side;
                 let (a, b) = (world(ss, p), world(ss, r));
@@ -276,7 +279,7 @@ fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
                             && qt <= r
                             && !held([x, z])
                             && core.transit_network.roadbed.exposed_height_at(q.x, q.y).is_none()
-                            && !core.allocator.any_site_pad_at(q)
+                            && !core.allocator.any_site_hold_at(q)
                         {
                             let v = if r > p { (qt - p) / (r - p) } else { 1.0 };
                             let seam = pad + v * (h - pad);
@@ -301,7 +304,7 @@ fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
 }
 
 // Houses on both sides of the street at `ts` of its first edge.
-fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
+pub(super) fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
     let asset = register_lawn_yard(core);
     let mut placed = Vec::new();
     for &t in ts {
@@ -391,7 +394,7 @@ fn drives_run_straight_from_the_pad_to_the_road_edge() {
 
 // Bar 5: every site's ramps equal a fresh resolve after each edit entry point, and the site
 // index a fresh rebuild (round R1c bar 4).
-fn assert_fresh(core: &SimCore, stage: &str) {
+pub(super) fn assert_fresh(core: &SimCore, stage: &str) {
     let stale = core
         .allocator
         .stale_site_ramps(&core.transit_network.roadbed);
@@ -409,7 +412,7 @@ fn assert_fresh(core: &SimCore, stage: &str) {
 }
 
 // Each site's ramps, bit for bit, sorted (a load may renumber the buildings).
-fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
+pub(super) fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
     let mut bits: Vec<Vec<u32>> = core
         .allocator
         .building_sites
@@ -568,7 +571,7 @@ fn parking_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
 
 // Publishes snapshots until no bay paint and no lot edge waits, then returns every parked car's
 // pose, each checked against a fresh solve.
-fn settled_poses(core: &mut SimCore, stage: &str) -> Vec<[u32; 12]> {
+pub(super) fn settled_poses(core: &mut SimCore, stage: &str) -> Vec<[u32; 12]> {
     for _ in 0..16 {
         core.build_snapshot();
         if !core.parking.has_paint_dirty() && !core.lot_edges.has_dirty() {
