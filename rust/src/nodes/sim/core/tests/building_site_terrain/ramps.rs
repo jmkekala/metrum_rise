@@ -12,6 +12,7 @@ use super::*;
 use crate::simulation::buildings::allocator::{RampView, SiteRamps};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::terrain::graded::RampRuling;
+use crate::simulation::terrain::graded::full_compare::{FullComparison, compare_every_query};
 
 // The drawn ground's departure from the straight ramp, at least this far inside a lattice cell
 // all of whose corners the pad or the ramp holds (bar 1).
@@ -303,6 +304,56 @@ pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampRepo
     report
 }
 
+// `count` points spread over the houses' lots, ramps and the street before them, and a cap's
+// reach beyond, so points outside every site's first pass come too.
+pub(super) fn points_about(core: &SimCore, houses: &[usize], count: usize) -> Vec<[f64; 2]> {
+    let [min_x, min_z, max_x, max_z] = houses.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, &house| {
+            let site = &core.allocator.building_sites[house];
+            let (lot, own) = (site.lot_bounds(), site.bounds());
+            [
+                b[0].min(f64::from(lot.0.min(own.0))),
+                b[1].min(f64::from(lot.1.min(own.1))),
+                b[2].max(f64::from(lot.2.max(own.2))),
+                b[3].max(f64::from(lot.3.max(own.3))),
+            ]
+        },
+    );
+    let [min_x, min_z, max_x, max_z] = [min_x - 20.0, min_z - 20.0, max_x + 20.0, max_z + 20.0];
+    (0..count)
+        .map(|i| {
+            let t = i as f64 * 0.618_033_988_75;
+            [
+                min_x + t.fract() * (max_x - min_x),
+                min_z + (t * 7.3).fract() * (max_z - min_z),
+            ]
+        })
+        .collect()
+}
+
+// The full comparison (`TERRAIN-78` round R4): every indexed point query at `count` points about
+// the houses ([`points_about`]) against the index-free reference.
+pub(super) fn compare_about(
+    core: &SimCore,
+    houses: &[usize],
+    count: usize,
+    label: &str,
+) -> FullComparison {
+    let compared = compare_every_query(
+        &core.graded_surface(),
+        points_about(core, houses, count),
+        label,
+    );
+    eprintln!("TERRAIN-78 R4 full comparison {label}: {compared:?}");
+    compared
+}
+
 // Houses on both sides of the street at `ts` of its first edge.
 pub(super) fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
     let asset = register_lawn_yard(core);
@@ -338,6 +389,7 @@ fn case_at(
         "{label}: published ramps are fresh"
     );
     let report = measure(&core, &houses, label);
+    compare_about(&core, &houses, 400, label);
     // The same strips without ramps, as before `TERRAIN-78`: reported.
     let ramps: Vec<SiteRamps> = houses
         .iter()
@@ -657,5 +709,63 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
     assert!(
         sloped.iter().zip(&flat).all(|(a, b)| a != b),
         "every car on a ramp stands on the ramp's ground"
+    );
+}
+
+// Round R4's full comparison at a cut (part 4 of analysis F5's prototype): two streets along
+// a 25 % slope 56 m apart, the houses between them facing either street in turn and more on
+// their outer sides. A lower house's pad stands in a cut below the base; beside it, the ground
+// the pad's cut holds below the base is lifted in the second pass by the fill of the next upper
+// house's pad, a site the first pass leaves out (its cone does not bind the base there) and the
+// lift's gather adds. Every indexed query over the band between the streets equals the
+// index-free reference.
+#[test]
+fn a_cut_beside_houses_answers_every_query_as_the_reference() {
+    let grade = 0.25f32;
+    // A plane through the lower street's line, so the brush's height step holds it.
+    let shape = |c: &mut SimCore| {
+        c.slope_terrain_internal(
+            Vector2::ZERO,
+            256.0,
+            Vector2::new(0.0, -128.0),
+            -128.0 * grade,
+            Vector2::new(0.0, 128.0),
+            128.0 * grade,
+            200.0,
+        )
+    };
+    let mut core = street_on(shape, &straight(0.0));
+    let asset = register_lawn_yard(&mut core);
+    let place = |core: &mut SimCore, edge, side, ts: &[f32]| {
+        for &t in ts {
+            place_yard_at(core, edge, side, t, &asset).expect("a house");
+        }
+    };
+    place(&mut core, 0, 1.0, &[0.3, 0.45, 0.6, 0.75]);
+    place(&mut core, 0, -1.0, &[0.3, 0.6]);
+    let upper: Vec<Vector3> = [Vector2::new(-80.0, 56.0), Vector2::new(80.0, 56.0)]
+        .iter()
+        .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
+        .collect();
+    crate::nodes::sim::core::tests::graded_stage::commit(&mut core, &upper, None);
+    let upper_edge = (0..core.region_graph.edges().len())
+        .find(|&e| {
+            !core.region_graph.edges()[e].deleted
+                && BuildingAllocator::sample_pos_on_edge(&core.region_graph, e, 0.5).y > 40.0
+        })
+        .expect("the upper street");
+    place(&mut core, upper_edge, 1.0, &[0.45, 0.75]);
+    place(&mut core, upper_edge, -1.0, &[0.3, 0.45, 0.6, 0.75]);
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    assert_fresh(&core, "the cut");
+    let points = (0..81).flat_map(|i| {
+        (0..37).map(move |j| [-40.0 + 0.5 * f64::from(i), 18.0 + 0.5 * f64::from(j)])
+    });
+    let compared = compare_every_query(&core.graded_surface(), points, "the cut");
+    eprintln!("TERRAIN-78 R4 full comparison at the cut: {compared:?}");
+    assert!(
+        compared.lifts > 0 && compared.lift_gathers > 0 && compared.lift_sites > 0,
+        "the second pass lifts values from the lift's gather, which adds sites: {compared:?}"
     );
 }

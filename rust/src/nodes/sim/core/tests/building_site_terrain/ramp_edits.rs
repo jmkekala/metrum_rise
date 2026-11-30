@@ -10,8 +10,8 @@
 //! ramps reach, not its lot's; a slanted pad edge's crease keeps bar 1 at the pad's edge.
 
 use super::ramps::{
-    RampReport, assert_fresh, at_s, frame_rulings, houses, measure, ramp_bits, settled_poses,
-    slope, straight, street_on,
+    RampReport, assert_fresh, at_s, compare_about, frame_rulings, houses, measure, points_about,
+    ramp_bits, settled_poses, slope, straight, street_on,
 };
 use super::yards::register_lawn_yard;
 use super::*;
@@ -21,6 +21,7 @@ use crate::nodes::sim::core::tests::graded_stage::{
 };
 use crate::nodes::sim::editing::TerrainBrushMode;
 use crate::simulation::buildings::allocator::edging;
+use crate::simulation::terrain::graded::full_compare::compare_every_query;
 use std::sync::Arc;
 
 const GL0_M: f64 = 0.5;
@@ -63,6 +64,17 @@ fn a_preview_beside_houses_stages_the_ramps_its_commit_installs() {
     core.refresh_road_terrain_inputs();
     let mut context =
         RoadPreviewContext::capture(road_tool_snapshot_from_core(&core).expect("current roadbed"));
+    // The view's sources keep every site (`TERRAIN-78` round R4): its later passes sort the
+    // first pass's buffer without gathering again, every query as the reference's.
+    let compared = context.view.with_graded_surface(|surface, _| {
+        compare_every_query(surface, points_about(&core, &placed, 600), "the view")
+    });
+    eprintln!("TERRAIN-78 R4 full comparison of the view: {compared:?}");
+    assert_eq!(
+        (compared.lift_gathers, compared.full_gathers),
+        (0, 0),
+        "the view's first pass holds every site: {compared:?}"
+    );
     let points = stroke(&core, &[Vector2::new(0.0, -60.0), Vector2::new(0.0, 0.0)]);
     let mut pose = preview(&mut context, &points);
     let graded = converge_graded(&mut context).expect("the pose's set lands");
@@ -550,6 +562,7 @@ fn a_corner_asset_ramps_down_to_its_side_street() {
         assert!(ramps[1].facing.dot(side_dir) > 0.99);
     }
     measure(&core, &grown, "corner lots");
+    compare_about(&core, &grown, 1_500, "corner lots");
     // The corner square: the lattice points between the two ramps' outer side lines and the
     // streets, under no road.
     let mut worst = 0.0f64;

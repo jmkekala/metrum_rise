@@ -582,11 +582,13 @@ impl BuildingAllocator {
         self.update_site_radius(Some(previous), Some(radius));
     }
 
-    /// How the live site index (the 64 m site cells, the radius maximum and its owner count)
-    /// differs from a fresh rebuild from the site clients, or `None` when it is equal
-    /// (`TERRAIN-78` round R1c, the test build's check beside [`Self::stale_site_ramps`]): a
-    /// mutator that indexes a client other than as it holds it leaves duplicate or stale cell
-    /// entries and a wrong owner count. `O(sites x cells each meets)`.
+    /// How the live site index (the 64 m site cells with each entry's bounds and heights, the
+    /// radius maximum and its owner count) differs from a fresh rebuild from the site clients,
+    /// or `None` when it is equal (`TERRAIN-78` rounds R1c and R4, the test build's check
+    /// beside [`Self::stale_site_ramps`]): a mutator that indexes a client other than as it
+    /// holds it leaves duplicate or stale cell entries and a wrong owner count, and stale
+    /// heights would leave a site out of a graded query's first pass. `O(sites x cells each
+    /// meets)`.
     #[cfg(test)]
     pub(crate) fn site_index_drift(&self) -> Option<String> {
         let mut fresh = super::cells::SiteCells::default();

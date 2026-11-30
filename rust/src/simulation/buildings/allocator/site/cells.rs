@@ -15,13 +15,21 @@ const SITE_CELL_M: f32 = 64.0;
 
 type CellMap = HashMap<(i32, i32), Vec<CellEntry>, foldhash::fast::FixedState>;
 
-// One site in a cell: its building index and the bounds of its footprint and surfaces
-// (`BuildingSiteClient::bounds`), `[min_x, min_z, max_x, max_z]`.
+// One site in a cell: its building index, the bounds of its footprint, surfaces and ramps
+// (`BuildingSiteClient::bounds`), `[min_x, min_z, max_x, max_z]`, and the heights its pad seams
+// span, so a reader can leave a site out without reading its client (`TERRAIN-78` round R4).
 #[derive(Clone, Copy, Debug)]
 struct CellEntry {
     site: u32,
     bounds: [f32; 4],
+    // Lowest and highest of the support height and the ramps' road heights
+    // (`BuildingSiteClient::ramp_heights_m`).
+    heights: [f32; 2],
 }
+
+// A cell entry as `SiteCells::entries` lists it: cell, building index, bounds and heights bits.
+#[cfg(test)]
+type EntryBits = ((i32, i32), u32, [u32; 4], [u32; 2]);
 
 /// The site clients by the 64 m cells their bounds meet.
 #[derive(Clone, Debug, Default)]
@@ -45,15 +53,22 @@ fn site_bounds(site: &BuildingSiteClient) -> [f32; 4] {
 }
 
 impl SiteCells {
-    /// Every entry as (cell, building index, bounds bits), sorted, duplicates kept (tests).
+    /// Every entry as (cell, building index, bounds bits, heights bits), sorted, duplicates
+    /// kept (tests).
     #[cfg(test)]
-    pub(crate) fn entries(&self) -> Vec<((i32, i32), u32, [u32; 4])> {
+    pub(crate) fn entries(&self) -> Vec<EntryBits> {
         let mut out: Vec<_> = self
             .cells
             .iter()
             .flat_map(|(&key, list)| {
-                list.iter()
-                    .map(move |entry| (key, entry.site, entry.bounds.map(f32::to_bits)))
+                list.iter().map(move |entry| {
+                    (
+                        key,
+                        entry.site,
+                        entry.bounds.map(f32::to_bits),
+                        entry.heights.map(f32::to_bits),
+                    )
+                })
             })
             .collect();
         out.sort_unstable();
@@ -79,6 +94,7 @@ impl SiteCells {
             cells.entry(key).or_default().push(CellEntry {
                 site: index as u32,
                 bounds,
+                heights: site.ramp_heights_m(),
             });
         });
     }
@@ -119,7 +135,20 @@ impl SiteCells {
     // compiler's choice it was outlined once `any_site_pad_at` came, and the 30k 1x day ran
     // +3 % (`TERRAIN-74` round TB4).
     #[inline]
-    pub(crate) fn visit(&self, rect: [f32; 4], mut visit: impl FnMut(usize)) {
+    pub(crate) fn visit(&self, rect: [f32; 4], visit: impl FnMut(usize)) {
+        self.visit_where(rect, |_, _| true, visit);
+    }
+
+    /// [`Self::visit`] of the sites whose indexed bounds and heights (lowest and highest of the
+    /// support height and the ramps' road heights) `keep` accepts, tested on the cell entry
+    /// before the site client is read (`TERRAIN-78` round R4).
+    #[inline]
+    pub(crate) fn visit_where(
+        &self,
+        rect: [f32; 4],
+        keep: impl Fn([f32; 4], [f32; 2]) -> bool,
+        mut visit: impl FnMut(usize),
+    ) {
         let Some([x0, z0, x1, z1]) = cell_range(rect) else {
             return;
         };
@@ -130,7 +159,12 @@ impl SiteCells {
                 };
                 for entry in list {
                     let b = entry.bounds;
-                    if b[0] <= rect[2] && b[2] >= rect[0] && b[1] <= rect[3] && b[3] >= rect[1] {
+                    if b[0] <= rect[2]
+                        && b[2] >= rect[0]
+                        && b[1] <= rect[3]
+                        && b[3] >= rect[1]
+                        && keep(b, entry.heights)
+                    {
                         // The overlap's lower corner lies in one cell both meet.
                         let first = (cell_of(rect[0].max(b[0])), cell_of(rect[1].max(b[1])));
                         if first == (x, z) {

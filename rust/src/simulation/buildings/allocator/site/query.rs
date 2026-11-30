@@ -11,7 +11,7 @@ use super::model::{
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::terrain::graded::{SiteBuffer, SiteSource};
+use crate::simulation::terrain::graded::{FirstPass, SiteBuffer, SiteSource};
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::Vector2;
 use std::collections::HashMap;
@@ -90,6 +90,25 @@ impl SiteSource for BuildingAllocator {
 
     fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
         self.visit_graded_sites(rect, |site| push_graded_site(site, out));
+    }
+
+    // The first pass's sites, tested on the 64 m cells' entries (bounds and heights as indexed,
+    // equal to the clients': the test build's `site_index_drift`), so a site the pass does not
+    // read is never copied or touched (`TERRAIN-78` round R4). `O(cells + entries)` like
+    // `sites_in_bounds`, plus `O(corners)` for each site kept.
+    fn sites_in_bounds_first(&self, rect: [f64; 4], first: &FirstPass, out: &mut SiteBuffer) {
+        let query = SiteRectQuery::new(rect, self.max_site_radius_m);
+        self.site_cells.visit_where(
+            query.rect,
+            |bounds, [lo, hi]| first.keeps(bounds.map(f64::from), (f64::from(lo), f64::from(hi))),
+            |idx| {
+                if let Some(site) = self.building_sites.get(idx)
+                    && query.holds_visited(site)
+                {
+                    push_graded_site(site, out);
+                }
+            },
+        );
     }
 }
 

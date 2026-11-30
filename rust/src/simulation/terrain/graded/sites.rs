@@ -16,6 +16,8 @@
 //! first ramp holding it, in the same order; each ramp's two outer rulings are `Pad` seams whose
 //! height runs from the pad's to the road's.
 
+use super::grade::{may_bind, may_lift};
+use super::prune::box_distance;
 use super::seams::{Seam, SeamAt, SeamKind, segment_at};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::buildings::allocator::site_footprint_contains;
@@ -52,6 +54,76 @@ pub trait SiteSource: Sync {
     /// whose bounds (lot, footprint and surfaces) meet `rect` (`[min_x, min_z, max_x, max_z]`),
     /// possibly more. Only called while [`Self::ready`].
     fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer);
+
+    /// [`Self::sites_in_bounds`], where the source may leave out the sites `first` does not
+    /// keep (a query's first pass, [`FirstPass`]), tested before a site is copied. The default
+    /// keeps every site and marks the buffer complete, so a later pass of the same window sorts
+    /// the other sites' seams without gathering again.
+    fn sites_in_bounds_first(&self, rect: [f64; 4], first: &FirstPass, out: &mut SiteBuffer) {
+        let _ = first;
+        self.sites_in_bounds(rect, out);
+        out.complete = true;
+    }
+}
+
+/// What a point query's first pass reads of the sites in its window (`TERRAIN-78` round R4):
+/// the sites whose bounds meet the query's rectangle (they may hold one of its points), and
+/// those whose pad seams may bind its base ([`may_bind`] on the bounds and height range of all
+/// the site's seams, which hold each seam's). The other sites of the window hold no listed seam
+/// and no point; only the second pass (a cut's lift, [`FirstPass::with_lift`]), the quiet test
+/// and the raycast read them.
+#[derive(Clone, Copy, Debug)]
+pub struct FirstPass {
+    rect: [f64; 4],
+    base: (f64, f64),
+    all: bool,
+    // With the second pass's sites: those a seam of which may lift a first-pass value of at
+    // least this floor (`may_lift` on the site's highest height and its bounds' distance).
+    lift: Option<f64>,
+}
+
+impl FirstPass {
+    pub(super) fn new(rect: [f64; 4], base: (f64, f64), all: bool) -> Self {
+        Self {
+            rect,
+            base,
+            all,
+            lift: None,
+        }
+    }
+
+    /// The first pass's sites and those whose seams may lift a value of at least `floor`, a
+    /// lower bound of every first-pass value below its base in the rectangle.
+    pub(super) fn with_lift(rect: [f64; 4], base: (f64, f64), all: bool, floor: f64) -> Self {
+        Self {
+            rect,
+            base,
+            all,
+            lift: Some(floor),
+        }
+    }
+
+    /// Whether the first pass reads a site whose footprint, surfaces and ramps lie in `bounds`
+    /// (`[min_x, min_z, max_x, max_z]`) and whose support height and ramp road heights lie in
+    /// `heights` (`(lowest, highest)`). Wider bounds or heights only keep more. `O(1)`.
+    #[inline]
+    pub fn keeps(&self, bounds: [f64; 4], heights: (f64, f64)) -> bool {
+        // A site holds a point only within its bounds grown by the predicates' padding, the
+        // widest of which is the footprint's.
+        let [min_x, min_z, max_x, max_z] = self.rect;
+        let may_hold = bounds[0] - FOOTPRINT_PAD_M <= max_x
+            && bounds[2] + FOOTPRINT_PAD_M >= min_x
+            && bounds[1] - FOOTPRINT_PAD_M <= max_z
+            && bounds[3] + FOOTPRINT_PAD_M >= min_z;
+        if self.all || may_hold {
+            return true;
+        }
+        let distance = box_distance(bounds, self.rect);
+        may_bind(heights, self.base, distance, 0.0)
+            || self
+                .lift
+                .is_some_and(|floor| may_lift(heights.1, floor, distance))
+    }
 }
 
 /// A world without building sites, for road-only fixtures.
@@ -143,6 +215,9 @@ pub struct SiteBuffer {
     edges: Vec<[f64; 4]>,
     edge_keys: Vec<([u64; 4], usize)>,
     ring: Vec<[f64; 2]>,
+    // Whether the last gather holds every site of its rectangle: a full gather, or a first-pass
+    // gather from a source that keeps every site.
+    complete: bool,
 }
 
 impl SiteBuffer {
@@ -228,6 +303,18 @@ impl SiteBuffer {
         self.ramp_heights.clear();
         self.order.clear();
         self.edges.clear();
+        self.complete = false;
+    }
+
+    /// Whether the last gather holds every site of its rectangle, not only a first pass's.
+    pub(super) fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    /// How many sites were gathered (test counters).
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.sites.len()
     }
 
     /// Whether no site was gathered.
@@ -254,6 +341,24 @@ impl SiteBuffer {
         );
         self.clear();
         source.sites_in_bounds(rect, self);
+        self.complete = true;
+    }
+
+    /// [`Self::gather_unordered`] of the sites a query's first pass reads ([`FirstPass`]),
+    /// possibly more ([`Self::is_complete`] when the source kept every site). `O(sites kept)`
+    /// plus the source's candidates, each tested in `O(1)`.
+    pub(super) fn gather_first(
+        &mut self,
+        source: &(impl SiteSource + ?Sized),
+        rect: [f64; 4],
+        first: &FirstPass,
+    ) {
+        debug_assert!(
+            source.ready(),
+            "graded terrain sites read from an unready source"
+        );
+        self.clear();
+        source.sites_in_bounds_first(rect, first, self);
     }
 
     // Orders the sites by content and builds the material edge list.

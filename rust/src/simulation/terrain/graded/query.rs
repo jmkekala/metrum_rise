@@ -26,7 +26,7 @@ use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
 use super::sample::{BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate};
 use super::seams::{Seam, road_seam};
-use super::sites::{NO_SITE, SiteBuffer, SiteSource};
+use super::sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
 use super::tile::{Level, TILE_M, TileKey, grown, meets};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::network::roadbed::{
@@ -75,6 +75,13 @@ pub struct QueryScratch {
     rest: Vec<(Seam, f64)>,
     // Whether `rest` holds the prepared rectangle's other seams.
     rest_ready: bool,
+    // What `sites` and `rest` hold of the window's sites after an indexed preparation
+    // (`TERRAIN-78` round R4): 0 the first pass's sites and none of their unlisted seams, 1 also
+    // the sites whose seams may lift a first-pass value, with those sites' unlisted seams, 2
+    // every site and every unlisted seam.
+    site_rest: u8,
+    // How many of `rest`'s seams are road seams: they come first.
+    rest_roads: usize,
     // The prepared rectangle's exact base range, which sorted its seams.
     base_range: (f64, f64),
     base: BaseWindow,
@@ -106,6 +113,10 @@ pub struct QueryScratch {
     // Test counter: points whose value the second pass changed.
     #[cfg(test)]
     pub(super) lifts: std::cell::Cell<u32>,
+    // Test counters of the indexed preparations' later site gathers: the lift gathers, the
+    // sites they added to the first pass's, and the full gathers.
+    #[cfg(test)]
+    pub(super) site_gathers: std::cell::Cell<[u32; 3]>,
 }
 
 #[cfg(test)]
@@ -765,7 +776,14 @@ impl GradedSurface<'_> {
                     &scratch.indexed_coverage_pieces,
                     &mut scratch.coverage,
                 );
-                scratch.sites.gather_unordered(self.sites, window);
+                // The first pass reads only the sites that may hold a point of the rectangle
+                // or bind its base; the others wait for `gather_lift` and `gather_rest`
+                // (`TERRAIN-78` round R4).
+                scratch.sites.gather_first(
+                    self.sites,
+                    window,
+                    &FirstPass::new(rect, base, unpruned),
+                );
                 // Only the listed seams are sorted (`ROAD-116`): the window's road seams come
                 // out in the order and with the duplicates dropped exactly as from the sorted
                 // gather (a seam's listing reads its geometry alone, so a segment two pieces
@@ -817,25 +835,24 @@ impl GradedSurface<'_> {
                     .portals
                     .gather(self.roadbed, rect, &scratch.indexed_road_pieces);
                 let roads = scratch.window.len();
+                scratch.rest_roads = scratch.rest.len();
+                // A site's unlisted seams are sorted into `rest` when a reader asks for them.
                 scratch.sites.for_each_pad_seam_where(
                     |bounds, _| meets(bounds, window),
                     |seam| {
                         if binds(&seam, 0.0) {
                             scratch.window.push(seam);
-                        } else {
-                            let distance = box_distance(seam.box_xz(), rect);
-                            if distance <= CAP_M + WINDOW_PAD_M {
-                                scratch.rest.push((seam, distance));
-                            }
                         }
                     },
                 );
                 scratch.window[roads..].sort_unstable_by_key(Seam::key);
+                scratch.site_rest = 0;
             } else {
                 scratch.coverage.clear();
                 scratch.sites.clear();
                 scratch.walls.clear();
                 scratch.portals.gather(self.roadbed, rect, &[]);
+                scratch.site_rest = 2;
             }
             scratch.rect = Some(prepared);
             scratch.index_identity = index.identity();
@@ -915,13 +932,95 @@ impl GradedSurface<'_> {
             }));
         scratch.rect = Some(prepared);
         scratch.rest_ready = false;
+        scratch.site_rest = 2;
         scratch.base_range = base;
+    }
+
+    // The second pass's seams for a first-pass value below its base (`evaluate`): after an
+    // indexed preparation, the unlisted seams of the sites that may lift such a value, once;
+    // else every other seam, as `gather_rest`.
+    fn gather_lift(&self, scratch: &mut QueryScratch) {
+        let indexed = scratch.rect.is_some() && scratch.rest_ready;
+        match scratch.site_rest {
+            0 if indexed => self.gather_site_rest(scratch, true),
+            1 if indexed => {}
+            _ => self.gather_rest(scratch),
+        }
+    }
+
+    // After an indexed preparation, whose `rest` holds the road seams first: gathers every site
+    // of the window, or with `lift` the first pass's sites and those whose seams may lift a
+    // first-pass value below its base, and puts their unlisted seams within the cap after the
+    // road seams, in the sites' order. A first-pass value below its base is a listed seam's
+    // upper bound or, in a conflict, a lower bound above one, so it is at least the lowest
+    // listed seam height: a seam that cannot lift that floor at its site's distance lifts no
+    // value. A complete first-pass buffer (a source that keeps every site) is not gathered
+    // again. `O(sites gathered + their corners)`, each site tested in `O(1)`.
+    fn gather_site_rest(&self, scratch: &mut QueryScratch, lift: bool) {
+        let Some(prepared) = scratch.rect else {
+            return;
+        };
+        let rect = grown(prepared, GL0_M);
+        let window = grown(rect, CAP_M + WINDOW_PAD_M);
+        let (base, unpruned) = (scratch.base_range, Self::unpruned(scratch));
+        scratch.rest.truncate(scratch.rest_roads);
+        let complete = scratch.sites.is_complete();
+        #[cfg(test)]
+        let first_sites = scratch.sites.len();
+        if !complete {
+            if lift {
+                // Less a slack, so rounding in a seam's interpolated height only keeps more.
+                let floor = scratch
+                    .window
+                    .iter()
+                    .map(|seam| seam.height_range().0)
+                    .fold(f64::INFINITY, f64::min)
+                    - 1.0e-6;
+                scratch.sites.gather_first(
+                    self.sites,
+                    window,
+                    &FirstPass::with_lift(rect, base, unpruned, floor),
+                );
+            } else {
+                scratch.sites.gather_unordered(self.sites, window);
+            }
+            #[cfg(test)]
+            {
+                let [lifts, added, full] = scratch.site_gathers.get();
+                scratch.site_gathers.set(if lift {
+                    [
+                        lifts + 1,
+                        added + (scratch.sites.len() - first_sites) as u32,
+                        full,
+                    ]
+                } else {
+                    [lifts, added, full + 1]
+                });
+            }
+        }
+        let QueryScratch { rest, sites, .. } = scratch;
+        sites.for_each_pad_seam_where(
+            |bounds, _| meets(bounds, window),
+            |seam| {
+                let distance = box_distance(seam.box_xz(), rect);
+                if !unpruned
+                    && !may_bind(seam.height_range(), base, distance, 0.0)
+                    && distance <= CAP_M + WINDOW_PAD_M
+                {
+                    rest.push((seam, distance));
+                }
+            },
+        );
+        scratch.site_rest = if lift && !complete { 1 } else { 2 };
     }
 
     // Gathers the prepared rectangle's other seams within the cap into `rest`, once per
     // preparation: the road and pad seams of the window the first pass does not list, with their
     // box's distance from the rectangle. `O(P + V)` plus the sites' corners.
     fn gather_rest(&self, scratch: &mut QueryScratch) {
+        if scratch.rect.is_some() && scratch.rest_ready && scratch.site_rest < 2 {
+            self.gather_site_rest(scratch, false);
+        }
         let Some(prepared) = scratch.rect.filter(|_| !scratch.rest_ready) else {
             return;
         };
@@ -971,6 +1070,11 @@ impl GradedSurface<'_> {
 
     // Whether no seam comes within the cap of the prepared rectangle, listed or not.
     fn quiet(&self, scratch: &mut QueryScratch) -> bool {
+        // A listed seam, or one already in `rest` (after an indexed preparation its road
+        // seams, which every later gather keeps), answers without the sites' other seams.
+        if !scratch.window.is_empty() || (scratch.rest_ready && !scratch.rest.is_empty()) {
+            return false;
+        }
         self.gather_rest(scratch);
         scratch.window.is_empty() && scratch.rest.is_empty()
     }
@@ -1038,7 +1142,7 @@ impl GradedSurface<'_> {
         if !first.ground || first.height >= base {
             return first.height;
         }
-        self.gather_rest(scratch);
+        self.gather_lift(scratch);
         let mut cones = first.cones;
         // The bake's rule past a portal row (`ROAD-61`): a hidden seam adds no cone.
         let past = scratch
@@ -1253,7 +1357,10 @@ impl GradedSurface<'_> {
         scratch: &mut QueryScratch,
     ) -> Option<f64> {
         // The ground outside footprints lies in `[min(b, H_lo), max(b, H_hi)]`; triangles that
-        // straddle an edge rise at most the capped fill arm above a seam.
+        // straddle an edge rise at most the capped fill arm above a seam. Every seam within
+        // the cap bounds it, so the sites' other seams are gathered (`quiet` may have answered
+        // without them).
+        self.gather_rest(scratch);
         let base_high = scratch.base.range(rect).1;
         let seam_high = scratch
             .window

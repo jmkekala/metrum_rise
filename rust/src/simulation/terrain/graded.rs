@@ -17,6 +17,8 @@ mod behind;
 mod coverage;
 mod edge;
 mod extras;
+#[cfg(test)]
+pub(crate) mod full_compare;
 mod grade;
 mod portal;
 mod prune;
@@ -46,7 +48,7 @@ pub use select::{
     dirty_tiles_for_site_changes_where,
     road_change_extent, selection_site_reach_m, site_change_extent, site_change_reaches,
 };
-pub use sites::{NoSites, RampRuling, SiteBuffer, SiteSource, ramp_holds};
+pub use sites::{FirstPass, NoSites, RampRuling, SiteBuffer, SiteSource, ramp_holds};
 pub use stage::{
     ALL_LEVELS, LevelRule, LevelView, StageScratch, StageStats, StagedTile, TileStage, stage_selected,
     stage_tiles,
