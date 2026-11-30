@@ -4322,9 +4322,15 @@ km.
     end, at the pad's corners in the strip and at the road seams' ends between, each from the
     pad's front edge to the first grounded, unretained outer-chain segment within 4.5 m past the
     lot line (`MAX_FRONT_GAP_M` and slack), at that segment's height. A run of rulings that meet a
-    road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it.
-    `O(hull corners + seams in the strip's box x breakpoints)` a site, through the roadbed's piece
-    grid. Stored on the site client as `f32` world values, never saved (format 134 unchanged).
+    road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it. A
+    ramp keeps only the rulings the straight line between its kept neighbours does not reproduce
+    within 0.5 mm in pad depth, road depth and height (round R1c: a road chain vertex on a
+    straight, evenly graded edge adds nothing; 4.88 to 2.81 rulings a ramp on the 30k city by
+    analysis F3's count).
+    `O(hull corners + seams in the strip's box x breakpoints + breakpoints^2)` a site, through the
+    roadbed's piece grid. Stored on the site client as `f32` world values (`SiteRamps`: the usual
+    single ramp of at most four rulings inline in the client, any other set as a list), never
+    saved (format 134 unchanged).
   - **When it is resolved.** `publish_pending_site_changes_but_terrain` resolves the sites whose
     changes were recorded since (`ramp_pending`, placement, removal, re-seat, parcel moves, asset
     reload); `publish_roadbed_terrain_changes` resolves the sites whose footprints lie within
@@ -4332,10 +4338,15 @@ km.
     the site changes when a ramp changed; a load resolves every site in parallel after the roadbed
     compiles, before the graded reset rebuilds the query index. A ramp that changed records the
     site's old and new sides (`SiteChange` carries the ramps' road heights,
-    `SiteChange::seam_heights`). A re-derived client keeps its ramps while its footprint, lot and
-    facing are bitwise unchanged, so between a mutator and its publication a site holds its
-    previous ramps. Test builds check after edits that every site's ramps equal a fresh resolve
-    (`stale_site_ramps`).
+    `SiteChange::seam_heights`) in the graded and legacy terrain outboxes only
+    (`record_site_ramp_change`): a ramp is ground, so it stays out of parking's site journal (the
+    lot proof, kerb blockers and door catchments read no ramp); parked poses, bay paint and lot
+    edges follow through the graded site edit. A re-derived client keeps its ramps while its
+    footprint, lot and facing are bitwise unchanged, so between a mutator and its publication a
+    site holds its previous ramps; the old client leaves the site cells and the radius maximum
+    as it was indexed before its ramps move. Test builds check after edits that every site's
+    ramps equal a fresh resolve (`stale_site_ramps`) and that the site index equals a fresh
+    rebuild (`site_index_drift`).
   - **What the terrain reads.** `SiteBuffer::push_ramp`; class order `Road`, `Pad`, ramp, `Ground`:
     a ramp sample enters the lanes as a pad sample with its own height (`RAMP_BIT` entries of the
     rasterized pads index their heights), carries the pad bit, and ignores the cones. Each ramp's
@@ -25955,22 +25966,88 @@ P-cores (four for the four-worker readings), C B B C rounds under `.run.lock` th
   the control: mean +1.2 % (tolerance 1.4 %), p99 +1.5 %, p99.9 +0.3 %, worst unpreempted
   +2.4 %, agent -0.7 %, slot +0.7 %, `load_s` +0.4 %, all level; **snapshot +5.7 % (0.997 to
   1.054 ms, tolerance 2.5 %): worse**, both branch runs (1.038, 1.069) above both control runs
-  (0.995, 0.999), and 1.099 against 1.008 in a profiled pair. Attribution (one profiled 32x day
-  a side, `perf record` at 1,999 Hz, 120k samples each): the graded queries' site gathering.
-  `SiteRectQuery::holds` computes each candidate's bounds afresh, now over its ramps' rulings
-  too, and no longer inline: `BuildingSiteClient::bounds` 3,260 samples plus `sites_in_bounds`
-  2,134, against 3,596 for `sites_in_bounds` alone (+1,798); the ramps pushed into the buffer
-  (`push_ramp` 496), the ramp hold test (`hold_at` 364, `ramp_height` 88) and `prepare` +417.
-  Not fixed in this round (no feature change): caching each site's bounds would remove the
-  first part. K22 30k C B: median click-to-ack 7.48 against 7.77 ms (samples 1 and 2 level:
+  (0.995, 0.999), and 1.099 against 1.008 in a profiled pair. Attribution, as corrected by
+  analysis F3 (round R1b read `BuildingSiteClient::bounds`, 3,260 samples of a flat profile, as
+  the cause; removing that work entirely moves the component only from +6.6 % to +5.7 %): the
+  graded queries' site gather copies every site within 64 m per query, and for each site's ramp
+  followed two more heap pointers (the ramp list, then its rulings); `sites_in_bounds` inclusive
+  +2,173 samples of about 175k, `SiteBuffer::push_ramp` 1,878, the hold test (`hold_at`,
+  `ramp_height`) 686 (one profiled 32x day a side with call graphs, the control against the
+  branch with the bounds work removed). Fixed in round R1c. K22 30k
+  C B: median click-to-ack 7.48 against 7.77 ms (samples 1 and 2 level:
   7.48/7.77 and 6.37/6.24), but **the first sample's commit doubles, 14.40 to 31.77 ms**, the
   same on a rerun (14.33 to 31.90) and profiled (14.97 to 32.51); its other components are
-  level (lots wait 24.1 against 24.1 ms). Not attributed: the profiles' call stacks are too
-  shallow to split the commit, and the build pair's symbols differ. Candidates are the ramp
-  resolve near the 36 changed pieces and the site publication it starts (decision 3 of round
-  R1). `benchmark_graded_site_placement` (the runner's three rounds a side gave no values it
+  level (lots wait 24.1 against 24.1 ms). Attributed by analysis F3 (scratch timers): decision
+  3's site publication ran parking's site publication for the four houses whose ramps changed,
+  15.7 of the 17.4 ms, of it 15.2 ms the door catchments of every door within 512 m, rebuilt
+  synchronously because the route graph is stale mid-commit; samples 1 and 2 change no ramp.
+  Fixed in round R1c. `benchmark_graded_site_placement` (the runner's three rounds a side gave no values it
   parses; twelve C B B C rounds at eight workers and eight at four, from the same binaries):
   stage +0.3 % (95 %: -6.4 to +7.0) and -2.6 % (-6.7 to +1.6), digests equal.
+
+**Round R1c: the ramp core's cost fixes (2026-11-30, branch `terrain-78`, for review;
+`TERRAIN-78`).** Analysis F3 attributed R1b's two misses (corrected above) and found a defect;
+this round fixes them, in this order. Fresh unless said: the test-profile library suite and the
+release library test binaries of dev `0eb985e1b` (control) and the branch, eight P-cores, each
+side with its own snapshot cache, under `.run.lock` then `.timing.lock`, `$ARTIFACTS`.
+
+- **The carry defect.** `rebuild_building_site_client` moved the old client's ramps to the new
+  one before it read the old radius and removed the old cell entries: a rebuilt site left
+  duplicate cell entries (a site gathered twice) and a wrong radius owner count, a later removal
+  stale entries, and the radius maximum never recomputed down (on the 16-house fixture, the
+  owners read 32 against 16 after one rebuild each). The old client now leaves the index as it
+  was indexed first. The test build checks that the site cells, the radius maximum and its
+  owner count equal a fresh rebuild (`site_index_drift`, beside `stale_site_ramps`): after a
+  rebuild with unchanged ramp inputs, for houses whose ramps alone cross a 64 m cell line, and
+  their removals (`carried_ramps_keep_the_site_index`), and after every entry point of
+  `ramps_stay_fresh_through_edits_and_loads` (placement, removal and undo, the split, the Roads
+  follow re-seat, undo, redo, the asset reload and the loads). Both fail on the round's base.
+- **Ramp-only changes stay out of parking's journal** (`record_site_ramp_change`); decision 3's
+  immediate publication stays. `a_ramp_only_change_keeps_parking_and_marks_the_ground`: four
+  houses on a 10 % cross slope, a bay of each on its ramp with a car; their ramps removed (a
+  graded reset), then resolved again as a ramp-only change. Each house's lot proof, kerb blockers
+  and door catchment are bitwise those with the ramps and without; the houses' bay paint and lot
+  edges are marked; every car's pose equals a fresh solve and changed. With the ramp-changed
+  sites put back into the journal the test fails (parking's publication drops the bays).
+- **Thinning at resolve, 0.5 mm** (`thin_linear`; the tolerance is a decision for review):
+  bar 1's eight cases report bit for bit the values round R1 recorded (the table above).
+- **The usual ramp inline** (`SiteRamps`): one ramp of at most four rulings in the client,
+  stored once; others a list. `push_ramp` is round R1's own, with no allocation.
+- **Site-cell visitors test only the reach** (`holds_visited`): the visit already tested the
+  indexed bounds, which equal the client's (a debug assertion holds it).
+- **The gather's form.** With `SiteRamps`, `push_site_parts` was outlined from `sites_in_bounds`
+  (423 samples of its own in a profiled 32x day) and walked the ramps through a chained
+  iterator; it is inlined again and pushes the inline ramp by a direct match.
+
+`PERF-07` 30k 32x (`tools/timing_session.py --level R --perf07 30000:32:...`, the path rule
+reads F); per block, branch pair mean less control pair mean, the mean over blocks with its 95 %
+interval:
+
+| Build against the control | Blocks | Snapshot component | Frame mean |
+| --- | ---: | --- | --- |
+| thinning (rulings still on the heap) | 2 | +5.9 % (-7.5 to +19.3) | +0.1 % |
+| and the inline ramp | 2 | +4.1 % (-5.7 to +14.0) | +1.3 % |
+| and the reach-only visitors | 4 | +2.68 % (+2.36 to +2.99) | +0.58 % (+0.41 to +0.75) |
+| and the inlined gather (the branch) | 4 | **+1.99 % (+1.37 to +2.61)** | +0.61 % (+0.18 to +1.04) |
+
+The branch against the 2.5 % limit: the mean within it, the interval's top 0.11 points over.
+Agent -0.01 %, slot +0.42 %, p99 +0.7 %, p99.9 +1.0 %, worst unpreempted -1.6 %; the runner reads
+the frame mean level (tolerance 0.7 %). Acceptance is noise-bound on both sides in that session:
+control 5 of 8 runs, branch 3 of 8 (failing runs' p99.9 8.4 to 10.4 ms on both sides).
+
+K22 30k, five C B B C rounds of `benchmark_populated_commit_breakdown` (`$ARTIFACTS/k22`):
+
+| Sample | Control | Branch | Difference (95 %) |
+| --- | ---: | ---: | --- |
+| 0 (four houses' ramps change) | 14.57 ms | 15.13 ms | +0.56 ms (-0.12 to +1.23) |
+| 1 | 7.84 ms | 7.67 ms | -0.17 ms (-0.50 to +0.16) |
+| 2 | 6.40 ms | 6.34 ms | -0.06 ms (-0.29 to +0.17) |
+
+Samples 1 and 2 are level. Sample 0 is reported, the user's to judge (round R1b: 14.4 against
+31.8 ms): `surface_roadbed_ms` +0.64 ms, the commit's snapshot stage +0.30 ms. The site gather
+allocates nothing per call: over one 32x day under `heaptrack --record-only`, the allocations
+under the gather's frames are the reused buffers' capacity growth only (310 on the branch, 184
+on the control, of 6.6 and 6.4 million in the day; 111 under `push_ramp`).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 

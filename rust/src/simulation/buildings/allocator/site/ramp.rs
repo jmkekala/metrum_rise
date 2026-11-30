@@ -34,8 +34,8 @@ const BACK_SLACK_M: f64 = 0.01;
 // the terrain's rulings keep their order across.
 const BREAK_MERGE_M: f64 = 0.01;
 // How far a ruling's pad depth, road depth and road height may lie from the straight line
-// between the rulings kept around it and still be dropped (round R1c, the user's 0.5 mm of
-// `docs/terrain.md`): far below the 1 cm line bar.
+// between the rulings kept around it and still be dropped (round R1c, for review): far below
+// the 1 cm line bar.
 const LINEAR_M: f64 = 0.0005;
 
 // A ruling in the lot's frame: its position across, the pad's and the road's depth along the
