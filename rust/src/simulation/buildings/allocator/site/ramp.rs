@@ -362,6 +362,42 @@ impl BuildingAllocator {
         self.update_site_radius(Some(previous), Some(radius));
     }
 
+    /// How the live site index (the 64 m site cells, the radius maximum and its owner count)
+    /// differs from a fresh rebuild from the site clients, or `None` when it is equal
+    /// (`TERRAIN-78` round R1c, the test build's check beside [`Self::stale_site_ramps`]): a
+    /// mutator that indexes a client other than as it holds it leaves duplicate or stale cell
+    /// entries and a wrong owner count. `O(sites x cells each meets)`.
+    #[cfg(test)]
+    pub(crate) fn site_index_drift(&self) -> Option<String> {
+        let mut fresh = super::cells::SiteCells::default();
+        fresh.rebuild(&self.building_sites);
+        let (live, fresh) = (self.site_cells.entries(), fresh.entries());
+        let radius = self
+            .building_sites
+            .iter()
+            .map(super::geometry::site_radius_m)
+            .fold((0.0_f32, 0_usize), |(max, count), radius| {
+                if radius > max {
+                    (radius, 1)
+                } else if radius == max {
+                    (max, count + 1)
+                } else {
+                    (max, count)
+                }
+            });
+        let live_radius = (self.max_site_radius_m, self.max_site_radius_count);
+        (live != fresh || live_radius != radius).then(|| {
+            let stale = live.iter().filter(|e| fresh.binary_search(e).is_err()).count();
+            let missing = fresh.iter().filter(|e| live.binary_search(e).is_err()).count();
+            format!(
+                "cell entries live {} fresh {} (stale {stale}, missing {missing}); radius \
+                 maximum and owners live {live_radius:?} fresh {radius:?}",
+                live.len(),
+                fresh.len()
+            )
+        })
+    }
+
     /// The sites whose ramps differ from a fresh resolve against `roadbed`, by index: empty
     /// whenever every edit has been published (`TERRAIN-78`, the test build's check after each
     /// edit entry point). `O(sites x resolve / workers)`.

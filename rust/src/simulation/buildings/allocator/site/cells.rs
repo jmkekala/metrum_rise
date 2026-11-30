@@ -45,6 +45,21 @@ fn site_bounds(site: &BuildingSiteClient) -> [f32; 4] {
 }
 
 impl SiteCells {
+    /// Every entry as (cell, building index, bounds bits), sorted, duplicates kept (tests).
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> Vec<((i32, i32), u32, [u32; 4])> {
+        let mut out: Vec<_> = self
+            .cells
+            .iter()
+            .flat_map(|(&key, list)| {
+                list.iter()
+                    .map(move |entry| (key, entry.site, entry.bounds.map(f32::to_bits)))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// Indexes every site client by its building index. `O(sites x cells each meets)`.
     pub(crate) fn rebuild(&mut self, sites: &[BuildingSiteClient]) {
         self.cells.clear();

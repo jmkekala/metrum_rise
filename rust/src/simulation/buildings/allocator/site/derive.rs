@@ -119,6 +119,12 @@ impl BuildingAllocator {
         if self.building_sites.len() != self.buildings.len() {
             self.rebuild_building_site_clients(zone_cell_m);
         } else {
+            // The old client's radius and cell entries as it was indexed, before its ramps
+            // move to the new client: without them its bounds and radius are not the indexed
+            // ones (`TERRAIN-78` round R1c).
+            let previous = site_radius_m(&self.building_sites[building_idx]);
+            self.site_cells
+                .remove(building_idx, &self.building_sites[building_idx]);
             let mut client =
                 self.derive_building_site_client(&self.buildings[building_idx], zone_cell_m);
             if !carry_ramps(&mut self.building_sites[building_idx], &mut client) {
@@ -128,9 +134,6 @@ impl BuildingAllocator {
                 }
             }
             let radius_m = site_radius_m(&client);
-            let previous = site_radius_m(&self.building_sites[building_idx]);
-            self.site_cells
-                .remove(building_idx, &self.building_sites[building_idx]);
             self.site_cells.insert(building_idx, &client);
             self.building_sites[building_idx] = client;
             self.update_site_radius(Some(previous), Some(radius_m));
@@ -191,10 +194,12 @@ impl BuildingAllocator {
         self.building_sites[building_idx] = removed;
     }
 
-    /// Indexes the site clients again after a test edited them in place.
+    /// Indexes the site clients again (the cells and the radius maximum) after a test edited
+    /// them in place.
     #[cfg(test)]
     pub(crate) fn reindex_site_clients(&mut self) {
         self.site_cells.rebuild(&self.building_sites);
+        self.recompute_max_site_radius_m();
     }
 
     // A tied maximum survives local replacement/removal. Only losing its last owner

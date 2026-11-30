@@ -389,12 +389,16 @@ fn drives_run_straight_from_the_pad_to_the_road_edge() {
     assert!(curved.widest_gap > 0.1, "a lot on the curve has a front gap: {curved:?}");
 }
 
-// Bar 5: every site's ramps equal a fresh resolve after each edit entry point.
+// Bar 5: every site's ramps equal a fresh resolve after each edit entry point, and the site
+// index a fresh rebuild (round R1c bar 4).
 fn assert_fresh(core: &SimCore, stage: &str) {
     let stale = core
         .allocator
         .stale_site_ramps(&core.transit_network.roadbed);
     assert!(stale.is_empty(), "{stage}: stale ramps {stale:?}");
+    if let Some(drift) = core.allocator.site_index_drift() {
+        panic!("{stage}: the site index is not a fresh rebuild: {drift}");
+    }
     let with_ramps = core
         .allocator
         .building_sites

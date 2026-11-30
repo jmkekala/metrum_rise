@@ -320,3 +320,62 @@ fn benchmark_ramp_edit_locality() {
         })
     );
 }
+
+// `TERRAIN-78` round R1c bar 4: the site index (cells, radius maximum and owners) stays a fresh
+// rebuild through a rebuild of each client with unchanged ramp inputs (whose ramps carry over),
+// for houses whose ramps cross a 64 m cell line their pads do not, then their removal.
+#[test]
+fn carried_ramps_keep_the_site_index() {
+    let assert_fresh = |allocator: &BuildingAllocator, stage: &str| {
+        if let Some(drift) = allocator.site_index_drift() {
+            panic!("{stage}: {drift}");
+        }
+    };
+    let mut sized = Sized::new(0);
+    let allocator = &mut sized.allocator;
+    assert_fresh(allocator, "street resolved");
+    for idx in 0..16 {
+        allocator.rebuild_building_site_client(idx, ZONE_CELL_M);
+        assert!(!allocator.building_sites[idx].ramps.is_empty(), "house {idx} keeps its ramp");
+    }
+    assert_fresh(allocator, "street rebuilt");
+    // A drive that stops at the strip's inner line: the pads end 1 m inside the cell line at
+    // z = 0, which their ramps cross to the road's edge at z = -1.
+    let mut allocator = BuildingAllocator::new();
+    let asset_id = register_test_asset(&mut allocator, "test", "short", ZoneClass::Residential);
+    let mut manifest = allocator.registry.get(&asset_id).unwrap().manifest.clone();
+    manifest.mesh_parts[0].imported_bounds = Some([[-5.0, 0.0, -6.0], [5.0, 6.0, 6.0]]);
+    manifest.site_surfaces = vec![
+        serde_json::from_value(serde_json::json!({
+            "material": "concrete",
+            "vertices": [[-2.0, 6.0], [2.0, 6.0], [2.0, 14.0], [-2.0, 14.0]],
+        }))
+        .unwrap(),
+    ];
+    allocator.registry.register("test", manifest, String::new());
+    let mut graph = RegionGraph::new();
+    let ids = [-80.0_f32, 80.0]
+        .map(|x| graph.add_node(Vector3::new(x, 0.0, -FRONT_M - 1.0), NodeType::Junction));
+    street(&mut graph, ids[0], ids[1], |_| 0.0);
+    let roadbed = compile(&graph);
+    allocator.buildings = (0..8)
+        .map(|k| house(&asset_id, -56.0 + 16.0 * k as f32, -FRONT_M - 1.0, 1.0))
+        .collect();
+    allocator.rebuild_building_site_clients(ZONE_CELL_M);
+    allocator.prepare_building_site_query_index(ZONE_CELL_M);
+    allocator.resolve_all_site_ramps(&roadbed);
+    for site in &allocator.building_sites {
+        let (_, min_z, _, _) = site.bounds();
+        let pad_min_z = site.footprint_world.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        assert!(min_z < 0.0 && pad_min_z > 0.0, "the ramp alone crosses the cell line");
+    }
+    assert_fresh(&allocator, "crossing street resolved");
+    for idx in 0..8 {
+        allocator.rebuild_building_site_client(idx, ZONE_CELL_M);
+    }
+    assert_fresh(&allocator, "crossing street rebuilt");
+    for idx in (0..8).rev() {
+        allocator.remove_building_site_client(idx);
+        assert_fresh(&allocator, "a removal");
+    }
+}
