@@ -4380,6 +4380,12 @@ km.
     the lot paint's and the parked cars' stroke rule and the lot edges' on-pad test: a ramp is
     reserved like the pad, free with "Roads follow" when its street follows, and keeps its drawn
     height under a stroke.
+    Round R2b (analysis F4): a ramp-only change (the publication's resolve, the pose's
+    `PoseRamps`) bounds each side by its ramps alone (`ramp_change`, `O(rulings)`), not the
+    whole lot: the lot, pad and surfaces stand, so every seam and sample it moves lies in the
+    ramps between the pad's and the road's heights. The lot's bounds selected a tile behind the
+    house whose products do not change. A road record updates the terrain query index once for
+    the road change and its ramps (`TerrainQueryIndex::update_roads`, the union of their tiles).
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -4392,7 +4398,8 @@ km.
 - A placement, removal, surface change or pad height change marks the tiles within its reach of the
   old and the new footprint. Built (`TERRAIN-07-C`, `dirty_tiles_for_site_changes`): the allocator
   records each change as the site before it, after it or both (`SiteChange`: the bounds of its
-  lot, footprint, surfaces and ramps, its support height and its ramps' road heights), in the
+  lot, footprint, surfaces and ramps, or of its ramps alone for a ramp-only change, its support
+  height and its ramps' road heights), in the
   same mutators and outbox entries as
   the legacy terrain boxes; a tile is dirty when its lattice lies within the band of a change's
   bounds (class, pad and edges change only there), or where the bake's passes may list a pad seam
@@ -26094,7 +26101,8 @@ the branch, each with its own snapshot cache, `$ARTIFACTS`.
   patches with a height change recorded (`mark_render_patches_for_world_bounds`): the base
   revisions in every tile input under those patches moved, so the commit adopted none of its
   preview's tiles there and baked them, and its own staged tiles missed the journal's record,
-  whose last entry was then the site publication's (by reading; not reproduced). The ramps now
+  whose last entry was then the site publication's (by reading here; reproduced on dev by
+  analysis F4, corrected below). The ramps now
   ride on the road's record and refresh their patches with no height record; the test below
   adopts every tile, and adopted none of the 6 with the height record still made.
 - Bar 1, the preview (`a_preview_beside_houses_stages_the_ramps_its_commit_installs`): a street
@@ -26158,7 +26166,7 @@ the branch, each with its own snapshot cache, `$ARTIFACTS`.
 
   | Sample | Control | First build | Tip |
   | --- | ---: | ---: | ---: |
-  | 0 (four houses' ramps move) | 15.25 / 14.92 ms | +0.62 ms (+0.10 to +1.13) | +1.07 ms (+0.01 to +2.13) |
+  | 0 (one house's ramps move; corrected below) | 15.25 / 14.92 ms | +0.62 ms (+0.10 to +1.13) | +1.07 ms (+0.01 to +2.13) |
   | 1 | 7.77 / 7.67 ms | +0.81 ms (-1.23 to +2.85) | +0.80 ms (-1.37 to +2.96) |
   | 2 | 6.52 / 6.32 ms | -0.06 ms (-0.32 to +0.21) | +0.06 ms (-0.36 to +0.48) |
 
@@ -26171,6 +26179,23 @@ the branch, each with its own snapshot cache, `$ARTIFACTS`.
   Sample 1: in each run one branch row of ten spikes (14.5 ms with its selection 2.6 ms; 15.4 ms
   with its bake 8.3 ms), no control row does; the medians are level (tip 7.65 against 7.67 ms).
   For review, not relaxed: a sample 1 that is not level would be the round's miss.
+- **Corrected by analysis F4 (2026-11-30, fresh there; `$ARTIFACTS` of the analysis).** Sample
+  0 moves one house's ramps, not four: since round R1c's thinning the other three keep their
+  bits. The eighth tile is a false positive: a ramp-only change carried the whole 20 m lot as its
+  bounds, whose back lies in the tile behind the house (13 m behind the ramp); that tile's
+  products do not change. Round R2b gives such a change its ramps' bounds. The adoption fault
+  above is dev's too: with the preview (`METRUM_COMMIT_PREVIEW`) dev adopts 0 of its preview's 7
+  tiles at sample 0 in all 18 control rows, dev before `TERRAIN-78` (`0eb985e1b`) 7 of 7, and
+  this round 8 of 8. As played (the commit with its preview) this round's tip reads -1.71 ms
+  against dev (95 %: -2.06 to -1.36, 5 rounds), and dev reads 3.0 ms over dev before
+  `TERRAIN-78` (14.3 to 14.4 against 11.4 ms). Sample 1's two spiking rows: with scheduler
+  counters on both sides every row more than 1.0 ms over its median carried a run-queue wait of
+  15 thread-ms or more with level CPU time (5 rows in 720 commits, 3 of them control rows, none
+  at sample 1); another process held the pinned cores, not the branch's work. Bar 4's 10.7 mm at
+  the slanted pad edge is the lattice's interpolation of the crease between the level pad and the
+  sloping ramp in the cells the edge crosses: at most 0.177 m times the slope across the edge
+  (1 cm at 5.7 %), while inside the ramp the worst reading is 3.3 mm up to 14 %; no geometry fix
+  exists at 1 cm (decision 3 of the analysis, for the user).
 - The road tool's tick bars (`ROAD-112` D2: main-thread cycles at the 3.2 GHz base clock), round
   G's rows (the paused preview matrix, batches `sloped_t+sloped_branch`, `flat_cross+sloped_cross`
   and `dense`, gamescope headless 1920x1080, isolated profiles, four workers, 100 samples after 8
@@ -26190,6 +26215,83 @@ the branch, each with its own snapshot cache, `$ARTIFACTS`.
   every figure but its build and run times, the same notes, determinism passing.
 - Also: the allocator's held-ground predicate is the terrain's ramp arithmetic
   (`graded::ramp_holds`); `any_site_pad_at`, `_where` and `_in_bounds` remain for tests only.
+
+**Round R2b: analysis F4's fixes (2026-11-30, branch `terrain-78-r2`, for review;
+`TERRAIN-78`).** Fresh unless said: the test-profile library suite of the branch; the timing
+from release library test binaries of dev `bde300f5f` (control), dev before `TERRAIN-78`
+(`0eb985e1b`) and the branch, the two controls carrying only the branch's K22 wait reading (a
+benchmark harness change), each binary with its own snapshot cache and city, eight P-cores
+under `.run.lock` then `.timing.lock`, a quiet machine (`$ARTIFACTS`).
+
+- **A ramp-only change bounds its ramps alone** (prototype T): `ramp_change` gives each side the
+  ramps' bounds (grown 1 cm), the support height and the ramps' road heights, in the
+  publication's resolve and the pose's `PoseRamps`. `O(rulings)` a side. The legacy render-patch
+  boxes, the parked ground, the lot edges and the undo record's site windows take the same
+  bounds, all of which a ramp-only change moves only there.
+- **One query index update** (prototype U): `TerrainQueryIndex::update_roads` takes the road
+  record's ramp changes and rebuilds the union of their tiles once (`O(tiles reached x their
+  candidates)`), where the road update and the ramps' site update rebuilt the shared tiles
+  twice.
+- **K22 rows carry their run-queue wait** ([`roads.md`](roads.md#preempted-commit-rows-terrain-78-round-r2b-2026-11-30)).
+- Tests: `a_ramp_only_change_selects_the_ramps_tiles_not_the_lot_behind` (bar 1's street at
+  z 42, the north houses' lots crossing the tile line 10 m behind their ramps; the side street's
+  junction moves three ramps): the 4 `GL0` tiles whose products change are selected, the pose's
+  selection is the commit's and every tile is adopted, and the tile behind each house is left
+  out and unchanged, which the whole lots' bounds select.
+  `a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound` (the pad's edge 27.5
+  degrees across the strip, 20 % cross slope, ramps to 5.8 %): inside the ramp worst 3.34 mm
+  (street on the lattice) and 2.36 mm (31 degrees off it); in the cells the pad's edge crosses
+  10.08 mm and 7.52 mm at 5.4 %, against the lattice's bound 11.6 mm (0.177 m x 5.8 % over the
+  slant's cosine), reported for decision 3 and checked against the bound only.
+
+K22 30k, `benchmark_populated_commit_breakdown`, C B B C rounds (branch pair mean less control
+pair mean, the mean over rounds with its 95 % interval; "unpreempted" leaves out the rows with
+`PERF-07`'s 0.5 ms wait in a round):
+
+| Against | Mode | Rounds | Sample 0 | Sample 1 | Sample 2 |
+| --- | --- | ---: | --- | --- | --- |
+| dev | pose-less, all rows | 8 | +0.11 ms (-0.16 to +0.37) | +0.09 (-0.10 to +0.28) | -0.07 (-0.23 to +0.10) |
+| dev | pose-less, unpreempted | 8 | +0.11 (-0.16 to +0.37) | +0.16 (-0.02 to +0.34) | -0.03 (-0.16 to +0.10) |
+| dev | preview, all rows | 5 | **-1.86 (-2.40 to -1.33)** | +0.02 (-0.22 to +0.26) | +0.24 (+0.07 to +0.41) |
+| dev | preview, unpreempted | 5 | -1.98 (-2.36 to -1.60) | -0.01 (-0.27 to +0.26) | +0.16 (+0.01 to +0.32) |
+| `0eb985e1b` | pose-less, all rows | 5 | +0.62 (+0.19 to +1.06) | +0.08 (-0.18 to +0.34) | +0.05 (-0.18 to +0.28) |
+| `0eb985e1b` | preview, all rows | 5 | +0.92 (+0.52 to +1.31) | +0.04 (-0.16 to +0.23) | -0.10 (-0.23 to +0.04) |
+
+- Sample 0 pose-less: 15.20 ms on dev, 15.30 on the branch, both baking 7 tiles (round R2's tip
+  8). With the preview the branch adopts 7 of 7 tiles (dev 0 of 7, baking them; `0eb985e1b` 7 of
+  7): 12.47 against 14.33 ms. Against dev before `TERRAIN-78` the ramp costs +0.62 ms pose-less
+  and +0.92 ms as played (11.34 against 12.26 ms), the figure for the user's pending decision on
+  sample 0 (the analysis's prototype read +0.6 in both).
+- Sample 2 with the preview reads +0.24 ms on all rows (+0.16 unpreempted); it is level
+  pose-less and against `0eb985e1b` as played (-0.10), and no ramp changes there. Reported.
+- The preempted rows: 13 of 156 control-against-branch commits, 8 of them at sample 1 in the
+  pose-less session (six control rows, two branch rows), each one thread's wait of 1.9 to 2.3 ms
+  with its commit at its sample's median (7.5 to 8.3 ms). A wait of that size on one thread
+  without a slower commit looks like the commit's own background jobs holding the eight cores
+  while a ninth thread waits, not another process; `PERF-07`'s per-frame threshold then names
+  rows that are not slow. For review.
+- `COMMIT_PRODUCTS`: one digest over all 52 control and branch runs in both modes (equal to
+  dev's); `0eb985e1b`'s differs (the ramps).
+
+`PERF-07` 30k 32x (`tools/timing_session.py --level R --perf07 30000:32:` four C B B C blocks,
+`$ARTIFACTS/timing-R`), per block branch pair mean less control pair mean, the mean over blocks
+with its 95 % interval: **snapshot component +0.09 % (-0.49 to +0.66; limit 2.5 %)**, frame
+mean -0.39 % (-0.68 to -0.11), agent +0.03 %, slot -1.58 %, p99 -0.57 %, worst unpreempted
+-0.80 % (-3.54 to +1.93). The runner reads p99.9 worse, +5.7 % (-1.9 to +13.3 by block), one
+branch row at 10.08 ms carrying it (the others 7.71 to 8.37 against the control's 7.59 to 8.16);
+no frame path changed in this round. Acceptance noise-bound on both sides: control 4 of 8 runs,
+branch 3 of 8 (failing runs' p99.9 8.04 to 10.08 ms).
+
+Gates: the test-profile `cargo test --lib` 3,545 passed, none failed; `env -u DISPLAY -u
+WAYLAND_DISPLAY ./run.sh --test` passed on its rerun (Rust 3 min 25 s, 3,549 passed; Godot 5 min
+9 s and 1 min 21 s). Its first run failed once in the rendered `terrain_brush_tool_test` on the
+blank world before the houses ("The committed terrain should end the live change: 0.2270",
+still pending at the 20 s deadline), a stroke whose path this round does not touch; not
+attributed further. Clippy `--all-targets`: the 18 warnings of round R2's run, none in the changed
+files. `SIM-02` (`tools/sim02_gate.py envelope determinism`, the branch's release
+`$TEST_BINARY`, against round R2's run): the envelope report equal in every figure but its build
+and run times, the same notes, determinism passing. Round R2's bars 1 to 5 pass again
+(`ramp_edits`, with the ramp and site index checks after every edit).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 

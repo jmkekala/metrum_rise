@@ -9130,6 +9130,33 @@ no game code: the breakdown's harness, its fixture city and a test-only count.
   gate-tagged ignored tests are unchanged (4, `TERRAIN-07`). `roadbed/` is untouched: 8,909
   production lines. The fixture source change re-keys the economy contract's snapshots once.
 
+#### Preempted commit rows (`TERRAIN-78` round R2b, 2026-11-30)
+
+The pinned P-cores are shared with the rest of the machine, and a commit that another task keeps
+off its CPUs for milliseconds reads as a spike in whatever stage it held then. Analysis F4 read
+the kernel's scheduler counters around 720 commits: every row more than 1.0 ms over its median
+carried 15 thread-ms or more of run-queue wait with level CPU time, on control and branch rows
+alike. The breakdown now reads that wait as `PERF-07` does
+([`simulation.md`](simulation.md#frame-budget-perf-07)).
+
+- **The record.** Each `COMMIT_BREAKDOWN` record carries `wait_ms`, the largest run-queue wait
+  one of the commit's threads (the shared pool's workers and the calling thread) gained from the
+  click to the acknowledgement, read with `PERF-07`'s `RunQueueWaits` before the click and after
+  the acknowledgement, outside both timed spans; `preempted`, that wait at `PERF-07`'s 0.5 ms
+  threshold or more; and `preemption_threads`, the threads watched (none off Linux, where no row
+  reads preempted). Nine file reads a commit; no product changes.
+- **The reading.** A K22 comparison reports every row and the unpreempted rows, and names the
+  preempted rows by sample and wait. `tools/timing_session.py` gives each K22 row's medians over
+  all its commits and over the unpreempted ones, and lists the preempted samples in the row's
+  status. A preempted row is never dropped silently: it is named, and the all-rows figure stays
+  beside the unpreempted one.
+- **First reading** (round R2b, [`terrain.md`](terrain.md#sites-pads-and-paving), 156 commits of
+  dev and the branch on a quiet machine): 13 rows read preempted, 8 of them at sample 1, each one
+  thread's 1.9 to 2.3 ms wait with its commit at the sample's median. A commit runs background
+  jobs on all eight workers beside its calling thread, so its own work can make one thread wait
+  that long; `PERF-07`'s per-frame 0.5 ms threshold may be low for a commit. The threshold is
+  for review; until then the comparison reports both readings.
+
 #### Commit stages, part 7 (`ROAD-68-G`, 2026-10-27)
 
 Branch `road68-G7` on `terrain07-E` (`5f07b2ee`, `TERRAIN-07-E`'s Rust half: the graded terrain
