@@ -345,8 +345,16 @@ fn case_at(
         .collect();
     core.allocator.reindex_site_clients();
     core.record_graded_reset();
+    let worst = worst_departure(&core, &houses, &ramps);
+    eprintln!("TERRAIN-78 {label} without ramps: worst departure {worst:.4} m");
+    report
+}
+
+// The drawn ground's signed worst departure from the straight line of `ramps` (one set a house)
+// on the 0.125 m grid of each ramp, whether or not the houses still hold those ramps.
+pub(super) fn worst_departure(core: &SimCore, houses: &[usize], ramps: &[SiteRamps]) -> f64 {
     let mut worst = 0.0f64;
-    for (&house, ramps) in houses.iter().zip(&ramps) {
+    for (&house, ramps) in houses.iter().zip(ramps) {
         let pad = f64::from(core.allocator.building_sites[house].support_height_m);
         for ramp in ramps.iter() {
             let (frame, origin, rulings) = frame_rulings(ramp);
@@ -369,8 +377,7 @@ fn case_at(
             }
         }
     }
-    eprintln!("TERRAIN-78 {label} without ramps: worst departure {worst:.4} m");
-    report
+    worst
 }
 
 #[test]

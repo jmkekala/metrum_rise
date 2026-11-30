@@ -878,16 +878,16 @@ fn a_ramp_only_change_selects_the_ramps_tiles_not_the_lot_behind() {
 // where every corner is held and one lies on the pad only (the cell holds the crease along the
 // pad's edge), with the ramp's grade at that worst sample; and the ramps' steepest grade.
 #[derive(Debug, Default)]
-struct PadEdge {
-    inner: f64,
-    inner_samples: usize,
-    edge: f64,
-    edge_grade: f64,
-    edge_samples: usize,
-    steepest: f64,
+pub(super) struct PadEdge {
+    pub(super) inner: f64,
+    pub(super) inner_samples: usize,
+    pub(super) edge: f64,
+    pub(super) edge_grade: f64,
+    pub(super) edge_samples: usize,
+    pub(super) steepest: f64,
 }
 
-fn pad_edge(core: &SimCore, houses: &[usize]) -> PadEdge {
+pub(super) fn pad_edge(core: &SimCore, houses: &[usize]) -> PadEdge {
     const STEP_M: f64 = 0.125;
     let mut out = PadEdge::default();
     for &house in houses {
