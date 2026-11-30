@@ -215,11 +215,14 @@ pub(crate) struct SiteRamp {
 /// before or after it, by the bounds of its lot, support footprint, surfaces and ramps
 /// (`[min_x, min_z, max_x, max_z]`, the legacy outbox's box), its support height and its ramps'
 /// road heights then. A placement records the new site, a removal the old one, a rebuild both.
-/// Every pad seam lies in the bounds within those heights and every material edge in them,
-/// which is all the selection reads.
+/// A change that moves only a site's ramps (`TERRAIN-78`, analysis F4: a road change's ramp
+/// resolve) bounds its ramps alone on each side, since its lot, pad and surfaces stand. Every
+/// pad seam the change moves lies in the bounds within those heights and every material edge in
+/// them, which is all the selection reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SiteChange {
-    /// XZ bounds of the lot, support footprint, surfaces and ramps.
+    /// XZ bounds of the lot, support footprint, surfaces and ramps; of the ramps alone for a
+    /// ramp-only change.
     pub bounds: [f32; 4],
     /// Flat support height, metres.
     pub support_height_m: f32,

@@ -14,7 +14,7 @@
 
 use super::derive::lot_support_inset_m;
 use super::model::{
-    BuildingSiteTerrainClient, BuildingSiteTerrainSnapshot, SiteChange, SiteRamps,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps,
     ramp_heights_m, site_surface_bounds,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -392,13 +392,16 @@ impl PoseRamps {
             if fresh == site.ramps {
                 continue;
             }
-            self.changes.push(terrain_site_change(site, &site.ramps));
-            self.changes.push(terrain_site_change(site, &fresh));
+            self.changes
+                .extend(ramp_change(&site.ramps, site.support_height_m));
+            self.changes
+                .extend(ramp_change(&fresh, site.support_height_m));
             self.ramps.push((key, fresh));
         }
     }
 
-    /// The old and new sides of each site whose ramps the pose changes, for its selection.
+    /// The old and new sides of each site whose ramps the pose changes, for its selection: the
+    /// ramps' bounds alone, as the allocator's road publication records them.
     pub(crate) fn changes(&self) -> &[SiteChange] {
         &self.changes
     }
@@ -417,26 +420,51 @@ impl super::query::RampOverrides for PoseRamps {
     }
 }
 
-// A captured site's side of a change with `ramps` ([`BuildingAllocator::site_change`]'s
-// values): its lot, footprint, surfaces and ramps' bounds, its support height and the ramps'
-// road heights.
-fn terrain_site_change(site: &BuildingSiteTerrainClient, ramps: &SiteRamps) -> SiteChange {
-    let (a, b) = (
-        super::geometry::polygon_slice_bounds(&site.lot_footprint_world),
-        site_surface_bounds(&site.footprint_world, &site.surfaces, ramps),
-    );
-    SiteChange {
-        bounds: [a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)],
-        support_height_m: site.support_height_m,
-        ramp_heights_m: ramp_heights_m(ramps, site.support_height_m),
+// How far a ramp-only change's bounds lie outside its rulings' ends: above the `f32` rounding
+// of the corners.
+const RAMP_CHANGE_PAD_M: f32 = 0.01;
+
+// One side of a change that moves only a site's ramps (`TERRAIN-78`, analysis F4): the bounds of
+// the ramps alone, the support height and the ramps' road heights. The site's pad, lot and
+// surfaces stand, so every seam and every sample such a change moves lies in a ramp, between the
+// pad's height and the road's; the selection needs no more (the site's whole lot as the bounds
+// selected a tile behind the house on the 30k commit city that the change cannot alter). `None`
+// without a ramp. `O(rulings)`.
+fn ramp_change(ramps: &SiteRamps, support_height_m: f32) -> Option<SiteChange> {
+    let mut bounds = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for ruling in ramps.iter().flat_map(|ramp| ramp.rulings) {
+        for p in [ruling.pad, ruling.road] {
+            bounds = [
+                bounds[0].min(p.x),
+                bounds[1].min(p.y),
+                bounds[2].max(p.x),
+                bounds[3].max(p.y),
+            ];
+        }
     }
+    (bounds[0] <= bounds[2]).then(|| SiteChange {
+        bounds: [
+            bounds[0] - RAMP_CHANGE_PAD_M,
+            bounds[1] - RAMP_CHANGE_PAD_M,
+            bounds[2] + RAMP_CHANGE_PAD_M,
+            bounds[3] + RAMP_CHANGE_PAD_M,
+        ],
+        support_height_m,
+        ramp_heights_m: ramp_heights_m(ramps, support_height_m),
+    })
 }
 
 impl BuildingAllocator {
     /// Resolves the ramps of the sites at `indices` (`TERRAIN-78`) in parallel and installs each
     /// that changed, recording the change for the graded terrain and the lot rows as old and new
-    /// sides ([`Self::record_site_ramp_change`]). Returns how many changed. `O(sites x
-    /// resolve)` over the pool, then `O(changed x cells each meets)`.
+    /// sides of the ramps alone ([`Self::record_site_ramp_change`], `ramp_change`). Returns how
+    /// many changed. `O(sites x resolve)` over the pool, then `O(changed x (rulings + cells
+    /// each meets))`.
     pub(crate) fn resolve_site_ramps(
         &mut self,
         indices: &mut Vec<usize>,
@@ -460,9 +488,13 @@ impl BuildingAllocator {
         });
         let changed = fresh.len();
         for (idx, ramps) in fresh {
-            let old = self.site_change(idx);
+            let side = |allocator: &Self| {
+                let site = &allocator.building_sites[idx];
+                ramp_change(&site.ramps, site.support_height_m)
+            };
+            let old = side(self);
             self.set_site_ramps(idx, ramps);
-            let new = self.site_change(idx);
+            let new = side(self);
             self.record_site_ramp_change(old);
             self.record_site_ramp_change(new);
         }

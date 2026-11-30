@@ -156,10 +156,12 @@ impl SimCore {
     pub(crate) fn record_graded_road_edit(&mut self, changes: &TerrainChanges, ramps: &[SiteChange]) {
         self.graded_edits.awaiting = None;
         let started = std::time::Instant::now();
+        // One rebuild for the road change and the ramps it moved (analysis F4).
         self.terrain_query_index.update_roads(
             &self.transit_network.roadbed,
             &self.allocator,
             changes,
+            ramps,
         );
         self.terrain_query_index_update_us = started.elapsed().as_micros() as u64;
         // A lot's edges stop at the road's seam (`RENDER-83`): the sites the pieces meet.
@@ -170,7 +172,7 @@ impl SimCore {
         // The lot edges off their pads stand on the same ground (`RENDER-83`).
         self.mark_lot_edge_ground_near(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
         if !ramps.is_empty() {
-            self.follow_graded_site_changes(ramps);
+            self.follow_graded_site_changes(ramps, false);
             // The changed sites and those touching them plan their edges again (`RENDER-83`).
             self.mark_lot_edge_sites(&[], ramps.iter().map(|change| change.bounds));
         }
@@ -207,14 +209,18 @@ impl SimCore {
     // What follows a site change besides the journal: the query index, the parked ground and
     // the lot edges off their pads within the ground the changes can move (`RENDER-83`: the
     // selection's own reach of each change, not the cap).
-    fn follow_graded_site_changes(&mut self, changes: &[SiteChange]) {
-        let started = std::time::Instant::now();
-        self.terrain_query_index.update_sites(
-            &self.transit_network.roadbed,
-            &self.allocator,
-            changes,
-        );
-        self.terrain_query_index_update_us += started.elapsed().as_micros() as u64;
+    // `index`: whether the query index still has to follow them (not for a road record's ramps,
+    // which its one update took).
+    fn follow_graded_site_changes(&mut self, changes: &[SiteChange], index: bool) {
+        if index {
+            let started = std::time::Instant::now();
+            self.terrain_query_index.update_sites(
+                &self.transit_network.roadbed,
+                &self.allocator,
+                changes,
+            );
+            self.terrain_query_index_update_us += started.elapsed().as_micros() as u64;
+        }
         self.invalidate_parked_ground(
             changes.iter().map(|change| change.bounds.map(f64::from)),
             GRADED_CHANGE_REACH_M,
@@ -271,7 +277,7 @@ impl SimCore {
         if !changes.is_empty() {
             self.terrain_query_index_update_us = 0;
         }
-        self.follow_graded_site_changes(changes);
+        self.follow_graded_site_changes(changes, true);
         if !self.graded_edits.enabled || changes.is_empty() {
             return;
         }

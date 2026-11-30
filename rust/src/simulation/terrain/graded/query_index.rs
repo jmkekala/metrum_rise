@@ -223,12 +223,17 @@ impl TerrainQueryIndex {
         self.generation = self.generation.wrapping_add(1);
     }
 
-    /// Rebuilds only tiles a road install or restore can reach.
+    /// Rebuilds only tiles a road install or restore can reach, with those of the site changes
+    /// of the ramps it moved (`TERRAIN-78`, analysis F4): one rebuild of the union. A ramp lies
+    /// at its road's edge, so nearly every tile its change reaches is one the road change
+    /// rebuilds; updated apart, those tiles were rebuilt twice from the same live inputs.
+    /// `O(tiles reached x their candidates)`.
     pub(crate) fn update_roads(
         &mut self,
         roadbed: &RoadbedSystem,
         sites: &BuildingAllocator,
         changes: &TerrainChanges,
+        site_changes: &[SiteChange],
     ) {
         if !self.ready || !sites.ready() {
             self.rebuild_all(roadbed, sites);
@@ -241,6 +246,12 @@ impl TerrainQueryIndex {
         for &[a, b] in &changes.segments {
             let seam = road_seam(a, b);
             push_tiles(grown(seam.box_xz(), GRADED_CHANGE_REACH_M), &mut keys);
+        }
+        for change in site_changes {
+            push_tiles(
+                grown(change.bounds.map(f64::from), GRADED_CHANGE_REACH_M),
+                &mut keys,
+            );
         }
         self.rebuild_keys(keys, roadbed, sites);
         self.generation = self.generation.wrapping_add(1);
