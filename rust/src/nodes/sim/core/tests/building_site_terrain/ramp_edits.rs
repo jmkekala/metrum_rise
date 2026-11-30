@@ -6,7 +6,9 @@
 //! the pad, and a "Roads follow" release leaves street, ramp and pad joined; the cars, bay paint
 //! and kerb rows on a ramp stand on it after placement, a road change and a stroke's release;
 //! a corner asset gets a side-street strip; touching houses on a climbing street meet at their
-//! shared lot line within the neighbour rule.
+//! shared lot line within the neighbour rule. Round R2b: a ramp-only change selects the tiles its
+//! ramps reach, not its lot's; a slanted pad edge's crease is reported against the lattice's
+//! bound.
 
 use super::ramps::{
     RampReport, assert_fresh, at_s, frame_rulings, houses, measure, ramp_bits, settled_poses,
@@ -718,4 +720,288 @@ fn touching_houses_meet_at_their_shared_line_within_the_neighbour_rule() {
          across it (0.5 m apart) {worst_drawn:.4} m"
     );
     assert!(worst <= 0.10 + 1e-4, "the shared line steps {worst:.4} m");
+}
+
+// A GL0 tile's products, bit for bit (`Debug` prints each float's shortest round-trip form),
+// without the inputs it was baked from or its bake measurements.
+fn products(payload: &crate::simulation::terrain::graded::TilePayload) -> String {
+    let mut payload = payload.clone();
+    payload.inputs = Default::default();
+    payload.stats = Default::default();
+    format!("{payload:?}")
+}
+
+// Analysis F4's item 1: a change that moves only a site's ramps (here a side street's junction
+// moving the ramps of the houses in front of it) bounds the ramps alone. The houses' lots cross
+// the tile line 64 m north of the street, about 10 m behind their ramps: every `GL0` tile whose
+// products the commit changes is among its selection, the tile behind the houses is not (the
+// whole lot as the change's bounds selected it), and the converged pose's selection is the
+// commit's, every tile adopted.
+#[test]
+fn a_ramp_only_change_selects_the_ramps_tiles_not_the_lot_behind() {
+    use crate::simulation::terrain::graded::{Level, TileKey, bake_tiles};
+    const STREET_Z: f32 = 42.0;
+    let ends = [Vector2::new(-80.0, STREET_Z), Vector2::new(80.0, STREET_Z)];
+    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 20.48), &ends);
+    let asset = register_lawn_yard(&mut core);
+    let placed: Vec<usize> = [0.36, 0.5, 0.64]
+        .into_iter()
+        .map(|t| place_yard_at(&mut core, 0, -1.0, t, &asset).expect("a north house"))
+        .collect();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.benchmark_mode = false;
+    let ramps_of = |core: &SimCore| -> Vec<Vec<u32>> {
+        placed
+            .iter()
+            .map(|&h| {
+                (core.allocator.building_sites[h].ramps.iter())
+                    .flat_map(|ramp| ramp.rulings)
+                    .flat_map(|r| [r.pad.x, r.pad.y, r.road.x, r.road.y, r.road_height_m])
+                    .map(f32::to_bits)
+                    .collect()
+            })
+            .collect()
+    };
+    let ramps_before = ramps_of(&core);
+    // Every GL0 tile about the street and the houses.
+    let window: Vec<TileKey> = (-2..=1)
+        .flat_map(|x| (-1..=2).map(move |z| TileKey { x, z }))
+        .collect();
+    let bake = |core: &mut SimCore| -> Vec<String> {
+        core.prepare_site_queries();
+        let mut out = Vec::new();
+        bake_tiles(
+            &core.heightmap,
+            &core.transit_network.roadbed,
+            &core.allocator,
+            &window,
+            Level::Gl0,
+            &mut out,
+        )
+        .expect("the window bakes");
+        out.iter().map(products).collect()
+    };
+    let before = bake(&mut core);
+    core.refresh_road_terrain_inputs();
+    let mut context =
+        RoadPreviewContext::capture(road_tool_snapshot_from_core(&core).expect("current roadbed"));
+    let points = stroke(&core, &[Vector2::new(0.0, STREET_Z - 60.0), Vector2::new(0.0, STREET_Z)]);
+    let mut pose = preview(&mut context, &points);
+    let graded = converge_graded(&mut context).expect("the pose's set lands");
+    let posed = graded.stage.clone().expect("the pose's tiles bake");
+    pose.pieces
+        .as_mut()
+        .expect("the side street compiles")
+        .graded = graded;
+    commit(&mut core, &points, Some(Arc::new(pose)));
+    core.prepare_site_queries();
+    assert_fresh(&core, "side street commit");
+    let ramps_after = ramps_of(&core);
+    let moved: Vec<usize> = (placed.iter().zip(ramps_before.iter().zip(&ramps_after)))
+        .filter(|(_, (was, now))| was != now)
+        .map(|(&h, _)| h)
+        .collect();
+    assert!(!moved.is_empty(), "the junction moves a ramp");
+    assert_eq!(
+        core.last_road_ramp_changes.len(),
+        2 * moved.len(),
+        "each moved ramp records its old and new sides"
+    );
+    let committed = last_tiles(&core);
+    let selected = |stage: &crate::simulation::terrain::graded::TileStage| -> Vec<TileKey> {
+        (stage.tiles().iter())
+            .filter(|held| held.level == Level::Gl0)
+            .map(|held| held.tile)
+            .collect()
+    };
+    let chosen = selected(&committed);
+    assert_eq!(chosen, selected(&posed), "the pose's selection is the commit's");
+    let metrics = &core.last_road_edit_metrics;
+    assert_eq!(
+        (metrics.graded_adopted, metrics.graded_baked),
+        (committed.len(), 0),
+        "the commit adopts every pose tile"
+    );
+    let after = bake(&mut core);
+    let changed: Vec<TileKey> = (window.iter().zip(before.iter().zip(&after)))
+        .filter(|(_, (was, now))| was != now)
+        .map(|(&tile, _)| tile)
+        .collect();
+    assert!(!changed.is_empty());
+    for tile in &changed {
+        assert!(chosen.contains(tile), "the changed tile {tile:?} is selected");
+    }
+    // The tile behind each moved house: its lot's back, beyond the reach of its ramp.
+    let mut lot_tiles = Vec::new();
+    let lot_changes: Vec<_> = (moved.iter())
+        .filter_map(|&h| core.allocator.site_change(h))
+        .collect();
+    crate::simulation::terrain::graded::dirty_tiles_for_site_changes(
+        &core.heightmap,
+        &core.transit_network.roadbed,
+        &core.allocator,
+        &lot_changes,
+        Level::Gl0,
+        &mut Default::default(),
+        &mut lot_tiles,
+    );
+    for &h in &moved {
+        let site = &core.allocator.building_sites[h];
+        let (min_x, _, max_x, max_z) = site.lot_bounds();
+        let ramp_max_z = (site.ramps.iter())
+            .flat_map(|ramp| ramp.rulings)
+            .flat_map(|r| [r.pad.y, r.road.y])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let behind = TileKey::at(f64::from(min_x + max_x) * 0.5, f64::from(max_z) - 0.5);
+        assert!(
+            f64::from(ramp_max_z) < f64::from(behind.z) * 64.0 - 8.0,
+            "house {h}'s lot crosses the tile line behind its ramp (ramp to z {ramp_max_z}, \
+             lot to {max_z})"
+        );
+        assert!(lot_tiles.contains(&behind), "the whole lot selects {behind:?}");
+        assert!(!chosen.contains(&behind), "the commit leaves {behind:?} out");
+        assert!(!changed.contains(&behind));
+    }
+    eprintln!(
+        "TERRAIN-78 R2b ramp-only change: {} houses moved, {} GL0 tiles changed, {} selected, the \
+         whole lots would select {}",
+        moved.len(),
+        changed.len(),
+        chosen.len(),
+        lot_tiles.len()
+    );
+}
+
+// The drawn ground's worst departure from the ramp's line on the 0.125 m grid of each ramp, by
+// lattice cell: `inner` where every corner of the sample's `GL0` cell lies in the ramp, `edge`
+// where every corner is held and one lies on the pad only (the cell holds the crease along the
+// pad's edge), with the ramp's grade at that worst sample; and the ramps' steepest grade.
+#[derive(Debug, Default)]
+struct PadEdge {
+    inner: f64,
+    inner_samples: usize,
+    edge: f64,
+    edge_grade: f64,
+    edge_samples: usize,
+    steepest: f64,
+}
+
+fn pad_edge(core: &SimCore, houses: &[usize]) -> PadEdge {
+    const STEP_M: f64 = 0.125;
+    let mut out = PadEdge::default();
+    for &house in houses {
+        let site = &core.allocator.building_sites[house];
+        let pad = f64::from(site.support_height_m);
+        for ramp in site.ramps.iter() {
+            let (frame, origin, rulings) = frame_rulings(ramp);
+            let world = |s: f64, t: f64| {
+                [
+                    origin[0] + s * frame[2] + t * frame[0],
+                    origin[1] + s * frame[3] + t * frame[1],
+                ]
+            };
+            let local = |p: [f64; 2]| {
+                let (dx, dz) = (p[0] - origin[0], p[1] - origin[1]);
+                [dx * frame[2] + dz * frame[3], dx * frame[0] + dz * frame[1]]
+            };
+            // The ramp's line at `(s, t)` in its frame, where the ramp holds it.
+            let line = |s: f64, t: f64| {
+                let [p, r, h] = at_s(&rulings, s)?;
+                (t >= p && t <= r).then(|| {
+                    let v = if r > p { (t - p) / (r - p) } else { 1.0 };
+                    pad + v * (h - pad)
+                })
+            };
+            // Ground no road and no other site holds.
+            let free = |q: [f64; 2]| {
+                let p = Vector2::new(q[0] as f32, q[1] as f32);
+                core.transit_network.roadbed.exposed_height_at(p.x, p.y).is_none()
+                    && !core.allocator.any_site_hold_at_where(p, |other| other != house)
+            };
+            let in_ramp = |q: [f64; 2]| {
+                let [qs, qt] = local(q);
+                free(q) && line(qs, qt).is_some()
+            };
+            let on_pad =
+                |q: [f64; 2]| free(q) && site.contains_point(Vector2::new(q[0] as f32, q[1] as f32));
+            let (first, last) = (rulings[0][0], rulings[rulings.len() - 1][0]);
+            let mut s = first;
+            while s <= last + 1e-9 {
+                let s_at = s.min(last);
+                let [p, r, h] = at_s(&rulings, s_at).expect("between the rulings");
+                let grade = if r > p { ((h - pad) / (r - p)).abs() } else { 0.0 };
+                out.steepest = out.steepest.max(grade);
+                let mut t = p;
+                while t < r {
+                    let [x, z] = world(s_at, t);
+                    let drawn = core
+                        .with_graded_surface(|q, scratch| q.ground_height_at(x, z, scratch));
+                    let departure = (drawn - line(s_at, t).expect("in the ramp")).abs();
+                    let (i, j) = ((x / GL0_M).floor(), (z / GL0_M).floor());
+                    let corners = [[i, j], [i + 1.0, j], [i, j + 1.0], [i + 1.0, j + 1.0]]
+                        .map(|[a, b]| [a * GL0_M, b * GL0_M]);
+                    if corners.iter().all(|&c| in_ramp(c)) {
+                        out.inner = out.inner.max(departure);
+                        out.inner_samples += 1;
+                    } else if corners.iter().all(|&c| in_ramp(c) || on_pad(c)) {
+                        if departure > out.edge {
+                            (out.edge, out.edge_grade) = (departure, grade);
+                        }
+                        out.edge_samples += 1;
+                    }
+                    t += STEP_M;
+                }
+                s += STEP_M;
+            }
+        }
+    }
+    out
+}
+
+// Analysis F4's item 3, reported: houses whose entrance landing stands in front of their walls,
+// so the pad's edge runs slanted (27.5 degrees) across the strip, on a 20 % cross slope, the
+// street on and off the lattice. Inside the ramp (cells with every corner in it) the drawn ground
+// keeps round R1's 1 cm. In the cells the pad's edge crosses, a lattice triangle interpolates
+// between a pad corner and a ramp corner, by at most 0.177 m x the slope across the edge (the
+// ramp's grade over the cosine of the slant): that figure is reported for the user's decision 3
+// and checked against the bound only.
+#[test]
+fn a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound() {
+    let walls = [[-7.0, 0.0, -6.0], [7.0, 6.0, 6.0]];
+    // The lattice's interpolation bound across the slanted edge, per unit of the ramp's grade.
+    let bound = 0.177 / 27.5f64.to_radians().cos();
+    for (label, angle) in [("on the lattice", 0.0f32), ("31 degrees off it", 31.0)] {
+        let across = Vector2::from_angle((90.0 + angle).to_radians());
+        let mut core = street_on(|c| slope(c, across, 51.2), &straight(angle));
+        let asset = register_walled(&mut core, &walled_house("landing", None), walls);
+        let mut placed = Vec::new();
+        for t in [0.35, 0.65] {
+            for side in [1.0, -1.0] {
+                placed.push(place_yard_at(&mut core, 0, side, t, &asset).expect("a house"));
+            }
+        }
+        core.prepare_site_queries();
+        core.publish_pending_building_site_changes();
+        assert_fresh(&core, label);
+        let found = pad_edge(&core, &placed);
+        eprintln!(
+            "TERRAIN-78 R2b slanted pad edge, street {label}: ramps to {:.1} % grade; inner cells \
+             worst {:.2} mm ({} samples); pad-edge cells worst {:.2} mm at {:.1} % ({} samples), \
+             bound {:.2} mm",
+            found.steepest * 100.0,
+            found.inner * 1e3,
+            found.inner_samples,
+            found.edge * 1e3,
+            found.edge_grade * 100.0,
+            found.edge_samples,
+            bound * found.steepest * 1e3
+        );
+        assert!(found.steepest > 0.03 && found.inner_samples > 0 && found.edge_samples > 0);
+        assert!(found.inner <= 0.01, "{label}: inner cells {found:?}");
+        assert!(
+            found.edge <= bound * found.steepest + 5e-4,
+            "{label}: pad-edge cells {found:?}"
+        );
+    }
 }
