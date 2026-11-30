@@ -8,12 +8,13 @@
 //! (`/proc/self/task/<tid>/schedstat`: time on a CPU, time runnable but waiting for one, and
 //! timeslices) tell those frames apart. [`RunQueueWaits`] reads every recorded thread's wait
 //! before and after a frame, outside the frame's timing, and reports the largest growth. Linux
-//! only: elsewhere no thread is recorded and every frame reads no wait.
+//! only: elsewhere no thread is recorded and every frame reads no wait. The K22 commit
+//! breakdown (`routing_benchmark`) reads them around each commit in the same way.
 
 use std::fs::File;
 
 /// The run-queue wait counters of the shared pool's workers and the calling thread.
-pub(super) struct RunQueueWaits {
+pub(in crate::nodes::sim::core::populated_city) struct RunQueueWaits {
     threads: Vec<File>,
     // Each thread's wait in nanoseconds at the last `start`.
     before: Vec<u64>,
@@ -23,7 +24,7 @@ impl RunQueueWaits {
     /// Records every worker of the shared pool (each reads its own thread id) and the calling
     /// thread, which runs the frame's serial work. The shared pool keeps its workers until it is
     /// stopped, so the set holds for the whole run.
-    pub(super) fn record_pool_and_caller() -> Self {
+    pub(in crate::nodes::sim::core::populated_city) fn record_pool_and_caller() -> Self {
         let mut ids: Vec<u32> = crate::thread_pools::install(|| rayon::broadcast(|_| thread_id()))
             .into_iter()
             .flatten()
@@ -43,19 +44,19 @@ impl RunQueueWaits {
     }
 
     /// How many threads are watched; 0 where the statistics are unavailable.
-    pub(super) fn len(&self) -> usize {
+    pub(in crate::nodes::sim::core::populated_city) fn len(&self) -> usize {
         self.threads.len()
     }
 
     /// Reads every thread's wait before a frame. O(threads) file reads, no allocation.
-    pub(super) fn start(&mut self) {
+    pub(in crate::nodes::sim::core::populated_city) fn start(&mut self) {
         for (before, file) in self.before.iter_mut().zip(&self.threads) {
             *before = read_wait_ns(file);
         }
     }
 
     /// The largest growth of one thread's wait since [`Self::start`], in milliseconds.
-    pub(super) fn largest_growth_ms(&self) -> f64 {
+    pub(in crate::nodes::sim::core::populated_city) fn largest_growth_ms(&self) -> f64 {
         let largest = self
             .before
             .iter()

@@ -824,10 +824,23 @@ def run_k22(session, row, out):
     tiers = {}
     for record in tagged(text, "COMMIT_BREAKDOWN"):
         tiers.setdefault(str(record.get("residents", "?")), []).append(record)
-    summary = {tier: {key: statistics.median(record[key] for record in records)
-                      for key in ("click_to_ack_ms", "commit_ms") if key in records[0]}
-               for tier, records in tiers.items()}
-    return {"k22": summary}
+    return {"k22": {tier: k22_summary(records) for tier, records in tiers.items()}}
+
+
+def k22_summary(records):
+    """Medians of a K22 row's commits, over every sample and over the unpreempted ones: a commit
+    whose thread gained `PERF-07`'s preemption wait from the click to the acknowledgement
+    (`preempted`, `TERRAIN-78` round R2b) is named by its sample and wait."""
+    keys = [key for key in ("click_to_ack_ms", "commit_ms") if key in records[0]]
+    summary = {key: statistics.median(record[key] for record in records) for key in keys}
+    quiet = [record for record in records if not record.get("preempted")]
+    for key in keys:
+        if quiet:
+            summary[f"{key}_unpreempted"] = statistics.median(record[key] for record in quiet)
+    summary["preempted"] = [{"sample": record.get("sample"), "wait_ms": record.get("wait_ms"),
+                             "commit_ms": record.get("commit_ms")}
+                            for record in records if record.get("preempted")]
+    return summary
 
 
 def run_contract(session, row, out):
@@ -1201,7 +1214,10 @@ def row_status(result):
                 f"{day.get('preempted_frames', '–')}")
     if "k22" in result:
         return "; ".join(f"{tier}: click-to-ack {values.get('click_to_ack_ms', 0):.2f} ms, commit "
-                         f"{values.get('commit_ms', 0):.2f} ms" for tier, values in result["k22"].items())
+                         f"{values.get('commit_ms', 0):.2f} ms, preempted samples "
+                         + (", ".join(f"{row['sample']} ({row['wait_ms']:.1f} ms wait)"
+                                      for row in values.get("preempted", [])) or "none")
+                         for tier, values in result["k22"].items())
     if "bench" in result:
         return f"ok, {sum(len(values) for values in result['bench'].values())} values"
     if "contract" in result:

@@ -3,6 +3,8 @@
 //! Focused routing and economy measurements; city setup is outside subsystem timing.
 
 use super::PopulatedCity;
+use super::frame_budget::PREEMPTED_WAIT_MS;
+use super::frame_budget::preemption::RunQueueWaits;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::pathing::cch::{
@@ -1296,6 +1298,11 @@ pub(super) fn profile_commits(
         counts.remove("ms_per_tile_per_worker");
     }
     let mut sample_products = Vec::new();
+    // Each commit row records the largest run-queue wait one of its threads gained from the
+    // click to the acknowledgement, read outside both timed spans, so a comparison can tell the
+    // rows another task preempted from the commit's own work (`PERF-07`'s reading, `TERRAIN-78`
+    // round R2b).
+    let mut waits = RunQueueWaits::record_pool_and_caller();
     // `METRUM_COMMIT_PHASES` logs the commit's cell-lot regions (`economy_phases`).
     let phases = std::env::var_os("METRUM_COMMIT_PHASES").is_some();
     // `METRUM_COMMIT_PREVIEW` drags each stroke in eight poses on the road tool's preview before
@@ -1340,6 +1347,7 @@ pub(super) fn profile_commits(
         crate::debug::Channel::EconomyPhases.set_enabled(phases);
         profile_control("enable");
         crate::thread_pools::spans::start();
+        waits.start();
         let road_total = Instant::now();
         let outcome = commit_trunk_branch(core, start, road_total, preview);
         let commit_end = Instant::now();
@@ -1361,6 +1369,7 @@ pub(super) fn profile_commits(
         let published_chunks = core.pending_road_mesh_chunks.len();
         assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
         let click_to_ack_ms = road_total.elapsed().as_secs_f64() * 1e3;
+        let wait_ms = waits.largest_growth_ms();
         // The first frame adopts the commit's deferred cell lots (`ROAD-68-G` part 7). It is
         // the routing hold's, which advances nothing, so the zoning products after it are the
         // commit's, as a build that plans the lots in the commit leaves them before any frame.
@@ -1476,6 +1485,8 @@ pub(super) fn profile_commits(
             "residents": residents, "sample": sample, "commit_ms": commit_ms,
             "publish_ms": publish_ms, "click_to_ack_ms": click_to_ack_ms,
             "published_chunks": published_chunks, "stages": stages,
+            "wait_ms": wait_ms, "preempted": wait_ms >= PREEMPTED_WAIT_MS,
+            "preemption_threads": waits.len(),
             "held_frames": held_frames, "adoption_wait_ms": next.adoption_ms,
             "lots_adopted": first.lots.adopted, "lots_frame_ms": first_frame_ms,
             "lots_wait_ms": first.lots_wait_ms, "lots_install_ms": first.lots.install_ms,

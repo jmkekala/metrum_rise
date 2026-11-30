@@ -22,7 +22,8 @@ use std::time::Instant;
 
 mod lane_entry_audit;
 mod parked_tiers;
-mod preemption;
+// The K22 commit breakdown reads the same waits around its commits (`TERRAIN-78` round R2b).
+pub(super) mod preemption;
 // Kept out of `populated_city.rs`, whose bytes are part of the snapshot fixture revision.
 mod snapshot_cull;
 mod vehicle_rows;
@@ -36,8 +37,8 @@ const WORST_FRAMES: usize = 12;
 const MINUTES_PER_DAY: u64 = 24 * 60;
 // A frame in which one of its threads gained this much run-queue wait counts as preempted by
 // another task; the report's wait classes show where frames split
-// (docs/simulation.md#frame-budget-perf-07).
-const PREEMPTED_WAIT_MS: f64 = 0.5;
+// (docs/simulation.md#frame-budget-perf-07). A K22 commit row uses the same threshold.
+pub(super) const PREEMPTED_WAIT_MS: f64 = 0.5;
 // Upper bounds of the report's wait classes, in milliseconds; the last class is unbounded.
 const WAIT_CLASSES_MS: [f64; 7] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0];
 

@@ -106,6 +106,18 @@ class PlanTests(unittest.TestCase):
         rows = ts.plan_rows("R", k22=True)
         self.assertEqual([row["tiers"] for row in rows if row["kind"] == "k22"], ["30000"] * 2)
 
+    def test_k22_summary_names_preempted_samples(self):
+        records = [{"sample": 0, "commit_ms": 15.0, "click_to_ack_ms": 16.0, "wait_ms": 0.1},
+                   {"sample": 1, "commit_ms": 19.0, "click_to_ack_ms": 20.0, "wait_ms": 9.5,
+                    "preempted": True},
+                   {"sample": 2, "commit_ms": 7.0, "click_to_ack_ms": 8.0, "wait_ms": 0.2,
+                    "preempted": False}]
+        summary = ts.k22_summary(records)
+        self.assertEqual(summary["commit_ms"], 15.0)
+        self.assertEqual(summary["commit_ms_unpreempted"], 11.0)
+        self.assertEqual(summary["preempted"], [{"sample": 1, "wait_ms": 9.5, "commit_ms": 19.0}])
+        self.assertIn("preempted samples 1 (9.5 ms wait)", ts.row_status({"k22": {"30000": summary}}))
+
     def test_prepare_needs_skip_cache_only_rows(self):
         rows = ts.plan_rows("L")
         self.assertEqual(ts.prepare_needs(rows, "ctl"),
