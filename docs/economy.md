@@ -842,6 +842,9 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
 ```
 
 - `staffing_factor = filled / worker_capacity`. Farms and mines use their area-scaled capacity.
+  `filled` counts the workers who hold a job at the building (`Building::worker_count`),
+  wherever they are. A worker who is late, on the road or at home still staffs the building and
+  is still paid; traffic reaches a business only through its freight and its shoppers.
 - `input_factor` is the limiting input coverage against the current hourly need, not the full
   daily recipe.
 - There is no utility factor. Missing utilities cost money through the
