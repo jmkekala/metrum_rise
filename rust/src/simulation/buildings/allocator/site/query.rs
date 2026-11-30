@@ -441,6 +441,7 @@ fn ramp_bits(ramps: &SiteRamps) -> impl Iterator<Item = u32> + '_ {
     })
 }
 
+#[inline]
 fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
     push_site_parts(
         (&site.footprint_world, site.support_height_m),
@@ -451,6 +452,8 @@ fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
 }
 
 // One site as the graded terrain reads it: its pad, its surfaces in authored order and its ramps.
+// Inlined into `sites_in_bounds`, the graded queries' per-frame site gather (round R1c).
+#[inline]
 fn push_site_parts(
     (footprint, support_height_m): (&[Vector2], f32),
     surfaces: &[BuildingSiteSurfaceClient],
@@ -461,9 +464,7 @@ fn push_site_parts(
     for surface in surfaces {
         out.push_surface(surface.material, &surface.vertices_world);
     }
-    for ramp in ramps.iter() {
-        out.push_ramp(ramp.facing, ramp.rulings);
-    }
+    ramps.push_to(out);
 }
 
 impl BuildingAllocator {

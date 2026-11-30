@@ -4,7 +4,7 @@
 
 use super::geometry::polygon_slice_bounds;
 use crate::assets::SiteSurfaceMaterial;
-use crate::simulation::terrain::graded::RampRuling;
+use crate::simulation::terrain::graded::{RampRuling, SiteBuffer};
 use godot::prelude::Vector2;
 
 /// Runtime surface polygon authored inside a building site.
@@ -133,6 +133,25 @@ impl SiteRamps {
             facing: ramp.facing,
             rulings: &ramp.rulings,
         }))
+    }
+
+    /// Adds the ramps to the last site of `out` ([`SiteBuffer::push_ramp`]), the inline one
+    /// straight from the client. `O(rulings)`, no allocation once `out` is warm.
+    #[inline]
+    pub(crate) fn push_to(&self, out: &mut SiteBuffer) {
+        match self {
+            // No ramp has no rulings, which `push_ramp` skips.
+            Self::Inline {
+                facing,
+                len,
+                rulings,
+            } => out.push_ramp(*facing, &rulings[..usize::from(*len)]),
+            Self::Listed(ramps) => {
+                for ramp in ramps {
+                    out.push_ramp(ramp.facing, &ramp.rulings);
+                }
+            }
+        }
     }
 
     /// Whether the site has no ramp (tests).
