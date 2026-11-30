@@ -2021,6 +2021,7 @@ fn an_authored_plant_takes_a_yards_lawn_but_not_its_walls_or_paving() {
         structure_world: vec![[house[0], house[1], house[2], house[3]]],
         vehicle_structure_world: None,
         front_dir: Default::default(),
+        corner_side: None,
         ramps: Default::default(),
         planting_world: Vec::new(),
         footprint_world: lot.clone(),

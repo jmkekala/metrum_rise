@@ -144,7 +144,7 @@ fn read_everywhere(core: &SimCore, id: u64, stretches: &[edging::EdgeStretch]) -
     let on_pad = |[x, z]: [f32; 2]| {
         let p = godot::prelude::Vector2::new(x, z);
         crate::simulation::buildings::allocator::site_footprint_contains(pad, p)
-            || core.allocator.any_site_pad_at(p)
+            || core.allocator.any_site_hold_at(p)
     };
     core.with_graded_surface(|surface, scratch| {
         surface.gather_near(x, z, reach, scratch);

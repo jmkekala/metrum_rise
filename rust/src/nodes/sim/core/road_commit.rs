@@ -696,6 +696,7 @@ impl SimCore {
         }
         let mut refused = Vec::new();
         let mut terrain = self.last_road_terrain_changes.clone();
+        let mut ramps = self.last_road_ramp_changes.clone();
         while let Some((original, node, request)) = targets.next(&self.region_graph) {
             let before = self.region_graph.edge_count();
             let depth = self.undo_stack.len();
@@ -706,6 +707,7 @@ impl SimCore {
                 terrain.chains.extend_from_slice(&changed.chains);
                 terrain.segments.extend_from_slice(&changed.segments);
                 terrain.portals.extend_from_slice(&changed.portals);
+                ramps.extend_from_slice(&self.last_road_ramp_changes);
                 // The pocket's record, with its charge (`push_pocket_undo`).
                 let record = if self.undo_stack.len() > depth {
                     self.undo_stack.pop_back()
@@ -733,6 +735,7 @@ impl SimCore {
             }
         }
         self.last_road_terrain_changes = terrain;
+        self.last_road_ramp_changes = ramps;
         if !records.is_empty() {
             self.push_stroke_pocket_undo(records);
         }

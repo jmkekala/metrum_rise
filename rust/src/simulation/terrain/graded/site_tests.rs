@@ -189,6 +189,7 @@ fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
         vehicle_structure_world: None,
         planting_world: Vec::new(),
         front_dir: Vector2::new(0.0, 1.0),
+        corner_side: None,
         ramps: Default::default(),
     };
     TestSite {
@@ -198,7 +199,13 @@ fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
             SiteSurfaceMaterial::Concrete,
             rectangle([-6.0, -6.5], [1.5, 1.0], 0.0),
         )],
-        ramps: resolve_ramps(&client, roadbed),
+        ramps: resolve_ramps(&client, roadbed)
+            .iter()
+            .map(|ramp| SiteRamp {
+                facing: ramp.facing,
+                rulings: ramp.rulings.to_vec(),
+            })
+            .collect(),
     }
 }
 

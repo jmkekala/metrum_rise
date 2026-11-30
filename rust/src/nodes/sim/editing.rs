@@ -3063,14 +3063,25 @@ impl SimCore {
         }
         // The ramps of the sites in front of the changed pieces follow the road's edge
         // (`TERRAIN-78`) before the road edit copies its sites; a ramp that changed is a site
-        // change, published with the road's.
+        // change. Its graded side rides on the road's record (round R2), so the commit, its
+        // undo and the journal select its tiles with the road's and the preview's tiles are
+        // the commit's; the rest of the site publication follows at once.
+        let start = self.allocator.graded_site_changes.len();
+        let boxes_start = self.allocator.building_site_dirty_bounds.len();
         let ramps = self.allocator.resolve_site_ramps_near(
             changes.pieces.iter().copied(),
             &self.transit_network.roadbed,
         );
+        let ramp_changes = self.allocator.graded_site_changes.split_off(start);
+        // Their render patches refresh without a height change: no base sample moved.
+        let ramp_boxes = self.allocator.building_site_dirty_bounds.split_off(boxes_start);
+        if !ramp_boxes.is_empty() {
+            self.mark_building_site_terrain_only_boxes(&ramp_boxes, false);
+        }
         let patches = self.bump_road_terrain_payload_generations(&changes);
-        self.record_graded_road_edit(&changes);
+        self.record_graded_road_edit(&changes, &ramp_changes);
         self.last_road_terrain_changes = changes;
+        self.last_road_ramp_changes = ramp_changes;
         if ramps > 0 {
             self.publish_pending_building_site_changes();
         }

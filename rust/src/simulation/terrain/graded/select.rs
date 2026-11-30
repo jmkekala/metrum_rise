@@ -464,6 +464,22 @@ pub fn road_change_extent(changes: &TerrainChanges, level: Level, cell_m: f64) -
         .map(|rect| grown(rect, reach))
 }
 
+/// A rectangle holding every candidate tile of a site change selection at `level`
+/// ([`dirty_tiles_for_site_changes`]): the changes' bounds grown by that level's reach. `None`
+/// without changes. `O(changes)`.
+pub fn site_change_extent(changes: &[SiteChange], level: Level, cell_m: f64) -> Option<[f64; 4]> {
+    let (band, apron) = (
+        level.band_m(cell_m),
+        level.spacing_m(cell_m) + level.edge_reach_m(),
+    );
+    let reach = apron + CAP_M.max(band) + TILE_M;
+    changes
+        .iter()
+        .map(|change| change.bounds.map(f64::from))
+        .reduce(|[a, b, c, d], [e, f, g, h]| [a.min(e), b.min(f), c.max(g), d.max(h)])
+        .map(|rect| grown(rect, reach))
+}
+
 // Whether a changed seam may change a value of the tile's lattice: the bake's pass 1 lists it
 // in a bin of the tile, or its lower bound may rise above the tile's floor, the lowest
 // `h_lo + k D` over the window's seams before and after the change (`roadbed`'s and the sites'

@@ -162,6 +162,7 @@ pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec
                 .collect(),
             vehicle_structure_world: None,
             front_dir: Default::default(),
+            corner_side: None,
             ramps: Default::default(),
             planting_world: planting
                 .iter()

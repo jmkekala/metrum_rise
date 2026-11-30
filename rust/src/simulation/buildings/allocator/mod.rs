@@ -694,7 +694,10 @@ pub struct BuildingAllocator {
     pub registry: AssetRegistry,
 }
 
-pub(crate) use site::{BuildingSiteClient, BuildingSiteTerrainSnapshot, SiteSnapshot};
+pub(crate) use site::{
+    BuildingSiteClient, BuildingSiteTerrainSnapshot, CapturedRamps, PoseRamps, RAMP_SEARCH_REACH_M,
+    RampOverrides, SiteSnapshot,
+};
 pub use site::SiteChange;
 pub(crate) use site::site_footprint_contains;
 

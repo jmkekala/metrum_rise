@@ -375,6 +375,11 @@ impl BuildingAllocator {
             vehicle_structure_world,
             planting_world,
             front_dir: building.facing_dir,
+            corner_side: self
+                .registry
+                .get(&building.asset_id)
+                .and_then(|entry| entry.manifest.building.as_ref())
+                .and_then(|data| data.corner_side),
             ramps: Default::default(),
         }
     }
@@ -465,12 +470,13 @@ impl BuildingAllocator {
 }
 
 // Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot and the
-// facing direction) is bitwise unchanged, so the site holds them until its publication. Returns
+// front and side directions) is bitwise unchanged, so the site holds them until its publication. Returns
 // whether they were unchanged.
 fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bool {
     let same = old.footprint_world == new.footprint_world
         && old.lot_footprint_world == new.lot_footprint_world
-        && old.front_dir == new.front_dir;
+        && old.front_dir == new.front_dir
+        && old.corner_side == new.corner_side;
     if same {
         new.ramps = std::mem::take(&mut old.ramps);
     }

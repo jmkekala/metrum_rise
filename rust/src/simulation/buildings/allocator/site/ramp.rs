@@ -13,8 +13,10 @@
 //! the terrain evaluates it in closed form.
 
 use super::derive::lot_support_inset_m;
-use super::geometry::site_lot_center;
-use super::model::{BuildingSiteClient, SiteRamp, SiteRamps};
+use super::model::{
+    BuildingSiteTerrainClient, BuildingSiteTerrainSnapshot, SiteChange, SiteRamps,
+    ramp_heights_m, site_surface_bounds,
+};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::buildings::allocator::geometry::MAX_FRONT_GAP_M;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
@@ -55,10 +57,29 @@ pub(crate) struct RampScratch {
     seams: Vec<[[f64; 3]; 2]>,
     hull: Vec<[f64; 2]>,
     breaks: Vec<f64>,
+    merged: Vec<f64>,
     rulings: Vec<Option<FrameRuling>>,
     // One run of consecutive rulings that meet a road edge, and the ones thinning keeps of it.
     run: Vec<FrameRuling>,
     kept: Vec<FrameRuling>,
+    // The resolved ramps: each one's facing and range into `out_rulings`.
+    out: Vec<(Vector2, usize, usize)>,
+    out_rulings: Vec<RampRuling>,
+}
+
+/// What a site's ramps are resolved from (`TERRAIN-78`): its support footprint, its lot, the
+/// direction towards its street and, for a corner asset (`ZONE-15`), towards its side street.
+/// The allocator's clients and the road tool's site snapshots both carry them.
+#[derive(Clone, Copy)]
+pub(crate) struct RampInputs<'a> {
+    /// World-space support footprint corners.
+    pub(crate) footprint: &'a [Vector2],
+    /// World-space lot corners.
+    pub(crate) lot: &'a [Vector2; 4],
+    /// Unit direction towards the street, zero for none.
+    pub(crate) front_dir: Vector2,
+    /// Unit direction towards a corner asset's side street, zero for none.
+    pub(crate) side_dir: Vector2,
 }
 
 // A lot's frame: the origin (the lot centre), the facing direction `f` and the tangent `(-fz,
@@ -88,31 +109,47 @@ fn f64v(p: Vector2) -> [f64; 2] {
     [f64::from(p.x), f64::from(p.y)]
 }
 
-/// The ramps of `site` against the grounded outer chains of `roadbed` (`TERRAIN-78`): across the
-/// extent of the pad's part within [`PAD_REACH_M`] of the front strip's inner line, one ruling at
-/// each breakpoint (the ends, the pad's corners in the strip and the road seams' ends between),
-/// from the pad's front edge along the facing direction to the first road seam it meets within
-/// [`ROAD_REACH_M`] of the lot's front line, at that seam's height. A run of consecutive rulings
-/// that meet a road edge is one ramp, thinned to the rulings that are not linear within
-/// [`LINEAR_M`] of their neighbours; a ruling that meets none breaks it. A tunnel approach's
-/// seams (retained) end no ruling. Empty without a facing direction or a pad reaching the strip.
-/// `O(hull corners + seams in the strip's box x breakpoints + breakpoints^2)` plus the roadbed's
-/// piece lookup.
+/// The ramps of a site (`inputs`) against the grounded outer chains of `roadbed`
+/// (`TERRAIN-78`): the front strip's ramps, then a corner asset's side-street strip's
+/// ([`resolve_strip`] along each direction). Allocation-free once `scratch` is warm unless the
+/// set is not the usual single short ramp ([`SiteRamps::from_parts`]).
 pub(crate) fn resolve_ramps(
-    site: &BuildingSiteClient,
+    inputs: RampInputs,
     roadbed: &RoadbedSystem,
     scratch: &mut RampScratch,
-) -> Vec<SiteRamp> {
-    let facing = site.front_dir;
-    if facing.length_squared() <= 1.0e-12 || site.footprint_world.len() < 3 {
-        return Vec::new();
+) -> SiteRamps {
+    scratch.out.clear();
+    scratch.out_rulings.clear();
+    for facing in [inputs.front_dir, inputs.side_dir] {
+        resolve_strip(inputs, facing, roadbed, scratch);
+    }
+    SiteRamps::from_parts(&scratch.out, &scratch.out_rulings)
+}
+
+/// The ramps of one strip of a site, the one towards `facing`, into `scratch.out`: across the
+/// extent of the pad's part within [`PAD_REACH_M`] of the strip's inner line, one ruling at each
+/// breakpoint (the ends, the pad's corners in the strip and the road seams' ends between), from
+/// the pad's edge along `facing` to the first road seam it meets within [`ROAD_REACH_M`] of the
+/// lot's line on that side, at that seam's height. A run of consecutive rulings that meet a road
+/// edge is one ramp, thinned to the rulings that are not linear within [`LINEAR_M`] of their
+/// neighbours; a ruling that meets none breaks it. A tunnel approach's seams (retained) end no
+/// ruling. None without a direction or a pad reaching the strip. `O(hull corners + seams in the
+/// strip's box x breakpoints + breakpoints^2)` plus the roadbed's piece lookup.
+fn resolve_strip(
+    inputs: RampInputs,
+    facing: Vector2,
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) {
+    if facing.length_squared() <= 1.0e-12 || inputs.footprint.len() < 3 {
+        return;
     }
     let facing = facing.normalized();
     let frame = Frame {
-        origin: f64v(site_lot_center(site)),
+        origin: f64v(inputs.lot.iter().copied().sum::<Vector2>() / inputs.lot.len() as f32),
         f: f64v(facing),
     };
-    let lot = site.lot_footprint_world.map(|p| frame.local(f64v(p)));
+    let lot = inputs.lot.map(|p| frame.local(f64v(p)));
     let half_width = lot.iter().map(|p| p[0].abs()).fold(0.0, f64::max);
     let front = lot.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
     let inset = f64::from(lot_support_inset_m(half_width as f32, front as f32));
@@ -123,12 +160,15 @@ pub(crate) fn resolve_ramps(
         seams,
         hull,
         breaks,
+        merged,
         rulings,
         run,
         kept,
+        out,
+        out_rulings,
     } = scratch;
     hull.clear();
-    hull.extend(site.footprint_world.iter().map(|&p| frame.local(f64v(p))));
+    hull.extend(inputs.footprint.iter().map(|&p| frame.local(f64v(p))));
     // The pad's extent across within the strip's reach: its corners there and its sides'
     // crossings of the cut line.
     let (mut s0, mut s1) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -144,7 +184,7 @@ pub(crate) fn resolve_ramps(
         }
     }
     if s1 - s0 < BREAK_MERGE_M {
-        return Vec::new();
+        return;
     }
     // The road seams in front of that part of the pad, in the lot's frame.
     let corners = [[s0, cut], [s1, cut], [s0, reach], [s1, reach]].map(|p| f64v(frame.world(p)));
@@ -172,7 +212,7 @@ pub(crate) fn resolve_ramps(
         }
     });
     if seams.is_empty() {
-        return Vec::new();
+        return;
     }
     // Breakpoints: the ends, the pad's corners in the strip and the seams' ends between them.
     breaks.clear();
@@ -180,7 +220,8 @@ pub(crate) fn resolve_ramps(
     breaks.extend(seams.iter().flat_map(|[a, b]| [a[0], b[0]]));
     breaks.retain(|&s| s > s0 && s < s1);
     breaks.sort_unstable_by(f64::total_cmp);
-    let mut merged = vec![s0];
+    merged.clear();
+    merged.push(s0);
     for &s in breaks.iter() {
         if s - merged[merged.len() - 1] >= BREAK_MERGE_M && s1 - s >= BREAK_MERGE_M {
             merged.push(s);
@@ -193,7 +234,6 @@ pub(crate) fn resolve_ramps(
         let (road, height) = road_edge(seams, s, pad, reach)?;
         Some((s, pad, road.max(pad), height))
     }));
-    let mut ramps = Vec::new();
     run.clear();
     for ruling in rulings.iter().copied().chain(std::iter::once(None)) {
         match ruling {
@@ -201,21 +241,18 @@ pub(crate) fn resolve_ramps(
             None => {
                 if run.len() >= 2 {
                     thin_linear(run, kept);
-                    let rulings = kept.iter().map(|&(s, pad, road, height)| RampRuling {
+                    let start = out_rulings.len();
+                    out_rulings.extend(kept.iter().map(|&(s, pad, road, height)| RampRuling {
                         pad: frame.world([s, pad]),
                         road: frame.world([s, road]),
                         road_height_m: height as f32,
-                    });
-                    ramps.push(SiteRamp {
-                        facing,
-                        rulings: rulings.collect(),
-                    });
+                    }));
+                    out.push((facing, start, out_rulings.len()));
                 }
                 run.clear();
             }
         }
     }
-    ramps
 }
 
 // The rulings of `run` (at least two, by ascending position across) that its ramp needs, into
@@ -283,10 +320,116 @@ fn road_edge(seams: &[[[f64; 3]; 2]], s: f64, pad: f64, reach: f64) -> Option<(f
     best
 }
 
-/// [`resolve_ramps`] with its own buffers, for tests that build sites by hand.
+/// [`resolve_ramps`] of a client with its own buffers, for tests that build sites by hand.
 #[cfg(test)]
-pub(crate) fn resolve_ramps_of(site: &BuildingSiteClient, roadbed: &RoadbedSystem) -> Vec<SiteRamp> {
-    resolve_ramps(site, roadbed, &mut RampScratch::default())
+pub(crate) fn resolve_ramps_of(
+    site: &super::model::BuildingSiteClient,
+    roadbed: &RoadbedSystem,
+) -> SiteRamps {
+    resolve_ramps(site.ramp_inputs(), roadbed, &mut RampScratch::default())
+}
+
+/// The ramps of the road tool's captured sites near a pose's changed pieces, resolved against
+/// the pose's roadbed (`TERRAIN-78` round R2), where they differ from the captured ones: what
+/// the allocator's road publication would install were the pose committed, so the preview's
+/// tiles are the commit's ([`super::query::RampOverrides`]). With them, each such site's old and
+/// new [`SiteChange`], for the pose's selection. Reused from pose to pose: no allocation once
+/// warm but for a set that is not one short ramp.
+#[derive(Default)]
+pub(crate) struct PoseRamps {
+    // By lot centre bits, sorted.
+    ramps: Vec<([u32; 2], SiteRamps)>,
+    changes: Vec<SiteChange>,
+    // The captured sites near the pieces: lot centre bits, snapshot and site index.
+    near: Vec<([u32; 2], u32, u32)>,
+    scratch: RampScratch,
+}
+
+fn centre_key(centre: Vector2) -> [u32; 2] {
+    [centre.x.to_bits(), centre.y.to_bits()]
+}
+
+impl PoseRamps {
+    /// Resolves the ramps of every site of `snapshots` whose bounds lie within
+    /// [`RAMP_SEARCH_REACH_M`] of one of `pieces` (a pose's changed pieces' bounds) against
+    /// `roadbed`, the pose's, keeping those that differ from the captured ramps; a site captured
+    /// by several snapshots once (by lot centre). The same sites' ramps the allocator's road
+    /// publication resolves, by the same pure function, so a site it would change is among
+    /// them. `O(captured sites x pieces + near sites x resolve)`.
+    pub(crate) fn resolve(
+        &mut self,
+        snapshots: &[std::sync::Arc<BuildingSiteTerrainSnapshot>],
+        pieces: &[[f64; 4]],
+        roadbed: &RoadbedSystem,
+    ) {
+        self.ramps.clear();
+        self.changes.clear();
+        self.near.clear();
+        if pieces.is_empty() {
+            return;
+        }
+        for (index, snapshot) in snapshots.iter().enumerate() {
+            for (site_index, site) in snapshot.sites.iter().enumerate() {
+                let (a, b, c, d) =
+                    site_surface_bounds(&site.footprint_world, &site.surfaces, &site.ramps);
+                let near = pieces.iter().any(|piece| {
+                    f64::from(a) <= piece[2] + RAMP_SEARCH_REACH_M
+                        && f64::from(c) >= piece[0] - RAMP_SEARCH_REACH_M
+                        && f64::from(b) <= piece[3] + RAMP_SEARCH_REACH_M
+                        && f64::from(d) >= piece[1] - RAMP_SEARCH_REACH_M
+                });
+                if near {
+                    self.near
+                        .push((centre_key(site.lot_center), index as u32, site_index as u32));
+                }
+            }
+        }
+        self.near.sort_unstable();
+        self.near.dedup_by_key(|(key, _, _)| *key);
+        for &(key, index, site_index) in &self.near {
+            let site = &snapshots[index as usize].sites[site_index as usize];
+            let fresh = resolve_ramps(site.ramp_inputs(), roadbed, &mut self.scratch);
+            if fresh == site.ramps {
+                continue;
+            }
+            self.changes.push(terrain_site_change(site, &site.ramps));
+            self.changes.push(terrain_site_change(site, &fresh));
+            self.ramps.push((key, fresh));
+        }
+    }
+
+    /// The old and new sides of each site whose ramps the pose changes, for its selection.
+    pub(crate) fn changes(&self) -> &[SiteChange] {
+        &self.changes
+    }
+}
+
+impl super::query::RampOverrides for PoseRamps {
+    fn ramps_at(&self, centre: Vector2) -> Option<&SiteRamps> {
+        if self.ramps.is_empty() {
+            return None;
+        }
+        let key = centre_key(centre);
+        self.ramps
+            .binary_search_by(|(other, _)| other.cmp(&key))
+            .ok()
+            .map(|at| &self.ramps[at].1)
+    }
+}
+
+// A captured site's side of a change with `ramps` ([`BuildingAllocator::site_change`]'s
+// values): its lot, footprint, surfaces and ramps' bounds, its support height and the ramps'
+// road heights.
+fn terrain_site_change(site: &BuildingSiteTerrainClient, ramps: &SiteRamps) -> SiteChange {
+    let (a, b) = (
+        super::geometry::polygon_slice_bounds(&site.lot_footprint_world),
+        site_surface_bounds(&site.footprint_world, &site.surfaces, ramps),
+    );
+    SiteChange {
+        bounds: [a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)],
+        support_height_m: site.support_height_m,
+        ramp_heights_m: ramp_heights_m(ramps, site.support_height_m),
+    }
 }
 
 impl BuildingAllocator {
@@ -310,7 +453,7 @@ impl BuildingAllocator {
             indices
                 .par_iter()
                 .map_init(RampScratch::default, |scratch, &idx| {
-                    (idx, resolve_ramps(&sites[idx], roadbed, scratch).into())
+                    (idx, resolve_ramps(sites[idx].ramp_inputs(), roadbed, scratch))
                 })
                 .filter(|(idx, ramps)| *ramps != sites[*idx].ramps)
                 .collect()
@@ -387,7 +530,7 @@ impl BuildingAllocator {
             sites
                 .par_iter_mut()
                 .for_each_init(RampScratch::default, |scratch, site| {
-                    site.ramps = resolve_ramps(site, roadbed, scratch).into();
+                    site.ramps = resolve_ramps(site.ramp_inputs(), roadbed, scratch);
                 })
         });
         self.building_sites = sites;
@@ -456,7 +599,7 @@ impl BuildingAllocator {
                 .into_par_iter()
                 .map_init(RampScratch::default, |scratch, idx| {
                     let site = &self.building_sites[idx];
-                    (SiteRamps::from(resolve_ramps(site, roadbed, scratch)) != site.ramps)
+                    (resolve_ramps(site.ramp_inputs(), roadbed, scratch) != site.ramps)
                         .then_some(idx)
                 })
                 .flatten()

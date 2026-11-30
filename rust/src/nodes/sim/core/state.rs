@@ -325,6 +325,10 @@ pub struct SimCore {
     /// The terrain changes of the last road install, kept for the graded terrain's dirty tile
     /// selection (`TERRAIN-07-A` measures it; `TERRAIN-07-E` consumes it).
     pub(crate) last_road_terrain_changes: crate::simulation::network::roadbed::TerrainChanges,
+    /// The site changes of the ramps the last road install moved (`TERRAIN-78` round R2: old and
+    /// new side of each site whose ramps followed the road's edge), which ride on its record:
+    /// the commit, its undo and the edit journal select their tiles with the road's.
+    pub(crate) last_road_ramp_changes: Vec<crate::simulation::buildings::allocator::SiteChange>,
     /// The site changes of the last publication of pending site changes, kept for the graded
     /// terrain's dirty tile selection (`TERRAIN-07-C` measures it; `TERRAIN-07-E` consumes it).
     pub(crate) last_site_terrain_changes: Vec<crate::simulation::buildings::allocator::SiteChange>,
@@ -510,6 +514,7 @@ impl SimCore {
             last_road_rejection: None,
             last_road_edit_metrics: Default::default(),
             last_road_terrain_changes: Default::default(),
+            last_road_ramp_changes: Vec::new(),
             last_site_terrain_changes: Vec::new(),
             graded_edits: Default::default(),
             last_graded_tiles: Ok(Default::default()),
@@ -1892,7 +1897,7 @@ impl SimCore {
         self.publish_pending_site_changes_but_terrain(every_site);
         let boxes = self.allocator.take_pending_site_dirty_bounds();
         if !boxes.is_empty() {
-            self.mark_building_site_terrain_only_boxes(&boxes);
+            self.mark_building_site_terrain_only_boxes(&boxes, true);
         }
         self.allocator.return_site_dirty_bounds_storage(boxes);
     }
@@ -1922,7 +1927,7 @@ impl SimCore {
             return;
         }
         if let Some(bounds) = self.deferred_site_terrain_boxes.pop_front() {
-            self.mark_building_site_terrain_only_boxes(&[bounds]);
+            self.mark_building_site_terrain_only_boxes(&[bounds], true);
         }
     }
 
@@ -1986,7 +1991,7 @@ impl SimCore {
                 min: glam::DVec2::new(f64::from(bounds.0), f64::from(bounds.1)),
                 max: glam::DVec2::new(f64::from(bounds.2), f64::from(bounds.3)),
             });
-        self.mark_building_site_terrain_only_boxes(&[bounds]);
+        self.mark_building_site_terrain_only_boxes(&[bounds], true);
     }
 
     // Marks each site change's terrain and refreshes the ownership of the union of the render
@@ -1994,18 +1999,33 @@ impl SimCore {
     // roads, sites and heightmap, so a patch no box touches keeps its state; one box merged over
     // changes far apart would refresh and re-upload every patch between them. Only site
     // ownership is recomputed: a site moves no road and no terrain height (`ROAD-68-D`).
-    // O(boxes × patches a box touches × log).
-    fn mark_building_site_terrain_only_boxes(&mut self, boxes: &[(f32, f32, f32, f32)]) {
+    // O(boxes × patches a box touches × log). `heights` records a height change there too (every
+    // site change but a ramp that followed its road, `TERRAIN-78` round R2, which moves no base
+    // sample: the graded tiles' base revisions stay, so the commit adopts its preview's tiles).
+    pub(crate) fn mark_building_site_terrain_only_boxes(
+        &mut self,
+        boxes: &[(f32, f32, f32, f32)],
+        heights: bool,
+    ) {
         let margin_m =
             terrain_local_sample_margin_m(&self.heightmap, ROAD_LOCKED_TERRAIN_RENDER_STEP_M);
         let mut dirty_patch_keys = Vec::new();
         for &bounds in boxes {
-            self.allocator.mark_building_site_terrain_bounds_dirty(
-                &mut self.heightmap,
-                bounds,
-                margin_m,
-            );
             let (min_x, min_z, max_x, max_z) = bounds;
+            if heights {
+                self.allocator.mark_building_site_terrain_bounds_dirty(
+                    &mut self.heightmap,
+                    bounds,
+                    margin_m,
+                );
+            } else {
+                self.heightmap.mark_render_patches_unchanged_heights(
+                    min_x - margin_m,
+                    min_z - margin_m,
+                    max_x + margin_m,
+                    max_z + margin_m,
+                );
+            }
             self.heightmap.append_render_patch_keys_for_world_bounds(
                 min_x - margin_m,
                 min_z - margin_m,

@@ -741,7 +741,7 @@ impl SimCore {
     pub(super) fn mark_paint_on_pads(&self, rows: &mut [f32]) {
         for row in rows.as_chunks_mut::<{ paint::STRIDE }>().0 {
             let at = godot::prelude::Vector2::new(row[3], row[11]);
-            if self.allocator.any_site_pad_at(at) {
+            if self.allocator.any_site_hold_at(at) {
                 for k in [1, 5, 9] {
                     row[k] *= paint::PAD_LINE_NORMAL_SCALE;
                 }
@@ -777,7 +777,7 @@ impl SimCore {
         !matches!(source, PlaceSource::Kerb { .. })
             && !self
                 .allocator
-                .any_site_pad_at(godot::prelude::Vector2::new(pos[0], pos[2]))
+                .any_site_hold_at(godot::prelude::Vector2::new(pos[0], pos[2]))
     }
 
     // A parked car's row-major instance pose, on its own street or lot. A bay on a bridge or in

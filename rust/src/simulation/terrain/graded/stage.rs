@@ -11,7 +11,11 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::select::{SelectScratch, dirty_tiles_for_road_changes_where, road_change_extent};
+use super::select::{
+    SelectScratch, dirty_tiles_for_road_changes_where, dirty_tiles_for_site_changes,
+    road_change_extent, site_change_extent,
+};
+use crate::simulation::buildings::allocator::SiteChange;
 use super::sites::SiteSource;
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, bake_unless_held};
 use crate::simulation::network::roadbed::{RoadbedSystem, TerrainChanges};
@@ -292,6 +296,59 @@ impl StageScratch {
             );
             self.wanted
                 .extend(self.dirty.iter().map(|&tile| (level, tile)));
+        }
+        &self.wanted
+    }
+
+    /// [`Self::select_road_edit`] with the tiles the site changes `ramps` that ride on the road
+    /// edit can alter (`TERRAIN-78` round R2: the ramps of the sites in front of the changed
+    /// pieces, which follow the road's edge), each at the level `rule` gives it
+    /// ([`dirty_tiles_for_site_changes`] over the sites after the edit), merged in `(level,
+    /// tile)` order. The road tool's preview, the commit, its undo and the edit journal's record
+    /// select alike, so the preview's tiles are the commit's. `O(one road selection + one site
+    /// selection at each level the changes' tiles may take)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_road_and_ramp_edit(
+        &mut self,
+        terrain: &TerrainSystem,
+        before: &RoadbedSystem,
+        after: &RoadbedSystem,
+        sites: &impl SiteSource,
+        changes: &TerrainChanges,
+        ramps: &[SiteChange],
+        rule: &LevelRule,
+    ) -> &[(Level, TileKey)] {
+        self.select_road_edit(terrain, before, after, sites, changes, rule);
+        if ramps.is_empty() {
+            return &self.wanted;
+        }
+        let start = self.wanted.len();
+        let cell_m = f64::from(terrain.cell_size_m());
+        for level in ALL_LEVELS {
+            let Some(extent) = site_change_extent(ramps, level, cell_m) else {
+                break;
+            };
+            if !rule.may_take(level, extent) {
+                continue;
+            }
+            dirty_tiles_for_site_changes(
+                terrain,
+                after,
+                sites,
+                ramps,
+                level,
+                &mut self.select,
+                &mut self.dirty,
+            );
+            self.wanted.extend(
+                (self.dirty.iter())
+                    .filter(|&&tile| rule.level_of(tile) == level)
+                    .map(|&tile| (level, tile)),
+            );
+        }
+        if self.wanted.len() > start {
+            self.wanted.sort_unstable();
+            self.wanted.dedup();
         }
         &self.wanted
     }

@@ -27,7 +27,8 @@ pub(crate) use model::{RampView, SiteRamp, SiteRamps};
 pub(crate) use ramp::resolve_ramps_of as resolve_ramps;
 pub use model::SiteChange;
 pub(crate) use query::site_footprint_contains;
-pub(crate) use query::SiteSnapshot;
+pub(crate) use query::{CapturedRamps, RampOverrides, SiteSnapshot};
+pub(crate) use ramp::{PoseRamps, RAMP_SEARCH_REACH_M};
 
 #[cfg(test)]
 mod tests;

@@ -42,6 +42,10 @@ pub(crate) struct BuildingSiteClient {
     /// Unit direction from the lot towards its street (the building's `facing_dir`): the
     /// direction of its ramps' rulings. Zero where the site has none to resolve.
     pub(crate) front_dir: Vector2,
+    /// A corner asset's side street hand (`ZONE-15`, the asset's `corner_side`): its side-street
+    /// strip's rulings run towards it ([`corner_side_dir`]). `None` for every other site. A byte,
+    /// so the client keeps its size (the graded gather's layout, round R1c).
+    pub(crate) corner_side: Option<crate::assets::CornerSide>,
     /// The ramps between the pad and the street (`TERRAIN-78`, `site/ramp.rs`): derived from the
     /// footprint, the lot and the roadbed's grounded outer chains, never saved. Empty until
     /// resolved; a site holds its previous ramps between a mutator and its publication.
@@ -90,6 +94,35 @@ impl Default for SiteRamps {
             facing: Vector2::ZERO,
             len: 0,
             rulings: [NO_RULING; INLINE_RULINGS],
+        }
+    }
+}
+
+impl SiteRamps {
+    /// The set of the ramps `parts` (each one's facing and range into `rulings`, ranges of at
+    /// least two rulings): inline for none or one of at most [`INLINE_RULINGS`] rulings, with no
+    /// allocation; otherwise a list. `O(rulings)`.
+    pub(crate) fn from_parts(parts: &[(Vector2, usize, usize)], rulings: &[RampRuling]) -> Self {
+        match parts {
+            [] => Self::default(),
+            &[(facing, start, end)] if end - start <= INLINE_RULINGS => {
+                let mut inline = [NO_RULING; INLINE_RULINGS];
+                inline[..end - start].copy_from_slice(&rulings[start..end]);
+                Self::Inline {
+                    facing,
+                    len: (end - start) as u8,
+                    rulings: inline,
+                }
+            }
+            _ => Self::Listed(
+                parts
+                    .iter()
+                    .map(|&(facing, start, end)| SiteRamp {
+                        facing,
+                        rulings: rulings[start..end].to_vec(),
+                    })
+                    .collect(),
+            ),
         }
     }
 }
@@ -223,9 +256,54 @@ pub(super) struct BuildingSiteTerrainClient {
     pub(super) support_height_m: f32,
     pub(super) surfaces: Vec<BuildingSiteSurfaceClient>,
     pub(super) ramps: SiteRamps,
+    // What the ramps are resolved from besides the footprint (`TERRAIN-78`): the road tool's
+    // preview resolves them against its pose's roadbed.
+    pub(super) lot_footprint_world: [Vector2; 4],
+    pub(super) front_dir: Vector2,
+    pub(super) corner_side: Option<crate::assets::CornerSide>,
+}
+
+impl BuildingSiteTerrainClient {
+    /// What the client's ramps are resolved from.
+    pub(super) fn ramp_inputs(&self) -> super::ramp::RampInputs<'_> {
+        super::ramp::RampInputs {
+            footprint: &self.footprint_world,
+            lot: &self.lot_footprint_world,
+            front_dir: self.front_dir,
+            side_dir: corner_side_dir(self.front_dir, self.corner_side),
+        }
+    }
+}
+
+/// The unit direction from a corner asset's lot facing `front_dir` towards its side street on
+/// `hand` (`ZONE-15`): the asset's +X for a +Z frontage on its right hand, as the walls' street
+/// corner cut turns it. Zero without a hand or a facing direction.
+pub(crate) fn corner_side_dir(
+    front_dir: Vector2,
+    hand: Option<crate::assets::CornerSide>,
+) -> Vector2 {
+    let Some(hand) = hand.filter(|_| front_dir.length_squared() > 1e-12) else {
+        return Vector2::ZERO;
+    };
+    let front = front_dir.normalized();
+    let right = Vector2::new(front.y, -front.x);
+    match hand {
+        crate::assets::CornerSide::Right => right,
+        crate::assets::CornerSide::Left => -right,
+    }
 }
 
 impl BuildingSiteClient {
+    /// What the site's ramps are resolved from (`TERRAIN-78`).
+    pub(crate) fn ramp_inputs(&self) -> super::ramp::RampInputs<'_> {
+        super::ramp::RampInputs {
+            footprint: &self.footprint_world,
+            lot: &self.lot_footprint_world,
+            front_dir: self.front_dir,
+            side_dir: corner_side_dir(self.front_dir, self.corner_side),
+        }
+    }
+
     /// XZ bounds of the footprint, surfaces and ramps.
     pub(crate) fn bounds(&self) -> (f32, f32, f32, f32) {
         site_surface_bounds(&self.footprint_world, &self.surfaces, &self.ramps)

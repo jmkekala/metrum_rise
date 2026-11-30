@@ -32,7 +32,9 @@ use std::time::Instant;
 
 use super::road_terrain_inputs::RoadTerrainInputs;
 use super::state::SimCore;
-use crate::simulation::buildings::allocator::BuildingSiteTerrainSnapshot;
+use crate::simulation::buildings::allocator::{
+    BuildingSiteTerrainSnapshot, CapturedRamps, PoseRamps, RAMP_SEARCH_REACH_M, RampOverrides,
+};
 use crate::simulation::core::pure_job::{JobStart, PureJob};
 use crate::simulation::network::roadbed::{RoadbedDelta, RoadbedSystem, TerrainChanges};
 use crate::simulation::terrain::TerrainSystem;
@@ -57,13 +59,10 @@ impl<'a> PreviewSites<'a> {
     }
 }
 
-impl SiteSource for PreviewSites<'_> {
-    // The inputs hold every patch once they are first rebuilt.
-    fn ready(&self) -> bool {
-        !self.inputs.patches.is_empty()
-    }
-
-    fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
+impl PreviewSites<'_> {
+    // The sites a graded query of `rect` reads from the captured patches, with `overrides`'
+    // ramps in place of some captured sites' own.
+    fn push_sites(&self, rect: [f64; 4], overrides: &impl RampOverrides, out: &mut SiteBuffer) {
         thread_local! {
             static KEYS: std::cell::RefCell<Vec<(usize, usize)>> =
                 const { std::cell::RefCell::new(Vec::new()) };
@@ -75,25 +74,91 @@ impl SiteSource for PreviewSites<'_> {
         KEYS.with_borrow_mut(|keys| {
             SNAPSHOTS.with_borrow_mut(|snapshots| {
                 keys.clear();
-                let [min_x, min_z, max_x, max_z] = rect;
-                self.terrain.append_render_patch_keys_for_world_bounds(
-                    (min_x - 1.0) as f32,
-                    (min_z - 1.0) as f32,
-                    (max_x + 1.0) as f32,
-                    (max_z + 1.0) as f32,
-                    keys,
-                );
+                self.patch_keys(rect, 1.0, keys);
                 snapshots.clear();
                 snapshots.extend(
                     keys.iter()
                         .filter_map(|key| self.inputs.patch(*key))
                         .map(|patch| Arc::clone(&patch.sites)),
                 );
-                BuildingSiteTerrainSnapshot::push_graded_sites(snapshots, rect, out);
+                BuildingSiteTerrainSnapshot::push_graded_sites(snapshots, rect, overrides, out);
                 // Nothing outlives the query.
                 snapshots.clear();
             })
         });
+    }
+
+    // Appends the keys of the render patches meeting `rect` grown by `margin`.
+    fn patch_keys(&self, rect: [f64; 4], margin: f64, keys: &mut Vec<(usize, usize)>) {
+        let [min_x, min_z, max_x, max_z] = rect;
+        self.terrain.append_render_patch_keys_for_world_bounds(
+            (min_x - margin) as f32,
+            (min_z - margin) as f32,
+            (max_x + margin) as f32,
+            (max_z + margin) as f32,
+            keys,
+        );
+    }
+}
+
+impl SiteSource for PreviewSites<'_> {
+    // The inputs hold every patch once they are first rebuilt.
+    fn ready(&self) -> bool {
+        !self.inputs.patches.is_empty()
+    }
+
+    fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
+        self.push_sites(rect, &CapturedRamps, out);
+    }
+}
+
+/// A road tool pose's building sites (`TERRAIN-78` round R2): the captured sites
+/// ([`PreviewSites`]) with the ramps of those in front of the pose's changed pieces resolved
+/// against the pose's roadbed ([`PoseRamps`]), the sites the commit would bake from.
+pub(crate) struct PoseSites<'a> {
+    captured: PreviewSites<'a>,
+    ramps: &'a PoseRamps,
+}
+
+impl SiteSource for PoseSites<'_> {
+    fn ready(&self) -> bool {
+        self.captured.ready()
+    }
+
+    fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
+        self.captured.push_sites(rect, self.ramps, out);
+    }
+}
+
+// What a pose's ramps read and keep, reused from pose to pose: the patch keys and snapshots
+// near its pieces and the resolved ramps.
+#[derive(Default)]
+struct PoseRampScratch {
+    keys: Vec<(usize, usize)>,
+    snapshots: Vec<Arc<BuildingSiteTerrainSnapshot>>,
+    ramps: PoseRamps,
+}
+
+impl PoseRampScratch {
+    // Resolves the ramps of the captured sites in front of `changes`' pieces against `after`,
+    // the pose's roadbed. `O(patches near the pieces' captured sites + near sites x resolve)`;
+    // no allocation once warm.
+    fn resolve(&mut self, captured: &PreviewSites, after: &RoadbedSystem, changes: &TerrainChanges) {
+        self.keys.clear();
+        for &piece in &changes.pieces {
+            captured.patch_keys(piece, RAMP_SEARCH_REACH_M + 1.0, &mut self.keys);
+        }
+        self.keys.sort_unstable();
+        self.keys.dedup();
+        self.snapshots.clear();
+        self.snapshots.extend(
+            (self.keys.iter())
+                .filter_map(|key| captured.inputs.patch(*key))
+                .map(|patch| Arc::clone(&patch.sites)),
+        );
+        self.ramps.resolve(&self.snapshots, &changes.pieces, after);
+        // The snapshots live with their patches; nothing outlives the pose.
+        self.snapshots.clear();
     }
 }
 
@@ -206,6 +271,8 @@ struct PoseSet {
     started: Option<Instant>,
     job_ms: f64,
     scratch: StageScratch,
+    // The pose's ramps (`TERRAIN-78`).
+    ramps: PoseRampScratch,
     // Byte buffers for the packs.
     spare: Vec<Vec<u8>>,
 }
@@ -220,13 +287,21 @@ impl PoseSet {
             return;
         };
         let select_start = Instant::now();
-        let sites = PreviewSites::new(&pose.terrain, &pose.sites);
-        self.scratch.select_road_edit(
+        let captured = PreviewSites::new(&pose.terrain, &pose.sites);
+        // The ramps in front of the pose's pieces follow its road's edge, as the commit's
+        // publication resolves them (`TERRAIN-78` round R2).
+        self.ramps.resolve(&captured, &pose.after, &pose.changes);
+        let sites = PoseSites {
+            captured,
+            ramps: &self.ramps.ramps,
+        };
+        self.scratch.select_road_and_ramp_edit(
             &pose.terrain,
             &pose.before,
             &pose.after,
             &sites,
             &pose.changes,
+            self.ramps.ramps.changes(),
             &pose.rule,
         );
         let select_ms = select_start.elapsed().as_secs_f64() * 1000.0;
@@ -664,16 +739,18 @@ impl SimCore {
             transit_network,
             allocator,
             last_road_terrain_changes,
+            last_road_ramp_changes,
             graded_scratch,
             ..
         } = self;
         let roadbed = &transit_network.roadbed;
-        graded_scratch.select_road_edit(
+        graded_scratch.select_road_and_ramp_edit(
             heightmap,
             before,
             roadbed,
             &*allocator,
             last_road_terrain_changes,
+            last_road_ramp_changes,
             rule,
         );
         let select_ms = select_start.elapsed().as_secs_f64() * 1000.0;
@@ -745,7 +822,8 @@ impl SimCore {
             return None;
         }
         // The tiles the commit replaced: the same dirty tiles over the pre-commit roadbed and
-        // the same sites (a commit changes none), baked off the frame on the background pool.
+        // the same sites (a commit changes none but their ramps, which the job resolves against
+        // that roadbed again, `TERRAIN-78` round R2), baked off the frame on the background pool.
         // That pool shares the CPUs with the commit's later stages, so the commit queues the
         // job after its last stage (`ROAD-68-G` part 10): queued here, the bake took their
         // cores, up to 9.7 ms of a 100k commit's agent pass.
@@ -755,6 +833,8 @@ impl SimCore {
             .map(|&(level, tile)| bake_window(&self.heightmap, tile, level))
             .collect();
         let sites = self.allocator.graded_site_snapshot(windows);
+        let pieces = (!self.last_road_ramp_changes.is_empty())
+            .then(|| self.last_road_terrain_changes.pieces.clone());
         let terrain = self.heightmap.clone();
         let kept = Arc::new(OnceLock::new());
         let result = Arc::clone(&kept);
@@ -766,6 +846,12 @@ impl SimCore {
         let (job, start) = PureJob::unstarted(move || {
             #[cfg(test)]
             let started = Instant::now();
+            let mut sites = sites;
+            // The pre-commit ramps of the sites in front of the changed pieces: a pure resolve
+            // against the pre-commit roadbed, which installed them then.
+            if let (Some(sites), Some(pieces)) = (&mut sites, &pieces) {
+                sites.resolve_ramps_near(pieces, &before);
+            }
             let staged = match &sites {
                 Some(sites) => stage_tiles(
                     &terrain,

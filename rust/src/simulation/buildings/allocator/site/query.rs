@@ -2,7 +2,7 @@
 
 //! Spatial lookup and ray-query operations for derived building sites.
 
-use super::geometry::{point_in_polygon_slice, site_lot_center};
+use super::geometry::{point_in_polygon_slice, site_lot_center, site_radius_m};
 #[cfg(test)]
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
@@ -119,6 +119,7 @@ impl BuildingAllocator {
     /// Whether any site's flat support pad meets `rect`. The pad is the graded terrain's `Pad`
     /// class, the part held at the support height; paving outside it follows the ground.
     /// O(candidate sites in the 64 m cells × footprint corners).
+    #[cfg(test)]
     pub(crate) fn any_site_pad_in_bounds(&self, rect: [f64; 4]) -> bool {
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         let mut found = false;
@@ -133,12 +134,14 @@ impl BuildingAllocator {
     /// Whether any site's flat support pad holds `pos` (the graded terrain's `Pad` class at that
     /// point, [`site_footprint_contains`]). O(candidate sites in the 64 m cell × footprint
     /// corners).
+    #[cfg(test)]
     pub(crate) fn any_site_pad_at(&self, pos: Vector2) -> bool {
         self.any_site_pad_at_where(pos, |_| true)
     }
 
     /// [`Self::any_site_pad_at`] among the buildings `keep` accepts (by index), which it asks only
     /// of sites whose pad holds `pos`. Same cost.
+    #[cfg(test)]
     pub(crate) fn any_site_pad_at_where(&self, pos: Vector2, keep: impl Fn(usize) -> bool) -> bool {
         let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
@@ -147,6 +150,55 @@ impl BuildingAllocator {
             found |= self.building_sites.get(idx).is_some_and(|site| {
                 query.holds_visited(site) && site_footprint_contains(&site.footprint_world, pos)
             }) && keep(idx);
+        });
+        found
+    }
+
+    /// Whether any site's held ground holds `pos`: its flat support pad
+    /// ([`Self::any_site_pad_at`]) or one of its ramps (`TERRAIN-78`, the graded terrain's own
+    /// ramp predicate), the ground the graded terrain draws from the site rather than the base
+    /// and a terrain stroke keeps (`TERRAIN-74`). O(candidate sites in the 64 m cell x
+    /// (footprint corners + rulings)).
+    pub(crate) fn any_site_hold_at(&self, pos: Vector2) -> bool {
+        self.any_site_hold_at_where(pos, |_| true)
+    }
+
+    /// [`Self::any_site_hold_at`] among the buildings `keep` accepts (by index), which it asks
+    /// only of sites holding `pos`. Same cost.
+    pub(crate) fn any_site_hold_at_where(
+        &self,
+        pos: Vector2,
+        keep: impl Fn(usize) -> bool,
+    ) -> bool {
+        let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
+        let query = SiteRectQuery::new(rect, self.max_site_radius_m);
+        let mut found = false;
+        self.site_cells.visit(query.rect, |idx| {
+            found |= self.building_sites.get(idx).is_some_and(|site| {
+                query.holds_visited(site)
+                    && (site_footprint_contains(&site.footprint_world, pos) || site.ramp_holds(pos))
+            }) && keep(idx);
+        });
+        found
+    }
+
+    /// Whether any site's held ground (its pad or a ramp, [`Self::any_site_hold_at`]) meets
+    /// `rect`. O(candidate sites in the 64 m cells x (footprint corners + rulings)).
+    pub(crate) fn any_site_hold_in_bounds(&self, rect: [f64; 4]) -> bool {
+        let query = SiteRectQuery::new(rect, self.max_site_radius_m);
+        let mut found = false;
+        self.site_cells.visit(query.rect, |idx| {
+            found |= self.building_sites.get(idx).is_some_and(|site| {
+                query.holds_visited(site)
+                    && (polygon_meets_rect(&site.footprint_world, query.rect)
+                        || site.ramps.iter().any(|ramp| {
+                            // A ramp is the union of the quadrilaterals between its rulings.
+                            ramp.rulings.windows(2).any(|pair| {
+                                let quad = [pair[0].pad, pair[1].pad, pair[1].road, pair[0].road];
+                                polygon_meets_rect(&quad, query.rect)
+                            })
+                        }))
+            });
         });
         found
     }
@@ -295,6 +347,15 @@ impl SiteRectQuery {
         self.holds_parts(site_lot_center(site), || site.bounds())
     }
 
+    // Whether a site's bounds meet the rectangle, without the reach prefilter.
+    fn meets(&self, (site_min_x, site_min_z, site_max_x, site_max_z): (f32, f32, f32, f32)) -> bool {
+        let [min_x, min_z, max_x, max_z] = self.rect;
+        site_min_x <= max_x
+            && site_max_x >= min_x
+            && site_min_z <= max_z
+            && site_max_z >= min_z
+    }
+
     // [`Self::holds`] for a site that `SiteCells::visit` of this query's rectangle
     // yielded. The cell entry holds the site's bounds as it was indexed, which the site cells
     // keep equal to `BuildingSiteClient::bounds` (every mutator unindexes a client as it holds
@@ -324,15 +385,24 @@ impl SiteRectQuery {
         centre: Vector2,
         bounds: impl FnOnce() -> (f32, f32, f32, f32),
     ) -> bool {
-        if !self.reaches(centre) {
-            return false;
-        }
-        let [min_x, min_z, max_x, max_z] = self.rect;
-        let (site_min_x, site_min_z, site_max_x, site_max_z) = bounds();
-        site_min_x <= max_x
-            && site_max_x >= min_x
-            && site_min_z <= max_z
-            && site_max_z >= min_z
+        self.reaches(centre) && self.meets(bounds())
+    }
+}
+
+/// Ramps that stand in for some captured sites' own in a graded site query of the road tool's
+/// snapshots (`TERRAIN-78` round R2: a pose's ramps, [`super::ramp::PoseRamps`]), by lot centre.
+pub(crate) trait RampOverrides {
+    /// The ramps standing in for those of the captured site whose lot centre is `centre`.
+    fn ramps_at(&self, centre: Vector2) -> Option<&SiteRamps>;
+}
+
+/// No captured site's ramps replaced: the published sites as captured.
+pub(crate) struct CapturedRamps;
+
+impl RampOverrides for CapturedRamps {
+    #[inline]
+    fn ramps_at(&self, _: Vector2) -> Option<&SiteRamps> {
+        None
     }
 }
 
@@ -343,10 +413,14 @@ impl BuildingSiteTerrainSnapshot {
     /// snapshots once (by content: snapshots taken at different times may number it
     /// differently). For a rectangle inside the union of the snapshots' bounds whose sites have
     /// not changed since, these are the allocator's sites, so the bake's inputs are the
-    /// allocator's. `O(captured sites of the snapshots + n log n)` for the `n` sites kept.
+    /// allocator's. A site `overrides` names takes those ramps in place of its captured ones, its
+    /// bounds tested with them and no reach (the reach only prefilters, and a pose's ramp may
+    /// reach past the captured radius). `O(captured sites of the snapshots + n log n)` for the
+    /// `n` sites kept, `x log overrides` with overrides.
     pub(crate) fn push_graded_sites(
         snapshots: &[std::sync::Arc<BuildingSiteTerrainSnapshot>],
         rect: [f64; 4],
+        overrides: &impl RampOverrides,
         out: &mut SiteBuffer,
     ) {
         thread_local! {
@@ -355,6 +429,12 @@ impl BuildingSiteTerrainSnapshot {
         }
         let client =
             |&(snapshot, site): &(u32, u32)| &snapshots[snapshot as usize].sites[site as usize];
+        fn ramps<'a>(
+            overrides: &'a impl RampOverrides,
+            site: &'a BuildingSiteTerrainClient,
+        ) -> &'a SiteRamps {
+            overrides.ramps_at(site.lot_center).unwrap_or(&site.ramps)
+        }
         CANDIDATES.with_borrow_mut(|candidates| {
             candidates.clear();
             for (index, snapshot) in snapshots.iter().enumerate() {
@@ -365,25 +445,29 @@ impl BuildingSiteTerrainSnapshot {
                         .iter()
                         .enumerate()
                         .filter(|(_, site)| {
-                            query.holds_parts(site.lot_center, || {
-                                site_surface_bounds(
-                                    &site.footprint_world,
-                                    &site.surfaces,
-                                    &site.ramps,
-                                )
-                            })
+                            let bounds = |ramps| {
+                                site_surface_bounds(&site.footprint_world, &site.surfaces, ramps)
+                            };
+                            match overrides.ramps_at(site.lot_center) {
+                                None => query.holds_parts(site.lot_center, || bounds(&site.ramps)),
+                                Some(ramps) => query.meets(bounds(ramps)),
+                            }
                         })
                         .map(|(site, _)| (index as u32, site as u32)),
                 );
             }
-            candidates.sort_unstable_by(|a, b| client(a).graded_content_cmp(client(b)));
-            candidates.dedup_by(|a, b| client(a).graded_content_cmp(client(b)).is_eq());
+            let order = |a: &(u32, u32), b: &(u32, u32)| {
+                let (a, b) = (client(a), client(b));
+                a.graded_content_cmp(ramps(overrides, a), b, ramps(overrides, b))
+            };
+            candidates.sort_unstable_by(order);
+            candidates.dedup_by(|a, b| order(a, b).is_eq());
             for candidate in candidates.iter() {
                 let site = client(candidate);
                 push_site_parts(
                     (&site.footprint_world, site.support_height_m),
                     &site.surfaces,
-                    &site.ramps,
+                    ramps(overrides, site),
                     out,
                 );
             }
@@ -393,8 +477,14 @@ impl BuildingSiteTerrainSnapshot {
 
 impl BuildingSiteTerrainClient {
     // A total order on what the graded terrain reads of a site (support height, footprint,
-    // surfaces and ramps, by bits), so equal content sorts together whatever the building index.
-    fn graded_content_cmp(&self, other: &Self) -> std::cmp::Ordering {
+    // surfaces and ramps, by bits; the ramps given, its own or a pose's), so equal content sorts
+    // together whatever the building index.
+    fn graded_content_cmp(
+        &self,
+        ramps: &SiteRamps,
+        other: &Self,
+        other_ramps: &SiteRamps,
+    ) -> std::cmp::Ordering {
         fn bits(points: &[Vector2]) -> impl Iterator<Item = [u32; 2]> + '_ {
             points.iter().map(|p| [p.x.to_bits(), p.y.to_bits()])
         }
@@ -415,11 +505,10 @@ impl BuildingSiteTerrainClient {
                     .find(|order| order.is_ne())
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
-            .then_with(|| ramp_bits(&self.ramps).cmp(ramp_bits(&other.ramps)))
+            .then_with(|| ramp_bits(ramps).cmp(ramp_bits(other_ramps)))
     }
 }
 
-// A site's ramps as bits: per ramp its facing, ruling count and rulings.
 fn ramp_bits(ramps: &SiteRamps) -> impl Iterator<Item = u32> + '_ {
     ramps.iter().flat_map(|ramp| {
         [
@@ -488,6 +577,9 @@ impl BuildingAllocator {
                         support_height_m: site.support_height_m,
                         surfaces: site.surfaces.clone(),
                         ramps: site.ramps.clone(),
+                        lot_footprint_world: site.lot_footprint_world,
+                        front_dir: site.front_dir,
+                        corner_side: site.corner_side,
                     }
                 })
             })
@@ -574,6 +666,33 @@ fn snapshot_bucket(pos: Vector2) -> (i32, i32) {
 }
 
 impl SiteSnapshot {
+    /// Resolves again the ramps of the copied sites whose bounds lie within
+    /// [`super::ramp::RAMP_SEARCH_REACH_M`] of one of `pieces` against `roadbed` (`TERRAIN-78`
+    /// round R2): a road commit's undo record bakes the tiles it replaced from the pre-commit
+    /// roadbed, whose ramps its publication replaced. The site reach grows to cover the resolved
+    /// ramps. `O(sites x pieces + near sites x resolve)`, off the simulation lock.
+    pub(crate) fn resolve_ramps_near(
+        &mut self,
+        pieces: &[[f64; 4]],
+        roadbed: &crate::simulation::network::roadbed::RoadbedSystem,
+    ) {
+        let reach = super::ramp::RAMP_SEARCH_REACH_M;
+        let mut scratch = super::ramp::RampScratch::default();
+        for site in &mut self.sites {
+            let (a, b, c, d) = site.bounds();
+            let near = pieces.iter().any(|piece| {
+                f64::from(a) <= piece[2] + reach
+                    && f64::from(c) >= piece[0] - reach
+                    && f64::from(b) <= piece[3] + reach
+                    && f64::from(d) >= piece[1] - reach
+            });
+            if near {
+                site.ramps = super::ramp::resolve_ramps(site.ramp_inputs(), roadbed, &mut scratch);
+                self.max_site_radius_m = self.max_site_radius_m.max(site_radius_m(site));
+            }
+        }
+    }
+
     /// [`BuildingAllocator::building_site_blocks_yard_plant`] at a point inside the snapshot's
     /// rectangles, from a snapshot taken by [`BuildingAllocator::site_snapshot_by_reach`].
     pub(crate) fn blocks_yard_plant(&self, pos: Vector2) -> bool {
@@ -688,6 +807,15 @@ impl BuildingSiteClient {
 
     pub(crate) fn contains_point(&self, pos: Vector2) -> bool {
         point_in_polygon_slice(pos, &self.footprint_world)
+    }
+
+    /// Whether one of the site's ramps holds `pos` (`TERRAIN-78`, the graded terrain's
+    /// predicate). O(rulings).
+    pub(crate) fn ramp_holds(&self, pos: Vector2) -> bool {
+        let (x, z) = (f64::from(pos.x), f64::from(pos.y));
+        self.ramps
+            .iter()
+            .any(|ramp| crate::simulation::terrain::graded::ramp_holds(ramp.facing, ramp.rulings, x, z))
     }
 
     /// Walls and paving, where even a yard plant cannot stand. A site without imported mesh

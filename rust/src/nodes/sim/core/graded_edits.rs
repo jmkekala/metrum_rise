@@ -51,13 +51,15 @@ pub(crate) struct GradedInstallTiles {
 // would only add allocations.
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum GradedEditKind {
-    /// A roadbed install (a commit or an undo): its terrain changes, the roadbed when the
-    /// previous install was recorded and after this one, and the sites within the selection's
-    /// reach (`None` while the site index is rebuilt: the selection then reads no site).
+    /// A roadbed install (a commit or an undo): its terrain changes, the site changes of the
+    /// ramps it moved (`TERRAIN-78` round R2), the roadbed when the previous install was
+    /// recorded and after this one, and the sites within the selection's reach (`None` while the
+    /// site index is rebuilt: the selection then reads no site).
     Roads {
         before: RoadbedSystem,
         after: RoadbedSystem,
         changes: TerrainChanges,
+        ramps: Vec<SiteChange>,
         sites: Option<SiteSnapshot>,
     },
     /// Published site changes, the roads, and the sites after the changes within reach.
@@ -145,9 +147,12 @@ impl SimCore {
         journal.latest.store(journal.serial, Ordering::Release);
     }
 
-    /// Records a roadbed install with the terrain changes it took (`O(1)` roadbed snapshots,
-    /// the sites within reach of the changed pieces copied). Nothing while the journal is off.
-    pub(crate) fn record_graded_road_edit(&mut self, changes: &TerrainChanges) {
+    /// Records a roadbed install with the terrain changes it took and the site changes of the
+    /// ramps it moved, `ramps` (`TERRAIN-78` round R2: they ride on this record, and the site
+    /// publication records no other for them): `O(1)` roadbed snapshots, the sites within reach
+    /// of the changed pieces and ramps copied. The query index, the parked ground and the lot
+    /// edges follow both. Nothing more while the journal is off.
+    pub(crate) fn record_graded_road_edit(&mut self, changes: &TerrainChanges, ramps: &[SiteChange]) {
         self.graded_edits.awaiting = None;
         let started = std::time::Instant::now();
         self.terrain_query_index.update_roads(
@@ -163,6 +168,11 @@ impl SimCore {
         self.invalidate_parked_ground(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
         // The lot edges off their pads stand on the same ground (`RENDER-83`).
         self.mark_lot_edge_ground_near(changes.pieces.iter().copied(), GRADED_CHANGE_REACH_M);
+        if !ramps.is_empty() {
+            self.follow_graded_site_changes(ramps);
+            // The changed sites and those touching them plan their edges again (`RENDER-83`).
+            self.mark_lot_edge_sites(&[], ramps.iter().map(|change| change.bounds));
+        }
         if !self.graded_edits.enabled {
             return;
         }
@@ -177,17 +187,48 @@ impl SimCore {
         }
         let cell_m = f64::from(self.heightmap.cell_size_m());
         // A changed segment lies in its old or new piece, whose bounds `pieces` holds.
+        let bounds = (changes.pieces.iter().copied())
+            .chain(ramps.iter().map(|change| change.bounds.map(f64::from)));
         let sites = self
             .allocator
-            .graded_site_snapshot(site_windows(changes.pieces.iter().copied(), cell_m));
+            .graded_site_snapshot(site_windows(bounds, cell_m));
         self.push_graded_edit(GradedEditKind::Roads {
             before,
             after,
             changes: changes.clone(),
+            ramps: ramps.to_vec(),
             sites,
         });
         let journal = &mut self.graded_edits;
         journal.awaiting = Some(journal.serial);
+    }
+
+    // What follows a site change besides the journal: the query index, the parked ground and
+    // the lot edges off their pads within the ground the changes can move (`RENDER-83`: the
+    // selection's own reach of each change, not the cap).
+    fn follow_graded_site_changes(&mut self, changes: &[SiteChange]) {
+        let started = std::time::Instant::now();
+        self.terrain_query_index.update_sites(
+            &self.transit_network.roadbed,
+            &self.allocator,
+            changes,
+        );
+        self.terrain_query_index_update_us += started.elapsed().as_micros() as u64;
+        self.invalidate_parked_ground(
+            changes.iter().map(|change| change.bounds.map(f64::from)),
+            GRADED_CHANGE_REACH_M,
+        );
+        if !changes.is_empty() {
+            let mut reaches = Vec::new();
+            crate::simulation::terrain::graded::site_change_reaches(
+                &self.heightmap,
+                &self.transit_network.roadbed,
+                &self.allocator,
+                changes,
+                &mut reaches,
+            );
+            self.mark_lot_edge_ground_near(reaches, 0.0);
+        }
     }
 
     /// Attaches the tiles a commit or undo staged to the journal's record of its install, the
@@ -224,30 +265,8 @@ impl SimCore {
     /// 30k city, `RENDER-43` R43b), to select what is nearly every tile. The query index and the
     /// parked ground follow the changes either way.
     pub(crate) fn record_graded_site_edit(&mut self, changes: &[SiteChange], every_site: bool) {
-        let started = std::time::Instant::now();
-        self.terrain_query_index.update_sites(
-            &self.transit_network.roadbed,
-            &self.allocator,
-            changes,
-        );
-        self.terrain_query_index_update_us = started.elapsed().as_micros() as u64;
-        self.invalidate_parked_ground(
-            changes.iter().map(|change| change.bounds.map(f64::from)),
-            GRADED_CHANGE_REACH_M,
-        );
-        // The lot edges off their pads within the ground the changes can move (`RENDER-83`):
-        // the selection's own reach of each change, not the cap.
-        if !changes.is_empty() {
-            let mut reaches = Vec::new();
-            crate::simulation::terrain::graded::site_change_reaches(
-                &self.heightmap,
-                &self.transit_network.roadbed,
-                &self.allocator,
-                changes,
-                &mut reaches,
-            );
-            self.mark_lot_edge_ground_near(reaches, 0.0);
-        }
+        self.terrain_query_index_update_us = 0;
+        self.follow_graded_site_changes(changes);
         if !self.graded_edits.enabled || changes.is_empty() {
             return;
         }
@@ -337,6 +356,30 @@ fn readable(sites: &Option<SiteSnapshot>, level: Level) -> Option<&SiteSnapshot>
         .filter(|_| !matches!(level, Level::Gl3 { .. }))
 }
 
+// A road install's dirty tiles at `level`: the road's, and those of the ramps it moved
+// (`TERRAIN-78` round R2), as its commit or undo staged them. Sorted and unique.
+#[allow(clippy::too_many_arguments)]
+fn road_and_ramp_tiles(
+    terrain: &TerrainSystem,
+    (before, after): (&RoadbedSystem, &RoadbedSystem),
+    sites: &impl SiteSource,
+    changes: &TerrainChanges,
+    ramps: &[SiteChange],
+    level: Level,
+    scratch: &mut SelectScratch,
+    tiles: &mut Vec<TileKey>,
+) {
+    dirty_tiles_for_road_changes(terrain, before, after, sites, changes, level, scratch, tiles);
+    if ramps.is_empty() {
+        return;
+    }
+    let mut more = Vec::new();
+    dirty_tiles_for_site_changes(terrain, after, sites, ramps, level, scratch, &mut more);
+    tiles.extend(more);
+    tiles.sort_unstable();
+    tiles.dedup();
+}
+
 impl GradedEdit {
     /// The edit's dirty tiles at every level of [`EDIT_LEVELS`], from its own snapshots: the
     /// exact selections, a superset at `GL3` and while the site index was rebuilt. `O(the
@@ -359,17 +402,18 @@ impl GradedEdit {
                     before,
                     after,
                     changes,
+                    ramps,
                     sites,
                 } => match readable(sites, level) {
-                    Some(sites) => dirty_tiles_for_road_changes(
-                        terrain, before, after, sites, changes, level, scratch, &mut tiles,
+                    Some(sites) => road_and_ramp_tiles(
+                        terrain, (before, after), sites, changes, ramps, level, scratch, &mut tiles,
                     ),
-                    None => dirty_tiles_for_road_changes(
+                    None => road_and_ramp_tiles(
                         terrain,
-                        before,
-                        after,
+                        (before, after),
                         &UnreadSites,
                         changes,
+                        ramps,
                         level,
                         scratch,
                         &mut tiles,

@@ -110,6 +110,7 @@ fn populated() -> SimCore {
         structure_world: vec![[house[0], house[1], house[2], house[3]]],
         vehicle_structure_world: None,
         front_dir: Default::default(),
+        corner_side: None,
         ramps: Default::default(),
         // A planting area reaching past the footprint, which the snapshot must still copy.
         planting_world: vec![square(98.0, 118.0)],

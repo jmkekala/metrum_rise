@@ -29,6 +29,7 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
         structure_world: Vec::new(),
         vehicle_structure_world: None,
         front_dir: Default::default(),
+        corner_side: None,
         ramps: Default::default(),
         planting_world: Vec::new(),
         footprint_world: vec![
@@ -393,6 +394,7 @@ fn square_site_with_surface() -> BuildingSiteClient {
         structure_world: Vec::new(),
         vehicle_structure_world: None,
         front_dir: Default::default(),
+        corner_side: None,
         ramps: Default::default(),
         planting_world: Vec::new(),
         footprint_world: vec![

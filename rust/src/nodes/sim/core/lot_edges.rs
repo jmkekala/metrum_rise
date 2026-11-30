@@ -311,7 +311,7 @@ impl SimCore {
         // building's own first, then its neighbours'.
         let on_pad = |[x, z]: [f32; 2]| {
             let p = Vector2::new(x, z);
-            site_footprint_contains(pad, p) || allocator.any_site_pad_at(p)
+            site_footprint_contains(pad, p) || allocator.any_site_hold_at(p)
         };
         let off = stretches.iter().zip(&deep).filter(|(_, deep)| !**deep);
         let mut rows = Vec::with_capacity(stretches.len() * edging::STRIDE);

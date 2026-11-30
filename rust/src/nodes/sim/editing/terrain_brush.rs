@@ -456,7 +456,7 @@ impl SimCore {
         if candidates & ROAD != 0 && self.held_road_bed_meets(rect, |_| Some(None)) {
             status |= ROAD;
         }
-        if candidates & BUILDING != 0 && self.allocator.any_site_pad_in_bounds(rect) {
+        if candidates & BUILDING != 0 && self.allocator.any_site_hold_in_bounds(rect) {
             status |= BUILDING;
         }
         if candidates & FIELD != 0 && self.work_area_in_rect(min, max) {
@@ -493,7 +493,7 @@ impl SimCore {
         if candidates & BUILDING != 0
             && self
                 .allocator
-                .any_site_pad_at_where(at, |idx| !follow || !self.front_road_follows(idx))
+                .any_site_hold_at_where(at, |idx| !follow || !self.front_road_follows(idx))
         {
             status |= BUILDING;
         }

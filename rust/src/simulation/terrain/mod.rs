@@ -809,6 +809,30 @@ impl TerrainSystem {
         self.mark_render_patches_for_grid_rect(min_grid_x, max_grid_x, min_grid_z, max_grid_z);
     }
 
+    /// Marks the render patches overlapping a world-space rectangle dirty for a refresh of what
+    /// they draw from the sites, recording no height change: no base sample moved, so the graded
+    /// tiles' base revisions stay (`TERRAIN-78` round R2: a ramp that followed its road's edge).
+    pub(crate) fn mark_render_patches_unchanged_heights(
+        &mut self,
+        min_x: f32,
+        min_z: f32,
+        max_x: f32,
+        max_z: f32,
+    ) {
+        let Some((min_grid_x, max_grid_x, min_grid_z, max_grid_z)) =
+            self.grid_rect_for_world_bounds(min_x, min_z, max_x, max_z)
+        else {
+            return;
+        };
+        let (max_grid_x, max_grid_z) = (
+            max_grid_x.min(self.width.saturating_sub(1)),
+            max_grid_z.min(self.height.saturating_sub(1)),
+        );
+        if min_grid_x <= max_grid_x && min_grid_z <= max_grid_z {
+            self.dirty_render_patches_for_grid_rect(min_grid_x, max_grid_x, min_grid_z, max_grid_z);
+        }
+    }
+
     /// Marks every terrain render patch dirty after a whole-world replacement.
     pub(crate) fn mark_all_render_patches_dirty(&mut self) {
         self.record_height_reset();

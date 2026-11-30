@@ -840,6 +840,51 @@ fn ramp_height(
     Some(pad + v * (road - pad))
 }
 
+/// Whether the ramp of unit direction `facing` and `rulings` (by ascending position across,
+/// [`SiteBuffer::push_ramp`]'s) holds the world point `(x, z)`: the graded terrain's own ramp
+/// predicate (`TERRAIN-78`), in the same arithmetic, so a point it holds takes a ramp height (or
+/// a pad's) there. For the allocator's held-ground tests (the terrain brush, `TERRAIN-74`).
+/// `O(rulings)`, no allocation.
+pub fn ramp_holds(facing: Vector2, rulings: &[RampRuling], x: f64, z: f64) -> bool {
+    if rulings.len() < 2 {
+        return false;
+    }
+    let (fx, fz) = (f64::from(facing.x), f64::from(facing.y));
+    let frame = [fx, fz, -fz, fx];
+    let origin = [f64::from(rulings[0].pad.x), f64::from(rulings[0].pad.y)];
+    let corner = |p: Vector2| [f64::from(p.x), f64::from(p.y)];
+    let bounds = rulings.iter().fold(EMPTY_BOUNDS, |bounds, ruling| {
+        grow_bounds(grow_bounds(bounds, corner(ruling.pad)), corner(ruling.road))
+    });
+    if !inside_box(bounds, x, z, RAMP_PAD_M) {
+        return false;
+    }
+    // A ruling's position across and its pad's and road's depths, as `push_ramp` records them.
+    let record = |ruling: &RampRuling| {
+        let pad = corner(ruling.pad);
+        (
+            frame_s(frame, origin, pad),
+            frame_t(frame, origin, pad),
+            frame_t(frame, origin, corner(ruling.road)),
+        )
+    };
+    let (s, t) = (
+        frame_s(frame, origin, [x, z]),
+        frame_t(frame, origin, [x, z]),
+    );
+    let last = rulings.len() - 1;
+    if !(s >= record(&rulings[0]).0 && s <= record(&rulings[last]).0) {
+        return false;
+    }
+    // `ramp_height`'s partition point: the rulings lie by ascending `s`.
+    let below = rulings.iter().take_while(|ruling| record(ruling).0 <= s).count();
+    let i = below.clamp(1, last) - 1;
+    let (a, b) = (record(&rulings[i]), record(&rulings[i + 1]));
+    let u = if b.0 > a.0 { (s - a.0) / (b.0 - a.0) } else { 0.0 };
+    let lerp = |p: f64, q: f64| p + u * (q - p);
+    t >= lerp(a.1, b.1) && t <= lerp(a.2, b.2)
+}
+
 // A point's position across a ramp's frame, along its tangent from the origin.
 fn frame_s(frame: [f64; 4], origin: [f64; 2], p: [f64; 2]) -> f64 {
     (p[0] - origin[0]) * frame[2] + (p[1] - origin[1]) * frame[3]
