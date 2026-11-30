@@ -26,7 +26,7 @@ use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::pathing::cch::CchGraph;
 use crate::simulation::resources::ResourceDepositSystem;
-use crate::simulation::terrain::{LEGACY_HEIGHT_UNIT_M, TerrainSystem};
+use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, edits::VegetationEdits};
 use crate::simulation::water::WaterSystem;
 use crate::simulation::zoning::ZoningSystem;
@@ -143,9 +143,6 @@ pub(crate) struct LoadedSimulation {
     pub agriculture: AgricultureSystem,
     pub agents: AgentSystem,
     pub parking: crate::simulation::parking::ParkingSystem,
-    /// Whether the save holds its docks (format 123, `PARK-19`); an older one's are derived once
-    /// at load.
-    pub docks_saved: bool,
     pub treasury: CityTreasury,
     pub service_policy: CityServicePolicy,
     pub fiscal_policy: CityFiscalPolicy,
@@ -360,11 +357,11 @@ impl From<String> for SaveLoadError {
     }
 }
 
-// The save's view of the city's ids (`SAVE-11`, format 121): node, edge and lane ids are saved
-// state, written as they are. A live edge is written at its id and a deleted one is a hole; a
+// The save's view of the city's ids (`SAVE-11`): node, edge and lane ids are saved state,
+// written as they are. A live edge is written at its id and a deleted one is a hole; a
 // canonical node (one no merge aliases) is written at its id, its live edges or none, an
-// aliased one is a hole the alias table resolves, and a retired one (`ROAD-124`, format 122) a
-// hole without an alias. Bounds checks only: O(1) per reference.
+// aliased one is a hole the alias table resolves, and a retired one (`ROAD-124`) a hole
+// without an alias. Bounds checks only: O(1) per reference.
 pub(super) struct SnapshotMaps<'a> {
     graph: &'a RegionGraph,
     /// Bounds for building references; storage order is preserved without ID remapping.
@@ -578,87 +575,46 @@ fn write_snapshot(
 #[cfg(test)]
 pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let version: i64 = conn.query_row("SELECT version FROM save_meta LIMIT 1", [], |row| {
-        row.get(0)
-    })?;
-    let retired_holes = version == SAVE_VERSION
-        || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION
-        || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION
-        || version == PRE_CORNER_SAVE_VERSION
-        || version == PRE_METRES_SAVE_VERSION
-        || version == PRE_CROSSING_SAVE_VERSION
-        || version == PRE_KERB_FREIGHT_SAVE_VERSION
-        || version == PRE_DROP_OFF_SAVE_VERSION
-        || version == PRE_FIXED_LOOK_SAVE_VERSION
-        || version == PRE_CAR_WAYS_SAVE_VERSION
-        || version == PRE_STANDS_SAVE_VERSION
-        || version == PRE_ROUTES_SAVE_VERSION
-        || version == PRE_DOCKS_SAVE_VERSION;
-    let saved_ids = retired_holes || version == PRE_RETIRED_NODES_SAVE_VERSION;
-    let widths_saved = version == SAVE_VERSION || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION;
-    let mut graph = network::load_graph(&conn, saved_ids, retired_holes, widths_saved)?;
-    if version != SAVE_VERSION {
-        network::reprice_edges(&mut graph);
-    }
+    read_save_format(&conn).map_err(|refused| SaveLoadError::custom(refused.message))?;
+    let mut graph = network::load_graph(&conn)?;
     graph.rebuild_adjacency_list();
     Ok(graph)
 }
 
-// The part of a save the Load list reads: its format and world config, as stored.
-struct SaveHeader {
-    version: i64,
-    // Base elevation in metres, converted from an older format's unit.
-    config: WorldConfig,
-}
-
-// Every format the loader reads: the current one and each `PRE_*_SAVE_VERSION` it converts.
-fn loads_format(version: i64) -> bool {
-    [
-        SAVE_VERSION,
-        PRE_FLAT_ROUTE_COST_SAVE_VERSION,
-        PRE_SIDEWALK_WIDTH_SAVE_VERSION,
-        PRE_CORNER_SAVE_VERSION,
-        PRE_METRES_SAVE_VERSION,
-        PRE_CROSSING_SAVE_VERSION,
-        PRE_KERB_FREIGHT_SAVE_VERSION,
-        PRE_DROP_OFF_SAVE_VERSION,
-        PRE_FIXED_LOOK_SAVE_VERSION,
-        PRE_CAR_WAYS_SAVE_VERSION,
-        PRE_STANDS_SAVE_VERSION,
-        PRE_ROUTES_SAVE_VERSION,
-        PRE_DOCKS_SAVE_VERSION,
-        PRE_RETIRED_NODES_SAVE_VERSION,
-        PRE_SAVED_IDS_SAVE_VERSION,
-        PRE_CONTINUATION_SAVE_VERSION,
-        PRE_CONGESTION_SAVE_VERSION,
-    ]
-    .contains(&version)
-}
-
-// The save's format and world config, refused as the load refuses them: a format the loader
-// does not read, then a world from before the aligned grid (10 m cells, 520 m chunks, other
-// sides), with the rule it breaks. Two one-row queries: no terrain, network or city table is
-// read.
-fn read_save_header(conn: &Connection) -> Result<SaveHeader, Refused> {
+// The save's format, refused unless it is `SAVE_VERSION` (`SAVE-14`): a save loads only at the
+// current format, and the refusal names the save's format and the game's.
+fn read_save_format(conn: &Connection) -> Result<(), Refused> {
     let version: i64 = conn.query_row("SELECT version FROM save_meta LIMIT 1", [], |row| {
         row.get(0)
     })?;
     if version > SAVE_VERSION {
         return Err(Refused::new(
             RefusalKind::Newer,
-            format!("save format {version} is newer than this game's ({SAVE_VERSION})"),
-        ));
-    }
-    if !loads_format(version) {
-        return Err(Refused::new(
-            RefusalKind::Older,
             format!(
-                "save format {version} is older than the oldest this game loads \
-                 ({PRE_CONGESTION_SAVE_VERSION})"
+                "This save is from a newer version of the game (format {version}) and cannot \
+                 be loaded; this version reads format {SAVE_VERSION}."
             ),
         ));
     }
-    let (mut config, terrain_chunk_m) = conn.query_row(
+    if version < SAVE_VERSION {
+        return Err(Refused::new(
+            RefusalKind::Older,
+            format!(
+                "This save is from an older version of the game (format {version}) and cannot \
+                 be loaded; this version reads format {SAVE_VERSION}."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+// The save's format and world config, refused as the load refuses them: the format
+// ([`read_save_format`]), then a world from before the aligned grid (10 m cells, 520 m chunks,
+// other sides), with the rule it breaks. Two one-row queries: no terrain, network or city table
+// is read.
+fn read_save_header(conn: &Connection) -> Result<WorldConfig, Refused> {
+    read_save_format(conn)?;
+    let (config, terrain_chunk_m) = conn.query_row(
         "SELECT width_m, height_m, terrain_cell_m, terrain_chunk_m, terrain_base_elevation_m, env_cell_m, zone_cell_m FROM world_config LIMIT 1",
         [],
         |r| {
@@ -670,18 +626,10 @@ fn read_save_header(conn: &Connection) -> Result<SaveHeader, Refused> {
             ))
         },
     )?;
-    // Formats before 131 hold heights in units of 20 m.
-    if version != SAVE_VERSION
-        && version != PRE_FLAT_ROUTE_COST_SAVE_VERSION
-        && version != PRE_SIDEWALK_WIDTH_SAVE_VERSION
-        && version != PRE_CORNER_SAVE_VERSION
-    {
-        config.terrain_base_elevation_m *= LEGACY_HEIGHT_UNIT_M;
-    }
     config
         .validate_stored(terrain_chunk_m)
         .map_err(|rule| Refused::new(RefusalKind::BeforeGrid, rule))?;
-    Ok(SaveHeader { version, config })
+    Ok(config)
 }
 
 /// Whether the game loads the save at `path`, decided from its header as [`load_from_sqlite`]
@@ -700,39 +648,8 @@ pub(crate) fn load_from_sqlite(
 ) -> SaveLoadResult<LoadedSimulation> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     // The format and the grid are checked by the Load list's own header read (`UI-16`).
-    let SaveHeader { version, config } =
+    let config =
         read_save_header(&conn).map_err(|refused| SaveLoadError::custom(refused.message))?;
-    // `SIM-02` cut over the save format: only the current version loads, format 119 without the
-    // freight route validity, ledger baseline and input telemetry (`PRE_CONTINUATION_SAVE_VERSION`,
-    // `SAVE-08`, `SAVE-09`) and format 118 without congestion state either
-    // (`PRE_CONGESTION_SAVE_VERSION`, `TRAFFIC-17`).
-    // Format 121 saves node, edge and lane ids as they are (`SAVE-11`); older formats compacted
-    // them. Format 122 also saves retired nodes as holes without an alias (`ROAD-124`), and
-    // format 123 dock rows (`PARK-19`), format 124 their drives (`PARK-21`), format 125 their
-    // stands (`PARK-23`), format 126 car places' long ways (`PARK-25`), format 127 the
-    // fixed-look flag in an authored plant's variant byte (`VEG-29`), format 128 drop-offs
-    // (`PARK-34`), format 130 vehicles crossing their road (`PARK-32`), format 131 terrain
-    // heights in metres (older formats hold units of 20 m, converted once below), format 132
-    // corner lots' and buildings' side streets (`ZONE-15`), format 133 per-side sidewalk widths
-    // (`ROAD-135`), format 134 route costs without a steepness term (`TRAFFIC-46`; older
-    // formats' costs are recomputed once below).
-    let costs_flat = version == SAVE_VERSION;
-    let widths_saved = costs_flat || version == PRE_FLAT_ROUTE_COST_SAVE_VERSION;
-    let corner_roads_saved = widths_saved || version == PRE_SIDEWALK_WIDTH_SAVE_VERSION;
-    let heights_in_metres = corner_roads_saved || version == PRE_CORNER_SAVE_VERSION;
-    let crossings_saved = heights_in_metres || version == PRE_METRES_SAVE_VERSION;
-    let docks_saved = crossings_saved
-        || version == PRE_CROSSING_SAVE_VERSION
-        || version == PRE_KERB_FREIGHT_SAVE_VERSION
-        || version == PRE_DROP_OFF_SAVE_VERSION
-        || version == PRE_FIXED_LOOK_SAVE_VERSION
-        || version == PRE_CAR_WAYS_SAVE_VERSION
-        || version == PRE_STANDS_SAVE_VERSION
-        || version == PRE_ROUTES_SAVE_VERSION;
-    let retired_holes = docks_saved || version == PRE_DOCKS_SAVE_VERSION;
-    let ids_saved = retired_holes || version == PRE_RETIRED_NODES_SAVE_VERSION;
-    let continuation_saved = ids_saved || version == PRE_SAVED_IDS_SAVE_VERSION;
-    let congestion_saved = continuation_saved || version == PRE_CONTINUATION_SAVE_VERSION;
     let camera = camera::load_camera_state(&conn)?;
     let vegetation = {
         let row: (i64, i64, f32, f32) = conn.query_row(
@@ -759,7 +676,7 @@ pub(crate) fn load_from_sqlite(
     validate_time_state(&time, time_r.5)?;
     let weather = weather::load_weather_state(&conn)?;
 
-    let terrain = world::load_terrain(&conn, &config, heights_in_metres)?;
+    let terrain = world::load_terrain(&conn, &config)?;
     let water = world::load_water(&conn, &config, terrain.width, terrain.height)?;
     let resource_deposits = world::load_resource_deposits(&conn, &config)?;
     let demand_row = conn.query_row(
@@ -805,26 +722,16 @@ pub(crate) fn load_from_sqlite(
         )
         .optional()?;
     let mut pending_demand_spawns = world::load_pending_demand_spawns(&conn)?;
-    let scheduler = scheduler::load(&conn, continuation_saved)?;
+    let scheduler = scheduler::load(&conn)?;
     demand
         .restore_snapshot_sweep(&scheduler.demand_snapshot)
         .map_err(SaveLoadError::custom)?;
     let pollution = world::load_grid_system::<PollutionSystem>(&conn, &config, "pollution_state")?;
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
-    let mut graph = network::load_graph(&conn, ids_saved, retired_holes, widths_saved)?;
-    if !costs_flat {
-        network::reprice_edges(&mut graph);
-    }
-    let (mut zoning, quarantined_parcels) =
-        world::load_zoning(&conn, &config, &graph, ids_saved, corner_roads_saved)?;
-    let mut allocator = world::load_buildings(
-        &conn,
-        registry,
-        &zoning.profiles,
-        continuation_saved,
-        corner_roads_saved,
-    )?;
+    let mut graph = network::load_graph(&conn)?;
+    let (mut zoning, quarantined_parcels) = world::load_zoning(&conn, &config, &graph)?;
+    let mut allocator = world::load_buildings(&conn, registry, &zoning.profiles)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     let mut logistics = world::load_shipments(&conn)?;
@@ -837,7 +744,7 @@ pub(crate) fn load_from_sqlite(
     let mut resource_extraction =
         world::load_resource_extraction(&conn, allocator.buildings.len())?;
     let mut agriculture = world::load_agriculture(&conn, allocator.buildings.len())?;
-    let mut agents = agents::load_agents(&conn, time_r.5, crossings_saved)?;
+    let mut agents = agents::load_agents(&conn, time_r.5)?;
     allocator.building_handles = handles::load(
         &conn,
         handles::HandleKind::Buildings,
@@ -920,14 +827,10 @@ pub(crate) fn load_from_sqlite(
         pending_residential_property_tax: treasury_row.15,
         pending_commercial_property_tax: treasury_row.16,
         pending_industrial_property_tax: treasury_row.17,
-        // A save before format 120 starts the day's ledger at the load, as before (`SAVE-09`).
-        ledger_build_cost: if continuation_saved {
-            conn.query_row("SELECT ledger_build_cost FROM city_treasury LIMIT 1", [], |row| {
+        ledger_build_cost: conn
+            .query_row("SELECT ledger_build_cost FROM city_treasury LIMIT 1", [], |row| {
                 row.get(0)
-            })?
-        } else {
-            treasury_row.1
-        },
+            })?,
     };
 
     world::repair_quarantined_loaded_parcels(
@@ -952,11 +855,8 @@ pub(crate) fn load_from_sqlite(
     let mut transit_network = TransitNetwork::new_for_world(&config);
     network::rebuild_loaded_graph_runtime(&graph, &mut transit_network)?;
     transit_network.lane_system.rebuild(&mut graph);
-    // A format-121 save's lanes go to their saved ids before anything derives from them
-    // (`SAVE-11`).
-    let placed_lanes = ids_saved
-        .then(|| agents::place_lanes_at_saved_ids(&conn, &mut transit_network))
-        .transpose()?;
+    // The lanes go to their saved ids before anything derives from them (`SAVE-11`).
+    let placed_lanes = agents::place_lanes_at_saved_ids(&conn, &mut transit_network)?;
     transit_network
         .lane_system
         .sync_heights_to_visible_surface(&graph, &transit_network.roadbed);
@@ -968,7 +868,6 @@ pub(crate) fn load_from_sqlite(
         &mut agents,
         &graph,
         &mut transit_network,
-        congestion_saved,
         placed_lanes,
     )?;
     gridlock::load(&conn, &mut agents, &lane_remap)?;
@@ -982,9 +881,7 @@ pub(crate) fn load_from_sqlite(
     allocator.rebuild_zone_index();
     allocator.dirty = true;
     transit_network.cch_graph = CchGraph::build(&graph);
-    if congestion_saved {
-        congestion::load(&conn, &graph, &mut transit_network)?;
-    }
+    congestion::load(&conn, &graph, &mut transit_network)?;
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(
@@ -992,8 +889,7 @@ pub(crate) fn load_from_sqlite(
         &mut households,
         &allocator,
         &transit_network,
-        // Quotes priced on an older format's slope-penalised costs are dropped (`TRAFFIC-46`).
-        quarantined_parcels.is_empty() && costs_flat,
+        quarantined_parcels.is_empty(),
     )?;
 
     // Desirability is a function of pollution and noise: the front of the fronts, and the back
@@ -1062,7 +958,6 @@ pub(crate) fn load_from_sqlite(
         fiscal_policy,
         budget_history,
         parking,
-        docks_saved,
     })
 }
 

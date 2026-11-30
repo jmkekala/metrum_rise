@@ -333,18 +333,10 @@ fn a_save_on_the_way_in_and_one_on_the_way_back_continue_as_the_unsaved_run() {
     until_the_car_left(&mut c, carrier);
 }
 
+// A carrier walking in from the border, as the game before `PARK-34` set one out, saved, loads,
+// walks on and forms its household inside the home.
 #[test]
-fn older_saves_with_a_carrier_walking_in_load_and_the_household_forms_at_home() {
-    use crate::simulation::save::schema::{PRE_DROP_OFF_SAVE_VERSION, PRE_FIXED_LOOK_SAVE_VERSION};
-    // Format 127 (`VEG-29`, before the drop-off) and format 126 (before both).
-    for version in [PRE_DROP_OFF_SAVE_VERSION, PRE_FIXED_LOOK_SAVE_VERSION] {
-        border_walker_loads_from(version);
-    }
-}
-
-// A carrier walking in from the border, saved as format `version`, loads, walks on and forms its
-// household inside the home.
-fn border_walker_loads_from(version: i64) {
+fn a_save_with_a_carrier_walking_in_loads_and_the_household_forms_at_home() {
     let (mut c, border) = road_and_home();
     let pos = c.region_graph.node(border).pos;
     let i = c
@@ -369,14 +361,9 @@ fn border_walker_loads_from(version: i64) {
     for _ in 0..30 {
         c.step_frame(FRAME_S);
     }
-    let path = temp_save_path(&format!("drop-off-format-{version}-walker"));
+    let path = temp_save_path("drop-off-border-walker");
     c.save_game_settled_at(path.to_str().unwrap(), None, 0)
         .unwrap();
-    {
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute("UPDATE save_meta SET version = ?1", [version])
-            .unwrap();
-    }
     c.load_game_internal(path.to_str().unwrap()).unwrap();
     std::fs::remove_file(path).unwrap();
     c.time.speed_multiplier = SPEED;
@@ -384,13 +371,13 @@ fn border_walker_loads_from(version: i64) {
     assert_eq!(
         c.agents.transit_mode[i],
         crate::simulation::economy::agents::MODE_WALK,
-        "format {version}: still walking in"
+        "still walking in"
     );
     step_until(&mut c, 200_000, |c| home_household(c).is_some());
     let members = family(&c, home_household(&c).unwrap());
     assert_eq!(members.len(), 3);
     assert!(
         all_home(&c, &members),
-        "format {version}: formed inside the home"
+        "formed inside the home"
     );
 }

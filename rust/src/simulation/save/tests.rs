@@ -406,15 +406,14 @@ fn pending_household_composition_survives_save() {
     let tx = conn.transaction().unwrap();
     agents::save_agents(&tx, &agents, &graph, &TransitNetwork::new(), &maps).unwrap();
     tx.commit().unwrap();
-    let restored = agents::load_agents(&conn, 0.0, true).unwrap();
+    let restored = agents::load_agents(&conn, 0.0).unwrap();
     assert_eq!(restored.pending_household_composition(carrier), approved);
     conn.execute("UPDATE agents SET pending_household_adults = 7", [])
         .unwrap();
-    assert!(agents::load_agents(&conn, 0.0, true).is_err());
+    assert!(agents::load_agents(&conn, 0.0).is_err());
 }
 
-// A vehicle crossing its road, or waiting to, keeps that state through a save (`PARK-32`); a
-// format 129 save has none.
+// A vehicle crossing its road, or waiting to, keeps that state through a save (`PARK-32`).
 #[test]
 fn crossing_state_survives_save() {
     let (graph, _) = snapshot_test_graph();
@@ -438,7 +437,7 @@ fn crossing_state_survives_save() {
         .query_row("SELECT COUNT(*) FROM agent_crossings", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 3, "only the three with state have a row");
-    let restored = agents::load_agents(&conn, 0.0, true).unwrap();
+    let restored = agents::load_agents(&conn, 0.0).unwrap();
     assert_eq!(restored.crossing_lane[crossing], 7);
     assert_eq!(restored.crossing_wait_s[waiting], 12.5);
     assert_eq!(
@@ -447,9 +446,6 @@ fn crossing_state_survives_save() {
     );
     assert_eq!(restored.crossing_lane[neither], u32::MAX);
     assert_eq!(restored.crossing_wait_s[neither], 0.0);
-    let older = agents::load_agents(&conn, 0.0, false).unwrap();
-    assert_eq!(older.crossing_lane[crossing], u32::MAX);
-    assert_eq!(older.crossing_wait_s[waiting], 0.0);
 }
 
 #[test]
@@ -1299,7 +1295,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         [],
     )
     .unwrap();
-    if agents::load_agents(&conn, 0.0, true).is_ok() {
+    if agents::load_agents(&conn, 0.0).is_ok() {
         accepted_corruptions.push("agent path sequence gap".to_owned());
     }
     conn.execute(
@@ -1362,20 +1358,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         current.households.households[0].replenishment_offset_hours,
         23
     );
-    // A format-130 save holds terrain heights and base elevation in units of 20 m: they load in
-    // metres, as the code before format 131 reported them.
-    conn.execute("UPDATE save_meta SET version = ?1", [PRE_METRES_SAVE_VERSION])
-        .unwrap();
-    let legacy = load_from_sqlite(&path, &allocator.registry).expect("a format-130 save loads");
-    listing_agrees(&path, &allocator.registry, None, "format 130");
-    let metres: Vec<f32> = terrain.clone_source_dense().iter().map(|h| h * 20.0).collect();
-    assert_eq!(legacy.terrain.clone_source_dense(), metres);
-    assert_eq!(
-        legacy.config.terrain_base_elevation_m,
-        config.terrain_base_elevation_m * 20.0
-    );
-    // The current format loads route costs as saved; format 133 and older may hold the slope
-    // penalty and load with each edge's cost recomputed from its geometry (`TRAFFIC-46`).
+    // Route costs load as saved (`TRAFFIC-46`): the test's cost is not the recomputed one.
     let repriced =
         crate::simulation::pathing::cost::CostCalculator::calculate_costs(graph.edge(edge_id)).0;
     assert_ne!(graph.edge(edge_id).base_cost, repriced);
@@ -1383,19 +1366,9 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         current.graph.edge(edge_id).base_cost,
         graph.edge(edge_id).base_cost
     );
-    assert_eq!(legacy.graph.edge(edge_id).base_cost, repriced);
-    conn.execute(
-        "UPDATE save_meta SET version = ?1",
-        [PRE_FLAT_ROUTE_COST_SAVE_VERSION],
-    )
-    .unwrap();
-    let format_133 =
-        load_from_sqlite(&path, &allocator.registry).expect("a format-133 save loads");
-    listing_agrees(&path, &allocator.registry, None, "format 133");
-    assert_eq!(format_133.graph.edge(edge_id).base_cost, repriced);
-    // `SIM-02` cut over the format: a save of any other version must not load, but for format
-    // 118 before the congestion state (`PRE_CONGESTION_SAVE_VERSION`, `TRAFFIC-17`).
-    for version in [PRE_CONGESTION_SAVE_VERSION - 1, SAVE_VERSION + 1] {
+    // A save loads only at the current format (`SAVE-14`): an older or a newer one is refused,
+    // its format and the game's named.
+    for version in [SAVE_VERSION - 1, SAVE_VERSION + 1] {
         conn.execute("UPDATE save_meta SET version = ?1", [version])
             .unwrap();
         assert!(
@@ -2047,7 +2020,7 @@ fn sqlite_graph_rejects_malformed_references_before_publication() {
             [],
         )
         .unwrap();
-        if network::load_graph(&conn, true, true, true).is_ok() {
+        if network::load_graph(&conn).is_ok() {
             accepted_corruptions.push(format!("{column} overflow"));
         }
         conn.execute(
@@ -2061,7 +2034,7 @@ fn sqlite_graph_rejects_malformed_references_before_publication() {
         [],
     )
     .unwrap();
-    if network::load_graph(&conn, true, true, true).is_ok() {
+    if network::load_graph(&conn).is_ok() {
         accepted_corruptions.push("geometry sequence gap".to_owned());
     }
     conn.execute(
@@ -2074,7 +2047,7 @@ fn sqlite_graph_rejects_malformed_references_before_publication() {
         [],
     )
     .unwrap();
-    if network::load_graph(&conn, true, true, true).is_ok() {
+    if network::load_graph(&conn).is_ok() {
         accepted_corruptions.push("orphan geometry".to_owned());
     }
     conn.execute("DELETE FROM network_edge_geometry WHERE edge_id = 10", [])
@@ -2083,7 +2056,7 @@ fn sqlite_graph_rejects_malformed_references_before_publication() {
     conn.execute("UPDATE network_edges SET end_node = 100", [])
         .unwrap();
     let invalid_endpoint =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| network::load_graph(&conn, true, true, true)));
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| network::load_graph(&conn)));
     assert!(
         matches!(invalid_endpoint, Ok(Err(_))),
         "bad endpoint must return a load error"
@@ -2127,7 +2100,7 @@ fn benchmark_sqlite_graph_loading() {
         network::save_network(&tx, &graph, &maps, 0).unwrap();
         tx.commit().unwrap();
         // Verify the load's indexed products independently of the timed repetitions.
-        let loaded = network::load_graph(&conn, true, true, true).unwrap();
+        let loaded = network::load_graph(&conn).unwrap();
         assert_eq!(loaded.node_count(), count * 2);
         assert_eq!(loaded.edge_count(), count);
         let index = count / 2;
@@ -2143,7 +2116,7 @@ fn benchmark_sqlite_graph_loading() {
         for sample in 0..14 {
             let start = Instant::now();
             for _ in 0..3 {
-                black_box(network::load_graph(black_box(&conn), true, true, true).unwrap());
+                black_box(network::load_graph(black_box(&conn)).unwrap());
             }
             if sample >= 3 {
                 samples.push(start.elapsed().as_secs_f64() * 1000.0 / 3.0);
@@ -2198,7 +2171,7 @@ fn a_bend_whose_crossing_moved_to_its_second_arm_loads() {
     let tx = conn.transaction().unwrap();
     network::save_network(&tx, &graph, &maps, 0).unwrap();
     tx.commit().unwrap();
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     let mut transit = TransitNetwork::new();
     network::rebuild_loaded_graph_runtime(&loaded, &mut transit).unwrap();
     assert!(transit.roadbed.failed_nodes().is_empty());
@@ -2242,7 +2215,7 @@ fn a_saved_junction_a_commit_would_reject_fails_the_load() {
         let tx = conn.transaction().unwrap();
         network::save_network(&tx, &graph, &maps, 0).unwrap();
         tx.commit().unwrap();
-        let loaded = network::load_graph(&conn, true, true, true).unwrap();
+        let loaded = network::load_graph(&conn).unwrap();
         let mut transit = TransitNetwork::new();
         let error = network::rebuild_loaded_graph_runtime(&loaded, &mut transit)
             .expect_err("the junction fails the load")
@@ -2283,7 +2256,7 @@ fn a_saved_road_steeper_than_one_in_three_fails_the_load() {
         let tx = conn.transaction().unwrap();
         network::save_network(&tx, &graph, &maps, 0).unwrap();
         tx.commit().unwrap();
-        let loaded = network::load_graph(&conn, true, true, true).unwrap();
+        let loaded = network::load_graph(&conn).unwrap();
         let mut transit = TransitNetwork::new();
         let result = network::rebuild_loaded_graph_runtime(&loaded, &mut transit);
         if refused {
@@ -2320,18 +2293,17 @@ fn crosswalk_overrides_round_trip_through_their_table() {
         .query_row("SELECT count(*) FROM road_crosswalks", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 2);
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     assert_eq!(loaded.node(0).crosswalk_overrides.get(&0), Some(&true));
     assert_eq!(loaded.node(1).crosswalk_overrides.get(&0), Some(&false));
     assert_eq!(loaded.node(1).crosswalk_overrides.len(), 1);
     conn.execute_batch("UPDATE road_crosswalks SET edge_id = 999")
         .unwrap();
-    assert!(network::load_graph(&conn, true, true, true).is_err());
+    assert!(network::load_graph(&conn).is_err());
 }
 
-// `ROAD-124`, save format 122: a retired node is a hole without an alias. The save writes no row
-// for it, the load retires the hole again (out of the node grid, never found), and format 121,
-// whose every hole is a merged node, refuses it.
+// `ROAD-124`: a retired node is a hole without an alias. The save writes no row for it, and the
+// load retires the hole again (out of the node grid, never found).
 #[test]
 fn a_retired_node_round_trips_as_a_hole_without_an_alias() {
     let (mut graph, _) = snapshot_test_graph();
@@ -2350,13 +2322,12 @@ fn a_retired_node_round_trips_as_a_hole_without_an_alias() {
             .unwrap()
     };
     assert_eq!((rows("network_nodes"), rows("network_node_aliases")), (3, 0));
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     assert_eq!(loaded.node_count(), graph.node_count());
     assert!(loaded.is_retired_node(retired) && !loaded.is_retired_node(last));
     assert_eq!(loaded.get_valid_node(retired), retired);
     assert_eq!(loaded.node_grid_cells(), graph.node_grid_cells());
     assert_eq!(loaded.find_node_within(Vector3::new(0.0, 0.0, 60.0), 1.0), None);
-    assert!(network::load_graph(&conn, true, false, true).is_err(), "format 121");
 }
 
 // `ROAD-80`, save format 111: a median round-trips through `network_edges`' two columns, a road
@@ -2383,13 +2354,13 @@ fn medians_round_trip_through_the_edge_table() {
         )
         .unwrap();
     assert_eq!(columns, (0, 0.0));
-    assert_eq!(network::load_graph(&conn, true, true, true).unwrap().edge(edge).median, None);
+    assert_eq!(network::load_graph(&conn).unwrap().edge(edge).median, None);
     for (style, width) in [(1, 1.5), (2, 6.0), (3, 2.0)] {
         let median = crate::simulation::network::graph::RoadMedian::from_tool(style, width)
             .unwrap();
         graph.edge_mut(edge).median = median;
         let conn = save(&graph);
-        assert_eq!(network::load_graph(&conn, true, true, true).unwrap().edge(edge).median, median);
+        assert_eq!(network::load_graph(&conn).unwrap().edge(edge).median, median);
         for bad in [
             "UPDATE network_edges SET median_style = 9",
             "UPDATE network_edges SET median_width = 40.0",
@@ -2397,7 +2368,7 @@ fn medians_round_trip_through_the_edge_table() {
         ] {
             let conn = save(&graph);
             conn.execute_batch(bad).unwrap();
-            assert!(network::load_graph(&conn, true, true, true).is_err(), "{bad} loaded");
+            assert!(network::load_graph(&conn).is_err(), "{bad} loaded");
         }
     }
 }
@@ -2437,7 +2408,7 @@ fn pockets_round_trip_through_the_edge_table() {
         })
         .unwrap();
     assert_eq!(node_type, 6);
-    let mut loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let mut loaded = network::load_graph(&conn).unwrap();
     assert_eq!(
         loaded.edge(1).pocket,
         Some(RoadPocket {
@@ -2474,14 +2445,14 @@ fn pockets_round_trip_through_the_edge_table() {
     ] {
         let conn = save(&graph);
         conn.execute_batch(bad).unwrap();
-        assert!(network::load_graph(&conn, true, true, true).is_err(), "{bad} loaded");
+        assert!(network::load_graph(&conn).is_err(), "{bad} loaded");
     }
     // Round R5c1: a left role on the undivided two-way road loads (a kerb pocket, as a right one).
     let conn = save(&graph);
     conn.execute_batch("UPDATE network_edges SET pocket_roles = 1 WHERE edge_id = 1")
         .unwrap();
     assert_eq!(
-        network::load_graph(&conn, true, true, true).unwrap().edge(1).pocket,
+        network::load_graph(&conn).unwrap().edge(1).pocket,
         Some(RoadPocket {
             end: EdgeEnd::End,
             left: true,
@@ -2494,7 +2465,7 @@ fn pockets_round_trip_through_the_edge_table() {
     // not have had, or a left pocket without a raised median, fails the file.
     let graph = crate::simulation::network::roadbed::fixtures::four_way_2x2_left_pocket();
     let conn = save(&graph);
-    let mut loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let mut loaded = network::load_graph(&conn).unwrap();
     assert_eq!(loaded.edge(1).median, graph.edge(1).median);
     assert_eq!(loaded.edge(1).pocket, graph.edge(1).pocket);
     let (mut graph, mut lanes, mut loaded_lanes) = (graph, LaneSystem::new(), LaneSystem::new());
@@ -2511,7 +2482,7 @@ fn pockets_round_trip_through_the_edge_table() {
     ] {
         let conn = save(&graph);
         conn.execute_batch(bad).unwrap();
-        assert!(network::load_graph(&conn, true, true, true).is_err(), "{bad} loaded");
+        assert!(network::load_graph(&conn).is_err(), "{bad} loaded");
     }
 }
 
@@ -2547,7 +2518,7 @@ fn sidewalk_sides_round_trip_through_the_edge_table() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(column, [1, 2, 0]);
-    let mut loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let mut loaded = network::load_graph(&conn).unwrap();
     for edge in 0..3 {
         assert_eq!(loaded.edge(edge).sidewalks, graph.edge(edge).sidewalks);
         assert_eq!(loaded.edge(edge).allowed_types, graph.edge(edge).allowed_types);
@@ -2569,7 +2540,7 @@ fn sidewalk_sides_round_trip_through_the_edge_table() {
     ] {
         let conn = save(&graph);
         conn.execute_batch(bad).unwrap();
-        assert!(network::load_graph(&conn, true, true, true).is_err(), "{bad} loaded");
+        assert!(network::load_graph(&conn).is_err(), "{bad} loaded");
     }
     // A walkway has no sidewalk: its footpath is not one.
     let (_, paths) = footpath_fixtures(false).swap_remove(0);
@@ -2581,33 +2552,26 @@ fn sidewalk_sides_round_trip_through_the_edge_table() {
         "UPDATE network_edges SET sidewalks = 1 WHERE edge_id = {path}"
     ))
     .unwrap();
-    assert!(network::load_graph(&conn, true, true, true).is_err());
+    assert!(network::load_graph(&conn).is_err());
 }
 
 #[test]
-fn sidewalk_widths_round_trip_and_load_before_widths_bitwise() {
+fn sidewalk_widths_round_trip_through_the_edge_table() {
     use crate::simulation::network::graph::SidewalkWidths;
-    use crate::simulation::network::lanes::LaneSystem;
     use crate::simulation::network::roadbed::{RoadProfile, fixtures};
 
-    let mut legacy = fixtures::t_junction(false);
-    let mut current = legacy.clone();
+    let mut current = fixtures::t_junction(false);
     let widths = SidewalkWidths::new(4.0, 2.5).unwrap();
     current.edge_mut(1).sidewalk_widths = widths;
-    let save = |graph: &RegionGraph, version| {
-        let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(SCHEMA).unwrap();
-        let maps = build_snapshot_maps(graph, &BuildingAllocator::new()).unwrap();
-        let tx = conn.transaction().unwrap();
-        tx.execute("INSERT INTO save_meta VALUES (?1, 0, 'test')", [version])
-            .unwrap();
-        network::save_network(&tx, graph, &maps, 0).unwrap();
-        tx.commit().unwrap();
-        conn
-    };
-    assert_eq!(SAVE_VERSION, 134);
-    let conn = save(&current, SAVE_VERSION);
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let maps = build_snapshot_maps(&current, &BuildingAllocator::new()).unwrap();
+    let tx = conn.transaction().unwrap();
+    tx.execute("INSERT INTO save_meta VALUES (?1, 0, 'test')", [SAVE_VERSION])
+        .unwrap();
+    network::save_network(&tx, &current, &maps, 0).unwrap();
+    tx.commit().unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     assert_eq!(loaded.edge(1).sidewalk_widths, widths);
     assert_eq!(
         RoadProfile::for_edge(loaded.edge(1)),
@@ -2618,42 +2582,7 @@ fn sidewalk_widths_round_trip_and_load_before_widths_bitwise() {
         [],
     )
     .unwrap();
-    assert!(network::load_graph(&conn, true, true, true).is_err());
-
-    let conn = save(&legacy, PRE_SIDEWALK_WIDTH_SAVE_VERSION);
-    conn.execute_batch(
-        "ALTER TABLE network_edges DROP COLUMN sidewalk_left_m;
-         ALTER TABLE network_edges DROP COLUMN sidewalk_right_m;",
-    )
-    .unwrap();
-    let mut loaded = network::load_graph(&conn, true, true, false).unwrap();
-    for (loaded, saved) in loaded.edges().iter().zip(legacy.edges()) {
-        // A format-132 road with 7 m of asphalt had 3.5 + 1.5 = 5 m on each side.
-        assert_eq!(
-            loaded.sidewalk_widths,
-            SidewalkWidths::new(1.5, 1.5).unwrap()
-        );
-        assert_eq!(RoadProfile::for_edge(loaded), RoadProfile::for_edge(saved));
-    }
-    let bits = |graph: &mut RegionGraph| {
-        let mut lanes = LaneSystem::new();
-        lanes.rebuild(graph);
-        lanes
-            .lanes
-            .iter()
-            .map(|lane| {
-                (
-                    lane.edge_id,
-                    lane.lane_idx,
-                    lane.geometry
-                        .iter()
-                        .map(|point| [point.x.to_bits(), point.y.to_bits(), point.z.to_bits()])
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(bits(&mut legacy), bits(&mut loaded));
+    assert!(network::load_graph(&conn).is_err());
 }
 
 // `PARK-05`, save format 118: parking and a turn pocket are independent fields of one edge.
@@ -2673,7 +2602,7 @@ fn parking_and_pocket_round_trip_together() {
         let tx = conn.transaction().unwrap();
         network::save_network(&tx, &graph, &maps, 0).unwrap();
         tx.commit().unwrap();
-        let loaded = network::load_graph(&conn, true, true, true).unwrap();
+        let loaded = network::load_graph(&conn).unwrap();
         assert_eq!(loaded.edge(1).parking, graph.edge(1).parking);
         assert_eq!(loaded.edge(1).pocket, graph.edge(1).pocket);
         assert_eq!(loaded.edge(1).width, graph.edge(1).width);
@@ -2704,7 +2633,7 @@ fn roundabout_rings_round_trip_through_their_table() {
         })
         .unwrap();
     assert_eq!(rows, 4, "ring edges only");
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     for &id in &applied.ring {
         // Edge ids are saved as they are (`SAVE-11`).
         let (edge, back) = (graph.edge(id), loaded.edge(id));
@@ -2732,7 +2661,7 @@ fn roundabout_rings_round_trip_through_their_table() {
     ] {
         let conn = save(&graph);
         conn.execute_batch(sql).unwrap();
-        assert!(network::load_graph(&conn, true, true, true).is_err(), "{name}");
+        assert!(network::load_graph(&conn).is_err(), "{name}");
     }
 }
 
@@ -2754,7 +2683,7 @@ fn street_lights_round_trip_through_the_edge_table() {
             })
             .unwrap();
         assert_eq!(column, i64::from(dark));
-        assert_eq!(network::load_graph(&conn, true, true, true).unwrap().edge(edge).no_street_lights, dark);
+        assert_eq!(network::load_graph(&conn).unwrap().edge(edge).no_street_lights, dark);
     }
 }
 
@@ -2786,7 +2715,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     network::save_network(&tx, &graph, &maps, 0).unwrap();
     tx.commit().unwrap();
 
-    let loaded = network::load_graph(&conn, true, true, true).unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
     for (id, width) in widths.into_iter().enumerate() {
         assert_eq!(loaded.edge(id).width, width);
         assert_eq!(

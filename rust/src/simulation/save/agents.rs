@@ -203,7 +203,6 @@ pub(super) fn save_agents(
 pub(super) fn load_agents(
     conn: &Connection,
     sim_time: f32,
-    crossings_saved: bool,
 ) -> SaveLoadResult<AgentSystem> {
     let mut car_paths = HashMap::new();
     {
@@ -323,20 +322,18 @@ pub(super) fn load_agents(
     if !car_paths.is_empty() {
         return Err(SaveLoadError::custom("orphan agent path nodes"));
     }
-    if crossings_saved {
-        let mut stmt = conn.prepare("SELECT agent_id, lane_id, wait_s FROM agent_crossings ORDER BY agent_id")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let aid = i64_to_usize(row.get(0)?)?;
-            let wait_s: f32 = row.get(2)?;
-            // A wait, or the mark of a car that gave up a crossing on its leg (`PARK-32`).
-            let wait_valid = wait_s.is_finite() && (wait_s >= 0.0 || wait_s == CROSSING_GAVE_UP);
-            if aid >= agents.len() || !wait_valid {
-                return Err(SaveLoadError::custom("invalid agent crossing"));
-            }
-            agents.crossing_lane[aid] = i64_to_u32(row.get(1)?)?;
-            agents.crossing_wait_s[aid] = wait_s;
+    let mut stmt = conn.prepare("SELECT agent_id, lane_id, wait_s FROM agent_crossings ORDER BY agent_id")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let aid = i64_to_usize(row.get(0)?)?;
+        let wait_s: f32 = row.get(2)?;
+        // A wait, or the mark of a car that gave up a crossing on its leg (`PARK-32`).
+        let wait_valid = wait_s.is_finite() && (wait_s >= 0.0 || wait_s == CROSSING_GAVE_UP);
+        if aid >= agents.len() || !wait_valid {
+            return Err(SaveLoadError::custom("invalid agent crossing"));
         }
+        agents.crossing_lane[aid] = i64_to_u32(row.get(1)?)?;
+        agents.crossing_wait_s[aid] = wait_s;
     }
     Ok(agents)
 }

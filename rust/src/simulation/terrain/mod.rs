@@ -16,9 +16,8 @@ use crate::simulation::network::graph::RegionGraph;
 const DEFAULT_TERRAIN_CHUNK_CELLS: usize = 64;
 /// Texels of neighbouring terrain each render patch texture carries beyond its own samples.
 pub(crate) const TERRAIN_RENDER_PATCH_BORDER_TEXELS: usize = 4;
-/// Metres per stored height unit in files written before heights were metres: saves before
-/// format 131 and world definitions before format 6. Their loaders multiply by it once, at load;
-/// nothing else uses it.
+/// Metres per stored height unit in world definitions written before heights were metres
+/// (formats before 6). Their loader multiplies by it once, at load; nothing else uses it.
 pub(crate) const LEGACY_HEIGHT_UNIT_M: f32 = 20.0;
 const TERRAIN_LOCAL_MIN_SAMPLE_MARGIN_M: f32 = 8.0;
 const TERRAIN_LOCAL_SAMPLE_MARGIN_RENDER_STEPS: f32 = 4.0;

@@ -159,8 +159,7 @@ fn a_truck_spawned_in_a_backed_into_dock_stands_tail_in_and_leaves_forward() {
 }
 
 // A save made while a truck stands tail in, and one made while it leaves forward, continue tick
-// for tick as the live city; the loaded dock still backs in. A save of format 124 (before stands
-// were saved state) loads every dock nose in, as its format could hold no other.
+// for tick as the live city; the loaded dock still backs in.
 #[test]
 fn a_backed_into_dock_round_trips_a_save_standing_and_leaving() {
     let (mut core, building, carrier) = dispatched(true);
@@ -184,24 +183,10 @@ fn a_backed_into_dock_round_trips_a_save_standing_and_leaving() {
     let path_text = path.to_str().expect("a temporary path");
     core.save_game_settled_at(path_text, None, 0).expect("the yard saves");
     core.load_game_internal(path_text).expect("the yard loads");
+    let _ = std::fs::remove_file(&path);
     let carrier = core.agents.resolve_agent(core.logistics.shipments[0].carrier).unwrap();
     assert_eq!(nose(&core, carrier), Some(facing), "it still faces out");
     assert_save_continues_equally(core, "backed_in_leaving", 200);
-
-    let (mut core, building, _) = dispatched(false);
-    core.save_game_settled_at(path_text, None, 0).expect("the yard saves");
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(&format!(
-            "UPDATE save_meta SET version = {};",
-            crate::simulation::save::schema::PRE_STANDS_SAVE_VERSION
-        ))
-        .unwrap();
-    let rows = core.parking.dock_rows();
-    core.load_game_internal(path_text).expect("format 124 loads");
-    let _ = std::fs::remove_file(&path);
-    assert_eq!(core.parking.dock_rows(), rows);
-    assert!(core.parking.building_dock_rows(building).all(|d| !core.parking.dock_backs_in(d)));
 }
 
 // The building inspector says a backed-into dock backs in and leaves forward (`PARK-23`).

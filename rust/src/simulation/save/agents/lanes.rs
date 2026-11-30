@@ -139,7 +139,7 @@ fn match_saved_lanes(conn: &Connection, lanes: &LaneSystem) -> SaveLoadResult<Ha
     Ok(remap)
 }
 
-/// Places the lanes a load's whole rebuild made at their saved ids (`SAVE-11`, format 121): a
+/// Places the lanes a load's whole rebuild made at their saved ids (`SAVE-11`): a
 /// lane matched to a saved lane takes its id, every other id below the saved lane count is a
 /// retired lane, and a rebuilt lane no saved lane matches (none, for a save of this build) is
 /// appended after them. The loaded lanes then have the saved game's ids, and every saved lane
@@ -184,23 +184,16 @@ pub(in crate::simulation::save) fn place_lanes_at_saved_ids(
     Ok(remap.into_keys().map(|saved| (saved, saved)).collect())
 }
 
-/// Restores current and planned IDs after rebuilding lanes and building entrances. Returns the
-/// map from saved lane ids to rebuilt ones, for the other saved lane references: `placed`, the
-/// identity map of a format-121 load whose lanes are at their saved ids already, or else a
-/// match by identity. Without `route_delays` (a format-118 save) every lane's routing delay
-/// stays 0.
+/// Restores current and planned IDs after rebuilding lanes and building entrances, and each
+/// lane's saved delays. `remap` is [`place_lanes_at_saved_ids`]'s identity map of the saved lane
+/// ids the load placed; it is returned for the other saved lane references.
 pub(in crate::simulation::save) fn restore_lane_references(
     conn: &Connection,
     agents: &mut AgentSystem,
     graph: &RegionGraph,
     network: &mut TransitNetwork,
-    route_delays: bool,
-    placed: Option<HashMap<usize, usize>>,
+    remap: HashMap<usize, usize>,
 ) -> SaveLoadResult<HashMap<usize, usize>> {
-    let remap = match placed {
-        Some(remap) => remap,
-        None => match_saved_lanes(conn, &network.lane_system)?,
-    };
     let lanes = &network.lane_system;
     // Saves written before ROAD-65 can hold lane ids a terrain edit or undo had renumbered:
     // a lane the save no longer lists, or one of the agent's mode owned by another edge or
@@ -254,11 +247,9 @@ pub(in crate::simulation::save) fn restore_lane_references(
         [],
         |row| row.get(0),
     )?;
-    let mut delays = conn.prepare(if route_delays {
-        "SELECT lane_id, frontage_delay_penalty_s, live_frontage_delay_s, route_delay_s FROM saved_lanes ORDER BY lane_id"
-    } else {
-        "SELECT lane_id, frontage_delay_penalty_s, live_frontage_delay_s, 0.0 FROM saved_lanes ORDER BY lane_id"
-    })?;
+    let mut delays = conn.prepare(
+        "SELECT lane_id, frontage_delay_penalty_s, live_frontage_delay_s, route_delay_s FROM saved_lanes ORDER BY lane_id",
+    )?;
     let mut rows = delays.query([])?;
     while let Some(row) = rows.next()? {
         let old = i64_to_usize(row.get(0)?)?;

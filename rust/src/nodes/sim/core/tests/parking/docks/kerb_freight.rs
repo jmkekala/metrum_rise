@@ -100,22 +100,12 @@ fn the_check_of_a_truck_at_the_kerb_waits_for_the_floor() {
     assert_eq!(core.kerb_stand_floor_slot(0, slot), None);
 }
 
-// A format 128 trip row of a truck sent on from a full yard to the door (`GateToDoor`) loads as
-// one on its way to the kerb stop (`ToKerb`, `PARK-36`).
+// A save holding a truck inside a building without a dock, as the game before `PARK-36` parked
+// one there for its wait, loads with the truck inside; its return then leaves from the kerb
+// stop, never the door.
 #[test]
-fn a_format_128_gate_to_door_row_loads_as_bound_for_the_kerb() {
-    let phase: ParkingTripPhase = serde_json::from_str("\"GateToDoor\"").unwrap();
-    assert_eq!(phase, ParkingTripPhase::ToKerb);
-    assert_eq!(serde_json::to_string(&ParkingTripPhase::AtKerb).unwrap(), "\"AtKerb\"");
-}
-
-// A format 128 save holding a truck inside a building without a dock, as the game before
-// `PARK-36` parked one there for its wait, loads with the truck inside; its return then leaves
-// from the kerb stop, never the door.
-#[test]
-fn a_format_128_save_with_a_truck_inside_loads_and_the_truck_leaves_from_the_kerb() {
+fn a_save_with_a_truck_inside_loads_and_the_truck_leaves_from_the_kerb() {
     use crate::simulation::economy::agents::{TRANSIT_ACCESS_EGRESS, TRANSIT_IN_BUILDING};
-    use crate::simulation::save::schema::PRE_KERB_FREIGHT_SAVE_VERSION;
     let (mut core, carrier) = dockless_truck();
     let a = &mut core.agents;
     a.transit[carrier] = TRANSIT_IN_BUILDING;
@@ -123,13 +113,9 @@ fn a_format_128_save_with_a_truck_inside_loads_and_the_truck_leaves_from_the_ker
     a.current_lane_id[carrier] = usize::MAX;
     a.current_path[carrier].clear();
     a.parking_trip[carrier] = Default::default();
-    let path = std::env::temp_dir().join(format!("metrum_kerb_freight_128_{}.sqlite", std::process::id()));
+    let path = std::env::temp_dir().join(format!("metrum_kerb_freight_inside_{}.sqlite", std::process::id()));
     let text = path.to_str().unwrap();
     core.save_game_settled_at(text, None, 0).unwrap();
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE save_meta SET version = ?1", [PRE_KERB_FREIGHT_SAVE_VERSION])
-        .unwrap();
     core.load_game_internal(text).unwrap();
     let _ = std::fs::remove_file(&path);
     let i = core.agents.resolve_agent(core.logistics.shipments[0].carrier).unwrap();

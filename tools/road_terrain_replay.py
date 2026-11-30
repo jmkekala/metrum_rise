@@ -138,8 +138,6 @@ def import_manifest(log, reference, world):
     with sqlite3.connect(reference.resolve().as_uri() + "?mode=ro", uri=True) as db:
         saved_edges = db.execute("SELECT count(*) FROM network_edges").fetchone()[0]
         source = db.execute("SELECT height_blob_f32_le FROM terrain_state").fetchone()[0]
-        if db.execute("SELECT version FROM save_meta").fetchone()[0] < 131:
-            source = legacy_heights_to_metres(source)
         config = db.execute("SELECT * FROM world_config").fetchone()
         saved_geometry = {}
         for edge_id, x, y, z in db.execute("SELECT edge_id,x,y,z FROM network_edge_geometry WHERE physical=1 ORDER BY edge_id,point_index"):
@@ -165,8 +163,8 @@ def import_manifest(log, reference, world):
 
 
 def legacy_heights_to_metres(blob):
-    """Heights of a world definition before format 6 or a save before format 131 are in units of
-    20 m: the loaders' exact `f32(raw) * 20`, as little-endian f32 bytes."""
+    """Heights of a world definition before format 6 are in units of 20 m: the loader's exact
+    `f32(raw) * 20`, as little-endian f32 bytes."""
     values = array.array("f", blob)
     return array.array("f", (value * 20.0 for value in values)).tobytes()
 
@@ -199,8 +197,6 @@ def pin_reference(manifest_path, reference, world):
     with sqlite3.connect(Path(reference).resolve().as_uri() + "?mode=ro", uri=True) as db:
         live_edges = db.execute("SELECT count(*) FROM network_edges").fetchone()[0]
         source = db.execute("SELECT height_blob_f32_le FROM terrain_state").fetchone()[0]
-        if db.execute("SELECT version FROM save_meta").fetchone()[0] < 131:
-            source = legacy_heights_to_metres(source)
     verify_source_terrain(world, manifest["world_config"], source)
     if hashlib.sha256(source).hexdigest() != manifest["source_terrain_sha256"]:
         raise ValueError("reference terrain differs from the pinned source terrain")

@@ -30,9 +30,7 @@ pub(crate) enum ParkingTripPhase {
     AtDock,
     /// A freight carrier the gate commit found every dock of building `target` held
     /// (`PARK-36`): back on the road from the gate's lane point and on to the building's kerb
-    /// stop, where it waits for a dock (`AtKerb`). It never takes the door. Saves of format 128
-    /// and older name it `GateToDoor`, which was the access path from the gate to the door.
-    #[serde(alias = "GateToDoor")]
+    /// stop, where it waits for a dock (`AtKerb`). It never takes the door.
     ToKerb,
     /// A freight carrier standing at the kerb stop of building `target` (`PARK-36`), out of the
     /// driving lane, drawn. Without `freight_gate`: delivering or loading at a building without a

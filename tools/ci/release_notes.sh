@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Writes the release notes for <version> to stdout (docs/release.md): the source commit, and
-# whether saves from the previous release still load. The line is derived from
-# `rust/src/simulation/save/schema.rs` at both commits: a save records the `SAVE_VERSION` it was
-# written with, and the loader accepts the current format and each older format that schema.rs
-# keeps a `PRE_*_SAVE_VERSION` constant for (`load_from_sqlite` in `save/mod.rs`).
+# whether saves from the previous release still load. The line is derived from `SAVE_VERSION` in
+# `rust/src/simulation/save/schema.rs` at both commits: a save records the format it was written
+# with, and the game loads only the current format (`SAVE-14`), so saves still load exactly when
+# the format is unchanged.
 # Not in the notes, because no release can meet them:
 #   - Saves and worlds from before the aligned grid are refused whatever their format number
 #     (`WorldConfig::validate_stored`); the grid landed before the first release.
@@ -23,10 +23,6 @@ schema() {
 save_format() {
   schema "$1" | sed -nE 's/^pub const SAVE_VERSION: i64 = ([0-9]+);/\1/p'
 }
-# Every save format the loader at <commit> accepts, one a line.
-loadable_formats() {
-  schema "$1" | sed -nE 's/^pub const (PRE_[A-Z_]+_)?SAVE_VERSION: i64 = ([0-9]+);/\2/p'
-}
 
 echo "Built from commit [\`${sha:0:7}\`](https://github.com/$repo/commit/$sha); source code: https://github.com/$repo/tree/$sha"
 echo
@@ -36,11 +32,9 @@ else
   before=$(save_format "$previous")
   after=$(save_format "$sha")
   if [ "$before" = "$after" ]; then
-    echo "- Saves from ${previous#v} still load (format $after)."
-  elif loadable_formats "$sha" | grep -qx "$before"; then
-    echo "- Saves from ${previous#v} still load (format $before, converted to $after at load)."
+    echo "- Saves still load (format $after, as in ${previous#v})."
   else
-    echo "- **Saves from ${previous#v} will not load** (format $before → $after)."
+    echo "- **Saves from earlier versions will not load** (format $before in ${previous#v}, $after now)."
   fi
 fi
 echo

@@ -38,7 +38,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::resources::{
     COAL_RESOURCE_ID, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
 };
-use crate::simulation::terrain::{LEGACY_HEIGHT_UNIT_M, TerrainSystem};
+use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
 use crate::simulation::work_area::initial_work_area_scale;
 use crate::simulation::zoning::{ZoneType, ZoningSystem};
@@ -1166,12 +1166,9 @@ fn save_agriculture(
     Ok(())
 }
 
-// A save before format 131 (`heights_in_metres` false) holds heights in units of 20 m: one pass
-// over the samples at load converts them, `O(samples)`, off the frame.
 pub(super) fn load_terrain(
     conn: &Connection,
     config: &WorldConfig,
-    heights_in_metres: bool,
 ) -> SaveLoadResult<TerrainSystem> {
     let (w_raw, h_raw, blob): (i64, i64, Vec<u8>) = conn.query_row(
         "SELECT width, height, height_blob_f32_le FROM terrain_state LIMIT 1",
@@ -1183,12 +1180,7 @@ pub(super) fn load_terrain(
         return Err(SaveLoadError::custom("terrain size mismatch"));
     }
     let mut t = TerrainSystem::from_world_config(config);
-    let mut source_dense = unpack_f32_blob(&blob, w * h)?;
-    if !heights_in_metres {
-        for height in &mut source_dense {
-            *height *= LEGACY_HEIGHT_UNIT_M;
-        }
-    }
+    let source_dense = unpack_f32_blob(&blob, w * h)?;
     t.replace_source_from_dense(&source_dense)
         .map_err(SaveLoadError::custom)?;
     Ok(t)
@@ -1496,8 +1488,6 @@ pub(super) fn load_zoning(
     conn: &Connection,
     config: &WorldConfig,
     graph: &RegionGraph,
-    storage_order: bool,
-    corner_roads_saved: bool,
 ) -> SaveLoadResult<(ZoningSystem, Vec<u64>)> {
     let mut zoning = ZoningSystem::new(config);
     let mut cell_lots = super::cell_zoning::load(conn, &mut zoning, graph)?;
@@ -1505,12 +1495,10 @@ pub(super) fn load_zoning(
     let mut road_overlap_count = 0usize;
     let mut existing_overlap_count = 0usize;
     let mut frontage_out_of_bounds_count = 0usize;
-    // A format-121 save keeps the parcels' storage order (`SAVE-11`); older ones load by id.
-    let mut stmt = conn.prepare(if storage_order {
-        "SELECT parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id, build_generation FROM zoning_parcels ORDER BY storage_index, parcel_id"
-    } else {
-        "SELECT parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id, build_generation FROM zoning_parcels ORDER BY parcel_id"
-    })?;
+    // A save keeps the parcels' storage order (`SAVE-11`).
+    let mut stmt = conn.prepare(
+        "SELECT parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id, build_generation FROM zoning_parcels ORDER BY storage_index, parcel_id",
+    )?;
     let mut saved = Vec::new();
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -1612,9 +1600,7 @@ pub(super) fn load_zoning(
     if !cell_lots.is_empty() {
         return Err(SaveLoadError::custom("cell lot references missing parcel"));
     }
-    if corner_roads_saved {
-        load_cell_lot_side_roads(conn, &mut zoning, graph)?;
-    }
+    load_cell_lot_side_roads(conn, &mut zoning, graph)?;
     super::cell_zoning::load_lot_queue(conn, &mut zoning)?;
     if !quarantined_parcels.is_empty() {
         crate::debug_log!(
@@ -1670,15 +1656,11 @@ fn saved_side_road(
         .ok_or_else(|| SaveLoadError::custom("invalid saved side road"))
 }
 
-/// Loads the buildings; `input_telemetry` is false for a save before format 120, which has no
-/// daily input values (they start at zero, as before `SAVE-09`), and `side_roads` false for one
-/// before format 132, whose buildings have no side street (`ZONE-15`).
+/// Loads the buildings with their daily input values (`SAVE-09`) and side streets (`ZONE-15`).
 pub(super) fn load_buildings(
     conn: &Connection,
     registry: &crate::assets::AssetRegistry,
     profiles: &crate::simulation::zoning::profiles::ZoningProfileRegistry,
-    input_telemetry: bool,
-    side_roads: bool,
 ) -> SaveLoadResult<BuildingAllocator> {
     let mut allocator = BuildingAllocator::new();
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
@@ -1702,12 +1684,7 @@ pub(super) fn load_buildings(
         [],
         |row| row.get(0),
     )?)?;
-    let telemetry = if input_telemetry {
-        "daily_owa_input_value, daily_local_input_value"
-    } else {
-        "0.0, 0.0"
-    };
-    let mut stmt = conn.prepare(&format!("SELECT building_id, parcel_id, edge_id, frontage_t, side, cell_x, cell_y, profile_runtime_id, occupancy, worker_count, service_funding_override, revenue, operating_budget, profit_tax_budget_baseline, last_day_profit, shipment_cooldown_until_slot, width, depth, asset_id, level, construction_total_hours, construction_complete_slot, broken, pending_redevelopment, rezone_grace_days_remaining, is_deserted, budget_distress, daily_household_sales_value, daily_power_service_units, daily_power_served_units, recent_power_service_units, recent_power_served_units, recent_household_sales_value, support_height_m, build_generation, electricity_usage, hourly_economy_activity, commercial_activity_floor_scale, paid_workers_in_window, funded_job_capacity, unpaid_cash_wages_in_window, service_sales_capacity, service_sales_profile_runtime_id, funded_activity, applicant_seed, {telemetry} FROM buildings ORDER BY building_id"))?;
+    let mut stmt = conn.prepare("SELECT building_id, parcel_id, edge_id, frontage_t, side, cell_x, cell_y, profile_runtime_id, occupancy, worker_count, service_funding_override, revenue, operating_budget, profit_tax_budget_baseline, last_day_profit, shipment_cooldown_until_slot, width, depth, asset_id, level, construction_total_hours, construction_complete_slot, broken, pending_redevelopment, rezone_grace_days_remaining, is_deserted, budget_distress, daily_household_sales_value, daily_power_service_units, daily_power_served_units, recent_power_service_units, recent_power_served_units, recent_household_sales_value, support_height_m, build_generation, electricity_usage, hourly_economy_activity, commercial_activity_floor_scale, paid_workers_in_window, funded_job_capacity, unpaid_cash_wages_in_window, service_sales_capacity, service_sales_profile_runtime_id, funded_activity, applicant_seed, daily_owa_input_value, daily_local_input_value FROM buildings ORDER BY building_id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let bid = i64_to_usize(row.get(0)?)?;
@@ -1860,23 +1837,21 @@ pub(super) fn load_buildings(
             return Err(SaveLoadError::custom("detached building has no saved pose"));
         }
     }
-    if side_roads {
-        let mut stmt = conn
-            .prepare("SELECT building_id, edge_id, side FROM building_side_roads ORDER BY building_id")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let b = allocator
-                .buildings
-                .get_mut(i64_to_usize(row.get(0)?)?)
-                .filter(|b| b.parcel_id != 0)
-                .ok_or_else(|| SaveLoadError::custom("orphan building side road"))?;
-            let road = crate::simulation::zoning::SideRoad::new(
-                i64_to_usize(row.get(1)?)?,
-                i64_to_i8(row.get(2)?)?,
-            )
-            .ok_or_else(|| SaveLoadError::custom("invalid building side road"))?;
-            b.side_road = Some(road);
-        }
+    let mut stmt = conn
+        .prepare("SELECT building_id, edge_id, side FROM building_side_roads ORDER BY building_id")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let b = allocator
+            .buildings
+            .get_mut(i64_to_usize(row.get(0)?)?)
+            .filter(|b| b.parcel_id != 0)
+            .ok_or_else(|| SaveLoadError::custom("orphan building side road"))?;
+        let road = crate::simulation::zoning::SideRoad::new(
+            i64_to_usize(row.get(1)?)?,
+            i64_to_i8(row.get(2)?)?,
+        )
+        .ok_or_else(|| SaveLoadError::custom("invalid building side road"))?;
+        b.side_road = Some(road);
     }
     let mut stmt = conn.prepare(
         "SELECT building_id, resource_runtime_id, amount FROM building_inventories ORDER BY building_id, resource_runtime_id",

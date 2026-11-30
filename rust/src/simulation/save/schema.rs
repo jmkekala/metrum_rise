@@ -5,95 +5,9 @@
 use super::SaveLoadError;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, VehicleFrontageAccess};
 
-/// Current save format version (`SIM-02` broke older saves).
+/// Current save format version. A save loads only at this format: every format change breaks
+/// older saves, with no load branch for them (`SAVE-14`).
 pub const SAVE_VERSION: i64 = 134;
-
-/// Format 133, saved before route costs lost their steepness term (`TRAFFIC-46`): each edge's
-/// saved `base_cost` may hold the old slope penalty. It loads as format 134 does, with every
-/// edge's cost recomputed from its geometry and speed limit.
-pub const PRE_FLAT_ROUTE_COST_SAVE_VERSION: i64 = 133;
-
-/// Format 132, before per-side sidewalk widths: each sidewalk loads as exactly 1.5 m.
-pub const PRE_SIDEWALK_WIDTH_SAVE_VERSION: i64 = 132;
-
-/// Format 131, saved before corner lots recorded their side streets (`ZONE-15`): it has no
-/// `cell_lot_side_roads` or `building_side_roads` table. It loads as format 132 does with no side
-/// street on any lot or building; a corner lot records its side streets at its next lot refresh.
-pub const PRE_CORNER_SAVE_VERSION: i64 = 131;
-
-/// Format 130, saved before terrain heights were metres: its terrain heights and base elevation
-/// are in units of 20 m (`LEGACY_HEIGHT_UNIT_M`), as are those of every older format below. It
-/// loads as format 131 does, with the heights multiplied by 20 at load.
-pub const PRE_METRES_SAVE_VERSION: i64 = 130;
-
-/// Format 129, saved before a car or truck could cross its road to a far-side access
-/// (`PARK-32`): it has no `agent_crossings` table. It loads as format 130 does with no vehicle
-/// crossing or waiting to cross: none could under its format.
-pub const PRE_CROSSING_SAVE_VERSION: i64 = 129;
-
-/// Format 128, saved before a freight truck could stand at a kerb stop (`PARK-36`): its trip
-/// rows hold no `AtKerb` phase, and a truck sent on from a full yard is `GateToDoor`, loaded as
-/// `ToKerb`. It loads as format 129 does: a truck it holds inside a building without a dock
-/// delivers there at its next check and leaves from the kerb stop, and one on its way from a
-/// gate to the door goes to the kerb stop and waits there for a dock.
-pub const PRE_KERB_FREIGHT_SAVE_VERSION: i64 = 128;
-
-/// Format 127, saved before a drop-off was saved state (`PARK-34`): its parking trip rows carry
-/// no `drop_off`. It loads as formats 128 and 129 do: no arrival under its format rode a drop-off, and
-/// a carrier walking in from the border keeps walking to its home's door.
-pub const PRE_DROP_OFF_SAVE_VERSION: i64 = 127;
-
-/// Format 126, saved before an authored plant's variant byte could carry the fixed-look flag
-/// (`VEG-29`, bit 7 of the saved `variant`): every plant it holds has the bit clear. It loads
-/// as formats 127 and 128 do, validating nothing: an older reader rejected the bit as an invalid
-/// pin. No arrival under it rode a drop-off either.
-pub const PRE_FIXED_LOOK_SAVE_VERSION: i64 = 126;
-
-/// Format 125, saved before a car place's long way was saved state (`PARK-25`): its car rows
-/// carry no way beyond the row's four points. It loads as formats 126 to 128 do, validating nothing:
-/// nothing could give a car place a longer way under its format.
-pub const PRE_CAR_WAYS_SAVE_VERSION: i64 = 125;
-
-/// Format 124, saved before a dock's stand was saved state (`PARK-23`): its dock rows carry no
-/// `tail_in`. It loads as formats 125 and 126 do, validating nothing: no asset could mark a
-/// loading bay backed into under its format, so every dock it holds is driven into nose first.
-pub const PRE_STANDS_SAVE_VERSION: i64 = 124;
-
-/// Format 123, saved before a dock's authored drive was saved state (`PARK-21`): its dock rows
-/// carry no way in or out beyond the row's four points. It loads as format 124 and 125 do, validating
-/// nothing: its format had no drive to save, because no asset could author one, so every dock
-/// it holds is a stage A dock.
-pub const PRE_ROUTES_SAVE_VERSION: i64 = 123;
-
-/// Format 122, saved before docks were saved state (`PARK-19`): its parking rows hold no dock.
-/// It loads as before, and the load validates the lots of the buildings whose asset has a
-/// freight Driveway and a loading bay once, publishing their docks as an edit would.
-pub const PRE_DOCKS_SAVE_VERSION: i64 = 122;
-
-/// Format 121, saved before a tool's own node left without a road was retired (`ROAD-124`):
-/// every hole is a merged node with its alias. It loads as before; a node such a game left
-/// without a road (a removed pocket's transition, the junction a ring replaced, a removed ring's
-/// node without an arm) loads as a node without a road, as that game saved it, since a load
-/// cannot tell it from a player's road end.
-pub const PRE_RETIRED_NODES_SAVE_VERSION: i64 = 121;
-
-/// Format 120, saved before node, edge and lane ids were saved state (`SAVE-11`): its ids are
-/// contiguous (the save compacted nodes and edges, and a load numbers lanes anew). It loads as
-/// before, with the loaded game's ids compacted.
-pub const PRE_SAVED_IDS_SAVE_VERSION: i64 = 120;
-
-/// Format 119, saved before a save kept the freight route cache's validity (`SAVE-08`), the
-/// daily budget ledger's build-cost baseline and the daily input telemetry (`SAVE-09`). It loads
-/// as before: the request failures clear at the first freight refresh, and the ledger baseline
-/// and the telemetry start at the load.
-pub const PRE_CONTINUATION_SAVE_VERSION: i64 = 119;
-
-/// The one older format that still loads, by the user's request (`TRAFFIC-17`, 2026-11-15):
-/// format 118, saved before the car-congestion metric. It has no routing delay per lane and no
-/// congestion state, so it loads with every lane's `route_delay_s` 0 and no congestion metric:
-/// cars route on free flow until the first running frame customizes one from those zero delays
-/// (equal to free flow) and the first periodic adoption brings measured delays.
-pub const PRE_CONGESTION_SAVE_VERSION: i64 = 118;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;

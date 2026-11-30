@@ -339,51 +339,10 @@ impl SimCore {
         }
     }
 
-    /// The docks' derived state after a load (`PARK-19`): a save of format 123 holds its dock
-    /// rows, whose access and freight gates are rebuilt here, O(docks + their buildings'
-    /// entrance derivations). An older save holds none, so the lots of the buildings whose asset
-    /// has a freight Driveway and a loading bay are validated once and their docks published as
-    /// an edit would, so the loaded city equals a new one: O(buildings) to find them, plus their
-    /// lot validation, parallel. Every other lot is left alone, so a city without such an asset
-    /// pays one pass over its buildings' assets.
-    pub(crate) fn restore_loaded_docks(&mut self, docks_saved: bool) {
-        if !docks_saved {
-            let freight = |index: usize| {
-                let building = &self.allocator.buildings[index];
-                self.holds_parking(index)
-                    && self
-                        .allocator
-                        .registry
-                        .get(&building.asset_id)
-                        .is_some_and(|asset| has_freight_anchors(&asset.manifest.anchors))
-            };
-            let lots: Vec<_> = crate::thread_pools::install(|| {
-                (0..self.allocator.buildings.len())
-                    .into_par_iter()
-                    .filter(|&i| freight(i))
-                    .map(|i| {
-                        let lot = lot_proof(
-                            &self.allocator,
-                            i,
-                            &self.region_graph,
-                            &self.transit_network.roadbed,
-                        );
-                        (self.allocator.building_handles.handle(i).to_bits(), lot)
-                    })
-                    .collect()
-            });
-            for (handle, lot) in lots {
-                self.publish_docks(
-                    handle,
-                    &lot.docks,
-                    &lot.dock_ways,
-                    &lot.tail_in,
-                    &lot.side_street,
-                    lot.dock_issues,
-                );
-            }
-            return;
-        }
+    /// The docks' derived state after a load (`PARK-19`): the save holds its dock rows, whose
+    /// access and freight gates are rebuilt here, O(docks + their buildings' entrance
+    /// derivations).
+    pub(crate) fn restore_loaded_docks(&mut self) {
         for handle in self.parking.dock_buildings() {
             self.parking.refresh_dock_access(
                 handle,

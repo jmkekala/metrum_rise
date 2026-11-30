@@ -203,27 +203,6 @@ fn a_car_parks_and_leaves_along_its_places_own_routes() {
     assert_eq!(c.agents.current_building[agent], target, "it arrived");
 }
 
-// A save of format 125, which could hold no long way, loads its rows as saved.
-#[test]
-fn a_format_125_save_loads() {
-    let mut c = lots(&[]);
-    let file = temp_save_path("long-ways-format-125");
-    let text = file.to_str().unwrap();
-    c.save_game_settled_at(text, None, 0).unwrap();
-    rusqlite::Connection::open(&file)
-        .unwrap()
-        .execute_batch(&format!(
-            "UPDATE save_meta SET version = {};",
-            crate::simulation::save::schema::PRE_CAR_WAYS_SAVE_VERSION
-        ))
-        .unwrap();
-    let rows = c.parking.place_product_hash();
-    c.load_game_internal(text).expect("format 125 loads");
-    std::fs::remove_file(file).unwrap();
-    assert_eq!(c.parking.place_product_hash(), rows);
-    assert_eq!(c.parking.check_car_ways(), Ok(0));
-}
-
 // Back to automatic while the car pulls in past the kink: the target lot, republished without
 // its own routes, gives the car no leg of the new path, so its manoeuvre ends at the place and it
 // walks on to the door. The freed ways leave the pool consistent.

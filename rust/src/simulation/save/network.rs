@@ -11,7 +11,6 @@ use crate::simulation::network::roundabouts::validate_ring_edge;
 use crate::simulation::network::validate::{
     RoadGeometryLimits, RoadGeometryTier, RoadGeometryViolation, grade_violation,
 };
-use crate::simulation::pathing::cost::CostCalculator;
 use godot::prelude::{Vector2, Vector3};
 use rusqlite::{Connection, Transaction, params};
 use std::collections::HashMap;
@@ -216,29 +215,20 @@ fn save_crosswalks(tx: &Transaction, graph: &RegionGraph, maps: &SnapshotMaps) -
     Ok(())
 }
 
-/// Loads the road graph. With `saved_ids` (format 121, `SAVE-11`) the rows keep their ids and
-/// the holes between them, merged nodes and deleted edges, are recreated at theirs from the
-/// saved counts and alias table, so the loaded graph has the saved game's ids; an older save's
-/// ids are contiguous. With `retired_holes` (format 122, `ROAD-124`) a node hole without an
-/// alias is a retired node; format 121 refuses one. With `widths_saved` (format 133, `ROAD-135`)
-/// each edge reads its two sidewalk widths; older formats have no such columns and load 1.5 m
-/// sidewalks. O(saved nodes + edges + aliases + geometry points).
-pub(super) fn load_graph(
-    conn: &Connection,
-    saved_ids: bool,
-    retired_holes: bool,
-    widths_saved: bool,
-) -> SaveLoadResult<RegionGraph> {
+/// Loads the road graph. The rows keep their ids and the holes between them, merged nodes and
+/// deleted edges, are recreated at theirs from the saved counts and alias table, so the loaded
+/// graph has the saved game's ids (`SAVE-11`); a node hole without an alias is a retired node
+/// (`ROAD-124`). Each edge reads its two sidewalk widths (`ROAD-135`). O(saved nodes + edges +
+/// aliases + geometry points).
+pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
     let mut graph = RegionGraph::new();
-    let counts = if saved_ids {
+    let (node_count, edge_count) = {
         let (nodes, edges): (i64, i64) = conn.query_row(
             "SELECT node_count, edge_count FROM network_id_counts WHERE singleton = 1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        Some((i64_to_usize(nodes)?, i64_to_usize(edges)?))
-    } else {
-        None
+        (i64_to_usize(nodes)?, i64_to_usize(edges)?)
     };
     // Whether each node slot is a saved row rather than a hole.
     let mut row_nodes = Vec::new();
@@ -248,9 +238,7 @@ pub(super) fn load_graph(
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let node_id = i64_to_u32(row.get(0)?)?;
-            if let Some((node_count, _)) = counts
-                && (node_id as usize) < node_count
-            {
+            if (node_id as usize) < node_count {
                 while graph.node_count() < node_id as usize {
                     graph.push_node_hole();
                     row_nodes.push(false);
@@ -270,13 +258,11 @@ pub(super) fn load_graph(
             row_nodes.push(true);
         }
     }
-    if let Some((node_count, _)) = counts {
-        while graph.node_count() < node_count {
-            graph.push_node_hole();
-            row_nodes.push(false);
-        }
-        load_node_aliases(conn, &mut graph, &row_nodes, retired_holes)?;
+    while graph.node_count() < node_count {
+        graph.push_node_hole();
+        row_nodes.push(false);
     }
+    load_node_aliases(conn, &mut graph, &row_nodes)?;
 
     let (mut geometry, mut physical_geometry) = (HashMap::new(), HashMap::new());
     {
@@ -298,19 +284,11 @@ pub(super) fn load_graph(
     }
 
     {
-        // An older city is read without touching its file or requiring the new columns.
-        let widths = if widths_saved {
-            "sidewalk_left_m, sidewalk_right_m"
-        } else {
-            "NULL, NULL"
-        };
-        let mut stmt = conn.prepare(&format!("SELECT edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, {widths} FROM network_edges ORDER BY edge_id"))?;
+        let mut stmt = conn.prepare("SELECT edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, sidewalk_left_m, sidewalk_right_m FROM network_edges ORDER BY edge_id")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let eid = i64_to_usize(row.get(0)?)?;
-            if let Some((_, edge_count)) = counts
-                && eid < edge_count
-            {
+            if eid < edge_count {
                 while graph.edge_count() < eid {
                     graph.push_edge_hole();
                 }
@@ -389,17 +367,13 @@ pub(super) fn load_graph(
                 parking,
                 pocket,
                 sidewalks,
-                sidewalk_widths: if widths_saved {
-                    SidewalkWidths::new(row.get(23)?, row.get(24)?)
-                        .map_err(|reason| {
-                            SaveLoadError::custom(format!(
-                                "edge {eid} has invalid sidewalk widths ({reason})"
-                            ))
-                        })?
-                        .for_sides(sidewalks)
-                } else {
-                    SidewalkWidths::DEFAULT
-                },
+                sidewalk_widths: SidewalkWidths::new(row.get(23)?, row.get(24)?)
+                    .map_err(|reason| {
+                        SaveLoadError::custom(format!(
+                            "edge {eid} has invalid sidewalk widths ({reason})"
+                        ))
+                    })?
+                    .for_sides(sidewalks),
                 roundabout: None,
             };
             // A median loads only as a stroke or an edit could have built it (`ROAD-80`), a
@@ -415,10 +389,8 @@ pub(super) fn load_graph(
             })?;
             graph.add_edge(edge);
         }
-        if let Some((_, edge_count)) = counts {
-            while graph.edge_count() < edge_count {
-                graph.push_edge_hole();
-            }
+        while graph.edge_count() < edge_count {
+            graph.push_edge_hole();
         }
     }
 
@@ -496,26 +468,13 @@ pub(super) fn load_graph(
     Ok(graph)
 }
 
-/// Recomputes every live edge's route cost from its geometry and speed limit, for a save of a
-/// format before `TRAFFIC-46` whose costs may hold the old slope penalty. O(edges + geometry
-/// points).
-pub(super) fn reprice_edges(graph: &mut RegionGraph) {
-    for id in 0..graph.edge_count() {
-        let edge = graph.edge_mut(id);
-        if !edge.deleted {
-            edge.base_cost = CostCalculator::calculate_costs(edge).0;
-        }
-    }
-}
-
 // The saved merge aliases (`SAVE-11`): every alias is a hole, and each chain ends at a saved
-// node. A hole without an alias is a retired node (`ROAD-124`) with `retired_holes`, else
-// refused. O(holes + aliases x chain length), chains bounded by the node count.
+// node. A hole without an alias is a retired node (`ROAD-124`). O(holes + aliases x chain
+// length), chains bounded by the node count.
 fn load_node_aliases(
     conn: &Connection,
     graph: &mut RegionGraph,
     row_nodes: &[bool],
-    retired_holes: bool,
 ) -> SaveLoadResult<()> {
     let mut stmt =
         conn.prepare("SELECT node_id, canonical FROM network_node_aliases ORDER BY node_id")?;
@@ -534,9 +493,6 @@ fn load_node_aliases(
         }
         aliases.insert(alias, canonical);
     }
-    if !retired_holes && aliases.len() != row_nodes.iter().filter(|&&row| !row).count() {
-        return Err(SaveLoadError::custom("a merged node has no saved alias"));
-    }
     for (&alias, &canonical) in &aliases {
         let mut node = canonical;
         for _ in 0..row_nodes.len() {
@@ -552,14 +508,12 @@ fn load_node_aliases(
         }
         graph.restore_node_alias(alias, canonical);
     }
-    if retired_holes {
-        for (node, _) in row_nodes
-            .iter()
-            .enumerate()
-            .filter(|&(node, &row)| !row && !aliases.contains_key(&(node as u32)))
-        {
-            graph.retire_node(node as u32);
-        }
+    for (node, _) in row_nodes
+        .iter()
+        .enumerate()
+        .filter(|&(node, &row)| !row && !aliases.contains_key(&(node as u32)))
+    {
+        graph.retire_node(node as u32);
     }
     Ok(())
 }

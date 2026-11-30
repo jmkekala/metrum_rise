@@ -18,7 +18,7 @@ pub(crate) enum RefusalKind {
     BeforeGrid,
     /// A format number above the newest this game reads.
     Newer,
-    /// A format number below the oldest this game still converts.
+    /// A format number below the current one (`SAVE-14`: no older format loads).
     Older,
     /// Not a readable save or world: not SQLite, a missing table or row, a bad value in it.
     Damaged,

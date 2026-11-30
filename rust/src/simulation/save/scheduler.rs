@@ -40,7 +40,7 @@ pub(crate) struct SavedScheduler {
     pub(crate) environment: EnvironmentSweep,
     /// Whether the freight route cache was valid for the saved topology
     /// ([`crate::simulation::economy::logistics::ShipmentSystem::route_cache_validity`],
-    /// `SAVE-08`); 0 for a format-119 save.
+    /// `SAVE-08`).
     pub(crate) freight_route_validity: u8,
     /// Rolling demand snapshot (`SIM-02-I`); its buffers are encoded by the demand system.
     pub(crate) demand_snapshot: SavedDemandSnapshot,
@@ -110,25 +110,17 @@ pub(super) fn save(tx: &Transaction, scheduler: &SavedScheduler) -> SaveLoadResu
 // front_m, back_mm, frozen edges (-1 before a sweep), next edge, measured.
 type SavedRoadUpkeepRow = (f64, i64, i64, i64, i64);
 
-/// Loads the scheduler row; `route_validity_saved` is false for a format-119 save, which has no
-/// freight route validity (`PRE_CONTINUATION_SAVE_VERSION`).
-pub(super) fn load(
-    conn: &Connection,
-    route_validity_saved: bool,
-) -> SaveLoadResult<SavedScheduler> {
-    let freight_route_validity = if route_validity_saved {
-        let validity: i64 = conn.query_row(
-            "SELECT freight_route_validity FROM scheduler_state WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        )?;
-        u8::try_from(validity)
-            .ok()
-            .filter(|&validity| validity <= 2)
-            .ok_or_else(|| SaveLoadError::custom("freight route validity out of range"))?
-    } else {
-        0
-    };
+/// Loads the scheduler row, with the freight route cache's validity (`SAVE-08`).
+pub(super) fn load(conn: &Connection) -> SaveLoadResult<SavedScheduler> {
+    let validity: i64 = conn.query_row(
+        "SELECT freight_route_validity FROM scheduler_state WHERE singleton = 1",
+        [],
+        |row| row.get(0),
+    )?;
+    let freight_route_validity = u8::try_from(validity)
+        .ok()
+        .filter(|&validity| validity <= 2)
+        .ok_or_else(|| SaveLoadError::custom("freight route validity out of range"))?;
     // Clock and event counters, then the road-upkeep sweep columns.
     let row: (i64, i64, i64, i64, i64, SavedRoadUpkeepRow, i64) = conn.query_row(
         "SELECT next_slot, next_event_seq, next_spawn_id, logistics_hour_ticks, agent_settlement_days, road_upkeep_front_m, road_upkeep_back_mm, road_upkeep_edges, road_upkeep_next_edge, road_upkeep_measured, logistics_next_shipment_id FROM scheduler_state WHERE singleton = 1",

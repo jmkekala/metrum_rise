@@ -186,8 +186,8 @@ fn snapshot_keeps_every_lane_id_after_incremental_rebuild_and_edge_deletion() {
     crate::simulation::save::network::save_network(&tx, &graph, &maps, network.lane_system.lanes.len()).unwrap();
     save_agents(&tx, &agents, &graph, &network, &maps).unwrap();
     tx.commit().unwrap();
-    let mut restored = load_agents(&conn, 0.0, true).unwrap();
-    let mut new_graph = crate::simulation::save::network::load_graph(&conn, true, true, true).unwrap();
+    let mut restored = load_agents(&conn, 0.0).unwrap();
+    let mut new_graph = crate::simulation::save::network::load_graph(&conn).unwrap();
     // Ids are saved state (`SAVE-11`): the deleted edge and the lanes the local rebuild retired
     // load as holes at their ids, and every lane the whole rebuild makes goes to its saved id.
     assert_eq!(new_graph.edge_count(), graph.edge_count());
@@ -196,15 +196,7 @@ fn snapshot_keeps_every_lane_id_after_incremental_rebuild_and_edge_deletion() {
     let mut new_network = TransitNetwork::new();
     new_network.lane_system.rebuild(&mut new_graph);
     let placed = super::place_lanes_at_saved_ids(&conn, &mut new_network).unwrap();
-    restore_lane_references(
-        &conn,
-        &mut restored,
-        &new_graph,
-        &mut new_network,
-        true,
-        Some(placed),
-    )
-    .unwrap();
+    restore_lane_references(&conn, &mut restored, &new_graph, &mut new_network, placed).unwrap();
     let (live, loaded) = (&network.lane_system, &new_network.lane_system);
     assert_eq!(live.lanes.len(), loaded.lanes.len());
     assert_eq!(live.edge_lanes, loaded.edge_lanes);
@@ -309,14 +301,15 @@ fn snapshot_rejects_walker_on_vehicle_lane_on_write_and_restore() {
     tx.commit().unwrap();
     conn.execute("UPDATE agents SET transit_mode = 0", [])
         .unwrap();
-    let mut loaded = load_agents(&conn, 0.0, true).unwrap();
+    let mut loaded = load_agents(&conn, 0.0).unwrap();
     // Snapshot edges are compacted; restore against the corresponding compacted graph.
     let tx = conn.transaction().unwrap();
     crate::simulation::save::network::save_network(&tx, &graph, &maps, network.lane_system.lanes.len()).unwrap();
     tx.commit().unwrap();
-    let mut restored_graph = crate::simulation::save::network::load_graph(&conn, true, true, true).unwrap();
+    let mut restored_graph = crate::simulation::save::network::load_graph(&conn).unwrap();
     network.lane_system.rebuild(&mut restored_graph);
-    let error = restore_lane_references(&conn, &mut loaded, &restored_graph, &mut network, true, None)
+    let placed = super::place_lanes_at_saved_ids(&conn, &mut network).unwrap();
+    let error = restore_lane_references(&conn, &mut loaded, &restored_graph, &mut network, placed)
         .unwrap_err();
     assert!(
         error
@@ -425,11 +418,12 @@ fn stale_junction_lane_from_an_older_save_is_sent_to_replan_instead_of_failing_t
     )
     .unwrap();
     tx.commit().unwrap();
-    let mut restored = load_agents(&conn, 0.0, true).unwrap();
-    graph = crate::simulation::save::network::load_graph(&conn, true, true, true).unwrap();
+    let mut restored = load_agents(&conn, 0.0).unwrap();
+    graph = crate::simulation::save::network::load_graph(&conn).unwrap();
     let mut new_network = TransitNetwork::new();
     new_network.lane_system.rebuild(&mut graph);
-    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, true, None).unwrap();
+    let placed = super::place_lanes_at_saved_ids(&conn, &mut new_network).unwrap();
+    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, placed).unwrap();
 
     assert_ne!(restored.current_lane_id[healthy], usize::MAX);
     assert_eq!(restored.transit[healthy], TRANSIT_INTERSECTION);
@@ -455,8 +449,8 @@ fn connector_the_rebuild_now_links_straight_through_is_dropped_and_its_agent_rep
     crate::simulation::save::network::save_network(&tx, &graph, &maps, network.lane_system.lanes.len()).unwrap();
     save_agents(&tx, &agents, &graph, &network, &maps).unwrap();
     tx.commit().unwrap();
-    let mut restored = load_agents(&conn, 0.0, true).unwrap();
-    graph = crate::simulation::save::network::load_graph(&conn, true, true, true).unwrap();
+    let mut restored = load_agents(&conn, 0.0).unwrap();
+    graph = crate::simulation::save::network::load_graph(&conn).unwrap();
     let mut new_network = TransitNetwork::new();
     new_network.lane_system.rebuild(&mut graph);
     // The current builder links every route's road lanes directly, as it now does past a
@@ -473,7 +467,8 @@ fn connector_the_rebuild_now_links_straight_through_is_dropped_and_its_agent_rep
             .collect();
         new_lanes[id].next_lanes = direct.into();
     }
-    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, true, None).unwrap();
+    let placed = super::place_lanes_at_saved_ids(&conn, &mut new_network).unwrap();
+    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, placed).unwrap();
 
     assert_eq!(restored.current_lane_id[on_connector], usize::MAX);
     assert_eq!(restored.transit[on_connector], TRANSIT_NETWORK);
@@ -504,8 +499,8 @@ fn pedestrian_route_the_layout_no_longer_has_is_dropped_and_its_walker_replans()
     crate::simulation::save::network::save_network(&tx, &graph, &maps, network.lane_system.lanes.len()).unwrap();
     save_agents(&tx, &agents, &graph, &network, &maps).unwrap();
     tx.commit().unwrap();
-    let mut restored = load_agents(&conn, 0.0, true).unwrap();
-    graph = crate::simulation::save::network::load_graph(&conn, true, true, true).unwrap();
+    let mut restored = load_agents(&conn, 0.0).unwrap();
+    graph = crate::simulation::save::network::load_graph(&conn).unwrap();
     // Loading compacts ids; no node of the loaded graph crosses.
     for node in 0..graph.node_count() as u32 {
         for edge in graph.node_adjacency(node).to_vec() {
@@ -514,7 +509,8 @@ fn pedestrian_route_the_layout_no_longer_has_is_dropped_and_its_walker_replans()
     }
     let mut new_network = TransitNetwork::new();
     new_network.lane_system.rebuild(&mut graph);
-    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, true, None).unwrap();
+    let placed = super::place_lanes_at_saved_ids(&conn, &mut new_network).unwrap();
+    restore_lane_references(&conn, &mut restored, &graph, &mut new_network, placed).unwrap();
 
     assert_eq!(restored.current_lane_id[walker], usize::MAX);
     assert_eq!(restored.transit[walker], TRANSIT_NETWORK);

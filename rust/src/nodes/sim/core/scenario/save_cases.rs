@@ -564,12 +564,9 @@ fn freight_request_failures_survive_a_save_and_load() {
 // `SAVE-09`: the day's construction before a save and the buildings' daily input telemetry,
 // which the census copies, continue in the game loaded from it: the next ledger entry charges the
 // same construction and every building keeps its day's input values. Before, the load took the
-// loaded lifetime build cost as the ledger's baseline and zeroed the telemetry. A format-119
-// save, which has neither, loads as before.
+// loaded lifetime build cost as the ledger's baseline and zeroed the telemetry.
 #[test]
 fn the_days_construction_and_input_telemetry_survive_a_save_and_load() {
-    use crate::simulation::save::schema::PRE_CONTINUATION_SAVE_VERSION;
-
     let path = |name: &str| -> PathBuf {
         std::env::temp_dir().join(format!(
             "metrum-save09-{name}-{}.sqlite",
@@ -625,32 +622,38 @@ fn the_days_construction_and_input_telemetry_survive_a_save_and_load() {
     let running = construction(core);
     assert_eq!(construction(&mut loaded.core).to_bits(), running.to_bits());
 
-    // The same save in format 119: the ledger starts at the load and the telemetry at zero.
+    std::fs::remove_file(saved).unwrap();
+}
+
+// A save of an older format is refused with its format and the game's named (`SAVE-14`): saves
+// load only at the current format. The refusal leaves the running city as it was, and the Load
+// list greys the save out with the same message.
+#[test]
+fn an_older_save_is_refused_with_its_format_named() {
+    use crate::simulation::save::refusal::RefusalKind;
+    use crate::simulation::save::schema::SAVE_VERSION;
+
+    let saved = std::env::temp_dir().join(format!("metrum-save14-{}.sqlite", std::process::id()));
+    let mut town = GrowthScenario::starter_town();
+    save(&mut town.core, &saved);
     rusqlite::Connection::open(&saved)
         .unwrap()
-        .execute_batch(&format!(
-            "ALTER TABLE city_treasury DROP COLUMN ledger_build_cost;
-             ALTER TABLE buildings DROP COLUMN daily_owa_input_value;
-             ALTER TABLE buildings DROP COLUMN daily_local_input_value;
-             ALTER TABLE scheduler_state DROP COLUMN freight_route_validity;
-             UPDATE save_meta SET version = {PRE_CONTINUATION_SAVE_VERSION};"
-        ))
+        .execute("UPDATE save_meta SET version = 126", [])
         .unwrap();
-    let mut legacy = GrowthScenario::starter_town();
-    legacy
+    let mut running = GrowthScenario::starter_town();
+    let buildings = running.core.allocator.buildings.len();
+    let error = running
         .core
         .load_game_internal(saved.to_str().unwrap())
-        .unwrap();
-    let treasury = &legacy.core.treasury;
-    assert_eq!(
-        treasury.ledger_build_cost.to_bits(),
-        treasury.lifetime_build_cost.to_bits()
+        .unwrap_err();
+    let message = format!(
+        "This save is from an older version of the game (format 126) and cannot be loaded; \
+         this version reads format {SAVE_VERSION}."
     );
-    assert!(
-        telemetry(&legacy.core)
-            .iter()
-            .all(|&values| values == (0, 0))
-    );
+    assert_eq!(error, message);
+    assert_eq!(running.core.allocator.buildings.len(), buildings);
+    let refused = crate::simulation::save::check_save(&saved).unwrap_err();
+    assert_eq!((refused.kind, refused.message), (RefusalKind::Older, message));
     std::fs::remove_file(saved).unwrap();
 }
 
