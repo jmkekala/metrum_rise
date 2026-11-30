@@ -4311,12 +4311,16 @@ km.
   the overlap rule. The allocator keeps a frontage clearance between a pad and the sidewalk
   ([`earthworks.md`](earthworks.md#1-the-runtime-site-support-footprint-is-protected)), so the
   frontage strip is graded ground between the two seams.
-- **The ramp** (`TERRAIN-78`, round R1). In front of the pad, in the lot's front tie-in strip (the
-  2 m the level pad may not enter plus the verge a curve leaves before the road), the ground is
-  the straight line from the pad's edge to the road's outer edge on every line along the lot's
-  facing direction: `g = h_pad + v (h_road(u) - h_pad)`, `u` across between two rulings, `v`
-  along the point's own line. Lawn and paving alike (the user's decision 2026-11-29); corner
-  side-street strips come in R2.
+- **The ramp** (`TERRAIN-78`, rounds R1 and R2). In front of the pad, in the lot's front tie-in
+  strip (the 2 m the level pad may not enter plus the verge a curve leaves before the road), the
+  ground is the straight line from the pad's edge to the road's outer edge on every line along
+  the lot's facing direction: `g = h_pad + v (h_road(u) - h_pad)`, `u` across between two
+  rulings, `v` along the point's own line. Lawn and paving alike (the user's decision
+  2026-11-29). A corner asset (`ZONE-15`, `corner_side`) gets the same piece in its side-street
+  strip, its rulings towards the side street (round R2, the user's decision 4 of 2026-11-29): the
+  front strip's ramps first, then the side strip's, so where both held a point the front one
+  would win; the corner square between them stays graded ground in the cones of both ramps'
+  side lines, under the junction's rounded sidewalk where that reaches.
   - **Who owns it.** The allocator derives each site's ramps (`site/ramp.rs`, `resolve_ramps`): the
     pad's extent across where it reaches within 5 cm of the strip's inner line, a ruling at each
     end, at the pad's corners in the strip and at the road seams' ends between, each from the
@@ -4342,7 +4346,7 @@ km.
     (`record_site_ramp_change`): a ramp is ground, so it stays out of parking's site journal (the
     lot proof, kerb blockers and door catchments read no ramp); parked poses, bay paint and lot
     edges follow through the graded site edit. A re-derived client keeps its ramps while its
-    footprint, lot and facing are bitwise unchanged, so between a mutator and its publication a
+    footprint, lot, facing and corner side are bitwise unchanged, so between a mutator and its publication a
     site holds its previous ramps; the old client leaves the site cells and the radius maximum
     as it was indexed before its ramps move. Test builds check after edits that every site's
     ramps equal a fresh resolve (`stale_site_ramps`) and that the site index equals a fresh
@@ -4356,6 +4360,26 @@ km.
     test; `GroundClass` is unchanged (a ramp point is `Paved` or `Graded`), the water mesh's held
     cells include the ramps. The canonical order, the tile inputs (a site with ramps marks its
     surface count's high bit and appends them) and the site bounds and radius include the ramps.
+  - **Under edits** (round R2). The ramps a road publication moves ride on its graded record:
+    `publish_roadbed_terrain_changes` takes their site changes (`last_road_ramp_changes`) out of
+    the site publication's journal into the road's (`GradedEditKind::Roads::ramps`), and the
+    commit, its undo and the journal's selection add those changes' tiles to the road's
+    (`StageScratch::select_road_and_ramp_edit`). Their render patches refresh with no height
+    change recorded (`mark_render_patches_unchanged_heights`), so the base revisions in the
+    tiles' inputs stay. The road tool's preview resolves the ramps of the captured sites within
+    `RAMP_SEARCH_REACH_M` of the pose's changed pieces against the pose's roadbed (`PoseRamps`,
+    the same pure resolve the publication runs) and gathers them in place of the captured ones
+    (`PoseSites`), so its selection and tiles are the commit's and the commit adopts them.
+    `O(captured sites of the patches near the pieces + near sites x resolve)` a pose, on the
+    background pool, no allocation once warm but for a set that is not one short ramp. The undo
+    record's kept tiles bake the pre-commit roadbed with the pre-commit ramps: the job resolves
+    the copied sites near the changed pieces against that roadbed again
+    (`SiteSnapshot::resolve_ramps_near`). The allocator's held-ground predicate
+    (`any_site_hold_at`, `any_site_hold_in_bounds`: pad or ramp, the ramp's by the terrain's own
+    arithmetic, `graded::ramp_holds`) replaces the pad test in the terrain brush's protection,
+    the lot paint's and the parked cars' stroke rule and the lot edges' on-pad test: a ramp is
+    reserved like the pad, free with "Roads follow" when its street follows, and keeps its drawn
+    height under a stroke.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -4851,6 +4875,9 @@ km.
   [record](#the-previews-graded-sets-staged-in-the-background-terrain-14-analysis-t14s-and-round-t14sb-2026-11-19)):
   a pose's whole selection is staged as one set by a job on the background pool, the frame only
   takes the pose's inputs and polls; T27 (d)'s per-frame share is superseded.
+  Correction (`TERRAIN-78` round R2, [Sites, pads and paving](#sites-pads-and-paving)): the job
+  resolves the ramps in front of the pose's pieces against the pose's roadbed first, and the
+  pose, the commit and the undo select the tiles of the ramps' site changes with the road's.
 - **Commit.** For the same tiles the commit gathers the committed inputs and compares them with the
   preview's. Matching tiles are adopted: Godot keeps the preview slots and frees the old ones.
   Others are baked by the commit. The function is total, so no terrain validation can reject a
@@ -26055,6 +26082,114 @@ clippy `--all-targets`: no warning in the changed files. `SIM-02` (`tools/sim02_
 determinism`, the branch's release `$TEST_BINARY`, against round R1's run of the same dev): the
 envelope report equal in every figure but its build and run times, the same notes, determinism
 passing (reload, repeat, one and three threads).
+
+**Round R2: the ramp under edits (2026-11-30, branch `terrain-78-r2`, for review;
+`TERRAIN-78`).** What it built is in "Sites, pads and paving" (**Under edits**) and the corner
+strip there. Fresh unless said: the test-profile library suite of the branch, its tests run on
+eight P-cores; the timing from the release library test binaries of dev `bde300f5f` (control) and
+the branch, each with its own snapshot cache, `$ARTIFACTS`.
+
+- **A fault the round found and fixed.** A road publication that moved ramps published them
+  through the site publication at once (round R1's decision 3), which refreshed their render
+  patches with a height change recorded (`mark_render_patches_for_world_bounds`): the base
+  revisions in every tile input under those patches moved, so the commit adopted none of its
+  preview's tiles there and baked them, and its own staged tiles missed the journal's record,
+  whose last entry was then the site publication's (by reading; not reproduced). The ramps now
+  ride on the road's record and refresh their patches with no height record; the test below
+  adopts every tile, and adopted none of the 6 with the height record still made.
+- Bar 1, the preview (`a_preview_beside_houses_stages_the_ramps_its_commit_installs`): a street
+  climbing 8 % with houses on its north side about its middle and on both sides farther out; the
+  road tool previews a side street from the south into the middle, whose junction moves the
+  ramps of the two houses in front of it. The converged pose's 6 tiles are the commit's bitwise
+  and all adopted (6 of 6, none baked); they equal a fresh bake of the committed city and hold
+  every `GL0` tile the moved ramps' site changes select (4); the ramps are a fresh resolve after
+  the commit, the undo and a recommit. The undo record's kept tiles equal a fresh bake of the
+  pre-commit state (the bar's undo-kept case: the kept tiles bake the pre-commit roadbed with
+  its own ramps), the undo adopts all of them and restores the ramps bit for bit, and a recommit
+  of the stroke equals the commit. Per pose: `O(captured sites of the render patches within
+  RAMP_SEARCH_REACH_M of the pose's changed pieces + those sites x resolve)`, on the background
+  pool, with every buffer reused (no allocation once warm but for a set that is not one short
+  ramp, by construction; not measured with heaptrack).
+- Bar 2, the brush (`a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release`): houses
+  on a street across a 10 % slope, placed so that three base samples lie in their ramps. Every
+  ramp point is held ground (`any_site_hold_at`) though not the pad's; the three samples are
+  reserved with "Roads follow" off and free with it on; a held Raise with it off keeps every
+  ramp's drawn height (within 1e-5 m: drawn as the base plus an `f32` delta); a Lower with it on
+  re-seats the houses and their ramps join street and pad by round R1's bar 1 (worst 3.7 mm on
+  the line, at the edge at most 6.7e-9 m sag). The rendered `terrain_brush_tool_test` reads a
+  point of each fixture house's ramp halfway between its pad and road ends, before the stroke
+  and after the "Roads follow" Lower (within 1 cm).
+- Bar 3, yard items (`yard_items_on_a_ramp_stand_on_it_through_road_changes_and_strokes`): a bay
+  with a car on each of seven houses' ramps, after placement, after the side street's commit
+  (which moves two of the ramps) and after a "Roads follow" Raise: every parked pose equals a
+  fresh solve on the ground then, no bay paint waits, and the kerb rows' ends on ramps (49, 49
+  and 53) lie on the surface (worst 0.0 mm). The car's centre stands up to 103 and 194 mm above
+  the ground at its centre (reported: a 5 m car spans pad, ramp and road, and its plane fit rests
+  on its contacts). A Driveway's moving cars read the same graded surface queries.
+- Bar 4, corner lots (`a_corner_asset_ramps_down_to_its_side_street`): a corner asset with walls
+  to its strips' inner lines grown on both corner lots of a T across an 8 % slope, the side
+  street climbing it: each gets a front ramp and a side ramp, both meeting round R1's bar 1
+  (worst 7.6 mm on the line; at the edge 0.66 mm level, 0.93 mm falling against its 7.3 mm
+  allowance). The corner square is graded ground between the two ramps' side lines, mostly under
+  the junction's rounded sidewalk: its two free lattice steps differ by 0.11 m at most, within
+  the 1:2 slope's 0.25 m over a 0.5 m step. With the asset's entrance landing making the pad's
+  edge diagonal across a strip (the walls short of the strip, an earlier run), cells over the
+  ramp's kink at that diagonal departed up to 10.7 mm from the line (a steep, 1.8 m ramp, 6 %),
+  over the 1 cm bar: a lattice cell across the pad's slanted edge interpolates the kink. For
+  review; R1's cases have their pads' edges straight across.
+- Bar 5, touching houses (`touching_houses_meet_at_their_shared_line_within_the_neighbour_rule`):
+  houses whose walls run to their shared lot line. On a street climbing 2.5 % the allocator
+  refuses the second (`NeighborSiteHeightConflict`, the neighbour rule); on one climbing 0.4 %
+  both stand, their pads 0.080 m apart, and their ramps abut on the line, where the two ramps'
+  heights differ by at most 0.080 m (at the pads; nothing at the road), within the rule's 0.10 m;
+  the drawn ground across the line, 0.5 m apart, steps 0.041 m. Round R1's bar 1 measure now
+  leaves out the cells a neighbour's pad or ramp shares, which the shared line's step decides.
+- Bar 6, timing level R (`tools/timing_session.py --level R --perf07 30000:32:` four C B B C
+  blocks `--k22 --k22-tiers 30000`, `$ARTIFACTS/timing-R`, the round's first branch build; the
+  tip differs from it only in the commit's ramp selection filter and a stage timer's reset).
+  `PERF-07` 30k 32x, per block branch pair mean less control pair mean, the mean over blocks with
+  its 95 % interval: snapshot component -0.19 % (-1.20 to +0.82; limit 2.5 %), frame mean -0.43 %
+  (-1.07 to +0.22), agent -0.55 %, slot -0.46 %, p99 -0.29 %, p99.9 -0.48 %, worst unpreempted
+  +1.18 % (-4.33 to +6.69); the runner reads every component level. Acceptance noise-bound on
+  both sides as before: control 5 of 8 runs, branch 7 of 8.
+- K22 30k, five C B B C rounds of `benchmark_populated_commit_breakdown` a build
+  (`$ARTIFACTS/k22`, the first build; `$ARTIFACTS/k22-2`, the tip, the one rerun), means with
+  95 % intervals:
+
+  | Sample | Control | First build | Tip |
+  | --- | ---: | ---: | ---: |
+  | 0 (four houses' ramps move) | 15.25 / 14.92 ms | +0.62 ms (+0.10 to +1.13) | +1.07 ms (+0.01 to +2.13) |
+  | 1 | 7.77 / 7.67 ms | +0.81 ms (-1.23 to +2.85) | +0.80 ms (-1.37 to +2.96) |
+  | 2 | 6.52 / 6.32 ms | -0.06 ms (-0.32 to +0.21) | +0.06 ms (-0.36 to +0.48) |
+
+  Sample 0: the commit (benchmark mode, no preview) stages the moved ramps' tile itself, 8 tiles
+  baked against 7, and selects it (graded select 0.93 to 1.0 against 0.8 ms, bake about +0.4 ms):
+  before the round the renderer's journal rebaked that tile off the lock; with a preview it is
+  adopted (bar 1). The tip's mean carries one row of 19.6 ms (its bake 4.5 ms); without it +0.6
+  ms. The stage `terrain_query_index_ms` now reads the road record's update (2.4 ms) where the
+  control's read the site publication's after it (0.35 ms): a timer's reading, not a cost.
+  Sample 1: in each run one branch row of ten spikes (14.5 ms with its selection 2.6 ms; 15.4 ms
+  with its bake 8.3 ms), no control row does; the medians are level (tip 7.65 against 7.67 ms).
+  For review, not relaxed: a sample 1 that is not level would be the round's miss.
+- The road tool's tick bars (`ROAD-112` D2: main-thread cycles at the 3.2 GHz base clock), round
+  G's rows (the paused preview matrix, batches `sloped_t+sloped_branch`, `flat_cross+sloped_cross`
+  and `dense`, gamescope headless 1920x1080, isolated profiles, four workers, 100 samples after 8
+  warm-ups, each run's main thread counted by `perf stat -t`, R2-10's `il.py`), release
+  libraries of dev `bde300f5f` and the tip, C B B C, `$ARTIFACTS/tick`: the tick less the
+  preview call, p95, T, branch and dense 128,528 cycles on dev and 127,031 on the branch (bar
+  160,000: met); the two cross rows 175,408 on dev and 164,748 on the branch, both over the bar
+  (dev's over in both its batches, 177,716 and 172,099; `ROAD-142`), the branch lower; time p95
+  104.3 and 104.1 us over all rows. The graded share a tick stages: p95 228.5 against 226.1 us.
+  Not run: the still tick and the overlay a drag frame (the round changes neither).
+- Gates on the tip: the test-profile `cargo test --lib` 3,543 passed, none failed; `env -u
+  DISPLAY -u WAYLAND_DISPLAY ./run.sh --test` passed (Rust 3 min 26 s, Godot 5 min 11 s and 1
+  min 21 s; the rendered `terrain_brush_tool_test` with its ramp points), its import repair
+  skipped after the worktree's isolated import (`TOOLS-28`); clippy `--all-targets`: no warning
+  in the changed files. `SIM-02` (`tools/sim02_gate.py envelope determinism`, the tip's release
+  `$TEST_BINARY`, against round R1c's run of the code dev holds): the envelope report equal in
+  every figure but its build and run times, the same notes, determinism passing.
+- Also: the allocator's held-ground predicate is the terrain's ramp arithmetic
+  (`graded::ramp_holds`); `any_site_pad_at`, `_where` and `_in_bounds` remain for tests only.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 

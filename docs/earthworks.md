@@ -549,8 +549,9 @@ the existing convex support hull. For very small lots, the inset is capped at ha
 This makes the usable yard level while reserving road, neighbor and rear-ground transition strips.
 Directly in front of the pad the front strip is no longer graded ground: it is the pad's ramp
 (`TERRAIN-78`), the straight surface from the pad's edge to the road's outer edge, lawn and paving
-alike ([`terrain.md`](terrain.md#sites-pads-and-paving)); beside the ramp and along the other lot
-edges the strips stay terrain-owned tie-ins.
+alike ([`terrain.md`](terrain.md#sites-pads-and-paving)); a corner asset (`corner_side`) gets the
+same ramp in its side-street strip. Beside the ramps and along the other lot edges the strips stay
+terrain-owned tie-ins. The terrain brush holds a ramp as it holds the pad.
 Structural mesh support uses the imported LOD0 bounds, transformed with the same position, yaw,
 scale and pivot convention as rendering. It is not expanded by a fixed-radius estimate or reduced
 by the yard inset. Godot imports these bounds once per distinct mesh path during pack loading;
