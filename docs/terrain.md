@@ -5097,6 +5097,27 @@ lists (the same order, the same duplicates dropped); the rest keeps piece order,
 index-free gather leaves it. The road tool's pick halved
 ([record](roads.md#the-picks-graded-preparation-halved-round-pb-road-116)).
 
+**The first pass's sites (`TERRAIN-78` round R4, 2026-11-30; analysis F5).** An indexed
+preparation's first pass copies only the sites it can read: those whose bounds, grown by the
+footprint predicate's 1 cm, meet the prepared rectangle (they may hold one of its points), and
+those whose pad seams may bind its base range (`may_bind` on the site's bounds and the range of
+its support height and its ramps' road heights, which hold every seam of the site). Each 64 m
+site cell entry carries that height range beside the bounds, so a site the pass leaves out is
+never read (`SiteCells::visit_where`, `FirstPass::keeps`, `O(1)` an entry). The other sites'
+seams are gathered when a reader needs them, once a preparation: a first-pass value below its
+base (a cut) gathers the sites whose highest seam may lift the lowest listed seam height at
+their bounds' distance (pass 2's rule above: every first-pass value below its base is at least
+that floor), `quiet` answers "not quiet" from a listed seam or a road seam before any site
+gather, and the raycast's height bound and a quiet test that finds nothing gather every site of
+the window. A source whose first-pass gather keeps every site (the road tool's view, the
+copied-site snapshots, the test sources) marks its buffer complete, and the later passes sort
+its seams without a second gather. Every answer is the index-free gather's, bitwise; the test
+build compares every query on the ramp fixtures, the view and a cut whose lift comes from a site
+the first pass left out (`full_compare::compare_every_query`), besides the one-in-256 sample of
+every indexed query, and checks the cell entries' heights against a fresh rebuild
+(`site_index_drift`). On the 30k benchmark day a preparation copied 37.4 sites, of which the
+first pass reads about one (analysis F5).
+
 **The ground over a tunnel bore (`ROAD-61`, rounds R2b and R8).** A tunnel span is never on the
 visible surface: over a bore the surface is the graded ground, which past a portal row is the hill
 (below). The roadbed marks a buried piece in its query index and answers the exposed pieces' top
@@ -26379,7 +26400,84 @@ asserts it).
   over four blocks against this control; rounds R2 and R2b read it level against dev
   `bde300f5f`). Today's two blocks read +3.3 and +4.3 % at 32x; dev `bde300f5f`'s binary was not
   kept, so this session has no reading against it (round R2b: snapshot +0.09 %, -0.49 to +0.66).
-  The reachability of the 2.5 % tolerance on the gather is for analysis.
+  Analysis F5 (2026-11-30) found the tolerances reachable with a wide margin: against this
+  control dev's ramp cost +2.90 % (95 % +2.33 to +3.48, eight blocks) on the 32x snapshot
+  component and +4.58 % at 1x, because an indexed preparation copied every site within 65 m
+  (37.4 on the benchmark day) where its first pass reads about one; its prototype read -10.1 %
+  at 32x and -14.4 % at 1x. Round R4 below builds it: -10.2 % at 32x and -15.1 % at 1x.
+
+**Round R4: the first pass gathers only its sites (2026-11-30, branch `terrain-78-r4`;
+`TERRAIN-78`, analysis F5 section 4).** The rule is in [the first pass's
+sites](#sites-pads-and-paving). Complexity: the first pass tests each 64 m cell entry meeting the
+window in `O(1)` before it reads a client (the walk is the one dev made); the on-demand gathers
+run at most once a preparation, and only when a reader needs a seam the first pass left out (a
+cut's second pass, a quiet test that finds nothing listed, the raycast's height bound). No
+saved state changes and no allocation is added. Fresh unless said: release library test binaries
+of `0eb985e1b` (the control, the build before the ramp) and the branch, release libraries of dev
+`aba140f4c` and the branch for the tick rows, eight P-cores, `$ARTIFACTS`.
+
+| Bar (F5 section 4) | Limit | Control | Branch | Reading | Verdict |
+| --- | --- | ---: | ---: | --- | --- |
+| 1. 30k 32x snapshot component, eight C B B C blocks | +2.5 % | 1.011 ms | 0.908 ms | -10.16 % (95 % -10.61 to -9.72; blocks -9.3 to -10.9) | met |
+| 1. 30k 32x frame mean | no worse | 3.972 ms | 3.853 ms | -2.98 % (-3.32 to -2.65) | met |
+| 2. 30k 1x snapshot component, two blocks | +2.5 % | 0.538 ms | 0.457 ms | -15.09 % (over the eight days -16.02 to -14.16) | met |
+| 2. 30k 1x frame mean | +1.4 % | 1.560 ms | 1.456 ms | -6.67 % (-7.84 to -5.49) | met |
+| 3. Level L | acceptance, K22, contract | | | see below | met |
+| 4. The road tool's tick rows | no worse | | | see below | met |
+| 5. Exactness | bitwise | | | full comparison and `SIM-02` equal | met |
+| 6. No allocation under the gather | none | | | growth of reused buffers only | met |
+| 7. Gates | pass | | | debug suite, `run.sh --test`, clippy | met |
+
+- **Bar 1's other figures** (`tools/timing_session.py --level R --perf07 30000:32:` eight C B B
+  C blocks): agent -0.48 %, slot -0.75 %, p99 -4.37 %, p99.9 -4.20 %, worst unpreempted -4.22 %.
+  Acceptance: the control's 16 runs pass; the branch's 15 of 16. The failing run's frame was
+  preempted (3.9 ms of run-queue wait, its agent component 8.3 ms, the snapshot 1.3 ms), so it
+  failed "preempted less wait" at 9.54 ms; its worst unpreempted frame is 7.29 ms. Not a
+  snapshot cost; reported.
+- **Bar 2's other figures:** agent -2.29 %, p99 -8.69 %, p99.9 -7.27 %. The runner reads the
+  worst unpreempted frame worse, +6.8 % (tolerance 4.2 %): the branch's four days 4.40 to 4.89
+  ms against the control's 4.29 to 4.36. Each is one frame. Two are the day's minute-904 frame,
+  which is the control's worst frame too (minute work 2.4 to 2.7 ms, snapshot 0.8 and 0.9 ms).
+  The other two carry agent time (agent 2.5 and 3.3 ms, snapshot 1.7 and 1.5 ms). Level L's two
+  branch days read 3.94 and 4.03 ms (-7.2 %, level). Not attributed to the gather; reported.
+- **Bar 3, level L** (`--level L`, its rerun for the two cache-only control rows,
+  `$ARTIFACTS/timing-L`). Acceptance: every run passes on both sides (32x two C B B C blocks, 1x
+  two branch days against the control's day from bar 2's session). Snapshot component -9.4 % at
+  32x and -16.9 % at 1x; frame mean -2.8 % and -7.8 %. The economy contract passes on both
+  sides (an hour 3.1 ms at 30k on both). K22: the session's one row a side cannot show level
+  samples (sample 1 +0.46 ms, sample 2 -0.63 ms), so four C B B C blocks were added
+  (`$ARTIFACTS/k22`). Judged on the unpreempted rows, as accepted in round R3: sample 0 +0.75 ms
+  (95 % +0.41 to +1.09), inside the ramp's accepted +0.6 to +0.9 ms; sample 1 +0.05 ms (-0.18
+  to +0.29); sample 2 +0.04 ms (-0.12 to +0.19). The branch had three preempted rows; the
+  control binary predates the preemption flag.
+- **Bar 4, the road tool's tick bars** (`ROAD-112` D2, the same rows as round R2, dev `aba140f4c`
+  against the branch, C B B C, `$ARTIFACTS/tick`). Tick less the preview call, p95 cycles: T,
+  branch and dense rows 136,879 on dev and 135,851 on the branch (bar 160,000). Cross rows
+  170,564 on dev and 170,029 on the branch: both over the bar, which is dev's `ROAD-142`. Batch
+  spread: dev 172,756 and 163,410, the branch 167,111 and 174,144. Time p95 104.0 and 105.1 us.
+  The graded share a tick stages: p95 253.7 against 228.3 us. The first pass of these rows
+  failed in the launcher before Godot started, because the isolated profiles' root directory
+  did not exist (the rows script now makes it).
+- **Bar 5.** The full comparison (`full_compare::compare_every_query`) passes on the ramp
+  fixtures: slopes, corner lots, the road tool's view, and a cut whose lift needs a site the
+  first pass left out. The terrain, ramp, site, lot edge and vehicle ground groups: 405 passed.
+  `SIM-02` (`tools/sim02_gate.py envelope determinism`, the branch's release `$TEST_BINARY`):
+  the envelope report equals rounds R2, R2b and R3 in every figure but build and run times, and
+  determinism passes. The eight notes (both 30k workloads' household, resident and out-of-stock
+  rates above the stored bands) are those rounds' notes, unchanged; they are not new with R4.
+- **Bar 6** (`heaptrack --record-only`, one 30k 32x day, `heaptrack_print`). Under
+  `GradedSurface::prepare` and the site gather, 1,361 allocations over the day, setup included,
+  every one the growth of a reused buffer (`grow_one`, `reserve`). 265 of them are reached from
+  the frame's snapshot and pose path, against about 350,000 preparations a day. The first pass
+  (`sites_in_bounds_first`) accounts for 80.
+- **Bar 7.** The test-profile `cargo test --lib`: 3,546 passed, none failed. `env -u DISPLAY -u
+  WAYLAND_DISPLAY ./run.sh --test` passed on its first run (Rust 3 min 25 s, Godot 5 min 11 s and
+  1 min 20 s). Clippy `--all-targets` on the committed tree: no warning in the changed files.
+
+**Baseline change.** With this round the snapshot component sits about 10 % under the build
+before the ramp at 30k 32x and about 15 % under it at 1x. The 1x frame mean sits about 7 % under.
+Later rounds compare against the new dev, not against `0eb985e1b`. `PERF-07`'s city is level, so
+these rows never time a second pass on slopes; the fixtures above prove it exact.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
