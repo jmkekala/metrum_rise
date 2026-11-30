@@ -20,6 +20,7 @@ use crate::simulation::terrain::graded::{
     ALL_LEVELS, GRADED_CHANGE_REACH_M, Level, SelectScratch, SiteBuffer, SiteSource, TileKey,
     TileStage,
     dirty_tiles_for_base_area, dirty_tiles_for_road_changes, dirty_tiles_for_site_changes,
+    dirty_tiles_for_site_changes_where,
     selection_site_reach_m,
 };
 
@@ -265,7 +266,11 @@ impl SimCore {
     /// 30k city, `RENDER-43` R43b), to select what is nearly every tile. The query index and the
     /// parked ground follow the changes either way.
     pub(crate) fn record_graded_site_edit(&mut self, changes: &[SiteChange], every_site: bool) {
-        self.terrain_query_index_update_us = 0;
+        // An empty publication (a road publication's, whose moved ramps rode on the road's
+        // record) keeps the update time that record took.
+        if !changes.is_empty() {
+            self.terrain_query_index_update_us = 0;
+        }
         self.follow_graded_site_changes(changes);
         if !self.graded_edits.enabled || changes.is_empty() {
             return;
@@ -374,7 +379,17 @@ fn road_and_ramp_tiles(
         return;
     }
     let mut more = Vec::new();
-    dirty_tiles_for_site_changes(terrain, after, sites, ramps, level, scratch, &mut more);
+    let road = &*tiles;
+    dirty_tiles_for_site_changes_where(
+        terrain,
+        after,
+        sites,
+        ramps,
+        level,
+        |tile| road.binary_search(&tile).is_err(),
+        scratch,
+        &mut more,
+    );
     tiles.extend(more);
     tiles.sort_unstable();
     tiles.dedup();

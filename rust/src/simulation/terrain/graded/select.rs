@@ -183,6 +183,32 @@ pub fn dirty_tiles_for_site_changes(
     scratch: &mut SelectScratch,
     out: &mut Vec<TileKey>,
 ) {
+    dirty_tiles_for_site_changes_where(
+        terrain,
+        roadbed,
+        sites,
+        changes,
+        level,
+        |_| true,
+        scratch,
+        out,
+    );
+}
+
+/// [`dirty_tiles_for_site_changes`] over the candidate tiles `keep` accepts only, filtered
+/// before their tests (`TERRAIN-78` round R2: a road edit's moved ramps test only the tiles its
+/// road selection left out, at the levels they take).
+#[allow(clippy::too_many_arguments)]
+pub fn dirty_tiles_for_site_changes_where(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    changes: &[SiteChange],
+    level: Level,
+    keep: impl Fn(TileKey) -> bool,
+    scratch: &mut SelectScratch,
+    out: &mut Vec<TileKey>,
+) {
     out.clear();
     let grid = BaseGrid::of(terrain);
     let band = level.band_m(grid.cell_m);
@@ -198,6 +224,7 @@ pub fn dirty_tiles_for_site_changes(
             &mut scratch.candidates,
         );
     }
+    scratch.candidates.retain(|&tile| keep(tile));
     sort_unique(&mut scratch.candidates);
     let changed = &scratch.changed;
     crate::thread_pools::install(|| {

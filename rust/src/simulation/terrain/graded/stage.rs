@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::select::{
-    SelectScratch, dirty_tiles_for_road_changes_where, dirty_tiles_for_site_changes,
+    SelectScratch, dirty_tiles_for_road_changes_where, dirty_tiles_for_site_changes_where,
     road_change_extent, site_change_extent,
 };
 use crate::simulation::buildings::allocator::SiteChange;
@@ -331,20 +331,21 @@ impl StageScratch {
             if !rule.may_take(level, extent) {
                 continue;
             }
-            dirty_tiles_for_site_changes(
+            // Only the tiles the road's selection left out are tested: `wanted[..start]` is in
+            // `(level, tile)` order.
+            let road = &self.wanted[..start];
+            dirty_tiles_for_site_changes_where(
                 terrain,
                 after,
                 sites,
                 ramps,
                 level,
+                |tile| rule.level_of(tile) == level && road.binary_search(&(level, tile)).is_err(),
                 &mut self.select,
                 &mut self.dirty,
             );
-            self.wanted.extend(
-                (self.dirty.iter())
-                    .filter(|&&tile| rule.level_of(tile) == level)
-                    .map(|&tile| (level, tile)),
-            );
+            self.wanted
+                .extend(self.dirty.iter().map(|&tile| (level, tile)));
         }
         if self.wanted.len() > start {
             self.wanted.sort_unstable();
