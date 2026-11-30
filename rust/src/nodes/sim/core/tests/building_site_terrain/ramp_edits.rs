@@ -629,21 +629,24 @@ fn a_corner_asset_ramps_down_to_its_side_street() {
 }
 
 // Bar 5: touching houses on a climbing street. Two houses whose walls run to their shared lot
-// line: on a street climbing 2.5 % (0.5 m a 20 m lot) the neighbour rule refuses the second; on
-// one climbing 0.4 % both stand, their ramps abut on the line, and there the two ramps' heights
-// differ by at most the neighbour rule's 0.10 m (their pads' at most that, the road's not at all).
+// line: on a street climbing 2.5 % (0.5 m a 20 m lot) the second stands a terrace above the
+// first (touching pads may differ by the 2 m wall limit, `TERRAIN-83`; until then a 0.10 m rule
+// refused it); on one climbing 0.4 % both stand, their ramps abut on the line, and there the two
+// ramps' heights differ by at most 0.10 m (their pads' 8 cm, the road's not at all).
 #[test]
 fn touching_houses_meet_at_their_shared_line_within_the_neighbour_rule() {
-    use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection;
     let walls = [[-10.0, 0.0, -8.0], [10.0, 6.0, 6.0]];
     let length = 160.0;
     let mut steep = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
     let asset = register_walled(&mut steep, &walled_house("terraced", None), walls);
-    place_yard_at(&mut steep, 0, 1.0, 0.5 - 10.0 / length, &asset).expect("the first house");
-    assert!(matches!(
-        place_yard_at(&mut steep, 0, 1.0, 0.5 + 10.0 / length, &asset),
-        Err(DemandSpawnPlacementRejection::NeighborSiteHeightConflict)
-    ));
+    let first =
+        place_yard_at(&mut steep, 0, 1.0, 0.5 - 10.0 / length, &asset).expect("the first house");
+    let terrace =
+        place_yard_at(&mut steep, 0, 1.0, 0.5 + 10.0 / length, &asset).expect("the terrace");
+    let step = (steep.allocator.building_sites[terrace].support_height_m
+        - steep.allocator.building_sites[first].support_height_m)
+        .abs();
+    assert!((0.3..=2.0).contains(&step), "the terrace steps {step} m");
     let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 1.024), &straight(0.0));
     let asset = register_walled(&mut core, &walled_house("terraced", None), walls);
     let mut pairs = Vec::new();

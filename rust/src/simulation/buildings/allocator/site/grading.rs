@@ -3,7 +3,7 @@
 //! Building-site apron grading and road/terrain tie-in validation.
 
 use super::geometry::{SITE_POINT_EPS_M, point_in_polygon_slice, signed_polygon_area};
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{BuildingAllocator, DemandSpawnPlacementRejection};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{RoadVec3, RoadbedSystem, side_band_width_m};
 use crate::simulation::network::types::EdgeClass;
@@ -121,17 +121,26 @@ pub(crate) fn building_site_support_tie_in_is_valid(
 /// (a)). With `meet_roads` (a building's placement, `TERRAIN-82`) the pad must also meet every
 /// grounded road seam within the reach within 1:2 (`road_seam_support_bounds`); the zoning
 /// check of a whole lot's interior does without, as no design levels all of it.
+/// `neighbours` narrows the driveway and road interval to the heights the standing pads near it
+/// allow (`TERRAIN-83`, `BuildingAllocator::neighbour_support_band`), so a pad shifts within
+/// what its street allows before it is refused. That band is intersected with the rays' result:
+/// the same heights as starting the rays from it (each ray step intersects with a union, which
+/// distributes), and a refusal names its cause: `SiteSupportTieInInvalid` when the driveways,
+/// roads and rays leave nothing, `NeighborSiteHeightConflict` when only the neighbours do.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_building_site_support_height(
     footprint: &[Vector2],
     preferred: f32,
     connections: &[(Vector2, f32)],
     meet_roads: bool,
+    neighbours: impl FnOnce(f32, f32) -> (f32, f32),
     terrain: &TerrainSystem,
     graph: &RegionGraph,
     surface: &RoadbedSystem,
-) -> Option<f32> {
+) -> Result<f32, DemandSpawnPlacementRejection> {
+    use DemandSpawnPlacementRejection::{NeighborSiteHeightConflict, SiteSupportTieInInvalid};
     if footprint.len() < 3 || !preferred.is_finite() || connections.is_empty() {
-        return None;
+        return Err(SiteSupportTieInInvalid);
     }
     let mut low = f32::NEG_INFINITY;
     let mut high = f32::INFINITY;
@@ -158,8 +167,9 @@ pub(crate) fn solve_building_site_support_height(
         (low, high) = (lo as f32, hi as f32);
     }
     if low > high {
-        return None;
+        return Err(SiteSupportTieInInvalid);
     }
+    let (band_low, band_high) = neighbours(low, high);
     let context = SiteGradingContext::new(
         terrain,
         graph,
@@ -195,17 +205,21 @@ pub(crate) fn solve_building_site_support_height(
         !intervals.is_empty()
     });
     if !valid {
-        return None;
+        return Err(SiteSupportTieInInvalid);
     }
     intervals
         .into_iter()
-        .map(|(lo, hi)| preferred.clamp(lo, hi))
+        .filter_map(|(lo, hi)| {
+            let (lo, hi) = (lo.max(band_low), hi.min(band_high));
+            (lo <= hi).then(|| preferred.clamp(lo, hi))
+        })
         .min_by(|a, b| {
             (a - preferred)
                 .abs()
                 .total_cmp(&(b - preferred).abs())
                 .then(a.total_cmp(b))
         })
+        .ok_or(NeighborSiteHeightConflict)
 }
 
 // `[low, high]` narrowed to the heights a level pad over `footprint` may take and still meet
@@ -370,7 +384,7 @@ fn touch_interval(
 
 // The distance between two segments in the plane: zero where they cross, else the least of
 // their ends' distances to the other.
-fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]) -> f64 {
+pub(super) fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]) -> f64 {
     let cross = |o: [f64; 2], x: [f64; 2], y: [f64; 2]| {
         (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0])
     };

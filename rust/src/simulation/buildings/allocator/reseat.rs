@@ -13,11 +13,12 @@ impl BuildingAllocator {
     /// Re-seats `candidates` (ascending, deduplicated) by the placement height rule
     /// ([`Self::reseated_support_height`]) as one group, and returns each re-seated building's
     /// index and old height, ascending. A building with no allowed height keeps its own. The
-    /// neighbour rule (touching sites within 0.10 m) holds against the buildings that keep their
-    /// height; those re-seated together are no fixed neighbours of one another. A building whose
-    /// new height breaks it against a kept one keeps its height too, which makes it a fixed
-    /// neighbour of the rest: the check repeats until no building is dropped (a fixed point, at
-    /// most `candidates` passes; the group only shrinks, so the result does not depend on order).
+    /// neighbour rule (`TERRAIN-83`: pads within `0.5 d + 2 m`) holds against the buildings that
+    /// keep their height; those re-seated together are no fixed neighbours of one another. A
+    /// building whose new height breaks it against a kept one keeps its height too, which makes
+    /// it a fixed neighbour of the rest: the check repeats until no building is dropped (a fixed
+    /// point, at most `candidates` passes; the group only shrinks, so the result does not depend
+    /// on order).
     /// O(candidates × one support solve), the solves in parallel, plus O(passes × candidates ×
     /// sites near each).
     pub(crate) fn reseat_support_heights(
@@ -46,7 +47,7 @@ impl BuildingAllocator {
             group.extend(moving.iter().rev().map(|&(idx, ..)| idx));
             let before = moving.len();
             moving.retain(|(idx, height, footprint)| {
-                this.support_height_fits_neighbours(*idx, footprint, *height, zone_cell_m, &group)
+                this.support_height_fits_neighbours(*idx, footprint, *height, &group)
             });
             if moving.len() == before {
                 break;

@@ -603,3 +603,78 @@ fn hillside_lot_scan_timing() {
         uncached / solves.max(1) as f64
     );
 }
+
+// `TERRAIN-83`'s timing row (run release and ignored): the hillside's lots with every second
+// legal one built, so each free lot's solve reads standing neighbours. The hourly lot scan
+// uncached (a cloned allocator starts with an empty cache), cached, and revalidating after the
+// building revision moved with no site near them changed (what a placement elsewhere in the city
+// costs every cached lot: its neighbour inputs compared again), and the uncached solve per
+// candidate. `resolves` counts the revalidating scan's solves (none expected).
+#[test]
+#[ignore = "timing; run release: cargo test --release --lib -- --ignored hillside_neighbour_scan_timing"]
+fn hillside_neighbour_scan_timing() {
+    let mut core = fixture();
+    let scan = |core: &SimCore| {
+        core.allocator.collect_demand_spawn_candidates_by_use(
+            &core.zoning,
+            &core.region_graph,
+            core.demand.runtime_catalog(),
+            &[],
+            environment(core),
+        )
+    };
+    let actions: Vec<_> = scan(&core)
+        .residential
+        .iter()
+        .map(|c| c.action.clone())
+        .collect();
+    let mut parcels = std::collections::BTreeSet::new();
+    let mut built = 0;
+    for action in actions.iter().filter(|a| parcels.insert(a.parcel_id)).step_by(2) {
+        let placed = core.allocator.execute_demand_spawn_action(
+            action,
+            &mut core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        );
+        built += usize::from(placed.is_ok());
+    }
+    core.rebuild_building_entrances_internal();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    let median = |mut samples: Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        samples[samples.len() / 2]
+    };
+    let (mut uncached, mut cached, mut revalidate) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut solves, mut resolves) = (0, 0);
+    for _ in 0..40 {
+        core.allocator = core.allocator.clone();
+        let before = core.allocator.site_feasibility_solve_count();
+        let start = std::time::Instant::now();
+        std::hint::black_box(scan(&core));
+        uncached.push(start.elapsed().as_secs_f64() * 1e6);
+        solves = core.allocator.site_feasibility_solve_count() - before;
+        let start = std::time::Instant::now();
+        std::hint::black_box(scan(&core));
+        cached.push(start.elapsed().as_secs_f64() * 1e6);
+        core.allocator.bump_building_ref_revision();
+        let before = core.allocator.site_feasibility_solve_count();
+        let start = std::time::Instant::now();
+        std::hint::black_box(scan(&core));
+        revalidate.push(start.elapsed().as_secs_f64() * 1e6);
+        resolves = core.allocator.site_feasibility_solve_count() - before;
+    }
+    let uncached = median(uncached);
+    eprintln!(
+        "TERRAIN83_NEIGHBOUR_SCAN buildings={built} solves={solves} resolves={resolves} \
+         scan_uncached_us={uncached:.1} scan_cached_us={:.1} scan_revalidate_us={:.1} \
+         solve_us={:.1}",
+        median(cached),
+        median(revalidate),
+        uncached / solves.max(1) as f64
+    );
+}

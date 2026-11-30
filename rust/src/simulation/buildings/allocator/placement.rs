@@ -705,7 +705,7 @@ impl BuildingAllocator {
         else {
             return Err(DemandSpawnPlacementRejection::SlotUnavailable);
         };
-        self.prepare_site_support(&mut resolved, &[], graph, road_surface, terrain)?;
+        self.prepare_site_support(&mut resolved, &[], graph, road_surface, terrain, &mut None)?;
         Ok(self.commit_resolved_slot(resolved, applicant_seed, zoning, catalog, tuning))
     }
 
@@ -755,6 +755,7 @@ impl BuildingAllocator {
                         graph,
                         road_surface,
                         terrain,
+                        &mut None,
                     )
                     .err()
                     .map(explicit_rejection_from_site_rejection)
@@ -794,7 +795,7 @@ impl BuildingAllocator {
         self.validate_explicit_frontage(&placement, graph)?;
         let taken = land(&self.placement_site_corners(&placement))?;
         self.validate_explicit_site_road_overlap(&placement, graph)?;
-        self.prepare_site_support(&mut placement, &taken, graph, road_surface, terrain)
+        self.prepare_site_support(&mut placement, &taken, graph, road_surface, terrain, &mut None)
             .map_err(explicit_rejection_from_site_rejection)?;
         Ok(PreparedExplicitPlacement(placement))
     }
@@ -1537,6 +1538,7 @@ impl BuildingAllocator {
             graph,
             environment.road_surface,
             environment.terrain,
+            &mut None,
         )
         .is_ok()
             && placement.support_height_m == self.buildings[building_idx].support_height_m
@@ -1599,15 +1601,18 @@ impl BuildingAllocator {
             .resolve_site_support_connections(&placement, graph, environment.road_surface)
             .ok()?;
         let footprint = self.placement_required_flat_support_footprint(&placement);
+        // The neighbours are checked after, against the buildings that keep their height.
         placement.support_height_m = super::site::solve_building_site_support_height(
             &footprint,
             preferred,
             &connections,
             true,
+            |low, high| (low, high),
             environment.terrain,
             graph,
             environment.road_surface,
-        )?;
+        )
+        .ok()?;
         self.validate_site_support_tie_in(
             &placement,
             graph,
@@ -1636,29 +1641,29 @@ impl BuildingAllocator {
     }
 
     /// Whether building `building_idx`'s support `footprint` at `height_m` keeps the placement
-    /// neighbour rule (touching sites within 0.10 m) against every site but its own and those of
-    /// `moving` (descending), the buildings re-seated with it, which are no fixed neighbours.
-    /// O(candidate sites near the footprint).
+    /// neighbour rule (`TERRAIN-83`: within `0.5 d + 2 m` of every pad `d` away) against every
+    /// site but its own and those of `moving` (descending), the buildings re-seated with it,
+    /// which are no fixed neighbours. `O(neighbour_support_band)`.
     pub(crate) fn support_height_fits_neighbours(
         &self,
         building_idx: usize,
         footprint: &[Vector2],
         height_m: f32,
-        zone_cell_m: f32,
         moving: &[usize],
     ) -> bool {
-        self.validate_footprint_neighbor_height(
+        let skip = |idx: usize| idx == building_idx || descending_holds(moving, idx);
+        let (low, high) = self.neighbour_support_band(
             footprint,
-            height_m,
-            zone_cell_m,
-            Some(building_idx),
-            moving,
-        )
-        .is_ok()
+            (height_m, height_m),
+            super::site::NEIGHBOUR_REACH_M,
+            skip,
+        );
+        low <= high
     }
 
     // All placement modes resolve and validate the same road-attached support plane. `taken`
     // (descending) are the buildings the placement demolishes (`ZONE-11`), no neighbours.
+    // `read` receives what the solve read of its neighbours, when it came that far.
     fn prepare_site_support(
         &self,
         placement: &mut ResolvedPlacement,
@@ -1666,6 +1671,7 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
+        read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
         if self.placement_walls_meet_roads(placement, road_surface) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
@@ -1684,9 +1690,20 @@ impl BuildingAllocator {
             half_m(placement.width_cells),
             half_m(placement.depth_cells),
         );
-        self.finalize_site_support(placement, &connections, taken, graph, road_surface, terrain)
+        self.finalize_site_support(
+            placement,
+            &connections,
+            taken,
+            graph,
+            road_surface,
+            terrain,
+            read,
+        )
     }
 
+    // The support solve with the neighbour rule (`TERRAIN-83`) as one more interval: every
+    // standing pad within the graded terrain's cap but the replaced building's and `taken`'s.
+    #[allow(clippy::too_many_arguments)]
     fn finalize_site_support(
         &self,
         placement: &mut ResolvedPlacement,
@@ -1695,19 +1712,33 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
+        read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
         let footprint = self.placement_required_flat_support_footprint(placement);
+        let replaced = placement.replaced_building;
+        let skip = |idx: usize| Some(idx) == replaced || descending_holds(taken, idx);
         placement.support_height_m = super::site::solve_building_site_support_height(
             &footprint,
             placement.support_height_m,
             connections,
             true,
+            |low, high| {
+                let band = self.neighbour_support_band(
+                    &footprint,
+                    (low, high),
+                    super::site::NEIGHBOUR_REACH_M,
+                    skip,
+                );
+                *read = Some(NeighbourRead {
+                    start: (low, high),
+                    band,
+                });
+                band
+            },
             terrain,
             graph,
             road_surface,
-        )
-        .ok_or(DemandSpawnPlacementRejection::SiteSupportTieInInvalid)?;
-        self.validate_neighbor_site_height(placement, placement.support_height_m, taken)?;
+        )?;
         self.validate_site_support_tie_in(placement, graph, road_surface, terrain)
     }
 
@@ -1952,86 +1983,6 @@ impl BuildingAllocator {
         }
         let normal = Vector2::new(tangent.y, -tangent.x) * side as f32;
         Some(center + normal * road_connection_lateral_offset_m(edge, side))
-    }
-
-    // The site height against its neighbours' other than `taken` (descending), the buildings a
-    // placement demolishes (`ZONE-11`).
-    fn validate_neighbor_site_height(
-        &self,
-        placement: &ResolvedPlacement,
-        support_height_m: f32,
-        taken: &[usize],
-    ) -> Result<f32, DemandSpawnPlacementRejection> {
-        if self.building_sites.is_empty() {
-            return Ok(support_height_m);
-        }
-        let footprint_world = self.placement_required_flat_support_footprint(placement);
-        self.validate_footprint_neighbor_height(
-            &footprint_world,
-            support_height_m,
-            placement.zone_cell_m,
-            placement.replaced_building,
-            taken,
-        )
-    }
-
-    // The neighbour height check of a flat support footprint, `replaced_building` and `taken`
-    // (descending) excluded.
-    fn validate_footprint_neighbor_height(
-        &self,
-        footprint_world: &[Vector2],
-        support_height_m: f32,
-        zone_cell_m: f32,
-        replaced_building: Option<usize>,
-        taken: &[usize],
-    ) -> Result<f32, DemandSpawnPlacementRejection> {
-        if self.building_sites.is_empty() {
-            return Ok(support_height_m);
-        }
-        let (min_x, min_z, max_x, max_z) = polygon_bounds(footprint_world);
-        let candidate_indices = self.lot_candidate_indices_for_bounds(
-            (min_x, min_z, max_x, max_z),
-            zone_cell_m,
-            replaced_building,
-        );
-        for building_idx in candidate_indices {
-            let Some(site) = self.building_sites.get(building_idx) else {
-                continue;
-            };
-            if taken
-                .binary_search_by(|probe| building_idx.cmp(probe))
-                .is_ok()
-            {
-                continue;
-            }
-            let (site_min_x, site_min_z, site_max_x, site_max_z) = site.bounds();
-            if site_min_x > max_x + BUILDING_SITE_NEIGHBOR_EPS_M
-                || site_max_x < min_x - BUILDING_SITE_NEIGHBOR_EPS_M
-                || site_min_z > max_z + BUILDING_SITE_NEIGHBOR_EPS_M
-                || site_max_z < min_z - BUILDING_SITE_NEIGHBOR_EPS_M
-            {
-                continue;
-            }
-            if (site.support_height_m - support_height_m).abs()
-                > BUILDING_SITE_NEIGHBOR_HEIGHT_EPS_M
-                && flat_support_footprints_overlap(
-                    footprint_world,
-                    &site.footprint_world,
-                    // Unlike the occupancy prefilter, height compatibility includes contact.
-                    -BUILDING_SITE_NEIGHBOR_EPS_M,
-                )
-            {
-                debug_log!(
-                    "economy",
-                    "site height {:.2} conflicts with overlapping neighboring building {} height {:.2}",
-                    support_height_m,
-                    building_idx,
-                    site.support_height_m,
-                );
-                return Err(DemandSpawnPlacementRejection::NeighborSiteHeightConflict);
-            }
-        }
-        Ok(support_height_m)
     }
 
     fn lot_candidate_indices_for_bounds(
@@ -2365,6 +2316,21 @@ fn project_polygon(points: &[Vector2], axis: Vector2) -> (f32, f32) {
     (min, max)
 }
 
+// Whether `list` (descending) holds `idx`. O(log list).
+fn descending_holds(list: &[usize], idx: usize) -> bool {
+    list.binary_search_by(|probe| idx.cmp(probe)).is_ok()
+}
+
+// What a support solve read of its neighbours (`TERRAIN-83`): the driveway and road interval it
+// started the band from and the band the standing pads left
+// ([`BuildingAllocator::neighbour_support_band`]). The feasibility cache keeps it in place of
+// the sites themselves: a placement nearby re-solves a lot only when its band moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct NeighbourRead {
+    pub(super) start: (f32, f32),
+    pub(super) band: (f32, f32),
+}
+
 fn polygon_bounds(points: &[Vector2]) -> (f32, f32, f32, f32) {
     let mut min_x = f32::INFINITY;
     let mut min_z = f32::INFINITY;
@@ -2395,7 +2361,6 @@ pub(crate) fn construction_duration_hours(
     levels.get(idx).copied().unwrap_or(0)
 }
 
-const BUILDING_SITE_NEIGHBOR_HEIGHT_EPS_M: f32 = 0.10;
 const BUILDING_SITE_NEIGHBOR_EPS_M: f32 = 0.05;
 // How far inside the sidewalk's outer edge a Driveway's road connection lies; the asset editor
 // assumes the same connection on its street (`PARK-18`).
@@ -2974,7 +2939,7 @@ mod tests {
     }
 
     #[test]
-    fn zoned_spawn_prefilter_allows_touching_flat_supports() {
+    fn zoned_spawn_prefilter_allows_touching_flat_supports_that_terrace() {
         let mut allocator = BuildingAllocator::new();
         allocator
             .building_sites
@@ -3044,14 +3009,21 @@ mod tests {
 
         assert!(!allocator.placement_overlaps_existing_flat_support(&touching));
         assert!(allocator.placement_overlaps_existing_flat_support(&overlapping));
-        assert_eq!(
-            allocator.validate_neighbor_site_height(&touching, 14.0, &[]),
-            Err(DemandSpawnPlacementRejection::NeighborSiteHeightConflict)
+        // Touching pads may terrace by the wall limit (`TERRAIN-83`), and no more.
+        allocator.reindex_site_clients();
+        let pad = allocator.placement_required_flat_support_footprint(&touching);
+        let all = (f32::NEG_INFINITY, f32::INFINITY);
+        let (low, high) = allocator.neighbour_support_band(
+            &pad,
+            all,
+            super::super::site::NEIGHBOUR_REACH_M,
+            |_| false,
         );
-        assert_eq!(
-            allocator.validate_neighbor_site_height(&touching, 12.0, &[]),
-            Ok(12.0)
-        );
+        let site = &allocator.building_sites[0];
+        let d = super::super::site::outline_distance(&pad, &site.footprint_world);
+        assert!(d < 0.05, "{d}");
+        let c = (0.5 * d + super::super::site::PAD_WALL_LIMIT_M) as f32;
+        assert_eq!((low, high), (12.0 - c, 12.0 + c));
     }
 
     #[test]

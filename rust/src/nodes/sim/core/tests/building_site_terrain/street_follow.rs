@@ -404,8 +404,8 @@ fn touching_houses_reseat_together_and_a_kept_neighbour_holds_the_rule() {
     let cell = core.config.zone_cell_m;
     let pads = |core: &SimCore, i: usize| core.allocator.building_sites[i].footprint_world.clone();
     // The pads touch: the neighbour rule binds them.
-    let far = core.allocator.building_sites[b].support_height_m + 1.0;
-    assert!(!core.allocator.support_height_fits_neighbours(a, &pads(&core, a), far, cell, &[]));
+    let far = core.allocator.building_sites[b].support_height_m + 2.1;
+    assert!(!core.allocator.support_height_fits_neighbours(a, &pads(&core, a), far, &[]));
     let old = [a, b].map(|h| support(&core, h));
     assert!(hold(&mut core, TerrainBrushMode::Raise, Vector2::ZERO, 30.0, 1.0, 0.5));
     assert_eq!(core.game_terrain_rejection, None);

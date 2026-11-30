@@ -10,6 +10,7 @@ use godot::prelude::Vector2;
 
 mod followed_street_save;
 mod hillside_kinds;
+mod hillside_neighbours;
 mod level_yards;
 mod ramp_edits;
 mod ramp_stills;

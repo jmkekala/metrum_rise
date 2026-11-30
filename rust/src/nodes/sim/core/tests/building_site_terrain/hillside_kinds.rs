@@ -28,7 +28,7 @@ const SLACK_M: f32 = 0.5 * TOUCH_M;
 // The steepest parked pose allowed, degrees.
 const TILT_DEG: f32 = 12.0;
 // The grades the streets climb.
-const CLIMBS: [f32; 5] = [0.0, 0.04, 0.08, 0.12, 0.25];
+pub(super) const CLIMBS: [f32; 5] = [0.0, 0.04, 0.08, 0.12, 0.25];
 
 #[derive(serde::Deserialize)]
 struct Kinds {
@@ -43,7 +43,7 @@ struct Kind {
 }
 
 // Registers every kind of the fixture, in its order; returns their qualified ids.
-fn register_kinds(core: &mut SimCore) -> Vec<String> {
+pub(super) fn register_kinds(core: &mut SimCore) -> Vec<String> {
     let kinds: Kinds = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
@@ -99,33 +99,27 @@ fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
 // Places `asset` on side `side` of edge 0 at its middle: a zoned kind on a lot of its size and
 // profile, an explicit one through its tool. The building, or the refusal.
 fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
-    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-    let width = building.lot_width_cells as f32 * core.config.zone_cell_m;
-    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
-    let midpoint = BuildingAllocator::sample_pos_on_edge(&core.region_graph, 0, 0.5);
-    let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5);
-    let point = midpoint + Vector2::new(tangent.y, -tangent.x) * side * (10.0 + depth * 0.5);
-    let placed = if let Some(zone) = building.zone_type {
-        let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
-        let density = match building.density_key() {
-            Some("medium") => ZoneDensity::Medium,
-            Some("high") => ZoneDensity::High,
-            _ => ZoneDensity::Low,
-        };
-        let profile = core
-            .zoning
-            .profiles
-            .runtime_id_for_zone_density(zone, density)
-            .unwrap();
-        let parcel = core
-            .zoning
-            .place_or_rezone_parcel_at(point.x, point.y, profile, width, depth, &core.region_graph)
-            .map_err(|e| format!("lot: {e:?}"))?;
+    place_kind_at(core, asset, 0, 0.0, side, None)
+}
+
+// [`place_kind`] on side `side` of the straight `edge`, its lot's centre `along_m` metres along
+// it in plan from its middle, the lot's point `out_m` from the centreline (default `10 m + half
+// the lot's depth`) (`TERRAIN-83`: rows of lots side by side, lots back to back).
+pub(super) fn place_kind_at(
+    core: &mut SimCore,
+    asset: &str,
+    edge: usize,
+    along_m: f32,
+    side: f32,
+    out_m: Option<f32>,
+) -> Result<usize, String> {
+    let point = kind_point(core, asset, edge, along_m, side, out_m);
+    let placed = if let Some(parcel) = kind_lot(core, asset, point)? {
         let catalog = load_runtime_economy_catalog().unwrap();
         core.allocator
             .execute_demand_spawn_action(
                 &DemandSpawnAction {
-                    parcel_id: parcel.raw(),
+                    parcel_id: parcel,
                     asset_id: asset.to_owned(),
                 },
                 &mut core.zoning,
@@ -154,6 +148,68 @@ fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, Strin
         core.complete_construction_site(idx);
     }
     placed
+}
+
+// The point [`place_kind_at`] places `asset`'s lot by.
+pub(super) fn kind_point(
+    core: &SimCore,
+    asset: &str,
+    edge: usize,
+    along_m: f32,
+    side: f32,
+    out_m: Option<f32>,
+) -> Vector2 {
+    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
+    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
+    let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
+    // The parameter whose point lies `along_m` from the middle in plan: the parameter follows the
+    // road's length in 3D, and its grade is not uniform near the ends.
+    let (middle, dir) = (at(0.5), (at(1.0) - at(0.0)).normalized());
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    let mut t = 0.5;
+    if along_m != 0.0 {
+        for _ in 0..40 {
+            t = 0.5 * (lo + hi);
+            if (at(t) - middle).dot(dir) < along_m {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+    }
+    let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge, t);
+    let out = out_m.unwrap_or(10.0 + depth * 0.5);
+    at(t) + Vector2::new(tangent.y, -tangent.x) * side * out
+}
+
+// A zoned kind's lot of its size and profile at `point`, its raw parcel id; `None` for an
+// explicit kind, which its tool places.
+pub(super) fn kind_lot(
+    core: &mut SimCore,
+    asset: &str,
+    point: Vector2,
+) -> Result<Option<u64>, String> {
+    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
+    let Some(zone) = building.zone_type else {
+        return Ok(None);
+    };
+    let width = building.lot_width_cells as f32 * core.config.zone_cell_m;
+    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
+    let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
+    let density = match building.density_key() {
+        Some("medium") => ZoneDensity::Medium,
+        Some("high") => ZoneDensity::High,
+        _ => ZoneDensity::Low,
+    };
+    let profile = core
+        .zoning
+        .profiles
+        .runtime_id_for_zone_density(zone, density)
+        .unwrap();
+    core.zoning
+        .place_or_rezone_parcel_at(point.x, point.y, profile, width, depth, &core.region_graph)
+        .map(|parcel| Some(parcel.raw()))
+        .map_err(|e| format!("lot: {e:?}"))
 }
 
 // The GL0 tiles about the box `[min_x, min_z, max_x, max_z]` grown by 16 m.
@@ -280,7 +336,7 @@ fn judge(
 
 // A plane through the origin at height 0 climbing `gradient` (rise over run along x and z),
 // over the whole 512 m world.
-fn plane(core: &mut SimCore, gradient: Vector2) {
+pub(super) fn plane(core: &mut SimCore, gradient: Vector2) {
     let grade = gradient.length();
     if grade > 0.0 {
         let dir = gradient / grade;

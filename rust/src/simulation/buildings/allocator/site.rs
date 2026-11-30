@@ -8,6 +8,7 @@ pub(crate) mod edging;
 mod geometry;
 mod grading;
 mod model;
+mod neighbours;
 mod query;
 mod ramp;
 
@@ -20,6 +21,9 @@ pub(crate) use grading::{
     site_feasibility_dependency_margin_m, solve_building_site_support_height,
 };
 pub(crate) use model::BuildingSiteSurfaceClient;
+pub(crate) use neighbours::{NEIGHBOUR_REACH_M, NEIGHBOUR_TOUCH_M};
+#[cfg(test)]
+pub(crate) use neighbours::{PAD_WALL_LIMIT_M, outline_distance};
 pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};
 #[cfg(test)]
 pub(crate) use model::{RampView, SiteRamp, SiteRamps};

@@ -5,7 +5,6 @@
 mod zoning;
 
 use super::*;
-use crate::simulation::buildings::allocator::BuildingSiteTerrainSnapshot;
 use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::terrain::TerrainSourceCapture;
 use std::collections::HashMap;
@@ -23,9 +22,6 @@ pub(crate) struct BuildingSiteEnvironment<'a> {
 type Bounds = (f32, f32, f32, f32);
 type Epoch = (u64, u64, u64, u64, u64);
 
-// Growth of the box whose neighbouring sites a solve reads: the neighbour test's 5 cm contact
-// tolerance, with a wide margin for the f32 rounding of the boxes.
-const SITE_DEPENDENCY_SLACK_M: f32 = 1.0;
 type Verdict = Result<f32, DemandSpawnPlacementRejection>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,15 +60,52 @@ impl PoseKey {
 
 // What a solve read, by the generation that moves when it changes (`docs/terrain.md` T12 (a)):
 // the base terrain the tie-in rays sample and the roads they and the nearest-road probes meet,
-// within the reach of the lot (`bounds`), and the neighbouring sites the height test compares,
-// which meet the lot itself (`site_bounds`).
+// within the reach of the lot (`bounds`), and the neighbour band of the standing pads
+// (`TERRAIN-83`), `None` when the solve was refused before it read one.
 struct Dependencies {
     bounds: Bounds,
-    site_bounds: Bounds,
     terrain: TerrainSourceCapture,
     // Each roadbed piece in bounds with the generation that built it.
     roads: Vec<(PieceId, u64)>,
-    sites: BuildingSiteTerrainSnapshot,
+    neighbours: Option<NeighbourDependency>,
+}
+
+// A solve's neighbour band and what recomputes it: the pad, the reach, the replaced building
+// (no neighbour) and the interval the band started from, which the unchanged roads and terrain
+// hold. A placement or removal nearby (the site generation moved) re-solves the lot only when
+// the band it leaves differs: `O(neighbour_support_band)` a check, no ray read.
+struct NeighbourDependency {
+    footprint: Vec<Vector2>,
+    reach: f32,
+    replaced: Option<usize>,
+    read: NeighbourRead,
+}
+
+impl NeighbourDependency {
+    fn new(
+        footprint: Vec<Vector2>,
+        reach: f32,
+        replaced: Option<usize>,
+        read: Option<NeighbourRead>,
+    ) -> Option<Self> {
+        read.map(|read| Self {
+            footprint,
+            reach,
+            replaced,
+            read,
+        })
+    }
+
+    fn holds(&self, allocator: &BuildingAllocator) -> bool {
+        let bits = |(low, high): (f32, f32)| (low.to_bits(), high.to_bits());
+        let band = allocator.neighbour_support_band(
+            &self.footprint,
+            self.read.start,
+            self.reach,
+            |idx| Some(idx) == self.replaced,
+        );
+        bits(band) == bits(self.read.band)
+    }
 }
 
 impl Dependencies {
@@ -91,42 +124,43 @@ impl Dependencies {
         allocator: &BuildingAllocator,
         p: &ResolvedPlacement,
         env: BuildingSiteEnvironment<'_>,
+        read: Option<NeighbourRead>,
     ) -> Self {
         let lot = allocator.placement_site_bounds(p);
-        let footprint = polygon_bounds(&allocator.placement_required_flat_support_footprint(p));
+        let pad = allocator.placement_required_flat_support_footprint(p);
+        let footprint = polygon_bounds(&pad);
         let b = (
             lot.0.min(footprint.0),
             lot.1.min(footprint.1),
             lot.2.max(footprint.2),
             lot.3.max(footprint.3),
         );
-        Self::capture_bounds(allocator, b, env)
+        let neighbours = NeighbourDependency::new(
+            pad,
+            super::super::site::NEIGHBOUR_REACH_M,
+            p.replaced_building,
+            read,
+        );
+        Self::capture_bounds(b, env, neighbours)
     }
 
     // `b` holds the solve's support footprint.
     fn capture_bounds(
-        allocator: &BuildingAllocator,
         b: Bounds,
         env: BuildingSiteEnvironment<'_>,
+        neighbours: Option<NeighbourDependency>,
     ) -> Self {
-        let grow = |m: f32| (b.0 - m, b.1 - m, b.2 + m, b.3 + m);
-        let bounds = grow(super::super::site::site_feasibility_dependency_margin_m(env.terrain));
-        let site_bounds = grow(SITE_DEPENDENCY_SLACK_M);
+        let m = super::super::site::site_feasibility_dependency_margin_m(env.terrain);
+        let bounds = (b.0 - m, b.1 - m, b.2 + m, b.3 + m);
         let mut terrain = TerrainSourceCapture::new(env.terrain);
         terrain.capture_region(env.terrain, bounds.0, bounds.1, bounds.2, bounds.3);
         let roads = Self::roads(bounds, env.road_surface);
-        let sites = Self::sites(site_bounds, allocator);
         Self {
             bounds,
-            site_bounds,
             terrain,
             roads,
-            sites,
+            neighbours,
         }
-    }
-
-    fn sites(b: Bounds, allocator: &BuildingAllocator) -> BuildingSiteTerrainSnapshot {
-        allocator.terrain_site_snapshot_for_world_bounds(b.0, b.1, b.2, b.3)
     }
 
     // Whether the inputs whose generation moved between the epochs `then` (the capture's, or the
@@ -141,7 +175,11 @@ impl Dependencies {
     ) -> bool {
         (then.0 == now.0 || self.terrain.matches_current(env.terrain))
             && (then.2 == now.2 || Self::roads(self.bounds, env.road_surface) == self.roads)
-            && (then.3 == now.3 || Self::sites(self.site_bounds, allocator) == self.sites)
+            && (then.3 == now.3
+                || self
+                    .neighbours
+                    .as_ref()
+                    .is_none_or(|neighbours| neighbours.holds(allocator)))
     }
 }
 
@@ -255,10 +293,11 @@ impl BuildingAllocator {
         self.site_feasibility
             .solves
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut read = None;
         let verdict = self
-            .prepare_site_support(p, &[], graph, env.road_surface, env.terrain)
+            .prepare_site_support(p, &[], graph, env.road_surface, env.terrain, &mut read)
             .map(|()| p.support_height_m);
-        let dependencies = Arc::new(Dependencies::capture(self, p, env));
+        let dependencies = Arc::new(Dependencies::capture(self, p, env, read));
         let mut cache = self.site_feasibility.poses(key).lock().unwrap();
         let poses = cache.entry(p.asset_id.clone()).or_default();
         // Cursor previews have no persistent identity. Bound their memoization separately.
@@ -396,10 +435,9 @@ mod tests {
                 terrain_snapshot.capture_region(&terrain, bounds.0, bounds.1, bounds.2, bounds.3);
                 let dependencies = Dependencies {
                     bounds,
-                    site_bounds: bounds,
                     terrain: terrain_snapshot,
                     roads,
-                    sites: Dependencies::sites(bounds, &allocator),
+                    neighbours: None,
                 };
                 // Every generation moved, so every input is compared.
                 let matches = |road_surface: &RoadbedSystem| {

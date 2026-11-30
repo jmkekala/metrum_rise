@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::site::{
-    solve_building_site_support_height, zoning_support_footprint,
+    NEIGHBOUR_TOUCH_M, solve_building_site_support_height, zoning_support_footprint,
 };
 use crate::simulation::zoning::parcels::geometry_for_parcel;
 
@@ -31,6 +31,12 @@ impl ZoningSiteKey {
             footprint: zoning_support_footprint(geometry).map(|p| [p.x.to_bits(), p.y.to_bits()]),
         }
     }
+}
+
+// The lot interior a key was made from.
+fn footprint_of(key: &ZoningSiteKey) -> [Vector2; 4] {
+    key.footprint
+        .map(|p| Vector2::new(f32::from_bits(p[0]), f32::from_bits(p[1])))
 }
 
 /// Parcel poses share terrain results across all profiles and installed asset selections.
@@ -136,14 +142,21 @@ impl BuildingAllocator {
         self.site_feasibility
             .solves
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let verdict = self.solve_zoning_terrain(key, graph, env);
+        let mut read = None;
+        let verdict = self.solve_zoning_terrain(key, graph, env, &mut read);
         let bounds = (
             geometry.aabb_min.x,
             geometry.aabb_min.y,
             geometry.aabb_max.x,
             geometry.aabb_max.y,
         );
-        let dependencies = Arc::new(Dependencies::capture_bounds(self, bounds, env));
+        let neighbours = NeighbourDependency::new(
+            footprint_of(&key).to_vec(),
+            NEIGHBOUR_TOUCH_M,
+            key.replaced_building,
+            read,
+        );
+        let dependencies = Arc::new(Dependencies::capture_bounds(bounds, env, neighbours));
         let mut poses = poses.lock().unwrap();
         // Use the same bounded cursor policy as building previews; stored parcels are pruned hourly.
         if key.parcel == 0 && poses.len() >= 256 {
@@ -160,11 +173,14 @@ impl BuildingAllocator {
         verdict
     }
 
+    // The lot interior's support solve; the neighbour rule reads only the pads touching it
+    // (`NEIGHBOUR_TOUCH_M`). `read` receives the band, when the solve came that far.
     fn solve_zoning_terrain(
         &self,
         key: ZoningSiteKey,
         graph: &RegionGraph,
         env: BuildingSiteEnvironment<'_>,
+        read: &mut Option<NeighbourRead>,
     ) -> Verdict {
         let point = Self::claimed_road_side_connection_pos(
             graph,
@@ -177,25 +193,28 @@ impl BuildingAllocator {
             .road_surface
             .height_at(point.x, point.y)
             .ok_or(DemandSpawnPlacementRejection::FrontageRoadSurfaceMissing)?;
-        let footprint = key
-            .footprint
-            .map(|p| Vector2::new(f32::from_bits(p[0]), f32::from_bits(p[1])));
+        let footprint = footprint_of(&key);
         let height = solve_building_site_support_height(
             &footprint,
             preferred,
             &[(point, preferred)],
             false,
+            |low, high| {
+                let band = self.neighbour_support_band(
+                    &footprint,
+                    (low, high),
+                    NEIGHBOUR_TOUCH_M,
+                    |idx| Some(idx) == key.replaced_building,
+                );
+                *read = Some(NeighbourRead {
+                    start: (low, high),
+                    band,
+                });
+                band
+            },
             env.terrain,
             graph,
             env.road_surface,
-        )
-        .ok_or(DemandSpawnPlacementRejection::SiteSupportTieInInvalid)?;
-        self.validate_footprint_neighbor_height(
-            &footprint,
-            height,
-            f32::from_bits(key.cell_size),
-            key.replaced_building,
-            &[],
         )?;
         if !building_site_support_tie_in_is_valid(
             &footprint,
