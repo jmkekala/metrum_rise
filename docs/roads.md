@@ -9154,8 +9154,9 @@ alike. The breakdown now reads that wait as `PERF-07` does
   dev and the branch on a quiet machine): 13 rows read preempted, 8 of them at sample 1, each one
   thread's 1.9 to 2.3 ms wait with its commit at the sample's median. A commit runs background
   jobs on all eight workers beside its calling thread, so its own work can make one thread wait
-  that long; `PERF-07`'s per-frame 0.5 ms threshold may be low for a commit. The threshold is
-  for review; until then the comparison reports both readings.
+  that long; `PERF-07`'s per-frame 0.5 ms threshold may be low for a commit. Accepted
+  2026-11-30 (analysis F4): K22 is judged on the unpreempted rows, as `PERF-07` is, and every row
+  is still reported beside them.
 
 #### Commit stages, part 7 (`ROAD-68-G`, 2026-10-27)
 

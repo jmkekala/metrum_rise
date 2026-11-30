@@ -263,8 +263,9 @@ That means:
 - `BuildingAllocator` owns required flat building-site support clients registered at construction
   start
 - authored `[[site_surfaces]]` polygons expand the level support hull inside the lot's tie-in strip
-  and paint the graded terrain's paving classes; outside the support pad they follow the graded
-  tie-in, not an independent flat sheet ([`terrain.md`](terrain.md#sites-pads-and-paving))
+  and paint the graded terrain's paving classes; outside the support pad they follow the pad's
+  ramp in front of it (`TERRAIN-78`) or the graded tie-in, not an independent flat sheet
+  ([`terrain.md`](terrain.md#sites-pads-and-paving))
 - live gameplay must not render authored yard surfaces as loose decal / overlay meshes over terrain;
   their geometry must be the shared support/terrain geometry, without offset or overlapping covers
 - grounded roads do not stamp the terrain: the graded terrain grades from the roadbed's outer
@@ -564,8 +565,9 @@ rendering also reuses the allocator's frontage basis. CDT revision **13** invali
 terrain products made with the former opposite-sign part yaw. Authoring files are unchanged.
 Driveway, parking and loading anchors
 alone do not expand the pad. Road-facing entrance support stays behind the exact road /
-sidewalk boundary by a deterministic clearance so the frontage strip is a tie-in/apron region
-instead of a second hard terrain-CDT loop sharing the road seam. Terrain, road, and apron tie-ins
+sidewalk boundary by a deterministic clearance so the frontage strip is a ramp/apron region
+(the pad's ramp in front of the pad, `TERRAIN-78`; a tie-in beside it) instead of a second hard
+terrain-CDT loop sharing the road seam. Terrain, road, and apron tie-ins
 start outside the support footprint; they must not cross back through it, and apron guides remain
 sample-only so neighboring site or road windows cannot gain extra hard CDT rails. Authored
 `[[site_surfaces]]` polygons do not define separate terrain-ownership cuts. They define
@@ -929,7 +931,8 @@ or a claim that every possible lot is buildable.
 
 Visual feedback showed that terrain-conforming paving made a large industrial yard look like
 a paved hillside. The current contract therefore includes authored yard interiors in the existing
-level support hull. Only the 2 m lot-edge strips remain terrain-owned tie-ins; structural support
+level support hull. Only the 2 m lot-edge strips remain terrain-owned tie-ins (since `TERRAIN-78`,
+2026-11-30, the front strip in front of the pad is its ramp, see section 1); structural support
 and entrance landings are preserved. Small-lot inset caps and hull ordering are deterministic.
 This adds authored yard vertices to the existing O(V log V) per-site derivation, not a per-frame
 solver or a city-wide query. The exact support footprint feeds placement checks, rendering, height

@@ -3961,7 +3961,9 @@ For a world point `p`, in `f64`:
    `S(p)` is empty.
 4. **Class**, in this order: `Road` when a road top triangle covers `p` (the roadbed's coverage
    predicate); `Pad` when `p` lies in a site's support footprint (the allocator's predicate);
-   `Ground` otherwise.
+   `Ramp` when `p` lies in one of a site's ramps, the strip in front of its pad
+   ([Sites, pads and paving](#sites-pads-and-paving), `TERRAIN-78`; the first ramp in canonical
+   site order where two would hold it); `Ground` otherwise.
 5. **Ground.** `g = clamp(b, L, U)` when `L <= U`, else `L`: in a conflict the highest lower
    bound wins, so the upper road's embankment stands and a retaining wall closes the step at the
    lower road ([T1](#terrain-07-open-questions), [T2](#terrain-07-open-questions), decided by the
@@ -3970,6 +3972,12 @@ For a world point `p`, in `f64`:
    `L >= h >= U`, so `g >= h` there, and `g = h` exactly outside a conflict: the graded ground
    never lies below a road or pad edge, and walls only rise from seams.
 6. **Pad.** `g` is the site's support height, exactly.
+   **Ramp.** `g = h_pad + v (h_road(u) - h_pad)`: `u` the point's fraction across between the
+   ramp's two rulings about it, `v` its fraction along its own line from the pad's edge to the
+   road's outer edge, `h_road(u)` the road edge's height interpolated between the rulings. Closed
+   form, since every ruling of a ramp is parallel to the lot's facing direction; like a pad it
+   ignores the cones. A ramp's first and last rulings are `Pad` seams whose height runs from the
+   pad's to the road's, so the ground beside it grades out of its side lines.
 7. **Road (inside rule).** With `s*` the nearest road seam and depth `σ = d_s*`: on a cut
    (`b >= h_s*`), `g = h_s* - kσ`; on a fill, `g = h_s* + k min(σ, σ_max)` with `σ_max = 0.5√2 m`,
    one `GL0` texel diagonal ([T4](#terrain-07-open-questions)). The mask discards these samples'
@@ -4310,8 +4318,11 @@ km.
 - The pad's sides grade out at 1:2 like a road seam and meet roads and neighbouring pads through
   the overlap rule. The allocator keeps a frontage clearance between a pad and the sidewalk
   ([`earthworks.md`](earthworks.md#1-the-runtime-site-support-footprint-is-protected)), so the
-  frontage strip is graded ground between the two seams.
-- **The ramp** (`TERRAIN-78`, rounds R1 and R2). In front of the pad, in the lot's front tie-in
+  frontage strip lies between the pad's seam and the road's. Directly in front of the pad that strip
+  is the pad's ramp (below); beside the ramp and along the lot's other edges it is graded ground
+  in the cones of the pad's, the ramps' side lines' and the road's seams.
+- **The ramp** (`TERRAIN-78`; the rule since its landing, 2026-11-30, built in rounds R1 to R2b,
+  their records under the graded terrain's records). In front of the pad, in the lot's front tie-in
   strip (the 2 m the level pad may not enter plus the verge a curve leaves before the road), the
   ground is the straight line from the pad's edge to the road's outer edge on every line along
   the lot's facing direction: `g = h_pad + v (h_road(u) - h_pad)`, `u` across between two
@@ -25811,7 +25822,8 @@ bar 3 and are accepted; the inline commit `9bb0f71c3` stays.
   background job, with half the 3.0 ms stage budget free). Its four tiles all hold the T
   junction's road edges, where the rule's samples gather. After this round's early-outs the
   crossings are 23 % of the pass (1.2 % of the stage), so analysis F's seam walk would reach
-  about 9 % at best; no further round.
+  about 9 % at best; no further round. The +9.8 % on the 10 % limit was accepted by the user
+  2026-11-30.
 - Bar 4, level F (`tools/timing_session.py --level F --perf07 30000:1+32:ctl,br,br,ctl`, the
   branch's release `$TEST_BINARY` against dev `a741509ad`'s, eight P-cores, each on its own
   snapshot cache, `$ARTIFACTS/timing-F`): 30k 1x mean -0.7 %, agent -1.7 %, snapshot +0.9 %, all
@@ -26043,7 +26055,7 @@ side with its own snapshot cache, under `.run.lock` then `.timing.lock`, `$ARTIF
   and door catchment are bitwise those with the ramps and without; the houses' bay paint and lot
   edges are marked; every car's pose equals a fresh solve and changed. With the ramp-changed
   sites put back into the journal the test fails (parking's publication drops the bays).
-- **Thinning at resolve, 0.5 mm** (`thin_linear`; the tolerance is a decision for review):
+- **Thinning at resolve, 0.5 mm** (`thin_linear`; the tolerance accepted 2026-11-30):
   bar 1's eight cases report bit for bit the values round R1 recorded (the table above).
 - **The usual ramp inline** (`SiteRamps`): one ramp of at most four rulings in the client,
   stored once; others a list. `push_ramp` is round R1's own, with no allocation.
@@ -26077,7 +26089,7 @@ K22 30k, five C B B C rounds of `benchmark_populated_commit_breakdown` (`$ARTIFA
 | 1 | 7.84 ms | 7.67 ms | -0.17 ms (-0.50 to +0.16) |
 | 2 | 6.40 ms | 6.34 ms | -0.06 ms (-0.29 to +0.17) |
 
-Samples 1 and 2 are level. Sample 0 is reported, the user's to judge (round R1b: 14.4 against
+Samples 1 and 2 are level. Sample 0 is reported; its cost was accepted 2026-11-30 (round R1b: 14.4 against
 31.8 ms): `surface_roadbed_ms` +0.64 ms, the commit's snapshot stage +0.30 ms. The site gather
 allocates nothing per call: over one 32x day under `heaptrack --record-only`, the allocations
 under the gather's frames are the reused buffers' capacity growth only (310 on the branch, 184
@@ -26195,7 +26207,8 @@ the branch, each with its own snapshot cache, `$ARTIFACTS`.
   the slanted pad edge is the lattice's interpolation of the crease between the level pad and the
   sloping ramp in the cells the edge crosses: at most 0.177 m times the slope across the edge
   (1 cm at 5.7 %), while inside the ramp the worst reading is 3.3 mm up to 14 %; no geometry fix
-  exists at 1 cm (decision 3 of the analysis, for the user).
+  exists at 1 cm (decision 3 of the analysis, accepted 2026-11-30: 1 cm in the ramp's own
+  cells, 0.18 m x the slope across the edge in the cells the edge crosses).
 - The road tool's tick bars (`ROAD-112` D2: main-thread cycles at the 3.2 GHz base clock), round
   G's rows (the paused preview matrix, batches `sloped_t+sloped_branch`, `flat_cross+sloped_cross`
   and `dense`, gamescope headless 1920x1080, isolated profiles, four workers, 100 samples after 8
@@ -26242,7 +26255,9 @@ under `.run.lock` then `.timing.lock`, a quiet machine (`$ARTIFACTS`).
   degrees across the strip, 20 % cross slope, ramps to 5.8 %): inside the ramp worst 3.34 mm
   (street on the lattice) and 2.36 mm (31 degrees off it); in the cells the pad's edge crosses
   10.08 mm and 7.52 mm at 5.4 %, against the lattice's bound 11.6 mm (0.177 m x 5.8 % over the
-  slant's cosine), reported for decision 3 and checked against the bound only.
+  slant's cosine). Bar 1 at the pad's edge (analysis F4's decision 3, accepted 2026-11-30): 1 cm
+  in the ramp's own cells and 0.18 m x the slope across the pad's edge in the cells the edge
+  crosses; the test asserts both since round R3 (11.8 mm here).
 
 K22 30k, `benchmark_populated_commit_breakdown`, C B B C rounds (branch pair mean less control
 pair mean, the mean over rounds with its 95 % interval; "unpreempted" leaves out the rows with
@@ -26260,8 +26275,8 @@ pair mean, the mean over rounds with its 95 % interval; "unpreempted" leaves out
 - Sample 0 pose-less: 15.20 ms on dev, 15.30 on the branch, both baking 7 tiles (round R2's tip
   8). With the preview the branch adopts 7 of 7 tiles (dev 0 of 7, baking them; `0eb985e1b` 7 of
   7): 12.47 against 14.33 ms. Against dev before `TERRAIN-78` the ramp costs +0.62 ms pose-less
-  and +0.92 ms as played (11.34 against 12.26 ms), the figure for the user's pending decision on
-  sample 0 (the analysis's prototype read +0.6 in both).
+  and +0.92 ms as played (11.34 against 12.26 ms), the cost on sample 0 accepted 2026-11-30
+  (the analysis's prototype read +0.6 in both).
 - Sample 2 with the preview reads +0.24 ms on all rows (+0.16 unpreempted); it is level
   pose-less and against `0eb985e1b` as played (-0.10), and no ramp changes there. Reported.
 - The preempted rows: 13 of 156 control-against-branch commits, 8 of them at sample 1 in the
@@ -26269,7 +26284,8 @@ pair mean, the mean over rounds with its 95 % interval; "unpreempted" leaves out
   with its commit at its sample's median (7.5 to 8.3 ms). A wait of that size on one thread
   without a slower commit looks like the commit's own background jobs holding the eight cores
   while a ninth thread waits, not another process; `PERF-07`'s per-frame threshold then names
-  rows that are not slow. For review.
+  rows that are not slow. Accepted 2026-11-30: K22 is judged on the unpreempted rows, every row
+  still reported.
 - `COMMIT_PRODUCTS`: one digest over all 52 control and branch runs in both modes (equal to
   dev's); `0eb985e1b`'s differs (the ramps).
 
@@ -26292,6 +26308,78 @@ files. `SIM-02` (`tools/sim02_gate.py envelope determinism`, the branch's releas
 `$TEST_BINARY`, against round R2's run): the envelope report equal in every figure but its build
 and run times, the same notes, determinism passing. Round R2's bars 1 to 5 pass again
 (`ramp_edits`, with the ramp and site index checks after every edit).
+
+**Round R3: proof and landing (2026-11-30, branch `terrain-78-r3`; `TERRAIN-78`).** No feature
+change. Fresh unless said: release libraries and release library test binaries of dev before
+`TERRAIN-78` (`0eb985e1b`, the control) and the branch, the branch's test-profile suite, eight
+P-cores, `$ARTIFACTS`. Decided 2026-11-30 (analyses F3 and F4, the user's word "we go by the
+recommendations"): the cost on a commit that moves a house's ramp (+0.6 to +0.9 ms against the
+control, K22 sample 0) is accepted; ruling thinning at 0.5 mm is adopted; K22 is judged on its
+unpreempted rows, all rows reported; bar 1 at the pad's edge is 1 cm in the ramp's own cells and
+0.18 m x the slope across the edge in the cells the edge crosses (the slanted pad edge test now
+asserts it).
+
+- **Stills** (`$ARTIFACTS/stills`, its `INDEX.txt`): street level, 1600x1000, gamescope headless,
+  isolated profiles, a copy of the player's packs with two local variants of Kuopio house 1 (an
+  entrance landing in the front strip without a drive; a 20 m corner lot with paving to both
+  side strips), each view with and without grass, the control beside the branch from the same
+  save and camera. The saves come from `write_the_ramp_still_saves` (ignored), which also reports
+  each scene's worst departure of the drawn ground from the ramps' line, with the ramps and with
+  them taken away (the ground before `TERRAIN-78`), anywhere in the ramp, and bar 1's cells:
+
+  | Scene | Departure with / without | Ramp cells | Pad-edge cells | Pixels changed (drive view) |
+  | --- | ---: | ---: | ---: | ---: |
+  | flat street, three houses | 0.0 / 0.0 mm | 0.0 mm | none | 0 (every view) |
+  | 10 % across, both sides | -61 / -500 mm | 0.0 mm | 0.0 mm | 70.6k and 113.7k |
+  | climbing 8 %, both sides | +60 / -185 mm | 5.3 mm (ramps to 16.4 %) | 0.0 mm | 54.9k and 49.7k |
+  | 5.2 degrees off the lattice | -2.5 / -2.5 mm | 0.0 mm | 0.0 mm | 0 (every view) |
+  | entrance landings, 20 % across | -46 / -106 mm | 8.9 mm | 15.2 mm at 9.1 % (bar 18.5) | 21.3k and 23.6k |
+  | corner houses on a T, 8 % | -63 / -499 mm | 6.5 mm | 23.1 mm at 11.1 % (bar about 28 at 45 degrees) | 44.2k and 51.5k |
+
+  The departure "anywhere" includes the cells that reach the lawn beside a ramp (round R1: up to
+  66 mm there). On the 10 % cross slope the control's drives dip into the strip's trench (or rise
+  over its ridge) between sidewalk and pad; the branch's run level from the sidewalk to the pad.
+  On the corner lots the control's side-street strip is a trench beside the sidewalk; the
+  branch's is a level paved strip. On the 8 % street (the design's decision 2, a drive falling
+  from the sidewalk) no skirt or step shows at the sidewalk's edge in the low views at 0.7 m.
+  The design's dump (its own view): 253k pixels changed, the drive meeting the sidewalk on the
+  ramp (its roads keep their saved heights); a second dump, 31.8k. No defect seen.
+- **Gates.** The test-profile `cargo test --lib`: 3,545 passed, none failed. `env -u DISPLAY -u
+  WAYLAND_DISPLAY ./run.sh --test`: the first run failed one rendered check,
+  `core_busy_input_test` ("the hover finds the road"), whose path the round does not touch (seen
+  before under load, `RENDER-46` round SL1); the rerun passed (Rust 3,549 passed, both
+  Godot chains). Clippy `--all-targets`: no warning in the changed files. `SIM-02`
+  (`tools/sim02_gate.py envelope determinism`, the branch's release `$TEST_BINARY`): the envelope
+  report equal to round R2b's in every figure but its build and run times, the same notes,
+  determinism passing.
+- **Timing level L** (`tools/timing_session.py --level L`, each binary with its own snapshot
+  cache, a quiet machine, `$ARTIFACTS/timing-L`; the session and its one rerun of the 30k 32x
+  rows, the control's 1x day and the cache-only control rows, so two C B B C blocks at 32x and two
+  1x days a side). Acceptance (`PERF-07`): every branch run passes (32x worst unpreempted 7.41 to
+  7.83 ms, p99.9 7.41 to 7.83; 1x 4.38 and 5.33, p99.9 3.96 and 3.94); the control failed three of
+  its four 32x runs on p99.9 (8.22, 9.68, 8.38). Against the control, means over the rows:
+
+  | Row | Control | Branch | Difference | Verdict |
+  | --- | ---: | ---: | ---: | --- |
+  | 32x frame mean | 3.95 ms | 3.97 ms | +0.5 % (blocks +1.1, -0.2) | level |
+  | 32x snapshot component | 0.994 ms | 1.032 ms | +3.8 % (blocks +3.3, +4.3) | **over the 2.5 % tolerance** |
+  | 32x agent / slot | | | +0.5, -1.6 % / +0.2, -1.8 % | level |
+  | 1x frame mean | 1.534 ms | 1.561 ms | +1.8 % | **over the 1.4 % tolerance** |
+  | 1x snapshot component | 0.528 ms | 0.552 ms | +4.6 % | **over the 2.5 % tolerance** |
+  | 1x agent | 0.929 ms | 0.931 ms | +0.2 % | level |
+  | 1x worst unpreempted | 4.47, 4.92 ms | 4.38, 5.33 ms | | reported (5.33: three frames in one minute) |
+  | K22 30k, one row a side, samples 0 / 1 / 2 | 14.33 / 8.31 / 6.48 ms | 15.50 / 7.98 / 6.42 ms | +1.17 / -0.33 / -0.06 ms | sample 0 the accepted ramp cost (round R2b, five rounds: +0.62, +0.19 to +1.06) |
+  | Economy contract | passed | passed | hour 3.1 / 3.2 ms at 30k | level |
+
+  **Misses, attributed, not relaxed:** the snapshot component at both speeds and the 1x frame
+  mean. At 1x the frame mean rises by 0.027 ms, of which the snapshot component is 0.0245 ms and
+  the agent component 0.002 ms; at 32x the frame mean is level. `TERRAIN-78` changes one per-frame
+  path, the graded queries' site gather and hold test, which reads each gathered site's ramps
+  (round R1b's attribution by analysis F3; round R1c brought it to +1.99 %, 95 % +1.37 to +2.61,
+  over four blocks against this control; rounds R2 and R2b read it level against dev
+  `bde300f5f`). Today's two blocks read +3.3 and +4.3 % at 32x; dev `bde300f5f`'s binary was not
+  kept, so this session has no reading against it (round R2b: snapshot +0.09 %, -0.49 to +0.66).
+  The reachability of the 2.5 % tolerance on the gather is for analysis.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
