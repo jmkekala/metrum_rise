@@ -12,10 +12,11 @@ use godot::prelude::{Vector2, Vector3};
 
 const BUILDING_SITE_GRADING_RING_MULTIPLIERS: [f32; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 const BUILDING_SITE_SUPPORT_TIE_IN_SAMPLE_STEP_M: f32 = 2.0;
-// The tie-in's slack, metres: a ray's target, and a road seam's 1:2 bound on the pad and a ramp
-// ruling's (`TERRAIN-82`), may miss by this much. A pad touching its sidewalk (a sign on the
-// lot's front corner) meets the road within it along the touch.
-pub(super) const BUILDING_SITE_SUPPORT_TIE_IN_EPS_M: f32 = 0.05;
+const BUILDING_SITE_SUPPORT_TIE_IN_EPS_M: f32 = 0.05;
+// A road seam's point nearer a pad than this meets it within 1:2 of this distance, 5 cm
+// (`TERRAIN-82`): a pad touching its sidewalk (a sign on the lot's front corner) meets a road
+// that climbs along the touch. Farther points meet it within 1:2 of their own distance.
+pub(super) const ROAD_TOUCH_M: f64 = 0.1;
 pub(super) const BUILDING_SITE_NEAREST_ROAD_SURFACE_MIN_RADIUS_M: f32 = 3.0;
 pub(super) const BUILDING_SITE_NEAREST_ROAD_SURFACE_MAX_RADIUS_M: f32 = 8.0;
 const BUILDING_SITE_ROAD_SURFACE_PROBE_INSET_M: f32 = 0.05;
@@ -210,12 +211,14 @@ pub(crate) fn solve_building_site_support_height(
 // `[low, high]` narrowed to the heights a level pad over `footprint` may take and still meet
 // every grounded road seam within the tie-in reach within 1:2 (`TERRAIN-82`, `docs/terrain.md`
 // T12): at every point of such a seam, of height `h` and distance `d` from the pad,
-// `h - k d <= H <= h + k d`, within the tie-in's 5 cm slack. These are the seams the graded
+// `h - k max(d, t) <= H <= h + k max(d, t)`, `t` the touch distance (`ROAD_TOUCH_M`, so 5 cm
+// where a pad touches a road). These are the seams the graded
 // terrain grades from (the roadbed's grounded outer chains, as the ramp reads them,
 // `site/ramp.rs`), so a pad within them raises no wall at a road's edge and its ramps stay
 // within 1:2; a pad below them would stand under a road's bank. A tunnel approach's seams
 // (retained) are left out: their structure walls close every step. Exact over each seam:
-// `seam_edge_cone` per pad edge, and a seam end inside the pad holds it at that end's height.
+// `seam_edge_cone` per pad edge on the seam's parts beyond the touch distance, and the ends of
+// its part within it (`touch_interval`, the footprint is convex).
 // `low > high` when no height meets them all. A run of eight seams is skipped whole when its
 // box lies beyond the reach of the pad's box or its heights cannot narrow the interval at that
 // box distance, so a solve costs `O(pieces in reach + runs met + seams kept x pad edges)`.
@@ -251,14 +254,13 @@ fn road_seam_support_bounds(
         let dz = (b[1] - pad_box[3]).max(pad_box[1] - b[3]).max(0.0);
         (dx * dx + dz * dz).sqrt()
     };
-    let eps = f64::from(BUILDING_SITE_SUPPORT_TIE_IN_EPS_M);
     // Both closures read the interval as it narrows.
     let bounds = std::cell::Cell::new((low, high));
     let narrows = |b: [f64; 4], (lowest, highest): (f64, f64)| {
         let d = box_distance(b);
+        let budget = TIE_IN_SLOPE * d.max(ROAD_TOUCH_M);
         let (low, high) = bounds.get();
-        d <= reach
-            && (highest - TIE_IN_SLOPE * d - eps > low || lowest + TIE_IN_SLOPE * d + eps < high)
+        d <= reach && (highest - budget > low || lowest + budget < high)
     };
     let mut pieces = Vec::new();
     roadbed.for_each_grounded_seam_in_bounds_where(
@@ -274,20 +276,113 @@ fn road_seam_support_bounds(
                 return;
             }
             let (mut low, mut high) = bounds.get();
-            for end in [a, b] {
-                let at = Vector2::new(end.x as f32, end.z as f32);
-                if point_in_polygon_slice(at, footprint) {
-                    (low, high) = (low.max(end.y - eps), high.min(end.y + eps));
+            let mut add = |a: RoadVec3, b: RoadVec3| {
+                for i in 0..pad.len() {
+                    let (lower, upper) = seam_edge_cone(a, b, pad[i], pad[(i + 1) % pad.len()]);
+                    (low, high) = (low.max(lower), high.min(upper));
                 }
-            }
-            for i in 0..pad.len() {
-                let (lower, upper) = seam_edge_cone(a, b, pad[i], pad[(i + 1) % pad.len()]);
-                (low, high) = (low.max(lower - eps), high.min(upper + eps));
+            };
+            // The part of the seam within the touch distance meets the pad within 1:2 of that
+            // distance: its height is linear, so its ends bound it. The parts outside, within 1:2
+            // of their own distance.
+            match touch_interval(a, b, footprint, &pad) {
+                None => add(a, b),
+                Some((u1, u2)) => {
+                    let (p1, p2) = (a.lerp(b, u1), a.lerp(b, u2));
+                    if u1 > 0.0 {
+                        add(a, p1);
+                    }
+                    if u2 < 1.0 {
+                        add(p2, b);
+                    }
+                    let budget = TIE_IN_SLOPE * ROAD_TOUCH_M;
+                    for p in [p1, p2] {
+                        (low, high) = (low.max(p.y - budget), high.min(p.y + budget));
+                    }
+                }
             }
             bounds.set((low, high));
         },
     );
     bounds.get()
+}
+
+// The pad's distance to a point: zero inside, else to its nearest edge.
+fn pad_distance(x: [f64; 2], footprint: &[Vector2], pad: &[[f64; 2]]) -> f64 {
+    if point_in_polygon_slice(Vector2::new(x[0] as f32, x[1] as f32), footprint) {
+        return 0.0;
+    }
+    (0..pad.len())
+        .map(|i| point_segment_distance(x, pad[i], pad[(i + 1) % pad.len()]))
+        .fold(f64::INFINITY, f64::min)
+}
+
+// The parameters `[u1, u2]` of the seam `a -> b` within [`ROAD_TOUCH_M`] of the (convex) pad,
+// `None` when it keeps farther. The distance is convex along the seam: its least point by a
+// ternary search, the interval's ends by bisection on either side, a fixed 48 steps each, only
+// for a seam that comes that near (one the pad touches). O(pad edges) otherwise.
+fn touch_interval(
+    a: RoadVec3,
+    b: RoadVec3,
+    footprint: &[Vector2],
+    pad: &[[f64; 2]],
+) -> Option<(f64, f64)> {
+    let (pa, pb) = ([a.x, a.z], [b.x, b.z]);
+    let nearest = (0..pad.len())
+        .map(|i| segment_distance(pa, pb, pad[i], pad[(i + 1) % pad.len()]))
+        .fold(f64::INFINITY, f64::min)
+        .min(pad_distance(pa, footprint, pad));
+    if nearest > ROAD_TOUCH_M {
+        return None;
+    }
+    let at = |u: f64| {
+        let x = [pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u];
+        pad_distance(x, footprint, pad)
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..48 {
+        let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+        if at(m1) <= at(m2) {
+            hi = m2;
+        } else {
+            lo = m1;
+        }
+    }
+    let least = 0.5 * (lo + hi);
+    // The last parameter on each side whose distance is still within the touch.
+    let edge = |inside: f64, outside: f64| {
+        if at(outside) <= ROAD_TOUCH_M {
+            return outside;
+        }
+        let (mut i, mut o) = (inside, outside);
+        for _ in 0..48 {
+            let m = 0.5 * (i + o);
+            if at(m) <= ROAD_TOUCH_M {
+                i = m;
+            } else {
+                o = m;
+            }
+        }
+        i
+    };
+    Some((edge(least, 0.0), edge(least, 1.0)))
+}
+
+// The distance between two segments in the plane: zero where they cross, else the least of
+// their ends' distances to the other.
+fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]) -> f64 {
+    let cross = |o: [f64; 2], x: [f64; 2], y: [f64; 2]| {
+        (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0])
+    };
+    let (d1, d2) = (cross(p, q, a), cross(p, q, b));
+    let (d3, d4) = (cross(a, b, p), cross(a, b, q));
+    if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
+        return 0.0;
+    }
+    point_segment_distance(a, p, q)
+        .min(point_segment_distance(b, p, q))
+        .min(point_segment_distance(p, a, b))
+        .min(point_segment_distance(q, a, b))
 }
 
 // The cone bounds one road seam `a -> b` (XZ and height) sets on a level pad's height through

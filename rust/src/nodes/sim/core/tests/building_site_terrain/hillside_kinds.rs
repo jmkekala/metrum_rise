@@ -4,9 +4,9 @@
 //! parking packs' manifests with their LOD0 bounds, `hillside-kinds.json`) and a corner variant,
 //! on the real placement path, on streets flat and climbing 4, 8, 12 and 25 %, each level and
 //! 10 % across, on both sides; the corner variant on a T whose side street climbs those grades.
-//! Every accepted site meets its road within 1:2 and the tie-in's 5 cm slack: its ramps keep
-//! every ruling that meets a road (the 1:2 rule dropped none) and none is steeper, no wall face
-//! from its own seams stands taller than the slack at a road's edge, and every bay's parked pose
+//! Every accepted site meets its road within 1:2: its ramps keep every ruling that meets a road
+//! (the 1:2 rule dropped none) and none longer than 10 cm is steeper, no wall face from its own
+//! seams stands taller than 5 cm at a road's edge (a touch), and every bay's parked pose
 //! stands within 12 degrees. Each kind builds on the streets it fits and on none steeper; the
 //! verdict matrix is printed.
 
@@ -20,9 +20,11 @@ use std::collections::HashMap;
 
 // A wall face at least this tall is reported.
 const WALL_M: f32 = 0.01;
-// The tie-in's slack, metres: a pad may stand this far past 1:2 of a road seam, so a wall face
-// from its own seams no taller (bar: none taller), and a ramp ruling fall this much more.
-const SLACK_M: f32 = 0.05;
+// The touch distance of the road rule, metres: a road point nearer the pad than this meets it
+// within 1:2 of this distance, 5 cm, so a wall face from the pad's own seams there is no
+// taller (bar: none taller) and a ruling that short falls at most that.
+const TOUCH_M: f32 = 0.1;
+const SLACK_M: f32 = 0.5 * TOUCH_M;
 // The steepest parked pose allowed, degrees.
 const TILT_DEG: f32 = 12.0;
 // The grades the streets climb.
@@ -221,8 +223,8 @@ fn measure_site(core: &mut SimCore, idx: usize) -> (f32, bool, f32, usize) {
     for ruling in site.ramps.iter().flat_map(|ramp| ramp.rulings) {
         let run = ruling.pad.distance_to(ruling.road);
         let fall = (ruling.road_height_m - site.support_height_m).abs();
-        assert!(fall <= 0.5 * run + SLACK_M + 0.002, "a ruling falls {fall} m over {run} m");
-        if run > 0.1 {
+        assert!(fall <= 0.5 * run.max(TOUCH_M) + 0.002, "a ruling falls {fall} m over {run} m");
+        if run > TOUCH_M {
             steepest = steepest.max(fall / run);
         }
     }
@@ -339,11 +341,14 @@ fn every_kind_meets_its_street_within_one_in_two() {
     // Each kind builds on both sides of the streets up to the steepest it fits (its whole front
     // falling about 2 m at most, within the strip's 1:2), level and 10 % across, and on none
     // steeper: the house and the kiosk, whose pads meet the strip only along a drive or a narrow
-    // front, on every street; the 60 m food factory and the 90 m power plant only on the flat.
+    // front, on every street; the farm, the 60 m food factory and the 90 m power plant only on
+    // the flat.
     let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
         "building.residential.house_1" | "building.commercial.kiosk_1" => 0.25,
         "building.commercial.barber_1" => 0.12,
-        "building.industrial.food_processing_factory_1" | "building.power.power_plant_1" => 0.0,
+        "building.industrial.food_processing_factory_1"
+        | "building.power.power_plant_1"
+        | "building.agricultural.grain_farm_1" => 0.0,
         _ => 0.04,
     };
     for (asset, climb, across, side, built) in &matrix {

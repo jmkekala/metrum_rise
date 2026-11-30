@@ -4338,8 +4338,8 @@ km.
     pad's front edge to the first grounded, unretained outer-chain segment within 4.5 m past the
     lot line (`MAX_FRONT_GAP_M` and slack), at that segment's height. A run of rulings that meet a
     road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it, and
-    so does one that falls more than 1:2 from the pad's height to the road's (`TERRAIN-82`, with
-    the tie-in's 5 cm slack): that part of the strip falls back to the pad's bank and the road's wall, as before
+    so does one that falls more than 1:2 from the pad's height to the road's (`TERRAIN-82`; a
+    ruling shorter than 10 cm may fall 5 cm): that part of the strip falls back to the pad's bank and the road's wall, as before
     `TERRAIN-78`. Placement refuses such a pad (below), so only an old save or a later road edit
     that steepens the strip meets the rule; a site's ramps are therefore also a function of its
     support height. A
@@ -4408,13 +4408,16 @@ km.
   union with one more interval: at every point of every grounded, unretained road seam (the
   roadbed's outer chains, the seams this function grades from and the ramp reads) whose box lies
   within the 64 m tie-in reach of the pad's box, `h - k d <= H <= h + k d`, `d` the point's
-  distance to the support footprint (`road_seam_support_bounds`), with the tie-in rays' 5 cm
-  slack (a pad whose corner touches the sidewalk, as a sign on the small parking lot's front
-  corner makes it, meets a road that climbs along the touch). The bound is exact per seam
-  and pad edge (`seam_edge_cone`: the seam's ends against the edge, the seam against the edge's
-  ends in closed form, and their crossing), a seam end inside the pad holding it at that end's
-  height; so no accepted pad's cone stands above a road's edge (no wall from its own seams), no
-  road's cone stands above the pad's edge, and every ramp ruling stays within 1:2. The solver
+  distance to the support footprint (`road_seam_support_bounds`); a point nearer than 10 cm
+  (`ROAD_TOUCH_M`) counts as 10 cm away, 5 cm of height, so a pad whose corner touches the
+  sidewalk (as a sign on the small parking lot's front corner makes it) still meets a road
+  that climbs along the touch. The bound is exact per seam and pad edge (`seam_edge_cone`: the
+  seam's ends against the edge, the seam against the edge's ends in closed form, and their
+  crossing) on the seam's parts beyond the touch distance, and by the ends of its part within it
+  (`touch_interval`: the footprint is convex, so that part is one interval, found by bisection
+  only for a seam that comes that near); so no accepted pad's cone stands above a road's edge
+  (no wall from its own seams but at most 5 cm where it touches the road), no road's cone stands
+  above the pad's edge, and every ramp ruling longer than 10 cm stays within 1:2. The solver
   keeps the height closest to the preferred connection, which centres a wide pad on a climbing
   street. Runs of eight seams are skipped by their box distance and height range when they
   cannot narrow the interval, so a solve costs `O(pieces in reach + runs met + seams kept x pad

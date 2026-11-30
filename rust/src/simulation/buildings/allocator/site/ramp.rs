@@ -41,10 +41,11 @@ const BREAK_MERGE_M: f64 = 0.01;
 // the 1 cm line bar.
 const LINEAR_M: f64 = 0.0005;
 
-// How far a ruling's fall from the pad to the road may exceed 1:2 of its length and still end a
-// ramp (`TERRAIN-82`): the slack placement allows a pad against a road seam and a millimetre
-// above the `f32` rounding of the height it solved, so every ruling of an accepted site stays.
-const SLOPE_SLACK_M: f64 = super::grading::BUILDING_SITE_SUPPORT_TIE_IN_EPS_M as f64 + 0.001;
+// How far a ruling's fall from the pad to the road may exceed 1:2 of its length (of at least
+// the touch distance placement allows, `ROAD_TOUCH_M`) and still end a ramp (`TERRAIN-82`):
+// above the `f32` rounding of the height placement solved, so every ruling of an accepted site
+// stays.
+const SLOPE_SLACK_M: f64 = 0.001;
 
 // A ruling in the lot's frame: its position across, the pad's and the road's depth along the
 // facing direction and the road edge's height.
@@ -251,7 +252,8 @@ fn resolve_strip(
         let pad = pad_edge(hull, s)?;
         let (road, height) = road_edge(seams, s, pad, reach)?;
         let road = road.max(pad);
-        (unruled || (height - support).abs() <= TIE_IN_SLOPE * (road - pad) + SLOPE_SLACK_M)
+        let budget = TIE_IN_SLOPE * (road - pad).max(super::grading::ROAD_TOUCH_M);
+        (unruled || (height - support).abs() <= budget + SLOPE_SLACK_M)
             .then_some((s, pad, road, height))
     }));
     run.clear();
