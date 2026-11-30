@@ -351,8 +351,11 @@ dependencies, plus bounded cursor poses. Index preparation is maintained outside
 The allocator must reject placement instead of repairing geometry when:
 
 - the selected road/driveway connection cannot be resolved
-- another driveway's road connection differs from the primary road connection by more than `0.35 m`
-- any driveway-to-pad connection exceeds the shared grade budget
+- no single pad height meets every driveway-to-pad connection within the shared grade budget
+  (`TERRAIN-82` dropped the `0.35 m` threshold between connections)
+- the pad cannot meet every grounded road edge within the 64 m reach within 1:2 (`TERRAIN-82`,
+  [`terrain.md`](terrain.md#sites-pads-and-paving)): `O(road seams kept x pad edges)` a cold
+  solve, through the roadbed's piece grid and the seams' runs of eight
 - a touching placed building site differs from the chosen support plane by more than `0.10 m`
 
 Existing placed sites are fixed clients. A new placement must not average, move, or regrade them.

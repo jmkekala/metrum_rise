@@ -4425,8 +4425,9 @@ km.
   whole lot's interior keeps the old rule: no design levels a whole lot, and the narrow
   connection of a house builds where a lot-wide pad would not. What a player loses: a design
   whose pad meets the front strip across its width needs a street falling at most about 2 m
-  along that front (rowhouses and factories about 5.5 %, houses on almost any street); the
-  hillside fixture's matrix (`TERRAIN-82` record) lists which kinds build on which streets.
+  along that front (on the hillside fixture rowhouses, shops and the machinery factory to 4 %,
+  houses and kiosks on any street); the fixture's matrix (`TERRAIN-82` record below) lists
+  which kinds build on which streets.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -26512,6 +26513,74 @@ of `0eb985e1b` (the control, the build before the ramp) and the branch, release 
 before the ramp at 30k 32x and about 15 % under it at 1x. The 1x frame mean sits about 7 % under.
 Later rounds compare against the new dev, not against `0eb985e1b`. `PERF-07`'s city is level, so
 these rows never time a second pass on slopes; the fixtures above prove it exact.
+
+**A pad meets its roads within 1:2 (2026-11-30, branch `terrain-82`, round H1; `TERRAIN-82`).**
+The rule is in [Sites, pads and paving](#sites-pads-and-paving) (**A pad meets its roads within
+1:2**) and the ramp's rule there; [`earthworks.md`](earthworks.md#3-placement-chooses-one-flat-foundation-height)
+section 3 holds the placement contract. Decided by the analysis of the user's hill dump, accepted
+2026-11-30: D1 (a) refuse, D2 (a) no ramp steeper than 1:2, D6 the 0.35 m second-driveway
+threshold dropped; no load-time handling of old saves (a saved site keeps its pad; its strip
+falls back to the bank and wall where the ramp would be steeper). Fresh unless said.
+
+- **The hillside fixture** (`benchmarks/fixtures/kuopio-terrain/hillside-kinds.json`: copies of
+  the Kuopio and parking packs' manifests of twelve kinds with their LOD0 bounds;
+  `building_site_terrain/hillside_kinds.rs`). Each kind on both sides of a street climbing 0, 4,
+  8, 12 and 25 %, level and 10 % across, built on its own street, and the barber's corner
+  variant on a T whose side street climbs those grades. Every accepted site (124 placements and
+  8 corner sites): no ramp ruling dropped by the 1:2 rule, the steepest ruling longer than 10 cm
+  49.8 %, no wall face from its own seams over 1 cm but the small parking lot's (four faces up to
+  4.2 cm where its sign corner touches the sidewalk, within the touch rule's 5 cm), the steepest
+  parked pose 9.4 degrees (the coal mine on 4 %). Which kinds build on which streets (both sides,
+  level and 10 % across alike):
+
+  | Kind | Steepest street it builds on |
+  | --- | --- |
+  | `house_1`, `kiosk_1` | 25 % (every street) |
+  | `barber_1` | 12 % |
+  | `rowhouse_1`, `pharmacy_1`, `grocery_store_1`, `machinery_factory_1`, `coal_mine_1` (two gates), `parking.small_lot` | 4 % |
+  | `food_processing_factory_1` (60 m), `power_plant_1` (90 m), `grain_farm_1` | flat only |
+  | the barber's corner variant | side street 12 % (at 25 % no corner lot is offered) |
+
+- **The user's dump** (a copy, with copies of the enabled packs `kuopio`, `parking`, `vehicles`;
+  the uncommitted probe of the analysis, adapted). Every lot free: 44 of 58 lots can build
+  (houses 36 of 39, rowhouses 4 of 9, commercial 3 of 4, all kiosks, industrial 1 of 6), against
+  56 with the shipped rule and 45 with the analysis's prototype; 157 accepted (lot, design)
+  verdicts, the steepest ruling 49.9 %, none dropped. Grown two days at maximum demand: 45
+  buildings, 15 lots free, the steepest ruling 49.9 %, no wall face from a site's own seams over
+  1 cm (none with no building, so none at all), the steepest parked pose 6.6 degrees over 81
+  bays (59 before). The saved sites as loaded: the four factories' ramps steeper than 1:2 are cut
+  back (factory 5's cars at 28.6 degrees instead of 58.8, as the analysis estimated for D2).
+- **The five lots of `residential-buildability.json`:** lots 6, 7 and 9 still build; lots 8 and
+  16 front the street where it climbs about 20 %, and both test designs' pads meet the strip 7
+  to 15 m wide, so neither builds there (`SiteSupportTieInInvalid`).
+- **Other fixtures** that stood wide pads on steep streets: the Kuopio yards on the third yard
+  road (33 %) are refused; the parking catchment fixture's lots move to where its curve is gentle
+  and its cross street's lots off its 12 % stretch; the R4 cut's slope is 20 % (at 25 % an upper
+  house's pad stood 14 m above the lower street 23.75 m away).
+- **Complexity.** `O(pieces in reach + runs of eight met + seams kept x pad edges)` an uncached
+  solve, plus a bisection of 48 steps a side for a seam the pad touches; the feasibility cache's
+  road dependency (the lot plus the 64 m reach and the probe radius) already covers every seam
+  read. Not a per-frame path: ramps resolve at publication, solves at placement and in the hourly
+  lot scan on a cache miss.
+- **Timing level R** (`tools/timing_session.py --level R`, release library test binaries of dev
+  `3ecf903c2` with the round's benchmark added (the control) and the branch, each with its own
+  snapshot cache, eight P-cores, `$ARTIFACTS/timing-R`; the path rule says F, the brief R):
+  `hillside_lot_scan_timing` (the residential-buildability hill's sixteen lots, three
+  alternated rounds a side, each the median of 40 scans): the uncached lot scan 702 against
+  478 us (0.68), the uncached solve 29.2 against 19.9 us per candidate (0.68: the road interval
+  narrows the rays' union early), the cached scan 18.8 against 21.4 us (+2.6 us, the scan reads
+  no road seam; reported). `PERF-07` 30k 32x C B B C: every metric level (mean -0.7 %, snapshot
+  -0.4 %, slot -0.1 %, agent -1.3 %, p99 -2.8 %), the worst unpreempted frame better (-9.7 %);
+  acceptance: the branch's two runs pass, the control's second run fails on a preempted 9.2 ms
+  frame (noise on the control). The flat 30k city each binary generated into its own cache is
+  equal table by table but `save_meta` (buildings, lots, agents and all): placements unchanged.
+- **Gates.** The test-profile `cargo test --lib`: 3,548 passed, none failed. `env -u DISPLAY -u
+  WAYLAND_DISPLAY ./run.sh --test` passed on its first run (Rust 3,552 passed in 3 min 34 s,
+  Godot 5 min 18 s and 1 min 26 s; the worktree's import cache filled by an isolated import
+  first, the run's repair skipped). Clippy `--all-targets`: no warning in the changed files.
+  `SIM-02` (`tools/sim02_gate.py envelope determinism`, both release `$TEST_BINARY`s): the
+  envelope report equal to the control's in every figure but build and run times, the same
+  eight notes as earlier rounds, determinism passing.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
