@@ -8,8 +8,9 @@
 //! A site's ramps are a pure function of its footprint, its lot and the roadbed's grounded outer
 //! chains in front of it, resolved by the node layer's two publication hooks and once at load,
 //! never saved. Each ramp is a list of parallel rulings, broken at the pad's corners in the strip
-//! and at the road chain's vertices, so between two rulings the pad's edge, the road's edge and
-//! its height are linear and the terrain evaluates it in closed form.
+//! and at the road chain's vertices (less those on a straight, evenly graded stretch, within
+//! 0.5 mm), so between two rulings the pad's edge, the road's edge and its height are linear and
+//! the terrain evaluates it in closed form.
 
 use super::derive::lot_support_inset_m;
 use super::geometry::site_lot_center;
@@ -32,6 +33,14 @@ const BACK_SLACK_M: f64 = 0.01;
 // Breakpoints closer than this merge: far above the `f32` rounding of the rulings' corners, so
 // the terrain's rulings keep their order across.
 const BREAK_MERGE_M: f64 = 0.01;
+// How far a ruling's pad depth, road depth and road height may lie from the straight line
+// between the rulings kept around it and still be dropped (round R1c, the user's 0.5 mm of
+// `docs/terrain.md`): far below the 1 cm line bar.
+const LINEAR_M: f64 = 0.0005;
+
+// A ruling in the lot's frame: its position across, the pad's and the road's depth along the
+// facing direction and the road edge's height.
+type FrameRuling = (f64, f64, f64, f64);
 
 /// How far a site's ramps can reach past its footprint's bounds: the front strip
 /// (`BUILDING_SITE_LOT_TIE_IN_WIDTH_M`), the pad's reach and a ruling's search past the lot line.
@@ -46,7 +55,10 @@ pub(crate) struct RampScratch {
     seams: Vec<[[f64; 3]; 2]>,
     hull: Vec<[f64; 2]>,
     breaks: Vec<f64>,
-    rulings: Vec<Option<(f64, f64, f64, f64)>>,
+    rulings: Vec<Option<FrameRuling>>,
+    // One run of consecutive rulings that meet a road edge, and the ones thinning keeps of it.
+    run: Vec<FrameRuling>,
+    kept: Vec<FrameRuling>,
 }
 
 // A lot's frame: the origin (the lot centre), the facing direction `f` and the tangent `(-fz,
@@ -81,9 +93,11 @@ fn f64v(p: Vector2) -> [f64; 2] {
 /// each breakpoint (the ends, the pad's corners in the strip and the road seams' ends between),
 /// from the pad's front edge along the facing direction to the first road seam it meets within
 /// [`ROAD_REACH_M`] of the lot's front line, at that seam's height. A run of consecutive rulings
-/// that meet a road edge is one ramp; a ruling that meets none breaks it. A tunnel approach's
+/// that meet a road edge is one ramp, thinned to the rulings that are not linear within
+/// [`LINEAR_M`] of their neighbours; a ruling that meets none breaks it. A tunnel approach's
 /// seams (retained) end no ruling. Empty without a facing direction or a pad reaching the strip.
-/// `O(hull corners + seams in the strip's box x breakpoints)` plus the roadbed's piece lookup.
+/// `O(hull corners + seams in the strip's box x breakpoints + breakpoints^2)` plus the roadbed's
+/// piece lookup.
 pub(crate) fn resolve_ramps(
     site: &BuildingSiteClient,
     roadbed: &RoadbedSystem,
@@ -110,6 +124,8 @@ pub(crate) fn resolve_ramps(
         hull,
         breaks,
         rulings,
+        run,
+        kept,
     } = scratch;
     hull.clear();
     hull.extend(site.footprint_world.iter().map(|&p| frame.local(f64v(p))));
@@ -178,19 +194,21 @@ pub(crate) fn resolve_ramps(
         Some((s, pad, road.max(pad), height))
     }));
     let mut ramps = Vec::new();
-    let mut run: Vec<RampRuling> = Vec::new();
+    run.clear();
     for ruling in rulings.iter().copied().chain(std::iter::once(None)) {
         match ruling {
-            Some((s, pad, road, height)) => run.push(RampRuling {
-                pad: frame.world([s, pad]),
-                road: frame.world([s, road]),
-                road_height_m: height as f32,
-            }),
+            Some(ruling) => run.push(ruling),
             None => {
                 if run.len() >= 2 {
+                    thin_linear(run, kept);
+                    let rulings = kept.iter().map(|&(s, pad, road, height)| RampRuling {
+                        pad: frame.world([s, pad]),
+                        road: frame.world([s, road]),
+                        road_height_m: height as f32,
+                    });
                     ramps.push(SiteRamp {
                         facing,
-                        rulings: std::mem::take(&mut run),
+                        rulings: rulings.collect(),
                     });
                 }
                 run.clear();
@@ -198,6 +216,33 @@ pub(crate) fn resolve_ramps(
         }
     }
     ramps
+}
+
+// The rulings of `run` (at least two, by ascending position across) that its ramp needs, into
+// `kept`: the ends, and each ruling that the straight line between the kept rulings around it
+// does not reproduce within [`LINEAR_M`] in pad depth, road depth and height (a road chain's
+// vertex on a straight, evenly graded edge adds nothing). Between two rulings the terrain
+// evaluates the ramp linearly in all three, so a dropped ruling moves the surface by at most
+// that much. Greedy from the first ruling, each dropped one checked against the line it ends
+// on. `O(run^2)` at resolve, off the frame path; a run is a handful of rulings.
+fn thin_linear(run: &[FrameRuling], kept: &mut Vec<FrameRuling>) {
+    let fits = |a: FrameRuling, c: FrameRuling, b: FrameRuling| {
+        let u = (b.0 - a.0) / (c.0 - a.0);
+        let off = |p: f64, q: f64, at: f64| (p + u * (q - p) - at).abs();
+        off(a.1, c.1, b.1) <= LINEAR_M
+            && off(a.2, c.2, b.2) <= LINEAR_M
+            && off(a.3, c.3, b.3) <= LINEAR_M
+    };
+    kept.clear();
+    kept.push(run[0]);
+    let mut anchor = 0;
+    for next in 2..run.len() {
+        if !(anchor + 1..next).all(|between| fits(run[anchor], run[next], run[between])) {
+            anchor = next - 1;
+            kept.push(run[anchor]);
+        }
+    }
+    kept.push(run[run.len() - 1]);
 }
 
 // The pad's front edge on the line `s` across: the largest depth of the hull's sides there.
