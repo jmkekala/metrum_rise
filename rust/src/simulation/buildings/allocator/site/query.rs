@@ -111,7 +111,7 @@ impl BuildingAllocator {
             found |= self
                 .building_sites
                 .get(idx)
-                .is_some_and(|site| query.holds(site));
+                .is_some_and(|site| query.holds_visited(site));
         });
         found
     }
@@ -124,7 +124,7 @@ impl BuildingAllocator {
         let mut found = false;
         self.site_cells.visit(query.rect, |idx| {
             found |= self.building_sites.get(idx).is_some_and(|site| {
-                query.holds(site) && polygon_meets_rect(&site.footprint_world, query.rect)
+                query.holds_visited(site) && polygon_meets_rect(&site.footprint_world, query.rect)
             });
         });
         found
@@ -145,7 +145,7 @@ impl BuildingAllocator {
         let mut found = false;
         self.site_cells.visit(query.rect, |idx| {
             found |= self.building_sites.get(idx).is_some_and(|site| {
-                query.holds(site) && site_footprint_contains(&site.footprint_world, pos)
+                query.holds_visited(site) && site_footprint_contains(&site.footprint_world, pos)
             }) && keep(idx);
         });
         found
@@ -161,7 +161,7 @@ impl BuildingAllocator {
             let Some(site) = self.building_sites.get(idx) else {
                 return;
             };
-            if best.is_some_and(|(best_idx, _)| best_idx <= idx) || !query.holds(site) {
+            if best.is_some_and(|(best_idx, _)| best_idx <= idx) || !query.holds_visited(site) {
                 return;
             }
             let on_site = site_footprint_contains(&site.footprint_world, pos)
@@ -181,7 +181,7 @@ impl BuildingAllocator {
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         self.site_cells.visit(query.rect, |idx| {
             if let Some(site) = self.building_sites.get(idx)
-                && query.holds(site)
+                && query.holds_visited(site)
             {
                 visit(site);
             }
@@ -293,6 +293,24 @@ impl SiteRectQuery {
 
     fn holds(&self, site: &BuildingSiteClient) -> bool {
         self.holds_parts(site_lot_center(site), || site.bounds())
+    }
+
+    // [`Self::holds`] for a site that `SiteCells::visit` of this query's rectangle
+    // yielded. The cell entry holds the site's bounds as it was indexed, which the site cells
+    // keep equal to `BuildingSiteClient::bounds` (every mutator unindexes a client as it holds
+    // it, the test build's `site_index_drift`), and the visit already tested them against the
+    // rectangle with the same closed comparisons. Only the reach is left: the graded queries'
+    // per-frame site gather walks no polygon or ruling per candidate (round R1c). O(1).
+    fn holds_visited(&self, site: &BuildingSiteClient) -> bool {
+        debug_assert!(
+            {
+                let [min_x, min_z, max_x, max_z] = self.rect;
+                let (a, b, c, d) = site.bounds();
+                a <= max_x && c >= min_x && b <= max_z && d >= min_z
+            },
+            "a visited site's indexed bounds are not its own"
+        );
+        self.reaches(site_lot_center(site))
     }
 
     // Every footprint, surface and planting corner lies within the maximum site radius of its
