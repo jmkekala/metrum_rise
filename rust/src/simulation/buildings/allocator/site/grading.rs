@@ -5,14 +5,17 @@
 use super::geometry::{SITE_POINT_EPS_M, point_in_polygon_slice, signed_polygon_area};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::roadbed::{RoadbedSystem, side_band_width_m};
+use crate::simulation::network::roadbed::{RoadVec3, RoadbedSystem, side_band_width_m};
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::{Vector2, Vector3};
 
 const BUILDING_SITE_GRADING_RING_MULTIPLIERS: [f32; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 const BUILDING_SITE_SUPPORT_TIE_IN_SAMPLE_STEP_M: f32 = 2.0;
-const BUILDING_SITE_SUPPORT_TIE_IN_EPS_M: f32 = 0.05;
+// The tie-in's slack, metres: a ray's target, and a road seam's 1:2 bound on the pad and a ramp
+// ruling's (`TERRAIN-82`), may miss by this much. A pad touching its sidewalk (a sign on the
+// lot's front corner) meets the road within it along the touch.
+pub(super) const BUILDING_SITE_SUPPORT_TIE_IN_EPS_M: f32 = 0.05;
 pub(super) const BUILDING_SITE_NEAREST_ROAD_SURFACE_MIN_RADIUS_M: f32 = 3.0;
 pub(super) const BUILDING_SITE_NEAREST_ROAD_SURFACE_MAX_RADIUS_M: f32 = 8.0;
 const BUILDING_SITE_ROAD_SURFACE_PROBE_INSET_M: f32 = 0.05;
@@ -114,11 +117,14 @@ pub(crate) fn building_site_support_tie_in_is_valid(
 /// Intersects exact unions of the existing ray-height intervals, plus driveway grade intervals;
 /// it does not raise the slope limit or move the road. Ties choose the lower height. The rays
 /// read the base terrain and the roads out to the graded terrain's cap (`docs/terrain.md` T12
-/// (a)).
+/// (a)). With `meet_roads` (a building's placement, `TERRAIN-82`) the pad must also meet every
+/// grounded road seam within the reach within 1:2 (`road_seam_support_bounds`); the zoning
+/// check of a whole lot's interior does without, as no design levels all of it.
 pub(crate) fn solve_building_site_support_height(
     footprint: &[Vector2],
     preferred: f32,
     connections: &[(Vector2, f32)],
+    meet_roads: bool,
     terrain: &TerrainSystem,
     graph: &RegionGraph,
     surface: &RoadbedSystem,
@@ -144,6 +150,11 @@ pub(crate) fn solve_building_site_support_height(
         let budget = distance * crate::simulation::terrain::graded::TIE_IN_SLOPE as f32;
         low = low.max(height - budget);
         high = high.min(height + budget);
+    }
+    if meet_roads && low <= high {
+        let (lo, hi) =
+            road_seam_support_bounds(footprint, surface, f64::from(low), f64::from(high));
+        (low, high) = (lo as f32, hi as f32);
     }
     if low > high {
         return None;
@@ -194,6 +205,162 @@ pub(crate) fn solve_building_site_support_height(
                 .total_cmp(&(b - preferred).abs())
                 .then(a.total_cmp(b))
         })
+}
+
+// `[low, high]` narrowed to the heights a level pad over `footprint` may take and still meet
+// every grounded road seam within the tie-in reach within 1:2 (`TERRAIN-82`, `docs/terrain.md`
+// T12): at every point of such a seam, of height `h` and distance `d` from the pad,
+// `h - k d <= H <= h + k d`, within the tie-in's 5 cm slack. These are the seams the graded
+// terrain grades from (the roadbed's grounded outer chains, as the ramp reads them,
+// `site/ramp.rs`), so a pad within them raises no wall at a road's edge and its ramps stay
+// within 1:2; a pad below them would stand under a road's bank. A tunnel approach's seams
+// (retained) are left out: their structure walls close every step. Exact over each seam:
+// `seam_edge_cone` per pad edge, and a seam end inside the pad holds it at that end's height.
+// `low > high` when no height meets them all. A run of eight seams is skipped whole when its
+// box lies beyond the reach of the pad's box or its heights cannot narrow the interval at that
+// box distance, so a solve costs `O(pieces in reach + runs met + seams kept x pad edges)`.
+fn road_seam_support_bounds(
+    footprint: &[Vector2],
+    roadbed: &RoadbedSystem,
+    low: f64,
+    high: f64,
+) -> (f64, f64) {
+    use crate::simulation::terrain::graded::TIE_IN_SLOPE;
+    let pad: Vec<[f64; 2]> = footprint
+        .iter()
+        .map(|p| [f64::from(p.x), f64::from(p.y)])
+        .collect();
+    let pad_box = pad.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+    );
+    let reach = f64::from(BUILDING_SITE_SUPPORT_TIE_IN_REACH_M);
+    let query = [
+        pad_box[0] - reach,
+        pad_box[1] - reach,
+        pad_box[2] + reach,
+        pad_box[3] + reach,
+    ];
+    let box_distance = |b: [f64; 4]| {
+        let dx = (b[0] - pad_box[2]).max(pad_box[0] - b[2]).max(0.0);
+        let dz = (b[1] - pad_box[3]).max(pad_box[1] - b[3]).max(0.0);
+        (dx * dx + dz * dz).sqrt()
+    };
+    let eps = f64::from(BUILDING_SITE_SUPPORT_TIE_IN_EPS_M);
+    // Both closures read the interval as it narrows.
+    let bounds = std::cell::Cell::new((low, high));
+    let narrows = |b: [f64; 4], (lowest, highest): (f64, f64)| {
+        let d = box_distance(b);
+        let (low, high) = bounds.get();
+        d <= reach
+            && (highest - TIE_IN_SLOPE * d - eps > low || lowest + TIE_IN_SLOPE * d + eps < high)
+    };
+    let mut pieces = Vec::new();
+    roadbed.for_each_grounded_seam_in_bounds_where(
+        query,
+        &mut pieces,
+        narrows,
+        |[a, b], retained| {
+            if retained {
+                return;
+            }
+            let ab = [a.x.min(b.x), a.z.min(b.z), a.x.max(b.x), a.z.max(b.z)];
+            if !narrows(ab, (a.y.min(b.y), a.y.max(b.y))) {
+                return;
+            }
+            let (mut low, mut high) = bounds.get();
+            for end in [a, b] {
+                let at = Vector2::new(end.x as f32, end.z as f32);
+                if point_in_polygon_slice(at, footprint) {
+                    (low, high) = (low.max(end.y - eps), high.min(end.y + eps));
+                }
+            }
+            for i in 0..pad.len() {
+                let (lower, upper) = seam_edge_cone(a, b, pad[i], pad[(i + 1) % pad.len()]);
+                (low, high) = (low.max(lower - eps), high.min(upper + eps));
+            }
+            bounds.set((low, high));
+        },
+    );
+    bounds.get()
+}
+
+// The cone bounds one road seam `a -> b` (XZ and height) sets on a level pad's height through
+// one pad edge `p -> q`: `max (h - k d)` and `min (h + k d)` over the seam's points, `d` the
+// distance to the edge. Exact: `h + k |x - y|` over the seam's points `x` and the edge's `y` is
+// convex, so its minimum lies on the seam's ends (against the whole edge), on the seam against
+// the edge's ends (closed form: where `k` times the distance's slope cancels the seam's grade),
+// or where the two cross (`d = 0`); elsewhere inside, a stationary point in the edge's position
+// leaves `h + k d` linear along the seam, so a boundary or the crossing ties it. Likewise the
+// maximum of `h - k d`. O(1).
+fn seam_edge_cone(a: RoadVec3, b: RoadVec3, p: [f64; 2], q: [f64; 2]) -> (f64, f64) {
+    use crate::simulation::terrain::graded::TIE_IN_SLOPE as K;
+    let mut lower = f64::NEG_INFINITY;
+    let mut upper = f64::INFINITY;
+    let mut add = |h: f64, d: f64| {
+        lower = lower.max(h - K * d);
+        upper = upper.min(h + K * d);
+    };
+    for end in [a, b] {
+        add(end.y, point_segment_distance([end.x, end.z], p, q));
+    }
+    let (dx, dz) = (b.x - a.x, b.z - a.z);
+    let length = (dx * dx + dz * dz).sqrt();
+    if length <= 1.0e-9 {
+        return (lower, upper);
+    }
+    let (ux, uz) = (dx / length, dz / length);
+    let grade = (b.y - a.y) / length;
+    // Along the seam against a fixed point `e`: `h(x) = a.y + grade x`, `d(x)^2 = r^2 + (x -
+    // x0)^2`. With `|grade| < k`, `h + k d` is least at `x0 - (grade / k) r / sqrt(1 - (grade /
+    // k)^2)` and `h - k d` greatest at the mirror point, each clamped to the seam; otherwise
+    // both are monotone and the seam's ends hold them.
+    let ratio = grade / K;
+    if ratio.abs() < 1.0 {
+        let shift = ratio / (1.0 - ratio * ratio).sqrt();
+        for e in [p, q] {
+            let (ex, ez) = (e[0] - a.x, e[1] - a.z);
+            let x0 = ex * ux + ez * uz;
+            let r = (ex * uz - ez * ux).abs();
+            let at = |x: f64| a.y + grade * x;
+            let dist = |x: f64| (r * r + (x - x0) * (x - x0)).sqrt();
+            let x = (x0 - shift * r).clamp(0.0, length);
+            upper = upper.min(at(x) + K * dist(x));
+            let x = (x0 + shift * r).clamp(0.0, length);
+            lower = lower.max(at(x) - K * dist(x));
+        }
+    }
+    // Where the seam crosses the edge, at that height.
+    let (ex, ez) = (q[0] - p[0], q[1] - p[1]);
+    let denom = dx * ez - dz * ex;
+    if denom.abs() > 1.0e-12 {
+        let (wx, wz) = (p[0] - a.x, p[1] - a.z);
+        let t = (wx * ez - wz * ex) / denom;
+        let s = (wx * dz - wz * dx) / denom;
+        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s) {
+            let h = a.y + (b.y - a.y) * t;
+            lower = lower.max(h);
+            upper = upper.min(h);
+        }
+    }
+    (lower, upper)
+}
+
+fn point_segment_distance(x: [f64; 2], p: [f64; 2], q: [f64; 2]) -> f64 {
+    let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
+    let length_sq = dx * dx + dz * dz;
+    let t = if length_sq <= 1.0e-18 {
+        0.0
+    } else {
+        (((x[0] - p[0]) * dx + (x[1] - p[1]) * dz) / length_sq).clamp(0.0, 1.0)
+    };
+    let (ox, oz) = (x[0] - p[0] - dx * t, x[1] - p[1] - dz * t);
+    (ox * ox + oz * oz).sqrt()
 }
 
 /// Padding needed to capture every terrain and nearest-road dependency of site feasibility:

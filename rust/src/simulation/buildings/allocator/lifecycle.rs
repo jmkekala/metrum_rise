@@ -75,8 +75,6 @@ pub(crate) struct DemandSpawnPlacementRejectionCounts {
     pub(crate) slot_unavailable: usize,
     /// A driveway anchor could not resolve an adjacent road surface height.
     pub(crate) driveway_road_surface_missing: usize,
-    /// Multiple driveway anchors required incompatible flat-site heights.
-    pub(crate) driveway_height_conflict: usize,
     /// The asset has driveway anchors, but none touch the claimed road edge.
     pub(crate) driveway_connection_missing: usize,
     /// The frontage fallback could not resolve an adjacent road surface height.
@@ -260,9 +258,6 @@ impl DemandSpawnPlacementRejectionCounts {
             DemandSpawnPlacementRejection::DrivewayRoadSurfaceMissing => {
                 self.driveway_road_surface_missing += 1;
             }
-            DemandSpawnPlacementRejection::DrivewayHeightConflict => {
-                self.driveway_height_conflict += 1;
-            }
             DemandSpawnPlacementRejection::DrivewayConnectionMissing => {
                 self.driveway_connection_missing += 1;
             }
@@ -285,7 +280,6 @@ impl DemandSpawnPlacementRejectionCounts {
             + self.parcel_unavailable
             + self.slot_unavailable
             + self.driveway_road_surface_missing
-            + self.driveway_height_conflict
             + self.driveway_connection_missing
             + self.frontage_road_surface_missing
             + self.neighbor_site_height_conflict

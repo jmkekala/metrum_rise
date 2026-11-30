@@ -633,11 +633,15 @@ For normal roadside buildings, height selection is deterministic:
 5. Select the first valid driveway as the primary driveway.
 6. Sample the existing visible road/world surface at that connection.
 7. Use that height as the preferred plane, not an immutable height constraint.
-8. Intersect driveway grade intervals with the feasible height intervals of the existing
-   perimeter/corner grading rays. Choose the feasible height closest to the preference;
-   equal-distance ties choose the lower height. The building and usable yard remain level.
-9. Validate remaining driveway connections, touching fixed neighbors and all terrain tie-ins
-   before accepting the solved plane. Never move the road or neighboring committed pads.
+8. Intersect every driveway's grade interval, the road interval (every grounded road seam within
+   the 64 m reach within 1:2 of the pad, `TERRAIN-82`, [`terrain.md`](terrain.md#sites-pads-and-paving))
+   and the feasible height intervals of the existing perimeter/corner grading rays. Choose the
+   feasible height closest to the preference; equal-distance ties choose the lower height. The
+   building and usable yard remain level. A pad that cannot meet its road within 1:2 is refused
+   (`SiteSupportTieInInvalid`): a wide paved front on a climbing street centres on it or does not
+   build.
+9. Validate touching fixed neighbors and all terrain tie-ins before accepting the solved plane.
+   Never move the road or neighboring committed pads.
 
 If an asset has no driveway anchors, the fallback connection is the parcel frontage midpoint on the
 claimed road side. All currently implemented placement modes are road-bound: an explicit service
@@ -667,10 +671,10 @@ Multiple driveways are allowed, but they do not create multiple site heights.
 Required rule:
 
 - primary driveway: closest valid driveway to the frontage edge; tie-break by authored anchor order
-- secondary driveways: must be compatible with the primary road connection and the solved pad
-- v1 rejection threshold: any secondary driveway whose sampled connection height differs by more
-  than `0.35 m` from the primary connection rejects placement; all connections must also satisfy
-  the driveway-to-pad grade intervals
+- secondary driveways: their driveway-to-pad grade intervals enter the solve like the primary's,
+  so two gates may differ by what their runs take within 1:2 (`TERRAIN-82` dropped the v1
+  `0.35 m` threshold between connections, which kept a two-gate design off any street climbing
+  more than about 1.8 %)
 
 Neighboring placed sites are fixed clients:
 

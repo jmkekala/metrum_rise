@@ -4337,7 +4337,12 @@ km.
     end, at the pad's corners in the strip and at the road seams' ends between, each from the
     pad's front edge to the first grounded, unretained outer-chain segment within 4.5 m past the
     lot line (`MAX_FRONT_GAP_M` and slack), at that segment's height. A run of rulings that meet a
-    road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it. A
+    road is one ramp; a ruling that meets none (a lot corner past its road's end) breaks it, and
+    so does one that falls more than 1:2 from the pad's height to the road's (`TERRAIN-82`, with
+    the tie-in's 5 cm slack): that part of the strip falls back to the pad's bank and the road's wall, as before
+    `TERRAIN-78`. Placement refuses such a pad (below), so only an old save or a later road edit
+    that steepens the strip meets the rule; a site's ramps are therefore also a function of its
+    support height. A
     ramp keeps only the rulings the straight line between its kept neighbours does not reproduce
     within 0.5 mm in pad depth, road depth and height (round R1c: a road chain vertex on a
     straight, evenly graded edge adds nothing; 4.88 to 2.81 rulings a ramp on the 30k city by
@@ -4357,7 +4362,7 @@ km.
     (`record_site_ramp_change`): a ramp is ground, so it stays out of parking's site journal (the
     lot proof, kerb blockers and door catchments read no ramp); parked poses, bay paint and lot
     edges follow through the graded site edit. A re-derived client keeps its ramps while its
-    footprint, lot, facing and corner side are bitwise unchanged, so between a mutator and its publication a
+    footprint, lot, facing, corner side and support height are bitwise unchanged, so between a mutator and its publication a
     site holds its previous ramps; the old client leaves the site cells and the radius maximum
     as it was indexed before its ramps move. Test builds check after edits that every site's
     ramps equal a fresh resolve (`stale_site_ramps`) and that the site index equals a fresh
@@ -4397,6 +4402,28 @@ km.
     ramps between the pad's and the road's heights. The lot's bounds selected a tile behind the
     house whose products do not change. A road record updates the terrain query index once for
     the road change and its ramps (`TerrainQueryIndex::update_roads`, the union of their tiles).
+- **A pad meets its roads within 1:2** (`TERRAIN-82`, decided 2026-11-30, T12 option (b) taken
+  for roads). Placement (`solve_building_site_support_height` with `meet_roads`, every placement
+  mode and the "Roads follow" re-seat) intersects the driveway intervals and the tie-in rays'
+  union with one more interval: at every point of every grounded, unretained road seam (the
+  roadbed's outer chains, the seams this function grades from and the ramp reads) whose box lies
+  within the 64 m tie-in reach of the pad's box, `h - k d <= H <= h + k d`, `d` the point's
+  distance to the support footprint (`road_seam_support_bounds`), with the tie-in rays' 5 cm
+  slack (a pad whose corner touches the sidewalk, as a sign on the small parking lot's front
+  corner makes it, meets a road that climbs along the touch). The bound is exact per seam
+  and pad edge (`seam_edge_cone`: the seam's ends against the edge, the seam against the edge's
+  ends in closed form, and their crossing), a seam end inside the pad holding it at that end's
+  height; so no accepted pad's cone stands above a road's edge (no wall from its own seams), no
+  road's cone stands above the pad's edge, and every ramp ruling stays within 1:2. The solver
+  keeps the height closest to the preferred connection, which centres a wide pad on a climbing
+  street. Runs of eight seams are skipped by their box distance and height range when they
+  cannot narrow the interval, so a solve costs `O(pieces in reach + runs met + seams kept x pad
+  edges)`; the feasibility cache's road pieces already cover the reach. The zoning check of a
+  whole lot's interior keeps the old rule: no design levels a whole lot, and the narrow
+  connection of a house builds where a lot-wide pad would not. What a player loses: a design
+  whose pad meets the front strip across its width needs a street falling at most about 2 m
+  along that front (rowhouses and factories about 5.5 %, houses on almost any street); the
+  hillside fixture's matrix (`TERRAIN-82` record) lists which kinds build on which streets.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -10103,6 +10130,10 @@ measures it and the recommendation's condition decides; T2 was decided by the us
       (b) Feasible when the pad's cones meet the roads without a conflict at a seam (ties to
       [T2](#terrain-07-open-questions)).
     - **Recommendation.** (a) in `TERRAIN-07-F`; changing placement belongs to `EARTH-02`.
+    - **`TERRAIN-82` (decided 2026-11-30):** (b) for roads. A pad must meet every grounded road
+      seam within the reach within 1:2 ([Sites, pads and paving](#sites-pads-and-paving)); the
+      rays' (a) stays for natural ground. The 64 m ring had excused a 32 m difference to a road
+      edge 2 m away.
 13. **T13. Water against graded ground.**
     - **Evidence.** Depth is `surface - base`; a cut below a lake's level beside its shore changes
       the real ground. Water suppresses the mesh cells a road touches.

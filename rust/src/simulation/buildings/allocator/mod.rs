@@ -46,7 +46,7 @@ pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 pub(crate) use site::SiteRoads;
 pub(crate) use site::BuildingSiteSurfaceClient;
 #[cfg(test)]
-pub(crate) use site::{RampView, SiteRamp, SiteRamps, resolve_ramps};
+pub(crate) use site::{RampView, SiteRamp, SiteRamps, resolve_ramps, resolve_ramps_unruled};
 #[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
@@ -95,8 +95,6 @@ pub(crate) enum DemandSpawnPlacementRejection {
     SlotUnavailable,
     /// A driveway anchor could not resolve an adjacent road surface height.
     DrivewayRoadSurfaceMissing,
-    /// Multiple driveway anchors required incompatible flat-site heights.
-    DrivewayHeightConflict,
     /// The asset has driveway anchors, but none touch the claimed road edge.
     DrivewayConnectionMissing,
     /// The frontage fallback could not resolve an adjacent road surface height.
@@ -136,8 +134,6 @@ pub(crate) enum ExplicitServicePlacementRejection {
     NoCarAccess,
     /// A driveway anchor could not resolve an adjacent road surface height.
     DrivewayRoadSurfaceMissing,
-    /// Multiple driveway anchors required incompatible flat-site heights.
-    DrivewayHeightConflict,
     /// The asset has driveway anchors, but none touch the claimed road edge.
     DrivewayConnectionMissing,
     /// The frontage fallback could not resolve an adjacent road surface height.

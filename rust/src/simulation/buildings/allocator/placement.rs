@@ -1603,6 +1603,7 @@ impl BuildingAllocator {
             &footprint,
             preferred,
             &connections,
+            true,
             environment.terrain,
             graph,
             environment.road_surface,
@@ -1700,6 +1701,7 @@ impl BuildingAllocator {
             &footprint,
             placement.support_height_m,
             connections,
+            true,
             terrain,
             graph,
             road_surface,
@@ -1736,29 +1738,11 @@ impl BuildingAllocator {
                 return Err(DemandSpawnPlacementRejection::DrivewayRoadSurfaceMissing);
             }
 
-            let primary = &driveway_candidates[0];
-            let Some(primary_height) = primary.height_m else {
+            // Every driveway's own 1:2 interval enters the support solve, which refuses a site
+            // whose driveways no single height meets (`TERRAIN-82`).
+            let Some(primary_height) = driveway_candidates[0].height_m else {
                 return Err(DemandSpawnPlacementRejection::DrivewayRoadSurfaceMissing);
             };
-            for candidate in driveway_candidates.iter().skip(1) {
-                let Some(height_m) = candidate.height_m else {
-                    return Err(DemandSpawnPlacementRejection::DrivewayRoadSurfaceMissing);
-                };
-                if (height_m - primary_height).abs() > BUILDING_SITE_DRIVEWAY_HEIGHT_CONFLICT_EPS_M
-                {
-                    debug_log!(
-                        "economy",
-                        "building placement rejected: asset={} parcel={} driveway '{}' height {:.2} conflicts with '{}' height {:.2}",
-                        placement.asset_id,
-                        placement.parcel_id,
-                        candidate.name,
-                        height_m,
-                        primary.name,
-                        primary_height,
-                    );
-                    return Err(DemandSpawnPlacementRejection::DrivewayHeightConflict);
-                }
-            }
             return Ok((
                 primary_height,
                 driveway_candidates
@@ -2411,7 +2395,6 @@ pub(crate) fn construction_duration_hours(
     levels.get(idx).copied().unwrap_or(0)
 }
 
-const BUILDING_SITE_DRIVEWAY_HEIGHT_CONFLICT_EPS_M: f32 = 0.35;
 const BUILDING_SITE_NEIGHBOR_HEIGHT_EPS_M: f32 = 0.10;
 const BUILDING_SITE_NEIGHBOR_EPS_M: f32 = 0.05;
 // How far inside the sidewalk's outer edge a Driveway's road connection lies; the asset editor
@@ -2481,9 +2464,6 @@ fn explicit_rejection_from_site_rejection(
     match rejection {
         DemandSpawnPlacementRejection::DrivewayRoadSurfaceMissing => {
             ExplicitServicePlacementRejection::DrivewayRoadSurfaceMissing
-        }
-        DemandSpawnPlacementRejection::DrivewayHeightConflict => {
-            ExplicitServicePlacementRejection::DrivewayHeightConflict
         }
         DemandSpawnPlacementRejection::DrivewayConnectionMissing => {
             ExplicitServicePlacementRejection::DrivewayConnectionMissing

@@ -9,6 +9,7 @@ use crate::simulation::terrain::graded::{
 use godot::prelude::Vector2;
 
 mod followed_street_save;
+mod hillside_kinds;
 mod level_yards;
 mod ramp_edits;
 mod ramp_stills;
@@ -521,13 +522,15 @@ fn kuopio_yard_core() -> SimCore {
             }
         }
     }
-    // The third road's yards stood beside a four-way 29 m above the ground in the network
-    // recorded 2026-09-08; on the re-recorded network it lies on the ground and takes both. The
-    // first and fourth roads' yards on their +1 sides, refused while the tie-in rays reached the
-    // exact cut's 20 m margin, grade into the hillside within the graded terrain's 64 m cap
-    // (`docs/terrain.md` T12 (a), `TERRAIN-07-F`).
-    assert_eq!(rejected, vec![]);
-    assert_eq!(core.allocator.buildings.len(), 8);
+    // The first and fourth roads' yards on their +1 sides, refused while the tie-in rays reached
+    // the exact cut's 20 m margin, grade into the hillside within the graded terrain's 64 m cap
+    // (`docs/terrain.md` T12 (a), `TERRAIN-07-F`). The third road climbs 33 % past its yards,
+    // whose pads meet the front strip 16 m wide: no level pad meets its edge within 1:2 along
+    // that front (`TERRAIN-82`), so both are refused.
+    use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection as Rejection;
+    let steep = Rejection::SiteSupportTieInInvalid;
+    assert_eq!(rejected, [(2, -1.0, steep), (2, 1.0, steep)]);
+    assert_eq!(core.allocator.buildings.len(), 6);
     assert_eq!(core.zoning.parcels().len(), 8);
     core
 }

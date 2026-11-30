@@ -469,14 +469,15 @@ impl BuildingAllocator {
     }
 }
 
-// Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot and the
-// front and side directions) is bitwise unchanged, so the site holds them until its publication. Returns
-// whether they were unchanged.
+// Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot, the
+// front and side directions and the support height) is bitwise unchanged, so the site holds them
+// until its publication. Returns whether they were unchanged.
 fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bool {
     let same = old.footprint_world == new.footprint_world
         && old.lot_footprint_world == new.lot_footprint_world
         && old.front_dir == new.front_dir
-        && old.corner_side == new.corner_side;
+        && old.corner_side == new.corner_side
+        && old.support_height_m == new.support_height_m;
     if same {
         new.ramps = std::mem::take(&mut old.ramps);
     }

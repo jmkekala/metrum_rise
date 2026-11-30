@@ -713,7 +713,8 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
 }
 
 // Round R4's full comparison at a cut (part 4 of analysis F5's prototype): two streets along
-// a 25 % slope 56 m apart, the houses between them facing either street in turn and more on
+// a 20 % slope 56 m apart (25 % until `TERRAIN-82`, where an upper house's pad stands farther
+// above the lower street than 1:2 from its back edge allows), the houses between them facing either street in turn and more on
 // their outer sides. A lower house's pad stands in a cut below the base; beside it, the ground
 // the pad's cut holds below the base is lifted in the second pass by the fill of the next upper
 // house's pad, a site the first pass leaves out (its cone does not bind the base there) and the
@@ -721,7 +722,7 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
 // index-free reference.
 #[test]
 fn a_cut_beside_houses_answers_every_query_as_the_reference() {
-    let grade = 0.25f32;
+    let grade = 0.2f32;
     // A plane through the lower street's line, so the brush's height step holds it.
     let shape = |c: &mut SimCore| {
         c.slope_terrain_internal(

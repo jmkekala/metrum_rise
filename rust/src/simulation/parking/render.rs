@@ -599,6 +599,21 @@ impl ParkingSystem {
         poses
     }
 
+    /// Every place's source, position and heading, active or not (`TERRAIN-82`'s hillside
+    /// fixture: the pose a car would take on each bay).
+    #[cfg(test)]
+    pub(crate) fn every_place(&self) -> Vec<(PlaceSource, [f32; 3], f32)> {
+        (0..self.places.len())
+            .map(|p| {
+                (
+                    self.places.source[p],
+                    self.places.position[p],
+                    self.places.heading[p],
+                )
+            })
+            .collect()
+    }
+
     /// Chunk buffers and update lists made so far because no spare was free.
     #[cfg(test)]
     pub(crate) fn buffer_creations(&self) -> usize {

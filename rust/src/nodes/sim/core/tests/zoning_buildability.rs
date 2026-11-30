@@ -261,7 +261,9 @@ fn hillside_residential_sites_select_constructible_houses() {
 // The hillside's five empty lots, checked for terrain-neutral feasibility across all profiles and
 // built, the small house on parcel 7: with the tie-in rays at the graded terrain's 64 m cap
 // (`docs/terrain.md` T12 (a)) it grades into the slope that refused it at the exact cut's 20 m
-// margin, where the family house was the constructible one.
+// margin, where the family house was the constructible one. Lots 8 and 16 face the street where
+// it climbs about 20 %, along which both designs' pads meet the front strip 7 to 15 m wide:
+// no level pad meets the road's edge within 1:2 there (`TERRAIN-82`), so neither builds.
 fn hillside_houses() -> SimCore {
     let mut core = fixture();
     let before = (
@@ -308,6 +310,7 @@ fn hillside_houses() -> SimCore {
         ),
         "zoning must not engineer the ground"
     );
+    let mut refused = Vec::new();
     for id in [6, 7, 8, 9, 16] {
         let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
             &core.zoning,
@@ -316,12 +319,15 @@ fn hillside_houses() -> SimCore {
             &[],
             environment(&core),
         );
-        let action = &candidates
+        let Some(candidate) = candidates
             .residential
             .iter()
             .find(|c| c.action.parcel_id == id)
-            .expect("buildable candidate")
-            .action;
+        else {
+            refused.push(id);
+            continue;
+        };
+        let action = &candidate.action;
         if id == 7 {
             assert_eq!(
                 action.asset_id,
@@ -340,7 +346,34 @@ fn hillside_houses() -> SimCore {
         assert!(result.is_ok(), "parcel {id}: {result:?}");
         core.publish_pending_building_site_changes();
     }
-    assert_eq!(core.allocator.buildings.len(), 5);
+    assert_eq!(refused, [8, 16]);
+    for id in refused {
+        for asset in [
+            "kenney:building.residential.family_single_house",
+            "kenney:building.residential.small_single_family_house",
+        ] {
+            let result = core.allocator.execute_demand_spawn_action(
+                &DemandSpawnAction {
+                    parcel_id: id,
+                    asset_id: asset.into(),
+                },
+                &mut core.zoning,
+                &core.region_graph,
+                &core.transit_network.roadbed,
+                &core.heightmap,
+                core.demand.runtime_catalog(),
+                core.demand.runtime_tuning(),
+            );
+            assert_eq!(
+                result.err(),
+                Some(
+                    crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::SiteSupportTieInInvalid
+                ),
+                "parcel {id}, {asset}"
+            );
+        }
+    }
+    assert_eq!(core.allocator.buildings.len(), 3);
     core
 }
 
@@ -527,5 +560,46 @@ fn feasibility_invalidates_changed_terrain_and_assets() {
             )
             .is_ok(),
         "unzoning must remain possible"
+    );
+}
+
+// `TERRAIN-82`'s timing row (level R, run release and ignored): the hourly lot scan over the
+// hillside's sixteen lots, uncached (every candidate's support solved afresh, the road rule's
+// seams among its reads) and cached, and the uncached solve per candidate.
+#[test]
+#[ignore = "timing; run release: cargo test --release --lib -- --ignored hillside_lot_scan_timing"]
+fn hillside_lot_scan_timing() {
+    let mut core = fixture();
+    let scan = |core: &SimCore| {
+        core.allocator.collect_demand_spawn_candidates_by_use(
+            &core.zoning,
+            &core.region_graph,
+            core.demand.runtime_catalog(),
+            &[],
+            environment(core),
+        )
+    };
+    let median = |mut samples: Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        samples[samples.len() / 2]
+    };
+    let (mut uncached, mut cached, mut solves) = (Vec::new(), Vec::new(), 0);
+    for _ in 0..40 {
+        core.allocator.clear();
+        let before = core.allocator.site_feasibility_solve_count();
+        let start = std::time::Instant::now();
+        std::hint::black_box(scan(&core));
+        uncached.push(start.elapsed().as_secs_f64() * 1e6);
+        solves = core.allocator.site_feasibility_solve_count() - before;
+        let start = std::time::Instant::now();
+        std::hint::black_box(scan(&core));
+        cached.push(start.elapsed().as_secs_f64() * 1e6);
+    }
+    let uncached = median(uncached);
+    eprintln!(
+        "TERRAIN82_LOT_SCAN solves={solves} lot_scan_uncached_us={uncached:.1} \
+         lot_scan_cached_us={:.1} solve_us={:.1}",
+        median(cached),
+        uncached / solves.max(1) as f64
     );
 }

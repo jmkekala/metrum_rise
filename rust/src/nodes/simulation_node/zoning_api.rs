@@ -106,9 +106,6 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::DrivewayRoadSurfaceMissing => {
                 "driveway cannot resolve road surface height"
             }
-            ExplicitServicePlacementRejection::DrivewayHeightConflict => {
-                "driveway anchors require incompatible site heights"
-            }
             ExplicitServicePlacementRejection::DrivewayConnectionMissing => {
                 "driveway anchors do not connect to the frontage road"
             }
@@ -170,9 +167,6 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::DrivewayRoadSurfaceMissing => {
                 "driveway cannot resolve road surface height"
-            }
-            ExplicitServicePlacementRejection::DrivewayHeightConflict => {
-                "driveway anchors require incompatible site heights"
             }
             ExplicitServicePlacementRejection::DrivewayConnectionMissing => {
                 "driveway anchors do not connect to the frontage road"

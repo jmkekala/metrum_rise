@@ -288,7 +288,7 @@ fn a_save_in_the_hold_publishes_the_road_edit_first() {
     c.audit_every_parking_catchment();
 }
 
-// Graded terrain and a street bending round four lots, with a cross street from its apex placed
+// Graded terrain and a street bending round three lots, with a cross street from its apex placed
 // before the lots (`cross_first`) or not at all: on it a lane's lift onto the roadbed changes the
 // lane's length (`PARK-14`).
 fn graded_curve_with_lots(cross_first: bool) -> SimCore {
@@ -321,7 +321,9 @@ fn graded_curve_with_lots(cross_first: bool) -> SimCore {
     }
     settle(&mut c);
     let id = register_lot(&mut c);
-    for x in [-100.0, -40.0, 40.0, 100.0] {
+    // Where the street is gentle: a lot's 17 m paved front meets its edge within 1:2 only on a
+    // street falling about 2 m along it (`TERRAIN-82`); the curve climbs 9 to 28 % elsewhere.
+    for x in [-67.5, 40.0, 62.5] {
         let z = 40.0 * (1.0 - (x / 120.0_f32).powi(2)) - 22.0;
         c.place_service_building_internal(&id, x, z).unwrap();
     }
@@ -416,14 +418,15 @@ fn a_road_commit_on_a_graded_curve_derives_its_doors_on_lifted_lanes() {
     for in_commit in [false, true] {
         let mut c = graded_curve_with_lots(true);
         let id = register_lot(&mut c);
-        for (x, z) in [(-22.0, 90.0), (22.0, 90.0), (-22.0, 140.0), (22.0, 140.0)] {
+        // Where the cross street is gentle (`TERRAIN-82`): it climbs 12 % at z = 90.
+        for (x, z) in [(-22.0, 100.0), (22.0, 100.0), (-22.0, 142.5), (22.0, 142.5)] {
             c.place_service_building_internal(&id, x, z).unwrap();
         }
         c.publish_pending_building_site_changes();
         settle(&mut c);
         assert_doors_on_the_roadbed(&mut c, "the lots");
         c.cell_lot_hooks.in_commit = in_commit;
-        commit_before_its_frame(&mut c, (-80.0, 115.0), (80.0, 115.0), BOTH);
+        commit_before_its_frame(&mut c, (-80.0, 121.0), (80.0, 121.0), BOTH);
         assert_entrances_derived(&c, &format!("the commit (in_commit {in_commit})"));
         c.publish_deferred_parking_frontages();
         assert_doors_on_the_roadbed(&mut c, "the commit's parking");

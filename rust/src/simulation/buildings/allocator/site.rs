@@ -25,6 +25,8 @@ pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};
 pub(crate) use model::{RampView, SiteRamp, SiteRamps};
 #[cfg(test)]
 pub(crate) use ramp::resolve_ramps_of as resolve_ramps;
+#[cfg(test)]
+pub(crate) use ramp::resolve_ramps_unruled;
 pub use model::SiteChange;
 pub(crate) use query::site_footprint_contains;
 pub(crate) use query::{CapturedRamps, RampOverrides, SiteSnapshot};

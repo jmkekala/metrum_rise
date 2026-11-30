@@ -184,6 +184,7 @@ impl BuildingAllocator {
             &footprint,
             preferred,
             &[(point, preferred)],
+            false,
             env.terrain,
             graph,
             env.road_surface,

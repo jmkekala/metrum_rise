@@ -274,6 +274,7 @@ impl BuildingSiteTerrainClient {
             lot: &self.lot_footprint_world,
             front_dir: self.front_dir,
             side_dir: corner_side_dir(self.front_dir, self.corner_side),
+            support_height_m: self.support_height_m,
         }
     }
 }
@@ -304,6 +305,7 @@ impl BuildingSiteClient {
             lot: &self.lot_footprint_world,
             front_dir: self.front_dir,
             side_dir: corner_side_dir(self.front_dir, self.corner_side),
+            support_height_m: self.support_height_m,
         }
     }
 
