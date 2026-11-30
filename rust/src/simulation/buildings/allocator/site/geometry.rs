@@ -87,7 +87,7 @@ pub(super) fn site_radius_m(site: &BuildingSiteClient) -> f32 {
         )
         .chain(site.planting_world.iter().flatten())
         .chain(
-            (site.ramps.iter().flat_map(|ramp| &ramp.rulings))
+            (site.ramps.iter().flat_map(|ramp| ramp.rulings))
                 .flat_map(|ruling| [&ruling.pad, &ruling.road]),
         )
         .map(|point| point.distance_squared_to(lot_center))

@@ -375,7 +375,7 @@ impl BuildingAllocator {
             vehicle_structure_world,
             planting_world,
             front_dir: building.facing_dir,
-            ramps: Vec::new(),
+            ramps: Default::default(),
         }
     }
 

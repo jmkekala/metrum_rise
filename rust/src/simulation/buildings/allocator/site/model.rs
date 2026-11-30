@@ -45,7 +45,107 @@ pub(crate) struct BuildingSiteClient {
     /// The ramps between the pad and the street (`TERRAIN-78`, `site/ramp.rs`): derived from the
     /// footprint, the lot and the roadbed's grounded outer chains, never saved. Empty until
     /// resolved; a site holds its previous ramps between a mutator and its publication.
-    pub(crate) ramps: Vec<SiteRamp>,
+    pub(crate) ramps: SiteRamps,
+}
+
+/// How many rulings a site's single ramp may have and still be held in the client itself
+/// ([`SiteRamps`]): every ramp of the 30k city after thinning (round R1c).
+const INLINE_RULINGS: usize = 4;
+
+/// A site's ramps (`TERRAIN-78`), each stored once. The usual set, one ramp of at most
+/// [`INLINE_RULINGS`] rulings (or none), lies in the client itself, so the graded queries'
+/// per-frame site gather reads it without following the list's and the rulings' heap pointers
+/// (`PERF-07`'s snapshot component, round R1c); any other set is a list on the heap. Built only
+/// through `From<Vec<SiteRamp>>`, so a set has one form and equal sets compare equal.
+#[derive(Clone, Debug)]
+pub(crate) enum SiteRamps {
+    // At most one ramp: `len` rulings of it, none for no ramp. The rest of the array is unused.
+    Inline {
+        facing: Vector2,
+        len: u8,
+        rulings: [RampRuling; INLINE_RULINGS],
+    },
+    // Two ramps or more, or one with more rulings.
+    Listed(Vec<SiteRamp>),
+}
+
+/// One of a site's ramps, borrowed from [`SiteRamps`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RampView<'a> {
+    /// Unit direction of every ruling, from the pad towards the street.
+    pub(crate) facing: Vector2,
+    /// At least two rulings, by ascending position across `facing` ([`SiteRamp::rulings`]).
+    pub(crate) rulings: &'a [RampRuling],
+}
+
+const NO_RULING: RampRuling = RampRuling {
+    pad: Vector2::ZERO,
+    road: Vector2::ZERO,
+    road_height_m: 0.0,
+};
+
+impl Default for SiteRamps {
+    fn default() -> Self {
+        Self::Inline {
+            facing: Vector2::ZERO,
+            len: 0,
+            rulings: [NO_RULING; INLINE_RULINGS],
+        }
+    }
+}
+
+impl From<Vec<SiteRamp>> for SiteRamps {
+    fn from(ramps: Vec<SiteRamp>) -> Self {
+        match ramps.as_slice() {
+            [] => Self::default(),
+            [one] if one.rulings.len() <= INLINE_RULINGS => {
+                let mut rulings = [NO_RULING; INLINE_RULINGS];
+                rulings[..one.rulings.len()].copy_from_slice(&one.rulings);
+                Self::Inline {
+                    facing: one.facing,
+                    len: one.rulings.len() as u8,
+                    rulings,
+                }
+            }
+            _ => Self::Listed(ramps),
+        }
+    }
+}
+
+impl SiteRamps {
+    /// The ramps in order. `O(1)` each, no allocation.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = RampView<'_>> {
+        let (inline, listed) = match self {
+            Self::Inline {
+                facing,
+                len,
+                rulings,
+            } => (
+                (*len > 0).then(|| RampView {
+                    facing: *facing,
+                    rulings: &rulings[..usize::from(*len)],
+                }),
+                &[][..],
+            ),
+            Self::Listed(ramps) => (None, ramps.as_slice()),
+        };
+        inline.into_iter().chain(listed.iter().map(|ramp| RampView {
+            facing: ramp.facing,
+            rulings: &ramp.rulings,
+        }))
+    }
+
+    /// Whether the site has no ramp (tests).
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+}
+
+impl PartialEq for SiteRamps {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
 }
 
 /// One ramp piece of a site (`TERRAIN-78`): the straight surface from the pad's edge to the
@@ -103,7 +203,7 @@ pub(super) struct BuildingSiteTerrainClient {
     pub(super) footprint_world: Vec<Vector2>,
     pub(super) support_height_m: f32,
     pub(super) surfaces: Vec<BuildingSiteSurfaceClient>,
-    pub(super) ramps: Vec<SiteRamp>,
+    pub(super) ramps: SiteRamps,
 }
 
 impl BuildingSiteClient {
@@ -151,7 +251,7 @@ impl BuildingSiteClient {
 pub(super) fn site_surface_bounds(
     footprint: &[Vector2],
     surfaces: &[BuildingSiteSurfaceClient],
-    ramps: &[SiteRamp],
+    ramps: &SiteRamps,
 ) -> (f32, f32, f32, f32) {
     let union = |bounds: (f32, f32, f32, f32), other: (f32, f32, f32, f32)| {
         (
@@ -168,16 +268,16 @@ pub(super) fn site_surface_bounds(
         });
     ramps
         .iter()
-        .flat_map(|ramp| &ramp.rulings)
+        .flat_map(|ramp| ramp.rulings)
         .fold(bounds, |bounds, ruling| {
             union(bounds, polygon_slice_bounds(&[ruling.pad, ruling.road]))
         })
 }
 
-pub(super) fn ramp_heights_m(ramps: &[SiteRamp], support_height_m: f32) -> [f32; 2] {
+pub(super) fn ramp_heights_m(ramps: &SiteRamps, support_height_m: f32) -> [f32; 2] {
     ramps
         .iter()
-        .flat_map(|ramp| &ramp.rulings)
+        .flat_map(|ramp| ramp.rulings)
         .fold([support_height_m; 2], |[lo, hi], ruling| {
             [lo.min(ruling.road_height_m), hi.max(ruling.road_height_m)]
         })

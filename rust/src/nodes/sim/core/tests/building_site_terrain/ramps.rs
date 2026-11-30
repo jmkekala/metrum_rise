@@ -9,7 +9,7 @@
 
 use super::yards::register_lawn_yard;
 use super::*;
-use crate::simulation::buildings::allocator::SiteRamp;
+use crate::simulation::buildings::allocator::{RampView, SiteRamps};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::terrain::graded::RampRuling;
 
@@ -80,7 +80,7 @@ fn curve() -> Vec<Vector2> {
 }
 
 // A ruling in a ramp's frame: across, the pad's and the road's depth, the road height.
-fn frame_rulings(ramp: &SiteRamp) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
+fn frame_rulings(ramp: RampView) -> ([f64; 4], [f64; 2], Vec<[f64; 4]>) {
     let (fx, fz) = (f64::from(ramp.facing.x), f64::from(ramp.facing.y));
     let frame = [fx, fz, -fz, fx];
     let o = ramp.rulings[0].pad;
@@ -156,7 +156,7 @@ fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
             }
             x += GL0_M;
         }
-        for ramp in &site.ramps {
+        for ramp in site.ramps.iter() {
             report.ramps += 1;
             let (frame, origin, rulings) = frame_rulings(ramp);
             let world = |s: f64, t: f64| {
@@ -336,7 +336,7 @@ fn case_at(
     );
     let report = measure(&core, &houses, label);
     // The same strips without ramps, as before `TERRAIN-78`: reported.
-    let ramps: Vec<Vec<SiteRamp>> = houses
+    let ramps: Vec<SiteRamps> = houses
         .iter()
         .map(|&h| std::mem::take(&mut core.allocator.building_sites[h].ramps))
         .collect();
@@ -345,7 +345,7 @@ fn case_at(
     let mut worst = 0.0f64;
     for (&house, ramps) in houses.iter().zip(&ramps) {
         let pad = f64::from(core.allocator.building_sites[house].support_height_m);
-        for ramp in ramps {
+        for ramp in ramps.iter() {
             let (frame, origin, rulings) = frame_rulings(ramp);
             let (s0, s1) = (rulings[0][0], rulings[rulings.len() - 1][0]);
             let mut s = s0;
@@ -417,7 +417,7 @@ fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
         .map(|site| {
             site.ramps
                 .iter()
-                .flat_map(|ramp| &ramp.rulings)
+                .flat_map(|ramp| ramp.rulings)
                 .flat_map(|r| [r.pad.x, r.pad.y, r.road.x, r.road.y, r.road_height_m])
                 .map(f32::to_bits)
                 .collect()
@@ -599,7 +599,7 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
     core.publish_pending_building_site_changes();
     // A bay of each house on its ramp, between its first two rulings, with a car on it.
     for (n, &h) in houses.iter().enumerate() {
-        let ramp = &core.allocator.building_sites[h].ramps[0];
+        let ramp = core.allocator.building_sites[h].ramps.iter().next().unwrap();
         let [a, b] = [ramp.rulings[0], ramp.rulings[1]];
         let at = (a.pad + a.road + b.pad + b.road) * 0.25;
         let y = core.get_world_surface_height_internal(at);

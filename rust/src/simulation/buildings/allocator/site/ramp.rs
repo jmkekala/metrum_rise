@@ -14,7 +14,7 @@
 
 use super::derive::lot_support_inset_m;
 use super::geometry::site_lot_center;
-use super::model::{BuildingSiteClient, SiteRamp};
+use super::model::{BuildingSiteClient, SiteRamp, SiteRamps};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::buildings::allocator::geometry::MAX_FRONT_GAP_M;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
@@ -306,11 +306,11 @@ impl BuildingAllocator {
             return 0;
         }
         let sites = &self.building_sites;
-        let fresh: Vec<(usize, Vec<SiteRamp>)> = crate::thread_pools::install(|| {
+        let fresh: Vec<(usize, SiteRamps)> = crate::thread_pools::install(|| {
             indices
                 .par_iter()
                 .map_init(RampScratch::default, |scratch, &idx| {
-                    (idx, resolve_ramps(&sites[idx], roadbed, scratch))
+                    (idx, resolve_ramps(&sites[idx], roadbed, scratch).into())
                 })
                 .filter(|(idx, ramps)| *ramps != sites[*idx].ramps)
                 .collect()
@@ -387,7 +387,7 @@ impl BuildingAllocator {
             sites
                 .par_iter_mut()
                 .for_each_init(RampScratch::default, |scratch, site| {
-                    site.ramps = resolve_ramps(site, roadbed, scratch);
+                    site.ramps = resolve_ramps(site, roadbed, scratch).into();
                 })
         });
         self.building_sites = sites;
@@ -398,7 +398,7 @@ impl BuildingAllocator {
     }
 
     // Installs `ramps` on the site at `idx`, keeping the site cells and the radius maximum.
-    fn set_site_ramps(&mut self, idx: usize, ramps: Vec<SiteRamp>) {
+    fn set_site_ramps(&mut self, idx: usize, ramps: SiteRamps) {
         let previous = super::geometry::site_radius_m(&self.building_sites[idx]);
         self.site_cells.remove(idx, &self.building_sites[idx]);
         self.building_sites[idx].ramps = ramps;
@@ -456,7 +456,8 @@ impl BuildingAllocator {
                 .into_par_iter()
                 .map_init(RampScratch::default, |scratch, idx| {
                     let site = &self.building_sites[idx];
-                    (resolve_ramps(site, roadbed, scratch) != site.ramps).then_some(idx)
+                    (SiteRamps::from(resolve_ramps(site, roadbed, scratch)) != site.ramps)
+                        .then_some(idx)
                 })
                 .flatten()
                 .collect()

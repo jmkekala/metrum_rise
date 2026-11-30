@@ -166,7 +166,7 @@ struct Sized {
 
 // The edit's products: the ramps that changed, the local sites' ramps, the site changes and the
 // road and site tile selections.
-type Products = (usize, Vec<Vec<SiteRamp>>, Vec<SiteChange>, Vec<TileKey>, Vec<TileKey>);
+type Products = (usize, Vec<SiteRamps>, Vec<SiteChange>, Vec<TileKey>, Vec<TileKey>);
 
 impl Sized {
     fn new(background: usize) -> Self {

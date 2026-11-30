@@ -7,7 +7,7 @@ use super::geometry::{point_in_polygon_slice, site_lot_center};
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
     BuildingSiteClient, BuildingSiteSurfaceClient, BuildingSiteTerrainClient,
-    BuildingSiteTerrainSnapshot, SiteChange, SiteRamp, site_surface_bounds,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, site_surface_bounds,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
@@ -402,7 +402,7 @@ impl BuildingSiteTerrainClient {
 }
 
 // A site's ramps as bits: per ramp its facing, ruling count and rulings.
-fn ramp_bits(ramps: &[SiteRamp]) -> impl Iterator<Item = u32> + '_ {
+fn ramp_bits(ramps: &SiteRamps) -> impl Iterator<Item = u32> + '_ {
     ramps.iter().flat_map(|ramp| {
         [
             ramp.facing.x.to_bits(),
@@ -436,15 +436,15 @@ fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
 fn push_site_parts(
     (footprint, support_height_m): (&[Vector2], f32),
     surfaces: &[BuildingSiteSurfaceClient],
-    ramps: &[SiteRamp],
+    ramps: &SiteRamps,
     out: &mut SiteBuffer,
 ) {
     out.push_site(footprint, support_height_m);
     for surface in surfaces {
         out.push_surface(surface.material, &surface.vertices_world);
     }
-    for ramp in ramps {
-        out.push_ramp(ramp.facing, &ramp.rulings);
+    for ramp in ramps.iter() {
+        out.push_ramp(ramp.facing, ramp.rulings);
     }
 }
 
