@@ -4428,6 +4428,29 @@ km.
   along that front (on the hillside fixture rowhouses, shops and the machinery factory to 4 %,
   houses and kiosks on any street); the fixture's matrix (`TERRAIN-82` record below) lists
   which kinds build on which streets.
+- **Neighbouring pads within 1:2 plus a 2 m wall** (`TERRAIN-83`, decided 2026-11-30, E2 to E4
+  (a); the placement contract in [`earthworks.md`](earthworks.md#4-multiple-driveways-and-neighbor-sites-are-validation-inputs)).
+  Beside the road rule, the same cone between two pads with an allowance: two pads of different
+  buildings may differ in height by at most `0.5 d + W`, `d` the distance between their outlines
+  and `W` = 2.0 m (`PAD_WALL_LIMIT_M`). The upper pad's 1:2 bank grades `0.5 d` of the gap; the
+  rest is a step at the lower pad's edge, where this function puts it (a pad ignores the cones,
+  the highest lower bound wins), at most 2 m tall. Touching pads may terrace by 2 m (the old
+  0.10 m touching rule is the case `d = 0`). In the solve
+  (`BuildingAllocator::neighbour_support_band`, `site/neighbours.rs`) every standing pad whose
+  site lies within the 64 m cap of the new pad's box narrows the driveway and road interval to
+  `[H_n - 0.5 d - W, H_n + 0.5 d + W]`; the band is intersected with the tie-in rays' result
+  (the same heights as starting the rays from it), so the pad shifts within what its own street
+  allows and is refused (`NeighborSiteHeightConflict`) only when the neighbours leave nothing.
+  The sites come from the 64 m site cells; a site whose indexed height range cannot narrow the
+  band at its box distance (1 mm margin) is skipped without reading its outline, so on level
+  ground no outline is read, and the result does not depend on the visiting order.
+  `O(cells met + entries in them + sites read x pad corners x site corners)` a solve, no
+  allocation. The feasibility cache keeps the band and the interval it started from in place of
+  the sites within 1 m of the lot: when the site generation moves, the band is recomputed and
+  compared, and the lot is solved again only when it moved. The zoning check of a lot's interior
+  reads only the pads touching it (`NEIGHBOUR_TOUCH_M`, 5 cm); the "Roads follow" re-seat checks
+  the rule against the buildings that keep their height. Pairs already over the limit stand as
+  they are. Until round W2 draws it, the step is the lattice cell stretched across the pad's edge.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -26581,6 +26604,81 @@ falls back to the bank and wall where the ramp would be steeper). Fresh unless s
   `SIM-02` (`tools/sim02_gate.py envelope determinism`, both release `$TEST_BINARY`s): the
   envelope report equal to the control's in every figure but build and run times, the same
   eight notes as earlier rounds, determinism passing.
+
+**Neighbouring pads within 1:2 plus a 2 m wall (2026-11-30, branch `terrain-83`, round W1;
+`TERRAIN-83`).** The rule is in [Sites, pads and paving](#sites-pads-and-paving) (**Neighbouring
+pads within 1:2 plus a 2 m wall**); [`earthworks.md`](earthworks.md#4-multiple-driveways-and-neighbor-sites-are-validation-inputs)
+section 4 holds the placement contract. Decided by the design round of 2026-11-30, accepted as
+recommended: E2 (a) a 2.0 m limit, E3 (a) one rule (touching pads terrace), E4 (a) the second
+pad shifts. No drawing: the step stays a stretched lattice cell until round W2. Fresh unless
+said.
+
+- **The hillside fixture's neighbours** (`building_site_terrain/hillside_neighbours.rs`, on the
+  `TERRAIN-82` fixture's kinds and streets, a 300 m street). Every standing pair is checked
+  against the rule with the outline distance measured independently (each outline walked in
+  1 cm steps against the other's sides). Rows of three lots of each kind side by side and the
+  mixed rows (house, rowhouse, house; kiosk, barber, kiosk), on every street, both sides: every
+  lot that builds alone builds in its row (140 of 280 rows build all three; the rest are kinds
+  `TERRAIN-82` keeps off that street, and the mixed rows lose only their middle lot where a
+  rowhouse or a barber does not build alone). The tallest steps (height difference less half
+  the distance): 0.99 m between machinery factories on 4 % (2.03 m apart, 2.00 m in height),
+  0.95 m between kiosks on 25 %, 0.40 m between barbers on 12 %, 0.35 m between houses on 25 %.
+- **Back-to-back blocks** (two streets whose lots meet at their rear lines, the plane climbing
+  across from one to the other; kiosks, barbers and machinery factories, the designs with no
+  rear inset, so the pads touch). On 4 %: all six lots of each block build; the factories' B
+  pads stand 2.0 m above A's, shifted 0.8 m down from their street (B's street 2.8 m above A's,
+  `the_second_pad_shifts_within_its_street`); dev refuses the B rows there (the 0.10 m touching
+  rule; run for the kiosks and the factories). On 10 %: the barbers' and the factories' B lots are refused
+  (`NeighborSiteHeightConflict`; streets 50 and 70 m apart, 5 and 7 m); the kiosks' build,
+  shifted 1.0 m to the limit, their 10 m lots putting the streets 30 m apart (3 m).
+- **The cache.** A placement among built neighbours (every third lot built, then the lot
+  between a built and a free one) re-solves no cached lot on any fixture street: houses to
+  25 %, barbers to 12 %, machinery factories to 4 % (`a_placement_re_solves_only_lots_whose_band_moved`);
+  dev re-solves the barber beside it on every street (1, 1, 30 and 1 on 0, 4, 8 and 12 %), as its
+  cached verdict held the sites within 1 m of the lot. A placement that moves a cached lot's band
+  (a barber behind the B lot of the 10 % block) re-solves exactly that lot, now refused, and
+  the cached scan equals an empty cache's (`a_moved_band_re_solves_its_lot_as_a_fresh_solve`).
+- **The user's dump** (the copy and pack copies of `TERRAIN-82`'s round; the uncommitted probe,
+  adapted to write every pad's outline and height), branch and dev (`833e10049`) alike, bit for
+  bit in every product the probe writes: every lot free, 44 of 58 lots can build, 157 accepted
+  (lot, design) verdicts, the verdict lists equal; grown two days at maximum demand, 45
+  buildings, the same sites at the same heights; the free lots after it, the same verdicts. The
+  rule refuses no lot there. The design's table measured again on the grown hill: 45 sites, 33
+  pairs within 12 m (gaps 3.10 to 10.88 m, median 9.17 m), 1 pair with a step (two kiosks
+  3.10 m apart and 2.59 m in height, 1.04 m), none over 2 m, no pair beyond the rule. The design
+  had 2 steps (0.72 and 0.07 m between houses on road 7) from the analysis's prototype; the
+  finished `TERRAIN-82` rule centres the pads differently.
+- **Complexity.** A solve: `O(cells met + entries in them + sites read x pad corners x site
+  corners)`, the 64 m site cells over the pad's box grown by 64 m (three or four cells a side),
+  no allocation; a site read only when its indexed height range can narrow the band at its box
+  distance (none on level ground). A cached lot whose site generation moved: the same, no ray
+  read. The re-seat's check: the same with the band started at the height.
+- **Timing level F** (`tools/timing_session.py --level F`, release library test binaries of dev
+  `833e10049` with the round's tests and benchmark added (the control) and the branch, each with
+  its own snapshot cache, eight P-cores, `$ARTIFACTS/timing-F`). `PERF-07` 30k 32x C B B C: every
+  metric level (mean +0.2 %, p99 -1.4 %, snapshot +0.2 %, slot +0.4 %, agent -0.1 %), the four
+  runs pass acceptance; the 30k 1x day: every metric level (mean -0.6 %, p99 -0.4 %, worst
+  unpreempted frame -4.9 %), both pass. The flat 30k city each binary generated into its own
+  cache: all 85 tables equal, `save_meta` included (placements and saves unchanged). The scan
+  benchmarks (the session named them short, so they matched no test; timed again in a level R
+  session, `$ARTIFACTS/timing-bench`, whose three rounds read the empty hill's uncached scan
+  +17 % and the solve +17 %, and in 16 alternated runs a side under the timing lock,
+  `$ARTIFACTS/bench-ab.txt`, which do not reproduce it): `hillside_lot_scan_timing` (the
+  residential-buildability hill, no building) uncached scan 382 against 378 us (+0.9 %), solve
+  15.9 against 15.8 us, cached scan 15.6 against 15.9 us; `hillside_neighbour_scan_timing` (the
+  same hill with every second legal lot built, five buildings) uncached scan 353 against 362 us
+  (-2.6 %), solve 25.2 against 25.9 us, cached scan 13.4 against 14.2 us, the scan after the
+  building revision moved 10.9 against 12.9 us (-16 %: the band is recomputed, no site is
+  copied), no lot solved again on either.
+- **Gates.** The test-profile `cargo test --lib`: 3,551 passed, none failed. `env -u DISPLAY -u
+  WAYLAND_DISPLAY ./run.sh --test`: the first run failed one Godot test of the vehicle chain
+  (`agent_inspector_test`, "starting must log the agent on events", not in the flaky list, no
+  building in it); the rerun passed (Rust 3,555 passed in 4 min 42 s, Godot 6 min 20 s and
+  1 min 51 s; the worktree's import cache from round H1's isolated import, the run's repair
+  skipped, the real editor settings untouched). Clippy `--all-targets`: no warning in the
+  changed files. `SIM-02` (`tools/sim02_gate.py envelope determinism`, both release
+  `$TEST_BINARY`s): both pass, the envelope report equal to the control's in every figure but
+  build and run times, the same eight notes as earlier rounds, determinism passing.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 

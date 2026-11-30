@@ -356,7 +356,10 @@ The allocator must reject placement instead of repairing geometry when:
 - the pad cannot meet every grounded road edge within the 64 m reach within 1:2 (`TERRAIN-82`,
   [`terrain.md`](terrain.md#sites-pads-and-paving)): `O(road seams kept x pad edges)` a cold
   solve, through the roadbed's piece grid and the seams' runs of eight
-- a touching placed building site differs from the chosen support plane by more than `0.10 m`
+- no height the driveways, roads and rays allow keeps within `0.5 d + 2.0 m` of every standing
+  pad within 64 m, `d` the distance between the outlines (`TERRAIN-83`, the neighbour rule,
+  [`earthworks.md`](earthworks.md#4-multiple-driveways-and-neighbor-sites-are-validation-inputs);
+  touching pads may terrace by 2.0 m): `NeighborSiteHeightConflict`
 
 Existing placed sites are fixed clients. A new placement must not average, move, or regrade them.
 In-place upgrades and downgrades also validate the target asset's footprint, driveway connections,

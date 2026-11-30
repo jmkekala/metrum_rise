@@ -639,9 +639,11 @@ For normal roadside buildings, height selection is deterministic:
    feasible height closest to the preference; equal-distance ties choose the lower height. The
    building and usable yard remain level. A pad that cannot meet its road within 1:2 is refused
    (`SiteSupportTieInInvalid`): a wide paved front on a climbing street centres on it or does not
-   build.
-9. Validate touching fixed neighbors and all terrain tie-ins before accepting the solved plane.
-   Never move the road or neighboring committed pads.
+   build. The standing pads near it narrow that choice by the neighbour rule (section 4,
+   `TERRAIN-83`): the new pad shifts within what its street allows, and is refused
+   (`NeighborSiteHeightConflict`) only when no allowed height is left.
+9. Validate all terrain tie-ins before accepting the solved plane. Never move the road or
+   neighboring committed pads.
 
 If an asset has no driveway anchors, the fallback connection is the parcel frontage midpoint on the
 claimed road side. All currently implemented placement modes are road-bound: an explicit service
@@ -679,13 +681,26 @@ Required rule:
 Neighboring placed sites are fixed clients:
 
 - existing neighboring site heights must not be moved, averaged, or repaired by a new placement
-- if a new site touches an existing site and their heights differ by more than `0.10 m`, reject the
-  new placement in v1
-- if the height difference is `0.10 m` or less, the future implementation may merge/clean the shared
-  seam deterministically without changing either committed height
+- **the neighbour rule** (`TERRAIN-83`, decided 2026-11-30, the design's E2 to E4 (a)): two pads of
+  different buildings may differ in height by at most `0.5 d + 2.0 m`, `d` the distance between
+  their outlines. `0.5 d` is what the 1:2 bank between them grades; the rest stands as a wall at
+  the lower pad's edge, at most 2.0 m tall. Touching pads (`d = 0`) may therefore terrace by
+  2.0 m; the `0.10 m` touching rule of v1 is folded in. Every standing pad within the graded
+  terrain's 64 m cap counts (farther pads cannot shape the ground at all).
+- the rule enters the height solve as one more interval per near pad, `[H_n - 0.5 d - 2,
+  H_n + 0.5 d + 2]`, intersected with the driveway, road and ray intervals, so the second pad of a
+  pair shifts within what its own street allows before it is refused. Whether a lot is refused
+  can depend on which neighbour was built first; the order is the allocator's fixed candidate
+  order, so the same save gives the same town.
+- pairs already over the limit (older saves) are left as they stand; nothing is handled at load
+- the zoning check of a whole lot's interior applies the rule to the pads that touch it only
+  (as it keeps off the road rule): the interior stands for every design, and a real pad on the
+  lot keeps its own distance from the neighbours
 
 When the solved pad conflicts with a neighboring fixed site, placement is rejected. The runtime
-must not average or move existing road and neighbor heights.
+must not average or move existing road and neighbor heights. Until `TERRAIN-83` round W2 draws
+the wall, the step at the lower pad's edge is the graded terrain's lattice cell stretched across
+it ([`terrain.md`](terrain.md#sites-pads-and-paving)).
 
 ### 5. Terrain Integration Uses The Same Topology Ownership As Roads
 
