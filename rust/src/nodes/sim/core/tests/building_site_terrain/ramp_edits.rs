@@ -7,8 +7,7 @@
 //! and kerb rows on a ramp stand on it after placement, a road change and a stroke's release;
 //! a corner asset gets a side-street strip; touching houses on a climbing street meet at their
 //! shared lot line within the neighbour rule. Round R2b: a ramp-only change selects the tiles its
-//! ramps reach, not its lot's; a slanted pad edge's crease is reported against the lattice's
-//! bound.
+//! ramps reach, not its lot's; a slanted pad edge's crease keeps bar 1 at the pad's edge.
 
 use super::ramps::{
     RampReport, assert_fresh, at_s, frame_rulings, houses, measure, ramp_bits, settled_poses,
@@ -959,18 +958,18 @@ pub(super) fn pad_edge(core: &SimCore, houses: &[usize]) -> PadEdge {
     out
 }
 
-// Analysis F4's item 3, reported: houses whose entrance landing stands in front of their walls,
-// so the pad's edge runs slanted (27.5 degrees) across the strip, on a 20 % cross slope, the
-// street on and off the lattice. Inside the ramp (cells with every corner in it) the drawn ground
-// keeps round R1's 1 cm. In the cells the pad's edge crosses, a lattice triangle interpolates
-// between a pad corner and a ramp corner, by at most 0.177 m x the slope across the edge (the
-// ramp's grade over the cosine of the slant): that figure is reported for the user's decision 3
-// and checked against the bound only.
+// Bar 1 at the pad's edge (analysis F4's item 3, accepted 2026-11-30): houses whose entrance
+// landing stands in front of their walls, so the pad's edge runs slanted (27.5 degrees) across the
+// strip, on a 20 % cross slope, the street on and off the lattice. Inside the ramp (cells with
+// every corner in it) the drawn ground keeps 1 cm from the ramp's line. In the cells the pad's
+// edge crosses, a lattice triangle interpolates between a pad corner and a ramp corner, so the
+// bar there is the lattice's bound, 0.18 m x the slope across the edge (the ramp's grade over
+// the cosine of the slant; the steepest grade of the ramps bounds the grade at any sample).
 #[test]
 fn a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound() {
     let walls = [[-7.0, 0.0, -6.0], [7.0, 6.0, 6.0]];
-    // The lattice's interpolation bound across the slanted edge, per unit of the ramp's grade.
-    let bound = 0.177 / 27.5f64.to_radians().cos();
+    // Bar 1 in the cells the slanted edge crosses, per unit of the ramp's grade.
+    let bound = 0.18 / 27.5f64.to_radians().cos();
     for (label, angle) in [("on the lattice", 0.0f32), ("31 degrees off it", 31.0)] {
         let across = Vector2::from_angle((90.0 + angle).to_radians());
         let mut core = street_on(|c| slope(c, across, 51.2), &straight(angle));
@@ -1000,7 +999,7 @@ fn a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound() {
         assert!(found.steepest > 0.03 && found.inner_samples > 0 && found.edge_samples > 0);
         assert!(found.inner <= 0.01, "{label}: inner cells {found:?}");
         assert!(
-            found.edge <= bound * found.steepest + 5e-4,
+            found.edge <= bound * found.steepest,
             "{label}: pad-edge cells {found:?}"
         );
     }
