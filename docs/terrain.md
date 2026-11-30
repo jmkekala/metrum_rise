@@ -26049,6 +26049,13 @@ allocates nothing per call: over one 32x day under `heaptrack --record-only`, th
 under the gather's frames are the reused buffers' capacity growth only (310 on the branch, 184
 on the control, of 6.6 and 6.4 million in the day; 111 under `push_ramp`).
 
+Gates: the test-profile `cargo test --lib` 3,538 passed, none failed; `env -u DISPLAY -u
+WAYLAND_DISPLAY ./run.sh --test` passed (Rust 3 min 25 s, Godot 5 min 12 s and 1 min 22 s);
+clippy `--all-targets`: no warning in the changed files. `SIM-02` (`tools/sim02_gate.py envelope
+determinism`, the branch's release `$TEST_BINARY`, against round R1's run of the same dev): the
+envelope report equal in every figure but its build and run times, the same notes, determinism
+passing (reload, repeat, one and three threads).
+
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
