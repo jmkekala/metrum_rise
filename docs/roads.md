@@ -4730,6 +4730,16 @@ These need a user decision; work that does not depend on them continues.
          street, a steep one, a junction arm), chosen and recorded with the reason.
       5. On `TERRAIN-07-A`: its census sites, edge 43's removal and edge 69's hillside T name
          saved edges and are re-picked the same way, then its Kuopio census and edits re-run.
+      A save format change breaks the reference save (`SAVE-14`: a save loads only at the
+      current format, and no build both reads the old format and writes the new), so the change
+      re-records it (step 1) or re-saves it with a test-only writer before the old load goes.
+      `SAVE-14` (2026-11-30) re-saved the format-131 save at 134 by loading it with the build
+      before the change and saving it again with `save_game_settled_at` at its camera and header
+      time (`07975006…` to `3cd3f15a…`; a second load and save writes the same bytes). Every table
+      but `save_meta` and `network_edges` is row-for-row equal, the two side-street tables are new
+      and empty, and `network_edges` differs only in `base_cost` (re-priced without steepness,
+      `TRAFFIC-46`, as the old load did) and the two sidewalk-width columns (1.5 m, as the old load
+      read them).
     - **Re-recorded (`ROAD-68-K14`, fresh).** Steps 1-4 on this branch, with question 37's rule:
       all 36 strokes commit, 70 live edges and 80 nodes, as before (the same edge ids at the
       yard roads, 3, 9, 15 and 18, within 1 m of their recorded midpoints). Only

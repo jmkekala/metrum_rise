@@ -101,7 +101,9 @@ even at 32×. The cost problem is the peak, not the total, at today's sizes.
 
 - **Saves break.** The first `SIM-02` save change raises the minimum loadable version to the new
   `SAVE_VERSION` and deletes every legacy `version >=` load branch. Later layout changes bump the
-  version and the minimum together; no load branches are added during `SIM-02`.
+  version and the minimum together; no load branches are added during `SIM-02`. Restored
+  2026-11-30 (`SAVE-14`): the loader had grown 16 older formats back, which are gone; a save loads
+  only at the current format ([release.md](release.md#versions)).
 - **Gameplay changes are accepted.** City income posts continuously instead of at midnight; each
   building and household settles on its own 24-hour window; city-wide aggregates are read up to
   one period old.
@@ -524,6 +526,9 @@ way writes the rows of format 127 (`VEG-29`'s fixed-look plants) and only `save_
 differs. A format 127 save (`PRE_DROP_OFF_SAVE_VERSION`) and a format 126 save
 (`PRE_FIXED_LOOK_SAVE_VERSION`) load as format 128 does; a carrier either holds walking in from the
 border keeps walking and its household forms inside the home.
+
+Since `SAVE-14` (2026-11-30) no older format loads: the "loads as" notes above, and the tests named
+for an older format, are history ([release.md](release.md#versions)).
 
 ## Scheduler
 

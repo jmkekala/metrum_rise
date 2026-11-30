@@ -24,11 +24,12 @@ releases by hand.
   `METRUM_VERSION`, and saves record it as `save_meta.game_build`. A local build shows and
   records `dev`. The crate version in `Cargo.toml` is not the game version and stays unchanged.
 - Save compatibility is not in the number. A save records the format it was written with
-  (`SAVE_VERSION`); the game loads the current format and each older one that
-  `simulation/save/schema.rs` keeps a `PRE_*_SAVE_VERSION` constant for, and refuses a newer
-  or an older one. The release notes derive their line from those constants at the release's
-  commit and the previous release's (`tools/ci/release_notes.sh`): saves still load (an older
-  format converted at load) or will not load.
+  (`SAVE_VERSION` in `simulation/save/schema.rs`), and the game loads a save only at its own
+  format (`SAVE-14`): every format change breaks older saves, with no migration, and a refused
+  save's message names its format and the game's. The release notes derive their line from
+  `SAVE_VERSION` at the release's commit and the previous release's
+  (`tools/ci/release_notes.sh`): unchanged, saves still load; changed, saves from earlier
+  versions will not load. Supporting older saves resumes when the game has players.
 - World definitions of every format from 1 to `WORLD_DEFINITION_FORMAT_VERSION` load, so the
   notes do not mention worlds.
 - Whatever their format number, saves and worlds from before the aligned grid (a 512 m terrain
