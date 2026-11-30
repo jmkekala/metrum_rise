@@ -246,9 +246,9 @@ pub(crate) fn resolve_ramps_of(site: &BuildingSiteClient, roadbed: &RoadbedSyste
 
 impl BuildingAllocator {
     /// Resolves the ramps of the sites at `indices` (`TERRAIN-78`) in parallel and installs each
-    /// that changed, recording the change for the graded terrain, parking and lot rows as old and
-    /// new sides. Returns how many changed. `O(sites x resolve)` over the pool, then
-    /// `O(changed x cells each meets)`.
+    /// that changed, recording the change for the graded terrain and the lot rows as old and new
+    /// sides ([`Self::record_site_ramp_change`]). Returns how many changed. `O(sites x
+    /// resolve)` over the pool, then `O(changed x cells each meets)`.
     pub(crate) fn resolve_site_ramps(
         &mut self,
         indices: &mut Vec<usize>,
@@ -275,8 +275,8 @@ impl BuildingAllocator {
             let old = self.site_change(idx);
             self.set_site_ramps(idx, ramps);
             let new = self.site_change(idx);
-            self.record_site_ground_change(idx, old);
-            self.record_site_ground_change(idx, new);
+            self.record_site_ramp_change(old);
+            self.record_site_ramp_change(new);
         }
         changed
     }

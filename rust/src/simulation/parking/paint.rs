@@ -447,6 +447,12 @@ impl ParkingSystem {
         self.paint.rows.mark(building);
     }
 
+    /// The buildings whose paint waits to be rebuilt, in id order (tests).
+    #[cfg(test)]
+    pub(crate) fn paint_marked(&self) -> Vec<u64> {
+        self.paint.rows.marked()
+    }
+
     // The place rows of every source in `list`. O(rows).
     fn source_rows<'a>(
         &'a self,

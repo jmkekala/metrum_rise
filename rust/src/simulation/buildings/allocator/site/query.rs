@@ -823,22 +823,36 @@ impl BuildingAllocator {
         }
     }
 
-    /// The ground part of [`Self::record_building_site_change`]: parking's journal, the graded
-    /// terrain's outbox and the legacy one; a resolved ramp's change records only this (no cell
-    /// reads a ramp). Returns the change's bounds.
-    pub(super) fn record_site_ground_change(
+    /// The ground part of [`Self::record_building_site_change`]: parking's journal and
+    /// [`Self::record_site_ramp_change`]'s outboxes. Returns the change's bounds.
+    fn record_site_ground_change(
         &mut self,
         building_idx: usize,
+        change: Option<SiteChange>,
+    ) -> Option<(f32, f32, f32, f32)> {
+        let handle = self.building_handles.handle(building_idx);
+        if !handle.is_none() {
+            self.parking_site_changes.push(handle);
+        }
+        self.record_site_ramp_change(change)
+    }
+
+    /// One side of a resolved ramp's change (`TERRAIN-78`): the graded terrain's outbox and the
+    /// legacy one only; no cell reads a ramp. A ramp is ground: the lot proof, the kerb
+    /// blockers and the door catchments read the lot, the walls, the paving and the roads,
+    /// none of which a ramp changes, so the site stays out of parking's journal (whose
+    /// publication rebuilt the catchments of every door within 512 m mid-commit, 15 ms of a
+    /// road commit on the 30k city, round R1c). The parked poses and bay paint follow through
+    /// the graded site edit's ground invalidation, the lot edges through the marks of the
+    /// change's bounds. Returns the change's bounds. O(1) amortized.
+    pub(super) fn record_site_ramp_change(
+        &mut self,
         change: Option<SiteChange>,
     ) -> Option<(f32, f32, f32, f32)> {
         let bounds = change.map(|change| {
             let [min_x, min_z, max_x, max_z] = change.bounds;
             (min_x, min_z, max_x, max_z)
         });
-        let handle = self.building_handles.handle(building_idx);
-        if !handle.is_none() {
-            self.parking_site_changes.push(handle);
-        }
         self.graded_site_changes.extend(change);
         self.accumulate_pending_site_dirty_bounds(bounds);
         bounds

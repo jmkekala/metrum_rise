@@ -537,3 +537,115 @@ fn ramps_stay_fresh_through_edits_and_loads() {
     assert_fresh(&core, "asset reload");
     assert_eq!(ramp_bits(&core), released, "a reload keeps the ramps");
 }
+
+// The parking products of each of `houses`: its lot proof, its kerb blockers and its door's
+// catchment, as text (round R1c bar 3).
+fn parking_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
+    use crate::simulation::parking::kerb::kerb_blockers;
+    use crate::simulation::parking::lots::lot_proof;
+    houses
+        .iter()
+        .map(|&h| {
+            let graph = &core.region_graph;
+            let lot = lot_proof(&core.allocator, h, graph, &core.transit_network.roadbed);
+            let blockers = kerb_blockers(&core.allocator, h, graph, &lot.bays, &lot.side_street);
+            let handle = core.allocator.building_handles.handle(h).to_bits();
+            format!(
+                "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {blockers:?} {:?}",
+                lot.bays,
+                lot.issues,
+                lot.docks,
+                lot.dock_issues,
+                lot.dock_ways,
+                lot.tail_in,
+                lot.car_ways,
+                lot.side_street,
+                core.parking.candidate_products(handle),
+            )
+        })
+        .collect()
+}
+
+// Publishes snapshots until no bay paint and no lot edge waits, then returns every parked car's
+// pose, each checked against a fresh solve.
+fn settled_poses(core: &mut SimCore, stage: &str) -> Vec<[u32; 12]> {
+    for _ in 0..16 {
+        core.build_snapshot();
+        if !core.parking.has_paint_dirty() && !core.lot_edges.has_dirty() {
+            break;
+        }
+    }
+    assert!(core.parking.paint_marked().is_empty() && core.lot_edges.marked().is_empty());
+    core.parking
+        .published_poses()
+        .into_iter()
+        .map(|(model, source, position, heading, pose)| {
+            let fresh = core.parked_ground_pose(model, source, position, heading);
+            assert_eq!(pose.map(f32::to_bits), fresh.map(f32::to_bits), "{stage}: stale pose");
+            pose.map(f32::to_bits)
+        })
+        .collect()
+}
+
+// Round R1c bar 3: a ramp-only change (every house's ramps resolved again over ground that had
+// none) stays out of parking's journal. Each house's lot proof, kerb blockers and catchment are
+// bitwise those of the house with its ramps and without; the poses of the cars on the ramps,
+// the houses' bay paint and their lot edges still follow the ground.
+#[test]
+fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
+    use crate::simulation::parking::{Bay, PlaceSource};
+    let mut core = street_on(|c| slope(c, Vector2::new(0.0, 1.0), 25.6), &straight(0.0));
+    let houses = houses(&mut core, &[0.35, 0.65]);
+    core.publish_pending_building_site_changes();
+    // A bay of each house on its ramp, between its first two rulings, with a car on it.
+    for (n, &h) in houses.iter().enumerate() {
+        let ramp = &core.allocator.building_sites[h].ramps[0];
+        let [a, b] = [ramp.rulings[0], ramp.rulings[1]];
+        let at = (a.pad + a.road + b.pad + b.road) * 0.25;
+        let y = core.get_world_surface_height_internal(at);
+        let building = core.allocator.building_handles.handle(h).to_bits();
+        core.parking.add_place(
+            PlaceSource::Building { building, anchor: 1_000 + n as u32 },
+            Bay {
+                identity: [building, 1_000 + n as u64],
+                position: [at.x, y, at.y],
+                path: [[at.x, at.y]; 4],
+                heading: ramp.facing.y.atan2(ramp.facing.x),
+                width: 2.5,
+                length: 5.0,
+            },
+        );
+    }
+    core.parking.fill_test_fleet();
+    let with_ramps = parking_products(&core, &houses);
+    // The ground without ramps, rebuilt everywhere.
+    for &h in &houses {
+        core.allocator.building_sites[h].ramps = Default::default();
+    }
+    core.allocator.reindex_site_clients();
+    core.record_graded_reset();
+    assert_eq!(parking_products(&core, &houses), with_ramps, "parking reads no ramp");
+    let flat = settled_poses(&mut core, "without ramps");
+    assert_eq!(flat.len(), houses.len(), "a car on each ramp");
+    // The ramp-only change.
+    core.allocator.ramps_all_pending = true;
+    core.publish_pending_building_site_changes();
+    assert_fresh(&core, "ramp-only change");
+    assert!(core.allocator.parking_site_changes.is_empty());
+    assert_eq!(parking_products(&core, &houses), with_ramps, "parking published nothing");
+    let handles: Vec<u64> = houses
+        .iter()
+        .map(|&h| core.allocator.building_handles.handle(h).to_bits())
+        .collect();
+    let (paint, edges) = (core.parking.paint_marked(), core.lot_edges.marked());
+    for handle in &handles {
+        assert!(paint.contains(handle), "the bay paint of {handle} is marked: {paint:?}");
+        assert!(edges.contains(handle), "the lot edges of {handle} are marked: {edges:?}");
+    }
+    let sloped = settled_poses(&mut core, "with ramps");
+    assert_eq!(sloped.len(), flat.len(), "no car left its bay");
+    assert!(
+        sloped.iter().zip(&flat).all(|(a, b)| a != b),
+        "every car on a ramp stands on the ramp's ground"
+    );
+}
