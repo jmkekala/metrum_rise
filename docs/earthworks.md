@@ -1482,7 +1482,7 @@ are bitwise unchanged too (`carry_ramps`).
 
 **The cap.** Placement holds the eased profile's steepest grade, `|H - h| / (L - e)` for a ruling
 of road edge height `h`, length `L` and ease `e = min(2 m, L / 4)`, within the setback cap
-(`SETBACK_RAMP_CAP`, 12 %, round L1's recommendation; the user chooses), on every ruling across the
+(`SETBACK_RAMP_CAP`, 12 %, the user's choice 2026-12-01), on every ruling across the
 paving (`setback_support_band`, the rulings `resolve_ramps` would lay, unthinned; fall and length are
 linear between them, so the steepest lies on one; the shoulders are lawn). That is one more
 interval on the pad's height, `[h - c (L - e), h + c (L - e)]` per ruling, intersected with the
