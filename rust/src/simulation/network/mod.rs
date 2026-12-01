@@ -813,7 +813,7 @@ fn log_road_connectivity(graph: &RegionGraph) {
     }
 
     if car_nodes.is_empty() {
-        println!("[ROAD_NET] CCH rebuilt: no car-accessible edges");
+        crate::traffic_log!("[ROAD_NET] CCH rebuilt: no car-accessible edges");
         return;
     }
 
@@ -856,19 +856,19 @@ fn log_road_connectivity(graph: &RegionGraph) {
     components.sort_by_key(|a| std::cmp::Reverse(a.0));
 
     if n_components == 1 {
-        println!(
+        crate::traffic_log!(
             "[ROAD_NET] CCH rebuilt: edges={} car_nodes={} → 1 component, fully connected ✓",
             total_car_edges, total_nodes
         );
     } else {
-        println!(
+        crate::traffic_log!(
             "[ROAD_NET] CCH rebuilt: edges={} car_nodes={} → {} DISCONNECTED components ← NET-01",
             total_car_edges, total_nodes, n_components
         );
         for (idx, (size, anchor)) in components.iter().enumerate() {
             let pos = graph.node(*anchor).pos;
             let tag = if idx == 0 { "largest" } else { "ISOLATED" };
-            println!(
+            crate::traffic_log!(
                 "[ROAD_NET]   component {}: {} nodes, anchor=N{} ({:.1},{:.1}) [{}]",
                 idx, size, anchor, pos.x, pos.z, tag
             );

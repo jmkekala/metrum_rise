@@ -65,6 +65,11 @@ overflow-checks = true
 name = "metrum-asset"
 path = "src/bin/metrum_asset.rs"
 
+# The game command-line tool for agents (`TOOLS-54`, docs/agent_tools.md).
+[[bin]]
+name = "metrum-game"
+path = "src/bin/metrum_game.rs"
+
 [[bench]]
 name = "agent_benchmark"
 harness = false

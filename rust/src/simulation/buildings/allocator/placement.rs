@@ -3,6 +3,7 @@
 //! Placement-mode discovery and shared roadside building-site preparation and installation.
 
 mod feasibility;
+mod lot_verdicts;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;

@@ -9,6 +9,7 @@ pub mod bridge;
 pub mod core;
 mod cross_section;
 pub mod editing;
+pub mod game_cli;
 pub mod query;
 /// Rendering bridge sub-modules for Godot-Rust interaction.
 pub mod render;
