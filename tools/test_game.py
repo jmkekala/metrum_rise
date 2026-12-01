@@ -106,10 +106,9 @@ class LockOrderTests(Temp):
         self.assertIn("-x", gate[1][1])
         self.assertTrue(all(guarded for *_, guarded in gate))
         # The gate never sees a display and never repairs imports on the real profile.
-        env = gate[1][3]
-        self.assertNotIn("DISPLAY", env)
-        self.assertNotIn("WAYLAND_DISPLAY", env)
-        self.assertEqual(env["METRUM_SKIP_GODOT_IMPORT_REPAIR"], "1")
+        command = [str(part) for part in gate[1][1]]
+        self.assertEqual(command[command.index("env"):], ["env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY",
+                                                         "METRUM_SKIP_GODOT_IMPORT_REPAIR=1", "./run.sh", "--test"])
 
     def test_stills_wait_for_g2_and_a_bad_step_stops_the_chain_before_it_runs(self):
         file = self.round / "chain.json"
@@ -350,6 +349,14 @@ class CompareTests(Temp):
         self.assertEqual(status, game.NO)
         status, out, _ = run_main(["compare", "files", str(a), str(b), "--ignore", "elapsed_ms"], self.machine)
         self.assertEqual((status, out.strip()), (game.OK, "equal: 1 rows in 1 files"))
+        # Other files compare by their bytes; logs and side files are not products.
+        (a / "s.sqlite").write_bytes(b"save")
+        (b / "s.sqlite").write_bytes(b"savf")
+        (a / "x.log").write_text("1")
+        status, out, _ = run_main(["compare", "files", str(a), str(b), "--ignore", "elapsed_ms"], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("s.sqlite", out)
+        self.assertNotIn("x.log", out)
         # 1 and 1.0 are different bytes in a product.
         self.assertTrue(game.compare_values([1], [1.0])["differs"])
 
@@ -414,6 +421,28 @@ class CleanTests(Temp):
         status, out, _ = run_main(["clean", str(wt), "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.GUARD, out)
         self.assertIn("rel-ctl", out)
+
+
+class PacksTests(Temp):
+    def test_packs_copy_reads_the_players_packs_without_git(self):
+        data = self.temp / "data"
+        pack = data / "godot/app_userdata/Metrum Rise/mods/kuopio"
+        (pack / "assets/a").mkdir(parents=True)
+        (pack / "assets/a/asset.toml").write_text("x")
+        (pack / ".git").write_text("gitdir: elsewhere")
+        before = game.guard_snapshot([pack, pack / "assets/a/asset.toml"])
+        old = os.environ.get("XDG_DATA_HOME")
+        os.environ["XDG_DATA_HOME"] = str(data)
+        try:
+            status, out, err = run_main(["packs", "copy", "kuopio", "--round", str(self.round)], self.machine)
+            again, _, _ = run_main(["packs", "copy", "kuopio", "--round", str(self.round)], self.machine)
+        finally:
+            os.environ.pop("XDG_DATA_HOME") if old is None else os.environ.update(XDG_DATA_HOME=old)
+        self.assertEqual(status, game.OK, err)
+        self.assertEqual(again, game.FAIL)
+        self.assertTrue((self.round / "mods/kuopio/assets/a/asset.toml").is_file())
+        self.assertFalse((self.round / "mods/kuopio/.git").exists())
+        self.assertEqual(before, game.guard_snapshot([pack, pack / "assets/a/asset.toml"]))
 
 
 SIM02_DAY = ('SIM02_DAY {{"day": {day}, "fingerprint": {fp}, "households": 5, "employed": 7, '

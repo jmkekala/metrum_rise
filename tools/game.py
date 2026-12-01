@@ -412,6 +412,28 @@ def command_worktree(args, machine):
 
 
 # ---------------------------------------------------------------------------------------------
+# packs copy
+
+def command_packs(args, machine):
+    """Copies the player's packs (read only) into the round's `mods/`, without their `.git`
+    entries, so the round's tools and Godot runs work on copies."""
+    rnd = round_dir(args.round)
+    source = godot_isolated.player_mods()
+    names = list(args.names) or sorted(p.name for p in source.iterdir() if p.is_dir())
+    target = Path(args.to).resolve() if args.to else rnd / "mods"
+    copied = []
+    for name in names:
+        if not (source / name).is_dir():
+            raise Failure(f"the player has no pack {name} (packs: {', '.join(sorted(p.name for p in source.iterdir()))})")
+        if (target / name).exists():
+            raise Failure(f"{target / name} exists: a round keeps one copy; delete it to copy again")
+        shutil.copytree(source / name, target / name, symlinks=True,
+                        ignore=godot_isolated.without_git(source / name, 0))
+        copied.append(name)
+    return OK, {"copied": copied, "to": str(target)}, [f"copied {', '.join(copied)} to {target}"]
+
+
+# ---------------------------------------------------------------------------------------------
 # Comparing JSON products
 
 def strip_keys(value, ignore):
@@ -464,9 +486,13 @@ def rows_of(value, key_fields=()):
 
 
 def read_product(path):
-    """A JSON file, or a JSON-lines file as a list."""
-    text = Path(path).read_text()
-    if Path(path).suffix == ".jsonl":
+    """A JSON file, a JSON-lines file as a list, or any other file (a save, an image) as its
+    SHA-256 and size."""
+    path = Path(path)
+    if path.suffix not in (".json", ".jsonl"):
+        return {"sha256": sha256(path), "size": path.stat().st_size}
+    text = path.read_text()
+    if path.suffix == ".jsonl":
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     return json.loads(text)
 
@@ -488,8 +514,9 @@ def compare_paths(base, branch, key_fields=(), ignore=()):
     """Compares two product files, or two folders file by file (`.json`, `.jsonl`)."""
     base, branch = Path(base), Path(branch)
     if base.is_dir() and branch.is_dir():
+        # Side files hold times and paths, logs and errors are not products.
         names = lambda folder: {p.relative_to(folder).as_posix() for p in folder.rglob("*")
-                                if p.suffix in (".json", ".jsonl") and p.name != "build.json"
+                                if p.is_file() and p.name != "build.json" and p.suffix not in (".log", ".err")
                                 and not p.name.endswith(".side.json")}
         result = {"files": 0, "rows": 0, "only_base": [], "only_branch": [], "differs": []}
         base_names, branch_names = names(base), names(branch)
@@ -907,28 +934,32 @@ class Step:
         kind, spec = self.kind, self.spec
         if kind == "build":
             return [("build", self.game("build", "--wt", self.path(self.need("wt")), "--tag", self.need("tag"),
-                                        "--what", ",".join(spec.get("what", ["bins"]))), None, None, False)]
+                                        "--what", ",".join(spec.get("what", ["bins"]))), self.rnd, None, False)]
         if kind == "clippy":
             wt = self.path(self.need("wt"))
             return [("clippy", slot(self.machine, ["clippy", "--all-targets"]), wt / "rust", None, False)]
         if kind == "gate":
             wt = self.path(self.need("wt"))
-            env = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
-            env["METRUM_SKIP_GODOT_IMPORT_REPAIR"] = "1"
             steps = []
             if spec.get("import", True):
                 steps.append(("import", self.game("worktree", "import", wt), None, None, True))
-            steps.append(("gate", locked(self.machine, ["gate", "timing"], ["./run.sh", "--test"]), wt, env, True))
+            # No display, and no import repair on the real profile (`TOOLS-51`).
+            gate = ["env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "METRUM_SKIP_GODOT_IMPORT_REPAIR=1",
+                    "./run.sh", "--test"]
+            steps.append(("gate", locked(self.machine, ["gate", "timing"], gate), wt, None, True))
             return steps
         if kind == "sim02":
             binary = self.path(spec["binary"]) if "binary" in spec else self.rnd / "bin" / self.need("tag") / "lib-test"
             artifacts = self.path(spec.get("artifacts", f"sim02-{spec.get('tag', 'run')}"))
+            # The gate script and its baseline of the branch's worktree when named.
+            tree = self.path(spec["wt"]) if "wt" in spec else ROOT
             command = locked(self.machine, ["run", "timing-shared"],
-                             [sys.executable, ROOT / "tools/sim02_gate.py", *spec.get("checks", ["envelope", "determinism"]),
+                             [sys.executable, tree / "tools/sim02_gate.py", *spec.get("checks", ["envelope", "determinism"]),
                               "--binary", binary, "--artifacts", artifacts, *spec.get("args", [])])
-            return [("sim02", command, ROOT, None, False)]
+            return [("sim02", command, tree, None, False)]
         if kind == "compare":
-            return [("compare", self.game("compare", *self.need("args")), None, None, False)]
+            # Relative paths in the arguments are the round's.
+            return [("compare", self.game("compare", *self.need("args")), self.rnd, None, False)]
         if kind == "scene":
             binary = self.rnd / "bin" / self.need("tag") / "metrum-game"
             command = locked(self.machine, ["timing-shared"],
@@ -936,7 +967,9 @@ class Step:
             return [("scene", command, None, None, False)]
         if kind == "timing":
             wt = self.path(self.need("wt"))
-            control, branch = (self.rnd / "bin" / self.need(side) / "lib-test" for side in ("control", "branch"))
+            # A tag of this round's builds, or a path to a test executable kept another way.
+            control, branch = (self.path(self.need(side)) if "/" in self.need(side)
+                               else self.rnd / "bin" / self.need(side) / "lib-test" for side in ("control", "branch"))
             command = ["./run.sh", "--timing", "--level", self.need("level"), "--control", control,
                        "--branch", branch, "--base", self.need("base"),
                        "--artifacts", self.path(spec.get("artifacts", f"timing-{spec['level']}")), *spec.get("args", [])]
@@ -1308,6 +1341,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   build --wt WT --tag T [--what bins,so,test]   release build through the build slot into <round>/bin/T
   worktree new NAME --from REF [--branch B]     a worktree, LFS checked out, the isolated import done
   worktree import WT                            the isolated import alone (TOOLS-51)
+  packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -1338,6 +1372,13 @@ worktree import WT [--round DIR]
   app_userdata are stat'ed before and after: a change is exit 4.
 Example:
   tools/game.py worktree new wt-ctl --from dev --round $R""",
+    "packs": """\
+packs copy [NAME...] [--to DIR] [--round DIR]
+  Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
+  their .git entries: tools, products and Godot runs then read the copy, never the profile.
+  The player's packs are only read.
+Example:
+  tools/game.py packs copy kuopio --round $R""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
 compare test NAME --out-env VAR --base T --branch T [--key F,G] [--heavy]
@@ -1361,8 +1402,10 @@ chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
     clippy {wt}                    cargo clippy --all-targets (shared .timing.lock, build slot)
     gate {wt, import: true}        isolated import, then .gate.lock + exclusive .timing.lock,
                                    no displays, METRUM_SKIP_GODOT_IMPORT_REPAIR=1; guarded
-    sim02 {tag|binary, checks, artifacts}   .run.lock, then shared .timing.lock
-    compare {args}  scene {tag, spec, out}  timing {wt, level, control, branch, base}
+    sim02 {tag|binary, checks, artifacts, wt}  .run.lock, then shared .timing.lock
+    compare {args}  scene {tag, spec, out}
+    timing {wt, level, control, branch, base}   ./run.sh --timing (its own locks and quiet
+                                   wait); control and branch are tags or test executable paths
     cmd {cmd, cwd, locks: [gate|run|timing|timing-shared], godot: guard it}
     wait {pid | pid_file, timeout_min}      waits on a PID, never on a log
   Paths are relative to the round (the file's "round", default its folder).
@@ -1445,6 +1488,10 @@ def parser():
     chain.add_argument("--detach", action="store_true")
     chain.add_argument("--from", dest="start")
     chain.add_argument("--dry-run", action="store_true")
+    packs = sub("packs")
+    packs.add_argument("action", nargs="?")
+    packs.add_argument("names", nargs="*")
+    packs.add_argument("--to")
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
@@ -1493,6 +1540,10 @@ def dispatch(args, machine):
         if not args.file:
             raise Failure("chain FILE")
         return command_chain(args, machine)
+    if command == "packs":
+        if args.action != "copy":
+            raise Failure("packs copy [NAME...] [--to DIR]")
+        return command_packs(args, machine)
     if command == "status":
         if not args.dir:
             raise Failure("status DIR")
