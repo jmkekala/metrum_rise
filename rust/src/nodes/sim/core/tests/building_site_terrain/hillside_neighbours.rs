@@ -586,20 +586,22 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
     eprintln!("TERRAIN-83 cache, a moved band: {again} lot poses solved again");
 }
 
-// `TERRAIN-83` rounds W2a and W2a2 on the fixture: every walled pad side of the rows (every kind
-// and the mixed rows, on every street, on the +1 side, level and 10 % across) and of the
+// `TERRAIN-83` rounds W2a, W2a2 and W2a3 on the fixture: every walled pad side of the rows (every
+// kind and the mixed rows, on every street, on the +1 side, level and 10 % across) and of the
 // back-to-back blocks on 4 %, baked at `GL0` to `GL2` and drawn through the ported shader
 // arithmetic (`pad_wall_tests::check_walls`): every face standing, none across a ramp's
 // attachment, no drawn terrain above a pad along its walled sides or at a tile side, the drawn
-// bank at the seam within 1 mm of the wall's top. Printed per configuration, not asserted: the
-// middle of a ramp's side face at `GL1`/`GL2` (no lattice point lies between the pad's corner and
-// the road along a 2 m ramp; `TERRAIN-83` U1) and terrain above a pad at a tile side at `GL2`
-// (a walled corner within two 2 m cells of the side the wall crosses; round W2a2's record); the
-// totals print the unwalled sides' soft edge, the folds and the unresolved triangles.
+// bank at the seam within 1 mm of the wall's top, the middle of a ramp's side face within U1's
+// limit (no lattice point lies between the pad's corner and the road along a 2 m ramp at
+// `GL1`/`GL2`), no unresolved triangle. Printed per configuration: the middles of ramp side faces
+// off by more than 1 mm and terrain above a pad at a tile side; the totals print the unwalled
+// sides' soft edge, the folds and the true wall's top at face middles.
 #[test]
 fn hillside_walls_draw_an_exact_edge() {
     use crate::simulation::buildings::allocator::SiteRamp;
-    use crate::simulation::terrain::graded::pad_wall_tests::{WallReport, check_walls};
+    use crate::simulation::terrain::graded::pad_wall_tests::{
+        WallReport, check_walls, ramp_side_limit_m, true_tops,
+    };
     use crate::simulation::terrain::graded::{GradedSurface, Level, QueryScratch, TileKey, bake_tiles};
     use std::cell::RefCell;
     let ids = register_kinds(&mut test_core());
@@ -666,17 +668,18 @@ fn hillside_walls_draw_an_exact_edge() {
             .expect("bake");
             let roadbed = &core.transit_network.roadbed;
             let covered = |x: f64, z: f64| roadbed.exposed_height_at(x as f32, z as f32).is_some();
-            let report = check_walls(&payloads, cell_m, base, &pads, covered);
+            let tops = true_tops(&core.heightmap, roadbed, &core.allocator);
+            let report = check_walls(&payloads, cell_m, base, &pads, covered, tops);
             if *level == Level::Gl0 && report.faces > 0 {
                 walled.push(format!("{label}: {} faces", report.faces));
             }
-            let ramp_side_limit = if *level == Level::Gl0 { 0.001 } else { f64::INFINITY };
             if report.faces_inverted > 0
                 || report.faces_on_ramps > 0
                 || report.above > 0
-                || (report.above_at_side > 0 && *level != Level::Gl2)
+                || report.above_at_side > 0
+                || report.unresolved > 0
                 || report.bank_max_m > 0.001
-                || report.bank_ramp_side_max_m > ramp_side_limit
+                || report.bank_ramp_side_max_m > ramp_side_limit_m(*level)
             {
                 misses.push(format!("{label} {level:?}: {report:?}"));
             }
