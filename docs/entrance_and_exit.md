@@ -742,8 +742,9 @@ arrival ticks move.
 Walkers are to follow a site's paving between the door and the street instead of one straight
 line ([analysis decisions D1-D7](roadmap.md), accepted 2026-12-01). Round W1 (2026-12-01, branch
 `park-40-w1`, for review) built the **walk plan**: derived per asset, listed and drawn by
-`metrum-asset` and the asset editor. **Nothing in the game reads it yet** (W2 makes walkers follow
-it, W3 adds walks from parked cars across the yard).
+`metrum-asset` and the asset editor. Round W2 (2026-12-01, branch `park-40-w2`, for review) makes
+the game's walkers follow it between door and kerb ([below](#walkers-follow-the-way-round-w2)); W3
+adds walks from parked cars across the yard.
 
 **Contract** (`rust/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
 one asset, so per asset, in asset-local metres, derived from the asset alone and never saved.
@@ -826,6 +827,111 @@ unlocked, no timing session): the power plant 6.0 ms (its arcs give the most cor
 the debug tool), the Kuopio coal mine 1.8 ms, the test pack's power plant 1.0 ms, every other
 asset under 0.5 ms (median 0.09 ms). The release and debug tools give identical foot ways. Not
 measured: the registry-load total, which W2 adds.
+
+### Walkers follow the way (round W2)
+
+**Contract** (2026-12-01, branch `park-40-w2`, for review).
+- **Per asset, at registration.** `AssetRegistry::register` derives the asset's **door way**
+  (`walk_plan::door_way`, the manifest adapter `walk_plan/manifest.rs`): the main entrance's
+  entry way, door first and street end last, asset-local. It reads the manifest as the game
+  loaded it (paving, the parts' imported bounds less passages, the `main` entrance, parking places,
+  the lot lines; the same keys the editor's document adapter reads, and a test holds the two
+  equal on the test pack). **None** where walkers keep today's line: no main entrance, no way, or
+  a way marked `straight`. A part without imported bounds is no wall (the Rust test cities read
+  no meshes, as their sites have no structure footprints either).
+- **The entrance from the way's street end (D1, option A1).** `derive_door_entrance` takes the
+  station (`entrance_s_m`) where the placed way meets its street, its last point, instead of the
+  door's projection; `curb_pos`, the lanes, the flags and the vehicle access follow from that
+  station as before, so kerb stops (`PARK-34`, `PARK-36`) move with it. `door_pos` stays the door.
+  A building without a door way derives exactly as before, bit for bit.
+- **`walk_m`** (`BuildingEntrance`): the walked length door to `curb_pos`, the placed way's
+  length plus the step from its street end to `curb_pos`; **0 where a walker walks the straight
+  line** (no way, a straight way, or no foot lane at the station). Readers take
+  `BuildingEntrance::walked_m()`: `walk_m`, or the straight distance with today's bits. A
+  place's or a kerb stop's entrance copied from a door's sets it to 0. `local_access_distance`
+  (walk mode) and `FootEnds::of` price `walked_m()`, so a quote is the leg as walked.
+- **The way column** (`allocator/walk_ways.rs`, `BuildingAllocator::walk_ways`): per building a
+  12-byte span (start, length, metres) into one shared point pool, the placed way then
+  `curb_pos`, at most 25 points; an empty span where `walk_m` is 0. Derived from the buildings,
+  their entrances and the registry; never saved. Kept with `entrances` wherever they change: a
+  full rebuild (placement batches, site and asset changes, load) lays the pool out afresh; a
+  local update (`rebuild_entrances_of`) and a removal (swap-remove) free their run on a
+  per-length free list that the next way of that length takes, as `CarWays` does; test builds
+  check a local update against a full derivation.
+- **Walkers walk it.** `local_access_path` takes the building's way: a walker at a door with
+  `walk_m` above 0 leaves along the column's slice as it stands (borrowed, no copy) and arrives
+  along it reversed (copied onto the stack, at most 25 points). Every other leg (a car, a
+  place, a kerb stop) is the fixed polyline as before. Per walker per tick O(k) for a way of k
+  points, no allocation; the step and the segment search are the code that walks dock routes.
+  A walker off its polyline (its way changed under it) goes to the polyline's end, as before.
+- **Candidate sites** (`demand_site_entrance`) place the asset's way by the same function, so a
+  quote for an empty lot walks what the building placed there will; the reuse key carries the
+  street end.
+- **Snapshot and route preview.** A walker on its door's way faces the way's next point; the
+  route preview lists the way's remaining points.
+
+**Round W2 record** (2026-12-01, fresh unless marked).
+- **Walkers on the paving** (`walked_ways.rs`, debug): on the `TERRAIN-82` hillside street, the
+  setback machinery factory (round L2) on both sides, level and climbing 12 %: a walker leaving
+  and one arriving walk its 5-point way (door, foot 1.45 m out, the yard's corner, the drive's
+  mouth, the kerb point), 41.15 m, in 108 and 110 ticks of 0.1 s; every tick end lies within
+  5 cm of the way (a step may cut a corner by the step's 5 cm snap to a vertex) and, on the paved
+  part (foot to the lot line), at most 1.6 mm off the site's paving. The slope changes nothing in
+  plan: the walker's height is the drawn ground's, as before.
+- **Round L3's setback food factory** (`food_processing_factory_1_setback`) has no way: its door
+  opens under the forecourt canopy onto lawn, no paving within 0.5 m (`NoPavingAtDoor`, the
+  check's warning, D6), so its walkers keep the straight line (15.8 m) and its entrance is
+  today's.
+- **Pricing:** the quote (`walked_m`, 41.145 m) equals the length walked along the way, both
+  directions. The time walked differs from the quote's 4 m/s only by the walker's own pace
+  (`walker_speed`), as on every leg.
+- **Saves:** a save made 60 ticks into the leg, loaded into a fresh core, continues tick for
+  tick (positions bit-identical every tick to the leg's end), leaving and arriving; the way column
+  is rebuilt at load equal.
+- **Reload:** the asset reloaded under a walker with its truck drive taken away (no way any more,
+  `walk_m` 0, a new station and kerb point): the walker is not stuck; its leg ends at the next
+  tick, as for any walker whose entrance moved under it.
+- **The editor's way is the game's:** for the test pack with its parts' imported bounds, the
+  registry's door way equals the editor's `foot_ways_json` way point for point; the four changed
+  kinds of W1 have one, the six straight ones none.
+- **Unchanged kinds:** a building without a door way derives its entrance through the unchanged
+  path (no street end), and its walkers build the same two-point polyline and price the same
+  expression; test builds check every local entrance update, way column included, against a full
+  derivation.
+- **The 30k fixture** registers the test pack without imported bounds (only Godot reads
+  meshes), so its parts are no walls: there **`small_single_family_house` is the one kind with a
+  way** (5 points, 9.75 m; with walls W1 listed four). Memory on the 30k city (`perf07_frame_budget`
+  load, release): 22,037 buildings, 8,057 with a way; `BuildingEntrance` 72 bytes (64 before);
+  the way column 651,180 bytes (12-byte spans and 8-byte points).
+- **Timing level F** (`tools/timing_session.py --level F`, control `dev` 5bbdde494 (round L3
+  changed no simulation code), P-cores, eight workers, same boot, C B B C at 30k 32x and a 30k 1x
+  day): every component level against control; 1x day mean 1.469 ms against 1.467, p99.9 3.43
+  against 3.41, max unpreempted 4.11 against 4.50; 32x mean 3.904 against 3.886, p99.9 7.74
+  against 8.05. `PERF-07` passes on both branch rows of each speed (one control 32x row failed
+  its p99.9, 8.51 ms, preempted; its second passed).
+- **`SIM-02`** (`tools/sim02_gate.py envelope determinism`, the branch's release library test
+  binary, eight workers): PASS; the determinism record (repeat, reload, 1 and 3 threads) has no
+  difference. Every day fingerprint of the four envelope runs moves against `dev`'s (the W1
+  control records, `dev`-equal), as D3 expected: the fixture's `small_single_family_house`
+  walkers walk their way and its station moved. A new baseline is to be accepted at the landing
+  (D3). Day 17 fingerprints, `dev` then branch: baseline 10k 12759828116269239255,
+  18137268603093960182; fiscal stress 10k 3488325475890018901, 3355212714175750519; baseline 30k
+  6143358329539198961, 12019962963365478961; fiscal stress 30k 12434283248879962741,
+  5849480552925168117. Baseline 30k on day 17: 16,107 households (16,115 before), 22,009 employed
+  (21,984), 4,696 deliveries (4,728), no trip failure either way; the envelope's notes are `dev`'s
+  less one (fiscal stress 30k out-of-stock rate now inside its band).
+- **Gate:** `./run.sh --test` (debug test profile, after the isolated import): Rust 3600 tests
+  passed, `godot-main` and `godot-vehicle` passed. Clippy: no warning in a changed file.
+- **Stills** (the branch's library, isolated profile, gamescope headless, the round's copied
+  packs; `write_the_walker_still_saves` writes the saves): the hillside street level and at 8 %,
+  the setback machinery and food factories on one side, `house_1` and the farm on the other (the
+  farm refuses the 8 % street, as on `dev`), five walkers along each building's leg. The machinery factory's walkers
+  leave the door across the yard's front and go down the drive along its west edge (the
+  shortest way rounds the paving's corners, so it runs on the paving's outline, within the 2 cm
+  the walk plan counts as on it), level and at 8 %, standing on the drawn ramp; the farm's go down
+  its steps, across the yard and along its west edge to the lot line, then over the verge to the
+  kerb point as every leg does; `house_1`'s walk is today's; the food factory's walkers cross its
+  lawn (no way).
 
 ## Current System
 
