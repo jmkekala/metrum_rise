@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `TERRAIN-83` round W2a acceptance on the Rust side: the walled pad sides of the bake, checked
-//! through a port of the shader arithmetic round W2b adds to `terrain_cells.gdshaderinc` (a
+//! through a port of the shader arithmetic of `terrain_cells.gdshaderinc` `cell_drawn_m` (a
 //! marked vertex reads its row from the packed slot and moves to the nearest point of the row's
 //! segment; its height is the base plus its texel's delta, as every vertex's). At `GL0` to `GL2`
 //! along every walled side: no drawn terrain above a pad inside it, at a tile side too (round
@@ -90,7 +90,7 @@ pub(crate) fn walled_tiles() -> Vec<TileKey> {
     ]
 }
 
-// --- The shader's moved vertex, ported (round W2b's `cell_vertex`), from the packed slot. ---
+// --- The shader's moved vertex, ported (`cell_drawn_m`), from the packed slot. ---
 
 // A tile's drawn mesh at its own level (neighbours at the same level: no stitching): per mesh
 // vertex its tile-local position and height, `n` vertices a side.
@@ -117,7 +117,7 @@ fn drawn(payload: &TilePayload, cell_m: f64, base: impl Fn(f64, f64) -> f64) -> 
     pack_slot(payload, side, &mut texels, &mut rows);
     let (texels, rows) = (f32s(&texels), f32s(&rows));
     let header = texels[side * side];
-    // Round W2b's row base: the heights' first row plus the seams' count.
+    // The shader's row base: the heights' first row plus the seams' count.
     let pads_at = header[2] as i32 + header[1] as i32;
     let spacing_hm = (payload.level.spacing_m(cell_m) * 2.0) as i32;
     let n = (128 / spacing_hm + 1) as usize;
