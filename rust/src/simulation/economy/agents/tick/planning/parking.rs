@@ -60,6 +60,28 @@ impl ParkingLegQuote {
         ]
     }
 
+    /// A walk across a plot's yard between a place and its own building's door (`PARK-40` round
+    /// W3): `metres` at the quotes' walking speed, the whole cost, with no network part: no node,
+    /// no lane and no route, so it materializes as a yard walk plan. O(1).
+    pub(crate) fn yard(metres: f32) -> Self {
+        let seconds = metres / crate::config::AGENT_WALK_SPEED_MS;
+        Self(PlannedTripCandidate {
+            total_cost_s: seconds,
+            mode_choice_cost_s: seconds,
+            origin_rank: 0,
+            destination_rank: 0,
+            mode: super::super::super::MODE_WALK,
+            planned_attach_node: u32::MAX,
+            planned_detach_node: u32::MAX,
+            planned_attach_lane_id: u32::MAX as usize,
+            planned_detach_lane_id: u32::MAX as usize,
+            planned_attach_lane_d: 0.0,
+            planned_detach_lane_d: 0.0,
+            #[cfg(test)]
+            network_path: None,
+        })
+    }
+
     /// Physical travel seconds, excluding the unchanged mode-choice preference penalty.
     pub(crate) fn seconds(&self) -> f32 {
         self.0.total_cost_s
@@ -235,6 +257,42 @@ pub(crate) fn quote_parking_leg_from_lane(
     .map(ParkingLegQuote)
 }
 
+/// The walk between bay `place` (its access `bay`) and the door of building `door` (its entrance
+/// `door_entrance`), towards the door when `to_door`: across the yard when the place is that
+/// building's and has a yard way (`PARK-40` round W3), else the ordinary walk between the two
+/// entrances. The one choice of every walk between a bay and a door, so a quote is the walk the
+/// leg takes. O(1) across a yard, else `quote_parking_leg`'s O(Q).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn quote_bay_walk(
+    place: crate::simulation::core::handles::Handle<crate::simulation::parking::Place>,
+    bay: &BuildingEntrance,
+    door: usize,
+    door_entrance: &BuildingEntrance,
+    to_door: bool,
+    parking: &crate::simulation::parking::ParkingSystem,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    shared: Option<&SharedNetworkQuotes>,
+) -> Option<ParkingLegQuote> {
+    let handle = allocator.building_handles.handle(door).to_bits();
+    if let Some(metres) = parking.yard_metres(place, handle) {
+        return Some(ParkingLegQuote::yard(metres));
+    }
+    let (origin, destination) = if to_door { (bay, door_entrance) } else { (door_entrance, bay) };
+    quote_parking_leg(
+        super::super::super::MODE_WALK,
+        origin,
+        destination,
+        [0.0; 2],
+        network,
+        graph,
+        count,
+        shared,
+    )
+}
+
 /// Proven complete car itinerary without claims or route-vector allocation.
 /// Destination selection is O(k); the three exact route quotes cost O(Q), independent of k.
 #[derive(Clone)]
@@ -338,7 +396,6 @@ pub(crate) fn quote_parking_between_places(
     count: &AtomicU32,
     shared: Option<&SharedNetworkQuotes>,
 ) -> Option<ParkingQuote> {
-    use super::super::super::MODE_WALK;
     let from = parking.place_entrance(source, allocator, network, graph)?;
     let to = parking.place_entrance(target, allocator, network, graph)?;
     let drive = quote_parking_leg(
@@ -354,21 +411,27 @@ pub(crate) fn quote_parking_between_places(
         count,
         shared,
     )?;
-    let to_car = quote_parking_leg(
-        MODE_WALK,
-        allocator.entrances.get(origin)?,
+    let to_car = quote_bay_walk(
+        source,
         &from,
-        [0.0; 2],
+        origin,
+        allocator.entrances.get(origin)?,
+        false,
+        parking,
+        allocator,
         network,
         graph,
         count,
         shared,
     )?;
-    let to_door = quote_parking_leg(
-        MODE_WALK,
+    let to_door = quote_bay_walk(
+        target,
         &to,
+        destination,
         allocator.entrances.get(destination)?,
-        [0.0; 2],
+        true,
+        parking,
+        allocator,
         network,
         graph,
         count,

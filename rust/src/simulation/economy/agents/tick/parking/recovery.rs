@@ -224,16 +224,20 @@ impl AgentSystem {
                 release_superseded_links(parking, trip);
                 return;
             }
-            // The reservation vanished before driving. Continue on foot from the actual bay.
+            // The reservation vanished before driving. Continue on foot from the actual bay,
+            // across the yard to a door of its own building (`PARK-40` round W3).
             let Some(destination) = allocator.entrances.get(target) else {
                 self.queue_parking_retry(i, 30);
                 return;
             };
-            let Some(quote) = quote_parking_leg(
-                MODE_WALK,
+            let Some(quote) = quote_bay_walk(
+                trip.source,
                 &origin,
+                target,
                 destination,
-                [0.0; 2],
+                true,
+                parking,
+                allocator,
                 network,
                 graph,
                 &self.pathfind_count,

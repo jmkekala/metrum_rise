@@ -88,17 +88,53 @@ pub(crate) fn manifest_inputs(manifest: &AssetManifest) -> WalkInputs {
     inputs
 }
 
-/// The way the game's walkers follow between `manifest`'s main entrance and its street,
-/// asset-local `[x, z]`, the door first and the street end, on the street's lot line, last.
-/// `None` where walkers keep today's straight line: no main entrance, no way (the check warns,
-/// `D6`), or a way that is the straight line (`straight`), so those buildings keep today's
-/// entrance bit for bit. O(the derivation), once per asset.
-pub(crate) fn door_way(manifest: &AssetManifest) -> Option<Box<[[f32; 2]]>> {
+/// Each parking anchor's way across the plot, by anchor index, asset-local `[x, z]`.
+pub(crate) type AssetStopWays = Box<[(u32, Box<[[f32; 2]]>)]>;
+
+/// The ways the game's walkers follow on a registered asset (`PARK-40`), asset-local `[x, z]`,
+/// derived together, once per asset.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AssetWays {
+    /// The main entrance's way to its street, the door first and the street end, on the
+    /// street's lot line, last. `None` where walkers keep today's straight line: no main
+    /// entrance, no way (the check warns, `D6`), or a way that is the straight line
+    /// (`straight`), so those buildings keep today's entrance bit for bit.
+    pub(crate) door: Option<Box<[[f32; 2]]>>,
+    /// Each parking anchor's way to the main entrance's door across the plot (round W3), by
+    /// anchor index, ascending: the stop first, the door last. Only stops on the door's piece
+    /// of paving have one.
+    pub(crate) stops: AssetStopWays,
+}
+
+/// [`AssetWays`] of `manifest`. O(the derivation), once per asset.
+pub(crate) fn asset_ways(manifest: &AssetManifest) -> AssetWays {
     let inputs = manifest_inputs(manifest);
     if inputs.entry_points.is_empty() {
-        return None;
+        return AssetWays::default();
     }
     let plan = derive(&inputs);
-    let way = plan.entries.first()?.way.as_ref().ok()?;
-    (!way.straight).then(|| way.points.clone().into_boxed_slice())
+    let door = plan
+        .entries
+        .first()
+        .and_then(|entry| entry.way.as_ref().ok())
+        .filter(|way| !way.straight)
+        .map(|way| way.points.clone().into_boxed_slice());
+    // The building is owner 0 and the main entrance its one entry point (`D7`).
+    let stops = inputs
+        .stops
+        .iter()
+        .zip(&plan.stops)
+        .filter_map(|(stop, ways)| {
+            let way = ways.owners.iter().find(|w| w.owner == 0)?;
+            Some((stop.anchor as u32, way.way.points.clone().into_boxed_slice()))
+        })
+        .collect();
+    AssetWays { door, stops }
+}
+
+/// The way the game's walkers follow between `manifest`'s main entrance and its street:
+/// [`AssetWays::door`]. O(the derivation).
+#[cfg(test)]
+pub(crate) fn door_way(manifest: &AssetManifest) -> Option<Box<[[f32; 2]]>> {
+    asset_ways(manifest).door
 }

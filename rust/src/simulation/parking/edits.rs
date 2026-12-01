@@ -68,6 +68,9 @@ impl ParkingSystem {
         if self.places.way[p] != ways::NO_WAY {
             self.car_ways.remove(self.places.way[p]);
         }
+        if self.places.yard[p] != ways::NO_WAY {
+            self.yard_ways.remove(self.places.yard[p]);
+        }
         self.place_handles.swap_remove(p, self.places.len());
         self.places.swap_remove(p);
         self.mark_dirty(key);

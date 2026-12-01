@@ -39,6 +39,10 @@ pub(crate) struct Place {
     // second to last and last points `path` holds; `ways::NO_WAY` when `path` is the whole way.
     // A column, so it moves with the row on swap removal.
     pub way: u32,
+    // A building place's yard way in `ParkingSystem::yard_ways` (`PARK-40` round W3): its walk
+    // across the plot to its building's door, the place first; `ways::NO_WAY` without one.
+    // Derived with the place's access, never saved. A column, so it moves with the row.
+    pub yard: u32,
     // Whether a lot bay or dock is reached from its corner building's side street (`ZONE-15`):
     // its access is on that road. Saved, written only when set.
     pub side_street: bool,

@@ -38,6 +38,16 @@ pub(super) struct FootRow {
     pub position: [f32; 2],
     pub foot: FootEnds,
     maneuver_s: f32,
+    yard: Option<(u64, f32)>,
+}
+
+impl FootRow {
+    /// The bay's walking seconds to and from the door of building `door` (its handle bits)
+    /// across the yard (`PARK-40` round W3), when it is that building's bay with a yard way.
+    /// O(1).
+    pub(super) fn yard_for(&self, door: u64) -> Option<f32> {
+        yard_for(self.yard, door)
+    }
 }
 
 struct PlaceRow {
@@ -45,6 +55,14 @@ struct PlaceRow {
     foot: FootEnds,
     maneuver_s: f32,
     economy: u32,
+    // Its building's handle bits and its yard walk's seconds (`PARK-40` round W3).
+    yard: Option<(u64, f32)>,
+}
+
+// A row's yard walk seconds when `door` is its building's door. O(1).
+#[inline]
+fn yard_for(yard: Option<(u64, f32)>, door: u64) -> Option<f32> {
+    yard.filter(|&(owner, _)| owner == door).map(|(_, s)| s)
 }
 
 /// The component labels and target pairs one bay gives its doors; bays share them.
@@ -215,6 +233,7 @@ impl ParkingSystem {
                 },
                 maneuver_s: self.maneuver_seconds(place),
                 economy: id,
+                yard: self.yard_seconds(place),
             });
         }
         (positions, rows, economy)
@@ -236,16 +255,20 @@ impl ParkingSystem {
             position,
             foot: FootEnds::of(access, network, graph),
             maneuver_s: self.maneuver_seconds(place),
+            yard: self.yard_seconds(place),
         }
     }
 }
 
-/// The candidates among `bays` for one door, sorted as its list is. The searches stop once the
-/// bays' lanes have settled, and the outward one runs only for bays in reach. `bounds` are the
+/// The candidates among `bays` for the door of building `handle` (its bits), sorted as its list
+/// is; a bay of that building with a yard way is walked across the yard both ways (`PARK-40`
+/// round W3). The searches stop once the bays' lanes have settled, and the outward one runs
+/// only for bays in reach. `bounds` are the
 /// searches of [`FootEnds::whole_lanes`] seeds at the bays' lanes (forward, then reverse) that
 /// bound the inward and the outward search: neither goes past a lane on no walk within the limit
 /// between the door and a bay's lane. O(searches + bays log bays), allocating only the result.
 pub(super) fn door_rows<'a>(
+    handle: u64,
     door: FootEnds,
     bays: impl Iterator<Item = (Handle<Place>, &'a FootRow)> + Clone,
     bounds: [&WalkField; 2],
@@ -261,7 +284,7 @@ pub(super) fn door_rows<'a>(
         reverse.search_to(&[door], true, lanes, Some(bounds[0]), foot);
         let mut found: Vec<_> = bays
             .filter_map(|(place, row)| {
-                let walk_s = reverse.time_at(&row.foot);
+                let walk_s = row.yard_for(handle).unwrap_or_else(|| reverse.time_at(&row.foot));
                 (walk_s <= WALK_LIMIT_S).then_some((place, row, walk_s))
             })
             .collect();
@@ -283,7 +306,7 @@ pub(super) fn door_rows<'a>(
             .map(|(place, row, walk_s)| ParkingCandidate {
                 place,
                 walk_s,
-                from_door_s: forward.time_at(&row.foot),
+                from_door_s: row.yard_for(handle).unwrap_or_else(|| forward.time_at(&row.foot)),
             })
             .collect()
     })
@@ -319,10 +342,13 @@ impl PlaceTable {
     }
 
     /// One door's catchment, sorted by walking time, then the fixed free-flow driveway-to-bay
-    /// time (never live traffic), then the place. O(walk searches + bays in nine chunks +
-    /// reached bays log them); the rows did the rest once for every door.
+    /// time (never live traffic), then the place. The door's own bays with a yard way are walked
+    /// across the yard both ways (`PARK-40` round W3); `handle` is its building's bits.
+    /// O(walk searches + bays in nine chunks + reached bays log them); the rows did the rest
+    /// once for every door.
     pub(super) fn door_candidates(
         &self,
+        handle: u64,
         entrance: &BuildingEntrance,
         centre: [f32; 2],
         with_economy: bool,
@@ -354,12 +380,13 @@ impl PlaceTable {
                             continue;
                         }
                         let row = &self.rows[i];
-                        let walk_s = reverse.time_at(&row.foot);
+                        let yard = yard_for(row.yard, handle);
+                        let walk_s = yard.unwrap_or_else(|| reverse.time_at(&row.foot));
                         if walk_s <= WALK_LIMIT_S {
                             let candidate = ParkingCandidate {
                                 place: row.place,
                                 walk_s,
-                                from_door_s: forward.time_at(&row.foot),
+                                from_door_s: yard.unwrap_or_else(|| forward.time_at(&row.foot)),
                             };
                             found.push((candidate, row.maneuver_s, i as u32));
                         }

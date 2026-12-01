@@ -346,6 +346,43 @@ fn preparation_change(
     (available > length + OVERTAKE_EDGE_BUFFER_M).then_some((target, start + length))
 }
 
+/// Agent `i`'s walk across the yard still ahead of it (`PARK-40` round W3), from where it stands,
+/// in place of the route's ingress: `None` off such a walk, or with its way gone. O(way points).
+pub(crate) fn yard_walk_points(
+    agents: &AgentVec,
+    i: usize,
+    parking: &crate::simulation::parking::ParkingSystem,
+) -> Option<Vec<Vector2>> {
+    let path = yard_walk_path(agents, i, parking)?;
+    let here = Vector2::new(agents.pos_x[i], agents.pos_y[i]);
+    Some(remaining_access_points(here, path.as_slice()))
+}
+
+/// Agent `i`'s whole walk across the yard (`PARK-40` round W3) in travel order, on the stack:
+/// `None` off such a walk, or with its way gone. O(way points), no allocation.
+pub(crate) fn yard_walk_path(
+    agents: &AgentVec,
+    i: usize,
+    parking: &crate::simulation::parking::ParkingSystem,
+) -> Option<AccessPath<'static>> {
+    use crate::simulation::parking::ParkingTripPhase;
+    if agents.transit[i] != TRANSIT_ACCESS_INGRESS
+        || !crate::simulation::economy::agents::yard_walk_plan(
+            agents.access_flags[i],
+            agents.planned_attach_lane_id[i],
+            agents.planned_detach_lane_id[i],
+        )
+    {
+        return None;
+    }
+    let trip = agents.parking_trip[i];
+    match trip.phase {
+        ParkingTripPhase::WalkToDoor => parking.yard_path(trip.destination, true),
+        ParkingTripPhase::WalkToCar => parking.yard_path(trip.source, false),
+        _ => None,
+    }
+}
+
 fn ingress_points<'a>(
     agents: &AgentVec,
     i: usize,

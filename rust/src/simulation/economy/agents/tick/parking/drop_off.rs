@@ -35,11 +35,15 @@ impl AgentSystem {
         let home = self.agents.home_building[i];
         let origin = parking.trip_entrance(trip, true, allocator, network, graph)?;
         let door = allocator.entrances.get(home)?;
-        let quote = quote_parking_leg(
-            MODE_WALK,
+        // Across the yard from a place of the home itself (`PARK-40` round W3).
+        let quote = quote_bay_walk(
+            trip.destination,
             &origin,
+            home,
             door,
-            [0.0; 2],
+            true,
+            parking,
+            allocator,
             network,
             graph,
             &self.pathfind_count,

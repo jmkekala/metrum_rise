@@ -743,8 +743,9 @@ Walkers are to follow a site's paving between the door and the street instead of
 line ([analysis decisions D1-D7](roadmap.md), accepted 2026-12-01). Round W1 (2026-12-01, branch
 `park-40-w1`, for review) built the **walk plan**: derived per asset, listed and drawn by
 `metrum-asset` and the asset editor. Round W2 (2026-12-01, branch `park-40-w2`, for review) makes
-the game's walkers follow it between door and kerb ([below](#walkers-follow-the-way-round-w2)); W3
-adds walks from parked cars across the yard.
+the game's walkers follow it between door and kerb ([below](#walkers-follow-the-way-round-w2)).
+Round W3 (2026-12-02, branch `park-40-w3`, for review) lets walkers from parked cars cross the
+yard straight to the door ([below](#walkers-from-parked-cars-cross-the-yard-round-w3)).
 
 **Contract** (`rust/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
 one asset, so per asset, in asset-local metres, derived from the asset alone and never saved.
@@ -955,6 +956,129 @@ editor (headless, isolated profile, a copy of the pack) lists no issue and expor
 identical to the tool's. `grocery_store_1`, `house_4` and `house_4_level_2` keep the straight line
 until their manifests are changed: each needs a passage over its porch or corner (the walls are
 the parts' boxes, `BUILD-06`), the houses a porch surface too.
+
+### Walkers from parked cars cross the yard (round W3)
+
+**Contract** (2026-12-02, branch `park-40-w3`, for review; plan decisions taken under the
+round's brief, for review).
+- **Per asset, at registration.** With the door way, `AssetRegistry::register` keeps each
+  parking anchor's **stop way** (`AssetEntry::stop_ways`, W1's stop to owner way: the place's
+  centre, the paving's corners, the door's foot, the door), by anchor index. One solve per asset
+  gives both (`walk_plan::asset_ways`). Only a stop on the door's piece of paving has one.
+- **Per place: the yard way.** A building place's stop way placed with its building (W2's
+  `place_way`) is kept in the place's `yard` column, a way id into one pool shaped like the long
+  car ways (`ParkingSystem::yard_ways`: 12-byte spans, 8-byte points, freed runs reused by
+  length). It is derived with the place's access (`refresh_place_access`,
+  `refresh_chunk_access`: edits, asset reloads, loads), freed with the place, never saved; test
+  builds check it against a fresh derivation in the catchment audit.
+- **The yard walk.** A walk between a place and the door of the building the place belongs to,
+  when the place has a yard way, is a leg with no network part: its plan is valid with no lane
+  and no node at either end (`yard_walk_plan`), and the agent walks it in
+  `TRANSIT_ACCESS_INGRESS` from its start, outside every building. The phases are unchanged:
+  arriving, `PullIn` ends at the bay and the commit starts `WalkToDoor` as the yard walk (the
+  way as stored), which ends in the building; leaving, the departure starts `WalkToCar` as the
+  yard walk (the way reversed), which ends `ready` at the bay, and the commit starts `PullOut`.
+  A walker beside its car heads for the way's second point first (`PARK-35`); household members
+  stepping out beside a driver copy its leg. The rule is the smallest: a place with a yard way to
+  that door always walks it.
+- **Priced as walked.** A yard leg's quote is its length over the quotes' walking speed, nothing
+  else (`ParkingLegQuote::yard`). One function picks it for every walk between a bay and a door
+  (`quote_bay_walk`): the trip quote's walks to the car and to the door, the pull-in's walk on
+  (`next_parking_leg`, so the prepared answers are the same), a drop-off family's walk and
+  recovery's walk on from the bay. The catchments give a door's own bays with a yard way that
+  walk's seconds both ways (`walk_s`, `from_door_s`), in place of the network search's.
+- **Stop to street ways are not walked.** A walk from a bay to the street (a car parked at
+  another building's bay or at the kerb) keeps the straight line to the place's kerb point, the
+  Driveway's first route point, which stays on paving for every surveyed bay. W1's
+  nearest-street rule stays for the tool.
+- **Cost.** Per yard walker per tick one column read and the way copied onto the stack (at most
+  25 points), the step the access legs use: O(k), no allocation. Nothing changes for any other
+  agent but three compares in ingress.
+- **Saves and reloads.** A yard walk saves as its plan rows and phase (the format unchanged,
+  `SAVE-14`); the load's plan validation accepts a walking ingress with no lane on a walk to or
+  from a car, and the yard way is derived at load. A walker whose place lost its yard way (an
+  asset reload, its place gone) ends its leg where it was going, as an ingress whose plan was
+  dropped does: at the bay, or in the building.
+- **Shown.** A walker on the yard faces its way's next point; the inspector's route lists the
+  way's remaining points.
+
+**Round W3 record** (2026-12-02, fresh unless marked).
+- **The yard walk** (`yard_walks.rs` under the building site tests, debug): on the `TERRAIN-82`
+  hillside street a worker of the setback machinery factory (round L2) walks from the door to
+  its car in the first of the six bays at the back of the yard, drives it to the last bay and
+  walks back to the door, every leg through the parking phase's own commit: `WalkToCar` across
+  the yard, `PullOut`, `Drive`, `PullIn`, `WalkToDoor` across the yard, in the building. Both
+  sides of the street, level and climbing 12 %: to the car 43.07 m (4 points, 113 ticks of
+  0.1 s), back 47.16 m (123 ticks), where the walk by the street after W2 is 81.0 m and 79.8 m;
+  every tick end of both walks lies on the site's paving (0 mm off; the door's own link out of
+  its part aside), and the walk as walked equals the quote within 1 mm. The shipped food
+  factory (eight bays, a 21.52 m and a 4.63 m walk, 29.7 and 12.2 m by the street) and pharmacy
+  (six bays, 13.56 m, 23.9 m by the street) do the same on the level street; both refuse the
+  12 % street (`SiteSupportTieInInvalid`), as before.
+- **Round L3's setback food factory** has no yard way (its door opens onto lawn, no paving in
+  reach: `NoPavingAtDoor`, the `BUILD-06` class); every bay walk of its eight places quotes bit
+  for bit what the network walk between the two entrances quotes, both directions. It refuses
+  the 12 % street (`SetbackRampTooSteep`), as before.
+- **Kinds with yard ways** (stop ways per asset, with walls as the game registers them): of the
+  hillside kinds the setback machinery factory (6 places, 43.1 to 47.2 m), its 3 and 5 m
+  versions, `house_1` (2), the barber (2), the pharmacy (6), the machinery factory (6), the food
+  factory (8), the coal mine (5), the power plant (8), the farm (3) and the parking lot. The test
+  pack as the test cities register it (no imported bounds): every kind with bays but the coal
+  mine, nine kinds (`barber_small`, `pharmacy_small`, `small_grocery_store`,
+  `food_processing_plant`, `milling_machines`, `small_farm`, `coal_power_plant`,
+  `family_single_house`, `small_single_family_house`), and the two parking lots.
+- **Saves:** a household member dropped off at the factory's last bay (`PARK-34`), saved 40
+  ticks into its walk across the yard and loaded into a fresh core, continues tick for tick
+  (positions bit-identical every tick) to the door; every place's yard way is derived equal at
+  load.
+- **Reload:** the asset reloaded without its paving under a worker on its walk to the car, and
+  under one on its walk back: its places keep no yard way, the walk ends where it was going (at
+  the bay, or in the building) and the trip goes on; nobody is stuck.
+- **Pricing:** the quote is the yard way's length over the quotes' walking speed, bit for bit
+  (`quote_bay_walk`), and the walk as walked equals it (above). The catchments give the door's
+  own yard bays the same seconds both ways.
+- **Existing tests moved by design:** a resident's walk to its car at its home lot and a family
+  stepping out at home (`PARK-35`) now cross the yard in ingress, not egress; the three tests
+  that named the transit state say so.
+- **`SIM-02`** (`tools/sim02_gate.py envelope determinism`, the branch's release library test
+  binary, eight workers): PASS; the determinism record (repeat, reload, 1 and 3 threads) has no
+  difference. Every day fingerprint of the four envelope runs moves against round W2's records
+  (`dev`'s code), as the test pack's nine kinds with bays now cross their yards and rank their
+  own bays by that walk. Day 17, W2 then W3: baseline 10k 18137268603093960182,
+  16295955639787643222; fiscal stress 10k 3355212714175750519, 16254700242015485466; baseline
+  30k 12019962963365478961, 12500654902129686240; fiscal stress 30k 5849480552925168117,
+  10977327869951258186. Baseline 30k on day 17: 16,114 households (16,107), 22,013 employed
+  (22,009), 4,697 deliveries (4,696), no trip failure either way. The envelope's notes are W2's
+  and one more: the fiscal stress 30k out-of-stock rate, 0.7625 against a band to 0.7613 (it was
+  outside on `dev` before W2 too). A new baseline is to be accepted at the landing, as in W2.
+- **Memory on the 30k city** (`perf07_frame_budget` load, release): 32,112 places with a yard
+  way; the `yard` column and the yard way pool together 1,251,600 bytes (4 bytes a place,
+  12-byte spans, 8-byte points). `ParkingTrip` stays 56 bytes and `BuildingEntrance` 72.
+- **Timing level F** (`tools/timing_session.py --level F`, control `dev` 5f06e06e6, P-cores,
+  eight workers, same boot, C B B C at 30k 32x and a 30k 1x day, one rerun of the 1x rows):
+  `PERF-07` passes on every row. 32x level in every component (mean 3.895 ms against 3.908,
+  p99.9 7.77 against 7.70, max unpreempted 7.79 against 7.58). 1x: mean, p99, p99.9 and every
+  component mean level or better (rerun mean 1.450 against 1.493, p99.9 3.46 against 3.45), but
+  the **max unpreempted frame is worse in both runs** (5.68 ms against 4.79, +18.6 %; rerun 4.37
+  against 3.90, +12.0 %, tolerance 8.5 %), the rows' largest agent frame with it (4.98 against
+  3.89; 6.29 against 3.28). A miss, reported for a reachability analysis: one frame of a day,
+  with the city's behaviour changed (the digests move), and no per-agent cost added beyond the
+  yard walkers' O(k) step. The reachability analysis (2026-12-02, from the kept logs) judged it noise: each
+  worst frame is absent when the same binary replays the same day (the days replay exactly), the
+  control's own two days differ by 23 %, and over 122 same-binary pairs since 2026-11-24 the worst
+  unpreempted frame differs by more than 8.5 % in 45 % of pairs (spread 8.6 %, against the 3 % the
+  runner's tolerance assumes); the robust figures (mean, p99, p99.9, 5th and 12th worst frames,
+  phase means) are level. Landed on its recommendation; whether the runner should compare the 5th
+  worst frame at 1x instead of the maximum is the user's decision.
+- **Gate:** `./run.sh --test` (debug test profile, after the isolated import): Rust 3604 tests
+  passed, `godot-main` and `godot-vehicle` passed. Debug `cargo test --lib` passed. Clippy: no
+  warning in a changed file.
+- **Stills** (the branch's library, isolated profile, gamescope headless, the round's copied
+  packs; `write_the_yard_walk_still_saves` writes the saves): the setback machinery factory on
+  the hillside street level and at 8 %, a walker on the yard walk of each of its six places,
+  the bays filled. The walkers cross the yard from the bays at its back, round the hall's
+  corner and walk along its wall to the side door, on the paving; the ways run on the paving's
+  outline (W2's decision 3), so they brush the wall.
 
 ### Walls from the footprint and rule D2 (`BUILD-06` round F1)
 

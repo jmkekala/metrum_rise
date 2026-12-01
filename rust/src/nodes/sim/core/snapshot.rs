@@ -84,6 +84,15 @@ pub(crate) fn access_phase_target(
             .or_else(|| (path.len()>1 && current.distance_to(path[path.len()-1])>0.05).then(|| path[1]))?;
         return Some(Vector3::new(target.x,0.0,target.y));
     }
+    // A walker crossing the yard (`PARK-40` round W3) faces its way's next point.
+    if let Some(path) = crate::simulation::economy::agents::tick::yard_walk_path(&core.agents, agent_idx, &core.parking) {
+        let path = path.as_slice();
+        let current = godot::prelude::Vector2::new(core.agents.pos_x[agent_idx], core.agents.pos_y[agent_idx]);
+        // Beside the car it left, before it is on the way, it heads for the second point.
+        let target = crate::simulation::economy::agents::tick::parking_path_target_segment(current, path)
+            .map_or(path[1.min(path.len() - 1)], |k| path[k]);
+        return Some(Vector3::new(target.x, 0.0, target.y));
+    }
     if matches!(trip.phase, crate::simulation::parking::ParkingTripPhase::WalkToCar | crate::simulation::parking::ParkingTripPhase::WalkToDoor) {
         let entrance = core.parking.trip_entrance(trip, egress, &core.allocator, &core.transit_network, &core.region_graph)?;
         let point = if egress { entrance.curb_pos } else { entrance.door_pos };

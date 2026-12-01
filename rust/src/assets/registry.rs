@@ -33,6 +33,10 @@ pub struct AssetEntry {
     /// declares a passage or a footprint, each vehicle class's walls. `None` without imported
     /// bounds. Derived at registration, never saved; a placed site transforms them.
     pub(crate) walls: Option<Box<crate::assets::asset::walls::AssetWalls>>,
+    /// Each parking anchor's way across the plot to the main entrance's door (`PARK-40` round
+    /// W3), by anchor index, ascending, asset-local `[x, z]`, the stop first and the door last.
+    /// Derived at registration with `door_way`, never saved.
+    pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
 }
 
 /// Runtime catalogue of all loaded content-pack assets.
@@ -198,7 +202,7 @@ impl AssetRegistry {
         }
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
-        let door_way = crate::simulation::buildings::walk_plan::door_way(&manifest);
+        let ways = crate::simulation::buildings::walk_plan::asset_ways(&manifest);
         // So are the walls (`BUILD-06`).
         let walls = crate::assets::asset::walls::asset_walls(
             &manifest.mesh_parts,
@@ -212,7 +216,8 @@ impl AssetRegistry {
                 manifest,
                 pack_id: pack_id.to_owned(),
                 asset_dir,
-                door_way,
+                door_way: ways.door,
+                stop_ways: ways.stops,
                 walls,
             },
         );

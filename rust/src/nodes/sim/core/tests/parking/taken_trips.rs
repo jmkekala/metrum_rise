@@ -439,7 +439,8 @@ fn a_driver_with_nothing_left_leaves_the_car_and_settles() {
 #[test]
 fn a_job_ending_on_an_access_leg_lets_the_leg_finish() {
     for (phase, transit) in [
-        (ParkingTripPhase::WalkToCar, TRANSIT_ACCESS_EGRESS),
+        // Across the home lot's yard to the car, a walk with no network part (`PARK-40` W3).
+        (ParkingTripPhase::WalkToCar, TRANSIT_ACCESS_INGRESS),
         (ParkingTripPhase::PullOut, TRANSIT_ACCESS_EGRESS),
         (ParkingTripPhase::PullIn, TRANSIT_ACCESS_INGRESS),
         (ParkingTripPhase::WalkToDoor, TRANSIT_ACCESS_INGRESS),

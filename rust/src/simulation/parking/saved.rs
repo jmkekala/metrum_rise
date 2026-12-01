@@ -310,6 +310,7 @@ impl ParkingSystem {
                 position: bay.position,
                 path: bay.path,
                 way: car_way,
+                yard: super::ways::NO_WAY,
                 side_street: place.side_street,
                 access: crate::simulation::buildings::allocator::BuildingEntrance {
                     side: place.access_side,

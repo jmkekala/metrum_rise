@@ -76,6 +76,14 @@ pub(crate) enum AccessPath<'a> {
         /// Number of valid entries in `points`.
         count: usize,
     },
+    /// A place's yard way across its plot, to its building's door or back from it (`PARK-40`
+    /// round W3, `ParkingSystem::yard_path`), copied onto the stack.
+    Yard {
+        /// The points, in travel order.
+        points: [Vector2; MANEUVER_POINTS],
+        /// Number of valid entries in `points`.
+        count: usize,
+    },
 }
 
 impl AccessPath<'_> {
@@ -84,7 +92,7 @@ impl AccessPath<'_> {
         match self {
             Self::Fixed(path) => path.as_slice(),
             Self::Way(points) => points,
-            Self::Reversed { points, count } => &points[..*count],
+            Self::Reversed { points, count } | Self::Yard { points, count } => &points[..*count],
         }
     }
 }

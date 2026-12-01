@@ -118,6 +118,14 @@ pub const ACCESS_WALK_STRANDED: u8 = 0x40;
 /// stands.
 pub const ACCESS_WALK_TO_SIDEWALK: u8 = 0x80;
 
+/// Whether an access plan is a walk across a yard (`PARK-40` round W3): a parking walk between a
+/// place and its own building's door with no network part, walked in
+/// [`TRANSIT_ACCESS_INGRESS`] from its start. Its plan is valid with no other flag and no lane
+/// at either end, which no network plan has. O(1).
+pub(crate) fn yard_walk_plan(flags: u8, attach_lane: u32, detach_lane: u32) -> bool {
+    flags == ACCESS_PLAN_VALID && attach_lane == u32::MAX && detach_lane == u32::MAX
+}
+
 // Transit Modes
 /// Agent is walking on foot (sidewalks/crosswalks).
 pub const MODE_WALK: u8 = 0;

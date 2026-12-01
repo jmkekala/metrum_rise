@@ -156,6 +156,7 @@ impl ParkingSystem {
                 }
                 let centre = &allocator.buildings[b];
                 let list = table.door_candidates(
+                    handle.to_bits(),
                     entrance,
                     [centre.center_x, centre.center_y],
                     with_economy,
@@ -226,6 +227,9 @@ impl ParkingSystem {
             self.places.road_point[p] = point;
         }
         self.places.access[p] = access;
+        // Its walk across the plot to its building's door (`PARK-40` round W3).
+        let (yard, count) = self.derive_yard_way(p, allocator);
+        self.set_yard_way(p, &yard[..count]);
     }
 
     // Publishes the access of the bays in `chunks` inside `bounds`, from the current doors and
@@ -258,14 +262,15 @@ impl ParkingSystem {
                     .derive_place_entrance(place, allocator, network, graph)
                     .unwrap_or_default();
                 let point = road_point_of(&access, graph);
-                Some((p, access, point))
+                Some((p, access, point, this.derive_yard_way(p, allocator)))
             })
             .collect();
-        for (p, access, point) in derived {
+        for (p, access, point, (yard, count)) in derived {
             if let Some(point) = point {
                 self.places.road_point[p] = point;
             }
             self.places.access[p] = access;
+            self.set_yard_way(p, &yard[..count]);
         }
     }
 
@@ -300,6 +305,7 @@ impl ParkingSystem {
                     BuildingEntranceKey::new(&access),
                     "bay {place:?} keeps a stale access",
                 );
+                self.audit_yard_way(p, allocator);
             }
         }
         let economy = car_components.filter(|_| self.pending_economy.is_empty());
@@ -324,6 +330,7 @@ impl ParkingSystem {
             }
             let centre = &allocator.buildings[b];
             let scratch = table.door_candidates(
+                handle,
                 entrance,
                 [centre.center_x, centre.center_y],
                 economy.is_some(),

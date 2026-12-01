@@ -21,6 +21,7 @@ pub(crate) mod stats;
 mod trips;
 pub(crate) mod turns;
 mod ways;
+mod yard_walks;
 pub use trips::ParkingTrip;
 pub(crate) use trips::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase};
 pub(crate) mod saved;
@@ -104,6 +105,9 @@ pub(crate) struct ParkingSystem {
     // its row, freed with it, kept with a retired row its car still drives. Empty in a city
     // without one.
     car_ways: ways::CarWays,
+    // Every building place's yard way (`PARK-40` round W3), by the id in its row's `yard`
+    // column: derived with the row's access, freed with the row, never saved.
+    yard_ways: ways::YardWays,
     // The dock rows a truck backs into (`PARK-23`), by the row's handle: saved with its row,
     // removed with it, kept with a retired row its truck still uses. Empty in a city without one,
     // so a yard truck's pose pays one emptiness test for it.
@@ -168,6 +172,7 @@ impl ParkingSystem {
             position: bay.position,
             path: bay.path,
             way: ways::NO_WAY,
+            yard: ways::NO_WAY,
             side_street: false,
             access: Default::default(),
             heading: bay.heading,
