@@ -200,7 +200,7 @@ pub(super) struct PadInputs<'a, B, R> {
 /// `O(sides meeting the tile x window seams + walled sides x (their crossings x setters +
 /// lattice points within a spacing of them x region corners + walled sides + sites x their
 /// corners) + marked triangles x (log marks + corners))`, allocation-free once warm; a tile
-/// without a walled side pays the sides' setter tests only.
+/// pays the ceiling's `O(window seams + sites + rulings)`, and only a side below it its setters.
 pub(super) fn build_pad_walls<B: Fn(usize, usize) -> f64, R: Fn(usize) -> bool>(
     inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,
@@ -485,12 +485,25 @@ fn walled_sides<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch
     let rect = tile_rect(inputs.tile);
     let sites = inputs.sites;
     sites.pad_sides_in(rect, region, sides);
+    // What any wall's top in the tile stays below (round W2c): the highest a window seam's cone
+    // reaches into the tile (its top less the slope times its box's distance from the tile,
+    // which bounds `wall_top`'s lower bounds at the side's crossings) and the highest any site
+    // holds a point (`SiteBuffer::hold_ceiling`). A side whose floor stands within the least
+    // wall of it is not walled: it skips its setters and crossings, the same answer for
+    // `O(window seams + sites + rulings)` a tile, so a tile on level ground pays no
+    // `O(sides x window seams)` setter tests.
+    let ceiling = (inputs.seams.iter())
+        .map(|seam| seam.height_range().1 - TIE_IN_SLOPE * box_distance(seam.box_xz(), rect))
+        .fold(sites.hold_ceiling(), f64::max);
     let (xs, zs) = inputs.lattice;
     for side in sides.iter() {
         let Some(range) = clip(&side.seam, rect) else {
             continue;
         };
         let (own, floor) = (side.seam.box_xz(), side.seam.height_range().0);
+        if ceiling + SETTER_SLACK_M <= floor + LEAST_WALL_M {
+            continue;
+        }
         let first = setters.len();
         setters.extend(
             (0..inputs.seams.len() as u32)

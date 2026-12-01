@@ -601,6 +601,16 @@ impl SiteBuffer {
         first.map(|(index, height)| (index as u32, height))
     }
 
+    /// The highest any site of the buffer holds a point at (`TERRAIN-83` round W2c, the bound
+    /// of a pad wall's top): a pad at its support height, a ramp at most at the higher of its
+    /// pad's and its rulings' road edges (`ramp_height` runs between them). Negative infinity
+    /// without sites. `O(sites + rulings)`.
+    pub(super) fn hold_ceiling(&self) -> f64 {
+        let pads = self.sites.iter().map(|site| f64::from(site.height));
+        let ramps = self.rulings.iter().map(|ruling| ruling.height);
+        pads.chain(ramps).fold(f64::NEG_INFINITY, f64::max)
+    }
+
     /// The pad seams of the sites in canonical order whose boxes meet the closed rectangle
     /// `rect`, with their owners, into `out` (`TERRAIN-83`): each footprint side as
     /// [`Self::for_each_pad_seam`] gives it, then its ramps' first and last rulings, the held
