@@ -237,7 +237,7 @@ fn ramps_bake_exactly_read_back_and_select_their_tiles() {
     let mut scratch = QueryScratch::default();
     let mut buffer = SiteBuffer::default();
     buffer.gather(&sites, [-12.0, -16.0, 0.0, -4.0]);
-    let mut held = 0;
+    let (mut held, mut moved) = (0, 0);
     for payload in &payloads {
         let origin = payload.tile.origin();
         let width = payload.samples[0];
@@ -251,6 +251,12 @@ fn ramps_bake_exactly_read_back_and_select_their_tiles() {
                 continue;
             }
             let base = surface.base_height_at(x, z, &mut scratch);
+            // A point moved onto a walled pad side (`TERRAIN-83`) holds the height where it
+            // moves to: the query answers the function at the point itself.
+            if texel[3] >= 8192.0 {
+                moved += 1;
+                continue;
+            }
             assert_eq!(
                 surface.ground_height_at(x, z, &mut scratch).to_bits(),
                 (base + f64::from(texel[0])).to_bits(),
@@ -283,6 +289,7 @@ fn ramps_bake_exactly_read_back_and_select_their_tiles() {
         }
     }
     assert!(held > 20, "ramp samples {held}");
+    eprintln!("TERRAIN-83 ramps fixture: {moved} lattice points moved onto walled pad sides");
     // The inputs are the bake's, and a ramp that changed changes them.
     let mut lowered = sites.clone();
     let last = lowered.0.len() - 1;

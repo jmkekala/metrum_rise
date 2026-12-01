@@ -21,13 +21,14 @@ use super::coverage::{
 };
 use super::edge::{CROSSING_REACH_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::grade::{CAP_M, continues_ground, may_bind, may_lift};
+use super::pad_walls::WalledSides;
 use super::portal::PortalWindow;
 use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
 use super::sample::{BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate};
 use super::seams::{Seam, road_seam};
 use super::sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
-use super::tile::{Level, TILE_M, TileKey, grown, meets};
+use super::tile::{Level, TILE_M, TileKey, gl0_walled_marks, grown, meets};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::network::roadbed::{
     CoverageTriangle, GroundedPieceScratch, LocalSurfaceQuery, PieceId, RoadVec3, RoadbedSystem,
@@ -38,6 +39,9 @@ use godot::prelude::Vector3;
 
 // `GL0` lattice spacing, metres.
 const GL0_M: f64 = 0.5;
+// The tiles whose moved pad points (`TERRAIN-83`) a scratch keeps: a vehicle's contacts reach
+// at most four.
+const PAD_WALL_TILES: usize = 4;
 // Window growth beyond the cap: gathering more seams changes no value.
 const WINDOW_PAD_M: f64 = 1.0;
 
@@ -99,6 +103,12 @@ pub struct QueryScratch {
     portals: PortalWindow,
     // The lattice deltas evaluated since the inputs above were last replaced.
     deltas: DeltaMemo,
+    // The moved points of the last `GL0` tiles a point beside a pad's edge read (`TERRAIN-83`),
+    // with the inputs they were found over: `(identity, generation, tile)` through a ready
+    // index, else `(0, the delta memo's stamp, tile)`; the next entry to replace.
+    pad_walls: [Option<(u64, u64, TileKey)>; PAD_WALL_TILES],
+    walled: [WalledSides; PAD_WALL_TILES],
+    pad_wall_next: usize,
     // The edge rule's candidate seams of one hidden point (`TERRAIN-79`).
     edge_candidates: Vec<u32>,
     // The last tile the query index was asked about, with the index's identity and generation
@@ -183,7 +193,7 @@ impl GradedSurface<'_> {
                 return scratch.base.at(x, z);
             }
         }
-        self.ground_prepared(&cell, scratch)
+        self.ground_prepared(&cell, [x, z], scratch)
     }
 
     /// The visible surface: the road's height where a road on or above the ground covers the
@@ -220,7 +230,7 @@ impl GradedSurface<'_> {
         let height = if self.quiet(scratch) {
             scratch.base.at(x, z)
         } else {
-            self.ground_prepared(&cell, scratch)
+            self.ground_prepared(&cell, [x, z], scratch)
         };
         (height, self.normal_prepared(&cell, scratch))
     }
@@ -249,7 +259,7 @@ impl GradedSurface<'_> {
         let height = if self.quiet_for(tile, x, z, scratch) {
             scratch.base.at(x, z)
         } else {
-            self.ground_prepared(&cell, scratch)
+            self.ground_prepared(&cell, [x, z], scratch)
         };
         (height, self.normal_prepared(&cell, scratch))
     }
@@ -304,7 +314,7 @@ impl GradedSurface<'_> {
         if self.quiet_for(tile, x, z, scratch) {
             return scratch.base.at(x, z);
         }
-        self.ground_prepared(&cell, scratch)
+        self.ground_prepared(&cell, [x, z], scratch)
     }
 
     /// [`Self::ground_height_near`] at the `GL0` lattice point `(i, j)` (`(0.5 i, 0.5 j)` m),
@@ -378,6 +388,10 @@ impl GradedSurface<'_> {
         };
         if quiet {
             return scratch.base.at(x, z);
+        }
+        // The drawing beside a walled pad side, as `ground_height_near` answers it (`TERRAIN-83`).
+        if let Some(drawn) = self.near_pad_wall([x, z], scratch) {
+            return drawn;
         }
         let cell = Cell::at(x, z);
         let [w0, w1, w2] = cell.weights();
@@ -520,13 +534,56 @@ impl GradedSurface<'_> {
     }
 
     // The graded ground on the `GL0` triangle under the point of `cell`, from the prepared
-    // window.
-    fn ground_prepared(&self, cell: &Cell, scratch: &mut QueryScratch) -> f64 {
+    // window. Where the `GL0` bake moves a vertex of that triangle onto a walled pad side
+    // (`TERRAIN-83`), the drawn triangle holding the point answers: the pad flat to its edge, the
+    // bank from the wall's top.
+    fn ground_prepared(&self, cell: &Cell, [x, z]: [f64; 2], scratch: &mut QueryScratch) -> f64 {
+        if let Some(drawn) = self.near_pad_wall([x, z], scratch) {
+            return drawn;
+        }
         let [w0, w1, w2] = cell.weights();
         let [v0, v1, v2] = cell.vertices();
         w0 * self.vertex(v0, scratch)
             + w1 * self.vertex(v1, scratch)
             + w2 * self.vertex(v2, scratch)
+    }
+
+    // The drawn height where the `GL0` bake moves a lattice point within a cell of the point's
+    // onto a walled pad side (`TERRAIN-83`), else `None`. A tile the query index knows has no
+    // moved point (found once per tile entry, `TerrainQueryIndex::tile_has_pad_walls`) answers
+    // `None` at once; otherwise the tile's moved points (found as the bake finds them, kept for
+    // the scratch's inputs in `PAD_WALL_TILES` entries) and the drawn triangle holding the point.
+    // `O(log tiles)` a point of a tile without walls; once a tile and inputs its walled sides.
+    fn near_pad_wall(&self, [x, z]: [f64; 2], scratch: &mut QueryScratch) -> Option<f64> {
+        let tile = TileKey::at(x, z);
+        let indexed = self.query_index.and_then(|index| {
+            let walled = index.tile_has_pad_walls(x, z, || {
+                let mut found = WalledSides::default();
+                gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, &mut found);
+                found.moves_any()
+            })?;
+            Some((walled, (index.identity(), index.generation(), tile)))
+        });
+        let key = match indexed {
+            Some((false, _)) => return None,
+            Some((true, key)) => key,
+            None => (0, u64::from(scratch.deltas.stamp), tile),
+        };
+        let slot = match scratch.pad_walls.iter().position(|kept| *kept == Some(key)) {
+            Some(slot) => slot,
+            None => {
+                let slot = scratch.pad_wall_next;
+                scratch.pad_wall_next = (slot + 1) % PAD_WALL_TILES;
+                let walled = &mut scratch.walled[slot];
+                gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, walled);
+                scratch.pad_walls[slot] = Some(key);
+                slot
+            }
+        };
+        let walled = std::mem::take(&mut scratch.walled[slot]);
+        let drawn = walled.drawn_at(x, z, |point| self.vertex(point, scratch));
+        scratch.walled[slot] = walled;
+        drawn
     }
 
     /// The rendered `GL0` normal: per lattice point the central difference of the graded

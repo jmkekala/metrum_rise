@@ -14,7 +14,7 @@ use super::tile::{TILE_M, TileKey, grown};
 use crate::simulation::buildings::allocator::{BuildingAllocator, SiteChange};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Scratch is thread-local and outlives individual simulation cores. Generations are local to an
@@ -45,6 +45,10 @@ pub(super) struct QueryTileInputs {
     // box distance, as the gather lists them). Point and vehicle queries read this instead of
     // walking the tile's inputs.
     has_seams: bool,
+    // Whether the tile's `GL0` bake moves a lattice point onto a walled pad side (`TERRAIN-83`),
+    // found the first time a query in the tile asks: a function of the inputs the entry stands
+    // for, so it goes with the entry when an edit rebuilds the tile.
+    pad_walls: OnceLock<bool>,
 }
 
 impl QueryTileInputs {
@@ -189,6 +193,25 @@ impl TerrainQueryIndex {
 
     pub(super) fn identity(&self) -> u64 {
         self.identity
+    }
+
+    /// Whether the `GL0` bake of the tile holding `(x, z)` moves a point onto a walled pad side
+    /// (`TERRAIN-83`): `find` answers once per tile entry, shared by every query of this index and
+    /// its clones; a tile without an entry has no site within reach and no wall. `None` where the
+    /// index does not answer for the tile. `O(log tiles)` once found.
+    pub(super) fn tile_has_pad_walls(
+        &self,
+        x: f64,
+        z: f64,
+        find: impl FnOnce() -> bool,
+    ) -> Option<bool> {
+        let tile = TileKey::at(x, z);
+        let [ox, oz] = tile.origin();
+        self.ready_for([ox, oz, ox + TILE_M, oz + TILE_M]).then(|| {
+            self.tiles
+                .get(&tile)
+                .is_some_and(|entry| *entry.pad_walls.get_or_init(find))
+        })
     }
 
     pub(super) fn tile_is_quiet(&self, x: f64, z: f64) -> Option<bool> {

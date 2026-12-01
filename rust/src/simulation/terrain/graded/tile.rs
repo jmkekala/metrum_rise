@@ -24,6 +24,7 @@ use super::sample::{
 };
 use super::seams::{Seam, SeamScratch, gather_road_seams, gather_wall_seams};
 use super::sites::{NO_SITE, SiteBuffer, SiteSource};
+use super::pad_walls::{PadInputs, PadWallScratch, WalledSides, build_pad_walls, walled_marks_of};
 use super::walls::{WallFace, WallScratch, abutment_bottom, build_structure_walls, build_walls};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadVec3, RoadbedSystem};
@@ -201,6 +202,16 @@ pub struct BakeStats {
     pub conflicts: u32,
     /// Conflict samples within one lattice spacing of a road seam.
     pub seam_conflicts: u32,
+    /// Lattice points moved onto a walled pad side (`TERRAIN-83`, `GL0` to `GL2`).
+    pub pad_marks: u32,
+    /// Ends of lattice edges across a walled pad side left on the tile's side, where the
+    /// stretched cell stays (the tile-side fallback).
+    pub pad_fallback: u32,
+    /// Triangles whose marks name pad sides that do not meet at a corner, or points two corners
+    /// would claim: left as marked.
+    pub pad_unresolved: u32,
+    /// Marks left unmoved past the slot's pad row capacity.
+    pub pad_overflow: u32,
 }
 
 /// One baked tile at one level: the texels with their apron and the seam row, packed for
@@ -241,10 +252,19 @@ pub struct TilePayload {
     /// Per square with extra candidates, in lattice point order: the index of its lower corner
     /// in [`Self::texels`] and its list's first texel in [`Self::extras`].
     pub square_extras: Vec<(u32, u32)>,
+    /// The walled pad sides' rows (`TERRAIN-83`): the segments the marked texels move onto,
+    /// tile-local `[ax, az, bx, bz]`, the region on the left, then the corners two walled sides
+    /// share (`[x, z, x, z]`). A marked texel's material word holds `8192 (row + 1)` above its
+    /// `16 (e + 1) + 8 pad + class`; its delta is the height at the point it moves to.
+    pub pad_rows: Vec<[f32; 4]>,
     /// The conflict walls along the road seams in the tile (`T2` (c)), seam by seam in key
     /// order, each seam's faces along it; then the structure walls along its wall seams
     /// (`TERRAIN-07-C`, T22 4 (a)), likewise.
     pub walls: Vec<WallFace>,
+    /// The walled pad sides' faces (`TERRAIN-83`), side by side in canonical site order, each
+    /// side's along it: from `0.1 m` below the seam to the wall's top, `1 cm` in front of the
+    /// seam on the pad's side, the pad on the left. Packed after [`Self::walls`].
+    pub pad_walls: Vec<WallFace>,
     /// Whether any sample is graded, covered, in a pad, paved or within the band of a seam or
     /// a material edge.
     pub graded: bool,
@@ -374,6 +394,7 @@ pub(super) struct BakeScratch {
     classes: Vec<u8>,
     edges_near: Vec<(u32, f64)>,
     walls: WallScratch,
+    pad_walls: PadWallScratch,
     // The portal rows within the cap of the lattice, past which cones are hidden (`ROAD-61`),
     // and per wall seam whether it is a mouth row the mask names.
     portals: PortalWindow,
@@ -597,7 +618,7 @@ pub(super) fn window(rect: [f64; 4], band: f64) -> [f64; 4] {
 }
 
 // What a bake reads.
-struct Inputs<'a, S> {
+struct Inputs<'a, S: ?Sized> {
     terrain: &'a TerrainSystem,
     roadbed: &'a RoadbedSystem,
     sites: &'a S,
@@ -1060,6 +1081,7 @@ fn bake_tile(
         classes,
         edges_near,
         walls,
+        pad_walls,
         portals,
         mouth_rows,
         extras,
@@ -1408,6 +1430,27 @@ fn bake_tile(
     };
     out.samples = [xs.len(), zs.len()];
     out.behind = rises_above_a_seam(out, (xs, zs), origin, drawn);
+    // The walled pad sides (`TERRAIN-83`) last: their moved points change no other product.
+    let pad_inputs = PadInputs {
+        seams: &seams[..],
+        sites: &*sites,
+        portals: shadow,
+        tile,
+        level,
+        lattice: (xs, zs),
+        road: &road[..],
+        base: |i: usize, j: usize| base.at_stops(&columns[i].1, &base.stop(1, zs[j])),
+        prune: evaluation != Evaluation::Unpruned,
+    };
+    let pads = build_pad_walls(
+        &pad_inputs,
+        pad_walls,
+        &mut out.texels,
+        &mut out.pad_rows,
+        &mut out.pad_walls,
+    );
+    (stats.pad_marks, stats.pad_fallback) = (pads.marks, pads.fallback);
+    (stats.pad_unresolved, stats.pad_overflow) = (pads.unresolved, pads.overflow);
     out.tile = tile;
     out.level = level;
     out.graded = graded;
@@ -1650,6 +1693,54 @@ pub fn tile_inputs(
     Ok(())
 }
 
+/// The points the `GL0` bake of `tile` moves onto its walled pad sides (`TERRAIN-83`), with
+/// their targets and heights, into `out`: its window gathered and its coverage rasterized as
+/// [`bake_tiles`] does, for the queries' near-wall answer. `O(the window's gathers + the
+/// coverage raster + sides meeting the tile x window seams + walled sides x their crossings x
+/// setters)`, on pooled bake buffers.
+pub(super) fn gl0_walled_marks(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &(impl SiteSource + ?Sized),
+    tile: TileKey,
+    out: &mut WalledSides,
+) {
+    let inputs = Inputs {
+        terrain,
+        roadbed,
+        sites,
+    };
+    with_scratch(|scratch| {
+        gather_window(&inputs, tile, Level::Gl0, scratch);
+        let BakeScratch {
+            window: seams,
+            xs,
+            zs,
+            covering,
+            covering_spans,
+            road,
+            sites: buffer,
+            portals,
+            pad_walls,
+            ..
+        } = scratch;
+        rasterize(covering, xs, zs, covering_spans, road);
+        buffer.push_pad_seams(seams);
+        let inputs = PadInputs {
+            seams: &seams[..],
+            sites: &*buffer,
+            portals: portals.active(),
+            tile,
+            level: Level::Gl0,
+            lattice: (&xs[..], &zs[..]),
+            road: &road[..],
+            base: |_: usize, _: usize| 0.0,
+            prune: true,
+        };
+        walled_marks_of(&inputs, pad_walls, out);
+    });
+}
+
 /// The rectangle `[min_x, min_z, max_x, max_z]` a bake of `tile` at `level` reads its seams and
 /// sites from: the lattice grown by the cap or the band, the window of [`tile_inputs`]. A site
 /// snapshot holding it serves the bake.
@@ -1666,7 +1757,7 @@ pub fn bake_window(terrain: &TerrainSystem, tile: TileKey, level: Level) -> [f64
 // the covering top triangles, the portal rows and the inputs they make, into `scratch`.
 // Returns the window.
 fn gather_window(
-    inputs: &Inputs<'_, impl SiteSource>,
+    inputs: &Inputs<'_, impl SiteSource + ?Sized>,
     tile: TileKey,
     level: Level,
     scratch: &mut BakeScratch,

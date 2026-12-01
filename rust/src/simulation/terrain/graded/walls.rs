@@ -432,7 +432,7 @@ fn seam_walls(
 
 // The point at parameter `t` of a seam with its height, `a` and `b` themselves at the ends, so
 // chained seams share their vertices bitwise.
-fn point_at(seam: &Seam, t: f64) -> (f64, f64, f64) {
+pub(super) fn point_at(seam: &Seam, t: f64) -> (f64, f64, f64) {
     if t == 0.0 {
         return (seam.a[0], seam.a[2], seam.a[1]);
     }
@@ -444,7 +444,7 @@ fn point_at(seam: &Seam, t: f64) -> (f64, f64, f64) {
 }
 
 // The parameter range of the seam's part within the closed rectangle, if any.
-fn clip(seam: &Seam, rect: [f64; 4]) -> Option<(f64, f64)> {
+pub(super) fn clip(seam: &Seam, rect: [f64; 4]) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (0.0f64, 1.0f64);
     for (axis, lo, hi) in [(0, rect[0], rect[2]), (2, rect[1], rect[3])] {
         let (a, d) = (seam.a[axis], seam.b[axis] - seam.a[axis]);
@@ -463,7 +463,7 @@ fn clip(seam: &Seam, rect: [f64; 4]) -> Option<(f64, f64)> {
 
 // The parameters in `[t0, t1]` where the seam crosses a lattice line or a cell diagonal, with
 // the ends, sorted and unique.
-fn crossings(seam: &Seam, (t0, t1): (f64, f64), xs: &[f64], zs: &[f64], out: &mut Vec<f64>) {
+pub(super) fn crossings(seam: &Seam, (t0, t1): (f64, f64), xs: &[f64], zs: &[f64], out: &mut Vec<f64>) {
     out.clear();
     out.push(t0);
     out.push(t1);

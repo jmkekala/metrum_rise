@@ -31,6 +31,7 @@ mod select;
 mod sites;
 mod stage;
 mod tile;
+mod pad_walls;
 mod walls;
 
 pub use grade::{CAP_M, INSIDE_REACH_M, TIE_IN_SLOPE, overlap};
@@ -70,6 +71,8 @@ mod edge_tests;
 mod portal_tests;
 #[cfg(test)]
 mod render_tests;
+#[cfg(test)]
+pub(crate) mod pad_wall_tests;
 #[cfg(test)]
 pub(crate) mod site_tests;
 #[cfg(test)]

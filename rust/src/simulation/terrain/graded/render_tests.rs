@@ -803,7 +803,10 @@ fn packed_slots_hold_the_payload_bitwise() {
             let (mut texels, mut rows) = (Vec::new(), Vec::new());
             pack_slot(&payload, side, &mut texels, &mut rows);
             assert_eq!(texels.len(), side * (side + 1) * 16);
-            let rows_needed = 2 * payload.seams.len() + payload.edges.len() + payload.extras.len();
+            let rows_needed = 2 * payload.seams.len()
+                + payload.edges.len()
+                + payload.pad_rows.len()
+                + payload.extras.len();
             assert_eq!(rows.len(), rows_needed.div_ceil(ATLAS_WIDTH) * ATLAS_WIDTH * 16);
             let (texels, rows) = (decode(&texels), decode(&rows));
             let [width, depth] = payload.samples;
@@ -828,8 +831,12 @@ fn packed_slots_hold_the_payload_bitwise() {
             // The header: no run layer yet (Godot writes it), then the offsets of the edges,
             // the heights and the lists in the run.
             let header = texels[side * side];
-            let (seams, edges) = (payload.seams.len(), payload.edges.len());
-            let at = [seams, seams + edges, 2 * seams + edges];
+            let (seams, edges, pads) = (
+                payload.seams.len(),
+                payload.edges.len(),
+                payload.pad_rows.len(),
+            );
+            let at = [seams, seams + edges, 2 * seams + edges + pads];
             assert_eq!(bits(header), bits([0.0, at[0] as f32, at[1] as f32, at[2] as f32]));
             for (index, &seam) in payload.seams.iter().enumerate() {
                 assert_eq!(bits(rows[index]), bits(seam));
@@ -840,6 +847,9 @@ fn packed_slots_hold_the_payload_bitwise() {
             assert_eq!(payload.seam_heights.len(), seams);
             for (index, &[a, b]) in payload.seam_heights.iter().enumerate() {
                 assert_eq!(bits(rows[at[1] + index]), bits([a, b, 0.0, 0.0]));
+            }
+            for (index, &row) in payload.pad_rows.iter().enumerate() {
+                assert_eq!(bits(rows[2 * seams + edges + index]), bits(row));
             }
             for (index, &texel) in payload.extras.iter().enumerate() {
                 assert_eq!(bits(rows[at[2] + index]), bits(texel));
@@ -860,9 +870,10 @@ fn packed_walls_hold_the_faces_bitwise() {
             for payload in bake_level(&terrain, &roadbed, &window_tiles(), level) {
                 let mut bytes = Vec::new();
                 pack_walls(&payload, &mut bytes);
-                assert_eq!(bytes.len(), payload.walls.len() * WALL_FACE_BYTES, "{name}");
+                let count = payload.walls.len() + payload.pad_walls.len();
+                assert_eq!(bytes.len(), count * WALL_FACE_BYTES, "{name}");
                 let packed = bytes.as_chunks::<WALL_FACE_BYTES>().0;
-                for (face, packed) in payload.walls.iter().zip(packed) {
+                for (face, packed) in payload.walls.iter().chain(&payload.pad_walls).zip(packed) {
                     let read: Vec<u32> = packed
                         .as_chunks::<4>()
                         .0

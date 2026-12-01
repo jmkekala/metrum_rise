@@ -152,6 +152,16 @@ struct SiteRecord {
     seam_heights: (f64, f64),
 }
 
+/// One pad seam with its owner (`TERRAIN-83`, [`SiteBuffer::pad_sides_in`]): the seam, the
+/// held region on its left, the buffer index of its site, and the ramp whose outer ruling it is
+/// (`None` for a footprint side).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PadSide {
+    pub(super) seam: Seam,
+    pub(super) site: u32,
+    pub(super) ramp: Option<u32>,
+}
+
 /// One ruling of a site's ramp (`TERRAIN-78`): the point on the pad's edge, the point where the
 /// line from it along the lot's facing direction meets the road's outer edge, and the edge's
 /// height there. World XZ, `f32` like the footprint.
@@ -545,9 +555,16 @@ impl SiteBuffer {
     /// order (`TERRAIN-78`); `None` where neither holds it. In any gather order, as
     /// [`Self::pad_at`]. `O(sites x corners + ramps x log rulings)`.
     pub(super) fn hold_at(&self, x: f64, z: f64) -> Option<f64> {
+        self.hold_owner_at(x, z).map(|(_, height)| height)
+    }
+
+    /// [`Self::hold_at`] with the buffer index of the site whose pad or ramp holds the point
+    /// (`TERRAIN-83`: a pad wall's top reads whose ground lies beside it). In any gather order.
+    /// `O(sites x corners + ramps x log rulings)`.
+    pub(super) fn hold_owner_at(&self, x: f64, z: f64) -> Option<(u32, f64)> {
         let site = self.pad_at(x, z);
         if site != NO_SITE {
-            return Some(self.height(site));
+            return Some((site, self.height(site)));
         }
         let mut first: Option<(usize, f64)> = None;
         for (index, site) in self.sites.iter().enumerate() {
@@ -565,7 +582,88 @@ impl SiteBuffer {
                 first = Some((index, height));
             }
         }
-        first.map(|(_, height)| height)
+        first.map(|(index, height)| (index as u32, height))
+    }
+
+    /// The pad seams of the sites in canonical order whose boxes meet the closed rectangle
+    /// `rect`, with their owners, into `out` (`TERRAIN-83`): each footprint side as
+    /// [`Self::for_each_pad_seam`] gives it, then its ramps' first and last rulings, the held
+    /// side on the seam's left. Needs a canonical gather. `O(corners + ramps)`.
+    pub(super) fn pad_sides_in(
+        &self,
+        rect: [f64; 4],
+        ring: &mut Vec<[f64; 2]>,
+        out: &mut Vec<PadSide>,
+    ) {
+        out.clear();
+        let meets = |seam: &Seam| {
+            let b = seam.box_xz();
+            b[0] <= rect[2] && rect[0] <= b[2] && b[1] <= rect[3] && rect[1] <= b[3]
+        };
+        for rank in 0..self.sites.len() {
+            let (index, site) = (self.order[rank], *self.ranked(rank));
+            let height = f64::from(site.height);
+            if site.footprint.1 - site.footprint.0 < 3
+                || !meets(&box_seam(site.seam_bounds, site.seam_heights))
+            {
+                continue;
+            }
+            self.side_region(&PadSide { seam: box_seam(site.bounds, (height, height)), site: index, ramp: None }, ring);
+            let n = ring.len();
+            for i in 0..n {
+                let ([ax, az], [bx, bz]) = (ring[i], ring[(i + 1) % n]);
+                let seam = Seam {
+                    a: [ax, height, az],
+                    b: [bx, height, bz],
+                    kind: SeamKind::Pad,
+                    retained: false,
+                };
+                if meets(&seam) {
+                    out.push(PadSide { seam, site: index, ramp: None });
+                }
+            }
+            for ramp in site.ramps.0..site.ramps.1 {
+                let record = self.ramps[ramp as usize];
+                let rulings = self.rulings_of(&record);
+                let point = |p: Vector2, h: f64| [f64::from(p.x), h, f64::from(p.y)];
+                let (first, last) = (rulings[0], rulings[rulings.len() - 1]);
+                for (a, b) in [
+                    (point(first.source.pad, height), point(first.source.road, first.height)),
+                    (point(last.source.road, last.height), point(last.source.pad, height)),
+                ] {
+                    let seam = Seam {
+                        a,
+                        b,
+                        kind: SeamKind::Pad,
+                        retained: false,
+                    };
+                    if meets(&seam) {
+                        out.push(PadSide { seam, site: index, ramp: Some(ramp) });
+                    }
+                }
+            }
+        }
+    }
+
+    /// The region a pad side bounds, counter-clockwise, into `out`: its site's footprint, or the
+    /// ramp's outline (its pad points across, then its road points back) for a ramp's ruling.
+    pub(super) fn side_region(&self, side: &PadSide, out: &mut Vec<[f64; 2]>) {
+        out.clear();
+        let corner = |p: &Vector2| [f64::from(p.x), f64::from(p.y)];
+        match side.ramp {
+            None => {
+                let site = &self.sites[side.site as usize];
+                out.extend(self.footprint(site).iter().map(corner));
+            }
+            Some(ramp) => {
+                let rulings = self.rulings_of(&self.ramps[ramp as usize]);
+                out.extend(rulings.iter().map(|ruling| corner(&ruling.source.pad)));
+                out.extend(rulings.iter().rev().map(|ruling| corner(&ruling.source.road)));
+            }
+        }
+        if signed_area(out) < 0.0 {
+            out.reverse();
+        }
     }
 
     /// The material of the first surface holding the world point `(x, z)` (closed), sites in

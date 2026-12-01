@@ -215,8 +215,9 @@ pub fn seam_channel(row: f32, first_texel: u32) -> f32 {
 /// of the seams' heights and of the extra candidate lists. Godot writes the first atlas layer of
 /// the tile's run into the header's first channel before the upload.
 ///
-/// `rows` is the tile's run: the seams from row 0, then the edges, the heights `(a, b, 0, 0)` and
-/// the squares' extra candidate lists, each right after the last, zero-padded to whole layers of
+/// `rows` is the tile's run: the seams from row 0, then the edges, the heights `(a, b, 0, 0)`, the
+/// walled pad sides' rows (`TERRAIN-83`, from row `heights + edges`) and the squares' extra
+/// candidate lists, each right after the last, zero-padded to whole layers of
 /// [`ATLAS_WIDTH`] texels (empty when the tile has no rows). The buffers are resized and
 /// overwritten. `O(side^2 + rows)`.
 pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows: &mut Vec<u8>) {
@@ -241,7 +242,10 @@ pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows:
     }
     let edges_at = payload.seams.len();
     let heights_at = edges_at + payload.edges.len();
-    let extras_at = heights_at + payload.seam_heights.len();
+    // The walled pad sides' rows (`TERRAIN-83`) follow the heights: the shader finds them at
+    // `heights + edges` (the header's `z + y`, as the seams count the heights).
+    let pads_at = heights_at + payload.seam_heights.len();
+    let extras_at = pads_at + payload.pad_rows.len();
     let count = extras_at + payload.extras.len();
     let header = side * side * TEXEL_BYTES;
     put_texel(
@@ -257,6 +261,7 @@ pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows:
         .copied()
         .chain(payload.edges.iter().copied())
         .chain(heights)
+        .chain(payload.pad_rows.iter().copied())
         .chain(payload.extras.iter().copied());
     for (index, texel) in row_texels.enumerate() {
         let at = index * TEXEL_BYTES;
@@ -269,12 +274,13 @@ pub const WALL_FACE_BYTES: usize = 32;
 
 /// Packs a baked tile's wall faces for the Godot wall instances, [`WALL_FACE_BYTES`] each as
 /// little-endian `f32`: `a.x, a.z, b.x, b.z` (tile-local metres), `bottom` at `a` and `b`, `top`
-/// at `a` and `b` (world heights), in the payload's order. The buffer is overwritten.
+/// at `a` and `b` (world heights), in the payload's order: its walls, then its pad walls
+/// (`TERRAIN-83`). The buffer is overwritten.
 /// `O(faces)`.
 pub fn pack_walls(payload: &TilePayload, out: &mut Vec<u8>) {
     out.clear();
-    out.reserve(payload.walls.len() * WALL_FACE_BYTES);
-    for face in &payload.walls {
+    out.reserve((payload.walls.len() + payload.pad_walls.len()) * WALL_FACE_BYTES);
+    for face in payload.walls.iter().chain(&payload.pad_walls) {
         let values = [
             face.a[0],
             face.a[1],

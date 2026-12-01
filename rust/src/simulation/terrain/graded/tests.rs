@@ -153,10 +153,10 @@ pub(crate) fn payload_digest<'a>(payloads: impl IntoIterator<Item = &'a TilePayl
         for texel in &payload.texels {
             words(texel, &mut hasher);
         }
-        for row in payload.seams.iter().chain(&payload.edges) {
+        for row in payload.seams.iter().chain(&payload.edges).chain(&payload.pad_rows) {
             words(row, &mut hasher);
         }
-        for wall in &payload.walls {
+        for wall in payload.walls.iter().chain(&payload.pad_walls) {
             words(&[wall.a, wall.b, wall.bottom, wall.top].concat(), &mut hasher);
         }
         let inputs = &payload.inputs;
@@ -185,6 +185,10 @@ fn assert_same(a: &TilePayload, b: &TilePayload, what: &str) {
         p.edges.iter().map(|r| r.map(f32::to_bits)).collect()
     };
     assert!(edges(a) == edges(b), "{what}: edge rows of {:?}", a.tile);
+    let pads = |p: &TilePayload| -> Vec<[u32; 4]> {
+        p.pad_rows.iter().map(|r| r.map(f32::to_bits)).collect()
+    };
+    assert!(pads(a) == pads(b), "{what}: pad rows of {:?}", a.tile);
     let walls = |p: &TilePayload| -> Vec<[u32; 8]> {
         p.walls
             .iter()
@@ -198,6 +202,13 @@ fn assert_same(a: &TilePayload, b: &TilePayload, what: &str) {
             .collect()
     };
     assert!(walls(a) == walls(b), "{what}: walls of {:?}", a.tile);
+    let pad_walls = |p: &TilePayload| -> Vec<[u32; 8]> {
+        p.pad_walls
+            .iter()
+            .map(|w| [w.a, w.b, w.bottom, w.top].concat().try_into().map(|w: [f32; 8]| w.map(f32::to_bits)).expect("eight words"))
+            .collect()
+    };
+    assert!(pad_walls(a) == pad_walls(b), "{what}: pad walls of {:?}", a.tile);
     assert_eq!(a.inputs, b.inputs, "{what}: inputs of {:?}", a.tile);
 }
 
