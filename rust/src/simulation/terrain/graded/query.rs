@@ -110,10 +110,10 @@ pub struct QueryScratch {
     portals: PortalWindow,
     // The lattice deltas evaluated since the inputs above were last replaced.
     deltas: DeltaMemo,
-    // The moved points of the last `GL0` tiles a point beside a pad's edge read (`TERRAIN-83`),
-    // with the inputs they were found over: `(identity, generation, tile)` through a ready
-    // index, else `(0, the delta memo's stamp, tile)`; the next entry to replace.
-    pad_walls: [Option<(u64, u64, TileKey)>; PAD_WALL_TILES],
+    // Without a ready query index, the moved points of the last `GL0` tiles a point beside a
+    // pad's edge read (`TERRAIN-83`), with the inputs they were found over (the delta memo's
+    // stamp and the tile); the next entry to replace. Through an index, its entry keeps them.
+    pad_walls: [Option<(u64, TileKey)>; PAD_WALL_TILES],
     walled: [WalledSides; PAD_WALL_TILES],
     pad_wall_next: usize,
     // The edge rule's candidate seams of one hidden point (`TERRAIN-79`).
@@ -556,15 +556,17 @@ impl GradedSurface<'_> {
     }
 
     // The drawn height where the `GL0` bake moves a lattice point within a cell of the point's
-    // onto a walled pad side (`TERRAIN-83`), else `None`. A tile the query index knows has no
-    // moved point (found once per tile entry and index version, `TerrainQueryIndex::tile_has_pad_walls`) answers
-    // `None` at once; otherwise the tile's moved points (found as the bake finds them, kept for
-    // the scratch's inputs in `PAD_WALL_TILES` entries) and the drawn triangle holding the point.
-    // `O(log tiles)` a point of a tile without walls; once a tile and inputs its walled sides.
-    // First, where the prepared rectangle holds the point and its window's sites were gathered
-    // whole, a point no site's pad or ramp comes within `PAD_WALL_NEAR_M` of answers `None` in
-    // `O(sites in the window)`: without an index (or before it is ready) the tile's walled sides
-    // would otherwise be found again for every prepared window.
+    // onto a walled pad side (`TERRAIN-83`), else `None`. First, where the prepared rectangle
+    // holds the point and its window's sites were gathered whole, a point no site's pad or ramp
+    // comes within `PAD_WALL_NEAR_M` of answers `None` in `O(sites in the window)`. Through a
+    // ready query index, the tile's entry keeps its moved points, found once per entry
+    // (`TerrainQueryIndex::tile_pad_walls`: an entry lives until a change within its reach
+    // replaces it), so a tile without one answers `None` in `O(log tiles)`. Not while the
+    // roadbed or the sites hold changes the index has not followed (a stroke's road follow
+    // before its publication, a placement before its own): an entry may then predate a change
+    // that will replace it. Otherwise (and without an index) a scratch keeps the moved points of
+    // its last `PAD_WALL_TILES` tiles for the prepared window's inputs, found as the bake finds
+    // them, on the calling thread (no pool).
     fn near_pad_wall(&self, [x, z]: [f64; 2], scratch: &mut QueryScratch) -> Option<f64> {
         if scratch.rect.is_some_and(|rect| holds(rect, [x, z, x, z]))
             && scratch.sites.is_complete()
@@ -573,19 +575,16 @@ impl GradedSurface<'_> {
             return None;
         }
         let tile = TileKey::at(x, z);
-        let indexed = self.query_index.and_then(|index| {
-            let walled = index.tile_has_pad_walls(x, z, || {
-                let mut found = WalledSides::default();
-                gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, &mut found);
-                found.moves_any()
-            })?;
-            Some((walled, (index.identity(), index.generation(), tile)))
+        let followed = !self.roadbed.terrain_changes_pending() && !self.sites.changes_pending();
+        let indexed = self.query_index.filter(|_| followed).and_then(|index| {
+            index.tile_pad_walls(x, z, |found| {
+                gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, found);
+            })
         });
-        let key = match indexed {
-            Some((false, _)) => return None,
-            Some((true, key)) => key,
-            None => (0, u64::from(scratch.deltas.stamp), tile),
-        };
+        if let Some(walled) = indexed {
+            return self.drawn_near(walled?, [x, z], scratch);
+        }
+        let key = (u64::from(scratch.deltas.stamp), tile);
         let slot = match scratch.pad_walls.iter().position(|kept| *kept == Some(key)) {
             Some(slot) => slot,
             None => {
@@ -597,7 +596,20 @@ impl GradedSurface<'_> {
                 slot
             }
         };
-        if !scratch.walled[slot].moves_near(x, z) {
+        let walled = std::mem::take(&mut scratch.walled[slot]);
+        let drawn = self.drawn_near(&walled, [x, z], scratch);
+        scratch.walled[slot] = walled;
+        drawn
+    }
+
+    // [`Self::near_pad_wall`] from the moved points of the tile holding the point.
+    fn drawn_near(
+        &self,
+        walled: &WalledSides,
+        [x, z]: [f64; 2],
+        scratch: &mut QueryScratch,
+    ) -> Option<f64> {
+        if !walled.moves_near(x, z) {
             return None;
         }
         // The drawn triangles about the point read lattice points four cells on: prepared
@@ -607,9 +619,7 @@ impl GradedSurface<'_> {
         if !scratch.rect.is_some_and(|rect| holds(rect, reach)) {
             self.prepare(reach, scratch);
         }
-        let walled = std::mem::take(&mut scratch.walled[slot]);
         let drawn = walled.drawn_at(x, z, |point| self.vertex(point, scratch));
-        scratch.walled[slot] = walled;
         drawn?;
         // A point a pad or ramp holds (its edge included) answers its hold, as a lattice point
         // does: the drawn pad is flat to the seam, where the wall stands.

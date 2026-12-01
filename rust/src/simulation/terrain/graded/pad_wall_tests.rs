@@ -972,3 +972,73 @@ fn assert_selects_walling_placements(full: &TestSites, uppers: &[(usize, Vec<Til
         }
     }
 }
+
+// The near-wall answer without a query index (`TERRAIN-83` round W2c, the analysis F7's note):
+// ground, surface and four-contact queries on the calling thread over the walled fixture's
+// tiles, and over the same pads all level (no wall). Away from a pad's seams a point answers in
+// `O(sites in the window)`; within 4 m of one, the tile's walled sides are found again for each
+// prepared window, walls or none. Median of 5 runs over 2,000 points.
+#[test]
+#[ignore = "controlled release timing: cargo test --release --lib benchmark_walled_point_queries_without_an_index -- --ignored --nocapture"]
+fn benchmark_walled_point_queries_without_an_index() {
+    use std::time::Instant;
+    let (terrain, roadbed) = (flat_terrain(), RoadbedSystem::new(64.0));
+    let walled = walled_sites();
+    let mut level = walled.clone();
+    for site in &mut level.0 {
+        site.height = 0.0;
+        for ramp in &mut site.ramps {
+            for ruling in &mut ramp.rulings {
+                ruling.road_height_m = 0.0;
+            }
+        }
+    }
+    let points: Vec<(f64, f64)> = (0..2_000)
+        .map(|i| {
+            let t = i as f64 * 0.618_033_988_75;
+            (2.0 + t.fract() * 60.0, -38.0 + (t * 7.3).fract() * 100.0)
+        })
+        .collect();
+    for (name, sites) in [("walled", &walled), ("level", &level)] {
+        let surface = GradedSurface {
+            terrain: &terrain,
+            roadbed: &roadbed,
+            sites,
+            query_index: None,
+        };
+        let mut scratch = QueryScratch::default();
+        let mut buffer = SiteBuffer::default();
+        buffer.gather(sites, [-64.0, -64.0, 128.0, 128.0]);
+        let near = points
+            .iter()
+            .filter(|&&(x, z)| buffer.seams_near(x, z, 4.0))
+            .count();
+        let mut record =
+            serde_json::json!({ "fixture": name, "points": points.len(), "near": near });
+        let mut time = |label: &str, run: &mut dyn FnMut(f64, f64) -> f64| {
+            let mut runs = Vec::new();
+            let mut sum = 0.0;
+            for _ in 0..5 {
+                let start = Instant::now();
+                for &(x, z) in &points {
+                    sum += run(x, z);
+                }
+                runs.push(start.elapsed().as_secs_f64() * 1e6 / points.len() as f64);
+            }
+            runs.sort_by(f64::total_cmp);
+            record[format!("{label}_us")] = runs[2].into();
+            std::hint::black_box(sum);
+        };
+        time("ground", &mut |x, z| surface.ground_height_at(x, z, &mut scratch));
+        time("surface", &mut |x, z| surface.surface_height_at(x, z, &mut scratch));
+        time("near4", &mut |x, z| {
+            surface.gather_near(x, z, 2.5, &mut scratch);
+            [(2.5, 1.0), (2.5, -1.0), (-2.5, 1.0), (-2.5, -1.0)]
+                .iter()
+                .map(|(dx, dz)| surface.surface_height_near(x + dx, z + dz, &mut scratch))
+                .sum::<f64>()
+                / 4.0
+        });
+        eprintln!("WALLED_QUERIES {record}");
+    }
+}

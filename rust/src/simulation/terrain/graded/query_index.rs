@@ -2,11 +2,14 @@
 
 //! Sparse, derived 64 m input lists for graded point queries (`TERRAIN-07-F`, T37 (a)).
 //!
-//! Entries contain inputs, never sampled heights or answers. They are rebuilt from the live
-//! roadbed and site index and are not saved. A local edit replaces only entries within the same
-//! cap/apron reach as dirty-tile selection; a world replacement rebuilds the sparse set.
+//! Entries contain inputs, never sampled heights; the one answer an entry keeps is its tile's
+//! moved pad points (`TERRAIN-83`), found from those same inputs on the first query that needs
+//! them. They are rebuilt from the live roadbed and site index and are not saved. A local edit
+//! replaces only entries within the same cap/apron reach as dirty-tile selection; a world
+//! replacement rebuilds the sparse set.
 
 use super::grade::CAP_M;
+use super::pad_walls::WalledSides;
 use super::prune::box_distance;
 use super::seams::{Seam, road_seam};
 use super::sites::{SiteBuffer, SiteSource};
@@ -14,8 +17,8 @@ use super::tile::{TILE_M, TileKey, grown};
 use crate::simulation::buildings::allocator::{BuildingAllocator, SiteChange};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 // Scratch is thread-local and outlives individual simulation cores. Generations are local to an
 // index, so a construction identity must also distinguish equal generations from different worlds.
@@ -36,7 +39,7 @@ pub(crate) const GRADED_CHANGE_REACH_M: f64 = CAP_M + CHANGE_PAD_M;
 /// Owner references any graded query point in one 64 m tile can need. Road seams and walls are
 /// read from `road_pieces`; coverage keeps its narrower piece list so point preparation retains
 /// each piece's exact triangle-grid candidate order. Sites stay in the allocator's `SiteCells`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct QueryTileInputs {
     pub(super) road_pieces: Vec<PieceId>,
     pub(super) coverage_pieces: Vec<PieceId>,
@@ -45,22 +48,14 @@ pub(super) struct QueryTileInputs {
     // box distance, as the gather lists them). Point and vehicle queries read this instead of
     // walking the tile's inputs.
     has_seams: bool,
-    // Whether the tile's `GL0` bake moves a lattice point onto a walled pad side (`TERRAIN-83`),
-    // with the index identity and generation it was found for: found the first time a query of
-    // that version asks. An entry holds owners, not geometry, so it outlives the edits that move
-    // its pieces; every edit moves the generation.
-    pad_walls: Mutex<Option<(u64, u64, bool)>>,
-}
-
-impl Clone for QueryTileInputs {
-    fn clone(&self) -> Self {
-        Self {
-            road_pieces: self.road_pieces.clone(),
-            coverage_pieces: self.coverage_pieces.clone(),
-            has_seams: self.has_seams,
-            pad_walls: Mutex::new(*self.pad_walls.lock().unwrap_or_else(PoisonError::into_inner)),
-        }
-    }
+    // The points the tile's `GL0` bake moves onto walled pad sides (`TERRAIN-83`), `None` where
+    // it moves none: found the first time a query of the tile asks, then shared by every later
+    // query and every copy of the index holding this entry. The bake reads only roads, portals
+    // and sites within the cap and apron of the tile, and every road, site or ramp change
+    // replaces the entries within that reach (`GRADED_CHANGE_REACH_M`, the dirty selection's),
+    // while a base edit moves no pad point; so the moved points are found again only when the
+    // tile's own inputs change (round W2c: every edit used to renew them city-wide).
+    pad_walls: OnceLock<Option<Box<WalledSides>>>,
 }
 
 impl QueryTileInputs {
@@ -207,32 +202,42 @@ impl TerrainQueryIndex {
         self.identity
     }
 
-    /// Whether the `GL0` bake of the tile holding `(x, z)` moves a point onto a walled pad side
-    /// (`TERRAIN-83`): `find` answers once per tile entry and index version, shared by every
-    /// query of it; a tile without an entry has no site within reach and no wall. `None` where
-    /// the index does not answer for the tile. `O(log tiles)` once found.
-    pub(super) fn tile_has_pad_walls(
+    /// The points the `GL0` bake of the tile holding `(x, z)` moves onto walled pad sides
+    /// (`TERRAIN-83`): `find` fills them once per tile entry, shared by every query of the entry
+    /// (an entry lives until a change within its reach replaces it); `Some(None)` where the bake
+    /// moves no point, and a tile without an entry has no site within reach and no wall. `None`
+    /// where the index does not answer for the tile. Every reader of an entry reads the inputs it
+    /// was built over, as every indexed answer does. `O(log tiles)` once found; finding
+    /// allocates only for a tile with a moved point.
+    pub(super) fn tile_pad_walls(
         &self,
         x: f64,
         z: f64,
-        find: impl FnOnce() -> bool,
-    ) -> Option<bool> {
+        find: impl FnOnce(&mut WalledSides),
+    ) -> Option<Option<&WalledSides>> {
         let tile = TileKey::at(x, z);
         let [ox, oz] = tile.origin();
         self.ready_for([ox, oz, ox + TILE_M, oz + TILE_M]).then(|| {
-            self.tiles.get(&tile).is_some_and(|entry| {
-                let version = (self.identity, self.generation);
-                let lock = || entry.pad_walls.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some((identity, generation, walled)) = *lock()
-                    && (identity, generation) == version
-                {
-                    return walled;
-                }
-                // Found outside the lock: two queries may both find it, with the same answer.
-                let walled = find();
-                *lock() = Some((version.0, version.1, walled));
-                walled
+            self.tiles.get(&tile).and_then(|entry| {
+                // Another thread asking meanwhile waits for this answer: one find an entry.
+                (entry.pad_walls.get_or_init(|| {
+                    let mut found = WalledSides::default();
+                    find(&mut found);
+                    found.moves_any().then(|| Box::new(found))
+                }))
+                .as_deref()
             })
+        })
+    }
+
+    /// What the entry of `tile` found of its moved pad points (a test read of
+    /// [`Self::tile_pad_walls`]' cache: `None` not yet asked, else whether it moves any), and
+    /// the entry's address, equal for two reads only while no change replaced the entry.
+    #[cfg(test)]
+    pub(crate) fn pad_walls_found(&self, tile: TileKey) -> Option<(Option<bool>, usize)> {
+        self.tiles.get(&tile).map(|entry| {
+            let found = entry.pad_walls.get().map(Option::is_some);
+            (found, Arc::as_ptr(entry) as usize)
         })
     }
 

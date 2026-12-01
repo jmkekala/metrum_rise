@@ -88,6 +88,10 @@ impl SiteSource for BuildingAllocator {
         self.building_sites.len() == self.buildings.len()
     }
 
+    fn changes_pending(&self) -> bool {
+        !self.graded_site_changes.is_empty()
+    }
+
     fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
         self.visit_graded_sites(rect, |site| push_graded_site(site, out));
     }
@@ -291,6 +295,7 @@ impl BuildingAllocator {
                 .map(|idx| self.building_sites[idx].clone())
                 .collect(),
             buckets: Default::default(),
+            pending: self.changes_pending(),
         })
     }
 
@@ -327,6 +332,7 @@ impl BuildingAllocator {
                 .map(|idx| self.building_sites[idx].clone())
                 .collect(),
             buckets: Default::default(),
+            pending: self.changes_pending(),
         })
     }
 }
@@ -672,6 +678,9 @@ pub(crate) struct SiteSnapshot {
     // The sites by the `SNAPSHOT_BUCKET_M` square holding their lot centre, in index order,
     // built on the first point query.
     buckets: std::sync::OnceLock<HashMap<(i32, i32), Vec<u32>>>,
+    // Whether the allocator held unpublished site changes when copied
+    // ([`SiteSource::changes_pending`]).
+    pending: bool,
 }
 
 // Side of a point query bucket of a site snapshot, metres.
@@ -781,6 +790,10 @@ impl SiteSnapshot {
 impl SiteSource for SiteSnapshot {
     fn ready(&self) -> bool {
         true
+    }
+
+    fn changes_pending(&self) -> bool {
+        self.pending
     }
 
     fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {

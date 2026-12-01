@@ -735,3 +735,147 @@ fn hillside_walls_draw_an_exact_edge() {
     assert!(!walled.is_empty(), "the fixture walls some pad");
     assert!(misses.is_empty(), "bars missed: {misses:#?}");
 }
+
+// The near-wall answer through the core's query index (`TERRAIN-83` round W2c), on the 4 %
+// back-to-back kiosk block: every point along and beside a walled side answers bitwise as the
+// index-free query, at each stage. A placement beyond a walled tile's reach moves the index's
+// version but keeps the tile's entry and the moved points it found (no second find); a removal
+// within reach replaces the entries about it, and the answers stay the index-free query's.
+#[test]
+fn indexed_near_wall_answers_follow_their_tiles_inputs() {
+    use crate::simulation::terrain::graded::{
+        GRADED_CHANGE_REACH_M, GradedSurface, Level, QueryScratch, TILE_M, TileKey, bake_tiles,
+    };
+    let (mut core, built, _) = built_block("commercial.kiosk_1", 0.04);
+    assert!(built[0] == 3 && built[1] > 0, "the block builds: {built:?}");
+    let asset = core.allocator.buildings[0].asset_id.clone();
+    let (first, last) = (TileKey::at(-80.0, -80.0), TileKey::at(80.0, 160.0));
+    let tiles: Vec<TileKey> = (first.x..=last.x)
+        .flat_map(|x| (first.z..=last.z).map(move |z| TileKey { x, z }))
+        .collect();
+    // Per walled `GL0` tile its walled sides' rows (world `[ax, az, bx, bz]`).
+    let walled_rows = |core: &SimCore| -> Vec<(TileKey, Vec<[f64; 4]>)> {
+        let mut payloads = Vec::new();
+        let roadbed = &core.transit_network.roadbed;
+        bake_tiles(&core.heightmap, roadbed, &core.allocator, &tiles, Level::Gl0, &mut payloads)
+            .expect("bake");
+        payloads
+            .iter()
+            .filter_map(|payload| {
+                let [ox, oz] = payload.tile.origin();
+                let rows: Vec<[f64; 4]> = (payload.pad_rows.iter())
+                    .filter(|r| r[0] != r[2] || r[1] != r[3])
+                    .map(|r| r.map(f64::from))
+                    .map(|r| [ox + r[0], oz + r[1], ox + r[2], oz + r[3]])
+                    .collect();
+                (!rows.is_empty()).then_some((payload.tile, rows))
+            })
+            .collect()
+    };
+    // Ground and surface heights through the index against the index-free query, at points
+    // every 0.5 m along each row and across it within 0.6 m. Returns the points compared.
+    let compare = |core: &SimCore, rows: &[(TileKey, Vec<[f64; 4]>)], stage: &str| {
+        let indexed = core.graded_surface();
+        let gathered = GradedSurface {
+            terrain: &core.heightmap,
+            roadbed: &core.transit_network.roadbed,
+            sites: &core.allocator,
+            query_index: None,
+        };
+        let (mut a, mut b) = (QueryScratch::default(), QueryScratch::default());
+        let mut points = 0;
+        for r in rows.iter().flat_map(|(_, rows)| rows) {
+            let (dx, dz) = (r[2] - r[0], r[3] - r[1]);
+            let length = dx.hypot(dz);
+            let steps = (length / 0.5).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                for off in [-0.6, -0.15, -0.03, 0.03, 0.15, 0.6] {
+                    let x = r[0] + dx * t - dz / length * off + 0.0013;
+                    let z = r[1] + dz * t + dx / length * off + 0.0007;
+                    let ground = indexed.ground_height_at(x, z, &mut a);
+                    let expected = gathered.ground_height_at(x, z, &mut b);
+                    assert_eq!(
+                        ground.to_bits(),
+                        expected.to_bits(),
+                        "{stage}: ground at ({x}, {z})"
+                    );
+                    let surface = indexed.surface_height_at(x, z, &mut a);
+                    let expected = gathered.surface_height_at(x, z, &mut b);
+                    assert_eq!(
+                        surface.to_bits(),
+                        expected.to_bits(),
+                        "{stage}: surface at ({x}, {z})"
+                    );
+                    points += 1;
+                }
+            }
+        }
+        points
+    };
+    let found = |core: &SimCore, tile: TileKey| core.terrain_query_index.pad_walls_found(tile);
+    let built_rows = walled_rows(&core);
+    assert!(!built_rows.is_empty(), "the block walls some pad side");
+    let compared = compare(&core, &built_rows, "built");
+    let entries: Vec<(TileKey, usize)> = (built_rows.iter())
+        .map(|&(tile, _)| match found(&core, tile) {
+            Some((Some(true), entry)) => (tile, entry),
+            other => panic!("built: walled tile {tile:?} found {other:?}"),
+        })
+        .collect();
+
+    // A kiosk far along street A: tiles beyond its reach keep their entries and moved points.
+    let version = core.terrain_query_index.version();
+    let far = place_kind_at(&mut core, &asset, 0, 140.0, -1.0, None).expect("the far kiosk");
+    assert_ne!(core.terrain_query_index.version(), version, "the placement moves the version");
+    let lot = core.allocator.building_sites[far].lot_footprint_world;
+    let min_x = lot.iter().fold(f64::INFINITY, |m, p| m.min(f64::from(p.x)));
+    let mut kept = 0;
+    for &(tile, entry) in &entries {
+        if tile.origin()[0] + TILE_M + GRADED_CHANGE_REACH_M + 2.0 < min_x {
+            assert_eq!(found(&core, tile), Some((Some(true), entry)), "far: {tile:?} kept");
+            kept += 1;
+        }
+    }
+    assert!(kept > 0, "some walled tile lies beyond the far kiosk's reach");
+    compare(&core, &built_rows, "far placement");
+
+    // A's middle kiosk removed: the entries about it are replaced, found again on asking.
+    let middle = core.allocator.building_sites[1].footprint_world.clone();
+    assert!(core.bulldoze_building(1), "A's middle kiosk removed");
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    let removed_rows = walled_rows(&core);
+    let near = |tile: TileKey| {
+        let [ox, oz] = tile.origin();
+        middle.iter().any(|p| {
+            let (x, z) = (f64::from(p.x), f64::from(p.y));
+            x > ox - GRADED_CHANGE_REACH_M + 2.0
+                && x < ox + TILE_M + GRADED_CHANGE_REACH_M - 2.0
+                && z > oz - GRADED_CHANGE_REACH_M + 2.0
+                && z < oz + TILE_M + GRADED_CHANGE_REACH_M - 2.0
+        })
+    };
+    let mut replaced = 0;
+    for &(tile, _) in entries.iter().filter(|(tile, _)| near(*tile)) {
+        // A kept entry would still hold what it found.
+        assert!(
+            found(&core, tile).is_none_or(|(found, _)| found.is_none()),
+            "removed: {tile:?} replaced"
+        );
+        replaced += 1;
+    }
+    assert!(replaced > 0, "some walled tile lies within the removal's reach");
+    let all: Vec<(TileKey, Vec<[f64; 4]>)> =
+        built_rows.iter().chain(&removed_rows).cloned().collect();
+    let after = compare(&core, &all, "removal");
+    for (tile, _) in &removed_rows {
+        assert_eq!(found(&core, *tile).and_then(|f| f.0), Some(true), "removed: {tile:?} walled");
+    }
+    eprintln!(
+        "TERRAIN-83 W2c indexed near-wall: {} walled tiles, {compared} points; {kept} kept past \
+         the far kiosk; {replaced} replaced by the removal, {} walled after it, {after} points",
+        built_rows.len(),
+        removed_rows.len()
+    );
+}

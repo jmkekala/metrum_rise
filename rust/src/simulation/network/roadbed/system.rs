@@ -788,6 +788,12 @@ impl RoadbedSystem {
         }
     }
 
+    /// Whether compiles changed published pieces since [`Self::take_terrain_changes`] last took
+    /// them: the terrain's consumers (the graded query index) have not followed them yet. `O(1)`.
+    pub fn terrain_changes_pending(&self) -> bool {
+        !self.changed_bounds.is_empty()
+    }
+
     /// What differs for the terrain between `earlier` and this roadbed (`TERRAIN-12`, T60 (a)):
     /// [`Self::take_terrain_changes`]'s accounting over the pieces of `owners` (sorted, unique)
     /// that are not the same published piece on both sides, written into `out`. Two snapshots of

@@ -64,6 +64,13 @@ pub trait SiteSource: Sync {
         self.sites_in_bounds(rect, out);
         out.complete = true;
     }
+
+    /// Whether the source holds site changes the graded query index has not followed yet (the
+    /// allocator's unpublished ones): an indexed query then reads no answer the index keeps per
+    /// entry (`TERRAIN-83` round W2c). None by default.
+    fn changes_pending(&self) -> bool {
+        false
+    }
 }
 
 /// What a point query's first pass reads of the sites in its window (`TERRAIN-78` round R4):
