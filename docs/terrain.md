@@ -4524,6 +4524,24 @@ km.
     pruned, a side is evaluated against the seams whose cone can rise above it at all, the same
     bits as unpruned. A tile without a walled side pays the sides' setter tests only, and its
     bytes are as before.
+  - **Drawing** (round W2b, `terrain_cells.gdshaderinc` `cell_drawn_m`). A graded cell's vertex
+    reads its texel once; a word of 8,192 or more names `row + 1` in its top bits, and the vertex
+    is drawn at the nearest point of that row's segment (`header.z + header.y + row` in the
+    tile's run) in the clamps of `cell_segment_at`, its delta already the height there over the
+    base at its lattice point. An unmoved vertex keeps its exact half-metre position (the sum is
+    written as the patch offset plus the tile-local point, the same bits). Its tile-local
+    position goes to the fragment, so paving, lawn, the road mask and the material edges are read
+    where the fragment really is; the edge index reads `word & 8191` (`cell_material_word`). A
+    moved vertex's normal takes, on each axis it moved along, the one-sided difference towards
+    its own lattice point (the pad's flat, or the bank behind the wall's top): its neighbour
+    across the wall is itself moved onto the side, so the central difference would read the wall
+    for a slope. The surface, the behind-the-road variant, the depth and shadow passes and the
+    water mirror share `vertex()`; the grass mask (`grass_graded_mask.gdshader`) moves its
+    vertices alike and clears the grass within 0.3 m of a walled side's line (the distance read
+    from the moved-vertex weight and its screen derivative), so no root whose four 0.8 m taps
+    straddle a wall stands on its face. `pad_wall_tests.rs` `drawn` ports this arithmetic. Cost:
+    one texel read a vertex as before; a moved vertex reads the header, its row and two texels
+    more; nothing per frame in Rust.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
   graded ground, as today's paving triangles do.
@@ -4967,8 +4985,22 @@ km.
   quad, prewarmed with 1,024 instances; a face draws as one instance of the patch holding its
   midpoint, its eight values carried raw in the instance transform's basis (full floats in both
   renderers) and placed in world space by `terrain_graded_walls.gdshader`, which lights it
-  through `standard_light.gdshaderinc` in the exact cut's retaining wall colour. Faces past the
-  capacity are counted and logged. Nothing is created per edit (`TERRAIN-07-D` round 4).
+  through `standard_light.gdshaderinc`. Faces past the capacity are counted and logged. Nothing
+  is created per edit (`TERRAIN-07-D` round 4). The walled pad sides' faces (`TERRAIN-83`) follow
+  a tile's walls in the same buffer.
+- **The walls' concrete** (`TERRAIN-83` round W2b). Every face (conflict walls, abutments, tunnel
+  walls, walled pad sides) samples the plinth kit `kivijalka_betoni`'s texture set from the
+  models repository (albedo, ORM, tangent-space normal; shipped under
+  `godot/assets/textures/general/kivijalka_betoni/`, CC BY 4.0, `CREDITS.md`): its 4 m x 3 m
+  wall region at 64 texels a metre, u the distance along the face's line and v the world height,
+  both world-anchored, so a wall's faces line up and the pour lines run level. u wraps with the
+  region's 4 m, v with its lower 2.9 m: the region's top 0.1 m holds the flashing between two
+  stacked plinth bands, which would draw a dark line across every wall at one world height in
+  three metres. The mip is held at level 2, the last within the region's 4 px gutter, and past it
+  the face fades by level 4 to the region's mean albedo, occlusion and roughness, so no
+  neighbouring region bleeds in at a distance. `terrain_graded_tiles.gd` binds the set when all
+  three files load; otherwise the faces keep the flat retaining wall colour (albedo 0.54, 0.54,
+  0.50, roughness 0.88), the shader's `textured` false.
 - **Water reflection** ([T38](#terrain-07-open-questions) (a), `TERRAIN-07-D` round 10). The
   reflection world's terrain proxies mirror each patch's `PlaneMesh` at the shader's default
   `cell_mode`, so the mirror draws the base ground where cells draw a patch; the cells are not
@@ -26971,7 +27003,12 @@ switch, removed before the commit), which reproduces W2a2.
   and 26 at `GL2`, up to 1.50 m, before and after alike (9 and 21 ends skipped, their cell on
   the tile side). No lattice point lies between such a corner and the tile side, so the pad's
   strip there has no free point to draw it with; W2a2's fixtures had no such corner. Recorded for
-  the analysis; moving tile-side points (U2 (b)) would reach it.
+  the analysis. **Corrected** (the analysis F8, 2026-12-01): moving tile-side points (U2 (b))
+  would not reach it on its own. The case is reachable with the tile-side points fixed by a full
+  chain in the bake (the first free column standing in for the pad, the second for the bank, the
+  points beside the crossing and the corner moved in turn; checked on paper for axis-aligned
+  sides), a round of its own (W2a4) only if the stills show the case; a cheaper rule that gives
+  the strip the pad's height cures the strip but leaves a 1.5 m groove behind the wall.
 - **The walled fixture**, `GL0` / `GL1` / `GL2`: `GL0` and `GL1` as W2a2's bit for bit. `GL2`:
   terrain above a pad at a tile side 0 (W2a2: 1, 1.00 m, the terrace); 212 points moved onto 37
   rows, 43 faces, the bank within 8.4e-7 m (126 points), 1 end taken, 30 given a vertex and 2
@@ -27018,6 +27055,83 @@ switch, removed before the commit), which reproduces W2a2.
   per-mark and per-end buffers in the reused scratch). A tile without a walled side runs none of
   it. Not benchmarked: the graded benchmark fixtures have no walled side (W2a2's note), and the
   machine was not quiet.
+
+**The walls drawn and textured (2026-12-01, branch `terrain-83-w2`, round W2b; `TERRAIN-83`, the
+user's addition of 2026-11-30).** The shader half of the exact edge and the walls' concrete (the
+rules: [Sites, pads and paving](#sites-pads-and-paving), **Drawing**, and
+[Godot tile renderer](#godot-tile-renderer), **The walls' concrete**); W2a3 merged before the
+stills. Fresh unless said.
+
+- **Decisions under the delegation, for review.** (1) The concrete ships in the game repository
+  (`godot/assets/textures/general/kivijalka_betoni/`, three 512 px PNGs, CC BY 4.0, as the other
+  terrain textures), not through a pack: the terrain's walls belong to no building, and the
+  pack's kit asset (`BUILD-03` S1's `[prop.facade_kit]`) is not on dev. The flat grey stays as
+  the shader's fallback when the files do not load. `BUILD-03` S3 may switch the source to the
+  installed kit. (2) v wraps with the wall region's lower 2.9 m: its top 0.1 m is the flashing
+  between two stacked plinth bands, a dark line at one world height in three metres on every
+  wall; the wrap leaves a faint seam in the noise there instead. (3) Past mip level 2 (the
+  region's 4 px gutter) the face fades to the region's mean by level 4, about 0.5 m a pixel,
+  rather than reading the atlas's neighbouring regions. (4) A moved vertex's normal is the
+  one-sided difference towards its own side. (5) The grass mask clears 0.3 m beside a walled
+  side's line (the four root taps 0.8 m apart then keep every root whose taps straddle the wall
+  off its face); pads keep their grass as before (`VEG-39`). (6) Normal map by hand on the face's
+  frame (tangent along u, binormal up), no `TANGENT` (the quad has none; `terrain_tangent_test`).
+- **Shader cost.** A graded vertex reads its texel once, as before (the delta and the word
+  together); a moved one reads the slot header, its row and two texels more for the one-sided
+  normal. The fragment is unchanged but for the edge index's mask. A wall face's fragment, when
+  textured, takes three texture reads and its derivatives. Nothing per frame in Rust.
+- **Stills** (`$ARTIFACTS/stills`, `INDEX.txt` there; rendered in gamescope headless 1600 x
+  1000, an isolated profile with copies of the packs, 10:00 and 16:00, grass on): the hillside
+  fixture's rows of every kind on 2, 4, 8, 12 and 25 % streets and the three back-to-back blocks
+  on 4 % as saves, and F8's case (the 4 % kiosk block moved so a walled corner's side stands
+  0.2, 0.65 and 1.4 m past the tile side x = 0), each view dev beside the branch plain grey and
+  textured, at 12, 30, 90-150 and 300 m, the far ones with their centre enlarged. Dev draws the
+  stretched cell over every step; the branch a vertical face with the pad flat to it and the bank
+  at its top, at every distance. The concrete reads at 12 m in sun and faintly in shade; from
+  100 m the face is a few pixels and fades to the mean. Seen in them: the tile-side rule's
+  vertical triangle stands as a thin sliver across a 2.1 m wall where it crosses a tile side
+  (12 m, the factory block; U2 (a)); the kiosk block's within-a-cell corner lies under the
+  kiosks' canopies, mostly hidden from every angle taken; the ramp side faces at 100 m and 300 m
+  for U1. For the user.
+- **Tests** (merged code). The pad wall tests (`pad_wall`, six) and the hillside walls test,
+  test profile: pass (the hillside fixture's figures as W2a3's). The debug `cargo test --lib`
+  (before the merge): 3,557 passed. The gate (`./run.sh --test`, the import repair skipped,
+  under the gate and timing locks, the real editor settings untouched): passed the first time,
+  Rust 3,562 in 3 min 32 s, Godot 5 min 16 s and 1 min 23 s, `terrain_tangent_test` passing (no
+  shader reads `TANGENT`). Clippy `--all-targets`: no warning in the changed files.
+- **`SIM-02`** (`tools/sim02_gate.py envelope determinism`, release `$TEST_BINARY`s of the merged
+  branch and of dev `5c4a8c324`, under the run lock): both pass, the reports equal in every
+  figure but run time and build identity, the same eight notes as earlier rounds.
+- **Graded benchmarks** (release, `RAYON_NUM_THREADS` 8 then 4, P-cores, one test thread, C B B C
+  with 20 s between, no Blender, no build), branch over control, the means of the two runs:
+  `benchmark_graded_tiles` (sum of every fixture and level's p50) 0.991 / 0.999;
+  `benchmark_graded_point_queries` ground / surface / normal / four contacts 1.018 / 1.008 /
+  0.995 / 1.002 at 8 workers, 1.007 / 1.001 / 0.994 / 1.000 at 4; `benchmark_graded_site_placement`
+  stages of 0.7 to 1.5 ms read 1.10 to 1.42 at 8 and 1.09 to 1.14 at 4 workers, and in the one
+  rerun (B C C B) 0.95 and 0.77 with stages of 1.1 to 5.0 ms on both binaries: noise at this size,
+  digests equal (`3c1ae3f3c0515372`; the fixture walls no side).
+- **Level F missed** (`tools/timing_session.py --level F`, release `$TEST_BINARY`s of the merged
+  branch and of dev `5c4a8c324`, P-cores, 8 workers, no Blender, no build, same boot):
+
+  | 30k | ctl | branch | |
+  | --- | --- | --- | --- |
+  | 32x, mean / p99 / p99.9 / max unpreempted, ms | 3.90 / 6.6 / 7.2-7.5 / 7.2-7.5 | 5.52 / 8.8-9.3 / 21.7-23.3 / 24.2-24.7 | `PERF-07` fails |
+  | 32x, mean snapshot / agent ms | 0.92 / 1.83 | 2.35 / 1.99 | +154 % / +8 % |
+  | 1x day, mean / p99.9 / max unpreempted, ms | 1.48 / 3.36 / 3.84 | 1.62 / 4.05-4.09 / 18.7-19.6 | `PERF-07` fails |
+
+  **Cause** (one `perf record` of the branch's 32x row, attribution only): not this round's
+  shader, which no Rust row runs, but round W2a's near-wall query. Whether a tile has a moved
+  point is cached per query index entry and index version, and every edit moves the version, so
+  after each hour's placements every tile a snapshot query reaches finds its walled sides again
+  (`tile_has_pad_walls` running `gl0_walled_marks`: a `GL0` window gather and the sides' setter
+  tests): the worst frames are three minutes past each hour, 17 to 20 ms of snapshot, and
+  `walled_sides`' setter filter is the profile's top symbol (7 %) with the window gather's
+  `prepare`, `pad_at` and `hold_owner_at` behind it, on a flat city that walls no side. Rounds
+  W2a to W2a3 did not run level F. Left for the coordinator (a Fable analysis per the brief): the
+  answer must find a tile's walled sides again only when its own inputs change, or prove a tile
+  wall-free without the gather.
+
+### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
 simulation controls or gameplay HUD surfaces.
