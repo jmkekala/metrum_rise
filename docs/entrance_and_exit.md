@@ -1055,7 +1055,13 @@ round's brief, for review).
   against 3.90, +12.0 %, tolerance 8.5 %), the rows' largest agent frame with it (4.98 against
   3.89; 6.29 against 3.28). A miss, reported for a reachability analysis: one frame of a day,
   with the city's behaviour changed (the digests move), and no per-agent cost added beyond the
-  yard walkers' O(k) step.
+  yard walkers' O(k) step. The reachability analysis (2026-12-02, from the kept logs) judged it noise: each
+  worst frame is absent when the same binary replays the same day (the days replay exactly), the
+  control's own two days differ by 23 %, and over 122 same-binary pairs since 2026-11-24 the worst
+  unpreempted frame differs by more than 8.5 % in 45 % of pairs (spread 8.6 %, against the 3 % the
+  runner's tolerance assumes); the robust figures (mean, p99, p99.9, 5th and 12th worst frames,
+  phase means) are level. Landed on its recommendation; whether the runner should compare the 5th
+  worst frame at 1x instead of the maximum is the user's decision.
 - **Gate:** `./run.sh --test` (debug test profile, after the isolated import): Rust 3604 tests
   passed, `godot-main` and `godot-vehicle` passed. Debug `cargo test --lib` passed. Clippy: no
   warning in a changed file.
