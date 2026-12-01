@@ -16,8 +16,8 @@ use super::hillside_kinds::{
 };
 use super::*;
 use crate::simulation::buildings::allocator::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
+use crate::nodes::sim::core::street_scene::{HILLSIDE_SETBACK_KINDS, register_mirrored_kinds};
 use crate::simulation::terrain::graded::{TileKey, eased_steepest_grade};
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 // The sampling step along the drive, metres.
@@ -27,41 +27,9 @@ const GRADE_CHANGE: f32 = 0.08;
 // How far outside its edges the ground beside the drive is read, metres.
 const BESIDE_M: f32 = 0.1;
 
-#[derive(serde::Deserialize)]
-struct Kinds {
-    assets: Vec<Kind>,
-}
-
-#[derive(serde::Deserialize)]
-struct Kind {
-    pack: String,
-    manifest: String,
-    bounds: HashMap<String, [[f32; 3]; 2]>,
-}
-
 // Registers the setback versions; returns their qualified ids.
 pub(super) fn register_setback_kinds(core: &mut SimCore) -> Vec<String> {
-    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
-    )))
-    .unwrap();
-    kinds
-        .assets
-        .into_iter()
-        .map(|kind| {
-            let mut manifest: AssetManifest = toml::from_str(&kind.manifest).unwrap();
-            manifest.validate().expect("a valid setback manifest");
-            for part in &mut manifest.mesh_parts {
-                part.imported_bounds = Some(kind.bounds[&part.name]);
-            }
-            let id = manifest.qualified_id(&kind.pack);
-            core.allocator
-                .registry
-                .register(&kind.pack, manifest, String::new());
-            id
-        })
-        .collect()
+    register_mirrored_kinds(core, HILLSIDE_SETBACK_KINDS, true).expect("a valid setback manifest")
 }
 
 // What a built site's setback drive or walk measures, sampled every `STEP_M` from 0.5 m out on

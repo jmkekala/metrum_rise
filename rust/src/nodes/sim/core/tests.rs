@@ -204,14 +204,7 @@ fn next_hour_slot(core: &SimCore) -> u64 {
 }
 
 fn test_core() -> SimCore {
-    let config = WorldConfig::default();
-    SimCore {
-        treasury: CityTreasury::new(0.0),
-        terrain_dirty: false,
-        water_dirty: false,
-        benchmark_mode: true,
-        ..SimCore::new(config)
-    }
+    super::street_scene::scene_core()
 }
 
 #[test]
