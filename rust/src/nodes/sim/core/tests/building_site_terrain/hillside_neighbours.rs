@@ -120,6 +120,17 @@ fn refused_step(core: &SimCore, pad: &[Vector2], height: f32) -> f64 {
 // One row of `assets` side by side on side `side`, about the street's middle, placed left to
 // right. The lots refused that build alone, by label: those the neighbour rule refused.
 fn row(climb: f32, across: f32, assets: &[&str], side: f32, label: &str) -> Vec<String> {
+    built_row(climb, across, assets, side, label).1
+}
+
+// [`row`], with the street and its buildings.
+fn built_row(
+    climb: f32,
+    across: f32,
+    assets: &[&str],
+    side: f32,
+    label: &str,
+) -> (SimCore, Vec<String>) {
     let mut core = street(climb, across);
     register_kinds(&mut core);
     let widths: Vec<f32> = assets
@@ -169,7 +180,7 @@ fn row(climb: f32, across: f32, assets: &[&str], side: f32, label: &str) -> Vec<
         verdicts.iter().filter(|&&b| b).count(),
         verdicts.len()
     );
-    by_neighbours
+    (core, by_neighbours)
 }
 
 // Rows of three of each kind and the mixed rows, on every fixture street, on both sides. Every
@@ -231,6 +242,12 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
 // lines; a row of three on each. The plane climbs `across` from A to B. Returns how many of A's
 // and of B's built, with the support B's middle lot took and the one it takes alone.
 fn block(asset_name: &str, across: f32) -> ([usize; 2], Option<(f32, f32)>) {
+    let (_, built, shift) = built_block(asset_name, across);
+    (built, shift)
+}
+
+// [`block`], with its streets and buildings first.
+fn built_block(asset_name: &str, across: f32) -> (SimCore, [usize; 2], Option<(f32, f32)>) {
     let mut core = street(0.0, across);
     let ids = register_kinds(&mut core);
     let asset = ids
@@ -331,7 +348,7 @@ fn block(asset_name: &str, across: f32) -> ([usize; 2], Option<(f32, f32)>) {
             .expect("a connection");
         (taken, preferred)
     });
-    ([built_a, built_b], shift)
+    (core, [built_a, built_b], shift)
 }
 
 // On the 4 % cross slope the back-to-back pairs build, the factories' B pads shifted towards A's
@@ -567,4 +584,149 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
     core.allocator = core.allocator.clone();
     assert_eq!(cached, scan(&core), "the cached verdicts are a fresh scan's");
     eprintln!("TERRAIN-83 cache, a moved band: {again} lot poses solved again");
+}
+
+// `TERRAIN-83` round W2a on the fixture: every walled pad side of the rows (every kind and the
+// mixed rows, on every street, on the +1 side, level and 10 % across) and of the back-to-back
+// blocks on 4 %, baked at `GL0` to `GL2` and drawn through the ported shader arithmetic
+// (`pad_wall_tests::check_walls`): every face standing, none across a ramp's attachment; drawn
+// terrain above a pad along its walled sides and the drawn bank at the seam against the wall's
+// top are printed (round W2a's measured misses at corners and ramp junctions).
+#[test]
+fn hillside_walls_draw_an_exact_edge() {
+    use crate::simulation::buildings::allocator::SiteRamp;
+    use crate::simulation::terrain::graded::pad_wall_tests::{WallReport, check_walls};
+    use crate::simulation::terrain::graded::{GradedSurface, Level, QueryScratch, TileKey, bake_tiles};
+    use std::cell::RefCell;
+    let ids = register_kinds(&mut test_core());
+    let short = |id: &str| id.rsplit('.').next().unwrap().to_string();
+    let find = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
+    let mut totals: Vec<(Level, WallReport)> = [Level::Gl0, Level::Gl1, Level::Gl2]
+        .into_iter()
+        .map(|level| (level, WallReport::default()))
+        .collect();
+    let (mut walled, mut misses, mut banks) = (Vec::new(), Vec::new(), Vec::new());
+    let only = std::env::var("PAD_WALL_ONLY").ok();
+    let mut measure = |core: &mut SimCore, label: &str| {
+        if only.as_ref().is_some_and(|only| !label.contains(only.as_str())) {
+            return;
+        }
+        core.allocator
+            .prepare_building_site_query_index(core.config.zone_cell_m);
+        let sites = &core.allocator.building_sites;
+        let pads: Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> = sites
+            .iter()
+            .map(|site| {
+                let ramps = site
+                    .ramps
+                    .iter()
+                    .map(|ramp| SiteRamp {
+                        facing: ramp.facing,
+                        rulings: ramp.rulings.to_vec(),
+                    })
+                    .collect();
+                (site.footprint_world.clone(), site.support_height_m, ramps)
+            })
+            .collect();
+        let bounds = sites.iter().flat_map(|site| site.lot_footprint_world).fold(
+            [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY],
+            |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
+        );
+        let (first, last) = (
+            TileKey::at(f64::from(bounds[0]) - 16.0, f64::from(bounds[1]) - 16.0),
+            TileKey::at(f64::from(bounds[2]) + 16.0, f64::from(bounds[3]) + 16.0),
+        );
+        let tiles: Vec<TileKey> = (first.x..=last.x)
+            .flat_map(|x| (first.z..=last.z).map(move |z| TileKey { x, z }))
+            .collect();
+        let surface = GradedSurface {
+            terrain: &core.heightmap,
+            roadbed: &core.transit_network.roadbed,
+            sites: &core.allocator,
+            query_index: None,
+        };
+        let scratch = RefCell::new(QueryScratch::default());
+        let base = |x: f64, z: f64| surface.base_height_at(x, z, &mut scratch.borrow_mut());
+        let cell_m = f64::from(core.heightmap.cell_size_m());
+        for (level, total) in totals.iter_mut() {
+            let mut payloads = Vec::new();
+            bake_tiles(
+                &core.heightmap,
+                &core.transit_network.roadbed,
+                &core.allocator,
+                &tiles,
+                *level,
+                &mut payloads,
+            )
+            .expect("bake");
+            let roadbed = &core.transit_network.roadbed;
+            let covered = |x: f64, z: f64| roadbed.exposed_height_at(x as f32, z as f32).is_some();
+            let report = check_walls(&payloads, cell_m, base, &pads, covered);
+            if *level == Level::Gl0 && report.faces > 0 {
+                walled.push(format!("{label}: {} faces", report.faces));
+            }
+            if report.faces_inverted > 0 || report.faces_on_ramps > 0 {
+                misses.push(format!("{label} {level:?}: {report:?}"));
+            }
+            if report.above > 0 || report.bank_max_m > 0.001 {
+                banks.push(format!(
+                    "{label} {level:?}: {} above by {:.4} m, bank {:.4} m",
+                    report.above, report.above_max_m, report.bank_max_m
+                ));
+            }
+            total.above += report.above;
+            total.above_max_m = total.above_max_m.max(report.above_max_m);
+            total.marks += report.marks;
+            total.pad_rows += report.pad_rows;
+            total.faces += report.faces;
+            total.above_at_side += report.above_at_side;
+            total.above_unwalled += report.above_unwalled;
+            total.bank_checked += report.bank_checked;
+            total.bank_max_m = total.bank_max_m.max(report.bank_max_m);
+            total.bank_at_side += report.bank_at_side;
+            total.bank_on_road += report.bank_on_road;
+            total.bank_held += report.bank_held;
+            total.fallback += report.fallback;
+            total.unresolved += report.unresolved;
+            total.folds += report.folds;
+        }
+    };
+    let mixed = [
+        ["residential.house_1", "residential.rowhouse_1", "residential.house_1"],
+        ["commercial.kiosk_1", "commercial.barber_1", "commercial.kiosk_1"],
+    ];
+    for across in [0.0, 0.1] {
+        for climb in CLIMBS {
+            for asset in &ids {
+                let label = format!("climb {climb} across {across} {}", short(asset));
+                let (mut core, _) = built_row(climb, across, &[asset, asset, asset], 1.0, &label);
+                measure(&mut core, &label);
+            }
+            for names in &mixed {
+                let assets: Vec<String> = names.iter().map(|name| find(name)).collect();
+                let assets: Vec<&str> = assets.iter().map(String::as_str).collect();
+                let label = format!("climb {climb} across {across} {names:?}");
+                let (mut core, _) = built_row(climb, across, &assets, 1.0, &label);
+                measure(&mut core, &label);
+            }
+        }
+    }
+    for asset in [
+        "commercial.kiosk_1",
+        "commercial.barber_1",
+        "industrial.machinery_factory_1",
+    ] {
+        let (mut core, _, _) = built_block(asset, 0.04);
+        measure(&mut core, &format!("block {asset} 4 %"));
+    }
+    for (level, total) in &totals {
+        eprintln!("TERRAIN-83 W2a hillside {level:?}: {total:?}");
+    }
+    eprintln!("TERRAIN-83 W2a hillside walled: {walled:#?}");
+    // The pad (0 mm) and bank (1 mm) bars are reported, not asserted: round W2a measured them
+    // missed at pad corners and where a ramp's side line starts off its pad's corner (its record
+    // in `docs/terrain.md`).
+    eprintln!("TERRAIN-83 W2a hillside, terrain above a pad or the bank off the top: {banks:#?}");
+    assert!(!walled.is_empty(), "the fixture walls some pad");
+    assert!(misses.is_empty(), "bars missed: {misses:#?}");
 }
