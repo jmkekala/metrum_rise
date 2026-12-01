@@ -1454,7 +1454,7 @@ A setback version of a design (the user, 2026-12-01, after the setback probe) is
 whose lot is one zoning cell deeper: its building, paving and yard stand back behind an unpaved
 lawn strip, so its pad may stand about as far from the road's height as the pad stands from the
 road. Round L1 built the engine; round L2 authored the Kuopio pack's first versions and made the
-3 m minimum an error (both landed); round L3 (branch `build-05c`, for review) the food processing
+3 m minimum an error (both landed); round L3 (landed 2026-12-01) the food processing
 factory's version, its car places behind the hall.
 
 **The mark.** A `[[site_surfaces]]` entry with `setback = true` is a drive or walk across the lawn
@@ -1780,9 +1780,10 @@ byte identical to the tool's file. The editor's Passages operations (Add, the fi
 and Delete) through its document command and export write the same bytes as the tool's `passage`
 commands, and Add's defaults equal.
 
-Not yet run in this round: the flat 10k/30k envelope digests, clippy, the `./run.sh --test` gate,
-the stills and timing level R (queued behind another round's gate and builds when the round
-handed back).
+Run by the coordinator before landing: the stills (8, 11 and 15 % streets, the rear parking), clippy
+(no warning in changed files) and the `./run.sh --test` gate, on the branch and again after merging
+`PARK-40` W1. The flat 10k/30k digests and timing were not run: the round changes no simulation code
+(the tool, the fixture and the pack's asset only).
 
 ## Later Additions
 
