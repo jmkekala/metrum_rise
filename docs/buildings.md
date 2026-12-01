@@ -442,6 +442,14 @@ use them.
   power plant (6 m `truck_gate`, coal tipped in the shed's lane) and the grain farm (4 m).
   A truck that finds the dock taken waits in line at the kerb before the gate (`PARK-36`).
 - Houses have two places at the street edge and a 3.5 m car driveway; rowhouses have neither.
+- **Setback versions** (`BUILD-05`, the engine since round L1, the assets in L2): a separate asset
+  one zoning cell deeper, its building, paving and yard moved back behind a lawn strip; the drive
+  or walk across the lawn is a site surface marked `setback = true`, reaching the lot's front line
+  and at least 0.75 m inside the pad's sides. It is not pad: it lies on an eased ramp to the road
+  whose steepest grade placement holds within the setback cap
+  ([earthworks](earthworks.md#13-lawn-setbacks-build-05)). A gate stays on the front line (the
+  editor's "Move whole site" keeps it there); bays that face the street need an aisle behind them
+  once set back.
 
 ## Catalogue
 

@@ -2852,6 +2852,13 @@ Optional `[[site_surfaces]]` table for building visual yard polygons:
   elevated overlay or platform
 - `edge`: optional enum, one of `kerb`, `flush` or `none`; absent takes `kerb` for `asphalt` and
   `flush` for `concrete` ([paving edges](#paving-edges-render-83))
+- `setback`: optional bool, absent `false` (`BUILD-05`): a drive or walk across a lawn setback. It
+  stays out of the level pad and lies on an eased ramp from the pad's front edge to the road, held
+  within the setback grade cap at placement
+  ([earthworks](earthworks.md#13-lawn-setbacks-build-05)). It must reach the lot's front line
+  (within 0.25 m). The editor sets it with "Crosses the lawn setback" under Site > Surfaces (only
+  for paving); export writes the key only when set. An older game rejects a manifest that carries
+  it, as the strict schema does any new field
 - `vertices`: at least three `[x, z]` pairs in asset-local metres, in winding order
 - `vertices` must define a finite, non-self-intersecting polygon fully inside the authored lot
 

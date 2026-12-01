@@ -546,7 +546,8 @@ The required flat support footprint is the area that terrain may never enter aft
 occupied lot rectangle remains the reservation / overlap envelope, while runtime derives the
 required support footprint from mesh parts, entrance landings, and authored yard material regions.
 Yard support vertices are clamped to the lot rectangle inset by **2 m** on all sides before joining
-the existing convex support hull. For very small lots, the inset is capped at half each half-extent.
+the existing convex support hull; a surface marked `setback` (a drive or walk across a lawn
+setback, [section 13](#13-lawn-setbacks-build-05)) does not join it. For very small lots, the inset is capped at half each half-extent.
 This makes the usable yard level while reserving road, neighbor and rear-ground transition strips.
 Directly in front of the pad the front strip is no longer graded ground: it is the pad's ramp
 (`TERRAIN-78`), the straight surface from the pad's edge to the road's outer edge, lawn and paving
@@ -641,7 +642,10 @@ For normal roadside buildings, height selection is deterministic:
    (`SiteSupportTieInInvalid`): a wide paved front on a climbing street centres on it or does not
    build. The standing pads near it narrow that choice by the neighbour rule (section 4,
    `TERRAIN-83`): the new pad shifts within what its street allows, and is refused
-   (`NeighborSiteHeightConflict`) only when no allowed height is left.
+   (`NeighborSiteHeightConflict`) only when no allowed height is left. A setback drive or walk
+   ([section 13](#13-lawn-setbacks-build-05)) narrows it once more, after the rays and before the
+   neighbours, to the heights its eased ramp allows within the setback cap
+   (`SetbackRampTooSteep` when none).
 9. Validate all terrain tie-ins before accepting the solved plane. Never move the road or
    neighboring committed pads.
 
@@ -1443,6 +1447,175 @@ Build identities (working changes on `91af8afca4eb2e9a493ab3bc7f2025a2b87195d9`,
   `a0346d598d43f8386d373bb0958ab83da9863368f082f68386c2576b01b32cc0`.
 - Final deployed library `godot/bin/libmetrum_rise.so`:
   `890c719920b8a947e8067040f069515bb7e36b9d3801e2f296f1464a04f8f62e`.
+
+### 13. Lawn Setbacks (`BUILD-05`)
+
+A setback version of a design (the user, 2026-12-01, after the setback probe) is a separate asset
+whose lot is one zoning cell deeper: its building, paving and yard stand back behind an unpaved
+lawn strip, so its pad may stand about as far from the road's height as the pad stands from the
+road. Round L1 (branch `build-05`, for review) built the engine; round L2 authors the assets.
+
+**The mark.** A `[[site_surfaces]]` entry with `setback = true` is a drive or walk across the lawn
+setback ([asset editor](asset_editor.md)). It must reach the lot's front line (within 0.25 m, the
+paving run-on rule). It is paving on graded ground, not pad: it stays out of the level support hull
+(`required_flat_support_footprint_local`), so the pad ends where the drive starts. No shipped asset
+carries the mark; their sites, verdicts and products are bitwise unchanged.
+
+**The ramp.** Each setback surface gets one ramp of its own (`site/ramp.rs`, `resolve_ramps`, after
+the front and side strips'): rulings along the lot's facing direction from the pad's front edge to
+the road's outer edge, across the paving's extent and 0.75 m shoulders each side (within the pad's
+extent), a ruling at each side of the paving. The ground under the paving is that ramp, so no 1:2
+cone kinks it; the lawn beside grades away from the shoulders. Along each ruling the profile is
+eased: level at the pad and at the road, the grade rising and falling linearly over
+`e = min(2 m, L / 4)` at each end, constant between, for a ruling of any length `L` (the drive's
+length is the geometry's, from the pad's front edge to the road's outer edge; nothing assumes
+10 m) ([`terrain.md`](terrain.md#sites-pads-and-paving)). Half of every ruling holds the steepest
+grade, and the grade changes by at most `0.5 g / e` over 0.5 m: two thirds of it on a 3 m drive.
+Where the pad reaches the front strip in front of the paving (a setback of 2 m or less), the
+strip's straight `TERRAIN-78` ramp lays the paving like any other in front of a pad: no eased
+ramp and no cap.
+At the road edge it follows the street's fall across its width; at the pad it is level. The 1:2
+rule of `TERRAIN-82` still ends a ruling that falls steeper end to end (a later road edit), as
+for every ramp. The ramps are derived like the front strip's: resolved at publication and at
+load, never saved, kept between a mutator and its publication only while the setback surfaces
+are bitwise unchanged too (`carry_ramps`).
+
+**The cap.** Placement holds the eased profile's steepest grade, `|H - h| / (L - e)` for a ruling
+of road edge height `h`, length `L` and ease `e = min(2 m, L / 4)`, within the setback cap
+(`SETBACK_RAMP_CAP`, 12 %, round L1's recommendation; the user chooses), on every ruling across the
+paving (`setback_support_band`, the rulings `resolve_ramps` would lay, unthinned; fall and length are
+linear between them, so the steepest lies on one; the shoulders are lawn). That is one more
+interval on the pad's height, `[h - c (L - e), h + c (L - e)]` per ruling, intersected with the
+rays' result before the neighbours' band, so the pad shifts within what its street and the drive
+allow; refused with `SetbackRampTooSteep` only when the driveways, roads and rays leave heights but
+none within the cap. The easing costs nothing on its own: only the end-to-end height refuses. The
+walk takes the same cap: it cost the rowhouses no street on the fixture or the hill (the pad
+shifts). `placement_setback_band` returns at once, unbounded, for an asset without a setback
+surface; otherwise `O(setback surfaces x resolve)` at placement, which the site feasibility cache
+keeps (the road pieces it reads lie within the lot's dependency bounds).
+
+**Authoring.** The drive or walk runs from the lot's front line to the pad's front edge, at least
+3 m (round L1's recommendation, below). Keep it at least 0.75 m inside the pad's sides, or the
+shoulder there is lost and the lattice cell over that edge blends the paving with the lawn (round
+L1's factory versions: their drive on the yard's edge shows a 5 cm edge step; the rowhouse walks
+none). A building whose people walk to the street needs a marked walk from its door to the front
+line too: the walker's leg from the door to the kerb is straight (`MODE_WALK`, `door_pos` to
+`curb_pos`), and it crosses the lawn where no walk lies under it.
+
+**Who uses it.** Cars and trucks: the lot proof (the asset editor's check and the placed game's)
+reads every site surface as paving, the marked drive included, so a way in from a Driveway on the
+front line crosses the lawn on it (`the_dock_route_crosses_the_setback_drive`: a truck's straight
+way to a dock is accepted with the drive and refused, "leaves the paved yard", without it).
+Vehicles and walkers stand on the graded surface, which inside the ramp is the eased profile
+itself; a car's rigid pose there rests on its wheels ([`terrain.md`](terrain.md#sites-pads-and-paving)).
+Walkers: the leg from the door to the kerb runs along a marked walk that lies under the door's
+line to the street (the rowhouse versions' walks, centred on the main entrance); on a curved street
+the kerb point is the door's projection on the road, which leaves that line by about
+`a d / (R + d)` for a door `a` metres off the lot's centre line, `d` from the road and a curve of
+radius `R` (0.6 m for the rowhouse door, 2.9 m off centre, 15 m from a 60 m curve: within the 1.5 m
+walk, at its edge).
+
+#### Round L1 record (2026-12-01, branch `build-05`, for review)
+
+Fresh unless said. Fixture: `hillside-setback-kinds.json`, test-only 10 m versions of
+`rowhouse_1`, `rowhouse_2` (4 x 3) and `machinery_factory_1` (5 x 4, its yard as the probe left
+it, without the bays' aisle), and 3 m and 5 m versions of `rowhouse_1` and the factory (on the
+same deeper lots), each drive or walk marked, in the `TERRAIN-82` hillside fixture
+(`setback_ramps.rs`): streets climbing 0 to 26 % in 1 % steps, level and 10 % across, both
+sides. The drawn
+surface is sampled every 0.5 m along the paving's centreline and both edges (5 cm inside) from
+0.5 m out on the sidewalk to 2.5 m into the yard.
+
+Steepest street each version builds on (every lower grade built, both sides, level and 10 %
+across; `setback_cap_matrix`), and the hill dump's lots (each base lot with its version on a deeper
+virtual lot sharing its front line; shipped designs 1 of 6 factory lots, 4 of 9 rowhouse lots):
+
+| Version | Cap 12 % | Cap 15 % | No cap | Hill dump (12 % / 15 % / none) |
+|---|---|---|---|---|
+| `machinery_factory_1` 10 m | 15 % | 15 % | 22 % | 2 of 6 / 2 / 2 |
+| `rowhouse_1` 10 m | 24 % | 24 % | 24 % | 9 of 9 / 9 / 9 |
+| `rowhouse_2` 10 m | 26 % (every street measured) | 26 % | 26 % | 9 of 9 / 9 / 9 |
+| `machinery_factory_1` 5 m | 7 % | 8 % | 13 % | not measured |
+| `machinery_factory_1` 3 m | 4 % | 4 % | 7 % | not measured |
+| `rowhouse_1` 5 m | 13 % | 13 % | 13 % | not measured |
+| `rowhouse_1` 3 m | 8 % | 8 % | 8 % | not measured |
+
+What each cap costs: the factory loses 16 to 22 % streets at either cap (refused
+`SetbackRampTooSteep`; past 22 % the road rule refuses); its drive needs 14.9 % at 16 %, 20 % at
+17 %, 51 % at 22 % (no cap). 12 % and 15 % build the same streets everywhere measured: the
+factory's drive sits at the gate's road height (0 m fall at the centre) up to 15 %, and at 16 %
+the road rule moves the pad 0.72 m off it. The rowhouses' walks cost nothing at either cap:
+`rowhouse_2`'s pad shifts on 19 % and steeper to keep its walk at 11.9 % (12 % cap) or 14.9 % (15
+%), where without a cap it would take 16.4 % at 25 %.
+
+The drive or walk on the drawn surface (worst of both sides, level across; 10 % across reads the
+same):
+
+| Version, street | Fall / run | Steepest 0.5 m step | Largest grade change (road end / yard end) | Cross-fall at road edge | Edge step | Own walls |
+|---|---|---|---|---|---|---|
+| factory, 8 % | 0.00 m / 10.0 m | 3.0 % | 0.7 pt (0.7 / 0.4) | 8 % | 0.051 m | 0 |
+| factory, 12 % | 0.00 m / 10.0 m | 4.4 % | 1.1 pt (1.1 / 0.6) | 12 % | 0.053 m | 0 |
+| factory, 16 % | refused at 12 and 15 %; no cap 0.72 m, 14.9 % | | 3.7 pt | 16 % | 0.057 m | 0 |
+| `rowhouse_1`, 8 / 12 / 16 % | 0.23 / 0.35 / 0.47 m | 3.6 / 5.4 / 7.3 % | 0.9 / 1.4 / 1.8 pt | street's | 0.012 to 0.024 m | 0 |
+| `rowhouse_2`, 8 / 12 / 16 % | 0.36 / 0.55 / 0.73 m | 5.3 / 7.9 / 10.5 % | 1.3 / 2.0 / 2.6 pt | street's | 0.012 to 0.024 m | 0 |
+| `rowhouse_2`, 25 % (12 % cap) | 0.77 m | 11.8 % | 3.0 pt | 25 % | 0.037 m | 0 |
+| factory 5 m, 4 % | 0.00 m / 5.0 m | 3.1 % | 1.3 pt | 4 % | 0.027 m | 0 |
+| factory 5 m, 8 % (15 % cap; refused at 12 %) | 0.26 m | 13.3 % | 5.3 pt | 8 % | 0.052 m | 0 |
+| factory 3 m, 4 % | 0.00 m / 3.0 m | 5.2 % | 3.1 pt | 4 % | 0.026 m | 0 |
+| `rowhouse_1` 5 m, 4 / 8 / 12 % | 0.12 / 0.23 / 0.35 m | 3.9 / 7.7 / 11.6 % | 1.5 / 3.1 / 4.6 pt | street's | 0.006 to 0.018 m | 0 |
+| `rowhouse_1` 3 m, 4 / 8 % (12 % cap) | 0.12 / 0.21 m | 6.5 / 11.8 % | 3.8 / 6.9 pt | street's | 0.006 / 0.011 m | 0 |
+
+The grade changes by at most 4.1 pt between neighbouring 0.5 m steps on the 10 m versions and
+6.9 pt on the 3 m ones at the 12 % cap (7.5 pt at 15 %; the aim was 8, and on a 3 m drive at the
+cap it is `2 c / L`, 8 pt),
+the steepest step never exceeds the cap, the cross-fall runs from the street's grade at the road
+edge to level at the pad, and no site raised a wall face over 1 cm. The edge step is the height
+between the paving's edge and the ground 15 cm outside it: on the shoulders for the rowhouses,
+at the yard's side for the factory's drive (no shoulder fits there, see Authoring).
+
+Access (the hillside test, every built version): the factory versions keep their loading dock
+(their six car bays were already lost in the probe: no aisle behind them once set back, round L2's
+yard), and a synthetic lot shows the editor's dock check accepts a truck's straight way in along
+a marked drive and refuses it, "leaves the paved yard", without it. The editor refuses the factory
+versions' dock as it refuses the shipped factory's (its straight-strip check ends 1.4 m behind the
+yard and the backing-in sweep 1.25 m past its side; the placed game takes the authored way):
+not the setback's doing, an existing editor gap for the shipped asset. The rowhouses' walker leg
+from the door to the kerb stays on the walk (0.00 m off it) on every street. The factory's door
+is 32 m across the lot from its drive, so its walkers cross the lawn: round L2 adds a marked walk
+from its door to the front line. On the drawn surface: inside the ramp it is the eased profile
+(0.0000 m apart at every step); a car's rigid pose on the factory drive keeps 2 to 7 cm above the
+point under its centre (its wheels on a curved profile) and changes by at most 1.4 cm between
+0.5 m steps. No car is shown on a 16 % drive: the factory version is refused there at either cap,
+and the debug fill finds no free bay on it (no aisle).
+
+Shortest setback (round L1's recommendation): a drive or walk of 2 m or less is meaningless as a
+setback, since the pad's front then lies in the 2 m front tie-in strip, and the engine lays the
+paving on the strip's straight ramp (above). Between 2 and 3 m the eased ramp works, but at the
+cap its grade changes by `2 c / L` over 0.5 m, more than the 8 points aimed for. Recommended: an
+asset-validation error (the editor and pack loading) for a marked surface reaching less than 3 m
+behind the lot line, "a setback drive or walk needs at least 3 m: leave a shorter one unmarked".
+Not built in L1.
+
+Shipped designs, dev `5b8fd77e2` against the branch (fresh, test-profile executables of each,
+an uncommitted probe): bitwise equal on the hill dump (copies of the dump and the packs: the 8
+saved sites' support heights, footprints and ramps, the 72 town tiles' `GL0` payloads, and every
+candidate's verdict and support height on the 206 lot and design pairs with every lot free) and on
+the `TERRAIN-82` hillside fixture (240 placements: verdict, support height, ramps and the 16 tiles'
+payloads after each), the new ramp field's `false` aside. The flat 10k and 30k envelope cities'
+day fingerprints (`sim02_gate.py envelope determinism`, release library test executables) equal
+dev's on all 56 days, determinism unchanged. Gate: `./run.sh --test` passed (Rust, both Godot
+chains); a run on the round's first commit lost `terrain_brush_tool_test` once to a preview the busy
+core skipped, which passed three times alone. Clippy: no new warning.
+
+Timing, level R (`./run.sh --timing --level R`, release library test executables of dev
+`5b8fd77e2` and the branch, the change's own benchmark `hillside_lot_scan_timing` three rounds
+each, then 30k 32x C B B C; artifacts `$ARTIFACTS/timing-R2`; a first session's benchmark rows
+ran nothing for a short test name and are void, its 30k rows were level too): the lot scan
+uncached 387.8 against 377.3 us (0.973), cached 16.8 against 16.7 us, the solve 16.2 against
+15.7 us; 30k 32x mean 3.902 against 3.877 ms (level), p99 6.679 against 6.710 (level), p99.9
+8.092 against 7.376 (better; one control row's p99.9 8.76 ms failed `PERF-07` acceptance, the
+branch's rows pass). An asset without a setback surface pays one scan of its manifest's surface
+list per solve; the setback path is placement-only and cached with the site's verdict.
 
 ## Later Additions
 

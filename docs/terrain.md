@@ -4429,6 +4429,23 @@ km.
   along that front (on the hillside fixture rowhouses, shops and the machinery factory to 4 %,
   houses and kiosks on any street); the fixture's matrix (`TERRAIN-82` record below) lists
   which kinds build on which streets.
+- **The setback ramp** (`BUILD-05` round L1, 2026-12-01, for review; the contract in
+  [`earthworks.md`](earthworks.md#13-lawn-setbacks-build-05)). A site surface marked `setback`
+  (a drive or walk across a lawn setback) is not pad: `resolve_ramps` gives it a ramp of its own
+  across the paving and 0.75 m shoulders each side (`SETBACK_SHOULDER_M`, past a `GL0` cell's
+  diagonal, so every lattice cell under the paving has its corners on the ramp), from the pad's
+  front edge to the road's outer edge, after the front and side strips' ramps. It is eased: along
+  each ruling of length `L` the height is `h_pad + E(x, L) (h_road - h_pad)`, `E` the integral of
+  a grade that rises linearly from level over `e = min(2 m, L / 4)` (`ramp_ease_m`), holds, and
+  falls back to level over the last `e` (`graded::eased_fraction`); its steepest grade is
+  `|h_road - h_pad| / (L - e)` (`eased_steepest_grade`). Where the pad reaches the front strip in
+  front of the paving (a setback of 2 m or less) the strip's straight ramp lays it instead. `SiteBuffer::push_ramp` takes the flag
+  (`RampRecord::eased`; the ramp's words mark it in the ruling count's high bit, so every other
+  ramp's words, the tile inputs and the canonical order are as before); `ramp_height` evaluates
+  the profile, and the outer rulings are `Pad` seams as polylines through it, four 0.5 m
+  segments over each ease and one between (within 3 mm of the profile at 15 % on a 2 m ease), so the lawn
+  beside grades out of its edge and the walls see the edge's true height. `O(1)` more a ramp
+  sample and 16 more seams an eased ramp; no straight ramp's arithmetic changes.
 - **Neighbouring pads within 1:2 plus a 2 m wall** (`TERRAIN-83`, decided 2026-11-30, E2 to E4
   (a); the placement contract in [`earthworks.md`](earthworks.md#4-multiple-driveways-and-neighbor-sites-are-validation-inputs)).
   Beside the road rule, the same cone between two pads with an allowance: two pads of different
