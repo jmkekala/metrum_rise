@@ -10,6 +10,7 @@
 mod check;
 mod document;
 mod explain;
+mod foot_ways;
 mod ops;
 mod plan;
 mod raster;
@@ -205,6 +206,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             let status = i32::from(report["verdict"] != "ready");
             let mut report = report;
             report["elapsed_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
+            report["foot_ways_ms"] = json!(foot_ways::derivation_ms(&asset));
             let text = if json {
                 format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
             } else {

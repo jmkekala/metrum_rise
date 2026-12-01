@@ -216,6 +216,7 @@ func _run() -> void:
 	editor._menus.actions.create_from_controls("parking")
 	editor._menus.actions.confirm()
 	_expect(editor._site_anchors_data.size() == 2, "parking tools remain functional")
+	_test_foot_ways(editor)
 	editor._menus.actions.create_from_controls("asphalt")
 	editor._menus.actions.confirm()
 	_expect(editor._site_surfaces_data.size() == 1, "yard tools remain functional")
@@ -242,6 +243,17 @@ func _run() -> void:
 	_remove_fixture_directory(_source)
 	print("asset_editor_preview_test: %s" % ("PASS" if _failures == 0 else "FAIL"))
 	quit(_failures)
+
+# Foot ways (`PARK-40`): the switch draws exactly the walk plan Rust derives for the editor's
+# own lot check input, and nothing once it is off.
+func _test_foot_ways(editor: Node3D) -> void:
+	var expected = JSON.parse_string(editor._session.policy.foot_ways_json(
+		JSON.stringify(editor._lot_check_params()), editor._session.part_bounds()))
+	_expect(expected is Dictionary and expected.get("entry_points", []).size() == 1, "the walk plan lists the main entrance")
+	editor._view.foot_ways_button.button_pressed = true
+	_expect(editor._preview.foot_ways() == expected, "Foot ways draws the walk plan Rust derives")
+	editor._view.foot_ways_button.button_pressed = false
+	_expect(editor._preview.foot_ways().is_empty(), "Foot ways off draws none")
 
 func _test_yard_preview(editor: Node3D) -> void:
 	var document = editor._session.document

@@ -737,6 +737,96 @@ arrival ticks move.
     front of it, and the waiting vehicle pulls into that gap as the car ahead moves on; the lot's
     leaving line follows it out one by one.
 
+## Walk plan (`PARK-40`)
+
+Walkers are to follow a site's paving between the door and the street instead of one straight
+line ([analysis decisions D1-D7](roadmap.md), accepted 2026-12-01). Round W1 (2026-12-01, branch
+`park-40-w1`, for review) built the **walk plan**: derived per asset, listed and drawn by
+`metrum-asset` and the asset editor. **Nothing in the game reads it yet** (W2 makes walkers follow
+it, W3 adds walks from parked cars across the yard).
+
+**Contract** (`rust/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
+one asset, so per asset, in asset-local metres, derived from the asset alone and never saved.
+- **Inputs**, named so later rounds only add to them: `areas` (each asphalt or concrete
+  `[[site_surfaces]]` polygon; planting is not walked), `walls` (each mesh part's structure
+  rectangle less every passage: a walker's clear height is 0, so any passage opens its part;
+  ground dressing blocks nothing), `entry_points` (`{owner, tenant, pos, forward, level, kind,
+  street}`; today one: the `main` entrance, owner the building, no tenant, D7), `stops` (each
+  parking place's centre), `streets` (the front lot line and a corner asset's side one,
+  `ZONE-15`) and `connectors` (between levels; none). Everything is level 0 today.
+- **Free area:** the areas' union less the walls' union shrunk 5 cm (mitred), so paving drawn up
+  to a wall stays walkable and touching parts stay one wall. A point within 2 cm of the free
+  area is on it: pieces abutting within 2 cm are one piece, and a way may run on an outline.
+- **Door link:** from the entry point along `forward` until out of the walls; the paving must
+  begin within 0.5 m of there. That point is the **foot**, and door to foot is every way's first
+  leg. No paving in reach (the ray never leaves the walls, or meets lawn) is no way.
+- **Portals:** where the free area meets the entry point's street's lot line, each stretch at
+  least 0.5 m long. A door whose piece of paving reaches no portal has no way.
+- **Graph and solve:** nodes are the free area's reflex corners (contour, then vertex order),
+  the feet and the stops; points within 1 mm are one node. Two nodes are joined when the
+  segment between them stays in the free area (split where it meets the outline; each stretch
+  inside at its middle or, outside, within 2 cm at every centimetre). A node reaches a street at
+  the nearest point of each portal it sees. One Dijkstra per street and one per foot, lengths in
+  whole millimetres; equal distances keep the lower predecessor (the street or foot first, then
+  node index), and among an owner's equal entry points the lower index (`PARK-24`'s rule).
+- **Ways**, three sets: entry point to its street; stop to the nearest street (ties to the front
+  street); stop to each owner's entry point with the shortest way. Points a way passes straight
+  through (under 0.06°) are dropped. A way of more than 24 points (`MAX_ROUTE_POINTS`) is no way.
+  An entry way that is exactly the door and its **station** (the door moved straight onto its
+  street's lot line) within 1 mm is marked `straight`: a later round keeps today's bits there.
+- **No way** keeps today's straight line from the door to its station, with a warning.
+- **Deterministic:** integer comparisons, fixed node order, no hashing and no threads inside a
+  plot. O(V² · E) for V nodes and E free-area edges, once per asset; the graph is dropped.
+
+**Where it shows.** `walk_plan::document_payload` reads the lot check's params (the editor's
+`_lot_check_params`, the tool's `document_lot`) and returns `{entry_points [{anchor, label,
+name, owner, tenant, kind, street, door, station, straight_m, way {points, length_m, straight} |
+null, issue}], stops [{anchor, label, position, street, owners}], portals, warnings}`.
+`export_issues` adds its warnings to Validate & export's warnings, never blocking (D6): "<entrance>
+has no paved way to the street: no paving begins within 0.5 m in front of the door, past the
+walls / its paving does not reach the front line / its way has N points, more than 24. Its walkers
+keep the straight line (L m)." and a note where a way is more than twice the straight line ("a
+walk may be missing"). `metrum-asset check` lists the foot ways and `plan` draws them; the
+editor's **Foot ways** switch draws the same payload ([asset editor](asset_editor.md#asset-command-line-tool-tools-52)).
+
+**Round W1 record** (2026-12-01, fresh, `metrum-asset` debug and release builds of the branch;
+the Kuopio pack an isolated copy of the player's, the bundled parking pack and the test pack, 35
+buildings). Table tests (`walk_plan/tests.rs`): a straight way, a corner, a sideways door, split
+paving (1 cm joins, 10 cm does not), paving short of the street, a wall in the way, a passage
+(open and shut), both tie rules, the door link's 0.5 m reach, the 24-point cap, and the test
+pack's ten plans byte-identical on 1 and 8 workers and on repeat. The tool's `check --json` foot
+ways of all 35 are identical on repeated runs at `RAYON_NUM_THREADS` 1 and 8, and in the debug
+and release tools. Editor parity: the real asset editor (headless, isolated profile, copies of
+the three packs) opened each of the 35 assets with Foot ways on; what it draws is what
+`foot_ways_json` returns for its own lot check input, and that equals the tool's foot ways in
+every way, point count, issue and warning, the numbers within 1e-6 m (its imported part bounds
+differ from the tool's by up to 3e-8 m). `SIM-02` (`tools/sim02_gate.py envelope determinism`,
+release library test binaries of `dev` and the branch, eight workers): every day's fingerprint of
+the four envelope runs and the determinism record are identical; the records differ only in their
+wall-clock build and total seconds. Gate: `./run.sh --test` passed (Rust 3592 tests, both Godot
+chains, the asset editor's Foot ways check included).
+
+| Pack | Ways |
+| --- | --- |
+| Kuopio (23) | 18 straight, as today: barber, hair salon, kiosk, pharmacy, coal mine, food factory, machinery factory, power plant, `house_1`-`house_3` and their level 2, both rowhouses and both rowhouse setback versions. Changed: `grain_farm_1` 8.40 m (4.65 straight; a sideways door), `machinery_factory_1_setback` 40.40 m down the truck drive (15.91 straight; meets the street 28.6 m east of its station). No way: `house_4`, `house_4_level_2` (D2) and `grocery_store_1` |
+| Bundled parking (2) | the lots' entrance stands on the front line: a way of no length, straight |
+| Test pack (10) | 6 straight; changed: `food_processing_plant` 14.42 m (13.50), `small_farm` 9.08 (8.27), `coal_power_plant` 11.80 (11.36), all sideways doors, and `small_single_family_house` 9.98 (7.71) round its paving |
+
+Against the analysis's survey every length matches where both use the same door link; the
+survey linked a door to the nearest paving instead of along `forward`, which explains the
+differences: the kiosk and the test pack's barber and grocery are straight here (the survey's
+nearest paving lay to one side), the test pack's food plant links 0.9 m sideways instead of
+behind the building (24.12 m in the survey), and its power plant's door faces sideways (11.80 m,
+the survey's 11.36 the straight line). **`grocery_store_1` was not foreseen**: its door faces
+diagonally out of the building's chamfered corner, the part's box covers the chamfer, and the ray
+leaves the box at its corner beyond the paving; like `house_4` it keeps the straight line with a
+warning until its manifest opens the corner (a passage). Derivation time per asset, inputs and
+JSON included (`check`'s `foot_ways_ms`, median of five runs of the release tool, one thread,
+unlocked, no timing session): the power plant 6.0 ms (its arcs give the most corners; 16 ms in
+the debug tool), the Kuopio coal mine 1.8 ms, the test pack's power plant 1.0 ms, every other
+asset under 0.5 ms (median 0.09 ms). The release and debug tools give identical foot ways. Not
+measured: the registry-load total, which W2 adds.
+
 ## Current System
 
 Lane attachment and ingress rollback publish occupancy through the shared

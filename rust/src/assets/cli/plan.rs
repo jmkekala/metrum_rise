@@ -4,7 +4,7 @@
 //! down: the assumed street, the lot and its 10 m cells, the pad, the surfaces by material
 //! (setback ones hatched), each setback ramp's extent, the parts' footprints and passages, the
 //! access points with labels, the accepted spots' and docks' routes with their corridors' turn
-//! squares, and every failure in red with its index. Everything drawn comes from the same lot
+//! squares, the foot ways (`PARK-40`), and every failure in red with its index. Everything drawn comes from the same lot
 //! check and pad as `check`. O(pixels + drawn shapes).
 
 use super::check::{bounded_part, setback_layouts};
@@ -166,6 +166,8 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
         }
     }
 
+    super::foot_ways::draw(&mut c, report, &px);
+
     // Access points: bays as their painted rectangles, Driveways and the entrance as markers.
     let rejected: Vec<&Value> = ["rejected", "dock_rejected"]
         .iter()
@@ -259,7 +261,7 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
     c.text([6.0, 6.0], &title, if verdict == "ready" { TEXT } else { FAIL }, size);
     c.text(
         [6.0, 24.0],
-        "pad blue dashed - setback ramp orange - car route blue (dashed auto) - dock purple - failure red - +x right +z down",
+        "pad blue dashed - setback ramp orange - car route blue (dashed auto) - dock purple - foot way green (none: red) - failure red - +x right +z down",
         TEXT,
         1,
     );
