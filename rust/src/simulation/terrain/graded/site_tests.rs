@@ -360,9 +360,10 @@ fn window_tiles() -> Vec<TileKey> {
 const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
 
 /// The material class (0 none, 1 asphalt, 2 concrete) and edge row index of a texel's material
-/// word `16 (e + 1) + 8 pad + class`.
+/// word `16 (e + 1) + 8 pad + class`, under a moved point's pad mark (`TERRAIN-83`), as
+/// `terrain_cells.gdshaderinc` `cell_material_word` reads it.
 pub(crate) fn material_word(texel: [f32; 4]) -> (u8, i32) {
-    let word = texel[3] as i32;
+    let word = texel[3] as i32 & 8191;
     ((word & 7) as u8, word / 16 - 1)
 }
 

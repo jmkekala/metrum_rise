@@ -605,6 +605,10 @@ void vertex() {
 	int cell_hm = int(round(terrain_cell_m * 2.0));
 	CellFrame cell;
 	ivec2 cell_p = ivec2(0);
+#ifdef TERRAIN_GRADED
+	// The vertex's own texel: its delta and its material word with any pad mark.
+	vec4 cell_texel_here = vec4(0.0);
+#endif
 	var_cell = ivec2(-1, -1);
 	var_cell_delta = 0.0;
 #ifdef TERRAIN_GRADED_BEHIND
@@ -616,8 +620,16 @@ void vertex() {
 		ivec2 k = ivec2(round(VERTEX.xz));
 		cell_p = cell_vertex_position_hm(cell, k, cell_codes(INSTANCE_CUSTOM), cell_hm);
 		ivec2 patch_centre_hm = (cell_patch_rect_hm.xy + cell_patch_rect_hm.zw) / 2;
-		VERTEX = vec3(vec2(cell.origin_hm + cell_p - patch_centre_hm) * 0.5, 0.0).xzy;
-		var_cell_local_m = vec2(cell_p) * 0.5;
+		vec2 drawn_m = vec2(cell_p) * 0.5;
+#ifdef TERRAIN_GRADED
+		// A point moved onto a walled pad side (`TERRAIN-83`) is drawn there, and the fragment's
+		// lookups (paving, lawn, the road mask) take that true position. An unmoved vertex keeps
+		// its exact half-metre sum below.
+		cell_texel_here = cell_vertex_texel(cell, cell_p);
+		drawn_m = cell_drawn_m(cell, cell_p, cell_texel_here.a);
+#endif
+		VERTEX = vec3(vec2(cell.origin_hm - patch_centre_hm) * 0.5 + drawn_m, 0.0).xzy;
+		var_cell_local_m = drawn_m;
 		var_cell = ivec2(cell.slot, cell.code);
 #ifdef TERRAIN_GRADED_BEHIND
 		var_cell_backstop = (cell_codes(INSTANCE_CUSTOM) >> 15) & 1;
@@ -646,8 +658,10 @@ void vertex() {
 		float base_m = terrain_brush_live_height
 			? h : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
 #ifdef TERRAIN_GRADED
-		var_cell_delta = cell_delta_m(cell, cell_p);
-		cell_delta_gradient_m = cell_delta_gradient(cell, cell_p);
+		var_cell_delta = cell_texel_here.r;
+		vec2 away = vec2(cell_p) * 0.5 - var_cell_local_m;
+		cell_delta_gradient_m = (cell_texel_here.a >= 8192.0)
+			? cell_delta_gradient_moved(cell, cell_p, away) : cell_delta_gradient(cell, cell_p);
 		// A held stroke's live base under a pre-stroke delta: a pad vertex takes its pre-stroke
 		// base (the live samples less the stroke's change), so the pad keeps its height while
 		// the yard beside it follows the live ground (`TERRAIN-74`).

@@ -199,10 +199,11 @@ ivec2 cell_vertex_position_hm(CellFrame frame, ivec2 k, int codes, int cell_hm) 
 }
 
 #ifdef TERRAIN_GRADED
-// The graded delta at a mesh vertex (hm): the texel itself, as every vertex is a lattice point
-// of its cell's code (a side's coarser lattice is a sub-lattice of it).
-float cell_delta_m(CellFrame frame, ivec2 p) {
-	return cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot).r;
+// The texel of a mesh vertex (hm), its graded delta in r and its material word in a: the texel
+// itself, as every vertex is a lattice point of its cell's code (a side's coarser lattice is a
+// sub-lattice of it).
+vec4 cell_vertex_texel(CellFrame frame, ivec2 p) {
+	return cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot);
 }
 
 // Whether a mesh vertex (hm) takes a building pad's height: the pad bit of its texel's material
@@ -210,6 +211,38 @@ float cell_delta_m(CellFrame frame, ivec2 p) {
 bool cell_pad_vertex(CellFrame frame, ivec2 p) {
 	vec4 texel = cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot);
 	return (int(texel.a) & 8) != 0;
+}
+
+// The material word of a texel's last channel, `16 (edge + 1) + 8 pad + class`, without the pad
+// mark the bake adds above it (pad_walls.rs `MARK_STEP`, `TERRAIN-83`): the word is below 4112.
+int cell_material_word(float channel) {
+	return int(channel) & 8191;
+}
+
+// Where a graded cell's mesh vertex (hm, its texel's last channel `word`) is drawn, tile-local
+// metres (`TERRAIN-83`, docs/terrain.md "The walled pad side and the exact edge"): the lattice
+// point, or for a point the bake moved onto a walled pad side the nearest point of its row's
+// segment, with the clamps of cell_segment_at. The word holds `8192 (row + 1)` above the material
+// word; the walled sides' rows (then the corners, a row of zero length) follow the seams' heights
+// in the tile's run, at `header.z + header.y`. The texel's delta is already the height where it
+// moves to, over the base at the lattice point. A tile side's points are never marked, so the
+// shared border vertices keep their bits. pad_walls.rs `moved_to` and pad_wall_tests.rs `drawn`
+// port this arithmetic: change both.
+vec2 cell_drawn_m(CellFrame frame, ivec2 p, float word) {
+	vec2 at = vec2(p) * 0.5;
+	int mark = (int(word) >> 13) - 1;
+	if (mark < 0 || frame.slot < 0) {
+		return at;
+	}
+	ivec4 header = cell_header(frame.slot);
+	vec4 seg = cell_row(header.z + header.y + mark, header);
+	vec2 ab = seg.zw - seg.xy;
+	float len2 = ab.x * ab.x + ab.y * ab.y;
+	if (len2 <= 0.0) {
+		return seg.xy;
+	}
+	float t = ((at.x - seg.x) * ab.x + (at.y - seg.y) * ab.y) / len2;
+	return t <= 0.0 ? seg.xy : (t >= 1.0 ? seg.zw : seg.xy + ab * t);
 }
 
 // Central difference of delta at a lattice vertex over its neighbours, per metre.
@@ -222,6 +255,30 @@ vec2 cell_delta_gradient(CellFrame frame, ivec2 p) {
 	int wx = cell_index_hm(i.x + 1, frame.spacing.x) - cell_index_hm(i.x - 1, frame.spacing.x);
 	int wz = cell_index_hm(i.y + 1, frame.spacing.y) - cell_index_hm(i.y - 1, frame.spacing.y);
 	return vec2(dx, dz) * 2.0 / vec2(max(ivec2(wx, wz), ivec2(1)));
+}
+
+// The delta's gradient at a vertex moved onto a walled pad side (`TERRAIN-83`), per metre: on an
+// axis along which it moved, the one-sided difference towards its lattice point's own side (the
+// pad's flat, or the bank behind the wall's top), so no normal leans across the wall; the central
+// difference on an axis it did not move along. `away` is the lattice point less the drawn point.
+// The neighbour across the wall is itself moved onto the side (both ends of a lattice edge across
+// it are), so the central difference would take the wall's height for a slope.
+vec2 cell_delta_gradient_moved(CellFrame frame, ivec2 p, vec2 away) {
+	vec2 gradient = cell_delta_gradient(frame, p);
+	ivec2 i = ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y));
+	ivec2 s = ivec2(sign(away));
+	float here = cell_texel(i, frame.slot).r;
+	if (s.x != 0) {
+		float next = cell_texel(i + ivec2(s.x, 0), frame.slot).r;
+		int w = cell_index_hm(i.x + s.x, frame.spacing.x) - cell_index_hm(i.x, frame.spacing.x);
+		gradient.x = (next - here) * 2.0 / float(w);
+	}
+	if (s.y != 0) {
+		float next = cell_texel(i + ivec2(0, s.y), frame.slot).r;
+		int w = cell_index_hm(i.y + s.y, frame.spacing.y) - cell_index_hm(i.y, frame.spacing.y);
+		gradient.y = (next - here) * 2.0 / float(w);
+	}
+	return gradient;
 }
 
 // The fragment's lattice cell on one axis: the index at or before x (tile-frame metres) and the
@@ -340,12 +397,12 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			mask.road_top = mix(heights.x, heights.y, best.along);
 		}
 	}
-	// The material word: 16 (edge + 1) + 8 pad + class.
+	// The material word: 16 (edge + 1) + 8 pad + class, under a moved point's pad mark.
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
 	mask.class_id = int(t[nearest].a) & 7;
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 	for (int c = 0; c < 4; c++) {
-		int index = int(t[c].a) / 16 - 1;
+		int index = cell_material_word(t[c].a) / 16 - 1;
 		if (index < 0) {
 			continue;
 		}
