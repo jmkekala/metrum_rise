@@ -218,6 +218,9 @@ pub struct BakeStats {
     /// Ends of walled pad sides left without a vertex: a point of the cell holding the end lies
     /// on the tile's side or under a road.
     pub pad_ends_skipped: u32,
+    /// Ends of walled pad sides near a tile side whose cell points the tile-side rule took to
+    /// the side's crossing, their pad twin moved on (`TERRAIN-83` round W2a3).
+    pub pad_ends_at_side: u32,
 }
 
 /// One baked tile at one level: the texels with their apron and the seam row, packed for
@@ -1458,6 +1461,7 @@ fn bake_tile(
     (stats.pad_marks, stats.pad_fallback) = (pads.marks, pads.fallback);
     (stats.pad_unresolved, stats.pad_overflow) = (pads.unresolved, pads.overflow);
     (stats.pad_ends, stats.pad_ends_skipped) = (pads.ends, pads.ends_skipped);
+    stats.pad_ends_at_side = pads.ends_at_side;
     out.tile = tile;
     out.level = level;
     out.graded = graded;
@@ -1746,6 +1750,50 @@ pub(super) fn gl0_walled_marks(
         };
         walled_marks_of(&inputs, pad_walls, out);
     });
+}
+
+/// The wall's top of the walled pad side passing within 1 cm of the world point `(x, z)` in the
+/// bake of `tile` at `level`, its window gathered as [`bake_tiles`] gathers it: the true top a
+/// face and the drawn bank between their vertices stand for (`TERRAIN-83` round W2a3's check).
+/// `None` where no walled side passes.
+#[cfg(test)]
+pub(crate) fn pad_wall_true_top(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &(impl SiteSource + ?Sized),
+    (tile, level): (TileKey, Level),
+    (x, z): (f64, f64),
+) -> Option<f64> {
+    let inputs = Inputs {
+        terrain,
+        roadbed,
+        sites,
+    };
+    with_scratch(|scratch| {
+        gather_window(&inputs, tile, level, scratch);
+        let BakeScratch {
+            window: seams,
+            xs,
+            zs,
+            sites: buffer,
+            portals,
+            pad_walls,
+            ..
+        } = scratch;
+        buffer.push_pad_seams(seams);
+        let inputs = PadInputs {
+            seams: &seams[..],
+            sites: &*buffer,
+            portals: portals.active(),
+            tile,
+            level,
+            lattice: (&xs[..], &zs[..]),
+            covered: |_: usize| false,
+            base: |_: usize, _: usize| 0.0,
+            prune: true,
+        };
+        super::pad_walls::true_top_at(&inputs, pad_walls, (x, z))
+    })
 }
 
 /// The rectangle `[min_x, min_z, max_x, max_z]` a bake of `tile` at `level` reads its seams and

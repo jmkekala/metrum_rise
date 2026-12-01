@@ -5,15 +5,17 @@
 //! marked vertex reads its row from the packed slot and moves to the nearest point of the row's
 //! segment; its height is the base plus its texel's delta, as every vertex's). At `GL0` to `GL2`
 //! along every walled side: no drawn terrain above a pad inside it, at a tile side too (round
-//! W2a2's tile-side rule), the drawn bank at the seam within 1 mm of the wall's top (the middle
-//! of a ramp's side face apart), every face from below the pad to that top, none across a ramp's
-//! attachment; the tile-side lattice edge ends and the ends left without a vertex counted.
+//! W2a2's tile-side rule, and round W2a3's for a corner near a tile side), the drawn bank at the
+//! seam within 1 mm of the wall's top (the middle of a ramp's side face within `TERRAIN-83` U1's
+//! limit), every face from below the pad to that top, none across a ramp's attachment; the
+//! tile-side lattice edge ends and the ends left without a vertex counted; at face middles the
+//! drawn bank and the face's top against the true wall's top there (round W2a3), reported.
 
 use super::pad_walls::moved_to;
 use super::query::{GradedSurface, QueryScratch};
 use super::site_tests::{TestSite, TestSites, rectangle};
 use super::tests::{assert_exact_pruning, bake_with};
-use super::tile::Evaluation;
+use super::tile::{Evaluation, pad_wall_true_top};
 use super::*;
 use crate::simulation::buildings::allocator::SiteRamp;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -256,8 +258,17 @@ pub(crate) struct WallReport {
     pub(crate) unresolved: u32,
     pub(crate) ends: u32,
     pub(crate) ends_skipped: u32,
+    pub(crate) ends_at_side: u32,
     // Drawn triangles turned over by their moved points (a fold: the upper one shows).
     pub(crate) folds: usize,
+    // At face middles (the ramp side faces' apart): the drawn bank and the face's top against the
+    // true wall's top there, which may bend between the face's vertices; middles checked, the
+    // most off, and the middles whose bank is off by more than 1 mm.
+    pub(crate) true_checked: usize,
+    pub(crate) true_bank_max_m: f64,
+    pub(crate) true_face_max_m: f64,
+    pub(crate) true_bank_over_mm: usize,
+    pub(crate) true_ramp_side_max_m: f64,
 }
 
 impl WallReport {
@@ -285,18 +296,47 @@ impl WallReport {
         self.unresolved += other.unresolved;
         self.ends += other.ends;
         self.ends_skipped += other.ends_skipped;
+        self.ends_at_side += other.ends_at_side;
         self.folds += other.folds;
+        self.true_checked += other.true_checked;
+        self.true_bank_max_m = self.true_bank_max_m.max(other.true_bank_max_m);
+        self.true_face_max_m = self.true_face_max_m.max(other.true_face_max_m);
+        self.true_bank_over_mm += other.true_bank_over_mm;
+        self.true_ramp_side_max_m = self.true_ramp_side_max_m.max(other.true_ramp_side_max_m);
     }
 }
 
+/// The limit on the drawn bank off the wall's top at the middle of a ramp's side face
+/// (`TERRAIN-83` U1 (a), the user, 2026-12-01): at `GL1` and `GL2` no lattice point lies between
+/// a pad's corner and the road along a ramp; 1 mm at `GL0` as everywhere else.
+pub(crate) fn ramp_side_limit_m(level: Level) -> f64 {
+    match level {
+        Level::Gl1 => 0.3,
+        Level::Gl2 => 0.6,
+        _ => 0.001,
+    }
+}
+
+/// The true wall's top of a bake of these inputs at a world point on a walled side (tile, level,
+/// `x`, `z`): [`check_walls`]' reference at face middles.
+pub(crate) fn true_tops<'a>(
+    terrain: &'a TerrainSystem,
+    roadbed: &'a RoadbedSystem,
+    sites: &'a (impl SiteSource + ?Sized),
+) -> impl Fn(TileKey, Level, f64, f64) -> Option<f64> + 'a {
+    move |tile, level, x, z| pad_wall_true_top(terrain, roadbed, sites, (tile, level), (x, z))
+}
+
 /// Checks the walled pad sides of `payloads` (one level) through the ported drawing against the
-/// pads of `pads` (footprint, height, ramps).
+/// pads of `pads` (footprint, height, ramps), and at face middles against the true wall's top
+/// `true_top` gives.
 pub(crate) fn check_walls(
     payloads: &[TilePayload],
     cell_m: f64,
     base: impl Fn(f64, f64) -> f64 + Copy,
     pads: &[(Vec<Vector2>, f32, Vec<SiteRamp>)],
     covered: impl Fn(f64, f64) -> bool,
+    true_top: impl Fn(TileKey, Level, f64, f64) -> Option<f64>,
 ) -> WallReport {
     let mut report = WallReport::default();
     for payload in payloads {
@@ -305,6 +345,7 @@ pub(crate) fn check_walls(
         report.unresolved += payload.stats.pad_unresolved;
         report.ends += payload.stats.pad_ends;
         report.ends_skipped += payload.stats.pad_ends_skipped;
+        report.ends_at_side += payload.stats.pad_ends_at_side;
         report.pad_rows += payload.pad_rows.len();
         if payload.pad_rows.is_empty() && payload.pad_walls.is_empty() {
             continue;
@@ -482,7 +523,29 @@ pub(crate) fn check_walls(
                     continue;
                 }
                 let top = f64::from(face.top[0]) + s * f64::from(face.top[1] - face.top[0]);
-                let off = (mesh.plane(t, seam) - top).abs();
+                let bank = mesh.plane(t, seam);
+                let off = (bank - top).abs();
+                let truth = (s == 0.5)
+                    .then(|| {
+                        true_top(
+                            payload.tile,
+                            payload.level,
+                            origin[0] + seam[0],
+                            origin[1] + seam[1],
+                        )
+                    })
+                    .flatten();
+                if let Some(truth) = truth {
+                    if ramp_side {
+                        report.true_ramp_side_max_m =
+                            report.true_ramp_side_max_m.max((bank - truth).abs());
+                    } else {
+                        report.true_checked += 1;
+                        report.true_bank_max_m = report.true_bank_max_m.max((bank - truth).abs());
+                        report.true_face_max_m = report.true_face_max_m.max((top - truth).abs());
+                        report.true_bank_over_mm += usize::from((bank - truth).abs() > 0.001);
+                    }
+                }
                 if ramp_side && s == 0.5 {
                     report.bank_ramp_side += 1;
                     report.bank_ramp_side_max_m = report.bank_ramp_side_max_m.max(off);
@@ -504,42 +567,66 @@ fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
         .collect()
 }
 
-// The walled fixture at `GL0`, `GL1` and `GL2`: every bar of the ported drawing. At `GL2` the
-// terrace's lower pad keeps one triangle above it at the tile side x = 64 m (round W2a2's record:
-// its walled corner stands two 2 m cells from the side the wall crosses), printed, not asserted.
+// Every bar of the ported drawing at one level: no terrain above a pad along a walled side, at a
+// tile side neither; the bank within 1 mm of the face's top (a ramp's side face middle within
+// U1's limit); every face standing, none across a ramp; no unresolved triangle.
+fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
+    assert!(
+        report.marks > 0 && report.faces > 0,
+        "{what} {level:?}: walls"
+    );
+    assert_eq!(
+        report.above, 0,
+        "{what} {level:?}: terrain above a pad inside it"
+    );
+    assert_eq!(
+        report.above_at_side, 0,
+        "{what} {level:?}: terrain above a pad at a tile side"
+    );
+    assert!(
+        report.bank_max_m <= 0.001,
+        "{what} {level:?}: the bank at the seam"
+    );
+    assert!(
+        report.bank_ramp_side_max_m <= ramp_side_limit_m(level),
+        "{what} {level:?}: the bank along the ramp"
+    );
+    assert_eq!(report.faces_inverted, 0, "{what} {level:?}: faces stand up");
+    assert_eq!(
+        report.faces_on_ramps, 0,
+        "{what} {level:?}: no face across a ramp"
+    );
+    assert_eq!(
+        report.unresolved, 0,
+        "{what} {level:?}: unresolved triangles"
+    );
+}
+
+// The walled fixture at `GL0`, `GL1` and `GL2`: every bar of the ported drawing; the true wall's
+// top at face middles printed.
 #[test]
 fn walled_pad_sides_draw_an_exact_edge() {
     let (terrain, roadbed, sites) = (flat_terrain(), RoadbedSystem::new(64.0), walled_sites());
     let pads = test_pads(&sites);
-    for level in [Level::Gl0, Level::Gl1, Level::Gl2] {
-        let payloads = bake_with(
-            &terrain,
-            &roadbed,
-            &sites,
-            &walled_tiles(),
-            level,
-            Evaluation::Lanes,
-        );
-        let report = check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false);
-        eprintln!("TERRAIN-83 W2a walled fixture {level:?}: {report:?}");
-        assert!(report.marks > 0 && report.faces > 0, "{level:?}: walls");
-        assert_eq!(report.above, 0, "{level:?}: terrain above a pad inside it");
-        if level != Level::Gl2 {
-            assert_eq!(
-                report.above_at_side, 0,
-                "{level:?}: terrain above a pad at a tile side"
+    let reports: Vec<(Level, WallReport)> = [Level::Gl0, Level::Gl1, Level::Gl2]
+        .into_iter()
+        .map(|level| {
+            let payloads = bake_with(
+                &terrain,
+                &roadbed,
+                &sites,
+                &walled_tiles(),
+                level,
+                Evaluation::Lanes,
             );
-        }
-        assert!(
-            report.bank_max_m <= 0.001,
-            "{level:?}: the bank at the seam"
-        );
-        assert!(
-            report.bank_ramp_side_max_m <= 0.001,
-            "{level:?}: the bank along the ramp"
-        );
-        assert_eq!(report.faces_inverted, 0, "{level:?}: faces stand up");
-        assert_eq!(report.faces_on_ramps, 0, "{level:?}: no face across a ramp");
+            let tops = true_tops(&terrain, &roadbed, &sites);
+            let report = check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false, tops);
+            eprintln!("TERRAIN-83 W2a walled fixture {level:?}: {report:?}");
+            (level, report)
+        })
+        .collect();
+    for (level, report) in reports {
+        assert_wall_bars(&report, level, "walled fixture");
         assert!(
             report.fallback > 0,
             "{level:?}: the fixture crosses a tile side"
@@ -547,6 +634,93 @@ fn walled_pad_sides_draw_an_exact_edge() {
     }
     let tiles = walled_tiles();
     assert_exact_pruning(&terrain, &roadbed, &sites, &tiles, &tiles, "walled pads");
+}
+
+// Pads whose walled side crosses a tile side with the pad's corner in the second lattice cell
+// from it, at each of `GL0`, `GL1` and `GL2` (spacing `s` 0.5, 1 and 2 m; `TERRAIN-83` round
+// W2a3): per level one corner off the lattice (1.5 s from the tile side) and one on a lattice
+// point (2 s), each pair at its own tile side k (every other one). Along a tile side x = 128 k
+// the lower pad's far side meets a neighbour as long, 1 m away and 1.5 m up (the corner's other
+// side walled where the neighbour's bank tapers off); along a tile side z = 128 k its west side
+// meets one 2 m up reaching 4 m past the corner (the other side walled above the pad past it).
+// Returns the sites (lower then upper, pair by pair) and per level index the tiles about its
+// pairs.
+pub(crate) fn side_corner_sites() -> (TestSites, [Vec<TileKey>; 3]) {
+    let mut pads = Vec::new();
+    let mut tiles: [Vec<TileKey>; 3] = Default::default();
+    let mut pad = |[x0, z0, x1, z1]: [f64; 4], height: f32| {
+        let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)].map(|v| v as f32);
+        let half = [0.5 * (x1 - x0), 0.5 * (z1 - z0)].map(|v| v as f32);
+        pads.push(site(rectangle(centre, half, 0.0), height));
+    };
+    for (l, spacing) in [0.5, 1.0, 2.0].into_iter().enumerate() {
+        for (v, (cells, line)) in [(1.5, 20.3), (2.0, 20.0)].into_iter().enumerate() {
+            let k = (1 + 2 * l + v) as i32;
+            let (side, d) = (128.0 * f64::from(k), cells * spacing);
+            // The corner (side + d, line): its far side z = line walled, across x = side.
+            pad([side + d - 16.0, line - 8.0, side + d, line], 0.0);
+            pad([side + d - 16.0, line + 1.0, side + d, line + 5.0], 1.5);
+            // The corner (line, side - d): its west side x = line walled, across z = side.
+            pad([line, side - d, line + 8.0, side - d + 16.0], 0.0);
+            pad(
+                [line - 5.0, side - d - 4.0, line - 1.0, side - d + 16.0],
+                2.0,
+            );
+            tiles[l].extend([
+                TileKey { x: 2 * k - 1, z: 0 },
+                TileKey { x: 2 * k, z: 0 },
+                TileKey { x: 0, z: 2 * k - 1 },
+                TileKey { x: 0, z: 2 * k },
+            ]);
+        }
+    }
+    (TestSites(pads), tiles)
+}
+
+// The corners near a tile side at `GL0`, `GL1` and `GL2`, each level's pairs at that level and
+// the finer ones (where they stand three cells or more from the side): the tile-side rule takes
+// an end's points at every level, and every bar holds; the true wall's top at face middles
+// printed. At the coarser levels a pair's corner stands within one cell of the tile side (no
+// lattice point between them), printed apart and not asserted (round W2a3's record).
+#[test]
+fn corners_near_a_tile_side_draw_an_exact_edge() {
+    let (terrain, roadbed) = (flat_terrain(), RoadbedSystem::new(64.0));
+    let (sites, by_level) = side_corner_sites();
+    let pads = test_pads(&sites);
+    let levels = [Level::Gl0, Level::Gl1, Level::Gl2];
+    let check = |level: Level, tiles: &[TileKey]| {
+        let payloads = bake_with(&terrain, &roadbed, &sites, tiles, level, Evaluation::Lanes);
+        let tops = true_tops(&terrain, &roadbed, &sites);
+        check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false, tops)
+    };
+    for (l, level) in levels.into_iter().enumerate().skip(1) {
+        let tiles: Vec<TileKey> = by_level[..l].concat();
+        let report = check(level, &tiles);
+        eprintln!("TERRAIN-83 W2a3 corners within a cell of a tile side {level:?}: {report:?}");
+    }
+    let reports: Vec<(Level, WallReport)> = (levels.into_iter().enumerate())
+        .map(|(l, level)| {
+            let report = check(level, &by_level[l..].concat());
+            eprintln!("TERRAIN-83 W2a3 corners near a tile side {level:?}: {report:?}");
+            (level, report)
+        })
+        .collect();
+    for (level, report) in reports {
+        assert_wall_bars(&report, level, "corners near a tile side");
+        assert!(
+            report.ends_at_side >= 4,
+            "{level:?}: each corner of the level's pairs near its tile side"
+        );
+    }
+    let tiles = by_level.concat();
+    assert_exact_pruning(
+        &terrain,
+        &roadbed,
+        &sites,
+        &tiles,
+        &tiles,
+        "corners near a tile side",
+    );
 }
 
 // Without a wall nothing moves: a level row of pads at one height, and pads that step down
@@ -718,31 +892,57 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
 
 // A placement that walls a neighbour's side, and its removal: at `GL0` to `GL2` the tiles the
 // site selection marks hold every tile whose bake changes (pad rows, moved points and faces
-// included), so a selected rebuild equals a full one bitwise.
+// included), so a selected rebuild equals a full one bitwise; on the walled fixture and on the
+// corners near a tile side.
 #[test]
 fn a_walling_placement_selects_every_tile_it_changes() {
+    let near = |r: std::ops::Range<i32>| {
+        r.clone()
+            .flat_map(|x| r.clone().map(move |z| TileKey { x, z }))
+            .collect::<Vec<_>>()
+    };
+    // Each upper neighbour in turn, placed and removed, over the tiles about it.
+    let walled: Vec<(usize, Vec<TileKey>)> =
+        [1, 3, 5, 7, 9].map(|upper| (upper, near(-3..4))).into();
+    assert_selects_walling_placements(&walled_sites(), &walled);
+    // The corners' pairs: per level and lattice variant one along x then one along z, each pair's
+    // two tiles and the ring about them.
+    let (corners, by_level) = side_corner_sites();
+    let pairs = by_level.iter().flat_map(|tiles| tiles.chunks(2));
+    let uppers: Vec<(usize, Vec<TileKey>)> = pairs
+        .enumerate()
+        .map(|(pair, tiles)| {
+            let mut about: Vec<TileKey> = (tiles.iter())
+                .flat_map(|t| (-1..2).flat_map(move |x| (-1..2).map(move |z| (t.x + x, t.z + z))))
+                .map(|(x, z)| TileKey { x, z })
+                .collect();
+            about.sort_by_key(|t| (t.x, t.z));
+            about.dedup();
+            (2 * pair + 1, about)
+        })
+        .collect();
+    assert_selects_walling_placements(&corners, &uppers);
+}
+
+fn assert_selects_walling_placements(full: &TestSites, uppers: &[(usize, Vec<TileKey>)]) {
     use crate::simulation::buildings::allocator::SiteChange;
     let (terrain, roadbed) = (flat_terrain(), RoadbedSystem::new(64.0));
-    let full = walled_sites();
-    // Each upper neighbour in turn, placed and removed.
-    for upper in [1, 3, 5, 7, 9] {
+    for (upper, tiles) in uppers {
+        let (upper, tiles) = (*upper, &tiles[..]);
         let mut without = full.clone();
         let placed = without.0.remove(upper);
         let change: SiteChange = placed.change();
-        let tiles: Vec<TileKey> = (-3..4)
-            .flat_map(|x| (-3..4).map(move |z| TileKey { x, z }))
-            .collect();
         for level in [Level::Gl0, Level::Gl1, Level::Gl2] {
             let before = bake_with(
                 &terrain,
                 &roadbed,
                 &without,
-                &tiles,
+                tiles,
                 level,
                 Evaluation::Lanes,
             );
-            let after = bake_with(&terrain, &roadbed, &full, &tiles, level, Evaluation::Lanes);
-            for (sites, label) in [(&full, "place"), (&without, "remove")] {
+            let after = bake_with(&terrain, &roadbed, full, tiles, level, Evaluation::Lanes);
+            for (sites, label) in [(full, "place"), (&without, "remove")] {
                 let (mut scratch, mut selected) = (SelectScratch::default(), Vec::new());
                 dirty_tiles_for_site_changes(
                     &terrain,

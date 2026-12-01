@@ -4485,6 +4485,16 @@ km.
     the tile side, so it becomes a line along the tile side or a vertical triangle in its plane,
     with no slanted cell in plan (round W2a2). The lattice edge ends left on a tile side are
     counted (`pad_fallback`).
+  - **An end near a tile side** (round W2a3). Where a true end of the crossing side (a pad's
+    corner) stands more than one and at most 2.5 cells from the crossing, its cell reaches the
+    points beside the tile side. The tile-side rule then runs first and takes such a
+    triangle's marked points to the crossing, the end's points too. A triangle with a point so
+    taken and one still at that end then sends its third marked point to the end, keeping its
+    pad or bank side (the end's pad-height twin moves one point inward), at most four steps. An
+    end lying on a lattice point whose lower left cell the pad holds is its own pad twin (the
+    other five triangles about that point have a second vertex at the end); through it a third
+    point moves only where its wall top stands above the pad. Counted (`pad_ends_at_side`). An
+    end within one cell of the tile side keeps the plain rule (no lattice point lies between).
   - **Moved heights and rows.** A marked point's delta is the height where it moves to (the
     nearest point of its row's segment, in the shader's `f32` arithmetic): the seam's on the
     region side (the pad's, or the ramp's along its line), the wall's top on the other (a corner:
@@ -26860,10 +26870,12 @@ shader. Every figure below is fresh, read through the ported shader arithmetic a
   2 m cells (3.4 m and 4 m) of the tile side its wall crosses. The lattice point beside the
   corner must be the corner's pad-height twin (else the corner's pad triangles climb to the
   wall's top) and must go to the tile-side crossing (else the triangle holding the unmovable
-  side point climbs); every assignment of the free points leaves either terrain above the pad
-  or the bank up to 1.2 m below the wall's top along the whole stretch. Not reachable with fixed
-  tile-side points; with them movable (F6's exact-sides sketch, `TERRAIN-83` U2 (b)) it would
-  be. `GL0` and `GL1`: none on either fixture. 0.6 to 1.2 m at 128 m or more is about 3 to
+  side point climbs). This round judged every assignment of the free points to leave terrain
+  above the pad or the bank too low, and so the miss not reachable with fixed tile-side points.
+  **Corrected** (the analysis F7, then round W2a3 below): it is reachable. The corner's twin can
+  be the next pad point inward, the point beside the corner going to the crossing; W2a3 meets
+  the bar at `GL0`-`GL2` with the tile-side points fixed. `GL0` and `GL1`: none on either
+  fixture, which had no corner that near a tile side there. 0.6 to 1.2 m at 128 m or more is about 3 to
   7 pixels at 1080p (Godot's default 75 degree view assumed).
 - **Unresolved triangles** (4, `GL2`): the three houses on the 25 % street, at both cross
   slopes, two triangles each. A pad point 2 m from both the tile-side crossing and the pad's
@@ -26913,7 +26925,99 @@ shader. Every figure below is fresh, read through the ported shader arithmetic a
 - **Gates.** The test-profile `cargo test --lib`: 3,557 passed, none failed (before and after
   the query fix). Clippy `--all-targets`: no warning in the changed files.
 
-### 2. WorldEditor V1 Terrain And Water Authoring Is Live
+**The corner near a tile side (2026-12-01, branch `terrain-83-w2a3` from `daf309120`, round
+W2a3; `TERRAIN-83` U2 (a)).** The analysis F7 refuted W2a2's "not reachable" with a prototype;
+this round writes its two-part rule (the rule: [Sites, pads and paving](#sites-pads-and-paving),
+**An end near a tile side**) and checks it on fixtures that reach the case at every level. Only
+the bake changed (`graded/pad_walls.rs`, a counter in `graded/tile.rs`); the shader and faces'
+texturing are round W2b's. Every figure below is fresh, read through the ported shader
+arithmetic as in W2a; "before" is the same binary with the new rule switched off (a temporary
+switch, removed before the commit), which reproduces W2a2.
+
+- **Decisions under the delegation, for review.** (1) The tile-side rule near an end runs as a
+  first pass over all marked triangles, then the other rules (the prototype ran it triangle by
+  triangle in the same pass); the hillside figures equal the prototype's. (2) An end on a
+  lattice point is its own pad twin only where the pad holds the lattice cell below and left of
+  it: of the six triangles about the point only that cell's two have no second vertex at the
+  end. Taken everywhere (F7's sketch) it lowered the bank to the pad's height beside a corner
+  whose pad lies above and right of it (1.5 m off at `GL0` on the new fixture). (3) Through that
+  twin a third point moves only where its wall top stands above the pad: on the walled
+  fixture's terrace the point where the side wall tapers to nothing then stays, and F7's 0.5 m
+  too-tall face there is gone. (4) The rule needs the end more than one cell from the crossing:
+  within one cell no lattice point lies between the end and the tile side (below, not this
+  round's). (5) The U1 limit (the user, 2026-12-01: a ramp's side face middle within 0.3 m at
+  `GL1`, 0.6 m at `GL2`, 1 mm elsewhere) and the tile-side bar are asserted at all three levels
+  on all three fixtures, with unresolved triangles 0.
+- **The corners near a tile side** (new, `pad_wall_tests::side_corner_sites`): per level a
+  lower pad whose walled side crosses a tile side with its corner 1.5 cells (off the lattice) and
+  2 cells (on a lattice point) from it, along a tile side in x (a neighbour as long, 1.5 m up,
+  its bank tapering off along the corner's other side) and in z (a neighbour 2 m up reaching
+  4 m past the corner, the other side walled above the pad); each level's pairs checked at
+  that level and the finer ones, `GL0` / `GL1` / `GL2`:
+
+  | | Before (W2a2) | W2a3 |
+  | --- | --- | --- |
+  | Terrain above a pad at a tile side | 4 / 4 / 4 triangles, at most 1.50 m | 0 / 0 / 0 |
+  | Terrain above a pad along a walled side | 0 / 0 / 0 | 0 / 0 / 0 |
+  | Bank off the face's top | within 6e-7 m | within 6e-7 m (1,320 / 386 / 79 points) |
+  | Ends whose points the rule took | none | 4 / 4 / 4 |
+  | Moved points, pad rows, faces | 1,570 / 534 / 138, 112 / 72 / 32, 449 / 135 / 29 | 1,570 / 534 / 138, 115 / 75 / 35, 448 / 134 / 29 |
+  | Unresolved triangles, folds | 0, 0 | 0, 0 |
+
+  Pruned equals unpruned at `GL0`, `GL2` and `GL3` on 1, 4 and 8 workers; each upper neighbour
+  placed and removed, the selection holds every tile whose bake changes at `GL0` to `GL2`.
+- **Not this round's: a corner within one cell of a tile side.** The same pairs at the coarser
+  levels stand 0.75 or 1 cell from the side: 22 triangles above a pad at a tile side at `GL1`
+  and 26 at `GL2`, up to 1.50 m, before and after alike (9 and 21 ends skipped, their cell on
+  the tile side). No lattice point lies between such a corner and the tile side, so the pad's
+  strip there has no free point to draw it with; W2a2's fixtures had no such corner. Recorded for
+  the analysis; moving tile-side points (U2 (b)) would reach it.
+- **The walled fixture**, `GL0` / `GL1` / `GL2`: `GL0` and `GL1` as W2a2's bit for bit. `GL2`:
+  terrain above a pad at a tile side 0 (W2a2: 1, 1.00 m, the terrace); 212 points moved onto 37
+  rows, 43 faces, the bank within 8.4e-7 m (126 points), 1 end taken, 30 given a vertex and 2
+  skipped, 17 folds, none unresolved.
+- **The hillside fixture**, `GL0` and `GL1` as W2a2's bit for bit. `GL2`: terrain above a pad at
+  a tile side 0 (W2a2: 2, 1.20 m, the 4 % kiosk block), unresolved triangles 0 (W2a2: 4, the
+  houses on 25 %), 6 ends taken; 1,157 points moved onto 209 rows (208), 279 faces (281), the
+  bank within 1.3e-6 m (800 points), 119 folds, the ramp side face middles at most 57.8 cm
+  (under U1's 0.6 m) as W2a2's; the prototype's figures.
+- **Bitwise elsewhere.** Every tile bake of the three fixtures at `GL0` to `GL2` (1,402) by its
+  payload digest, before against after: 17 differ, each in a tile where the rule took an end's
+  points. The queries (W2a's points) read `GL0`, where the walled fixture does not reach the
+  rule: 80,377 bitwise as before, 8,682 answered anew, the 26,534 within a cell of a walled side
+  within 0.0000 m of the drawing, as W2a2's.
+- **The true wall's top at face middles** (new check: the drawn bank and the face's top at each
+  face's middle against the wall's top the bake computes there, `wall_top`), `GL0` / `GL1` /
+  `GL2`, the drawn bank's largest difference (the face's top is within 1e-6 m of the bank):
+
+  | | Middles (W2a3) | Before (W2a2) | W2a3 |
+  | --- | --- | --- | --- |
+  | Walled fixture | 186 / 86 / 42 | 8.1 / 25.0 / 50.0 cm | 8.1 / 25.0 / 50.0 cm |
+  | Corners near a tile side | 448 / 134 / 29 | 5.0 / 25.0 / 50.0 cm | 5.0 / 25.0 / 50.0 cm |
+  | Hillside | 1,132 / 555 / 267 | 8.0 / 14.0 / 45.1 cm | 8.0 / 14.0 / 60.0 cm |
+  | Ramp side face middles (walled, hillside) | | 0.8 / 4.6 / 15.1, 10.7 / 22.0 / 35.8 cm | the same |
+
+  The top bends between face vertices where a neighbour's bank tapers off along a side (the cone
+  meets the pad's height between two lattice points): a face and its bank run straight over the
+  bend. That is W2a's and W2a2's too, at most a cell long at `GL0`; at `GL2` the corner rule may
+  draw a side's points to its corner (the walled fixture's terrace at its far corner, 50 cm, both
+  before and after). F7's 0.5 m figure at the terrace's tile-side corner is gone (decision 3).
+  **New at `GL2` on the hillside, both in the 4 % kiosk block:** the kiosk's side next to its
+  corner keeps no face vertex within 5.4 m of the corner (the end's twin moving on draws its
+  points to the corner), so face and bank run straight from the corner's 1.2 m top to 0 where the
+  true top reaches 0 before the middle: 60 cm too tall there; and the face from the tile-side
+  crossing to the corner, 3.4 m, lost its points between to the crossing: 41 cm. Both at `GL2` only (128 m and beyond), against
+  W2a2's 1.2 m of ground over the pad there. Reported, not a bar; the stills judge them.
+- **The flat 30k city** (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`, under the
+  run lock): digests equal dev's at every level (`gl0=5ef1daece5b96c46`); a flat city never
+  walls a side. The pinned constant stays stale.
+- **Cost.** A bake adds, per marked triangle with an unmarked point on the tile's side, the rule's
+  test over the walled sides (`O(walled sides x region corners)`); where it takes an end,
+  `O(ends x (log marks + walled sides))` for the lattice twins and at most four passes over the
+  marked triangles (`O(log marks + walled sides x setters)` each). No allocation once warm (the
+  per-mark and per-end buffers in the reused scratch). A tile without a walled side runs none of
+  it. Not benchmarked: the graded benchmark fixtures have no walled side (W2a2's note), and the
+  machine was not quiet.
 
 The current world editor uses the shared `SimulationNode` runtime but does not expose gameplay
 simulation controls or gameplay HUD surfaces.
