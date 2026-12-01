@@ -1193,7 +1193,12 @@ func _update_site_anchor_preview() -> void:
 # passage, "docks" [{anchor, route}], "dock_rejected" [{anchor, reason, shape, blocks}],
 # "passages" and "passage_issues" (`PARK-18`, `PARK-19`).
 func _parking_diagnostics() -> Dictionary:
-	var params := {"anchors": _site_anchors_data, "site_surfaces": _site_surfaces_data,
+	return JSON.parse_string(_session.policy.parking_diagnostics_json(
+		JSON.stringify(_lot_check_params()), _session.part_bounds()))
+
+# The lot check's input: the projected access points, paving and parts on the current lot.
+func _lot_check_params() -> Dictionary:
+	return {"anchors": _site_anchors_data, "site_surfaces": _site_surfaces_data,
 		"mesh_parts": _session._adapter.geometry()["mesh_parts"],
 		"frontage_forward": [_frontage_fwd.x, _frontage_fwd.y, _frontage_fwd.z],
 		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0],
@@ -1201,8 +1206,6 @@ func _parking_diagnostics() -> Dictionary:
 		"car_routes": _session.params.get("car_routes"),
 		# A corner asset's side street (`ZONE-15`): the lot check assumes it beyond that edge.
 		"corner_side": _session.params.get("corner_side")}
-	return JSON.parse_string(_session.policy.parking_diagnostics_json(
-		JSON.stringify(params), _session.part_bounds()))
 
 # Shows each rejected spot's reason in the access list and, wrapped, above the selected spot's
 # properties, so a rejection never relies on the viewport labels alone.

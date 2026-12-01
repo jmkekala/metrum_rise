@@ -676,3 +676,53 @@ fn the_kuopio_machinery_factorys_truck_gate_is_warned_of() {
     let expected = "Truck driveway 'truck_gate' is within 5 m of the lot's right side (its kerb cut 2.0 m";
     assert!(notes[0].2.starts_with(expected), "{}", notes[0].2);
 }
+
+// `PARK-39`: the machinery factory's backed-in dock is proven along its authored way in, as the
+// editor sends it, so the editor accepts the dock the placed game accepts. Without the bay's
+// waypoints and stand (what `editor_params` sent before `TOOLS-52`) its straight strip ends
+// behind the yard and the dock reads as rejected: the bug was the test helper's, not the editor's.
+#[test]
+fn the_factorys_dock_is_proven_along_its_own_way_in() {
+    #[derive(serde::Deserialize)]
+    struct Kinds {
+        assets: Vec<Kind>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        manifest: String,
+        bounds: std::collections::HashMap<String, [[f32; 3]; 2]>,
+    }
+    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
+    )))
+    .unwrap();
+    let factory = kinds
+        .assets
+        .iter()
+        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
+        .unwrap();
+    let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
+    let bounds: Vec<f32> = manifest
+        .mesh_parts
+        .iter()
+        .flat_map(|part| factory.bounds[&part.name].concat())
+        .collect();
+    let params = editor_params(&manifest).unwrap();
+    let dock = params["anchors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|a| a["anchor_type"] == "loading_bay")
+        .unwrap();
+    assert!(params["anchors"][dock]["route_in"].is_array() && params["anchors"][dock]["stand"] == "tail_in");
+    let payload = editor_lot_payload(&params, &bounds);
+    assert_eq!(payload["dock_rejected"], json!([]), "{}", payload["dock_rejected"]);
+    assert_eq!(payload["docks"][0]["anchor"], json!(dock));
+    let mut dropped = params.clone();
+    let bay = dropped["anchors"][dock].as_object_mut().unwrap();
+    bay.remove("route_in");
+    bay.remove("stand");
+    let payload = editor_lot_payload(&dropped, &bounds);
+    assert_eq!(payload["dock_rejected"][0]["anchor"], json!(dock), "{payload}");
+}

@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `check`: Validate & export's entries for one asset, from the editor's own Rust
+//! (`export_issues`), with the lot check's accepted spots and docks, the tool's reading of each
+//! failing shape (`explain`) and the setback report (`BUILD-05`). O(the editor's validation +
+//! the explanation's sampling).
+
+use super::document::{Asset, image_signature};
+use super::explain::explain;
+use crate::assets::authoring::export_issues::{access_point_labels, export_issues};
+use crate::assets::{AssetManifest, MeshPart};
+use crate::simulation::buildings::allocator::{
+    SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout,
+};
+use godot::prelude::Vector2;
+use serde_json::{Value, json};
+
+/// The shortest setback drive or walk round L1 of `BUILD-05` recommends, metres.
+pub(super) const SETBACK_MIN_M: f64 = 3.0;
+
+/// The check's report: `verdict` (`ready` or `blocked`), the editor's `issues`, `warnings` and
+/// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback` and the
+/// models' `bounds`.
+pub(super) fn report(asset: &Asset) -> Value {
+    let inspection = crate::assets::authoring::inspect(
+        &asset.params().to_string(),
+        crate::simulation::economy::definitions::load_runtime_economy_catalog()
+            .ok()
+            .as_deref(),
+    );
+    let inspection: Vec<Value> = inspection["issues"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| vec![json!({"section": "validate", "field": "", "message": inspection["error"]})]);
+    let lot_params = asset.lot_params();
+    let found = export_issues(
+        &asset.state,
+        inspection,
+        &lot_params,
+        &asset.part_bounds,
+        &image_signature,
+    );
+    let anchors = lot_params["anchors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let labels = access_point_labels(anchors);
+    let label = |entry: &Value| {
+        entry["anchor"]
+            .as_u64()
+            .and_then(|i| labels.get(i as usize))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let spots: Vec<Value> = found.lot["spots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|spot| json!({"anchor": spot["anchor"], "name": label(spot), "kind": spot["kind"],
+            "route": spot["route"]}))
+        .collect();
+    let docks: Vec<Value> = found.lot["docks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|dock| json!({"anchor": dock["anchor"], "name": label(dock), "route": dock["route"]}))
+        .collect();
+    let mut explanations = Vec::new();
+    for (key, freight) in [("rejected", false), ("dock_rejected", true)] {
+        for rejected in found.lot[key].as_array().into_iter().flatten() {
+            if rejected["blocks"] == false {
+                continue;
+            }
+            let hits = explain(asset, &lot_params, rejected, freight);
+            if !hits.is_empty() {
+                explanations.push(json!({"anchor": rejected["anchor"], "name": label(rejected),
+                    "leg": rejected.get("leg"), "shape": rejected["shape"], "hits": hits}));
+            }
+        }
+    }
+    let verdict = if found.issues.is_empty() { "ready" } else { "blocked" };
+    json!({
+        "asset": asset.qualified_id(),
+        "verdict": verdict,
+        "issues": found.issues,
+        "warnings": found.warnings,
+        "notes": found.notes,
+        "access": {"spots": spots, "docks": docks},
+        "explanations": explanations,
+        "setback": setback_report(asset),
+        "bounds": asset.part_bounds.chunks(6).collect::<Vec<_>>(),
+        "bounds_errors": asset.bounds_errors,
+    })
+}
+
+/// The asset's manifest as exported, with each part's imported bounds; `None` when the
+/// document does not export.
+pub(super) fn bounded_manifest(asset: &Asset) -> Option<AssetManifest> {
+    let mut manifest: AssetManifest = asset.export_text().ok()?.parse().ok()?;
+    for (part, b) in manifest.mesh_parts.iter_mut().zip(asset.part_bounds.chunks(6)) {
+        if b[3] - b[0] >= 0.001 && b[5] - b[2] >= 0.001 {
+            part.imported_bounds = Some([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
+        }
+    }
+    Some(manifest)
+}
+
+/// The pad (the level support hull, asset-local) of `manifest`.
+pub(super) fn pad(manifest: &AssetManifest) -> Vec<Vector2> {
+    let building = manifest.building.as_ref();
+    let cells = |c: Option<u16>| f32::from(c.unwrap_or(1)) * 5.0;
+    required_flat_support_footprint_local(
+        manifest,
+        cells(building.map(|b| b.lot_width_cells)),
+        cells(building.map(|b| b.lot_depth_cells)),
+    )
+}
+
+/// Each setback surface's ramp layout (`BUILD-05`), by surface index in the document.
+pub(super) fn setback_layouts(asset: &Asset) -> Vec<(usize, String, Option<SetbackLayout>)> {
+    let Some(manifest) = bounded_manifest(asset) else {
+        return Vec::new();
+    };
+    let pad = pad(&manifest);
+    let [hx, hz] = asset.lot_half().map(|v| v as f32);
+    let front = manifest.building_frontage_forward();
+    let front = Vector2::new(front[0], front[2]);
+    let surfaces = asset.params()["site_surfaces"].as_array().cloned().unwrap_or_default();
+    surfaces
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s["setback"] == true)
+        .map(|(index, s)| {
+            let vertices: Vec<[f32; 2]> = s["vertices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32])
+                .collect();
+            let name = s["name"].as_str().unwrap_or_default().to_owned();
+            (index, name, setback_layout(&pad, [hx, hz], front, &vertices))
+        })
+        .collect()
+}
+
+// The setback report: per marked surface its run from the pad's front edge to the front line,
+// its shoulders and the tool's warnings (round L1's 3 m minimum and 0.75 m shoulders), none of
+// which the editor checks yet.
+fn setback_report(asset: &Asset) -> Vec<Value> {
+    setback_layouts(asset)
+        .into_iter()
+        .map(|(index, name, layout)| {
+            let Some(layout) = layout else {
+                return json!({"surface": index, "name": name, "warnings": [
+                    "no ramp: the surface does not overlap the pad across, or the lot has no frontage"]});
+            };
+            let run = [layout.front - layout.pad_edge[1], layout.front - layout.pad_edge[0]];
+            let shoulders = [layout.paving[0] - layout.ramp[0], layout.ramp[1] - layout.paving[1]];
+            let mut warnings = Vec::new();
+            if layout.strip {
+                warnings.push("the pad reaches the front strip in front of it (a setback of 2 m or less): the strip's straight ramp lays it, with no eased ramp and no cap".to_owned());
+            }
+            if run[0] < SETBACK_MIN_M - 1e-6 {
+                warnings.push(format!(
+                    "its run from the pad's front edge to the front line is {:.2} m, under the {SETBACK_MIN_M} m minimum (BUILD-05): leave a shorter one unmarked",
+                    run[0]
+                ));
+            }
+            for (side, width) in ["first", "second"].iter().zip(shoulders) {
+                if width < SETBACK_SHOULDER_M - 1e-6 {
+                    let side = side_name(asset, side);
+                    warnings.push(format!(
+                        "its {side} shoulder is {width:.2} m, under {SETBACK_SHOULDER_M} m: keep the paving {SETBACK_SHOULDER_M} m inside the pad's {side} side, or the cell over that edge blends paving with lawn"
+                    ));
+                }
+            }
+            json!({"surface": index, "name": name, "run_m": run, "shoulders_m": shoulders,
+                "paving_across": layout.paving, "ramp_across": layout.ramp,
+                "pad_edge": layout.pad_edge, "front": layout.front, "strip": layout.strip,
+                "warnings": warnings})
+        })
+        .collect()
+}
+
+// A side of the setback frame named by its asset axis: `first` is the side of least `s`, the
+// frame's across axis `(-f.z, f.x)` (for a +Z frontage `s` is -x, so the first side is +x).
+fn side_name(asset: &Asset, side: &str) -> &'static str {
+    let f = &asset.params()["frontage_forward"];
+    let (fx, fz) = (f[0].as_f64().unwrap_or(0.0), f[2].as_f64().unwrap_or(1.0));
+    // s = (-f.z, f.x): for a +Z frontage s is -x.
+    let s = [-fz, fx];
+    let first = if s[0].abs() > 0.5 {
+        if s[0] > 0.0 { "-x" } else { "+x" }
+    } else if s[1] > 0.0 {
+        "-z"
+    } else {
+        "+z"
+    };
+    let second = match first {
+        "-x" => "+x",
+        "+x" => "-x",
+        "-z" => "+z",
+        _ => "-z",
+    };
+    if side == "first" { first } else { second }
+}
+
+/// The report as text: the editor's entries, then the tool's.
+pub(super) fn text(report: &Value) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let list = |key: &str| report[key].as_array().cloned().unwrap_or_default();
+    let _ = writeln!(out, "{}", report["asset"].as_str().unwrap_or_default());
+    let issues = list("issues");
+    let _ = writeln!(
+        out,
+        "{}",
+        if issues.is_empty() {
+            "Ready to export: no issues.".to_owned()
+        } else {
+            format!("Blocks export: {} issue(s).", issues.len())
+        }
+    );
+    for issue in &issues {
+        let _ = writeln!(out, "  issue: {}", issue["message"].as_str().unwrap_or_default());
+    }
+    for warning in list("warnings") {
+        let _ = writeln!(out, "  warning: {}", warning["message"].as_str().unwrap_or_default());
+    }
+    for note in list("notes") {
+        let _ = writeln!(out, "  access list: {}", note["message"].as_str().unwrap_or_default());
+    }
+    for explanation in list("explanations") {
+        let _ = writeln!(out, "  why '{}':", explanation["name"].as_str().unwrap_or_default());
+        for hit in explanation["hits"].as_array().into_iter().flatten() {
+            let _ = writeln!(out, "    {}", hit.as_str().unwrap_or_default());
+        }
+    }
+    let access = &report["access"];
+    for spot in access["spots"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "  spot '{}': {} route {}",
+            spot["name"].as_str().unwrap_or_default(),
+            spot["kind"].as_str().unwrap_or_default(),
+            route_text(&spot["route"])
+        );
+    }
+    for dock in access["docks"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "  dock '{}': route {}",
+            dock["name"].as_str().unwrap_or_default(),
+            route_text(&dock["route"])
+        );
+    }
+    for setback in list("setback") {
+        let name = setback["name"].as_str().unwrap_or_default();
+        if let Some(run) = setback["run_m"].as_array() {
+            let shoulders = &setback["shoulders_m"];
+            let _ = writeln!(
+                out,
+                "  setback '{name}': run {:.2}..{:.2} m from the pad's front edge to the front line, shoulders {:.2} / {:.2} m",
+                run[0].as_f64().unwrap_or(0.0),
+                run[1].as_f64().unwrap_or(0.0),
+                shoulders[0].as_f64().unwrap_or(0.0),
+                shoulders[1].as_f64().unwrap_or(0.0)
+            );
+        }
+        for warning in setback["warnings"].as_array().into_iter().flatten() {
+            let _ = writeln!(out, "  setback '{name}' (tool rule, not an editor check): {}", warning.as_str().unwrap_or_default());
+        }
+    }
+    for error in list("bounds_errors") {
+        let _ = writeln!(out, "  model: {}", error.as_str().unwrap_or_default());
+    }
+    out
+}
+
+fn route_text(route: &Value) -> String {
+    let points: Vec<String> = route
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| format!("({:.2}, {:.2})", p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0)))
+        .collect();
+    points.join(" -> ")
+}
+
+/// A placed part with its imported bounds, for the walls and the plan.
+pub(super) fn bounded_part(part: &Value, bounds: &[f32]) -> MeshPart {
+    let mut placed = crate::assets::authoring::export_issues::placed_part(part);
+    if bounds.len() == 6 && bounds[3] - bounds[0] >= 0.001 && bounds[5] - bounds[2] >= 0.001 {
+        placed.imported_bounds = Some([[bounds[0], bounds[1], bounds[2]], [bounds[3], bounds[4], bounds[5]]]);
+    }
+    placed.passages = part
+        .get("passages")
+        .and_then(|p| serde_json::from_value(p.clone()).ok())
+        .unwrap_or_default();
+    placed
+}

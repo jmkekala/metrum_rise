@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The command-line tool's argument and JSON layer, and its operations against the editor's
+//! shared functions, on a small pack written to a temporary folder.
+
+use super::*;
+use crate::assets::authoring::model_draft::tests::glb;
+use serde_json::{Value, json};
+use std::path::Path;
+
+// A one-part asset on a 4 x 3 lot: a 20 x 10 x 6 m block at z -5, the entrance, a 6 m car
+// Driveway at x 10 with a yard to it, two spots by the gate, a loading bay with no freight gate.
+const MANIFEST: &str = r#"asset_id = "building.residential.cli_fixture"
+display_name = "Cli Fixture"
+
+[building]
+window_brightness = 1
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "low"
+lot_width_cells = 4
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+household_capacity = 4
+
+[[mesh_parts]]
+name = "block"
+position = [-5, 0, -5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "block.glb"
+distance_min_m = 0
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-5, 0, 0.5]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [10, 0, 15]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "p1"
+position = [15, 0, 2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "loading_bay"
+name = "dock"
+position = [15, 0, -4]
+forward = [-1, 0, 0]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[6, -10], [20, -10], [20, 15], [6, 15]]
+"#;
+
+// A pack holding the fixture, in a folder of its own under the system's temporary directory.
+struct Fixture {
+    root: std::path::PathBuf,
+}
+
+impl Fixture {
+    fn new(tag: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("metrum-asset-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("pack/assets/building.residential.cli_fixture");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            root.join("pack/pack.toml"),
+            "pack_id = \"clitest\"\nschema_version = 1\ndisplay_name = \"Cli Test\"\nversion = \"0.1.0\"\nauthor = \"\"\nlicense = \"\"\ndescription = \"\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("block.glb"),
+            glb(&json!({
+                "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+                "nodes": [{"mesh": 0}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                "accessors": [{"count": 8, "min": [-10, 0, -5], "max": [10, 6, 5]}],
+            })),
+        )
+        .unwrap();
+        std::fs::write(dir.join("asset.toml"), MANIFEST).unwrap();
+        Self { root }
+    }
+
+    fn dir(&self) -> std::path::PathBuf {
+        self.root.join("pack/assets/building.residential.cli_fixture")
+    }
+
+    fn run(&self, args: &[&str]) -> Result<(String, i32), String> {
+        let mut all: Vec<String> = vec![args[0].to_owned(), self.dir().to_string_lossy().into_owned()];
+        all.extend(args[1..].iter().map(|a| (*a).to_owned()));
+        execute(&all)
+    }
+
+    fn manifest(&self) -> String {
+        std::fs::read_to_string(self.dir().join("asset.toml")).unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|a| (*a).to_owned()).collect()
+}
+
+#[test]
+fn arguments_split_into_positionals_values_and_switches() {
+    assert_eq!(split_words("move-anchor 'truck gate' 1 \"a b\" ''").unwrap(), ["move-anchor", "truck gate", "1", "a b", ""]);
+    assert!(split_words("x 'open").is_err());
+    let parsed = Args::parse(&args(&["move-anchor", "dir", "gate", "-2.5", "15", "--carry", "dock", "--carry", "p1", "--json", "--at", "1", "-2"])).unwrap();
+    assert_eq!(parsed.positional, ["move-anchor", "dir", "gate", "-2.5", "15"]);
+    assert_eq!(parsed.all("--carry"), ["dock", "p1"]);
+    assert_eq!(parsed.value("--at"), Some("1 -2"));
+    assert!(parsed.switch("--json") && !parsed.switch("--check"));
+    assert!(Args::parse(&args(&["plan", "dir", "--out"])).unwrap_err().contains("needs a value"));
+    assert!(parsed.known(&["--carry"]).unwrap_err().contains("--at"));
+    assert!(parse_number("nan", "x").is_err() && parse_number("1e400", "x").is_err());
+}
+
+#[test]
+fn check_reports_the_editors_entries_as_json_with_its_exit_status() {
+    let fixture = Fixture::new("check");
+    let (text, status) = fixture.run(&["check", "--json"]).unwrap();
+    let report: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(report["asset"], "clitest:building.residential.cli_fixture");
+    // The loading bay has no freight gate: the access list's note, never an issue.
+    assert_eq!(report["notes"][0]["message"], "Note: unused: no freight Driveway");
+    assert_eq!(report["bounds"][0], json!([-10.0, 0.0, -5.0, 10.0, 6.0, 5.0]));
+    assert_eq!(report["verdict"], if report["issues"].as_array().unwrap().is_empty() { "ready" } else { "blocked" });
+    assert_eq!(status, i32::from(report["verdict"] == "blocked"));
+    assert!(report["elapsed_ms"].as_f64().is_some());
+    // The same entries as the editor's shared function over the same document.
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let shared = crate::assets::authoring::export_issues::export_issues(
+        &asset.state,
+        serde_json::from_value(
+            crate::assets::authoring::inspect(&asset.params().to_string(), None)["issues"].clone(),
+        )
+        .unwrap(),
+        &asset.lot_params(),
+        &asset.part_bounds,
+        &document::image_signature,
+    );
+    assert_eq!(report["warnings"], json!(shared.warnings));
+    assert_eq!(report["notes"], json!(shared.notes));
+    // Moved onto the block, the spot is rejected: the check blocks export and names the wall.
+    fixture.run(&["set-anchor", "p1", "--at", "4", "2"]).unwrap();
+    let (text, status) = fixture.run(&["check", "--json"]).unwrap();
+    let report: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(status, 1, "{text}");
+    let message = report["issues"].as_array().unwrap().iter().find_map(|i| i["message"].as_str().filter(|m| m.starts_with("Parking - p1 is rejected: "))).unwrap_or_else(|| panic!("{text}"));
+    assert!(!message.is_empty());
+    let (text, _) = fixture.run(&["check"]).unwrap();
+    assert!(text.contains("Blocks export") && text.contains("issue: Parking - p1 is rejected"), "{text}");
+}
+
+#[test]
+fn unchanged_assets_round_trip_and_edits_write_the_editors_export() {
+    let fixture = Fixture::new("round");
+    let (text, status) = fixture.run(&["round-trip"]).unwrap();
+    assert_eq!(status, 0, "{text}");
+    // Move whole site: the shared rule's values, the gate along its edge only.
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let expected = crate::assets::authoring::site_move::move_site(asset.params(), &asset.part_bounds, -1.0, 0.0).unwrap();
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    let moved = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(moved.params()["anchors"][1]["position"], json!(expected.anchors[1].position.map(|v| v as f32)));
+    assert_eq!(moved.params()["site_surfaces"][0]["vertices"][0], json!([5.0, -10.0]));
+    // A refused move leaves the file alone.
+    let before = fixture.manifest();
+    let error = fixture.run(&["move-site", "0", "-6"]).unwrap_err();
+    assert!(error.contains("outside the lot"), "{error}");
+    assert_eq!(fixture.manifest(), before);
+    // A dry run writes nothing.
+    let (text, _) = fixture.run(&["set-lot", "5", "3", "--dry-run"]).unwrap();
+    assert!(text.contains("lot_width_cells = 5") && fixture.manifest() == before);
+    let (_, status) = fixture.run(&["round-trip"]).unwrap();
+    assert_eq!(status, 0);
+}
+
+#[test]
+fn surfaces_setbacks_and_routes_follow_the_editors_commands() {
+    let fixture = Fixture::new("ops");
+    fixture.run(&["add-surface", "concrete", "-6", "5", "-4", "15", "--name", "walk", "--setback"]).unwrap();
+    let text = fixture.manifest();
+    assert!(text.contains("name = \"walk\"\nsetback = true\nvertices = [[-6, 5], [-4, 5], [-4, 15], [-6, 15]]"), "{text}");
+    assert!(fixture.run(&["add-surface", "concrete", "-6", "5", "-4", "15", "--name", "walk"]).unwrap_err().contains("already in use"));
+    fixture.run(&["setback", "walk", "off"]).unwrap();
+    assert!(!fixture.manifest().contains("setback = true"));
+    fixture.run(&["set-vertex", "yard", "1", "20", "-9"]).unwrap();
+    assert!(fixture.manifest().contains("[[6, -10], [20, -9], [20, 15], [6, 15]]"));
+    assert!(fixture.run(&["set-vertex", "yard", "1", "-30", "-9"]).unwrap_err().contains("inside the lot"));
+    // Waypoints and the stand, as the route panel writes them; an arc through `route_arc` from
+    // a freight gate.
+    fixture.run(&["set-anchor", "gate", "--class", "freight"]).unwrap();
+    fixture.run(&["route", "dock", "add", "10", "5"]).unwrap();
+    fixture.run(&["route", "dock", "stand", "tail_in"]).unwrap();
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let index = ops::find(asset.params(), "anchors", "dock").unwrap();
+    let (at, arc) = crate::simulation::parking::validation::route_arc(&asset.params().clone(), index, true, None, 6.0, 90.0, true).unwrap();
+    fixture.run(&["route", "dock", "arc", "--radius", "6", "--angle", "90", "--side", "left"]).unwrap();
+    let after = Asset::open(&fixture.dir()).unwrap();
+    let route = after.params()["anchors"][index]["route_in"].as_array().unwrap().clone();
+    assert_eq!(route.len(), 1 + arc.len());
+    let mm = |v: f32| (f64::from(v) * 10_000.0).round() / 10_000.0;
+    assert_eq!(route[at], json!([mm(arc[0][0]) as f32, mm(arc[0][1]) as f32]));
+    assert!(fixture.manifest().contains("stand = \"tail_in\""));
+    fixture.run(&["route", "dock", "clear"]).unwrap();
+    assert!(!fixture.manifest().contains("route_in"));
+    assert!(fixture.run(&["route", "dock", "add", "--way", "out", "1", "2"]).unwrap_err().contains("exit Driveway"));
+    assert!(fixture.run(&["route", "p1", "stand", "tail_in"]).unwrap_err().contains("only a way in"));
+}
+
+#[test]
+fn a_gate_slides_along_the_frontage_and_carries_a_route() {
+    let fixture = Fixture::new("gate");
+    fixture.run(&["route", "dock", "add", "10", "5"]).unwrap();
+    // Asked off the edge, the Driveway lands on it; its offset carries the dock's waypoint.
+    let (text, _) = fixture.run(&["move-anchor", "gate", "12", "9", "--carry-route", "dock"]).unwrap();
+    assert!(text.contains("moved by 2 m, 0 m"), "{text}");
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(asset.params()["anchors"][1]["position"], json!([12.0, 0.0, 15.0]));
+    assert_eq!(asset.params()["anchors"][3]["route_in"], json!([[12.0, 5.0]]));
+    assert_eq!(asset.params()["anchors"][3]["position"], json!([15.0, 0.0, -4.0]));
+    // A spot that would leave the lot is refused by name.
+    assert!(fixture.run(&["move-anchor", "p1", "19", "2"]).unwrap_err().contains("parking 'p1' would leave the lot"));
+}
+
+#[test]
+fn a_setback_strip_runs_from_the_pad_to_the_front_line_and_copies_keep_their_models() {
+    let fixture = Fixture::new("strip");
+    // Deepen the lot and move the site back, as a setback version is made: one batch, since the
+    // Driveway leaves the street edge until it is put back.
+    let script = fixture.root.join("setback.txt");
+    std::fs::write(&script, "# a setback version\nset-lot 4 4  # one cell deeper\nmove-site 0 -5\nset-rect #0 6 -15 20 10\nmove-anchor 'gate' 10 20\n").unwrap();
+    assert!(fixture.run(&["set-lot", "4", "4"]).unwrap_err().contains("frontage edge"));
+    fixture.run(&["batch", script.to_str().unwrap()]).unwrap();
+    let (text, _) = fixture.run(&["add-setback-strip", "--to", "gate", "--width", "6", "--json"]).unwrap();
+    let out: Value = serde_json::from_str(&text).unwrap();
+    assert!(out["message"].as_str().unwrap().contains("to the front line (20)"), "{text}");
+    let (text, _) = fixture.run(&["check", "--json"]).unwrap();
+    let report: Value = serde_json::from_str(&text).unwrap();
+    let setback = &report["setback"][0];
+    assert_eq!(setback["name"], "setback");
+    assert!((setback["run_m"][0].as_f64().unwrap() - 10.0).abs() < 1e-3, "{setback}");
+    // The drive is 6 m wide inside a pad from x 6 to 20 less the 2 m inset: shoulders fit.
+    assert!(setback["warnings"].as_array().unwrap().is_empty(), "{setback}");
+    let (text, status) = fixture.run(&["copy-asset", "building.residential.cli_fixture_copy", "--name", "Cli Copy"]).unwrap();
+    assert_eq!(status, 0, "{text}");
+    let copy = fixture.root.join("pack/assets/building.residential.cli_fixture_copy");
+    assert!(copy.join("block.glb").is_file());
+    let text = std::fs::read_to_string(copy.join("asset.toml")).unwrap();
+    assert!(text.starts_with("asset_id = \"building.residential.cli_fixture_copy\"\ndisplay_name = \"Cli Copy\"\n"), "{text}");
+    assert!(fixture.run(&["copy-asset", "building.residential.cli_fixture_copy"]).unwrap_err().contains("already exists"));
+    assert!(fixture.run(&["copy-asset", "../escape"]).is_err());
+    let plan = fixture.root.join("plan.png");
+    fixture.run(&["plan", "--out", plan.to_str().unwrap()]).unwrap();
+    assert!(std::fs::read(&plan).unwrap().starts_with(b"\x89PNG"));
+    assert!(Path::new(&plan).is_file());
+}

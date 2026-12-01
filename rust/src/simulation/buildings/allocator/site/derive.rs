@@ -491,7 +491,7 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
     same
 }
 
-pub(super) fn required_flat_support_footprint_local(
+pub(crate) fn required_flat_support_footprint_local(
     manifest: &AssetManifest,
     lot_half_width: f32,
     lot_half_depth: f32,

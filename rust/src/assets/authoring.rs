@@ -14,7 +14,9 @@ pub(crate) mod corner;
 pub(crate) mod document;
 pub(crate) mod door_bay;
 pub(crate) mod edits;
+pub(crate) mod export_issues;
 pub(crate) mod files;
+pub(crate) mod glb_bounds;
 pub(crate) mod model_draft;
 pub(crate) mod site_move;
 pub(crate) mod surface_edit;
@@ -149,6 +151,25 @@ pub(crate) fn types() -> Value {
 
 /// Return applicable fields and compatible profiles; do not normalize or mutate input.
 /// Complexity is O(P log P + P log R + ports) for cached profiles/resources, independent of city population.
+/// The editor's inspection of a document's `params` (`source`, JSON text): `{issues,
+/// descriptor}` (the preset issues, then export validation's error), or `{error}` for text that
+/// is no JSON object. `AssetAuthoringPolicy.inspect_json` and the asset command-line tool read
+/// it. O(document size + catalog lookups).
+pub(crate) fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
+    match serde_json::from_str::<Value>(source) {
+        Ok(data) if data.is_object() => {
+            let descriptor = describe(&data, catalog);
+            let mut issues = issues(&data, catalog, &descriptor);
+            let error = crate::nodes::sim::asset_export::validate_asset_params_internal(source);
+            if !error.is_empty() {
+                issues.push(json!({"section": "validate", "field": "", "severity": "error", "message": error}));
+            }
+            json!({"issues": issues, "descriptor": descriptor})
+        }
+        _ => json!({"error": "Asset document must be a JSON object"}),
+    }
+}
+
 pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
     let kind = kind(data);
     let zoned = matches!(kind, "residential" | "commercial" | "industrial");

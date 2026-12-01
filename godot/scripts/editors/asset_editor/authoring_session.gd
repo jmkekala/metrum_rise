@@ -556,35 +556,14 @@ func revalidate() -> void:
 func validate() -> void:
 	if not ready or not has_document:
 		return
-	var result: Dictionary = JSON.parse_string(policy.inspect_json(JSON.stringify(params)))
+	# Rust lists what blocks export and the warnings, in order (`TOOLS-52`): the inspection,
+	# colour textures, LOD files, the parts' lot fit, rejected access points (a rejected spot never
+	# takes a car; a loading bay blocks only with a freight gate, `PARK-19`) and passages. The
+	# asset command-line tool's check lists the same.
+	var result: Dictionary = JSON.parse_string(policy.export_issues_json(JSON.stringify(document.snapshot()),
+		JSON.stringify(_editor._lot_check_params()), part_bounds()))
 	_issues = result.get("issues", [])
-	if not colours.error().is_empty():
-		_issues.append({"section": "model", "field": "appearance", "message": colours.error()})
-	for part in _editor._parts:
-		var error: String = part.validation_error()
-		if not error.is_empty():
-			_issues.append({"section": "model", "field": "mesh_parts", "message": error})
-	var fit_error: String = _editor._mesh_parts_lot_fit_error()
-	if not fit_error.is_empty():
-		_issues.append({"section": "site", "field": "lot_width_cells", "message": fit_error})
-	# A rejected spot never takes a car in the game, so it must not ship as if it worked. A
-	# rejected loading bay blocks export only when the asset has a freight gate; otherwise it is
-	# a note on the bay (`PARK-19`).
-	var list: ItemList = _editor._view._site_anchor_list
-	var diagnostics: Dictionary = _editor._parking_diagnostics()
-	_warnings.clear()
-	for rejected: Dictionary in diagnostics.get("rejected", []) + diagnostics.get("dock_rejected", []):
-		if not bool(rejected.get("blocks", true)):
-			if rejected.has("level"):
-				_warnings.append({"section": "site", "field": "anchors", "anchor": int(rejected["anchor"]),
-					"message": "%s: %s" % ["Warning" if rejected["level"] == "warning" else "Note", str(rejected["reason"])]})
-			continue
-		var anchor := int(rejected["anchor"])
-		var name := list.get_item_text(anchor) if list and anchor < list.item_count else "Access point %d" % (anchor + 1)
-		_issues.append({"section": "site", "field": "anchors", "anchor": anchor,
-			"message": "%s is rejected: %s" % [name, str(rejected["reason"])]})
-	for issue: Dictionary in diagnostics.get("passage_issues", []):
-		_issues.append({"section": "model", "field": "mesh_parts", "message": str(issue["message"])})
+	_warnings = result.get("warnings", [])
 	var view = _editor._view
 	var tiers := 0
 	for part in _editor._parts:

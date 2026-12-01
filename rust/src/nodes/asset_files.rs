@@ -29,7 +29,7 @@ impl AssetAuthoringFiles {
     pub fn colour_document_error(document: GString) -> GString {
         let result = serde_json::from_str::<Value>(&document.to_string())
             .map_err(|error| error.to_string())
-            .and_then(|state| colour_dependencies(&state, &decodes).map(|_| ()));
+            .and_then(|state| colours::checked_dependencies(&state, &image_decodes).map(|_| ()));
         result.err().unwrap_or_default().as_str().into()
     }
     /// Resolve a user asset directory without permitting links or escaping the asset root.
@@ -487,7 +487,7 @@ impl AssetAuthoringFiles {
     pub fn publish_document(document: GString, output: GString) -> GString {
         serde_json::from_str(&document.to_string())
             .map_err(|e| e.to_string())
-            .and_then(|state| publish_state(state, &native_path(output), &decodes))
+            .and_then(|state| publish_state(state, &native_path(output), &image_decodes))
             .err()
             .unwrap_or_default()
             .as_str()
@@ -506,7 +506,7 @@ impl AssetAuthoringFiles {
             bounds: &|manifest, directory| {
                 crate::nodes::sim::bridge::assets::import_asset_bounds(manifest, directory)
             },
-            decodes: &decodes,
+            decodes: &image_decodes,
         };
         let (exit, report) = model_draft::run(&request.to_string(), &engine);
         vdict! { "exit": exit, "report": report.to_string() }
@@ -588,24 +588,8 @@ impl AssetAuthoringFiles {
     }
 }
 
-fn colour_dependencies(
-    state: &Value,
-    decodes: &dyn Fn(&Path) -> bool,
-) -> Result<Vec<(String, PathBuf)>, String> {
-    let dependencies = colours::dependencies(state)?;
-    for (_, path) in &dependencies {
-        if !decodes(path) {
-            return Err(format!(
-                "Unreadable colour scheme texture: {}",
-                path.display()
-            ));
-        }
-    }
-    Ok(dependencies)
-}
-
-// Whether Godot decodes the image file at `path`.
-fn decodes(path: &Path) -> bool {
+/// Whether Godot decodes the image file at `path`: the colour schemes' texture check.
+pub(crate) fn image_decodes(path: &Path) -> bool {
     Image::load_from_file(&GString::from(path.to_string_lossy().as_ref()))
         .is_some_and(|image| !image.is_empty())
 }
@@ -691,7 +675,7 @@ fn publish_state(
             extras.push((relative, PathBuf::from(path)));
         }
     }
-    extras.extend(colour_dependencies(&state, decodes)?);
+    extras.extend(colours::checked_dependencies(&state, decodes)?);
     let plan = files::plan(&models, &extras)?;
     files::publish(output, &params.asset_id, &plan, &asset, &pack)
 }

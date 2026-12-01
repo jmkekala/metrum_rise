@@ -10,7 +10,7 @@ mod drive_lines;
 mod editor;
 mod route;
 pub(super) use drive_lines::DriveLines;
-pub(crate) use editor::{car_route_to_pin, editor_lot_payload, route_arc};
+pub(crate) use editor::{car_route_to_pin, document_lot, editor_lot_payload, route_arc};
 #[cfg(test)]
 pub(crate) use editor::editor_lot_edges;
 pub(super) use route::{

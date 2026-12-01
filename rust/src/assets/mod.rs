@@ -17,6 +17,7 @@ pub mod asset;
 pub(crate) mod authoring;
 pub(crate) mod browser;
 pub(crate) mod bundled;
+pub mod cli;
 pub mod lod_policy;
 pub mod pack;
 pub mod registry;

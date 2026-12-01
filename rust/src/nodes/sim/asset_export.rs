@@ -957,10 +957,14 @@ pub fn get_asset_manifest_json_internal(
         "get_asset_manifest_json: loading '{}'",
         qualified_id
     );
-    let m = &entry.manifest;
+    serde_json::to_string(&manifest_document(&entry.pack_id, &entry.manifest)).unwrap_or_default()
+}
 
+/// The editor document's `params` for manifest `m` of pack `pack_id`: what the editor opens
+/// (`get_asset_manifest_json`) and the asset command-line tool edits and checks. O(manifest).
+pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json::Value {
     let mut obj = serde_json::json!({
-        "pack_id": entry.pack_id,
+        "pack_id": pack_id,
         "asset_id": m.asset_id,
         "display_name": m.display_name,
         "thumbnail": m.thumbnail,
@@ -1117,8 +1121,7 @@ pub fn get_asset_manifest_json_internal(
             |yard| yard.edges.iter().map(|edge| edge.name()).collect()
         ));
     }
-
-    serde_json::to_string(&obj).unwrap_or_default()
+    obj
 }
 
 // A `[[x, z], ...]` TOML array.

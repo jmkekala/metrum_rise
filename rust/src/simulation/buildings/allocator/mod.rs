@@ -52,6 +52,7 @@ pub(crate) use site::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
 #[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
+pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout};
 
 use crate::assets::{AssetRegistry, ZoneClass};
 use crate::debug_log;

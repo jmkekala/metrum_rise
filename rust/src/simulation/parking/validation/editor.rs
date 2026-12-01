@@ -830,7 +830,7 @@ fn rejection_json(anchor: usize, rejection: Rejection) -> Value {
 
 // The editor document's `params` as the lot check reads them: the document holds the lot in
 // cells, the check its half extents. O(params).
-fn document_lot(params: &Value) -> Value {
+pub(crate) fn document_lot(params: &Value) -> Value {
     let mut params = params.clone();
     if params.get("lot_half_extents").is_none() {
         let half = |key: &str| params[key].as_f64().unwrap_or(1.0) * 5.0;
@@ -973,41 +973,15 @@ pub(crate) fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
     Value::Object(EditorLot::parse(params, part_bounds).car_payload(&mut Vec::new()).0)
 }
 
-/// The editor document's lot-check keys for a building `manifest`, as the editor sends them
-/// (`car_routes` only on a pinned lot, `PARK-24`), or `None` for an asset that is no building.
-/// O(anchors + surface vertices).
+/// The editor document's lot-check keys for a building `manifest`, as the editor opens and
+/// sends them: the document's access points with their waypoints, `stand` and `exit`, paving,
+/// mesh parts and lot (`car_routes` only on a pinned lot, `PARK-24`), or `None` for an asset
+/// that is no building. Before `TOOLS-52` it dropped the waypoints, `stand` and `exit`, so a
+/// dock or spot proven only along its own route read as rejected (`PARK-39`). O(manifest).
 #[cfg(test)]
 pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<Value> {
-    let building = manifest.building.as_ref()?;
-    Some(json!({
-        "car_routes": building.car_routes.map(|_| "direct"),
-        "corner_side": building.corner_side.map(crate::assets::CornerSide::name),
-        "frontage_forward": manifest.building_frontage_forward(),
-        "lot_half_extents": [
-            f32::from(building.lot_width_cells) * 5.0,
-            f32::from(building.lot_depth_cells) * 5.0,
-        ],
-        "anchors": manifest.anchors.iter().map(|a| json!({
-            "anchor_type": match a.anchor_type {
-                crate::assets::AnchorType::Driveway => "driveway",
-                crate::assets::AnchorType::Parking => "parking",
-                crate::assets::AnchorType::LoadingBay => "loading_bay",
-                _ => "other",
-            },
-            "position": a.position,
-            "forward": a.forward,
-            "width_m": a.width_m,
-            "length_m": a.length_m,
-            "vehicle_class": a.vehicle_class.as_deref(),
-        })).collect::<Vec<_>>(),
-        "site_surfaces": manifest.site_surfaces.iter().map(|s| json!({
-            "material": match s.material {
-                crate::assets::SiteSurfaceMaterial::Asphalt => "asphalt",
-                crate::assets::SiteSurfaceMaterial::Concrete => "concrete",
-            },
-            "vertices": s.vertices,
-        })).collect::<Vec<_>>(),
-    }))
+    manifest.building.as_ref()?;
+    Some(document_lot(&crate::nodes::sim::asset_export::manifest_document("", manifest)))
 }
 
 /// The car rejections with the side-edge notes of an ordinary asset's freight Driveways

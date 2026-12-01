@@ -72,7 +72,7 @@ const SETBACK_RAMP_CAP: f64 = 0.12;
 // the pad's extent: past the diagonal of a `GL0` lattice cell (0.5 m), so every cell under the
 // paving has its corners on the ramp and the drawn paving keeps the ramp's shape; the lawn
 // grades away from the shoulders' outer lines.
-const SETBACK_SHOULDER_M: f64 = 0.75;
+pub(crate) const SETBACK_SHOULDER_M: f64 = 0.75;
 
 // A test's setback cap in place of `SETBACK_RAMP_CAP` (`f64` bits; 0 for none), for the
 // measurements of the caps the user chooses from; infinity lifts it.
@@ -390,6 +390,74 @@ fn setback_rulings(
         pad_edge(hull, p[0]).is_some_and(|edge| p[1] >= edge - BREAK_MERGE_M)
     };
     span_rulings(span, front_corner, roadbed, scratch).then_some((frame, [paving[0], paving[1]]))
+}
+
+/// A setback surface's ramp as `setback_rulings` lays it out before it reads the road
+/// (`BUILD-05`), for the asset command-line tool's report and plan (`TOOLS-52`), in the lot's
+/// frame: `s` across (the frontage turned a quarter, `(-f.z, f.x)`), `t` towards the street.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SetbackLayout {
+    /// The paving's extent across.
+    pub(crate) paving: [f64; 2],
+    /// The ramp's extent across: the paving grown by the shoulders, within the pad's.
+    pub(crate) ramp: [f64; 2],
+    /// The pad's front edge under the paving, nearest and farthest from the street.
+    pub(crate) pad_edge: [f64; 2],
+    /// The lot's front line.
+    pub(crate) front: f64,
+    /// Where the pad reaches the front strip in front of the paving: the strip's straight ramp
+    /// lays it, no eased ramp and no cap.
+    pub(crate) strip: bool,
+}
+
+/// [`SetbackLayout`] of setback surface `surface` on a pad `footprint` of a lot of half extents
+/// `lot_half` facing `front_dir`, all asset-local; `None` without a direction, a pad or an
+/// overlap across, as `setback_rulings` has none. `O(hull corners + surface corners)`.
+pub(crate) fn setback_layout(
+    footprint: &[Vector2],
+    lot_half: [f32; 2],
+    front_dir: Vector2,
+    surface: &[[f32; 2]],
+) -> Option<SetbackLayout> {
+    if front_dir.length_squared() <= 1.0e-12 || footprint.len() < 3 {
+        return None;
+    }
+    let frame = Frame {
+        origin: [0.0; 2],
+        f: f64v(front_dir.normalized()),
+    };
+    let [hx, hz] = lot_half.map(f64::from);
+    let lot = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(|p| frame.local(p));
+    let front = lot.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    let half_width = lot.iter().map(|p| p[0].abs()).fold(0.0, f64::max);
+    let hull: Vec<[f64; 2]> = footprint.iter().map(|&p| frame.local(f64v(p))).collect();
+    let extent = |points: &mut dyn Iterator<Item = [f64; 2]>| {
+        points.fold([f64::INFINITY, f64::NEG_INFINITY], |e, p| [e[0].min(p[0]), e[1].max(p[0])])
+    };
+    let pad = extent(&mut hull.iter().copied());
+    let paving = extent(&mut surface.iter().map(|&[x, z]| frame.local([f64::from(x), f64::from(z)])));
+    let (a, b) = (paving[0].max(pad[0]), paving[1].min(pad[1]));
+    if a >= b {
+        return None;
+    }
+    let cut = front - f64::from(lot_support_inset_m(half_width as f32, front as f32)) - PAD_REACH_M;
+    let reaches = |s: f64| pad_edge(&hull, s).is_some_and(|edge| edge >= cut);
+    let strip = reaches(a) || reaches(b) || hull.iter().any(|p| p[0] > a && p[0] < b && p[1] >= cut);
+    let edges = [a, b]
+        .into_iter()
+        .chain(hull.iter().map(|p| p[0]).filter(|&s| s > a && s < b))
+        .filter_map(|s| pad_edge(&hull, s));
+    let pad_edge = edges.fold([f64::INFINITY, f64::NEG_INFINITY], |e, t| [e[0].min(t), e[1].max(t)]);
+    Some(SetbackLayout {
+        paving,
+        ramp: [
+            (paving[0] - SETBACK_SHOULDER_M).max(pad[0]),
+            (paving[1] + SETBACK_SHOULDER_M).min(pad[1]),
+        ],
+        pad_edge,
+        front,
+        strip,
+    })
 }
 
 // A part of a lot's frame to lay rulings across: the frame, the extent across `[s0, s1]`, the

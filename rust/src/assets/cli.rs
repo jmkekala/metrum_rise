@@ -1,0 +1,541 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The asset command-line tool, `metrum-asset` (`TOOLS-52`, docs/asset_editor.md "Asset
+//! command-line tool"): the asset editor's checks, authoring operations and a plan image over a
+//! pack's files, without Godot. It opens an asset folder as the editor opens it, checks it with
+//! the editor's own Rust (`export_issues`), edits it with the editor's rules and writes the
+//! manifest through the editor's export, so it cannot disagree with the editor. Authoring only:
+//! nothing here runs in the game.
+
+mod check;
+mod document;
+mod explain;
+mod ops;
+mod plan;
+mod raster;
+#[cfg(test)]
+mod tests;
+
+use document::Asset;
+use ops::{AnchorFields, RouteOp};
+use serde_json::json;
+use std::path::PathBuf;
+
+const USAGE: &str = "\
+metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
+  (or --pack <pack folder> --id <asset id> in place of the folder)
+
+  check                                   the editor's Validate & export entries; exit 1 if blocked
+  plan [--out FILE] [--scale PX_PER_M]    a top-down PNG (default <asset folder>/../<id>.plan.png)
+  round-trip                              compare asset.toml with the editor's export of it
+  move-site DX DZ                         Move whole site
+  set-lot WIDTH DEPTH                     lot size in 10 m cells
+  copy-asset NEW_ID [--name DISPLAY]      copy the folder to a new asset id
+  setback SURFACE on|off                  mark or unmark a setback drive or walk
+  material SURFACE MATERIAL               asphalt, concrete or a planting kind
+  add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
+  set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
+  set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
+  move-surface SURFACE DX DZ
+  add-anchor KIND X Z [--name N] [--yaw DEG] [--width W] [--length L] [--class C]
+      KIND: entrance, driveway, parking, loading_bay
+  set-anchor ANCHOR [--at X Z] [--yaw DEG] [--width W] [--length L] [--class C]
+  move-anchor ANCHOR X Z [--carry BAY]... [--carry-route BAY]...
+  remove part|anchor|surface NAME | rename part|anchor|surface NAME NEW
+  route BAY add [--way in|out] [--before I] X Z | move [--way W] I X Z | delete [--way W] I
+            clear [--way W] | exit DRIVEWAY|'' | stand tail_in|nose_in | unpin | pin
+            arc [--way W] [--after I] --radius R --angle DEG --side left|right
+  add-setback-strip --to ANCHOR --width W [--name N] [--material M]
+  batch FILE|-                            edit commands one per line (' # ' comments), written once
+
+Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
+0-based. Exit status: 0 done (check: ready to export), 1 check blocked or round-trip differs,
+2 refused or failed.";
+
+/// Runs the tool with `args` (without the program name), printing to standard output and
+/// error, and returns the exit status: 0 done, 1 a check that blocks export (or a round trip
+/// that differs), 2 a refused or failed command.
+pub fn main(args: &[String]) -> i32 {
+    match execute(args) {
+        Ok((text, status)) => {
+            print!("{text}");
+            status
+        }
+        Err(error) => {
+            eprintln!("metrum-asset: {error}");
+            2
+        }
+    }
+}
+
+/// Parsed arguments: positionals, flags with their values in order, and switches.
+#[derive(Debug, Default)]
+struct Args {
+    positional: Vec<String>,
+    values: Vec<(String, String)>,
+    switches: Vec<String>,
+}
+
+const SWITCHES: [&str; 5] = ["--json", "--dry-run", "--check", "--setback", "--help"];
+
+impl Args {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut out = Self::default();
+        let mut iter = args.iter();
+        while let Some(arg) = iter.next() {
+            if SWITCHES.contains(&arg.as_str()) {
+                out.switches.push(arg.clone());
+            } else if arg == "--at" {
+                let x = iter.next().ok_or("--at needs X and Z")?;
+                let z = iter.next().ok_or("--at needs X and Z")?;
+                out.values.push((arg.clone(), format!("{x} {z}")));
+            } else if arg.starts_with("--") && arg.len() > 2 {
+                let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
+                out.values.push((arg.clone(), value.clone()));
+            } else {
+                out.positional.push(arg.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    fn switch(&self, name: &str) -> bool {
+        self.switches.iter().any(|s| s == name)
+    }
+
+    fn value(&self, name: &str) -> Option<&str> {
+        self.values.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    fn all(&self, name: &str) -> Vec<String> {
+        self.values.iter().filter(|(k, _)| k == name).map(|(_, v)| v.clone()).collect()
+    }
+
+    fn number(&self, name: &str) -> Result<Option<f64>, String> {
+        self.value(name).map(|v| parse_number(v, name)).transpose()
+    }
+
+    fn index(&self, name: &str) -> Result<Option<usize>, String> {
+        self.value(name)
+            .map(|v| v.parse::<usize>().map_err(|_| format!("{name} expects an index, not '{v}'")))
+            .transpose()
+    }
+
+    fn known(&self, allowed: &[&str]) -> Result<(), String> {
+        for (key, _) in &self.values {
+            if !allowed.contains(&key.as_str()) && key != "--pack" && key != "--id" {
+                return Err(format!("Unknown option {key} here"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn parse_number(text: &str, what: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| format!("{what} expects a number, not '{text}'"))
+}
+
+// The command's own positionals, after the command and the asset folder.
+struct Rest<'a>(&'a [String], &'static str);
+
+impl Rest<'_> {
+    fn text(&self, at: usize) -> Result<&str, String> {
+        self.0.get(at).map(String::as_str).ok_or_else(|| format!("Usage: {}", self.1))
+    }
+    fn number(&self, at: usize) -> Result<f64, String> {
+        parse_number(self.text(at)?, "an argument")
+    }
+    fn index(&self, at: usize) -> Result<usize, String> {
+        let text = self.text(at)?;
+        text.parse().map_err(|_| format!("Expected an index, not '{text}'"))
+    }
+    fn point(&self, at: usize) -> Result<[f64; 2], String> {
+        Ok([self.number(at)?, self.number(at + 1)?])
+    }
+    fn exactly(&self, count: usize) -> Result<(), String> {
+        if self.0.len() == count {
+            Ok(())
+        } else {
+            Err(format!("Usage: {}", self.1))
+        }
+    }
+}
+
+fn collection(word: &str) -> Result<&'static str, String> {
+    match word {
+        "part" => Ok("mesh_parts"),
+        "anchor" => Ok("anchors"),
+        "surface" => Ok("site_surfaces"),
+        _ => Err(format!("Expected part, anchor or surface, not '{word}'")),
+    }
+}
+
+fn execute(args: &[String]) -> Result<(String, i32), String> {
+    let args = Args::parse(args)?;
+    let Some(command) = args.positional.first().cloned() else {
+        return Ok((format!("{USAGE}\n"), 2));
+    };
+    if args.switch("--help") || command == "help" {
+        return Ok((format!("{USAGE}\n"), 0));
+    }
+    let (folder, rest_from) = match (args.value("--pack"), args.value("--id")) {
+        (Some(pack), Some(id)) => (PathBuf::from(pack).join("assets").join(id), 1),
+        (None, None) => (
+            PathBuf::from(args.positional.get(1).ok_or("Name the asset folder")?),
+            2,
+        ),
+        _ => return Err("--pack and --id go together".into()),
+    };
+    let started = std::time::Instant::now();
+    let mut asset = Asset::open(&folder)?;
+    let rest = &args.positional[rest_from..];
+    let json = args.switch("--json");
+    let said = match command.as_str() {
+        "check" => {
+            args.known(&[])?;
+            Rest(rest, "check <asset>").exactly(0)?;
+            let report = check::report(&asset);
+            let status = i32::from(report["verdict"] != "ready");
+            let mut report = report;
+            report["elapsed_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
+            let text = if json {
+                format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
+            } else {
+                check::text(&report)
+            };
+            return Ok((text, status));
+        }
+        "plan" => {
+            args.known(&["--out", "--scale"])?;
+            Rest(rest, "plan <asset>").exactly(0)?;
+            let scale = args.number("--scale")?.unwrap_or(16.0);
+            if !(2.0..=64.0).contains(&scale) {
+                return Err("--scale is 2 to 64 pixels a metre".into());
+            }
+            let report = check::report(&asset);
+            let image = plan::draw(&asset, &report, scale).png()?;
+            let out = args.value("--out").map(PathBuf::from).unwrap_or_else(|| {
+                folder
+                    .parent()
+                    .unwrap_or(&folder)
+                    .join(format!("{}.plan.png", folder.file_name().unwrap_or_default().to_string_lossy()))
+            });
+            std::fs::write(&out, image).map_err(|e| format!("{}: {e}", out.display()))?;
+            let text = if json {
+                format!("{}\n", json!({"plan": out, "verdict": report["verdict"]}))
+            } else {
+                format!("wrote {} ({})\n", out.display(), report["verdict"].as_str().unwrap_or_default())
+            };
+            return Ok((text, 0));
+        }
+        "round-trip" => {
+            Rest(rest, "round-trip <asset>").exactly(0)?;
+            let exported = asset.export_text()?;
+            let same = exported == asset.text;
+            let mut text = String::new();
+            if !same {
+                let old: Vec<&str> = asset.text.lines().collect();
+                let new: Vec<&str> = exported.lines().collect();
+                for line in old.iter().filter(|l| !new.contains(l)) {
+                    text.push_str(&format!("- {line}\n"));
+                }
+                for line in new.iter().filter(|l| !old.contains(l)) {
+                    text.push_str(&format!("+ {line}\n"));
+                }
+            }
+            let text = if json {
+                format!("{}\n", json!({"asset": asset.qualified_id(), "identical": same, "diff": text}))
+            } else if same {
+                format!("{}: the editor's export is byte identical\n", asset.qualified_id())
+            } else {
+                format!("{}: the editor's export differs:\n{text}", asset.qualified_id())
+            };
+            return Ok((text, i32::from(!same)));
+        }
+        "copy-asset" => {
+            args.known(&["--name"])?;
+            let r = Rest(rest, "copy-asset <asset> NEW_ID [--name DISPLAY]");
+            r.exactly(1)?;
+            let copy = ops::copy_asset(&asset, r.text(0)?, args.value("--name"))?;
+            let said = format!("copied to {}", copy.dir.display());
+            return finish(&copy, said, &args, true);
+        }
+        "batch" => {
+            let r = Rest(rest, "batch <asset> FILE|-");
+            r.exactly(1)?;
+            let script = match r.text(0)? {
+                "-" => std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?,
+                file => std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
+            };
+            batch(&mut asset, &script)?
+        }
+        _ => edit(&mut asset, &command, rest, &args)?,
+    };
+    if args.switch("--dry-run") {
+        let text = asset.export_text()?;
+        return Ok((format!("{said}\n--- asset.toml (not written)\n{text}"), 0));
+    }
+    asset.write()?;
+    finish(&asset, said, &args, true)
+}
+
+// Edit commands one per line (` # ` starts a comment), applied in order to the document in memory
+// and written once: the editor's document may pass through states that do not export (a lot
+// deepened before its Driveways are put back on the street edge), a file may not.
+fn batch(asset: &mut Asset, script: &str) -> Result<String, String> {
+    let mut said = Vec::new();
+    for (number, line) in script.lines().enumerate() {
+        // A comment is a line starting with `#` or ` # ` to the end; `#2` picks an entry.
+        let line = line.split(" # ").next().unwrap_or_default().trim();
+        if line.is_empty() || line.starts_with("# ") || line == "#" {
+            continue;
+        }
+        let words = split_words(line).map_err(|e| format!("line {}: {e}", number + 1))?;
+        let args = Args::parse(&words).map_err(|e| format!("line {}: {e}", number + 1))?;
+        let command = args.positional.first().cloned().unwrap_or_default();
+        if matches!(command.as_str(), "check" | "plan" | "round-trip" | "copy-asset" | "batch") {
+            return Err(format!("line {}: {command} cannot run inside a batch", number + 1));
+        }
+        let message = edit(asset, &command, &args.positional[1..], &args)
+            .map_err(|e| format!("line {} ({line}): {e}", number + 1))?;
+        said.push(message);
+    }
+    Ok(said.join("\n"))
+}
+
+// A line split into words at whitespace, with '...' and "..." quoting.
+fn split_words(line: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    for ch in line.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.get_or_insert_with(String::new).push(c),
+            (None, '\'' | '"') => {
+                quote = Some(ch);
+                word.get_or_insert_with(String::new);
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err("unclosed quote".into());
+    }
+    words.extend(word);
+    Ok(words)
+}
+
+// The edit commands, applied to the document in memory.
+fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Result<String, String> {
+    let anchor_fields = |args: &Args| -> Result<AnchorFields, String> {
+        Ok(AnchorFields {
+            name: args.value("--name").map(str::to_owned),
+            yaw: args.number("--yaw")?,
+            width: args.number("--width")?,
+            length: args.number("--length")?,
+            class: args.value("--class").map(str::to_owned),
+        })
+    };
+    let fields = ["--name", "--yaw", "--width", "--length", "--class"];
+    match command {
+        "move-site" => {
+            let r = Rest(rest, "move-site <asset> DX DZ");
+            r.exactly(2)?;
+            ops::move_site(asset, r.number(0)?, r.number(1)?)
+        }
+        "set-lot" => {
+            let r = Rest(rest, "set-lot <asset> WIDTH DEPTH");
+            r.exactly(2)?;
+            let cells = |at| {
+                r.text(at)?
+                    .parse::<u16>()
+                    .map_err(|_| "A lot size is a whole number of cells".to_owned())
+            };
+            ops::set_lot(asset, cells(0)?, cells(1)?)
+        }
+        "setback" => {
+            let r = Rest(rest, "setback <asset> SURFACE on|off");
+            r.exactly(2)?;
+            let on = match r.text(1)? {
+                "on" => true,
+                "off" => false,
+                other => return Err(format!("Expected on or off, not '{other}'")),
+            };
+            ops::set_setback(asset, r.text(0)?, on)
+        }
+        "material" => {
+            let r = Rest(rest, "material <asset> SURFACE MATERIAL");
+            r.exactly(2)?;
+            ops::set_material(asset, r.text(0)?, r.text(1)?)
+        }
+        "add-surface" => {
+            args.known(&["--name"])?;
+            let r = Rest(rest, "add-surface <asset> MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]");
+            r.exactly(5)?;
+            let name = args.value("--name");
+            ops::add_surface(asset, r.text(0)?, r.point(1)?, r.point(3)?, name, args.switch("--setback"))
+        }
+        "set-rect" => {
+            let r = Rest(rest, "set-rect <asset> SURFACE X0 Z0 X1 Z1");
+            r.exactly(5)?;
+            ops::set_rectangle(asset, r.text(0)?, r.point(1)?, r.point(3)?)
+        }
+        "set-vertex" => {
+            let r = Rest(rest, "set-vertex <asset> SURFACE I X Z");
+            r.exactly(4)?;
+            ops::set_vertex(asset, r.text(0)?, r.index(1)?, r.point(2)?)
+        }
+        "insert-vertex" => {
+            let r = Rest(rest, "insert-vertex <asset> SURFACE AFTER X Z");
+            r.exactly(4)?;
+            ops::edit_vertex(asset, r.text(0)?, r.index(1)?, Some(r.point(2)?))
+        }
+        "delete-vertex" => {
+            let r = Rest(rest, "delete-vertex <asset> SURFACE I");
+            r.exactly(2)?;
+            ops::edit_vertex(asset, r.text(0)?, r.index(1)?, None)
+        }
+        "move-surface" => {
+            let r = Rest(rest, "move-surface <asset> SURFACE DX DZ");
+            r.exactly(3)?;
+            ops::move_surface(asset, r.text(0)?, r.number(1)?, r.number(2)?)
+        }
+        "add-anchor" => {
+            args.known(&fields)?;
+            let r = Rest(rest, "add-anchor <asset> KIND X Z [options]");
+            r.exactly(3)?;
+            ops::add_anchor(asset, r.text(0)?, r.point(1)?, &anchor_fields(args)?)
+        }
+        "set-anchor" => {
+            args.known(&["--at", "--yaw", "--width", "--length", "--class"])?;
+            let r = Rest(rest, "set-anchor <asset> ANCHOR [--at X Z] [options]");
+            r.exactly(1)?;
+            let at = args
+                .value("--at")
+                .map(|v| {
+                    let mut parts = v.split(' ');
+                    Ok::<_, String>([
+                        parse_number(parts.next().unwrap_or_default(), "--at")?,
+                        parse_number(parts.next().unwrap_or_default(), "--at")?,
+                    ])
+                })
+                .transpose()?;
+            ops::set_anchor(asset, r.text(0)?, at, &anchor_fields(args)?)
+        }
+        "move-anchor" => {
+            args.known(&["--carry", "--carry-route"])?;
+            let r = Rest(rest, "move-anchor <asset> ANCHOR X Z [--carry BAY]... [--carry-route BAY]...");
+            r.exactly(3)?;
+            ops::move_anchor(asset, r.text(0)?, r.point(1)?, &args.all("--carry"), &args.all("--carry-route"))
+        }
+        "remove" => {
+            let r = Rest(rest, "remove <asset> part|anchor|surface NAME");
+            r.exactly(2)?;
+            ops::remove(asset, collection(r.text(0)?)?, r.text(1)?)
+        }
+        "rename" => {
+            let r = Rest(rest, "rename <asset> part|anchor|surface NAME NEW");
+            r.exactly(3)?;
+            ops::rename(asset, collection(r.text(0)?)?, r.text(1)?, r.text(2)?)
+        }
+        "route" => {
+            args.known(&["--way", "--before", "--after", "--radius", "--angle", "--side"])?;
+            let r = Rest(rest, "route <asset> BAY OP [arguments]");
+            let way_in = match args.value("--way").unwrap_or("in") {
+                "in" => true,
+                "out" => false,
+                other => return Err(format!("--way is in or out, not '{other}'")),
+            };
+            let edit = |op: &str, waypoint: Option<usize>, point: Option<[f64; 2]>, value: &str| RouteOp::Edit {
+                op: op.into(),
+                way_in,
+                waypoint,
+                point,
+                value: value.into(),
+            };
+            let op = match r.text(1)? {
+                "add" => {
+                    r.exactly(4)?;
+                    edit("add", args.index("--before")?, Some(r.point(2)?), "")
+                }
+                "move" => {
+                    r.exactly(5)?;
+                    edit("move", Some(r.index(2)?), Some(r.point(3)?), "")
+                }
+                "delete" => {
+                    r.exactly(3)?;
+                    edit("delete", Some(r.index(2)?), None, "")
+                }
+                "exit" | "stand" => {
+                    r.exactly(3)?;
+                    edit(r.text(1)?, None, None, r.text(2)?)
+                }
+                "unpin" => {
+                    r.exactly(2)?;
+                    edit("unpin", None, None, "")
+                }
+                "clear" => {
+                    r.exactly(2)?;
+                    RouteOp::Clear { way_in }
+                }
+                "pin" => {
+                    r.exactly(2)?;
+                    RouteOp::Pin
+                }
+                "arc" => {
+                    r.exactly(2)?;
+                    let need = |name: &str| args.number(name)?.ok_or(format!("arc needs {name}"));
+                    RouteOp::Arc {
+                        way_in,
+                        after: args.index("--after")?,
+                        radius: need("--radius")?,
+                        angle: need("--angle")?,
+                        left: match args.value("--side") {
+                            Some("left") => true,
+                            Some("right") => false,
+                            _ => return Err("An arc turns --side left or right".into()),
+                        },
+                    }
+                }
+                other => return Err(format!("Unknown route op '{other}'")),
+            };
+            ops::route(asset, r.text(0)?, &op)
+        }
+        "add-setback-strip" => {
+            args.known(&["--to", "--width", "--name", "--material"])?;
+            Rest(rest, "add-setback-strip <asset> --to ANCHOR --width W").exactly(0)?;
+            ops::add_setback_strip(
+                asset,
+                args.value("--to").ok_or("add-setback-strip needs --to ANCHOR")?,
+                args.number("--width")?.ok_or("add-setback-strip needs --width W")?,
+                args.value("--name"),
+                args.value("--material").unwrap_or("asphalt"),
+            )
+        }
+        other => Err(format!("Unknown command '{other}'\n{USAGE}")),
+    }
+}
+
+// The message after a written edit, with the check's verdict when asked.
+fn finish(asset: &Asset, said: String, args: &Args, wrote: bool) -> Result<(String, i32), String> {
+    let file = asset.dir.join("asset.toml");
+    let mut status = 0;
+    let check = args.switch("--check").then(|| check::report(asset));
+    if let Some(report) = &check {
+        status = i32::from(report["verdict"] != "ready");
+    }
+    if args.switch("--json") {
+        let out = json!({"ok": true, "message": said, "file": file, "written": wrote, "check": check});
+        return Ok((format!("{}\n", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?), status));
+    }
+    let mut text = format!("{said}\nwrote {}\n", file.display());
+    if let Some(report) = &check {
+        text.push_str(&check::text(report));
+    }
+    Ok((text, status))
+}

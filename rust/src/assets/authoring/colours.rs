@@ -137,6 +137,25 @@ pub(crate) fn preview_plan(
     Ok(json!(plan))
 }
 
+/// [`dependencies`] with every texture checked by `decodes` (the engine's image loader in the
+/// editor, a file signature check in the command-line tool): the colour schemes' error
+/// Validate & export lists. O(dependencies).
+pub(crate) fn checked_dependencies(
+    state: &serde_json::Value,
+    decodes: &dyn Fn(&std::path::Path) -> bool,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let dependencies = dependencies(state)?;
+    for (_, path) in &dependencies {
+        if !decodes(path) {
+            return Err(format!(
+                "Unreadable colour scheme texture: {}",
+                path.display()
+            ));
+        }
+    }
+    Ok(dependencies)
+}
+
 // Complete authored texture dependency set. Source inventories are read once per part/LOD,
 // not once per scheme. Image decoding is checked by the engine bridge before publication.
 pub(crate) fn dependencies(state: &serde_json::Value) -> Result<Vec<(String, PathBuf)>, String> {

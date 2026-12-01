@@ -35,6 +35,9 @@ spade = "2.15"
 wide = "0.7.33"
 sha2 = "0.11"
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# The asset command-line tool's plan image is a PNG (`TOOLS-52`): zlib through `flate2`, already
+# built for `zip` with the same backend.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
@@ -56,6 +59,11 @@ debug = "line-tables-only"
 lto = "off"
 debug-assertions = true
 overflow-checks = true
+
+# The asset command-line tool (`TOOLS-52`, docs/asset_editor.md "Asset command-line tool").
+[[bin]]
+name = "metrum-asset"
+path = "src/bin/metrum_asset.rs"
 
 [[bench]]
 name = "agent_benchmark"

@@ -260,22 +260,47 @@ impl AssetAuthoringPolicy {
         {
             return result.clone();
         }
-        let result = match serde_json::from_str::<Value>(&source) {
-            Ok(data) if data.is_object() => {
-                let descriptor = authoring::describe(&data, self.catalog.as_deref());
-                let mut issues = authoring::issues(&data, self.catalog.as_deref(), &descriptor);
-                let error =
-                    crate::nodes::sim::asset_export::validate_asset_params_internal(&source);
-                if !error.is_empty() {
-                    issues.push(json!({"section": "validate", "field": "", "severity": "error", "message": error}));
-                }
-                json!({"issues": issues, "descriptor": descriptor})
-            }
-            _ => json!({"error": "Asset document must be a JSON object"}),
-        };
+        let result = authoring::inspect(&source, self.catalog.as_deref());
         let result = GString::from(result.to_string().as_str());
         self.inspection = Some((source, result.clone()));
         result
+    }
+
+    /// Validate & export's entries for the editor document `document` (`params`, `sources`,
+    /// `colour_sources`; `TOOLS-52`): `{issues, warnings}` in the editor's words and order, the
+    /// inspection, colour textures, LOD files, parts' lot fit, rejected access points and
+    /// passages ([`export_issues`]). `lot` is the lot check's params (`_parking_diagnostics`),
+    /// `part_bounds` the parts' imported bounds, six floats each. The asset command-line tool's
+    /// `check` lists the same entries.
+    ///
+    /// [`export_issues`]: authoring::export_issues::export_issues
+    #[func]
+    pub fn export_issues_json(
+        &mut self,
+        document: GString,
+        lot: GString,
+        part_bounds: PackedFloat32Array,
+    ) -> GString {
+        let state = serde_json::from_str::<Value>(&document.to_string()).unwrap_or(Value::Null);
+        let lot = serde_json::from_str::<Value>(&lot.to_string()).unwrap_or(Value::Null);
+        let inspection = serde_json::from_str::<Value>(
+            &self.inspect_json(state["params"].to_string().as_str().into()).to_string(),
+        )
+        .ok()
+        .and_then(|result| result.get("issues").cloned())
+        .and_then(|issues| serde_json::from_value::<Vec<Value>>(issues).ok())
+        .unwrap_or_default();
+        let result = authoring::export_issues::export_issues(
+            &state,
+            inspection,
+            &lot,
+            part_bounds.as_slice(),
+            &crate::nodes::asset_files::image_decodes,
+        );
+        json!({"issues": result.issues, "warnings": result.warnings})
+            .to_string()
+            .as_str()
+            .into()
     }
 
     /// The yard hedge rows `document` would lay, as JSON `[{from, to, join_from, join_to}]` in
