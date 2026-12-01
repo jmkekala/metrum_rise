@@ -745,8 +745,13 @@ draw and list the results.
   derivation does not extend paving either; on a curved one it extends paving drawn within 0.25 m
   of the lot line across the verge, which the editor does not model
   ([freight yards](traffic.md#stage-a1-docks-park-19-as-built) has the verified reach).
-- **Walls** are each mesh part's imported bounds, less its passages for the vehicle class, cut in
-  Rust as the site derivation cuts them; ground dressing blocks nothing.
+- **Walls** are each mesh part's `footprint` rings (`BUILD-06`), or its imported bounds where it
+  has none, less its passages for the vehicle class, cut in Rust as the registry cuts them for a
+  placed site; ground dressing blocks nothing. The preview draws each part's rings as a solid
+  outline (`footprints` in the payload); a footprint that breaks its rules or leaves its part's
+  bounds by more than 1 cm blocks Validate & export, and a passage that cuts none of its part's
+  footprint is a note there. The key is kept through the editor's document like a passage list;
+  the tool's `footprint` command or the draft fills it.
 - **Car routes** (`PARK-24`): a parking spot whose straight path from a Driveway fails is routed
   along the lot's drive lines (down the gate line, along its row's line 2.5 m in front of the row
   or onto its own line, and in), as the placed lot routes it
@@ -961,6 +966,7 @@ not export):
 | `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
+| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `box` removes the key |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
@@ -1009,7 +1015,8 @@ script only draws what Rust returns.
 
 **`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
 its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
-setback ramp's extent (orange, dashed), the parts' wall rectangles and passages, every access
+setback ramp's extent (orange, dashed), the parts' walls and passages (a part with a `footprint`:
+its walls filled, each ring outlined dark and its box dashed, `BUILD-06`), every access
 point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
 ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
 rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
