@@ -213,6 +213,11 @@ pub struct BakeStats {
     pub pad_unresolved: u32,
     /// Marks left unmoved past the slot's pad row capacity.
     pub pad_overflow: u32,
+    /// Ends of walled pad sides given a mesh vertex (the lattice cell holding each moved onto it).
+    pub pad_ends: u32,
+    /// Ends of walled pad sides left without a vertex: a point of the cell holding the end lies
+    /// on the tile's side or under a road.
+    pub pad_ends_skipped: u32,
 }
 
 /// One baked tile at one level: the texels with their apron and the seam row, packed for
@@ -1452,6 +1457,7 @@ fn bake_tile(
     );
     (stats.pad_marks, stats.pad_fallback) = (pads.marks, pads.fallback);
     (stats.pad_unresolved, stats.pad_overflow) = (pads.unresolved, pads.overflow);
+    (stats.pad_ends, stats.pad_ends_skipped) = (pads.ends, pads.ends_skipped);
     out.tile = tile;
     out.level = level;
     out.graded = graded;
