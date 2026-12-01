@@ -15,8 +15,9 @@ use crate::simulation::buildings::allocator::{
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
 
-/// The shortest setback drive or walk round L1 of `BUILD-05` recommends, metres.
-pub(super) const SETBACK_MIN_M: f64 = 3.0;
+/// The shortest setback drive or walk, metres: the manifest's own rule
+/// (`SETBACK_MIN_RUN_M`, on the paving's reach), here measured from the pad's front edge.
+const SETBACK_MIN_M: f64 = crate::assets::asset::validation::SETBACK_MIN_RUN_M as f64;
 
 /// The check's report: `verdict` (`ready` or `blocked`), the editor's `issues`, `warnings` and
 /// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback` and the
@@ -60,7 +61,12 @@ pub(super) fn report(asset: &Asset) -> Value {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|dock| json!({"anchor": dock["anchor"], "name": label(dock), "route": dock["route"]}))
+        .map(|dock| {
+            // `route` is the lot check's four-point summary; `way_in` and `way_out` the whole
+            // proven ways (Driveway, waypoints, stop), as the editor draws them.
+            json!({"anchor": dock["anchor"], "name": label(dock), "route": dock["route"],
+                "way_in": dock.get("route_in"), "way_out": dock.get("route_out")})
+        })
         .collect();
     let mut explanations = Vec::new();
     for (key, freight) in [("rejected", false), ("dock_rejected", true)] {
@@ -141,13 +147,15 @@ pub(super) fn setback_layouts(asset: &Asset) -> Vec<(usize, String, Option<Setba
 }
 
 // The setback report: per marked surface its run from the pad's front edge to the front line,
-// its shoulders and the tool's warnings (round L1's 3 m minimum and 0.75 m shoulders), none of
-// which the editor checks yet.
+// its shoulders and the tool's warnings: the 3 m minimum measured from the pad (the manifest's
+// error measures the paving's own reach behind the front line) and 0.75 m shoulders, which the
+// editor does not check.
 fn setback_report(asset: &Asset) -> Vec<Value> {
-    setback_layouts(asset)
-        .into_iter()
+    let layouts = setback_layouts(asset);
+    let mut rows: Vec<Value> = layouts
+        .iter()
         .map(|(index, name, layout)| {
-            let Some(layout) = layout else {
+            let Some(layout) = *layout else {
                 return json!({"surface": index, "name": name, "warnings": [
                     "no ramp: the surface does not overlap the pad across, or the lot has no frontage"]});
             };
@@ -176,7 +184,42 @@ fn setback_report(asset: &Asset) -> Vec<Value> {
                 "pad_edge": layout.pad_edge, "front": layout.front, "strip": layout.strip,
                 "warnings": warnings})
         })
-        .collect()
+        .collect();
+    // Two marked surfaces hold the one level pad within reach of the road at both: on a street
+    // falling along the frontage they limit it together.
+    for (a, (_, _, layout_a)) in layouts.iter().enumerate() {
+        for (_, name_b, layout_b) in &layouts[a + 1..] {
+            let (Some(la), Some(lb)) = (layout_a, layout_b) else { continue };
+            if la.strip || lb.strip {
+                continue;
+            }
+            let limit = street_fall_limit(la, lb);
+            rows[a]["street_fall_limit"] = json!({"with": name_b, "grade": limit});
+            rows[a]["warnings"].as_array_mut().unwrap().push(json!(format!(
+                "with '{name_b}' it holds the level pad near the road at two places {:.1} m apart along the frontage: within the {:.0} % setback cap the street may fall at most about {:.1} % along the frontage",
+                la.paving[1].max(lb.paving[1]) - la.paving[0].min(lb.paving[0]),
+                crate::simulation::buildings::allocator::setback_ramp_cap() * 100.0,
+                limit * 100.0
+            )));
+        }
+    }
+    rows
+}
+
+// The steepest fall along the frontage two setback surfaces allow together: each ruling across
+// either paving holds the pad within `c (L - e)` of the road's height there (the setback cap's
+// band, `e` the ease on a run `L`, its shortest), and the two farthest rulings lie `d` apart
+// across, so the street may fall at most `(band_a + band_b) / d`. An estimate from the asset
+// alone: the run is measured to the front line, not to the road's outer edge. O(1).
+fn street_fall_limit(a: &SetbackLayout, b: &SetbackLayout) -> f64 {
+    use crate::simulation::terrain::graded::ramp_ease_m;
+    let cap = crate::simulation::buildings::allocator::setback_ramp_cap();
+    let band = |l: &SetbackLayout| {
+        let run = l.front - l.pad_edge[1];
+        cap * (run - ramp_ease_m(run))
+    };
+    let apart = (a.paving[1] - b.paving[0]).abs().max((b.paving[1] - a.paving[0]).abs());
+    (band(a) + band(b)) / apart.max(1e-6)
 }
 
 // A side of the setback frame named by its asset axis: `first` is the side of least `s`, the
@@ -248,7 +291,7 @@ pub(super) fn text(report: &Value) -> String {
             out,
             "  dock '{}': route {}",
             dock["name"].as_str().unwrap_or_default(),
-            route_text(&dock["route"])
+            route_text(dock.get("way_in").filter(|way| way.is_array()).unwrap_or(&dock["route"]))
         );
     }
     for setback in list("setback") {

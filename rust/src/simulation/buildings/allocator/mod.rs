@@ -48,7 +48,8 @@ pub(crate) use site::BuildingSiteSurfaceClient;
 #[cfg(test)]
 pub(crate) use site::{RampView, SiteRamp, SiteRamps, resolve_ramps, resolve_ramps_unruled};
 #[cfg(test)]
-pub(crate) use site::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
+pub(crate) use site::SETBACK_RAMP_CAP_OVERRIDE;
+pub(crate) use site::setback_ramp_cap;
 #[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;

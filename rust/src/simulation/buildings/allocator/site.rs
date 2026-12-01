@@ -38,7 +38,8 @@ pub(crate) use ramp::{PoseRamps, RAMP_SEARCH_REACH_M, placement_setback_band};
 pub(crate) use ramp::{SETBACK_SHOULDER_M, SetbackLayout, setback_layout};
 pub(crate) use derive::required_flat_support_footprint_local;
 #[cfg(test)]
-pub(crate) use ramp::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
+pub(crate) use ramp::SETBACK_RAMP_CAP_OVERRIDE;
+pub(crate) use ramp::setback_ramp_cap;
 
 #[cfg(test)]
 mod tests;

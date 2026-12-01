@@ -23,6 +23,7 @@ use std::path::PathBuf;
 
 const USAGE: &str = "\
 metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
+  (--dry-run writes nothing and prints the changed lines; with --check, the edited asset's check)
   (or --pack <pack folder> --id <asset id> in place of the folder)
 
   check                                   the editor's Validate & export entries; exit 1 if blocked
@@ -235,17 +236,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             Rest(rest, "round-trip <asset>").exactly(0)?;
             let exported = asset.export_text()?;
             let same = exported == asset.text;
-            let mut text = String::new();
-            if !same {
-                let old: Vec<&str> = asset.text.lines().collect();
-                let new: Vec<&str> = exported.lines().collect();
-                for line in old.iter().filter(|l| !new.contains(l)) {
-                    text.push_str(&format!("- {line}\n"));
-                }
-                for line in new.iter().filter(|l| !old.contains(l)) {
-                    text.push_str(&format!("+ {line}\n"));
-                }
-            }
+            let text = line_diff(&asset.text, &exported);
             let text = if json {
                 format!("{}\n", json!({"asset": asset.qualified_id(), "identical": same, "diff": text}))
             } else if same {
@@ -275,8 +266,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         _ => edit(&mut asset, &command, rest, &args)?,
     };
     if args.switch("--dry-run") {
-        let text = asset.export_text()?;
-        return Ok((format!("{said}\n--- asset.toml (not written)\n{text}"), 0));
+        return dry_run(&asset, said, &args);
     }
     asset.write()?;
     finish(&asset, said, &args, true)
@@ -519,6 +509,37 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
         }
         other => Err(format!("Unknown command '{other}'\n{USAGE}")),
     }
+}
+
+// The lines only one of two manifests has: `- ` the first's, `+ ` the second's.
+fn line_diff(old: &str, new: &str) -> String {
+    let old: Vec<&str> = old.lines().collect();
+    let new: Vec<&str> = new.lines().collect();
+    let mut text = String::new();
+    for line in old.iter().filter(|l| !new.contains(l)) {
+        text.push_str(&format!("- {line}\n"));
+    }
+    for line in new.iter().filter(|l| !old.contains(l)) {
+        text.push_str(&format!("+ {line}\n"));
+    }
+    text
+}
+
+// An edit not written: the manifest lines it would change and, with `--check`, the check of
+// the edited document, so an agent can try an edit and see its verdict before keeping it.
+fn dry_run(asset: &Asset, said: String, args: &Args) -> Result<(String, i32), String> {
+    let diff = line_diff(&asset.text, &asset.export_text()?);
+    let check = args.switch("--check").then(|| check::report(asset));
+    let status = check.as_ref().map_or(0, |report| i32::from(report["verdict"] != "ready"));
+    if args.switch("--json") {
+        let out = json!({"ok": true, "message": said, "written": false, "diff": diff, "check": check});
+        return Ok((format!("{}\n", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?), status));
+    }
+    let mut text = format!("{said}\n--- asset.toml not written; the lines it would change:\n{diff}");
+    if let Some(report) = &check {
+        text.push_str(&check::text(report));
+    }
+    Ok((text, status))
 }
 
 // The message after a written edit, with the check's verdict when asked.

@@ -339,6 +339,24 @@ fn building_setback_surface_reaches_the_front_line() {
     assert!(!BUILDING_TOML.parse::<AssetManifest>().unwrap().site_surfaces[0].setback);
 }
 
+// `BUILD-05` round L2: a setback surface reaches at least 3 m behind the lot's front line; a
+// shorter one lies on the front strip's ramp and is refused, in the editor and at pack load.
+#[test]
+fn building_setback_surface_reaches_three_metres_behind_the_front_line() {
+    let walk = "vertices = [[-0.7, 1.0], [0.7, 1.0], [0.7, 7.0], [-0.7, 7.0]]";
+    let marked = BUILDING_TOML.replace("name = \"front_walk\"\ny_m = 0.01", "name = \"front_walk\"\nsetback = true");
+    let lot_line = |behind: f32| {
+        let z = 15.0 - behind;
+        marked.replace(walk, &format!("vertices = [[-0.7, {z}], [0.7, {z}], [0.7, 15.0], [-0.7, 15.0]]"))
+    };
+    let err = lot_line(2.9).parse::<AssetManifest>().unwrap_err();
+    assert!(
+        err.to_string().contains("reaches only 2.90 m behind the lot's front line"),
+        "expected the 3 m minimum error, got: {err}"
+    );
+    assert!(lot_line(3.0).parse::<AssetManifest>().unwrap().site_surfaces[0].setback);
+}
+
 #[test]
 fn building_rejects_site_surface_self_intersection() {
     let toml = BUILDING_TOML.replace(

@@ -305,7 +305,8 @@ pub struct SiteSurface {
     pub edge: Option<SiteSurfaceEdge>,
     /// A drive or walk across a lawn setback (`BUILD-05`): paving on graded ground, not part of
     /// the level pad. Placement lays it on an eased ramp from the pad's front edge to the road
-    /// within the setback grade cap. It must reach the lot's front line. Absent is `false`.
+    /// within the setback grade cap. It must reach the lot's front line and at least 3 m behind
+    /// it (`SETBACK_MIN_RUN_M`). Absent is `false`.
     #[serde(default)]
     pub setback: bool,
 }

@@ -15,6 +15,10 @@ pub(crate) const ANCHOR_FRONTAGE_EDGE_EPS_M: f32 = 0.05;
 // How near a setback surface's farthest vertex must come to the lot's front line (`BUILD-05`):
 // the site's paving run-on rule (`LOT_LINE_EPS_M`, `allocator/site/derive.rs`).
 const SETBACK_FRONT_EPS_M: f32 = 0.25;
+/// The shortest setback drive or walk (`BUILD-05`): a marked surface must reach at least this
+/// far behind the lot's front line. On a shorter one the pad's front lies in the 2 m front
+/// tie-in strip, or the eased ramp's grade changes too fast at the cap (`2 c / L` over 0.5 m).
+pub(crate) const SETBACK_MIN_RUN_M: f32 = 3.0;
 
 /// The most points a loading bay's way in or way out holds (`PARK-21`): its gate's road
 /// connection and approach and the stop, and at most 21 waypoints between them. The tick walks
@@ -730,17 +734,26 @@ fn validate_building_site_surface(
     if !surface.setback {
         return Ok(());
     }
-    let reaches = manifest
+    // Each vertex's distance behind the front line: the nearest must lie on it, the farthest
+    // at least `SETBACK_MIN_RUN_M` behind it.
+    let (nearest, farthest) = manifest
         .street_edge(AnchorStreet::Front)
-        .is_some_and(|(n, d)| {
-            surface
-                .vertices
-                .iter()
-                .any(|v| n[0] * v[0] + n[1] * v[1] >= d - SETBACK_FRONT_EPS_M)
-        });
-    if !reaches {
+        .map(|(n, d)| {
+            surface.vertices.iter().fold((f32::MAX, f32::MIN), |(near, far), v| {
+                let behind = d - (n[0] * v[0] + n[1] * v[1]);
+                (near.min(behind), far.max(behind))
+            })
+        })
+        .unwrap_or((f32::MAX, f32::MIN));
+    if nearest > SETBACK_FRONT_EPS_M {
         return Err(ManifestError::Validation(format!(
             "asset_id '{asset_id}': setback surface '{}' must reach the lot's front line",
+            surface.name
+        )));
+    }
+    if farthest < SETBACK_MIN_RUN_M - ANCHOR_LOT_EPS_M {
+        return Err(ManifestError::Validation(format!(
+            "asset_id '{asset_id}': setback surface '{}' reaches only {farthest:.2} m behind the lot's front line: a setback drive or walk needs at least {SETBACK_MIN_RUN_M} m, leave a shorter one unmarked",
             surface.name
         )));
     }

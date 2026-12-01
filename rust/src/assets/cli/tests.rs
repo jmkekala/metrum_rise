@@ -198,7 +198,12 @@ fn unchanged_assets_round_trip_and_edits_write_the_editors_export() {
     assert_eq!(fixture.manifest(), before);
     // A dry run writes nothing.
     let (text, _) = fixture.run(&["set-lot", "5", "3", "--dry-run"]).unwrap();
-    assert!(text.contains("lot_width_cells = 5") && fixture.manifest() == before);
+    assert!(text.contains("+ lot_width_cells = 5") && fixture.manifest() == before);
+    // ... and with --check it checks the edited document, not the file.
+    let (text, status) = fixture.run(&["set-lot", "5", "3", "--dry-run", "--check"]).unwrap();
+    assert!(text.contains("Ready to export") || text.contains("Blocks export"), "{text}");
+    assert_eq!(fixture.manifest(), before);
+    assert!(status <= 1);
     let (_, status) = fixture.run(&["round-trip"]).unwrap();
     assert_eq!(status, 0);
 }
@@ -270,6 +275,24 @@ fn a_setback_strip_runs_from_the_pad_to_the_front_line_and_copies_keep_their_mod
     assert!((setback["run_m"][0].as_f64().unwrap() - 10.0).abs() < 1e-3, "{setback}");
     // The drive is 6 m wide inside a pad from x 6 to 20 less the 2 m inset: shoulders fit.
     assert!(setback["warnings"].as_array().unwrap().is_empty(), "{setback}");
+    // A second marked strip across from the drive: both hold the one level pad near the road,
+    // each ruling within `c (L - e)` of it, so the street may fall along the frontage at most
+    // the two bands over the distance between their farthest rulings.
+    fixture.run(&["add-setback-strip", "--to", "main", "--width", "1.5", "--name", "walk"]).unwrap();
+    let (text, _) = fixture.run(&["check", "--json"]).unwrap();
+    let report: Value = serde_json::from_str(&text).unwrap();
+    let [drive, walk] = [&report["setback"][0], &report["setback"][1]];
+    let band = |s: &Value| {
+        let run = s["run_m"][0].as_f64().unwrap();
+        0.12 * (run - (0.25 * run).min(2.0))
+    };
+    let across = |s: &Value, i: usize| s["paving_across"][i].as_f64().unwrap();
+    let apart = (across(drive, 1) - across(walk, 0)).abs().max((across(walk, 1) - across(drive, 0)).abs());
+    let limit = &drive["street_fall_limit"];
+    assert_eq!(limit["with"], "walk", "{report}");
+    assert!((limit["grade"].as_f64().unwrap() - (band(drive) + band(walk)) / apart).abs() < 1e-9, "{report}");
+    assert!(drive["warnings"][0].as_str().unwrap().contains("may fall at most"), "{report}");
+    fixture.run(&["remove", "surface", "walk"]).unwrap();
     let (text, status) = fixture.run(&["copy-asset", "building.residential.cli_fixture_copy", "--name", "Cli Copy"]).unwrap();
     assert_eq!(status, 0, "{text}");
     let copy = fixture.root.join("pack/assets/building.residential.cli_fixture_copy");

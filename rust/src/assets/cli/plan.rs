@@ -157,7 +157,9 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
         }
     }
     for dock in payload["docks"].as_array().into_iter().flatten() {
-        c.polyline(&poly(&points(&dock["route"])), DOCK_ROUTE, 2.5, 0.0);
+        // The whole proven way in where the payload has it; `route` is a four-point summary.
+        let way_in = dock.get("route_in").filter(|way| way.is_array()).unwrap_or(&dock["route"]);
+        c.polyline(&poly(&points(way_in)), DOCK_ROUTE, 2.5, 0.0);
         c.polyline(&poly(&points(&dock["route_out"])), [20, 160, 60], 2.0, 6.0);
         for square in dock["envelopes"].as_array().into_iter().flatten() {
             c.outline(&poly(&points(square)), DOCK_ROUTE, 1.0, 3.0);
