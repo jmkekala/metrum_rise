@@ -45,8 +45,6 @@ mod tests;
 
 pub(crate) use document::{document_payload, foot_way_warnings};
 pub(crate) use manifest::door_way;
-#[cfg(test)]
-pub(crate) use manifest::manifest_inputs;
 
 use crate::assets::AnchorStreet;
 use geometry::{Free, distance};
