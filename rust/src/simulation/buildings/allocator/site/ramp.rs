@@ -12,16 +12,21 @@
 //! and at the road chain's vertices (less those on a straight, evenly graded stretch, within
 //! 0.5 mm), so between two rulings the pad's edge, the road's edge and its height are linear and
 //! the terrain evaluates it in closed form.
+//!
+//! A drive or walk across a lawn setback (`BUILD-05`, a site surface marked `setback`) gets a ramp
+//! of its own across the surface's extent, from the pad's front edge to the road, eased at both
+//! ends ([`crate::simulation::terrain::graded::eased_fraction`]). Placement holds its steepest
+//! grade within [`setback_ramp_cap`] ([`setback_support_band`]).
 
 use super::derive::lot_support_inset_m;
 use super::model::{
-    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps,
+    BuildingSiteSurfaceClient, BuildingSiteTerrainSnapshot, RampPart, SiteChange, SiteRamps,
     ramp_heights_m, site_surface_bounds,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::buildings::allocator::geometry::MAX_FRONT_GAP_M;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
-use crate::simulation::terrain::graded::{RampRuling, TIE_IN_SLOPE};
+use crate::simulation::terrain::graded::{RampRuling, TIE_IN_SLOPE, eased_steepest_grade};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
 
@@ -51,10 +56,41 @@ const SLOPE_SLACK_M: f64 = 0.001;
 // facing direction and the road edge's height.
 type FrameRuling = (f64, f64, f64, f64);
 
-/// How far a site's ramps can reach past its footprint's bounds: the front strip
-/// (`BUILDING_SITE_LOT_TIE_IN_WIDTH_M`), the pad's reach and a ruling's search past the lot line.
-/// A road change outside this distance of a footprint's bounds cannot change its ramps.
+/// How far a site's ramps can reach past the bounds of its footprint and surfaces: the front
+/// strip (`BUILDING_SITE_LOT_TIE_IN_WIDTH_M`), the pad's reach and a ruling's search past the lot
+/// line; a setback surface (`BUILD-05`) reaches within 0.25 m of the lot line, and its ramp no
+/// farther past it. A road change outside this distance of those bounds cannot change its ramps.
 pub(crate) const RAMP_SEARCH_REACH_M: f64 = 2.0 + PAD_REACH_M + ROAD_REACH_M + 0.5;
+
+/// The steepest grade placement allows on a setback ramp (`BUILD-05`; round L1's recommendation
+/// for freight, the user's choice pending): its eased profile's held middle grade
+/// ([`eased_steepest_grade`]), so the ends' easing fits within it. 12 % and 15 % built the same
+/// streets on the hillside fixture and the hill dump.
+const SETBACK_RAMP_CAP: f64 = 0.12;
+
+// How far a setback ramp reaches past its paving on either side (`BUILD-05`), metres, within
+// the pad's extent: past the diagonal of a `GL0` lattice cell (0.5 m), so every cell under the
+// paving has its corners on the ramp and the drawn paving keeps the ramp's shape; the lawn
+// grades away from the shoulders' outer lines.
+const SETBACK_SHOULDER_M: f64 = 0.75;
+
+// A test's setback cap in place of `SETBACK_RAMP_CAP` (`f64` bits; 0 for none), for the
+// measurements of the caps the user chooses from; infinity lifts it.
+#[cfg(test)]
+pub(crate) static SETBACK_RAMP_CAP_OVERRIDE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// The setback ramp cap in force ([`SETBACK_RAMP_CAP`]).
+pub(crate) fn setback_ramp_cap() -> f64 {
+    #[cfg(test)]
+    {
+        let bits = SETBACK_RAMP_CAP_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
+        if bits != 0 {
+            return f64::from_bits(bits);
+        }
+    }
+    SETBACK_RAMP_CAP
+}
 
 /// Reused buffers of a ramp resolve.
 #[derive(Default)]
@@ -69,8 +105,8 @@ pub(crate) struct RampScratch {
     // One run of consecutive rulings that meet a road edge, and the ones thinning keeps of it.
     run: Vec<FrameRuling>,
     kept: Vec<FrameRuling>,
-    // The resolved ramps: each one's facing and range into `out_rulings`.
-    out: Vec<(Vector2, usize, usize)>,
+    // The resolved ramps: each one's facing, range into `out_rulings` and easing.
+    out: Vec<RampPart>,
     out_rulings: Vec<RampRuling>,
     // Keeps rulings steeper than 1:2, for the tests' bar that the rule dropped none.
     #[cfg(test)]
@@ -78,7 +114,8 @@ pub(crate) struct RampScratch {
 }
 
 /// What a site's ramps are resolved from (`TERRAIN-78`): its support footprint, its lot, the
-/// direction towards its street and, for a corner asset (`ZONE-15`), towards its side street.
+/// direction towards its street and, for a corner asset (`ZONE-15`), towards its side street,
+/// and its surfaces, of which the setback ones (`BUILD-05`) have ramps of their own.
 /// The allocator's clients and the road tool's site snapshots both carry them.
 #[derive(Clone, Copy)]
 pub(crate) struct RampInputs<'a> {
@@ -92,6 +129,8 @@ pub(crate) struct RampInputs<'a> {
     pub(crate) side_dir: Vector2,
     /// The pad's height: a ruling steeper than 1:2 ends no ramp (`TERRAIN-82`).
     pub(crate) support_height_m: f32,
+    /// World-space site surfaces: each marked `setback` gets an eased ramp (`BUILD-05`).
+    pub(crate) surfaces: &'a [BuildingSiteSurfaceClient],
 }
 
 // A lot's frame: the origin (the lot centre), the facing direction `f` and the tangent `(-fz,
@@ -106,6 +145,11 @@ impl Frame {
     fn local(self, p: [f64; 2]) -> [f64; 2] {
         let (dx, dz) = (p[0] - self.origin[0], p[1] - self.origin[1]);
         [-dx * self.f[1] + dz * self.f[0], dx * self.f[0] + dz * self.f[1]]
+    }
+
+    // The facing direction as the `f32` it was made from.
+    fn facing(self) -> Vector2 {
+        Vector2::new(self.f[0] as f32, self.f[1] as f32)
     }
 
     fn world(self, [s, t]: [f64; 2]) -> Vector2 {
@@ -123,8 +167,9 @@ fn f64v(p: Vector2) -> [f64; 2] {
 
 /// The ramps of a site (`inputs`) against the grounded outer chains of `roadbed`
 /// (`TERRAIN-78`): the front strip's ramps, then a corner asset's side-street strip's
-/// ([`resolve_strip`] along each direction). Allocation-free once `scratch` is warm unless the
-/// set is not the usual single short ramp ([`SiteRamps::from_parts`]).
+/// ([`resolve_strip`] along each direction), then each setback surface's eased ramp
+/// (`BUILD-05`, [`resolve_setback`]). Allocation-free once `scratch` is warm unless the set is
+/// not the usual single short ramp ([`SiteRamps::from_parts`]).
 pub(crate) fn resolve_ramps(
     inputs: RampInputs,
     roadbed: &RoadbedSystem,
@@ -135,19 +180,105 @@ pub(crate) fn resolve_ramps(
     for facing in [inputs.front_dir, inputs.side_dir] {
         resolve_strip(inputs, facing, roadbed, scratch);
     }
+    for surface in inputs.surfaces.iter().filter(|surface| surface.setback) {
+        if let Some((frame, _)) = setback_rulings(inputs, &surface.vertices_world, roadbed, scratch)
+        {
+            emit_ruled_runs(frame, inputs.support_height_m, true, scratch);
+        }
+    }
     SiteRamps::from_parts(&scratch.out, &scratch.out_rulings)
 }
 
+/// The support heights a site's setback ramps allow (`BUILD-05`): on every ruling of each
+/// setback surface's ramp across the paving itself (the rulings [`resolve_ramps`] would lay,
+/// before thinning, less the shoulders, [`SETBACK_SHOULDER_M`]), the eased
+/// profile's steepest grade ([`eased_steepest_grade`]) within [`setback_ramp_cap`], so
+/// `|H - h| <= cap (L - e)` for its road edge height `h`, length `L` and ease `e`. Between two
+/// rulings the fall and the length are linear, so the steepest grade over the ramp lies on a
+/// ruling. A ruling that meets no road bounds nothing. `(low, high)`, unbounded without a
+/// setback surface; empty (`low > high`) when no pad height keeps every ruling within the cap.
+/// `inputs.support_height_m` is not read. `O(setback surfaces x resolve)`.
+pub(crate) fn setback_support_band(
+    inputs: RampInputs,
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) -> (f64, f64) {
+    let cap = setback_ramp_cap();
+    let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
+    for surface in inputs.surfaces.iter().filter(|surface| surface.setback) {
+        let Some((_, [p0, p1])) =
+            setback_rulings(inputs, &surface.vertices_world, roadbed, scratch)
+        else {
+            continue;
+        };
+        // The paving's rulings: its shoulders are lawn.
+        let paving = scratch.rulings.iter().flatten();
+        let on_paving = |r: &&FrameRuling| r.0 >= p0 - BREAK_MERGE_M && r.0 <= p1 + BREAK_MERGE_M;
+        for &(_, pad, road, height) in paving.filter(on_paving) {
+            let length = road.max(pad) - pad;
+            // The fall a ruling of this length may take at the cap: `cap (L - e)`, by the
+            // steepest-grade function's own arithmetic (its grade for a unit fall, inverted).
+            let budget = if cap.is_finite() {
+                cap / eased_steepest_grade(1.0, length)
+            } else {
+                f64::INFINITY
+            };
+            (low, high) = (low.max(height - budget), high.min(height + budget));
+        }
+    }
+    (low, high)
+}
+
+/// [`setback_support_band`] of `manifest`'s setback surfaces at a placement pose (`BUILD-05`):
+/// its lot centred at `center` facing `facing_dir`, its `lot` corners and support `footprint`.
+/// Unbounded, with no allocation, for an asset without a setback surface; otherwise
+/// `O(setback surfaces x resolve)` with one small allocation, at placement only.
+pub(crate) fn placement_setback_band(
+    manifest: &crate::assets::AssetManifest,
+    center: Vector2,
+    facing_dir: Vector2,
+    lot: &[Vector2; 4],
+    footprint: &[Vector2],
+    roadbed: &RoadbedSystem,
+) -> (f32, f32) {
+    if !manifest.site_surfaces.iter().any(|surface| surface.setback) {
+        return (f32::NEG_INFINITY, f32::INFINITY);
+    }
+    use crate::simulation::buildings::allocator::entrance::building_local_xz_basis;
+    let (basis_x, basis_z) =
+        building_local_xz_basis(facing_dir, manifest.building_frontage_forward());
+    let surfaces: Vec<BuildingSiteSurfaceClient> = manifest
+        .site_surfaces
+        .iter()
+        .filter(|surface| surface.setback)
+        .map(|surface| BuildingSiteSurfaceClient {
+            material: surface.material,
+            setback: true,
+            name: String::new(),
+            vertices_world: surface
+                .vertices
+                .iter()
+                .map(|&[x, z]| center + basis_x * x + basis_z * z)
+                .collect(),
+        })
+        .collect();
+    let inputs = RampInputs {
+        footprint,
+        lot,
+        front_dir: facing_dir,
+        side_dir: Vector2::ZERO,
+        support_height_m: 0.0,
+        surfaces: &surfaces,
+    };
+    let (low, high) = setback_support_band(inputs, roadbed, &mut RampScratch::default());
+    (low as f32, high as f32)
+}
+
 /// The ramps of one strip of a site, the one towards `facing`, into `scratch.out`: across the
-/// extent of the pad's part within [`PAD_REACH_M`] of the strip's inner line, one ruling at each
-/// breakpoint (the ends, the pad's corners in the strip and the road seams' ends between), from
-/// the pad's edge along `facing` to the first road seam it meets within [`ROAD_REACH_M`] of the
-/// lot's line on that side, at that seam's height. A run of consecutive rulings that meet a road
-/// edge is one ramp, thinned to the rulings that are not linear within [`LINEAR_M`] of their
-/// neighbours; a ruling that meets none, or meets it steeper than 1:2 from the pad's height
-/// (`TERRAIN-82`: the strip then falls back to the bank and the wall), breaks it. A tunnel
-/// approach's seams (retained) end no ruling. None without a direction or a pad reaching the strip. `O(hull corners + seams in the
-/// strip's box x breakpoints + breakpoints^2)` plus the roadbed's piece lookup.
+/// extent of the pad's part within [`PAD_REACH_M`] of the strip's inner line, the rulings
+/// [`span_rulings`] lays, run into ramps by [`emit_ruled_runs`]. None without a direction or a
+/// pad reaching the strip. A tunnel approach's seams (retained) end no ruling. `O(hull corners +
+/// seams in the strip's box x breakpoints + breakpoints^2)` plus the roadbed's piece lookup.
 fn resolve_strip(
     inputs: RampInputs,
     facing: Vector2,
@@ -157,34 +288,13 @@ fn resolve_strip(
     if facing.length_squared() <= 1.0e-12 || inputs.footprint.len() < 3 {
         return;
     }
-    let facing = facing.normalized();
-    let frame = Frame {
-        origin: f64v(inputs.lot.iter().copied().sum::<Vector2>() / inputs.lot.len() as f32),
-        f: f64v(facing),
-    };
+    let frame = lot_frame(inputs, facing);
     let lot = inputs.lot.map(|p| frame.local(f64v(p)));
     let half_width = lot.iter().map(|p| p[0].abs()).fold(0.0, f64::max);
     let front = lot.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
     let inset = f64::from(lot_support_inset_m(half_width as f32, front as f32));
     let cut = front - inset - PAD_REACH_M;
-    let reach = front + ROAD_REACH_M;
-    #[cfg(test)]
-    let unruled = scratch.unruled;
-    #[cfg(not(test))]
-    let unruled = false;
-    let RampScratch {
-        pieces,
-        seams,
-        hull,
-        breaks,
-        merged,
-        rulings,
-        run,
-        kept,
-        out,
-        out_rulings,
-        ..
-    } = scratch;
+    let hull = &mut scratch.hull;
     hull.clear();
     hull.extend(inputs.footprint.iter().map(|&p| frame.local(f64v(p))));
     // The pad's extent across within the strip's reach: its corners there and its sides'
@@ -201,11 +311,116 @@ fn resolve_strip(
             (s0, s1) = (s0.min(s), s1.max(s));
         }
     }
-    if s1 - s0 < BREAK_MERGE_M {
-        return;
+    let span = Span {
+        frame,
+        across: [s0, s1],
+        depth: [cut, front + ROAD_REACH_M],
+        inner: [f64::NAN; 2],
+    };
+    if span_rulings(span, |p, _| p[1] >= cut, roadbed, scratch) {
+        emit_ruled_runs(frame, inputs.support_height_m, false, scratch);
     }
+}
+
+// The lot's frame towards `facing` (unit length or not): origin at the lot's centre.
+fn lot_frame(inputs: RampInputs, facing: Vector2) -> Frame {
+    Frame {
+        origin: f64v(inputs.lot.iter().copied().sum::<Vector2>() / inputs.lot.len() as f32),
+        f: f64v(facing.normalized()),
+    }
+}
+
+// The rulings of a setback surface's ramp (`BUILD-05`), into `scratch.rulings` with the pad's
+// hull in `scratch.hull`: in the lot's frame towards its street, across the surface's extent
+// grown by [`SETBACK_SHOULDER_M`] on each side, within the pad's, from the pad's front edge to
+// the first road seam within [`ROAD_REACH_M`] of the lot's front line ([`span_rulings`]), with a
+// ruling at each side of the paving. The frame and the paving's extent across, or `None`
+// without a direction, a pad, an overlap across or a road seam in front. `O(hull corners +
+// surface corners + seams in its box x breakpoints)`.
+fn setback_rulings(
+    inputs: RampInputs,
+    surface: &[Vector2],
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) -> Option<(Frame, [f64; 2])> {
+    if inputs.front_dir.length_squared() <= 1.0e-12 || inputs.footprint.len() < 3 {
+        return None;
+    }
+    let frame = lot_frame(inputs, inputs.front_dir);
+    let front = inputs
+        .lot
+        .iter()
+        .map(|&p| frame.local(f64v(p))[1])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let hull = &mut scratch.hull;
+    hull.clear();
+    hull.extend(inputs.footprint.iter().map(|&p| frame.local(f64v(p))));
+    let extent = |points: &mut dyn Iterator<Item = [f64; 2]>| {
+        points.fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY], |e, p| {
+            [e[0].min(p[0]), e[1].max(p[0]), e[2].min(p[1])]
+        })
+    };
+    let pad = extent(&mut hull.iter().copied());
+    let paving = extent(&mut surface.iter().map(|&p| frame.local(f64v(p))));
+    let span = Span {
+        frame,
+        across: [
+            (paving[0] - SETBACK_SHOULDER_M).max(pad[0]),
+            (paving[1] + SETBACK_SHOULDER_M).min(pad[1]),
+        ],
+        depth: [pad[2], front + ROAD_REACH_M],
+        inner: [paving[0], paving[1]],
+    };
+    // The pad's corners on its front edge, where the edge bends under the ramp.
+    let front_corner = |p: [f64; 2], hull: &[[f64; 2]]| {
+        pad_edge(hull, p[0]).is_some_and(|edge| p[1] >= edge - BREAK_MERGE_M)
+    };
+    span_rulings(span, front_corner, roadbed, scratch).then_some((frame, [paving[0], paving[1]]))
+}
+
+// A part of a lot's frame to lay rulings across: the frame, the extent across `[s0, s1]`, the
+// depths `[t0, reach]` the road seams are looked for between, and two more positions across to
+// lay a ruling at where they lie within it (NaN for none).
+#[derive(Clone, Copy)]
+struct Span {
+    frame: Frame,
+    across: [f64; 2],
+    depth: [f64; 2],
+    inner: [f64; 2],
+}
+
+// The rulings of `span`, by ascending position across, into `scratch.rulings` (the pad's hull in
+// the frame already in `scratch.hull`): one at each breakpoint (the ends, the hull's corners
+// `corner` keeps and the road seams' ends between), from the pad's edge along the frame's facing
+// to the first road seam it meets within the span's reach, at that seam's height; `None` where
+// it meets no pad edge or road. Whether the span is wide enough and has road seams in front.
+// `O(hull corners + seams in the span's box x breakpoints)` plus the roadbed's piece lookup.
+fn span_rulings(
+    span: Span,
+    corner: impl Fn([f64; 2], &[[f64; 2]]) -> bool,
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) -> bool {
+    let Span {
+        frame,
+        across: [s0, s1],
+        depth: [t0, reach],
+        inner,
+    } = span;
+    if s1 - s0 < BREAK_MERGE_M {
+        return false;
+    }
+    let RampScratch {
+        pieces,
+        seams,
+        hull,
+        breaks,
+        merged,
+        rulings,
+        ..
+    } = scratch;
     // The road seams in front of that part of the pad, in the lot's frame.
-    let corners = [[s0, cut], [s1, cut], [s0, reach], [s1, reach]].map(|p| f64v(frame.world(p)));
+    let corners = [[s0, t0], [s1, t0], [s0, reach], [s1, reach]].map(|p| f64v(frame.world(p)));
     let rect = corners.iter().fold(
         [
             f64::INFINITY,
@@ -230,12 +445,13 @@ fn resolve_strip(
         }
     });
     if seams.is_empty() {
-        return;
+        return false;
     }
-    // Breakpoints: the ends, the pad's corners in the strip and the seams' ends between them.
+    // Breakpoints: the ends, the pad's corners `corner` keeps and the seams' ends between them.
     breaks.clear();
-    breaks.extend(hull.iter().filter(|p| p[1] >= cut).map(|p| p[0]));
+    breaks.extend(hull.iter().filter(|&&p| corner(p, hull)).map(|p| p[0]));
     breaks.extend(seams.iter().flat_map(|[a, b]| [a[0], b[0]]));
+    breaks.extend(inner);
     breaks.retain(|&s| s > s0 && s < s1);
     breaks.sort_unstable_by(f64::total_cmp);
     merged.clear();
@@ -247,17 +463,43 @@ fn resolve_strip(
     }
     merged.push(s1);
     rulings.clear();
-    let support = f64::from(inputs.support_height_m);
     rulings.extend(merged.iter().map(|&s| {
         let pad = pad_edge(hull, s)?;
         let (road, height) = road_edge(seams, s, pad, reach)?;
-        let road = road.max(pad);
-        let budget = TIE_IN_SLOPE * (road - pad).max(super::grading::ROAD_TOUCH_M);
-        (unruled || (height - support).abs() <= budget + SLOPE_SLACK_M)
-            .then_some((s, pad, road, height))
+        Some((s, pad, road.max(pad), height))
     }));
+    true
+}
+
+// The ramps of `scratch.rulings` (in `frame`) into `scratch.out`: each run of consecutive
+// rulings that meet a road edge within 1:2 of the pad's height `support` (`TERRAIN-82`: a
+// steeper one breaks the run, its part of the strip falling back to the bank and the wall) is
+// one ramp, thinned to the rulings that are not linear within [`LINEAR_M`] of their
+// neighbours, `eased` for a setback ramp (`BUILD-05`). `O(rulings^2)`.
+fn emit_ruled_runs(frame: Frame, support: f32, eased: bool, scratch: &mut RampScratch) {
+    #[cfg(test)]
+    let unruled = scratch.unruled;
+    #[cfg(not(test))]
+    let unruled = false;
+    let RampScratch {
+        rulings,
+        run,
+        kept,
+        out,
+        out_rulings,
+        ..
+    } = scratch;
+    let support = f64::from(support);
+    let within = |&(_, pad, road, height): &FrameRuling| {
+        let budget = TIE_IN_SLOPE * (road - pad).max(super::grading::ROAD_TOUCH_M);
+        unruled || (height - support).abs() <= budget + SLOPE_SLACK_M
+    };
     run.clear();
-    for ruling in rulings.iter().copied().chain(std::iter::once(None)) {
+    for ruling in rulings
+        .iter()
+        .map(|ruling| ruling.filter(within))
+        .chain(std::iter::once(None))
+    {
         match ruling {
             Some(ruling) => run.push(ruling),
             None => {
@@ -269,7 +511,7 @@ fn resolve_strip(
                         road: frame.world([s, road]),
                         road_height_m: height as f32,
                     }));
-                    out.push((facing, start, out_rulings.len()));
+                    out.push((frame.facing(), start, out_rulings.len(), eased));
                 }
                 run.clear();
             }

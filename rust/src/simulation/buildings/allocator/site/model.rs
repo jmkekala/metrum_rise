@@ -12,6 +12,9 @@ use godot::prelude::Vector2;
 pub(crate) struct BuildingSiteSurfaceClient {
     /// Material class for the surface.
     pub(crate) material: SiteSurfaceMaterial,
+    /// A drive or walk across a lawn setback (`BUILD-05`): outside the pad, on its own eased
+    /// ramp ([`super::ramp::resolve_ramps`]).
+    pub(crate) setback: bool,
     /// Editor-authored label used by diagnostics.
     pub(crate) name: String,
     /// World-space polygon vertices.
@@ -63,10 +66,12 @@ const INLINE_RULINGS: usize = 4;
 /// through `From<Vec<SiteRamp>>`, so a set has one form and equal sets compare equal.
 #[derive(Clone, Debug)]
 pub(crate) enum SiteRamps {
-    // At most one ramp: `len` rulings of it, none for no ramp. The rest of the array is unused.
+    // At most one ramp: `len` rulings of it, none for no ramp, and whether it is eased (a
+    // setback ramp, `BUILD-05`). The rest of the array is unused.
     Inline {
         facing: Vector2,
         len: u8,
+        eased: bool,
         rulings: [RampRuling; INLINE_RULINGS],
     },
     // Two ramps or more, or one with more rulings.
@@ -80,6 +85,8 @@ pub(crate) struct RampView<'a> {
     pub(crate) facing: Vector2,
     /// At least two rulings, by ascending position across `facing` ([`SiteRamp::rulings`]).
     pub(crate) rulings: &'a [RampRuling],
+    /// Whether the ramp is eased ([`SiteRamp::eased`]).
+    pub(crate) eased: bool,
 }
 
 const NO_RULING: RampRuling = RampRuling {
@@ -93,33 +100,36 @@ impl Default for SiteRamps {
         Self::Inline {
             facing: Vector2::ZERO,
             len: 0,
+            eased: false,
             rulings: [NO_RULING; INLINE_RULINGS],
         }
     }
 }
 
 impl SiteRamps {
-    /// The set of the ramps `parts` (each one's facing and range into `rulings`, ranges of at
-    /// least two rulings): inline for none or one of at most [`INLINE_RULINGS`] rulings, with no
-    /// allocation; otherwise a list. `O(rulings)`.
-    pub(crate) fn from_parts(parts: &[(Vector2, usize, usize)], rulings: &[RampRuling]) -> Self {
+    /// The set of the ramps `parts` (each one's facing, range into `rulings`, ranges of at
+    /// least two rulings, and whether it is eased): inline for none or one of at most
+    /// [`INLINE_RULINGS`] rulings, with no allocation; otherwise a list. `O(rulings)`.
+    pub(crate) fn from_parts(parts: &[RampPart], rulings: &[RampRuling]) -> Self {
         match parts {
             [] => Self::default(),
-            &[(facing, start, end)] if end - start <= INLINE_RULINGS => {
+            &[(facing, start, end, eased)] if end - start <= INLINE_RULINGS => {
                 let mut inline = [NO_RULING; INLINE_RULINGS];
                 inline[..end - start].copy_from_slice(&rulings[start..end]);
                 Self::Inline {
                     facing,
                     len: (end - start) as u8,
+                    eased,
                     rulings: inline,
                 }
             }
             _ => Self::Listed(
                 parts
                     .iter()
-                    .map(|&(facing, start, end)| SiteRamp {
+                    .map(|&(facing, start, end, eased)| SiteRamp {
                         facing,
                         rulings: rulings[start..end].to_vec(),
+                        eased,
                     })
                     .collect(),
             ),
@@ -137,6 +147,7 @@ impl From<Vec<SiteRamp>> for SiteRamps {
                 Self::Inline {
                     facing: one.facing,
                     len: one.rulings.len() as u8,
+                    eased: one.eased,
                     rulings,
                 }
             }
@@ -152,11 +163,13 @@ impl SiteRamps {
             Self::Inline {
                 facing,
                 len,
+                eased,
                 rulings,
             } => (
                 (*len > 0).then(|| RampView {
                     facing: *facing,
                     rulings: &rulings[..usize::from(*len)],
+                    eased: *eased,
                 }),
                 &[][..],
             ),
@@ -165,6 +178,7 @@ impl SiteRamps {
         inline.into_iter().chain(listed.iter().map(|ramp| RampView {
             facing: ramp.facing,
             rulings: &ramp.rulings,
+            eased: ramp.eased,
         }))
     }
 
@@ -177,11 +191,12 @@ impl SiteRamps {
             Self::Inline {
                 facing,
                 len,
+                eased,
                 rulings,
-            } => out.push_ramp(*facing, &rulings[..usize::from(*len)]),
+            } => out.push_ramp(*facing, &rulings[..usize::from(*len)], *eased),
             Self::Listed(ramps) => {
                 for ramp in ramps {
-                    out.push_ramp(ramp.facing, &ramp.rulings);
+                    out.push_ramp(ramp.facing, &ramp.rulings, ramp.eased);
                 }
             }
         }
@@ -209,7 +224,14 @@ pub(crate) struct SiteRamp {
     /// At least two rulings, by ascending position across `facing`: between two the pad's edge,
     /// the road's edge and its height are linear.
     pub(crate) rulings: Vec<RampRuling>,
+    /// A setback ramp (`BUILD-05`): along each ruling its height follows the eased profile
+    /// ([`crate::simulation::terrain::graded::eased_fraction`]), not a straight line.
+    pub(crate) eased: bool,
 }
+
+/// One ramp of a set being built ([`SiteRamps::from_parts`]): its facing, the range of its
+/// rulings and whether it is eased.
+pub(crate) type RampPart = (Vector2, usize, usize, bool);
 
 /// One side of a site change for the graded terrain's dirty tiles (`TERRAIN-07-C`): the site
 /// before or after it, by the bounds of its lot, support footprint, surfaces and ramps
@@ -275,6 +297,7 @@ impl BuildingSiteTerrainClient {
             front_dir: self.front_dir,
             side_dir: corner_side_dir(self.front_dir, self.corner_side),
             support_height_m: self.support_height_m,
+            surfaces: &self.surfaces,
         }
     }
 }
@@ -306,6 +329,7 @@ impl BuildingSiteClient {
             front_dir: self.front_dir,
             side_dir: corner_side_dir(self.front_dir, self.corner_side),
             support_height_m: self.support_height_m,
+            surfaces: &self.surfaces,
         }
     }
 

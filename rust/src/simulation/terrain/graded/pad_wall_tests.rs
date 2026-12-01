@@ -61,6 +61,7 @@ pub(crate) fn walled_sites() -> TestSites {
                 road_height_m: 0.0,
             },
         ],
+        eased: false,
     };
     let mut ramped = site(rectangle([20.0, -30.0], [6.0, 6.0], 0.0), 0.6);
     ramped.ramps.push(ramp);

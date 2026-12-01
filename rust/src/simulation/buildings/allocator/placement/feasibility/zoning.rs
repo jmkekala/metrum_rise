@@ -199,6 +199,7 @@ impl BuildingAllocator {
             preferred,
             &[(point, preferred)],
             false,
+            (f32::NEG_INFINITY, f32::INFINITY),
             |low, high| {
                 let band = self.neighbour_support_band(
                     &footprint,

@@ -889,12 +889,15 @@ func _update_site_surface_controls() -> void:
 	_view._site_surface_name_edit.text = str(surface.get("name", "")) if has_surface else ""
 	_set_option_by_metadata(_view._site_surface_material_btn, str(surface.get("material", "asphalt")))
 	_set_option_by_metadata(_view._site_surface_edge_btn, str(surface.get("edge", "")))
+	_view._site_surface_setback_check.set_pressed_no_signal(bool(surface.get("setback", false)))
 	_view._site_surface_name_edit.editable = has_surface
 	_view._site_surface_material_btn.disabled = not has_surface
 	_view._site_surface_edge_btn.disabled = not has_surface
-	# A planting area is lawn: it has no paving edge.
+	_view._site_surface_setback_check.disabled = not has_surface
+	# A planting area is lawn: it has no paving edge and crosses no setback.
 	var paving := str(surface.get("material", "")) not in ["trees", "bushes", "mixed", "flowers"]
 	_view.rows["_surface_edge"].visible = paving
+	_view.rows["_surface_setback"].visible = paving
 	_updating_site_surface_controls = false
 	_surface_vertices.refresh()
 	if _session != null:
@@ -915,6 +918,11 @@ func _on_site_surface_edge_selected(_index: int) -> void:
 		return
 	_apply_site_surface_controls("edge")
 
+func _on_site_surface_setback_toggled(_on: bool) -> void:
+	if _updating_site_surface_controls:
+		return
+	_apply_site_surface_controls("setback")
+
 func _apply_site_surface_controls(field: String) -> void:
 	if _selected_site_surface_index < 0 or _selected_site_surface_index >= _site_surfaces_data.size():
 		return
@@ -928,6 +936,12 @@ func _apply_site_surface_controls(field: String) -> void:
 				surface.erase("edge")
 			else:
 				surface["edge"] = edge
+		"setback":
+			# Only a marked surface carries the key, as the manifest writes it.
+			if _view._site_surface_setback_check.button_pressed:
+				surface["setback"] = true
+			else:
+				surface.erase("setback")
 	_refresh_site_surface_list()
 
 func _update_site_surface_preview() -> void:

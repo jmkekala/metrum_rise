@@ -90,7 +90,7 @@ impl SiteSource for TestSites {
                     out.push_surface(*material, polygon);
                 }
                 for ramp in &site.ramps {
-                    out.push_ramp(ramp.facing, &ramp.rulings);
+                    out.push_ramp(ramp.facing, &ramp.rulings, ramp.eased);
                 }
             }
         }
@@ -204,6 +204,7 @@ fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
             .map(|ramp| SiteRamp {
                 facing: ramp.facing,
                 rulings: ramp.rulings.to_vec(),
+                eased: ramp.eased,
             })
             .collect(),
     }
@@ -434,6 +435,7 @@ fn surface_clients(sites: &TestSites, order: &[usize]) -> Vec<BuildingSiteSurfac
         .flat_map(|&i| sites.0[i].surfaces.iter())
         .map(|(material, polygon)| BuildingSiteSurfaceClient {
             material: *material,
+            setback: false,
             name: String::new(),
             vertices_world: polygon.clone(),
         })
@@ -1424,4 +1426,67 @@ pub(crate) fn assert_allocator_sites_bake(
         paved += site_paved;
     }
     (baked, pad_samples, paved)
+}
+
+// `BUILD-05`: an eased ramp's profile rises from level at both ends, is symmetric, no steeper
+// than its held middle grade and changes its grade by at most that grade over the ease; its
+// outer rulings' seams run through the profile, and the ground it holds is the eased height.
+#[test]
+fn an_eased_ramp_rises_from_level_at_both_ends() {
+    use super::sites::{RAMP_EASE_M, eased_fraction, eased_steepest_grade};
+    for length in [1.0, 3.0, 4.0, 10.2] {
+        let ease = RAMP_EASE_M.min(0.5 * length);
+        let steepest = eased_steepest_grade(1.0, length);
+        assert_eq!(eased_fraction(0.0, length), 0.0);
+        assert!((eased_fraction(length, length) - 1.0).abs() < 1e-12);
+        let n = 400;
+        let h = length / f64::from(n);
+        let mut last = 0.0;
+        for k in 0..n {
+            let x = f64::from(k) * h;
+            let mirrored = eased_fraction(x, length) + eased_fraction(length - x, length);
+            assert!((mirrored - 1.0).abs() < 1e-12, "{length} {x}");
+            let grade = (eased_fraction(x + h, length) - eased_fraction(x, length)) / h;
+            assert!((0.0..=steepest + 1e-9).contains(&grade), "{length} {x}: {grade}");
+            assert!((grade - last).abs() <= steepest * h / ease + 1e-9, "{length} {x}");
+            last = grade;
+        }
+    }
+    // A pad at 1 m, its eased ramp 4 m wide falling 10 m to a road edge at 0 and 0.4 m.
+    let road = |x: f32, height: f32| crate::simulation::terrain::graded::RampRuling {
+        pad: Vector2::new(x, 4.0),
+        road: Vector2::new(x, 14.0),
+        road_height_m: height,
+    };
+    let sites = TestSites(vec![TestSite {
+        footprint: rectangle([0.0, 0.0], [6.0, 4.0], 0.0),
+        height: 1.0,
+        surfaces: Vec::new(),
+        ramps: vec![SiteRamp {
+            facing: Vector2::new(0.0, 1.0),
+            // By ascending position across, `(-fz, fx)`: from +x to -x.
+            rulings: vec![road(2.0, 0.4), road(-2.0, 0.0)],
+            eased: true,
+        }],
+    }]);
+    let mut buffer = SiteBuffer::default();
+    buffer.gather(&sites, [-20.0, -20.0, 20.0, 20.0]);
+    let eased = |x: f64, z: f64| {
+        let road_height = 0.0 + (x + 2.0) / 4.0 * 0.4;
+        1.0 + eased_fraction(z - 4.0, 10.0) * (road_height - 1.0)
+    };
+    let mut ramp_seams = 0;
+    buffer.for_each_pad_seam(|seam| {
+        for [x, y, z] in [seam.a, seam.b] {
+            if z > 4.0 + 1e-6 {
+                ramp_seams += 1;
+                assert!((y - eased(x, z)).abs() < 1e-5, "{seam:?}");
+            }
+        }
+    });
+    assert_eq!(ramp_seams, 2 * (2 * 9 - 1), "nine segments a side");
+    for (x, z) in [(-1.5, 4.5), (0.0, 6.0), (1.0, 9.0), (1.9, 13.5)] {
+        let held = buffer.hold_at(x, z).expect("the ramp holds it");
+        assert!((held - eased(x, z)).abs() < 1e-5, "{x} {z}: {held}");
+    }
 }

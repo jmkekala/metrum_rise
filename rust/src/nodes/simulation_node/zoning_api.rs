@@ -118,6 +118,9 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid => {
                 "building site cannot tie into surrounding terrain"
             }
+            ExplicitServicePlacementRejection::SetbackRampTooSteep => {
+                "the drive across the setback would be too steep"
+            }
             ExplicitServicePlacementRejection::DrivewayAtJunction => {
                 crate::simulation::parking::KERB_CUT_IN_JUNCTION
             }
@@ -179,6 +182,9 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid => {
                 "building site cannot tie into surrounding terrain"
+            }
+            ExplicitServicePlacementRejection::SetbackRampTooSteep => {
+                "the drive across the setback would be too steep"
             }
             ExplicitServicePlacementRejection::DrivewayAtJunction => {
                 crate::simulation::parking::KERB_CUT_IN_JUNCTION

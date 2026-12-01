@@ -1082,6 +1082,7 @@ impl EditorLot<'_> {
             let vertices_world = waypoints(surface, "vertices");
             surfaces.push(crate::simulation::buildings::allocator::BuildingSiteSurfaceClient {
                 material,
+                setback: false,
                 name: String::new(),
                 vertices_world,
             });

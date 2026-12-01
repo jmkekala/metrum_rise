@@ -2030,6 +2030,7 @@ fn an_authored_plant_takes_a_yards_lawn_but_not_its_walls_or_paving() {
         surfaces: vec![
             crate::simulation::buildings::allocator::BuildingSiteSurfaceClient {
                 material: crate::assets::SiteSurfaceMaterial::Asphalt,
+                setback: false,
                 name: String::new(),
                 vertices_world: square(12.0, 14.0),
             },

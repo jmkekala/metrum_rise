@@ -49,7 +49,10 @@ pub use select::{
     dirty_tiles_for_site_changes_where,
     road_change_extent, selection_site_reach_m, site_change_extent, site_change_reaches,
 };
-pub use sites::{FirstPass, NoSites, RampRuling, SiteBuffer, SiteSource, ramp_holds};
+pub use sites::{
+    FirstPass, NoSites, RAMP_EASE_M, RampRuling, SiteBuffer, SiteSource, eased_fraction,
+    eased_steepest_grade, ramp_holds,
+};
 pub use stage::{
     ALL_LEVELS, LevelRule, LevelView, StageScratch, StageStats, StagedTile, TileStage, stage_selected,
     stage_tiles,

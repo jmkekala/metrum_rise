@@ -534,12 +534,14 @@ impl BuildingSiteTerrainClient {
     }
 }
 
+// A site's ramps as the graded terrain's words: an eased ramp (`BUILD-05`) marks its ruling
+// count's high bit.
 fn ramp_bits(ramps: &SiteRamps) -> impl Iterator<Item = u32> + '_ {
     ramps.iter().flat_map(|ramp| {
         [
             ramp.facing.x.to_bits(),
             ramp.facing.y.to_bits(),
-            ramp.rulings.len() as u32,
+            ramp.rulings.len() as u32 | if ramp.eased { 1 << 31 } else { 0 },
         ]
         .into_iter()
         .chain(ramp.rulings.iter().flat_map(|ruling| {

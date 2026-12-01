@@ -59,6 +59,8 @@ var _site_surface_list: ItemList
 var _site_surface_name_edit: LineEdit
 var _site_surface_material_btn: OptionButton
 var _site_surface_edge_btn: OptionButton
+## Marks the selected paving as a drive or walk across a lawn setback (`BUILD-05`).
+var _site_surface_setback_check: CheckBox
 var _preview_scale_spin: SpinBox
 var _part_x_spin: SpinBox
 var _part_y_spin: SpinBox

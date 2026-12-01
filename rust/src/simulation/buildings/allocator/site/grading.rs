@@ -127,18 +127,25 @@ pub(crate) fn building_site_support_tie_in_is_valid(
 /// the same heights as starting the rays from it (each ray step intersects with a union, which
 /// distributes), and a refusal names its cause: `SiteSupportTieInInvalid` when the driveways,
 /// roads and rays leave nothing, `NeighborSiteHeightConflict` when only the neighbours do.
+/// `setback` is the band a setback ramp's grade cap allows (`BUILD-05`,
+/// `ramp::placement_setback_band`; unbounded without one), intersected with the rays' result
+/// before the neighbours' band, so the pad shifts within it too; `SetbackRampTooSteep` when the
+/// driveways, roads and rays leave heights but none within it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_building_site_support_height(
     footprint: &[Vector2],
     preferred: f32,
     connections: &[(Vector2, f32)],
     meet_roads: bool,
+    setback: (f32, f32),
     neighbours: impl FnOnce(f32, f32) -> (f32, f32),
     terrain: &TerrainSystem,
     graph: &RegionGraph,
     surface: &RoadbedSystem,
 ) -> Result<f32, DemandSpawnPlacementRejection> {
-    use DemandSpawnPlacementRejection::{NeighborSiteHeightConflict, SiteSupportTieInInvalid};
+    use DemandSpawnPlacementRejection::{
+        NeighborSiteHeightConflict, SetbackRampTooSteep, SiteSupportTieInInvalid,
+    };
     if footprint.len() < 3 || !preferred.is_finite() || connections.is_empty() {
         return Err(SiteSupportTieInInvalid);
     }
@@ -206,6 +213,13 @@ pub(crate) fn solve_building_site_support_height(
     });
     if !valid {
         return Err(SiteSupportTieInInvalid);
+    }
+    intervals.retain_mut(|(lo, hi)| {
+        (*lo, *hi) = (lo.max(setback.0), hi.min(setback.1));
+        lo <= hi
+    });
+    if intervals.is_empty() {
+        return Err(SetbackRampTooSteep);
     }
     intervals
         .into_iter()

@@ -318,6 +318,27 @@ fn building_rejects_site_surface_vertex_outside_lot() {
     );
 }
 
+// `BUILD-05`: a setback surface reaches the lot's front line (within 0.25 m), so its ramp starts
+// at the road.
+#[test]
+fn building_setback_surface_reaches_the_front_line() {
+    let walk = concat!(
+        "name = \"front_walk\"\ny_m = 0.01\n",
+        "vertices = [[-0.7, 1.0], [0.7, 1.0], [0.7, 7.0], [-0.7, 7.0]]"
+    );
+    assert!(BUILDING_TOML.contains(walk));
+    let short = BUILDING_TOML.replace(walk, &walk.replace("y_m = 0.01", "setback = true"));
+    let err = short.parse::<AssetManifest>().unwrap_err();
+    assert!(
+        err.to_string().contains("must reach the lot's front line"),
+        "expected the setback reach error, got: {err}"
+    );
+    let reaching = short.replace("[0.7, 7.0], [-0.7, 7.0]", "[0.7, 14.8], [-0.7, 14.8]");
+    let manifest = reaching.parse::<AssetManifest>().unwrap();
+    assert!(manifest.site_surfaces[0].setback);
+    assert!(!BUILDING_TOML.parse::<AssetManifest>().unwrap().site_surfaces[0].setback);
+}
+
 #[test]
 fn building_rejects_site_surface_self_intersection() {
     let toml = BUILDING_TOML.replace(

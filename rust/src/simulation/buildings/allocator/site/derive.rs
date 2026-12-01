@@ -285,6 +285,7 @@ impl BuildingAllocator {
                     .iter()
                     .map(|surface| BuildingSiteSurfaceClient {
                         material: surface.material,
+                        setback: surface.setback,
                         name: surface.name.clone(),
                         vertices_world: surface
                             .vertices
@@ -470,14 +471,20 @@ impl BuildingAllocator {
 }
 
 // Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot, the
-// front and side directions and the support height) is bitwise unchanged, so the site holds them
-// until its publication. Returns whether they were unchanged.
+// front and side directions, the support height and the setback surfaces, `BUILD-05`) is
+// bitwise unchanged, so the site holds them until its publication. Returns whether they were
+// unchanged.
 fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bool {
+    fn setbacks(site: &BuildingSiteClient) -> impl Iterator<Item = &Vec<Vector2>> {
+        let surfaces = site.surfaces.iter().filter(|surface| surface.setback);
+        surfaces.map(|surface| &surface.vertices_world)
+    }
     let same = old.footprint_world == new.footprint_world
         && old.lot_footprint_world == new.lot_footprint_world
         && old.front_dir == new.front_dir
         && old.corner_side == new.corner_side
-        && old.support_height_m == new.support_height_m;
+        && old.support_height_m == new.support_height_m
+        && setbacks(old).eq(setbacks(new));
     if same {
         new.ramps = std::mem::take(&mut old.ramps);
     }
@@ -502,14 +509,15 @@ pub(super) fn required_flat_support_footprint_local(
         append_anchor_support_points(anchor, lot, &mut points);
     }
     // Authored paving expands the existing support hull into a level, usable yard.
-    // Its lot-edge strips remain terrain-owned transitions, not a flat road seam.
+    // Its lot-edge strips remain terrain-owned transitions, not a flat road seam. A drive or walk
+    // across a lawn setback (`BUILD-05`) is paving on graded ground: its ramp, not the pad.
     let inset = lot_support_inset_m(lot_half_width, lot_half_depth);
     let yard_lot = LocalLotSupport {
         half_width: lot_half_width - inset,
         half_depth: lot_half_depth - inset,
         ..lot
     };
-    for surface in &manifest.site_surfaces {
+    for surface in manifest.site_surfaces.iter().filter(|surface| !surface.setback) {
         points.extend(
             surface
                 .vertices

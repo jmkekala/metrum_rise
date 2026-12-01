@@ -136,6 +136,7 @@ pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec
             }),
             None => surfaces.push(BuildingSiteSurfaceClient {
                 material: SiteSurfaceMaterial::Asphalt,
+                setback: false,
                 name: String::new(),
                 vertices_world: vertices,
             }),

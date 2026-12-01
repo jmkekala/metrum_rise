@@ -120,6 +120,7 @@ fn populated() -> SimCore {
         surfaces: vec![
             crate::simulation::buildings::allocator::BuildingSiteSurfaceClient {
                 material: crate::assets::SiteSurfaceMaterial::Asphalt,
+                setback: false,
                 name: String::new(),
                 vertices_world: square(100.0, 104.0),
             },

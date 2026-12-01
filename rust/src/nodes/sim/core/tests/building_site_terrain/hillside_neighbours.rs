@@ -630,6 +630,7 @@ fn hillside_walls_draw_an_exact_edge() {
                     .map(|ramp| SiteRamp {
                         facing: ramp.facing,
                         rulings: ramp.rulings.to_vec(),
+                        eased: ramp.eased,
                     })
                     .collect();
                 (site.footprint_world.clone(), site.support_height_m, ramps)

@@ -98,7 +98,7 @@ fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
 
 // Places `asset` on side `side` of edge 0 at its middle: a zoned kind on a lot of its size and
 // profile, an explicit one through its tool. The building, or the refusal.
-fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
+pub(super) fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
     place_kind_at(core, asset, 0, 0.0, side, None)
 }
 
@@ -213,7 +213,7 @@ pub(super) fn kind_lot(
 }
 
 // The GL0 tiles about the box `[min_x, min_z, max_x, max_z]` grown by 16 m.
-fn tiles_about(b: [f32; 4]) -> Vec<TileKey> {
+pub(super) fn tiles_about(b: [f32; 4]) -> Vec<TileKey> {
     let (a, c) = (
         TileKey::at(f64::from(b[0]) - 16.0, f64::from(b[1]) - 16.0),
         TileKey::at(f64::from(b[2]) + 16.0, f64::from(b[3]) + 16.0),
@@ -224,7 +224,7 @@ fn tiles_about(b: [f32; 4]) -> Vec<TileKey> {
 }
 
 // Each wall face of `tiles` at their finest level, by tile and ends, with its height.
-fn walls(core: &mut SimCore, tiles: &[TileKey]) -> HashMap<(i32, i32, [u32; 4]), f32> {
+pub(super) fn walls(core: &mut SimCore, tiles: &[TileKey]) -> HashMap<(i32, i32, [u32; 4]), f32> {
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     let mut payload = Vec::new();
@@ -251,7 +251,7 @@ fn walls(core: &mut SimCore, tiles: &[TileKey]) -> HashMap<(i32, i32, [u32; 4]),
 }
 
 // The walls `site` raised: faces at least `WALL_M` tall that `before` lacked or held lower.
-fn own_walls(
+pub(super) fn own_walls(
     before: &HashMap<(i32, i32, [u32; 4]), f32>,
     after: &HashMap<(i32, i32, [u32; 4]), f32>,
 ) -> (usize, f32) {
@@ -265,7 +265,7 @@ fn own_walls(
 
 // One accepted site's measures: its ramps' steepest ruling (fall over run), whether the 1:2
 // rule dropped a ruling, and its bays' steepest parked pose in degrees, with how many bays.
-fn measure_site(core: &mut SimCore, idx: usize) -> (f32, bool, f32, usize) {
+pub(super) fn measure_site(core: &mut SimCore, idx: usize) -> (f32, bool, f32, usize) {
     for _ in 0..16 {
         core.build_snapshot();
         if !core.parking.has_paint_dirty() && !core.lot_edges.has_dirty() {
@@ -353,7 +353,7 @@ pub(super) fn plane(core: &mut SimCore, gradient: Vector2) {
 }
 
 // A street through the origin along x on a plane climbing `climb` along it and `across` across.
-fn hillside_street(climb: f32, across: f32) -> SimCore {
+pub(super) fn hillside_street(climb: f32, across: f32) -> SimCore {
     street_on(|c| plane(c, Vector2::new(climb, across)), &straight(0.0))
 }
 

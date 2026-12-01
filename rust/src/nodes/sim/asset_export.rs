@@ -97,6 +97,10 @@ pub struct SiteSurfaceParams {
     /// absent (or empty) takes the material's default and writes no key.
     #[serde(default)]
     pub edge: Option<String>,
+    /// A drive or walk across a lawn setback (`BUILD-05`): kept out of the level pad; only
+    /// `true` writes the key.
+    #[serde(default)]
+    pub setback: bool,
 }
 
 /// One renderable mesh part sent from the building importer form.
@@ -519,6 +523,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         }
         if let Some(edge) = non_empty_optional_string(&surface.edge) {
             out.push_str(&format!("edge = {}\n", toml_string(edge)));
+        }
+        if surface.setback {
+            out.push_str("setback = true\n");
         }
         out.push_str(&format!("vertices = {}\n", toml_polygon(&surface.vertices)));
     }
@@ -1029,6 +1036,10 @@ pub fn get_asset_manifest_json_internal(
             if let Some(edge) = s.edge {
                 entry["edge"] = serde_json::json!(edge.name());
             }
+            // Likewise only a setback surface carries its mark (`BUILD-05`).
+            if s.setback {
+                entry["setback"] = serde_json::json!(true);
+            }
             entry
         }).collect::<Vec<_>>(),
     });
@@ -1246,6 +1257,36 @@ mod tests {
                 validate_asset_params_internal(&data.to_string()).contains("window_brightness")
             );
         }
+    }
+
+    // `BUILD-05`: a setback surface's mark exports, loads and opens again; an unmarked one
+    // writes no key.
+    #[test]
+    fn a_setback_surface_mark_round_trips() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.setback")).unwrap();
+        // To the front line of the 2-cell-deep lot.
+        let walk = [[-1.0, 0.0], [1.0, 0.0], [1.0, 10.0], [-1.0, 10.0]];
+        let square = [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
+        data["site_surfaces"] = serde_json::json!([
+            {"material": "concrete", "setback": true, "vertices": walk},
+            {"material": "asphalt", "vertices": square},
+        ]);
+        let params: ExportParams = serde_json::from_value(data).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        assert_eq!(toml.matches("setback = true").count(), 1, "{toml}");
+        let manifest = AssetManifest::from_str(&toml).unwrap();
+        let marks: Vec<_> = manifest.site_surfaces.iter().map(|s| s.setback).collect();
+        assert_eq!(marks, [true, false]);
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", manifest, String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.setback",
+        ))
+        .unwrap();
+        assert_eq!(loaded["site_surfaces"][0]["setback"], true);
+        assert!(loaded["site_surfaces"][1].get("setback").is_none());
     }
 
     // `RENDER-83`: an authored paving edge exports, loads and opens again; an absent one writes

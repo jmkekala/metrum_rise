@@ -12,6 +12,7 @@ fn v(x: f32, z: f32) -> Vector2 {
 fn surface(points: &[(f32, f32)]) -> BuildingSiteSurfaceClient {
     BuildingSiteSurfaceClient {
         material: SiteSurfaceMaterial::Asphalt,
+        setback: false,
         name: String::new(),
         vertices_world: points.iter().map(|&(x, z)| v(x, z)).collect(),
     }

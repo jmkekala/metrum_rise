@@ -14,7 +14,9 @@
 //! A site's ramps (`TERRAIN-78`) are sloped pads in front of its pad: the straight surface from
 //! the pad's edge to the road's edge along parallel rulings. A point no footprint holds takes the
 //! first ramp holding it, in the same order; each ramp's two outer rulings are `Pad` seams whose
-//! height runs from the pad's to the road's.
+//! height runs from the pad's to the road's. A setback ramp (`BUILD-05`) is eased: along each
+//! ruling its grade rises from level over [`RAMP_EASE_M`] at either end ([`eased_fraction`]),
+//! and its outer rulings are polylines through that profile.
 
 use super::grade::{may_bind, may_lift};
 use super::prune::box_distance;
@@ -42,6 +44,47 @@ const SURFACE_PAD_M: f64 = 1.0e-6;
 // along its row, so the point needs no predicate test: far above the allocator predicate's 1 mm
 // tolerance and the f32 rounding of its crossings.
 const SPAN_MARGIN_M: f64 = 0.01;
+// The marker of an eased ramp in its words (`ramp_words`): the ruling count's high bit, so a
+// straight ramp's words are as before `BUILD-05`.
+const EASED_BIT: u32 = 1 << 31;
+// The segments of an eased ramp's outer ruling over each end's ease: 0.5 m long over the 2 m,
+// which leave the polyline within 3 mm of the profile at a 15 % grade.
+const EASE_SEGMENTS: usize = 4;
+
+/// How far an eased ramp's grade takes to rise from level at each end of a ruling (`BUILD-05`),
+/// metres: half the ruling on one shorter than twice this.
+pub const RAMP_EASE_M: f64 = 2.0;
+
+/// The share of an eased ruling's fall (`BUILD-05`) reached `x` metres from one of its ends, on
+/// a ruling `length` metres long: the grade rises linearly from level over `e` = [`RAMP_EASE_M`]
+/// (at most half the ruling), holds, and falls back to level over the last `e`, symmetric, so
+/// `1 - f(length - x) = f(x)`. `1` on a ruling of no length. `O(1)`.
+pub fn eased_fraction(x: f64, length: f64) -> f64 {
+    if length <= 0.0 {
+        return 1.0;
+    }
+    let ease = RAMP_EASE_M.min(0.5 * length);
+    let grade = 1.0 / (length - ease);
+    let x = x.clamp(0.0, length);
+    if x <= ease {
+        0.5 * grade * x * x / ease
+    } else if x <= length - ease {
+        grade * (x - 0.5 * ease)
+    } else {
+        let rest = length - x;
+        1.0 - 0.5 * grade * rest * rest / ease
+    }
+}
+
+/// The steepest grade of an eased ruling (`BUILD-05`, [`eased_fraction`]) falling `fall` metres
+/// over `length` metres: its held middle grade, `|fall| / (length - e)`. Infinite on a ruling of
+/// no length that falls. `O(1)`.
+pub fn eased_steepest_grade(fall: f64, length: f64) -> f64 {
+    if length <= 0.0 {
+        return if fall == 0.0 { 0.0 } else { f64::INFINITY };
+    }
+    fall.abs() / (length - RAMP_EASE_M.min(0.5 * length))
+}
 
 /// What the graded terrain reads of building sites: the sites whose bounds meet a rectangle,
 /// through a spatial index (the allocator's 64 m site cells), never a scan of every site.
@@ -184,7 +227,8 @@ pub struct RampRuling {
 
 // One ramp: its unit facing direction and the tangent across it (`[fx, fz, tx, tz]`, the tangent
 // `(-fz, fx)`), the frame's origin (its first ruling's pad point), its XZ bounds, its rulings (a
-// range into the buffer's, by ascending `s`) and its facing as given.
+// range into the buffer's, by ascending `s`), its facing as given and whether it is eased
+// (`BUILD-05`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RampRecord {
     frame: [f64; 4],
@@ -192,6 +236,7 @@ struct RampRecord {
     bounds: [f64; 4],
     rulings: (u32, u32),
     facing: Vector2,
+    eased: bool,
 }
 
 // One ruling in its ramp's frame: its position `s` across, the pad's and the road's depths `t`
@@ -257,10 +302,11 @@ impl SiteBuffer {
         });
     }
 
-    /// Adds a ramp (`TERRAIN-78`) to the last site: its unit facing direction (world XZ) and its
-    /// rulings, by ascending position across the facing direction; fewer than two hold no point
-    /// and add nothing. `O(rulings)`.
-    pub fn push_ramp(&mut self, facing: Vector2, rulings: &[RampRuling]) {
+    /// Adds a ramp (`TERRAIN-78`) to the last site: its unit facing direction (world XZ), its
+    /// rulings, by ascending position across the facing direction, and whether it is eased (a
+    /// setback ramp, `BUILD-05`, [`eased_fraction`]); fewer than two rulings hold no point and
+    /// add nothing. `O(rulings)`.
+    pub fn push_ramp(&mut self, facing: Vector2, rulings: &[RampRuling], eased: bool) {
         let Some(site) = self.sites.last_mut() else {
             return;
         };
@@ -291,6 +337,7 @@ impl SiteBuffer {
             bounds,
             rulings: (start, self.rulings.len() as u32),
             facing,
+            eased,
         });
         site.ramps.1 = self.ramps.len() as u32;
         site.seam_bounds = union_bounds(site.seam_bounds, bounds);
@@ -526,25 +573,7 @@ impl SiteBuffer {
             }
             for ramp in &self.ramps[site.ramps.0 as usize..site.ramps.1 as usize] {
                 let rulings = &self.rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize];
-                let point = |p: Vector2, h: f64| [f64::from(p.x), h, f64::from(p.y)];
-                let (first, last) = (rulings[0], rulings[rulings.len() - 1]);
-                for (a, b) in [
-                    (
-                        point(first.source.pad, height),
-                        point(first.source.road, first.height),
-                    ),
-                    (
-                        point(last.source.road, last.height),
-                        point(last.source.pad, height),
-                    ),
-                ] {
-                    visit(Seam {
-                        a,
-                        b,
-                        kind: SeamKind::Pad,
-                        retained: false,
-                    });
-                }
+                visit_ramp_sides(ramp, rulings, height, &mut visit);
             }
         }
     }
@@ -650,23 +679,11 @@ impl SiteBuffer {
             }
             for ramp in site.ramps.0..site.ramps.1 {
                 let record = self.ramps[ramp as usize];
-                let rulings = self.rulings_of(&record);
-                let point = |p: Vector2, h: f64| [f64::from(p.x), h, f64::from(p.y)];
-                let (first, last) = (rulings[0], rulings[rulings.len() - 1]);
-                for (a, b) in [
-                    (point(first.source.pad, height), point(first.source.road, first.height)),
-                    (point(last.source.road, last.height), point(last.source.pad, height)),
-                ] {
-                    let seam = Seam {
-                        a,
-                        b,
-                        kind: SeamKind::Pad,
-                        retained: false,
-                    };
+                visit_ramp_sides(&record, self.rulings_of(&record), height, |seam| {
                     if meets(&seam) {
                         out.push(PadSide { seam, site: index, ramp: Some(ramp) });
                     }
-                }
+                });
             }
         }
     }
@@ -1005,8 +1022,8 @@ impl Content<'_> {
             .then_with(|| self.ramp_words(a).cmp(self.ramp_words(b)))
     }
 
-    // A site's ramps as words: per ramp its facing's bits, its ruling count and per ruling the
-    // pad point's, road point's and height's bits.
+    // A site's ramps as words: per ramp its facing's bits, its ruling count (`EASED_BIT` for an
+    // eased ramp) and per ruling the pad point's, road point's and height's bits.
     fn ramp_words(&self, site: &SiteRecord) -> impl Iterator<Item = u32> + '_ {
         self.ramps[site.ramps.0 as usize..site.ramps.1 as usize]
             .iter()
@@ -1015,7 +1032,7 @@ impl Content<'_> {
                 [
                     ramp.facing.x.to_bits(),
                     ramp.facing.y.to_bits(),
-                    rulings.len() as u32,
+                    rulings.len() as u32 | if ramp.eased { EASED_BIT } else { 0 },
                 ]
                 .into_iter()
                 .chain(rulings.iter().flat_map(|ruling| {
@@ -1033,7 +1050,8 @@ impl Content<'_> {
 // The ramp's height at the world point `(x, z)` (`TERRAIN-78`), `None` outside it: between the
 // two rulings around the point's position across, its pad and road depths and the road edge's
 // height are linear, and along its own line the height runs linearly from `pad` at the pad's
-// depth to the road edge's at the road's. Closed at every side. `O(log rulings)`.
+// depth to the road edge's at the road's, or for an eased ramp (`BUILD-05`) by
+// [`eased_fraction`] of its depth. Closed at every side. `O(log rulings)`.
 fn ramp_height(
     ramp: &RampRecord,
     rulings: &[RulingRecord],
@@ -1061,12 +1079,86 @@ fn ramp_height(
         return None;
     }
     let road = lerp(a.height, b.height);
-    let v = if road_t > pad_t {
+    let v = if ramp.eased {
+        eased_fraction(t - pad_t, road_t - pad_t)
+    } else if road_t > pad_t {
         (t - pad_t) / (road_t - pad_t)
     } else {
         1.0
     };
     Some(pad + v * (road - pad))
+}
+
+// A ramp's two outer rulings as `Pad` seams, the ramp on their left: the first from the pad's
+// edge (`height`) to the road's, the last back. An eased ramp's (`BUILD-05`) are polylines
+// through its profile, [`EASE_SEGMENTS`] over each end's ease and one between, so the ground
+// beside grades out of its edge. `O(1)` seams a ramp.
+fn visit_ramp_sides(
+    ramp: &RampRecord,
+    rulings: &[RulingRecord],
+    height: f64,
+    mut visit: impl FnMut(Seam),
+) {
+    let point = |p: Vector2| [f64::from(p.x), f64::from(p.y)];
+    let (first, last) = (rulings[0], rulings[rulings.len() - 1]);
+    let seam = |a: [f64; 2], ha: f64, b: [f64; 2], hb: f64| Seam {
+        a: [a[0], ha, a[1]],
+        b: [b[0], hb, b[1]],
+        kind: SeamKind::Pad,
+        retained: false,
+    };
+    for (ruling, forward) in [(first, true), (last, false)] {
+        let (pad, road) = (point(ruling.source.pad), point(ruling.source.road));
+        let length = ruling.road_t - ruling.pad_t;
+        if !ramp.eased || length <= 0.0 {
+            visit(if forward {
+                seam(pad, height, road, ruling.height)
+            } else {
+                seam(road, ruling.height, pad, height)
+            });
+            continue;
+        }
+        // The stations along the ruling from the pad: each end's ease in equal steps.
+        let ease = RAMP_EASE_M.min(0.5 * length);
+        let step = ease / EASE_SEGMENTS as f64;
+        let station = |k: usize| {
+            if k <= EASE_SEGMENTS {
+                k as f64 * step
+            } else {
+                length - ease + (k - EASE_SEGMENTS - 1) as f64 * step
+            }
+        };
+        // Where the two eases meet (a ruling of twice the ease or less) the middle segment has
+        // no length and is left out.
+        let skip = |k: usize| k == EASE_SEGMENTS + 1 && length - ease <= ease;
+        let at = |x: f64| {
+            let u = x / length;
+            let p = [pad[0] + u * (road[0] - pad[0]), pad[1] + u * (road[1] - pad[1])];
+            (p, height + eased_fraction(x, length) * (ruling.height - height))
+        };
+        let count = 2 * EASE_SEGMENTS + 2;
+        let (mut prev, mut prev_h) = if forward {
+            (pad, height)
+        } else {
+            (road, ruling.height)
+        };
+        for k in 1..count {
+            if skip(if forward { k } else { count - 1 - k }) {
+                continue;
+            }
+            let (p, h) = if k == count - 1 {
+                if forward {
+                    (road, ruling.height)
+                } else {
+                    (pad, height)
+                }
+            } else {
+                at(station(if forward { k } else { count - 1 - k }))
+            };
+            visit(seam(prev, prev_h, p, h));
+            (prev, prev_h) = (p, h);
+        }
+    }
 }
 
 /// Whether the ramp of unit direction `facing` and `rulings` (by ascending position across,

@@ -1601,12 +1601,14 @@ impl BuildingAllocator {
             .resolve_site_support_connections(&placement, graph, environment.road_surface)
             .ok()?;
         let footprint = self.placement_required_flat_support_footprint(&placement);
+        let setback = self.placement_setback_band(&placement, &footprint, environment.road_surface);
         // The neighbours are checked after, against the buildings that keep their height.
         placement.support_height_m = super::site::solve_building_site_support_height(
             &footprint,
             preferred,
             &connections,
             true,
+            setback,
             |low, high| (low, high),
             environment.terrain,
             graph,
@@ -1715,6 +1717,7 @@ impl BuildingAllocator {
         read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
         let footprint = self.placement_required_flat_support_footprint(placement);
+        let setback = self.placement_setback_band(placement, &footprint, road_surface);
         let replaced = placement.replaced_building;
         let skip = |idx: usize| Some(idx) == replaced || descending_holds(taken, idx);
         placement.support_height_m = super::site::solve_building_site_support_height(
@@ -1722,6 +1725,7 @@ impl BuildingAllocator {
             placement.support_height_m,
             connections,
             true,
+            setback,
             |low, high| {
                 let band = self.neighbour_support_band(
                     &footprint,
@@ -2088,6 +2092,27 @@ impl BuildingAllocator {
         )
     }
 
+    // The pad heights the placement's setback ramps allow (`BUILD-05`): unbounded for an asset
+    // without a setback surface. `site::placement_setback_band`.
+    fn placement_setback_band(
+        &self,
+        placement: &ResolvedPlacement,
+        footprint: &[Vector2],
+        road_surface: &RoadbedSystem,
+    ) -> (f32, f32) {
+        let Some(entry) = self.registry.get(&placement.asset_id) else {
+            return (f32::NEG_INFINITY, f32::INFINITY);
+        };
+        super::site::placement_setback_band(
+            &entry.manifest,
+            placement.center_2d,
+            placement.facing_dir,
+            &self.placement_site_corners(placement),
+            footprint,
+            road_surface,
+        )
+    }
+
     fn place_building_instance(
         &mut self,
         placement: ResolvedPlacement,
@@ -2441,6 +2466,9 @@ fn explicit_rejection_from_site_rejection(
         }
         DemandSpawnPlacementRejection::SiteSupportTieInInvalid => {
             ExplicitServicePlacementRejection::SiteSupportTieInInvalid
+        }
+        DemandSpawnPlacementRejection::SetbackRampTooSteep => {
+            ExplicitServicePlacementRejection::SetbackRampTooSteep
         }
         DemandSpawnPlacementRejection::WallsOnRoad => {
             ExplicitServicePlacementRejection::RoadOverlap

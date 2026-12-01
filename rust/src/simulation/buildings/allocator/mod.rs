@@ -48,6 +48,8 @@ pub(crate) use site::BuildingSiteSurfaceClient;
 #[cfg(test)]
 pub(crate) use site::{RampView, SiteRamp, SiteRamps, resolve_ramps, resolve_ramps_unruled};
 #[cfg(test)]
+pub(crate) use site::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
+#[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
 
@@ -103,6 +105,9 @@ pub(crate) enum DemandSpawnPlacementRejection {
     NeighborSiteHeightConflict,
     /// The flat support footprint cannot tie into surrounding terrain or roads within slope limits.
     SiteSupportTieInInvalid,
+    /// The roads allow pad heights, but at none of them does a drive or walk across the lawn
+    /// setback stay within the setback grade cap (`BUILD-05`).
+    SetbackRampTooSteep,
     /// The asset's walls would stand on a road (`ZONE-16`, rule 2): a flush design on a corner
     /// lot, whose sidewalk rounds into the lot's corner. Another design may fit the lot.
     WallsOnRoad,
@@ -142,6 +147,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     NeighborSiteHeightConflict,
     /// The flat support footprint cannot tie into surrounding terrain or roads within slope limits.
     SiteSupportTieInInvalid,
+    /// A drive or walk across the lawn setback would be steeper than its cap (`BUILD-05`).
+    SetbackRampTooSteep,
     /// The selected lot overlaps the lot of a placed (explicit) building (`ZONE-11`: a
     /// growable building's lot is taken instead).
     SiteOverlap,

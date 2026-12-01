@@ -12,6 +12,9 @@ pub(crate) const ZONE_CELL_M: f32 = 10.0;
 const ANCHOR_FORWARD_UNIT_EPS: f32 = 0.02;
 const ANCHOR_LOT_EPS_M: f32 = 0.001;
 pub(crate) const ANCHOR_FRONTAGE_EDGE_EPS_M: f32 = 0.05;
+// How near a setback surface's farthest vertex must come to the lot's front line (`BUILD-05`):
+// the site's paving run-on rule (`LOT_LINE_EPS_M`, `allocator/site/derive.rs`).
+const SETBACK_FRONT_EPS_M: f32 = 0.25;
 
 /// The most points a loading bay's way in or way out holds (`PARK-21`): its gate's road
 /// connection and approach and the stop, and at most 21 waypoints between them. The tick walks
@@ -279,7 +282,7 @@ impl AssetManifest {
                 )));
             }
             for surface in &self.site_surfaces {
-                validate_building_site_surface(&self.asset_id, b, surface)?;
+                validate_building_site_surface(self, b, surface)?;
             }
             for area in &b.yard_planting {
                 validate_lot_polygon(
@@ -709,18 +712,39 @@ fn building_cardinal_frontage_axis(frontage_forward: [f32; 3]) -> Option<(bool, 
     None
 }
 
+// A lot polygon; a setback surface (`BUILD-05`) also reaches the lot's front line within
+// `SETBACK_FRONT_EPS_M`, so its ramp starts at the road and its paving runs on to it.
 fn validate_building_site_surface(
-    asset_id: &str,
+    manifest: &AssetManifest,
     building: &BuildingData,
     surface: &SiteSurface,
 ) -> Result<(), ManifestError> {
+    let asset_id = manifest.asset_id.as_str();
     validate_lot_polygon(
         asset_id,
         building,
         "site surface",
         &surface.name,
         &surface.vertices,
-    )
+    )?;
+    if !surface.setback {
+        return Ok(());
+    }
+    let reaches = manifest
+        .street_edge(AnchorStreet::Front)
+        .is_some_and(|(n, d)| {
+            surface
+                .vertices
+                .iter()
+                .any(|v| n[0] * v[0] + n[1] * v[1] >= d - SETBACK_FRONT_EPS_M)
+        });
+    if !reaches {
+        return Err(ManifestError::Validation(format!(
+            "asset_id '{asset_id}': setback surface '{}' must reach the lot's front line",
+            surface.name
+        )));
+    }
+    Ok(())
 }
 
 // A polygon on the building's lot: at least three finite vertices inside the lot, a non-zero

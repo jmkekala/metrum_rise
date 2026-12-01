@@ -193,6 +193,13 @@ func _surfaces(box: Control) -> void:
 		v._site_surface_edge_btn.set_item_text(index, e.SITE_SURFACE_EDGES[index].label)
 	v._site_surface_edge_btn.item_selected.connect(e._on_site_surface_edge_selected)
 	v._site_surface_edge_btn.item_selected.connect(func(_value): e._session.capture_geometry("Change surface edge"))
+	# A drive or walk across a lawn setback (`BUILD-05`): Rust keeps it out of the level pad and
+	# lays it on an eased ramp to the road; it must reach the lot's front line.
+	v._site_surface_setback_check = CheckBox.new()
+	v._site_surface_setback_check.text = "Crosses the lawn setback (ramp to the road, not the pad)"
+	v.field_row(body, "_surface_setback", "Setback", v._site_surface_setback_check)
+	v._site_surface_setback_check.toggled.connect(e._on_site_surface_setback_toggled)
+	v._site_surface_setback_check.toggled.connect(func(_on): e._session.capture_geometry("Change surface setback"))
 	_label(body, "Drag vertices in the viewport. Right-click an edge to add a vertex, or a vertex to remove it. Or type them under Vertices as numbers.")
 	e._surface_vertices.build(v, body)
 	_label(body, "Planting areas are lawn: each spawned house fills them with its own trees or shrubs, and players can plant trees there too.")

@@ -281,8 +281,9 @@ pub enum SiteSurfaceEdge {
 
 /// One authored polygon ground-treatment surface inside a building lot.
 ///
-/// Runtime includes the yard interior in the level support pad, retaining graded lot-edge tie-ins.
-/// This region partitions those shared support/terrain triangles by material.
+/// Runtime includes the yard interior in the level support pad, retaining graded lot-edge tie-ins
+/// (a [`Self::setback`] surface excepted). This region partitions those shared support/terrain
+/// triangles by material.
 /// Gameplay must not render it as a loose terrain overlay.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -302,6 +303,11 @@ pub struct SiteSurface {
     /// default ([`Self::edge_kind`]).
     #[serde(default)]
     pub edge: Option<SiteSurfaceEdge>,
+    /// A drive or walk across a lawn setback (`BUILD-05`): paving on graded ground, not part of
+    /// the level pad. Placement lays it on an eased ramp from the pad's front edge to the road
+    /// within the setback grade cap. It must reach the lot's front line. Absent is `false`.
+    #[serde(default)]
+    pub setback: bool,
 }
 
 impl SiteSurfaceEdge {

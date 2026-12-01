@@ -412,6 +412,7 @@ fn square_site_with_surface() -> BuildingSiteClient {
         support_height_m: 2.0,
         surfaces: vec![BuildingSiteSurfaceClient {
             material: SiteSurfaceMaterial::Asphalt,
+            setback: false,
             name: "asphalt".to_owned(),
             vertices_world: vec![
                 Vector2::new(-1.0, -1.0),
@@ -811,4 +812,47 @@ fn building_pick_needs_a_direct_hit_on_the_footprint() {
     assert_eq!(allocator.building_idx_containing(22.0, 0.0, 10.0), None);
     assert_eq!(allocator.building_idx_containing(0.0, 25.0, 10.0), None);
     assert_eq!(allocator.building_idx_containing(f32::NAN, 0.0, 10.0), None);
+}
+
+// `BUILD-05`: a setback surface stays out of the level pad; the same surface unmarked joins it.
+#[test]
+fn a_setback_surface_stays_out_of_the_pad() {
+    let toml = r#"
+asset_id = "building.residential.setback"
+display_name = "setback"
+
+[building]
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "medium"
+lot_width_cells = 2
+lot_depth_cells = 3
+household_capacity = 1
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0.0, 0.0, -6.0]
+forward = [0.0, 0.0, 1.0]
+
+[[site_surfaces]]
+material = "asphalt"
+vertices = [[-6.0, -10.0], [6.0, -10.0], [6.0, -2.0], [-6.0, -2.0]]
+
+[[site_surfaces]]
+material = "concrete"
+setback = true
+vertices = [[-1.0, -2.0], [1.0, -2.0], [1.0, 15.0], [-1.0, 15.0]]
+"#;
+    let manifest: AssetManifest = toml::from_str(toml).unwrap();
+    let front = |manifest: &AssetManifest| {
+        required_flat_support_footprint_local(manifest, 10.0, 15.0)
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    assert_eq!(front(&manifest), -2.0, "the pad ends where the drive starts");
+    let mut unmarked = manifest.clone();
+    unmarked.site_surfaces[1].setback = false;
+    assert_eq!(front(&unmarked), 13.0, "unmarked paving levels to the front strip");
 }
