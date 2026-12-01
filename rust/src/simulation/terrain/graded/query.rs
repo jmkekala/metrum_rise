@@ -45,6 +45,10 @@ const PAD_WALL_TILES: usize = 4;
 // The `GL0` cells about a point within which a drawn triangle may hold it beside a walled pad
 // side, and the lattice point after them (`pad_walls.rs` `REACH`).
 const REACH_CELLS: i64 = 5;
+// How near a site's pad or ramp must come to a point for a `GL0` lattice point beside it to
+// move, metres, with margin: a marked point lies within a cell diagonal (0.71 m) of a pad seam,
+// and `WalledSides::moves_near` reads points within two cells (1.42 m) of the point.
+const PAD_WALL_NEAR_M: f64 = 4.0;
 // Window growth beyond the cap: gathering more seams changes no value.
 const WINDOW_PAD_M: f64 = 1.0;
 
@@ -557,7 +561,17 @@ impl GradedSurface<'_> {
     // `None` at once; otherwise the tile's moved points (found as the bake finds them, kept for
     // the scratch's inputs in `PAD_WALL_TILES` entries) and the drawn triangle holding the point.
     // `O(log tiles)` a point of a tile without walls; once a tile and inputs its walled sides.
+    // First, where the prepared rectangle holds the point and its window's sites were gathered
+    // whole, a point no site's pad or ramp comes within `PAD_WALL_NEAR_M` of answers `None` in
+    // `O(sites in the window)`: without an index (or before it is ready) the tile's walled sides
+    // would otherwise be found again for every prepared window.
     fn near_pad_wall(&self, [x, z]: [f64; 2], scratch: &mut QueryScratch) -> Option<f64> {
+        if scratch.rect.is_some_and(|rect| holds(rect, [x, z, x, z]))
+            && scratch.sites.is_complete()
+            && !scratch.sites.seams_near(x, z, PAD_WALL_NEAR_M)
+        {
+            return None;
+        }
         let tile = TileKey::at(x, z);
         let indexed = self.query_index.and_then(|index| {
             let walled = index.tile_has_pad_walls(x, z, || {

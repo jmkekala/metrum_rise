@@ -332,6 +332,15 @@ impl SiteBuffer {
         self.sites.is_empty()
     }
 
+    /// Whether a gathered site's pad or ramps (its seams' bounds) come within `reach` metres of
+    /// the world point `(x, z)` on either axis (`TERRAIN-83`: the queries' near-wall answer).
+    /// `O(sites)`.
+    pub(super) fn seams_near(&self, x: f64, z: f64, reach: f64) -> bool {
+        self.sites
+            .iter()
+            .any(|site| inside_box(site.seam_bounds, x, z, reach))
+    }
+
     /// Gathers the sites meeting `rect` from a ready `source` in canonical order, with their
     /// edges. `O(sites log sites + edges log edges)`.
     pub(super) fn gather(&mut self, source: &(impl SiteSource + ?Sized), rect: [f64; 4]) {
