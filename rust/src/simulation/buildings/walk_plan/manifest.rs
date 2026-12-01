@@ -6,9 +6,7 @@
 //! the lot check's params, so the two give the same plan for the same asset. O(the derivation),
 //! once per asset at registration.
 
-use super::document::{
-    DEFAULT_PLACE_LENGTH_M, WALKER_CLEAR_HEIGHT_M, lot_streets, rect_walls, unit,
-};
+use super::document::{DEFAULT_PLACE_LENGTH_M, lot_streets, part_walls, unit};
 use super::{EntryKind, EntryPoint, WalkArea, WalkInputs, WalkStop, derive};
 use crate::assets::asset::validation::ZONE_CELL_M;
 use crate::assets::{AnchorStreet, AnchorType, AssetManifest, SiteSurfaceMaterial};
@@ -17,8 +15,8 @@ fn xz(v: [f32; 3]) -> [f64; 2] {
     [f64::from(v[0]), f64::from(v[2])]
 }
 
-/// The walk plan's inputs of `manifest`: its paving, its parts' rectangles less their passages
-/// (none for a part without imported bounds), its main entrance (one anchor of type entrance
+/// The walk plan's inputs of `manifest`: its paving, its parts' walls less their passages and
+/// their plan boxes (`BUILD-06`; none for a part without imported bounds), its main entrance (one anchor of type entrance
 /// named `main`, as the game's door), its parking places and its lot lines. Empty but for its
 /// anchors for an asset that is not a building. O(manifest).
 pub(crate) fn manifest_inputs(manifest: &AssetManifest) -> WalkInputs {
@@ -41,15 +39,7 @@ pub(crate) fn manifest_inputs(manifest: &AssetManifest) -> WalkInputs {
             level: 0,
         })
         .collect();
-    let mut rects = Vec::new();
-    for part in &manifest.mesh_parts {
-        crate::assets::asset::passage::class_structure_footprints(
-            part,
-            WALKER_CLEAR_HEIGHT_M,
-            &mut rects,
-        );
-    }
-    inputs.walls = rect_walls(rects);
+    (inputs.walls, inputs.bounds) = part_walls(&manifest.mesh_parts);
     let half = [
         f64::from(building.lot_width_cells),
         f64::from(building.lot_depth_cells),

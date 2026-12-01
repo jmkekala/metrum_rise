@@ -128,6 +128,10 @@ pub struct MeshPartParams {
     /// `[[mesh_parts.passages]]` and validated with the manifest.
     #[serde(default)]
     pub passages: Vec<Passage>,
+    /// The part's wall rings (`BUILD-06`), part-local `[x, z]`, exported as `footprint` and
+    /// validated with the manifest; empty: the part's box is its wall.
+    #[serde(default)]
+    pub footprint: Vec<Vec<[f32; 2]>>,
 }
 
 /// Flat JSON payload sent by the building importer form.
@@ -447,6 +451,14 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         out.push_str(&format!("scale = {}\n", part.scale));
         if let Some([px, py, pz]) = part.pivot_offset {
             out.push_str(&format!("pivot_offset = [{px}, {py}, {pz}]\n"));
+        }
+        // One ring a line; only a part with a footprint carries the key (`BUILD-06`).
+        if !part.footprint.is_empty() {
+            out.push_str("footprint = [\n");
+            for ring in &part.footprint {
+                out.push_str(&format!("    {},\n", toml_polygon(ring)));
+            }
+            out.push_str("]\n");
         }
         for lod in &part.lods {
             out.push_str("\n[[mesh_parts.lods]]\n");
@@ -985,7 +997,11 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
                 "distance_max_m": l.distance_max_m,
             })).collect::<Vec<_>>(),
             });
-            // Only a part with passages carries the key, so other documents stay as they were.
+            // Only a part with a footprint or passages carries the key, so other documents stay
+            // as they were.
+            if !part.footprint.is_empty() {
+                entry["footprint"] = serde_json::json!(part.footprint);
+            }
             if !part.passages.is_empty() {
                 entry["passages"] = part.passages.iter().map(|p| serde_json::json!({
                     "name": p.name,

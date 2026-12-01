@@ -269,5 +269,7 @@ pub(crate) fn params(
     if facts.passages.as_ref().is_some_and(|p| !p.is_empty()) {
         params["mesh_parts"][0]["passages"] = json!(facts.part_passages());
     }
+    // The model's wall ring on the same part (`BUILD-06`): its walls are the model's, not its box.
+    params["mesh_parts"][0]["footprint"] = json!(facts.part_footprint());
     Ok(params)
 }

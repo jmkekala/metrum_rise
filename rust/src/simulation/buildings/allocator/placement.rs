@@ -2972,8 +2972,7 @@ mod tests {
         allocator
             .building_sites
             .push(super::super::site::BuildingSiteClient {
-                structure_world: Vec::new(),
-                vehicle_structure_world: None,
+                walls: None,
                 front_dir: Default::default(),
                 corner_side: None,
                 ramps: Default::default(),

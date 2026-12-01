@@ -29,6 +29,10 @@ pub struct AssetEntry {
     /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
     /// they keep the straight line. Derived at registration, never saved.
     pub(crate) door_way: Option<Box<[[f32; 2]]>>,
+    /// The asset's walls (`BUILD-06`), asset-local: the parts' plan boxes and, when a part
+    /// declares a passage or a footprint, each vehicle class's walls. `None` without imported
+    /// bounds. Derived at registration, never saved; a placed site transforms them.
+    pub(crate) walls: Option<Box<crate::assets::asset::walls::AssetWalls>>,
 }
 
 /// Runtime catalogue of all loaded content-pack assets.
@@ -195,6 +199,13 @@ impl AssetRegistry {
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
         let door_way = crate::simulation::buildings::walk_plan::door_way(&manifest);
+        // So are the walls (`BUILD-06`).
+        let walls = crate::assets::asset::walls::asset_walls(
+            &manifest.mesh_parts,
+            crate::simulation::parking::validation::ProofClass::ALL
+                .map(|class| class.proof().clear_height),
+        )
+        .map(Box::new);
         self.entries.insert(
             qid,
             AssetEntry {
@@ -202,6 +213,7 @@ impl AssetRegistry {
                 pack_id: pack_id.to_owned(),
                 asset_dir,
                 door_way,
+                walls,
             },
         );
     }
@@ -809,5 +821,65 @@ mod tests {
         reg.clear();
         assert!(reg.is_empty());
         assert!(reg.buildings_for_zone(ZoneClass::Residential).is_empty());
+    }
+
+    // `BUILD-06` round F1: each building of the pack folder in `METRUM_WALLS_PACK` registered
+    // with its `LOD0` bounds read as the tool reads them; the walls' and the door way's
+    // derivation per asset, the median of 21 runs each. Skipped without the variable.
+    #[test]
+    #[ignore = "release timing: METRUM_WALLS_PACK=<pack> cargo test --release --lib benchmark_registry_walls_per_asset -- --ignored --nocapture"]
+    fn benchmark_registry_walls_per_asset() {
+        let Ok(pack) = std::env::var("METRUM_WALLS_PACK") else {
+            return;
+        };
+        let mut folders: Vec<_> = std::fs::read_dir(std::path::Path::new(&pack).join("assets"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        folders.sort();
+        let heights = crate::simulation::parking::validation::ProofClass::ALL
+            .map(|class| class.proof().clear_height);
+        let median = |run: &dyn Fn()| {
+            let mut samples: Vec<f64> = (0..21)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    run();
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            samples.sort_unstable_by(f64::total_cmp);
+            samples[10]
+        };
+        for folder in folders {
+            let Ok(text) = std::fs::read_to_string(folder.join("asset.toml")) else {
+                continue;
+            };
+            let Ok(mut manifest) = text.parse::<AssetManifest>() else {
+                continue;
+            };
+            if manifest.building.is_none() {
+                continue;
+            }
+            for part in &mut manifest.mesh_parts {
+                let lod = folder.join(&part.lods[0].file);
+                part.imported_bounds =
+                    crate::assets::authoring::glb_bounds::glb_bounds(&lod).ok();
+            }
+            let walls_ms = median(&|| {
+                std::hint::black_box(crate::assets::asset::walls::asset_walls(
+                    &manifest.mesh_parts,
+                    heights,
+                ));
+            });
+            let way_ms = median(&|| {
+                std::hint::black_box(crate::simulation::buildings::walk_plan::door_way(&manifest));
+            });
+            let footprints = manifest.mesh_parts.iter().filter(|p| !p.footprint.is_empty()).count();
+            println!(
+                "REGISTRY_WALLS asset={} parts={} footprints={footprints} walls_ms={walls_ms:.4} door_way_ms={way_ms:.4}",
+                manifest.asset_id,
+                manifest.mesh_parts.len()
+            );
+        }
     }
 }

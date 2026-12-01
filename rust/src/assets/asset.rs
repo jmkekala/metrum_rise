@@ -14,6 +14,7 @@ mod model;
 pub(crate) mod passage;
 pub(crate) mod validation;
 mod vehicle;
+pub(crate) mod walls;
 mod yard_hedge;
 mod yard_planting;
 

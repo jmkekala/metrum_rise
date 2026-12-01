@@ -140,8 +140,7 @@ mod tests {
     fn site(footprint: Vec<Vector2>, height: f32) -> super::super::BuildingSiteClient {
         let lot = [footprint[0], footprint[1], footprint[2], footprint[3]];
         super::super::BuildingSiteClient {
-            structure_world: Vec::new(),
-            vehicle_structure_world: None,
+            walls: None,
             front_dir: Default::default(),
             corner_side: None,
             ramps: Default::default(),

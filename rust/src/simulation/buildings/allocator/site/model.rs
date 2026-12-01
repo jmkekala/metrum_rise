@@ -21,6 +21,9 @@ pub(crate) struct BuildingSiteSurfaceClient {
     pub(crate) vertices_world: Vec<Vector2>,
 }
 
+/// A site's walls, world `[x, z]`, each polygon clockwise ([`crate::assets::asset::walls::Walls::placed`]).
+pub(crate) type SiteWalls = crate::assets::asset::walls::Walls<Vector2>;
+
 /// Runtime client that owns the required flat building-site support surface.
 #[derive(Clone, Debug)]
 pub(crate) struct BuildingSiteClient {
@@ -32,13 +35,12 @@ pub(crate) struct BuildingSiteClient {
     pub(crate) support_height_m: f32,
     /// Authored site surface polygons transformed into world space.
     pub(crate) surfaces: Vec<BuildingSiteSurfaceClient>,
-    /// World-space footprint of each mesh part's imported bounds: the walls a yard plant keeps
-    /// off. Empty when the asset has no imported bounds.
-    pub(crate) structure_world: Vec<[Vector2; 4]>,
-    /// The structure rectangles each vehicle class meets, in `ProofClass` order, when a part
-    /// declares a passage (`PARK-19`): `structure_world` less the passages that class fits
-    /// through. `None` without a passage, where every class meets `structure_world`.
-    pub(crate) vehicle_structure_world: Option<Box<[Vec<[Vector2; 4]>; 2]>>,
+    /// The asset's walls placed in the world (`BUILD-06`, the registry's
+    /// [`crate::assets::AssetEntry::walls`]), one point pool: the mesh parts' plan boxes (what a
+    /// yard plant and the paving's kerbs keep off) and, when a part declares a passage
+    /// (`PARK-19`) or a footprint, the walls each vehicle class meets. `None` when the asset has
+    /// no imported bounds.
+    pub(crate) walls: Option<Box<SiteWalls>>,
     /// World-space yard planting areas, where a yard tree may stand nearer the house than a
     /// tree's usual room allows.
     pub(crate) planting_world: Vec<Vec<Vector2>>,

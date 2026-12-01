@@ -25,6 +25,8 @@ const LOT: Rgb = [30, 30, 30];
 const PAD: Rgb = [40, 90, 220];
 const SETBACK: Rgb = [235, 140, 20];
 const WALL: Rgb = [150, 100, 60];
+// A part's footprint outline (`BUILD-06`): its walls as the model states them.
+const FOOTPRINT: Rgb = [110, 40, 10];
 const SPOT: Rgb = [255, 255, 255];
 const BAY: Rgb = [250, 210, 40];
 const ROUTE: Rgb = [30, 110, 255];
@@ -128,16 +130,28 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
         c.text(px(world((s0 + s1) * 0.5, (layout.pad_edge[0] + layout.front) * 0.5)), &format!("ramp {name}"), colour, 1);
     }
 
-    // The parts' footprints (cars' walls; the passages cut them) and passages.
+    // The parts' walls (cars' walls: a footprint or the box, less the passages, `BUILD-06`),
+    // each footprint's own outline over them, the box dashed around a part that has one, and
+    // the passages.
     for (index, part) in params["mesh_parts"].as_array().into_iter().flatten().enumerate() {
         let bounds = asset.part_bounds.get(index * 6..index * 6 + 6).unwrap_or_default();
         let placed = bounded_part(part, bounds);
-        let mut rects = Vec::new();
-        crate::assets::asset::passage::class_structure_footprints(&placed, 2.0, &mut rects);
-        for [a, b] in rects {
-            let rect = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].map(|p| px(p.map(f64::from)));
-            c.fill(&rect, WALL, 0.75);
-            c.outline(&rect, [90, 60, 30], 1.0, 0.0);
+        let mut walls = crate::assets::asset::walls::WallPool::default();
+        crate::assets::asset::walls::part_walls(&placed, 2.0, &mut walls);
+        for wall in walls.polygons(0..walls.len()) {
+            let wall: Vec<[f64; 2]> = wall.iter().map(|p| px(p.map(f64::from))).collect();
+            c.fill(&wall, WALL, 0.75);
+            c.outline(&wall, [90, 60, 30], 1.0, 0.0);
+        }
+        if walls.len() > 0 && !placed.footprint.is_empty() {
+            for ring in crate::assets::asset::walls::footprint_rings(&placed) {
+                let ring: Vec<[f64; 2]> = ring.into_iter().map(px).collect();
+                c.outline(&ring, FOOTPRINT, 2.0, 0.0);
+            }
+            if let Some([a, b]) = crate::assets::asset::structure_footprint(&placed) {
+                let rect = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].map(|p| px(p.map(f64::from)));
+                c.outline(&rect, [90, 60, 30], 1.0, 5.0);
+            }
         }
         if let Some(Some(plan)) = placed.imported_bounds.map(|b| Some(placed.plan_bounds(b))) {
             let label = [f64::from(plan[0][0]) + 0.5, f64::from(plan[0][1]) + 0.5];

@@ -123,7 +123,7 @@ pub(crate) struct EdgeSite<'a> {
     /// The neighbours' surface polygons within reach, in any order.
     pub other_paving: &'a [&'a [Vector2]],
     /// Mesh part footprints within reach (the site's and its neighbours'), in any order.
-    pub walls: &'a [[Vector2; 4]],
+    pub walls: &'a [&'a [Vector2]],
     /// The site's Driveway rectangles.
     pub driveways: &'a [[Vector2; 4]],
     /// The entrance walk: from the main entrance to the lot's front line.

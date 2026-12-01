@@ -24,6 +24,9 @@ pub(super) struct Free {
     contours: Vec<Vec<[f64; 2]>>,
     edges: Vec<[[f64; 2]; 2]>,
     wall_edges: Vec<[[f64; 2]; 2]>,
+    // The plan boxes' union shrunk as the walls' is (`BUILD-06`, D2); `None` where the boxes
+    // are the walls.
+    bound_edges: Option<Vec<[[f64; 2]; 2]>>,
 }
 
 /// The distance between two points.
@@ -133,29 +136,49 @@ fn meetings(edges: &[[[f64; 2]; 2]], a: [f64; 2], d: [f64; 2], limit: f64, out: 
     }
 }
 
+// The union of `polygons` shrunk by [`WALL_INSET_M`]: holes are kept clockwise, so the shrink
+// moves every edge into the solid. Mitred, so a rectangle's corner stays square. O(overlay).
+fn shrunk_union<'a>(polygons: impl Iterator<Item = &'a [[f64; 2]]>) -> Vec<Vec<[f64; 2]>> {
+    let none: Vec<Vec<[f64; 2]>> = Vec::new();
+    let union: Vec<Vec<[f64; 2]>> = counter_clockwise(polygons)
+        .overlay(&none, OverlayRule::Subject, FillRule::NonZero)
+        .into_iter()
+        .flatten()
+        .collect();
+    if union.is_empty() {
+        return Vec::new();
+    }
+    let style = OutlineStyle::new(-WALL_INSET_M).line_join(LineJoin::Miter(0.1));
+    union.outline(&style).into_iter().flatten().collect()
+}
+
+// Where a ray `pos + t d` starting at `pos` leaves the closed rings `edges`: the first meeting
+// past which it is outside; 0 when `pos` is outside; `None` when it never leaves. O(E log E).
+fn ray_exit(edges: &[[[f64; 2]; 2]], pos: [f64; 2], d: [f64; 2], step: f64) -> Option<f64> {
+    if !even_odd(edges, pos) {
+        return Some(0.0);
+    }
+    let mut ts = Vec::new();
+    meetings(edges, pos, d, 1.0, &mut ts);
+    ts.sort_by(f64::total_cmp);
+    ts.into_iter()
+        .find(|&t| !even_odd(edges, along(pos, d, t + step)))
+}
+
 impl Free {
     /// The union of `areas` less the union of `walls` shrunk by [`WALL_INSET_M`]. Each is
-    /// unioned first, so walls that touch stay one wall when shrunk. O(overlay).
+    /// unioned first, so walls that touch stay one wall when shrunk. `bounds`, the parts' plan
+    /// boxes where they are not the walls, are unioned and shrunk alike for the door link's
+    /// reach. O(overlay).
     pub(super) fn new<'a>(
         areas: impl Iterator<Item = &'a [[f64; 2]]>,
         walls: impl Iterator<Item = &'a [[f64; 2]]>,
+        bounds: Option<impl Iterator<Item = &'a [[f64; 2]]>>,
     ) -> Self {
         let none: Vec<Vec<[f64; 2]>> = Vec::new();
         let paved =
             counter_clockwise(areas).overlay(&none, OverlayRule::Subject, FillRule::NonZero);
-        let walls: Vec<Vec<[f64; 2]>> = counter_clockwise(walls)
-            .overlay(&none, OverlayRule::Subject, FillRule::NonZero)
-            .into_iter()
-            .flatten()
-            .collect();
-        // A wall union's contours shrunk: holes are kept clockwise, so the shrink moves every
-        // edge into the wall. Mitred, so a rectangle's corner stays square.
-        let shrunk: Vec<Vec<[f64; 2]>> = if walls.is_empty() {
-            Vec::new()
-        } else {
-            let style = OutlineStyle::new(-WALL_INSET_M).line_join(LineJoin::Miter(0.1));
-            walls.outline(&style).into_iter().flatten().collect()
-        };
+        let shrunk = shrunk_union(walls);
         let paved: Vec<Vec<[f64; 2]>> = paved.into_iter().flatten().collect();
         let contours: Vec<Vec<[f64; 2]>> = if shrunk.is_empty() {
             paved
@@ -169,6 +192,7 @@ impl Free {
         Self {
             edges: ring_edges(&contours),
             wall_edges: ring_edges(&shrunk),
+            bound_edges: bounds.map(|bounds| ring_edges(&shrunk_union(bounds))),
             contours,
         }
     }
@@ -234,27 +258,26 @@ impl Free {
     }
 
     /// The door link's foot: from `pos` along unit `forward` until out of the walls, then the
-    /// first point on the paving within [`DOOR_LINK_REACH_M`] of there. `None` when the ray
-    /// never leaves the walls or finds no paving in reach. O(E log E).
+    /// first point on the paving within [`DOOR_LINK_REACH_M`] past there or past the plan
+    /// boxes, whichever is further (`BUILD-06`, D2). `None` when the ray never leaves the walls
+    /// or finds no paving in reach. O(E log E).
     pub(super) fn foot(&self, pos: [f64; 2], forward: [f64; 2]) -> Option<[f64; 2]> {
         // Far enough to leave any lot.
         const RAY_M: f64 = 1000.0;
         let d = [forward[0] * RAY_M, forward[1] * RAY_M];
         let step = 1e-6 / RAY_M;
-        let mut exit = 0.0;
-        if even_odd(&self.wall_edges, pos) {
-            let mut ts = Vec::new();
-            meetings(&self.wall_edges, pos, d, 1.0, &mut ts);
-            ts.sort_by(f64::total_cmp);
-            exit = *ts
-                .iter()
-                .find(|&&t| !even_odd(&self.wall_edges, along(pos, d, t + step)))?;
-        }
+        let exit = ray_exit(&self.wall_edges, pos, d, step)?;
         let at = along(pos, d, exit);
         if self.inside(at) {
             return Some(at);
         }
-        let reach = exit + DOOR_LINK_REACH_M / RAY_M;
+        // The walls lie inside the boxes, so the ray leaves the boxes no sooner.
+        let bounds_exit = self
+            .bound_edges
+            .as_deref()
+            .and_then(|edges| ray_exit(edges, pos, d, step))
+            .unwrap_or(exit);
+        let reach = exit.max(bounds_exit) + DOOR_LINK_REACH_M / RAY_M;
         let mut ts = Vec::new();
         meetings(&self.edges, pos, d, reach, &mut ts);
         ts.sort_by(f64::total_cmp);

@@ -107,6 +107,15 @@ pub(crate) fn export_issues(
         let message = passage["message"].as_str().unwrap_or_default().to_owned();
         out.issues.push(issue("model", "mesh_parts", message));
     }
+    // Footprints (`BUILD-06`): a broken one blocks, a passage that cuts none of it is a note.
+    for wall in lot["wall_issues"].as_array().into_iter().flatten() {
+        let message = wall["message"].as_str().unwrap_or_default().to_owned();
+        out.issues.push(issue("model", "mesh_parts", message));
+    }
+    for note in lot["wall_notes"].as_array().into_iter().flatten() {
+        let message = format!("Note: {}", note["message"].as_str().unwrap_or_default());
+        out.warnings.push(issue("model", "mesh_parts", message));
+    }
     out.lot = lot;
     // The walk plan's warnings (`PARK-40`): never blocking.
     out.foot_ways = crate::simulation::buildings::walk_plan::document_payload(lot_params, part_bounds);
@@ -214,7 +223,19 @@ pub(crate) fn placed_part(part: &Value) -> crate::assets::MeshPart {
     placed.rotation_degrees = triple(&part["rotation_degrees"]);
     placed.scale = part["scale"].as_f64().unwrap_or(1.0) as f32;
     placed.pivot_offset = part.get("pivot_offset").filter(|v| v.is_array()).map(triple);
+    placed.footprint = part_footprint(part).unwrap_or_default();
     placed
+}
+
+/// A document mesh part's `footprint` rings (`BUILD-06`), part-local `[x, z]`; empty without the
+/// key, an error when it is not a list of rings of `[x, z]` numbers. Its rules are
+/// `walls::check_footprint_shape`'s. O(points).
+pub(crate) fn part_footprint(part: &Value) -> Result<Vec<Vec<[f32; 2]>>, String> {
+    match part.get("footprint") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(rings) => serde_json::from_value(rings.clone())
+            .map_err(|_| "must be a list of rings of [x, z] points".to_owned()),
+    }
 }
 
 #[cfg(test)]

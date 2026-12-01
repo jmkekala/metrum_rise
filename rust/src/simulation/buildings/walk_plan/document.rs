@@ -51,9 +51,9 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
             .collect();
         inputs.areas.push(WalkArea { points, level: 0 });
     }
-    // Each part's structure rectangle less its passages, as the site derivation cuts them for
-    // a class of no height.
-    let mut rects = Vec::new();
+    // Each part's walls less its passages, as the registry derives them for a class of no
+    // height, and its plan box (`BUILD-06`).
+    let mut parts = Vec::new();
     for (index, part) in params["mesh_parts"]
         .as_array()
         .into_iter()
@@ -69,13 +69,9 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
             .get("passages")
             .and_then(|p| serde_json::from_value::<Vec<Passage>>(p.clone()).ok())
             .unwrap_or_default();
-        crate::assets::asset::passage::class_structure_footprints(
-            &placed,
-            WALKER_CLEAR_HEIGHT_M,
-            &mut rects,
-        );
+        parts.push(placed);
     }
-    inputs.walls = rect_walls(rects);
+    (inputs.walls, inputs.bounds) = part_walls(&parts);
     inputs.streets = streets(params);
     let anchors = params["anchors"]
         .as_array()
@@ -160,17 +156,31 @@ pub(super) fn lot_streets(
     out
 }
 
-/// The walls of the structure rectangles `rects`, `[min, max]` each, asset-local. O(rects).
-pub(super) fn rect_walls(rects: Vec<[[f32; 2]; 2]>) -> Vec<WalkWall> {
-    rects
-        .into_iter()
+/// The walls of `parts` for a walker (each part's footprint or plan box less all its passages,
+/// `BUILD-06`) and the parts' plan boxes, uncut, asset-local. O(the parts' walls).
+pub(super) fn part_walls(parts: &[crate::assets::MeshPart]) -> (Vec<WalkWall>, Vec<WalkWall>) {
+    let mut pool = crate::assets::asset::walls::WallPool::default();
+    for part in parts {
+        crate::assets::asset::walls::part_walls(part, WALKER_CLEAR_HEIGHT_M, &mut pool);
+    }
+    let walls = pool
+        .polygons(0..pool.len())
+        .map(|wall| WalkWall {
+            points: wall.iter().map(|p| p.map(f64::from)).collect(),
+            level: 0,
+        })
+        .collect();
+    let bounds = parts
+        .iter()
+        .filter_map(crate::assets::asset::structure_footprint)
         .map(|[a, b]| WalkWall {
             points: [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]
                 .map(|p| p.map(f64::from))
                 .to_vec(),
             level: 0,
         })
-        .collect()
+        .collect();
+    (walls, bounds)
 }
 
 fn way_json(way: &Way) -> Value {
@@ -259,8 +269,14 @@ fn warnings(inputs: &WalkInputs, plan: &WalkPlan, labels: &[String]) -> Vec<Valu
         match &way.way {
             Err(issue) => {
                 let why = match issue {
-                    NoWay::NoPavingAtDoor => format!(
+                    // Past the walls where they are the boxes; past the boxes where a footprint or
+                    // a passage leaves the walls inside them (`BUILD-06`, D2).
+                    NoWay::NoPavingAtDoor if inputs.bounds == inputs.walls => format!(
                         "no paving begins within {} m in front of the door, past the walls",
+                        super::DOOR_LINK_REACH_M
+                    ),
+                    NoWay::NoPavingAtDoor => format!(
+                        "no paving begins in front of the door within {} m past the walls or the building's bounds",
                         super::DOOR_LINK_REACH_M
                     ),
                     NoWay::ShortOfStreet => format!("its paving does not reach {line}"),

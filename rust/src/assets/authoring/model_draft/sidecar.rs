@@ -512,6 +512,17 @@ impl Facts {
         Ok(())
     }
 
+    /// The footprint as a part's `footprint` (`BUILD-06`): one ring, the outer wall, in the
+    /// part's frame (a part's local frame is the `.glb`'s). O(points).
+    pub(crate) fn part_footprint(&self) -> Vec<Vec<[f32; 2]>> {
+        vec![
+            self.footprint
+                .iter()
+                .map(|&[x, z]| [x as f32, z as f32])
+                .collect(),
+        ]
+    }
+
     /// The passages as the drafted part's `passages`, in sidecar order. O(passages).
     pub(crate) fn part_passages(&self) -> Vec<serde_json::Value> {
         self.passages

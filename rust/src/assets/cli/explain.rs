@@ -10,7 +10,7 @@
 
 use super::check::bounded_part;
 use super::document::Asset;
-use crate::assets::asset::passage::class_structure_footprints;
+use crate::assets::asset::walls::{WallPool, part_walls};
 use crate::simulation::parking::validation::ProofClass;
 use serde_json::Value;
 
@@ -42,10 +42,13 @@ pub(super) fn explain(asset: &Asset, lot: &Value, rejected: &Value, freight: boo
     let mut walls = Vec::new();
     for (index, part) in params["mesh_parts"].as_array().into_iter().flatten().enumerate() {
         let bounds = asset.part_bounds.get(index * 6..index * 6 + 6).unwrap_or_default();
-        let mut rects = Vec::new();
-        class_structure_footprints(&bounded_part(part, bounds), class.proof().clear_height, &mut rects);
+        let mut pool = WallPool::default();
+        part_walls(&bounded_part(part, bounds), class.proof().clear_height, &mut pool);
         let name = part["name"].as_str().unwrap_or_default().to_owned();
-        walls.extend(rects.into_iter().map(|r| (name.clone(), r)));
+        walls.extend(pool.polygons(0..pool.len()).map(|wall| {
+            let wall: Vec<[f64; 2]> = wall.iter().map(|p| p.map(f64::from)).collect();
+            (name.clone(), wall)
+        }));
     }
     let me = rejected["anchor"].as_u64().map(|v| v as usize);
     let anchors = lot["anchors"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -88,10 +91,9 @@ pub(super) fn explain(asset: &Asset, lot: &Value, rejected: &Value, freight: boo
             lines.push(format!("{what} meets {label} at ({:.2}, {:.2})", p[0], p[1]));
         }
     };
-    for (name, [a, b]) in &walls {
-        let hit = samples.iter().copied().find(|p| {
-            p[0] > f64::from(a[0]) && p[0] < f64::from(b[0]) && p[1] > f64::from(a[1]) && p[1] < f64::from(b[1])
-        });
+    for (name, wall) in &walls {
+        // Strictly inside: a shape running along a wall's face does not meet it.
+        let hit = samples.iter().copied().find(|&p| inside(wall, p) && !on_outline(wall, p));
         first(format!("the wall of part '{name}'"), hit);
     }
     for (name, rect) in &bays {
@@ -141,6 +143,21 @@ pub(super) fn inside(polygon: &[[f64; 2]], p: [f64; 2]) -> bool {
         }
     }
     odd
+}
+
+// Whether `p` lies exactly on an edge of `polygon`; exact for the edges of an axis-aligned
+// rectangle, so a rectangle's strict interior is `inside` less this.
+fn on_outline(polygon: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let n = polygon.len();
+    (0..n).any(|i| {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        cross == 0.0
+            && p[0] >= a[0].min(b[0])
+            && p[0] <= a[0].max(b[0])
+            && p[1] >= a[1].min(b[1])
+            && p[1] <= a[1].max(b[1])
+    })
 }
 
 fn sample_polygon(polygon: &[[f64; 2]]) -> Vec<[f64; 2]> {

@@ -361,3 +361,37 @@ fn passages_follow_the_panels_command_and_open_the_walls() {
     let refusal = fixture.run(&["batch", script.to_str().unwrap()]).unwrap_err();
     assert!(refusal.contains("does not export yet (") && refusal.contains("frontage edge"), "{refusal}");
 }
+
+// `BUILD-06`: `footprint PART model` copies the model's wall ring from its sidecar (here named
+// with --sidecar; without one the pack's ledger, which the fixture lacks), refusing a sidecar of
+// another export; the key round-trips through the editor's export; `box` removes it.
+#[test]
+fn the_footprint_command_copies_the_models_ring_and_box_removes_it() {
+    let fixture = Fixture::new("footprint");
+    let draft = crate::assets::authoring::model_draft::tests::Fixture::new();
+    let mut sidecar = draft.sidecar.clone();
+    sidecar["footprint"] = json!([[-10, -5], [10, -5], [10, 0], [0, 0], [0, 5], [-10, 5]]);
+    let file = fixture.root.join("model.json");
+    std::fs::write(&file, sidecar.to_string()).unwrap();
+    let refusal = fixture.run(&["footprint", "block", "model", "--sidecar", file.to_str().unwrap()]).unwrap_err();
+    assert!(refusal.contains("describes another export"), "{refusal}");
+    assert!(fixture.run(&["footprint", "block", "model"]).unwrap_err().contains("has no model ledger"));
+    sidecar["bounds"] = json!({"min": [-10, 0, -5], "max": [10, 6, 5]});
+    std::fs::write(&file, sidecar.to_string()).unwrap();
+    let (said, _) = fixture.run(&["footprint", "block", "model", "--sidecar", file.to_str().unwrap()]).unwrap();
+    assert!(said.contains("footprint from rintamamiestalo_porch's sidecar, 6 points"), "{said}");
+    let text = fixture.manifest();
+    assert!(
+        text.contains("pivot_offset = [0, 0, 0]\nfootprint = [\n    [[-10, -5], [10, -5], [10, 0], [0, 0], [0, 5], [-10, 5]],\n]\n"),
+        "{text}"
+    );
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    // The part at (-5, 0, -5): its walls are the ring there, the box's north-east quarter open.
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let part = check::bounded_part(&asset.params()["mesh_parts"][0], &asset.part_bounds);
+    let mut walls = crate::assets::asset::walls::WallPool::default();
+    crate::assets::asset::walls::part_walls(&part, 2.0, &mut walls);
+    assert_eq!(walls.polygon(0)[3], [-5.0, -5.0]);
+    fixture.run(&["footprint", "block", "box"]).unwrap();
+    assert!(!fixture.manifest().contains("footprint"));
+}

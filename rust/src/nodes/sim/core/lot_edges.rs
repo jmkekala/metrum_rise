@@ -236,14 +236,14 @@ impl SimCore {
         let (min_x, min_z, max_x, max_z) = site.bounds();
         let reach = grown([min_x, min_z, max_x, max_z], NEIGHBOUR_REACH_M);
         let mut other_paving: Vec<&[Vector2]> = Vec::new();
-        let mut walls: Vec<[Vector2; 4]> = site.structure_world.clone();
+        let mut walls: Vec<&[Vector2]> = site.structure_boxes().collect();
         allocator.site_cells.visit(reach, |other| {
             if other == index || other >= allocator.building_sites.len() {
                 return;
             }
             let neighbour = &allocator.building_sites[other];
             other_paving.extend(neighbour.surfaces.iter().map(|s| &s.vertices_world[..]));
-            walls.extend(neighbour.structure_world.iter().copied());
+            walls.extend(neighbour.structure_boxes());
         });
         let mut driveways = Vec::new();
         let mut entrance_walk = None;

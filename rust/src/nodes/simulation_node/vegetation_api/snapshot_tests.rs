@@ -60,7 +60,9 @@ fn bits(values: &[f32]) -> Vec<u32> {
 // committed field, a yard building with walls, paving and a planting area, two yards' hedges,
 // brush stands and a hedge row over the generated scatter.
 fn populated() -> SimCore {
-    use crate::simulation::buildings::allocator::{BuildingSiteClient, indexed_test_building};
+    use crate::simulation::buildings::allocator::{
+        BuildingSiteClient, SiteWalls, indexed_test_building,
+    };
     use crate::simulation::zoning::ZoneType;
     let mut core = core();
     let cell_m = core.config.zone_cell_m;
@@ -107,8 +109,7 @@ fn populated() -> SimCore {
     core.allocator.buildings.push(building);
     let house = square(85.0, 95.0);
     core.allocator.push_site_client(BuildingSiteClient {
-        structure_world: vec![[house[0], house[1], house[2], house[3]]],
-        vehicle_structure_world: None,
+        walls: Some(Box::new(SiteWalls::from_boxes([&house[..4]]))),
         front_dir: Default::default(),
         corner_side: None,
         ramps: Default::default(),

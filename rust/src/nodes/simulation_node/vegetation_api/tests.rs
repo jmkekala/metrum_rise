@@ -1998,7 +1998,9 @@ fn a_yard_row_stays_on_its_line_where_a_neighbours_corner_juts_past_it() {
 
 #[test]
 fn an_authored_plant_takes_a_yards_lawn_but_not_its_walls_or_paving() {
-    use crate::simulation::buildings::allocator::{BuildingSiteClient, indexed_test_building};
+    use crate::simulation::buildings::allocator::{
+        BuildingSiteClient, SiteWalls, indexed_test_building,
+    };
     use crate::simulation::zoning::ZoneType;
     let mut core = core();
     core.vegetation.config.enabled = false;
@@ -2018,8 +2020,7 @@ fn an_authored_plant_takes_a_yards_lawn_but_not_its_walls_or_paving() {
     (building.center_x, building.center_y) = (10.0, 10.0);
     core.allocator.buildings.push(building);
     core.allocator.push_site_client(BuildingSiteClient {
-        structure_world: vec![[house[0], house[1], house[2], house[3]]],
-        vehicle_structure_world: None,
+        walls: Some(Box::new(SiteWalls::from_boxes([&house[..4]]))),
         front_dir: Default::default(),
         corner_side: None,
         ramps: Default::default(),
