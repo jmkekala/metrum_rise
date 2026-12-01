@@ -15,10 +15,10 @@ use crate::assets::{AnchorStreet, CornerSide};
 use serde_json::{Value, json};
 
 /// The walker's clear height: every passage opens its part for walkers.
-const WALKER_CLEAR_HEIGHT_M: f32 = 0.0;
+pub(super) const WALKER_CLEAR_HEIGHT_M: f32 = 0.0;
 
 // A parking place's length when the anchor gives none, as the lot check reads it.
-const DEFAULT_PLACE_LENGTH_M: f64 = 5.0;
+pub(super) const DEFAULT_PLACE_LENGTH_M: f64 = 5.0;
 
 fn number(value: &Value, fallback: f64) -> f64 {
     value.as_f64().unwrap_or(fallback)
@@ -28,7 +28,7 @@ fn plan_xz(value: &Value) -> [f64; 2] {
     [number(&value[0], 0.0), number(&value[2], 0.0)]
 }
 
-fn unit(v: [f64; 2]) -> Option<[f64; 2]> {
+pub(super) fn unit(v: [f64; 2]) -> Option<[f64; 2]> {
     let length = v[0].hypot(v[1]);
     (length > 1e-6).then(|| [v[0] / length, v[1] / length])
 }
@@ -75,15 +75,7 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
             &mut rects,
         );
     }
-    inputs.walls = rects
-        .into_iter()
-        .map(|[a, b]| WalkWall {
-            points: [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]
-                .map(|p| p.map(f64::from))
-                .to_vec(),
-            level: 0,
-        })
-        .collect();
+    inputs.walls = rect_walls(rects);
     inputs.streets = streets(params);
     let anchors = params["anchors"]
         .as_array()
@@ -141,6 +133,19 @@ fn streets(params: &Value) -> Vec<WalkStreet> {
     let Some(front) = unit(plan_xz(&params["frontage_forward"])) else {
         return Vec::new();
     };
+    let corner = params["corner_side"]
+        .as_str()
+        .and_then(CornerSide::from_name);
+    lot_streets(half, front, corner)
+}
+
+/// The lot lines of a lot of half extents `half` facing unit `front`: the front street's and,
+/// for a corner asset (`corner`), the side street's (`ZONE-15`). O(1).
+pub(super) fn lot_streets(
+    half: [f64; 2],
+    front: [f64; 2],
+    corner: Option<CornerSide>,
+) -> Vec<WalkStreet> {
     let line = |street, n: [f64; 2]| WalkStreet {
         street,
         outward: n,
@@ -148,14 +153,24 @@ fn streets(params: &Value) -> Vec<WalkStreet> {
         half_along: n[1].abs() * half[0] + n[0].abs() * half[1],
     };
     let mut out = vec![line(AnchorStreet::Front, front)];
-    if let Some(hand) = params["corner_side"]
-        .as_str()
-        .and_then(CornerSide::from_name)
-    {
+    if let Some(hand) = corner {
         let [x, z] = hand.side_axis([front[0] as f32, front[1] as f32]);
         out.push(line(AnchorStreet::Side, [f64::from(x), f64::from(z)]));
     }
     out
+}
+
+/// The walls of the structure rectangles `rects`, `[min, max]` each, asset-local. O(rects).
+pub(super) fn rect_walls(rects: Vec<[[f32; 2]; 2]>) -> Vec<WalkWall> {
+    rects
+        .into_iter()
+        .map(|[a, b]| WalkWall {
+            points: [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]
+                .map(|p| p.map(f64::from))
+                .to_vec(),
+            level: 0,
+        })
+        .collect()
 }
 
 fn way_json(way: &Way) -> Value {

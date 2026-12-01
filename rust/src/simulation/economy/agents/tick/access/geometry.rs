@@ -71,8 +71,10 @@ pub(crate) fn kerb_stop_entrance(
     let edge_pos = entrance_edge_pos(entrance, graph)?;
     let normal = entrance_edge_normal(entrance, graph)?;
     let kerb = graph.edge(entrance.edge_idx).frontage_half_width_m(entrance.side);
+    // A vehicle's stop: no walker walks the door's paved way from it (`PARK-40`).
     Some(BuildingEntrance {
         door_pos: edge_pos + normal * (kerb - inset).max(0.0),
+        walk_m: 0.0,
         ..entrance.clone()
     })
 }

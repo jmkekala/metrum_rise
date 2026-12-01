@@ -95,6 +95,23 @@ pub(crate) fn access_phase_target(
         core.agents.target_building[agent_idx]
     };
     let entrance = core.allocator.entrances.get(building_id)?;
+    // A walker on its door's paved way (`PARK-40`) faces the way's next point.
+    let way = core.allocator.walk_ways.way(building_id);
+    if core.agents.transit_mode[agent_idx] != MODE_CAR && entrance.walk_m > 0.0 && way.len() >= 2 {
+        let current = godot::prelude::Vector2::new(core.agents.pos_x[agent_idx], core.agents.pos_y[agent_idx]);
+        let mut reversed = [godot::prelude::Vector2::ZERO; crate::simulation::economy::agents::tick::MANEUVER_POINTS];
+        let path = if egress {
+            way
+        } else {
+            for (slot, &p) in reversed.iter_mut().zip(way.iter().rev()) {
+                *slot = p;
+            }
+            &reversed[..way.len()]
+        };
+        let target = crate::simulation::economy::agents::tick::parking_path_target_segment(current, path)
+            .map_or(path[path.len() - 1], |k| path[k]);
+        return Some(Vector3::new(target.x, 0.0, target.y));
+    }
     if egress {
         if core.agents.transit_mode[agent_idx] == MODE_CAR {
             let lane_id = core.agents.planned_attach_lane_id[agent_idx] as usize;
@@ -257,6 +274,7 @@ pub(crate) fn off_lane_car_drawn(
         && let Some(path) = crate::simulation::economy::agents::tick::local_access_path(
             MODE_CAR,
             entrance,
+            &[],
             core.agents.planned_attach_lane_id[agent_idx] as usize,
             core.agents.planned_attach_lane_d[agent_idx],
             &core.transit_network,

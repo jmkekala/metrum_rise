@@ -60,17 +60,66 @@ impl ManeuverPath {
     }
 }
 
-/// Builds a short local access path between a building door and a lane/curb handoff point.
-pub(crate) fn local_access_path(
+/// A local access polyline: the fixed points [`local_access_path`] builds, or a walker's paved
+/// way between its door and kerb point (`PARK-40`), borrowed as the building's column holds it
+/// (leaving the door) or copied reversed on the stack (arriving).
+#[derive(Clone, Copy)]
+pub(crate) enum AccessPath<'a> {
+    /// The door's fixed polyline.
+    Fixed(LocalAccessPath),
+    /// A paved way from the door to the kerb point, as stored.
+    Way(&'a [Vector2]),
+    /// A paved way from the kerb point to the door.
+    Reversed {
+        /// The points, in travel order.
+        points: [Vector2; MANEUVER_POINTS],
+        /// Number of valid entries in `points`.
+        count: usize,
+    },
+}
+
+impl AccessPath<'_> {
+    /// The valid points, in travel order. O(1).
+    pub(crate) fn as_slice(&self) -> &[Vector2] {
+        match self {
+            Self::Fixed(path) => path.as_slice(),
+            Self::Way(points) => points,
+            Self::Reversed { points, count } => &points[..*count],
+        }
+    }
+}
+
+/// Builds the local access path between a building door and a lane/curb handoff point. `way` is
+/// the building's walked way (`BuildingAllocator::walk_ways`), door first and kerb point last, or
+/// empty: a walker at an entrance with a way (`walk_m` above zero) walks it, borrowed when
+/// leaving and copied reversed when arriving; every other leg is the fixed polyline. Pass an
+/// empty `way` for any entrance that is not a building's own door (a place, a kerb stop).
+/// O(way points), no allocation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn local_access_path<'a>(
     mode: u8,
     entrance: &BuildingEntrance,
+    way: &'a [Vector2],
     lane_id: usize,
     lane_d: f32,
     transit_network: &TransitNetwork,
     graph: &RegionGraph,
     reverse: bool,
-) -> Option<LocalAccessPath> {
+) -> Option<AccessPath<'a>> {
     let lane_point = local_access_point(mode, entrance, lane_id, lane_d, transit_network)?;
+    if mode == MODE_WALK && entrance.walk_m > 0.0 && way.len() >= 2 {
+        debug_assert!(way.len() <= MANEUVER_POINTS);
+        debug_assert_eq!(way[way.len() - 1], lane_point, "a way ends at its kerb point");
+        if !reverse {
+            return Some(AccessPath::Way(way));
+        }
+        let mut points = [Vector2::ZERO; MANEUVER_POINTS];
+        let count = way.len().min(MANEUVER_POINTS);
+        for (slot, &p) in points.iter_mut().zip(way[..count].iter().rev()) {
+            *slot = p;
+        }
+        return Some(AccessPath::Reversed { points, count });
+    }
     let mut path = LocalAccessPath {
         points: [Vector2::ZERO; 5],
         count: 0,
@@ -117,7 +166,7 @@ pub(crate) fn local_access_path(
         }
     }
 
-    Some(path)
+    Some(AccessPath::Fixed(path))
 }
 
 fn point_on_segment(p: Vector2, a: Vector2, b: Vector2) -> bool {

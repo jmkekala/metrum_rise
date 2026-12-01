@@ -16,6 +16,7 @@ mod placement;
 mod production_changes;
 mod reseat;
 mod site;
+pub(crate) mod walk_ways;
 pub(crate) mod yard;
 
 #[cfg(test)]
@@ -416,6 +417,23 @@ pub(crate) struct BuildingEntrance {
     pub car_lane_fwd: usize,
     pub car_lane_bkw: usize,
     pub flags: u8,
+    /// The walked length from the door to `curb_pos` along the building's paved way (`PARK-40`;
+    /// `walk_ways.rs`, door, way, street end, kerb point), or 0 where a walker walks the straight
+    /// line between them. Read through [`Self::walked_m`].
+    pub walk_m: f32,
+}
+
+impl BuildingEntrance {
+    /// The walked length of a walk leg between the door and `curb_pos`: the paved way's, or the
+    /// straight line's with today's bits. O(1).
+    #[inline]
+    pub(crate) fn walked_m(&self) -> f32 {
+        if self.walk_m > 0.0 {
+            self.walk_m
+        } else {
+            (self.door_pos - self.curb_pos).length()
+        }
+    }
 }
 
 impl Default for BuildingEntrance {
@@ -432,6 +450,7 @@ impl Default for BuildingEntrance {
             car_lane_fwd: usize::MAX,
             car_lane_bkw: usize::MAX,
             flags: 0,
+            walk_m: 0.0,
         }
     }
 }
@@ -657,6 +676,9 @@ pub struct BuildingAllocator {
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
     pub(crate) entrances: Vec<BuildingEntrance>,
+    /// Each building's walked way between its door and kerb point, beside `entrances` and kept
+    /// with it (`PARK-40`); derived, never saved.
+    pub(crate) walk_ways: walk_ways::WalkWays,
     /// Each building with a published dock's freight gate, by stable building handle bits
     /// (`PARK-19`); derived, never saved. Nothing reads it before carriers use docks (`PARK-20`).
     pub(crate) freight_gates: HashMap<u64, FreightGate>,
@@ -1109,6 +1131,7 @@ impl BuildingAllocator {
             building_visual_revision: 0,
             entrance_ref_revision: 0,
             entrances: Vec::new(),
+            walk_ways: Default::default(),
             freight_gates: HashMap::new(),
             building_sites: Vec::new(),
             site_cells: site::SiteCells::default(),
@@ -1392,6 +1415,7 @@ impl BuildingAllocator {
         self.kept_index = Default::default();
         self.site_chunks_current = false;
         self.entrances.clear();
+        self.walk_ways.clear();
         self.entrances_dirty = false;
         if had_buildings || had_sites {
             self.bump_building_ref_revision();

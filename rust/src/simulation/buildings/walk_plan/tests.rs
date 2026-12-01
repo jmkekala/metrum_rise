@@ -385,3 +385,69 @@ fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
         );
     }
 }
+
+// Round W2: the registry's adapter reads the manifest as the game loaded it, its parts'
+// imported bounds included; the way it gives the game's walkers is the editor's way, and a
+// straight way or none gives them none, so those kinds keep today's entrance.
+#[test]
+fn the_games_door_way_is_the_editors_way() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/kenney/assets");
+    let mut dirs: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    dirs.sort();
+    let mut changed = Vec::new();
+    for dir in &dirs {
+        let mut manifest: crate::assets::AssetManifest =
+            std::fs::read_to_string(dir.join("asset.toml"))
+                .unwrap()
+                .parse()
+                .unwrap();
+        let params = crate::nodes::sim::asset_export::manifest_document("kenney", &manifest);
+        let (bounds, _) = crate::assets::authoring::glb_bounds::part_bounds(&params, dir);
+        let params = crate::simulation::parking::validation::document_lot(&params);
+        for (part, b) in manifest.mesh_parts.iter_mut().zip(bounds.chunks(6)) {
+            part.imported_bounds = Some([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
+        }
+        let payload = document_payload(&params, &bounds);
+        let editor = &payload["entry_points"][0]["way"];
+        let game = door_way(&manifest);
+        if editor.is_null() || editor["straight"] == true {
+            assert_eq!(game, None, "{}", manifest.asset_id);
+            continue;
+        }
+        let points: Vec<[f32; 2]> = serde_json::from_value(editor["points"].clone()).unwrap();
+        assert_eq!(game.as_deref(), Some(&points[..]), "{}", manifest.asset_id);
+        changed.push(manifest.asset_id.clone());
+    }
+    // W1's survey: the four test-pack kinds whose way is not the straight line.
+    assert_eq!(
+        changed,
+        [
+            "building.industrial.food_processing_plant",
+            "building.industrial.small_farm",
+            "building.power.coal_power_plant",
+            "building.residential.small_single_family_house",
+        ],
+        "{changed:?}"
+    );
+}
+
+// Without imported bounds (the Rust test cities: only Godot reads meshes) a part is no wall,
+// as the site's structure footprints have none either.
+#[test]
+fn a_manifest_without_bounds_has_no_walls() {
+    let manifest: crate::assets::AssetManifest = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../godot/tests/mods/kenney/assets/building.industrial.small_farm/asset.toml"),
+    )
+    .unwrap()
+    .parse()
+    .unwrap();
+    let inputs = super::manifest::manifest_inputs(&manifest);
+    assert!(inputs.walls.is_empty());
+    assert_eq!(inputs.entry_points.len(), 1);
+    assert!(!inputs.areas.is_empty());
+}

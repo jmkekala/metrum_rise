@@ -15,7 +15,7 @@ use super::super::{
     ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
     TRANSIT_INTERSECTION, TRANSIT_NETWORK,
 };
-use super::access::{LocalAccessPath, local_access_path, local_access_target_segment};
+use super::access::{AccessPath, local_access_path, local_access_target_segment};
 use super::lane_nav::{
     collect_connector_lanes_to_edge, collect_connector_lanes_to_lane, connector_choice_seed,
     detach_lane_entry, direct_vehicle_lane_to_edge, direct_vehicle_lane_to_lane,
@@ -84,12 +84,21 @@ pub(crate) fn planned_route(
         TRANSIT_ACCESS_EGRESS => {
             let attach = lane_index(agents.planned_attach_lane_id[i]);
             let attach_d = agents.planned_attach_lane_d[i];
-            if let Some(entrance) = allocator.entrances.get(agents.current_building[i])
+            let building = agents.current_building[i];
+            if let Some(entrance) = allocator.entrances.get(building)
                 && plan_valid
-                && let Some(path) =
-                    local_access_path(mode, entrance, attach, attach_d, network, graph, false)
+                && let Some(path) = local_access_path(
+                    mode,
+                    entrance,
+                    allocator.walk_ways.way(building),
+                    attach,
+                    attach_d,
+                    network,
+                    graph,
+                    false,
+                )
             {
-                route.egress = remaining_access_points(here, &path);
+                route.egress = remaining_access_points(here, path.as_slice());
             }
             if !plan_valid || attach == usize::MAX {
                 return route;
@@ -98,7 +107,7 @@ pub(crate) fn planned_route(
         }
         TRANSIT_ACCESS_INGRESS => {
             route.ingress = ingress_points(agents, i, allocator, network, graph)
-                .map(|path| remaining_access_points(here, &path))
+                .map(|path| remaining_access_points(here, path.as_slice()))
                 .unwrap_or_default();
             route.end = RouteEnd::Destination;
             return route;
@@ -109,7 +118,7 @@ pub(crate) fn planned_route(
     if route.end == RouteEnd::Destination
         && let Some(path) = ingress_points(agents, i, allocator, network, graph)
     {
-        route.ingress = path.points[..path.count].to_vec();
+        route.ingress = path.as_slice().to_vec();
     }
     route
 }
@@ -337,17 +346,19 @@ fn preparation_change(
     (available > length + OVERTAKE_EDGE_BUFFER_M).then_some((target, start + length))
 }
 
-fn ingress_points(
+fn ingress_points<'a>(
     agents: &AgentVec,
     i: usize,
-    allocator: &BuildingAllocator,
+    allocator: &'a BuildingAllocator,
     network: &TransitNetwork,
     graph: &RegionGraph,
-) -> Option<LocalAccessPath> {
-    let entrance = allocator.entrances.get(agents.target_building[i])?;
+) -> Option<AccessPath<'a>> {
+    let building = agents.target_building[i];
+    let entrance = allocator.entrances.get(building)?;
     local_access_path(
         agents.transit_mode[i],
         entrance,
+        allocator.walk_ways.way(building),
         lane_index(agents.planned_detach_lane_id[i]),
         agents.planned_detach_lane_d[i],
         network,
@@ -357,11 +368,12 @@ fn ingress_points(
 }
 
 // The agent's position, then the access points still ahead of it.
-fn remaining_access_points(here: Vector2, path: &LocalAccessPath) -> Vec<Vector2> {
-    let next = local_access_target_segment(here, path.as_slice()).unwrap_or(path.count.saturating_sub(1));
-    let mut points = Vec::with_capacity(path.count + 1);
+fn remaining_access_points(here: Vector2, path: &[Vector2]) -> Vec<Vector2> {
+    let count = path.len();
+    let next = local_access_target_segment(here, path).unwrap_or(count.saturating_sub(1));
+    let mut points = Vec::with_capacity(count + 1);
     points.push(here);
-    points.extend_from_slice(&path.points[next.min(path.count)..path.count]);
+    points.extend_from_slice(&path[next.min(count)..count]);
     points
 }
 

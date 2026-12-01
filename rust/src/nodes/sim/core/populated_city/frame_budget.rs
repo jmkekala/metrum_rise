@@ -137,6 +137,17 @@ fn perf07_frame_budget() {
     let mut city = snapshot::load_snapshot(residents(), &cache_dir());
     let load_s = load.elapsed().as_secs_f64();
     let core = &mut city.core;
+    // The walked ways' memory (`PARK-40`): the entrance row's size and the way column's.
+    let allocator = &core.allocator;
+    eprintln!(
+        "PARK40_WAYS buildings {} with_way {} entrance_bytes {} column_bytes {}",
+        allocator.buildings.len(),
+        (0..allocator.buildings.len())
+            .filter(|&b| !allocator.walk_ways.way(b).is_empty())
+            .count(),
+        std::mem::size_of::<crate::simulation::buildings::allocator::BuildingEntrance>(),
+        allocator.walk_ways.bytes(),
+    );
     core.time.speed_multiplier = speed;
     core.vehicle_ground_full_detail_m = std::env::var("METRUM_VEHICLE_GROUND_FULL_DETAIL_M")
         .map(|value| {

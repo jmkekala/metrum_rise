@@ -39,7 +39,7 @@ struct Kind {
 }
 
 // Registers the setback versions; returns their qualified ids.
-fn register_setback_kinds(core: &mut SimCore) -> Vec<String> {
+pub(super) fn register_setback_kinds(core: &mut SimCore) -> Vec<String> {
     let kinds: Kinds = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
@@ -106,7 +106,7 @@ struct Profile {
 }
 
 // A point's distance from a polygon: 0 inside. O(corners).
-fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
+pub(super) fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
     let n = polygon.len();
     let mut inside = false;
     let mut nearest = f32::INFINITY;

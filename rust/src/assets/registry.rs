@@ -25,6 +25,10 @@ pub struct AssetEntry {
     /// Native filesystem path to the directory containing `asset.toml`.
     /// Used to resolve relative LOD and texture paths at runtime.
     pub asset_dir: String,
+    /// The paved way the game's walkers follow from the main entrance to the street
+    /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
+    /// they keep the straight line. Derived at registration, never saved.
+    pub(crate) door_way: Option<Box<[[f32; 2]]>>,
 }
 
 /// Runtime catalogue of all loaded content-pack assets.
@@ -189,12 +193,15 @@ impl AssetRegistry {
             }
         }
 
+        // The walk plan is solved once per asset here, never per building (`PARK-40`).
+        let door_way = crate::simulation::buildings::walk_plan::door_way(&manifest);
         self.entries.insert(
             qid,
             AssetEntry {
                 manifest,
                 pack_id: pack_id.to_owned(),
                 asset_dir,
+                door_way,
             },
         );
     }

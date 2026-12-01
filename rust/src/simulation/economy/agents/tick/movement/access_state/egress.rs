@@ -4,7 +4,7 @@
 
 use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR};
 use super::super::super::access::{
-    FREIGHT_KERB_INSET_M, LocalAccessPath, ManeuverPath, crossing_at, crossing_clear,
+    AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, crossing_at, crossing_clear,
     kerb_stop_entrance, left_along, local_access_path, local_access_should_log_step,
     local_access_side_label, local_access_target_segment, planned_attach_is_legal,
     point_back_along, projected_lane_distance_for_entrance,
@@ -134,10 +134,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         let kerb_entrance = (freight && trip.phase == ParkingTripPhase::None)
             .then(|| kerb_stop_entrance(&allocator.entrances[b_id], graph, FREIGHT_KERB_INSET_M))
             .flatten();
+        // The building's own door, and its walked way (`PARK-40`); a place or a kerb stop has
+        // none.
+        let own_door = parking_entrance.is_none() && kerb_entrance.is_none();
         let entrance = parking_entrance
             .as_ref()
             .or(kerb_entrance.as_ref())
             .unwrap_or(&allocator.entrances[b_id]);
+        let way = if own_door { allocator.walk_ways.way(b_id) } else { &[] };
         let attach_lane_id = *s_plan_attach_lane.get(i) as usize;
         let attach_lane_d = *s_plan_attach_lane_d.get(i);
         let legal_attach = planned_attach_is_legal(
@@ -162,13 +166,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             access = local_access_path(
                 *s_tmode.get(i),
                 entrance,
+                way,
                 attach_lane_id,
                 attach_lane_d,
                 transit_network,
                 graph,
                 false,
             );
-            access.as_ref().map(LocalAccessPath::as_slice)
+            access.as_ref().map(AccessPath::as_slice)
         } else {
             None
         };

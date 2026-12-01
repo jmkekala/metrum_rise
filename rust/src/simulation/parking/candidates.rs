@@ -634,6 +634,9 @@ impl ParkingSystem {
             .building_handles
             .resolve(Handle::from_bits(building))?;
         let mut entrance = allocator.entrances.get(host)?.clone();
+        // A place's walk is the straight line from its bay to its kerb point, not the door's
+        // paved way (`PARK-40`; walkers from cars cross the yard in round W3).
+        entrance.walk_m = 0.0;
         // Its access is on the street its Driveway serves (`ZONE-15`), not the door's.
         let street = if self.places.side_street[p] {
             crate::assets::AnchorStreet::Side

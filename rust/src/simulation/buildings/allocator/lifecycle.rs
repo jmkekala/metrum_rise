@@ -2501,6 +2501,7 @@ impl BuildingAllocator {
         if entrances_clean {
             // As `rebuild_entrance_cache` leaves it, without deriving every entrance again.
             self.entrances.swap_remove(building_idx);
+            self.walk_ways.swap_remove(building_idx);
             self.bump_entrance_ref_revision();
             self.dirty_zones = [true; 3];
         } else {

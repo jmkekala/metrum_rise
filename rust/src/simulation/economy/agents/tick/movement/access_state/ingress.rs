@@ -4,7 +4,7 @@
 
 use super::super::super::super::{ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_NETWORK};
 use super::super::super::access::{
-    FREIGHT_KERB_INSET_M, LocalAccessPath, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
+    AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
     local_access_path, local_access_point,
     local_access_should_log_step, local_access_side_label, local_access_target_segment,
     planned_detach_is_legal,
@@ -152,10 +152,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         } else {
             None
         };
+        // The building's own door, and its walked way (`PARK-40`); a place or a kerb stop has
+        // none.
+        let own_door = kerb_entrance.is_none() && parking_entrance.is_none();
         let entrance = kerb_entrance
             .as_ref()
             .or(parking_entrance.as_ref())
             .unwrap_or(door);
+        let way = if own_door { allocator.walk_ways.way(b_id) } else { &[] };
         let legal_detach = planned_detach_is_legal(
             *s_tmode.get(i),
             entrance,
@@ -179,13 +183,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             access = local_access_path(
                 *s_tmode.get(i),
                 entrance,
+                way,
                 detach_lane_id,
                 detach_lane_d,
                 transit_network,
                 graph,
                 true,
             );
-            access.as_ref().map(LocalAccessPath::as_slice)
+            access.as_ref().map(AccessPath::as_slice)
         } else {
             None
         };

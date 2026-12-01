@@ -16,6 +16,7 @@ mod ramp_edits;
 mod ramp_stills;
 mod ramps;
 mod setback_ramps;
+mod walked_ways;
 mod street_follow;
 mod yards;
 

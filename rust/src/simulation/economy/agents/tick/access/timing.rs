@@ -23,7 +23,8 @@ pub(in crate::simulation::economy::agents::tick) fn local_access_distance(
     graph: &RegionGraph,
 ) -> Option<f32> {
     if mode == MODE_WALK {
-        return Some(segment_distance(entrance.door_pos, entrance.curb_pos));
+        // The leg as walked: the door's paved way where it has one (`PARK-40`).
+        return Some(entrance.walked_m());
     }
 
     let chosen_lane_point = local_access_point(mode, entrance, lane_id, lane_d, transit_network)?;

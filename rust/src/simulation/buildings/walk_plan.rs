@@ -3,7 +3,8 @@
 //! The walk plan of one plot (`PARK-40`, docs/entrance_and_exit.md "Walk plan"): where a walker
 //! may walk inside an asset's lot, and the shortest ways it takes there, from the asset alone in
 //! asset-local metres. Round W1 derives, lists and draws it (`metrum-asset`, the asset editor);
-//! nothing in the game reads it yet.
+//! round W2's walkers follow the main entrance's way ([`door_way`], derived once per asset when
+//! the registry registers it).
 //!
 //! **Inputs**, named so later rounds only add to them: `areas` (the paved surfaces), `walls` (the
 //! parts' rectangles less their passages), `entry_points` (today one: the main entrance, owned by
@@ -38,10 +39,12 @@
 
 mod document;
 mod geometry;
+mod manifest;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use document::{document_payload, foot_way_warnings};
+pub(crate) use manifest::door_way;
 
 use crate::assets::AnchorStreet;
 use geometry::{Free, distance};

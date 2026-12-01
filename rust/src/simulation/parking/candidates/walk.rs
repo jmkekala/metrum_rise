@@ -125,7 +125,7 @@ impl FootEnds {
         });
         Self {
             ends,
-            local_s: entrance.door_pos.distance_to(entrance.curb_pos) / AGENT_WALK_SPEED_MS,
+            local_s: entrance.walked_m() / AGENT_WALK_SPEED_MS,
         }
     }
 }

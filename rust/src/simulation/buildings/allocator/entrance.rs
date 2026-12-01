@@ -4,6 +4,9 @@
 
 use crate::assets::AnchorType;
 use crate::config::AGENT_DRIVEWAY_SPEED_MS;
+use crate::simulation::buildings::allocator::walk_ways::{
+    WALK_WAY_POINTS, place_way, way_length,
+};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntrance};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -164,6 +167,8 @@ const ENTRANCE_CAR_BKW_VALID: u8 = 0x20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DemandSiteEntranceKey {
     door: Option<[u32; 2]>,
+    // Where the door's paved way meets its street (`PARK-40`), the way's last point.
+    street_end: Option<[u32; 2]>,
     edge: usize,
     side: i8,
     topology: u32,
@@ -177,7 +182,7 @@ pub(crate) struct BuildingEntranceKey {
     edge: usize,
     side: i8,
     frontage: VehicleFrontageAccess,
-    geometry: [u32; 5],
+    geometry: [u32; 6],
     lanes: [usize; 4],
     flags: u8,
 }
@@ -195,6 +200,7 @@ impl BuildingEntranceKey {
                 entrance.door_pos.y,
                 entrance.curb_pos.x,
                 entrance.curb_pos.y,
+                entrance.walk_m,
             ]
             .map(f32::to_bits),
             lanes: [
@@ -375,6 +381,8 @@ impl BuildingAllocator {
                 })
                 .collect_into_vec(&mut self.entrances)
         });
+        self.walk_ways
+            .rebuild(&self.buildings, &self.entrances, &self.registry);
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
         // Entrances choose the flow fields' source nodes (`SIM-02-I`): each zone's sources
@@ -438,6 +446,13 @@ impl BuildingAllocator {
         for (&building_idx, entrance) in changed.iter().zip(derived) {
             self.entrances[building_idx] = entrance;
         }
+        if self.walk_ways.len() == self.buildings.len() {
+            self.walk_ways
+                .update(changed, &self.buildings, &self.entrances, &self.registry);
+        } else {
+            self.walk_ways
+                .rebuild(&self.buildings, &self.entrances, &self.registry);
+        }
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
         self.dirty_zones = [true; 3];
@@ -456,6 +471,13 @@ impl BuildingAllocator {
                     "local entrance update missed building {missed}: {:?} != {:?}",
                     self.entrances[missed], full[missed]
                 );
+            }
+            let mut ways = super::walk_ways::WalkWays::default();
+            ways.rebuild(&self.buildings, &full, &self.registry);
+            if let Some(missed) =
+                (0..full.len()).find(|&i| ways.way(i) != self.walk_ways.way(i))
+            {
+                panic!("local walk way update missed building {missed}");
             }
             self.check_doors_are_walked(graph);
             // A road edit's lanes are real, so its doors have their foot lanes.
@@ -486,6 +508,7 @@ impl BuildingAllocator {
                 .map(|building| Self::derive_building_entrance(building, graph, lanes, registry))
                 .collect_into_vec(entrances)
         });
+        self.walk_ways.rebuild(&self.buildings, &self.entrances, registry);
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
     }
@@ -527,7 +550,15 @@ impl BuildingAllocator {
             lanes,
             &self.registry,
         );
+        if self.walk_ways.len() == building_idx {
+            self.walk_ways
+                .push(&self.buildings[building_idx], &entrance, &self.registry);
+        }
         self.entrances.push(entrance);
+        if self.walk_ways.len() != self.entrances.len() {
+            self.walk_ways
+                .rebuild(&self.buildings, &self.entrances, &self.registry);
+        }
         self.entrances_dirty = self.entrances.len() != self.buildings.len();
         self.bump_entrance_ref_revision();
         true
@@ -628,8 +659,22 @@ impl BuildingAllocator {
             })
             .and_then(|hand| parcel.corner_roads().on(hand))
             .map_or(road, |road| (road.edge_idx(), road.side()));
+        // The way the placed building's walkers will walk, placed as its own is (`PARK-40`).
+        let mut way = [Vector2::ZERO; WALK_WAY_POINTS];
+        let count = match (door, asset.door_way.as_deref()) {
+            (Some(_), Some(local)) => place_way(
+                local,
+                center,
+                facing,
+                asset.manifest.building_frontage_forward(),
+                &mut way,
+            ),
+            _ => 0,
+        };
+        let way = &way[..count];
         let key = DemandSiteEntranceKey {
             door: door.map(|door| [door.x.to_bits(), door.y.to_bits()]),
+            street_end: way.last().map(|end| [end.x.to_bits(), end.y.to_bits()]),
             edge,
             side,
             topology,
@@ -637,7 +682,7 @@ impl BuildingAllocator {
         };
         let entrance = match previous {
             Some((old, entrance)) if old == key => entrance.clone(),
-            _ => Self::derive_door_entrance(door, key.edge, key.side, graph, lanes),
+            _ => Self::derive_walked_entrance(door, way, key.edge, key.side, graph, lanes),
         };
         Some((key, entrance))
     }
@@ -651,13 +696,44 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> BuildingEntrance {
-        Self::derive_door_entrance(
-            Self::site_door_position(center, facing, asset_entry),
-            edge_idx,
-            side,
-            graph,
-            lanes,
-        )
+        let door = Self::site_door_position(center, facing, asset_entry);
+        let mut way = [Vector2::ZERO; WALK_WAY_POINTS];
+        let count = asset_entry
+            .zip(door)
+            .and_then(|(asset, _)| {
+                let frontage = asset.manifest.building_frontage_forward();
+                asset
+                    .door_way
+                    .as_deref()
+                    .map(|local| place_way(local, center, facing, frontage, &mut way))
+            })
+            .unwrap_or(0);
+        Self::derive_walked_entrance(door, &way[..count], edge_idx, side, graph, lanes)
+    }
+
+    // A door's entrance with the asset's paved way placed in the world (`PARK-40`, D1 option
+    // A1): its station, `curb_pos`, lanes and flags come from where the way meets its street,
+    // its last point, and `walk_m` is the way's length and the step from there to `curb_pos`.
+    // Without a way (fewer than two points) it is the door's entrance as before, bit for bit;
+    // without a foot lane the station still moves but no walker walks it (`walk_m` 0).
+    // O(way points + door derivation), no allocation.
+    fn derive_walked_entrance(
+        door: Option<Vector2>,
+        way: &[Vector2],
+        edge_idx: usize,
+        side: i8,
+        graph: &RegionGraph,
+        lanes: &LaneSystem,
+    ) -> BuildingEntrance {
+        let street_end = (way.len() >= 2).then(|| way[way.len() - 1]);
+        let mut entrance =
+            Self::derive_door_entrance(door, street_end, edge_idx, side, graph, lanes);
+        if let Some(end) = street_end
+            && entrance.flags & ENTRANCE_FOOT_VALID != 0
+        {
+            entrance.walk_m = way_length(way) + end.distance_to(entrance.curb_pos);
+        }
+        entrance
     }
 
     fn site_door_position(
@@ -675,7 +751,7 @@ impl BuildingAllocator {
     /// Reuses ordinary lane derivation for a retained parking endpoint at its exact driveway.
     /// O(edge geometry + local lanes), edit/load only; no building owner is required after removal.
     pub(crate) fn parking_access_at(door: Vector2, curb: Vector2, edge_idx: usize, side: i8, graph: &RegionGraph, lanes: &LaneSystem) -> BuildingEntrance {
-        let mut entrance = Self::derive_door_entrance(Some(door),edge_idx,side,graph,lanes);
+        let mut entrance = Self::derive_door_entrance(Some(door),None,edge_idx,side,graph,lanes);
         if let Some(edge) = graph.get_edge(edge_idx) {
             entrance.entrance_s_m = Self::project_point_to_polyline_s(&edge.physical_geometry,curb);
             entrance.curb_pos = curb;
@@ -735,8 +811,11 @@ impl BuildingAllocator {
         derive_flags(entrance);
     }
 
+    // `street_end`: where the door's paved way meets its street (`PARK-40`); the station is
+    // taken there instead of at the door. `None` keeps the door's own station.
     fn derive_door_entrance(
         door: Option<Vector2>,
+        street_end: Option<Vector2>,
         edge_idx: usize,
         side: i8,
         graph: &RegionGraph,
@@ -760,8 +839,10 @@ impl BuildingAllocator {
         if edge.deleted || edge.physical_geometry.len() < 2 || edge.physical_length <= 1e-6 {
             return entrance;
         }
-        entrance.entrance_s_m =
-            Self::project_point_to_polyline_s(&edge.physical_geometry, entrance.door_pos);
+        entrance.entrance_s_m = Self::project_point_to_polyline_s(
+            &edge.physical_geometry,
+            street_end.unwrap_or(entrance.door_pos),
+        );
         let entrance_t = entrance.entrance_s_m / edge.physical_length;
         let edge_pos = Self::sample_pos_on_edge(graph, edge_idx, entrance_t);
         let found = frontage_lanes(lanes, edge_idx, edge, side);
@@ -1802,6 +1883,7 @@ mod tests {
             for side in [-1, 1] {
                 let entrance = BuildingAllocator::derive_door_entrance(
                     Some(Vector2::new(50.0, f32::from(side) * 12.0)),
+                    None,
                     id,
                     side,
                     &graph,
@@ -1878,6 +1960,7 @@ mod tests {
             );
             let door = BuildingAllocator::derive_door_entrance(
                 Some(Vector2::new(station, 10.0 * f32::from(side))),
+                None,
                 id,
                 side,
                 &graph,
