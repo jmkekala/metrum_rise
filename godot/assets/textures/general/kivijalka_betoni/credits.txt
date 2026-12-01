@@ -1,0 +1,7 @@
+kivijalka_betoni_albedo_grey_concrete.png, kivijalka_betoni_orm.png, kivijalka_betoni_normal.png:
+original work, the texture set of the grey cast concrete plinth kit `kivijalka_betoni` from the
+Metrum Rise models repository (props/plinth/kivijalka_betoni_wall_4/export, models main e80d813;
+byte-identical in every piece of the kit), painted procedurally by its scripts/plinth_kit.py (no
+photographs). The terrain's wall faces sample its 4 m wall region (TERRAIN-83).
+Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); credit as
+"kivijalka_betoni" from Metrum Rise. The generator scripts are code, GPL-3.0-or-later.

@@ -28,6 +28,8 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - [Shrubs, hedges and flowers](godot/assets/models/vegetation/landscape/credits.txt)
 - [Rocks](godot/assets/models/vegetation/rocks/credits.txt)
 - [Road textures](godot/assets/textures/road/finnish/credits.txt)
+- [Terrain wall concrete](godot/assets/textures/general/kivijalka_betoni/credits.txt): the
+  `kivijalka_betoni` plinth kit's texture set from the Metrum Rise models repository.
 - [Vehicles](godot/bootstrap/mods/vehicles/pack.toml): the bundled `vehicles` pack's cars and
   trucks, built in the Metrum Rise models repository; CC BY 4.0, as its `pack.toml` states.
 - [Tree impostor atlases](godot/assets/textures/vegetation/credits.txt)

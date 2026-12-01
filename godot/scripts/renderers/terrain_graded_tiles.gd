@@ -31,6 +31,13 @@ const PerfDebug := preload("res://scripts/core/perf_debug.gd")
 const GRADED_SHADER := preload("res://assets/materials/terrain_graded.gdshader")
 const GRADED_BEHIND_SHADER := preload("res://assets/materials/terrain_graded_behind.gdshader")
 const WALL_SHADER := preload("res://assets/materials/terrain_graded_walls.gdshader")
+# The wall faces' concrete (TERRAIN-83 round W2b): the plinth kit `kivijalka_betoni`'s texture set,
+# per wall shader sampler. Loaded when every file imports, else the faces keep the flat colour.
+const WALL_TEXTURES := {
+	&"wall_albedo": "res://assets/textures/general/kivijalka_betoni/kivijalka_betoni_albedo_grey_concrete.png",
+	&"wall_orm": "res://assets/textures/general/kivijalka_betoni/kivijalka_betoni_orm.png",
+	&"wall_normal": "res://assets/textures/general/kivijalka_betoni/kivijalka_betoni_normal.png",
+}
 # The patches' shader: a set's graded materials take its parameters.
 const PATCH_SHADER := preload("res://assets/materials/terrain.gdshader")
 const GradedPages := preload("res://scripts/renderers/terrain_graded_pages.gd")
@@ -221,6 +228,7 @@ func setup(simulation: Node, cell_m: float, world_size: Vector2, span_m: float, 
 	_build_meshes()
 	_wall_material = ShaderMaterial.new()
 	_wall_material.shader = WALL_SHADER
+	_bind_wall_textures()
 	# One cell set per patch of the world's grid, the most patches that can draw cells at once
 	# (every resident patch may hold a graded tile), so neither streaming nor an edit creates one
 	# on a world of up to 1,600 patches (the default 20 km). On a larger world the book prewarms
@@ -253,6 +261,19 @@ func _attach_cells() -> void:
 	# The pages made before (setup's world pages) bind by their textures.
 	for id: int in page_store.by_id:
 		_page_textures(id)
+
+# The wall faces sample the concrete set only when all of it loads (the flat colour otherwise).
+func _bind_wall_textures() -> void:
+	var textures := {}
+	for uniform: StringName in WALL_TEXTURES:
+		var path: String = WALL_TEXTURES[uniform]
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path) else null
+		if texture == null:
+			return
+		textures[uniform] = texture
+	for uniform: StringName in textures:
+		_wall_material.set_shader_parameter(uniform, textures[uniform])
+	_wall_material.set_shader_parameter(&"textured", true)
 
 func _page_textures(id: int) -> void:
 	var page: Dictionary = page_store.by_id[id]
