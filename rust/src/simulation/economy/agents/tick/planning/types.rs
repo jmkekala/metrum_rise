@@ -29,6 +29,18 @@ pub(crate) struct BuiltTripPlan {
     pub(crate) access_flags: u8,
 }
 
+impl BuiltTripPlan {
+    /// Whether this is a walk across a yard, with no network part (`PARK-40` round W3,
+    /// [`crate::simulation::economy::agents::yard_walk_plan`]). O(1).
+    pub(crate) fn is_yard_walk(&self) -> bool {
+        crate::simulation::economy::agents::yard_walk_plan(
+            self.access_flags,
+            self.planned_attach_lane_id as u32,
+            self.planned_detach_lane_id as u32,
+        )
+    }
+}
+
 /// A rebuilt destination-side network plan for an agent already outside a building.
 #[derive(Clone)]
 pub(in crate::simulation::economy::agents::tick) struct BuiltNetworkReplan {

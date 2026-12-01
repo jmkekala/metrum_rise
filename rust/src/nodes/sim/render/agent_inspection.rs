@@ -8,7 +8,9 @@
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
 use crate::simulation::economy::agents::AgentSystem;
-use crate::simulation::economy::agents::tick::{PlannedRoute, RouteEnd, planned_route};
+use crate::simulation::economy::agents::tick::{
+    PlannedRoute, RouteEnd, planned_route, yard_walk_points,
+};
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE, MODE_BUS_PASSENGER, MODE_CAR,
     MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
@@ -161,13 +163,17 @@ pub(crate) struct RouteLines {
 /// Agent `idx`'s route from where it is to its destination door. O(route lanes and their
 /// geometry points).
 pub(crate) fn route_lines(core: &SimCore, idx: usize) -> RouteLines {
-    let route = planned_route(
+    let mut route = planned_route(
         &core.agents,
         idx,
         &core.allocator,
         &core.transit_network,
         &core.region_graph,
     );
+    // A walk across the yard (`PARK-40` round W3) has no lane: its way is all that is ahead.
+    if let Some(points) = yard_walk_points(&core.agents, idx, &core.parking) {
+        route.ingress = points;
+    }
     let mut out = RouteLines {
         points: Vec::new(),
         colors: Vec::new(),

@@ -19,11 +19,13 @@ mod parking;
 #[cfg(test)]
 mod ring_capacity_tests;
 pub(crate) use access::LocalAccessPath as ParkingAccessPath;
-pub(crate) use access::{MANEUVER_POINTS, ManeuverPath};
+pub(crate) use access::{AccessPath, MANEUVER_POINTS, ManeuverPath};
 pub(crate) use parking::ParkingWork;
 #[cfg(test)]
 pub(in crate::simulation::economy::agents) use parking::{AnswerCounts, take_answer_counts};
 pub(crate) use planning::quote_parking_leg;
+#[cfg(test)]
+pub(crate) use planning::quote_bay_walk;
 #[cfg(test)]
 pub(crate) use planning::quote_parking_trip;
 pub(crate) use planning::{ResidentMobility, estimate_parking_trip_seconds_within};
@@ -74,7 +76,7 @@ pub(crate) use planning::{
     plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_immigration_trip, plan_border_arrival,
 };
 // The agent inspector draws the route the movement rules below would follow.
-pub(crate) use route_preview::{PlannedRoute, RouteEnd, planned_route};
+pub(crate) use route_preview::{PlannedRoute, RouteEnd, planned_route, yard_walk_path, yard_walk_points};
 // Shared with the junction debug view and its stall detector.
 pub(crate) use lane_buckets::LaneBucketScratch;
 pub(crate) use gridlock::{GridlockChecker, GridlockReport, SavedGridlock};

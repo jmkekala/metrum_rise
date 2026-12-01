@@ -148,6 +148,9 @@ fn perf07_frame_budget() {
         std::mem::size_of::<crate::simulation::buildings::allocator::BuildingEntrance>(),
         allocator.walk_ways.bytes(),
     );
+    // The yard ways' (round W3): the places holding one and the column and pool's bytes.
+    let (yard_bytes, with_yard) = core.parking.yard_way_bytes();
+    eprintln!("PARK40_YARD places_with_yard {with_yard} yard_bytes {yard_bytes}");
     core.time.speed_multiplier = speed;
     core.vehicle_ground_full_detail_m = std::env::var("METRUM_VEHICLE_GROUND_FULL_DETAIL_M")
         .map(|value| {

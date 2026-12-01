@@ -305,9 +305,11 @@ impl ParkingSystem {
         // Only a door a usable bay may enter needs its own walking ends.
         let found = if bays.clone().next().is_some() {
             let ends = FootEnds::of(entrance, network, graph).on(&reach.foot);
-            if reach.from_bays.time_at(&ends) <= WALK_LIMIT_S + ESTIMATE_MARGIN_S {
+            // A bay of this building with a yard way is in reach across the yard (`PARK-40`).
+            let yard = bays.clone().any(|(_, row)| row.yard_for(handle).is_some());
+            if yard || reach.from_bays.time_at(&ends) <= WALK_LIMIT_S + ESTIMATE_MARGIN_S {
                 let bounds = [&reach.from_lane_ends, &reach.to_lane_starts];
-                super::table::door_rows(ends, bays, bounds, &reach.foot)
+                super::table::door_rows(handle, ends, bays, bounds, &reach.foot)
             } else {
                 Vec::new()
             }

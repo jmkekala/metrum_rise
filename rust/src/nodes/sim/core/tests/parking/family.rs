@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::simulation::economy::agents::{
-    AgentHandle, HouseholdAgeComposition, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_IN_BUILDING,
+    AgentHandle, HouseholdAgeComposition, MODE_WALK, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::parking::ParkingTripPhase;
 
@@ -136,8 +136,9 @@ fn the_family_steps_out_at_the_car_doors_and_walks_in_once() {
             COMPOSITION.member_age_group(m as u16),
             "member {m}"
         );
+        // Across the home lot's yard, a walk with no network part (`PARK-40` W3).
         assert_eq!(
-            c.agents.transit[i], TRANSIT_ACCESS_EGRESS,
+            c.agents.transit[i], TRANSIT_ACCESS_INGRESS,
             "member {m} walking"
         );
         assert_eq!(c.agents.transit_mode[i], MODE_WALK);
@@ -161,7 +162,7 @@ fn the_family_steps_out_at_the_car_doors_and_walks_in_once() {
             .collect();
         c.step_frame(FRAME_S);
         for (&i, &(x, z, transit)) in family.iter().zip(&before) {
-            if transit == TRANSIT_ACCESS_EGRESS && c.agents.transit[i] == TRANSIT_ACCESS_EGRESS {
+            if transit == TRANSIT_ACCESS_INGRESS && c.agents.transit[i] == TRANSIT_ACCESS_INGRESS {
                 let moved = (c.agents.pos_x[i] - x).hypot(c.agents.pos_y[i] - z);
                 assert!(moved <= step_m, "agent {i} moved {moved} m in one frame");
             }
@@ -206,7 +207,7 @@ fn a_home_removed_during_the_walk_leaves_the_family_unhoused_where_it_stands() {
     assert!(
         family
             .iter()
-            .any(|&i| c.agents.transit[i] == TRANSIT_ACCESS_EGRESS),
+            .any(|&i| c.agents.transit[i] == TRANSIT_ACCESS_INGRESS),
         "still walking"
     );
     assert!(c.bulldoze_building(0));

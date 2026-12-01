@@ -29,6 +29,10 @@ pub struct AssetEntry {
     /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
     /// they keep the straight line. Derived at registration, never saved.
     pub(crate) door_way: Option<Box<[[f32; 2]]>>,
+    /// Each parking anchor's way across the plot to the main entrance's door (`PARK-40` round
+    /// W3), by anchor index, ascending, asset-local `[x, z]`, the stop first and the door last.
+    /// Derived at registration with `door_way`, never saved.
+    pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
 }
 
 /// Runtime catalogue of all loaded content-pack assets.
@@ -194,14 +198,15 @@ impl AssetRegistry {
         }
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
-        let door_way = crate::simulation::buildings::walk_plan::door_way(&manifest);
+        let ways = crate::simulation::buildings::walk_plan::asset_ways(&manifest);
         self.entries.insert(
             qid,
             AssetEntry {
                 manifest,
                 pack_id: pack_id.to_owned(),
                 asset_dir,
-                door_way,
+                door_way: ways.door,
+                stop_ways: ways.stops,
             },
         );
     }

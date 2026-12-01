@@ -2,7 +2,7 @@
 
 //! Local access-ingress movement from the planned network lane to a building door.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_NETWORK};
+use super::super::super::super::{ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_NETWORK, yard_walk_plan};
 use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
     local_access_path, local_access_point,
@@ -128,6 +128,16 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             // tick (`PARK-20`). It stands meanwhile.
             slices.parking_trip.get_mut(i).ready = true;
             *s_speed.get_mut(i) = 0.0;
+            return;
+        }
+        // A walk across the yard between a place and its own building's door (`PARK-40` round
+        // W3): no lane at either end. Three compares for every other agent here.
+        if yard_walk_plan(
+            *s_access_flags.get(i),
+            *slices.planned_attach_lane.get(i),
+            *s_plan_detach_lane.get(i),
+        ) {
+            walk_the_yard(i, b_id, trip, delta, sim_time, allocator, slices);
             return;
         }
         // Off a parking leg there is no endpoint to look up: most agents here, every tick.
@@ -284,6 +294,52 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 pathfind_count,
                 slices,
             );
+        }
+    }
+}
+
+/// Steps agent `i` along its walk across the yard (`PARK-40` round W3): on a `WalkToDoor` leg
+/// from its place to the door of building `b_id`, which it enters at the end, or on a
+/// `WalkToCar` leg from the door to its place, where it stands `ready` for the parking phase to
+/// start its pull-out, as a walk to the car ends at its bay. A walker leaves the car beside it
+/// and heads for the way's second point first (`PARK-35`). Without the way any more (an asset
+/// reload, its place gone) the leg ends where it was going, as one whose plan was dropped does:
+/// never stuck. O(way points) on the stack, no allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+unsafe fn walk_the_yard(
+    i: usize,
+    b_id: usize,
+    trip: ParkingTrip,
+    delta: f32,
+    sim_time: f32,
+    allocator: &BuildingAllocator,
+    slices: &MovementSlices,
+) {
+    unsafe {
+        let to_door = trip.phase == ParkingTripPhase::WalkToDoor;
+        let place = if to_door { trip.destination } else { trip.source };
+        let path = slices
+            .parking
+            .filter(|_| to_door || trip.phase == ParkingTripPhase::WalkToCar)
+            .and_then(|parking| parking.yard_path(place, to_door));
+        let reached = match &path {
+            Some(path) => step_along_access_path(i, path.as_slice(), delta, to_door, slices).2,
+            None => true,
+        };
+        if !reached {
+            return;
+        }
+        if to_door {
+            let door = path.as_ref().map_or_else(
+                || allocator.entrances.get(b_id).map(|e| e.door_pos),
+                |path| path.as_slice().last().copied(),
+            );
+            let here = Vector2::new(*slices.pos_x.get(i), *slices.pos_y.get(i));
+            arrive_in_building(i, b_id, door.unwrap_or(here), sim_time, slices);
+        } else {
+            slices.parking_trip.get_mut(i).ready = true;
+            *slices.speed.get_mut(i) = 0.0;
         }
     }
 }

@@ -534,10 +534,11 @@ pub(super) fn validate_loaded_agents(
                     && agents.planned_detach_lane_id[i] != u32::MAX
             };
             // 0x80, `ACCESS_WALK_TO_SIDEWALK`, never comes with a valid plan.
-            if !attach_ok
-                || !detach_ok
-                || !stranded_ok
-                || (agents.access_flags[i] & ACCESS_WALK_TO_SIDEWALK) != 0
+            if !loaded_yard_walk(agents, i)
+                && (!attach_ok
+                    || !detach_ok
+                    || !stranded_ok
+                    || (agents.access_flags[i] & ACCESS_WALK_TO_SIDEWALK) != 0)
             {
                 clear_agent_access_plan(agents, i);
                 invalid_plan = true;
@@ -768,10 +769,27 @@ pub(super) fn validate_loaded_planned_lane_ids(agents: &mut AgentSystem, lane_co
                 && (agents.planned_detach_lane_id[i] as usize) < lane_count
         };
 
-        if !attach_ok || !detach_ok {
+        if !loaded_yard_walk(agents, i) && (!attach_ok || !detach_ok) {
             clear_agent_access_plan(agents, i);
         }
     }
+}
+
+// A walker on a walk across the yard (`PARK-40` round W3): its plan has no lane at either end,
+// and it walks its place's yard way, derived at load, between the place and the door. O(1).
+fn loaded_yard_walk(agents: &AgentSystem, i: usize) -> bool {
+    use crate::simulation::parking::ParkingTripPhase;
+    agents.transit[i] == TRANSIT_ACCESS_INGRESS
+        && agents.transit_mode[i] == MODE_WALK
+        && matches!(
+            agents.parking_trip[i].phase,
+            ParkingTripPhase::WalkToCar | ParkingTripPhase::WalkToDoor
+        )
+        && crate::simulation::economy::agents::yard_walk_plan(
+            agents.access_flags[i],
+            agents.planned_attach_lane_id[i],
+            agents.planned_detach_lane_id[i],
+        )
 }
 
 fn preserve_loaded_network_retry_state_without_graph(agents: &AgentSystem, i: usize) -> bool {

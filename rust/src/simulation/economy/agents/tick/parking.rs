@@ -3,10 +3,11 @@
 //! Ordered private-car departures and parking phase boundaries; movement uses the existing FSM.
 
 use super::super::{
-    AGE_CHILD, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_IN_BUILDING,
+    AGE_CHILD, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
+    TRANSIT_IN_BUILDING,
 };
 use super::planning::{
-    BuiltTripPlan, ParkingLegQuote, ParkingQuote, SharedNetworkQuotes, TripQueryScratch,
+    BuiltTripPlan, ParkingLegQuote, quote_bay_walk, ParkingQuote, SharedNetworkQuotes, TripQueryScratch,
     parking_trip_bays, quote_parking_between_places, quote_parking_leg,
 };
 use super::trip_failures::FailureOutcome;
@@ -35,6 +36,9 @@ const ANSWER_BLOCK: usize = 96;
 // The leg an agent starts when its current one ends, and everything a quote of it reads.
 struct NextParkingLeg {
     mode: u8,
+    // The walk's length across the yard, for a walk from a place to its own building's door
+    // with a yard way (`PARK-40` round W3): the leg has no network part.
+    yard: Option<f32>,
     origin: BuildingEntrance,
     destination: BuildingEntrance,
     maneuvers: [f32; 2],
@@ -49,6 +53,9 @@ impl NextParkingLeg {
         count: &AtomicU32,
         quotes: Option<&SharedNetworkQuotes>,
     ) -> Option<ParkingLegQuote> {
+        if let Some(metres) = self.yard {
+            return Some(ParkingLegQuote::yard(metres));
+        }
         quote_parking_leg(
             self.mode,
             &self.origin,
@@ -79,6 +86,11 @@ fn next_parking_leg(
     } else {
         allocator.entrances.get(target).cloned()?
     };
+    let yard = (!pulling_out)
+        .then(|| {
+            parking.yard_metres(trip.destination, allocator.building_handles.handle(target).to_bits())
+        })
+        .flatten();
     let (mode, maneuvers, key) = if pulling_out {
         let (from, to) = (LegEnd::Bay(trip.source), LegEnd::Bay(trip.destination));
         let maneuvers = [
@@ -90,7 +102,7 @@ fn next_parking_leg(
         let key = LegKey::on_foot(LegEnd::Bay(trip.destination), LegEnd::Door(target));
         (MODE_WALK, [0.0; 2], key)
     };
-    Some(NextParkingLeg { mode, origin, destination, maneuvers, key })
+    Some(NextParkingLeg { mode, yard, origin, destination, maneuvers, key })
 }
 
 // Walking wins an exact tie against the car's cost with its preference overhead.
@@ -501,6 +513,7 @@ impl AgentSystem {
     }
 
     fn apply_parking_leg(&mut self, i: usize, plan: BuiltTripPlan, origin: &BuildingEntrance) {
+        let yard = plan.is_yard_walk();
         let a = &mut self.agents;
         a.transit_mode[i] = plan.mode;
         a.target_building[i] = plan.target_building;
@@ -530,10 +543,51 @@ impl AgentSystem {
         a.next_departure_activity[i] = 0;
         a.next_replan_time[i] = 0.0;
         a.network_replan_failures[i] = 0;
+        // A walk across the yard (`PARK-40` round W3) is walked from its start as an ingress is,
+        // outside every building: the leg starts at the origin's door (the bay's, or the
+        // building's), and ends at the bay or in the building as an ingress ends.
+        if yard {
+            a.transit[i] = TRANSIT_ACCESS_INGRESS;
+            a.current_building[i] = usize::MAX;
+            return;
+        }
         // Access egress retains a valid origin index while physically outside the building.
         if a.current_building[i] == usize::MAX {
             a.current_building[i] = plan.target_building;
         }
+    }
+}
+
+#[cfg(test)]
+impl AgentSystem {
+    /// Test builds: starts agent `i` on the walk of its parking trip's phase between a bay and
+    /// the door of building `door`, quoted and planned as the commit plans it: `WalkToCar` from
+    /// the door to its `source`, `WalkToDoor` from its `destination` to the door. Its quote, or
+    /// `None` when the walk could not be planned.
+    pub(crate) fn start_parking_walk(
+        &mut self,
+        i: usize,
+        door: usize,
+        parking: &ParkingSystem,
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<f32> {
+        let trip = self.agents.parking_trip[i];
+        let to_door = trip.phase == ParkingTripPhase::WalkToDoor;
+        let place = if to_door { trip.destination } else { trip.source };
+        let bay = parking.place_entrance(place, allocator, network, graph)?;
+        let door_entrance = allocator.entrances.get(door)?.clone();
+        let quote = quote_bay_walk(
+            place, &bay, door, &door_entrance, to_door, parking, allocator, network, graph,
+            &self.pathfind_count, None,
+        )?;
+        let plan = self.materialize_parking_leg(
+            i, &quote, door, self.agents.activity[i], None, network, graph,
+        )?;
+        self.agents.journey_start_time[i] = self.sim_time;
+        self.apply_parking_leg(i, plan, if to_door { &bay } else { &door_entrance });
+        Some(quote.seconds())
     }
 }
 

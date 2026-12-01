@@ -31,8 +31,15 @@ struct Span {
 }
 
 /// Every long way of the parking system, by way id.
+pub(super) type CarWays = Ways<MIN_WAY_POINTS>;
+
+/// Every place's yard way (`PARK-40` round W3): its walk across the plot to its building's door,
+/// derived, never saved. Any way of two points or more.
+pub(super) type YardWays = Ways<2>;
+
+/// A pool of ways of `MIN` to `MAX_ROUTE_POINTS` points, by way id.
 #[derive(Default, Debug)]
-pub(super) struct CarWays {
+pub(super) struct Ways<const MIN: usize> {
     spans: Vec<Span>,
     // Ids of freed spans, newest last.
     free_ids: Vec<u32>,
@@ -41,11 +48,11 @@ pub(super) struct CarWays {
     free_runs: [Vec<u32>; MAX_ROUTE_POINTS + 1],
 }
 
-impl CarWays {
-    /// Whether `points` is a way this pool stores: more than four points and at most
-    /// `MAX_ROUTE_POINTS`. O(1).
+impl<const MIN: usize> Ways<MIN> {
+    /// Whether `points` is a way this pool stores: `MIN` points or more (more than four for a
+    /// car's long way) and at most `MAX_ROUTE_POINTS`. O(1).
     pub(super) fn storable(points: &[[f32; 2]]) -> bool {
-        (MIN_WAY_POINTS..=MAX_ROUTE_POINTS).contains(&points.len())
+        (MIN..=MAX_ROUTE_POINTS).contains(&points.len())
     }
 
     /// Stores `points` (see [`Self::storable`]) and returns its id. O(points); allocates only
@@ -99,6 +106,13 @@ impl CarWays {
         self.spans[id as usize].metres
     }
 
+    /// The pool's memory in bytes, spans and points, live and freed. O(1), test builds only.
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        self.spans.len() * std::mem::size_of::<Span>()
+            + self.points.len() * std::mem::size_of::<[f32; 2]>()
+    }
+
     /// Points the pool holds, live and freed: its high-water mark. O(1), test builds only.
     #[cfg(test)]
     pub(super) fn pool_len(&self) -> usize {
@@ -127,7 +141,7 @@ impl CarWays {
             if std::mem::replace(&mut seen[id as usize], true) {
                 return Err(format!("way {id} held by two rows"));
             }
-            if !(MIN_WAY_POINTS..=MAX_ROUTE_POINTS).contains(&(span.len as usize)) {
+            if !(MIN..=MAX_ROUTE_POINTS).contains(&(span.len as usize)) {
                 return Err(format!("way {id} has {} points", span.len));
             }
             claim(span.start, span.len as usize, "way")?;
