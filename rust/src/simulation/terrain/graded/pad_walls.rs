@@ -8,9 +8,9 @@
 //!
 //! - **Walled sides.** A pad seam (a footprint side, or a ramp's outer ruling) is walled in a
 //!   tile where, at some vertex of its part in the tile (its crossings with the lattice lines and
-//!   cell diagonals, as the conflict walls take them), the surface just outside stands above the
-//!   seam: the hold of another site's pad or ramp there, else the highest lower bound of the
-//!   window's seams, `max(h, L)`. The site's own ramp holds the ground in front of its pad at the
+//!   cell diagonals, as the conflict walls take them), the surface just outside stands more than
+//!   5 cm (`TERRAIN-82`'s touch allowance) above the seam: the hold of another site's pad or ramp
+//!   there, else the highest lower bound of the window's seams, `max(h, L)`. The site's own ramp holds the ground in front of its pad at the
 //!   pad's height, so no wall stands across a ramp's attachment. The whole side's part in the
 //!   tile is then moved, so the change happens at the pad's corners.
 //! - **Marks and moved heights.** Every lattice edge (the two axes and the cell diagonal the
@@ -48,16 +48,24 @@ pub(super) const MARK_STEP: f32 = 8192.0;
 /// integer below `2^24`, exact in `f32`.
 pub(super) const PAD_ROW_CAPACITY: usize = 2046;
 // How far outside a walled side the hold of a pad or ramp is read, metres: past the footprint
-// predicate's tolerance. The cones are read at the seam itself.
-const OUTSIDE_M: f64 = 0.01;
+// predicate's 1 mm tolerance, within the millimetres by which a ramp's side line may stand off
+// its pad's side. The cones are read at the seam itself.
+const OUTSIDE_M: f64 = 0.002;
 // A face's foot below the seam, metres, and how far in front of the seam it stands on the
 // region's side: the moved vertices' vertical triangles lie in the seam's plane behind it.
 const FOOT_M: f64 = 0.1;
 const FRONT_M: f64 = 0.01;
+// The least step a walled side draws, metres: `TERRAIN-82`'s touch allowance, the 5 cm a road's
+// cone may stand above a pad where it touches the sidewalk. A side stepping no more keeps the
+// lattice's cell over its edge, as before.
+const LEAST_WALL_M: f64 = 0.05;
 // Slack on the setter tests' bounds, metres: rounding only keeps more setters.
 const SETTER_SLACK_M: f64 = 1.0e-6;
 // No row.
 const NO_ROW: u32 = u32::MAX;
+// How near the sides of a triangle's marks must pass one of their ends to meet there, metres:
+// `resolve_ramps` starts a ramp's side line within 5 cm of its pad's corner.
+const MEET_M: f64 = 0.06;
 // The cells about a point's own within which a drawn triangle may hold it: a point moves at most
 // a cell onto its side, and a corner draws the points of the triangles about it to itself.
 const REACH: i64 = 4;
@@ -127,15 +135,15 @@ struct FacePoint {
 
 /// What one tile's bake hands the pad walls: the window's seams (road seams first, then the
 /// sites' pad seams), its canonical sites, the portal rows past which cones are hidden, the
-/// lattice, the coverage (`-inf` uncovered) and the base at a lattice point.
-pub(super) struct PadInputs<'a, B> {
+/// lattice, the base at a lattice point and whether a road covers one (by its texel index).
+pub(super) struct PadInputs<'a, B, R> {
     pub(super) seams: &'a [Seam],
     pub(super) sites: &'a SiteBuffer,
     pub(super) portals: Option<&'a PortalWindow>,
     pub(super) tile: TileKey,
     pub(super) level: Level,
     pub(super) lattice: (&'a [f64], &'a [f64]),
-    pub(super) road: &'a [f32],
+    pub(super) covered: R,
     pub(super) base: B,
     pub(super) prune: bool,
 }
@@ -146,8 +154,8 @@ pub(super) struct PadInputs<'a, B> {
 /// `[ax, az, bx, bz]`, a corner's two points equal) and `walls` to their faces.
 /// `O(sides meeting the tile x window seams + walled sides x (their crossings x setters +
 /// lattice points within a spacing of them x region corners))`, allocation-free once warm.
-pub(super) fn build_pad_walls<B: Fn(usize, usize) -> f64>(
-    inputs: &PadInputs<'_, B>,
+pub(super) fn build_pad_walls<B: Fn(usize, usize) -> f64, R: Fn(usize) -> bool>(
+    inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,
     texels: &mut [[f32; 4]],
     rows: &mut Vec<[f32; 4]>,
@@ -197,39 +205,47 @@ impl WalledSides {
         !self.moved.is_empty()
     }
 
-    /// The drawn height at the world point `(x, z)` where a point within a cell of its lattice
-    /// cell moved, else `None` (the lattice's answer is the drawing's there): the drawn
+    // The moved point at lattice index `(a, b)` of the tile, if any.
+    fn find(&self, a: i64, b: i64) -> Option<(u32, [f32; 2], f64)> {
+        let w = i64::from(self.width);
+        ((0..w).contains(&a) && (0..w).contains(&b))
+            .then(|| {
+                let point = (b * w + a) as u32;
+                self.moved.binary_search_by_key(&point, |m| m.0).ok()
+            })
+            .flatten()
+            .map(|k| self.moved[k])
+    }
+
+    // The tile-local point of `(x, z)` and the lattice cell under it (index 1 at the origin).
+    fn cell(&self, x: f64, z: f64) -> ([f64; 2], [i64; 2]) {
+        let local = [x - self.origin[0], z - self.origin[1]];
+        (local, local.map(|v| (v / self.spacing).floor() as i64 + 1))
+    }
+
+    /// Whether a point within a cell of the lattice cell under `(x, z)` moved: a moved point
+    /// bends the triangles about it, and moving to its nearest point of its side it can fold one
+    /// over a neighbour's. `O(log moved)`.
+    pub(super) fn moves_near(&self, x: f64, z: f64) -> bool {
+        let (_, [i, j]) = self.cell(x, z);
+        !self.moved.is_empty()
+            && (j - 1..=j + 2).any(|b| (i - 1..=i + 2).any(|a| self.find(a, b).is_some()))
+    }
+
+    /// The drawn height at the world point `(x, z)`, where [`Self::moves_near`]: the drawn
     /// triangle holding it among the cells within four of its own, each vertex at its target or
     /// at its lattice point with the height `vertex` gives it (by the world lattice index at this
-    /// level's spacing); the highest where moved points fold two over each other. `O(log moved)` without a moved vertex, `O(cells x log moved)` with one.
+    /// level's spacing); the highest where moved points fold two over each other.
+    /// `O(cells x log moved)`.
     pub(super) fn drawn_at(
         &self,
         x: f64,
         z: f64,
         mut vertex: impl FnMut([i64; 2]) -> f64,
     ) -> Option<f64> {
-        if self.moved.is_empty() {
-            return None;
-        }
         let w = i64::from(self.width);
-        let local = [x - self.origin[0], z - self.origin[1]];
-        // The lattice cell under the point (index 1 at the tile's origin).
-        let [i, j] = local.map(|v| (v / self.spacing).floor() as i64 + 1);
-        let find = |a: i64, b: i64| {
-            ((0..w).contains(&a) && (0..w).contains(&b))
-                .then(|| {
-                    let point = (b * w + a) as u32;
-                    self.moved.binary_search_by_key(&point, |m| m.0).ok()
-                })
-                .flatten()
-                .map(|k| self.moved[k])
-        };
-        // A moved point bends the triangles about it, and moving to its nearest point of its
-        // side it can fold one over a neighbour's: any within a cell of the point's.
-        let near = (j - 1..=j + 2).any(|b| (i - 1..=i + 2).any(|a| find(a, b).is_some()));
-        if !near {
-            return None;
-        }
+        let (local, [i, j]) = self.cell(x, z);
+        let find = |a: i64, b: i64| self.find(a, b);
         let lattice = |a: i64| (a - 1) as f64 * self.spacing;
         let index = |a: i64, origin: f64| (origin / self.spacing).round() as i64 + a - 1;
         let mut point = |a: i64, b: i64| match find(a, b) {
@@ -271,8 +287,8 @@ impl WalledSides {
 /// [`build_pad_walls`]' moved points of the tile of `inputs`, into `out` (the base of `inputs`
 /// is not read). `O(sides meeting the tile x window seams + walled sides x (their crossings x
 /// setters + lattice points near them x region corners))`.
-pub(super) fn walled_marks_of<B>(
-    inputs: &PadInputs<'_, B>,
+pub(super) fn walled_marks_of<B, R: Fn(usize) -> bool>(
+    inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,
     out: &mut WalledSides,
 ) {
@@ -359,7 +375,7 @@ fn seam_height(seam: &Seam, x: f64, z: f64) -> f64 {
 
 // The pad sides meeting the tile that are walled somewhere in it, in canonical order, with
 // their setters and regions.
-fn walled_sides<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch) {
+fn walled_sides<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch) {
     let PadWallScratch {
         sides,
         walled,
@@ -390,7 +406,7 @@ fn walled_sides<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch) {
         let listed = (inputs.seams, &setters[first..]);
         let walled_here = params.iter().any(|&t| {
             let (x, z, h) = point_at(&side.seam, t);
-            wall_top(side, h, (x, z), listed, sites, inputs.portals) > h
+            wall_top(side, h, (x, z), listed, sites, inputs.portals) > h + LEAST_WALL_M
         });
         if !walled_here {
             setters.truncate(first);
@@ -412,7 +428,7 @@ fn walled_sides<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch) {
 // Marks the lattice points at the ends of every lattice edge crossing a walled side with one end
 // strictly inside its region; a point marked by two sides keeps the nearer (then the earlier).
 // A tile side's points are never marked (counted).
-fn mark<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch, counts: &mut PadCounts) {
+fn mark<B, R: Fn(usize) -> bool>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch, counts: &mut PadCounts) {
     let (xs, zs) = inputs.lattice;
     let width = xs.len();
     let (m0, m1) = (1, xs.len() - 2);
@@ -445,7 +461,7 @@ fn mark<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch, counts: &mut
                 if on_line_near(v, seam, spacing) {
                     let point = j * width + i;
                     let on_tile_side = i == m0 || i == m1 || j == m0 || j == m1;
-                    if !on_tile_side && inputs.road[point] == f32::NEG_INFINITY {
+                    if !on_tile_side && !(inputs.covered)(point) {
                         marks.push(Mark {
                             point: point as u32,
                             side: w as u32,
@@ -475,7 +491,7 @@ fn mark<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch, counts: &mut
                             continue;
                         }
                         let point = pj * width + pi;
-                        if inputs.road[point] > f32::NEG_INFINITY {
+                        if (inputs.covered)(point) {
                             continue;
                         }
                         marks.push(Mark {
@@ -522,15 +538,6 @@ fn held_left(ring: &[[f64; 2]], seam: &Seam, p: [f64; 2]) -> bool {
         && polygon_holds(ring, p[0], p[1])
 }
 
-// Whether the XZ point lies on the seam's segment, exactly.
-fn on_segment(p: [f64; 2], seam: &Seam) -> bool {
-    let (a, b) = ([seam.a[0], seam.a[2]], [seam.b[0], seam.b[2]]);
-    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) == 0.0
-        && p[0] >= a[0].min(b[0])
-        && p[0] <= a[0].max(b[0])
-        && p[1] >= a[1].min(b[1])
-        && p[1] <= a[1].max(b[1])
-}
 
 // Whether two sides lie on one line, exactly.
 fn collinear(s: &Seam, t: &Seam) -> bool {
@@ -552,21 +559,30 @@ fn on_line_near(p: [f64; 2], seam: &Seam, spacing: f64) -> bool {
     along > -spacing && along < len + spacing
 }
 
-// The point where two sides meet, exactly: an end of one on the other (a shared corner, or a
-// ramp's side line starting on its pad's front side), if any.
-fn shared_end(s: &Seam, t: &Seam) -> Option<[f64; 2]> {
+// The point where the walled sides `sides` meet: the end of one of them (in their order) that
+// lies nearest every one, within `MEET_M` of each: a shared corner, a ramp's side line starting
+// on its pad's front side, or a few millimetres from the pad's corner (`resolve_ramps` puts a
+// ruling within 5 cm of it). `None` where they do not meet.
+fn meeting<'a>(sides: &[u32], seam: impl Fn(u32) -> &'a Seam) -> Option<[f64; 2]> {
     let xz = |p: [f64; 3]| [p[0], p[2]];
-    [xz(s.a), xz(s.b)]
-        .into_iter()
-        .find(|&p| on_segment(p, t))
-        .or_else(|| [xz(t.a), xz(t.b)].into_iter().find(|&p| on_segment(p, s)))
+    let reach = |p: [f64; 2]| {
+        (sides.iter())
+            .map(|&w| seam(w).at(p[0], p[1]).distance)
+            .fold(0.0, f64::max)
+    };
+    (sides.iter())
+        .flat_map(|&w| [xz(seam(w).a), xz(seam(w).b)])
+        .map(|p| (reach(p), p))
+        .filter(|&(distance, _)| distance <= MEET_M)
+        .reduce(|best, next| if next.0 < best.0 { next } else { best })
+        .map(|(_, p)| p)
 }
 
 // The triangles whose marks name two walled sides meeting at a corner: their marked points move
 // to that corner, which lies on both sides' lines. A triangle whose marks name sides that do not
 // meet, or a point two such triangles would send to two corners, is counted and left.
-fn resolve_corners<B>(
-    inputs: &PadInputs<'_, B>,
+fn resolve_corners<B, R>(
+    inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,
     counts: &mut PadCounts,
 ) {
@@ -602,44 +618,25 @@ fn resolve_corners<B>(
     for &triangle in triangles.iter() {
         let points = triangle_points(triangle / 2, triangle % 2, width);
         let found = points.map(|point| find(marks, point));
-        let mut sides = found.iter().flatten().map(|&k| marks[k].side);
-        let first = sides.next().expect("a marked vertex");
-        let Some(other) = sides.clone().find(|&side| side != first) else {
-            continue;
-        };
-        let (s, t) = (&walled[first as usize].side.seam, &walled[other as usize].side.seam);
-        if sides.clone().all(|side| side == first || side == other) && collinear(s, t) {
-            // Points moved onto either side lie on one line: the triangle has no area.
+        // The triangle's sides, in the order of its marks, at most three.
+        let mut sides = [NO_ROW; 3];
+        let mut count = 0;
+        for &k in found.iter().flatten() {
+            if !sides[..count].contains(&marks[k].side) {
+                sides[count] = marks[k].side;
+                count += 1;
+            }
+        }
+        let seam = |k: usize| &walled[sides[k] as usize].side.seam;
+        if count < 2 || (count == 2 && collinear(seam(0), seam(1))) {
+            // Points moved onto one line: the triangle has no area.
             continue;
         }
-        let meet = (sides.all(|side| side == first || side == other))
-            .then(|| shared_end(s, t))
-            .flatten();
-        let Some(corner) = meet else {
-            #[cfg(test)]
-            if std::env::var("PAD_WALL_DEBUG").is_ok() {
-                let (xs, zs) = inputs.lattice;
-                let w = width as usize;
-                eprintln!(
-                    "unresolved {:?} {:?}: {:?}",
-                    inputs.tile,
-                    inputs.level,
-                    found
-                        .iter()
-                        .zip(points)
-                        .map(|(k, p)| (
-                            xs[p as usize % w],
-                            zs[p as usize / w],
-                            k.map(|k| (marks[k].side, marks[k].inside))
-                        ))
-                        .collect::<Vec<_>>()
-                );
-            }
+        let Some(corner) = meeting(&sides[..count], |w| &walled[w as usize].side.seam) else {
             counts.unresolved += 1;
             continue;
         };
-        let height = |w: u32, p: [f64; 2]| seam_height(&walled[w as usize].side.seam, p[0], p[1]);
-        let key = [corner[0], corner[1], height(first, corner)];
+        let key = [corner[0], corner[1], seam_height(seam(0), corner[0], corner[1])];
         let index = match corners.iter().position(|c| c[..2] == key[..2]) {
             Some(index) => index,
             None => {
@@ -693,8 +690,8 @@ pub(super) fn moved_to(row: [f32; 4], p: [f32; 2]) -> [f32; 2] {
 // Places every marked point: names the rows (the walled sides any point moves onto, in canonical
 // order, then the corners) into `rows`, and each mark's row, target and the height there. Marks
 // past the row capacity stay unplaced (counted).
-fn place_marks<B>(
-    inputs: &PadInputs<'_, B>,
+fn place_marks<B, R>(
+    inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,
     rows: &mut Vec<[f32; 4]>,
     counts: &mut PadCounts,
@@ -740,11 +737,22 @@ fn place_marks<B>(
         let (x, z) = (origin[0] + f64::from(at[0]), origin[1] + f64::from(at[1]));
         let side = &walled[m.side as usize];
         let h = seam_height(&side.side.seam, x, z);
+        let top = |side: &Walled| {
+            let listed = &setters[side.setters.0 as usize..side.setters.1 as usize];
+            let h = seam_height(&side.side.seam, x, z);
+            wall_top(&side.side, h, (x, z), (inputs.seams, listed), inputs.sites, inputs.portals)
+        };
         let height = if m.inside {
             h
+        } else if m.corner == NO_ROW {
+            top(side)
         } else {
-            let listed = &setters[side.setters.0 as usize..side.setters.1 as usize];
-            wall_top(&side.side, h, (x, z), (inputs.seams, listed), inputs.sites, inputs.portals)
+            // A corner's bank is the highest top of the walled sides meeting there: the one the
+            // point crossed may be the side whose outside a ramp holds.
+            (walled.iter())
+                .filter(|other| other.side.seam.at(x, z).distance <= MEET_M)
+                .map(top)
+                .fold(top(side), f64::max)
         };
         (m.row, m.at, m.height) = (row, at, height);
         counts.marks += 1;
@@ -753,7 +761,7 @@ fn place_marks<B>(
 
 // The faces of every walled side: through its part's ends in the tile and its moved points on
 // the bank side, in order along it, a face where either end stands above the seam.
-fn faces<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch, walls: &mut Vec<WallFace>) {
+fn faces<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch, walls: &mut Vec<WallFace>) {
     let PadWallScratch {
         walled,
         setters,
@@ -790,7 +798,7 @@ fn faces<B>(inputs: &PadInputs<'_, B>, scratch: &mut PadWallScratch, walls: &mut
                 m.side == w as u32
             } else {
                 let c = corners[m.corner as usize];
-                on_segment([c[0], c[1]], seam)
+                seam.at(c[0], c[1]).distance <= MEET_M
             };
             if !on_side {
                 continue;

@@ -233,9 +233,12 @@ pub(crate) struct WallReport {
     pub(crate) above: usize,
     pub(crate) above_max_m: f64,
     pub(crate) above_at_side: usize,
+    pub(crate) above_unwalled: usize,
     pub(crate) bank_checked: usize,
     pub(crate) bank_max_m: f64,
     pub(crate) bank_at_side: usize,
+    pub(crate) bank_on_road: usize,
+    pub(crate) bank_held: usize,
     pub(crate) faces_inverted: usize,
     pub(crate) faces_on_ramps: usize,
     pub(crate) fallback: u32,
@@ -251,6 +254,7 @@ pub(crate) fn check_walls(
     cell_m: f64,
     base: impl Fn(f64, f64) -> f64 + Copy,
     pads: &[(Vec<Vector2>, f32, Vec<SiteRamp>)],
+    covered: impl Fn(f64, f64) -> bool,
 ) -> WallReport {
     let mut report = WallReport::default();
     for payload in payloads {
@@ -274,9 +278,35 @@ pub(crate) fn check_walls(
             .count();
         let origin = payload.tile.origin();
         let local = |p: [f64; 2]| [p[0] - origin[0], p[1] - origin[1]];
-        // No drawn terrain above a pad inside it.
+        // No drawn terrain above a pad inside it along its walled sides (those a pad row
+        // holds): a point standing above it nearer an unwalled side is today's stretched cell
+        // where the ground rises within 1:2, counted apart.
+        let rows: Vec<[f64; 4]> = (payload.pad_rows.iter())
+            .filter(|r| r[0] != r[2] || r[1] != r[3])
+            .map(|r| r.map(f64::from))
+            .collect();
+        let to_segment = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+            (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dz * t)
+        };
         for (footprint, height, _) in pads {
             let ring: Vec<[f64; 2]> = ccw(footprint).into_iter().map(local).collect();
+            // Each side's distance from a point, and whether a pad row holds it.
+            let sides: Vec<([f64; 2], [f64; 2], bool)> = (0..ring.len())
+                .map(|k| {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let walled = rows.iter().any(|r| {
+                        let same = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
+                        (same(a, [r[0], r[1]]) && same(b, [r[2], r[3]]))
+                            || (same(b, [r[0], r[1]]) && same(a, [r[2], r[3]]))
+                    });
+                    (a, b, walled)
+                })
+                .collect();
+            if !sides.iter().any(|side| side.2) {
+                continue;
+            }
             let mut inset = ring.clone();
             for k in 0..ring.len() {
                 inset = clip_left(&inset, ring[k], ring[(k + 1) % ring.len()], 0.001);
@@ -295,22 +325,24 @@ pub(crate) fn check_walls(
                     }
                     piece = clip_left(&piece, turn[k], turn[(k + 1) % 3], 0.0);
                 }
-                let high = piece
+                let Some((high, at)) = piece
                     .iter()
-                    .map(|&p| mesh.plane(t, p))
-                    .fold(f64::NEG_INFINITY, f64::max);
-                if high > h + F32_M {
+                    .map(|&p| (mesh.plane(t, p), p))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                else {
+                    continue;
+                };
+                let nearest = |walled: bool| {
+                    (sides.iter().filter(|side| side.2 == walled))
+                        .map(|&(a, b, _)| to_segment(at, a, b))
+                        .fold(f64::INFINITY, f64::min)
+                };
+                if high > h + F32_M && nearest(false) < nearest(true) {
+                    report.above_unwalled += 1;
+                } else if high > h + F32_M {
                     if at_side {
                         report.above_at_side += 1;
                     } else {
-                        if std::env::var("PAD_WALL_DEBUG").is_ok() {
-                            eprintln!(
-                                "above: tile {:?} pad h {h} by {:.3}: {:?}",
-                                payload.tile,
-                                high - h,
-                                t.map(|k| (k % mesh.n, k / mesh.n, mesh.at[k], mesh.height[k]))
-                            );
-                        }
                         report.above += 1;
                         report.above_max_m = report.above_max_m.max(high - h);
                     }
@@ -344,6 +376,20 @@ pub(crate) fn check_walls(
                 let f = [a[0] + dx * s, a[1] + dz * s];
                 let seam = [f[0] - FRONT_M * left[0], f[1] - FRONT_M * left[1]];
                 let outside = [seam[0] + 0.002 * right[0], seam[1] + 0.002 * right[1]];
+                // Where a road covers the ground beside the wall, the road is drawn there; where a
+                // ramp holds it (a ramp's side line a few millimetres off its pad's side), the
+                // ramp.
+                let (ox, oz) = (origin[0] + outside[0], origin[1] + outside[1]);
+                if covered(ox, oz) {
+                    report.bank_on_road += 1;
+                    continue;
+                }
+                let held = (pads.iter().flat_map(|pad| &pad.2))
+                    .any(|r| ramp_holds(r.facing, &r.rulings, ox, oz));
+                if held {
+                    report.bank_held += 1;
+                    continue;
+                }
                 let Some((t, at_side)) = mesh.holding(outside) else {
                     continue;
                 };
@@ -352,16 +398,6 @@ pub(crate) fn check_walls(
                     continue;
                 }
                 let top = f64::from(face.top[0]) + s * f64::from(face.top[1] - face.top[0]);
-                if std::env::var("PAD_WALL_DEBUG").is_ok()
-                    && (mesh.plane(t, seam) - top).abs() > 0.001
-                {
-                    eprintln!(
-                        "bank: tile {:?} seam {seam:?} top {top:.3} drawn {:.3}: {:?}",
-                        payload.tile,
-                        mesh.plane(t, seam),
-                        t.map(|k| (k % mesh.n, k / mesh.n, mesh.at[k], mesh.height[k]))
-                    );
-                }
                 report.bank_checked += 1;
                 report.bank_max_m = report.bank_max_m.max((mesh.plane(t, seam) - top).abs());
             }
@@ -392,7 +428,7 @@ fn walled_pad_sides_draw_an_exact_edge() {
             level,
             Evaluation::Lanes,
         );
-        let report = check_walls(&payloads, 8.0, |_, _| 0.0, &pads);
+        let report = check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false);
         eprintln!("TERRAIN-83 W2a walled fixture {level:?}: {report:?}");
         assert!(report.marks > 0 && report.faces > 0, "{level:?}: walls");
         assert_eq!(report.above, 0, "{level:?}: terrain above a pad inside it");
@@ -517,15 +553,10 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
                 }
                 if let Some((t, _)) = mesh.holding([lx, lz]) {
                     let error = (mesh.plane(t, [lx, lz]) - answer).abs();
-                    if error > 0.05 && std::env::var("PAD_WALL_DEBUG").is_ok() {
-                        eprintln!(
-                            "query ({x:.3}, {z:.3}) {answer:.3} drawn {:.3} held {:?}: {:?}",
-                            mesh.plane(t, [lx, lz]),
-                            buffer.hold_at(x, z),
-                            t.map(|k| (mesh.at[k], mesh.height[k]))
-                        );
+                    // Within the predicate's millimetre of a side the wall itself stands.
+                    if walled > 0.002 {
+                        worst = worst.max(error);
                     }
-                    worst = worst.max(error);
                 }
             }
         }

@@ -9,7 +9,8 @@
 
 use super::behind::rises_above_a_seam;
 use super::coverage::{
-    BoxedTriangle, covered_height_in_boxed, covering_triangles, rasterize, triangle_box,
+    BoxedTriangle, covered_height_in, covered_height_in_boxed, covering_triangles, rasterize,
+    triangle_box,
 };
 use super::edge::{CROSSING_REACH_M, EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::extras::{ExtraScratch, Named, square_extras};
@@ -1438,7 +1439,7 @@ fn bake_tile(
         tile,
         level,
         lattice: (xs, zs),
-        road: &road[..],
+        covered: |k: usize| road[k] > f32::NEG_INFINITY,
         base: |i: usize, j: usize| base.at_stops(&columns[i].1, &base.stop(1, zs[j])),
         prune: evaluation != Evaluation::Unpruned,
     };
@@ -1694,10 +1695,10 @@ pub fn tile_inputs(
 }
 
 /// The points the `GL0` bake of `tile` moves onto its walled pad sides (`TERRAIN-83`), with
-/// their targets and heights, into `out`: its window gathered and its coverage rasterized as
-/// [`bake_tiles`] does, for the queries' near-wall answer. `O(the window's gathers + the
-/// coverage raster + sides meeting the tile x window seams + walled sides x their crossings x
-/// setters)`, on pooled bake buffers.
+/// their targets and heights, into `out`: its window gathered as [`bake_tiles`] gathers it, for
+/// the queries' near-wall answer, on the calling thread (no pool). `O(the window's gathers +
+/// sides meeting the tile x window seams + walled sides x (their crossings x setters + points
+/// near them x covering triangles))`, on pooled bake buffers.
 pub(super) fn gl0_walled_marks(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
@@ -1717,15 +1718,15 @@ pub(super) fn gl0_walled_marks(
             xs,
             zs,
             covering,
-            covering_spans,
-            road,
             sites: buffer,
             portals,
             pad_walls,
             ..
         } = scratch;
-        rasterize(covering, xs, zs, covering_spans, road);
         buffer.push_pad_seams(seams);
+        // Each lattice point's coverage by the raster's predicate, read only where a point may
+        // be marked: no pool is entered (a query may run inside a worker's thread-local scratch).
+        let width = xs.len();
         let inputs = PadInputs {
             seams: &seams[..],
             sites: &*buffer,
@@ -1733,7 +1734,7 @@ pub(super) fn gl0_walled_marks(
             tile,
             level: Level::Gl0,
             lattice: (&xs[..], &zs[..]),
-            road: &road[..],
+            covered: |k: usize| covered_height_in(covering, xs[k % width], zs[k / width]).is_some(),
             base: |_: usize, _: usize| 0.0,
             prune: true,
         };

@@ -42,6 +42,9 @@ const GL0_M: f64 = 0.5;
 // The tiles whose moved pad points (`TERRAIN-83`) a scratch keeps: a vehicle's contacts reach
 // at most four.
 const PAD_WALL_TILES: usize = 4;
+// The `GL0` cells about a point within which a drawn triangle may hold it beside a walled pad
+// side, and the lattice point after them (`pad_walls.rs` `REACH`).
+const REACH_CELLS: i64 = 5;
 // Window growth beyond the cap: gathering more seams changes no value.
 const WINDOW_PAD_M: f64 = 1.0;
 
@@ -550,7 +553,7 @@ impl GradedSurface<'_> {
 
     // The drawn height where the `GL0` bake moves a lattice point within a cell of the point's
     // onto a walled pad side (`TERRAIN-83`), else `None`. A tile the query index knows has no
-    // moved point (found once per tile entry, `TerrainQueryIndex::tile_has_pad_walls`) answers
+    // moved point (found once per tile entry and index version, `TerrainQueryIndex::tile_has_pad_walls`) answers
     // `None` at once; otherwise the tile's moved points (found as the bake finds them, kept for
     // the scratch's inputs in `PAD_WALL_TILES` entries) and the drawn triangle holding the point.
     // `O(log tiles)` a point of a tile without walls; once a tile and inputs its walled sides.
@@ -580,9 +583,26 @@ impl GradedSurface<'_> {
                 slot
             }
         };
+        if !scratch.walled[slot].moves_near(x, z) {
+            return None;
+        }
+        // The drawn triangles about the point read lattice points four cells on: prepared
+        // with them (a wider rectangle only lists more seams; every value stays exact).
+        let cell = Cell::at(x, z);
+        let reach = cell.rect(REACH_CELLS);
+        if !scratch.rect.is_some_and(|rect| holds(rect, reach)) {
+            self.prepare(reach, scratch);
+        }
         let walled = std::mem::take(&mut scratch.walled[slot]);
         let drawn = walled.drawn_at(x, z, |point| self.vertex(point, scratch));
         scratch.walled[slot] = walled;
+        drawn?;
+        // A point a pad or ramp holds (its edge included) answers its hold, as a lattice point
+        // does: the drawn pad is flat to the seam, where the wall stands.
+        let base = scratch.base.at(x, z);
+        if scratch.sites.hold_at(x, z).is_some() && covered_height_in(&scratch.coverage, x, z).is_none() {
+            return Some(base + f64::from((self.evaluate(x, z, base, None, scratch) - base) as f32));
+        }
         drawn
     }
 

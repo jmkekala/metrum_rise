@@ -14,7 +14,7 @@ use super::tile::{TILE_M, TileKey, grown};
 use crate::simulation::buildings::allocator::{BuildingAllocator, SiteChange};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};
 use std::collections::BTreeSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Scratch is thread-local and outlives individual simulation cores. Generations are local to an
@@ -36,7 +36,7 @@ pub(crate) const GRADED_CHANGE_REACH_M: f64 = CAP_M + CHANGE_PAD_M;
 /// Owner references any graded query point in one 64 m tile can need. Road seams and walls are
 /// read from `road_pieces`; coverage keeps its narrower piece list so point preparation retains
 /// each piece's exact triangle-grid candidate order. Sites stay in the allocator's `SiteCells`.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct QueryTileInputs {
     pub(super) road_pieces: Vec<PieceId>,
     pub(super) coverage_pieces: Vec<PieceId>,
@@ -46,9 +46,21 @@ pub(super) struct QueryTileInputs {
     // walking the tile's inputs.
     has_seams: bool,
     // Whether the tile's `GL0` bake moves a lattice point onto a walled pad side (`TERRAIN-83`),
-    // found the first time a query in the tile asks: a function of the inputs the entry stands
-    // for, so it goes with the entry when an edit rebuilds the tile.
-    pad_walls: OnceLock<bool>,
+    // with the index identity and generation it was found for: found the first time a query of
+    // that version asks. An entry holds owners, not geometry, so it outlives the edits that move
+    // its pieces; every edit moves the generation.
+    pad_walls: Mutex<Option<(u64, u64, bool)>>,
+}
+
+impl Clone for QueryTileInputs {
+    fn clone(&self) -> Self {
+        Self {
+            road_pieces: self.road_pieces.clone(),
+            coverage_pieces: self.coverage_pieces.clone(),
+            has_seams: self.has_seams,
+            pad_walls: Mutex::new(*self.pad_walls.lock().unwrap_or_else(PoisonError::into_inner)),
+        }
+    }
 }
 
 impl QueryTileInputs {
@@ -196,9 +208,9 @@ impl TerrainQueryIndex {
     }
 
     /// Whether the `GL0` bake of the tile holding `(x, z)` moves a point onto a walled pad side
-    /// (`TERRAIN-83`): `find` answers once per tile entry, shared by every query of this index and
-    /// its clones; a tile without an entry has no site within reach and no wall. `None` where the
-    /// index does not answer for the tile. `O(log tiles)` once found.
+    /// (`TERRAIN-83`): `find` answers once per tile entry and index version, shared by every
+    /// query of it; a tile without an entry has no site within reach and no wall. `None` where
+    /// the index does not answer for the tile. `O(log tiles)` once found.
     pub(super) fn tile_has_pad_walls(
         &self,
         x: f64,
@@ -208,9 +220,19 @@ impl TerrainQueryIndex {
         let tile = TileKey::at(x, z);
         let [ox, oz] = tile.origin();
         self.ready_for([ox, oz, ox + TILE_M, oz + TILE_M]).then(|| {
-            self.tiles
-                .get(&tile)
-                .is_some_and(|entry| *entry.pad_walls.get_or_init(find))
+            self.tiles.get(&tile).is_some_and(|entry| {
+                let version = (self.identity, self.generation);
+                let lock = || entry.pad_walls.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some((identity, generation, walled)) = *lock()
+                    && (identity, generation) == version
+                {
+                    return walled;
+                }
+                // Found outside the lock: two queries may both find it, with the same answer.
+                let walled = find();
+                *lock() = Some((version.0, version.1, walled));
+                walled
+            })
         })
     }
 
