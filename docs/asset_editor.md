@@ -971,10 +971,13 @@ surfaces and `move-anchor` in one batch.
 
 **`check --json`:** `{asset, verdict ("ready"|"blocked"), issues [{section, field, message,
 anchor?}], warnings [...], notes [...] (the access list's notes Validate & export leaves out),
-access {spots [{anchor, name, kind, route}], docks [{anchor, name, route}]}, explanations [{anchor,
-name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max], shoulders_m, paving_across,
-ramp_across, pad_edge, front, strip, warnings}], bounds [[six floats] per part], bounds_errors,
-elapsed_ms}`. Edits with `--json` print `{ok, message, file, written, check?}`. Exit status: 0 done
+access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in, way_out}]}
+(`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
+explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
+shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
+bounds [[six floats] per part], bounds_errors, elapsed_ms}`. Edits with `--json` print `{ok,
+message, file, written, check?}`; with `--dry-run` nothing is written and they print the lines the
+edit would change (`diff`) and, with `--check`, the check of the edited document. Exit status: 0 done
 (`check`: ready to export), 1 `check` blocked (or `--check` after an edit) or `round-trip`
 differs, 2 refused or failed.
 
@@ -982,15 +985,19 @@ Two parts are the tool's own and say so: **explanations** sample each blocking r
 failing shape or leg every 0.1 m and name what it meets (a wall of the vehicle's class, another
 bay, the lot's edge, unpaved ground), never changing the verdict; **setback** reports each marked
 surface's run from the pad's front edge to the front line and its shoulders across
-(`setback_layout`, the first half of the ramp's layout), with warnings for a run under 3 m (round
-L1's recommended minimum), a shoulder under 0.75 m and a surface the front strip's ramp lays
-instead; the editor checks none of these yet.
+(`setback_layout`, the first half of the ramp's layout), with warnings for a run under 3 m
+measured from the pad (the manifest's own error, since `BUILD-05` round L2, measures the paving's
+reach behind the front line), a shoulder under 0.75 m and a surface the front strip's ramp lays
+instead, and for each pair of marked surfaces the steepest fall along the frontage the setback cap
+allows them together (`street_fall_limit`, `(band_a + band_b) / d` with `band = c (L - e)` on the
+shortest run, an estimate from the asset alone; [earthworks](earthworks.md#13-lawn-setbacks-build-05)).
+The editor checks none of these warnings.
 
 **`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
 its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
 setback ramp's extent (orange, dashed), the parts' wall rectangles and passages, every access
-point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' routes
-(purple, way out green) with their turn squares, waypoints as squares, and each blocking
+point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
+ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
 rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
 listed under the drawing. `--grade` (the pad and ramp heights against a falling street) is not
 built: it needs the placement solve over a street, not the asset alone.
@@ -1022,6 +1029,14 @@ debug build (the power plant the longest), a `plan` 0.1-0.7 s. The analysis's do
 machinery factory (`PARK-39`) was the test helper `editor_params`, which dropped the bay's
 waypoints and stand; it now builds the editor's document, and the editor accepts the dock the
 placed game accepts (`the_factorys_dock_is_proven_along_its_own_way_in`).
+
+**First use, `BUILD-05` round L2 (2026-12-01).** The Kuopio pack's three setback versions were
+made with `copy-asset` and one `batch` each (the rowhouses' three lines, the factory's yard in
+twenty), checked and drawn in well under a second; the real editor (headless, isolated profile,
+a copy of the pack) lists no issue on them and its export of each is byte identical to the tool's
+file. The trial added `--dry-run --check`, the docks' whole ways in `plan` and `check`, and the
+setback pair's street-fall limit, after the placement test, not the tool, found the factory's
+door walk limiting its street to about 5 %.
 
 ### Corner assets (`ZONE-15`)
 

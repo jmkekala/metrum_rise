@@ -1453,7 +1453,8 @@ Build identities (working changes on `91af8afca4eb2e9a493ab3bc7f2025a2b87195d9`,
 A setback version of a design (the user, 2026-12-01, after the setback probe) is a separate asset
 whose lot is one zoning cell deeper: its building, paving and yard stand back behind an unpaved
 lawn strip, so its pad may stand about as far from the road's height as the pad stands from the
-road. Round L1 (branch `build-05`, for review) built the engine; round L2 authors the assets.
+road. Round L1 (landed) built the engine; round L2 (branch `build-05b`, for review) authored the
+Kuopio pack's versions and made the 3 m minimum an error.
 
 **The mark.** A `[[site_surfaces]]` entry with `setback = true` is a drive or walk across the lawn
 setback ([asset editor](asset_editor.md)). It must reach the lot's front line (within 0.25 m, the
@@ -1494,13 +1495,26 @@ shifts). `placement_setback_band` returns at once, unbounded, for an asset witho
 surface; otherwise `O(setback surfaces x resolve)` at placement, which the site feasibility cache
 keeps (the road pieces it reads lie within the lot's dependency bounds).
 
-**Authoring.** The drive or walk runs from the lot's front line to the pad's front edge, at least
-3 m (round L1's recommendation, below). Keep it at least 0.75 m inside the pad's sides, or the
+**Authoring.** The drive or walk runs from the lot's front line to the pad's front edge. A marked
+surface reaching less than 3 m behind the lot's front line is a manifest validation error (round
+L2; the editor's Validate & export and pack loading refuse it, `SETBACK_MIN_RUN_M`): "a setback
+drive or walk needs at least 3 m, leave a shorter one unmarked". Keep it at least 0.75 m inside the pad's sides, or the
 shoulder there is lost and the lattice cell over that edge blends the paving with the lawn (round
 L1's factory versions: their drive on the yard's edge shows a 5 cm edge step; the rowhouse walks
 none). A building whose people walk to the street needs a marked walk from its door to the front
 line too: the walker's leg from the door to the kerb is straight (`MODE_WALK`, `door_pos` to
 `curb_pos`), and it crosses the lawn where no walk lies under it.
+
+**Two marked surfaces hold one pad.** Every ruling of every marked surface keeps the one level pad
+within `c (L - e)` of the road's height at its end, so two of them `d` metres apart along the
+frontage allow a street falling along it by at most `(band_a + band_b) / d`: about 1.92 m over
+35.4 m, 5.4 %, for a 10 m drive and walk at the 12 % cap (round L2's factory door walk, measured
+5 %). The asset command-line tool reports this figure for each pair (`metrum-asset check`). A
+walk far from the drive therefore needs the drive's street to be nearly level along the lot. The
+user's decision (2026-12-01): `machinery_factory_1_setback` ships with its drive as its only
+marked paving and keeps its 15 % streets; its walkers cross the lawn in a straight line until
+walkers follow yard paving from the kerb up the drive to the door, a separate engine item to be
+designed later.
 
 **Who uses it.** Cars and trucks: the lot proof (the asset editor's check and the placed game's)
 reads every site surface as paving, the marked drive included, so a way in from a Driveway on the
@@ -1594,7 +1608,7 @@ paving on the strip's straight ramp (above). Between 2 and 3 m the eased ramp wo
 cap its grade changes by `2 c / L` over 0.5 m, more than the 8 points aimed for. Recommended: an
 asset-validation error (the editor and pack loading) for a marked surface reaching less than 3 m
 behind the lot line, "a setback drive or walk needs at least 3 m: leave a shorter one unmarked".
-Not built in L1.
+Built in round L2 (Authoring, above).
 
 Shipped designs, dev `5b8fd77e2` against the branch (fresh, test-profile executables of each,
 an uncommitted probe): bitwise equal on the hill dump (copies of the dump and the packs: the 8
@@ -1616,6 +1630,89 @@ uncached 387.8 against 377.3 us (0.973), cached 16.8 against 16.7 us, the solve 
 8.092 against 7.376 (better; one control row's p99.9 8.76 ms failed `PERF-07` acceptance, the
 branch's rows pass). An asset without a setback surface pays one scan of its manifest's surface
 list per solve; the setback path is placement-only and cached with the site's verdict.
+
+#### Round L2 record (2026-12-01, branch `build-05b`, for review)
+
+**The assets** (the Kuopio pack, each a new folder made from the shipped one with the asset
+command-line tool, `copy-asset` then one `batch`; the shipped models and textures copied, as the
+level-2 houses' are, since a manifest cannot name another folder's files; `pack.toml` and
+`checksums.sha256` need no entry):
+- `building.residential.rowhouse_1_setback` and `rowhouse_2_setback` ("Rowhouse 1 Setback",
+  "Rowhouse 2 Setback"): lot 4 x 3, the whole site 10 m behind the front line, a 1.5 m marked walk
+  centred on the main entrance from the pad's front edge (z 5) to the front line (z 15).
+- `building.industrial.machinery_factory_1_setback` ("Machinery Factory 1 Setback"): lot 5 x 4,
+  the site 10 m back, its yard redesigned. The gate moves 1 m west (x 19) so its 6 m marked drive
+  (x 16-22) keeps 1 m inside the pad's east side for its shoulder. The dock stays at the loading
+  door, its way in rebuilt down the gate line and round a 6 m quarter turn onto the dock's line
+  (`route clear`, `route add`, `route arc`). The east yard is paved to the pad's back inset (z -18)
+  and the six car bays stand in one row nose to its back (entries at z -13, x 8-23), south of the
+  dock and clear of the truck's turn, the yard in front of them their aisle: bays 2 to 6 take the
+  automatic straight way from the gate; bay 1, against the building's east wall, has its own way
+  in (`PARK-26`; bends of 28 and 21 degrees, no turn square). No marked door walk (the user's
+  decision, above): its walkers cross the lawn as round L1's version's did.
+
+Fresh unless said. Release library and test-profile executables of dev `890e5f21c` (the control)
+and the branch, the round's measurements as uncommitted probes (round L1's, the version ids
+renamed). Hillside fixture `hillside-setback-kinds.json`: the three 10 m entries now mirror the
+pack's assets (their part bounds read from the models by the tool); round L1's 3 m and 5 m test
+versions are kept and give round L1's figures again.
+
+Steepest street built (every lower grade built, both sides, level and 10 % across;
+`setback_cap_matrix`) and the hill dump's lots (each base lot with its version on a deeper
+virtual lot sharing its front line; shipped designs 1 of 6 factory lots, 4 of 9 rowhouse lots):
+
+| Version | Cap 12 % | Cap 15 % | No cap | Hill dump (every cap) |
+|---|---|---|---|---|
+| `machinery_factory_1_setback` | 15 % | 16 % | 22 % | 2 of 6 |
+| `rowhouse_1_setback` | 24 % | 24 % | 24 % | 9 of 9 |
+| `rowhouse_2_setback` | 26 % (every street measured) | 26 % | 26 % | 9 of 9 |
+| factory with the brief's door walk (variant, not shipped) | 5 % | 6 % | 22 % | not measured |
+
+The drive or walk on the drawn surface at the 12 % cap (level across, worst of both sides; 10 %
+across reads the same):
+
+| Version, street | Fall / run | Steepest 0.5 m step | Largest grade change (road / yard end) | Edge step |
+|---|---|---|---|---|
+| factory, 8 / 12 / 15 % | 0.00 / 0.00 / 0.20 m over 10 m | 3.0 / 4.4 / 8.0 % | 0.7 / 1.1 / 2.0 pt (yard 0.4 / 0.6 / 1.0) | 0.012 / 0.018 / 0.022 m |
+| `rowhouse_1`, 8 / 12 / 16 / 24 % | 0.23 / 0.35 / 0.47 / 0.70 m | 3.6 / 5.4 / 7.3 / 10.9 % | 0.9 / 1.4 / 1.8 / 2.7 pt | 0.012 to 0.036 m |
+| `rowhouse_2`, 8 / 12 / 16 / 25 % | 0.36 / 0.55 / 0.73 / 0.77 m | 5.3 / 7.9 / 10.5 / 11.8 % | 1.3 / 2.0 / 2.6 / 3.0 pt | 0.012 to 0.037 m |
+
+Every built version's drawn ramp is its eased profile (within 1 micrometre), no step exceeds the
+cap, the grade changes by at most 3.0 points between neighbouring steps, and no site raised a wall
+face. The factory's drive now keeps its shoulders: its edge step is 1.2 to 2.2 cm, where round L1's
+version, its drive on the yard's edge, showed 5 cm. On every built factory version the lot proof
+keeps its six car bays and its dock (`setback_versions_build_on_the_hillside` asserts both); a
+car's pose on its drive moves by at most 0.9 cm between 0.5 m steps. The rowhouses' walkers keep
+to their walks (0.00 m off).
+
+Shipped designs (the control against the branch, copies of the dump, the hill's packs without the
+new folders and the analysis's bounds): bitwise equal on the hill dump (the 8 saved sites, the 72
+town tiles' `GL0` payloads, the 206 lot and design verdicts) and on the `TERRAIN-82` hillside
+fixture (240 placements and the tiles after each); the hillside rows also equal round L1's.
+The flat 10k and 30k envelope cities' day fingerprints (`sim02_gate.py envelope determinism`,
+release library test executables) equal dev's on all 56 days (and round L1's), determinism
+passed on both.
+
+Editor (Godot headless, an isolated profile, a copy of the packs with the three folders, the
+branch's release library): Validate & export lists no issue on the three (the factory: the
+`TOOLS-50` side-edge warning, its gate's kerb cut 3.0 m from the lot's side), its export of each is
+byte identical to the tool's file, and the factory's dock is accepted (`PARK-39` does not fire).
+A copy with a 2.5 m marked walk is dropped at pack load. Gate: `./run.sh --test` passed (Rust
+3581, both Godot chains); debug `cargo test --lib` 3577 passed. Clippy: no warning in changed
+files.
+
+Stills (gamescope headless, an isolated profile, the pack copies; `$ARTIFACTS/stills` with an
+index): on 8, 15 and 16 % streets each version beside its shipped design (every shipped one
+refused; the factory version built on 8 and 15 %, its six bays filled by the debug parking fill,
+refused on 16 %), from the street, obliquely, and close views of each drive and walk.
+
+Timing, level F (`./run.sh --timing --level F`, release library test executables of dev
+`890e5f21c` and the branch, artifacts `$ARTIFACTS/timing-F`; the change touches no simulation
+path, only manifest validation, a test fixture and the tool): 30k 32x C B B C mean 3.848 against
+3.870 ms (level), p99 6.636 against 6.592 (level), p99.9 7.225 against 7.240 (level); 30k 1x day
+mean 1.451 against 1.473 ms (level), p99 2.994 against 3.046 (level), p99.9 3.386 against 4.464
+(better, one row each); every row passes `PERF-07` acceptance. Validation adds one fold over a
+setback surface's vertices at manifest load, `O(vertices)`.
 
 ## Later Additions
 
