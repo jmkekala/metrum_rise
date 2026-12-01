@@ -914,19 +914,15 @@ each panel only lists and sends input.
 Added 2026-12-01 so agents author assets with the editor's own rules instead of editing
 `asset.toml` blind and checking each change through an isolated Godot editor run. `metrum-asset`
 is a `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`);
-it needs no Godot and works on pack files directly.
-
-```bash
-cd rust && cargo build --bin metrum-asset          # target/debug/metrum-asset
-metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
-metrum-asset <command> --pack <pack folder> --id <asset id> [arguments] ...
-```
+it needs no Godot and works on pack files directly. Its command reference (usage, commands,
+output and exit status) is in [agent tools](agent_tools.md#metrum-asset).
 
 **How it stays the editor.** It opens an asset folder as the editor opens it (`load_manifest`):
 the document's `params` from the manifest (`manifest_document`, the load JSON's body, with the
 pack's name and author), its LOD source paths and colour sources, and each part's imported
 bounds read from its LOD0 model's glTF JSON (`authoring/glb_bounds.rs`: every node's transform
-under Godot's generated root, each primitive's `POSITION` bounds through it, in `f32`). It writes
+under the imported scene's root, a single root node's own transform skipped as the game's import
+skips it (`TOOLS-54` round G1), each primitive's `POSITION` bounds through it, in `f32`). It writes
 through the editor's export (`validated_tomls`, after `colours::canonical_names`), so a written
 manifest is the file Validate & export writes; only `asset.toml` changes, never `pack.toml` or
 `checksums.sha256`. Validate & export's list is one Rust function both call
@@ -936,52 +932,6 @@ part's LOD files and chain, the parts' fit on the lot (1 cm), the lot check's re
 points ("<access list row> is rejected: <reason>") and passage issues, then the side-edge
 warnings (`TOOLS-50`). The lot check reads the document with its lot's half extents
 (`document_lot`), its waypoints, `stand` and `exit` included.
-
-**Commands** (names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoint
-indices are 0-based; every edit is written once, refused with the editor's words when it would
-not export):
-
-| Command | Example | Rule |
-|---|---|---|
-| `check` | `check $A --json` | Validate & export's entries; exit 1 when one blocks |
-| `plan` | `plan $A --out $ARTIFACTS/f.png --scale 16` | the image below |
-| `round-trip` | `round-trip $A` | the file against the editor's export of it; exit 1 if they differ |
-| `move-site` | `move-site $A 0 -5` | Move whole site (`site_move`) |
-| `set-lot` | `set-lot $A 5 4` | the lot's cells (the Footprint fields) |
-| `copy-asset` | `copy-asset $A building.industrial.x_setback --name "X Setback"` | the folder's files copied, ids changed, written through the export |
-| `setback` | `setback $A walk on` | the surface's Setback checkbox |
-| `material` | `material $A yard concrete` | a surface's material |
-| `add-surface` | `add-surface $A asphalt 6 -15 20 10 --name yard2 [--setback]` | a new surface (named after its material unless named) laid by Set rectangle |
-| `set-rect`, `set-vertex`, `insert-vertex`, `delete-vertex` | `set-vertex $A yard 1 20 -9` | the surface panel's fields and the edge/vertex menus (`surface_edit`) |
-| `move-surface` | `move-surface $A yard 0 -5` | a whole polygon moved, at 0.1 mm, kept in the lot |
-| `add-anchor` | `add-anchor $A parking 9.25 -13 --yaw 180` | a new access point with the editor's defaults |
-| `set-anchor` | `set-anchor $A gate --at 19 20 --class freight` | the access point fields (yaw snaps to a cardinal within 4°) |
-| `move-anchor` | `move-anchor $A truck_gate 19 20 --carry-route loading_door` | a move; `--carry` moves other bays by the same offset, `--carry-route` only their waypoints |
-| `remove`, `rename` | `rename $A anchor "parking 2" p2` | Delete and Rename |
-| `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
-| `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
-| `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
-| `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
-
-A Driveway is put on its street's edge and faced in, as a drag places it
-(`clamp_driveway_to_street_edge`). Where the editor's field clamps an access point back into the
-lot, the tool refuses the edit and names it. `batch` exists because a file cannot hold the
-states the editor's document passes through: a lot made one cell deeper leaves its Driveways off
-the street edge until they are moved, so a setback version is `set-lot`, `move-site`, the
-surfaces and `move-anchor` in one batch.
-
-**`check --json`:** `{asset, verdict ("ready"|"blocked"), issues [{section, field, message,
-anchor?}], warnings [...], notes [...] (the access list's notes Validate & export leaves out),
-access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in, way_out}]}
-(`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
-explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
-shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
-foot_ways (the walk plan, below), bounds [[six floats] per part], bounds_errors, elapsed_ms,
-foot_ways_ms}`. Edits with `--json` print `{ok,
-message, file, written, check?}`; with `--dry-run` nothing is written and they print the lines the
-edit would change (`diff`) and, with `--check`, the check of the edited document. Exit status: 0 done
-(`check`: ready to export), 1 `check` blocked (or `--check` after an edit) or `round-trip`
-differs, 2 refused or failed.
 
 Two parts are the tool's own and say so: **explanations** sample each blocking rejection's
 failing shape or leg every 0.1 m and name what it meets (a wall of the vehicle's class, another
@@ -1006,15 +956,6 @@ each entrance's way in green, the places' ways thin (dashed to the door), and th
 red where an entrance has none. In the editor, the **Foot ways** switch beside Car routes draws
 the same payload, from `AssetAuthoringPolicy.foot_ways_json` over the lot check's input; the
 script only draws what Rust returns.
-
-**`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
-its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
-setback ramp's extent (orange, dashed), the parts' wall rectangles and passages, every access
-point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
-ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
-rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
-listed under the drawing. `--grade` (the pad and ramp heights against a falling street) is not
-built: it needs the placement solve over a street, not the asset alone.
 
 **Differences from the editor, by design.** A colour scheme texture counts as readable when it
 has a PNG, JPEG or WebP signature (the editor decodes it with Godot); an access point is refused

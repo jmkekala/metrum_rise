@@ -1,0 +1,205 @@
+# Agent tools
+
+The command-line tools agents use instead of writing per-round scripts (`TOOLS-52`, `TOOLS-54`).
+Read this page at the start of a round. None of them needs Godot except the stills and editor
+commands of `tools/game.py`, and none ever reads or writes the player's Godot profile, packs or
+saves: work on copies.
+
+## Which tool
+
+| Task | Command |
+|---|---|
+| A street of a given grade with assets on lots, saved | `metrum-game scene SPEC --out DIR` |
+| The steepest street an asset builds on (a grade sweep) | `metrum-game place --asset DIR\|ID` |
+| What a save holds: buildings and pads, every free lot's verdicts, walked ways, terrain tiles | `metrum-game query SAVE KIND` |
+| Camera views of a save for stills | `metrum-game views SAVE` |
+| A product set to compare two builds | `metrum-game product FILE --out DIR` on each build; `tools/game.py compare` (G3) |
+| A model's bounds against the game's import | `metrum-game bounds --packs LIST --against FILE` |
+| Stills, sheets and pixel differences | `tools/game.py stills` (G2) |
+| Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` (G3) |
+| An asset's checks, edits and plan image | `metrum-asset check\|plan\|<edit>` |
+
+If no tool answers your question, extend the tool on your branch ([below](#extending-the-tools))
+instead of installing a probe or writing a script.
+
+## metrum-game
+
+A `[[bin]]` of the crate (`rust/src/bin/metrum_game.rs`, the code in
+`rust/src/nodes/sim/game_cli*`). It drives the simulation only through the mutators the fixtures
+use and holds no game rule of its own; the street builders are the hillside fixture's
+(`nodes/sim/core/street_scene.rs`), shared with the tests.
+
+```bash
+cd rust && cargo build --release --bin metrum-game   # target/release/metrum-game
+metrum-game help
+metrum-game <command> [arguments] [--json] [--out FILE] [--threads N]
+```
+
+**Packs.** `test` is the hillside fixture's mirror of one asset of every shipped kind and
+`test:setback` its setback versions, both embedded in the binary. Anything else is a path: a pack
+folder (with `pack.toml`), a mods folder of packs, or a mirror file in the fixture's JSON form.
+Pack folders are read directly, each part's imported bounds from its LOD0 model through
+`glb_bounds` (the asset tool's reader, written to match the game's import). A path inside the
+player's Godot profile or `~/.config/godot` is refused with status 4: copy the packs first. In
+the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](README.md)).
+
+| Command | Example | Answer |
+|---|---|---|
+| `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot), `N.side.json` (packs, time); prints a line per lot |
+| `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1_setback` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
+| `query SAVE summary\|buildings\|lots\|ways\|tiles [--packs L] [--free-lots] [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict |
+| `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the stills scripts' `name:cx,cz,eye,tx,tz,at` form |
+| `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
+| `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a fixture mirror's), and how many are bitwise equal |
+
+A save's packs default to those its scene used (`N.side.json` beside it). Every command takes
+`--where FIELD=V` / `FIELD!=V` and `--rows N` on its rows.
+
+**Shapes.** Every file carries `"v": 1`; fields are added, never renamed.
+
+```json
+// scene spec: a street scene, or {"v":1,"save":"$DUMP","packs":[...],"ops":["free_lots","bulldoze:3"]}
+{"v":1,"world":{"climb":0.08,"across":0.0},
+ "streets":[{"points":[[-150,0],[150,0]]}],
+ "packs":["test","test:setback","../mods/kuopio"],
+ "lots":[{"asset":"kuopio:building.industrial.machinery_factory_1_setback","side":1,"along":10},
+         {"row":["building.residential.rowhouse_1","building.residential.rowhouse_2"],"side":-1,"along":-40,"gap":0}]}
+// scene.json, one row per lot (asset ids may drop their pack when unique)
+{"lot":1,"asset":"...","verdict":"built","building":1,"pad":2.4,"front":[10,-10],"facing":[0,1],"right":[1,0],
+ "centre":[10,-30],"depth":40,"width":50,"drive_x":20,"surfaces":["drive"],
+ "ramps":[{"surface":"drive","width":6,"fall":0.56,"run":10,"steepest":0.07}]}
+{"lot":0,"asset":"...","verdict":"refused","reason":"SiteSupportTieInInvalid",...}
+// place: rows, then the summary
+{"climb":0.12,"across":0,"side":1,"verdict":"refused","reason":"SetbackRampTooSteep"}
+{"asset":"...","cells":108,"built":48,"steepest_built":0.11,"first_refusal":{"climb":0.12,"across":0,"side":1,"reason":"SetbackRampTooSteep"}}
+// product file
+{"v":1,"steps":[{"scene":"scenes/hillside.json","sweep":{"climb":[0,0.08,0.12],"across":[0,0.1]},"queries":["scene","buildings","tiles","save"]},
+                {"save":"$HILL_DUMP","packs":["$COPY/mods"],"ops":["free_lots"],"queries":["lots"]},
+                {"place":"building.residential.rowhouse_1_setback","climb":"0:0.26:0.01"}]}
+// product.jsonl, one line per row, joined across builds by step, cell, query and key
+{"cell":{"across":0,"climb":0.08},"key":3,"query":"buildings","row":{...},"step":0}
+```
+
+Text output is a `key=value` line per row (at most 40, `--rows`) and a summary line; `--json`
+prints `{"rows":[...],"summary":{...}}`; `--out FILE` writes the rows as JSON lines with the
+summary last and prints the summary with the file's SHA-256. Keys are sorted and floats print as
+their `f32` shortest text, so the same answer is the same bytes; times go to standard error and
+side files, never into a product (`--quiet` drops the time line). The same spec gives the same
+save and products at any `--threads`. The simulation's own debug lines go to standard output
+only on a debug channel (`run.sh --debug`); a line that still uses `println!` would land before
+the answer (none on these commands' paths; the daily `[SIM_DEBUG]` and `[ECON]` lines will once
+time runs), so machine readers use `--out FILE`.
+
+**Exit status:** 0 done; 1 the answer is no (`bounds` found differences); 2 usage or failure; 3
+this build lacks the query (a product naming a newer query on an older build); 4 a safety refusal.
+
+**Speed** (release build, 2026-12-02, fresh): `scene` 0.03 s for a 300 m street of five lots
+plus about 2.5 s to save it on the encrypted home disk (`SAVE-15`: the save's `fsync`s; 0.03 s on
+a RAM disk); `place` 0.25-0.45 s for 108 cells; `query` 0.02-0.2 s on the 18 km hill dump
+(`lots` with `--free-lots` 0.19 s, `tiles` 0.17 s); `views` 0.04 s; `bounds` 0.01 s; a product
+of eight swept scenes with their saves, the dump's lots and a 108-cell sweep 25-31 s, saves
+included.
+
+**Checked against the rounds' probes** (`TOOLS-54` round G1, fresh): round L1's `climb08` scene
+from a spec reading the pack copy directly gives the same verdicts, refusals, fronts and pads
+(bitwise as `f32`), and the same save bytes as the spec reading the fixture mirror; `query lots
+--free-lots` on the hill dump gives L1's 206 rows in order with the same support bits (plus 24
+rows for the `_setback10` versions the copy now holds); `place` gives round L3's cap matrix for
+`food_processing_factory_1_setback` in all 108 cells (verdict, reason, pad, ramp fall and steepest
+grade bitwise): 11 %, first refused at 12 % by `SetbackRampTooSteep`, the same with the pack's
+newer version, whose door walk is yard paving the placement does not read. `bounds` on copies of
+the Kuopio and parking packs: every part bitwise equal to the game's imported bounds and the
+fixture's.
+
+## metrum-asset
+
+A `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`): the
+asset editor's checks, operations and a plan image over a pack's files, through the editor's own
+Rust ([how it stays the editor](asset_editor.md#asset-command-line-tool-tools-52)).
+
+```bash
+cd rust && cargo build --bin metrum-asset          # target/debug/metrum-asset
+metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
+metrum-asset <command> --pack <pack folder> --id <asset id> [arguments] ...
+```
+
+Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoint indices are
+0-based; every edit is written once, refused with the editor's words when it would not export.
+
+| Command | Example | Rule |
+|---|---|---|
+| `check` | `check $A --json` | Validate & export's entries; exit 1 when one blocks |
+| `plan` | `plan $A --out $ARTIFACTS/f.png --scale 16` | the image below |
+| `round-trip` | `round-trip $A` | the file against the editor's export of it; exit 1 if they differ |
+| `move-site` | `move-site $A 0 -5` | Move whole site (`site_move`) |
+| `set-lot` | `set-lot $A 5 4` | the lot's cells (the Footprint fields) |
+| `copy-asset` | `copy-asset $A building.industrial.x_setback --name "X Setback"` | the folder's files copied, ids changed, written through the export |
+| `setback` | `setback $A walk on` | the surface's Setback checkbox |
+| `material` | `material $A yard concrete` | a surface's material |
+| `add-surface` | `add-surface $A asphalt 6 -15 20 10 --name yard2 [--setback]` | a new surface (named after its material unless named) laid by Set rectangle |
+| `set-rect`, `set-vertex`, `insert-vertex`, `delete-vertex` | `set-vertex $A yard 1 20 -9` | the surface panel's fields and the edge/vertex menus (`surface_edit`) |
+| `move-surface` | `move-surface $A yard 0 -5` | a whole polygon moved, at 0.1 mm, kept in the lot |
+| `add-anchor` | `add-anchor $A parking 9.25 -13 --yaw 180` | a new access point with the editor's defaults |
+| `set-anchor` | `set-anchor $A gate --at 19 20 --class freight` | the access point fields (yaw snaps to a cardinal within 4°) |
+| `move-anchor` | `move-anchor $A truck_gate 19 20 --carry-route loading_door` | a move; `--carry` moves other bays by the same offset, `--carry-route` only their waypoints |
+| `remove`, `rename` | `rename $A anchor "parking 2" p2` | Delete and Rename |
+| `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
+| `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
+| `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
+| `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
+
+A Driveway is put on its street's edge and faced in, as a drag places it
+(`clamp_driveway_to_street_edge`). Where the editor's field clamps an access point back into the
+lot, the tool refuses the edit and names it. `batch` exists because a file cannot hold the
+states the editor's document passes through: a lot made one cell deeper leaves its Driveways off
+the street edge until they are moved, so a setback version is `set-lot`, `move-site`, the
+surfaces and `move-anchor` in one batch.
+
+**`check --json`:** `{asset, verdict ("ready"|"blocked"), issues [{section, field, message,
+anchor?}], warnings [...], notes [...] (the access list's notes Validate & export leaves out),
+access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in, way_out}]}
+(`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
+explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
+shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
+foot_ways (the walk plan, [asset editor](asset_editor.md#asset-command-line-tool-tools-52)),
+bounds [[six floats] per part], bounds_errors, elapsed_ms, foot_ways_ms}`. Edits with `--json`
+print `{ok, message, file, written, check?}`; with `--dry-run` nothing is written and they print
+the lines the edit would change (`diff`) and, with `--check`, the check of the edited document.
+
+**Exit status:** 0 done (`check`: ready to export); 1 `check` blocked (or `--check` after an
+edit) or `round-trip` differs; 2 refused or failed.
+
+**`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
+its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
+setback ramp's extent (orange, dashed), the parts' wall rectangles and passages, every access
+point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
+ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
+rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
+listed under the drawing. Grade questions (the pad and ramps against a falling street) need the
+placement solve: ask `metrum-game place --asset <the folder>`.
+
+## tools/game.py
+
+The Python front door for the machine work (builds through the build slot, locks in order,
+worktrees, comparisons across two builds, stills through the isolated profile, the round's chain
+of jobs). Round G3 of `TOOLS-54` fills this section.
+
+## Extending the tools
+
+- **No probes.** A round that would install a probe, copy a fixture or write a capture or chain
+  script adds a query, a scene operation or a view preset to the tool on its branch instead, with
+  a test, and lands it with the round.
+- **Shared Rust, no game rules in the tool.** A new answer reads the simulation through an
+  accessor in the owning subsystem's module (`pub(crate)`, as the allocator's `lot_verdicts`);
+  the tool never reaches into private fields or decides an outcome. Scene builders live with the
+  fixtures that use them (`street_scene.rs`); `metrum-asset` calls the editor's Rust, never a copy.
+- **One file per query or operation** where it grows past a few lines, each with a unit test on a
+  small scene (`game_cli/tests.rs`, `assets/cli/tests.rs`) and a row in the tables above. The
+  binaries stay relocatable: data is embedded (`include_str!`) or passed as an argument, never
+  read from the source tree at run time (`rust/tests/metrum_game.rs` runs a copy from another
+  folder).
+- **Shapes** carry `"v"`; add fields, do not rename them. A product naming a query an older build
+  lacks gets status 3, so the comparison says so instead of failing late.
+- **Friction log.** For the first rounds that use a tool, keep `TOOL-LOG.md` in the round's
+  folder: each step, the command, its time, and what was missing or fixed. Hand it back with the
+  round.

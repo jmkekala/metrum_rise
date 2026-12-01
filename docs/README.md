@@ -26,6 +26,7 @@ This directory stays intentionally flat for now. Each file should have one clear
 | [`ui.md`](ui.md) | UI paradigm, surface ownership, style conventions, and migration plan. |
 | [`release.md`](release.md) | Release builds: the GitHub Actions workflow, versions, packages, exported-game rules and the smoke test (`TOOLS-16`). |
 | [`debug.md`](debug.md) | Debug channels, log format, shared log, events, the `MetrumDebug` bridge, the in-game debug console, and `run.sh` debug flags (`DEBUG-01`). |
+| [`agent_tools.md`](agent_tools.md) | The command-line tools for agents: which tool for which task, the `metrum-game` and `metrum-asset` references, `tools/game.py`, and how rounds extend them (`TOOLS-52`, `TOOLS-54`). |
 
 ## Working Rules
 
