@@ -975,7 +975,8 @@ access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in
 (`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
 explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
 shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
-bounds [[six floats] per part], bounds_errors, elapsed_ms}`. Edits with `--json` print `{ok,
+foot_ways (the walk plan, below), bounds [[six floats] per part], bounds_errors, elapsed_ms,
+foot_ways_ms}`. Edits with `--json` print `{ok,
 message, file, written, check?}`; with `--dry-run` nothing is written and they print the lines the
 edit would change (`diff`) and, with `--check`, the check of the edited document. Exit status: 0 done
 (`check`: ready to export), 1 `check` blocked (or `--check` after an edit) or `round-trip`
@@ -992,6 +993,18 @@ instead, and for each pair of marked surfaces the steepest fall along the fronta
 allows them together (`street_fall_limit`, `(band_a + band_b) / d` with `band = c (L - e)` on the
 shortest run, an estimate from the asset alone; [earthworks](earthworks.md#13-lawn-setbacks-build-05)).
 The editor checks none of these warnings.
+
+**Foot ways** (`PARK-40` round W1, 2026-12-01): `check` lists each main entrance's paved way to
+the street ("foot way 'Entrance - main': 40.40 m to the front street at (16.00, 20.00) …", or none
+and why) and each parking place's ways to the street and the door; `--json` carries the walk
+plan's payload (`walk_plan::document_payload`, points included; the contract is in
+[entrance and exit](entrance_and_exit.md#walk-plan-park-40)) and `foot_ways_ms`, the derivation
+measured on its own. Its warnings (an entrance without a paved way, a note for a way more than
+twice the straight line) are Validate & export's warnings in both, never blocking. `plan` draws
+each entrance's way in green, the places' ways thin (dashed to the door), and the straight line in
+red where an entrance has none. In the editor, the **Foot ways** switch beside Car routes draws
+the same payload, from `AssetAuthoringPolicy.foot_ways_json` over the lot check's input; the
+script only draws what Rust returns.
 
 **`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
 its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
