@@ -34,6 +34,17 @@ impl AssetAuthoringPolicy {
             .to_string().as_str().into()
     }
 
+    /// The walk plan of the lot check's `params` (`PARK-40`): each main entrance's paved way to
+    /// the street and each parking place's ways, as `walk_plan::document_payload` lists them for
+    /// `metrum-asset check`; `part_bounds` as for [`Self::parking_diagnostics_json`]. The asset
+    /// editor's Foot ways overlay draws it.
+    #[func]
+    pub fn foot_ways_json(&self, params: GString, part_bounds: PackedFloat32Array) -> GString {
+        let data = serde_json::from_str::<Value>(&params.to_string()).unwrap_or(Value::Null);
+        crate::simulation::buildings::walk_plan::document_payload(&data, part_bounds.as_slice())
+            .to_string().as_str().into()
+    }
+
     /// Resolve source-file paths when opening an exported asset or rebasing after publication.
     #[func]
     pub fn colour_sources_json(params: GString, directory: GString) -> GString {

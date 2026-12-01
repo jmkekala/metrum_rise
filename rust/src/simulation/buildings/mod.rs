@@ -4,3 +4,4 @@
 
 pub mod allocator;
 pub(crate) mod lot_rows;
+pub(crate) mod walk_plan;

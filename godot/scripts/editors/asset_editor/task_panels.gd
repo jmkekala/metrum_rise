@@ -134,6 +134,11 @@ func _access(box: Control) -> void:
 	v.car_routes_button.tooltip_text = "Draw the way a car drives to every parking spot, as the game proves it. The selected spot's route is always drawn. Preview only; never exported."
 	v.car_routes_button.toggled.connect(func(on: bool): e._preview.set_car_routes_visible(on))
 	box.add_child(v.car_routes_button)
+	v.foot_ways_button = CheckButton.new()
+	v.foot_ways_button.text = "Foot ways"
+	v.foot_ways_button.tooltip_text = "Draw the paved way a walker takes from the main entrance to the street, and from each parking spot, as the game derives it. Red: no paved way; walkers keep the straight line. Preview only; never exported."
+	v.foot_ways_button.toggled.connect(func(_on: bool): e._update_site_anchor_preview())
+	box.add_child(v.foot_ways_button)
 	v._site_anchor_list = ItemList.new()
 	v._site_anchor_list.custom_minimum_size.y = 125
 	v._site_anchor_list.select_mode = ItemList.SELECT_MULTI

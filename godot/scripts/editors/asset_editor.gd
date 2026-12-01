@@ -1181,6 +1181,7 @@ func _apply_site_anchor_controls(field: String) -> void:
 func _update_site_anchor_preview() -> void:
 	if _preview and _preview.has_method("set_site_anchors"):
 		_preview.set_parking_diagnostics(_parking_diagnostics())
+		_preview.set_foot_ways(_foot_ways())
 		_preview.set_site_anchors(
 			_site_anchors_data,
 			_selected_site_anchor_indices,
@@ -1194,6 +1195,13 @@ func _update_site_anchor_preview() -> void:
 # "passages" and "passage_issues" (`PARK-18`, `PARK-19`).
 func _parking_diagnostics() -> Dictionary:
 	return JSON.parse_string(_session.policy.parking_diagnostics_json(
+		JSON.stringify(_lot_check_params()), _session.part_bounds()))
+
+# The walk plan of the lot check's input while Foot ways is on (`PARK-40`), else {}.
+func _foot_ways() -> Dictionary:
+	if _view.foot_ways_button == null or not _view.foot_ways_button.button_pressed:
+		return {}
+	return JSON.parse_string(_session.policy.foot_ways_json(
 		JSON.stringify(_lot_check_params()), _session.part_bounds()))
 
 # The lot check's input: the projected access points, paving and parts on the current lot.

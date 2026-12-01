@@ -4,7 +4,8 @@
 //! inspection issues, the colour schemes' textures, each mesh part's LOD files and chain, the
 //! parts' fit on the lot, the lot check's rejected access points (`PARK-18`, `PARK-19`) and its
 //! passage issues. Its non-blocking entries are the editor's warnings (a `level`, `TOOLS-50`) and
-//! the access list's notes (a loading bay without a freight gate). The asset editor's Validate
+//! the access list's notes (a loading bay without a freight gate), then the walk plan's warnings
+//! (`PARK-40`: a main entrance without a paved way to the street). The asset editor's Validate
 //! and the asset command-line tool's `check` both call it, so they cannot disagree. O(the lot
 //! check + document size), once per validation.
 
@@ -28,6 +29,8 @@ pub(crate) struct ExportIssues {
     pub(crate) notes: Vec<Value>,
     /// The lot check's payload the entries came from (`editor_lot_payload`).
     pub(crate) lot: Value,
+    /// The walk plan the foot-way warnings came from (`walk_plan::document_payload`, `PARK-40`).
+    pub(crate) foot_ways: Value,
 }
 
 /// The entries for the editor document `state` (`params`, `sources`, `colour_sources`), given
@@ -105,6 +108,9 @@ pub(crate) fn export_issues(
         out.issues.push(issue("model", "mesh_parts", message));
     }
     out.lot = lot;
+    // The walk plan's warnings (`PARK-40`): never blocking.
+    out.foot_ways = crate::simulation::buildings::walk_plan::document_payload(lot_params, part_bounds);
+    out.warnings.extend(crate::simulation::buildings::walk_plan::foot_way_warnings(&out.foot_ways));
     out
 }
 

@@ -49,6 +49,14 @@ const CAR_ROUTE_WIDTH_M := 0.2
 const CAR_ROUTE_FAINT_WIDTH_M := 0.1
 const CAR_ROUTE_DASH_M := 0.6
 const CAR_ROUTE_GAP_M := 0.35
+# Foot ways (`PARK-40`): an entrance's paved way to the street, a parking place's ways, and the
+# straight line an entrance without a way keeps.
+const FOOT_WAY_COLOR := Color(0.2, 0.95, 0.6)
+const FOOT_STOP_WAY_COLOR := Color(0.2, 0.95, 0.6, 0.45)
+const FOOT_NO_WAY_COLOR := Color(1.0, 0.2, 0.15)
+const FOOT_WAY_WIDTH_M := 0.2
+const FOOT_STOP_WAY_WIDTH_M := 0.1
+const FOOT_WAY_Y_M := 0.2
 # Heights above the selected loading bay of its drawn way in and of its waypoint markers, which
 # the editor's picker hit-tests at the same heights.
 const DOCK_ROUTE_Y_M := 0.16
@@ -156,6 +164,9 @@ var _car_spots: Dictionary = {}
 var _parking_rejection_routes: Dictionary = {}
 # Whether every accepted spot's route is drawn, faintly; the selected spot's always is.
 var _car_routes_visible := false
+# The walk plan as Rust derived it (`AssetAuthoringPolicy.foot_ways_json`, `PARK-40`), drawn while
+# Foot ways is on; {} while it is off.
+var _foot_ways: Dictionary = {}
 # Every passage's ground rectangle and ends, as the lot check reports them.
 var _passages: Array = []
 # A corner asset's streets from the lot check (`ZONE-15`): {street, rounding, junction, hatch} in
@@ -671,6 +682,16 @@ func car_spot(index: int) -> Dictionary:
 func set_car_routes_visible(visible: bool) -> void:
 	_car_routes_visible = visible
 	_build_site_anchor_overlay()
+
+## Replaces the drawn walk plan (`PARK-40`): the payload of `AssetAuthoringPolicy.foot_ways_json`,
+## or {} to draw none.
+func set_foot_ways(payload: Dictionary) -> void:
+	_foot_ways = payload
+	_build_site_anchor_overlay()
+
+## The walk plan last drawn (`PARK-40`), {} when Foot ways is off.
+func foot_ways() -> Dictionary:
+	return _foot_ways
 
 ## Parking anchor `index`'s drawn route (`PARK-26`): its spot's route, or the route a rejected spot
 ## was last tried along, or [].
@@ -1499,6 +1520,7 @@ func _build_site_anchor_overlay() -> void:
 			var b: Array = failed[(corner + 1) % 4]
 			_draw_dashed_line(im, Vector3(a[0], y, a[1]), Vector3(b[0], y, b[1]), Color(1.0, 0.2, 0.15), ANCHOR_BORDER_WIDTH_M, ANCHOR_DASH_M, ANCHOR_GAP_M)
 	_draw_car_routes(im)
+	_draw_foot_ways(im)
 	# The selected loading bay's proven route, from its gate's road connection to its centre, or
 	# its whole drive-through: the way in, the way out and the truck's envelope at each bend.
 	var route = _dock_routes.get(_selected_site_anchor_index)
@@ -1565,6 +1587,22 @@ func _draw_car_route(im: ImmediateMesh, spot: Dictionary, y: float, color: Color
 		_draw_dashed_polyline(im, drawn, y, color, width_m)
 		return
 	_draw_polyline_width(im, drawn, y, color, width_m)
+
+# The walk plan (`PARK-40`), as Rust returned it: each entrance's way bold, each parking place's
+# ways faint (dashed to the door), and the straight line in red where an entrance has no way.
+func _draw_foot_ways(im: ImmediateMesh) -> void:
+	for stop: Dictionary in _foot_ways.get("stops", []):
+		var street = stop.get("street")
+		if street is Dictionary:
+			_draw_polyline_width(im, street["points"], FOOT_WAY_Y_M, FOOT_STOP_WAY_COLOR, FOOT_STOP_WAY_WIDTH_M)
+		for owner: Dictionary in stop.get("owners", []):
+			_draw_dashed_polyline(im, owner["points"], FOOT_WAY_Y_M, FOOT_STOP_WAY_COLOR, FOOT_STOP_WAY_WIDTH_M)
+	for entry: Dictionary in _foot_ways.get("entry_points", []):
+		var way = entry.get("way")
+		if way is Dictionary:
+			_draw_polyline_width(im, way["points"], FOOT_WAY_Y_M, FOOT_WAY_COLOR, FOOT_WAY_WIDTH_M)
+		else:
+			_draw_polyline_width(im, [entry["door"], entry["station"]], FOOT_WAY_Y_M, FOOT_NO_WAY_COLOR, FOOT_WAY_WIDTH_M)
 
 func _draw_polyline_width(im: ImmediateMesh, points: Array, y: float, color: Color, width_m: float) -> void:
 	for point in points.size() - 1:
