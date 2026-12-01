@@ -4,16 +4,17 @@
 //! through a port of the shader arithmetic round W2b adds to `terrain_cells.gdshaderinc` (a
 //! marked vertex reads its row from the packed slot and moves to the nearest point of the row's
 //! segment; its height is the base plus its texel's delta, as every vertex's). At `GL0` to `GL2`
-//! along every walled side: no drawn terrain above a pad inside it, the drawn bank at the seam
-//! within 1 mm of the wall's top, every face from below the pad to that top, none across a
-//! ramp's attachment; the tile-side fallback counted.
+//! along every walled side: no drawn terrain above a pad inside it, at a tile side too (round
+//! W2a2's tile-side rule), the drawn bank at the seam within 1 mm of the wall's top (the middle
+//! of a ramp's side face apart), every face from below the pad to that top, none across a ramp's
+//! attachment; the tile-side lattice edge ends and the ends left without a vertex counted.
 
 use super::pad_walls::moved_to;
+use super::query::{GradedSurface, QueryScratch};
 use super::site_tests::{TestSite, TestSites, rectangle};
 use super::tests::{assert_exact_pruning, bake_with};
 use super::tile::Evaluation;
 use super::*;
-use super::query::{GradedSurface, QueryScratch};
 use crate::simulation::buildings::allocator::SiteRamp;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
@@ -102,7 +103,9 @@ fn f32s(bytes: &[u8]) -> Vec<[f32; 4]> {
         .as_chunks::<16>()
         .0
         .iter()
-        .map(|t| std::array::from_fn(|c| f32::from_le_bytes(t[c * 4..c * 4 + 4].try_into().unwrap())))
+        .map(|t| {
+            std::array::from_fn(|c| f32::from_le_bytes(t[c * 4..c * 4 + 4].try_into().unwrap()))
+        })
         .collect()
 }
 
@@ -228,14 +231,22 @@ pub(crate) struct WallReport {
     pub(crate) marks: u32,
     pub(crate) pad_rows: usize,
     pub(crate) faces: usize,
-    // Drawn triangles standing above a pad inside it (1 mm in from its sides): not at a tile
-    // side, and at one; and the most either stands above.
+    // Drawn triangles standing above a pad inside it (1 mm in from its sides) nearer a walled
+    // side than an unwalled one: not at a tile side, and at one; nearer an unwalled side
+    // (today's stretched cell where the ground rises within 1:2); and the most each stands above.
     pub(crate) above: usize,
     pub(crate) above_max_m: f64,
     pub(crate) above_at_side: usize,
+    pub(crate) above_at_side_max_m: f64,
     pub(crate) above_unwalled: usize,
+    pub(crate) above_unwalled_max_m: f64,
+    // The drawn bank at the seam against the wall's top: points checked and the most off, but
+    // the middles of faces along a ramp's side line, whose most off is apart (`TERRAIN-83` U1:
+    // at `GL1`/`GL2` no lattice point lies between a pad's corner and the road along a ramp).
     pub(crate) bank_checked: usize,
     pub(crate) bank_max_m: f64,
+    pub(crate) bank_ramp_side: usize,
+    pub(crate) bank_ramp_side_max_m: f64,
     pub(crate) bank_at_side: usize,
     pub(crate) bank_on_road: usize,
     pub(crate) bank_held: usize,
@@ -243,8 +254,39 @@ pub(crate) struct WallReport {
     pub(crate) faces_on_ramps: usize,
     pub(crate) fallback: u32,
     pub(crate) unresolved: u32,
+    pub(crate) ends: u32,
+    pub(crate) ends_skipped: u32,
     // Drawn triangles turned over by their moved points (a fold: the upper one shows).
     pub(crate) folds: usize,
+}
+
+impl WallReport {
+    /// Adds another set of tiles' report: counts summed, maxima kept.
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.marks += other.marks;
+        self.pad_rows += other.pad_rows;
+        self.faces += other.faces;
+        self.above += other.above;
+        self.above_max_m = self.above_max_m.max(other.above_max_m);
+        self.above_at_side += other.above_at_side;
+        self.above_at_side_max_m = self.above_at_side_max_m.max(other.above_at_side_max_m);
+        self.above_unwalled += other.above_unwalled;
+        self.above_unwalled_max_m = self.above_unwalled_max_m.max(other.above_unwalled_max_m);
+        self.bank_checked += other.bank_checked;
+        self.bank_max_m = self.bank_max_m.max(other.bank_max_m);
+        self.bank_ramp_side += other.bank_ramp_side;
+        self.bank_ramp_side_max_m = self.bank_ramp_side_max_m.max(other.bank_ramp_side_max_m);
+        self.bank_at_side += other.bank_at_side;
+        self.bank_on_road += other.bank_on_road;
+        self.bank_held += other.bank_held;
+        self.faces_inverted += other.faces_inverted;
+        self.faces_on_ramps += other.faces_on_ramps;
+        self.fallback += other.fallback;
+        self.unresolved += other.unresolved;
+        self.ends += other.ends;
+        self.ends_skipped += other.ends_skipped;
+        self.folds += other.folds;
+    }
 }
 
 /// Checks the walled pad sides of `payloads` (one level) through the ported drawing against the
@@ -261,6 +303,8 @@ pub(crate) fn check_walls(
         report.marks += payload.stats.pad_marks;
         report.fallback += payload.stats.pad_fallback;
         report.unresolved += payload.stats.pad_unresolved;
+        report.ends += payload.stats.pad_ends;
+        report.ends_skipped += payload.stats.pad_ends_skipped;
         report.pad_rows += payload.pad_rows.len();
         if payload.pad_rows.is_empty() && payload.pad_walls.is_empty() {
             continue;
@@ -287,20 +331,36 @@ pub(crate) fn check_walls(
             .collect();
         let to_segment = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
             let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+            let t =
+                (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
             (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dz * t)
         };
+        // Each face's seam ends (tile-local): the face stands `FRONT_M` in front of the seam, on
+        // its left.
+        let face_seams: Vec<[[f64; 2]; 2]> = (payload.pad_walls.iter())
+            .map(|face| {
+                let (a, b) = (face.a.map(f64::from), face.b.map(f64::from));
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let len = dx.hypot(dz);
+                let back = |p: [f64; 2]| [p[0] + FRONT_M * dz / len, p[1] - FRONT_M * dx / len];
+                [back(a), back(b)]
+            })
+            .collect();
         for (footprint, height, _) in pads {
             let ring: Vec<[f64; 2]> = ccw(footprint).into_iter().map(local).collect();
-            // Each side's distance from a point, and whether a pad row holds it.
+            // Each side's distance from a point, and whether it is walled in the tile: a pad row
+            // holds it, or a face stands along it (a side whose moved points all went to
+            // corners names no row).
             let sides: Vec<([f64; 2], [f64; 2], bool)> = (0..ring.len())
                 .map(|k| {
                     let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
                     let walled = rows.iter().any(|r| {
-                        let same = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
+                        let same =
+                            |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3;
                         (same(a, [r[0], r[1]]) && same(b, [r[2], r[3]]))
                             || (same(b, [r[0], r[1]]) && same(a, [r[2], r[3]]))
-                    });
+                    }) || (face_seams.iter())
+                        .any(|ends| ends.iter().all(|&p| to_segment(p, a, b) < 1e-3));
                     (a, b, walled)
                 })
                 .collect();
@@ -318,7 +378,11 @@ pub(crate) fn check_walls(
                 }
                 let mut piece = inset.clone();
                 let [a, b, c] = t.map(|k| mesh.at[k]);
-                let turn = if mesh.area2(t) > 0.0 { [a, b, c] } else { [a, c, b] };
+                let turn = if mesh.area2(t) > 0.0 {
+                    [a, b, c]
+                } else {
+                    [a, c, b]
+                };
                 for k in 0..3 {
                     if piece.is_empty() {
                         break;
@@ -339,9 +403,11 @@ pub(crate) fn check_walls(
                 };
                 if high > h + F32_M && nearest(false) < nearest(true) {
                     report.above_unwalled += 1;
+                    report.above_unwalled_max_m = report.above_unwalled_max_m.max(high - h);
                 } else if high > h + F32_M {
                     if at_side {
                         report.above_at_side += 1;
+                        report.above_at_side_max_m = report.above_at_side_max_m.max(high - h);
                     } else {
                         report.above += 1;
                         report.above_max_m = report.above_max_m.max(high - h);
@@ -365,13 +431,31 @@ pub(crate) fn check_walls(
             ];
             let ramped = pads.iter().any(|(footprint, _, ramps)| {
                 let ring = ccw(footprint);
-                let near = ring.iter().any(|p| (p[0] - probe[0]).hypot(p[1] - probe[1]) < 30.0);
+                let near = ring
+                    .iter()
+                    .any(|p| (p[0] - probe[0]).hypot(p[1] - probe[1]) < 30.0);
                 near && ramps
                     .iter()
                     .any(|ramp| ramp_holds(ramp.facing, &ramp.rulings, probe[0], probe[1]))
                     && face.top[0].max(face.top[1]) > face.bottom[0].max(face.bottom[1]) + 0.1
             });
             report.faces_on_ramps += usize::from(ramped);
+            // A face along a ramp's side line: both its seam ends within 1 mm of one (world).
+            let on_seam = |f: [f64; 2]| {
+                [
+                    origin[0] + f[0] - FRONT_M * left[0],
+                    origin[1] + f[1] - FRONT_M * left[1],
+                ]
+            };
+            let ramp_side = (pads.iter().flat_map(|pad| &pad.2)).any(|ramp| {
+                let ends = [ramp.rulings[0], ramp.rulings[ramp.rulings.len() - 1]];
+                ends.iter().any(|ruling| {
+                    let line = [ruling.pad, ruling.road].map(|p| [f64::from(p.x), f64::from(p.y)]);
+                    [a, b]
+                        .into_iter()
+                        .all(|f| to_segment(on_seam(f), line[0], line[1]) < 0.001)
+                })
+            });
             for s in [0.0, 0.5, 1.0] {
                 let f = [a[0] + dx * s, a[1] + dz * s];
                 let seam = [f[0] - FRONT_M * left[0], f[1] - FRONT_M * left[1]];
@@ -398,8 +482,14 @@ pub(crate) fn check_walls(
                     continue;
                 }
                 let top = f64::from(face.top[0]) + s * f64::from(face.top[1] - face.top[0]);
+                let off = (mesh.plane(t, seam) - top).abs();
+                if ramp_side && s == 0.5 {
+                    report.bank_ramp_side += 1;
+                    report.bank_ramp_side_max_m = report.bank_ramp_side_max_m.max(off);
+                    continue;
+                }
                 report.bank_checked += 1;
-                report.bank_max_m = report.bank_max_m.max((mesh.plane(t, seam) - top).abs());
+                report.bank_max_m = report.bank_max_m.max(off);
             }
         }
     }
@@ -414,7 +504,9 @@ fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
         .collect()
 }
 
-// The walled fixture at `GL0`, `GL1` and `GL2`: every bar of the ported drawing.
+// The walled fixture at `GL0`, `GL1` and `GL2`: every bar of the ported drawing. At `GL2` the
+// terrace's lower pad keeps one triangle above it at the tile side x = 64 m (round W2a2's record:
+// its walled corner stands two 2 m cells from the side the wall crosses), printed, not asserted.
 #[test]
 fn walled_pad_sides_draw_an_exact_edge() {
     let (terrain, roadbed, sites) = (flat_terrain(), RoadbedSystem::new(64.0), walled_sites());
@@ -432,10 +524,26 @@ fn walled_pad_sides_draw_an_exact_edge() {
         eprintln!("TERRAIN-83 W2a walled fixture {level:?}: {report:?}");
         assert!(report.marks > 0 && report.faces > 0, "{level:?}: walls");
         assert_eq!(report.above, 0, "{level:?}: terrain above a pad inside it");
-        assert!(report.bank_max_m <= 0.001, "{level:?}: the bank at the seam");
+        if level != Level::Gl2 {
+            assert_eq!(
+                report.above_at_side, 0,
+                "{level:?}: terrain above a pad at a tile side"
+            );
+        }
+        assert!(
+            report.bank_max_m <= 0.001,
+            "{level:?}: the bank at the seam"
+        );
+        assert!(
+            report.bank_ramp_side_max_m <= 0.001,
+            "{level:?}: the bank along the ramp"
+        );
         assert_eq!(report.faces_inverted, 0, "{level:?}: faces stand up");
         assert_eq!(report.faces_on_ramps, 0, "{level:?}: no face across a ramp");
-        assert!(report.fallback > 0, "{level:?}: the fixture crosses a tile side");
+        assert!(
+            report.fallback > 0,
+            "{level:?}: the fixture crosses a tile side"
+        );
     }
     let tiles = walled_tiles();
     assert_exact_pruning(&terrain, &roadbed, &sites, &tiles, &tiles, "walled pads");
@@ -453,7 +561,14 @@ fn pads_within_their_banks_move_nothing() {
         site(rectangle([28.0, 44.0], [6.0, 6.0], 0.0), 1.5),
     ]);
     for level in [Level::Gl0, Level::Gl1, Level::Gl2] {
-        for payload in bake_with(&terrain, &roadbed, &sites, &walled_tiles(), level, Evaluation::Lanes) {
+        for payload in bake_with(
+            &terrain,
+            &roadbed,
+            &sites,
+            &walled_tiles(),
+            level,
+            Evaluation::Lanes,
+        ) {
             assert!(payload.pad_rows.is_empty() && payload.pad_walls.is_empty());
             assert_eq!(payload.stats.pad_marks, 0);
             assert!(payload.texels.iter().all(|t| t[3] < 8192.0));
@@ -471,11 +586,18 @@ fn lattice_answer(surface: &GradedSurface<'_>, x: f64, z: f64, scratch: &mut Que
     ];
     let [i, j] = index;
     let (vertices, weights) = if fx >= fz {
-        ([[i, j], [i + 1, j], [i + 1, j + 1]], [1.0 - fx, fx - fz, fz])
+        (
+            [[i, j], [i + 1, j], [i + 1, j + 1]],
+            [1.0 - fx, fx - fz, fz],
+        )
     } else {
-        ([[i, j], [i, j + 1], [i + 1, j + 1]], [1.0 - fz, fz - fx, fx])
+        (
+            [[i, j], [i, j + 1], [i + 1, j + 1]],
+            [1.0 - fz, fz - fx, fx],
+        )
     };
-    let v = vertices.map(|[i, j]| surface.ground_height_at(i as f64 * 0.5, j as f64 * 0.5, scratch));
+    let v =
+        vertices.map(|[i, j]| surface.ground_height_at(i as f64 * 0.5, j as f64 * 0.5, scratch));
     weights[0] * v[0] + weights[1] * v[1] + weights[2] * v[2]
 }
 
@@ -487,7 +609,14 @@ fn lattice_answer(surface: &GradedSurface<'_>, x: f64, z: f64, scratch: &mut Que
 #[test]
 fn queries_answer_the_drawing_beside_a_walled_side() {
     let (terrain, roadbed, sites) = (flat_terrain(), RoadbedSystem::new(64.0), walled_sites());
-    let payloads = bake_with(&terrain, &roadbed, &sites, &walled_tiles(), Level::Gl0, Evaluation::Lanes);
+    let payloads = bake_with(
+        &terrain,
+        &roadbed,
+        &sites,
+        &walled_tiles(),
+        Level::Gl0,
+        Evaluation::Lanes,
+    );
     let surface = GradedSurface {
         terrain: &terrain,
         roadbed: &roadbed,
@@ -513,7 +642,10 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
     for payload in &payloads {
         let mesh = drawn(payload, 8.0, |_, _| 0.0);
         let origin = payload.tile.origin();
-        buffer.gather(&sites, [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M]);
+        buffer.gather(
+            &sites,
+            [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M],
+        );
         let rows: Vec<[f64; 4]> = (payload.pad_rows.iter())
             .filter(|r| r[0] != r[2] || r[1] != r[3])
             .map(|r| r.map(f64::from))
@@ -523,7 +655,10 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
         for kz in 1..640 {
             for kx in 1..640 {
                 let (lx, lz) = (kx as f64 * 0.1 + 0.013, kz as f64 * 0.1 + 0.007);
-                let walled = rows.iter().map(|&r| to_segment([lx, lz], r)).fold(f64::INFINITY, f64::min);
+                let walled = rows
+                    .iter()
+                    .map(|&r| to_segment([lx, lz], r))
+                    .fold(f64::INFINITY, f64::min);
                 if walled > 1.5 && (kx % 7 != 0 || kz % 7 != 0) {
                     continue;
                 }
@@ -535,9 +670,15 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
                     changed += 1;
                     // A moved point lies within a cell of its side (or a spacing past its end),
                     // and the drawing is read where one lies within a cell of the point's.
-                    assert!(walled <= 3.0 * cell, "({x}, {z}) answers anew {walled} m from a walled side");
+                    assert!(
+                        walled <= 3.0 * cell,
+                        "({x}, {z}) answers anew {walled} m from a walled side"
+                    );
                 }
-                let edge = road_edges.iter().map(|&r| to_segment([x, z], r)).fold(f64::INFINITY, f64::min);
+                let edge = road_edges
+                    .iter()
+                    .map(|&r| to_segment([x, z], r))
+                    .fold(f64::INFINITY, f64::min);
                 let at_side = lx.min(lz).min(TILE_M - lx).min(TILE_M - lz);
                 if walled > cell || edge <= cell || at_side <= cell {
                     continue;
@@ -549,7 +690,10 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
                     .all(|[dx, dz]| buffer.hold_at(x + dx, z + dz).is_some());
                 if let Some(hold) = buffer.hold_at(x, z).filter(|_| inside) {
                     held += 1;
-                    assert!((answer - hold).abs() < 1e-5, "({x}, {z}): {answer} on a hold of {hold}");
+                    assert!(
+                        (answer - hold).abs() < 1e-5,
+                        "({x}, {z}): {answer} on a hold of {hold}"
+                    );
                 }
                 if let Some((t, _)) = mesh.holding([lx, lz]) {
                     let error = (mesh.plane(t, [lx, lz]) - answer).abs();
@@ -566,10 +710,11 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
          cell of a walled side ({held} on a pad or ramp), within {worst:.4} m of the drawing"
     );
     assert!(changed > 0 && held > 0);
-    assert!(worst <= 0.05, "the near-wall answer within 5 cm of the drawing: {worst}");
+    assert!(
+        worst <= 0.05,
+        "the near-wall answer within 5 cm of the drawing: {worst}"
+    );
 }
-
-
 
 // A placement that walls a neighbour's side, and its removal: at `GL0` to `GL2` the tiles the
 // site selection marks hold every tile whose bake changes (pad rows, moved points and faces
@@ -584,9 +729,18 @@ fn a_walling_placement_selects_every_tile_it_changes() {
         let mut without = full.clone();
         let placed = without.0.remove(upper);
         let change: SiteChange = placed.change();
-        let tiles: Vec<TileKey> = (-3..4).flat_map(|x| (-3..4).map(move |z| TileKey { x, z })).collect();
+        let tiles: Vec<TileKey> = (-3..4)
+            .flat_map(|x| (-3..4).map(move |z| TileKey { x, z }))
+            .collect();
         for level in [Level::Gl0, Level::Gl1, Level::Gl2] {
-            let before = bake_with(&terrain, &roadbed, &without, &tiles, level, Evaluation::Lanes);
+            let before = bake_with(
+                &terrain,
+                &roadbed,
+                &without,
+                &tiles,
+                level,
+                Evaluation::Lanes,
+            );
             let after = bake_with(&terrain, &roadbed, &full, &tiles, level, Evaluation::Lanes);
             for (sites, label) in [(&full, "place"), (&without, "remove")] {
                 let (mut scratch, mut selected) = (SelectScratch::default(), Vec::new());
@@ -600,7 +754,11 @@ fn a_walling_placement_selects_every_tile_it_changes() {
                     &mut selected,
                 );
                 for (a, b) in before.iter().zip(&after) {
-                    let moved = a.texels.iter().zip(&b.texels).any(|(p, q)| p.map(f32::to_bits) != q.map(f32::to_bits))
+                    let moved = a
+                        .texels
+                        .iter()
+                        .zip(&b.texels)
+                        .any(|(p, q)| p.map(f32::to_bits) != q.map(f32::to_bits))
                         || a.pad_rows != b.pad_rows
                         || a.pad_walls != b.pad_walls
                         || a.walls != b.walls;

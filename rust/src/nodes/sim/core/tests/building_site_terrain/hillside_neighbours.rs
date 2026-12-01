@@ -586,12 +586,16 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
     eprintln!("TERRAIN-83 cache, a moved band: {again} lot poses solved again");
 }
 
-// `TERRAIN-83` round W2a on the fixture: every walled pad side of the rows (every kind and the
-// mixed rows, on every street, on the +1 side, level and 10 % across) and of the back-to-back
-// blocks on 4 %, baked at `GL0` to `GL2` and drawn through the ported shader arithmetic
-// (`pad_wall_tests::check_walls`): every face standing, none across a ramp's attachment; drawn
-// terrain above a pad along its walled sides and the drawn bank at the seam against the wall's
-// top are printed (round W2a's measured misses at corners and ramp junctions).
+// `TERRAIN-83` rounds W2a and W2a2 on the fixture: every walled pad side of the rows (every kind
+// and the mixed rows, on every street, on the +1 side, level and 10 % across) and of the
+// back-to-back blocks on 4 %, baked at `GL0` to `GL2` and drawn through the ported shader
+// arithmetic (`pad_wall_tests::check_walls`): every face standing, none across a ramp's
+// attachment, no drawn terrain above a pad along its walled sides or at a tile side, the drawn
+// bank at the seam within 1 mm of the wall's top. Printed per configuration, not asserted: the
+// middle of a ramp's side face at `GL1`/`GL2` (no lattice point lies between the pad's corner and
+// the road along a 2 m ramp; `TERRAIN-83` U1) and terrain above a pad at a tile side at `GL2`
+// (a walled corner within two 2 m cells of the side the wall crosses; round W2a2's record); the
+// totals print the unwalled sides' soft edge, the folds and the unresolved triangles.
 #[test]
 fn hillside_walls_draw_an_exact_edge() {
     use crate::simulation::buildings::allocator::SiteRamp;
@@ -605,7 +609,8 @@ fn hillside_walls_draw_an_exact_edge() {
         .into_iter()
         .map(|level| (level, WallReport::default()))
         .collect();
-    let (mut walled, mut misses, mut banks) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut walled, mut misses) = (Vec::new(), Vec::new());
+    let (mut ramp_sides, mut tile_sides) = (Vec::new(), Vec::new());
     let only = std::env::var("PAD_WALL_ONLY").ok();
     let mut measure = |core: &mut SimCore, label: &str| {
         if only.as_ref().is_some_and(|only| !label.contains(only.as_str())) {
@@ -665,30 +670,29 @@ fn hillside_walls_draw_an_exact_edge() {
             if *level == Level::Gl0 && report.faces > 0 {
                 walled.push(format!("{label}: {} faces", report.faces));
             }
-            if report.faces_inverted > 0 || report.faces_on_ramps > 0 {
+            let ramp_side_limit = if *level == Level::Gl0 { 0.001 } else { f64::INFINITY };
+            if report.faces_inverted > 0
+                || report.faces_on_ramps > 0
+                || report.above > 0
+                || (report.above_at_side > 0 && *level != Level::Gl2)
+                || report.bank_max_m > 0.001
+                || report.bank_ramp_side_max_m > ramp_side_limit
+            {
                 misses.push(format!("{label} {level:?}: {report:?}"));
             }
-            if report.above > 0 || report.bank_max_m > 0.001 {
-                banks.push(format!(
-                    "{label} {level:?}: {} above by {:.4} m, bank {:.4} m",
-                    report.above, report.above_max_m, report.bank_max_m
+            if report.above_at_side > 0 {
+                tile_sides.push(format!(
+                    "{label} {level:?}: {} by {:.4} m",
+                    report.above_at_side, report.above_at_side_max_m
                 ));
             }
-            total.above += report.above;
-            total.above_max_m = total.above_max_m.max(report.above_max_m);
-            total.marks += report.marks;
-            total.pad_rows += report.pad_rows;
-            total.faces += report.faces;
-            total.above_at_side += report.above_at_side;
-            total.above_unwalled += report.above_unwalled;
-            total.bank_checked += report.bank_checked;
-            total.bank_max_m = total.bank_max_m.max(report.bank_max_m);
-            total.bank_at_side += report.bank_at_side;
-            total.bank_on_road += report.bank_on_road;
-            total.bank_held += report.bank_held;
-            total.fallback += report.fallback;
-            total.unresolved += report.unresolved;
-            total.folds += report.folds;
+            if report.bank_ramp_side_max_m > 0.001 {
+                ramp_sides.push(format!(
+                    "{label} {level:?}: {:.4} m",
+                    report.bank_ramp_side_max_m
+                ));
+            }
+            total.add(&report);
         }
     };
     let mixed = [
@@ -723,10 +727,8 @@ fn hillside_walls_draw_an_exact_edge() {
         eprintln!("TERRAIN-83 W2a hillside {level:?}: {total:?}");
     }
     eprintln!("TERRAIN-83 W2a hillside walled: {walled:#?}");
-    // The pad (0 mm) and bank (1 mm) bars are reported, not asserted: round W2a measured them
-    // missed at pad corners and where a ramp's side line starts off its pad's corner (its record
-    // in `docs/terrain.md`).
-    eprintln!("TERRAIN-83 W2a hillside, terrain above a pad or the bank off the top: {banks:#?}");
+    eprintln!("TERRAIN-83 W2a2 hillside, the bank off the top mid ramp side (U1): {ramp_sides:#?}");
+    eprintln!("TERRAIN-83 W2a2 hillside, terrain above a pad at a tile side: {tile_sides:#?}");
     assert!(!walled.is_empty(), "the fixture walls some pad");
     assert!(misses.is_empty(), "bars missed: {misses:#?}");
 }
