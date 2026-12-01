@@ -934,6 +934,21 @@ measured: the registry-load total, which W2 adds.
   kerb point as every leg does; `house_1`'s walk is today's; the food factory's walkers cross its
   lawn (no way).
 
+**Walkable doors** (2026-12-01, follow-up, branch `wf-walks`, for review). Round L3's setback food
+factory gets a paved way in the Kuopio pack (`metrum-asset batch`, one `add-surface` line): a 2 m
+concrete walk under its forecourt canopy from the door (13.17, 4.96) west to the yard (x -14).
+Not marked setback, it lies inside the level pad: `check`'s setback report, access spots and
+dock are unchanged, and the hillside test still builds it to 11 % (refused at 12 %) with its
+eight places and dock. Its way runs door, the walk's end at the yard, the drive's mouth, the
+street: 44.88 m (the straight line 15.04 m, so the check adds the "a walk may be missing" note).
+A walk straight to the front line would be a second setback surface and hold the street to about
+4.9 % (`street_fall_limit`). On the hillside street, level and at 11 %, both sides, its walkers
+walk 45.63 m door to kerb, leaving and arriving, at most 1.6 mm off the paving. The real asset
+editor (headless, isolated profile, a copy of the pack) lists no issue and exports a file byte
+identical to the tool's. `grocery_store_1`, `house_4` and `house_4_level_2` keep the straight line
+until their manifests are changed: each needs a passage over its porch or corner (the walls are
+the parts' boxes, `BUILD-06`), the houses a porch surface too.
+
 ### Walkers from parked cars cross the yard (round W3)
 
 **Contract** (2026-12-02, branch `park-40-w3`, for review; plan decisions taken under the

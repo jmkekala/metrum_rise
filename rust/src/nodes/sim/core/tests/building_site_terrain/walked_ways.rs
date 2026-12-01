@@ -140,19 +140,8 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
             let (mut core, idx) = kind_on(kind, climb, side);
             let entrance = core.allocator.entrances[idx].clone();
             let way = core.allocator.walk_ways.way(idx).to_vec();
-            if way.is_empty() {
-                // A kind without a way, or whose way is the straight line, keeps today's
-                // entrance: round L3's food factory's door opens onto lawn under its forecourt
-                // canopy, no paving within reach (the check warns, D6).
-                let manifest = &core.allocator.registry.get(&core.allocator.buildings[idx].asset_id).unwrap().manifest;
-                let plan = crate::simulation::buildings::walk_plan::derive(
-                    &crate::simulation::buildings::walk_plan::manifest_inputs(manifest),
-                );
-                eprintln!("PARK-40 {label}: no door way: {:?}", plan.entries[0].way);
-                assert!(!matches!(plan.entries[0].way, Ok(ref w) if !w.straight), "{label}");
-                assert_eq!(entrance.walk_m, 0.0);
-                continue;
-            }
+            // Both kinds have a way: the food factory's door leads along the concrete walk under
+            // its forecourt canopy to the yard and down the truck drive (`PARK-40` follow-up).
             assert!(way.len() >= 3 && entrance.walk_m > 0.0, "{label}: {way:?} {entrance:?}");
             assert_eq!(way[0], entrance.door_pos, "{label}");
             assert_eq!(way[way.len() - 1], entrance.curb_pos, "{label}");
