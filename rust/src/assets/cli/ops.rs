@@ -691,8 +691,8 @@ pub(super) fn add_setback_strip(
         return Err("A strip needs a width of at least 1 cm".into());
     }
     let index = find(asset.params(), "anchors", to)?;
-    let manifest = super::check::bounded_manifest(asset)
-        .ok_or("The document does not export: run check first")?;
+    let manifest = super::check::exported_manifest(asset)
+        .map_err(|e| format!("The document does not export yet ({e}): the strip needs its pad"))?;
     let pad = super::check::pad(&manifest);
     let f = &asset.params()["frontage_forward"];
     let (fx, fz) = (number(&f[0]), number(&f[2]));
@@ -745,6 +745,130 @@ pub(super) fn add_setback_strip(
         "{said}: a setback strip {width} m wide from the pad's front edge ({:.4}) to the front line ({front}), corners {a:?} and {b:?}",
         start
     ))
+}
+
+/// One `passage` command on a mesh part (`PARK-19`).
+pub(super) enum PassageOp {
+    /// Add passage: at the part's front face, opening into it along part-local -Z.
+    Add,
+    /// Delete passage `passage`.
+    Delete { passage: String },
+    /// One of the panel's fields of `passage`: `name`, `x` or `z` (the mouth's part-local
+    /// coordinate), `forward` (`+x`, `-x`, `+z` or `-z`, part-local), `width`, `length`,
+    /// `height` (the clear height) or `through` (`on` or `off`).
+    Set { passage: String, field: String, value: String },
+}
+
+// A part's passage by name or `#<index>`, as `find` does for the document's lists.
+fn find_passage(passages: &[Value], name: &str) -> Result<usize, String> {
+    find(&json!({ "passages": passages }), "passages", name)
+        .map_err(|e| e.replace("mesh part", "passage"))
+}
+
+/// The Passages panel's edits through the document's `passage` command (`commands.rs`
+/// `edit_passages`, on the document's JSON), with its refusals: Add puts one where the panel
+/// does (its part's bounds' centre across and its +Z face, part-local, from the bounds read
+/// from the model) with the command's defaults and a unique name; a field edit writes what the
+/// panel's field sends. The lot-axis and bounds rules stay validation's, as in the editor.
+pub(super) fn passage(asset: &mut Asset, part: &str, op: &PassageOp) -> Op {
+    let index = find(asset.params(), "mesh_parts", part)?;
+    let bounds = asset.part_bounds.get(index * 6..index * 6 + 6).map(<[f32]>::to_vec);
+    let entry = &mut list(asset.params_mut(), "mesh_parts")[index];
+    let mut passages = entry["passages"].as_array().cloned().unwrap_or_default();
+    let said = match op {
+        PassageOp::Add => {
+            let b = bounds.ok_or("The part has no bounds read from its model")?;
+            // Godot's `AABB.get_center()` in `f32`: position plus half the size.
+            let centre = b[0] + (b[3] - b[0]) * 0.5;
+            let name = unique_name("passage", &mut names(&passages));
+            passages.push(json!({"name": name,
+                "position": [f64::from(centre), 0.0, f64::from(b[5])], "forward": [0.0, 0.0, -1.0],
+                "width_m": 5.0, "length_m": 8.0, "clear_height_m": 4.5, "through": false}));
+            format!("added passage '{name}' to mesh part #{index}")
+        }
+        PassageOp::Delete { passage } => {
+            let at = find_passage(&passages, passage)?;
+            passages.remove(at);
+            format!("removed passage #{at} of mesh part #{index}")
+        }
+        PassageOp::Set { passage, field, value } => {
+            let at = find_passage(&passages, passage)?;
+            set_passage_field(&mut passages, at, field, value)?;
+            format!("set passage #{at} of mesh part #{index}: {field} {value}")
+        }
+    };
+    entry["passages"] = json!(passages);
+    Ok(said)
+}
+
+// One passage field, as `edit_passages` "set" takes what the panel's field sends.
+fn set_passage_field(
+    passages: &mut [Value],
+    at: usize,
+    field: &str,
+    value: &str,
+) -> Result<(), String> {
+    let number = || {
+        value
+            .parse::<f64>()
+            .map_err(|_| format!("{field} expects a number, not '{value}'"))
+    };
+    let unique =
+        |name: &str| passages.iter().enumerate().all(|(i, p)| i == at || p["name"] != name);
+    match field {
+        "name" => {
+            let name = value.trim();
+            if name.is_empty() {
+                return Err("Name cannot be empty".into());
+            }
+            if !unique(name) {
+                return Err("That name is already in use".into());
+            }
+            passages[at]["name"] = json!(name);
+        }
+        // A mouth field writes its own coordinate and keeps the other's stored value.
+        "x" | "z" => {
+            let v = number()?;
+            if !v.is_finite() {
+                return Err("Expected three finite numbers".into());
+            }
+            let position = &passages[at]["position"];
+            let mut stored: Vec<f64> =
+                (0..3).map(|i| position[i].as_f64().unwrap_or(0.0)).collect();
+            stored[if field == "x" { 0 } else { 2 }] = v;
+            passages[at]["position"] = json!(stored);
+        }
+        "forward" => {
+            passages[at]["forward"] = match value {
+                "-z" | "-Z" => json!([0.0, 0.0, -1.0]),
+                "+z" | "+Z" => json!([0.0, 0.0, 1.0]),
+                "-x" | "-X" => json!([-1.0, 0.0, 0.0]),
+                "+x" | "+X" => json!([1.0, 0.0, 0.0]),
+                _ => return Err(format!("forward is +x, -x, +z or -z, not '{value}'")),
+            };
+        }
+        "width" | "length" | "height" => {
+            let size = number()?;
+            if !size.is_finite() || size <= 0.0 {
+                return Err("A passage's sizes must be greater than zero".into());
+            }
+            let key = match field {
+                "width" => "width_m",
+                "length" => "length_m",
+                _ => "clear_height_m",
+            };
+            passages[at][key] = json!(size);
+        }
+        "through" => {
+            passages[at]["through"] = json!(match value {
+                "on" => true,
+                "off" => false,
+                _ => return Err(format!("through is on or off, not '{value}'")),
+            });
+        }
+        _ => return Err("Unsupported passage field".into()),
+    }
+    Ok(())
 }
 
 /// Copy the asset folder to `<pack>/assets/<new_id>` with every file (models, textures,

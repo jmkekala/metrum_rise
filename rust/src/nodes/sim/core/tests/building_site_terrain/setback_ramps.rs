@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Lawn setbacks on the `TERRAIN-82` hillside fixture (`BUILD-05`): the Kuopio pack's 10 m
-//! setback versions of `rowhouse_1`, `rowhouse_2` (4 x 3 cells) and `machinery_factory_1` (5 x 4,
-//! its yard redesigned in round L2), mirrored as test-only manifests, and round L1's 3 m and 5 m
+//! setback versions of `rowhouse_1`, `rowhouse_2` (4 x 3 cells), `machinery_factory_1` (5 x 4,
+//! its yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places behind
+//! the hall, round L3), mirrored as test-only manifests, and round L1's 3 m and 5 m
 //! test versions, each with its walk or drive across the lawn marked `setback`
 //! (`hillside-setback-kinds.json`), on streets climbing up to 25 %, level and 10 %
 //! across, on both sides. A built site's drive or walk lies on one eased ramp whose steepest
@@ -315,16 +316,17 @@ fn place_and_measure(
 }
 
 // The grades the fixture's streets climb for the setback versions.
-const SETBACK_CLIMBS: [f32; 12] = [
-    0.0, 0.04, 0.07, 0.08, 0.12, 0.13, 0.14, 0.15, 0.16, 0.20, 0.24, 0.25,
+const SETBACK_CLIMBS: [f32; 13] = [
+    0.0, 0.04, 0.07, 0.08, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.20, 0.24, 0.25,
 ];
 
 // The steepest street each setback version (3, 5 and 10 m) builds on at the shipped cap (12 %),
 // both sides, level and 10 % across: the rowhouses' walks cost them nothing (the pad shifts
-// within its street), the factory's 6 m drive stops its 5 and 10 m versions with the cap's own
-// refusal; every built one's drive or walk is smooth within the cap and raises no wall, cars
-// stand on it, the factory keeps its dock (the 10 m version, round L2's yard, its six car bays
-// too) and the rowhouses' walkers keep to their walk.
+// within its street), the factories' 6 m drives stop their 5 and 10 m versions with the cap's
+// own refusal (the 60 m food factory's at its west end from 12 %); every built one's drive or
+// walk is smooth within the cap and raises no wall, cars stand on it, the factories keep their
+// dock (the 10 m versions their car places too: the machinery factory's six in round L2's yard,
+// the food factory's eight behind its hall) and the rowhouses' walkers keep to their walk.
 #[test]
 fn setback_versions_build_on_the_hillside() {
     let ids = register_setback_kinds(&mut test_core());
@@ -336,6 +338,7 @@ fn setback_versions_build_on_the_hillside() {
         "rowhouse_2_setback" => 0.25,
         "machinery_factory_1_setback3" => 0.04,
         "machinery_factory_1_setback5" => 0.07,
+        "food_processing_factory_1_setback" => 0.11,
         _ => 0.15,
     };
     for across in [0.0, 0.1] {
@@ -353,6 +356,8 @@ fn setback_versions_build_on_the_hillside() {
                             eprintln!("BUILD-05 {label}: refused {reason}");
                             // The factory's drive, not its road, refuses it on the next grades.
                             if (climb == 0.16 && asset.ends_with("factory_1_setback"))
+                                || (climb == 0.12
+                                    && asset.ends_with("food_processing_factory_1_setback"))
                                 || (climb == 0.08 && asset.ends_with("factory_1_setback5"))
                             {
                                 assert_eq!(reason, "SetbackRampTooSteep", "{label}");
@@ -395,9 +400,13 @@ fn setback_versions_build_on_the_hillside() {
                             let first = &profiles[0];
                             if asset.contains("factory") {
                                 assert_eq!(first.docks, 1, "{label}: the dock is reached");
-                                // Round L2's yard: an aisle behind the six bays.
-                                if asset.ends_with("factory_1_setback") {
+                                // Round L2's yard: an aisle behind the six bays; round L3's:
+                                // eight behind the hall, their aisle along its back wall.
+                                if asset.ends_with("machinery_factory_1_setback") {
                                     assert_eq!(first.bays, 6, "{label}: the car bays are reached");
+                                }
+                                if asset.ends_with("food_processing_factory_1_setback") {
+                                    assert_eq!(first.bays, 8, "{label}: the car bays are reached");
                                 }
                             } else {
                                 // The walker's leg from the door keeps to the walk (the

@@ -306,3 +306,58 @@ fn a_setback_strip_runs_from_the_pad_to_the_front_line_and_copies_keep_their_mod
     assert!(std::fs::read(&plan).unwrap().starts_with(b"\x89PNG"));
     assert!(Path::new(&plan).is_file());
 }
+
+// The Passages panel through the document's `passage` command: Add at the part's +Z face and
+// bounds' centre with the command's defaults, the fields with its refusals, Delete; a passage
+// tall enough opens the part's walls for the lot check (`PARK-19`).
+#[test]
+fn passages_follow_the_panels_command_and_open_the_walls() {
+    let fixture = Fixture::new("passage");
+    fixture.run(&["passage", "block", "add"]).unwrap();
+    let passage = |fixture: &Fixture| {
+        Asset::open(&fixture.dir()).unwrap().params()["mesh_parts"][0]["passages"][0].clone()
+    };
+    let added = passage(&fixture);
+    assert_eq!(added["name"], "passage");
+    assert_eq!(added["position"], json!([0.0, 0.0, 5.0]), "{added}");
+    assert_eq!(added["forward"], json!([0.0, 0.0, -1.0]));
+    assert_eq!((added["width_m"].clone(), added["length_m"].clone()), (json!(5.0), json!(8.0)));
+    assert_eq!((added["clear_height_m"].clone(), added["through"].clone()), (json!(4.5), json!(false)));
+    let script = fixture.root.join("passage.txt");
+    std::fs::write(
+        &script,
+        "passage block set passage name lane\npassage #0 set lane x -2.5\npassage block set lane z -5\n\
+         passage block set lane forward +z\npassage block set lane width 15\n\
+         passage block set lane length 10\npassage block set lane height 7\npassage block set #0 through on\n",
+    )
+    .unwrap();
+    fixture.run(&["batch", script.to_str().unwrap()]).unwrap();
+    let text = fixture.manifest();
+    assert!(
+        text.contains("[[mesh_parts.passages]]\nname = \"lane\"\nposition = [-2.5, 0, -5]\nforward = [0, 0, 1]\nwidth_m = 15\nlength_m = 10\nclear_height_m = 7\nthrough = true\n"),
+        "{text}"
+    );
+    // The 15 m lane through the block (x -15..5 on the lot) leaves cars its east 5 m.
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let part = check::bounded_part(&asset.params()["mesh_parts"][0], &asset.part_bounds);
+    let mut walls = Vec::new();
+    crate::assets::asset::passage::class_structure_footprints(&part, 2.0, &mut walls);
+    assert_eq!(walls, vec![[[0.0, -10.0], [5.0, 0.0]]], "{walls:?}");
+    for (args, refusal) in [
+        (["passage", "block", "set", "lane", "width", "0"], "greater than zero"),
+        (["passage", "block", "set", "lane", "name", " "], "cannot be empty"),
+        (["passage", "block", "set", "lane", "forward", "up"], "+x, -x, +z or -z"),
+        (["passage", "block", "set", "lane", "colour", "red"], "Unsupported passage field"),
+        (["passage", "block", "set", "gone", "width", "3"], "No passage named 'gone'"),
+    ] {
+        assert!(fixture.run(&args).unwrap_err().contains(refusal), "{args:?}");
+    }
+    fixture.run(&["passage", "block", "add"]).unwrap();
+    assert!(fixture.run(&["passage", "block", "set", "passage", "name", "lane"]).unwrap_err().contains("already in use"));
+    fixture.run(&["passage", "block", "delete", "lane"]).unwrap();
+    assert_eq!(passage(&fixture)["name"], "passage");
+    // A setback strip on a document that does not export says why.
+    std::fs::write(&script, "set-lot 4 4\nadd-setback-strip --to gate --width 6\n").unwrap();
+    let refusal = fixture.run(&["batch", script.to_str().unwrap()]).unwrap_err();
+    assert!(refusal.contains("does not export yet (") && refusal.contains("frontage edge"), "{refusal}");
+}

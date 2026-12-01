@@ -99,13 +99,18 @@ pub(super) fn report(asset: &Asset) -> Value {
 /// The asset's manifest as exported, with each part's imported bounds; `None` when the
 /// document does not export.
 pub(super) fn bounded_manifest(asset: &Asset) -> Option<AssetManifest> {
-    let mut manifest: AssetManifest = asset.export_text().ok()?.parse().ok()?;
+    exported_manifest(asset).ok()
+}
+
+/// [`bounded_manifest`], or why the document does not export (the export's own words).
+pub(super) fn exported_manifest(asset: &Asset) -> Result<AssetManifest, String> {
+    let mut manifest: AssetManifest = asset.export_text()?.parse().map_err(|e| format!("{e}"))?;
     for (part, b) in manifest.mesh_parts.iter_mut().zip(asset.part_bounds.chunks(6)) {
         if b[3] - b[0] >= 0.001 && b[5] - b[2] >= 0.001 {
             part.imported_bounds = Some([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
         }
     }
-    Some(manifest)
+    Ok(manifest)
 }
 
 /// The pad (the level support hull, asset-local) of `manifest`.
