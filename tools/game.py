@@ -1,0 +1,1541 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The round runner for agents (`TOOLS-54`, docs/agent_tools.md "tools/game.py").
+
+One front door for a round's machine work: builds through the build slot, worktrees with the
+isolated Godot import, comparisons of two builds, a round's chain of jobs with its locks, waits
+on PIDs, digests of gate, timing and SIM-02 logs, and a clean-up that keeps the worktrees kept
+test executables need. Game questions go to `metrum-game`; this file holds no game rule.
+
+    tools/game.py help                      every command in one line
+    tools/game.py help COMMAND              one command, with an example
+
+Locks (`TOOLS-29`): `.gate.lock` or `.run.lock` before `.timing.lock`, never the other way.
+Builds and untimed work hold `.timing.lock` shared, the gate holds it exclusive, a timing
+session takes its own. Every Godot step stats the player's editor settings and app_userdata
+before and after; a change is exit status 4 and a loud line.
+
+Exit status: 0 done or equal; 1 the answer is no (differs, a failed step or check); 2 usage or
+failure; 3 a build lacks the query; 4 a safety refusal; 5 still running when `wait` gave up.
+Output is short text; `--json` prints JSON.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import godot_isolated  # noqa: E402
+
+OK, NO, FAIL, MISSING, GUARD, RUNNING = 0, 1, 2, 3, 4, 5
+DEFAULT_ROWS = 10
+WAIT_MINUTES = 9.0
+POLL_S = 5.0
+
+
+class Failure(Exception):
+    """A command's failure; `status` is its exit status."""
+
+    status = FAIL
+
+
+class Missing(Failure):
+    status = MISSING
+
+
+class Refusal(Failure):
+    status = GUARD
+
+
+# ---------------------------------------------------------------------------------------------
+# The machine: locks, the build slot, the player's profile.
+
+def main_checkout(root=ROOT):
+    """The main checkout of the repository `root` belongs to (a worktree's common git dir's
+    parent): the machine-wide locks and the build slot live in its `rust/target`."""
+    common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+                             "--git-common-dir"], capture_output=True, text=True)
+    if common.returncode:
+        return Path(root)
+    return Path(common.stdout.strip()).parent
+
+
+class Machine:
+    """The lock files and the build slot under `target` (default the main checkout's
+    `rust/target`, or `$METRUM_GAME_TARGET`)."""
+
+    def __init__(self, target=None):
+        target = target or os.environ.get("METRUM_GAME_TARGET") or main_checkout() / "rust/target"
+        self.target = Path(target)
+        self.build_slot = self.target / "build-slot.sh"
+
+    def lock(self, name):
+        return self.target / {"gate": ".gate.lock", "run": ".run.lock", "timing": ".timing.lock",
+                              "timing-shared": ".timing.lock"}[name]
+
+
+# A lock's flock arguments. `.gate.lock` and `.run.lock` come before `.timing.lock`.
+LOCK_FLAGS = {"gate": [], "run": [], "timing": ["-x"], "timing-shared": ["-s"]}
+LOCK_RANK = {"gate": 0, "run": 0, "timing": 1, "timing-shared": 1}
+
+
+def locked(machine, locks, command):
+    """`command` under `locks`, outermost first. Refuses an order that takes `.timing.lock`
+    before another lock (a deadlock against a timing session, 2026-11-19 and 11-27)."""
+    ranks = [LOCK_RANK[name] for name in locks]
+    if ranks != sorted(ranks) or ranks.count(1) > 1 or ranks.count(0) > 1:
+        raise Failure(f"lock order {locks} refused: .gate.lock or .run.lock first, then one "
+                      ".timing.lock")
+    prefix = []
+    for name in locks:
+        prefix += ["flock", *LOCK_FLAGS[name], str(machine.lock(name))]
+    return prefix + [str(part) for part in command]
+
+
+def slot(machine, cargo_args):
+    """A cargo command through the build slot under the shared timing lock."""
+    return locked(machine, ["timing-shared"], [machine.build_slot, "cargo", *cargo_args])
+
+
+def guard_paths(home=None):
+    """The player's Godot files whose modification times a Godot step must not change: the
+    editor settings, their folder, and the game's app_userdata folder and packs."""
+    home = Path(home or Path.home())
+    config = home / ".config/godot"
+    if sys.platform == "darwin":
+        userdata = home / "Library/Application Support/Godot/app_userdata/Metrum Rise"
+        config = home / "Library/Application Support/Godot"
+    else:
+        userdata = home / ".local/share/godot/app_userdata/Metrum Rise"
+    settings = sorted(config.glob("editor_settings-*.tres")) if config.is_dir() else []
+    return [config, *settings, userdata, userdata / "mods"]
+
+
+def guard_snapshot(paths):
+    """Each path's (mtime in ns, size), or None when it does not exist."""
+    snapshot = {}
+    for path in paths:
+        try:
+            stat = Path(path).stat()
+            snapshot[str(path)] = [stat.st_mtime_ns, stat.st_size]
+        except FileNotFoundError:
+            snapshot[str(path)] = None
+    return snapshot
+
+
+def guard_changes(before, after):
+    """The paths whose snapshot moved, with both values."""
+    return [(path, before.get(path), after.get(path)) for path in sorted(set(before) | set(after))
+            if before.get(path) != after.get(path)]
+
+
+def stamp(value):
+    if value is None:
+        return "missing"
+    return datetime.datetime.fromtimestamp(value[0] / 1e9).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def guard_report(what, changes):
+    """The loud line for a changed profile."""
+    lines = [f"GUARD: the player's Godot profile changed during {what}:"]
+    lines += [f"GUARD:   {path}: {stamp(a)} -> {stamp(b)}" for path, a, b in changes]
+    return "\n".join(lines)
+
+
+class Guarded:
+    """A context that raises `Refusal` (status 4) when a guard path changed inside it."""
+
+    def __init__(self, what, paths=None):
+        self.what = what
+        self.paths = guard_paths() if paths is None else paths
+
+    def __enter__(self):
+        self.before = guard_snapshot(self.paths)
+        return self
+
+    def __exit__(self, kind, value, trace):
+        changes = guard_changes(self.before, guard_snapshot(self.paths))
+        if changes:
+            report = guard_report(self.what, changes)
+            print(report, file=sys.stderr, flush=True)
+            raise Refusal(report)
+        return False
+
+
+def refuse_player_path(path):
+    """Refuses a path inside the player's Godot profile: tools work on copies."""
+    path = Path(path).resolve()
+    for real in guard_paths():
+        real = real.resolve() if real.exists() else real
+        if real.suffix != ".tres" and (path == real or path.is_relative_to(real)):
+            raise Refusal(f"{path} is inside the player's Godot profile ({real}): copy it first")
+
+
+# ---------------------------------------------------------------------------------------------
+# Small helpers.
+
+def run_logged(command, log, cwd=None, env=None, append=False):
+    """Runs `command` with its output to `log`; returns the exit status."""
+    log = Path(log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a" if append else "w") as out:
+        out.write(f"$ {shlex.join(str(part) for part in command)}\n")
+        out.flush()
+        return subprocess.run([str(part) for part in command], cwd=cwd, env=env, stdout=out,
+                              stderr=subprocess.STDOUT).returncode
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_json(path, value):
+    """Writes `value` atomically (a reader never sees half a file)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n")
+    temp.replace(path)
+
+
+def now():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def duration(seconds):
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
+    return f"{seconds // 60}m{seconds % 60:02d}s"
+
+
+def pid_alive(pid):
+    """Whether `pid` runs; a zombie (ended, not yet reaped by its parent) has ended."""
+    try:
+        os.kill(int(pid), 0)
+    except (ProcessLookupError, ValueError, TypeError):
+        return False
+    except PermissionError:
+        return True
+    try:
+        # The state follows the command name in parentheses, which may hold spaces.
+        state = Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        return state not in ("Z", "X")
+    except (OSError, IndexError):
+        return True
+
+
+def round_dir(value):
+    value = value or os.environ.get("METRUM_ROUND")
+    if not value:
+        raise Failure("name the round's directory: --round DIR or METRUM_ROUND")
+    path = Path(value).resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def git(wt, *args):
+    result = subprocess.run(["git", "-C", str(wt), *args], capture_output=True, text=True)
+    if result.returncode:
+        raise Failure(f"git {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def short(value, width=60):
+    text = json.dumps(value, sort_keys=True) if not isinstance(value, str) else value
+    return text if len(text) <= width else text[:width - 3] + "..."
+
+
+# ---------------------------------------------------------------------------------------------
+# build
+
+BUILD_KINDS = ("bins", "so", "test")
+
+
+def bin_names(wt):
+    """The crate's `[[bin]]` names in `wt`'s Cargo.toml."""
+    text = (Path(wt) / "rust/Cargo.toml").read_text()
+    return re.findall(r'\[\[bin\]\]\s*\nname\s*=\s*"([^"]+)"', text)
+
+
+def test_executable(messages):
+    """The library test executable in cargo's JSON build messages."""
+    found = None
+    for line in messages.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if (message.get("reason") == "compiler-artifact" and message.get("executable")
+                and message.get("profile", {}).get("test")
+                and "lib" in message.get("target", {}).get("kind", [])):
+            found = message["executable"]
+    return found
+
+
+def rust_changes(wt):
+    """Changed and untracked paths under rust/ (what a build compiles)."""
+    lines = git(wt, "status", "--porcelain", "--", "rust").splitlines()
+    return sorted(line[3:] for line in lines)
+
+
+def command_build(args, machine):
+    wt = Path(args.wt).resolve()
+    if not (wt / "rust/Cargo.toml").is_file():
+        raise Failure(f"{wt} is not a worktree of the game (no rust/Cargo.toml)")
+    rnd = round_dir(args.round)
+    what = [kind.strip() for kind in args.what.split(",") if kind.strip()]
+    unknown = sorted(set(what) - set(BUILD_KINDS))
+    if unknown:
+        raise Failure(f"--what {','.join(unknown)}: choose from {','.join(BUILD_KINDS)}")
+    out = rnd / "bin" / args.tag
+    log = rnd / "logs" / f"build-{args.tag}.log"
+    release = wt / "rust/target/release"
+    files = {}
+    started = time.monotonic()
+    if "bins" in what or "so" in what:
+        cargo = ["build", "--release"] + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
+        if run_logged(slot(machine, cargo), log, cwd=wt / "rust"):
+            raise Failure(f"build failed; see {log}")
+        if "bins" in what:
+            files.update({name: release / name for name in bin_names(wt)})
+        if "so" in what:
+            files["libmetrum_rise.so"] = release / "libmetrum_rise.so"
+    if "test" in what:
+        messages = rnd / "logs" / f"build-{args.tag}-test.jsonl"
+        command = slot(machine, ["test", "--release", "--lib", "--no-run", "--message-format=json"])
+        with messages.open("w") as stdout, log.open("a") as stderr:
+            if subprocess.run(command, cwd=wt / "rust", stdout=stdout, stderr=stderr).returncode:
+                raise Failure(f"test build failed; see {log}")
+        executable = test_executable(messages.read_text())
+        if not executable:
+            raise Failure(f"no library test executable in {messages}")
+        files["lib-test"] = Path(executable)
+    out.mkdir(parents=True, exist_ok=True)
+    record = {"v": 1, "tag": args.tag, "worktree": str(wt), "commit": git(wt, "rev-parse", "HEAD").strip(),
+              "dirty": rust_changes(wt), "profile": "release", "built": now(),
+              "seconds": round(time.monotonic() - started, 1), "log": str(log), "files": {},
+              # A test executable reads fixtures through its worktree's path (CARGO_MANIFEST_DIR);
+              # `clean` keeps that worktree while the executable is kept.
+              "needs_worktree": str(wt) if "lib-test" in files else None}
+    for name, source in files.items():
+        if not source.is_file():
+            raise Failure(f"{source} was not built")
+        shutil.copy2(source, out / name)
+        record["files"][name] = {"sha256": sha256(out / name), "size": (out / name).stat().st_size}
+    previous = out / "build.json"
+    if previous.is_file():
+        # Earlier kinds of the same tag stay listed (a tag built in two calls).
+        old = json.loads(previous.read_text())
+        if old.get("commit") == record["commit"]:
+            for name, entry in old.get("files", {}).items():
+                if name not in record["files"] and (out / name).is_file():
+                    record["files"][name] = entry
+            record["needs_worktree"] = record["needs_worktree"] or old.get("needs_worktree")
+    write_json(out / "build.json", record)
+    text = [f"built {args.tag}: {record['commit'][:10]}{' dirty' if record['dirty'] else ''}, "
+            f"{', '.join(sorted(record['files']))} in {duration(record['seconds'])} -> {out}"]
+    if record["needs_worktree"]:
+        text.append(f"lib-test needs {wt}: `clean` keeps it while {out}/lib-test is kept")
+    return OK, record, text
+
+
+def load_build(rnd, tag):
+    path = rnd / "bin" / tag / "build.json"
+    if not path.is_file():
+        raise Failure(f"no build {tag}: {path} is missing (tools/game.py build --tag {tag})")
+    return json.loads(path.read_text())
+
+
+def build_file(rnd, tag, name):
+    record = load_build(rnd, tag)
+    path = rnd / "bin" / tag / name
+    if name not in record["files"] or not path.is_file():
+        raise Missing(f"build {tag} has no {name} (built: {', '.join(sorted(record['files']))})")
+    return path, record
+
+
+# ---------------------------------------------------------------------------------------------
+# worktree new, and the isolated import (`TOOLS-51`)
+
+def isolated_import(wt, rnd, machine, label="import"):
+    """Fills `wt`'s godot/.godot with a headless import in a throwaway profile, the player's
+    profile guarded. A first `./run.sh --test` would otherwise import on the real profile."""
+    profiles = rnd / "profiles"
+    profiles.mkdir(parents=True, exist_ok=True)
+    profile = Path(tempfile.mkdtemp(prefix="import.", dir=profiles))
+    env = godot_isolated.isolated_env(profile)
+    env["HOME"] = str(profile)
+    log = rnd / "logs" / f"{label}.log"
+    command = locked(machine, ["timing-shared"], ["godot", "--headless", "--path", wt / "godot", "--import"])
+    with Guarded(f"the isolated import of {wt}"):
+        status = run_logged(command, log, cwd=wt / "godot", env=env)
+    if not (wt / "godot/.godot").is_dir():
+        raise Failure(f"the import left no {wt}/godot/.godot (exit {status}); see {log}, profile {profile}")
+    shutil.rmtree(profile, ignore_errors=True)
+    return status, log
+
+
+def command_worktree(args, machine):
+    rnd = round_dir(args.round)
+    path = Path(args.name) if "/" in args.name else rnd / args.name
+    path = path.resolve()
+    if path.exists():
+        raise Failure(f"{path} exists")
+    add = ["worktree", "add"] + (["-b", args.branch] if args.branch else ["--detach"]) + [str(path), args.ref]
+    git(ROOT, *add)
+    subprocess.run(["git", "lfs", "checkout", "godot"], cwd=path, capture_output=True)
+    commit = git(path, "rev-parse", "HEAD").strip()
+    record = {"v": 1, "worktree": str(path), "commit": commit, "branch": args.branch, "import": None}
+    text = [f"worktree {path} at {commit[:10]}" + (f" on {args.branch}" if args.branch else " (detached)")]
+    if not args.no_import:
+        status, log = isolated_import(path, rnd, machine, f"import-{path.name}")
+        record["import"] = {"status": status, "log": str(log)}
+        text.append(f"isolated import done (exit {status}); godot/.godot filled; log {log}")
+    return OK, record, text
+
+
+# ---------------------------------------------------------------------------------------------
+# Comparing JSON products
+
+def strip_keys(value, ignore):
+    if isinstance(value, dict):
+        return {key: strip_keys(item, ignore) for key, item in value.items() if key not in ignore}
+    if isinstance(value, list):
+        return [strip_keys(item, ignore) for item in value]
+    return value
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def field_diffs(a, b, path="", out=None, limit=8):
+    """(path, a, b) of the leaves that differ; types count (1 and 1.0 differ)."""
+    out = [] if out is None else out
+    if len(out) >= limit:
+        return out
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in sorted(set(a) | set(b)):
+            sub = f"{path}.{key}" if path else str(key)
+            if key not in a or key not in b:
+                out.append((sub, a.get(key, "<absent>"), b.get(key, "<absent>")))
+            else:
+                field_diffs(a[key], b[key], sub, out, limit)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for index, (x, y) in enumerate(zip(a, b)):
+            field_diffs(x, y, f"{path}[{index}]", out, limit)
+    elif type(a) is not type(b) or a != b:
+        out.append((path or ".", a, b))
+    return out
+
+
+def rows_of(value, key_fields=()):
+    """A product's rows keyed for joining: product lines by everything but `row`, a list of
+    objects by `key_fields` (else by position), anything else as one row."""
+    if isinstance(value, list):
+        rows = {}
+        for index, item in enumerate(value):
+            if isinstance(item, dict) and "row" in item and not key_fields:
+                key = canonical({k: v for k, v in item.items() if k != "row"})
+                rows[key] = item["row"]
+            elif isinstance(item, dict) and key_fields:
+                rows[canonical({field: item.get(field) for field in key_fields})] = item
+            else:
+                rows[f"#{index}"] = item
+        return rows
+    return {"": value}
+
+
+def read_product(path):
+    """A JSON file, or a JSON-lines file as a list."""
+    text = Path(path).read_text()
+    if Path(path).suffix == ".jsonl":
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    return json.loads(text)
+
+
+def compare_values(base, branch, key_fields=(), ignore=()):
+    base_rows = rows_of(strip_keys(base, set(ignore)), key_fields)
+    branch_rows = rows_of(strip_keys(branch, set(ignore)), key_fields)
+    differs = []
+    for key in base_rows:
+        if key in branch_rows and canonical(base_rows[key]) != canonical(branch_rows[key]):
+            differs.append({"key": key, "fields": field_diffs(base_rows[key], branch_rows[key])})
+    return {"rows": len(set(base_rows) | set(branch_rows)),
+            "only_base": [key for key in base_rows if key not in branch_rows],
+            "only_branch": [key for key in branch_rows if key not in base_rows],
+            "differs": differs}
+
+
+def compare_paths(base, branch, key_fields=(), ignore=()):
+    """Compares two product files, or two folders file by file (`.json`, `.jsonl`)."""
+    base, branch = Path(base), Path(branch)
+    if base.is_dir() and branch.is_dir():
+        names = lambda folder: {p.relative_to(folder).as_posix() for p in folder.rglob("*")
+                                if p.suffix in (".json", ".jsonl") and p.name != "build.json"
+                                and not p.name.endswith(".side.json")}
+        result = {"files": 0, "rows": 0, "only_base": [], "only_branch": [], "differs": []}
+        base_names, branch_names = names(base), names(branch)
+        result["only_base"] += [f"{name}: the file" for name in sorted(base_names - branch_names)]
+        result["only_branch"] += [f"{name}: the file" for name in sorted(branch_names - base_names)]
+        for name in sorted(base_names & branch_names):
+            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore)
+            result["files"] += 1
+            result["rows"] += one["rows"]
+            for field in ("only_base", "only_branch"):
+                result[field] += [f"{name}: {key}" for key in one[field]]
+            result["differs"] += [dict(entry, key=f"{name}: {entry['key']}") for entry in one["differs"]]
+        return result
+    return compare_values(read_product(base), read_product(branch), key_fields, ignore)
+
+
+def key_text(key):
+    """A row key as `field=value` pairs (the join key of a product line or `--key` fields)."""
+    prefix, _, body = key.rpartition(": ") if key.endswith("}") and ": {" in key else ("", "", key)
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return key
+    if not isinstance(value, dict):
+        return key
+    pairs = " ".join(f"{name}={short(item, 44) if not isinstance(item, str) else item.rsplit('.', 1)[-1]}"
+                     for name, item in value.items())
+    return f"{prefix}: {pairs}" if prefix else pairs
+
+
+def compare_text(result, rows, diff_path=None):
+    changed = len(result["differs"]) + len(result["only_base"]) + len(result["only_branch"])
+    files = f" in {result['files']} files" if "files" in result else ""
+    if not changed:
+        return OK, [f"equal: {result['rows']} rows{files}"]
+    text = [f"differs: {len(result['differs'])} of {result['rows']} rows{files} changed, "
+            f"{len(result['only_base'])} only in base, {len(result['only_branch'])} only in branch"
+            + (f"; full diff {diff_path}" if diff_path else "")]
+    for entry in result["differs"][:rows]:
+        fields = "; ".join(f"{path} {short(a, 24)} -> {short(b, 24)}" for path, a, b in entry["fields"][:4])
+        text.append(f"  {short(key_text(entry['key']), 90)}: {fields}")
+    for field, label in (("only_base", "only in base"), ("only_branch", "only in branch")):
+        for key in result[field][:max(0, rows - len(text) + 1)]:
+            text.append(f"  {label}: {short(key_text(key), 90)}")
+    return NO, text
+
+
+# ---------------------------------------------------------------------------------------------
+# compare
+
+def run_product(rnd, tag, product, out, machine):
+    binary, record = build_file(rnd, tag, "metrum-game")
+    out.mkdir(parents=True, exist_ok=True)
+    log = out / "product.log"
+    status = run_logged(locked(machine, ["timing-shared"], [binary, "product", product, "--out", out]), log)
+    if status == MISSING:
+        raise Missing(f"build {tag} lacks a query of {product}: {log.read_text().strip().splitlines()[-1]}")
+    if status:
+        raise Failure(f"{tag}'s metrum-game product exited {status}; see {log}")
+    return out / "product.jsonl"
+
+
+def run_test_side(rnd, tag, name, var, out, machine, heavy):
+    binary, record = build_file(rnd, tag, "lib-test")
+    wt = Path(record.get("needs_worktree") or record["worktree"])
+    if not (wt / "rust").is_dir():
+        raise Failure(f"{tag}'s test executable needs its worktree {wt}, which is gone")
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"{name.rsplit('::', 1)[-1]}.json"
+    env = dict(os.environ, **{var: str(target)})
+    command = [binary, name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+    status = run_logged(locked(machine, ["run", "timing-shared"] if heavy else ["timing-shared"], command),
+                        out / "test.log", cwd=wt / "rust", env=env)
+    text = (out / "test.log").read_text()
+    if status or "1 passed" not in text:
+        raise Failure(f"{tag}: {name} did not pass (exit {status}); see {out / 'test.log'}")
+    if not target.is_file():
+        raise Failure(f"{tag}: {name} wrote nothing to ${var}")
+    return target
+
+
+def asset_dirs(pack):
+    pack = Path(pack)
+    return [d for d in sorted((pack / "assets").glob("*/")) if (d / "asset.toml").is_file()]
+
+
+def run_asset_check(rnd, tag, pack, out, machine):
+    binary, _ = build_file(rnd, tag, "metrum-asset")
+    out.mkdir(parents=True, exist_ok=True)
+    for folder in asset_dirs(pack):
+        with (out / f"{folder.name}.json").open("w") as stdout, (out / f"{folder.name}.err").open("w") as err:
+            subprocess.run(locked(machine, ["timing-shared"], [binary, "check", folder, "--json"]),
+                           stdout=stdout, stderr=err)
+    return out
+
+
+def command_compare(args, machine):
+    if args.what == "files":
+        if len(args.inputs) != 2:
+            raise Failure("compare files A B")
+        base, branch = args.inputs
+        out = Path(args.out).resolve() if args.out else None
+        return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys()), args, out)
+    rnd = round_dir(args.round)
+    if not (args.base and args.branch):
+        raise Failure("compare needs --base TAG and --branch TAG")
+    if args.what == "sim02":
+        sides = {}
+        for tag in (args.base, args.branch):
+            artifacts = rnd / f"sim02-{tag}"
+            if not (args.reuse and list(artifacts.glob("envelope-*.log"))):
+                binary, _ = build_file(rnd, tag, "lib-test")
+                command = locked(machine, ["run", "timing-shared"],
+                                 [sys.executable, ROOT / "tools/sim02_gate.py", *args.checks.split(","),
+                                  "--binary", binary, "--artifacts", artifacts])
+                status = run_logged(command, rnd / "logs" / f"sim02-{tag}.log", cwd=ROOT)
+                if status:
+                    raise Failure(f"sim02 {tag} exited {status}; see {rnd / 'logs' / f'sim02-{tag}.log'}")
+            sides[tag] = artifacts
+        lines, record = digest_sim02(sides[args.base], sides[args.branch])
+        moved = record["moved"]
+        text = [record["summary"]] + [line for line in lines if " moved;" in line][:args.rows]
+        return (NO if moved else OK), record, text
+    names = args.inputs
+    out = rnd / "compare" / (args.name or (Path(names[0].rsplit("::", 1)[-1]).stem if names else args.what))
+    if args.what == "product":
+        if not names:
+            raise Failure("compare product needs product files")
+        results = {}
+        for product in names:
+            folder = out if len(names) == 1 else out / Path(product).stem
+            results[product] = [run_product(rnd, tag, Path(product).resolve(), folder / tag, machine)
+                                for tag in (args.base, args.branch)]
+        if len(names) == 1:
+            return finish_compare(compare_paths(*results[names[0]], ignore=args.ignore_keys()), args, out)
+        merged = {"rows": 0, "only_base": [], "only_branch": [], "differs": [], "files": len(names)}
+        for product, (base, branch) in results.items():
+            one = compare_paths(base, branch, ignore=args.ignore_keys())
+            merged["rows"] += one["rows"]
+            for field in ("only_base", "only_branch"):
+                merged[field] += [f"{Path(product).stem}: {key}" for key in one[field]]
+            merged["differs"] += [dict(e, key=f"{Path(product).stem}: {e['key']}") for e in one["differs"]]
+        return finish_compare(merged, args, out)
+    if args.what == "test":
+        if len(names) != 1 or not args.out_env:
+            raise Failure("compare test NAME --out-env VAR")
+        sides = [run_test_side(rnd, tag, names[0], args.out_env, out / tag, machine, args.heavy)
+                 for tag in (args.base, args.branch)]
+        return finish_compare(compare_paths(*sides, args.key_fields(), args.ignore_keys()), args, out)
+    if args.what == "asset-check":
+        if len(names) != 1:
+            raise Failure("compare asset-check PACK (a copy of a pack)")
+        refuse_player_path(names[0])
+        sides = [run_asset_check(rnd, tag, names[0], out / tag, machine) for tag in (args.base, args.branch)]
+        ignore = args.ignore_keys() or ("elapsed_ms", "foot_ways_ms")
+        return finish_compare(compare_paths(*sides, ignore=ignore), args, out)
+    raise Failure(f"compare {args.what}: choose product, test, asset-check, sim02 or files")
+
+
+def finish_compare(result, args, out):
+    diff_path = None
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        diff_path = out / "diff.json"
+        write_json(diff_path, result)
+    status, text = compare_text(result, args.rows, diff_path)
+    record = dict(result, equal=status == OK, diff=str(diff_path) if diff_path else None)
+    return status, record, text
+
+
+# ---------------------------------------------------------------------------------------------
+# digest
+
+ENVELOPE_LOG = re.compile(r"envelope-(?P<workload>[a-z_]+)-(?P<tier>\d+)\.log$")
+WORKLOAD_ORDER = ("baseline", "fiscal_stress", "arrivals")
+
+
+def envelope_runs(folder):
+    runs = []
+    for path in Path(folder).glob("envelope-*.log"):
+        match = ENVELOPE_LOG.search(path.name)
+        if match:
+            workload, tier = match["workload"], int(match["tier"])
+            order = WORKLOAD_ORDER.index(workload) if workload in WORKLOAD_ORDER else len(WORKLOAD_ORDER)
+            runs.append((tier, order, workload, f"{workload}-{tier}"))
+    return [run for *_, run in sorted(runs)]
+
+
+def sim02_days(path):
+    days = {}
+    for line in Path(path).read_text(errors="replace").splitlines():
+        if line.startswith("SIM02_DAY "):
+            record = json.loads(line[10:])
+            days[record["day"]] = record
+    return days
+
+
+def digest_sim02(ctl, br):
+    """The day fingerprints of two SIM-02 artefact folders side by side, a line per day (the
+    form of PARK-40 W2's digests)."""
+    lines, same, moved = [], 0, 0
+    for run in envelope_runs(ctl):
+        if not (Path(br) / f"envelope-{run}.log").is_file():
+            continue
+        c_days, b_days = sim02_days(Path(ctl) / f"envelope-{run}.log"), sim02_days(Path(br) / f"envelope-{run}.log")
+        for day in sorted(set(c_days) & set(b_days)):
+            c, b = c_days[day], b_days[day]
+            equal = c["fingerprint"] == b["fingerprint"]
+            same, moved = same + equal, moved + (not equal)
+            lines.append(f"{run} day {day}: ctl {c['fingerprint']} br {b['fingerprint']} "
+                         f"{'same' if equal else 'moved'}; households {c['households']}/{b['households']}, "
+                         f"employed {c['employed']}/{b['employed']}, deliveries {c['freight_deliveries']}/{b['freight_deliveries']}, "
+                         f"trip failures {c['trip_failures']}/{b['trip_failures']}")
+    summary = f"{same + moved} days: {same} same, {moved} moved"
+    return lines, {"days": same + moved, "same": same, "moved": moved, "summary": summary, "lines": lines}
+
+
+def perf07_day(path):
+    for line in open(path, errors="replace"):
+        index = line.find("PERF07_DAY ")
+        if index >= 0:
+            return json.loads(line[index + 11:])
+    return None
+
+
+def perf07_logs(paths):
+    found = []
+    for path in map(Path, paths):
+        found += sorted(path.rglob("perf07-*.log")) if path.is_dir() else [path]
+    return found
+
+
+def clock(minute):
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def digest_worst(paths):
+    """Each day's worst-frame lists (the form of W3F's worst.py)."""
+    lines = []
+    for path in paths:
+        day = perf07_day(path)
+        if not day:
+            lines.append(f"{path} no day")
+            continue
+        lines.append(f"== {path}\n speed {day['speed']} mean {day['mean_ms']:.3f} p99 {day['p99_ms']:.2f} "
+                     f"p999 {day['p999_ms']:.2f} maxunp {day['max_unpreempted_ms']:.2f} max {day['max_ms']:.2f} "
+                     f"max_agent {day['max_agent_ms']:.2f} max_snap {day['max_snapshot_ms']:.2f} "
+                     f"preempted {day['preempted_frames']} boundary_max {day.get('boundary_max_ms', 0):.2f}")
+        for key in ("worst_unpreempted", "worst"):
+            lines.append(f"   {key}")
+            for w in day[key]:
+                lines.append(f"    {clock(w['minute'])} ms {w['ms']:.2f} agent {w['agent_ms']:.2f} "
+                             f"snap {w['snapshot_ms']:.2f} minute {w['minute_ms']:.2f} hourly {w['hourly_ms']:.2f} "
+                             f"spawn {w['pending_spawn_ms']:.2f} wait {w['wait_ms']:.2f} el {w['elapsed_minutes']}")
+        classes = [(c["wait_below_ms"], c["frames"], round(c["max_ms"], 2)) for c in day["wait_classes"]]
+        lines.append(f"   wait classes {classes}")
+    return "\n".join(lines).splitlines()
+
+
+def digest_scan(paths):
+    """One line per day, oldest file first (the form of W3F's scan.py)."""
+    rows = []
+    for path in map(str, paths):
+        try:
+            day = perf07_day(path)
+        except OSError:
+            continue
+        if not day or "worst_unpreempted" not in day:
+            continue
+        rows.append((os.path.getmtime(path), path, day))
+    lines = []
+    for mtime, path, day in sorted(rows, key=lambda row: (row[0], row[1])):
+        worst = day["worst_unpreempted"]
+        ms = [w["ms"] for w in worst]
+        w0 = worst[0]
+        lines.append(f"{time.strftime('%m-%d %H:%M', time.localtime(mtime))} {path[:62]:62s} mean {day['mean_ms']:.3f} "
+                     f"unp1 {ms[0]:.2f} unp2 {ms[1]:.2f} unp3 {ms[2]:.2f} unp12 {ms[-1]:.2f} at {clock(w0['minute'])} "
+                     f"ag {w0['agent_ms']:.2f} sn {w0['snapshot_ms']:.2f} min {w0['minute_ms']:.2f} "
+                     f"wait {w0['wait_ms']:.2f} maxag {day['max_agent_ms']:.2f} pre {day['preempted_frames']}")
+    return lines
+
+
+STAGE_LINE = re.compile(r"^\s+(?P<stage>[\w-]+)\s+(?P<result>PASS|FAIL)\s+(?P<time>\S+)")
+STAGES_HEAD = re.compile(r"^Test stages \(logs in (?P<dir>.+)\):")
+NEXTEST_FAIL = re.compile(r"^\s+FAIL \[\s*[\d.]+s\] (?:\(\d+/\d+\) )?\S+ (?P<test>\S+)")
+GODOT_FAIL = re.compile(r"Godot test (?P<test>\S+) FAILED")
+
+
+def first_assertion(lines, start):
+    """The first panic's message, or the first ERROR line, at or after `start`."""
+    for index in range(start, len(lines)):
+        line = lines[index].strip()
+        if "panicked at" in line:
+            following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+            return f"{line.split('panicked at', 1)[1].strip()} {following}".strip()
+        if line.startswith(("ERROR:", "SCRIPT ERROR:")) and "resources still in use" not in line:
+            return line
+    return ""
+
+
+def stage_failures(stage, log_lines):
+    """(test, first assertion) of a failed stage's log."""
+    failures = []
+    if stage == "rust":
+        seen = set()
+        for index, line in enumerate(log_lines):
+            match = NEXTEST_FAIL.match(line)
+            if match and match["test"] not in seen:
+                seen.add(match["test"])
+                failures.append((match["test"], first_assertion(log_lines, index)))
+        return failures
+    last_error = ""
+    for line in log_lines:
+        stripped = line.strip()
+        if stripped.startswith(("ERROR:", "SCRIPT ERROR:")) and "resources still in use" not in stripped:
+            last_error = last_error or stripped
+        match = GODOT_FAIL.search(line)
+        if match:
+            failures.append((match["test"], last_error))
+            last_error = ""
+    return failures
+
+
+def digest_gate(path):
+    """The gate's stage table, and per failed stage its failed tests with their first
+    assertion line; a gate that ended before its stages gives its first error lines."""
+    lines = Path(path).read_text(errors="replace").splitlines()
+    stages, folder = [], None
+    for line in lines:
+        head = STAGES_HEAD.match(line)
+        if head:
+            folder, stages = Path(head["dir"]), []
+            continue
+        match = STAGE_LINE.match(line)
+        if folder is not None and match:
+            stages.append((match["stage"], match["result"], match["time"]))
+    verdict = next((line for line in reversed(lines) if line.startswith("Tests ")), "")
+    record = {"verdict": verdict, "stages": [], "early": []}
+    text = [verdict or "no stage table: the gate ended before its stages"]
+    for stage, result, took in stages:
+        entry = {"stage": stage, "result": result, "time": took, "failures": []}
+        if result == "FAIL":
+            log = folder / f"{stage}.log" if folder else None
+            # A removed stage log leaves the gate's own tail of it, without the assertions.
+            entry["log"] = str(log) if log and log.is_file() else None
+            stage_lines = log.read_text(errors="replace").splitlines() if entry["log"] else lines
+            entry["failures"] = [{"test": test, "assertion": assertion}
+                                 for test, assertion in stage_failures(stage, stage_lines)]
+        record["stages"].append(entry)
+        text.append(f"  {stage:14s} {result} {took}")
+        for failure in entry["failures"][:8]:
+            text.append(f"    {failure['test']}: {short(failure['assertion'], 110)}" if failure["assertion"]
+                        else f"    {failure['test']}")
+        if result == "FAIL" and not entry["log"]:
+            text.append("    (the stage log is gone: no assertion lines)")
+    if not stages:
+        early = [line for line in lines if re.match(r"^(error(\[E\d+\])?:|FAIL:|ERROR:|Error:)", line)]
+        record["early"] = early[:10] or lines[-5:]
+        text += [f"  {short(line, 120)}" for line in record["early"]]
+    status = OK if verdict.startswith("Tests PASSED") else NO
+    return status, record, text
+
+
+def command_digest(args, machine):
+    if args.what == "sim02":
+        if len(args.paths) != 2:
+            raise Failure("digest sim02 CTL_DIR BR_DIR (SIM-02 artefact folders)")
+        lines, record = digest_sim02(*args.paths)
+        return OK, record, lines + [record["summary"]]
+    if args.what == "worst":
+        logs = perf07_logs(args.paths)
+        lines = digest_scan(logs) if args.scan else digest_worst(logs)
+        return OK, {"logs": [str(p) for p in logs], "lines": lines}, lines
+    if args.what == "gate":
+        if len(args.paths) != 1:
+            raise Failure("digest gate LOG")
+        return digest_gate(args.paths[0])
+    raise Failure(f"digest {args.what}: choose sim02, worst or gate")
+
+
+# ---------------------------------------------------------------------------------------------
+# chain
+
+STEP_KINDS = ("build", "gate", "clippy", "sim02", "compare", "scene", "timing", "cmd", "wait", "stills")
+
+
+class Step:
+    """One step of a chain: its command, locks, log and whether it guards the profile."""
+
+    def __init__(self, spec, index, rnd, machine):
+        self.spec = spec
+        self.kind = spec.get("kind")
+        if self.kind not in STEP_KINDS:
+            raise Failure(f"step {index}: kind {self.kind!r}; choose from {', '.join(STEP_KINDS)}")
+        self.name = spec.get("name") or f"{self.kind}-{index}"
+        self.index = index
+        self.rnd = rnd
+        self.machine = machine
+        self.cont = bool(spec.get("continue"))
+
+    def path(self, value):
+        path = Path(os.path.expandvars(str(value)))
+        return path if path.is_absolute() else (self.rnd / path).resolve()
+
+    def need(self, key):
+        if key not in self.spec:
+            raise Failure(f"step {self.name}: {self.kind} needs {key!r}")
+        return self.spec[key]
+
+    def game(self, *args):
+        return [sys.executable, Path(__file__).resolve(), *args, "--round", self.rnd]
+
+    def plan(self):
+        """[(label, command, cwd, env, guarded)] the step runs, in order."""
+        kind, spec = self.kind, self.spec
+        if kind == "build":
+            return [("build", self.game("build", "--wt", self.path(self.need("wt")), "--tag", self.need("tag"),
+                                        "--what", ",".join(spec.get("what", ["bins"]))), None, None, False)]
+        if kind == "clippy":
+            wt = self.path(self.need("wt"))
+            return [("clippy", slot(self.machine, ["clippy", "--all-targets"]), wt / "rust", None, False)]
+        if kind == "gate":
+            wt = self.path(self.need("wt"))
+            env = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
+            env["METRUM_SKIP_GODOT_IMPORT_REPAIR"] = "1"
+            steps = []
+            if spec.get("import", True):
+                steps.append(("import", self.game("worktree", "import", wt), None, None, True))
+            steps.append(("gate", locked(self.machine, ["gate", "timing"], ["./run.sh", "--test"]), wt, env, True))
+            return steps
+        if kind == "sim02":
+            binary = self.path(spec["binary"]) if "binary" in spec else self.rnd / "bin" / self.need("tag") / "lib-test"
+            artifacts = self.path(spec.get("artifacts", f"sim02-{spec.get('tag', 'run')}"))
+            command = locked(self.machine, ["run", "timing-shared"],
+                             [sys.executable, ROOT / "tools/sim02_gate.py", *spec.get("checks", ["envelope", "determinism"]),
+                              "--binary", binary, "--artifacts", artifacts, *spec.get("args", [])])
+            return [("sim02", command, ROOT, None, False)]
+        if kind == "compare":
+            return [("compare", self.game("compare", *self.need("args")), None, None, False)]
+        if kind == "scene":
+            binary = self.rnd / "bin" / self.need("tag") / "metrum-game"
+            command = locked(self.machine, ["timing-shared"],
+                             [binary, "scene", self.path(self.need("spec")), "--out", self.path(self.need("out"))])
+            return [("scene", command, None, None, False)]
+        if kind == "timing":
+            wt = self.path(self.need("wt"))
+            control, branch = (self.rnd / "bin" / self.need(side) / "lib-test" for side in ("control", "branch"))
+            command = ["./run.sh", "--timing", "--level", self.need("level"), "--control", control,
+                       "--branch", branch, "--base", self.need("base"),
+                       "--artifacts", self.path(spec.get("artifacts", f"timing-{spec['level']}")), *spec.get("args", [])]
+            return [("timing", command, wt, None, False)]
+        if kind == "cmd":
+            command = self.need("cmd")
+            command = ["bash", "-c", command] if isinstance(command, str) else command
+            cwd = self.path(spec["cwd"]) if "cwd" in spec else self.rnd
+            return [("cmd", locked(self.machine, spec.get("locks", []), command), cwd, None, bool(spec.get("godot")))]
+        if kind == "wait":
+            return [("wait", None, None, None, False)]
+        raise Failure(f"step {self.name}: stills arrive with TOOLS-54 round G2; wait on the stills' PID "
+                      "with a `wait` step until then")
+
+    def wait_pid(self):
+        spec = self.spec
+        pid = spec.get("pid")
+        if pid is None:
+            pid = self.path(self.need("pid_file")).read_text().split()[0]
+        deadline = time.monotonic() + 60 * float(spec.get("timeout_min", 24 * 60))
+        while pid_alive(pid):
+            if time.monotonic() > deadline:
+                return NO, f"pid {pid} still running after {spec.get('timeout_min')} min"
+            time.sleep(float(spec.get("poll_s", POLL_S)))
+        return OK, f"pid {pid} ended"
+
+
+def step_note(step, label, log):
+    """A one-line result for the status table: the gate's digest, clippy's warning count."""
+    try:
+        if label == "gate":
+            _, record, text = digest_gate(log)
+            failed = [f"{s['stage']}: {', '.join(f['test'] for f in s['failures'][:3]) or 'see log'}"
+                      for s in record["stages"] if s["result"] == "FAIL"]
+            return "; ".join([text[0]] + failed)
+        if label == "clippy":
+            warnings = sum(1 for line in Path(log).read_text(errors="replace").splitlines()
+                           if line.startswith("warning:") and "generated" not in line)
+            return f"{warnings} warnings"
+        lines = [line for line in Path(log).read_text(errors="replace").splitlines() if line.strip()]
+        return short(lines[-1], 100) if len(lines) > 1 else ""
+    except (OSError, ValueError):
+        return ""
+
+
+class Chain:
+    def __init__(self, file, machine, rnd=None):
+        self.file = Path(file).resolve()
+        spec = json.loads(self.file.read_text())
+        if spec.get("v") != 1:
+            raise Failure(f"{file}: chain file version {spec.get('v')} (this tool reads 1)")
+        base = self.file.parent
+        self.rnd = Path(rnd).resolve() if rnd else (base / spec.get("round", ".")).resolve()
+        self.name = spec.get("name") or self.file.stem
+        self.dir = self.rnd / "chain" / self.name
+        self.steps = [Step(step, index, self.rnd, machine) for index, step in enumerate(spec["steps"])]
+        names = [step.name for step in self.steps]
+        if len(set(names)) != len(names):
+            raise Failure(f"{file}: step names repeat: {names}")
+        for step in self.steps:
+            step.plan()  # every step is checked before the first runs
+        self.status_path = self.dir / "status.json"
+
+    def log(self, step):
+        return self.dir / f"{step.index:02d}-{step.name}.log"
+
+    def save(self, status):
+        write_json(self.status_path, status)
+
+    def run(self, start=None, guard=None):
+        names = [step.name for step in self.steps]
+        if start and start not in names:
+            raise Failure(f"--from {start}: no such step ({', '.join(names)})")
+        first = names.index(start) if start else 0
+        self.dir.mkdir(parents=True, exist_ok=True)
+        status = {"v": 1, "chain": self.name, "file": str(self.file), "round": str(self.rnd),
+                  "pid": os.getpid(), "state": "running", "started": now(), "ended": None, "exit": None,
+                  "steps": [{"name": s.name, "kind": s.kind, "state": "skipped" if s.index < first else "pending",
+                             "exit": None, "seconds": None, "log": str(self.log(s)), "note": ""} for s in self.steps]}
+        self.save(status)
+        started, final = time.monotonic(), OK
+        stop = {"signal": None}
+
+        def on_signal(number, frame):
+            stop["signal"] = number
+            raise KeyboardInterrupt
+        previous = signal.signal(signal.SIGTERM, on_signal)
+        try:
+            for step in self.steps[first:]:
+                entry = status["steps"][step.index]
+                entry.update(state="running", started=now())
+                self.save(status)
+                code, note = self.run_step(step, entry, status, guard)
+                entry.update(exit=code, note=note, ended=now(),
+                             state={OK: "ok", GUARD: "guard"}.get(code, "failed"))
+                self.save(status)
+                if code == GUARD:
+                    final = GUARD
+                    break
+                if code != OK and not step.cont:
+                    final = NO
+                    break
+                if code != OK:
+                    final = NO
+        except KeyboardInterrupt:
+            final = FAIL
+            for entry in status["steps"]:
+                if entry["state"] == "running":
+                    entry.update(state="killed", ended=now())
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        for entry in status["steps"]:
+            if entry["state"] == "pending":
+                entry["state"] = "not run"
+        status.update(state={OK: "done", GUARD: "guard"}.get(final, "failed"), ended=now(), exit=final,
+                      seconds=round(time.monotonic() - started))
+        self.save(status)
+        return final, status
+
+    def run_step(self, step, entry, status, guard):
+        begun = time.monotonic()
+        notes, code = [], OK
+        log = self.log(step)
+        log.write_text("")
+        for label, command, cwd, env, guarded in step.plan():
+            if label == "wait":
+                code, note = step.wait_pid()
+                log.write_text(note + "\n")
+                notes.append(note)
+                break
+            paths = guard() if guard else None
+            try:
+                with Guarded(f"step {step.name} ({label})", paths) if guarded else _Nothing(), log.open("a") as out:
+                    child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
+                                             stdout=out, stderr=subprocess.STDOUT)
+                    entry["child"] = child.pid
+                    self.save(status)
+                    try:
+                        code = child.wait()
+                    except KeyboardInterrupt:
+                        child.terminate()
+                        child.wait()
+                        raise
+            except Refusal as refusal:
+                with log.open("a") as out:
+                    out.write(str(refusal) + "\n")
+                code, notes = GUARD, [str(refusal).splitlines()[0]]
+                break
+            note = step_note(step, label, log)
+            if note:
+                notes.append(note)
+            if code:
+                break
+        entry["seconds"] = round(time.monotonic() - begun)
+        return code, "; ".join(notes)
+
+
+class _Nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def command_chain(args, machine):
+    chain = Chain(args.file, machine, args.round)
+    if args.dry_run:
+        text = [f"chain {chain.name}: {len(chain.steps)} steps, status in {chain.status_path}"]
+        for step in chain.steps:
+            for label, command, cwd, _, guarded in step.plan():
+                shown = "wait on " + str(step.spec.get("pid") or step.spec.get("pid_file")) if command is None \
+                    else shlex.join(str(part) for part in command)
+                text.append(f"  {step.name}{'' if label == step.kind else '/' + label}"
+                            f"{' [guarded]' if guarded else ''}: {shown}" + (f"  (in {cwd})" if cwd else ""))
+        return OK, {"chain": chain.name, "steps": [s.spec for s in chain.steps]}, text
+    if args.detach:
+        chain.dir.mkdir(parents=True, exist_ok=True)
+        command = [sys.executable, Path(__file__).resolve(), "chain", chain.file, "--round", chain.rnd]
+        if args.start:
+            command += ["--from", args.start]
+        with (chain.dir / "chain.out").open("w") as out:
+            child = subprocess.Popen([str(p) for p in command], stdout=out, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, start_new_session=True)
+        (chain.dir / "chain.pid").write_text(f"{child.pid}\n")
+        return OK, {"pid": child.pid, "status": str(chain.status_path)}, [
+            f"chain {chain.name} started, pid {child.pid}; tools/game.py wait {chain.dir}"]
+    final, status = chain.run(args.start)
+    return final, status, status_lines(status)
+
+
+# ---------------------------------------------------------------------------------------------
+# status, wait
+
+def chain_statuses(path):
+    path = Path(path).resolve()
+    if (path / "status.json").is_file():
+        return [path / "status.json"]
+    if path.is_file() and path.name == "status.json":
+        return [path]
+    return sorted((path / "chain").glob("*/status.json")) if (path / "chain").is_dir() else []
+
+
+def read_status(path):
+    status = json.loads(Path(path).read_text())
+    if status["state"] == "running" and not pid_alive(status["pid"]):
+        status["state"] = "died"
+    return status
+
+
+def status_lines(status, limit=10):
+    started = datetime.datetime.fromisoformat(status["started"])
+    end = datetime.datetime.fromisoformat(status["ended"]) if status.get("ended") else datetime.datetime.now()
+    steps = status["steps"]
+    done = sum(1 for s in steps if s["state"] == "ok")
+    head = (f"chain {status['chain']}: {status['state']}, {done}/{len(steps)} steps ok, "
+            f"{duration((end - started).total_seconds())} (pid {status['pid']})")
+    lines = [head]
+    for entry in steps:
+        took = duration(entry["seconds"]) if entry.get("seconds") is not None else ""
+        if entry["state"] == "running" and entry.get("started"):
+            took = duration((datetime.datetime.now() - datetime.datetime.fromisoformat(entry["started"])).total_seconds())
+        exit_text = f"exit {entry['exit']}" if entry.get("exit") not in (None, 0) else ""
+        lines.append(f"  {entry['state']:8s} {entry['name']:16s} {took:>7s} {exit_text} {short(entry.get('note') or '', 90)}".rstrip())
+    failed = next((e for e in steps if e["state"] in ("failed", "guard", "killed")), None)
+    if failed:
+        lines.append(f"  log: {failed['log']}")
+    return lines[:limit] if len(lines) <= limit else lines[:limit - 1] + [f"  ... {len(lines) - limit + 1} more"]
+
+
+def command_status(args, machine):
+    paths = chain_statuses(args.dir)
+    if not paths:
+        raise Failure(f"no chain status under {args.dir}")
+    statuses = [read_status(path) for path in paths]
+    text = [line for status in statuses for line in status_lines(status)]
+    running = any(s["state"] == "running" for s in statuses)
+    bad = any(s["state"] not in ("running", "done") for s in statuses)
+    return (NO if bad else RUNNING if running else OK), {"chains": statuses}, text
+
+
+def command_wait(args, machine):
+    deadline = time.monotonic() + 60 * args.timeout_min
+    if args.pid:
+        while pid_alive(args.pid):
+            if time.monotonic() > deadline:
+                return RUNNING, {"pid": args.pid, "running": True}, [f"pid {args.pid} still running"]
+            time.sleep(POLL_S)
+        return OK, {"pid": args.pid, "running": False}, [f"pid {args.pid} ended"]
+    if not args.dir:
+        raise Failure("wait DIR (a chain's or round's folder) or wait --pid PID")
+    while True:
+        # Waits on the chain's PID only, never on a log line.
+        paths = chain_statuses(args.dir)
+        if not paths:
+            raise Failure(f"no chain status under {args.dir}")
+        statuses = [read_status(path) for path in paths]
+        if not any(s["state"] == "running" for s in statuses) or time.monotonic() > deadline:
+            break
+        time.sleep(POLL_S)
+    status, record, text = command_status(args, machine)
+    return status, record, text
+
+
+# ---------------------------------------------------------------------------------------------
+# clean
+
+PRUNE = {"debug", "release", "deps", "build", "incremental", ".fingerprint", "doc", "tmp", "nextest",
+         "profiles", "mods", "saves", "stills", "logs", "chain", "art", "out"}
+
+
+def build_records(roots, depth=6):
+    """Every `bin/<tag>/build.json` under `roots`, skipping cargo outputs and worktrees."""
+    found = []
+    for root in roots:
+        root = Path(root)
+        for folder, dirs, files in os.walk(root):
+            here = Path(folder)
+            level = len(here.relative_to(root).parts)
+            if "build.json" in files and here.parent.name == "bin":
+                found.append(here / "build.json")
+            dirs[:] = [d for d in dirs if level < depth and d not in PRUNE
+                       and not (here / d / ".git").exists() and not (here / d / "CACHEDIR.TAG").exists()]
+    return found
+
+
+def unrecorded_binaries(roots, wt, depth=6):
+    """Executables in a `bin/` folder with no build.json that hold the worktree's path: a test
+    executable kept before `build` recorded them (it may be only debug info)."""
+    needle = str(wt).encode()
+    found = []
+    for root in roots:
+        root = Path(root)
+        for folder, dirs, files in os.walk(root):
+            here = Path(folder)
+            level = len(here.relative_to(root).parts)
+            if here.name == "bin" or here.parent.name == "bin":
+                if "build.json" not in files:
+                    for name in files:
+                        path = here / name
+                        try:
+                            if path.stat().st_size > 1 << 20 and os.access(path, os.X_OK) and contains(path, needle):
+                                found.append(path)
+                        except OSError:
+                            pass
+            dirs[:] = [d for d in dirs if level < depth and d not in PRUNE - {"bin"}
+                       and not (here / d / ".git").exists() and not (here / d / "CACHEDIR.TAG").exists()]
+    return found
+
+
+def contains(path, needle):
+    overlap = len(needle) - 1
+    with open(path, "rb") as source:
+        tail = b""
+        for block in iter(lambda: source.read(1 << 24), b""):
+            if needle in tail + block:
+                return True
+            tail = block[-overlap:] if overlap else b""
+    return False
+
+
+def command_clean(args, machine):
+    wt = Path(args.wt).resolve()
+    if wt == main_checkout().resolve():
+        raise Refusal(f"{wt} is the main checkout")
+    roots = [machine.target] + ([round_dir(args.round)] if args.round else [])
+    blockers = []
+    for record_path in build_records(roots):
+        record = json.loads(record_path.read_text())
+        needs = record.get("needs_worktree")
+        if needs and Path(needs).resolve() == wt and (record_path.parent / "lib-test").is_file():
+            blockers.append(record_path.parent / "lib-test")
+    if blockers:
+        return GUARD, {"blockers": [str(b) for b in blockers]}, [
+            f"refused: {len(blockers)} kept test executable(s) read fixtures through {wt}:"] + [
+            f"  {path}" for path in blockers] + ["  delete them first (clean --bins DIR), or keep the worktree"]
+    if not args.unrecorded_ok:
+        loose = unrecorded_binaries(roots, wt)
+        if loose:
+            return GUARD, {"unrecorded": [str(p) for p in loose]}, [
+                f"refused: {len(loose)} unrecorded executable(s) hold the path {wt} (a test executable "
+                "bakes it; a relocatable binary may hold it only as debug info):"] + [
+                f"  {path}" for path in loose[:8]] + ["  --unrecorded-ok once they are known to be relocatable"]
+    if args.target_only:
+        shutil.rmtree(wt / "rust/target", ignore_errors=True)
+        return OK, {"removed": str(wt / "rust/target")}, [f"removed {wt}/rust/target"]
+    result = subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", *(["--force"] if args.force else []),
+                             str(wt)], capture_output=True, text=True)
+    if result.returncode:
+        return NO, {"git": result.stderr.strip()}, [f"git kept {wt}: {result.stderr.strip()}",
+                                                     "  --force removes it with its changes"]
+    return OK, {"removed": str(wt)}, [f"removed worktree {wt}"]
+
+
+def command_clean_bins(args, machine):
+    folder = Path(args.bins).resolve()
+    if not (folder / "build.json").is_file():
+        raise Failure(f"{folder} holds no build.json: not a tools/game.py build")
+    shutil.rmtree(folder)
+    return OK, {"removed": str(folder)}, [f"removed {folder}"]
+
+
+# ---------------------------------------------------------------------------------------------
+# help and the command line
+
+SUMMARY = """\
+tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
+
+  build --wt WT --tag T [--what bins,so,test]   release build through the build slot into <round>/bin/T
+  worktree new NAME --from REF [--branch B]     a worktree, LFS checked out, the isolated import done
+  worktree import WT                            the isolated import alone (TOOLS-51)
+  compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
+  compare files A B                             two product files or folders compared
+  chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
+  status DIR                                    a chain's state in ten lines
+  wait DIR | --pid PID                          blocks until the chain or PID ends, at most 9 min
+  digest gate LOG | worst LOG... | sim02 C B    a gate's failures, worst frames, SIM-02 fingerprints
+  clean WT [--force] | --bins DIR               removes a worktree no kept test executable needs
+
+A round's folder: --round DIR or METRUM_ROUND. Exit: 0 done/equal, 1 no/differs, 2 failure,
+3 a build lacks the query, 4 safety refusal, 5 still running. Docs: docs/agent_tools.md."""
+
+HELP = {
+    "build": """\
+build --wt WT --tag T [--what bins,so,test] [--round DIR]
+  Builds the worktree in release through the build slot (shared .timing.lock) and copies into
+  <round>/bin/T/: bins (every [[bin]]: metrum-game, metrum-asset), so (libmetrum_rise.so),
+  test (the library test executable, as lib-test). build.json records the commit, the changed
+  rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
+  through its worktree; `clean` keeps it). A tag built again at the same commit keeps its files.
+Example:
+  tools/game.py build --round $R --wt $R/wt-ctl --tag ctl --what bins,test""",
+    "worktree": """\
+worktree new NAME --from REF [--branch B] [--no-import] [--round DIR]
+worktree import WT [--round DIR]
+  `new` adds <round>/NAME at REF (detached, or on a new branch B), checks out the LFS files
+  and fills godot/.godot with a headless import in a throwaway profile (TOOLS-51), so the
+  first gate never imports on the player's profile. The player's editor settings and
+  app_userdata are stat'ed before and after: a change is exit 4.
+Example:
+  tools/game.py worktree new wt-ctl --from dev --round $R""",
+    "compare": """\
+compare product --base T --branch T PRODUCT.json... [--name N]
+compare test NAME --out-env VAR --base T --branch T [--key F,G] [--heavy]
+compare asset-check PACK_COPY --base T --branch T
+compare sim02 --base T --branch T [--checks envelope,determinism] [--reuse]
+compare files A B [--key F,G] [--ignore K,L] [--out DIR]
+  Each side runs its own binary from <round>/bin/T: `metrum-game product` (lines joined by
+  step, cell, query and key), one ignored library test writing JSON to $VAR (the escape hatch
+  for a question the tool cannot answer yet; the test executable runs in its worktree),
+  `metrum-asset check --json` on every asset of a pack copy (elapsed times ignored), or
+  sim02_gate.py (.run.lock, then .timing.lock shared). Prints "equal: N rows" or the first
+  differences (--rows); the full diff goes to <round>/compare/N/diff.json. Exit 0 equal,
+  1 differs, 3 a side lacks a query of the product.
+Example:
+  tools/game.py compare product --round $R --base ctl --branch br products/hillside.json""",
+    "chain": """\
+chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
+  Runs a round's steps in order; a failed step stops the chain unless it says "continue".
+  Status in <round>/chain/NAME/status.json, a log per step beside it. Kinds and their locks:
+    build {wt, tag, what}          the build command (shared .timing.lock, build slot)
+    clippy {wt}                    cargo clippy --all-targets (shared .timing.lock, build slot)
+    gate {wt, import: true}        isolated import, then .gate.lock + exclusive .timing.lock,
+                                   no displays, METRUM_SKIP_GODOT_IMPORT_REPAIR=1; guarded
+    sim02 {tag|binary, checks, artifacts}   .run.lock, then shared .timing.lock
+    compare {args}  scene {tag, spec, out}  timing {wt, level, control, branch, base}
+    cmd {cmd, cwd, locks: [gate|run|timing|timing-shared], godot: guard it}
+    wait {pid | pid_file, timeout_min}      waits on a PID, never on a log
+  Paths are relative to the round (the file's "round", default its folder).
+  --detach starts it in its own session and prints the PID; `wait` then blocks on it.
+Example:
+  {"v":1,"steps":[{"kind":"clippy","wt":"wt"},{"kind":"gate","wt":"wt"}]}
+  tools/game.py chain $R/finish.json --detach && tools/game.py wait $R/chain/finish""",
+    "status": """\
+status DIR
+  A chain's state (DIR its folder, or a round folder for all its chains): each step's state,
+  time, exit and note (the gate's digest, clippy's warnings). A running chain whose PID is
+  gone shows as died. Exit 0 done, 1 failed, 5 running.
+Example:
+  tools/game.py status $R/chain/finish""",
+    "wait": """\
+wait DIR [--timeout-min 9] | wait --pid PID
+  Blocks until the chain's PID (or PID) ends, or the timeout passes, then prints the status.
+  Exit as `status`; 5 when still running.
+Example:
+  tools/game.py wait $R/chain/finish""",
+    "digest": """\
+digest gate LOG              the stage table; each failed stage's tests with the first
+                             assertion line (from the stage logs the gate names)
+digest worst LOG|DIR... [--scan]   each PERF-07 day's worst-frame lists (a timing session's
+                             perf07-*.log files); --scan one line per day, oldest first
+digest sim02 CTL_DIR BR_DIR  SIM-02 day fingerprints side by side, `same` or `moved`
+Example:
+  tools/game.py digest worst $R/timing-F""",
+    "clean": """\
+clean WT [--force] [--target-only] [--unrecorded-ok] [--round DIR]
+clean --bins DIR
+  Removes a worktree (git worktree remove; --force with changes) unless a kept test
+  executable needs it: every build.json under rust/target and the round is read, and
+  unrecorded executables in bin/ folders holding the worktree's path also refuse (exit 4).
+  --target-only deletes only WT/rust/target. --bins deletes one build's folder.
+Example:
+  tools/game.py clean $R/wt-ctl""",
+}
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="tools/game.py", add_help=False)
+    commands = top.add_subparsers(dest="command")
+
+    def sub(name):
+        command = commands.add_parser(name, add_help=False)
+        command.add_argument("-h", "--help", action="store_true")
+        command.add_argument("--json", action="store_true")
+        command.add_argument("--round")
+        command.add_argument("--rows", type=int, default=DEFAULT_ROWS)
+        return command
+
+    help_ = commands.add_parser("help", add_help=False)
+    help_.add_argument("topic", nargs="?")
+    build = sub("build")
+    build.add_argument("--wt")
+    build.add_argument("--tag")
+    build.add_argument("--what", default="bins")
+    worktree = sub("worktree")
+    worktree.add_argument("action", nargs="?", choices=("new", "import"))
+    worktree.add_argument("name", nargs="?")
+    worktree.add_argument("--from", dest="ref", default="dev")
+    worktree.add_argument("--branch")
+    worktree.add_argument("--no-import", action="store_true")
+    compare = sub("compare")
+    compare.add_argument("what", nargs="?")
+    compare.add_argument("inputs", nargs="*")
+    compare.add_argument("--base")
+    compare.add_argument("--branch")
+    compare.add_argument("--name")
+    compare.add_argument("--out")
+    compare.add_argument("--out-env")
+    compare.add_argument("--key", default="")
+    compare.add_argument("--ignore", default="")
+    compare.add_argument("--checks", default="envelope,determinism")
+    compare.add_argument("--reuse", action="store_true")
+    compare.add_argument("--heavy", action="store_true")
+    chain = sub("chain")
+    chain.add_argument("file", nargs="?")
+    chain.add_argument("--detach", action="store_true")
+    chain.add_argument("--from", dest="start")
+    chain.add_argument("--dry-run", action="store_true")
+    status = sub("status")
+    status.add_argument("dir", nargs="?")
+    wait = sub("wait")
+    wait.add_argument("dir", nargs="?")
+    wait.add_argument("--pid", type=int)
+    wait.add_argument("--timeout-min", type=float, default=WAIT_MINUTES)
+    digest = sub("digest")
+    digest.add_argument("what", nargs="?")
+    digest.add_argument("paths", nargs="*")
+    digest.add_argument("--scan", action="store_true")
+    clean = sub("clean")
+    clean.add_argument("wt", nargs="?")
+    clean.add_argument("--bins")
+    clean.add_argument("--force", action="store_true")
+    clean.add_argument("--target-only", action="store_true")
+    clean.add_argument("--unrecorded-ok", action="store_true")
+    return top
+
+
+def split(value):
+    return tuple(part for part in value.split(",") if part)
+
+
+def dispatch(args, machine):
+    command = args.command
+    if command == "build":
+        if not (args.wt and args.tag):
+            raise Failure("build --wt WT --tag T")
+        return command_build(args, machine)
+    if command == "worktree":
+        if args.action == "import" and args.name:
+            wt = Path(args.name).resolve()
+            status, log = isolated_import(wt, round_dir(args.round), machine, f"import-{wt.name}")
+            return OK, {"worktree": str(wt), "status": status, "log": str(log)}, [
+                f"isolated import of {wt} done (exit {status}); log {log}"]
+        if args.action != "new" or not args.name:
+            raise Failure("worktree new NAME --from REF, or worktree import WT")
+        return command_worktree(args, machine)
+    if command == "compare":
+        args.key_fields = lambda: split(args.key)
+        args.ignore_keys = lambda: split(args.ignore)
+        if not args.what:
+            raise Failure("compare product|test|asset-check|sim02|files ...")
+        return command_compare(args, machine)
+    if command == "chain":
+        if not args.file:
+            raise Failure("chain FILE")
+        return command_chain(args, machine)
+    if command == "status":
+        if not args.dir:
+            raise Failure("status DIR")
+        return command_status(args, machine)
+    if command == "wait":
+        return command_wait(args, machine)
+    if command == "digest":
+        return command_digest(args, machine)
+    if command == "clean":
+        if args.bins:
+            return command_clean_bins(args, machine)
+        if not args.wt:
+            raise Failure("clean WT, or clean --bins DIR")
+        return command_clean(args, machine)
+    raise Failure(f"unknown command {command}")
+
+
+def main(argv=None, machine=None):
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        args, extra = parser().parse_known_args(argv)
+    except SystemExit:
+        print(SUMMARY, file=sys.stderr)
+        return FAIL
+    if not args.command or args.command == "help" or (args.command and getattr(args, "help", False)):
+        topic = getattr(args, "topic", None) or (args.command if args.command not in (None, "help") else None)
+        print(HELP.get(topic, SUMMARY))
+        return OK if topic in (None, *HELP) else FAIL
+    if extra:
+        print(f"tools/game.py {args.command}: unknown arguments {' '.join(extra)}\n\n{HELP.get(args.command, SUMMARY)}",
+              file=sys.stderr)
+        return FAIL
+    try:
+        status, record, text = dispatch(args, machine or Machine())
+    except Failure as failure:
+        print(f"tools/game.py {args.command}: {failure}", file=sys.stderr)
+        return failure.status
+    if args.json:
+        print(json.dumps(record, indent=1, sort_keys=True, default=str))
+    else:
+        print("\n".join(text))
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
