@@ -4512,18 +4512,29 @@ km.
     the drawn triangle holding the point (the higher where two fold over each other), a point a
     pad or ramp holds its hold: the pad flat to its edge, the bank from the wall's top. A point no
     site's pad or ramp comes within 4 m of answers at once where the query's window gathered its
-    sites whole (`O(sites in the window)`, round W2a2). Whether a tile has a moved point is
-    found once per query index entry and index version
-    (`TerrainQueryIndex::tile_has_pad_walls`; an entry holds owners, not geometry, so it outlives
-    the edits that move its pieces), so a tile without one answers as before at `O(log tiles)`;
-    for one with, a scratch keeps the moved points of its last four tiles, found on the calling
-    thread (no pool). Normals and rays read the lattice as before.
+    sites whole (`O(sites in the window)`, round W2a2). Through a ready query index a tile's
+    moved points are found once per index entry, on the first query that asks, and kept in the
+    entry (`TerrainQueryIndex::tile_pad_walls`, round W2c), shared by every thread and every copy
+    of the index holding it: the bake reads only roads, portals and sites within the cap and
+    apron of the tile, every road, site or ramp change replaces the entries within that reach
+    (`GRADED_CHANGE_REACH_M`), and a base edit moves no pad point, so they are found again only
+    when the tile's own inputs change. A tile without one answers as before at `O(log tiles)`,
+    one with at `O(log tiles)` plus the drawing. The entries are not read while the roadbed or
+    the sites hold changes the index has not followed yet (`RoadbedSystem::
+    terrain_changes_pending`, `SiteSource::changes_pending`: a stroke's road follow, a
+    placement, before their publication), since an entry may predate a change that will
+    replace it; then, as without an index, a scratch keeps the moved points of its last four
+    tiles for the prepared window's inputs, found on the calling thread (no pool). Normals and
+    rays read the lattice as before.
   - **Cost.** A bake: `O(sides meeting the tile x window seams + walled sides x (their crossings x
     setters + lattice points within a spacing of them x region corners + walled sides + sites x
     their corners) + marked triangles x (log marks + corners))`, no allocation once warm;
     pruned, a side is evaluated against the seams whose cone can rise above it at all, the same
-    bits as unpruned. A tile without a walled side pays the sides' setter tests only, and its
-    bytes are as before.
+    bits as unpruned. A wall's top in a tile stays below the highest a window seam's cone
+    reaches into it and the highest any site holds a point; a side whose floor stands within
+    the least wall (5 cm) of that ceiling is not walled and skips its setter tests and
+    crossings (round W2c, the same bits), so a tile on level ground pays `O(window seams +
+    sites + rulings)`, and a tile without a walled side keeps its bytes as before.
   - **Drawing** (round W2b, `terrain_cells.gdshaderinc` `cell_drawn_m`). A graded cell's vertex
     reads its texel once; a word of 8,192 or more names `row + 1` in its top bits, and the vertex
     is drawn at the nearest point of that row's segment (`header.z + header.y + row` in the
@@ -27130,6 +27141,87 @@ stills. Fresh unless said.
   W2a to W2a3 did not run level F. Left for the coordinator (a Fable analysis per the brief): the
   answer must find a tile's walled sides again only when its own inputs change, or prove a tile
   wall-free without the gather.
+
+**The near-wall query's cost (2026-12-01, branch `terrain-83-w2`, round W2c; `TERRAIN-83`).** The
+level F miss above, fixed exactly (the rules: [Sites, pads and paving](#sites-pads-and-paving),
+**Queries** and **Cost**). Fresh unless said.
+
+- **What changed.** (1) A query index entry keeps its tile's moved pad points, found on the first
+  query that asks and shared by every thread and every copy of the index holding the entry
+  (`TerrainQueryIndex::tile_pad_walls`, a `OnceLock` per entry): a road, site or ramp change
+  replaces the entries within its reach, so a tile's walled sides are found again only when its
+  own inputs change, not after every edit anywhere. (2) The entries are not read while the
+  roadbed or the sites hold changes the index has not followed yet (a terrain stroke's road
+  follow, a placement, before their publication): the debug suite's sampled index-free reference
+  caught that case (`street_follow::a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands`,
+  an entry found before the street followed the raised ground, read after it); round W2a's
+  version key had hidden it only because the stroke's base edit moved the version. (3) An exact
+  wall-free test in `walled_sides`: a wall's top in a tile stays below the highest a window
+  seam's cone reaches into the tile and the highest any site holds a point; a side whose floor
+  stands within the 5 cm least wall of that ceiling skips its setter tests and crossings. On
+  level ground a tile's walled sides are then found in `O(window seams + sites + rulings)`
+  instead of `O(sides x window seams)`, in the bake too.
+- **Cost.** A query of a tile whose entry has found its points: `O(log tiles)`, one atomic load,
+  no lock (round W2a's per-entry mutex is gone); finding them: the bake's `GL0` window gather and
+  walled sides, once per entry, allocating only for a tile with a moved point (its points kept in
+  the entry); the pending checks are two `O(1)` reads. Nothing is saved.
+- **Exactness.** The pad wall tests (`pad_wall`, six) and the hillside walls test print the same
+  figures as before, line for line (the hillside totals, walled
+  lists, the walled and corners fixtures at `GL0`-`GL2`, the query test's 80,377 / 8,682 /
+  26,534 / 12,751 points); pruned equals unpruned. A new test
+  (`indexed_near_wall_answers_follow_their_tiles_inputs`, the 4 % back-to-back kiosk block):
+  ground and surface heights through the core's index bitwise the index-free query's at 738
+  points along and beside the walled sides; a kiosk placed 140 m along street A moves the index
+  version but keeps both walled tiles' entries and the points they found; removing A's middle
+  kiosk replaces the entries about it, and 1,170 points still answer bitwise.
+- **Gates.** Debug `cargo test --lib`: 3,559 passed, none failed. Clippy `--all-targets`: no
+  warning in the changed files (16 in the crate, as before). No Godot-facing code changed, so no
+  full gate.
+- **Level F met** (`tools/timing_session.py --level F`, release `$TEST_BINARY`s of the branch and
+  of dev `5c4a8c324` (dev has changed only documents since), P-cores, 8 workers, no Blender, no
+  build during the rows, same boot as W2b's session; the control's 1x day reused from it after
+  the session's drift calibration, -0.8 % mean):
+
+  | 30k | ctl | branch | |
+  | --- | --- | --- | --- |
+  | 32x, mean / p99 / p99.9 / max unpreempted, ms | 3.81-3.87 / 6.6 / 7.17-7.42 / 7.22-7.30 | 3.84-3.88 / 6.6 / 7.22-7.23 / 7.15-7.30 | level, `PERF-07` passes |
+  | 32x, mean snapshot / agent ms | 0.90 / 1.80 | 0.92 / 1.81 | +2.0 % / +0.3 %, level |
+  | 1x day, mean / p99.9 / max unpreempted, ms | 1.48 / 3.36 / 3.84 | 1.44 / 3.32-3.33 / 4.26-4.63 | mean -2.9 %, `PERF-07` passes |
+
+  The 1x day's worst frame is flagged (+15.8 % against the one control day, tolerance 7.3 %):
+  its two worst frames are the day's minute 904 (minute work 2.5 ms, snapshot 0.8 ms; the
+  control's worst frame too, 3.84 ms) and an agent-heavy frame (agent 3.0 ms, snapshot 1.6 ms),
+  no hour's placements behind either; earlier rounds' 1x days ran 3.8 to 6.4 ms there on either
+  side. Before the wall-free test (change 3) the same session's branch day still showed the
+  hour's re-finds, snapshot 2.7 to 3.2 ms three minutes past two hours (worst 5.19 ms,
+  `$ARTIFACTS/timing-F-first`); with it the worst unpreempted frames' snapshot is 0.8 to 1.8 ms,
+  the day's largest snapshots (3.2 to 4.2 ms) fall in preempted frames as the control's do (3.0
+  to 10.3 ms), and the p99 snapshot is 1.28 ms against 1.30.
+- **Graded benchmarks** (release, `RAYON_NUM_THREADS` 8 then 4, P-cores, one test thread, C B B C
+  with 20 s between, under the timing lock), branch over control, the means of the two runs:
+  `benchmark_graded_tiles` (sum of every fixture and level's p50) 0.998 / 0.993;
+  `benchmark_graded_point_queries` ground / surface / normal / four contacts 1.010 / 1.014 /
+  0.996 / 0.998 at 8 workers, 0.999 / 1.020 / 0.995 / 0.995 at 4; `benchmark_graded_site_placement`
+  stages of 0.7 to 1.5 ms 0.89 to 1.00 at 8 and 0.97 to 1.18 at 4 workers, the noise W2b saw,
+  digests equal (`3c1ae3f3c0515372`).
+- **Without a ready query index** (the analysis F7's note;
+  `benchmark_walled_point_queries_without_an_index`, release, 8 workers, the branch only, two
+  runs): over the walled fixture's tiles, 2,000 points of which 1,030
+  lie within 4 m of a pad seam, ground 149 us a query, surface 149 us, four contacts 191 us (each
+  near point finds its tile's walled sides again for its prepared window, about 0.29 ms); the same
+  pads all level 1.6 / 1.6 / 5.2 us (the wall-free test). Production queries read the index; this
+  path serves isolated fixtures and a window copy's queries outside its window.
+- **`SIM-02`** (`tools/sim02_gate.py envelope determinism`, the branch's release `$TEST_BINARY`,
+  under the run lock): passes; its report equals round W2b's dev report (same control binary,
+  same boot) in every figure but run time and build identity, the same eight notes.
+- **The flat 30k city** (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`): the
+  branch's digests equal dev's at every level (`gl0=5ef1daece5b96c46`); the test's pinned
+  constant stays stale on both.
+- **User decisions** (2026-12-01): U4 (a), a corner within one cell of a tile side (the analysis
+  F8's case, 22 / 26 triangles at `GL1` / `GL2` on the corners fixture) is recorded, not fixed
+  (`TERRAIN-84`); U5 (a), a face's top against the true wall's top at face middles is judged by
+  distance, within 0.3 m at `GL1` and 0.6 m at `GL2`, reported at `GL0`; U2, the tile-side rule's
+  vertical sliver is accepted at 30 m (`TERRAIN-85`).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
