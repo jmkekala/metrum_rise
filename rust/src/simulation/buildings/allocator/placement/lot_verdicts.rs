@@ -32,44 +32,59 @@ impl BuildingAllocator {
         env: BuildingSiteEnvironment<'_>,
     ) -> Vec<LotVerdict> {
         let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
-        zoning
-            .parcels()
-            .par_iter()
-            .filter(|parcel| parcel.is_available())
-            .flat_map_iter(|parcel| {
-                let candidates = by_profile
-                    .get(&parcel.zone_profile_runtime_id())
-                    .map(|c| c.candidates.as_slice())
-                    .unwrap_or_default();
-                candidates.iter().map(move |candidate| {
-                    let verdict = |refusal: Option<String>, support_m| LotVerdict {
-                        parcel: parcel.id().raw(),
-                        asset: candidate.qualified_id.clone(),
-                        refusal,
-                        support_m,
-                    };
-                    let Some(mut resolved) = self.resolve_slot(
-                        &candidate.qualified_id,
-                        &candidate.params,
-                        parcel,
-                        zoning,
+        crate::thread_pools::install(|| {
+            zoning
+                .parcels()
+                .par_iter()
+                .filter(|parcel| parcel.is_available())
+                .flat_map_iter(|parcel| self.parcel_verdicts(parcel, zoning, graph, env, &by_profile))
+                .collect()
+        })
+    }
+
+    // One free lot's candidates with their verdicts.
+    fn parcel_verdicts(
+        &self,
+        parcel: &ZoningParcel,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        env: BuildingSiteEnvironment<'_>,
+        by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+    ) -> Vec<LotVerdict> {
+        let candidates = by_profile
+            .get(&parcel.zone_profile_runtime_id())
+            .map(|c| c.candidates.as_slice())
+            .unwrap_or_default();
+        candidates
+            .iter()
+            .map(|candidate| {
+                let verdict = |refusal: Option<String>, support_m| LotVerdict {
+                    parcel: parcel.id().raw(),
+                    asset: candidate.qualified_id.clone(),
+                    refusal,
+                    support_m,
+                };
+                let Some(mut resolved) = self.resolve_slot(
+                    &candidate.qualified_id,
+                    &candidate.params,
+                    parcel,
+                    zoning,
+                    graph,
+                ) else {
+                    return verdict(Some("nofit".into()), 0.0);
+                };
+                let refusal = self
+                    .prepare_site_support(
+                        &mut resolved,
+                        &[],
                         graph,
-                    ) else {
-                        return verdict(Some("nofit".into()), 0.0);
-                    };
-                    let refusal = self
-                        .prepare_site_support(
-                            &mut resolved,
-                            &[],
-                            graph,
-                            env.road_surface,
-                            env.terrain,
-                            &mut None,
-                        )
-                        .err()
-                        .map(|e| format!("{e:?}"));
-                    verdict(refusal, resolved.support_height_m)
-                })
+                        env.road_surface,
+                        env.terrain,
+                        &mut None,
+                    )
+                    .err()
+                    .map(|e| format!("{e:?}"));
+                verdict(refusal, resolved.support_height_m)
             })
             .collect()
     }

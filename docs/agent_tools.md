@@ -32,7 +32,7 @@ use and holds no game rule of its own; the street builders are the hillside fixt
 ```bash
 cd rust && cargo build --release --bin metrum-game   # target/release/metrum-game
 metrum-game help
-metrum-game <command> [arguments] [--json] [--out FILE] [--threads N]
+metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
 ```
 
 **Packs.** `test` is the hillside fixture's mirror of one asset of every shipped kind and
@@ -85,7 +85,7 @@ prints `{"rows":[...],"summary":{...}}`; `--out FILE` writes the rows as JSON li
 summary last and prints the summary with the file's SHA-256. Keys are sorted and floats print as
 their `f32` shortest text, so the same answer is the same bytes; times go to standard error and
 side files, never into a product (`--quiet` drops the time line). The same spec gives the same
-save and products at any `--threads`. The simulation's own debug lines go to standard output
+save and products at any worker count (`RAYON_NUM_THREADS`). The simulation's own debug lines go to standard output
 only on a debug channel (`run.sh --debug`); a line that still uses `println!` would land before
 the answer (none on these commands' paths; the daily `[SIM_DEBUG]` and `[ECON]` lines will once
 time runs), so machine readers use `--out FILE`.

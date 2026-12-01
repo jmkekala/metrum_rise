@@ -47,35 +47,40 @@ pub(super) fn grades(text: &str) -> Outcome<Vec<f32>> {
 
 /// Places `asset` in each of `cells` (registered from `entries`) with `along` metres along.
 pub(super) fn sweep(entries: &[Entry], asset: &str, cells: &[Cell], along: f32) -> Vec<Value> {
-    cells
-        .par_iter()
-        .map(|cell| {
-            let mut core = blank_world(|c| plane(c, Vector2::new(cell.climb, cell.across)));
-            let mut row = json!({"climb": cell.climb, "across": cell.across, "side": cell.side});
-            // The fixture's straight street, 80 m either way of the origin along x.
-            let dir = Vector2::from_angle(0.0);
-            if let Err(e) = add_street(&mut core, &[-dir * 80.0, dir * 80.0]) {
-                row["verdict"] = "no street".into();
-                row["reason"] = e.into();
-                return row;
-            }
-            for (pack, manifest, dir) in entries {
-                core.allocator.registry.register(pack, manifest.clone(), dir.clone());
-            }
-            match place_kind_at(&mut core, asset, 0, along, cell.side, None) {
-                Ok(idx) => {
-                    row["verdict"] = "built".into();
-                    row["pad"] = core.allocator.buildings[idx].support_height_m.into();
-                    row["ramps"] = super::scene::setback_ramps(&core, idx);
-                }
-                Err(reason) => {
-                    row["verdict"] = "refused".into();
-                    row["reason"] = reason.into();
-                }
-            }
-            row
-        })
-        .collect()
+    crate::thread_pools::install(|| {
+        cells
+            .par_iter()
+            .map(|cell| place_cell(entries, asset, *cell, along))
+            .collect()
+    })
+}
+
+// One cell: a fresh street, `entries` registered, `asset` placed.
+fn place_cell(entries: &[Entry], asset: &str, cell: Cell, along: f32) -> Value {
+    let mut core = blank_world(|c| plane(c, Vector2::new(cell.climb, cell.across)));
+    let mut row = json!({"climb": cell.climb, "across": cell.across, "side": cell.side});
+    // The fixture's straight street, 80 m either way of the origin along x.
+    let dir = Vector2::from_angle(0.0);
+    if let Err(e) = add_street(&mut core, &[-dir * 80.0, dir * 80.0]) {
+        row["verdict"] = "no street".into();
+        row["reason"] = e.into();
+        return row;
+    }
+    for (pack, manifest, dir) in entries {
+        core.allocator.registry.register(pack, manifest.clone(), dir.clone());
+    }
+    match place_kind_at(&mut core, asset, 0, along, cell.side, None) {
+        Ok(idx) => {
+            row["verdict"] = "built".into();
+            row["pad"] = core.allocator.buildings[idx].support_height_m.into();
+            row["ramps"] = super::scene::setback_ramps(&core, idx);
+        }
+        Err(reason) => {
+            row["verdict"] = "refused".into();
+            row["reason"] = reason.into();
+        }
+    }
+    row
 }
 
 /// The steepest climb built in every cell at it and at every gentler climb swept, and the

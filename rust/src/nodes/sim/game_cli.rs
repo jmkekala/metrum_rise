@@ -21,7 +21,7 @@ mod views;
 use std::time::Instant;
 
 const USAGE: &str = "\
-metrum-game <command> [arguments] [--json] [--out FILE] [--threads N]
+metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
 
   scene SPEC --out DIR [--name NAME]      a scene spec to DIR/NAME.sqlite and NAME.scene.json
   place --asset DIR|ID [--packs LIST] [--climb A:B:STEP|LIST] [--across LIST]
@@ -40,6 +40,7 @@ Packs: `test` (the hillside fixture's kinds, embedded), `test:setback` (its setb
 versions), or a pack folder or mods folder (a copy: never the player's profile). A save's
 packs default to those its scene used (NAME.side.json).
 Output is short text; --json prints JSON; --out FILE writes it and prints a summary.
+Workers: RAYON_NUM_THREADS (the answer is the same bytes at any count).
 Exit status: 0 done, 1 the answer is no, 2 usage or failure, 3 this build lacks the query,
 4 a safety refusal.";
 
@@ -52,19 +53,8 @@ pub fn main(args: &[String]) -> i32 {
         Ok(parsed) => parsed,
         Err(failure) => return failure.report(),
     };
-    let run = || execute(&parsed);
-    let result = match parsed.value("--threads") {
-        Some(threads) => match threads.parse::<usize>() {
-            Ok(threads) if threads > 0 => {
-                match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
-                    Ok(pool) => pool.install(run),
-                    Err(e) => Err(Failure::from(format!("thread pool: {e}"))),
-                }
-            }
-            _ => Err(Failure::from(format!("--threads expects a count, not '{threads}'"))),
-        },
-        None => crate::thread_pools::install(run),
-    };
+    // The extension's shared pool, sized by RAYON_NUM_THREADS as the game's is.
+    let result = crate::thread_pools::install(|| execute(&parsed));
     match result {
         Ok((text, status)) => {
             print!("{text}");
@@ -162,7 +152,7 @@ impl Args {
 
     fn known(&self, allowed: &[&str]) -> Outcome<()> {
         for (key, _) in &self.values {
-            if !allowed.contains(&key.as_str()) && key != "--out" && key != "--threads" {
+            if !allowed.contains(&key.as_str()) && key != "--out" {
                 return Err(format!("Unknown option {key} here").into());
             }
         }
