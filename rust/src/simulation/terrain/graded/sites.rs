@@ -47,23 +47,30 @@ const SPAN_MARGIN_M: f64 = 0.01;
 // The marker of an eased ramp in its words (`ramp_words`): the ruling count's high bit, so a
 // straight ramp's words are as before `BUILD-05`.
 const EASED_BIT: u32 = 1 << 31;
-// The segments of an eased ramp's outer ruling over each end's ease: 0.5 m long over the 2 m,
-// which leave the polyline within 3 mm of the profile at a 15 % grade.
+// The segments of an eased ramp's outer ruling over each end's ease: 0.5 m long over the 2 m
+// ease, within 3 mm of the profile at a 15 % grade; shorter over a shorter one.
 const EASE_SEGMENTS: usize = 4;
 
 /// How far an eased ramp's grade takes to rise from level at each end of a ruling (`BUILD-05`),
-/// metres: half the ruling on one shorter than twice this.
+/// metres, on a ruling of at least four times this ([`ramp_ease_m`]).
 pub const RAMP_EASE_M: f64 = 2.0;
 
+/// The ease at each end of an eased ruling `length` metres long (`BUILD-05`): [`RAMP_EASE_M`],
+/// or a quarter of the ruling on a shorter one, so half of any ruling holds its steepest grade
+/// and the grade changes by at most two thirds of it over 0.5 m on a 3 m drive. `O(1)`.
+pub fn ramp_ease_m(length: f64) -> f64 {
+    RAMP_EASE_M.min(0.25 * length.max(0.0))
+}
+
 /// The share of an eased ruling's fall (`BUILD-05`) reached `x` metres from one of its ends, on
-/// a ruling `length` metres long: the grade rises linearly from level over `e` = [`RAMP_EASE_M`]
-/// (at most half the ruling), holds, and falls back to level over the last `e`, symmetric, so
+/// a ruling `length` metres long: the grade rises linearly from level over `e` =
+/// [`ramp_ease_m`], holds, and falls back to level over the last `e`, symmetric, so
 /// `1 - f(length - x) = f(x)`. `1` on a ruling of no length. `O(1)`.
 pub fn eased_fraction(x: f64, length: f64) -> f64 {
     if length <= 0.0 {
         return 1.0;
     }
-    let ease = RAMP_EASE_M.min(0.5 * length);
+    let ease = ramp_ease_m(length);
     let grade = 1.0 / (length - ease);
     let x = x.clamp(0.0, length);
     if x <= ease {
@@ -83,7 +90,7 @@ pub fn eased_steepest_grade(fall: f64, length: f64) -> f64 {
     if length <= 0.0 {
         return if fall == 0.0 { 0.0 } else { f64::INFINITY };
     }
-    fall.abs() / (length - RAMP_EASE_M.min(0.5 * length))
+    fall.abs() / (length - ramp_ease_m(length))
 }
 
 /// What the graded terrain reads of building sites: the sites whose bounds meet a rectangle,
@@ -1118,8 +1125,9 @@ fn visit_ramp_sides(
             });
             continue;
         }
-        // The stations along the ruling from the pad: each end's ease in equal steps.
-        let ease = RAMP_EASE_M.min(0.5 * length);
+        // The stations along the ruling from the pad: each end's ease in equal steps (the
+        // eases never meet: each is at most a quarter of the ruling).
+        let ease = ramp_ease_m(length);
         let step = ease / EASE_SEGMENTS as f64;
         let station = |k: usize| {
             if k <= EASE_SEGMENTS {
@@ -1128,9 +1136,6 @@ fn visit_ramp_sides(
                 length - ease + (k - EASE_SEGMENTS - 1) as f64 * step
             }
         };
-        // Where the two eases meet (a ruling of twice the ease or less) the middle segment has
-        // no length and is left out.
-        let skip = |k: usize| k == EASE_SEGMENTS + 1 && length - ease <= ease;
         let at = |x: f64| {
             let u = x / length;
             let p = [pad[0] + u * (road[0] - pad[0]), pad[1] + u * (road[1] - pad[1])];
@@ -1143,9 +1148,6 @@ fn visit_ramp_sides(
             (road, ruling.height)
         };
         for k in 1..count {
-            if skip(if forward { k } else { count - 1 - k }) {
-                continue;
-            }
             let (p, h) = if k == count - 1 {
                 if forward {
                     (road, ruling.height)

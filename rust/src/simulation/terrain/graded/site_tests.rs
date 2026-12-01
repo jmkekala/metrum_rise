@@ -1433,9 +1433,9 @@ pub(crate) fn assert_allocator_sites_bake(
 // outer rulings' seams run through the profile, and the ground it holds is the eased height.
 #[test]
 fn an_eased_ramp_rises_from_level_at_both_ends() {
-    use super::sites::{RAMP_EASE_M, eased_fraction, eased_steepest_grade};
-    for length in [1.0, 3.0, 4.0, 10.2] {
-        let ease = RAMP_EASE_M.min(0.5 * length);
+    use super::sites::{eased_fraction, eased_steepest_grade, ramp_ease_m};
+    for length in [1.0, 3.0, 5.0, 8.0, 10.2] {
+        let ease = ramp_ease_m(length);
         let steepest = eased_steepest_grade(1.0, length);
         assert_eq!(eased_fraction(0.0, length), 0.0);
         assert!((eased_fraction(length, length) - 1.0).abs() < 1e-12);

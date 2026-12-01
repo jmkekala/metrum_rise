@@ -51,7 +51,7 @@ pub use select::{
 };
 pub use sites::{
     FirstPass, NoSites, RAMP_EASE_M, RampRuling, SiteBuffer, SiteSource, eased_fraction,
-    eased_steepest_grade, ramp_holds,
+    eased_steepest_grade, ramp_ease_m, ramp_holds,
 };
 pub use stage::{
     ALL_LEVELS, LevelRule, LevelView, StageScratch, StageStats, StagedTile, TileStage, stage_selected,

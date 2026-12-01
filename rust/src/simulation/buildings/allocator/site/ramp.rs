@@ -168,7 +168,7 @@ fn f64v(p: Vector2) -> [f64; 2] {
 /// The ramps of a site (`inputs`) against the grounded outer chains of `roadbed`
 /// (`TERRAIN-78`): the front strip's ramps, then a corner asset's side-street strip's
 /// ([`resolve_strip`] along each direction), then each setback surface's eased ramp
-/// (`BUILD-05`, [`resolve_setback`]). Allocation-free once `scratch` is warm unless the set is
+/// (`BUILD-05`, `setback_rulings`). Allocation-free once `scratch` is warm unless the set is
 /// not the usual single short ramp ([`SiteRamps::from_parts`]).
 pub(crate) fn resolve_ramps(
     inputs: RampInputs,
@@ -335,7 +335,8 @@ fn lot_frame(inputs: RampInputs, facing: Vector2) -> Frame {
 // grown by [`SETBACK_SHOULDER_M`] on each side, within the pad's, from the pad's front edge to
 // the first road seam within [`ROAD_REACH_M`] of the lot's front line ([`span_rulings`]), with a
 // ruling at each side of the paving. The frame and the paving's extent across, or `None`
-// without a direction, a pad, an overlap across or a road seam in front. `O(hull corners +
+// without a direction, a pad, an overlap across or a road seam in front, or where the pad
+// reaches the front strip in front of the paving. `O(hull corners +
 // surface corners + seams in its box x breakpoints)`.
 fn setback_rulings(
     inputs: RampInputs,
@@ -362,6 +363,19 @@ fn setback_rulings(
     };
     let pad = extent(&mut hull.iter().copied());
     let paving = extent(&mut surface.iter().map(|&p| frame.local(f64v(p))));
+    // Where the pad reaches the front strip in front of the paving (a setback of 2 m or less) the
+    // strip's straight ramp lays it, like any paving in front of a pad: no eased ramp, no cap.
+    let half_width = inputs
+        .lot
+        .iter()
+        .map(|&p| frame.local(f64v(p))[0].abs())
+        .fold(0.0, f64::max);
+    let cut = front - f64::from(lot_support_inset_m(half_width as f32, front as f32)) - PAD_REACH_M;
+    let (a, b) = (paving[0].max(pad[0]), paving[1].min(pad[1]));
+    let reaches = |s: f64| pad_edge(hull, s).is_some_and(|edge| edge >= cut);
+    if reaches(a) || reaches(b) || hull.iter().any(|p| p[0] > a && p[0] < b && p[1] >= cut) {
+        return None;
+    }
     let span = Span {
         frame,
         across: [

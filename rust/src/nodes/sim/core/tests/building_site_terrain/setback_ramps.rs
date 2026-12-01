@@ -85,6 +85,36 @@ struct Profile {
     edge_step_m: f32,
     // Each line's grades (one edge, the centreline, the other edge), road end first.
     grades: [Vec<f32>; 3],
+    // On the centreline within the ramp: the largest difference between the drawn surface and
+    // the exact eased profile; a car's support pose there (`vehicle_ground_pose_exact`, heading
+    // in) less the drawn surface under it, its least and greatest, and its largest change between
+    // neighbouring steps.
+    drawn_vs_exact_m: f32,
+    pose_gap_m: [f32; 2],
+    pose_gap_jump_m: f32,
+    // How far the walker's straight leg from the door to the kerb (`MODE_WALK`, `door_pos` to
+    // `curb_pos`) strays from the paving between the pad's edge and the road's, sampled every
+    // 0.25 m; 0 on it.
+    walk_off_m: f32,
+    // The building's loading docks the lot proof kept (`PlaceSource::Dock`).
+    docks: usize,
+}
+
+// A point's distance from a polygon: 0 inside. O(corners).
+fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
+    let n = polygon.len();
+    let mut inside = false;
+    let mut nearest = f32::INFINITY;
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
+        nearest = nearest.min(p.distance_to(a + ab * t));
+    }
+    if inside { 0.0 } else { nearest }
 }
 
 // The setback ramp of site `idx` measured on the drawn ground. `None` without exactly one eased
@@ -97,6 +127,12 @@ fn setback_profile(core: &mut SimCore, idx: usize) -> Option<Profile> {
         return None;
     }
     let support = site.support_height_m;
+    let paving_world = site
+        .surfaces
+        .iter()
+        .find(|surface| surface.setback)?
+        .vertices_world
+        .clone();
     let facing = ramp.facing.normalized();
     let first = ramp.rulings[0];
     let across = (ramp.rulings[ramp.rulings.len() - 1].pad - first.pad).normalized();
@@ -181,6 +217,58 @@ fn setback_profile(core: &mut SimCore, idx: usize) -> Option<Profile> {
             profile.cross_fall_road = cross;
         }
     }
+    // The centreline against the exact eased profile, and a car's pose on it.
+    let (pad_c, road_c, height_c) = at(0.5 * (s0 + s1));
+    let run_c = pad_c.distance_to(road_c);
+    let mut last_gap: Option<f32> = None;
+    let reach = core.vehicle_contact_reach_m();
+    profile.pose_gap_m = [f32::INFINITY, f32::NEG_INFINITY];
+    let heading = Vector3::new(-facing.x, 0.0, -facing.y);
+    for k in 0..=steps {
+        let p = road_c + facing * 0.5 - facing * (STEP_M * k as f32);
+        let drawn = core.get_world_surface_height_internal(p);
+        let x = (p - pad_c).dot(facing);
+        if (0.0..=run_c).contains(&x) {
+            let fraction = crate::simulation::terrain::graded::eased_fraction(
+                f64::from(x),
+                f64::from(run_c),
+            ) as f32;
+            let exact = support + fraction * (height_c - support);
+            profile.drawn_vs_exact_m = profile.drawn_vs_exact_m.max((drawn - exact).abs());
+        }
+        // Every wheel on the ramp or the pad: a car whose rear wheels stand on the sidewalk or
+        // the carriageway beyond it rides the kerb, not the ramp.
+        if x > run_c - reach {
+            continue;
+        }
+        let gap = core.vehicle_ground_pose_exact(0, p, heading).0 - drawn;
+        profile.pose_gap_m = [profile.pose_gap_m[0].min(gap), profile.pose_gap_m[1].max(gap)];
+        if let Some(last) = last_gap {
+            profile.pose_gap_jump_m = profile.pose_gap_jump_m.max((gap - last).abs());
+        }
+        last_gap = Some(gap);
+    }
+    // The walker's door-to-kerb leg across the setback, between the pad's edge and the road's.
+    let entrance = &core.allocator.entrances[idx];
+    let (door, curb) = (entrance.door_pos, entrance.curb_pos);
+    let leg = curb - door;
+    let samples = (leg.length() / 0.25).ceil().max(1.0) as usize;
+    for k in 0..=samples {
+        let p = door + leg * (k as f32 / samples as f32);
+        let depth = (p - pad_c).dot(facing);
+        if depth > 0.0 && depth < run_c {
+            profile.walk_off_m = profile.walk_off_m.max(polygon_distance(p, &paving_world));
+        }
+    }
+    let handle = core.allocator.building_handles.handle(idx).to_bits();
+    profile.docks = core
+        .parking
+        .every_place()
+        .into_iter()
+        .filter(|(source, _, _)| {
+            matches!(source, crate::simulation::parking::PlaceSource::Dock { building, .. } if *building == handle)
+        })
+        .count();
     // The ground just outside each edge of the paving against the edge, along the ramp.
     for ((edge_pad, edge_road), out) in [(lines[0], -across), (lines[2], across)] {
         let run = edge_pad.distance_to(edge_road);
@@ -219,19 +307,26 @@ fn place_and_measure(
 }
 
 // The grades the fixture's streets climb for the setback versions.
-const SETBACK_CLIMBS: [f32; 9] = [0.0, 0.04, 0.08, 0.12, 0.15, 0.16, 0.20, 0.24, 0.25];
+const SETBACK_CLIMBS: [f32; 12] = [
+    0.0, 0.04, 0.07, 0.08, 0.12, 0.13, 0.14, 0.15, 0.16, 0.20, 0.24, 0.25,
+];
 
-// The steepest street each setback version builds on at the shipped cap (12 %), both sides,
-// level and 10 % across: the rowhouses' walks cost them nothing (the pad shifts within its
-// street), the factory's 6 m drive stops it at 15 % with the cap's own refusal; every built
-// one's drive or walk is smooth within the cap and raises no wall.
+// The steepest street each setback version (3, 5 and 10 m) builds on at the shipped cap (12 %),
+// both sides, level and 10 % across: the rowhouses' walks cost them nothing (the pad shifts
+// within its street), the factory's 6 m drive stops its 5 and 10 m versions with the cap's own
+// refusal; every built one's drive or walk is smooth within the cap and raises no wall, cars
+// stand on it, the factory keeps its dock and the rowhouses' walkers keep to their walk.
 #[test]
 fn setback_versions_build_on_the_hillside() {
     let ids = register_setback_kinds(&mut test_core());
     let cap = setback_ramp_cap() as f32;
-    let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
-        "building.residential.rowhouse_1_setback10" => 0.24,
-        "building.residential.rowhouse_2_setback10" => 0.25,
+    let steepest = |asset: &str| match asset.rsplit('.').next().unwrap() {
+        "rowhouse_1_setback3" => 0.08,
+        "rowhouse_1_setback5" => 0.13,
+        "rowhouse_1_setback10" => 0.24,
+        "rowhouse_2_setback10" => 0.25,
+        "machinery_factory_1_setback3" => 0.04,
+        "machinery_factory_1_setback5" => 0.07,
         _ => 0.15,
     };
     for across in [0.0, 0.1] {
@@ -248,7 +343,9 @@ fn setback_versions_build_on_the_hillside() {
                         Err(reason) => {
                             eprintln!("BUILD-05 {label}: refused {reason}");
                             // The factory's drive, not its road, refuses it on the next grades.
-                            if climb == 0.16 && asset.contains("factory") {
+                            if (climb == 0.16 && asset.ends_with("factory_1_setback10"))
+                                || (climb == 0.08 && asset.ends_with("factory_1_setback5"))
+                            {
                                 assert_eq!(reason, "SetbackRampTooSteep", "{label}");
                             }
                         }
@@ -256,17 +353,34 @@ fn setback_versions_build_on_the_hillside() {
                             eprintln!(
                                 "BUILD-05 {label}: built, support {support:.2}, ruling grade \
                                  {:.1} %, steepest step {:.1} %, change {:.1} pt, cross {:.1} %, \
-                                 edge step {:.3} m, {walls} own walls (tallest {tallest:.3} m)",
+                                 edge step {:.3} m, {walls} own walls (tallest {tallest:.3} m), \
+                                 drawn vs exact {:.4} m, car pose gap {:.3}..{:.3} m (jump \
+                                 {:.4}), walker off the walk {:.2} m, {} docks",
                                 p.ruling_grade * 100.0,
                                 p.steepest_step * 100.0,
                                 p.largest_change * 100.0,
                                 p.cross_fall_max * 100.0,
                                 p.edge_step_m,
+                                p.drawn_vs_exact_m,
+                                p.pose_gap_m[0],
+                                p.pose_gap_m[1],
+                                p.pose_gap_jump_m,
+                                p.walk_off_m,
+                                p.docks,
                             );
                             assert!(p.ruling_grade <= cap + 1.0e-4, "{label}: {p:?}");
                             assert!(p.steepest_step <= cap + 0.005, "{label}: {p:?}");
                             assert!(p.largest_change <= GRADE_CHANGE, "{label}: {p:?}");
                             assert!(*tallest <= 0.05 + 0.001, "{label}: walls {tallest}");
+                            // The drawn ramp is the eased profile, where walkers stand; a
+                            // car on the drive keeps its clearance, changing smoothly.
+                            assert!(p.drawn_vs_exact_m <= 0.01, "{label}: {p:?}");
+                            if asset.contains("factory") {
+                                assert!(p.pose_gap_jump_m <= 0.02, "{label}: {p:?}");
+                                assert_eq!(p.docks, 1, "{label}: the dock is reached");
+                            } else {
+                                assert!(p.walk_off_m <= 0.01, "{label}: the walker strays");
+                            }
                         }
                     }
                     assert_eq!(placed.is_ok(), climb <= steepest(asset), "{label}");
@@ -274,6 +388,41 @@ fn setback_versions_build_on_the_hillside() {
             }
         }
     }
+}
+
+// The asset editor's lot check counts the marked drive as paving (`BUILD-05`; the placed game's
+// lot proof reads every site surface alike, and the hillside test sees the factory version keep
+// its dock): a truck reaches a dock straight in from its gate across a lawn setback along the
+// drive; with the drive's surface taken away its way in leaves the paved yard.
+#[test]
+fn the_dock_route_crosses_the_setback_drive() {
+    use crate::simulation::parking::validation::editor_lot_payload;
+    let lot = |drive: bool| {
+        let mut surfaces = vec![serde_json::json!({"material": "asphalt",
+            "vertices": [[-8.0, -25.0], [8.0, -25.0], [8.0, 15.0], [-8.0, 15.0]]})];
+        if drive {
+            surfaces.push(serde_json::json!({"material": "asphalt", "setback": true,
+                "vertices": [[-3.0, 15.0], [3.0, 15.0], [3.0, 25.0], [-3.0, 25.0]]}));
+        }
+        serde_json::json!({
+            "frontage_forward": [0.0, 0.0, 1.0],
+            "lot_half_extents": [10.0, 25.0],
+            "anchors": [
+                {"anchor_type": "driveway", "position": [0.0, 0.0, 25.0],
+                 "forward": [0.0, 0.0, -1.0], "width_m": 6.0, "vehicle_class": "freight"},
+                {"anchor_type": "loading_bay", "position": [0.0, 0.0, -5.0],
+                 "forward": [0.0, 0.0, 1.0], "width_m": 3.5, "length_m": 10.0,
+                 "vehicle_class": "freight"},
+            ],
+            "site_surfaces": surfaces,
+        })
+    };
+    let paved = editor_lot_payload(&lot(true), &[]);
+    assert_eq!(paved["dock_rejected"], serde_json::json!([]), "{paved}");
+    assert_eq!(paved["docks"].as_array().unwrap().len(), 1, "{paved}");
+    let lawn = editor_lot_payload(&lot(false), &[]);
+    let reason = lawn["dock_rejected"][0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("leaves the paved yard"), "{lawn}");
 }
 
 // The setback versions under each cap the user chooses from (`BUILD-05` round L1): 12 %, 15 %
@@ -313,3 +462,4 @@ fn setback_cap_matrix() {
     }
     SETBACK_RAMP_CAP_OVERRIDE.store(0, Ordering::Relaxed);
 }
+
