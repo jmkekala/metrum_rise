@@ -960,6 +960,7 @@ not export):
 | `remove`, `rename` | `rename $A anchor "parking 2" p2` | Delete and Rename |
 | `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
+| `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
@@ -1050,6 +1051,15 @@ a copy of the pack) lists no issue on them and its export of each is byte identi
 file. The trial added `--dry-run --check`, the docks' whole ways in `plan` and `check`, and the
 setback pair's street-fall limit, after the placement test, not the tool, found the factory's
 door walk limiting its street to about 5 %.
+
+**Second use, `BUILD-05` round L3 (2026-12-01).** The Kuopio pack's
+`food_processing_factory_1_setback`, its car places behind the hall, was a `copy-asset` and one
+`batch` of 33 lines, made and checked in 55 ms. The model is one part whose bounding box covers
+the lawn behind its hall, and the lot check reads a part's box as wall: a passage opens that lawn,
+as the shipped design's `forecourt` passage opens the lawn in front, so the trial added the
+`passage` command. Its operations equal the editor's (the editor's document command and export,
+headless in an isolated profile, on a copy of the pack: byte-identical manifests). A strip on a
+document that does not export now names the export's reason.
 
 ### Corner assets (`ZONE-15`)
 

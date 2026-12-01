@@ -18,7 +18,7 @@ mod raster;
 mod tests;
 
 use document::Asset;
-use ops::{AnchorFields, RouteOp};
+use ops::{AnchorFields, PassageOp, RouteOp};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -48,6 +48,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
             clear [--way W] | exit DRIVEWAY|'' | stand tail_in|nose_in | unpin | pin
             arc [--way W] [--after I] --radius R --angle DEG --side left|right
   add-setback-strip --to ANCHOR --width W [--name N] [--material M]
+  passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
+      FIELD: name, x, z (the mouth, part-local), forward (+x|-x|+z|-z), width, length,
+      height (clear), through (on|off)
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
@@ -508,6 +511,30 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                 args.value("--name"),
                 args.value("--material").unwrap_or("asphalt"),
             )
+        }
+        "passage" => {
+            let usage = "passage <asset> PART add | delete PASSAGE | set PASSAGE FIELD VALUE";
+            let r = Rest(rest, usage);
+            let op = match r.text(1)? {
+                "add" => {
+                    r.exactly(2)?;
+                    PassageOp::Add
+                }
+                "delete" => {
+                    r.exactly(3)?;
+                    PassageOp::Delete { passage: r.text(2)?.into() }
+                }
+                "set" => {
+                    r.exactly(5)?;
+                    PassageOp::Set {
+                        passage: r.text(2)?.into(),
+                        field: r.text(3)?.into(),
+                        value: r.text(4)?.into(),
+                    }
+                }
+                other => return Err(format!("Unknown passage op '{other}'")),
+            };
+            ops::passage(asset, r.text(0)?, &op)
         }
         other => Err(format!("Unknown command '{other}'\n{USAGE}")),
     }

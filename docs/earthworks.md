@@ -1453,8 +1453,9 @@ Build identities (working changes on `91af8afca4eb2e9a493ab3bc7f2025a2b87195d9`,
 A setback version of a design (the user, 2026-12-01, after the setback probe) is a separate asset
 whose lot is one zoning cell deeper: its building, paving and yard stand back behind an unpaved
 lawn strip, so its pad may stand about as far from the road's height as the pad stands from the
-road. Round L1 (landed) built the engine; round L2 (branch `build-05b`, for review) authored the
-Kuopio pack's versions and made the 3 m minimum an error.
+road. Round L1 built the engine; round L2 authored the Kuopio pack's first versions and made the
+3 m minimum an error (both landed); round L3 (landed 2026-12-01) the food processing
+factory's version, its car places behind the hall.
 
 **The mark.** A `[[site_surfaces]]` entry with `setback = true` is a drive or walk across the lawn
 setback ([asset editor](asset_editor.md)). It must reach the lot's front line (within 0.25 m, the
@@ -1713,6 +1714,76 @@ path, only manifest validation, a test fixture and the tool): 30k 32x C B B C me
 mean 1.451 against 1.473 ms (level), p99 2.994 against 3.046 (level), p99.9 3.386 against 4.464
 (better, one row each); every row passes `PERF-07` acceptance. Validation adds one fold over a
 setback surface's vertices at manifest load, `O(vertices)`.
+
+#### Round L3 record (2026-12-01, branch `build-05c`, for review)
+
+**The asset** (the Kuopio pack, made from the shipped folder's working-tree design with the asset
+command-line tool, `copy-asset` then one `batch`; models and textures copied):
+`building.industrial.food_processing_factory_1_setback` ("Food Processing Factory 1 Setback"),
+lot 6 x 4, the whole site 10 m behind the front line.
+- **The drive.** The truck gate moves 2.4 m east (x -24) so its 6 m marked drive (x -27 to -21)
+  keeps 1 m inside the pad's west side (x -28, the 2 m inset) for its shoulder; at the shipped
+  x -26.4 the drive would pass beside the pad. The dock stays at the loading door, backed into; its
+  way in runs down the gate line and round a 5 m quarter turn onto the dock's line (`route
+  clear`, `add`, `arc`; 5.6 m would end on the stop).
+- **Parking behind the building** (the user's request). The eight car places leave the street
+  front for one row behind the hall, nose to the back of the lot (entries at z -14.4, x -14 to 6);
+  their aisle runs along the hall's back wall (z -8.3 to -14.4), reached down the gate line through
+  the truck yard, each by the automatic row route (`PARK-24`), every turn square 0.15 m clear of
+  the wall. The model is one mesh part whose bounding box (the hall, its back wing and front wing)
+  covers that lawn, and the lot check and the placed game read a part's box as wall: a passage
+  (`back_lawn`, 26.4 x 10.1 m, 7 m clear, from the part's back face to 0.6 m short of the hall's
+  eaves, west of the back wing) opens it, as the shipped design's `forecourt` passage opens the
+  lawn in front. No engine change.
+- **Compact.** The paving is the truck yard west of the hall (to z -15 for the cars' turn onto the
+  aisle) and the car park; the front of the lot is lawn (the shipped forecourt paving is gone). No
+  marked door walk: its walkers cross the lawn until walkers follow paving (`PARK-40`).
+
+Fresh unless said. The cap matrix (`setback_cap_matrix`, every 1 % to 26 %, both sides, level and
+10 % across) and round L1's uncommitted probes, on the branch's test-profile executable; the
+shipped designs against a dev test-profile executable of `bb971c6dd` with the same probes.
+
+| Version | Cap 12 % | Cap 15 % | No cap | Hill dump (every cap) |
+|---|---|---|---|---|
+| `food_processing_factory_1_setback` | 11 % | 11 % | 17 % | 1 of 1 |
+| `food_processing_factory_1` (shipped, hillside fixture) | flat only | | | 1 of 1 |
+
+The steepest street is the 60 m lot's: its drive lies 6 m from the lot's west end, and the one
+level pad must stay within `c (L - e)` (0.96 m at 12 %) of the road at the drive and within the
+road rule's 1:2 of the road 54 m away at the east end; from 12 % the two leave no height in common
+(refused `SetbackRampTooSteep`; the uncapped drive would need 15.1 % at 12 % and 37 % at 15 %,
+past 17 % the road rule refuses). Every other version's figures equal round L2's.
+
+The drive on the drawn surface (worst of both sides, level across; 10 % across reads the same):
+
+| Street | Fall / run | Steepest 0.5 m step | Largest grade change (road / yard end) | Edge step |
+|---|---|---|---|---|
+| 4 % | 0.00 m / 10 m | 1.5 % | 0.4 / 0.2 pt | 0.006 m |
+| 8 % | 0.00 m / 10 m | 3.0 % | 0.7 / 0.4 pt | 0.012 m |
+| 11 % | 0.30 m / 10 m | 7.8 % | 2.0 / 1.0 pt | 0.016 m |
+
+The drawn ramp is the eased profile on every built street (0.0000 m apart), the cross-fall runs
+from the street's grade at the road edge to level at the pad, and no site raised a wall face. On
+every built version, under every cap, the lot proof keeps all eight car places and the dock
+(`setback_versions_build_on_the_hillside` asserts both, and the 11 % boundary on both sides); a
+car's pose on the drive moves by at most 1.1 cm between 0.5 m steps.
+
+Shipped designs (the control against the branch, copies of the dump and the packs): bitwise equal
+on the hill dump (the saved sites, the town tiles' `GL0` payloads, the lot and design verdicts)
+and on the `TERRAIN-82` hillside fixture (every placement and the tiles after each). Debug
+`cargo test --lib`: 3578 passed.
+
+Editor (Godot headless, an isolated profile, a copy of the packs, dev's release library): Validate
+& export lists no issue on the version (the `TOOLS-50` side-edge warning only, its gate's kerb cut
+3.0 m from the lot's side, 0.6 m shipped) and accepts its eight spots and its dock; its export is
+byte identical to the tool's file. The editor's Passages operations (Add, the fields, a second Add
+and Delete) through its document command and export write the same bytes as the tool's `passage`
+commands, and Add's defaults equal.
+
+Run by the coordinator before landing: the stills (8, 11 and 15 % streets, the rear parking), clippy
+(no warning in changed files) and the `./run.sh --test` gate, on the branch and again after merging
+`PARK-40` W1. The flat 10k/30k digests and timing were not run: the round changes no simulation code
+(the tool, the fixture and the pack's asset only).
 
 ## Later Additions
 
