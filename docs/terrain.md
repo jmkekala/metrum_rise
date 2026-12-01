@@ -4464,13 +4464,27 @@ km.
   - **Marks.** Every lattice edge (the two axes and the diagonal the cells split along) that
     crosses a walled side with one end on the side's region side (in its footprint or ramp,
     closed, and strictly left of the side's line) and the other not marks both ends with the
-    side; so does a lattice point on the side's line, on it or less than a spacing past an end. A
-    point two sides mark keeps the nearer. A triangle whose marks name sides that meet (an end of
-    one within 6 cm of the others: a shared corner, or a ramp's side line starting near its pad's
-    corner, `resolve_ramps` putting a ruling within 5 cm of it) sends its marked points to that end
-    instead (a row of zero length); two collinear sides need none. A point on the tile's side never
-    moves: neighbouring tiles at other levels share those points by position, so a wall crossing
-    a tile side keeps one stretched cell there (the fallback, counted as `pad_fallback`).
+    side; so does a lattice point on the side's line, on it or less than a spacing past an end.
+  - **End vertices** (round W2a2). The four points of the lattice cell holding each true end of a
+    walled side in the tile (a pad's corner, the start of a ramp's side line) move onto that end,
+    so the mesh has a vertex exactly where the wall ends. A point the end's own site holds (its
+    pad or ramp) and that lies more than 2 mm inside every walled side ending there, beside whose
+    span it lies, takes the seam's height; any other takes the wall's top. Ends within 6 cm share
+    one vertex, a ramp's where one of them is (the corner of the pad-and-ramp outline; this closes
+    the up to 5 cm notch `resolve_ramps` may leave between a pad's corner and its ramp's side
+    line). Skipped where a cell point lies on the tile's side or under a road (counted,
+    `pad_ends_skipped`). A point two sides or ends mark keeps an end's mark (the nearer end), else
+    the nearer side.
+  - **Corners.** A triangle whose marks name sides that meet (an end of one within 6 cm of the
+    others: a shared corner, or a ramp's side line starting near its pad's corner) sends its
+    marked points to that end instead (a row of zero length); a point already at an end names no
+    side here, and two collinear sides need none.
+  - **Tile sides.** A point on the tile's side never moves: neighbouring tiles at other levels
+    share those points by position. A triangle that straddles one walled side and keeps an
+    unmoved point on the tile's side sends its other marked points to where that side crosses
+    the tile side, so it becomes a line along the tile side or a vertical triangle in its plane,
+    with no slanted cell in plan (round W2a2). The lattice edge ends left on a tile side are
+    counted (`pad_fallback`).
   - **Moved heights and rows.** A marked point's delta is the height where it moves to (the
     nearest point of its row's segment, in the shader's `f32` arithmetic): the seam's on the
     region side (the pad's, or the ramp's along its line), the wall's top on the other (a corner:
@@ -4482,19 +4496,23 @@ km.
   - **Faces.** Along each walled side's part in the tile, through its ends and its moved bank
     points, a face where either end stands above the seam, from 0.1 m below the seam to the wall's
     top, 1 cm in front of the seam on the pad's side, the pad on its left
-    (`TilePayload::pad_walls`, packed after the conflict and structure walls).
+    (`TilePayload::pad_walls`, packed after the conflict and structure walls); none shorter than
+    6 cm (the notch between two ends that share a vertex).
   - **Queries.** A ground query whose `GL0` triangle or one beside it has a moved point answers
     the drawn triangle holding the point (the higher where two fold over each other), a point a
-    pad or ramp holds its hold: the pad flat to its edge, the bank from the wall's top. Whether a
-    tile has a moved point is found once per query index entry and index version
+    pad or ramp holds its hold: the pad flat to its edge, the bank from the wall's top. A point no
+    site's pad or ramp comes within 4 m of answers at once where the query's window gathered its
+    sites whole (`O(sites in the window)`, round W2a2). Whether a tile has a moved point is
+    found once per query index entry and index version
     (`TerrainQueryIndex::tile_has_pad_walls`; an entry holds owners, not geometry, so it outlives
     the edits that move its pieces), so a tile without one answers as before at `O(log tiles)`;
     for one with, a scratch keeps the moved points of its last four tiles, found on the calling
     thread (no pool). Normals and rays read the lattice as before.
   - **Cost.** A bake: `O(sides meeting the tile x window seams + walled sides x (their crossings x
-    setters + lattice points within a spacing of them x region corners))`, no allocation once
-    warm; pruned, a side is evaluated against the seams whose cone can rise above it at all, the
-    same bits as unpruned. A tile without a walled side pays the sides' setter tests only, and its
+    setters + lattice points within a spacing of them x region corners + walled sides + sites x
+    their corners) + marked triangles x (log marks + corners))`, no allocation once warm;
+    pruned, a side is evaluated against the seams whose cone can rise above it at all, the same
+    bits as unpruned. A tile without a walled side pays the sides' setter tests only, and its
     bytes are as before.
 - Site surfaces, the yard paving and its frontage extension to the road, are material classes the
   terrain shader paints with the paving include. Outside the pad and its ramps they follow the
@@ -26742,10 +26760,12 @@ and every drawing bar below is read through it from the packed slot. Fresh unles
   triangles marked by both move to that end (`resolve_ramps` starts a ramp's side line within
   5 cm of its pad's corner). (4) A marked vertex moves to its nearest point of its side, as
   designed; on a turned side that can fold a triangle over its neighbour (counted below), the
-  upper one drawn on top. Moving each point along its own crossing lattice edge would fold none
-  but needs three more bits a mark; for W2b's stills. (5) Faces stand 1 cm in front of the seam,
-  from 0.1 m below it. (6) The queries answer the drawing beside a walled side (a held point its
-  hold); normals and rays read the lattice as before.
+  upper one drawn on top. Moving each point along its own crossing lattice edge was measured in
+  the reachability analysis after this round (F6): it folds 71, 42 and 32 triangles on the
+  hillside fixture, not none, and costs three bits a mark (254 pad rows a slot instead of
+  2,046) plus a line intersection per marked vertex in the shader; not taken. (5) Faces stand
+  1 cm in front of the seam, from 0.1 m below it. (6) The queries answer the drawing beside a
+  walled side (a held point its hold); normals and rays read the lattice as before.
 - **The walled fixture** (`pad_wall_tests.rs`, a level base: two pads 2 m apart 2 m in height, a
   touching 1.5 m terrace, a pair turned 23 degrees 1 m apart, a lower pad across a tile side, a
   pad with a ramp across its front beside a pad 1.8 m higher). At `GL0`, `GL1`, `GL2`: 750, 372
@@ -26768,13 +26788,21 @@ and every drawing bar below is read through it from the packed slot. Fresh unles
   side, and the back-to-back blocks on 4 %): 19 configurations walled (kiosks, barbers, houses,
   rowhouses, grocery, small lot, machinery factory, the blocks), 1,189, 592 and 329 faces at
   `GL0` to `GL2`. Every face stands; none across a ramp. **Missed:** drawn terrain above a pad
-  along a walled side in 8, 9 and 4 triangles (5, 7 and 13 configurations), at most 6.5 cm,
-  11.7 cm and 29.6 cm, where a walled side meets one stepping 5 cm or less at a corner; the
-  drawn bank at the seam off the wall's top by at most 1.1 cm, 28.6 cm and 57.8 cm, at ramp
-  junctions (the 5 cm strip `resolve_ramps` leaves between a pad's edge and its ramp, a ramp's
-  side line millimetres off its pad's side) and, at `GL1` and `GL2`, where the cell is coarser
-  than that geometry. 39 tile-side fallback ends a level; 795, 366 and 141 folded triangles.
-  For the coordinator: a reachability analysis before more rounds.
+  along a walled side in 8, 9 and 4 triangles, at most 6.5 cm, 11.7 cm and 29.6 cm; the drawn
+  bank at the seam off the wall's top by at most 1.1 cm, 28.6 cm and 57.8 cm (8, 10 and 56
+  samples over 1 mm). **Cause** (the reachability analysis F6, corrected here): the mesh had no
+  vertex where a walled side ends (a pad's corner, the hand-over from a pad side to its ramp's
+  side line), though the faces do. At a corner where a walled side meets an unwalled one the
+  unwalled side's own stretched cell reached the corner (both sides 1 mm away), the triangle
+  holding the corner kept a point past the unwalled side, or the edge from the last moved point
+  cut the corner; at a ramp the 5 cm notch `resolve_ramps` may leave between a pad's corner and
+  its ramp's side line drew a 5 cm face, and at `GL1`/`GL2` the bank behind a ramp's 2 m side
+  face is one triangle from the corner to the road (no lattice point lies between). 39
+  tile-side fallback ends a level, the wedge they leave up to a cell long and as tall as the
+  wall (2.0 m on this fixture); 795, 366 and 141 folded triangles (0.27, 0.15 and 1.35 m2).
+  The test's "unwalled side" figure (triangles above a pad nearer a side without a pad row, at
+  most 8.4, 16.7 and 59.9 cm) took sides whose moved points all went to corners for unwalled:
+  round W2a2 found the 59.9 cm at `GL2` to be a walled corner at a tile side (below).
 - **The flat 30k city** (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`, its
   3,312 tiles at the six levels): the branch's digests equal dev `342cd9116`'s, built as a
   control, at every level (`gl0=5ef1daece5b96c46`). The test's pinned constant is stale on dev
@@ -26789,6 +26817,101 @@ and every drawing bar below is read through it from the packed slot. Fresh unles
   change; W2b runs it.
 - **Gates.** The test-profile `cargo test --lib`: 3,556 passed, none failed. Clippy
   `--all-targets`: no warning in the changed files.
+
+**End vertices and the tile-side rule (2026-12-01, branch `terrain-83-w2`, round W2a2;
+`TERRAIN-83`).** The reachability analysis after round W2a (F6) traced every miss above to one
+cause, no mesh vertex where a walled side ends, and prototyped the fix; this round writes it (the
+rule: [Sites, pads and paving](#sites-pads-and-paving), **End vertices**, **Corners**, **Tile
+sides**). Not in it: moving each point along its own lattice edge, moving tile-side points, the
+shader. Every figure below is fresh, read through the ported shader arithmetic as in W2a.
+
+- **Decisions under the delegation, for review.** (1) The pad-or-bank test of an end's cell
+  points is the end's own site holding the point and the point lying more than 2 mm inside every
+  walled side ending there beside whose span it lies (its own unit test); the prototype's quicker
+  test gives the same figures on both fixtures. (2) A point in two ends' cells keeps the nearer
+  end. (3) The checks count a side as walled where a pad row or a face stands along it: a side
+  whose moved points all went to corners names no row, and W2a's and F6's checks counted
+  terrain above it as the unwalled soft edge. (4) Terrain above a pad at a tile side at `GL2`
+  (below) is printed per configuration and recorded as a miss, not asserted.
+- **The hillside fixture** (as W2a's), `GL0` / `GL1` / `GL2`:
+
+  | | W2a | W2a2 |
+  | --- | --- | --- |
+  | Terrain above a pad along a walled side (not at a tile side) | 8 / 9 / 4 triangles, at most 6.5 / 11.7 / 29.6 cm | 0 / 0 / 0 |
+  | The same at a tile side | 5 / 4 / 9, at most 2.0 m (F6's count) | 0 / 0 / **2** (1.20 m) |
+  | Bank off the wall's top, the middles of ramp side faces apart | 1.1 / 28.6 / 57.8 cm | 0.0013 / 0.0014 / 0.0013 mm (3,423 / 1,666 / 802 points) |
+  | Bank off the top, middles of ramp side faces (U1) | in the row above | 0.0008 mm / 28.6 cm / 57.8 cm |
+  | Ends given a vertex / skipped | none | 191 / 187 / 187, 12 / 16 / 16 |
+  | Moved points, pad rows | 4,182 / 2,099 / 1,046, 165 / 161 / 144 | 4,313 / 2,226 / 1,157, 247 / 230 / 208 |
+  | Faces | 1,189 / 592 / 329 | 1,152 / 567 / 281 |
+  | Unresolved triangles | 0 / 0 / 38 | 0 / 0 / 4 |
+  | Folded triangles | 795 / 366 / 141 | 753 / 345 / 119 |
+  | Tile-side lattice edge ends | 39 a level | 39 a level |
+  | Unwalled sides' soft edge (triangles, most above) | see W2a's note | 1,306 / 618 / 650, 8.4 / 16.7 / 33.9 cm |
+
+  Every face stands and none crosses a ramp's attachment. The middles of ramp side faces off by
+  more than 1 mm are the three configurations F6 named, at both cross slopes: the machinery
+  factory on 4 % (21.4 cm at `GL1`, 46.2 cm at `GL2`), the barber on 12 % (19.8, 52.5 cm), the
+  kiosk on 25 % (28.6, 57.8 cm); the user decides the limit there (`TERRAIN-83` U1).
+- **Missed: terrain above a pad at a tile side at `GL2`.** The 4 % back-to-back kiosk block at
+  `GL2`: two triangles, 1.20 m and 0.60 m above the pad, either side of the tile side x = 0 that
+  the kiosk's walled rear side crosses; the walled fixture's terrace at `GL2`: one, 1.00 m, at
+  the tile side x = 64 m. **Cause:** a pad corner where two walled sides meet stands within two
+  2 m cells (3.4 m and 4 m) of the tile side its wall crosses. The lattice point beside the
+  corner must be the corner's pad-height twin (else the corner's pad triangles climb to the
+  wall's top) and must go to the tile-side crossing (else the triangle holding the unmovable
+  side point climbs); every assignment of the free points leaves either terrain above the pad
+  or the bank up to 1.2 m below the wall's top along the whole stretch. Not reachable with fixed
+  tile-side points; with them movable (F6's exact-sides sketch, `TERRAIN-83` U2 (b)) it would
+  be. `GL0` and `GL1`: none on either fixture. 0.6 to 1.2 m at 128 m or more is about 3 to
+  7 pixels at 1080p (Godot's default 75 degree view assumed).
+- **Unresolved triangles** (4, `GL2`): the three houses on the 25 % street, at both cross
+  slopes, two triangles each. A pad point 2 m from both the tile-side crossing and the pad's
+  corner on the same walled side is claimed first by the tile-side rule; two corner-rule
+  triangles cannot move it again. Both targets lie on that side's line, and the configuration
+  meets every bar.
+- **The walled fixture**, `GL0` / `GL1` / `GL2`: 780 / 404 / 212 points moved onto 39 / 39 / 37
+  rows; 191 / 88 / 43 faces; no terrain above a pad inside it, at a tile side 0 / 0 / 1 (the miss
+  above); the bank within 8.4e-7 m of the wall's top (566 / 260 / 125 points; the ramp's side
+  face middles within 1.1e-7 m); ends 32 / 32 / 30 given a vertex, 0 / 0 / 2 skipped; 6 / 6 / 8
+  tile-side lattice edge ends; 110 / 48 / 17 folds. Pruned equals unpruned at `GL0`, `GL2` and
+  `GL3` on 1, 4 and 8 workers; each upper neighbour placed and removed, the selection holds
+  every tile whose bake changes at `GL0` to `GL2`.
+- **The queries** (W2a's points): 80,377 bitwise as before, 8,682 answered anew, all within
+  three `GL0` cells of a walled side; the 26,534 within a cell of one within 0.0000 m of the
+  ported drawing (12,751 on a pad or ramp, at its hold).
+- **The flat 30k city** (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`): the
+  branch's digests equal dev's at every level (`gl0=5ef1daece5b96c46`; the control from round
+  W2a's dev build `342cd9116`, dev since then documents only). The test's pinned constant stays
+  stale on both.
+- **Cost.** A bake adds, where a side is walled, `O(walled sides x (walled sides + sites x their
+  corners))` for the ends and `O(1)` a marked triangle for the tile-side rule, no allocation once
+  warm (the end corners in the reused scratch). A tile without a walled side runs none of it.
+- **A query regression of round W2a, found and fixed.** Without a ready query index the
+  near-wall answer keyed its cache on the delta memo's stamp, which every prepared window
+  renews, so each ground query found its tile's walled pad sides again, sites or none:
+  `benchmark_graded_point_queries` ran 37.5x (ground) and 40.6x (surface) slower than dev, the
+  four-sample contact query 2.8x. Now, where the prepared rectangle holds the point and its
+  window's sites were gathered whole, a point no site's pad or ramp comes within 4 m of answers
+  at once (`O(sites in the window)`); a moved `GL0` point lies within 0.71 m of a pad seam and
+  the answer reads points within 1.42 m, so it is exact (the query test's figures above are
+  unchanged by it).
+- **Benchmarks** (release, `RAYON_NUM_THREADS` 8 then 4, `taskset -c 0,2,4,6,8,10,12,14`, one
+  test thread, control then branch then branch then control with 20 s between, both
+  `$TEST_BINARY`s built in this session, the control from dev `5c4a8c324`; no Blender, no build
+  during the runs). Branch over control, the means of the two runs each:
+
+  | | 8 workers | 4 workers |
+  | --- | --- | --- |
+  | `benchmark_graded_tiles`, the sum of every fixture and level's p50 | 0.990 | 0.990 |
+  | `benchmark_graded_site_placement`, stage time at 0 / 1,092 / 10,212 / 100,100 background sites | 1.27 / 1.05 / 1.07 / 1.01 | 0.92 / 1.10 / 0.92 / 0.91 |
+  | `benchmark_graded_point_queries`, ground / surface / normal / four contacts | 0.94 / 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 / 1.00 |
+
+  Site placement stages take 0.7 to 1.6 ms and vary by up to 30 % run to run on both binaries,
+  in both directions; their digests are equal (`3c1ae3f3c0515372`), and the fixture walls no
+  side. The tile and query fixtures have no sites, so the pad walls return at once.
+- **Gates.** The test-profile `cargo test --lib`: 3,557 passed, none failed (before and after
+  the query fix). Clippy `--all-targets`: no warning in the changed files.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
