@@ -806,6 +806,11 @@ move: the envelope cities are built from the repository's test and bootstrap pac
 Kuopio asset, and no runtime code changed; the hillside fixture's mirror is read only by tests and
 `metrum-game`'s `test` pack.
 
+**Gates** (fresh): debug `cargo test --lib` 3635 passed; `./run.sh --test` through a `tools/game.py
+chain` `gate` step (the isolated import, the gate and timing locks): rust, godot-main and
+godot-vehicle passed in 7 min. Clippy adds no warning in changed code. No runtime code changed, so
+no timing. The editor settings file kept its modification time through every run.
+
 ## Catalogue
 
 **The reference set: the Kuopio pack**, the owner's own pack of Finnish buildings from the models
