@@ -7,8 +7,9 @@
 ## in the same process (so several saves cost one launch) and is loaded as the rounds' capture
 ## scripts loaded it: packs, load_game, the input manager's world refresh, packs again.
 ##
-## A view is {name, eye: [x, y, z], target: [x, y, z]} in world metres, or {name: "saved"} for
-## the camera the save restored. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
+## A view is {name, eye: [x, y, z], target: [x, y, z]} in world metres, {name, h: "cx,cz,eye,tx,tz,at"}
+## (the rounds' form: heights above the drawn ground at the eye's and target's plan points), or
+## {name: "saved"} for the camera the save restored. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
 ## when the job has several hours, `_plain` for the walls' flat colour when `walls` is "both".
 ## <out>/capture.json lists every image with whether the terrain settled before it was taken.
 extends SceneTree
@@ -142,6 +143,13 @@ func _aim(view: Dictionary) -> void:
 		(_scene.get_node("CameraNode") as Camera3D).current = true
 		return
 	_camera.current = true
+	if view.has("h"):
+		var v := Array(str(view["h"]).split(",")).map(func(value): return float(value))
+		var from := Vector2(v[0], v[1])
+		var to := Vector2(v[3], v[4])
+		_camera.position = Vector3(from.x, _sim.get_world_surface_height(from) + v[2], from.y)
+		_camera.look_at(Vector3(to.x, _sim.get_world_surface_height(to) + v[5], to.y), Vector3.UP)
+		return
 	var eye: Array = view["eye"]
 	var target: Array = view["target"]
 	_camera.position = Vector3(eye[0], eye[1], eye[2])

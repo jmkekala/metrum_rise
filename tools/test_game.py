@@ -772,6 +772,18 @@ class StillsTests(StillsBase):
         self.assertEqual(status, game.OK, out)
         self.assertIn("equal: 8 of 8 images identical", out)
 
+    def test_a_rounds_views_file_and_a_given_save_need_no_metrum_game_views(self):
+        (self.round / "views.txt").write_text("close:10,5,2.5,0,0,0.5;far300:300,0,100,0,0,0.5")
+        (self.round / "dump.sqlite").write_text("save")
+        job = self.job(scenes=[{"name": "dump", "save": "dump.sqlite", "views": [{"file": "views.txt"}]}])
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        views = json.loads((self.round / "stills/l3/views/br/dump.json").read_text())
+        self.assertEqual(views, [{"name": "close", "h": "10,5,2.5,0,0,0.5"}, {"name": "far300", "h": "300,0,100,0,0,0.5"}])
+        from PIL import Image
+        with Image.open(self.round / "stills/l3/sheets/dump_far300.png") as sheet:
+            self.assertEqual(sheet.size[1], 2 * 500 + 8)  # 316 m away: the centre x4 below
+
     def test_a_launch_that_touches_the_players_settings_is_status_4(self):
         home = self.temp / "home"
         settings = home / ".config/godot/editor_settings-4.7.tres"

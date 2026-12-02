@@ -99,6 +99,7 @@ def load_job(path):
                 if not pack.startswith("test"):
                     game.refuse_player_path(pack)
         scene.setdefault("views", job.get("views") or [{"preset": "street,oblique"}])
+        scene["views"] = [dict(v, file=str(at(v["file"]))) if "file" in v else v for v in scene["views"]]
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
@@ -127,12 +128,19 @@ def as_list(value):
 
 def scene_views(binary, save, groups, log, packs=None):
     """The views of a save: each group a `metrum-game views` call (`preset`, `buildings`,
-    `where`) or one view as it stands (`eye` and `target` in world metres, or `saved`)."""
+    `where`), a rounds' views `file` (`name:cx,cz,eye,tx,tz,at;...`), or one view as it stands
+    (`eye` and `target` in world metres, `h` the rounds' form, or `saved`)."""
     rows = []
     for group in groups:
+        if "file" in group:
+            # The rounds' views files: `name:cx,cz,eye,tx,tz,at;...` (heights above the ground).
+            for entry in Path(group["file"]).read_text().strip().split(";"):
+                name, h = entry.split(":", 1)
+                rows.append({"name": name, "h": h})
+            continue
         if "preset" not in group:
-            if not group.get("name") or not ("eye" in group or group["name"] == "saved"):
-                raise Failure(f"a view needs a preset, or a name with eye and target: {group}")
+            if not group.get("name") or not ("eye" in group or "h" in group or group["name"] == "saved"):
+                raise Failure(f"a view needs a preset, or a name with eye and target (or h): {group}")
             rows.append(dict(group))
             continue
         command = [str(binary), "views", str(save), "--json", "--preset", group["preset"]]
@@ -267,7 +275,7 @@ def command_shoot(args, machine):
                     save = saves / f"{scene['name']}.sqlite"
                 else:
                     save = Path(scene["save"])
-                views = scene_views(binary, save, scene["views"], log, scene.get("packs")) if binary else scene["views"]
+                views = scene_views(binary, save, scene["views"], log, scene.get("packs"))
                 game.write_json(folder / "views" / tag / f"{scene['name']}.json", views)
                 out = folder / "raw" / tag / scene["name"]
                 if out.is_dir():
@@ -277,7 +285,7 @@ def command_shoot(args, machine):
                     if key in scene:
                         shot[key] = scene[key]
                 shots.append(shot)
-                entries.append({"scene": scene["name"], "save": str(save), "views": len(views),
+                entries.append({"scene": scene["name"], "save": str(save), "views": len(views), "hours": scene.get("hours"),
                                 "scene_json": str(save.with_suffix("").with_suffix(".scene.json"))
                                 if save.with_suffix("").with_suffix(".scene.json").is_file() else None})
             plans.append((side, library, godot_dir, build, shots, entries))
@@ -392,6 +400,11 @@ def compose(rows, size=PANEL):
 
 
 def view_distance(view):
+    """The camera's distance from its target; for the rounds' `h` form, in plan and height above
+    the ground (the ground's own rise left out)."""
+    if "h" in view and "eye" not in view:
+        cx, cz, eye, tx, tz, at = (float(v) for v in str(view["h"]).split(","))
+        return ((cx - tx) ** 2 + (cz - tz) ** 2 + (eye - at) ** 2) ** 0.5
     if "eye" not in view or "target" not in view:
         return 0.0
     return sum((a - b) ** 2 for a, b in zip(view["eye"], view["target"])) ** 0.5
@@ -561,7 +574,8 @@ def index_text(folder, record, written, by):
         lines += ["", record["notes"].rstrip()]
     lines += ["", "Scenes:"]
     for entry in record["sides"][0]["scenes"] if record["sides"] else []:
-        lines.append(f"  {entry['scene']}: {Path(entry['save']).name}, {entry['views']} views")
+        hours_note = f", hour {', '.join(str(h) for h in entry['hours'])}" if entry.get("hours") else ""
+        lines.append(f"  {entry['scene']}: {Path(entry['save']).name}, {entry['views']} views{hours_note}")
         lots = read_json(entry["scene_json"], {}).get("lots", []) if entry.get("scene_json") else []
         for lot in lots:
             lines.append(f"    lot {lot['lot']} {str(lot['asset']).rsplit('.', 1)[-1]}: {lot_label(entry['scene'], lot)}")
