@@ -1080,8 +1080,13 @@ These are necessary, not sufficient, because they omit overhead, weak sales and 
 `GrowthScenario::starter_town` (`nodes/sim/core/scenario.rs`) builds a flat 2 km town through the
 player paths:
 - a border road and main street with commercial zoning;
-- residential and industrial cross streets;
-- the test building pack (`godot/tests/mods`) and the bundled packs (`godot/bootstrap/mods`).
+- residential and industrial cross streets, painted six cell rows deep so the deep lots fit, the
+  centre street's north half at medium density;
+- the [frozen test pack](agent_tools.md#frozen-test-pack-tools-57) `kuopio-test` but its kiosk,
+  with the bundled parking lots and vehicles, embedded with their parts' LOD0 bounds (`TOOLS-57`
+  TP2; before, the Kenney test pack). The kiosk is left out because its `grocery_kiosk` store
+  takes the town's food demand before a grocery opens. On day 30 the town stands 69 buildings:
+  50 houses, 4 rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories.
 
 It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 

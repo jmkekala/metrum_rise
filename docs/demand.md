@@ -110,7 +110,9 @@ Fresh results; release build.
   change. Build-time and day-15 `GrowthDayRecord`s match on every shared field in all runs; the
   fixture builds every zoned lot up front, so the new need has no site to act on.
 - **`DEM-02-C`: passes.** Vacancy stays within the bound in the producer town and over the
-  starter town's two years; the planner tests pass. Copies of the player's saves, replayed for
+  starter town's two years; the planner tests pass. On the frozen-pack starter town (`TOOLS-57`
+  TP2, 2026-12-02) the two-year bound fails: 14 vacant places from day 4 against a reserve of 6
+  and one rowhouse of 6, every day's 16 applicants refused on income (`DEM-03`, open). Copies of the player's saves, replayed for
   14 days on the final build:
   - the 7-day save keeps its 79 vacant homes (reserve 38) and places no further building (306
     before and after). The change stops further overbuild but cannot remove homes that already

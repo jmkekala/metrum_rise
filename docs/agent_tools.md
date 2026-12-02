@@ -73,7 +73,9 @@ populated benchmark city (`"city":{"residents":10000,"workload":"baseline"}`, th
 envelope's and the timing tiers' `PopulatedCity`; workloads `baseline`, `fiscal_stress`,
 `arrivals`) or the growth scenario's town (`"city":{"kind":"starter_town"}`). A city reads its
 assets from a checkout's city packs (`godot/tests/city_packs.txt`), named as its one pack,
-`"packs":["fixture:$WT"]`, so a copied binary needs no source tree. Then `ops`, in order, each reported as a `stage` row:
+`"packs":["fixture:$WT"]`, so a copied binary needs no source tree; the starter town registers the
+embedded frozen stock instead ([TP2](#round-tp2-the-tests-and-the-starter-town)). Then `ops`,
+in order, each reported as a `stage` row:
 
 | Operation | Does |
 |---|---|
@@ -508,7 +510,8 @@ A frozen copy of sixteen live Kuopio assets in the repository, so an edit to the
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
-fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3.
+fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3; the starter town and the
+tests moved off it in TP2 ([below](#round-tp2-the-tests-and-the-starter-town)).
 
 **The contract** (stable: TP2 and TP3 build on it):
 
@@ -568,6 +571,58 @@ commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work 
 - **Gates:** `./run.sh --test` through a `tools/game.py chain` `gate` step passed on the first run
   (rust 3,650 tests, the debug suite and `metrum_game`; godot-main; godot-vehicle); clippy adds no
   warning in changed code.
+
+### Round TP2: the tests and the starter town
+
+`TOOLS-57` round TP2 (2026-12-02, branch `tools-57-tp2`, for review; fresh unless said).
+
+- **The starter town** (`GrowthScenario::starter_town`, its producer town and every scenario
+  test built on them) registers `install_town_assets`: the frozen assets but the kiosk, then the
+  bundled parking lots and vehicles, embedded with each part's LOD0 bounds
+  (`street_scene::town_entries`), so the town's sites, walls and yards read the bounds the game
+  imports. The kiosk is left out: its `grocery_kiosk` store took the town's food demand (4 kiosks,
+  no grocery on day 30), and the grocery cases follow a grocery. The paint is six cell rows deep
+  (brush 70 m, was 40 m) so the deep lots fit, and the centre street's north half is medium
+  density for the rowhouse. On day 30 (`metrum-game scene` with `ops` `run` 30 days, `query
+  buildings`): 69 buildings, 50 houses (`house_1` and its left, right and level-2 kinds), 4
+  rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories; the Kenney town
+  had 106: 83 houses, a grocery, a pharmacy, a barber, 4 food plants and 16 milling machines.
+- **Growth, old against new** (`rust/tests/growth_scenario.rs`, release, dev `884428b43` against
+  the branch; the town stops changing after its 10th day but for cash):
+
+  | Town, day | Households | Residents | Employed / jobs | Vacant places | Firms (food, machinery, grocery, pharmacy, barber; farm, mine) | Treasury |
+  |---|---|---|---|---|---|---|
+  | Starter, 365, Kenney | 79 | 152 | 119 / 129 | 4 | 4, 16, 1, 1, 1 | 1,287,627 |
+  | Starter, 365, frozen | 60 | 106 | 88 / 103 | 14 | 5, 7, 1, 1, 1 | 1,095,405 |
+  | Starter, 731, Kenney | 79 | 152 | 119 / 129 | | 4, 16, 1, 1, 1 | 2,130,804 |
+  | Starter, 731, frozen | 60 | 106 | 88 / 103 | 14 | 5, 7, 1, 1, 1 | 1,742,973 |
+  | Producer, 365, Kenney | 82 | 157 | 122 / 130 | | 3, 17, 1, 1, 1; 1, 1 | 1,147,855 |
+  | Producer, 365, frozen | 71 | 124 | 99 / 110 | | 5, 7, 1, 1, 1; 1, 1 | 835,906 |
+
+  No firm went bankrupt on either side. Three of the four growth tests pass; the two-year
+  acceptance fails its `DEM-02-C` vacancy bound alone (`DEM-03`; its other assertions pass with
+  the bound skipped locally).
+- **Tests.** Every test naming a Kenney id reads a frozen one; tests that only labelled their own
+  manifests `kenney` say `fixture`; `no_fixture_pack_asset_publishes_a_dock` became
+  `the_town_stocks_docks_are_its_frozen_yards_with_a_freight_gate` (seven frozen yards, none of
+  the bundled packs); the walk-plan tests read the frozen pack's embedded manifests and bounds;
+  the two editor tests read the frozen pack beside the city packs; the freight-yard cases keep a
+  yard's own freight gate. The four Godot fixtures' recorders place the frozen 2 x 2 houses, and
+  `zoning_stock_test`, `road_tool_demolition_test`, `road_edit_demolition_test`,
+  `placement_demolition_test` and `terrain_brush_tool_test` load `kuopio-test`; Godot's
+  `TestPacks.mods_root()` links the frozen pack into the test profile (90 MiB, read only) beside
+  its copies of the city packs. `save_and_load` loads into a town holding the saved game's assets.
+  The populated-city tests (and the probes on city saves) stay on the city packs: TP3 moves them.
+- **Defects found.** `DEM-03`: the two-year acceptance fails its vacancy bound alone, held for
+  the user (nothing relaxed). `ZONE-28`: on the first town of the round, which still held the
+  kiosk, the renumbered-permits continuation failed: a road split left cached generated cells a
+  load regenerates otherwise (a probe: invalidating them after the edits made the two games
+  equal); the final town passes that test, so no committed test reproduces it.
+- **Checks** (all fresh): debug library suite through the gate, 3,652 tests, one failure (the
+  two-year acceptance, `DEM-03`); godot-main and godot-vehicle pass; the five moved Godot tests
+  also passed alone on the round's library; `compare sim02 --base recorded`: 56 days, 56 same
+  (record `e16e6df69`); clippy adds no warning in a changed file; the editor settings file kept
+  its time.
 
 ## Extending the tools
 
