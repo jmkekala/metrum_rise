@@ -343,8 +343,9 @@ pub(crate) fn run_sim_thread(
                         road_tool.publish(query_snapshot);
                     }
                     if crate::debug::Channel::Perf.enabled() {
-                        println!(
-                            "[DEBUG:perf] add_road_command total_ms={:.3} lock_wait_ms={:.3} add_internal_ms={:.3} finalize_ms={:.3} surface_and_terrain_ms={:.3} mesh_ms={:.3} snapshot_ms={:.3}",
+                        crate::debug_log!(
+                            "perf",
+                            "add_road_command total_ms={:.3} lock_wait_ms={:.3} add_internal_ms={:.3} finalize_ms={:.3} surface_and_terrain_ms={:.3} mesh_ms={:.3} snapshot_ms={:.3}",
                             road_total.elapsed().as_secs_f64() * 1000.0,
                             road_lock_wait_ms,
                             outcome.add_internal_ms,
@@ -583,8 +584,9 @@ pub(crate) fn run_sim_thread(
         let unaccounted_ms =
             (active_ms - command_ms - lock_wait_ms - lock_held_ms - snapshot_write_ms).max(0.0);
         if perf_enabled && (active_ms >= 8.0 || command_ms >= 8.0 || step.elapsed_minutes > 0) {
-            println!(
-                "[DEBUG:perf] sim_frame active_ms={:.3} command_ms={:.3} lock_wait_ms={:.3} lock_held_ms={:.3} pathing_ms={:.3} agent_ms={:.3} minute_ms={:.3} pending_spawn_ms={:.3} hourly_ms={:.3} daily_ms={:.3} lots_wait_ms={:.3} lots_install_ms={:.3} lots_plan_install_ms={:.3} lots_reattach_ms={:.3} lots_repair_ms={:.3} lots_publish_ms={:.3} cell_prepare_ms={:.3} snapshot_ms={:.3} snapshot_write_ms={:.3} unaccounted_ms={:.3} elapsed_minutes={} pending_spawns={} hourly_ticks={} daily_ticks={} agents={} pathfinds={} commands={} set_speed_cmds={} camera_aabb_cmds={} add_road_cmds={} undo_cmds={} bulldoze_cmds={}",
+            crate::debug_log!(
+                "perf",
+                "sim_frame active_ms={:.3} command_ms={:.3} lock_wait_ms={:.3} lock_held_ms={:.3} pathing_ms={:.3} agent_ms={:.3} minute_ms={:.3} pending_spawn_ms={:.3} hourly_ms={:.3} daily_ms={:.3} lots_wait_ms={:.3} lots_install_ms={:.3} lots_plan_install_ms={:.3} lots_reattach_ms={:.3} lots_repair_ms={:.3} lots_publish_ms={:.3} cell_prepare_ms={:.3} snapshot_ms={:.3} snapshot_write_ms={:.3} unaccounted_ms={:.3} elapsed_minutes={} pending_spawns={} hourly_ticks={} daily_ticks={} agents={} pathfinds={} commands={} set_speed_cmds={} camera_aabb_cmds={} add_road_cmds={} undo_cmds={} bulldoze_cmds={}",
                 active_ms,
                 command_ms,
                 lock_wait_ms,

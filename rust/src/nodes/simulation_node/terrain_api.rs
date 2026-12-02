@@ -600,8 +600,9 @@ impl SimulationNode {
                 let snapshot_ms = snapshot_start.elapsed().as_secs_f64() * 1000.0;
                 let bake_start = Instant::now();
                 if perf_enabled && snapshot_ms >= 4.0 {
-                    println!(
-                        "[DEBUG:perf] terrain_payload_worker_input requests={} ready={} failed={} snapshot_lock_ms={:.3}",
+                    crate::debug_log!(
+                        "perf",
+                        "terrain_payload_worker_input requests={} ready={} failed={} snapshot_lock_ms={:.3}",
                         request_count,
                         built.len(),
                         failed_requests.len(),
@@ -641,8 +642,9 @@ impl SimulationNode {
                 job_state.failed.append(&mut failed_requests);
                 job_state.refused.extend(refused_requests);
                 if perf_enabled && worker_start.elapsed().as_secs_f64() * 1000.0 >= 8.0 {
-                    println!(
-                        "[DEBUG:perf] terrain_payload_worker_done requests={} total_ms={:.3}",
+                    crate::debug_log!(
+                        "perf",
+                        "terrain_payload_worker_done requests={} total_ms={:.3}",
                         request_count,
                         worker_start.elapsed().as_secs_f64() * 1000.0
                     );
