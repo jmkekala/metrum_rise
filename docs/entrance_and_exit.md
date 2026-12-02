@@ -177,6 +177,17 @@ At truck 0's join (tick 117) `dev` drew the heading from 45.8° to -45.0°, the 
 row of the other four vehicles and trucks 0 and 2 off the lane are bitwise the same on both
 builds; the saves differ by the new field of trucks 0 and 2. `SIM-02`: the four envelope runs'
 56 day fingerprints are those of `dev`'s record (`tools/game.py compare sim02 --base recorded`).
+
+**Timing** (level F, 2026-12-02 13:25-13:32, `./run.sh --timing --level F`, eight workers on the
+performance cores; control `dev` with the tool's commit, both release test builds; one rerun of
+the 32× rows, the first rows of each run flagged noisy). Every metric is level with the control:
+30k 1× mean 1.472 against 1.468 ms, p99.9 3.71 against 3.63, worst unpreempted frame 5.01 against
+4.28 (better), agent and snapshot components within 0.7 %; 30k 32× mean 3.905 against 3.867 ms
+(rerun 3.967 against 3.944), p99.9 9.80 against 9.27 (rerun 9.02 against 9.02), worst
+unpreempted 7.65 against 7.63 (rerun 7.58 against 7.75). The 30k 1× acceptance passes on both
+sides. The 30k 32× acceptance fails on p99.9 in every row of both sides in both runs (control 8.53
+to 9.85 ms, branch 8.73 to 9.65; one control row also over 8 ms unpreempted), so the miss is the
+control's as much as the branch's, not this change's.
 On the branch every way out but truck 3's keeps the gate turn tests' bound (the drawn heading
 turns at most 1.3 radians a metre moved plus 5° a tick, the drawn point moves at most 1.6 times
 as far as the simulated one plus 5 cm); its largest turns come on the lane at the arc's end, under
