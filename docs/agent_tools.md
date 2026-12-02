@@ -11,7 +11,7 @@ saves: work on copies.
 |---|---|
 | A street of a given grade with assets on lots, saved | `metrum-game scene SPEC --out DIR` |
 | The steepest street an asset builds on (a grade sweep) | `metrum-game place --asset DIR\|ID` |
-| What a save holds: buildings and pads, every free lot's verdicts, walked ways, terrain tiles | `metrum-game query SAVE KIND` |
+| What a save holds: buildings and pads, every free lot's verdicts, walked ways, yard walks, terrain tiles | `metrum-game query SAVE KIND` |
 | Camera views of a save for stills | `metrum-game views SAVE` |
 | A product set to compare two builds | `metrum-game product FILE --out DIR` on each build; `tools/game.py compare` (G3) |
 | A model's bounds against the game's import | `metrum-game bounds --packs LIST --against FILE` |
@@ -47,7 +47,7 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 |---|---|---|
 | `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot), `N.side.json` (packs, time); prints a line per lot |
 | `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1_setback` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
-| `query SAVE summary\|buildings\|lots\|ways\|tiles [--packs L] [--free-lots] [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict |
+| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles [--packs L] [--free-lots] [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced) |
 | `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the stills scripts' `name:cx,cz,eye,tx,tz,at` form |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
 | `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a fixture mirror's), and how many are bitwise equal |
@@ -146,7 +146,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
-| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `box` removes the key |
+| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `solid X0 Z0 X1 Z1` adds a free solid's plan rectangle (part-local) as a further ring, after ring 0 and inside the part's bounds; `box` removes the key |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
