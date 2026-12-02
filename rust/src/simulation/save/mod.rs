@@ -532,11 +532,9 @@ fn write_snapshot(
     // Kerb bays name their edges by id, which the save keeps (`SAVE-11`). A retired bay can
     // outlive its deleted edge for its borrower; that edge is a hole in the loaded graph, and
     // load validation skips inactive bays.
-    let parking = view.parking.save_json_with_households(
-        |source| source,
-        &view.households.parking_changes,
-        |holder, dock| view.agents.holds_freight_dock(holder, dock),
-    )?;
+    let parking = view
+        .parking
+        .save_json_with_households(|source| source, &view.households.parking_changes)?;
     tx.execute("INSERT INTO parking_state VALUES (1,?1)", [parking])?;
     agents::save_agents(tx, view.agents, view.graph, view.network, maps)?;
     gridlock::save(tx, view.agents, view.graph, view.network)?;

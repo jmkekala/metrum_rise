@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::simulation::core::handles::SavedHandleTable;
-use crate::simulation::economy::agents::AgentHandle;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -19,9 +18,7 @@ struct SavedPlace {
     occupant: u64,
     reservation: u64,
     // A dock's carrier (`PARK-19`); written only when one holds it, so a row without one, and
-    // every row of a city without docks, saves as it did before the column. A recorded holder
-    // whose trip no longer names the dock counts as none (`PARK-20`) and saves as none
-    // (`SAVE-17`).
+    // every row of a city without docks, saves as it did before the column.
     #[serde(default = "no_holder", skip_serializing_if = "is_no_holder")]
     freight_holder: u64,
     // A dock's authored drive (`PARK-21`, format 124), or a car place's long way as `route_in`
@@ -109,19 +106,15 @@ impl SavedTable {
 
 impl ParkingSystem {
     /// O(places + vehicles), save boundary only. Source remapping belongs to the save graph map.
-    /// Without the agents, every recorded dock holder is saved as it stands.
     #[cfg(test)]
     pub(crate) fn save_json(
         &self,
         map: impl Fn(PlaceSource) -> PlaceSource + Sync,
     ) -> Result<String, String> {
-        self.save_json_with_households(map, &[], |_, _| true)
+        self.save_json_with_households(map, &[])
     }
 
     /// Also persists ownership lifecycle events not yet consumed at the next frame boundary.
-    /// A dock's recorded holder is saved only while `holds` confirms it
-    /// (`AgentSystem::holds_freight_dock`): one that has left counts as none (`PARK-20`), and a
-    /// load's first publication, which reconciles every lot, clears it (`SAVE-17`).
     /// O(places + vehicles + pending household events), save boundary only.
     pub(crate) fn save_json_with_households(
         &self,
@@ -129,7 +122,6 @@ impl ParkingSystem {
         pending: &[crate::simulation::core::handles::Handle<
             crate::simulation::economy::households::Household,
         >],
-        holds: impl Fn(AgentHandle, Handle<Place>) -> bool + Sync,
     ) -> Result<String, String> {
         let places = crate::thread_pools::install(|| {
             (0..self.places.len())
@@ -150,12 +142,7 @@ impl ParkingSystem {
                     },
                     occupant: self.places.occupant[p].to_bits(),
                     reservation: self.places.reservation[p].to_bits(),
-                    freight_holder: match self.places.freight_holder[p] {
-                        holder if holder.is_none() => holder,
-                        holder if holds(holder, self.place_handles.handle(p)) => holder,
-                        _ => AgentHandle::NONE,
-                    }
-                    .to_bits(),
+                    freight_holder: self.places.freight_holder[p].to_bits(),
                     way: match self.dock_ways.get(&self.place_handles.handle(p)) {
                         Some(way) => Some(SavedWay {
                             route_in: way.route_in.as_slice().to_vec(),

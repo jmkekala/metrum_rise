@@ -339,6 +339,21 @@ impl SimCore {
         }
     }
 
+    /// Clears every dock holder whose truck has left (`PARK-20`), as a publication of every dock
+    /// building's lot would: a left holder counts as none, and a lot keeps it until its next
+    /// publication. The settled save runs it, so a load's first publication, which reconciles
+    /// every lot, finds none to clear and the loaded game holds what the running one does
+    /// (`SAVE-17`). O(dock buildings log them + their dock rows), save boundary only.
+    pub(crate) fn clear_every_left_dock_holder(&mut self) {
+        let agents = &self.agents;
+        for building in self.parking.dock_buildings() {
+            self.parking
+                .clear_left_dock_holders(building, |holder, dock| {
+                    agents.holds_freight_dock(holder, dock)
+                });
+        }
+    }
+
     /// The docks' derived state after a load (`PARK-19`): the save holds its dock rows, whose
     /// access and freight gates are rebuilt here, O(docks + their buildings' entrance
     /// derivations).

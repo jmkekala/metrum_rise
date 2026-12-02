@@ -611,7 +611,7 @@ fn drive_through_yards_keep_deliveries_alive_for_14_days() {
 // only while the truck's trip names the dock) until the building's lot is next published. A
 // load's first publication reconciles every lot, which cleared those holders, so the game loaded
 // from a save saved other parking rows than the running one, and the two games' saves differed
-// as they ran on. The save writes only a holder that still holds its dock.
+// as they ran on. The settled save clears them first, in the running game too.
 #[test]
 fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
     use super::save_cases::{differing_tables, run_alike, save};
