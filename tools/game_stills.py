@@ -159,9 +159,13 @@ def renamed_views(views, spec_file, assets):
         if isinstance(lot, int) and lot < len(lots) and lots[lot] in assets:
             ours, theirs = short(assets[lots[lot]]), short(lots[lot])
             if view["name"].startswith(ours):
-                view = dict(view, name=theirs + view["name"][len(ours):])
-                if "h" in view:
-                    view["h"] = theirs + view["h"][len(ours):] if view["h"].startswith(ours) else view["h"]
+                # `views` names a lot whose asset repeats in the scene `<asset>_<lot>_<view>`; the
+                # spec's asset is the other sides' own name, without the lot.
+                rest = view["name"][len(ours):]
+                rest = rest[len(f"_{lot}"):] if rest.startswith(f"_{lot}_") else rest
+                view = dict(view, name=theirs + rest)
+                if "h" in view and ":" in view["h"]:
+                    view["h"] = view["name"] + view["h"][view["h"].index(":"):]
         out.append(view)
     return out
 

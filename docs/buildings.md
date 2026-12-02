@@ -629,19 +629,24 @@ use them.
 - **The zoning cell is 10 m** (`ZONE_CELL_M` in `assets/asset/validation.rs`, the editor's
   `EDITOR_LOT_CELL_M`, and `WorldConfig::zone_cell_m`, 10.0 in every constructor). A lot is
   `lot_width_cells` × `lot_depth_cells` cells, its front edge on the street.
-- **Lot sizes in use:** kiosk 1 × 1; barber and salon 2 × 2; pharmacy 3 × 3; grocery 4 × 4;
-  houses 2 × 3 (a back yard behind the 2 × 2 the draft gives); rowhouses 4 × 2; machinery factory
-  5 × 3; food factory 6 × 3. The explicit (placed by the player) assets: grain farm 4 × 3, coal
-  mine 5 × 4, power plant 9 × 5.
+- **Lot sizes in use:** kiosk 1 × 1; barber and salon 2 × 2; pharmacy 3 × 4 and grocery 4 × 5
+  (their setback versions since `BUILD-07`); houses 2 × 3 (a back yard behind the 2 × 2 the draft
+  gives), and the side-parking houses 2 × 2; rowhouses 4 × 2 (setback versions 4 × 3); machinery
+  factory 5 × 4 and food factory 6 × 4 (setback versions; the 5 × 3 and 6 × 3 designs were removed
+  in `BUILD-07`). The explicit (placed by the player) assets: grain farm 4 × 3, coal mine 5 × 4,
+  power plant 9 × 5.
 - **The building stands at the back of its lot with a forecourt in front.** The draft starts it
   flush with the back edge and centred across (R2); the shops keep that, and an asphalt or
   concrete forecourt runs from the front wall to the street.
-- **Parking places sit at the street edge, away from the door,** opening straight onto the
-  street (a bay on the street edge needs no driveway, [anchor
-  lots](traffic.md#anchor-lots-park-01)), so the walk from the door to the street stays clear:
-  the barber and the salon have two such places each on the half without the door, the pharmacy
-  six on either side of its central door, the machinery factory six. The grocery's lot is deep
-  enough for a car park: seventeen places in rows off an aisle, reached through its gate.
+- **Parking stands inside the lot, reached by a marked setback drive** (`BUILD-07`, the user,
+  2026-12-02: no parking or paving reached straight from the street). The houses' two places stand
+  in front of the house at the head of a 5 m drive; the barber's and the salon's two at one end of
+  their forecourt, turned to face the lot's side, the forecourt their aisle; the pharmacy's six
+  nose to its shop front with an aisle on the street side; the grocery's car park of seventeen
+  behind 10 m of lawn; the setback factories' in their yards. Before `BUILD-07` these places stood
+  on the street edge, opening straight onto it (a bay on the street edge needs no driveway,
+  [anchor lots](traffic.md#anchor-lots-park-01)); the coal mine and the power plant still do (a
+  second round). [Setback parking](#setback-parking-build-07) records the layouts.
 - **A 1 × 1 lot has no dock, driveway or parking.** The kiosk is delivered at the kerb: a truck
   stops at the kerb before the door and stands there ([kerb
   deliveries](traffic.md#kerb-deliveries-and-the-dock-queue-park-36-as-built), `PARK-36`).
@@ -653,7 +658,9 @@ use them.
   `truck_in` and `truck_out` gates, a drive-through through the bunker's `tunnel` passage), the
   power plant (6 m `truck_gate`, coal tipped in the shed's lane) and the grain farm (4 m).
   A truck that finds the dock taken waits in line at the kerb before the gate (`PARK-36`).
-- Houses have two places at the street edge and a 3.5 m car driveway; rowhouses have neither.
+- Houses have two places in front of the house and a 3.5 m car driveway with a 5 m marked drive;
+  the 2 × 2 side-parking houses one place beside the house and a 3 m driveway and drive;
+  rowhouses have neither.
 - **Setback versions** (`BUILD-05`, the engine since round L1, the assets in L2): a separate asset
   one zoning cell deeper, its building, paving and yard moved back behind a lawn strip; the drive
   or walk across the lawn is a site surface marked `setback = true`, reaching the lot's front line
@@ -662,6 +669,142 @@ use them.
   ([earthworks](earthworks.md#13-lawn-setbacks-build-05)). A gate stays on the front line (the
   editor's "Move whole site" keeps it there); bays that face the street need an aisle behind them
   once set back.
+
+## Setback parking (`BUILD-07`)
+
+**The rule (the user, 2026-12-02, after play).** No parking place, dock or paving of a Kuopio asset
+is reached straight from the street: what meets the lot's front line is a marked setback drive or
+walk (`BUILD-05`, at least 3 m long), and the parking stands inside the yard, in front of a building
+moved back, beside it or behind it. `metrum-asset check` reports it as `front: clear`
+([agent tools](agent_tools.md)). The survey's recommendations were accepted (the user,
+2026-12-02): the eight houses, the barber and the hair salon keep their lots and ids; the pharmacy
+and the grocery move to a lot one cell deeper under new `_setback` ids, the old ids removed; the
+two shipped factories are removed (their setback versions exist); the coal mine and the power plant
+wait for a second round; the kiosk, the grain farm and the two old rowhouses stay.
+
+**Round A1 (2026-12-02, branch `build-07`, the Kuopio pack's version 0.3.0; for review).** Every
+layout below is a `metrum-asset batch` on a copy of the player's pack, written to the live pack
+only once `ready` in the tool and the real editor.
+
+| Assets | Layout | Lot | Front |
+| --- | --- | --- | --- |
+| `house_1`-`house_4`, each level | the house and its paving 4 m back (back yard 6 m); the two places at the head of a 5 m marked drive, each on a proposed route; the pad's paving 0.75 m past the drive where the drive would lose its shoulder (six of eight) | 2 × 3, same ids | clear, pad 4 m back |
+| `barber_1`, `hair_salon_1` | the forecourt ends 3 m short of the street; the two places at its far end from the door, turned to face the lot's side, the forecourt their aisle; a 3.5 m marked car drive (the salon's second place on a proposed route) | 2 × 2, same ids | clear, pad 3 m back |
+| `pharmacy_1_setback` | the site 5 m back; the six places nose to the shop front, an aisle on the street side; the dock up the one 4 m freight drive, shared by cars | 3 × 4, replaces `pharmacy_1` | clear, pad 4 m back |
+| `grocery_store_1_setback` | the whole site 5 m back, its 17 places and dock unchanged; the 6 m gate's drive marked | 4 × 5, replaces `grocery_store_1` | clear, pad 10 m back |
+| `food_processing_factory_1`, `machinery_factory_1` | removed; their setback versions stay | - | - |
+
+**The 2 × 2 side-parking houses** (the user, 2026-12-02): `house_1_left`, `house_1_right`,
+`house_3_left`, `house_3_right`, `house_4_left`, `house_4_right` and each one's `_level_2` (concrete
+paving and the low hedge, as the 2 × 3 level 2s), each pair an upgrade family of its own
+(`kuopio_house_N_left`/`_right`), made from the 2 × 3 house with the same model.
+
+- **The house is turned so its entrance faces its place** (the user's addition): a part yaw in the
+  manifest, `metrum-asset part '#0' --yaw ±90 --carry main` (house 4, whose entrance already faces
+  `+X`, 0° or 180°). The entrance anchor turns with the model onto the same door (`--carry`), the
+  `BUILD-06` footprint ring is part-local and turns with the part, and the door way is derived
+  from them: it leaves the door along the turned entrance's forward onto the side yard's paving.
+- **Left and right** are seen from the street facing the lot (`CornerSide`: right is `+X`). The
+  house stands against the other side with a **1.25 m margin**; its place, 2.5 × 5 m, nose in,
+  0.25 m off the house's box, at the head of a 3 m wide marked drive 4 m long (the pad 4 m behind
+  the front line, as the 2 × 3 houses). A yard of paving holds the place and reaches the right
+  versions' doors; the left versions' doors stand further back, reached by a 1.5 m walk along the
+  side yard; house 4's side entrance opens into the model's front (right) or back (left) notch,
+  crossed by a 1.5 m walk from its steps.
+- **Why 1.25 m.** Paving joins the level pad only 2 m inside the lot's sides
+  (`lot_support_inset_m`), so on a 20 m lot a setback drive must end within 8 m of the centre
+  line ("The strip lies beside the pad" otherwise). The turned houses' boxes are 14.08 (house 1),
+  13.68 (house 3) and 10.7 m (house 4) across; with the place and a 3 m drive covering the car's
+  1.8 m path, the margin may be at most 1.52, 1.92 and 4.9 m. 1.25 m sits in the user's range with
+  room on houses 1 and 3. The drive keeps both 0.75 m shoulders on house 4; on houses 1 and 3 its
+  outer edge meets the pad's limit (outer shoulder 0.00 and 0.07 m, the tool's warning: the cell
+  over that edge blends paving with lawn), and house 1's drive stands 0.33 m inside its place, which
+  takes a proposed route.
+- **`house_2` does not fit.** Its gable entry's 3.24 m terrace stands in front of the entrance,
+  so the turned box is 14.98 m across. With the place beside the terrace and the drive within 8 m
+  of the centre line, the margin is at most 0.62 m (0.87 m with no gap to the box), and none with
+  the drive's outer shoulder kept. No 2 × 2 `house_2` is made.
+
+| 2 × 2 house | Part (x, z), yaw | Entrance | Place to door | Door to street |
+| --- | --- | --- | --- | --- |
+| `house_1_left` | (1.71, 0.65), -90° | (-3.50, -0.61), facing -x | 6.20 m | 12.44 m |
+| `house_1_right` | (-1.71, 0.65), 90° | (3.50, 1.91), facing +x | 4.02 m | 9.92 m |
+| `house_3_left` | (1.91, 0.65), -90° | (-2.83, -0.45), facing -x | 6.33 m | 12.55 m |
+| `house_3_right` | (-1.91, 0.65), 90° | (2.83, 1.75), facing +x | 4.40 m | 10.35 m |
+| `house_4_left` | (3.40, -0.22), -180° | (6.00, -4.94), facing -x | 15.83 m | 22.19 m |
+| `house_4_right` | (-3.40, -0.22), 0° | (-6.00, 4.50), facing +x | 9.52 m | 12.75 m (a note: over twice the straight line) |
+
+The level 2s walk within 0.27 m of their level 1s.
+
+**Ways, old against new** (`tools/game.py compare asset-check A B --pair`, release tool, the
+pack before and after): every place and dock accepted on every changed asset. The houses' places
+take their proposed routes (`yours`) and walk 6.5 m to the street up the drive (2.5 m from the
+street edge before), their walks to the door unchanged; their door ways lengthen by 4.1 m (house
+1 7.75 to 11.84 m). The barber's and salon's places walk 9-11 m to the street (2.5 m) and
+10.9/11.8 and 9.2/10.2 m to the door (13.2/11.4 and 11.3/9.7); the barber's door way 11.54 m
+(11.37), the salon's 10.50 m. The pharmacy's door way 20.16 m (9.90), its places 12.6-20.0 m to
+the street; the grocery's 41.17 m (20.75), its places 13.7-32.9 m to the street, their walks to the
+door unchanged. The setback factories, the kiosk, the farm, the coal mine, the power plant and
+the four rowhouses are equal.
+
+**Slopes** (`tools/game.py compare place`, 108 cells a kind: climbs 0-26 %, level and 10 % across,
+both sides; every kind):
+
+| Kind | Before | After | Cells dev builds and the branch refuses |
+| --- | --- | --- | --- |
+| `house_1`-`house_3`, each level | 104, to 25 % | 60, to 14 % | 44, from 15 %: `SetbackRampTooSteep` |
+| `house_4`, each level | 108, to 26 % | 60, to 14 % | 48, from 15 %: `SetbackRampTooSteep` |
+| 2 × 2 houses 1 and 3 (against their 2 × 3 house) | 104, to 25 % | 56, to 13 % | 48, from 14 %: `SetbackRampTooSteep`, `SiteSupportTieInInvalid` |
+| 2 × 2 house 4 (against `house_4`) | 108, to 26 % | 68, to 16 % | 40, from 17 % (the same reasons) |
+| `barber_1`, `hair_salon_1` | 52, to 12 % | 64, to 15 % | none |
+| `pharmacy_1` → `_setback` | 32, to 7 % | 48, to 11 % | none |
+| `grocery_store_1` → `_setback` | 24, to 5 % | 76, to 18 % | none |
+| `food_processing_factory_1` → `_setback` | 12, to 2 % | 48, to 11 % | none |
+| `machinery_factory_1` → `_setback` | 24, to 5 % | 64, to 15 % | none |
+| the other ten kinds | | equal | none |
+
+The houses' 4 m drive holds their pad within the 12 % setback cap of the road at one point, where
+the paving that met the street before held it only along the drive's straight ramp: they lose
+their 15-25 % streets. Each further metre of drive adds about 3 %: on the same lot `house_1` moved
+5, 6 or 7 m back builds to 18, 21 or 25 % (all dev's streets at 7 m, a 3 m back yard); a 2 × 2
+house with a 6 or 7 m drive (its pad 4 or 3 m behind the front line, back yard 3.3 or 2.3 m) to 19
+or 22 % (house 1) and 23 or 26 % (house 4). A row of three setback groceries on 12 % refuses the
+middle one by the neighbour rule (`TERRAIN-83`; 4.8 m of street between 40 m lot centres): dev's
+grocery never built past 5 %.
+
+**The pack** (the player's Kuopio pack, version 0.2.0 to 0.3.0, written only once every asset was
+ready in the tool and the editor, then `diff -r` equal to the checked copy): the fourteen new
+folders are committed one by one (`pharmacy_1_setback`, `grocery_store_1_setback`, the twelve 2 × 2
+houses); the edits of the eight houses, the barber and the salon, the four removed folders and
+`pack.toml` lie in files holding the owner's uncommitted work and are left uncommitted for review,
+with a backup of each beside the round. The new folders copy those folders' current models.
+
+**Removed ids** go through the missing-asset path ([building allocator](building_allocator.md)):
+a save built on the pack before, loaded with the pack after (`metrum-game query --at +26`), keeps
+the four buildings until the day's cleanup clears them; their lots are free again and their
+setback versions are candidates where they fit; `house_1` and `barber_1` keep their buildings and
+take the new layouts. The models' ledgers (`model_sources/`) of the removed ids stay: the setback
+copies read them with `--sidecar`.
+
+**Checks** (fresh, release `metrum-asset`): all 34 assets `ready`, `round-trip` byte identical;
+every changed or new one `front: clear`. The real asset editor (`tools/game.py editor validate` and
+`export`, headless, isolated profile, a copy) opens the 24 changed and new assets with the tool's
+issues and warnings word for word (the pharmacy's and grocery's `PARK-37` corner notes, house 4
+right's "a walk may be missing" note) and exports each byte-identical; `editor thumbnail` gave
+each its own thumbnail (the capture byte-identical to the frame's encoding). The hillside fixture
+`hillside-kinds.json` mirrors the pack's `house_1`, `barber_1` and the two shop setback versions and
+drops the two factories (`tools/game.py packs mirror`); the tests that named the removed ids use the
+setback versions.
+
+**Stills** (`tools/game.py stills shoot`, one build, the dev pack and the branch pack as two sides
+with the dev side's replaced ids renamed back to their predecessors; flat and 8 %, street and
+oblique, every lot of the four groups; `$ARTIFACTS/stills/b07`): dev beside the branch per group.
+
+**`SIM-02`:** `tools/game.py compare sim02 --base recorded --branch gt` (release library test
+binary of the branch): all 56 day fingerprints equal to dev's record (`e16e6df69`). They do not
+move: the envelope cities are built from the repository's test and bootstrap packs, which hold no
+Kuopio asset, and no runtime code changed; the hillside fixture's mirror is read only by tests and
+`metrum-game`'s `test` pack.
 
 ## Catalogue
 
@@ -676,14 +819,15 @@ sidecar). All ledger sidecars are version 1 on that date.
 | `commercial.kiosk_1` | `lippakioski_corner_glazed` | grocery kiosk (`grocery_kiosk`) | 1 × 1 | ochre, cream, green, red boards | no parking or dock: kerb deliveries; lot-wide paving; ledger `dc0fd03` |
 | `commercial.barber_1` | `parturi_brick_pyramid` | barber (`personal_service_small`) | 2 × 2 | yellow, brown, red, white brick | drafted by the tool; lobby slab in the entrance recess; sign PARTURI; ledger `dc0fd03` |
 | `commercial.hair_salon_1` | `kampaamo_tile_corner` | hair salon (`personal_service_small`) | 2 × 2 | teal, blue, brown, rose tile | a corner shop on a mid-block lot (`ZONE-15`); shop-door slab; ledger `db65c64` (the corner recess stays unfloored by the owner's decision; the pack's paving is its floor) |
-| `commercial.pharmacy_1` | `liikekeskus_pharmacy` | pharmacy (`health_essentials_small`) | 3 × 3 | grey, beige, brown, red stone | part moved −0.09 m in `x` for the 9 cm pivot move; 6 places, dock; ledger `dc0fd03` |
-| `commercial.grocery_store_1` | `lahikauppa_corner` | grocery (`grocery_basic`) | 4 × 4 | red, brown, grey, yellow brick | 45° corner door; part moved −0.09 m in `z`; lobby slab; 17 places, backed-into dock; ledger `dc0fd03` |
-| `industrial.food_processing_factory_1` | `tehdas_brick_gable` | food processing (`food_processor_basic`) | 6 × 3 | red, brown, grey, yellow brick | eight doors; `forecourt` passage; backed-into dock at the loading door; the only `--check` failure: `entrance/main` 1.30 m from the `front` door |
-| `industrial.machinery_factory_1` | `konepaja_element_monitors` | machinery (`machinery_factory_basic`) | 5 × 3 | grey, beige, red aggregate | raised main entrance, threshold 0.1562 m on its landing; `forecourt` passage; backed-into dock; ledger `dc0fd03` |
+| `commercial.pharmacy_1_setback` (`pharmacy_1` until `BUILD-07`) | `liikekeskus_pharmacy` | pharmacy (`health_essentials_small`) | 3 × 4 (3 × 3) | grey, beige, brown, red stone | part moved −0.09 m in `x` for the 9 cm pivot move; 6 places, dock; ledger `dc0fd03` |
+| `commercial.grocery_store_1_setback` (`grocery_store_1` until `BUILD-07`) | `lahikauppa_corner` | grocery (`grocery_basic`) | 4 × 5 (4 × 4) | red, brown, grey, yellow brick | 45° corner door; part moved −0.09 m in `z`; lobby slab; 17 places, backed-into dock; ledger `dc0fd03` |
+| `industrial.food_processing_factory_1` (removed in `BUILD-07`; its `_setback` version, 6 × 4, stays) | `tehdas_brick_gable` | food processing (`food_processor_basic`) | 6 × 3 | red, brown, grey, yellow brick | eight doors; `forecourt` passage; backed-into dock at the loading door; the only `--check` failure: `entrance/main` 1.30 m from the `front` door |
+| `industrial.machinery_factory_1` (removed in `BUILD-07`; its `_setback` version, 5 × 4, stays) | `konepaja_element_monitors` | machinery (`machinery_factory_basic`) | 5 × 3 | grey, beige, red aggregate | raised main entrance, threshold 0.1562 m on its landing; `forecourt` passage; backed-into dock; ledger `dc0fd03` |
 | `residential.house_1`, `_level_2` | `rintamamiestalo_balcony` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | front and back doors at 0.70 m (raised floor), a balcony door; level 2 is the same model placed further forward |
 | `residential.house_2`, `_level_2` | `rintamamiestalo_gable_entry` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | gable entrance; balcony door at 3.9 m |
 | `residential.house_3`, `_level_2` | `rintamamiestalo_porch` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | the sidecar's worked example |
 | `residential.house_4`, `_level_2` | `rintamamiestalo_side_entry` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | side entrance facing `+X` |
+| `residential.house_1_left`, `_right`, `house_3_left`, `_right`, `house_4_left`, `_right`, each with `_level_2` (`BUILD-07`) | the house's model, turned | detached house, 1 household, 80 m² | 2 × 2 | as the house | one place beside the house, the entrance turned to face it ([setback parking](#setback-parking-build-07)) |
 | `residential.rowhouse_1` | `rivitalo_two_storey` | terrace, 6 households, 80 m² | 4 × 2 | yellow, brown, green, red, white | 18 doors (unit, back and store doors at 0.35 m); its part is named after the other terrace's file |
 | `residential.rowhouse_2` | `rivitalo_brick_gable` | terrace, 4 households, 100 m² (hand value; R5 gives 90) | 4 × 2 | brown, green, grey, ochre, red | balcony doors at 3.4375 m |
 | `agricultural.grain_farm_1` (explicit) | `rintamamiestalo_porch`, `navetta_board_gable`, `viljakuivuri_tower`, `konehalli_open_bays` | grain farm (`grain_farm_basic`) | 4 × 3 | red, grey, yellow ochre | four parts turned on the yard; farmyard surface; dock |

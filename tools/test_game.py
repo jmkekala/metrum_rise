@@ -1050,9 +1050,10 @@ class StillsTests(StillsBase):
         sides = {s["tag"]: s["mods"] for s in json.loads((shots / "shoot.json").read_text())["sides"]}
         self.assertEqual(sides, {"ctl": str(before), "br": str(self.mods)})
         # A renamed lot's views take the spec's name, so the sheets pair them.
-        views = [{"name": "x_street", "lot": 0, "h": "x_street:0,0,1,0,0,0"}, {"name": "y_street", "lot": 2}]
+        views = [{"name": "x_street", "lot": 0, "h": "x_street:0,0,1,0,0,0"}, {"name": "y_street", "lot": 2},
+                 {"name": "x_1_oblique", "lot": 1}]
         renamed = game_stills().renamed_views(views, self.round / "specs/street.json", {"x_setback": "x"})
-        self.assertEqual([v["name"] for v in renamed], ["x_setback_street", "y_street"])
+        self.assertEqual([v["name"] for v in renamed], ["x_setback_street", "y_street", "x_setback_oblique"])
         self.assertEqual(renamed[0]["h"], "x_setback_street:0,0,1,0,0,0")
         missing = self.job(sides=[{"tag": "br", "mods": "nowhere"}])
         with self.assertRaises(game.Failure):
