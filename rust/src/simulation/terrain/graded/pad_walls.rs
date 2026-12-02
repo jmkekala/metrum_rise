@@ -34,7 +34,7 @@
 //!   line along the tile side or a vertical triangle in its plane, with no slanted cell in plan.
 //!   The lattice edge ends left there are counted (`BakeStats::pad_fallback`).
 //! - **An end near a tile side** (round W2a3). Where a true end of the side stands more than one
-//!   and at most 3.5 cells from that crossing (`TERRAIN-84`: the corner rule reaches two cells
+//!   and at most 3 cells from that crossing (`TERRAIN-84`: the corner rule reaches two cells
 //!   from a corner), its cell can reach the points beside the tile side: the tile-side rule then
 //!   runs first and takes such a triangle's points from the end too, each to the crossing
 //!   nearest its point on the tile side. A triangle with a point so taken and one still at that
@@ -107,11 +107,12 @@ const REACH: i64 = 4;
 // The tile-side rule near an end (round W2a3), in lattice spacings: a triangle's crossing lies
 // within a cell's diagonal of its point on the tile's side, and the corner rule reaches the
 // points beside the tile side from an end up to three cells from the crossing (a triangle a cell
-// from the end names both its sides through a point equally far from each; a half more for a
-// slanted side; `TERRAIN-84`, 2.5 in W2a3). An end within one cell of the tile side takes the
-// strip rule's cell (`end_vertices`).
+// from the end names both its sides through a point equally far from each; `TERRAIN-84`, 2.5 in
+// round W2a3). Further, the face from the crossing to the end would miss the true wall's top by
+// more than `TERRAIN-83` U5 allows (0.41 m at `GL1` at 3.4 cells on the hillside fixture). An
+// end within one cell of the tile side takes the strip rule's cell (`end_vertices`).
 const SIDE_REACH: f64 = 1.5;
-const END_REACH: f64 = 3.5;
+const END_REACH: f64 = 3.0;
 // The steps an end's pad twin moves on from a tile side: one a cell between the end and the side.
 const TWIN_STEPS: usize = 4;
 // A triangle's index flag (`PadWallScratch::triangles`): the tile-side rule near an end took it.
@@ -888,6 +889,9 @@ fn pad_side_of_end<'a>(
     })
 }
 
+// A lattice point's indices `(i, j)` (apron at 0).
+type Lattice = (usize, usize);
+
 // The strip rule (`TERRAIN-84`) for a lattice edge across a walled side whose end `p` lies on the
 // tile's side (never moved) and whose other end `q` does not: where the side runs along that
 // tile side ([`runs_along`]), the edge's free end and the next lattice point on along its line,
@@ -899,7 +903,7 @@ fn strip_pair<B, R: Fn(usize) -> bool>(
     inputs: &PadInputs<'_, B, R>,
     seam: &Seam,
     ends: [(usize, usize); 2],
-) -> Option<(usize, (usize, usize), (usize, usize))> {
+) -> Option<(usize, Lattice, Lattice)> {
     let (xs, zs) = inputs.lattice;
     let (width, m0, m1) = (xs.len(), 1, xs.len() - 2);
     let on_side = |(i, j): (usize, usize)| i == m0 || i == m1 || j == m0 || j == m1;

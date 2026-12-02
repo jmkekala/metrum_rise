@@ -284,6 +284,9 @@ pub(crate) struct WallReport {
     pub(crate) true_face_max_m: f64,
     pub(crate) true_bank_over_mm: usize,
     pub(crate) true_ramp_side_max_m: f64,
+    // Where the drawn bank stands furthest from the true wall's top at a face middle: world
+    // `[x, z]` and how far, metres.
+    pub(crate) true_bank_worst_at: [f64; 3],
     // Where each miss of a bar lies: the bar (`above`, `at_side`, `bank`), world `[x, z]` and how
     // far off, metres.
     pub(crate) misses: Vec<(&'static str, [f64; 3])>,
@@ -324,6 +327,9 @@ impl WallReport {
         self.true_face_max_m = self.true_face_max_m.max(other.true_face_max_m);
         self.true_bank_over_mm += other.true_bank_over_mm;
         self.true_ramp_side_max_m = self.true_ramp_side_max_m.max(other.true_ramp_side_max_m);
+        if other.true_bank_worst_at[2] > self.true_bank_worst_at[2] {
+            self.true_bank_worst_at = other.true_bank_worst_at;
+        }
         self.misses.extend_from_slice(&other.misses);
     }
 }
@@ -572,6 +578,10 @@ pub(crate) fn check_walls(
                             report.true_ramp_side_max_m.max((bank - truth).abs());
                     } else {
                         report.true_checked += 1;
+                        if (bank - truth).abs() > report.true_bank_max_m {
+                            let place = [origin[0] + seam[0], origin[1] + seam[1]];
+                            report.true_bank_worst_at = [place[0], place[1], (bank - truth).abs()];
+                        }
                         report.true_bank_max_m = report.true_bank_max_m.max((bank - truth).abs());
                         report.true_face_max_m = report.true_face_max_m.max((top - truth).abs());
                         report.true_bank_over_mm += usize::from((bank - truth).abs() > 0.001);
@@ -604,7 +614,8 @@ fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
 
 // Every bar of the ported drawing at one level: no terrain above a pad along a walled side, at a
 // tile side neither; the bank within 1 mm of the face's top (a ramp's side face middle within
-// U1's limit); every face standing, none across a ramp; no unresolved triangle.
+// U1's limit); every face standing, none across a ramp; no unresolved triangle; at `GL1`/`GL2`
+// the bank at face middles within U5's distance of the true wall's top.
 fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
     assert!(
         report.marks > 0 && report.faces > 0,
@@ -634,6 +645,12 @@ fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
     assert_eq!(
         report.unresolved, 0,
         "{what} {level:?}: unresolved triangles"
+    );
+    // `TERRAIN-83` U5 (a): the drawn bank at face middles against the true wall's top, judged by
+    // distance at `GL1`/`GL2` (U1's limits), reported at `GL0`.
+    assert!(
+        level == Level::Gl0 || report.true_bank_max_m <= ramp_side_limit_m(level),
+        "{what} {level:?}: the true wall's top at face middles"
     );
 }
 

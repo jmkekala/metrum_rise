@@ -334,6 +334,14 @@ class CompareTests(Temp):
         product.write_text('{"v":1,"steps":[]}')
         return product
 
+    def test_a_json_product_written_as_lines_compares_by_key(self):
+        # A test's `.json` product may hold one object a line (`TERRAIN-84` digests).
+        a, b = self.temp / "a.json", self.temp / "b.json"
+        a.write_text('{"tile":[0,0],"digest":"1"}\n{"tile":[1,0],"digest":"2"}\n')
+        b.write_text('{"tile":[0,0],"digest":"1"}\n{"tile":[1,0],"digest":"3"}\n')
+        result = game.compare_paths(a, b, ("tile",))
+        self.assertEqual((result["rows"], len(result["differs"])), (2, 1))
+
     def test_equal_products_and_a_changed_side(self):
         product = self.builds()
         argv = ["compare", "product", "--round", str(self.round), "--base", "ctl", "--branch", "br", str(product)]

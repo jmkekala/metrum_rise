@@ -103,6 +103,7 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     for (row, lot) in rows.iter().zip(&lots) {
         assert_eq!(row["asset"], lot["asset"]);
         assert_eq!(row["pad"], lot["pad"], "the save keeps the scene's pads");
+        assert!(row["outline"].as_array().is_some_and(|o| o.len() >= 4), "the pad's outline");
     }
     let (_, summary) = query::run(&mut core, &Default::default(), "summary", false, None).unwrap();
     assert_eq!(summary["buildings"], 3);

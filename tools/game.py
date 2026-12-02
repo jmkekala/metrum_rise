@@ -557,7 +557,13 @@ def read_product(path):
     text = path.read_text()
     if path.suffix == ".jsonl":
         return [json.loads(line) for line in text.splitlines() if line.strip()]
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        # A test's `.json` product written as JSON lines (one object a line).
+        if error.msg != "Extra data":
+            raise
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def compare_values(base, branch, key_fields=(), ignore=()):

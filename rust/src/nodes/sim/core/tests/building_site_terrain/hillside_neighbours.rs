@@ -613,6 +613,7 @@ fn hillside_walls_draw_an_exact_edge() {
         .collect();
     let (mut walled, mut misses) = (Vec::new(), Vec::new());
     let (mut ramp_sides, mut tile_sides) = (Vec::new(), Vec::new());
+    let mut top_misses = Vec::new();
     let only = std::env::var("PAD_WALL_ONLY").ok();
     let mut measure = |core: &mut SimCore, label: &str| {
         if only.as_ref().is_some_and(|only| !label.contains(only.as_str())) {
@@ -681,6 +682,7 @@ fn hillside_walls_draw_an_exact_edge() {
                 || report.unresolved > 0
                 || report.bank_max_m > 0.001
                 || report.bank_ramp_side_max_m > ramp_side_limit_m(*level)
+                || (*level != Level::Gl0 && report.true_bank_max_m > ramp_side_limit_m(*level))
             {
                 misses.push(format!("{label} {level:?}: {report:?}"));
             }
@@ -688,6 +690,12 @@ fn hillside_walls_draw_an_exact_edge() {
                 tile_sides.push(format!(
                     "{label} {level:?}: {} by {:.4} m",
                     report.above_at_side, report.above_at_side_max_m
+                ));
+            }
+            if *level != Level::Gl0 && report.true_bank_max_m > ramp_side_limit_m(*level) {
+                top_misses.push(format!(
+                    "{label} {level:?}: {:.4} m at {:?}",
+                    report.true_bank_max_m, report.true_bank_worst_at
                 ));
             }
             if report.bank_ramp_side_max_m > 0.001 {
@@ -733,6 +741,7 @@ fn hillside_walls_draw_an_exact_edge() {
     eprintln!("TERRAIN-83 W2a hillside walled: {walled:#?}");
     eprintln!("TERRAIN-83 W2a2 hillside, the bank off the top mid ramp side (U1): {ramp_sides:#?}");
     eprintln!("TERRAIN-83 W2a2 hillside, terrain above a pad at a tile side: {tile_sides:#?}");
+    eprintln!("TERRAIN-84 hillside, the true wall's top at face middles past U5's limit: {top_misses:#?}");
     assert!(!walled.is_empty(), "the fixture walls some pad");
     assert!(misses.is_empty(), "bars missed: {misses:#?}");
 }

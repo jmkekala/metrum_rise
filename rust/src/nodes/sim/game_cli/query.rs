@@ -164,8 +164,10 @@ fn buildings(core: &SimCore) -> (Vec<Value>, Value) {
     let rows: Vec<Value> = (0..core.allocator.buildings.len())
         .map(|idx| {
             let lot = LotFrame::of_building(core, idx);
+            let site = &core.allocator.building_sites[idx];
+            let outline: Vec<[f32; 2]> = site.footprint_world.iter().map(|p| [p.x, p.y]).collect();
             json!({"building": idx, "asset": core.allocator.buildings[idx].asset_id,
-                "pad": core.allocator.building_sites[idx].support_height_m,
+                "pad": site.support_height_m, "outline": outline,
                 "centre": [lot.centre.x, lot.centre.y], "front": [lot.front.x, lot.front.y],
                 "facing": [lot.facing.x, lot.facing.y], "depth": lot.depth,
                 "ramps": super::scene::setback_ramps(core, idx)})
