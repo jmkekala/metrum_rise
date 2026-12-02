@@ -303,6 +303,9 @@ fn a_part_turns_and_carries_its_entrance() {
     let refusal = fixture.run(&["part", "#0", "--yaw", "0", "--carry", "gate"]).unwrap_err();
     assert!(refusal.contains("stays on its street edge"), "{refusal}");
     assert_eq!(fixture.manifest(), before);
+    // The yaw field's forward is the editor's, to 0.001: a half turn is exactly -z.
+    fixture.run(&["set-anchor", "p1", "--yaw", "180"]).unwrap();
+    assert_eq!(Asset::open(&fixture.dir()).unwrap().params()["anchors"][2]["forward"], json!([0.0, 0.0, -1.0]));
     fixture.run(&["asset-set", "cli_family"]).unwrap();
     assert!(fixture.manifest().contains("asset_set = \"cli_family\"\n"));
     fixture.run(&["asset-set", ""]).unwrap();

@@ -23,6 +23,13 @@ fn mm(value: f64) -> f64 {
     (value * 10_000.0).round() / 10_000.0 + 0.0
 }
 
+// A forward to the editor's 0.001 (`_vector3_to_array(forward, 0.001)`, Godot's `snappedf`), so
+// a quarter turn is an exact cardinal and the file is the editor's.
+fn snapped_forward(x: f64, z: f64) -> Value {
+    let snap = |v: f64| (v / 0.001 + 0.5).floor() * 0.001 + 0.0;
+    json!([snap(x), 0.0, snap(z)])
+}
+
 fn list<'a>(params: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
     if !params[key].is_array() {
         params[key] = json!([]);
@@ -396,9 +403,7 @@ pub(super) fn set_anchor(
             return Err("A Driveway faces into the lot from its street edge".into());
         }
         let yaw = f64::from(crate::assets::authoring::edits::rotation_degrees(yaw as f32)).to_radians();
-        let forward = [yaw.sin(), 0.0, yaw.cos()];
-        let length = (forward[0] * forward[0] + forward[2] * forward[2]).sqrt();
-        anchor["forward"] = json!([forward[0] / length, 0.0, forward[2] / length]);
+        anchor["forward"] = snapped_forward(yaw.sin(), yaw.cos());
     }
     if let Some([x, z]) = at {
         let mut position = anchor["position"].as_array().cloned().unwrap_or_else(|| vec![json!(0.0); 3]);
@@ -596,9 +601,7 @@ pub(super) fn set_part(
             anchor["position"][0] = json!(x);
             anchor["position"][2] = json!(z);
             let [fx, fz] = [number(&anchor["forward"][0]), number(&anchor["forward"][2])];
-            // Rounded as the position fields, so a quarter turn stays a cardinal.
-            let forward = [mm(fx * cos + fz * sin), mm(fz * cos - fx * sin)];
-            anchor["forward"] = json!([forward[0], 0.0, forward[1]]);
+            anchor["forward"] = snapped_forward(fx * cos + fz * sin, fz * cos - fx * sin);
             check_in_lot(&anchor, [hx, hz])?;
             for key in ["route_in", "route_out"] {
                 let Some(points) = anchor[key].as_array().cloned() else { continue };
