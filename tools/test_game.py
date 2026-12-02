@@ -519,6 +519,25 @@ class DigestTests(Temp):
         status, out, _ = run_main(["digest", "worst", "--scan", str(log)], self.machine)
         self.assertIn("unp1 4.50 unp2 4.50 unp3 4.50 unp12 4.50 at 08:05", out)
 
+    def test_spread_of_same_binary_days(self):
+        def day(run_s, ms):
+            frames = [{"ms": ms}] * 12
+            return {"speed": 1.0, "tier": 30000, "side": "ctl", "day": {
+                "run_s": run_s, "max_unpreempted_ms": ms, "p999_ms": ms, "p99_ms": ms, "mean_ms": ms,
+                "worst_unpreempted": frames}}
+        session = self.temp / "s/session.json"
+        session.parent.mkdir()
+        session.write_text(json.dumps({"binary_sha": {"ctl": "abc"}, "results": {
+            "a": day(1.0, 4.0), "b": day(2.0, 4.4), "c": day(1.0, 9.9)}}))
+        status, out, _ = run_main(["digest", "spread", str(self.temp / "s")], self.machine)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "1x, same session and binary")
+        # Two days (the third repeats a run_s), one pair 10 % apart.
+        self.assertIn("maxunp  df   1", lines[1])
+        self.assertIn("median 10.0%", lines[1])
+        self.assertIn("over 8.5%: 100%  over 12%: 0%", lines[1])
+        self.assertEqual(lines[-1], "32x, same session and binary")
+
     def test_gate_failures_with_their_first_assertion(self):
         stages = self.temp / "logs/test/1"
         stages.mkdir(parents=True)

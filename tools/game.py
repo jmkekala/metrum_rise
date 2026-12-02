@@ -800,6 +800,77 @@ def digest_scan(paths):
     return lines
 
 
+def worst_day(value):
+    """The first PERF-07 day (an object with `worst_unpreempted`) inside a session's result."""
+    if isinstance(value, dict):
+        if "worst_unpreempted" in value:
+            return value
+        values = value.values()
+    elif isinstance(value, list):
+        values = value
+    else:
+        return None
+    for item in values:
+        found = worst_day(item)
+        if found:
+            return found
+    return None
+
+
+SPREAD_KEYS = ("maxunp", "unp2", "unp3", "unp5", "unp12", "p999", "p99", "mean")
+
+
+def digest_spread(paths, tier=30000):
+    """The run-to-run spread of PERF-07 day figures for the same binary within a session, from
+    timing sessions' `session.json` (the form of W3F's spread2.py): per figure the log standard
+    deviation per run and the distribution of same-binary pair differences. A day cached into
+    several sessions counts once (by its `run_s`)."""
+    import collections
+    import itertools
+    import math
+    lines = []
+    for speed, label in ((1.0, "1x"), (32.0, "32x")):
+        lines.append(f"{label}, same session and binary")
+        by, seen = collections.defaultdict(dict), set()
+        for path in sorted(map(str, paths), key=os.path.getmtime):
+            try:
+                session = json.load(open(path))
+            except (OSError, ValueError):
+                continue
+            sha = session.get("binary_sha", {})
+            for result in session.get("results", {}).values():
+                if not isinstance(result, dict) or result.get("speed") != speed or result.get("tier") != tier:
+                    continue
+                day = worst_day(result)
+                # A day listing fewer than five worst frames has no 5th-worst figure.
+                if not day or day["run_s"] in seen or len(day["worst_unpreempted"]) < 5:
+                    continue
+                seen.add(day["run_s"])
+                worst = day["worst_unpreempted"]
+                by[(path, str(sha.get(result["side"], ""))[:8])][day["run_s"]] = dict(
+                    maxunp=day["max_unpreempted_ms"], p999=day["p999_ms"], p99=day["p99_ms"], mean=day["mean_ms"],
+                    unp2=worst[1]["ms"], unp3=worst[2]["ms"], unp5=worst[4]["ms"], unp12=worst[-1]["ms"])
+        for key in SPREAD_KEYS:
+            squares, df, pairs = 0, 0, []
+            for runs in by.values():
+                logs = [math.log(run[key]) for run in runs.values()]
+                if len(logs) < 2:
+                    continue
+                mean = sum(logs) / len(logs)
+                squares += sum((x - mean) ** 2 for x in logs)
+                df += len(logs) - 1
+                pairs += [abs(a - b) for a, b in itertools.combinations(logs, 2)]
+            if not pairs:
+                continue
+            sigma, n = math.sqrt(squares / df), len(pairs)
+            pairs.sort()
+            over = lambda limit: sum(1 for x in pairs if x > math.log(limit)) * 100 // n
+            lines.append(f"  {key:7s} df {df:3d} sigma/run {sigma * 100:4.1f}%  same-binary pair |diff|: "
+                         f"median {100 * (math.exp(pairs[n // 2]) - 1):4.1f}% p90 {100 * (math.exp(pairs[int(n * .9)]) - 1):4.1f}%  "
+                         f"over 8.5%: {over(1.085)}%  over 12%: {over(1.12)}% over 18.6%: {over(1.186)}% (pairs {n})")
+    return lines
+
+
 STAGE_LINE = re.compile(r"^\s+(?P<stage>[\w-]+)\s+(?P<result>PASS|FAIL)\s+(?P<time>\S+)")
 STAGES_HEAD = re.compile(r"^Test stages \(logs in (?P<dir>.+)\):")
 NEXTEST_FAIL = re.compile(r"^\s+FAIL \[\s*[\d.]+s\] (?:\(\d+/\d+\) )?\S+ (?P<test>\S+)")
@@ -891,11 +962,16 @@ def command_digest(args, machine):
         logs = perf07_logs(args.paths)
         lines = digest_scan(logs) if args.scan else digest_worst(logs)
         return OK, {"logs": [str(p) for p in logs], "lines": lines}, lines
+    if args.what == "spread":
+        sessions = [p for path in map(Path, args.paths)
+                    for p in (sorted(path.rglob("session.json")) if path.is_dir() else [path])]
+        lines = digest_spread(sessions)
+        return OK, {"sessions": [str(p) for p in sessions], "lines": lines}, lines
     if args.what == "gate":
         if len(args.paths) != 1:
             raise Failure("digest gate LOG")
         return digest_gate(args.paths[0])
-    raise Failure(f"digest {args.what}: choose sim02, worst or gate")
+    raise Failure(f"digest {args.what}: choose gate, worst, spread or sim02")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1356,7 +1432,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
   status DIR                                    a chain's state in ten lines
   wait DIR | --pid PID                          blocks until the chain or PID ends, at most 9 min
-  digest gate LOG | worst LOG... | sim02 C B    a gate's failures, worst frames, SIM-02 fingerprints
+  digest gate LOG | worst LOG... | spread | sim02   a gate's failures, worst frames, spreads, SIM-02
   clean WT [--force] | --bins DIR               removes a worktree no kept test executable needs
 
 A round's folder: --round DIR or METRUM_ROUND. Exit: 0 done/equal, 1 no/differs, 2 failure,
@@ -1440,6 +1516,8 @@ digest gate LOG              the stage table; each failed stage's tests with the
                              assertion line (from the stage logs the gate names)
 digest worst LOG|DIR... [--scan]   each PERF-07 day's worst-frame lists (a timing session's
                              perf07-*.log files); --scan one line per day, oldest first
+digest spread SESSION|DIR...  the same-binary run-to-run spread of PERF-07 day figures from
+                             timing sessions' session.json (a day cached twice counts once)
 digest sim02 CTL_DIR BR_DIR  SIM-02 day fingerprints side by side, `same` or `moved`
 Example:
   tools/game.py digest worst $R/timing-F""",
