@@ -224,6 +224,9 @@ pub struct BakeStats {
     /// Lattice edges across a walled pad side with an end on the tile's side whose next pair on
     /// the strip rule moved instead (`TERRAIN-84`): the side runs along the tile side.
     pub pad_strips: u32,
+    /// Tile-side points moved along the tile side to where a walled pad side crosses it, so
+    /// both tiles draw the wall's line there (`TERRAIN-85`, the exact tile sides).
+    pub pad_sides: u32,
 }
 
 /// One baked tile at one level: the texels with their apron and the seam row, packed for
@@ -1465,6 +1468,7 @@ fn bake_tile(
     (stats.pad_unresolved, stats.pad_overflow) = (pads.unresolved, pads.overflow);
     (stats.pad_ends, stats.pad_ends_skipped) = (pads.ends, pads.ends_skipped);
     (stats.pad_ends_at_side, stats.pad_strips) = (pads.ends_at_side, pads.strips);
+    stats.pad_sides = pads.sides;
     out.tile = tile;
     out.level = level;
     out.graded = graded;

@@ -341,7 +341,7 @@ fn tiles(core: &mut SimCore, area: Option<[f32; 4]>, level: Level) -> Outcome<(V
                 "tallest_pad_wall": tallest, "pad_marks": stats.pad_marks,
                 "pad_fallback": stats.pad_fallback, "pad_strips": stats.pad_strips,
                 "pad_ends": stats.pad_ends, "pad_ends_skipped": stats.pad_ends_skipped,
-                "pad_ends_at_side": stats.pad_ends_at_side})
+                "pad_ends_at_side": stats.pad_ends_at_side, "pad_sides": stats.pad_sides})
         })
         .collect();
     let origin = |k: &TileKey| [k.x as f64 * TILE_M, k.z as f64 * TILE_M];

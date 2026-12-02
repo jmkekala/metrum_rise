@@ -225,9 +225,12 @@ int cell_material_word(float channel) {
 // segment, with the clamps of cell_segment_at. The word holds `8192 (row + 1)` above the material
 // word; the walled sides' rows (then the corners, a row of zero length) follow the seams' heights
 // in the tile's run, at `header.z + header.y`. The texel's delta is already the height where it
-// moves to, over the base at the lattice point. A tile side's points are never marked, so the
-// shared border vertices keep their bits. pad_walls.rs `moved_to` and pad_wall_tests.rs `drawn`
-// port this arithmetic: change both.
+// moves to, over the base at the lattice point. A tile side's points move only along the side,
+// to where a wall crosses it, and every tile sharing the side at every level moves the same
+// world points the same way (`TERRAIN-85`), so a shared border vertex (a finer tile's snapped to
+// its coarser neighbour's lattice point, reading its own texel there) keeps its bits on both.
+// pad_walls.rs `moved_to` and pad_wall_tests.rs `drawn`/`drawn_side` port this arithmetic:
+// change both.
 vec2 cell_drawn_m(CellFrame frame, ivec2 p, float word) {
 	vec2 at = vec2(p) * 0.5;
 	int mark = (int(word) >> 13) - 1;

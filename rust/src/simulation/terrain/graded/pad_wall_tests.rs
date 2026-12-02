@@ -276,6 +276,18 @@ pub(crate) struct WallReport {
     pub(crate) strips: u32,
     // Drawn triangles turned over by their moved points (a fold: the upper one shows).
     pub(crate) folds: usize,
+    // Drawn triangles standing in a tile side's plane (every vertex on one of its lines) with
+    // area: the tile-side rule's vertical triangle beside a wall crossing the side, a thin grass
+    // line across the wall from near (`TERRAIN-85`): a wall's step (two vertices at one place
+    // more than 5 cm apart) above a pad holding its middle; how many, the largest (square
+    // metres), and those of a tile's corner cell apart.
+    pub(crate) slivers: usize,
+    pub(crate) sliver_max_m2: f64,
+    pub(crate) slivers_at_corner: usize,
+    // Those standing above no pad (beside the wall on the bank's side, under the bank).
+    pub(crate) slivers_hidden: usize,
+    // Tile-side points moved to a crossing (`TERRAIN-85`).
+    pub(crate) sides: u32,
     // At face middles (the ramp side faces' apart): the drawn bank and the face's top against the
     // true wall's top there, which may bend between the face's vertices; middles checked, the
     // most off, and the middles whose bank is off by more than 1 mm.
@@ -322,6 +334,11 @@ impl WallReport {
         self.ends_at_side += other.ends_at_side;
         self.strips += other.strips;
         self.folds += other.folds;
+        self.slivers += other.slivers;
+        self.sliver_max_m2 = self.sliver_max_m2.max(other.sliver_max_m2);
+        self.slivers_at_corner += other.slivers_at_corner;
+        self.slivers_hidden += other.slivers_hidden;
+        self.sides += other.sides;
         self.true_checked += other.true_checked;
         self.true_bank_max_m = self.true_bank_max_m.max(other.true_bank_max_m);
         self.true_face_max_m = self.true_face_max_m.max(other.true_face_max_m);
@@ -375,6 +392,7 @@ pub(crate) fn check_walls(
         report.ends_skipped += payload.stats.pad_ends_skipped;
         report.ends_at_side += payload.stats.pad_ends_at_side;
         report.strips += payload.stats.pad_strips;
+        report.sides += payload.stats.pad_sides;
         report.pad_rows += payload.pad_rows.len();
         if payload.pad_rows.is_empty() && payload.pad_walls.is_empty() {
             continue;
@@ -390,6 +408,59 @@ pub(crate) fn check_walls(
                 if below { area < -1e-9 } else { area > 1e-9 }
             })
             .count();
+        // Triangles in a tile side's plane.
+        for (t, _) in mesh.triangles() {
+            let points = t.map(|k| mesh.at[k]);
+            let on = |axis: usize, v: f64| points.iter().all(|p| (p[axis] - v).abs() < 1e-6);
+            if !(on(0, 0.0) || on(0, TILE_M) || on(1, 0.0) || on(1, TILE_M)) {
+                continue;
+            }
+            let [a, b, c] = [0, 1, 2].map(|k| [points[k][0], points[k][1], mesh.height[t[k]]]);
+            let (u, v) = ([0, 1, 2].map(|i| b[i] - a[i]), [0, 1, 2].map(|i| c[i] - a[i]));
+            let cross = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            let area = 0.5 * cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+            // A wall's step in the side's plane: two vertices at one place, more than a drawn
+            // wall apart in height (`TERRAIN-82`'s 5 cm touch allowance draws none below). Other
+            // triangles in the plane are the soft slope where a side steps less, as before.
+            let step = [(a, b), (b, c), (c, a)].iter().any(|(p, q)| {
+                (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6 && (p[2] - q[2]).abs() > 0.05
+            });
+            if area <= 1e-4 || !step {
+                continue;
+            }
+            // Standing above a pad holding its middle (a sliver beside the wall on the bank's side
+            // lies under the bank, hidden).
+            let o = payload.tile.origin();
+            let mid = [0, 1].map(|i| o[i] + (a[i] + b[i] + c[i]) / 3.0);
+            let top = a[2].max(b[2]).max(c[2]);
+            let above = pads.iter().any(|(footprint, height, _)| {
+                let ring = ccw(footprint);
+                let inside = (0..ring.len()).fold(false, |inside, k| {
+                    let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let crosses = (p[1] > mid[1]) != (q[1] > mid[1])
+                        && mid[0] < p[0] + (q[0] - p[0]) * (mid[1] - p[1]) / (q[1] - p[1]);
+                    inside != crosses
+                });
+                inside && top > f64::from(*height) + 0.05
+            });
+            if !above {
+                report.slivers_hidden += 1;
+            } else if mesh.in_corner_cell(t) {
+                report.slivers_at_corner += 1;
+            } else {
+                report.slivers += 1;
+                report.sliver_max_m2 = report.sliver_max_m2.max(area);
+                report.misses.push(("sliver", [mid[0], mid[1], area]));
+                if std::env::var_os("T85_DBG").is_some() {
+                    let ij = t.map(|k| (k % mesh.n, k / mesh.n));
+                    eprintln!("T85 sliver {:?} {:?} {ij:?} {a:?} {b:?} {c:?}", payload.tile, payload.level);
+                }
+            }
+        }
         let origin = payload.tile.origin();
         let local = |p: [f64; 2]| [p[0] - origin[0], p[1] - origin[1]];
         // No drawn terrain above a pad inside it along its walled sides (those a pad row
@@ -614,8 +685,9 @@ fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
 
 // Every bar of the ported drawing at one level: no terrain above a pad along a walled side, at a
 // tile side neither; the bank within 1 mm of the face's top (a ramp's side face middle within
-// U1's limit); every face standing, none across a ramp; no unresolved triangle; at `GL1`/`GL2`
-// the bank at face middles within U5's distance of the true wall's top.
+// U1's limit); every face standing, none across a ramp; no unresolved triangle; no sliver above
+// a pad at a tile side; at `GL1`/`GL2` the bank at face middles within U5's distance of the true
+// wall's top.
 fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
     assert!(
         report.marks > 0 && report.faces > 0,
@@ -646,6 +718,8 @@ fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
         report.unresolved, 0,
         "{what} {level:?}: unresolved triangles"
     );
+    // `TERRAIN-85`: no vertical triangle in a tile side's plane stands above a pad.
+    assert_eq!(report.slivers, 0, "{what} {level:?}: slivers at a tile side");
     // `TERRAIN-83` U5 (a): the drawn bank at face middles against the true wall's top, judged by
     // distance at `GL1`/`GL2` (U1's limits), reported at `GL0`.
     assert!(
@@ -904,12 +978,19 @@ fn corners_within_a_cell_of_a_tile_side_draw_an_exact_edge() {
     let reports: Vec<(Level, WallReport)> = [Level::Gl0, Level::Gl1, Level::Gl2]
         .into_iter()
         .map(|level| {
-            let mut report = WallReport::default();
+            let (mut report, mut narrow) = (WallReport::default(), 0);
             for (name, tiles) in &cases {
                 let payloads =
                     bake_with(&terrain, &roadbed, &sites, tiles, level, Evaluation::Lanes);
                 let tops = true_tops(&terrain, &roadbed, &sites);
-                let case = check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false, tops);
+                let mut case = check_walls(&payloads, 8.0, |_, _| 0.0, &pads, |_, _| false, tops);
+                // The turned corner standing 0.375 m into the tile: its sides cross the tile side
+                // 1.04 m apart, so at `GL1`/`GL2` one lattice point lies between the crossings and
+                // cannot be the pad's point at both (`TERRAIN-85`): reported, not asserted.
+                if level != Level::Gl0 && name == "turned -23 d 0.375" {
+                    narrow += case.slivers;
+                    case.slivers = 0;
+                }
                 if !case.misses.is_empty() {
                     let worst = case.misses.iter().map(|m| m.1[2]).fold(0.0, f64::max);
                     eprintln!(
@@ -922,6 +1003,8 @@ fn corners_within_a_cell_of_a_tile_side_draw_an_exact_edge() {
             }
             report.misses.clear();
             eprintln!("TERRAIN-84 corners within a cell of a tile side {level:?}: {report:?}");
+            eprintln!("TERRAIN-85 {level:?}: {narrow} slivers between crossings within a cell");
+            assert!(narrow <= 2, "{level:?}: only the narrow turned corner's slivers");
             (level, report)
         })
         .collect();
@@ -973,6 +1056,153 @@ fn pad_wall_fixture_digests() {
         }
     }
     std::fs::write(&out, text).expect("digests written");
+}
+
+// --- The exact tile sides (`TERRAIN-85`): the border a tile draws beside a neighbour. ---
+
+// A level's lattice code, as the renderer gives it (`render_tests.rs` `level_code`).
+fn lattice_code(level: Level) -> i32 {
+    match level {
+        Level::Gl0 => 0,
+        Level::Gl1 => 1,
+        Level::Gl2 => 2,
+        Level::Gl3 { step } => 3 + i32::from(step).trailing_zeros() as i32,
+    }
+}
+
+// A code's lattice spacing, half-metres (the shader's `cell_code_spacing_hm`).
+fn code_spacing_hm(code: i32, cell_hm: i32) -> i32 {
+    if code < 3 {
+        1 << code
+    } else {
+        cell_hm << (code - 3)
+    }
+}
+
+// The vertices a baked tile draws along one of its sides (0 west, x = 0; 1 east; 2 south,
+// z = 0; 3 north) beside a neighbour of lattice code `side_code` (its own or coarser): every
+// lattice point of the side snapped to the neighbour's lattice at or before it
+// (`cell_vertex_position_hm`), the texel read there and a marked point moved by its row
+// (`cell_drawn_m`). Per vertex its world position (the tile's origin plus the `f32` tile-local
+// metres), its height's bits over a flat base (the delta) and whether it moved. Sorted, without
+// repeats.
+fn drawn_side(
+    payload: &TilePayload,
+    cell_m: f64,
+    side: usize,
+    side_code: i32,
+) -> Vec<([u64; 2], u32, bool)> {
+    let slot = slot_side(payload.level, cell_m);
+    let (mut texels, mut rows) = (Vec::new(), Vec::new());
+    pack_slot(payload, slot, &mut texels, &mut rows);
+    let (texels, rows) = (f32s(&texels), f32s(&rows));
+    let header = texels[slot * slot];
+    let pads_at = header[2] as i32 + header[1] as i32;
+    let cell_hm = (cell_m * 2.0).round() as i32;
+    let own = code_spacing_hm(lattice_code(payload.level), cell_hm);
+    let snap = code_spacing_hm(side_code, cell_hm);
+    let origin = payload.tile.origin();
+    let mut out: Vec<([u64; 2], u32, bool)> = (0..=128 / own)
+        .map(|k| {
+            let along = k * own / snap * snap;
+            let fixed = if side.is_multiple_of(2) { 0 } else { 128 };
+            let p_hm = if side < 2 { [fixed, along] } else { [along, fixed] };
+            let index = p_hm.map(|v| (1 + v / own) as usize);
+            let texel = texels[index[1] * slot + index[0]];
+            let mut p = p_hm.map(|v| v as f32 * 0.5);
+            let mark = (texel[3] as i32 >> 13) - 1;
+            if mark >= 0 {
+                p = moved_to(rows[(pads_at + mark) as usize], p);
+            }
+            let world = [origin[0] + f64::from(p[0]), origin[1] + f64::from(p[1])];
+            (world.map(f64::to_bits), texel[0].to_bits(), mark >= 0)
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+// Pads crossing tile sides with their walled far side (a neighbour 1 m away, 1.5 m up) at places
+// along the side that put a `GL3` lattice point (16 m) in the crossing's span, a `GL1` or `GL2`
+// point on the crossing, a tile's corner in the span, and between those (`TERRAIN-85`); along a
+// tile side in x and in z. Returns the sites and per pad pair its two tiles.
+pub(crate) fn crossing_sites() -> (TestSites, Vec<[TileKey; 2]>) {
+    let (mut pads, mut tiles) = (Vec::new(), Vec::new());
+    let rect = |[x0, z0, x1, z1]: [f64; 4], height: f32| {
+        let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)].map(|v| v as f32);
+        let half = [0.5 * (x1 - x0), 0.5 * (z1 - z0)].map(|v| v as f32);
+        site(rectangle(centre, half, 0.0), height)
+    };
+    for (n, line) in [32.6, 47.3, 20.3, 21.0, 22.0, 63.4, 1.2].into_iter().enumerate() {
+        let k = 20 + n as i32;
+        let side = 128.0 * f64::from(k);
+        // Across x = side, the far side z = line walled.
+        pads.push(rect([side - 8.0, line - 8.0, side + 8.0, line], 0.0));
+        pads.push(rect([side - 8.0, line + 1.0, side + 8.0, line + 5.0], 1.5));
+        tiles.push([TileKey { x: 2 * k - 1, z: 0 }, TileKey { x: 2 * k, z: 0 }]);
+        // Across z = side, the far side x = line walled.
+        pads.push(rect([line - 8.0, side - 8.0, line, side + 8.0], 0.0));
+        pads.push(rect([line + 1.0, side - 8.0, line + 5.0, side + 8.0], 1.5));
+        tiles.push([TileKey { x: 0, z: 2 * k - 1 }, TileKey { x: 0, z: 2 * k }]);
+    }
+    (TestSites(pads), tiles)
+}
+
+// The exact tile sides (`TERRAIN-85`): two tiles sharing a side a walled pad side crosses draw
+// the same border vertices there, bitwise in place and height, beside a neighbour at their own
+// level and at every coarser one (`GL0` to `GL2` and `GL3`), the finer stitched to the coarser,
+// both ways round: no pinhole and no crack. On the pad wall fixtures, the corners within a cell
+// of a tile side and pads crossing tile sides at places whose span holds a `GL3` lattice point,
+// a coarser level's point or a tile's corner. Some border vertices moved at every level.
+#[test]
+fn exact_tile_sides_share_their_border_vertices() {
+    let (terrain, roadbed) = (flat_terrain(), RoadbedSystem::new(64.0));
+    let levels = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
+    let (corners, by_level) = side_corner_sites();
+    let (strips, cases) = strip_corner_sites();
+    let (crossings, pairs) = crossing_sites();
+    let fixtures: [(&str, TestSites, Vec<TileKey>); 4] = [
+        ("walled", walled_sites(), walled_tiles()),
+        ("corners", corners, by_level.concat()),
+        ("strips", strips, cases.into_iter().flat_map(|case| case.1).collect()),
+        ("crossings", crossings, pairs.concat()),
+    ];
+    let (mut shared, mut moved) = (0, [0usize; 4]);
+    for (name, sites, tiles) in &fixtures {
+        let baked: Vec<Vec<TilePayload>> = (levels.iter())
+            .map(|&level| bake_with(&terrain, &roadbed, sites, tiles, level, Evaluation::Lanes))
+            .collect();
+        for (a, ta) in tiles.iter().enumerate() {
+            for (b, tb) in tiles.iter().enumerate() {
+                // `a`'s east or north side is `b`'s west or south.
+                let (side_a, side_b) = if (tb.x, tb.z) == (ta.x + 1, ta.z) {
+                    (1, 0)
+                } else if (tb.x, tb.z) == (ta.x, ta.z + 1) {
+                    (3, 2)
+                } else {
+                    continue;
+                };
+                for (la, level_a) in levels.iter().enumerate() {
+                    for (lb, level_b) in levels.iter().enumerate() {
+                        let code = lattice_code(*level_a).max(lattice_code(*level_b));
+                        let pa = drawn_side(&baked[la][a], 8.0, side_a, code);
+                        let pb = drawn_side(&baked[lb][b], 8.0, side_b, code);
+                        assert_eq!(
+                            pa, pb,
+                            "{name} {ta:?} {level_a:?} | {tb:?} {level_b:?}: the shared side"
+                        );
+                        shared += pa.len();
+                        if la == lb {
+                            moved[la] += pa.iter().filter(|v| v.2).count();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("TERRAIN-85 exact tile sides: {shared} border vertices shared, moved per level {moved:?}");
+    assert!(moved.iter().all(|&n| n > 0), "every level moves border vertices: {moved:?}");
 }
 
 // Without a wall nothing moves: a level row of pads at one height, and pads that step down

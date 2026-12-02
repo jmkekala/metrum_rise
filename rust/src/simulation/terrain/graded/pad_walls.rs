@@ -28,11 +28,15 @@
 //!   ramp's (the corner of the pad-and-ramp outline). A point already at an end does not name a
 //!   side in the corner rule above. Skipped where a cell point lies on the tile's side or under
 //!   a road (counted, `BakeStats::pad_ends_skipped`).
-//! - **Tile sides.** The tile's side vertices stay (neighbouring tiles at other levels share
-//!   them by position). A triangle straddling one walled side that keeps an unmoved point on the
+//! - **Tile sides.** A triangle straddling one walled side that keeps an unmoved point on the
 //!   tile's side sends its marked points to where the side crosses that tile side: it becomes a
 //!   line along the tile side or a vertical triangle in its plane, with no slanted cell in plan.
-//!   The lattice edge ends left there are counted (`BakeStats::pad_fallback`).
+//!   The lattice edge ends left there are counted (`BakeStats::pad_fallback`). Last, the exact
+//!   tile sides (`TERRAIN-85`): the tile-side points about such a crossing (between the `GL2`
+//!   lattice points half a `GL0` cell beyond it, not past another pad side's crossing, never a
+//!   tile's corner) move along the side to it, each in its class, at every level `GL3`
+//!   included, so the vertical triangle closes to the wall's line and the shared border stays
+//!   shared (`BakeStats::pad_sides`).
 //! - **An end near a tile side** (round W2a3). Where a true end of the side stands more than one
 //!   and at most 3 cells from that crossing (`TERRAIN-84`: the corner rule reaches two cells
 //!   from a corner), its cell can reach the points beside the tile side: the tile-side rule then
@@ -121,7 +125,8 @@ const TAKEN: u32 = 1 << 31;
 /// The pad walls' counts of one bake (`BakeStats`): moved lattice points, lattice edges across a
 /// walled side left at a tile side, triangles whose marks name sides that do not meet, marks
 /// dropped past the row capacity, walled sides' ends given a vertex and skipped, ends whose
-/// points the tile-side rule took, and lattice edges the strip rule drew beside a tile side.
+/// points the tile-side rule took, lattice edges the strip rule drew beside a tile side, and
+/// tile-side points moved to a crossing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct PadCounts {
     pub(super) marks: u32,
@@ -132,6 +137,7 @@ pub(super) struct PadCounts {
     pub(super) ends_skipped: u32,
     pub(super) ends_at_side: u32,
     pub(super) strips: u32,
+    pub(super) sides: u32,
 }
 
 /// Reused buffers of [`build_pad_walls`].
@@ -157,6 +163,9 @@ pub(super) struct PadWallScratch {
     // the corner and tile-side rules add; per end corner whether a ramp's end holds it.
     corners: Vec<[f64; 3]>,
     ramp_ends: Vec<bool>,
+    // The tile-side points the exact tile sides move (`side_points`): point, walled side, class,
+    // distance along the side to the crossing and the crossing (world `[x, z, h]`).
+    sided: Vec<(u32, u32, bool, f64, [f64; 3])>,
     // Per end corner whether the end stands within a cell of a tile side (`TERRAIN-84`).
     near_side: Vec<bool>,
     faces: Vec<FacePoint>,
@@ -215,8 +224,9 @@ pub(super) struct PadInputs<'a, B, R> {
     pub(super) prune: bool,
 }
 
-/// Builds the walled pad sides of one tile (`GL0` to `GL2`; nothing at `GL3`): marks the
-/// lattice points beside them in `texels`' material words, writes their moved heights as deltas,
+/// Builds the walled pad sides of one tile (`GL0` to `GL2`; at `GL3` only the tile-side points
+/// of the exact tile sides, `TERRAIN-85`): marks the lattice points beside them in `texels`'
+/// material words, writes their moved heights as deltas,
 /// sets `rows` to the walled sides' segments and the shared corners (tile-local
 /// `[ax, az, bx, bz]`, a corner's two points equal) and `walls` to their faces.
 /// `O(sides meeting the tile x window seams + walled sides x (their crossings x setters +
@@ -233,14 +243,33 @@ pub(super) fn build_pad_walls<B: Fn(usize, usize) -> f64, R: Fn(usize) -> bool>(
     rows.clear();
     walls.clear();
     let mut counts = PadCounts::default();
-    if matches!(inputs.level, Level::Gl3 { .. }) || inputs.sites.is_empty() {
+    if inputs.sites.is_empty() {
         return counts;
     }
     walled_sides(inputs, scratch);
     if scratch.walled.is_empty() {
         return counts;
     }
-    plan_marks(inputs, scratch, rows, &mut counts);
+    // `GL3` draws no wall, but moves its tile-side points as the finer levels do, so a `GL2`
+    // tile beside it shares its border vertices (`TERRAIN-85`).
+    let gl3 = matches!(inputs.level, Level::Gl3 { .. });
+    if gl3 {
+        let PadWallScratch {
+            marks,
+            corners,
+            ramp_ends,
+            near_side,
+            ..
+        } = scratch;
+        marks.clear();
+        corners.clear();
+        ramp_ends.clear();
+        near_side.clear();
+        side_points(inputs, scratch, &mut counts);
+        place_marks(inputs, scratch, rows, &mut counts);
+    } else {
+        plan_marks(inputs, scratch, rows, &mut counts);
+    }
     // Each placed point holds its target's height as its delta and its row in its word.
     let width = inputs.lattice.0.len();
     for m in scratch.marks.iter().filter(|m| m.row != NO_ROW) {
@@ -249,7 +278,9 @@ pub(super) fn build_pad_walls<B: Fn(usize, usize) -> f64, R: Fn(usize) -> bool>(
         texel[0] = (m.height - (inputs.base)(i, j)) as f32;
         texel[3] += MARK_STEP * (m.row + 1) as f32;
     }
-    faces(inputs, scratch, walls);
+    if !gl3 {
+        faces(inputs, scratch, walls);
+    }
     counts
 }
 
@@ -429,7 +460,157 @@ fn plan_marks<B, R: Fn(usize) -> bool>(
     scratch.marks.dedup_by_key(|mark| mark.point);
     resolve_corners(inputs, scratch, counts);
     wedge_twins(inputs, scratch);
+    side_points(inputs, scratch, counts);
     place_marks(inputs, scratch, rows, counts);
+}
+
+// The side's span of a crossing's moves, metres: one `GL2` lattice spacing (4 hm), the coarsest
+// level drawing walled pad sides, so the points between the two `GL2` lattice points about a
+// crossing are the same set of world points at every level (`TERRAIN-85`).
+const SIDE_SPAN_M: f64 = 2.0;
+// The least run of the span past a crossing, metres: a `GL0` cell.
+const SIDE_MARGIN_M: f64 = 0.5;
+
+// Exact tile sides (`TERRAIN-85`): where a walled side crosses the tile's side with its wall
+// standing there (more than the least wall above the seam), the tile-side points from the
+// `GL2` lattice point at or before half a `GL0` cell before the crossing to the one at or after
+// half a cell after it (but not past another pad side crossing the tile side) move to the
+// crossing
+// along the tile side, each in its own class (`held_left`: the seam's height on the region's
+// side, the wall's top on the other), so the side's sloped lattice edge there (a vertical
+// triangle in the tile side's plane) becomes the wall's vertical line. The set is a set of
+// world points and every rule is the point's own, so every tile sharing the side, at every
+// level (`GL3` too), moves the same points to the same place at the same height: shared border
+// vertices stay shared, and a finer tile stitched to a coarser one reads its own texel of the
+// same point. A point two crossings claim takes the nearer (then the lower). A tile's corner
+// never moves (four tiles share it, and the diagonal one does not see the crossing), nor does a
+// point under a road. Runs after the other rules, whose triangles about the crossing already
+// lie flat or along the side: the moved points fan them out from the crossing.
+// `O(walled sides x (setters + sides meeting the tile + points per span x region corners))`,
+// allocation-free once warm.
+fn side_points<B, R: Fn(usize) -> bool>(
+    inputs: &PadInputs<'_, B, R>,
+    scratch: &mut PadWallScratch,
+    counts: &mut PadCounts,
+) {
+    let (xs, zs) = inputs.lattice;
+    let width = xs.len();
+    let (m0, m1) = (1, width - 2);
+    let rect = tile_rect(inputs.tile);
+    let PadWallScratch {
+        sides,
+        walled,
+        setters,
+        regions,
+        marks,
+        corners,
+        sided,
+        ..
+    } = scratch;
+    sided.clear();
+    for (w, side) in walled.iter().enumerate() {
+        let seam = &side.side.seam;
+        let ring = &regions[side.region.0 as usize..side.region.1 as usize];
+        for t in [side.range.0, side.range.1] {
+            if t == 0.0 || t == 1.0 {
+                continue;
+            }
+            let (x, z, h) = onto_tile_side(inputs.tile, point_at(seam, t));
+            let across_x = x == rect[0] || x == rect[2];
+            if across_x == (z == rect[1] || z == rect[3]) {
+                // A tile's corner, or (rounding) off the side.
+                continue;
+            }
+            let listed = (
+                inputs.seams,
+                &setters[side.setters.0 as usize..side.setters.1 as usize],
+            );
+            if wall_top(&side.side, h, (x, z), listed, inputs.sites, inputs.portals)
+                <= h + LEAST_WALL_M
+            {
+                continue;
+            }
+            // Along the side: its lattice line, the crossing's place on it and the span.
+            let (u, line, along) = if across_x {
+                (z, if x == rect[0] { m0 } else { m1 }, zs)
+            } else {
+                (x, if z == rect[1] { m0 } else { m1 }, xs)
+            };
+            // The span reaches at least a `GL0` cell past the crossing on both sides, so each
+            // side of the wall has a point of its own there at every level (a crossing on or
+            // beside a `GL2` lattice point spans the cells on both sides of it).
+            let from = rect[if across_x { 1 } else { 0 }];
+            let (lo, hi) = (
+                from + ((u - from - SIDE_MARGIN_M) / SIDE_SPAN_M).floor() * SIDE_SPAN_M,
+                from + ((u - from + SIDE_MARGIN_M) / SIDE_SPAN_M).ceil() * SIDE_SPAN_M,
+            );
+            // Nor past another pad side crossing the same tile side: the ground changes there.
+            let (mut lo, mut hi) = (lo - 1.0e-9, hi + 1.0e-9);
+            for other in sides.iter() {
+                let Some(range) = clip(&other.seam, rect) else {
+                    continue;
+                };
+                for t in [range.0, range.1].into_iter().filter(|&t| t != 0.0 && t != 1.0) {
+                    let (ox, oz, _) = onto_tile_side(inputs.tile, point_at(&other.seam, t));
+                    let (on_line, w) = if across_x { (ox == x, oz) } else { (oz == z, ox) };
+                    if on_line && w < u - 1.0e-9 {
+                        lo = lo.max(w);
+                    } else if on_line && w > u + 1.0e-9 {
+                        hi = hi.min(w);
+                    }
+                }
+            }
+            let first = along.partition_point(|&v| v <= lo).max(m0 + 1);
+            let last = along.partition_point(|&v| v < hi).min(m1);
+            for (k, &v) in along.iter().enumerate().take(last).skip(first) {
+                let (i, j) = if across_x { (line, k) } else { (k, line) };
+                let point = j * width + i;
+                if (inputs.covered)(point) {
+                    continue;
+                }
+                let inside = held_left(ring, seam, [xs[i], zs[j]]);
+                sided.push((point as u32, w as u32, inside, (v - u).abs(), [x, z, h]));
+            }
+        }
+    }
+    if sided.is_empty() {
+        return;
+    }
+    // The nearer crossing, then the lower place along the side, for a point two claim.
+    sided.sort_unstable_by(|a, b| {
+        (a.0.cmp(&b.0))
+            .then(a.3.total_cmp(&b.3))
+            .then(a.4[0].total_cmp(&b.4[0]))
+            .then(a.4[1].total_cmp(&b.4[1]))
+    });
+    sided.dedup_by_key(|entry| entry.0);
+    let sorted = marks.len();
+    for &(point, w, inside, distance, key) in sided.iter() {
+        // Tile-side points carry no other mark.
+        if marks[..sorted].binary_search_by_key(&point, |m| m.point).is_ok() {
+            continue;
+        }
+        let corner = match corners.iter().position(|c| c[..2] == key[..2]) {
+            Some(index) => index,
+            None => {
+                corners.push(key);
+                corners.len() - 1
+            }
+        } as u32;
+        counts.sides += 1;
+        marks.push(Mark {
+            point,
+            side: w,
+            inside,
+            distance,
+            strip: false,
+            corner,
+            row: NO_ROW,
+            at: [0.0; 2],
+            height: 0.0,
+        });
+    }
+    marks.sort_unstable_by_key(|m| m.point);
 }
 
 // The tile's rectangle.

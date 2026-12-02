@@ -679,6 +679,7 @@ fn hillside_walls_draw_an_exact_edge() {
                 || report.faces_on_ramps > 0
                 || report.above > 0
                 || report.above_at_side > 0
+                || report.slivers > 0
                 || report.unresolved > 0
                 || report.bank_max_m > 0.001
                 || report.bank_ramp_side_max_m > ramp_side_limit_m(*level)
