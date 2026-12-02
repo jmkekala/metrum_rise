@@ -386,6 +386,18 @@ class CompareTests(Temp):
         # 1 and 1.0 are different bytes in a product.
         self.assertTrue(game.compare_values([1], [1.0])["differs"])
 
+    def test_asset_check_compares_every_asset_without_its_times(self):
+        pack = self.temp / "mods/kuopio"
+        for name in ("a", "b"):
+            (pack / "assets" / name).mkdir(parents=True)
+            (pack / "assets" / name / "asset.toml").write_text("x")
+        body = 'echo "{\\"asset\\":\\"$(basename $2)\\",\\"verdict\\":\\"ready\\",\\"elapsed_ms\\":$RANDOM}"\n'
+        self.fake_build("ctl", {"metrum-asset": body})
+        self.fake_build("br", {"metrum-asset": body})
+        status, out, err = run_main(["compare", "asset-check", str(pack), "--round", str(self.round),
+                                     "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows in 2 files"), err)
+
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})
@@ -447,6 +459,8 @@ class CleanTests(Temp):
         status, out, _ = run_main(["clean", str(wt), "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.GUARD, out)
         self.assertIn("rel-ctl", out)
+        # A worktree whose path is a prefix of the baked one is not held.
+        self.assertEqual(game.unrecorded_binaries([self.round], self.temp / "wt"), [])
 
 
 class PacksTests(Temp):

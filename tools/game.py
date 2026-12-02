@@ -104,6 +104,24 @@ def locked(machine, locks, command):
     return prefix + [str(part) for part in command]
 
 
+class Held:
+    """Holds the shared `.timing.lock` in this process (for a loop of short runs that would
+    otherwise queue for it once each)."""
+
+    def __init__(self, machine):
+        self.path = machine.lock("timing-shared")
+
+    def __enter__(self):
+        import fcntl
+        self.file = open(self.path, "a")
+        fcntl.flock(self.file, fcntl.LOCK_SH)
+        return self
+
+    def __exit__(self, *exc):
+        self.file.close()
+        return False
+
+
 def slot(machine, cargo_args):
     """A cargo command through the build slot under the shared timing lock."""
     return locked(machine, ["timing-shared"], [machine.build_slot, "cargo", *cargo_args])
@@ -607,10 +625,10 @@ def asset_dirs(pack):
 def run_asset_check(rnd, tag, pack, out, machine):
     binary, _ = build_file(rnd, tag, "metrum-asset")
     out.mkdir(parents=True, exist_ok=True)
-    for folder in asset_dirs(pack):
-        with (out / f"{folder.name}.json").open("w") as stdout, (out / f"{folder.name}.err").open("w") as err:
-            subprocess.run(locked(machine, ["timing-shared"], [binary, "check", folder, "--json"]),
-                           stdout=stdout, stderr=err)
+    with Held(machine):
+        for folder in asset_dirs(pack):
+            with (out / f"{folder.name}.json").open("w") as stdout, (out / f"{folder.name}.err").open("w") as err:
+                subprocess.run([str(binary), "check", str(folder), "--json"], stdout=stdout, stderr=err)
     return out
 
 
@@ -1086,8 +1104,13 @@ def step_note(step, label, log):
             warnings = sum(1 for line in Path(log).read_text(errors="replace").splitlines()
                            if line.startswith("warning:") and "generated" not in line)
             return f"{warnings} warnings"
-        lines = [line for line in Path(log).read_text(errors="replace").splitlines() if line.strip()]
-        return short(lines[-1], 100) if len(lines) > 1 else ""
+        lines = [line for line in Path(log).read_text(errors="replace").splitlines()
+                 if line.strip() and not line.startswith("$ ")]
+        if label == "build":
+            lines = [line for line in lines if line.startswith("built ")] or lines
+        if label in ("build", "compare"):
+            return short(lines[0], 100) if lines else ""
+        return short(lines[-1], 100) if lines else ""
     except (OSError, ValueError):
         return ""
 
@@ -1344,7 +1367,7 @@ def build_records(roots, depth=6):
 def unrecorded_binaries(roots, wt, depth=6):
     """Executables in a `bin/` folder with no build.json that hold the worktree's path: a test
     executable kept before `build` recorded them (it may be only debug info)."""
-    needle = str(wt).encode()
+    needle = f"{wt}/".encode()  # with the slash: `wt` must not match `wt-ctl`
     found = []
     for root in roots:
         root = Path(root)
