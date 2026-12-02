@@ -362,7 +362,7 @@ fn street_grown_with(house: &str, bounds: [[f32; 3]; 2], side: bool) -> (SimCore
     manifest.mesh_parts[0].imported_bounds = Some(bounds);
     core.allocator
         .registry
-        .register("kenney", manifest, String::new());
+        .register("fixture", manifest, String::new());
     commit_ready(
         &mut core,
         vec![
@@ -531,7 +531,7 @@ fn t_grown_with_sidewalks(
     manifest.mesh_parts[0].imported_bounds = Some(bounds);
     core.allocator
         .registry
-        .register("kenney", manifest, String::new());
+        .register("fixture", manifest, String::new());
     let street = [Vector3::new(-150.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)];
     for points in [&street, &SIDE] {
         assert_eq!(commit_with_sidewalks(&mut core, points, sidewalk_m), "");

@@ -288,44 +288,42 @@ fn a_drive_through_dock_keeps_its_ways_on_its_row_and_in_a_save() {
     let _ = std::fs::remove_file(&path);
 }
 
-// No asset of the test pack or the bundled packs has a freight Driveway, so none publishes a
-// dock and no existing city changes (`PARK-19`, owner decision 11). Six carry a loading bay,
-// which stays unused.
+// The starter town's stock (`TOOLS-57` TP2) has docks: the frozen pack's yards with a freight
+// gate and a loading bay (`has_freight_anchors`) can publish them; the bundled parking and
+// vehicles packs have none, so no city of theirs changes (`PARK-19`, owner decision 11). Recorded:
+// the kinds with a freight gate, and those with a loading bay but no gate, whose bay stays unused.
 #[test]
-fn no_fixture_pack_asset_publishes_a_dock() {
+fn the_town_stocks_docks_are_its_frozen_yards_with_a_freight_gate() {
     use crate::simulation::parking::lots::has_freight_anchors;
     let mut core = core();
-    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
+    crate::nodes::sim::core::scenario::install_town_assets(&mut core);
     let registry = &core.allocator.registry;
     let mut ids: Vec<_> = registry.qualified_ids().collect();
     ids.sort_unstable();
-    let mut loading = Vec::new();
+    let (mut gated, mut bay_only) = (Vec::new(), Vec::new());
     for id in ids {
         let anchors = &registry.get(id).unwrap().manifest.anchors;
-        assert!(!has_freight_anchors(anchors), "{id} could publish a dock");
-        assert!(
-            !anchors.iter().any(|a| a.anchor_type == AnchorType::Driveway
-                && a.vehicle_class.as_deref() != Some("car")),
-            "{id} has a Driveway that is not a car's"
-        );
-        if anchors
-            .iter()
-            .any(|a| a.anchor_type == AnchorType::LoadingBay)
-        {
-            loading.push(id);
+        if has_freight_anchors(anchors) {
+            assert!(id.starts_with("kuopio-test:"), "{id}: a bundled asset publishes a dock");
+            gated.push(id);
+        } else if anchors.iter().any(|a| a.anchor_type == AnchorType::LoadingBay) {
+            bay_only.push(id);
         }
     }
     assert_eq!(
-        loading,
+        gated,
         [
-            "kenney:building.coal.mine",
-            "kenney:building.commercial.small_grocery_store",
-            "kenney:building.industrial.food_processing_plant",
-            "kenney:building.industrial.milling_machines",
-            "kenney:building.industrial.small_farm",
-            "kenney:building.power.coal_power_plant",
-        ]
+            "kuopio-test:building.agricultural.grain_farm_1",
+            "kuopio-test:building.commercial.grocery_store_1",
+            "kuopio-test:building.commercial.pharmacy_1",
+            "kuopio-test:building.industrial.coal_mine_1",
+            "kuopio-test:building.industrial.food_processing_factory_1",
+            "kuopio-test:building.industrial.machinery_factory_1",
+            "kuopio-test:building.power.power_plant_1",
+        ],
+        "the kinds with a freight gate"
     );
+    assert!(bay_only.is_empty(), "a loading bay without a gate: {bay_only:?}");
 }
 
 // The asset editor's payload of the yard as the editor sends it: anchors, paving and mesh parts

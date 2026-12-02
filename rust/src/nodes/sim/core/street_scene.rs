@@ -11,9 +11,9 @@ mod test_pack;
 mod vehicles;
 mod walkers;
 
-pub(crate) use test_pack::{hillside_entries, hillside_setback_entries};
+pub(crate) use test_pack::{hillside_entries, hillside_setback_entries, town_entries};
 #[cfg(test)]
-pub(crate) use test_pack::{TEST_PACK, test_pack_manifest};
+pub(crate) use test_pack::{TEST_PACK, frozen_entries, test_pack_entries, test_pack_manifest};
 
 pub(crate) use vehicles::dispatch_truck;
 pub(crate) use walkers::{

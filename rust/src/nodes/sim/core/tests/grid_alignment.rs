@@ -163,7 +163,7 @@ fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {
 #[test]
 fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
     let mut core = test_core();
-    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
+    crate::nodes::sim::core::scenario::install_town_assets(&mut core);
     core.load_game_internal(super::road_terrain_plan::KUOPIO_REFERENCE_SAVE)
         .unwrap();
     core.precompute_road_mesh_data();

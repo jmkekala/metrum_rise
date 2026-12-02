@@ -497,21 +497,18 @@ fn a_reseated_street_round_trips_through_a_save() {
 }
 
 // The rendered `terrain_brush_tool_test`'s street (`TERRAIN-75`): the reference street across
-// the 10 % slope with a test-pack house on each side (one lot climbing from the street, one
-// falling away), built. Writes the save to `METRUM_TERRAIN_BRUSH_FIXTURE` and, beside it as
-// `.json`, each house's centre, pad centre and support height, and a point of its ramp with the
-// middles of the ramp's pad and road ends (`TERRAIN-78`).
+// the 10 % slope with a frozen test pack house on each side (`TOOLS-57` TP2; one lot climbing
+// from the street, one falling away), built. Writes the save to `METRUM_TERRAIN_BRUSH_FIXTURE`
+// and, beside it as `.json`, each house's centre, pad centre and support height, and a point of
+// its ramp with the middles of the ramp's pad and road ends (`TERRAIN-78`).
 #[test]
 #[ignore = "fixture generator for the rendered terrain brush test; requires METRUM_TERRAIN_BRUSH_FIXTURE"]
 fn record_terrain_brush_street_fixture() {
-    use crate::nodes::sim::core::tests::road_pockets::buildings::register_houses;
+    use crate::nodes::sim::core::tests::road_pockets::buildings::register_frozen_houses;
     let path = std::env::var("METRUM_TERRAIN_BRUSH_FIXTURE")
         .expect("METRUM_TERRAIN_BRUSH_FIXTURE: path of the fixture save to write");
-    fn kenney(core: &mut SimCore) -> String {
-        register_houses(core);
-        "kenney:building.residential.family_single_house".to_owned()
-    }
-    let (mut core, houses) = street(across, &[(-1.0, 0.5), (1.0, 0.5)], Some(kenney));
+    let (mut core, houses) =
+        street(across, &[(-1.0, 0.5), (1.0, 0.5)], Some(register_frozen_houses));
     for &house in &houses {
         core.complete_construction_site(house);
     }

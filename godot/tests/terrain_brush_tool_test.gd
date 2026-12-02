@@ -139,7 +139,7 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 	# frames itself, as its reopening above restarted the tool's own.
 	manager._camera_window_focused = true
 	tool.set_process(false)
-	var warnings := sim.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kenney", "parking", "vehicles"]))
+	var warnings := sim.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking", "vehicles"]))
 	_expect(warnings.is_empty(), "The test packs load: " + warnings)
 	_expect(sim.load_game(fixture), "The street fixture must load")
 	manager.set_simulation_speed(0.0)

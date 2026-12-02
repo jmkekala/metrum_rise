@@ -8,7 +8,8 @@
 //! (`godot/tests/frozen_pack.sha256`) a test here checks, so a hand edit fails the gate. The
 //! hillside fixture's kinds (`metrum-game`'s `test` and `test:setback`) are lists of these
 //! assets, with the bundled small parking lot and the setback test versions kept beside their
-//! tests.
+//! tests; the growth scenario's starter town registers the frozen assets (but the kiosk) with
+//! the bundled parking lots and vehicles ([`town_entries`], TP2).
 
 use super::mirrored_entries;
 use crate::assets::AssetManifest;
@@ -52,11 +53,27 @@ const FROZEN: [(&str, &str); 16] = frozen!(
     "building.power.power_plant_1",
 );
 
-// The bundled parking pack's small lot, which the hillside fixture places beside the frozen kinds.
-const SMALL_LOT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../godot/bootstrap/mods/parking/assets/building.parking.small_lot/asset.toml"
-));
+macro_rules! bundled {
+    ($(($pack:literal, $id:literal)),* $(,)?) => {
+        [$(($pack, $id, include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../godot/bootstrap/mods/",
+            $pack,
+            "/assets/",
+            $id,
+            "/asset.toml"
+        )))),*]
+    };
+}
+
+// The bundled packs' assets beside the frozen ones, by pack and id: the parking lots (the hillside
+// fixture places the small one) and the vehicles, which the starter town registers too.
+const BUNDLED: [(&str, &str, &str); 4] = bundled!(
+    ("parking", "building.parking.medium_lot"),
+    ("parking", "building.parking.small_lot"),
+    ("vehicles", "vehicle.civil.estate_compact"),
+    ("vehicles", "vehicle.utility.rigid_box_18t"),
+);
 
 // `pack:asset\tpart\tmin x y z\tmax x y z` per part; `#` lines are comments.
 const BOUNDS: &str = include_str!(concat!(
@@ -112,8 +129,8 @@ fn bounds() -> Result<Bounds, String> {
     Ok(out)
 }
 
-/// The frozen (or bundled parking) assets `ids`, qualified, in order, each part given its LOD0
-/// bounds; `validate` checks each manifest first.
+/// The frozen (or bundled parking and vehicle) assets `ids`, qualified, in order, each part given
+/// its LOD0 bounds; `validate` checks each manifest first.
 pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entry>, String> {
     let bounds = bounds()?;
     ids.iter()
@@ -121,8 +138,10 @@ pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entr
             let (pack, asset) = id.split_once(':').ok_or_else(|| format!("{id}: not qualified"))?;
             let text = match pack {
                 TEST_PACK => FROZEN.iter().find(|(a, _)| *a == asset).map(|(_, text)| *text),
-                "parking" if asset == "building.parking.small_lot" => Some(SMALL_LOT),
-                _ => None,
+                _ => BUNDLED
+                    .iter()
+                    .find(|(p, a, _)| (*p, *a) == (pack, asset))
+                    .map(|(.., text)| *text),
             }
             .ok_or_else(|| format!("{id}: not in the frozen test pack"))?;
             let mut manifest: AssetManifest = toml::from_str(text).map_err(|e| format!("{id}: {e}"))?;
@@ -138,6 +157,31 @@ pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entr
             Ok((pack.to_owned(), manifest, String::new()))
         })
         .collect()
+}
+
+// The frozen assets the starter town leaves out: the kiosk, whose `grocery_kiosk` store takes
+// the town's food demand before a grocery opens, so the town keeps the grocery its tests follow.
+const TOWN_LEFT_OUT: [&str; 1] = ["building.commercial.kiosk_1"];
+
+/// Every frozen asset, in the freeze's order, each part given its LOD0 bounds.
+#[cfg(test)]
+pub(crate) fn frozen_entries() -> Result<Vec<Entry>, String> {
+    let ids: Vec<String> = FROZEN.iter().map(|(asset, _)| format!("{TEST_PACK}:{asset}")).collect();
+    test_pack_entries(&ids.iter().map(String::as_str).collect::<Vec<_>>(), true)
+}
+
+/// The starter town's stock (`TOOLS-57` TP2), in the registry's pack order: the frozen assets but
+/// the kiosk, then the bundled parking lots and vehicles, each building part given its LOD0
+/// bounds as the game's import gives them. Embedded, so a copied binary builds the town without a
+/// checkout.
+pub(crate) fn town_entries() -> Result<Vec<Entry>, String> {
+    let ids: Vec<String> = FROZEN
+        .iter()
+        .filter(|(asset, _)| !TOWN_LEFT_OUT.contains(asset))
+        .map(|(asset, _)| format!("{TEST_PACK}:{asset}"))
+        .chain(BUNDLED.iter().map(|(pack, asset, _)| format!("{pack}:{asset}")))
+        .collect();
+    test_pack_entries(&ids.iter().map(String::as_str).collect::<Vec<_>>(), true)
 }
 
 /// `metrum-game`'s `test`: the hillside kinds.

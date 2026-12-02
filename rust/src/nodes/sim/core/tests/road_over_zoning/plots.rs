@@ -55,7 +55,7 @@ forward = [0, 0, -1]
 }
 
 pub(super) fn house_id(width: u8, depth: u8, level: u8) -> String {
-    format!("kenney:building.residential.plot_house_{width}x{depth}_{level}")
+    format!("fixture:building.residential.plot_house_{width}x{depth}_{level}")
 }
 
 // Walls of 6 m by 6 m, inside a one-cell plot.
@@ -394,7 +394,7 @@ fn a_hedged_house_lays_its_yard_on_its_trimmed_plot() {
     let house = place(
         &mut core,
         id,
-        "kenney:building.residential.hedged_2x2".to_owned(),
+        "fixture:building.residential.hedged_2x2".to_owned(),
     );
     assert_on_its_plot(&core, house);
     crate::nodes::simulation_node::vegetation_api::publish_yards(&mut core);

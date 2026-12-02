@@ -47,7 +47,7 @@ func _run() -> void:
 		return
 	simulation = SimulationNode.new()
 	root.add_child(simulation)
-	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kenney", "parking"]))
+	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking"]))
 	_expect(warnings.is_empty(), "the house and parking packs load: " + warnings)
 	_expect(simulation.load_game(fixture), "the street fixture must load")
 	simulation.set_simulation_speed(0.0)

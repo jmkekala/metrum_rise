@@ -282,15 +282,15 @@ fn corner_grocery_town() -> GrowthScenario {
     let entry = core
         .allocator
         .registry
-        .get("kenney:building.commercial.small_grocery_store")
+        .get("kuopio-test:building.commercial.grocery_store_1")
         .expect("the fixture grocery");
     let (mut manifest, dir) = (entry.manifest.clone(), entry.asset_dir.clone());
-    manifest.asset_id = "building.commercial.small_grocery_store_corner".into();
+    manifest.asset_id = "building.commercial.grocery_store_1_corner".into();
     manifest.building.as_mut().unwrap().corner_side = Some(crate::assets::CornerSide::Right);
     let door = manifest.anchors.iter_mut().find(|a| a.name == "main").unwrap();
     door.street = Some(crate::assets::AnchorStreet::Side);
     manifest.validate().unwrap();
-    core.allocator.registry.register("kenney", manifest, dir);
+    core.allocator.registry.register("kuopio-test", manifest, dir);
     core.zoning.cell_lot_sizes = None;
     scenario
 }
@@ -463,15 +463,21 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     };
     let lots_before = industrial_lots(core);
     commit_road(core, (MAIN_STREET_END_X_M, 0.0), (600.0, 0.0));
-    commit_road(core, (400.0, -250.0), (400.0, 250.0));
-    // A whole industrial street arrives in one player expansion, while only a short
-    // extension supplies new homes. Old vacant homes and unemployed adults also count.
-    paint_cross_street(core, 400.0, ZoneType::Industrial);
+    // Whole industrial streets arrive in one player expansion, while only a short extension
+    // supplies new homes. Old vacant homes and unemployed adults also count. Two streets: the
+    // frozen pack's factories take 5 x 4 and 6 x 4 cell lots, the Kenney pack's 2 x 2, so one
+    // street held too few lots to keep the town's labour scarce (`TOOLS-57` TP2).
+    for x in [400.0, 560.0] {
+        commit_road(core, (x, -250.0), (x, 250.0));
+        paint_cross_street(core, f64::from(x), ZoneType::Industrial);
+    }
     commit_road(core, (0.0, 250.0), (0.0, 390.0));
+    // Two cell rows a side, the Kenney town's brush: the starter town's six-row brush
+    // (`TOOLS-57` TP2) would house the factories' whole workforce here.
     paint(
         core,
         ZoneType::Residential,
-        ZONE_BRUSH,
+        CellSelectionShape::Brush { radius_m: 40.0 },
         &[DVec2::new(0.0, 280.0), DVec2::new(0.0, 360.0)],
     );
     core.prepare_cell_lots_internal();
@@ -578,7 +584,10 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     // admit other families, so the long-run equity bound uses observed workers.
     let supplied_workers =
         unemployed + housed_adults(&scenario.core).saturating_sub(initial_adults);
-    assert!(supplied_workers > 0 && supplied_workers < new_lots as u32 * min_workers);
+    assert!(
+        supplied_workers > 0 && supplied_workers < new_lots as u32 * min_workers,
+        "{supplied_workers} workers supplied, {new_lots} lots of {min_workers}"
+    );
     if let Ok(path) = std::env::var("METRUM_GROWTH_EXPANSION_REPORT") {
         std::fs::write(path, format!(
             "Before expansion: {before:?}; new industrial lots {new_lots}; unemployed {unemployed}; standing home slots {standing_home_slots}; possible new homes {possible_new_homes}; prospective workers {labor_bound}; observed workforce supplied {supplied_workers}; owner capital upper bound {:.2}\n{}",
@@ -673,7 +682,7 @@ fn coal_power_balance_matrix() {
             let core = &mut scenario.core;
             let plant = core
                 .place_service_building_internal(
-                    "kenney:building.power.coal_power_plant",
+                    "kuopio-test:building.power.power_plant_1",
                     -700.0,
                     8.0,
                 )
@@ -695,7 +704,7 @@ fn coal_power_balance_matrix() {
                 .unwrap();
             assert_eq!(
                 scenario.core.allocator.buildings[plant].asset_id,
-                "kenney:building.power.coal_power_plant"
+                "kuopio-test:building.power.power_plant_1"
             );
             let history = &scenario.core.budget_history;
             let sum = |f: fn(&super::super::budget::DailyBudgetLedgerEntry) -> f64| {
@@ -744,7 +753,7 @@ fn service_placement_and_undo_register_fiscal_capacity_before_the_hourly_census(
         let core = &mut scenario.core;
         assert!(core.set_service_funding("electricity", fraction));
         let plant = core
-            .place_service_building_internal("kenney:building.power.coal_power_plant", -700.0, 8.0)
+            .place_service_building_internal("kuopio-test:building.power.power_plant_1", -700.0, 8.0)
             .unwrap();
         assert_eq!(core.allocator.buildings[plant].worker_count, 0);
         assert_eq!(
@@ -796,7 +805,7 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
     let mut scenario = GrowthScenario::starter_town();
     let core = &mut scenario.core;
     let plant = core
-        .place_service_building_internal("kenney:building.power.coal_power_plant", -700.0, 8.0)
+        .place_service_building_internal("kuopio-test:building.power.power_plant_1", -700.0, 8.0)
         .unwrap();
     core.allocator.buildings[plant].construction_complete_slot = 0;
     core.allocator.buildings[plant]
@@ -1307,17 +1316,7 @@ fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Opt
 // it a week ago: the home's place is released and the household and its members are homeless.
 // Returns the household and its former home.
 fn evict_a_household(core: &mut SimCore) -> (usize, usize) {
-    let household = (0..core.households.households.len())
-        .find(|&id| {
-            let home = core.households.households[id].home_building_id;
-            core.households.households[id].member_count > 0
-                && core
-                    .allocator
-                    .buildings
-                    .get(home)
-                    .is_some_and(|home| home.occupancy == 1 && home.worker_count == 0)
-        })
-        .expect("a household alone in its home");
+    let household = household_alone_in_its_home(core).expect("a household alone in its home");
     let home = core.households.households[household].home_building_id;
     core.allocator.release_vacancy(home);
     core.households.households[household].home_building_id = usize::MAX;
@@ -1328,6 +1327,19 @@ fn evict_a_household(core: &mut SimCore) -> (usize, usize) {
         }
     }
     (household, home)
+}
+
+// The first housed household alone in its home, if any.
+fn household_alone_in_its_home(core: &SimCore) -> Option<usize> {
+    (0..core.households.households.len()).find(|&id| {
+        let home = core.households.households[id].home_building_id;
+        core.households.households[id].member_count > 0
+            && core
+                .allocator
+                .buildings
+                .get(home)
+                .is_some_and(|home| home.occupancy == 1 && home.worker_count == 0)
+    })
 }
 
 // Marks empty, sound and complete building `building_idx` deserted, as a failed site is, and
@@ -1371,8 +1383,11 @@ fn a_save_with_the_demand_queues_waiting_continues_identically() {
             &mut source.core,
             hour * SLOTS_PER_HOUR + PlanningSlot::Actions as u64,
         );
+        // The town's first families may all live in rowhouses (`TOOLS-57` TP2): wait for one
+        // alone in its home too.
         if source.core.households.admission_requests.len() >= 2
             && source.core.households.households.len() >= 8
+            && household_alone_in_its_home(&source.core).is_some()
         {
             break;
         }
@@ -1447,14 +1462,17 @@ fn a_removal_requested_in_the_census_window_waits_for_the_removal_window_and_res
     let building = queue_clearance(core, home);
     // A level change in the window is an in-place change: applied at once, it restarts nothing.
     register_home_upgrades(core);
+    // The frozen pack's level-2 homes downgrade as well (`TOOLS-57` TP2): the change is the
+    // first that fits, either way.
     let changed = queue_fitting_level_change(core, Some(ZoneType::Residential))
-        .expect("a home whose upgrade fits");
+        .expect("a home whose level change fits");
+    let level = core.allocator.buildings[changed].level;
     let changed = core.allocator.building_handles.handle(changed);
     let now = core.time.absolute_slot();
     step_to_slot(core, now + 1);
     let changed = core.allocator.building_handles.resolve(changed).unwrap();
-    assert_eq!(
-        core.allocator.buildings[changed].level, 2,
+    assert_ne!(
+        core.allocator.buildings[changed].level, level,
         "applied in the window"
     );
     let next = (hour + 1) * SLOTS_PER_HOUR;
@@ -1864,7 +1882,7 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
     let mut source = GrowthScenario::starter_town();
     source
         .core
-        .place_service_building_internal("kenney:building.power.coal_power_plant", -700.0, 8.0)
+        .place_service_building_internal("kuopio-test:building.power.power_plant_1", -700.0, 8.0)
         .unwrap();
     assert!(
         source
@@ -2000,7 +2018,7 @@ fn electricity_save_continuation_preserves_bills_and_removed_meters() {
         let mut source = GrowthScenario::starter_town();
         let plant = source
             .core
-            .place_service_building_internal("kenney:building.power.coal_power_plant", -700.0, 8.0)
+            .place_service_building_internal("kuopio-test:building.power.power_plant_1", -700.0, 8.0)
             .unwrap();
         assert!(source.core.set_building_service_funding_override_at(
             -700.0,
@@ -2477,7 +2495,7 @@ fn residential_rich_town_housing_balance() {
     // one short frontage only, so housing need ends while residential sites remain.
     let mut core = SimCore::new(WorldConfig::new(WORLD_SIZE_M, WORLD_SIZE_M, 40.0, 10.0));
     core.precompute_road_mesh_data();
-    install_bootstrap_assets(&mut core);
+    install_town_assets(&mut core);
     let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
     commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
     for x in CROSS_STREET_X_M {
@@ -2651,7 +2669,7 @@ fn town_with_a_service_placed_after_the_commercial_slot() -> GrowthScenario {
     assert!(super::census_cases::published_books_lent(&source.core));
     source
         .core
-        .place_service_building_internal("kenney:building.power.coal_power_plant", -700.0, 8.0)
+        .place_service_building_internal("kuopio-test:building.power.power_plant_1", -700.0, 8.0)
         .unwrap();
     assert!(!super::census_cases::published_books_lent(&source.core));
     source

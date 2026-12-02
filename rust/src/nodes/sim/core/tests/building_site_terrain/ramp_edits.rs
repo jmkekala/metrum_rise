@@ -475,10 +475,10 @@ fn register_walled(core: &mut SimCore, house: &str, walls: [[f32; 3]; 2]) -> Str
     let mut manifest: AssetManifest = toml::from_str(house).unwrap();
     manifest.validate().unwrap();
     manifest.mesh_parts[0].imported_bounds = Some(walls);
-    let id = format!("kenney:{}", manifest.asset_id);
+    let id = format!("fixture:{}", manifest.asset_id);
     core.allocator
         .registry
-        .register("kenney", manifest, String::new());
+        .register("fixture", manifest, String::new());
     id
 }
 

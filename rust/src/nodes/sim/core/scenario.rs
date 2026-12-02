@@ -3,13 +3,13 @@
 //! Headless growth scenario for economy balancing (`ECON-12`).
 //!
 //! Builds a small zoned town through the player's own tools (road commits, border connection,
-//! cell paint) with the repository's fixture asset packs, then runs it with
+//! cell paint) with the frozen test pack's assets (`TOOLS-57`), then runs it with
 //! [`SimCore::step_frame`] at maximum speed. Agents move exactly as in the game, because a
 //! household is admitted only once its carrier reaches home.
 //!
-//! Bootstrap meshes are not imported here (that needs Godot), so building sites use the
-//! meshless support path. Results are deterministic for one build and asset pack, not across
-//! changes to either; see `docs/economy.md#econ-12-growth-scenario`.
+//! Meshes are not imported here (that needs Godot): the frozen assets' parts carry their LOD0
+//! bounds from the bounds file instead. Results are deterministic for one build and asset pack,
+//! not across changes to either; see `docs/economy.md#econ-12-growth-scenario`.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -53,14 +53,16 @@ const BORDER_INSET_M: f32 = 1.0;
 const MAIN_STREET_END_X_M: f32 = 300.0;
 const CROSS_STREET_X_M: [f32; 3] = [-200.0, 0.0, 200.0];
 const CROSS_STREET_HALF_LENGTH_M: f32 = 250.0;
-// Covers both frontage rows of a two-lane street without reaching the next street.
-const ZONE_BRUSH_RADIUS_M: f64 = 40.0;
+// Covers every cell row (`CELL_DEPTH`, 60 m) on both sides of a two-lane street, so the frozen
+// pack's deep lots fit (the grocery's five rows, the pharmacy's and factories' four, `TOOLS-57`
+// TP2), without reaching the next street 200 m away.
+const ZONE_BRUSH_RADIUS_M: f64 = 70.0;
 const ZONE_BRUSH: CellSelectionShape = CellSelectionShape::Brush {
     radius_m: ZONE_BRUSH_RADIUS_M,
 };
 // Keeps paint clear of junction corners, where frontage cells do not form.
 const JUNCTION_CLEARANCE_M: f64 = 30.0;
-const COAL_POWER_PLANT: &str = "kenney:building.power.coal_power_plant";
+const COAL_POWER_PLANT: &str = "kuopio-test:building.power.power_plant_1";
 // The authored plant's full staffing; funding is a fraction of it.
 const COAL_POWER_PLANT_WORKERS: f32 = 20.0;
 const PRODUCER_TOWN_POWER_WORKERS: f32 = 2.0;
@@ -102,11 +104,11 @@ pub struct GrowthScenario {
 
 impl GrowthScenario {
     /// Builds a flat 2 km world with an `OWA` border road, a main street with three cross
-    /// streets, residential and industrial paint on the cross streets and commercial paint on
-    /// the main street. The clock starts at day 1, 07:30, at maximum speed.
+    /// streets, residential and industrial paint on the cross streets (the centre street's
+    /// north half at medium density) and commercial paint on the main street, six cell rows
+    /// deep. The clock starts at day 1, 07:30, at maximum speed.
     ///
-    /// Panics if the bootstrap pack is missing or a scripted edit is rejected; both mean the
-    /// fixture no longer matches the tools it drives.
+    /// Panics if a scripted edit is rejected: the fixture no longer matches the tools it drives.
     pub fn starter_town() -> Self {
         Self::starter_town_in_world(WORLD_SIZE_M)
     }
@@ -123,7 +125,7 @@ impl GrowthScenario {
     ) -> Self {
         let mut core = SimCore::new(WorldConfig::new(world_size_m, world_size_m, 40.0, 10.0));
         core.precompute_road_mesh_data();
-        install_bootstrap_assets(&mut core);
+        install_town_assets(&mut core);
 
         let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
         commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
@@ -146,6 +148,21 @@ impl GrowthScenario {
             .take(residential_streets)
         {
             paint_cross_street(&mut core, x, ZoneType::Residential);
+        }
+        // The centre street's north half at medium density, for the frozen pack's rowhouses
+        // (`TOOLS-57` TP2).
+        if residential_streets > 1 {
+            let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
+            paint_at_density(
+                &mut core,
+                ZoneType::Residential,
+                ZoneDensity::Medium,
+                ZONE_BRUSH,
+                &[
+                    DVec2::new(residential_center, JUNCTION_CLEARANCE_M),
+                    DVec2::new(residential_center, reach),
+                ],
+            );
         }
         paint_cross_street(&mut core, industrial_east, ZoneType::Industrial);
         for (start, end) in [(-170.0, -30.0), (30.0, 170.0)] {
@@ -275,9 +292,9 @@ impl GrowthScenario {
 /// `hectares` behind it, painting a coal deposit under a mine. The treasury pays as usual.
 fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) -> usize {
     let asset = if mine {
-        "kenney:building.coal.mine"
+        "kuopio-test:building.industrial.coal_mine_1"
     } else {
-        "kenney:building.industrial.small_farm"
+        "kuopio-test:building.agricultural.grain_farm_1"
     };
     let owner = core
         .place_industry_building_internal(asset, x, 8.0)
@@ -309,6 +326,15 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
             .expect("grain field");
     }
     owner
+}
+
+/// Replaces the registry with the starter town's stock (`TOOLS-57` TP2): the frozen test pack
+/// `kuopio-test` but its kiosk, the bundled parking lots and vehicles, embedded, each building
+/// part given its LOD0 bounds (`street_scene::town_entries`). The test-only frozen pack; a
+/// release ships none of it.
+pub(crate) fn install_town_assets(core: &mut SimCore) {
+    let entries = super::street_scene::town_entries().unwrap_or_else(|error| panic!("{error}"));
+    core.replace_asset_registry(entries);
 }
 
 /// The pack folders test and benchmark cities register, relative to the repository root, named
@@ -497,10 +523,21 @@ pub(super) fn paint(
     shape: CellSelectionShape,
     path: &[DVec2],
 ) {
+    paint_at_density(core, zone_type, ZoneDensity::Low, shape, path);
+}
+
+// [`paint`] at `density`.
+fn paint_at_density(
+    core: &mut SimCore,
+    zone_type: ZoneType,
+    density: ZoneDensity,
+    shape: CellSelectionShape,
+    path: &[DVec2],
+) {
     let profile = core
         .zoning
         .profiles
-        .runtime_id_for_zone_density(zone_type, ZoneDensity::Low)
+        .runtime_id_for_zone_density(zone_type, density)
         .expect("baseline zoning profile");
     let preview = core.preview_cell_selection_internal(shape, path);
     assert!(

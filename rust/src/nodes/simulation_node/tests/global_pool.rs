@@ -29,8 +29,8 @@ const WORLD_M: f32 = 2048.0;
 // The trunk starts this far inside the terrain edge, so it connects to the border.
 const BORDER_INSET_M: f32 = 1.0;
 const CROSS_STREETS_X_M: [f32; 3] = [-200.0, 0.0, 200.0];
-const COAL_POWER_PLANT: &str = "kenney:building.power.coal_power_plant";
-const FARM: &str = "kenney:building.industrial.small_farm";
+const COAL_POWER_PLANT: &str = "kuopio-test:building.power.power_plant_1";
+const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
 const WAIT: Duration = Duration::from_secs(120);
 
 #[test]
@@ -106,7 +106,7 @@ impl Entries {
 }
 
 fn assets_installed(core: &mut SimCore) {
-    crate::nodes::sim::core::install_bootstrap_assets(core);
+    crate::nodes::sim::core::install_town_assets(core);
 }
 
 fn committed(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32)) {

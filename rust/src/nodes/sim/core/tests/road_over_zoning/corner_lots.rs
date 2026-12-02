@@ -108,7 +108,7 @@ pub(super) fn with_houses(houses: &[String], walls: [[f32; 3]; 2]) -> SimCore {
         manifest.mesh_parts[0].imported_bounds = Some(walls);
         core.allocator
             .registry
-            .register("kenney", manifest, String::new());
+            .register("fixture", manifest, String::new());
     }
     core
 }

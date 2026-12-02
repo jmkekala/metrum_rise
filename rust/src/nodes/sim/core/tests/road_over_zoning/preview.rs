@@ -337,20 +337,21 @@ fn a_land_refresh_rebuilds_only_changed_chunks() {
 }
 
 // The Godot road tool's demolition test fixture (`godot/tests/road_tool_demolition_test.gd`,
-// PLAN-RZ test 9): a street with one house on its cell lot, saved to
+// PLAN-RZ test 9): a street with the frozen test pack's houses (`TOOLS-57` TP2) on their cell
+// lots, saved to
 // `METRUM_ROAD_DEMOLITION_FIXTURE`, and beside it, in `<save>.json`, a side street stroke over
 // the house that the preview here takes exactly that house with.
 #[test]
 #[ignore = "writes the Godot road demolition test's fixture"]
 fn record_road_demolition_fixture() {
-    use crate::nodes::sim::core::tests::road_pockets::buildings::{grow, register_houses};
+    use crate::nodes::sim::core::tests::road_pockets::buildings::{grow, register_frozen_houses};
     use crate::nodes::sim::core::tests::road_terrain_plan::commit_ready;
     let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")
         .expect("METRUM_ROAD_DEMOLITION_FIXTURE: path of the fixture save to write");
     let mut core = test_core();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
-    register_houses(&mut core);
+    register_frozen_houses(&mut core);
     commit_ready(
         &mut core,
         vec![

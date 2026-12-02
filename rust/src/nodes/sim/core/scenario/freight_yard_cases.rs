@@ -236,7 +236,9 @@ fn drive_through(
 }
 
 // The registry with every loading-bay asset given its gate of `class`, with `through` a
-// drive-through where one proves; the ids changed.
+// drive-through where one proves; the ids changed. A yard with its own freight gate (the frozen
+// pack's, `TOOLS-57` TP2) keeps it as authored, its Driveways made car gates for the `car`
+// control.
 fn install_docks(core: &mut SimCore, class: &str, through: bool) -> Vec<String> {
     let mut changed = Vec::new();
     let mut entries = Vec::new();
@@ -256,9 +258,19 @@ fn install_docks(core: &mut SimCore, class: &str, through: bool) -> Vec<String> 
             .iter()
             .any(|a| a.anchor_type == AnchorType::LoadingBay)
         {
-            manifest = with_dock(&manifest, class, through)
-                .or_else(|_| with_gate(&manifest, class))
-                .unwrap_or_else(|reasons| panic!("{id}: no gate position proves a dock:{reasons}"));
+            if crate::simulation::parking::lots::has_freight_anchors(&manifest.anchors) {
+                for gate in manifest.anchors.iter_mut().filter(|a| {
+                    class == "car" && a.anchor_type == AnchorType::Driveway
+                }) {
+                    gate.vehicle_class = Some("car".to_owned());
+                }
+            } else {
+                manifest = with_dock(&manifest, class, through)
+                    .or_else(|_| with_gate(&manifest, class))
+                    .unwrap_or_else(|reasons| {
+                        panic!("{id}: no gate position proves a dock:{reasons}")
+                    });
+            }
             changed.push(id.clone());
         }
         entries.push((pack, manifest, entry.asset_dir.clone()));
@@ -339,7 +351,7 @@ fn run_with(class: &str, through: bool) -> YardRun {
             .collect();
         eprintln!("{class}: drive-through assets {drives:?} of {changed:?}");
     }
-    assert_eq!(changed.len(), 6, "{changed:?}");
+    assert_eq!(changed.len(), 7, "{changed:?}");
     let core = &mut scenario.core;
     let mut result = YardRun::default();
     let work_start = crate::debug::work::snapshot();
@@ -611,12 +623,12 @@ fn drive_through_yards_keep_deliveries_alive_for_14_days() {
 // only while the truck's trip names the dock) until the building's lot is next published. A
 // load's first publication reconciles every lot, which cleared those holders, so the game loaded
 // from a save saved other parking rows than the running one, and the two games' saves differed
-// as they ran on. The settled save clears them first, in the running game too.
+// as they ran on. The settled save clears them first, in the running game too. The producer
+// town's frozen yards have docks of their own (`TOOLS-57` TP2).
 #[test]
 fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
     use super::save_cases::{differing_tables, run_alike, save};
     let mut scenario = GrowthScenario::producer_town();
-    install_docks(&mut scenario.core, "freight", false);
     let core = &mut scenario.core;
     // The game's next publication takes the town's rebuilt roads (and reconciles their lots)
     // before it runs on; the test frames publish none.
@@ -651,7 +663,6 @@ fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
     let (saved, resaved) = (path("saved"), path("resaved"));
     save(core, &saved);
     let mut loaded = GrowthScenario::starter_town();
-    install_docks(&mut loaded.core, "freight", false);
     loaded
         .core
         .load_game_internal(saved.to_str().unwrap())

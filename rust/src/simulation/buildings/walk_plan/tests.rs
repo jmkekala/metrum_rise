@@ -429,27 +429,22 @@ fn a_way_of_more_than_twenty_four_points_is_no_way() {
     }
 }
 
-// The test pack's assets as the asset editor opens them: the document with its lot's half
-// extents and the parts' imported bounds.
-fn test_pack() -> Vec<(String, Value, Vec<f32>)> {
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/kenney/assets");
-    let mut dirs: Vec<_> = std::fs::read_dir(&root)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    dirs.sort();
-    dirs.iter()
-        .map(|dir| {
-            let manifest: crate::assets::AssetManifest =
-                std::fs::read_to_string(dir.join("asset.toml"))
-                    .unwrap()
-                    .parse()
-                    .unwrap();
-            let params = crate::nodes::sim::asset_export::manifest_document("kenney", &manifest);
-            let (bounds, _) = crate::assets::authoring::glb_bounds::part_bounds(&params, dir);
+// The frozen test pack's assets (`TOOLS-57`) as the asset editor opens them: the manifest as the
+// game loads it (its parts' LOD0 bounds from the bounds file, which are the models'), the document
+// with its lot's half extents, and the parts' bounds as the editor reads them.
+fn test_pack() -> Vec<(crate::assets::AssetManifest, Value, Vec<f32>)> {
+    let entries = crate::nodes::sim::core::street_scene::frozen_entries().unwrap();
+    entries
+        .into_iter()
+        .map(|(pack, manifest, _)| {
+            let params = crate::nodes::sim::asset_export::manifest_document(&pack, &manifest);
+            let bounds = manifest
+                .mesh_parts
+                .iter()
+                .flat_map(|part| part.imported_bounds.unwrap().into_iter().flatten())
+                .collect();
             let params = crate::simulation::parking::validation::document_lot(&params);
-            (manifest.asset_id, params, bounds)
+            (manifest, params, bounds)
         })
         .collect()
 }
@@ -458,7 +453,7 @@ fn test_pack() -> Vec<(String, Value, Vec<f32>)> {
 fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
     use rayon::prelude::*;
     let assets = test_pack();
-    assert_eq!(assets.len(), 10);
+    assert_eq!(assets.len(), 16);
     let run = |threads: usize| -> Vec<String> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
@@ -475,12 +470,13 @@ fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
     assert_eq!(run(8), one);
     assert_eq!(run(1), one);
     // Every asset has its main entrance listed.
-    for ((id, ..), text) in assets.iter().zip(&one) {
+    for ((manifest, ..), text) in assets.iter().zip(&one) {
         let payload: Value = serde_json::from_str(text).unwrap();
         assert_eq!(
             payload["entry_points"].as_array().map(Vec::len),
             Some(1),
-            "{id}"
+            "{}",
+            manifest.asset_id
         );
     }
 }
@@ -490,26 +486,8 @@ fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
 // straight way or none gives them none, so those kinds keep today's entrance.
 #[test]
 fn the_games_door_way_is_the_editors_way() {
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/kenney/assets");
-    let mut dirs: Vec<_> = std::fs::read_dir(&root)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    dirs.sort();
     let mut changed = Vec::new();
-    for dir in &dirs {
-        let mut manifest: crate::assets::AssetManifest =
-            std::fs::read_to_string(dir.join("asset.toml"))
-                .unwrap()
-                .parse()
-                .unwrap();
-        let params = crate::nodes::sim::asset_export::manifest_document("kenney", &manifest);
-        let (bounds, _) = crate::assets::authoring::glb_bounds::part_bounds(&params, dir);
-        let params = crate::simulation::parking::validation::document_lot(&params);
-        for (part, b) in manifest.mesh_parts.iter_mut().zip(bounds.chunks(6)) {
-            part.imported_bounds = Some([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
-        }
+    for (manifest, params, bounds) in test_pack() {
         let payload = document_payload(&params, &bounds);
         let editor = &payload["entry_points"][0]["way"];
         let game = door_way(&manifest);
@@ -521,30 +499,40 @@ fn the_games_door_way_is_the_editors_way() {
         assert_eq!(game.as_deref(), Some(&points[..]), "{}", manifest.asset_id);
         changed.push(manifest.asset_id.clone());
     }
-    // W1's survey: the four test-pack kinds whose way is not the straight line.
+    // The frozen pack's kinds whose way is not the straight line (`TOOLS-57` TP2): all but the
+    // kiosk and the rowhouse. W1's survey found four of the Kenney pack's ten.
     assert_eq!(
         changed,
         [
-            "building.industrial.food_processing_plant",
-            "building.industrial.small_farm",
-            "building.power.coal_power_plant",
-            "building.residential.small_single_family_house",
+            "building.residential.house_1",
+            "building.residential.house_1_level_2",
+            "building.residential.house_1_left",
+            "building.residential.house_1_left_level_2",
+            "building.residential.house_1_right",
+            "building.residential.house_1_right_level_2",
+            "building.commercial.barber_1",
+            "building.commercial.pharmacy_1",
+            "building.commercial.grocery_store_1",
+            "building.industrial.food_processing_factory_1",
+            "building.industrial.machinery_factory_1",
+            "building.agricultural.grain_farm_1",
+            "building.industrial.coal_mine_1",
+            "building.power.power_plant_1",
         ],
         "{changed:?}"
     );
 }
 
-// Without imported bounds (the Rust test cities: only Godot reads meshes) a part is no wall,
-// as the site's structure footprints have none either.
+// Without imported bounds (the Rust benchmark cities: only Godot reads meshes) a part is no
+// wall, as the site's structure footprints have none either.
 #[test]
 fn a_manifest_without_bounds_has_no_walls() {
-    let manifest: crate::assets::AssetManifest = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../godot/tests/mods/kenney/assets/building.industrial.small_farm/asset.toml"),
-    )
-    .unwrap()
-    .parse()
-    .unwrap();
+    let mut manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+        "building.agricultural.grain_farm_1",
+    );
+    for part in &mut manifest.mesh_parts {
+        part.imported_bounds = None;
+    }
     let inputs = super::manifest::manifest_inputs(&manifest);
     assert!(inputs.walls.is_empty());
     assert_eq!(inputs.entry_points.len(), 1);

@@ -1082,7 +1082,8 @@ fn a_placement_on_a_slope_does_not_read_the_demolished_pads() {
 }
 
 // The Godot placement demolition test's fixture (`godot/tests/placement_demolition_test.gd`,
-// PLAN-RZ 11.6 test 6): the houses' street, saved to `METRUM_PLACEMENT_DEMOLITION_FIXTURE`, and
+// PLAN-RZ 11.6 test 6): the street with the frozen test pack's houses (`TOOLS-57` TP2), saved to
+// `METRUM_PLACEMENT_DEMOLITION_FIXTURE`, and
 // beside it, in `<save>.json`, the houses' front line, the bundled parking lot's pointer over
 // houses with what its hover here takes, and the farm's and mine's pointers west and east of the
 // houses (the game's farm and mine are posed there by the test itself).
@@ -1091,7 +1092,7 @@ fn a_placement_on_a_slope_does_not_read_the_demolished_pads() {
 fn record_placement_demolition_fixture() {
     let path = std::env::var("METRUM_PLACEMENT_DEMOLITION_FIXTURE")
         .expect("METRUM_PLACEMENT_DEMOLITION_FIXTURE: path of the fixture save to write");
-    let (mut core, houses) = street_with_houses();
+    let (mut core, houses) = street_with_frozen_houses();
     let lot = register_lot(&mut core);
     let hover = core
         .get_service_building_placement_preview_internal(&lot, 0.0, -30.0)

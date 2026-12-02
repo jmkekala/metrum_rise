@@ -122,7 +122,7 @@ fn register_houses(core: &mut SimCore, assets: Vec<String>) {
         }
         core.allocator
             .registry
-            .register("kenney", manifest, String::new());
+            .register("fixture", manifest, String::new());
     }
 }
 
@@ -157,7 +157,7 @@ fn missing_assets_allow_zoning_and_growth_waits_for_a_compatible_initial_asset()
     let mut house = core
         .allocator
         .registry
-        .get("kenney:building.residential.family_single_house")
+        .get("fixture:building.residential.family_single_house")
         .unwrap()
         .manifest
         .clone();
@@ -217,7 +217,7 @@ fn missing_assets_allow_zoning_and_growth_waits_for_a_compatible_initial_asset()
         core.allocator.registry.clear();
         core.allocator
             .registry
-            .register("kenney", house.clone(), String::new());
+            .register("fixture", house.clone(), String::new());
         let solves = core.allocator.site_feasibility_solve_count();
         assert_eq!(
             core.allocator.zoning_site_feasibility(
@@ -331,7 +331,7 @@ fn hillside_houses() -> SimCore {
         if id == 7 {
             assert_eq!(
                 action.asset_id,
-                "kenney:building.residential.small_single_family_house"
+                "fixture:building.residential.small_single_family_house"
             );
         }
         let result = core.allocator.execute_demand_spawn_action(
@@ -349,8 +349,8 @@ fn hillside_houses() -> SimCore {
     assert_eq!(refused, [8, 16]);
     for id in refused {
         for asset in [
-            "kenney:building.residential.family_single_house",
-            "kenney:building.residential.small_single_family_house",
+            "fixture:building.residential.family_single_house",
+            "fixture:building.residential.small_single_family_house",
         ] {
             let result = core.allocator.execute_demand_spawn_action(
                 &DemandSpawnAction {
@@ -510,7 +510,7 @@ fn feasibility_invalidates_changed_terrain_and_assets() {
             .execute_demand_spawn_action(
                 &DemandSpawnAction {
                     parcel_id: 7,
-                    asset_id: "kenney:building.residential.family_single_house".into()
+                    asset_id: "fixture:building.residential.family_single_house".into()
                 },
                 &mut core.zoning,
                 &core.region_graph,

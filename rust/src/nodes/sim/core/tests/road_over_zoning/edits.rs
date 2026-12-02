@@ -24,7 +24,11 @@ use crate::simulation::network::roundabouts::{RoundaboutLayout, RoundaboutReques
 // side street `SIDE` into its middle from the houses' side, which took the houses in its way:
 // the arms' left turns lead into it. Returns the core and the T's junction node.
 fn t_with_houses() -> (SimCore, u32) {
-    let (mut core, _) = street_with_houses();
+    t_on(street_with_houses())
+}
+
+// The T on a street with houses, `street_with_houses`'s or another of its form.
+fn t_on((mut core, _): (SimCore, Vec<usize>)) -> (SimCore, u32) {
     assert_eq!(commit(&mut core, &SIDE), "");
     core.adopt_pending_cell_lots();
     let node = core
@@ -724,7 +728,8 @@ fn a_field_refuses_a_bridge_brought_to_the_ground() {
 }
 
 // The Godot road edit demolition test's fixture (`godot/tests/road_edit_demolition_test.gd`,
-// PLAN-RZ 10.5 test 9): the T with houses, saved to `METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, and
+// PLAN-RZ 10.5 test 9): the T with the frozen test pack's houses (`TOOLS-57` TP2), saved to
+// `METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, and
 // beside it, in `<save>.json`, the junction and a point on its west arm, by position (a save
 // compacts the ids). The ring and the widening each take houses here.
 #[test]
@@ -732,7 +737,7 @@ fn a_field_refuses_a_bridge_brought_to_the_ground() {
 fn record_road_edit_demolition_fixture() {
     let path = std::env::var("METRUM_ROAD_EDIT_DEMOLITION_FIXTURE")
         .expect("METRUM_ROAD_EDIT_DEMOLITION_FIXTURE: path of the fixture save to write");
-    let (mut core, node) = t_with_houses();
+    let (mut core, node) = t_on(street_with_frozen_houses());
     let ring_take = core.preview_roundabout_internal(ring(node)).expect("the ring").take;
     let west = west_arm(&core, node);
     let attributes = RoadAttributes::of_edge(core.region_graph.edge(west));

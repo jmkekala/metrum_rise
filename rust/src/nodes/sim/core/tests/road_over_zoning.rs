@@ -12,7 +12,7 @@
 //! taken.
 
 use super::fields::farm_fixture;
-use super::road_pockets::buildings::{grow, register_houses};
+use super::road_pockets::buildings::{grow, register_frozen_houses, register_houses};
 use super::road_terrain_plan::commit_ready;
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
@@ -73,13 +73,31 @@ fn street_with_houses() -> (SimCore, Vec<usize>) {
     street_with_houses_on(|_| {})
 }
 
+// [`street_with_houses`] with the frozen test pack's houses (`register_frozen_houses`): the
+// Godot tests' fixtures, whose saves the game loads beside that pack (`TOOLS-57` TP2).
+fn street_with_frozen_houses() -> (SimCore, Vec<usize>) {
+    let (mut core, street) = street_registered(|_| {}, |core| {
+        register_frozen_houses(core);
+    });
+    let houses = houses_along(&mut core, street);
+    (core, houses)
+}
+
 // The street along +x from x -150 to 150 on the ground `shape` gives a fresh core, houses
 // registered and undo records kept. Returns the core and the street.
 fn street_on(shape: impl Fn(&mut SimCore)) -> (SimCore, usize) {
+    street_registered(shape, register_houses)
+}
+
+// [`street_on`] with the houses `register` registers.
+fn street_registered(
+    shape: impl Fn(&mut SimCore),
+    register: impl Fn(&mut SimCore),
+) -> (SimCore, usize) {
     let mut core = test_core();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
-    register_houses(&mut core);
+    register(&mut core);
     shape(&mut core);
     commit_ready(
         &mut core,
@@ -97,12 +115,18 @@ fn street_on(shape: impl Fn(&mut SimCore)) -> (SimCore, usize) {
 // [`street_with_houses`] on the ground `shape` gives.
 fn street_with_houses_on(shape: impl Fn(&mut SimCore)) -> (SimCore, Vec<usize>) {
     let (mut core, street) = street_on(shape);
-    let houses = grow(&mut core, street, -1.0, [-60.0, 60.0]);
+    let houses = houses_along(&mut core, street);
+    (core, houses)
+}
+
+// Houses grown on the south curb of `street` from x -60 to 60, a family of two in each.
+fn houses_along(core: &mut SimCore, street: usize) -> Vec<usize> {
+    let houses = grow(core, street, -1.0, [-60.0, 60.0]);
     assert!(houses.len() >= 4, "houses along the street: {houses:?}");
     for &house in &houses {
-        move_in(&mut core, house);
+        move_in(core, house);
     }
-    (core, houses)
+    houses
 }
 
 // A family of two moves into `home`.

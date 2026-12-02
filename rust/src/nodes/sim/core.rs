@@ -53,7 +53,7 @@ pub(crate) use road_edit_site::{
 };
 pub(crate) use road_rejection::{RejectedBy, RoadAttempt, RoadRejection};
 #[cfg(test)]
-pub(crate) use scenario::install_bootstrap_assets;
+pub(crate) use scenario::{install_bootstrap_assets, install_town_assets};
 pub use scenario::{
     GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthDayRecord, GrowthReport, GrowthScenario,
 };

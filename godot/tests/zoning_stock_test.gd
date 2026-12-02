@@ -23,8 +23,9 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	var mods := TestPacks.mods_root()
-	# The test pack's buildings are all low density; the parking pack has none.
-	var with_buildings := PackedStringArray(["kenney", "parking"])
+	# The frozen test pack (`TOOLS-57`) has low and medium density homes and no high density
+	# ones; the parking pack has no building for a zone.
+	var with_buildings := PackedStringArray(["kuopio-test", "parking"])
 	var without := PackedStringArray(["parking"])
 	_expect(SimulationNode.enabled_packs_stock_zones(mods, with_buildings), "the test pack stocks a zone")
 	_expect(not SimulationNode.enabled_packs_stock_zones(mods, without), "the parking pack stocks no zone")
@@ -36,23 +37,23 @@ func _run() -> void:
 	for profile in simulation.get_zone_profiles():
 		ids[str(profile["id"])] = int(profile["runtime_id"])
 	var low: int = ids.get("res_low_housing", 0)
-	var medium: int = ids.get("res_medium_housing", 0)
-	_expect(low != 0 and medium != 0, "the shipped residential profiles exist")
+	var high: int = ids.get("res_high_housing", 0)
+	_expect(low != 0 and high != 0, "the shipped residential profiles exist")
 	simulation.load_asset_packs(mods, without)
 	_expect(simulation.get_stocked_zone_profile_ids().is_empty(), "a load without buildings stocks no profile")
 	_expect(simulation.load_asset_packs(mods, with_buildings).is_empty(), "the test packs load cleanly")
 	var stocked: PackedInt32Array = simulation.get_stocked_zone_profile_ids()
 	_expect(low in stocked, "the test pack stocks residential low")
-	_expect(not (medium in stocked), "the test pack leaves residential medium empty")
+	_expect(not (high in stocked), "the test pack leaves residential high empty")
 
 	var stocked_tile := ZoningPanel.tile("residential", "Low", "Houses.", "", "low", low in stocked)
-	var empty_tile := ZoningPanel.tile("residential", "Medium", "Rows.", "", "medium", medium in stocked)
+	var empty_tile := ZoningPanel.tile("residential", "High", "Blocks.", "", "high", high in stocked)
 	root.add_child(stocked_tile)
 	root.add_child(empty_tile)
 	var stocked_ink: Color = stocked_tile.get_node(NodePath(HudIcons.FEEDBACK)).ink
 	var empty_ink: Color = empty_tile.get_node(NodePath(HudIcons.FEEDBACK)).ink
 	_expect(empty_ink == ZoningPanel.NO_STOCK_INK and stocked_ink != ZoningPanel.NO_STOCK_INK, "only the empty profile's tile is greyed")
-	_expect(empty_tile.tooltip_text == "Rows.\n\n" + ZoningPanel.NO_STOCK_NOTE, "the empty tile's tooltip says it has no buildings")
+	_expect(empty_tile.tooltip_text == "Blocks.\n\n" + ZoningPanel.NO_STOCK_NOTE, "the empty tile's tooltip says it has no buildings")
 	_expect(stocked_tile.tooltip_text == "Houses.", "a stocked tile's tooltip is its description")
 	_expect(empty_tile.toggle_mode and not empty_tile.disabled, "the empty tile stays selectable")
 

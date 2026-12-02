@@ -35,8 +35,25 @@ pub(in crate::nodes::sim::core::tests) fn register_houses(core: &mut SimCore) {
         }
         core.allocator
             .registry
-            .register("kenney", manifest, String::new());
+            .register("fixture", manifest, String::new());
     }
+}
+
+// The frozen test pack's two-cell-deep houses (`house_1_left`, `house_1_right`, level 1, with
+// their LOD0 bounds), for the Godot tests' fixtures, whose saves the game loads beside that pack
+// (`TOOLS-57` TP2). Returns the left house's id.
+pub(in crate::nodes::sim::core::tests) fn register_frozen_houses(core: &mut SimCore) -> String {
+    let ids = crate::nodes::sim::core::street_scene::register_entries(
+        core,
+        crate::nodes::sim::core::street_scene::test_pack_entries(
+            &[
+                "kuopio-test:building.residential.house_1_left",
+                "kuopio-test:building.residential.house_1_right",
+            ],
+            true,
+        ),
+    );
+    ids[0].clone()
 }
 
 // Where a point lies across `edge`: its signed offset along the lanes' normal (positive right of

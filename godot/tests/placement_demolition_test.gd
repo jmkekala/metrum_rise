@@ -18,8 +18,8 @@ const IndustryTool := preload("res://scripts/tools/industry_building_tool.gd")
 const FieldTool := preload("res://scripts/tools/field_edit_tool.gd")
 const TestPacks := preload("res://tests/test_packs.gd")
 const TIMEOUT_MS := 20000
-const FARM := "kenney:building.industrial.small_farm"
-const MINE := "kenney:building.coal.mine"
+const FARM := "kuopio-test:building.agricultural.grain_farm_1"
+const MINE := "kuopio-test:building.industrial.coal_mine_1"
 
 class TerrainStub extends Node3D:
 	func update_terrain_visuals() -> void:
@@ -60,7 +60,7 @@ func _run() -> void:
 	root.add_child(scene)
 	await _test_service(scene)
 	_test_field(scene)
-	_test_extraction_area(scene)
+	await _test_extraction_area(scene)
 	_finish(scene)
 
 func _finish(scene: Node) -> void:
@@ -80,7 +80,7 @@ func _load(scene: Node3D) -> void:
 	simulation = SimulationNode.new()
 	simulation.name = "SimulationNode"
 	scene.add_child(simulation)
-	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kenney", "parking"]))
+	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking"]))
 	_expect(warnings.is_empty(), "the packs load: " + warnings)
 	_expect(simulation.load_game(_fixture), "the street fixture must load")
 	simulation.set_simulation_speed(0.0)
@@ -184,8 +184,10 @@ func _test_field(scene: Node3D) -> void:
 	var placed: Dictionary = simulation.place_industry_building(FARM, farm_pointer.x, farm_pointer.y)
 	_expect(bool(placed.get("ok", false)), "the farm stands west of the houses: %s" % placed.get("error", ""))
 	var lot := _lot_bounds(placed.get("plot_corners", PackedVector3Array()))
-	# The first field, behind the farm's lot and the houses' lots, taking nothing.
-	var back := lot[2] - 1.0
+	# The first field, behind the farm's lot and the houses' lots, taking nothing. 10 m behind
+	# the lot, so the drags below, whose edge runs back to the farm's corner, pass behind the
+	# farm's own lot and yard (`TOOLS-57` TP2: the frozen farm is a cell wider than Kenney's).
+	var back := lot[2] - 10.0
 	var field := PackedVector2Array([Vector2(lot[0], back - 500.0), Vector2(99.0, back - 500.0), Vector2(99.0, back), Vector2(lot[0], back)])
 	var committed: Dictionary = simulation.commit_field_polygon(int(placed["building_id"]), field)
 	_expect(bool(committed.get("ok", false)), "the first field stands behind the houses: %s" % committed.get("error", ""))
@@ -247,7 +249,13 @@ func _test_extraction_area(scene: Node3D) -> void:
 	# The pointer on the first point: the close click's preview, the polygon as drawn.
 	_point_at(area[0])
 	tool._update_polygon_mesh()
-	var quote: Dictionary = simulation.get_industry_area_quote(int(placed["building_id"]), PackedVector2Array(area))
+	# A paused frame may hold the core: ask until the quote answers.
+	var quote: Dictionary = {"pending": true}
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while bool(quote.get("pending", false)) and Time.get_ticks_msec() < deadline:
+		quote = simulation.get_industry_area_quote(int(placed["building_id"]), PackedVector2Array(area))
+		if bool(quote.get("pending", false)):
+			await process_frame
 	var count := int(quote.get("demolish_count", 0))
 	_expect(bool(quote.get("ok", false)) and count > 0, "the area over the houses is valid and takes them: %s" % quote)
 	_expect(tool._price_label.visible and tool._price_label.text.contains("demolishes %d building" % count), "the quote label names the demolition: '%s'" % tool._price_label.text)

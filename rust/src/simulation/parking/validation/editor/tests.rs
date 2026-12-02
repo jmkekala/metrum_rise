@@ -351,6 +351,14 @@ fn the_editor_routes_along_the_drive_lines_unless_the_lot_is_pinned() {
     assert_eq!(first["shape"].as_array().unwrap().len(), 4);
 }
 
+// The fixture packs the editor tests read, by folder under the repository: the city packs and the
+// frozen test pack (`TOOLS-57` TP2), each once.
+fn fixture_pack_folders() -> std::collections::BTreeSet<String> {
+    crate::nodes::sim::core::city_pack_folders()
+        .chain(["godot/tests/mods/kuopio-test".to_owned()])
+        .collect()
+}
+
 // Every fixture-pack building (the test pack and the bundled packs), proven pinned to the
 // straight path and routed along its drive lines (`PARK-24`): every spot the straight path proves
 // keeps its route and gate bit for bit, and the spots only the drive lines reach are recorded.
@@ -372,8 +380,7 @@ fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
     let mut files = Vec::new();
-    // The city packs (`TOOLS-57`), not the frozen test pack beside them.
-    for pack in crate::nodes::sim::core::city_pack_folders() {
+    for pack in fixture_pack_folders() {
         manifests(&root.join("..").join(pack), &mut files);
     }
     files.sort();
@@ -412,10 +419,18 @@ fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
     }
     assert!(straight > 40, "{straight}");
     // Paper check of the plan: the grocery's fourth place turns on the gate line. Proven without
-    // mesh walls, as the fixtures' editor digest proves them.
+    // mesh walls, as the fixtures' editor digest proves them. The frozen Kuopio yards (`TOOLS-57`
+    // TP2) reach most of their places only along their drive lines: the straight path, the
+    // Kenney pack's pin (`PARK-24`), would drop them.
     let expected = BTreeMap::from([
+        ("building.commercial.barber_1".to_owned(), vec![1, 2]),
+        ("building.commercial.grocery_store_1".to_owned(), (2..=17).collect()),
+        ("building.commercial.pharmacy_1".to_owned(), (1..=6).collect()),
         ("building.commercial.small_grocery_store".to_owned(), vec![4]),
+        ("building.industrial.coal_mine_1".to_owned(), (1..=5).collect()),
+        ("building.industrial.food_processing_factory_1".to_owned(), (1..=8).collect()),
         ("building.power.coal_power_plant".to_owned(), vec![6]),
+        ("building.power.power_plant_1".to_owned(), (1..=8).collect()),
     ]);
     assert_eq!(rescued, expected);
 }
@@ -424,13 +439,13 @@ fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
 // spot reached from a Driveway pins its shown route as its own, which proves as `yours` along the
 // same points (to the 0.1 mm the pin rounds to) on a lot pinned to the straight path or not; with
 // the route removed again the payload is the automatic one exactly. A street spot has no route
-// to pin.
+// to pin; a spot on a route its asset authored has its own already.
 #[test]
 fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
     use std::path::Path;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
-    let mut pinned = 0;
-    for pack in crate::nodes::sim::core::city_pack_folders() {
+    let (mut pinned, mut authored) = (0, 0);
+    for pack in fixture_pack_folders() {
         let mut stack = vec![root.join("..").join(pack)];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -453,6 +468,13 @@ fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
                     let pin = car_route_to_pin(&params, &[], anchor);
                     if spot["kind"] == "street" {
                         assert!(pin.unwrap_err().contains("opens onto the street"));
+                        continue;
+                    }
+                    // A route its asset authored (the frozen pack's, `TOOLS-57` TP2) is its own
+                    // already.
+                    if spot["kind"] == "yours" {
+                        assert!(pin.unwrap_err().contains("already"), "{}", manifest.asset_id);
+                        authored += 1;
                         continue;
                     }
                     let mut own = params.clone();
@@ -479,6 +501,7 @@ fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
         }
     }
     assert!(pinned > 40, "{pinned}");
+    assert!(authored > 0, "{authored}");
 }
 
 // A drive lot: its own route of three waypoints proves as `yours` on a pinned lot too, drawn

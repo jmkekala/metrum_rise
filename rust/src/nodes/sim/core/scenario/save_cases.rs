@@ -779,11 +779,17 @@ fn agent_states(core: &SimCore) -> Vec<[u64; 12]> {
         .collect()
 }
 
-// Saves `core`, loads the save into a fresh starter town and checks the loaded network equals
-// the saved one in memory; the loaded game runs at the saved game's speed.
+// Saves `core`, loads the save into a fresh starter town holding `core`'s assets (a city's stock
+// is not the town's, `TOOLS-57` TP2) and checks the loaded network equals the saved one in
+// memory; the loaded game runs at the saved game's speed.
 pub(in crate::nodes::sim::core) fn save_and_load(core: &mut SimCore, path: &Path) -> SimCore {
     save(core, path);
     let mut loaded = GrowthScenario::starter_town();
+    let registry = &core.allocator.registry;
+    loaded.core.replace_asset_registry(registry.qualified_ids().map(|id| {
+        let entry = registry.get(id).unwrap();
+        (entry.pack_id.clone(), entry.manifest.clone(), entry.asset_dir.clone())
+    }));
     loaded
         .core
         .load_game_internal(path.to_str().unwrap())
