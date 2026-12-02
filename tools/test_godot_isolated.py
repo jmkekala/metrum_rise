@@ -106,6 +106,24 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual((project / "bin/libmetrum_rise.so").read_text(), "other")
             self.assertEqual((godot / "bin/libmetrum_rise.so").read_text(), "deployed")
 
+    def test_checkout_mods_copy_and_enable_the_city_packs_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            godot = fake_godot(temp)
+            for folder in ("tests/mods/kenney", "tests/mods/kuopio-test", "bootstrap/mods/parking"):
+                (godot / folder / "assets/a").mkdir(parents=True)
+                (godot / folder / "assets/a/m.glb").write_text("model")
+                (godot / folder / "assets/a/m.glb.import").write_text("sidecar")
+            (godot / "tests/city_packs.txt").write_text("# the cities' packs\ntests/mods/kenney\nbootstrap/mods/parking\n")
+            profile, _project, name, _env = gi.create(temp, "probe.", godot_dir=godot, mods="checkout")
+            user = gi.user_dir(profile, name)
+            self.assertEqual(sorted(p.name for p in (user / "mods").iterdir()), ["kenney", "parking"])
+            self.assertTrue((user / "mods/kenney/assets/a/m.glb").is_file())
+            self.assertFalse((user / "mods/kenney/assets/a/m.glb.import").exists())
+            self.assertIn('enabled=["kenney", "parking"]', (user / "active_packs.cfg").read_text())
+            # The repository's list names packs that exist.
+            self.assertTrue(all(folder.is_dir() for folder in gi.city_packs(gi.ROOT / "godot")))
+
     def test_profile_prints_shell_assignments(self):
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)

@@ -1,0 +1,1893 @@
+asset_id = "building.power.power_plant_1"
+display_name = "Power Plant 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "explicit"
+lot_width_cells = 9
+lot_depth_cells = 6
+frontage_forward = [0, 0, 1]
+level = 1
+service_class = "power"
+economy_profile = "power_plant_basic"
+
+[[mesh_parts]]
+name = "voimalaitos_brick_hall_lod0.glb"
+position = [-1.55, 0, -5.175]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16, -8.625], [-2, -8.625], [-2, -8.125], [16, -8.125], [16, 7.875], [-2, 7.875], [-2, 8.375], [-16, 8.375]],
+]
+
+[[mesh_parts.lods]]
+file = "voimalaitos_brick_hall_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "voimalaitos_brick_hall_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "voimalaitos_brick_hall_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "voimalaitos_brick_hall_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "savupiippu_brick_round_lod0.glb"
+position = [-10.55, 0, -18.7]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-3.4, -3.4], [3.4, -3.4], [3.4, 3.4], [-3.4, 3.4]],
+]
+
+[[mesh_parts.lods]]
+file = "savupiippu_brick_round_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "savupiippu_brick_round_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "savupiippu_brick_round_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "savupiippu_brick_round_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "hiilenvastaanotto_brick_shed_lod0.glb"
+position = [-29, 0, -9.8]
+rotation_degrees = [0, -90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-7, 4.625], [-4.5625, 4.625], [-4.5625, 0.975], [-1.3125, 0.975], [-1.3125, 0.6], [1.3125, 0.6], [1.3125, 0.975], [4.6875, 0.975], [4.6875, 4.625], [7, 4.625], [7, 11], [-7, 11]],
+    [[-2, -10.4], [-1, -10.4], [-1, -9.4], [-2, -9.4]],
+    [[1, -10.4], [2, -10.4], [2, -9.4], [1, -9.4]],
+]
+
+[[mesh_parts.lods]]
+file = "hiilenvastaanotto_brick_shed_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "hiilenvastaanotto_brick_shed_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "hiilenvastaanotto_brick_shed_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "hiilenvastaanotto_brick_shed_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts.passages]]
+name = "truck_lane"
+position = [-7, 0, 7.8125]
+forward = [1, 0, 0]
+width_m = 5.575
+length_m = 14
+clear_height_m = 5.98
+through = true
+
+[[mesh_parts.passages]]
+name = "under_gallery"
+position = [-7.3, 0, -4.4]
+forward = [1, 0, 0]
+width_m = 10
+length_m = 14.6
+clear_height_m = 8.68
+through = true
+
+[[mesh_parts]]
+name = "voimalan_konttori_brick_lod0.glb"
+position = [31.5, 0, 12.1]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-6.61, -4.7625], [7.39, -4.7625], [7.39, 4.2375], [-6.61, 4.2375]],
+]
+
+[[mesh_parts.lods]]
+file = "voimalan_konttori_brick_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "voimalan_konttori_brick_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "voimalan_konttori_brick_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "voimalan_konttori_brick_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "muuntajakentta_walled_lod0.glb"
+position = [29.5, 0, -3.2625]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[4.94, 1.94], [9.94, 1.94], [9.94, 5.94], [4.94, 5.94]],
+    [[-10, -6], [10, -6], [10, 6], [-10, 6]],
+]
+
+[[mesh_parts.lods]]
+file = "muuntajakentta_walled_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "muuntajakentta_walled_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "muuntajakentta_walled_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "muuntajakentta_walled_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb"
+position = [-39.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_5m_lod0.glb"
+position = [-32, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb"
+position = [-28.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_gate_left_lod0.glb"
+position = [-27.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_left_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_left_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_left_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_left_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_gate_right_lod0.glb"
+position = [-21.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_right_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_right_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_right_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_gate_right_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_pierless_lod0.glb"
+position = [-20.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_pierless_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_pierless_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_pierless_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_pierless_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 2"
+position = [-14.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 3"
+position = [-4.5, 0, 19.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_5m_lod0.glb 2"
+position = [0.5, 0, 17]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 4"
+position = [5.5, 0, 14.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 5"
+position = [15.5, 0, 14.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_5m_lod0.glb 4"
+position = [40, 0, 14.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 2"
+position = [43.5, 0, 14.5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 6"
+position = [44.5, 0, 9.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 7"
+position = [44.5, 0, -0.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 8"
+position = [44.5, 0, -10.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 9"
+position = [44.5, 0, -20.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 3"
+position = [44.5, 0, -26.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 4"
+position = [44.5, 0, -28.5]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 10"
+position = [39.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 11"
+position = [29.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 12"
+position = [19.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 13"
+position = [9.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 14"
+position = [-0.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 15"
+position = [-10.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 16"
+position = [-20.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 17"
+position = [-30.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_5m_lod0.glb 5"
+position = [-38, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 5"
+position = [-41.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 6"
+position = [-43.5, 0, -29.5]
+rotation_degrees = [0, 180, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 18"
+position = [-44.5, 0, -24.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 19"
+position = [-44.5, 0, -14.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 20"
+position = [-44.5, 0, -4.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_10m_lod0.glb 21"
+position = [-44.5, 0, 5.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_10m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_5m_lod0.glb 6"
+position = [-44.5, 0, 13]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_5m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 7"
+position = [-44.5, 0, 16.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[mesh_parts]]
+name = "tiilimuuri_run_2m_lod0.glb 8"
+position = [-44.5, 0, 18.5]
+rotation_degrees = [0, 270, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod2.glb"
+distance_min_m = 70
+distance_max_m = 150
+
+[[mesh_parts.lods]]
+file = "tiilimuuri_run_2m_lod3.glb"
+distance_min_m = 150
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [29.265, 0, 16.3375]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+position = [-18.75, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-16.25, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-13.75, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-11.25, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-8.75, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-6.25, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-3.75, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-1.25, 0, 13.9]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [-24.5, 0, 30]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "coal_tipping"
+position = [-36.8, 0, -13.8]
+forward = [0, 0, 1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+exit = "truck_gate"
+route_in = [[-24.8, -17.3], [-24.9874, -18.7343], [-25.5125, -20.082], [-26.345, -21.2649], [-27.4363, -22.2142], [-28.7231, -22.8747], [-30.1306, -23.2081], [-31.577, -23.195], [-32.9782, -22.8361], [-34.2528, -22.1523], [-35.3267, -21.1833], [-36.1376, -19.9855], [-36.6382, -18.6285], [-36.7995, -17.1911]]
+route_out = [[-36.8, -1.7214], [-36.5844, 0.1235], [-35.9491, 1.869], [-34.9284, 3.4209], [-33.5773, 4.6956], [-31.9686, 5.6243], [-30.1892, 6.1571], [-28.4837, 6.8929], [-26.9938, 8.0022], [-25.7999, 9.4251], [-24.9663, 11.0851], [-24.538, 12.8925], [-24.5381, 14.75]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[-44.5, 19.5], [-27.5, 19.5], [-27.5, 20], [-21.5, 20], [-21.5, 19.5], [0.5, 19.5], [0.5, 14.5], [44.5, 14.5], [44.5, 2.6775], [19.5, 2.6775], [19.5, -9.26], [44.5, -9.26], [44.5, -29.5], [-44.5, -29.5]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "forecourt"
+vertices = [[39, 14.5], [39, 20], [21.05, 20], [21.05, 14.5]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-27.5, 20], [-21.5, 20], [-21.5, 30], [-27.5, 30]]
+
+[building.appearance]
+default_scheme = "red_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalaitos_brick_hall_lod0.glb"
+materials = ["voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall"]
+albedo = "colours/voimalaitos_brick_hall_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "savupiippu_brick_round_lod0.glb"
+materials = ["savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round"]
+albedo = "colours/savupiippu_brick_round_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "hiilenvastaanotto_brick_shed_lod0.glb"
+materials = ["hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed"]
+albedo = "colours/hiilenvastaanotto_brick_shed_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalan_konttori_brick_lod0.glb"
+materials = ["voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick"]
+albedo = "colours/voimalan_konttori_brick_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "muuntajakentta_walled_lod0.glb"
+materials = ["muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled"]
+albedo = "colours/muuntajakentta_walled_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_left_lod0.glb"
+materials = ["tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left"]
+albedo = "colours/tiilimuuri_gate_left_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_right_lod0.glb"
+materials = ["tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right"]
+albedo = "colours/tiilimuuri_gate_right_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_pierless_lod0.glb"
+materials = ["tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless"]
+albedo = "colours/tiilimuuri_run_2m_pierless_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 2"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 3"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 2"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 4"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 5"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 4"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 2"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 6"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 7"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 8"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 9"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 3"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 4"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 10"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 11"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 12"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 13"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 14"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 15"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 16"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 17"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 5"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 5"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 6"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 18"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 19"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 20"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 21"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 6"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 7"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 8"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalaitos_brick_hall_lod0.glb"
+materials = ["voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall"]
+albedo = "colours/voimalaitos_brick_hall_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "savupiippu_brick_round_lod0.glb"
+materials = ["savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round"]
+albedo = "colours/savupiippu_brick_round_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "hiilenvastaanotto_brick_shed_lod0.glb"
+materials = ["hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed"]
+albedo = "colours/hiilenvastaanotto_brick_shed_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalan_konttori_brick_lod0.glb"
+materials = ["voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick"]
+albedo = "colours/voimalan_konttori_brick_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "muuntajakentta_walled_lod0.glb"
+materials = ["muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled"]
+albedo = "colours/muuntajakentta_walled_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_left_lod0.glb"
+materials = ["tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left"]
+albedo = "colours/tiilimuuri_gate_left_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_right_lod0.glb"
+materials = ["tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right"]
+albedo = "colours/tiilimuuri_gate_right_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_pierless_lod0.glb"
+materials = ["tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless"]
+albedo = "colours/tiilimuuri_run_2m_pierless_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 2"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 3"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 2"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 4"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 5"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 4"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 2"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 6"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 7"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 8"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 9"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 3"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 4"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 10"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 11"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 12"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 13"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 14"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 15"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 16"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 17"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 5"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 5"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 6"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 18"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 19"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 20"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 21"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 6"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 7"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 8"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_yellow_brick.png"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalaitos_brick_hall_lod0.glb"
+materials = ["voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall", "voimalaitos_brick_hall"]
+albedo = "colours/voimalaitos_brick_hall_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "savupiippu_brick_round_lod0.glb"
+materials = ["savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round", "savupiippu_brick_round"]
+albedo = "colours/savupiippu_brick_round_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "hiilenvastaanotto_brick_shed_lod0.glb"
+materials = ["hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed", "hiilenvastaanotto_brick_shed"]
+albedo = "colours/hiilenvastaanotto_brick_shed_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "voimalan_konttori_brick_lod0.glb"
+materials = ["voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick", "voimalan_konttori_brick"]
+albedo = "colours/voimalan_konttori_brick_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "muuntajakentta_walled_lod0.glb"
+materials = ["muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled", "muuntajakentta_walled"]
+albedo = "colours/muuntajakentta_walled_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_left_lod0.glb"
+materials = ["tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left", "tiilimuuri_gate_left"]
+albedo = "colours/tiilimuuri_gate_left_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_gate_right_lod0.glb"
+materials = ["tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right", "tiilimuuri_gate_right"]
+albedo = "colours/tiilimuuri_gate_right_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_pierless_lod0.glb"
+materials = ["tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless", "tiilimuuri_run_2m_pierless"]
+albedo = "colours/tiilimuuri_run_2m_pierless_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 2"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 3"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 2"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 4"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 5"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 4"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 2"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 6"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 7"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 8"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 9"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 3"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 4"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 10"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 11"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 12"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 13"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 14"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 15"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 16"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 17"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 5"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 5"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 6"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 18"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 19"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 20"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_10m_lod0.glb 21"
+materials = ["tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m", "tiilimuuri_run_10m"]
+albedo = "colours/tiilimuuri_run_10m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_5m_lod0.glb 6"
+materials = ["tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m", "tiilimuuri_run_5m"]
+albedo = "colours/tiilimuuri_run_5m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 7"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"
+
+[[building.appearance.schemes.overrides]]
+part = "tiilimuuri_run_2m_lod0.glb 8"
+materials = ["tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m", "tiilimuuri_run_2m"]
+albedo = "colours/tiilimuuri_run_2m_albedo_brown_brick.png"

@@ -1,0 +1,83 @@
+# LOD0 bounds of the frozen test pack's and the bundled parking pack's parts (TOOLS-57), written by
+# `tools/game.py packs freeze`: pack:asset, part, min x y z, max x y z (metres, f32, as glb_bounds reads them)
+kuopio-test:building.agricultural.grain_farm_1	konehalli_open_bays_lod0.glb	-5.65 0.0 -3.3000002	5.65 4.3166666 3.3000002
+kuopio-test:building.agricultural.grain_farm_1	navetta_board_gable_lod0.glb	-8.35 0.0 -6.3	8.35 6.710576 6.3
+kuopio-test:building.agricultural.grain_farm_1	rintamamiestalo_porch_lod0.glb	-5.35 0.0 -6.84	5.35 9.5625 6.84
+kuopio-test:building.agricultural.grain_farm_1	viljakuivuri_tower_lod0.glb	-4.8500004 0.0 -4.4	4.8500004 12.193376 4.4
+kuopio-test:building.commercial.barber_1	parturi_brick_pyramid_lod0.glb	-5.4531 0.0 -4.74155	5.4531 5.9538 4.74155
+kuopio-test:building.commercial.grocery_store_1	lahikauppa_corner_lod0.glb	-17.5 0.0 -10.59	17.5 5.71875 10.59
+kuopio-test:building.commercial.kiosk_1	lippakioski_corner_glazed_lod0.glb	-3.375 0.0 -2.675	3.375 3.67 2.675
+kuopio-test:building.commercial.pharmacy_1	liikekeskus_pharmacy_lod0.glb	-12.99 0.0 -9.24	12.99 11.925 9.24
+kuopio-test:building.industrial.coal_mine_1	hiilisiilo_drive_through_lod0.glb	-10.325001 0.0 -4.3500004	10.325001 13.08 4.3500004
+kuopio-test:building.industrial.coal_mine_1	kaivoskonttori_brick_lod0.glb	-8.3 0.0 -5.25	8.3 5.69375 5.25
+kuopio-test:building.industrial.coal_mine_1	kaivostorni_concrete_lod0.glb	-5.95 0.0 -3.8476777	5.95 21.94282 3.8476777
+kuopio-test:building.industrial.coal_mine_1	nostokonehuone_brick_lod0.glb	-4.9 0.0 -6.05	4.9 7.9 6.05
+kuopio-test:building.industrial.food_processing_factory_1	tehdas_brick_gable_lod0.glb	-21.3 0.0 -14.125	21.3 10.042 14.125
+kuopio-test:building.industrial.machinery_factory_1	konepaja_element_monitors_lod0.glb	-16.483776 0.0 -12.7969	16.483776 15.25 12.7969
+kuopio-test:building.power.power_plant_1	hiilenvastaanotto_brick_shed_lod0.glb	-7.3 0.0 -11.4	7.3 18.817642 11.4
+kuopio-test:building.power.power_plant_1	muuntajakentta_walled_lod0.glb	-10.0 0.0 -6.0	10.0 10.9 6.0
+kuopio-test:building.power.power_plant_1	savupiippu_brick_round_lod0.glb	-3.4 0.0 -3.4	3.4 47.5 3.4
+kuopio-test:building.power.power_plant_1	tiilimuuri_gate_left_lod0.glb	-3.105 0.0 -0.27	0.0 2.6 0.325
+kuopio-test:building.power.power_plant_1	tiilimuuri_gate_right_lod0.glb	0.0 0.0 -0.27	3.105 2.6 0.325
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 10	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 11	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 12	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 13	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 14	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 15	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 16	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 17	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 18	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 19	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 2	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 20	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 21	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 3	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 4	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 5	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 6	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 7	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 8	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_10m_lod0.glb 9	-5.225 0.0 -0.225	4.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 2	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 3	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 4	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 5	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 6	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 7	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_lod0.glb 8	-1.225 0.0 -0.225	0.9 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_2m_pierless_lod0.glb	-0.9 0.0 -0.175	0.9 2.1 0.175
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_5m_lod0.glb	-2.725 0.0 -0.225	2.4 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_5m_lod0.glb 2	-2.725 0.0 -0.225	2.4 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_5m_lod0.glb 4	-2.725 0.0 -0.225	2.4 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_5m_lod0.glb 5	-2.725 0.0 -0.225	2.4 2.25 0.225
+kuopio-test:building.power.power_plant_1	tiilimuuri_run_5m_lod0.glb 6	-2.725 0.0 -0.225	2.4 2.25 0.225
+kuopio-test:building.power.power_plant_1	voimalaitos_brick_hall_lod0.glb	-16.05 0.0 -9.625	16.05 24.75 9.625
+kuopio-test:building.power.power_plant_1	voimalan_konttori_brick_lod0.glb	-7.4525 0.0 -6.3625	7.4525 10.25 6.3625
+kuopio-test:building.residential.house_1	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.house_1_left	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.house_1_left_level_2	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.house_1_level_2	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.house_1_right	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.house_1_right_level_2	rintamamiestalo_balcony_lod0.glb	-5.35 0.0 -7.04	5.35 9.5625 7.04
+kuopio-test:building.residential.rowhouse_1	rivitalo_two_storey_lod0.glb	-18.39 0.0 -7.5625005	18.39 8.4625 7.5625005
+parking:building.parking.medium_lot	heater_post_left_1	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_left_2	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_left_3	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_left_4	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_left_5	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_right_1	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_right_2	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_right_3	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_right_4	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	heater_post_right_5	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.medium_lot	p_sign	-0.31 0.0 -0.030000024	0.31 2.61 0.073
+parking:building.parking.small_lot	heater_post_left_1	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	heater_post_left_2	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	heater_post_left_3	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	heater_post_right_1	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	heater_post_right_2	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	heater_post_right_3	-0.12 0.0 -0.1	0.12 1.36 0.1
+parking:building.parking.small_lot	p_sign	-0.31 0.0 -0.030000024	0.31 2.61 0.073

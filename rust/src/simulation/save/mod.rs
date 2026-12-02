@@ -759,7 +759,7 @@ pub(crate) fn load_from_sqlite(
     demand_queues::load(&conn, &mut allocator, &mut households, &mut demand)?;
     if let Some(setup) = planning_setup {
         demand
-            .restore_planning_setup(&setup, &allocator)
+            .restore_planning_setup(&setup, &allocator, &households)
             .map_err(SaveLoadError::custom)?;
     }
     type TreasuryRow = (

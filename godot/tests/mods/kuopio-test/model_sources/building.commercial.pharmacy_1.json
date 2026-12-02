@@ -1,0 +1,169 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        12.99,
+        11.925,
+        9.24
+      ],
+      "min": [
+        -12.99,
+        0.0,
+        -9.24
+      ]
+    },
+    "default_variant": "grey_stone",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.25,
+        "id": "pharmacy",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          0.09,
+          0.0,
+          8.0
+        ],
+        "storey": 0,
+        "width_m": 2.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.25,
+        "id": "maintenance",
+        "kind": "service",
+        "main": false,
+        "position": [
+          1.09,
+          0.0,
+          -8.0
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -11.91,
+        -8.0
+      ],
+      [
+        12.09,
+        -8.0
+      ],
+      [
+        12.09,
+        8.0
+      ],
+      [
+        -11.91,
+        8.0
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "liikekeskus_pharmacy_lod0.glb",
+        "sha256": "06d339eaf7e5609b64a79c41be1e26651e3ba9fad84d1eca813f27d8ba03ca0a",
+        "triangles": 4028
+      },
+      {
+        "file": "liikekeskus_pharmacy_lod1.glb",
+        "sha256": "b507afe8b6246aba452e6358627a798e03b6fa1787254f5abd043e1c9f1b898d",
+        "triangles": 2010
+      },
+      {
+        "file": "liikekeskus_pharmacy_lod2.glb",
+        "sha256": "732f5d7f232afe4038151679bdc212f9daecf7977d13528172bb9289ab635f64",
+        "triangles": 800
+      },
+      {
+        "file": "liikekeskus_pharmacy_lod3.glb",
+        "sha256": "46f7e0e9ac2786fae79e2af02d808deedf0f9185e8b09ec353214e7d5bf12c1d",
+        "triangles": 484
+      }
+    ],
+    "name": "liikekeskus_pharmacy",
+    "path": "buildings/commercial/liikekeskus_pharmacy",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "07b234624367fac17b90a17cc6b30b106d16c42d280d68198fd546e8ed0e0d94"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "f271c88686d2833df35713df52172f31919c16c2",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 384.0,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "liikekeskus_pharmacy_emission.png",
+        "sha256": "c3c2ff7b81100998565a5c41d7abad5364a9f71c96e5237edda0a1bf1dd79e2b"
+      },
+      "normal": {
+        "file": "liikekeskus_pharmacy_normal.png",
+        "sha256": "971454c0b72ef1468b3f12c558ef4fe6a0bd5fd1a7cc084b40083115262d941b"
+      },
+      "orm": {
+        "file": "liikekeskus_pharmacy_orm.png",
+        "sha256": "6b78bd0a4739eb7c3fb91bbf6dfa6823da4e4b3e01fbb9c07b4f345fd8d70d4c"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "liikekeskus_pharmacy_albedo_grey_stone.png",
+        "id": "grey_stone",
+        "sha256": "4072334648b9d2358f6e99398a60676c1075155215948aa9203375b0c935608f"
+      },
+      {
+        "albedo": "liikekeskus_pharmacy_albedo_beige_stone.png",
+        "id": "beige_stone",
+        "sha256": "14a2afb0c01629af4f9d427a758038298b87f2f24f1856c11e621828c9a6ad46"
+      },
+      {
+        "albedo": "liikekeskus_pharmacy_albedo_red_stone.png",
+        "id": "red_stone",
+        "sha256": "30fdd21e0dfa54182f20d6cbb989c64f35a605328610a6504a52c42d40db4ea7"
+      },
+      {
+        "albedo": "liikekeskus_pharmacy_albedo_brown_stone.png",
+        "id": "brown_stone",
+        "sha256": "bc3a63b0dd1e9afe8a9f05bf81ec27abb562cebc350fafd3269021460d5aa3d3"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.pharmacy_1",
+    "density": "low",
+    "display_name": "Pharmacy 1",
+    "economy_profile": "health_essentials_small",
+    "level": 1,
+    "lot_cells": [
+      3,
+      3
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

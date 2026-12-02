@@ -29,6 +29,9 @@ def fake_godot(temp):
     (godot / "bin/metrum_rise.gdextension").write_text("ext")
     (godot / "project.godot").write_text("project")
     (godot / "assets").mkdir()
+    # The city packs a row copies (`TOOLS-57`): none here.
+    (godot / "tests").mkdir()
+    (godot / "tests/city_packs.txt").write_text("# no packs\n")
     library = temp / "lib.so"
     library.write_text("so")
     return godot, library

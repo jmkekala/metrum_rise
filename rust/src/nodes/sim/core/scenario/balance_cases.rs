@@ -40,7 +40,7 @@ fn diagnose_saved_city_growth() {
 // otherwise unchanged: balances, zoning, staffing and demand rules stay as saved.
 fn load_saved_scenario(source: &str, mods: &str) -> GrowthScenario {
     let mut core = SimCore::new(WorldConfig::new(WORLD_SIZE_M, WORLD_SIZE_M, 40.0, 10.0));
-    let scan = scan_pack_dir(Path::new(mods));
+    let scan = crate::assets::scan_pack_dir(Path::new(mods));
     assert!(!scan.packs.is_empty(), "{:?}", scan.warnings);
     core.replace_asset_registry(scan.packs.into_iter().flat_map(|pack| {
         let pack_id = pack.pack.pack_id;

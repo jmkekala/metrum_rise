@@ -606,3 +606,65 @@ fn drive_through_yards_keep_deliveries_alive_for_14_days() {
     );
     assert_eq!(yards.vanished, 0);
 }
+
+// `SAVE-17`: a dock's recorded holder stays on it after its truck has left (`PARK-20`: it counts
+// only while the truck's trip names the dock) until the building's lot is next published. A
+// load's first publication reconciles every lot, which cleared those holders, so the game loaded
+// from a save saved other parking rows than the running one, and the two games' saves differed
+// as they ran on. The settled save clears them first, in the running game too.
+#[test]
+fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
+    use super::save_cases::{differing_tables, run_alike, save};
+    let mut scenario = GrowthScenario::producer_town();
+    install_docks(&mut scenario.core, "freight", false);
+    let core = &mut scenario.core;
+    // The game's next publication takes the town's rebuilt roads (and reconciles their lots)
+    // before it runs on; the test frames publish none.
+    core.publish_road_tool_view();
+    let left_dock = |core: &SimCore| {
+        core.parking.dock_buildings().into_iter().any(|building| {
+            core.parking.building_docks(building).any(|dock| {
+                let holder = core.parking.dock_holder(dock);
+                !holder.is_none() && !core.agents.holds_freight_dock(holder, dock)
+            })
+        })
+    };
+    // At a frame whose freight route cache is current: a save before its refresh is `SAVE-12`.
+    let ready = |core: &SimCore| {
+        left_dock(core)
+            && core
+                .logistics
+                .route_cache_validity(&core.allocator, &core.transit_network)
+                == 2
+    };
+    let end = core.time.day_index + 3;
+    while !ready(core) && core.time.day_index < end {
+        core.step_frame(FRAME_DT_S);
+    }
+    assert!(ready(core), "a truck left its dock");
+    let path = |name: &str| {
+        std::env::temp_dir().join(format!(
+            "metrum-save17-{name}-{}.sqlite",
+            std::process::id()
+        ))
+    };
+    let (saved, resaved) = (path("saved"), path("resaved"));
+    save(core, &saved);
+    let mut loaded = GrowthScenario::starter_town();
+    install_docks(&mut loaded.core, "freight", false);
+    loaded
+        .core
+        .load_game_internal(saved.to_str().unwrap())
+        .unwrap();
+    loaded.core.time.speed_multiplier = core.time.speed_multiplier;
+    save(&mut loaded.core, &resaved);
+    assert!(
+        std::fs::read(&saved).unwrap() == std::fs::read(&resaved).unwrap(),
+        "tables differing in storage order: {:?}",
+        differing_tables(&saved, &resaved)
+    );
+    for path in [saved, resaved] {
+        std::fs::remove_file(path).unwrap();
+    }
+    run_alike(core, &mut loaded.core, 300, "save17");
+}

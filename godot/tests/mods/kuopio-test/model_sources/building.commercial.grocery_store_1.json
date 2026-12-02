@@ -1,0 +1,219 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        17.5,
+        5.7188,
+        10.59
+      ],
+      "min": [
+        -17.5,
+        0.0,
+        -10.59
+      ]
+    },
+    "default_variant": "red_brick",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 3.2,
+        "id": "loading",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          -12.5,
+          0.0,
+          4.09
+        ],
+        "storey": 0,
+        "width_m": 3.2
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "loading_staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -9.0,
+          0.0,
+          5.69
+        ],
+        "storey": 0,
+        "width_m": 1.1
+      },
+      {
+        "facing": [
+          0.7071,
+          0.0,
+          0.7071
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.3125,
+        "id": "main",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          13.75,
+          0.0,
+          6.84
+        ],
+        "storey": 0,
+        "width_m": 2.4
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -1.0,
+          0.0,
+          -8.91
+        ],
+        "storey": 0,
+        "width_m": 1.1
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -16.0,
+        -8.91
+      ],
+      [
+        16.0,
+        -8.91
+      ],
+      [
+        16.0,
+        4.59
+      ],
+      [
+        11.5,
+        9.09
+      ],
+      [
+        -9.0,
+        9.09
+      ],
+      [
+        -9.0,
+        4.09
+      ],
+      [
+        -16.0,
+        4.09
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "lahikauppa_corner_lod0.glb",
+        "sha256": "f786b23bbc1f6c317e13eb4339d5244d090295c072dd6dd6975c872bcc6cf080",
+        "triangles": 1092
+      },
+      {
+        "file": "lahikauppa_corner_lod1.glb",
+        "sha256": "aad5937de84c5a895344205b710eb2e25d22e7c82d82fe6f8c0648a9cce51edd",
+        "triangles": 868
+      },
+      {
+        "file": "lahikauppa_corner_lod2.glb",
+        "sha256": "c692114c60fcaf4b0fa7097e1637b7c2601362bffd6cbf2fbdf73610cd0b25e4",
+        "triangles": 502
+      },
+      {
+        "file": "lahikauppa_corner_lod3.glb",
+        "sha256": "ef6b7b6c9a32ffa63118f8cb3e1e06fb49014f6ab1102af6ee3b68a4d79b2c39",
+        "triangles": 434
+      }
+    ],
+    "name": "lahikauppa_corner",
+    "path": "buildings/commercial/lahikauppa_corner",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "691843cd29e9d2ee9dabe72805fa78765d045b99cd053ab0d53cd45f41df8f86"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "caadc8c84ff4dc1835299fd7d029825636b25e69",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 530.88,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "lahikauppa_corner_emission.png",
+        "sha256": "6a83eae3d54767ff634dc1e047675d50669a29ac29b5e6da17bf52a66a1dbfae"
+      },
+      "normal": {
+        "file": "lahikauppa_corner_normal.png",
+        "sha256": "93e03f1b00bfcc8976a116f0a55434b1c992d59982c2a886b74fc2a3567884a0"
+      },
+      "orm": {
+        "file": "lahikauppa_corner_orm.png",
+        "sha256": "2169597a119a0ffe51dab406c8032270078e092d6b2e68f9281afa9798c4624a"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "lahikauppa_corner_albedo_red_brick.png",
+        "id": "red_brick",
+        "sha256": "8b4c4a63a1c57b5a4f9c83e25b905e916b498d6f0a2cc4455967cc40d1ce7e62"
+      },
+      {
+        "albedo": "lahikauppa_corner_albedo_brown_brick.png",
+        "id": "brown_brick",
+        "sha256": "b77b4e59ad8f4c5372740d5430f118f899c0016f304453992cffe3ae3fca50a6"
+      },
+      {
+        "albedo": "lahikauppa_corner_albedo_yellow_brick.png",
+        "id": "yellow_brick",
+        "sha256": "1e5f70cc71661420c3d143ce30e3cb5a8c09cde22dc5bc3fa6d63f62a8c33aba"
+      },
+      {
+        "albedo": "lahikauppa_corner_albedo_grey_brick.png",
+        "id": "grey_brick",
+        "sha256": "47a9480bec9835c2f292b593e485ac59b564c66c4f373f4612a12e426e9d891e"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.grocery_store_1",
+    "density": "low",
+    "display_name": "Grocery Store 1",
+    "economy_profile": "grocery_basic",
+    "level": 1,
+    "lot_cells": [
+      4,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

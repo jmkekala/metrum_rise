@@ -13,7 +13,7 @@ one's; `profile` only makes one and prints its paths for a shell to `eval`.
 
     tools/godot_isolated.py run -- godot --headless --path {project} --script res://tests/x.gd
     tools/godot_isolated.py run --library <.so> -- godot --headless --path {project} --import
-    tools/godot_isolated.py run --mods player -- gamescope --backend headless -- godot --path {project}
+    tools/godot_isolated.py run --mods checkout -- gamescope --backend headless -- godot --path {project}
     eval "$(tools/godot_isolated.py profile)"   # METRUM_GODOT_PROJECT, XDG_* for a shell's runs
 
 `{project}` and `{profile}` in the command are replaced by the project copy and profile paths.
@@ -102,6 +102,30 @@ def player_mods():
     return Path(data) / "godot/app_userdata/Metrum Rise/mods"
 
 
+def city_packs(godot_dir):
+    """The city packs (`godot/tests/city_packs.txt`, `TOOLS-57`): the folders under `godot_dir`
+    the test and benchmark cities register, so a rendered run draws the buildings those cities
+    were built from."""
+    lines = (Path(godot_dir) / "tests/city_packs.txt").read_text().splitlines()
+    return [Path(godot_dir) / line.strip() for line in lines if line.strip() and not line.startswith("#")]
+
+
+def copy_city_packs(godot_dir, user):
+    """Copies the checkout's city packs into the profile's `user://mods` as the game seeds a
+    bundled pack (no hidden entry, no `.import` sidecar: `TOOLS-15`) and enables exactly them in
+    `user://active_packs.cfg`: the rendered tools' packs, never the player's (`TOOLS-57`)."""
+    skip = lambda folder, names: {n for n in names if n.startswith(".") or n.endswith(".import")}
+    (Path(user) / "mods").mkdir(parents=True, exist_ok=True)
+    ids = []
+    for folder in city_packs(godot_dir):
+        shutil.copytree(folder, Path(user) / "mods" / folder.name, ignore=skip)
+        ids.append(folder.name)
+    quoted = ", ".join(f'"{pack}"' for pack in ids)
+    (Path(user) / "active_packs.cfg").write_text(
+        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["parking", "vehicles"]\n')
+    return ids
+
+
 def without_git(source, depth):
     """A `shutil.copytree` ignore for `source` that leaves out the `.git` entry (file or folder)
     of `source` itself and of every folder up to `depth` levels below it: a pack keeps its git data
@@ -124,7 +148,8 @@ def make_project(profile, godot_dir, library=None, scripts=None, mods=None, name
     `library` copies another build's library into a `bin/` of its own (default: `bin/` linked);
     `scripts` copies another tree's scripts with `own_scripts` (paths under scripts/) taken from
     `godot_dir`; `mods` copies those packs into the profile's user://mods, without the `.git`
-    entry of the packs folder or of a pack (`without_git`)."""
+    entry of the packs folder or of a pack (`without_git`), or, `"checkout"`, the checkout's city
+    packs (`copy_city_packs`)."""
     profile = Path(profile)
     godot_dir = Path(godot_dir)
     project = profile / "project"
@@ -150,7 +175,9 @@ def make_project(profile, godot_dir, library=None, scripts=None, mods=None, name
     name = f"{name_prefix}-{profile.name}"
     (project / "override.cfg").write_text(
         f'[application]\nconfig/name="{name}"\nconfig/use_custom_user_dir=false\n')
-    if mods is not None and Path(mods).is_dir():
+    if mods == "checkout":
+        copy_city_packs(godot_dir, user_dir(profile, name))
+    elif mods is not None and Path(mods).is_dir():
         shutil.copytree(mods, user_dir(profile, name) / "mods", symlinks=True, ignore=without_git(mods, 1))
     return project
 
@@ -188,13 +215,14 @@ def main(argv=None):
         sub.add_argument("--godot-dir", default=str(ROOT / "godot"))
         sub.add_argument("--library", help="another build's library (default: the godot directory's bin/)")
         sub.add_argument("--scripts", help="another tree's godot/scripts")
-        sub.add_argument("--mods", help="packs to copy into user://mods: a directory or `player`")
+        sub.add_argument("--mods", help="packs to copy into user://mods: a directory, `checkout` (the city packs, "
+                         "enabled) or `player`")
         if name == "run":
             sub.add_argument("--display", action="store_true", help="keep DISPLAY and WAYLAND_DISPLAY")
             sub.add_argument("--keep", action="store_true", help="keep the profile of a passed run too")
             sub.add_argument("cmd", nargs=argparse.REMAINDER, help="-- the command ({project}, {profile})")
     args = parser.parse_args(argv)
-    mods = player_mods() if args.mods == "player" else Path(args.mods).resolve() if args.mods else None
+    mods = {"player": player_mods(), "checkout": "checkout"}.get(args.mods) or (Path(args.mods).resolve() if args.mods else None)
     try:
         profile, project, name, env = create(
             Path(args.root).resolve() if args.root else None, args.prefix, getattr(args, "display", False),

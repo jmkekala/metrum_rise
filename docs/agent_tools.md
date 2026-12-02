@@ -27,7 +27,7 @@ saves: work on copies.
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
 | Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |
-| A fixture mirror (`hillside-*.json`) re-mirrored from a pack copy; an entry's id renamed | `tools/game.py packs mirror FIXTURE --from COPY --tag T ID...`; `--rename OLD=NEW` |
+| The frozen test pack written from a copy of the live Kuopio pack (a refresh is its own round, on the user's word) | `tools/game.py packs freeze --from COPY --tag T` ([frozen test pack](#frozen-test-pack-tools-57)) |
 | A branch's `SIM-02` day fingerprints against dev's, no control build | `tools/game.py compare sim02 --base recorded --branch T` |
 
 If no tool answers your question, extend the tool on your branch ([below](#extending-the-tools))
@@ -46,9 +46,11 @@ metrum-game help
 metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
 ```
 
-**Packs.** `test` is the hillside fixture's mirror of one asset of every shipped kind and
-`test:setback` its setback versions, both embedded in the binary. Anything else is a path: a pack
-folder (with `pack.toml`), a mods folder of packs, or a mirror file in the fixture's JSON form.
+**Packs.** `test` is the hillside fixture's one asset of every shipped kind and `test:setback`
+its setback versions, read from the [frozen test pack](#frozen-test-pack-tools-57) embedded in the
+binary (manifests and LOD0 bounds, no models). Anything else is a path: a pack folder (with
+`pack.toml`), such as `godot/tests/mods/kuopio-test` itself, a mods folder of packs, or a manifest
+mirror file (`{"assets": [{"pack", "manifest", "bounds"}]}`).
 Pack folders are read directly, each part's imported bounds from its LOD0 model through
 `glb_bounds` (the asset tool's reader, written to match the game's import). A path inside the
 player's Godot profile or `~/.config/godot` is refused with status 4: copy the packs first. In
@@ -61,7 +63,7 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 | `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|tiles_gl1\|tiles_gl2\|agents\|trips\|day\|plants\|edges [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `buildings` carries each pad's `outline`; `tiles` the town's tiles at `GL0` by payload SHA-256 with their walled pad sides' counts, `tiles_gl1`/`tiles_gl2` the same tiles at those levels (`TERRAIN-84`); `plants` each building's yard hedge modules and planting-area plants as the save records them, with how many stand inside its parts' boxes, and `edges` its paving's kerb and flush stretches and metres (derived by the binary's own code, so each build answers its own) with the metres inside the boxes (`BUILD-06` F3); `--at` first runs the save's clock on in whole frames |
 | `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D`, and per building `walkers` and `yard` (the `PARK-40` walker stills' views) |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
-| `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a fixture mirror's), and how many are bitwise equal |
+| `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a manifest mirror's), and how many are bitwise equal |
 
 A save's packs default to those its scene used (`N.side.json` beside it). Every command takes
 `--where FIELD=V` / `FIELD!=V` and `--rows N` on its rows.
@@ -70,8 +72,8 @@ A save's packs default to those its scene used (`N.side.json` beside it). Every 
 populated benchmark city (`"city":{"residents":10000,"workload":"baseline"}`, the `SIM-02`
 envelope's and the timing tiers' `PopulatedCity`; workloads `baseline`, `fiscal_stress`,
 `arrivals`) or the growth scenario's town (`"city":{"kind":"starter_town"}`). A city reads its
-assets from a checkout's fixture packs, named as its one pack, `"packs":["fixture:$WT"]`, so a
-copied binary needs no source tree. Then `ops`, in order, each reported as a `stage` row:
+assets from a checkout's city packs (`godot/tests/city_packs.txt`), named as its one pack,
+`"packs":["fixture:$WT"]`, so a copied binary needs no source tree. Then `ops`, in order, each reported as a `stage` row:
 
 | Operation | Does |
 |---|---|
@@ -297,13 +299,13 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `build --wt WT --tag T [--what bins,so,test]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, and `needs_worktree` |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
-| `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/` |
+| `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
 | `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
 | `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
 | `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
-| `packs mirror FIXTURE [--from COPY --tag T] [OLD=NEW\|ID]... [--drop ID]... [--rename OLD=NEW]...` | `packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $ARTIFACTS/mods/kuopio --tag br building.x=building.x_setback --drop building.y` | A fixture mirror's entry OLD becomes NEW's `asset.toml` text with its parts' imported bounds (build T's `check`), an id the file lacks is added at the end, `--drop` removes one, `--rename` changes only an entry's `asset_id` line (an id renamed in the pack; the mirror's text and bounds kept, no pack copy needed); mirrors, then drops, then renames; order and the file's form kept (`BUILD-07`) |
+| `packs freeze --from COPY --tag T [--to GODOT_DIR]` | `packs freeze --from $ARTIFACTS/mods/kuopio --tag br` | The [frozen test pack](#frozen-test-pack-tools-57) written into this checkout from a pack copy: assets, bounds file, freeze record, digests |
 | `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
 | `compare files A B [--key F,G] [--ignore K] [--worse F,G]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
@@ -499,6 +501,73 @@ byte-identical to the capture frame's encoding; against the lossless frame 98.9 
 thumbnail they had, 100 % and 99.4 % of pixels changed; a second launch wrote byte-identical
 thumbnails (0 pixels). 10 s a launch for two assets. Standardised per-class catalog rigs
 remain later work ([asset editor](asset_editor.md)).
+
+## Frozen test pack (`TOOLS-57`)
+
+A frozen copy of sixteen live Kuopio assets in the repository, so an edit to the live pack never
+reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
+It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
+`hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
+fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3.
+
+**The contract** (stable: TP2 and TP3 build on it):
+
+| What | Where | Rule |
+|---|---|---|
+| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
+| The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list |
+| The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
+| The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
+| The city packs | `godot/tests/city_packs.txt` | the packs the test and benchmark cities register, by folder, one a line (today `tests/mods/kenney`, `bootstrap/mods/parking`, `bootstrap/mods/vehicles`): never every pack under a folder, so the frozen pack enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes these packs' manifests only |
+
+**Who reads it.** The library embeds the manifests and the bounds file
+(`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
+`metrum-game`'s `test` is the hillside kinds (the nine of the old mirror, `kuopio-test:` ids, the
+small lot `parking:`) and `test:setback` the setback test versions (`_setback3`, `_setback5`,
+test-only manifests in `core/tests/building_site_terrain/setback_versions.json`) followed by the
+machinery factory, `rowhouse_1` and the food factory; `rowhouse_2` is not frozen (it matched
+`rowhouse_1`). Tests read a frozen manifest with `test_pack_manifest(id)`. The pack folder is an
+ordinary pack for the game, the editor, `metrum-asset` and `metrum-game` (`--packs
+godot/tests/mods/kuopio-test`). A third test (`the_bounds_file_holds_each_lod0_models_bounds`)
+compares each bound with its model bit for bit where the LFS file is checked out.
+
+**No test pack in a profile.** A development run no longer seeds `godot/tests/mods` into the
+profile (`user_data_bootstrap.gd`) nor enables `kenney` by default (`mod_pack_config.gd`); a
+profile seeded before keeps its copy until its owner removes it. The rendered tools
+(`tools/stream_benchmark.py` rows and stills, `tools/graded_drag_probe.py`, `run.sh`'s gameplay
+road benchmark) copy the checkout's city packs into their isolated profile and enable exactly them
+(`godot_isolated.py --mods checkout`), so their rows draw the buildings the cities were built from;
+before, they copied the player's installed packs (a `kenney` copy seeded on 2026-11-20 and never
+updated). `tools/capture_parking.py` captures the frozen pack, or a pack copy given with `--mods`.
+Godot tests' `TestPacks.mods_root()` copies the city packs only.
+
+**Refresh.** `tools/game.py packs copy kuopio`, then `tools/game.py packs freeze --from
+$ARTIFACTS/mods/kuopio --tag T` (a build's `metrum-game` for the bounds): the folder is replaced
+whole, the version raised (`1.0.0` first, then the minor part), the record, bounds and digests
+written. Then every test reading the pack is run, a moved expectation listed with its reason, and,
+once the cities read the pack (TP3), `SIM-02` recorded again with a level-L session.
+
+**Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at
+commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work in progress
+(`BUILD-06` footprints among it): 388 files, 90.0 MiB, 361 of them LFS (244 distinct objects,
+58.8 MiB), 81 parts' bounds.
+- **Assets:** `compare asset-check` of the live copy against the frozen folder (release
+  `metrum-asset`): all 16 `ready`, every field of every check equal but the asset's pack id, every
+  way equal (`ways.txt`: 16 `equal`).
+- **Hillside products:** `metrum-game product` of every hillside kind's grade sweep (climb 0-26 %,
+  level and 10 % across, both sides; 16 kinds, 1,744 rows): dev's binary reading a manifest mirror
+  built from the frozen pack and the branch's reading `test`/`test:setback` give byte-identical
+  products. Against dev's own embedded mirrors, 14 kinds are equal but the pack id; two moved,
+  both from content the mirrors lacked: the small parking lot builds 28 cells, not 24 (the mirror
+  held its heater posts' bounds from before `RENDER-83` K2, 1.34 m below ground; the bounds file
+  reads the current models), and `rowhouse_1` to 8 %, not 24 % (the live design moved its row
+  about 6.3 m towards the street; the setback test expects 8 %). `rowhouse_2` is not frozen.
+- **`SIM-02`:** `compare sim02 --base recorded --branch br`: 56 days, 56 same.
+- **Profile:** the player's `mods/` and `~/.config/godot` keep every file's time and size (a listing
+  before and after); the editor settings file is still at 2026-12-01 20:16:48.
+- **Gates:** `./run.sh --test` through a `tools/game.py chain` `gate` step passed on the first run
+  (rust 3,650 tests, the debug suite and `metrum_game`; godot-main; godot-vehicle); clippy adds no
+  warning in changed code.
 
 ## Extending the tools
 

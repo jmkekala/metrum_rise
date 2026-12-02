@@ -1,0 +1,263 @@
+asset_id = "building.agricultural.grain_farm_1"
+display_name = "Grain Farm 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "explicit"
+lot_width_cells = 4
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+flat_size_m2 = 80
+economy_profile = "grain_farm_basic"
+
+[building.field]
+resource = "grain"
+area_mode = "player_polygon"
+
+[[mesh_parts]]
+name = "rintamamiestalo_porch_lod0.glb"
+position = [-12.66, 0, 9.15]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[5, -5.1], [5, 2.9], [0.3, 2.9], [0.3, 5.1], [-2.7, 5.1], [-2.7, 2.9], [-5, 2.9], [-5, -5.1]],
+]
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_porch_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_porch_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_porch_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_porch_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "navetta_board_gable_lod0.glb"
+position = [8, 0, -8.2]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-8, -4.9], [8, -4.9], [8, 4.1], [-8, 4.1]],
+]
+
+[[mesh_parts.lods]]
+file = "navetta_board_gable_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "navetta_board_gable_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "navetta_board_gable_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "navetta_board_gable_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "viljakuivuri_tower_lod0.glb"
+position = [15.1, 0, 6]
+rotation_degrees = [0, -90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-4.45, -1], [0.55, -1], [0.55, -0.6], [4.45, -0.6], [4.45, 3.6], [0.55, 3.6], [0.55, 4], [-4.45, 4]],
+    [[0.95, -4.3], [3.95, -4.3], [3.95, -1.3], [0.95, -1.3]],
+]
+
+[[mesh_parts.lods]]
+file = "viljakuivuri_tower_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "viljakuivuri_tower_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "viljakuivuri_tower_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "viljakuivuri_tower_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "konehalli_open_bays_lod0.glb"
+position = [-16.2, 0, -8.85]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-5.25, -3.1], [5.25, -3.1], [5.25, 2.9], [-5.25, 2.9]],
+]
+
+[[mesh_parts.lods]]
+file = "konehalli_open_bays_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "konehalli_open_bays_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "konehalli_open_bays_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "konehalli_open_bays_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-7.56, 0, 10.35]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "parking"
+position = [7.36, 0, 3.27]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-0.66, 0, 3.88]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-0.7, 0, 7.64]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "driveway"
+position = [2.3, 0, 15]
+forward = [0, 0, -1]
+width_m = 4
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "grain_loading"
+position = [3.09, 0, 6.27]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[2.69, 8.1], [3.06, 4.61]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "farmyard"
+vertices = [[-1.6, 15], [6.04, 15], [6.17, 13.63], [11.37, 13.53], [11.5, 11], [11.5, 6.5], [10.6, 6.5], [10.6, -1.9], [-0.35, -1.9], [-0.35, -3], [-0.29, -9.18], [-0.32, -14.38], [-13.3, -14.1], [-13.3, -3], [-8, -3], [-6.96, 0.39], [-5.8, 3.6], [-5.8, 13.8], [-1.6, 13.8]]
+
+[building.appearance]
+default_scheme = "red_ochre"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "grey_weathered"
+name = "Grey Weathered, Red House"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_porch_lod0.glb"
+materials = ["rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch"]
+albedo = "colours/rintamamiestalo_porch_albedo_red.png"
+
+[[building.appearance.schemes.overrides]]
+part = "navetta_board_gable_lod0.glb"
+materials = ["navetta_board_gable", "navetta_board_gable", "navetta_board_gable", "navetta_board_gable"]
+albedo = "colours/navetta_board_gable_albedo_grey_weathered.png"
+
+[[building.appearance.schemes.overrides]]
+part = "viljakuivuri_tower_lod0.glb"
+materials = ["viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower"]
+albedo = "colours/viljakuivuri_tower_albedo_grey_weathered.png"
+
+[[building.appearance.schemes.overrides]]
+part = "konehalli_open_bays_lod0.glb"
+materials = ["konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays"]
+albedo = "colours/konehalli_open_bays_albedo_grey_weathered.png"
+
+[[building.appearance.schemes]]
+id = "red_ochre"
+name = "Red Ochre, Yellow House"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_porch_lod0.glb"
+materials = ["rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch"]
+albedo = "colours/rintamamiestalo_porch_albedo_yellow.png"
+
+[[building.appearance.schemes.overrides]]
+part = "navetta_board_gable_lod0.glb"
+materials = ["navetta_board_gable", "navetta_board_gable", "navetta_board_gable", "navetta_board_gable"]
+albedo = "colours/navetta_board_gable_albedo_red_ochre.png"
+
+[[building.appearance.schemes.overrides]]
+part = "viljakuivuri_tower_lod0.glb"
+materials = ["viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower"]
+albedo = "colours/viljakuivuri_tower_albedo_red_ochre.png"
+
+[[building.appearance.schemes.overrides]]
+part = "konehalli_open_bays_lod0.glb"
+materials = ["konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays"]
+albedo = "colours/konehalli_open_bays_albedo_red_ochre.png"
+
+[[building.appearance.schemes]]
+id = "yellow_ochre"
+name = "Yellow Ochre, White House"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_porch_lod0.glb"
+materials = ["rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch", "rintamamiestalo_porch"]
+albedo = "colours/rintamamiestalo_porch_albedo_white.png"
+
+[[building.appearance.schemes.overrides]]
+part = "navetta_board_gable_lod0.glb"
+materials = ["navetta_board_gable", "navetta_board_gable", "navetta_board_gable", "navetta_board_gable"]
+albedo = "colours/navetta_board_gable_albedo_yellow_ochre.png"
+
+[[building.appearance.schemes.overrides]]
+part = "viljakuivuri_tower_lod0.glb"
+materials = ["viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower", "viljakuivuri_tower"]
+albedo = "colours/viljakuivuri_tower_albedo_yellow_ochre.png"
+
+[[building.appearance.schemes.overrides]]
+part = "konehalli_open_bays_lod0.glb"
+materials = ["konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays", "konehalli_open_bays"]
+albedo = "colours/konehalli_open_bays_albedo_yellow_ochre.png"

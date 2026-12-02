@@ -1,0 +1,165 @@
+asset_id = "building.industrial.machinery_factory_1"
+display_name = "Machinery Factory 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "machinery_factory_basic"
+
+[[mesh_parts]]
+name = "konepaja_element_monitors_lod0.glb"
+position = [-8.5, 0, -7.2031]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-15.61, -12.7031], [16.39, -12.7031], [16.39, 11.2969], [-15.61, 11.2969]],
+]
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-12.6, 0, 4.0938]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [9.25, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+route_in = [[19, 12.6612], [10.1, -4.0773], [9.25, -11]]
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [11.75, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [14.25, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [16.75, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [19.25, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [21.75, 0, -13]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [19, 0, 20]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading_door"
+position = [16, 0, -6.6]
+forward = [-1, 0, 0]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[19, -0.6], [18.8496, -1.9351], [18.4058, -3.2033], [17.691, -4.3409], [16.7409, -5.291], [15.6033, -6.0058], [14.3351, -6.4496], [13, -6.6]]
+stand = "tail_in"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[-14.11, 10], [-14.11, 4.0938], [7.89, 4.0938], [7.89, -18], [23, -18], [23, 10]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[16, 10], [22, 10], [22, 20], [16, 20]]
+
+[building.appearance]
+default_scheme = "grey_aggregate"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "beige_aggregate"
+name = "Beige Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_beige_aggregate.png"
+
+[[building.appearance.schemes]]
+id = "grey_aggregate"
+name = "Grey Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_grey_aggregate.png"
+
+[[building.appearance.schemes]]
+id = "red_aggregate"
+name = "Red Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_red_aggregate.png"

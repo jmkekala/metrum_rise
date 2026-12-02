@@ -256,7 +256,7 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
         ] {
             for side in ["+1", "-1"] {
                 expected.push(format!(
-                    "climb {climb} % across {across} % side {side} {}: kuopio:building.{asset} at +0 m",
+                    "climb {climb} % across {across} % side {side} {}: kuopio-test:building.{asset} at +0 m",
                     short(asset)
                 ));
             }

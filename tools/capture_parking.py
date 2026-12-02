@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the resident parking capture in a uniquely named, isolated Godot profile."""
+"""Run the resident parking capture in a uniquely named, isolated Godot profile.
+
+Its buildings come from the checkout's frozen test pack (`kuopio-test`, `TOOLS-57`), or from a
+copy of packs (`--mods`, e.g. a round's `tools/game.py packs copy`), never the player's profile."""
 
 import argparse
 import json
@@ -20,6 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "captures/parking")
     parser.add_argument("--headless", action="store_true", help="Validate setup without rendered PNGs")
+    parser.add_argument("--mods", type=Path, help="a folder of pack copies to capture instead of the frozen test pack")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -30,13 +34,23 @@ def main():
         user = Path.home() / "Library/Application Support/Godot/app_userdata" / name
     else:
         user = godot_isolated.user_dir(profile, name)
-    source = godot_isolated.player_mods()
     mods = user / "mods"
     mods.mkdir(parents=True)
-    # Read the player's requested packs only; all fixture edits stay in these private copies.
-    for pack in ("neukku", "kuopio"):
-        shutil.copytree(source / pack, mods / pack)
-    shutil.copytree(ROOT / "godot/bootstrap/mods/parking", mods / "parking")
+    # The packs are copied; all fixture edits stay in these private copies.
+    if args.mods:
+        source = args.mods.resolve()
+        if source.is_relative_to(godot_isolated.player_mods().parent.resolve()):
+            print("capture_parking: --mods is inside the player's profile: copy the packs first", file=sys.stderr)
+            return 4
+        packs = sorted(p.name for p in source.iterdir() if p.is_dir() and p.name != "parking")
+        for pack in packs:
+            shutil.copytree(source / pack, mods / pack, ignore=godot_isolated.without_git(source / pack, 0))
+    else:
+        packs = ["kuopio-test"]
+        shutil.copytree(ROOT / "godot/tests/mods/kuopio-test", mods / "kuopio-test",
+                        ignore=lambda folder, names: {n for n in names if n.endswith(".import")})
+    shutil.copytree(ROOT / "godot/bootstrap/mods/parking", mods / "parking",
+                    ignore=lambda folder, names: {n for n in names if n.endswith(".import")})
     selected = {
         "building.residential.lamelli_8", "building.residential.pistetalo_12",
         "building.residential.house_1", "building.residential.house_2",
@@ -52,7 +66,7 @@ def main():
         if not re.search(r"^household_capacity\s*=", text, flags=re.M):
             text = text.replace('[building]', '[building]\nhousehold_capacity = 8')
         manifest.write_text(text)
-    (user / "active_packs.cfg").write_text('[packs]\nenabled=["parking", "neukku", "kuopio"]\n')
+    (user / "active_packs.cfg").write_text(f'[packs]\nenabled={json.dumps(["parking"] + packs)}\n')
     env["METRUM_PARKING_CAPTURE_DIR"] = str(output)
     command = ["perl", "-e", "alarm 900; exec @ARGV", "godot", "--path", str(project)]
     command += ["--headless"] if args.headless else ["--windowed", "--resolution", "1600x900", "--position", "80,80"]

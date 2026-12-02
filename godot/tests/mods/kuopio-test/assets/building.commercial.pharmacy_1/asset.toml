@@ -1,0 +1,166 @@
+asset_id = "building.commercial.pharmacy_1"
+display_name = "Pharmacy 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 3
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "health_essentials_small"
+
+[[mesh_parts]]
+name = "liikekeskus_pharmacy_lod0.glb"
+position = [-0.09, 0, -7.9]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-11.91, -8], [12.09, -8], [12.09, 8], [-11.91, 8]],
+]
+
+[[mesh_parts.lods]]
+file = "liikekeskus_pharmacy_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "liikekeskus_pharmacy_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "liikekeskus_pharmacy_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "liikekeskus_pharmacy_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0, 0, 0.1]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+position = [-10.7, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-8.2, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [3.2, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [5.7, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [8.2, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [10.7, 0, 10]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "driveway"
+position = [-4.9, 0, 20]
+forward = [0, 0, -1]
+width_m = 4
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading_bay"
+position = [-4.9, 0, 9.4]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[-4.9, 5.6]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "forecourt"
+vertices = [[-14.98, 0.1], [14.98, 0.1], [14.98, 16], [-14.98, 16]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-6.9, 16], [-2.9, 16], [-2.9, 20], [-6.9, 20]]
+
+[building.appearance]
+default_scheme = "grey_stone"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "beige_stone"
+name = "Beige Stone"
+
+[[building.appearance.schemes.overrides]]
+part = "liikekeskus_pharmacy_lod0.glb"
+materials = ["liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy"]
+albedo = "colours/liikekeskus_pharmacy_albedo_beige_stone.png"
+
+[[building.appearance.schemes]]
+id = "brown_stone"
+name = "Brown Stone"
+
+[[building.appearance.schemes.overrides]]
+part = "liikekeskus_pharmacy_lod0.glb"
+materials = ["liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy"]
+albedo = "colours/liikekeskus_pharmacy_albedo_brown_stone.png"
+
+[[building.appearance.schemes]]
+id = "grey_stone"
+name = "Grey Stone"
+
+[[building.appearance.schemes.overrides]]
+part = "liikekeskus_pharmacy_lod0.glb"
+materials = ["liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy"]
+albedo = "colours/liikekeskus_pharmacy_albedo_grey_stone.png"
+
+[[building.appearance.schemes]]
+id = "red_stone"
+name = "Red Stone"
+
+[[building.appearance.schemes.overrides]]
+part = "liikekeskus_pharmacy_lod0.glb"
+materials = ["liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy", "liikekeskus_pharmacy"]
+albedo = "colours/liikekeskus_pharmacy_albedo_red_stone.png"

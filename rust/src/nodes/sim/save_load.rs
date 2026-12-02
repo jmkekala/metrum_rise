@@ -45,6 +45,7 @@ impl SimCore {
         self.transit_network.settle_cch();
         self.publish_deferred_parking_frontages();
         self.complete_parking_economy_publication();
+        self.clear_every_left_dock_holder();
         self.save_game_at(path, camera, saved_at_unix)
     }
 

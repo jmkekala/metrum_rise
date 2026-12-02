@@ -1,0 +1,7 @@
+pack_id = "kuopio-test"
+schema_version = 1
+display_name = "Kuopio (frozen test pack)"
+version = "1.0.0"
+author = "Metrum Models"
+license = "CC-BY-4.0"
+description = "A frozen copy of Kuopio assets for the repository's tests (TOOLS-57), not shipped: refreshed only by `tools/game.py packs freeze`."

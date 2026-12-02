@@ -1,0 +1,206 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        16.4838,
+        15.25,
+        12.7969
+      ],
+      "min": [
+        -16.4838,
+        0.0,
+        -12.7969
+      ]
+    },
+    "default_variant": "grey_aggregate",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.1562,
+        "height_m": 2.1875,
+        "id": "entrance",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -4.11,
+          0.1562,
+          11.2969
+        ],
+        "storey": 0,
+        "width_m": 1.625
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 3.9,
+        "id": "loading",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          16.39,
+          0.0,
+          0.6302
+        ],
+        "storey": 0,
+        "width_m": 3.3125
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          16.39,
+          0.0,
+          -3.0364
+        ],
+        "storey": 0,
+        "width_m": 0.9375
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "stores",
+        "kind": "service",
+        "main": false,
+        "position": [
+          8.39,
+          0.0,
+          11.2969
+        ],
+        "storey": 0,
+        "width_m": 0.9375
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -15.61,
+        -12.7031
+      ],
+      [
+        16.39,
+        -12.7031
+      ],
+      [
+        16.39,
+        11.2969
+      ],
+      [
+        -15.61,
+        11.2969
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "konepaja_element_monitors_lod0.glb",
+        "sha256": "bfa3731b79480182dc381329b5a73ef749b59cbc86d25fc46e6ff7d702ae6675",
+        "triangles": 2438
+      },
+      {
+        "file": "konepaja_element_monitors_lod1.glb",
+        "sha256": "ffa86954b55f67a2de09d5f530ce00b943d6684492ac6e0f0a9b74e7c1d738fa",
+        "triangles": 2138
+      },
+      {
+        "file": "konepaja_element_monitors_lod2.glb",
+        "sha256": "81f4a62af53a5c21a15f313aa7dad18320c6ec008d92c71fad412b71f5899c60",
+        "triangles": 1496
+      },
+      {
+        "file": "konepaja_element_monitors_lod3.glb",
+        "sha256": "412412226ff1a7cc95b0dc0efe85b1221e0ae10a7b83d2c91efe0d13b18a4a55",
+        "triangles": 486
+      }
+    ],
+    "name": "konepaja_element_monitors",
+    "path": "buildings/industrial/konepaja_element_monitors",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "7e059f0e07bfbec0f77abc32e9bce4317f71728731d00dc4c8c92e3743aac8d1"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "53dd5bd047a9be36f790dd2ff842050f9ea36e4b",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 768.0,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 106.67,
+        "floor_y_m": 3.4375
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "konepaja_element_monitors_emission.png",
+        "sha256": "46af74a7d8c53406af569cfd08bf775a6601843190c5c64c19c3d0e6524a7b5a"
+      },
+      "normal": {
+        "file": "konepaja_element_monitors_normal.png",
+        "sha256": "9f99e3cc5ca125cc1a364dee2297ec307ea6ac3e6c9360b912cb713d6fdfcf78"
+      },
+      "orm": {
+        "file": "konepaja_element_monitors_orm.png",
+        "sha256": "032a962e05c20aebde83090778346dc59e9ddfb606643d3f9bfc41d064a5243a"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "konepaja_element_monitors_albedo_grey_aggregate.png",
+        "id": "grey_aggregate",
+        "sha256": "d067d843b030b7bb2b2fefbaeddf6713d5101c9181afa0ed217cdac5c9f456c1"
+      },
+      {
+        "albedo": "konepaja_element_monitors_albedo_beige_aggregate.png",
+        "id": "beige_aggregate",
+        "sha256": "6ecda551c49d31eab1cd5039ed71691732ceadb1e4a94a304e3b4e3fe065f011"
+      },
+      {
+        "albedo": "konepaja_element_monitors_albedo_red_aggregate.png",
+        "id": "red_aggregate",
+        "sha256": "993dd87af99066013b866b5794e9a2e34701063f8d3e1c1b849b5c190c61c2d0"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.industrial.machinery_factory_1",
+    "density": "low",
+    "display_name": "Machinery Factory 1",
+    "economy_profile": "machinery_factory_basic",
+    "level": 1,
+    "lot_cells": [
+      5,
+      3
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "industrial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

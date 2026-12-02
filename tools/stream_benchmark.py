@@ -97,14 +97,11 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def player_mods():
-    return godot_isolated.player_mods()
-
-
 def make_project(profile, godot_dir, library, scripts, mods):
     """An isolated copy of the project (`godot_isolated.make_project`): the library copied,
     another build's scripts copied with this tree's benchmark scripts over them, and a copy of the
-    packs at `mods` (if any) in the profile, so the run never writes the player's."""
+    packs at `mods` (if any; `"checkout"`: the checkout's city packs) in the profile, so the run
+    never writes the player's."""
     return godot_isolated.make_project(profile, godot_dir, library, scripts, mods, "MetrumStream", BENCH_SCRIPTS)
 
 
@@ -233,7 +230,7 @@ def run_row(args, settings, out, label, library, scripts, shadows, cache_key):
     save = str(Path(args.save).resolve()) if args.save else ""
     world = str(Path(args.world).resolve())
     profile, project, name, env = godot_isolated.create(
-        out, "stream.", godot_dir=godot_dir, library=library, scripts=scripts, mods=player_mods(),
+        out, "stream.", godot_dir=godot_dir, library=library, scripts=scripts, mods="checkout",
         name_prefix="MetrumStream", own_scripts=BENCH_SCRIPTS)
     store = Path(args.shader_cache).resolve() / cache_key if args.shader_cache else None
     try:
@@ -1276,7 +1273,7 @@ def capture(args):
     out.mkdir(parents=True, exist_ok=False)
     width, height = args.resolution.split("x")
     profile, project, _name, env = godot_isolated.create(
-        out, "stills.", godot_dir=godot_dir, library=library, scripts=scripts, mods=player_mods(),
+        out, "stills.", godot_dir=godot_dir, library=library, scripts=scripts, mods="checkout",
         name_prefix="MetrumStills", own_scripts=BENCH_SCRIPTS)
     try:
         env.update({

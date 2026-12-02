@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Where a scene's assets come from: the hillside fixture's embedded mirrors (`test`,
-//! `test:setback`), a mirror file in their form, or pack folders read directly, each part's
+//! Where a scene's assets come from: the hillside fixture's kinds from the embedded frozen test
+//! pack (`test`, `test:setback`, `TOOLS-57`), a manifest mirror file (`mirrored_entries`' form),
+//! or pack folders read directly, each part's
 //! imported bounds from its LOD0 model through `glb_bounds` (the reader the asset tool uses,
 //! written to match the game's import). The guard refuses any path inside the player's Godot
 //! profile (exit status 4): the tool reads copies only and never writes to a pack.
@@ -11,7 +12,7 @@ use super::{Args, Failure, Outcome};
 use crate::assets::AssetManifest;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::nodes::sim::core::street_scene::{
-    HILLSIDE_KINDS, HILLSIDE_SETBACK_KINDS, mirrored_entries,
+    hillside_entries, hillside_setback_entries, mirrored_entries,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,8 +28,8 @@ pub(super) fn load_packs(packs: &[String], base: &Path) -> Outcome<(Vec<Entry>, 
     let mut warnings = Vec::new();
     for pack in packs {
         match pack.as_str() {
-            "test" => entries.extend(mirrored_entries(HILLSIDE_KINDS, false)?),
-            "test:setback" => entries.extend(mirrored_entries(HILLSIDE_SETBACK_KINDS, true)?),
+            "test" => entries.extend(hillside_entries()?),
+            "test:setback" => entries.extend(hillside_setback_entries()?),
             fixture if fixture.starts_with("fixture:") => {
                 let repository = resolve(base, &fixture["fixture:".len()..]);
                 guard_path(&repository)?;

@@ -1,0 +1,185 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        3.375,
+        3.67,
+        2.675
+      ],
+      "min": [
+        -3.375,
+        0.0,
+        -2.675
+      ]
+    },
+    "default_variant": "ochre_boards",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "kiosk",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -2.275,
+          0.0,
+          1.075
+        ],
+        "storey": 0,
+        "width_m": 0.9
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          0.275,
+          0.0,
+          -2.325
+        ],
+        "storey": 0,
+        "width_m": 0.9
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -3.025,
+        -2.325
+      ],
+      [
+        1.775,
+        -2.325
+      ],
+      [
+        1.775,
+        0.475
+      ],
+      [
+        1.7293,
+        0.7046
+      ],
+      [
+        1.5993,
+        0.8993
+      ],
+      [
+        1.4046,
+        1.0293
+      ],
+      [
+        1.175,
+        1.075
+      ],
+      [
+        -3.025,
+        1.075
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "lippakioski_corner_glazed_lod0.glb",
+        "sha256": "15319becb6242c43f2da055a2db21d65c5bfb4dd4f2fe0f0e34e3682b56decbb",
+        "triangles": 1088
+      },
+      {
+        "file": "lippakioski_corner_glazed_lod1.glb",
+        "sha256": "d09a56abe47c252edcf9e8fe34aa0b3235e2be73cfb7ae7d62e9fcc49a1e95cb",
+        "triangles": 898
+      },
+      {
+        "file": "lippakioski_corner_glazed_lod2.glb",
+        "sha256": "413359249f784e6818a19a7945a6309f7c6c1476ffda1eb3e80cedc290dbde77",
+        "triangles": 522
+      },
+      {
+        "file": "lippakioski_corner_glazed_lod3.glb",
+        "sha256": "bcfd510e4e2be7190f57c01c866f799c358407c345063a7c7dfbb649447e7565",
+        "triangles": 382
+      }
+    ],
+    "name": "lippakioski_corner_glazed",
+    "path": "buildings/commercial/lippakioski_corner_glazed",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "2cb9b44a04ff6863309bfabf5997b401eae6a07ddb76fd369b5f13e2e61b0dfc"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "04229a2f805e97a77064d23d2c48b39aa6d7f292",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 16.24,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "lippakioski_corner_glazed_emission.png",
+        "sha256": "cb2bbc9b03a6655a24efe14f1f6d5a5a0d231df388fdd691164164b9521e33de"
+      },
+      "normal": {
+        "file": "lippakioski_corner_glazed_normal.png",
+        "sha256": "4a6968710a250f7f15c9d1c590557fa2f82af65e3125b248b91094c7ecee4498"
+      },
+      "orm": {
+        "file": "lippakioski_corner_glazed_orm.png",
+        "sha256": "5917e24a241f1e633bd9304eb2d339c015a33abc699477a286bace3da728ff5a"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "lippakioski_corner_glazed_albedo_ochre_boards.png",
+        "id": "ochre_boards",
+        "sha256": "440daeb614650ff67240678c02941e75cbdc331cd2bae9b963e8bd5f907268fa"
+      },
+      {
+        "albedo": "lippakioski_corner_glazed_albedo_cream_boards.png",
+        "id": "cream_boards",
+        "sha256": "f773237002a3c9acfc56fbc5d53de68fea366e4f6c46ac3222c5048db0e19594"
+      },
+      {
+        "albedo": "lippakioski_corner_glazed_albedo_green_boards.png",
+        "id": "green_boards",
+        "sha256": "fee6ee7346eeecac563fe51acc3f8d827cbce560f2481fdbb9317556e93fbf6c"
+      },
+      {
+        "albedo": "lippakioski_corner_glazed_albedo_red_boards.png",
+        "id": "red_boards",
+        "sha256": "5898c8b7a0f3e473f083739f5db20a38ee9074518765f536c33fb53b970e74cf"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.kiosk_1",
+    "density": "low",
+    "display_name": "Kiosk 1",
+    "economy_profile": "grocery_kiosk",
+    "level": 1,
+    "lot_cells": [
+      1,
+      1
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

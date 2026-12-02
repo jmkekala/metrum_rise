@@ -1,0 +1,137 @@
+asset_id = "building.residential.house_1"
+display_name = "House 1"
+thumbnail = "thumbnail.webp"
+asset_set = "kuopio_house_1"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "low"
+lot_width_cells = 2
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+household_capacity = 1
+flat_size_m2 = 80
+
+[[mesh_parts]]
+name = "rintamamiestalo_balcony_lod0.glb"
+position = [-1.0946, 0, -1.96]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[5, -5.3], [5, 2.7], [2.2, 2.7], [2.2, 5.3], [-2.2, 5.3], [-2.2, 2.7], [-5, 2.7], [-5, -5.3]],
+]
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_balcony_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_balcony_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_balcony_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "rintamamiestalo_balcony_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-2.35, 0, 3.25]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "driveway"
+name = "driveway"
+position = [1.2, 0, 15]
+forward = [0, 0, -1]
+width_m = 3.5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+position = [-0.05, 0, 11]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+route_in = [[0.3423, 12.1858]]
+
+[[anchors]]
+type = "parking"
+position = [2.45, 0, 11]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+route_in = [[2.0577, 12.1858]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive and walk"
+vertices = [[-2.95, 5], [-1.3, 5], [-1.3, 6], [4.45, 6], [4.45, 11], [-2.95, 11]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-1.3, 11], [3.7, 11], [3.7, 15], [-1.3, 15]]
+
+[building.appearance]
+default_scheme = "red"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "red"
+name = "Red"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_balcony_lod0.glb"
+materials = ["rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony"]
+albedo = "colours/rintamamiestalo_balcony_albedo_red.png"
+
+[[building.appearance.schemes]]
+id = "blue"
+name = "Blue"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_balcony_lod0.glb"
+materials = ["rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony"]
+albedo = "colours/rintamamiestalo_balcony_albedo_blue.png"
+
+[[building.appearance.schemes]]
+id = "green"
+name = "Green"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_balcony_lod0.glb"
+materials = ["rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony"]
+albedo = "colours/rintamamiestalo_balcony_albedo_green.png"
+
+[[building.appearance.schemes]]
+id = "white"
+name = "White"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_balcony_lod0.glb"
+materials = ["rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony"]
+albedo = "colours/rintamamiestalo_balcony_albedo_white.png"
+
+[[building.appearance.schemes]]
+id = "yellow"
+name = "Yellow"
+
+[[building.appearance.schemes.overrides]]
+part = "rintamamiestalo_balcony_lod0.glb"
+materials = ["rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony", "rintamamiestalo_balcony"]
+albedo = "colours/rintamamiestalo_balcony_albedo_yellow.png"
