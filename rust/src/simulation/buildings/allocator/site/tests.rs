@@ -903,3 +903,42 @@ fn a_yard_plant_keeps_off_the_outer_wall_inside_the_box_and_off_solids() {
     assert_eq!(yard.len(), 2);
     assert_eq!(boxed.yard_walls().count(), 1);
 }
+
+#[test]
+fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
+    use super::edging::{EdgeSite, plan_edges};
+    use crate::assets::SiteSurfaceEdge;
+    // A walk from the wall (z 8) out past the box's edge (z 12, the canopy's eave line) to z 14.
+    let walk = BuildingSiteSurfaceClient {
+        material: SiteSurfaceMaterial::Asphalt,
+        setback: false,
+        name: String::new(),
+        vertices_world: vec![Vector2::new(-1.0, 8.0), Vector2::new(1.0, 8.0), Vector2::new(1.0, 14.0), Vector2::new(-1.0, 14.0)],
+    };
+    let side_kerb = |site: &BuildingSiteClient| {
+        let walls: Vec<&[Vector2]> = site.yard_walls().collect();
+        let stretches = plan_edges(&EdgeSite {
+            surfaces: std::slice::from_ref(&walk),
+            kinds: &[SiteSurfaceEdge::Kerb],
+            other_paving: &[],
+            walls: &walls,
+            driveways: &[],
+            entrance_walk: None,
+            road_seams: &[],
+            on_road: &|_| false,
+        });
+        // No kerb where the walk meets the wall, at z 8.
+        assert!(stretches.iter().all(|s| s.from[1].max(s.to[1]) > 8.2), "{stretches:?}");
+        stretches
+            .iter()
+            .filter(|s| s.from[0] > 0.9 && s.to[0] > 0.9)
+            .map(|s| (s.from[1] - s.to[1]).abs())
+            .sum::<f32>()
+    };
+    // On the box the kerb along the walk's side stops at the eave line; on the footprint it runs
+    // on under the canopy to the wall.
+    let boxed = side_kerb(&yard_site(Vec::new()));
+    let walled = side_kerb(&yard_site(vec![vec![[-5.0, -2.0], [5.0, -2.0], [5.0, 8.0], [-5.0, 8.0]]]));
+    assert!((1.9..2.3).contains(&boxed), "{boxed}");
+    assert!((5.9..6.3).contains(&walled), "{walled}");
+}

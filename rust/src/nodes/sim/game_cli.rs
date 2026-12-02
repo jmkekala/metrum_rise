@@ -33,7 +33,7 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
   place --asset DIR|ID [--packs LIST] [--climb A:B:STEP|LIST] [--across LIST]
         [--sides both|1|-1] [--along M]   one asset on streets of each grade: verdicts, pads,
                                           setback ramps, the steepest street built
-  query SAVE summary|buildings|lots|ways|yards|tiles|agents|trips|day [--packs LIST]
+  query SAVE summary|buildings|lots|ways|yards|tiles|agents|trips|day|plants|edges [--packs LIST]
         [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM|+HOURS] [--speed S] [--box X0,Z0,X1,Z1]
         [--where FIELD=V|FIELD!=V] [--rows N]
                                           --at runs the save's clock on first (whole frames);

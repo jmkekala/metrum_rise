@@ -842,6 +842,14 @@ impl BuildingSiteClient {
             .flat_map(move |walls| walls.class(class as usize))
     }
 
+    /// Whether `pos` lies inside one of the parts' plan boxes. O(boxes).
+    pub(crate) fn in_structure_box(&self, pos: Vector2) -> bool {
+        self.walls
+            .iter()
+            .flat_map(|walls| walls.boxes())
+            .any(|quad| point_in_polygon_slice(pos, quad))
+    }
+
     /// The yard's walls placed in the world, where the paving's kerbs stop (`BUILD-06` F3): the
     /// parts' footprints uncut by passages, or their boxes where no part has one. O(1) each.
     pub(crate) fn yard_walls(&self) -> impl Iterator<Item = &[Vector2]> + Clone {

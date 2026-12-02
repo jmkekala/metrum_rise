@@ -954,6 +954,22 @@ class StillsTests(StillsBase):
         self.assertEqual(status, game.OK, out)
         self.assertIn("equal: 8 of 8 images identical", out)
 
+    def test_by_scene_one_sheet_holds_a_row_per_lot_of_its_views_sides(self):
+        folder = self.fake_build("ctl", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)
+        (folder / "metrum-game").write_text(FAKE_GAME)
+        job = self.job(sides=[{"tag": "ctl", "label": "dev"}, {"tag": "br", "label": "branch"}],
+                       sheet={"by": "scene"})
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round), "--only", "c08"], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        sheets = sorted(p.name for p in (self.round / "stills/l3/sheets").glob("*.png"))
+        self.assertEqual(sheets, ["c08.png"])
+        from PIL import Image
+        with Image.open(self.round / "stills/l3/sheets/c08.png") as sheet:
+            # Lot a: street and oblique, dev | branch each; lot a_setback adds its drive: six panels.
+            self.assertEqual(sheet.size, (6 * 800 + 5 * 8, 2 * 500 + 8))
+        index = (self.round / "stills/l3/INDEX.txt").read_text()
+        self.assertIn("c08.png: a_street: dev, REFUSED: SiteSupportTieInInvalid | a_street: branch", index)
+
     def test_a_rounds_views_file_and_a_given_save_need_no_metrum_game_views(self):
         (self.round / "views.txt").write_text("close:10,5,2.5,0,0,0.5;far300:300,0,100,0,0,0.5")
         (self.round / "dump.sqlite").write_text("save")

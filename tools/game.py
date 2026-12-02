@@ -1821,16 +1821,17 @@ locks
 Example:
   tools/game.py locks""",
     "stills": """\
-stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot] [--no-sheet] [--dry-run]
-stills sheet NAME|DIR [--by side|lot]
+stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run]
+stills sheet NAME|DIR [--by side|lot|scene]
 stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
   job's specs and its own views (`metrum-game views` presets), then every save of the side in one
   Godot launch: the committed stills_capture.gd, isolated profile with the job's pack copy,
   gamescope headless, P-cores, .run.lock then exclusive .timing.lock; the player's profile is
   guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
-  sheets. sheet: per view the sides side by side (by side), or a scene's lots side by side with
-  their verdicts (by lot); far views add their centre enlarged; INDEX.txt; phone/*.jpg.
+  sheets. sheet: per view the sides side by side (by side), a scene's lots side by side with
+  their verdicts (by lot), or one sheet a scene, a row per lot of its views' sides (by scene);
+  far views add their centre enlarged (not by scene); INDEX.txt; phone/*.jpg.
   diff: changed pixels per image (exit 1 when any differ) and difference images.
   Job: {"v":1,"name":"l3","sides":["ctl","br"],"mods":"mods","hours":[10],"weather":"clear",
         "walls":"textured","views":[{"preset":"street,oblique"}],
@@ -1937,7 +1938,7 @@ def parser():
     stills.add_argument("inputs", nargs="*")
     stills.add_argument("--only")
     stills.add_argument("--sides")
-    stills.add_argument("--by", choices=("side", "lot"))
+    stills.add_argument("--by", choices=("side", "lot", "scene"))
     stills.add_argument("--no-sheet", action="store_true")
     stills.add_argument("--dry-run", action="store_true")
     stills.add_argument("--out")

@@ -471,4 +471,32 @@ mod tests {
         let xs: Vec<_> = rows.iter().map(|row| (row.from[0], row.to[0])).collect();
         assert_eq!(xs, vec![(-10.0, -5.75), (5.75, 10.0)], "{rows:?}");
     }
+
+    #[test]
+    fn a_footprint_lets_the_rows_run_along_a_chamfered_corner() {
+        // A box reaching to 0.2 m of the right lot line and 0.25 m of the front row, its outer
+        // wall chamfered from (9.8, 4) to (4.8, 9) across the front right corner (`BUILD-06`).
+        let boxes = [[[-6.0, -5.0], [9.8, 9.0]]];
+        let ring: &[[f32; 2]] = &[[-6.0, -5.0], [9.8, -5.0], [9.8, 4.0], [4.8, 9.0], [-6.0, 9.0]];
+        let boxed = YardLot { structures: &boxes, ..lot(&[], None) };
+        let walled = YardLot { outer_rings: &[ring], ..boxed };
+        let piece = |lot: &YardLot<'_>, edge| {
+            plan_yard_hedge(lot, &[edge])
+                .iter()
+                .map(|row| (row.from, row.to))
+                .collect::<Vec<_>>()
+        };
+        // On the box the right row stops short of it and the front row's right end is cut.
+        assert_eq!(piece(&boxed, LotEdge::Right).len(), 1);
+        assert_eq!(piece(&boxed, LotEdge::Front).len(), 1);
+        // On the footprint each gains a piece beside the chamfer, 2.6 m clear of it (2 m of
+        // clearance and the rows' 0.6 m), and the chamfer's corner joins them.
+        let right = piece(&walled, LotEdge::Right);
+        assert_eq!(right.len(), 2, "{right:?}");
+        let (from, to) = right[1];
+        assert!(from[1] > 7.4 && from[1] < 7.8 && to == [10.0, 9.25], "{right:?}");
+        let front = piece(&walled, LotEdge::Front);
+        assert_eq!(front.len(), 2, "{front:?}");
+        assert!(front[1].0[0] > 8.0 && front[1].0[0] < 8.5 && front[1].1 == [10.0, 9.25], "{front:?}");
+    }
 }

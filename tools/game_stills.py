@@ -447,7 +447,8 @@ def read_json(path, default=None):
 def sheet_plan(folder, by):
     """[(sheet name, [[(image path, label, crop)]], note)] for the shoot in `folder`: `side`
     puts each view's sides (and walls variants) side by side; `lot` puts a scene's lots' views of
-    one kind side by side, a row per side, labelled with their verdicts."""
+    one kind side by side, a row per side, labelled with their verdicts; `scene` makes one sheet
+    of a scene, a row per lot with its views' sides side by side."""
     record = read_json(folder / "shoot.json")
     if record is None:
         raise Failure(f"{folder} holds no shoot.json (tools/game.py stills shoot JOB)")
@@ -474,6 +475,9 @@ def sheet_plan(folder, by):
         keys = sorted(images, key=lambda k: (order.index(k[0]) if k[0] in order else len(order), k[1]))
         if by == "lot":
             plan += lot_sheets(scene, keys, images, views, lots, sides, rules)
+            continue
+        if by == "scene":
+            plan.append(scene_sheet(scene, keys, images, views, lots, sides))
             continue
         for name, hour in keys:
             crops = enlargements(view_distance(views.get(name, {})), rules)
@@ -531,6 +535,34 @@ def lot_sheets(scene, keys, images, views, lots, sides, rules):
             rows.append(row)
         plan.append((f"{scene}_{name}{hour}", rows, ""))
     return plan
+
+
+def scene_sheet(scene, keys, images, views, lots, sides):
+    """One sheet for the scene: a row per lot, its views in order, each view's sides side by side
+    (the first panel labelled with the lot's verdict); a view of no lot is a row of its own."""
+    rows, by_lot = [], {}
+    for name, hour in keys:
+        lot = views.get(name, {}).get("lot")
+        if lot is None:
+            rows.append([(name, hour)])
+        else:
+            if lot not in by_lot:
+                by_lot[lot] = []
+                rows.append(by_lot[lot])
+            by_lot[lot].append((name, hour))
+    sheet = []
+    for row in rows:
+        panels = []
+        for name, hour in row:
+            for side in sides:
+                variants = images[(name, hour)].get(side["tag"], {})
+                lot = lots.get(side["tag"], {}).get(views.get(name, {}).get("lot"))
+                label = f"{name}{hour}: {side['label']}"
+                if lot and not panels:
+                    label += f", {lot_label(scene, lot)}"
+                panels.append((variants.get(False) or variants.get(True), label, 1))
+        sheet.append(panels)
+    return (scene, sheet, "")
 
 
 def make_sheets(folder, by="side"):
