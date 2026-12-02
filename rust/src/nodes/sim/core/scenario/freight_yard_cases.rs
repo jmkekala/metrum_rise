@@ -618,6 +618,9 @@ fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
     let mut scenario = GrowthScenario::producer_town();
     install_docks(&mut scenario.core, "freight", false);
     let core = &mut scenario.core;
+    // The game's next publication takes the town's rebuilt roads (and reconciles their lots)
+    // before it runs on; the test frames publish none.
+    core.publish_road_tool_view();
     let left_dock = |core: &SimCore| {
         core.parking.dock_buildings().into_iter().any(|building| {
             core.parking.building_docks(building).any(|dock| {
