@@ -2544,7 +2544,9 @@ pack (in the editor frame: `small_grocery_store`'s fourth parking anchor and
 one place (55 places, 1,905 to 1,960) and its recorded digest moves. `[building] car_routes =
 "direct"` on the ten test-pack manifests keeps them on the straight path, with today's reasons
 word for word; the key is the only one of its kind, read by the placed lot and the editor (it
-round-trips through export), and is removed at the `PARK-07` rebaseline. The bundled `parking` pack is not pinned: drive lines rescue none of its
+round-trips through export), and is removed at the `PARK-07` rebaseline (`TOOLS-57` TP3 moved the
+cities to the frozen Kuopio stock, which pins nothing, and deleted the Kenney pack; the key's
+code goes with `PARK-43`). The bundled `parking` pack is not pinned: drive lines rescue none of its
 bays, so its supply is unchanged. The pin is in the fixture inputs, so it re-keys the populated
 snapshots once (same content).
 
@@ -2660,7 +2662,7 @@ game edits a route; the placed building's inspector shows the result and the rea
     leg or shape, and blocks export in the editor; no automatic route is tried for the place.
   The freight texts are unchanged; the row table gained `bend_limit_deg` (car 30, freight 15) for
   the words and the arc chords.
-- **The pin.** `car_routes = "direct"` (the test pack, until `PARK-07`) governs the automatic
+- **The pin.** `car_routes = "direct"` (the Kenney test pack until `TOOLS-57` TP3; no asset since, `PARK-43`) governs the automatic
   routes only: a place with its own route uses it on any lot. The simpler rule; no test-pack asset
   has one.
 - **Row and way.** A proven own route of four points is the row's `path` itself; of three (one
@@ -3607,7 +3609,7 @@ along roads with a parking lane (`PARK-15`, O(buildings) plus those buildings' l
 parallel), the catchments, the access endpoints and the route buffers' saved logical budgets; allocator spare capacity cannot change a
 departure. The lot validation reasons (`ParkingSystem::diagnostics`, inspection only) are neither
 saved nor rebuilt (`PARK-17`): rebuilding them would validate most lots, since most stock assets
-reject an anchor on every site (`PARK-07`; 1,029 of the populated fixture's 1,091 buildings), at
+reject an anchor on every site (`PARK-07`; 1,029 of the Kenney fixture's 1,091 buildings, none on the frozen Kuopio stock since `TOOLS-57` TP3), at
 about the cost `PARK-15` measured for all buildings, a tenth of `load_s`. The inspector's
 `parking_rejected` and the panel's `diagnostics` read the reasons through
 `SimCore::parking_rejections` and `parking_rejection_lines`, which validate a lot the map lacks

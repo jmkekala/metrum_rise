@@ -510,7 +510,8 @@ A frozen copy of sixteen live Kuopio assets in the repository, so an edit to the
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
-fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3.
+fixtures. Since `TOOLS-57` TP3 the benchmark cities register it through the city stock (below),
+in place of the Kenney pack.
 
 **The contract** (stable: TP2 and TP3 build on it):
 
@@ -521,7 +522,7 @@ fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3.
 | The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
 | The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
 | The city packs | `godot/tests/city_packs.txt` | the packs the test cities (the starter town and the unit tests) register, by folder, one a line: never every pack under a folder |
-| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all sixteen frozen assets), the bundled `parking` and `vehicles` whole; an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
+| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all sixteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
 (`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
@@ -572,6 +573,16 @@ commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work 
 - **Gates:** `./run.sh --test` through a `tools/game.py chain` `gate` step passed on the first run
   (rust 3,650 tests, the debug suite and `metrum_game`; godot-main; godot-vehicle); clippy adds no
   warning in changed code.
+
+**Round TP3** (2026-12-02, fresh). The benchmark cities register the city stock
+(`godot/tests/city_stock.txt`) instead of the Kenney pack; their layout, measurement and timing
+bridge are in [`simulation.md`](simulation.md#frozen-stock-cities-tools-57-tp3). The tools:
+`metrum-game query SAVE summary` reports the city's shape (buildings by asset, lanes, junctions,
+usable parking places, docks), and a populated city scene's side file names its registry
+`stock:$WT`, so later queries of the save register the stock (`fixture:$WT` stays the city packs,
+the starter town's); `godot_isolated.py --mods checkout` copies the stock's pack folders beside the
+city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired: the stock's
+`kiosk_1` is the one-cell store.
 
 ## Extending the tools
 

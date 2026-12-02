@@ -765,7 +765,7 @@ draw and list the results.
   ("no way to drive to this spot: straight from the Driveway, …, and no way along the row or
   straight down from the Driveway is clear …"), and the preview draws in red the route it was
   last tried along with the shape that blocked it. An asset pinned to the straight path
-  (`car_routes = "direct"`, only the test pack until `PARK-07`) keeps the straight path's reasons
+  (`car_routes = "direct"`, only the Kenney test pack until `TOOLS-57` TP3, none since: `PARK-43`) keeps the straight path's reasons
   word for word; the key is carried through the document and written back on export.
 - **Bay markings** (`PARK-30`): the payload's `paint_rows` are the game's own bay paint for the
   accepted spots and docks (side and head lines, a loading bay's corner marks,
