@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Walkers follow the paved way between door and kerb (`PARK-40` round W2), on round L2's
-//! setback factory (`machinery_factory_1_setback`, its way 40 m down the truck drive) and round
-//! L3's setback food factory (`food_processing_factory_1_setback`) on the
+//! setback factory (`machinery_factory_1`, its way 40 m down the truck drive) and round
+//! L3's setback food factory (`food_processing_factory_1`) on the
 //! `TERRAIN-82` hillside street, level and climbing, both sides: a walker leaving and one
 //! arriving stays within 5 cm of the site's paving for the whole leg (but the door's own link
 //! out of its part and the step from the lot line to the kerb point, which leave the paving by
@@ -18,7 +18,7 @@ use crate::simulation::economy::agents::{
 };
 use crate::simulation::network::lanes::LaneSystem;
 
-const FACTORY: &str = "machinery_factory_1_setback";
+const FACTORY: &str = "machinery_factory_1";
 const DELTA_S: f32 = 0.1;
 // The paving bar.
 const OFF_PAVING_M: f32 = 0.05;
@@ -77,8 +77,8 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
     for (kind, climb) in [
         (FACTORY, 0.0),
         (FACTORY, 0.12),
-        ("food_processing_factory_1_setback", 0.0),
-        ("food_processing_factory_1_setback", 0.11),
+        ("food_processing_factory_1", 0.0),
+        ("food_processing_factory_1", 0.11),
     ] {
         for side in [1.0, -1.0] {
             let label = format!("{kind} climb {:.0} % side {side:+}", climb * 100.0);

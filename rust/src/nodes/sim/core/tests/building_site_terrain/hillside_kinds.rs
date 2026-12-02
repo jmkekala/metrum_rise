@@ -254,10 +254,10 @@ fn every_kind_meets_its_street_within_one_in_two() {
     // 3 m one 15 %, the pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %.
     let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
         "building.commercial.kiosk_1" => 0.25,
-        "building.commercial.grocery_store_1_setback" => 0.18,
+        "building.commercial.grocery_store_1" => 0.18,
         "building.commercial.barber_1" => 0.15,
         "building.residential.house_1" => 0.14,
-        "building.commercial.pharmacy_1_setback" => 0.11,
+        "building.commercial.pharmacy_1" => 0.11,
         "building.power.power_plant_1" | "building.agricultural.grain_farm_1" => 0.0,
         _ => 0.04,
     };

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Lawn setbacks on the `TERRAIN-82` hillside fixture (`BUILD-05`): the Kuopio pack's 10 m
-//! setback versions of `rowhouse_1`, `rowhouse_2` (4 x 3 cells), `machinery_factory_1` (5 x 4,
-//! its yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places behind
-//! the hall, round L3), mirrored as test-only manifests, and round L1's 3 m and 5 m
+//! setback designs `rowhouse_1`, `rowhouse_2` (4 x 3 cells), `machinery_factory_1` (5 x 4, its
+//! yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places behind
+//! the hall, round L3), each the `_setback` version of its id until `BUILD-07` removed the
+//! shipped design, mirrored as test-only manifests, and round L1's 3 m and 5 m
 //! test versions, each with its walk or drive across the lawn marked `setback`
 //! (`hillside-setback-kinds.json`), on streets climbing up to 25 %, level and 10 %
 //! across, on both sides. A built site's drive or walk lies on one eased ramp whose steepest
@@ -302,11 +303,11 @@ fn setback_versions_build_on_the_hillside() {
     let steepest = |asset: &str| match asset.rsplit('.').next().unwrap() {
         "rowhouse_1_setback3" => 0.08,
         "rowhouse_1_setback5" => 0.13,
-        "rowhouse_1_setback" => 0.24,
-        "rowhouse_2_setback" => 0.25,
+        "rowhouse_1" => 0.24,
+        "rowhouse_2" => 0.25,
         "machinery_factory_1_setback3" => 0.04,
         "machinery_factory_1_setback5" => 0.07,
-        "food_processing_factory_1_setback" => 0.11,
+        "food_processing_factory_1" => 0.11,
         _ => 0.15,
     };
     for across in [0.0, 0.1] {
@@ -323,9 +324,9 @@ fn setback_versions_build_on_the_hillside() {
                         Err(reason) => {
                             eprintln!("BUILD-05 {label}: refused {reason}");
                             // The factory's drive, not its road, refuses it on the next grades.
-                            if (climb == 0.16 && asset.ends_with("factory_1_setback"))
+                            if (climb == 0.16 && asset.ends_with("factory_1"))
                                 || (climb == 0.12
-                                    && asset.ends_with("food_processing_factory_1_setback"))
+                                    && asset.ends_with("food_processing_factory_1"))
                                 || (climb == 0.08 && asset.ends_with("factory_1_setback5"))
                             {
                                 assert_eq!(reason, "SetbackRampTooSteep", "{label}");
@@ -370,10 +371,10 @@ fn setback_versions_build_on_the_hillside() {
                                 assert_eq!(first.docks, 1, "{label}: the dock is reached");
                                 // Round L2's yard: an aisle behind the six bays; round L3's:
                                 // eight behind the hall, their aisle along its back wall.
-                                if asset.ends_with("machinery_factory_1_setback") {
+                                if asset.ends_with("machinery_factory_1") {
                                     assert_eq!(first.bays, 6, "{label}: the car bays are reached");
                                 }
-                                if asset.ends_with("food_processing_factory_1_setback") {
+                                if asset.ends_with("food_processing_factory_1") {
                                     assert_eq!(first.bays, 8, "{label}: the car bays are reached");
                                 }
                             } else {

@@ -540,7 +540,7 @@ fn write_the_edge_still_save() {
     for (asset, bounds) in [
         ("building.residential.house_1", [[-5.35, 0.0, -7.04], [5.35, 9.562, 7.04]]),
         ("building.residential.house_2", [[-4.54, 0.0, -7.49], [4.54, 9.562, 7.49]]),
-        ("building.commercial.grocery_store_1_setback", [[-17.5, 0.0, -10.59], [17.5, 5.719, 10.59]]),
+        ("building.commercial.grocery_store_1", [[-17.5, 0.0, -10.59], [17.5, 5.719, 10.59]]),
     ] {
         let dir = std::path::Path::new(&kuopio).join(asset);
         let text = std::fs::read_to_string(dir.join("asset.toml")).unwrap();

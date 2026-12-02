@@ -245,7 +245,7 @@ fn staging_ops_and_clock_times_are_checked() {
 
 // The setback machinery factory's door leg (`PARK-40` round W2) on a level street.
 const WALKERS: &str = r#"{"v": 1, "streets": [{"points": [[-80, -0.0], [80, 0]]}], "packs": ["test:setback"],
-    "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -35}],
+    "lots": [{"asset": "building.industrial.machinery_factory_1", "side": 1, "along": -35}],
     "ops": [{"op": "door_walkers", "lot": 0, "at": [0, 1], "leaving": "alternate"}, {"op": "walk"}]}"#;
 
 // A walker leaving the door and one arriving at the kerb each walk the whole way, as quoted;
@@ -288,7 +288,7 @@ fn yard_walkers_stand_on_their_walks() {
     let dir = scratch("yard");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-80, -0.0], [80, 0]]}], "packs": ["test:setback"],
-        "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -35}],
+        "lots": [{"asset": "building.industrial.machinery_factory_1", "side": 1, "along": -35}],
         "ops": [{"op": "yard_walkers", "lot": 0, "from": 0.15, "step": 0.13}]}"#,
     )
     .unwrap();
@@ -310,8 +310,8 @@ fn yard_walkers_stand_on_their_walks() {
     let names: Vec<&str> = views["rows"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["machinery_factory_1_setback_walkers", "machinery_factory_1_setback_slope",
-         "machinery_factory_1_setback_yard", "machinery_factory_1_setback_yard_high"]
+        ["machinery_factory_1_walkers", "machinery_factory_1_slope",
+         "machinery_factory_1_yard", "machinery_factory_1_yard_high"]
     );
 }
 
@@ -343,8 +343,8 @@ fn drive_follows_each_truck_through_its_joins() {
     let dir = scratch("drive");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-160, 0], [160, 0]]}], "packs": ["test:setback"],
-        "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -80},
-                 {"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": 80}],
+        "lots": [{"asset": "building.industrial.machinery_factory_1", "side": 1, "along": -80},
+                 {"asset": "building.industrial.machinery_factory_1", "side": 1, "along": 80}],
         "ops": [{"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}},
                 {"op": "truck", "from": {"lot": 1}, "to": {"lot": 0}}, {"op": "drive", "seconds": 30}]}"#,
     )

@@ -351,7 +351,7 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
     let mut ids = register_mirrored_kinds(&mut c, HILLSIDE_KINDS, false).unwrap();
     ids.extend(register_mirrored_kinds(&mut c, HILLSIDE_SETBACK_KINDS, true).unwrap());
     let id = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
-    let (factory, house) = (id("machinery_factory_1_setback"), id("house_1"));
+    let (factory, house) = (id("machinery_factory_1"), id("house_1"));
     let mut place = |asset: &str, side: f32, along: f32| {
         place_kind_at(&mut c, asset, 0, along, side, None).unwrap()
     };

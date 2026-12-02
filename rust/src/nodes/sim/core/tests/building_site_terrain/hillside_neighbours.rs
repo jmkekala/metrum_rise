@@ -90,6 +90,14 @@ fn assert_pairs(core: &SimCore, label: &str) -> Vec<String> {
     steps
 }
 
+// The fixture's kinds, then its setback versions: the rowhouses and factories ship only as
+// those since `BUILD-07`.
+fn register_every_kind(core: &mut SimCore) -> Vec<String> {
+    let mut ids = register_kinds(core);
+    ids.extend(super::setback_ramps::register_setback_kinds(core));
+    ids
+}
+
 // `asset` alone at `along_m` on side `side` of the street: its pad and height, the height it
 // would have without neighbours.
 fn alone(
@@ -100,7 +108,7 @@ fn alone(
     side: f32,
 ) -> Option<(Vec<Vector2>, f32)> {
     let mut core = street(climb, across);
-    register_kinds(&mut core);
+    register_every_kind(&mut core);
     let idx = place_kind_at(&mut core, asset, 0, along_m, side, None).ok()?;
     let site = &core.allocator.building_sites[idx];
     Some((site.footprint_world.clone(), site.support_height_m))
@@ -133,7 +141,7 @@ fn built_row(
     label: &str,
 ) -> (SimCore, Vec<String>) {
     let mut core = street(climb, across);
-    register_kinds(&mut core);
+    register_every_kind(&mut core);
     let widths: Vec<f32> = assets
         .iter()
         .map(|asset| {
@@ -195,8 +203,9 @@ fn built_row(
 #[test]
 fn rows_of_every_kind_keep_the_neighbour_rule() {
     let ids = register_kinds(&mut test_core());
+    let every = register_every_kind(&mut test_core());
     let short = |id: &str| id.rsplit('.').next().unwrap().to_string();
-    let find = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
+    let find = |name: &str| every.iter().find(|id| id.ends_with(name)).unwrap().clone();
     let mixed = [
         vec![
             find("residential.house_1"),
@@ -236,10 +245,10 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
             }
         }
     }
-    let grocery = "kuopio:building.commercial.grocery_store_1_setback at +0 m";
+    let grocery = "kuopio:building.commercial.grocery_store_1 at +0 m";
     let expected: Vec<String> = ["0 % side +1", "0 % side -1", "10 % side +1", "10 % side -1"]
         .iter()
-        .map(|case| format!("climb 12 % across {case} grocery_store_1_setback: {grocery}"))
+        .map(|case| format!("climb 12 % across {case} grocery_store_1: {grocery}"))
         .collect();
     assert_eq!(refused, expected, "lots the neighbour rule refused");
 }
@@ -256,9 +265,8 @@ fn block(asset_name: &str, across: f32) -> ([usize; 2], Option<(f32, f32)>) {
 // [`block`], with its streets and buildings first.
 fn built_block(asset_name: &str, across: f32) -> (SimCore, [usize; 2], Option<(f32, f32)>) {
     let mut core = street(0.0, across);
-    let mut ids = register_kinds(&mut core);
     // The wide kind is the setback machinery factory since `BUILD-07` removed the shipped design.
-    ids.extend(super::setback_ramps::register_setback_kinds(&mut core));
+    let ids = register_every_kind(&mut core);
     let asset = ids
         .iter()
         .find(|id| id.ends_with(asset_name))
@@ -372,7 +380,7 @@ fn back_to_back_blocks_build_on_four_percent_and_not_on_ten() {
     for (asset, gentle) in [
         ("commercial.kiosk_1", 0.04),
         ("commercial.barber_1", 0.04),
-        ("industrial.machinery_factory_1_setback", 0.03),
+        ("industrial.machinery_factory_1", 0.03),
     ] {
         let (built, shift) = block(asset, gentle);
         assert_eq!(built, [3, 3], "{asset} at {gentle}");
@@ -391,7 +399,7 @@ fn back_to_back_blocks_build_on_four_percent_and_not_on_ten() {
 // it takes a lower height its street allows, at the limit, where alone it takes the preferred.
 #[test]
 fn the_second_pad_shifts_within_its_street() {
-    let (built, shift) = block("industrial.machinery_factory_1_setback", 0.03);
+    let (built, shift) = block("industrial.machinery_factory_1", 0.03);
     assert_eq!(built, [3, 3]);
     let (taken, preferred) = shift.unwrap();
     assert!(
@@ -410,8 +418,7 @@ fn the_second_pad_shifts_within_its_street() {
 fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     let mut core = street(climb, 0.0);
-    let mut ids = register_kinds(&mut core);
-    ids.extend(super::setback_ramps::register_setback_kinds(&mut core));
+    let ids = register_every_kind(&mut core);
     let asset = ids.iter().find(|id| id.ends_with(asset)).unwrap().clone();
     let width = {
         let b = core
@@ -489,7 +496,7 @@ fn a_placement_re_solves_only_lots_whose_band_moved() {
     for (asset, steepest) in [
         ("residential.house_1", 0.14),
         ("commercial.barber_1", 0.12),
-        ("industrial.machinery_factory_1_setback", 0.04),
+        ("industrial.machinery_factory_1", 0.04),
     ] {
         for climb in CLIMBS.into_iter().filter(|&c| c <= steepest) {
             let (legal, solved, again) = resolves_after_a_placement(asset, climb);
@@ -619,8 +626,9 @@ fn hillside_walls_draw_an_exact_edge() {
     use crate::simulation::terrain::graded::{GradedSurface, Level, QueryScratch, TileKey, bake_tiles};
     use std::cell::RefCell;
     let ids = register_kinds(&mut test_core());
+    let every = register_every_kind(&mut test_core());
     let short = |id: &str| id.rsplit('.').next().unwrap().to_string();
-    let find = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
+    let find = |name: &str| every.iter().find(|id| id.ends_with(name)).unwrap().clone();
     let mut totals: Vec<(Level, WallReport)> = [Level::Gl0, Level::Gl1, Level::Gl2]
         .into_iter()
         .map(|level| (level, WallReport::default()))

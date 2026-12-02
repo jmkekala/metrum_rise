@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Walkers from parked cars cross the yard (`PARK-40` round W3), on round L2's setback factory
-//! (`machinery_factory_1_setback`, its bays at the back of the yard) and the kinds of the
+//! (`machinery_factory_1`, its bays at the back of the yard) and the kinds of the
 //! `TERRAIN-82` hillside street: a worker walks from the factory's door across the yard to its
 //! car, drives it to another of the factory's bays, and walks back across the yard to the door,
 //! through the parking phase's own commit. On the yard it stays within 5 cm of the site's
@@ -19,7 +19,7 @@ use crate::simulation::economy::agents::{TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUIL
 use crate::simulation::parking::{ParkingTrip, ParkingTripPhase, Place};
 use crate::simulation::zoning::profiles::ZoneDensity;
 
-const FACTORY: &str = "machinery_factory_1_setback";
+const FACTORY: &str = "machinery_factory_1";
 const DELTA_S: f32 = 0.1;
 // The paving bar.
 const OFF_PAVING_M: f32 = 0.05;
@@ -226,11 +226,7 @@ fn assert_unchanged(core: &SimCore, idx: usize, label: &str) {
 
 #[test]
 fn a_worker_crosses_the_setback_factorys_yard_to_its_car_and_back() {
-    let kinds = [
-        FACTORY,
-        "food_processing_factory_1_setback",
-        "pharmacy_1_setback",
-    ];
+    let kinds = [FACTORY, "food_processing_factory_1", "pharmacy_1"];
     for kind in kinds {
         for climb in [0.0, 0.12] {
             for side in [1.0, -1.0] {

@@ -701,7 +701,7 @@ fn the_factorys_dock_is_proven_along_its_own_way_in() {
     let factory = kinds
         .assets
         .iter()
-        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1_setback\""))
+        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
         .unwrap();
     let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
     let bounds: Vec<f32> = manifest
@@ -779,7 +779,7 @@ fn a_proposed_route_solves_l2s_bay_1() {
     let factory = kinds
         .assets
         .iter()
-        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1_setback\""))
+        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
         .unwrap();
     let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
     let bounds: Vec<f32> = manifest

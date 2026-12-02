@@ -18,7 +18,7 @@ fn a_copied_binary_builds_a_scene_from_another_folder() {
         r#"{"v": 1, "world": {"climb": 0.08},
             "streets": [{"points": [[-100, 0], [100, 0]]}],
             "packs": ["test", "test:setback"],
-            "lots": [{"asset": "building.residential.rowhouse_1_setback", "side": -1}]}"#,
+            "lots": [{"asset": "building.residential.rowhouse_1", "side": -1}]}"#,
     )
     .unwrap();
     let help = Command::new(&binary).arg("help").current_dir(&dir).output().unwrap();
