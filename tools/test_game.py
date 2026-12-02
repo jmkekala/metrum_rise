@@ -622,6 +622,27 @@ class CompareTests(Temp):
         self.assertIn("old -> old_left: 1/2 built, steepest 0.0 -> 2/2 built, steepest 0.1; builds 1 cells A refuses", table)
         self.assertIn("old -> old_right:", table)
 
+    def test_mirror_replaces_an_entry_with_the_packs_asset_and_drops_one(self):
+        fixture = self.temp / "kinds.json"
+        entry = lambda id_, part: {"pack": "kuopio", "manifest": f'asset_id = "{id_}"\n', "bounds": {part: [[0, 0, 0], [1, 1, 1]]}}
+        fixture.write_text(json.dumps({"assets": [entry("a", "p"), entry("old", "q"), entry("gone", "r")]}, indent=1))
+        folder = self.temp / "mods/kuopio/assets/new"
+        folder.mkdir(parents=True)
+        (folder / "asset.toml").write_text('asset_id = "new"\n\n[[mesh_parts]]\nname = "m.glb"\n')
+        self.fake_build("br", {"metrum-asset": 'echo \'{"bounds": [[-1, 0, -2, 1, 3, 2]], "bounds_errors": []}\'\n'})
+        status, out, err = run_main(["packs", "mirror", str(fixture), "--from", str(self.temp / "mods/kuopio"), "--tag", "br",
+                                     "old=new", "--drop", "gone", "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertIn("kinds.json: old -> new; gone dropped", out)
+        text = fixture.read_text()
+        self.assertFalse(text.endswith("\n"))
+        assets = json.loads(text)["assets"]
+        self.assertEqual([a["manifest"].split('"')[1] for a in assets], ["a", "new"])
+        self.assertEqual(assets[1]["bounds"], {"m.glb": [[-1, 0, -2], [1, 3, 2]]})
+        status, _, _ = run_main(["packs", "mirror", str(fixture), "--from", str(self.temp / "mods/kuopio"), "--tag", "br",
+                                 "--drop", "nothing", "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.FAIL)
+
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})

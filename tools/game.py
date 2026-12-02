@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -560,6 +561,51 @@ def command_packs(args, machine):
                         ignore=godot_isolated.without_git(source / name, 0))
         copied.append(name)
     return OK, {"copied": copied, "to": str(target)}, [f"copied {', '.join(copied)} to {target}"]
+
+
+def command_mirror(args, machine):
+    """Mirrors assets of a pack copy into a fixture mirror (`hillside-kinds.json` form): each
+    `OLD=NEW` (or `ID`) entry's manifest becomes NEW's `asset.toml` text, its bounds NEW's
+    parts' imported bounds as `metrum-asset check` reads them; `--drop ID` removes an entry.
+    Entries keep their order; the file keeps its form (one-space indent, no final newline)."""
+    rnd = round_dir(args.round)
+    if not (args.fixture and args.source and args.tag):
+        raise Failure("packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]...")
+    pack = Path(args.source).resolve()
+    refuse_player_path(pack)
+    binary, _ = build_file(rnd, args.tag, "metrum-asset")
+    fixture = Path(args.fixture)
+    data = json.loads(fixture.read_text())
+    entries = data["assets"]
+    asset_id = lambda entry: re.search(r'^asset_id = "([^"]+)"', entry["manifest"], re.M).group(1)
+    said = []
+    for name in args.names:
+        old, _, new = name.partition("=")
+        new = new or old
+        folder = pack / "assets" / new
+        text = (folder / "asset.toml").read_text()
+        report = json.loads(subprocess.run([str(binary), "check", str(folder), "--json"], capture_output=True,
+                                           text=True).stdout)
+        parts = [part["name"] for part in tomllib.loads(text).get("mesh_parts", [])]
+        if report.get("bounds_errors") or len(parts) != len(report["bounds"]):
+            raise Failure(f"{new}: its parts' bounds could not all be read: {report.get('bounds_errors')}")
+        bounds = {part: [b[:3], b[3:]] for part, b in zip(parts, report["bounds"])}
+        entry = {"pack": pack.name, "manifest": text, "bounds": bounds}
+        at = [i for i, e in enumerate(entries) if asset_id(e) == old]
+        if at:
+            entries[at[0]] = dict(entries[at[0]], **entry)
+            said.append(f"{old} -> {new}" if old != new else f"{new} mirrored again")
+        else:
+            entries.append(entry)
+            said.append(f"{new} added")
+    for drop in args.drop:
+        before = len(entries)
+        entries[:] = [e for e in entries if asset_id(e) != drop]
+        if len(entries) == before:
+            raise Failure(f"{fixture}: no entry {drop}")
+        said.append(f"{drop} dropped")
+    fixture.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    return OK, {"fixture": str(fixture), "changes": said}, [f"{fixture.name}: {'; '.join(said)}"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1858,6 +1904,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
+  packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture's JSON
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -1904,8 +1951,15 @@ packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
   their .git entries: tools, products and Godot runs then read the copy, never the profile.
   The player's packs are only read.
+packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]... [--round DIR]
+  Mirrors assets of a pack copy into a fixture mirror (benchmarks/fixtures/kuopio-terrain/
+  hillside-*.json): each entry OLD becomes NEW's asset.toml text and its parts' imported
+  bounds (build T's metrum-asset check), an id the file lacks is added at the end, --drop
+  removes an entry. Order and the file's form are kept.
 Example:
-  tools/game.py packs copy kuopio --round $R""",
+  tools/game.py packs copy kuopio --round $R
+  tools/game.py packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $R/mods/kuopio \\
+      --tag br building.commercial.pharmacy_1=building.commercial.pharmacy_1_setback --drop building.x""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
 compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G] [--heavy]
@@ -2102,6 +2156,9 @@ def parser():
     packs.add_argument("action", nargs="?")
     packs.add_argument("names", nargs="*")
     packs.add_argument("--to")
+    packs.add_argument("--from", dest="source")
+    packs.add_argument("--tag")
+    packs.add_argument("--drop", action="append", default=[])
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
@@ -2179,8 +2236,11 @@ def dispatch(args, machine):
             raise Failure("chain FILE")
         return command_chain(args, machine)
     if command == "packs":
+        if args.action == "mirror":
+            args.fixture, args.names = (args.names[0], args.names[1:]) if args.names else (None, [])
+            return command_mirror(args, machine)
         if args.action != "copy":
-            raise Failure("packs copy [NAME...] [--to DIR]")
+            raise Failure("packs copy [NAME...] [--to DIR] | packs mirror FIXTURE --from COPY --tag T ...")
         return command_packs(args, machine)
     if command == "status":
         if not args.dir:
@@ -2213,6 +2273,10 @@ def main(argv=None, machine=None):
         topic = getattr(args, "topic", None) or (args.command if args.command not in (None, "help") else None)
         print(HELP.get(topic, SUMMARY))
         return OK if topic in (None, *HELP) else FAIL
+    if args.command == "packs" and getattr(args, "action", None) == "mirror":
+        # Its ids may follow the options (argparse leaves a positional after them unparsed).
+        args.names += [e for e in extra if not e.startswith("-")]
+        extra = [e for e in extra if e.startswith("-")]
     if extra:
         print(f"tools/game.py {args.command}: unknown arguments {' '.join(extra)}\n\n{HELP.get(args.command, SUMMARY)}",
               file=sys.stderr)

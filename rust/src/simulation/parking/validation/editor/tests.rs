@@ -678,7 +678,8 @@ fn the_kuopio_machinery_factorys_truck_gate_is_warned_of() {
 }
 
 // `PARK-39`: the machinery factory's backed-in dock is proven along its authored way in, as the
-// editor sends it, so the editor accepts the dock the placed game accepts. Without the bay's
+// editor sends it, so the editor accepts the dock the placed game accepts (the setback version's
+// since `BUILD-07` removed the shipped design; its dock's way in is the same quarter turn). Without the bay's
 // waypoints and stand (what `editor_params` sent before `TOOLS-52`) its straight strip ends
 // behind the yard and the dock reads as rejected: the bug was the test helper's, not the editor's.
 #[test]
@@ -694,13 +695,13 @@ fn the_factorys_dock_is_proven_along_its_own_way_in() {
     }
     let kinds: Kinds = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
+        "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
     )))
     .unwrap();
     let factory = kinds
         .assets
         .iter()
-        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
+        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1_setback\""))
         .unwrap();
     let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
     let bounds: Vec<f32> = manifest

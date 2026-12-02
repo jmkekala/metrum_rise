@@ -229,8 +229,7 @@ fn a_worker_crosses_the_setback_factorys_yard_to_its_car_and_back() {
     let kinds = [
         FACTORY,
         "food_processing_factory_1_setback",
-        "food_processing_factory_1",
-        "pharmacy_1",
+        "pharmacy_1_setback",
     ];
     for kind in kinds {
         for climb in [0.0, 0.12] {
