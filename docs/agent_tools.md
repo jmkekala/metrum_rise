@@ -547,6 +547,28 @@ whole, the version raised (`1.0.0` first, then the minor part), the record, boun
 written. Then every test reading the pack is run, a moved expectation listed with its reason, and,
 once the cities read the pack (TP3), `SIM-02` recorded again with a level-L session.
 
+**Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at
+commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work in progress
+(`BUILD-06` footprints among it): 388 files, 90.0 MiB, 361 of them LFS (244 distinct objects,
+58.8 MiB), 81 parts' bounds.
+- **Assets:** `compare asset-check` of the live copy against the frozen folder (release
+  `metrum-asset`): all 16 `ready`, every field of every check equal but the asset's pack id, every
+  way equal (`ways.txt`: 16 `equal`).
+- **Hillside products:** `metrum-game product` of every hillside kind's grade sweep (climb 0-26 %,
+  level and 10 % across, both sides; 16 kinds, 1,744 rows): dev's binary reading a manifest mirror
+  built from the frozen pack and the branch's reading `test`/`test:setback` give byte-identical
+  products. Against dev's own embedded mirrors, 14 kinds are equal but the pack id; two moved,
+  both from content the mirrors lacked: the small parking lot builds 28 cells, not 24 (the mirror
+  held its heater posts' bounds from before `RENDER-83` K2, 1.34 m below ground; the bounds file
+  reads the current models), and `rowhouse_1` to 8 %, not 24 % (the live design moved its row
+  about 6.3 m towards the street; the setback test expects 8 %). `rowhouse_2` is not frozen.
+- **`SIM-02`:** `compare sim02 --base recorded --branch br`: 56 days, 56 same.
+- **Profile:** the player's `mods/` and `~/.config/godot` keep every file's time and size (a listing
+  before and after); the editor settings file is still at 2026-12-01 20:16:48.
+- **Gates:** `./run.sh --test` through a `tools/game.py chain` `gate` step passed on the first run
+  (rust 3,650 tests, the debug suite and `metrum_game`; godot-main; godot-vehicle); clippy adds no
+  warning in changed code.
+
 ## Extending the tools
 
 - **No probes.** A round that would install a probe, copy a fixture or write a capture or chain
