@@ -140,6 +140,23 @@ fn the_scene_command_writes_its_files_and_views_read_them() {
     // The scene's four lots' street and oblique views (the refused farm's too), two overviews
     // and the point.
     assert_eq!(views["rows"].as_array().unwrap().len(), 4 * 2 + 2 + 1, "{views}");
+    // A lot-local view per built lot (`local:`), named after its lot, with the lot's frame: 10 m
+    // along `right`, 5 m along `facing` from the lot's centre.
+    let (text, _) = execute(&args(&["views", save.to_str().unwrap(), "--preset", "local:yard:10:5:2:0:0:0.5",
+        "--where", "verdict=built", "--json"])).unwrap();
+    let local: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let scene: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("street.scene.json")).unwrap()).unwrap();
+    let rows = local["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), scene["lots"].as_array().unwrap().iter().filter(|l| l["verdict"] == "built").count());
+    for row in rows {
+        let lot = &scene["lots"][row["lot"].as_u64().unwrap() as usize];
+        assert_eq!(row["kind"], "yard");
+        assert!(row["name"].as_str().unwrap().ends_with("_yard"), "{row}");
+        let (c, r, f) = (&lot["centre"], &lot["right"], &lot["facing"]);
+        let x = c[0].as_f64().unwrap() + 10.0 * r[0].as_f64().unwrap() + 5.0 * f[0].as_f64().unwrap();
+        assert!((row["eye"][0].as_f64().unwrap() - x).abs() < 1e-3, "{row} {lot}");
+    }
     let failure = execute(&args(&["query", save.to_str().unwrap(), "agents"])).unwrap_err();
     assert_eq!(failure.status, 3);
 }

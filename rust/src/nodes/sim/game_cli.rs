@@ -30,7 +30,7 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
   query SAVE summary|buildings|lots|ways|tiles [--packs LIST] [--free-lots]
         [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--where FIELD=V|FIELD!=V] [--rows N]
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
-        presets: street, oblique, drive, overview, wall@D, point:X:Z@D;
+        presets: street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D, point:X:Z@D;
         --buildings I,J limits the per-lot views
   product FILE --out DIR                  a product file's steps to DIR/product.jsonl
   bounds --packs LIST [--against FILE]    model bounds through glb_bounds, against the
