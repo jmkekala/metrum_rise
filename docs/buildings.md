@@ -641,6 +641,56 @@ files, the `check --json` and `plan` outputs, the scenes and the products).
   passed; clippy adds no warning in changed code. No engine code changed, so no timing round. The editor settings file
   kept its modification time through every run.
 
+**Round F3 record** (2026-12-02, branch `build-06-f3`; the user's choice from side-by-side stills,
+2026-12-02: plants on the footprint with the 3 m strip, hedges with them, kerbs to the wall, fence
+rings on the four rowhouses, the multi-part tests and "propose from mesh"; `$ARTIFACTS` holds the
+stills, the products and the logs).
+
+- **Stills** (`tools/game.py stills shoot`, dev beside the branch, one launch a side, a flat
+  street of `food_processing_factory_1_setback`, `food_processing_factory_1`, `grocery_store_1`,
+  `house_4`, `house_4_level_2`, `house_2` and `rowhouse_1` with a fenced copy, on pack copies with
+  a flower bed over each whole lot, a medium hedge on all four lot edges, or plain): one sheet an
+  item, street and close range (`--by scene`), and the plants from above.
+- **Per lot** (`metrum-game query plants|edges`, each side's own build; plants and hedge modules
+  as the save records them, kerb and flush metres as planned, in brackets what stands inside the
+  parts' boxes):
+
+| Lot | Plants dev | Plants F3 | Hedge modules dev | Hedge modules F3 | Kerb m dev | Kerb m F3 | Flush m dev | Flush m F3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `food_processing_factory_1_setback` | 378 (0) | 429 (43) | 126 | 150 | 75.6 (21.5) | 94.5 (41.3) | 0 | 58.4 (58.4) |
+| `food_processing_factory_1` | 117 (0) | 234 (102) | 53 | 77 | 34.7 (0) | 49.3 (14.2) | 0 | 0 |
+| `grocery_store_1` | 119 (0) | 123 (3) | 124 | 124 | 37.3 (0) | 111.1 (72.1) | 0 | 0 |
+| `house_4` | 227 (0) | 227 (0) | 66 | 66 | 20.1 (0) | 26.6 (1.5) | 0 | 0 |
+| `house_4_level_2` | 214 (0) | 214 (0) | 66 | 66 | 0 | 0 | 18.7 (0) | 24.1 (4.6) |
+| `house_2` | 242 (0) | 242 (0) | 68 | 68 | 11.4 (0) | 16.0 (0.5) | 0 | 0 |
+| `rowhouse_1` (fence rings) | 64 (0) | 88 (22) | | | 7.6 (0) | 33.9 (26.8) | 0 | 0 |
+| `rowhouse_2` (fence rings) | 80 (0) | 143 (62) | | | 11.1 (0.4) | 13.3 (1.7) | 0 | 0 |
+| `rowhouse_1_setback` (fence rings) | 267 (0) | 287 (19) | | | 63.0 (0) | 89.3 (26.8) | 0 | 0 |
+| `rowhouse_2_setback` (fence rings) | 275 (0) | 328 (51) | | | 59.9 (0.4) | 62.1 (1.7) | 0 | 0 |
+
+  No plant stands under a canopy, on a porch or on steps on any house; the factories gain lawn
+  between their wings and front hedge pieces, the rowhouses their rear gardens; kerbs now edge
+  paving that stops under an eave (the grocery's surround) or a canopy.
+- **The pack** (the live Kuopio pack, version unchanged, `BUILD-07` raises it): the rowhouses'
+  sealed rear yards as solid rings (`footprint '#0' solid`), from the models session's measures:
+  `rowhouse_1` and its setback the seven 0.15 m divider walls and the end wall; `rowhouse_2` and
+  its setback the screens and fences on the three party lines (x -7.41, 0.09, 7.59, 0.1 m) and
+  both ends and the back fence. Without them a flower can stand on a divider wall. The setbacks
+  are committed (`71b72c9`, `7ff52ce`); the two base folders hold the user's uncommitted work and
+  are left uncommitted with backups. `check` and the real editor: ready, the other checks equal.
+- **The editor:** the hedge rows' and the yard preview's walls come from the document's mesh
+  parts with the loaded bounds through the registry's own derivation (`yard_walls`,
+  `document_mesh_parts`; the scripts pass `part_bounds()` and the live parts), and its kerb plan
+  reads the yard's walls, as a placed building's.
+- **Multi-part assets (item 3):** the farm, the mine and the power plant carry footprints since F2
+  (4 of 4, 4 of 4 and 5 of 43 parts; the power plant's 38 boundary-wall parts keep their boxes,
+  D8, which are their walls); a table test covers each shape: per-part outer rings and solids, a
+  turned part, a box-only wall part as a solid.
+- **Propose from mesh (item 4):** `metrum-asset footprint PART mesh`, a ring from `LOD0`'s ground
+  band for a model without a sidecar ([agent tools](agent_tools.md#metrum-asset)); tested on an L
+  of walls with a door gap (area within 6 m² of 150, the outer corners within a cell and a half,
+  the same ring on every run).
+
 ## Lots and site layout
 
 **As built, in the reference set (the Kuopio pack).** The rules a lot obeys are

@@ -205,8 +205,7 @@ fn trace(grid: &Grid, piece: &[bool]) -> Option<Vec<(i32, i32)>> {
         let mut ring = vec![start];
         let mut at = start;
         let mut heading = (1, 0);
-        loop {
-            let Some(outs) = edges.get_mut(&at) else { break };
+        while let Some(outs) = edges.get_mut(&at) {
             // At a corner where two cells only touch, turn left first: each loop stays simple.
             let left = (-heading.1, heading.0);
             let pick = outs
