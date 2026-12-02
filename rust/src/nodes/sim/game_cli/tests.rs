@@ -111,6 +111,12 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     let (again, _) = query::run(&mut core, "tiles", false, None).unwrap();
     assert_eq!(tiles, again);
     assert_eq!(summary["tiles"], tiles.len());
+    // The same tiles at the coarser levels the walled pad sides are drawn at (`TERRAIN-84`).
+    for kind in ["tiles_gl1", "tiles_gl2"] {
+        let (coarse, _) = query::run(&mut core, kind, false, None).unwrap();
+        assert_eq!(coarse.len(), tiles.len(), "{kind}");
+        assert_ne!(coarse[0]["sha256"], tiles[0]["sha256"], "{kind}: another level");
+    }
     let (ways, _) = query::run(&mut core, "ways", false, None).unwrap();
     assert_eq!(ways.len(), 3);
     // Each building place's yard way, by building and anchor, its length as priced.

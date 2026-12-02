@@ -17,7 +17,7 @@ use super::packs::{load_packs, resolve};
 use super::query::{LotFrame, bake, load_save, save_packs, town_box};
 use super::{Args, Outcome};
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::terrain::graded::TILE_M;
+use crate::simulation::terrain::graded::{Level, TILE_M};
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
 
@@ -150,7 +150,7 @@ fn lots(core: &SimCore, scene: Option<&Value>, buildings: Option<&[usize]>) -> V
 
 // The tallest walled pad face over `area`, world ends.
 fn tallest_pad_wall(core: &mut SimCore, area: [f32; 4]) -> Outcome<Option<(Vector2, Vector2, f32)>> {
-    let (keys, payloads) = bake(core, area)?;
+    let (keys, payloads) = bake(core, area, Level::Gl0)?;
     let mut best: Option<(Vector2, Vector2, f32)> = None;
     for (key, payload) in keys.iter().zip(&payloads) {
         let origin = Vector2::new((f64::from(key.x) * TILE_M) as f32, (f64::from(key.z) * TILE_M) as f32);

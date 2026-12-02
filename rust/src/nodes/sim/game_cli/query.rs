@@ -7,7 +7,8 @@
 //! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
 //! `ways` (each building's walked way from its door to its kerb), `yards` (each building
 //! place's yard way to its door, `PARK-40` round W3) and `tiles` (the graded terrain's finest
-//! tiles, each payload's SHA-256).
+//! tiles, each payload's SHA-256; `tiles_gl1` and `tiles_gl2` the same tiles at the next two
+//! levels, where the walled pad sides are drawn too, `TERRAIN-84`).
 
 use super::output::{answer, filters, passes, sha256};
 use super::packs::{Entry, guard_path, load_packs, resolve};
@@ -22,7 +23,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 6] = ["summary", "buildings", "lots", "ways", "yards", "tiles"];
+pub(super) const QUERIES: [&str; 8] =
+    ["summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2"];
 
 /// Loads the save at `path` with `entries` as the registry, its derived state settled.
 pub(super) fn load_save(path: &Path, entries: &[Entry]) -> Outcome<SimCore> {
@@ -101,7 +103,9 @@ pub(super) fn run(core: &mut SimCore, kind: &str, bits: bool, area: Option<[f32;
         "lots" => Ok(lots(core, bits)),
         "ways" => Ok(ways(core)),
         "yards" => Ok(yards(core)),
-        "tiles" => tiles(core, area),
+        "tiles" => tiles(core, area, Level::Gl0),
+        "tiles_gl1" => tiles(core, area, Level::Gl1),
+        "tiles_gl2" => tiles(core, area, Level::Gl2),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -280,8 +284,12 @@ pub(super) fn town_box(core: &SimCore) -> Option<[f32; 4]> {
     .map(|b| [b[0] - 64.0, b[1] - 64.0, b[2] + 64.0, b[3] + 64.0])
 }
 
-/// The finest-level payloads of the tiles over `area` (`[min_x, min_z, max_x, max_z]`).
-pub(super) fn bake(core: &mut SimCore, area: [f32; 4]) -> Outcome<(Vec<TileKey>, Vec<TilePayload>)> {
+/// The payloads at `level` of the tiles over `area` (`[min_x, min_z, max_x, max_z]`).
+pub(super) fn bake(
+    core: &mut SimCore,
+    area: [f32; 4],
+    level: Level,
+) -> Outcome<(Vec<TileKey>, Vec<TilePayload>)> {
     let (a, c) = (
         TileKey::at(f64::from(area[0]), f64::from(area[1])),
         TileKey::at(f64::from(area[2]), f64::from(area[3])),
@@ -297,18 +305,18 @@ pub(super) fn bake(core: &mut SimCore, area: [f32; 4]) -> Outcome<(Vec<TileKey>,
         &core.transit_network.roadbed,
         &core.allocator,
         &keys,
-        Level::Gl0,
+        level,
         &mut payloads,
     )
     .map_err(|e| format!("bake: {e:?}"))?;
     Ok((keys, payloads))
 }
 
-fn tiles(core: &mut SimCore, area: Option<[f32; 4]>) -> Outcome<(Vec<Value>, Value)> {
+fn tiles(core: &mut SimCore, area: Option<[f32; 4]>, level: Level) -> Outcome<(Vec<Value>, Value)> {
     let Some(area) = area.or_else(|| town_box(core)) else {
         return Ok((Vec::new(), json!({"tiles": 0})));
     };
-    let (keys, payloads) = bake(core, area)?;
+    let (keys, payloads) = bake(core, area, level)?;
     let mut all = Vec::new();
     let rows: Vec<Value> = keys
         .iter()
@@ -349,7 +357,7 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows"])?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let save = resolve(&cwd, args.positional(1, "save")?);
-    let kind = args.positional(2, "query (summary, buildings, lots, ways, yards, tiles)")?;
+    let kind = args.positional(2, "query (summary, buildings, lots, ways, yards, tiles[_gl1|_gl2])")?;
     if !QUERIES.contains(&kind) {
         return Err(Failure::missing_query(kind));
     }
