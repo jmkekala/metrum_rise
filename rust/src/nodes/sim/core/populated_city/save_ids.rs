@@ -5,8 +5,29 @@
 //! as the running game.
 
 use super::PopulatedCity;
-use crate::nodes::sim::core::scenario::save_cases::{run_alike, save_and_load};
+use crate::nodes::sim::core::scenario::save_cases::{assert_same_network, run_alike};
+use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::types::{TransitFlags, TransitType};
+use std::path::Path;
+
+// Saves `core` and loads the save into a fresh core holding the city stock, the registry the
+// grid was built with (`TOOLS-57` TP3: a starter town holds the city packs, not the stock), and
+// checks the loaded network equals the saved one in memory; the loaded game runs at the saved
+// game's speed.
+fn save_and_load(core: &mut SimCore, path: &Path) -> SimCore {
+    core.save_game_settled_at(path.to_str().unwrap(), None, 1_761_436_800)
+        .unwrap();
+    let mut loaded = SimCore {
+        benchmark_mode: true,
+        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
+    };
+    super::install_city_stock(&mut loaded);
+    loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+    loaded.time.speed_multiplier = core.time.speed_multiplier;
+    assert_same_network(core, &loaded, "at the load");
+    loaded
+}
 
 // The 2k grid after a commit across a trunk (a split), the bulldozing of the
 // lowest live road, and an in-place class change and its undo: the loaded network equals the

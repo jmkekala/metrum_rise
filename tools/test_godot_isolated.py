@@ -115,12 +115,14 @@ class ProfileTests(unittest.TestCase):
                 (godot / folder / "assets/a/m.glb").write_text("model")
                 (godot / folder / "assets/a/m.glb.import").write_text("sidecar")
             (godot / "tests/city_packs.txt").write_text("# the cities' packs\ntests/mods/kenney\nbootstrap/mods/parking\n")
+            # The city stock's folders join them once; its indented asset ids are no folders.
+            (godot / "tests/city_stock.txt").write_text("# stock\ntests/mods/kuopio-test\n    a\nbootstrap/mods/parking\n")
             profile, _project, name, _env = gi.create(temp, "probe.", godot_dir=godot, mods="checkout")
             user = gi.user_dir(profile, name)
-            self.assertEqual(sorted(p.name for p in (user / "mods").iterdir()), ["kenney", "parking"])
+            self.assertEqual(sorted(p.name for p in (user / "mods").iterdir()), ["kenney", "kuopio-test", "parking"])
             self.assertTrue((user / "mods/kenney/assets/a/m.glb").is_file())
             self.assertFalse((user / "mods/kenney/assets/a/m.glb.import").exists())
-            self.assertIn('enabled=["kenney", "parking"]', (user / "active_packs.cfg").read_text())
+            self.assertIn('enabled=["kenney", "parking", "kuopio-test"]', (user / "active_packs.cfg").read_text())
             # The repository's list names packs that exist.
             self.assertTrue(all(folder.is_dir() for folder in gi.city_packs(gi.ROOT / "godot")))
 

@@ -149,9 +149,9 @@ const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=322
 const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db7e0a91 \
      gl1=45addea23f41c9b0 gl2=71f40fa6705aeb1d gl3s2=16fdbdb8016b150a gl3s4=db030437310937d7 \
      gl3s8=90cd03c27fd1c46a";
-const CITY_30K: &str = "lists=cb1e0a38dcc620d3 patches=70 tiles=3312 gl0=ae5f0cc3a1287cc7 \
-     gl1=112887c14fcf8a21 gl2=d45358f328822ac6 gl3s2=a2ad4325822d4033 gl3s4=a278aa79ea23ef41 \
-     gl3s8=f0f2c39361886d4d";
+const CITY_30K: &str = "lists=be9a3eec59d71801 patches=106 tiles=5788 gl0=97fd53aba68aa915 \
+     gl1=9b2f3bd5923edf36 gl2=9963d91ec3c5ac0b gl3s2=842a59d277ef9695 gl3s4=db0222bc708b4c83 \
+     gl3s8=66b0cc5db25a0bce";
 
 #[test]
 fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {
@@ -172,11 +172,12 @@ fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
     assert_eq!(aligned_products(&core), KUOPIO);
 }
 
-// The 30k benchmark city's street grid (one block wider than the floored grid, as
-// `PopulatedCity::build(30_000)` builds it), parking lots, districts and every lot built (no
-// households admitted, no days run: the graded products read roads and sites only), in its world
-// rounded up to the 128 m step (4,736 m; it was 4,624 m). Ignored for its build time (about 30 s
-// in the test profile); round A3 runs it.
+// The 30k benchmark city's street grid (the floored grid, as `PopulatedCity::build(30_000)`
+// builds it on the frozen stock since `TOOLS-57` TP3; one block wider on the Kenney stock),
+// parking lots, districts and every lot built (no households admitted, no days run: the graded
+// products read roads and sites only), in its world rounded up to the 128 m step (5,888 m; 4,736 m
+// on the Kenney stock). Ignored for its build time (about 30 s in the test profile); round A3 runs
+// it.
 #[test]
 #[ignore = "30k city build; run by grid alignment round A3"]
 fn city_30k_tiles_lie_in_one_patch_and_keep_their_products() {
@@ -184,8 +185,8 @@ fn city_30k_tiles_lie_in_one_patch_and_keep_their_products() {
         crosses_for, side_m_for, zoned_city_with_crosses,
     };
     let side_m = side_m_for(30_000);
-    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m) + 1);
-    assert_eq!(core.config.width_m, 4_736.0);
+    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m));
+    assert_eq!(core.config.width_m, 5_888.0);
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
