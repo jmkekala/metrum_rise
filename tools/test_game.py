@@ -526,6 +526,22 @@ class CompareTests(Temp):
         # 1 and 1.0 are different bytes in a product.
         self.assertTrue(game.compare_values([1], [1.0])["differs"])
 
+    def test_files_compare_lists_rows_the_branch_makes_worse(self):
+        a, b = self.temp / "a.jsonl", self.temp / "b.jsonl"
+        rows = lambda *above: "".join(json.dumps({"case": n, "above": v, "name": "x"}) + "\n"
+                                      for n, v in enumerate(above))
+        a.write_text(rows(1, 2, 0.5))
+        b.write_text(rows(0, 3, 0.5))
+        status, out, _ = run_main(["compare", "files", str(a), str(b), "--key", "case",
+                                   "--worse", "above,missing"], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("worse: 1 rows raise a --worse field", out)
+        self.assertIn("worse case=1: above 2 -> 3", out)
+        self.assertNotIn("worse case=0", out)
+        # Without --worse nothing is listed so.
+        status, out, _ = run_main(["compare", "files", str(a), str(b), "--key", "case"], self.machine)
+        self.assertNotIn("worse", out)
+
     def test_asset_check_compares_every_asset_without_its_times(self):
         pack = self.temp / "mods/kuopio"
         for name in ("a", "b"):

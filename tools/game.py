@@ -632,20 +632,36 @@ def read_product(path):
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-def compare_values(base, branch, key_fields=(), ignore=()):
+def worse_fields(base_row, branch_row, worse):
+    """(field, base, branch) of the `worse` fields (lower is better) the branch's row raises."""
+    number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not (isinstance(base_row, dict) and isinstance(branch_row, dict)):
+        return []
+    return [(field, base_row.get(field), branch_row.get(field)) for field in worse
+            if number(base_row.get(field)) and number(branch_row.get(field))
+            and branch_row[field] > base_row[field]]
+
+
+def compare_values(base, branch, key_fields=(), ignore=(), worse=()):
     base_rows = rows_of(strip_keys(base, set(ignore)), key_fields)
     branch_rows = rows_of(strip_keys(branch, set(ignore)), key_fields)
-    differs = []
+    differs, raised = [], []
     for key in base_rows:
         if key in branch_rows and canonical(base_rows[key]) != canonical(branch_rows[key]):
             differs.append({"key": key, "fields": field_diffs(base_rows[key], branch_rows[key])})
-    return {"rows": len(set(base_rows) | set(branch_rows)),
-            "only_base": [key for key in base_rows if key not in branch_rows],
-            "only_branch": [key for key in branch_rows if key not in base_rows],
-            "differs": differs}
+            fields = worse_fields(base_rows[key], branch_rows[key], worse)
+            if fields:
+                raised.append({"key": key, "fields": fields})
+    result = {"rows": len(set(base_rows) | set(branch_rows)),
+              "only_base": [key for key in base_rows if key not in branch_rows],
+              "only_branch": [key for key in branch_rows if key not in base_rows],
+              "differs": differs}
+    if worse:
+        result["worse"] = raised
+    return result
 
 
-def compare_paths(base, branch, key_fields=(), ignore=()):
+def compare_paths(base, branch, key_fields=(), ignore=(), worse=()):
     """Compares two product files, or two folders file by file (`.json`, `.jsonl`)."""
     base, branch = Path(base), Path(branch)
     if base.is_dir() and branch.is_dir():
@@ -654,18 +670,23 @@ def compare_paths(base, branch, key_fields=(), ignore=()):
                                 if p.is_file() and p.name != "build.json" and p.suffix not in (".log", ".err")
                                 and not p.name.endswith(".side.json")}
         result = {"files": 0, "rows": 0, "only_base": [], "only_branch": [], "differs": []}
+        if worse:
+            result["worse"] = []
         base_names, branch_names = names(base), names(branch)
         result["only_base"] += [f"{name}: the file" for name in sorted(base_names - branch_names)]
         result["only_branch"] += [f"{name}: the file" for name in sorted(branch_names - base_names)]
         for name in sorted(base_names & branch_names):
-            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore)
+            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore,
+                                 worse)
             result["files"] += 1
             result["rows"] += one["rows"]
             for field in ("only_base", "only_branch"):
                 result[field] += [f"{name}: {key}" for key in one[field]]
             result["differs"] += [dict(entry, key=f"{name}: {entry['key']}") for entry in one["differs"]]
+            result.get("worse", []).extend(dict(entry, key=f"{name}: {entry['key']}")
+                                           for entry in one.get("worse", []))
         return result
-    return compare_values(read_product(base), read_product(branch), key_fields, ignore)
+    return compare_values(read_product(base), read_product(branch), key_fields, ignore, worse)
 
 
 def key_text(key):
@@ -690,6 +711,12 @@ def compare_text(result, rows, diff_path=None):
     text = [f"differs: {len(result['differs'])} of {result['rows']} rows{files} changed, "
             f"{len(result['only_base'])} only in base, {len(result['only_branch'])} only in branch"
             + (f"; full diff {diff_path}" if diff_path else "")]
+    if "worse" in result:
+        # `--worse`: the rows whose named fields the branch raises (lower is better), first.
+        text.append(f"worse: {len(result['worse'])} rows raise a --worse field")
+        for entry in result["worse"][:rows]:
+            fields = "; ".join(f"{path} {short(a, 24)} -> {short(b, 24)}" for path, a, b in entry["fields"])
+            text.append(f"  worse {short(key_text(entry['key']), 86)}: {fields}")
     for entry in result["differs"][:rows]:
         fields = "; ".join(f"{path} {short(a, 24)} -> {short(b, 24)}" for path, a, b in entry["fields"][:4])
         text.append(f"  {short(key_text(entry['key']), 90)}: {fields}")
@@ -756,7 +783,8 @@ def command_compare(args, machine):
             raise Failure("compare files A B")
         base, branch = args.inputs
         out = Path(args.out).resolve() if args.out else None
-        return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys()), args, out)
+        return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys(),
+                                            args.worse_keys()), args, out)
     rnd = round_dir(args.round)
     if args.what == "asset-check" and len(args.inputs) == 2:
         return compare_two_packs(args, rnd, machine)
@@ -811,7 +839,8 @@ def command_compare(args, machine):
             raise Failure("compare test NAME --out-env VAR")
         sides = [run_test_side(rnd, tag, names[0], args.out_env, out / tag, machine, args.heavy)
                  for tag in (args.base, args.branch)]
-        return finish_compare(compare_paths(*sides, args.key_fields(), args.ignore_keys()), args, out)
+        return finish_compare(compare_paths(*sides, args.key_fields(), args.ignore_keys(), args.worse_keys()),
+                              args, out)
     if args.what == "asset-check":
         if len(names) != 1:
             raise Failure("compare asset-check PACK (a copy of a pack)")
@@ -1741,11 +1770,11 @@ Example:
   tools/game.py packs copy kuopio --round $R""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
-compare test NAME --out-env VAR --base T --branch T [--key F,G] [--heavy]
+compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G] [--heavy]
 compare asset-check PACK_COPY --base T --branch T
 compare asset-check PACK_A PACK_B --tag T
 compare sim02 --base T|recorded --branch T [--checks envelope,determinism] [--reuse]
-compare files A B [--key F,G] [--ignore K,L] [--out DIR]
+compare files A B [--key F,G] [--ignore K,L] [--worse F,G] [--out DIR]
   Each side runs its own binary from <round>/bin/T: `metrum-game product` (lines joined by
   step, cell, query and key), one ignored library test writing JSON to $VAR (the escape hatch
   for a question the tool cannot answer yet; the test executable runs in its worktree),
@@ -1753,8 +1782,10 @@ compare files A B [--key F,G] [--ignore K,L] [--out DIR]
   pack copies, one build on both, joined by asset folder), or sim02_gate.py (.run.lock, then
   .timing.lock shared; `--base recorded` reads dev's recorded day fingerprints,
   tools/sim02_fingerprints.json, with no control build). Prints "equal: N rows" or the first
-  differences (--rows); the full diff goes to <round>/compare/N/diff.json. Exit 0 equal,
-  1 differs, 3 a side lacks a query of the product.
+  differences (--rows); the full diff goes to <round>/compare/N/diff.json. `--worse F,G`
+  (test, files) lists first the joined rows whose numeric fields F, G the branch raises (lower
+  is better: a measure of misses). Exit 0 equal, 1 differs, 3 a side lacks a query of the
+  product.
 Example:
   tools/game.py compare product --round $R --base ctl --branch br products/hillside.json""",
     "chain": """\
@@ -1902,6 +1933,7 @@ def parser():
     compare.add_argument("--out-env")
     compare.add_argument("--key", default="")
     compare.add_argument("--ignore", default="")
+    compare.add_argument("--worse", default="")
     compare.add_argument("--checks", default="envelope,determinism")
     compare.add_argument("--reuse", action="store_true")
     compare.add_argument("--heavy", action="store_true")
@@ -1983,6 +2015,7 @@ def dispatch(args, machine):
     if command == "compare":
         args.key_fields = lambda: split(args.key)
         args.ignore_keys = lambda: split(args.ignore)
+        args.worse_keys = lambda: split(getattr(args, "worse", ""))
         if not args.what:
             raise Failure("compare product|test|asset-check|sim02|files ...")
         return command_compare(args, machine)
