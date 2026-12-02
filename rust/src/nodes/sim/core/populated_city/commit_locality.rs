@@ -843,7 +843,7 @@ fn benchmark_parking_locality() {
         let start = Instant::now();
         let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
         add_background(&mut core, background);
-        let id = super::register_small_lot(&mut core);
+        let id = super::SMALL_LOT.to_owned();
         let edge = core.region_graph.edge_count();
         assert!(
             core.commit_road(

@@ -6,6 +6,7 @@
 //! without named assets registers whole; a named list keeps an asset frozen for a unit test out
 //! of the cities, the `SIM-02` record and the timing baseline.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::assets::AssetManifest;
@@ -50,12 +51,15 @@ fn parse(text: &str) -> Vec<StockPack> {
 }
 
 /// The registry entries of the stock read from the checkout `repository`, in the registry's
-/// order (pack id, then each pack's scan order): pack id, manifest (no imported bounds: these
-/// cities read no meshes), asset folder. Refused when a pack does not scan cleanly or a named
-/// asset is missing.
+/// order (pack id, then each pack's scan order): pack id, manifest, asset folder. Every part of
+/// an asset the bounds file names (`godot/tests/lod0_bounds.txt`: the frozen pack's and the
+/// bundled parking pack's) carries its LOD0 bounds, as the game's import gives them, so these
+/// cities read no mesh; the vehicles have none. Refused when a pack does not scan cleanly, a
+/// named asset is missing or a bounded asset's part has no bounds.
 pub(crate) fn stock_entries(
     repository: &Path,
 ) -> Result<Vec<(String, AssetManifest, String)>, String> {
+    let bounds = lod0_bounds(repository)?;
     let mut packs = Vec::new();
     for stock in city_stock() {
         let folder = repository.join(&stock.folder);
@@ -78,15 +82,45 @@ pub(crate) fn stock_entries(
         packs.push(pack);
     }
     packs.sort_by(|a, b| a.pack.pack_id.cmp(&b.pack.pack_id));
-    Ok(packs
-        .into_iter()
-        .flat_map(|pack| {
-            let pack_id = pack.pack.pack_id;
-            pack.assets
-                .into_iter()
-                .map(move |(manifest, dir)| (pack_id.clone(), manifest, dir))
-        })
-        .collect())
+    let mut entries = Vec::new();
+    for pack in packs {
+        let pack_id = pack.pack.pack_id;
+        for (mut manifest, dir) in pack.assets {
+            let id = manifest.qualified_id(&pack_id);
+            if bounds.keys().any(|(asset, _)| *asset == id) {
+                for part in &mut manifest.mesh_parts {
+                    let key = (id.clone(), part.name.clone());
+                    let found = bounds.get(&key).ok_or_else(|| format!("{id}: no LOD0 bounds for part {}", part.name))?;
+                    part.imported_bounds = Some(*found);
+                }
+            }
+            entries.push((pack_id.clone(), manifest, dir));
+        }
+    }
+    Ok(entries)
+}
+
+// The bounds file of the checkout: each part's LOD0 bounds by (`pack:asset`, part), from lines
+// `pack:asset\tpart\tmin x y z\tmax x y z`; `#` lines are comments. O(lines).
+fn lod0_bounds(repository: &Path) -> Result<HashMap<(String, String), [[f32; 3]; 2]>, String> {
+    let path = repository.join("godot/tests/lod0_bounds.txt");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = HashMap::new();
+    for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let corner = |field: &str| -> Result<[f32; 3], String> {
+            let values: Vec<f32> = field
+                .split(' ')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("lod0_bounds.txt: '{line}': {e}"))?;
+            values.try_into().map_err(|_| format!("lod0_bounds.txt: '{line}': three numbers a corner"))
+        };
+        let [asset, part, min, max] = line.split('\t').collect::<Vec<_>>()[..] else {
+            return Err(format!("lod0_bounds.txt: '{line}': four fields"));
+        };
+        out.insert((asset.to_owned(), part.to_owned()), [corner(min)?, corner(max)?]);
+    }
+    Ok(out)
 }
 
 /// Replaces the registry with the stock ([`stock_entries`]) of the fixture checkout
@@ -136,11 +170,10 @@ mod tests {
         let entries = stock_entries(&repository).unwrap();
         for stock in city_stock() {
             for id in &stock.assets {
-                assert_eq!(
-                    entries.iter().filter(|(_, m, _)| &m.asset_id == id).count(),
-                    1,
-                    "{id}"
-                );
+                let named: Vec<_> = entries.iter().filter(|(_, m, _)| &m.asset_id == id).collect();
+                assert_eq!(named.len(), 1, "{id}");
+                // The frozen assets carry their LOD0 bounds, as the game's import gives them.
+                assert!(named[0].1.mesh_parts.iter().all(|p| p.imported_bounds.is_some()), "{id}");
             }
         }
     }

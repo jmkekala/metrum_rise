@@ -149,9 +149,9 @@ const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=322
 const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db7e0a91 \
      gl1=45addea23f41c9b0 gl2=71f40fa6705aeb1d gl3s2=16fdbdb8016b150a gl3s4=db030437310937d7 \
      gl3s8=90cd03c27fd1c46a";
-const CITY_30K: &str = "lists=be9a3eec59d71801 patches=106 tiles=5788 gl0=97fd53aba68aa915 \
-     gl1=9b2f3bd5923edf36 gl2=9963d91ec3c5ac0b gl3s2=842a59d277ef9695 gl3s4=db0222bc708b4c83 \
-     gl3s8=66b0cc5db25a0bce";
+const CITY_30K: &str = "lists=be9a3eec59d71801 patches=106 tiles=5788 gl0=a42bcb78f7fa905a \
+     gl1=0dca7b6d10c970fa gl2=3fef8d0a4f4e9683 gl3s2=be9cdcbecd0ee241 gl3s4=2503fa04b8c9e001 \
+     gl3s8=4084b01ff0d3ef22";
 
 #[test]
 fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {

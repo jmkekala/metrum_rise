@@ -420,6 +420,8 @@ fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
     let mut manifests = vec![
         repository.join("economy/profiles.toml"),
         repository.join("demand/growth_profiles.toml"),
+        // The stock's parts' LOD0 bounds (`TOOLS-57` TP3).
+        repository.join("godot/tests/lod0_bounds.txt"),
     ];
     // The stock's packs: each named asset's manifests and its pack's, or a whole unnamed pack
     // (`TOOLS-57`): an asset of a stock pack the stock does not name is no input.
@@ -486,6 +488,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     let mut inputs = vec![
         "economy/profiles.toml".to_owned(),
         "demand/growth_profiles.toml".to_owned(),
+        "godot/tests/lod0_bounds.txt".to_owned(),
     ];
     for pack in &stock {
         if pack.assets.is_empty() {

@@ -435,26 +435,9 @@ fn zoned_city_in_world(side_m: f32, world_m: f32) -> SimCore {
     core
 }
 
-// The bundled small lot, registered as the game imports it: a lot's surface comes from its
-// meshes' bounds, which only Godot reads. Returns its asset id.
-fn register_small_lot(core: &mut SimCore) -> String {
-    let mut manifest = crate::assets::AssetManifest::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../godot/bootstrap/mods/parking/assets/building.parking.small_lot/asset.toml"
-    )))
-    .expect("the bundled small lot parses");
-    for part in &mut manifest.mesh_parts {
-        part.imported_bounds = Some(match part.name.as_str() {
-            "p_sign" => [[-0.3, 0.0, -0.03], [0.3, 2.6, 0.07]],
-            _ => [[-0.12, 0.0, -0.1], [0.12, 1.36, 0.1]],
-        });
-    }
-    let id = manifest.qualified_id("parking");
-    core.allocator
-        .registry
-        .register("parking", manifest, String::new());
-    id
-}
+// The bundled small lot's id: the city stock registers it with its parts' LOD0 bounds, as the
+// game imports it (a lot's surface comes from its meshes' bounds).
+const SMALL_LOT: &str = "parking:building.parking.small_lot";
 
 // A parking lane on both kerbs of every cross street, as a player's road type would have drawn
 // them; the rows run east-west, so a trunk gets none, and a row's back-to-back lots have no depth
@@ -488,7 +471,7 @@ fn publish_kerbside_bays(core: &mut SimCore, parked: Vec<usize>) {
 // A small lot at the middle of every `ROW_BLOCKS_PER_LOT`th row block, on alternating sides,
 // before the rows are zoned, as a player places a lot and zones around it. O(lots) placements.
 fn add_parking_lots(core: &mut SimCore, row_z: &[f32], half_x: f32) {
-    let lot = register_small_lot(core);
+    let lot = SMALL_LOT;
     let blocks = (2.0 * half_x / CROSS_SPACING_M) as usize;
     for (row, &z) in row_z.iter().enumerate() {
         for block in 0..blocks {
@@ -497,7 +480,7 @@ fn add_parking_lots(core: &mut SimCore, row_z: &[f32], half_x: f32) {
             }
             let x = -half_x + (block as f32 + 0.5) * CROSS_SPACING_M;
             let side = if (row / 2).is_multiple_of(2) { 1.0 } else { -1.0 };
-            core.place_service_building_internal(&lot, x, z + side * LOT_REQUEST_OFFSET_M)
+            core.place_service_building_internal(lot, x, z + side * LOT_REQUEST_OFFSET_M)
                 .unwrap_or_else(|error| panic!("lot at ({x}, {z}): {error:?}"));
         }
     }
