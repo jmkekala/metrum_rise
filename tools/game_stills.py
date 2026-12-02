@@ -722,6 +722,17 @@ def entries_text(entries):
     return sorted(str(e.get("message", e)) for e in entries)
 
 
+def bounds_differ(editor, tool, tolerance=1e-4):
+    """The parts whose box the editor imported (six floats a part, flat) and `metrum-asset`'s
+    `glb_bounds` box (a list of six) differ by more than `tolerance` metres: [part, editor, tool]."""
+    out = []
+    for part, box in enumerate(tool):
+        mine = [round(v, 4) for v in editor[6 * part:6 * part + 6]]
+        if len(mine) != 6 or any(abs(a - b) > tolerance for a, b in zip(mine, box)):
+            out.append([part, mine, [round(v, 4) for v in box]])
+    return out
+
+
 def command_editor(args, machine):
     action = args.action
     if action not in ("validate", "export"):
@@ -783,6 +794,7 @@ def command_editor(args, machine):
                                        "warnings": entries_text(tool.get("warnings", []))}
                 row["metrum_asset_agrees"] = (row["metrum_asset"]["issues"] == row["issues"]
                                               and row["metrum_asset"]["warnings"] == row["warnings"])
+                row["bounds_differ"] = bounds_differ(report.get("bounds", []), tool.get("bounds", []))
             except ValueError:
                 row["metrum_asset"] = {"error": check.stderr.strip()[-200:]}
                 row["metrum_asset_agrees"] = False
@@ -810,7 +822,11 @@ def command_editor(args, machine):
                     f"; export differs: {', '.join(f['file'] + ' ' + f['state'] for f in row['files'][:4])}"
         if "metrum_asset_agrees" in row:
             line += "; metrum-asset agrees" if row["metrum_asset_agrees"] else "; metrum-asset DISAGREES"
+            if row["bounds_differ"]:
+                line += f"; {len(row['bounds_differ'])} part box(es) differ from glb_bounds"
         text.append(line)
+        for part, mine, tool in row.get("bounds_differ", [])[:2]:
+            text.append(f"    part {part}: editor {mine}, glb_bounds {tool}")
         for issue in row["issues"][:3]:
             text.append(f"    issue: {game.short(issue, 110)}")
     return (NO if bad or status else OK), {"rows": rows, "out": str(out), "status": status}, text

@@ -672,6 +672,7 @@ else:
     for aid in job["ids"]:
         pack, asset = aid.split(":")
         report = {"opened": True, "issues": [], "warnings": [{"message": "Warning: near the side"}],
+                  "bounds": [0, 1, 0, 1, 2, 1] if asset.endswith("_changed") else [0, 0, 0, 1, 1, 1],
                   "access_list": [], "exported": job["export"], "export_result": "Exported" if job["export"] else ""}
         if job["export"] and asset.endswith("_changed"):
             (mods / pack / "assets" / asset / "asset.toml").write_text("rewritten\\n")
@@ -834,7 +835,7 @@ class EditorTests(StillsBase):
             (self.mods / "kuopio/assets" / asset).mkdir(parents=True)
             (self.mods / "kuopio/assets" / asset / "asset.toml").write_text(f"asset {asset}\n")
         script(self.round / "bin/br/metrum-asset",
-               'echo \'{"issues": [], "warnings": [{"message": "Warning: near the side"}]}\'\n')
+               'echo \'{"issues": [], "warnings": [{"message": "Warning: near the side"}], "bounds": [[0, 0, 0, 1, 1, 1]]}\'\n')
         return self.mods / "kuopio"
 
     def test_export_reports_byte_identity_and_metrum_assets_agreement(self):
@@ -843,7 +844,9 @@ class EditorTests(StillsBase):
                                     self.machine)
         self.assertEqual(status, game.NO, out + err)  # one asset's export differs
         self.assertIn("building.a: ready, 0 issue(s), 1 warning(s); export byte-identical; metrum-asset agrees", out)
-        self.assertIn("building.a_changed: ready, 0 issue(s), 1 warning(s); export differs: asset.toml differs", out)
+        self.assertIn("building.a_changed: ready, 0 issue(s), 1 warning(s); export differs: asset.toml differs; "
+                      "metrum-asset agrees; 1 part box(es) differ from glb_bounds", out)
+        self.assertIn("part 0: editor [0, 1, 0, 1, 2, 1], glb_bounds [0, 0, 0, 1, 1, 1]", out)
         # The copy is only read: the editor wrote into its profile's own copy.
         self.assertEqual((pack / "assets/building.a_changed/asset.toml").read_text(), "asset building.a_changed\n")
         launch = self.launches.read_text()

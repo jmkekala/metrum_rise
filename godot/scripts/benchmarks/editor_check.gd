@@ -7,7 +7,8 @@
 ## opened as the asset browser opens it, validated (the issue list Validate & export shows), and
 ## with `export` published through the session's own Validate & export (`publish`), which writes
 ## into the profile's pack copy. <out>/<asset_id>.json holds the issues, warnings, the access
-## list's notes and rejections, and whether it exported; the tool compares the written files.
+## list's notes and rejections, the parts' imported boxes and whether it exported; the tool
+## compares the written files.
 extends SceneTree
 
 const EditorScene = preload("res://scenes/AssetEditor.tscn")
@@ -56,6 +57,8 @@ func _check(editor: Node, id: String, export: bool) -> Dictionary:
 	if not opened:
 		return report
 	session.validate()
+	# Each part's box as the editor imported its model (six floats a part), for the bounds check.
+	report["bounds"] = Array(session.part_bounds())
 	report["issues"] = session._issues.duplicate(true)
 	report["warnings"] = session._warnings.duplicate(true)
 	for index in editor._site_anchors_data.size():
