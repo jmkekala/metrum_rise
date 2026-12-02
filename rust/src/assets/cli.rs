@@ -12,6 +12,7 @@ mod document;
 mod explain;
 mod foot_ways;
 mod footprint;
+mod front;
 mod ops;
 mod pack_version;
 mod plan;

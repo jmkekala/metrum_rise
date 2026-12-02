@@ -36,6 +36,9 @@ PANEL = (800, 500)
 # A view this far from its target (metres) gets a row of its centre enlarged by the factor.
 ENLARGE = [[100.0, 2], [200.0, 4]]
 PHONE_SIDE = 1600
+# `stills sheet DIR --by images`: panels a plan image is fitted into, and panels to a row.
+IMAGE_PANEL = (800, 800)
+IMAGE_COLUMNS = 3
 LOCKS_TAKEN = "STILLS locks taken at"
 
 
@@ -370,7 +373,7 @@ def font(size=16):
 def panel(path, label, crop=1, size=PANEL):
     """One labelled panel: the image (or a dark stand-in when missing), its centre enlarged
     `crop` times."""
-    from PIL import Image, ImageDraw
+    from PIL import Image
     if path is None or not Path(path).is_file():
         image = Image.new("RGB", size, (40, 40, 40))
         label += " (none)"
@@ -382,6 +385,12 @@ def panel(path, label, crop=1, size=PANEL):
             cw, ch = w // (2 * crop), h // (2 * crop)
             image = image.crop((w // 2 - cw, h // 2 - ch, w // 2 + cw, h // 2 + ch))
         image = image.resize(size, Image.LANCZOS)
+    return panel_label(image, label)
+
+
+def panel_label(image, label):
+    """`image` with `label` on a black box at its top left."""
+    from PIL import ImageDraw
     draw = ImageDraw.Draw(image)
     face = font()
     box = draw.textbbox((6, 4), label, font=face)
@@ -533,6 +542,49 @@ def lot_sheets(scene, keys, images, views, lots, sides, rules):
     return plan
 
 
+def image_panel(path, label, size=IMAGE_PANEL):
+    """One labelled panel of `path` fitted whole into `size`, its aspect kept, on white."""
+    from PIL import Image
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+    image.thumbnail(size, Image.LANCZOS)
+    framed = Image.new("RGB", size, (255, 255, 255))
+    framed.paste(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    return panel_label(framed, label)
+
+
+def image_sheets(folder, columns=None):
+    """`stills sheet DIR --by images`: a sheet of any images, such as `metrum-asset plan`
+    PNGs: one sheet per subfolder holding PNGs (and one of the folder's own), each image fitted
+    whole into its panel with its file name, `columns` (`IMAGE_COLUMNS`) to a row; then phone
+    JPEGs."""
+    from PIL import Image
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise Failure(f"{folder}: not a folder of images")
+    groups = [(d.name, sorted(d.glob("*.png"))) for d in sorted(p for p in folder.iterdir() if p.is_dir())]
+    groups = [(folder.name, sorted(folder.glob("*.png")))] + groups
+    groups = [(name, images) for name, images in groups if images and name not in ("sheets", "phone")]
+    if not groups:
+        raise Failure(f"{folder}: no PNG images in it or its subfolders")
+    sheets, phone = folder / "sheets", folder / "phone"
+    for target in (sheets, phone):
+        if target.is_dir():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+    lines = []
+    for name, images in groups:
+        panels = [image_panel(path, path.stem) for path in images]
+        sheet = compose(list(chunks(panels, columns or IMAGE_COLUMNS)), IMAGE_PANEL)
+        sheet.save(sheets / f"{name}.png")
+        small = sheet.copy()
+        small.thumbnail((PHONE_SIDE, PHONE_SIDE), Image.LANCZOS)
+        small.save(phone / f"{name}.jpg", quality=82)
+        lines.append({"sheet": f"{name}.png", "images": [path.name for path in images]})
+    said = [f"{line['sheet'][:-4]}: {len(line['images'])} image(s)" for line in lines]
+    return OK, lines, said + [f"{len(groups)} sheets in {sheets}; phone JPEGs in {phone}"]
+
+
 def make_sheets(folder, by="side"):
     from PIL import Image
     folder = Path(folder)
@@ -678,8 +730,10 @@ def command_stills(args, machine):
         return command_shoot(args, machine)
     if action == "sheet":
         if len(args.inputs) != 1:
-            raise Failure("stills sheet NAME|DIR [--by side|lot]")
+            raise Failure("stills sheet NAME|DIR [--by side|lot|images]")
         folder = Path(args.inputs[0])
+        if args.by == "images":
+            return image_sheets(folder, args.columns or IMAGE_COLUMNS)
         if not (folder / "shoot.json").is_file():
             folder = game.round_dir(args.round) / "stills" / args.inputs[0]
         record = read_json(folder / "shoot.json", {}) or {}

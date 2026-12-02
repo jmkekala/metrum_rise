@@ -1853,7 +1853,7 @@ Example:
   tools/game.py locks""",
     "stills": """\
 stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot] [--no-sheet] [--dry-run]
-stills sheet NAME|DIR [--by side|lot]
+stills sheet NAME|DIR [--by side|lot|images [--columns N]]
 stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
   job's specs and its own views (`metrum-game views` presets), then every save of the side in one
@@ -1862,6 +1862,8 @@ stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
   sheets. sheet: per view the sides side by side (by side), or a scene's lots side by side with
   their verdicts (by lot); far views add their centre enlarged; INDEX.txt; phone/*.jpg.
+  --by images: any folder of PNGs (e.g. `metrum-asset plan` images), a sheet per subfolder,
+  each image whole in its panel with its file name, N (3) to a row; sheets/ and phone/*.jpg.
   diff: changed pixels per image (exit 1 when any differ) and difference images.
   Job: {"v":1,"name":"l3","sides":["ctl","br"],"mods":"mods","hours":[10],"weather":"clear",
         "walls":"textured","views":[{"preset":"street,oblique"}],
@@ -1969,7 +1971,8 @@ def parser():
     stills.add_argument("inputs", nargs="*")
     stills.add_argument("--only")
     stills.add_argument("--sides")
-    stills.add_argument("--by", choices=("side", "lot"))
+    stills.add_argument("--by", choices=("side", "lot", "images"))
+    stills.add_argument("--columns", type=int)
     stills.add_argument("--no-sheet", action="store_true")
     stills.add_argument("--dry-run", action="store_true")
     stills.add_argument("--out")

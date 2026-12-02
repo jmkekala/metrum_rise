@@ -431,3 +431,41 @@ fn the_footprint_command_copies_the_models_ring_and_box_removes_it() {
     let refusal = fixture.run(&["footprint", "block", "solid", "2", "1", "3", "2"]).unwrap_err();
     assert!(refusal.contains("copy its model's ring first"), "{refusal}");
 }
+
+// The front report (`BUILD-07`): the yard reaches the street along 14 m beside the gate; a spot
+// moved onto the street edge is at the street; the setback version's only paving there is its
+// marked drive, and nothing else meets the front line.
+#[test]
+fn the_front_report_names_what_meets_the_street_edge() {
+    let fixture = Fixture::new("front");
+    let report = |fixture: &Fixture| -> Value {
+        serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap()
+    };
+    let front = report(&fixture)["front"].clone();
+    assert_eq!(front["line"], json!(15.0), "{front}");
+    assert_eq!(front["lot_width_m"], json!(40.0), "{front}");
+    assert!((front["paved_m"].as_f64().unwrap() - 14.0).abs() < 1e-9, "{front}");
+    assert_eq!(front["surfaces"][0]["name"], "yard");
+    assert_eq!(front["surfaces"][0]["setback"], false);
+    assert_eq!(front["gates"][0]["width_m"], json!(6.0), "{front}");
+    assert_eq!(front["gates"][0]["from"], json!([7.0, 15.0]), "{front}");
+    assert!(front["bays"].as_array().unwrap().is_empty(), "{front}");
+    assert_eq!(front["clear"], false);
+    fixture.run(&["set-anchor", "p1", "--at", "15", "15"]).unwrap();
+    let front = report(&fixture)["front"].clone();
+    let bay = &front["bays"][0];
+    assert_eq!((bay["name"].as_str(), bay["kind"].as_str()), (Some("Parking - p1"), Some("parking")), "{front}");
+    assert_eq!(bay["gap_m"], json!(0.0), "{front}");
+    assert_eq!(bay["spot"], "street", "{front}");
+    let (text, _) = fixture.run(&["check"]).unwrap();
+    assert!(text.contains("front: at the street (unmarked paving 14.00 of 40.00 m"), "{text}");
+    fixture.run(&["set-anchor", "p1", "--at", "15", "2"]).unwrap();
+    let script = fixture.root.join("setback.txt");
+    std::fs::write(&script, "set-lot 4 4\nmove-site 0 -5\nset-rect yard 6 -15 20 10\nmove-anchor gate 10 20\nadd-setback-strip --to gate --width 6\n").unwrap();
+    fixture.run(&["batch", script.to_str().unwrap()]).unwrap();
+    let front = report(&fixture)["front"].clone();
+    assert_eq!(front["clear"], true, "{front}");
+    assert_eq!(front["paved_m"], json!(0.0), "{front}");
+    assert_eq!(front["surfaces"][0]["setback"], true, "{front}");
+    assert!(front["pad_gap_m"].as_f64().unwrap() >= 3.0, "{front}");
+}

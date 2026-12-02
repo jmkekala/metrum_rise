@@ -1022,6 +1022,35 @@ class StillsTests(StillsBase):
             self.assertEqual(drawn.getpixel((2, 2)), (255, 0, 0))
             self.assertEqual(drawn.getpixel((1, 1)), (255, 255, 0))
 
+    def test_image_sheets_fit_each_plan_whole_one_sheet_per_subfolder(self):
+        from PIL import Image
+        plans = self.round / "plans"
+        (plans / "easy").mkdir(parents=True)
+        Image.new("RGB", (1600, 400), (0, 0, 255)).save(plans / "easy/wide.png")
+        for k in range(3):
+            Image.new("RGB", (300, 600), (0, 255, 0)).save(plans / f"easy/tall{k}.png")
+        Image.new("RGB", (100, 100), (255, 0, 0)).save(plans / "top.png")
+        status, out, err = run_main(["stills", "sheet", str(plans), "--by", "images"], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertIn("easy: 4 image(s)", out)
+        with Image.open(plans / "sheets/easy.png") as sheet:
+            # Three panels to a row, two rows, by file name; each plan kept whole and centred:
+            # a tall one 400 x 800, the wide one (last, the next row) 800 x 200.
+            self.assertEqual(sheet.size, (3 * 800 + 2 * 8, 2 * 800 + 8))
+            self.assertEqual(sheet.getpixel((150, 400)), (255, 255, 255))
+            self.assertEqual(sheet.getpixel((400, 400)), (0, 255, 0))
+            self.assertEqual(sheet.getpixel((400, 808 + 250)), (255, 255, 255))
+            self.assertEqual(sheet.getpixel((400, 808 + 400)), (0, 0, 255))
+        with Image.open(plans / "phone/easy.jpg") as phone:
+            self.assertLessEqual(max(phone.size), 1600)
+        self.assertTrue((plans / "sheets/plans.png").is_file())
+        status, out, err = run_main(["stills", "sheet", str(plans), "--by", "images", "--columns", "2"], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        with Image.open(plans / "sheets/easy.png") as sheet:
+            self.assertEqual(sheet.size, (2 * 800 + 8, 2 * 800 + 8))
+        status, out, err = run_main(["stills", "sheet", str(self.round / "none"), "--by", "images"], self.machine)
+        self.assertEqual(status, game.FAIL, out + err)
+
 
 class EditorTests(StillsBase):
     def pack(self):

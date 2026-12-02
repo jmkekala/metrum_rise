@@ -234,10 +234,23 @@ access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in
 (`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
 explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
 shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
-foot_ways (the walk plan, [asset editor](asset_editor.md#asset-command-line-tool-tools-52)),
-bounds [[six floats] per part], bounds_errors, elapsed_ms, foot_ways_ms}`. Edits with `--json`
+front {line, lot_width_m, paved_m, pad_gap_m, surfaces [{surface, name, material, setback,
+from, to, width_m}], bays [{anchor, name, kind, spot, gap_m, from, to, width_m}], gates [{anchor,
+name, class, from, to, width_m}], clear}, foot_ways (the walk plan, [asset
+editor](asset_editor.md#asset-command-line-tool-tools-52)), bounds [[six floats] per part],
+bounds_errors, elapsed_ms, foot_ways_ms}`. Edits with `--json`
 print `{ok, message, file, written, check?}`; with `--dry-run` nothing is written and they print
 the lines the edit would change (`diff`) and, with `--check`, the check of the edited document.
+
+**`front`** (`BUILD-07`) is what meets the lot's front line, the street edge: each site surface
+reaching within 0.25 m of it (the paving run-on rule) with the span it covers there (`from`/`to`
+asset-local, `setback` for a marked drive or walk); each parking place or loading bay whose painted
+rectangle comes within the 3 m setback minimum of it (`gap_m`; `spot` the lot check's kind for an
+accepted place, `street` opening straight onto the street); the Driveways; `paved_m` the length
+of the front line under unmarked paving; `pad_gap_m` how far the level pad stands behind it.
+`clear` when only marked setback paving reaches the street and no bay lies within 3 m of it. The
+text check prints it as `front: clear` or `front: at the street` with the rows under it. The
+tool's reading, no editor or game rule.
 
 **Exit status:** 0 done (`check`: ready to export); 1 `check` blocked (or `--check` after an
 edit) or `round-trip` differs; 2 refused or failed.
@@ -297,6 +310,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
 | `stills shoot JOB [--only S] [--sides T] [--by side\|lot] [--dry-run]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets |
 | `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
+| `stills sheet DIR --by images [--columns N]` | `stills sheet $ARTIFACTS/plans --by images` | Any folder of PNGs (`metrum-asset plan` images): a sheet per subfolder (and one of the folder's own), each image whole in its panel with its file name, N (default three) to a row; `sheets/` and phone JPEGs in `phone/` |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
 | `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
 | `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame model\|site]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
