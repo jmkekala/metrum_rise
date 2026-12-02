@@ -5,7 +5,8 @@
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, DemandSpawnPlacementRejection, SiteChange, baseline_private_zone_slot,
-    resolve_building_economy_profile_binding_with_catalog, zone_class_to_zone_type,
+    placed_building_asset, resolve_building_economy_profile_binding_with_catalog,
+    zone_class_to_zone_type,
 };
 use crate::simulation::economy::agents::{AgentSystem, HouseholdAgeComposition};
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
@@ -416,7 +417,12 @@ impl BuildingAllocator {
             if !edge_ok || !graph.takes_buildings(b.edge_idx, b.side) {
                 None
             } else {
-                match self.registry.get(&b.asset_id) {
+                match placed_building_asset(
+                    &self.registry,
+                    &b.asset_id,
+                    b.width_cells,
+                    b.depth_cells,
+                ) {
                     Some(entry) => match entry.manifest.building.as_ref() {
                         Some(asset_building) if asset_building.is_zoned_private() => {
                             match (asset_building.zone_type, asset_building.density_key()) {
