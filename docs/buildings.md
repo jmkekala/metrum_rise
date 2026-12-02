@@ -843,6 +843,10 @@ assets still read "… Setback".
   predate the pack's `BUILD-06` footprints, so a full re-mirror would change the tests' geometry).
   The round L1 test versions (`_setback3`, `_setback5`) keep their ids. The neighbour tests'
   mixed row takes the setback-design `rowhouse_1`.
+- **Gates** (fresh): debug `cargo test --lib` 3635 passed (one walker-view name fixed and rerun);
+  `./run.sh --test` through a `tools/game.py chain` `gate` step: rust, godot-main and godot-vehicle
+  passed; clippy adds no warning in changed code. No runtime code changed: no timing, no
+  `SIM-02` run (the envelope cities hold no Kuopio asset).
 
 ## Catalogue
 
