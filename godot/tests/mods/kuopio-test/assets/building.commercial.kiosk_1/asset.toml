@@ -1,0 +1,94 @@
+asset_id = "building.commercial.kiosk_1"
+display_name = "Kiosk 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 1
+lot_depth_cells = 1
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "grocery_kiosk"
+
+[[mesh_parts]]
+name = "lippakioski_corner_glazed_lod0.glb"
+position = [0, 0, -2.325]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-3.025, -2.325], [1.775, -2.325], [1.775, 0.475], [1.7293, 0.7046], [1.5993, 0.8993], [1.4046, 1.0293], [1.175, 1.075], [-3.025, 1.075]],
+]
+
+[[mesh_parts.lods]]
+file = "lippakioski_corner_glazed_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "lippakioski_corner_glazed_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "lippakioski_corner_glazed_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "lippakioski_corner_glazed_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-2.275, 0, -1.25]
+forward = [0, 0, 1]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "paving"
+vertices = [[-4.98, -5], [4.98, -5], [4.98, 5], [-4.98, 5]]
+
+[building.appearance]
+default_scheme = "ochre_boards"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "cream_boards"
+name = "Cream Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "lippakioski_corner_glazed_lod0.glb"
+materials = ["lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed"]
+albedo = "colours/lippakioski_corner_glazed_albedo_cream_boards.png"
+
+[[building.appearance.schemes]]
+id = "green_boards"
+name = "Green Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "lippakioski_corner_glazed_lod0.glb"
+materials = ["lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed"]
+albedo = "colours/lippakioski_corner_glazed_albedo_green_boards.png"
+
+[[building.appearance.schemes]]
+id = "ochre_boards"
+name = "Ochre Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "lippakioski_corner_glazed_lod0.glb"
+materials = ["lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed"]
+albedo = "colours/lippakioski_corner_glazed_albedo_ochre_boards.png"
+
+[[building.appearance.schemes]]
+id = "red_boards"
+name = "Red Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "lippakioski_corner_glazed_lod0.glb"
+materials = ["lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed", "lippakioski_corner_glazed"]
+albedo = "colours/lippakioski_corner_glazed_albedo_red_boards.png"

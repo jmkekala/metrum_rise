@@ -1,0 +1,118 @@
+asset_id = "building.residential.rowhouse_1"
+display_name = "Rowhouse 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "medium"
+lot_width_cells = 4
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+household_capacity = 6
+flat_size_m2 = 80
+
+[[mesh_parts]]
+name = "rivitalo_two_storey_lod0.glb"
+position = [-0.9631028, 0, 0.8623557]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[18.09, -2.9875], [18.09, 5.5125], [17.79, 5.5125], [17.79, 7.3125], [16.29, 7.3125], [16.29, 5.5125], [11.79, 5.5125], [11.79, 7.3125], [10.29, 7.3125], [10.29, 5.5125], [5.79, 5.5125], [5.79, 7.3125], [4.29, 7.3125], [4.29, 5.5125], [-0.21, 5.5125], [-0.21, 7.3125], [-1.71, 7.3125], [-1.71, 5.5125], [-6.21, 5.5125], [-6.21, 7.3125], [-7.71, 7.3125], [-7.71, 5.5125], [-12.21, 5.5125], [-12.21, 7.3125], [-13.71, 7.3125], [-13.71, 5.5125], [-17.91, 5.5125], [-17.91, -2.9875]],
+    [[-17.985, -7.5625], [-17.835, -7.5625], [-17.835, -2.8875], [-17.985, -2.8875]],
+    [[-11.985, -7.5625], [-11.835, -7.5625], [-11.835, -2.8875], [-11.985, -2.8875]],
+    [[-5.985, -7.5625], [-5.835, -7.5625], [-5.835, -2.8875], [-5.985, -2.8875]],
+    [[0.015, -7.5625], [0.165, -7.5625], [0.165, -2.8875], [0.015, -2.8875]],
+    [[6.015, -7.5625], [6.165, -7.5625], [6.165, -2.8875], [6.015, -2.8875]],
+    [[12.015, -7.5625], [12.165, -7.5625], [12.165, -2.8875], [12.015, -2.8875]],
+    [[18.015, -7.5625], [18.165, -7.5625], [18.165, -2.8875], [18.015, -2.8875]],
+    [[-17.985, -7.5625], [18.165, -7.5625], [18.165, -7.4125], [-17.985, -7.4125]],
+]
+
+[[mesh_parts.lods]]
+file = "rivitalo_two_storey_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "rivitalo_two_storey_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "rivitalo_two_storey_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "rivitalo_two_storey_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [2.53, 0, 6.41]
+forward = [0, 0, 1]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "asphalt"
+vertices = [[-19.32, 8.09], [18.17, 8.4], [17.79, 11.79], [-19.17, 11.79]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "walk"
+setback = true
+vertices = [[2.11, 11.74], [3.76, 11.73], [3.68, 15], [2.18, 15]]
+
+[building.appearance]
+default_scheme = "yellow"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown"
+name = "Brown"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_two_storey_lod0.glb"
+materials = ["rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey"]
+albedo = "colours/rivitalo_two_storey_albedo_brown.png"
+
+[[building.appearance.schemes]]
+id = "green"
+name = "Green"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_two_storey_lod0.glb"
+materials = ["rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey"]
+albedo = "colours/rivitalo_two_storey_albedo_green.png"
+
+[[building.appearance.schemes]]
+id = "red"
+name = "Red"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_two_storey_lod0.glb"
+materials = ["rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey"]
+albedo = "colours/rivitalo_two_storey_albedo_red.png"
+
+[[building.appearance.schemes]]
+id = "white"
+name = "White"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_two_storey_lod0.glb"
+materials = ["rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey"]
+albedo = "colours/rivitalo_two_storey_albedo_white.png"
+
+[[building.appearance.schemes]]
+id = "yellow"
+name = "Yellow"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_two_storey_lod0.glb"
+materials = ["rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey", "rivitalo_two_storey"]
+albedo = "colours/rivitalo_two_storey_albedo_yellow.png"

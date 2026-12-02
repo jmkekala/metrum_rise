@@ -1,0 +1,272 @@
+asset_id = "building.commercial.grocery_store_1"
+display_name = "Grocery Store 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 4
+lot_depth_cells = 5
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "grocery_basic"
+
+[[mesh_parts]]
+name = "lahikauppa_corner_lod0.glb"
+position = [1.75, 0, -12.59]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16, -8.91], [16, -8.91], [16, 4.59], [11.5, 9.09], [-9, 9.09], [-9, 4.09], [-16, 4.09]],
+    [[-16, 8.77], [-15.68, 8.77], [-15.68, 9.09], [-16, 9.09]],
+]
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [15.5, 0, -5.75]
+forward = [0.707, 0, 0.707]
+
+[[anchors]]
+type = "parking"
+name = "front 1"
+position = [-7.5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 2"
+position = [-5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 3"
+position = [-2.5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 4"
+position = [0, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 5"
+position = [2.5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 6"
+position = [5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 7"
+position = [7.5, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 8"
+position = [10, 0, 3.05]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 1"
+position = [-5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 2"
+position = [-2.5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 3"
+position = [0, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 4"
+position = [2.5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 5"
+position = [5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 6"
+position = [7.5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 7"
+position = [10, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "street 8"
+position = [12.5, 0, 10]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wide"
+position = [-16, 0, 6]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 6
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [-10.75, 0, 25]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading"
+position = [-10.75, 0, 6.01]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+stand = "tail_in"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "asphalt"
+vertices = [[-14.5, -21.75], [18, -21.75], [18, -4], [16.5, -2.5], [16.5, 15], [-19, 15], [-19, -2], [-14.5, -2]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-13.75, 15], [-7.75, 15], [-7.75, 25], [-13.75, 25]]
+
+[building.appearance]
+default_scheme = "red_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "grey_brick"
+name = "Grey Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_grey_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_yellow_brick.png"

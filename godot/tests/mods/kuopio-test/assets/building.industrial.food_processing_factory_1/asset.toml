@@ -1,0 +1,200 @@
+asset_id = "building.industrial.food_processing_factory_1"
+display_name = "Food Processing Factory 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 6
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "food_processor_basic"
+
+[[mesh_parts]]
+name = "tehdas_brick_gable_lod0.glb"
+position = [7, 0, -5.3]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-21, -3], [6, -3], [6, -14], [17.4, -14], [17.4, -3], [18, -3], [18, 9], [17.4, 9], [17.4, 14], [9, 14], [9, 9], [-21, 9]],
+    [[20.44, -2.85], [20.85, -2.85], [20.85, -2.44], [20.44, -2.44]],
+    [[20.44, 0.91], [20.85, 0.91], [20.85, 1.32], [20.44, 1.32]],
+    [[20.44, 4.68], [20.85, 4.68], [20.85, 5.09], [20.44, 5.09]],
+    [[20.44, 8.44], [20.85, 8.44], [20.85, 8.85], [20.44, 8.85]],
+]
+
+[[mesh_parts.lods]]
+file = "tehdas_brick_gable_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "tehdas_brick_gable_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "tehdas_brick_gable_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "tehdas_brick_gable_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [13.5, 0, 3.7]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [-12.75, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [-10.25, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [-7.75, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [-5.25, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [-2.75, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [-0.25, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [2.25, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 8"
+position = [4.75, 0, -14.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [-24, 0, 20]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading_door"
+position = [-22.4, 0, -3.8]
+forward = [1, 0, 0]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[-24, 1.2], [-23.8746, 0.0874], [-23.5048, -0.9694], [-22.9092, -1.9174], [-22.1174, -2.7092], [-21.1694, -3.3048], [-20.1126, -3.6746], [-19, -3.8]]
+stand = "tail_in"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[-29.5, -15], [-14, -15], [-14, -19.4], [7.5, -19.4], [7.5, -8.3], [-14, -8.3], [-14, 10], [-29.5, 10]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-27, 10], [-21, 10], [-21, 20], [-27, 20]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+vertices = [[-14, 4.95], [14.2, 4.95], [14.2, 6.95], [-14, 6.95]]
+
+[building.appearance]
+default_scheme = "red_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "tehdas_brick_gable_lod0.glb"
+materials = ["tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable"]
+albedo = "colours/tehdas_brick_gable_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "grey_brick"
+name = "Grey Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "tehdas_brick_gable_lod0.glb"
+materials = ["tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable"]
+albedo = "colours/tehdas_brick_gable_albedo_grey_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "tehdas_brick_gable_lod0.glb"
+materials = ["tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable"]
+albedo = "colours/tehdas_brick_gable_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "tehdas_brick_gable_lod0.glb"
+materials = ["tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable", "tehdas_brick_gable"]
+albedo = "colours/tehdas_brick_gable_albedo_yellow_brick.png"

@@ -1,0 +1,126 @@
+asset_id = "building.commercial.barber_1"
+display_name = "Barber 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 2
+lot_depth_cells = 2
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "personal_service_small"
+
+[[mesh_parts]]
+name = "parturi_brick_pyramid_lod0.glb"
+position = [0, 0, -5.2585]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-5, -4.1084], [5, -4.1084], [5, 3.8916], [-5, 3.8916]],
+]
+
+[[mesh_parts.lods]]
+file = "parturi_brick_pyramid_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "parturi_brick_pyramid_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "parturi_brick_pyramid_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "parturi_brick_pyramid_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-3.465, 0, -1.3669]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+name = "front 1"
+position = [4.5, 0, 1.5]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "front 2"
+position = [4.5, 0, 4]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "drive"
+position = [0, 0, 10]
+forward = [0, 0, -1]
+width_m = 3.5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "forecourt"
+vertices = [[-9.98, -1.3669], [9.98, -1.3669], [9.98, 7], [-9.98, 7]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-1.75, 7], [1.75, 7], [1.75, 10], [-1.75, 10]]
+
+[building.appearance]
+default_scheme = "yellow_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "parturi_brick_pyramid_lod0.glb"
+materials = ["parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid"]
+albedo = "colours/parturi_brick_pyramid_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "parturi_brick_pyramid_lod0.glb"
+materials = ["parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid"]
+albedo = "colours/parturi_brick_pyramid_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "white_brick"
+name = "White Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "parturi_brick_pyramid_lod0.glb"
+materials = ["parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid"]
+albedo = "colours/parturi_brick_pyramid_albedo_white_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "parturi_brick_pyramid_lod0.glb"
+materials = ["parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid", "parturi_brick_pyramid"]
+albedo = "colours/parturi_brick_pyramid_albedo_yellow_brick.png"
