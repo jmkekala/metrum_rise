@@ -94,6 +94,26 @@ pub(crate) fn event_slot(slot: u64) -> u64 {
     slot + u64::from(QUEUE_FREE_SLOTS.contains(&(slot % SLOTS_PER_HOUR)))
 }
 
+/// Slot of each game minute the `level changes` queue applies its one change in (`PERF-38`):
+/// half a minute from the minute's first slot, where construction starts fire, so at 1× the two
+/// never share a frame and at 32× (about 8.5 slots a frame) seldom do.
+pub(crate) const LEVEL_CHANGE_SLOT: u64 = 8;
+
+// The slot `event_slot` moves a queue-free level-change slot to stays in its minute (checked
+// for every queue-free slot above), and the gridlock check keeps a slot of its own.
+const _: () = assert!(LEVEL_CHANGE_SLOT < SLOTS_PER_MINUTE && LEVEL_CHANGE_SLOT != GRIDLOCK_CHECK_SLOT);
+
+/// Whether the `level changes` queue applies its change at absolute `slot` (`PERF-38`): one a
+/// game minute from the removal window's start (minute 4) to the hour's end, at the minute's
+/// [`LEVEL_CHANGE_SLOT`] or, when that slot is queue-free, the next ([`event_slot`]), as
+/// construction starts are paced. The pace follows from the slot number alone, so it needs no
+/// saved state. O(1).
+pub(crate) fn level_change_due(slot: u64) -> bool {
+    let minute_start = slot - slot % SLOTS_PER_MINUTE;
+    slot % SLOTS_PER_HOUR >= REMOVAL_WINDOW_START
+        && event_slot(minute_start + LEVEL_CHANGE_SLOT) == slot
+}
+
 /// Shares of queue work absolute `slot` serves (`QUEUE_FREE_SLOTS`): none in a queue-free slot,
 /// two in the slot after one (the skipped slot's, then its own), else one. O(1).
 pub(crate) fn queue_shares(slot: u64) -> usize {
@@ -160,8 +180,8 @@ pub(crate) enum SimSystem {
     VisitRequests,
     /// Runs the oldest queued job searches, `JOB_REQUEST_QUOTA` per slot (`SIM-02-J`).
     JobRequests,
-    /// Applies the oldest proved level changes, `LEVEL_CHANGE_QUOTA` per slot outside the
-    /// hour's planning slots (`SIM-02-J`).
+    /// Applies the oldest proved level change, one a game minute from the removal window's start
+    /// ([`level_change_due`], `SIM-02-J`, `PERF-38`).
     LevelChanges,
     /// Serves the oldest queued building removals, `BUILDING_REMOVAL_QUOTA` per slot of the
     /// hour's removal window (`SIM-02-J`).
@@ -596,7 +616,9 @@ pub(crate) fn simulation_schedule() -> Schedule<SimSystem> {
         },
         // The demand queues (`SIM-02-J`) carry out what the hour's actions slot decided. A
         // queue that may not serve in a slot (planning slots, outside the removal window)
-        // costs one comparison there.
+        // costs one comparison there. Level changes apply one a game minute, each with its
+        // site, yard and parking publication and a repair of the zone index and the entrance
+        // cache for its building alone (`PERF-38`).
         Declaration {
             system: SimSystem::LevelChanges,
             name: "level changes",
@@ -916,11 +938,15 @@ impl SimCore {
                 | SimSystem::RestockRequests
                 | SimSystem::VisitRequests
                 | SimSystem::JobRequests
-                | SimSystem::LevelChanges
                 | SimSystem::Departures
                 | SimSystem::Admissions => {
                     for _ in 0..queue_shares {
-                        self.serve_queue_share(declaration.system, slot, observer);
+                        self.serve_queue_share(declaration.system, slot);
+                    }
+                }
+                SimSystem::LevelChanges => {
+                    if level_change_due(slot) {
+                        self.serve_level_change_queue(LEVEL_CHANGE_QUOTA as usize, observer);
                     }
                 }
                 SimSystem::BuildingRemovals => {
@@ -976,14 +1002,8 @@ impl SimCore {
     }
 
     // One share of queue `system`'s work in `slot`: its quota of requests, or one slot of its
-    // credit (`QUEUE_FREE_SLOTS`). Level changes and departures serve only from the removal
-    // window's start, departures only within it.
-    fn serve_queue_share(
-        &mut self,
-        system: SimSystem,
-        slot: u64,
-        observer: &mut impl EconomyObserver,
-    ) {
+    // credit (`QUEUE_FREE_SLOTS`). Departures serve only within the removal window.
+    fn serve_queue_share(&mut self, system: SimSystem, slot: u64) {
         match system {
             SimSystem::CellLots => {
                 self.serve_cell_lot_queue(CELL_LOT_QUOTA as usize);
@@ -1000,11 +1020,6 @@ impl SimCore {
             SimSystem::VisitRequests => self.serve_visit_request_queue(slot),
             SimSystem::JobRequests => {
                 self.serve_job_request_queue(slot, JOB_REQUEST_QUOTA as usize);
-            }
-            SimSystem::LevelChanges => {
-                if slot % SLOTS_PER_HOUR >= REMOVAL_WINDOW_START {
-                    self.serve_level_change_queue(LEVEL_CHANGE_QUOTA as usize, observer);
-                }
             }
             SimSystem::Departures => {
                 if removals_allowed(slot) {

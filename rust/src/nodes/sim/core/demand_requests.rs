@@ -11,10 +11,10 @@
 //! census in its window. Over the window the census input copy is filling and mirrors each
 //! swap-remove. A removal requested at any other slot waits for the window's next start.
 //!
-//! - `level changes` applies proved changes from the removal window's start on, oldest first,
-//!   each only while its building still has the door, profile, level and asset its permit was
-//!   proved for. An in-place change is a changed row for the census input copy, not a
-//!   structural change, so it restarts no census.
+//! - `level changes` applies proved changes from the removal window's start on, one a game
+//!   minute, oldest first, each only while its building still has the door, profile, level and
+//!   asset its permit was proved for. An in-place change is a changed row for the census input
+//!   copy, not a structural change, so it restarts no census.
 //! - `building removals` removes planned clearances and buildings whose compatibility expired at
 //!   their daily phase, each after checking again that it still should go, with every reference
 //!   repair of a removal.
@@ -37,10 +37,14 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::{NodeType, TransitFlags, TransitType};
 
 #[cfg(doc)]
+use crate::simulation::buildings::allocator::BuildingAllocator;
+#[cfg(doc)]
 use crate::simulation::economy::hiring::removals_allowed;
 
-/// Proved level changes the `level changes` queue applies per slot (`SIM-02-J`).
-pub(super) const LEVEL_CHANGE_QUOTA: u32 = 8;
+/// Proved level changes the `level changes` queue applies in a slot it serves: one, in one slot
+/// a game minute ([`level_change_due`](super::schedule::level_change_due), `PERF-38`), so no frame holds two houses'
+/// publications. Eight a slot before `PERF-38` put an hour's upgrades in one 32× frame.
+pub(super) const LEVEL_CHANGE_QUOTA: u32 = 1;
 
 /// Building removals the `building removals` queue serves per slot of the removal window
 /// (`SIM-02-J`).
@@ -255,7 +259,7 @@ impl SimCore {
             // the lists of a current index in step, so only that order and the admission order
             // are recomputed, O(V log V), else it is rebuilt, O(B) (`SIM-02-K`). Each removal
             // kept a clean entrance cache in step too; only a stale one is rebuilt, O(B).
-            self.allocator.rebuild_zone_index_after_removals();
+            self.allocator.rebuild_kept_zone_index();
             if self.allocator.entrances_dirty
                 || self.allocator.entrances.len() != self.allocator.buildings.len()
             {
@@ -271,10 +275,14 @@ impl SimCore {
     /// One slot of the `level changes` queue (`SIM-02-J`): up to `quota` proved level changes,
     /// oldest first. Each is applied only while its building has the door, profile, level and
     /// asset its permit names and the target still fits; a stale permit is rejected and nothing
-    /// is proved again. After a slot that applied any, the zone index and the entrance cache are
-    /// rebuilt once, as the actions slot rebuilt them. The caller does not serve it in the
-    /// hour's planning slots. O(1) with nothing queued, else O(quota) site checks plus O(B)
-    /// for the repairs.
+    /// is proved again. The derived caches then equal a rebuild's (`PERF-38`): a clean entrance
+    /// cache re-derives each changed building's entrance and walk way as it is applied,
+    /// O(changed), and the zone index kept across the changes returns its vacancy lists to
+    /// building order and recomputes the admission order, O(V log V)
+    /// ([`BuildingAllocator::rebuild_kept_zone_index`]); a stale cache or an index the changes
+    /// could not keep is rebuilt whole, O(B), as before. The caller serves it one change a game
+    /// minute from the removal window's start. O(1) with nothing queued, else O(quota) site
+    /// checks and publications plus the repairs.
     pub(super) fn serve_level_change_queue(
         &mut self,
         quota: usize,
@@ -289,6 +297,10 @@ impl SimCore {
             .roadbed
             .compile_dirty(&self.region_graph);
         let catalog = self.demand.shared_runtime_catalog();
+        // A clean cache follows each change: an entrance is derived from its own building, the
+        // network and the asset registry alone (`SIM-02-K`).
+        let entrances_clean = !self.allocator.entrances_dirty
+            && self.allocator.entrances.len() == self.allocator.buildings.len();
         let mut applied_any = false;
         let mut taken = 0;
         while taken < quota
@@ -336,6 +348,12 @@ impl SimCore {
                     building_idx,
                     request.target_asset_id
                 );
+            } else if entrances_clean {
+                self.allocator.rebuild_entrances_of(
+                    &[building_idx],
+                    &self.region_graph,
+                    &self.transit_network.lane_system,
+                );
             }
             applied_any |= applied;
         }
@@ -343,10 +361,15 @@ impl SimCore {
         self.demand.level_change_stats.record_slot(taken, waiting);
         if applied_any {
             // Claims since the last rebuild swap-removed vacancies out of building order, and
-            // admission breaks ties by vacancy position (`ALLOC-03`).
-            self.allocator.rebuild_zone_index();
-            self.allocator
-                .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
+            // admission breaks ties by vacancy position (`ALLOC-03`): the kept index returns
+            // them to building order, as a rebuild would.
+            self.allocator.rebuild_kept_zone_index();
+            if self.allocator.entrances_dirty
+                || self.allocator.entrances.len() != self.allocator.buildings.len()
+            {
+                self.allocator
+                    .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
+            }
             self.publish_pending_building_site_changes();
             observer.buildings_changed(self);
         }

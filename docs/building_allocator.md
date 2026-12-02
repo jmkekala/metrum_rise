@@ -467,12 +467,18 @@ A building removal's swap-remove keeps a current index in step (`keep_index_acro
 place there, the vacancy lists drop the removed building and rename the last one, and the
 list of explicit cell sites (`explicit_cell_sites`, ascending; it replaced their count in
 `ROAD-68-G` part 7, and a road commit's deferred lot plan snapshots it as `ExplicitSiteSnapshot`)
-and the counts of buildings at the support and lot-radius maxima follow. The
-removal queue's repair (`rebuild_zone_index_after_removals`) then returns the vacancy lists to
-building order and recomputes the admission order, which is what a rebuild gives (`ALLOC-03`), and
-recomputes the maxima or chunk bounds only when a removal may have lowered them. Any other stale
-mark drops the kept state and every other caller rebuilds in full; test builds compare the kept
-index with a rebuild. A clearance from the removal queue finds the agents and households naming
+and the counts of buildings at the support and lot-radius maxima follow. A level change keeps it
+too (`keep_index_across_in_place_change`, `PERF-38`): the building leaves the vacancy list its old
+asset's capacity put it on and joins the one its new asset's puts it on; a change that moved
+anything else in the index (chunk, zone list, explicit site, support, lot radius) drops the kept
+state. The removal and level change queues' repair (`rebuild_kept_zone_index`) then returns the
+vacancy lists to building order (each list sorted: O(V log V), no pass over every building) and
+recomputes the admission order, which is what a rebuild gives (`ALLOC-03`), and recomputes the
+maxima or chunk bounds only when a removal may have lowered them. Any other stale mark drops the
+kept state and every other caller rebuilds in full; test builds compare the kept index with a
+rebuild. The level change queue also re-derives the changed building's entrance and walk way
+alone when the entrance cache was clean (`rebuild_entrances_of`), O(changed), where it rebuilt
+every entrance after each batch. A clearance from the removal queue finds the agents and households naming
 the removed or the moved building in one scan each and repairs only those (`SIM-02-K`); the
 agent remap scans every agent when a removed carrier renumbered agents meanwhile. The slot's
 production-site terrain boxes are render state: they refresh one a light slot later while the
