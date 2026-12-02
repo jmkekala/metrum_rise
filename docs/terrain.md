@@ -4517,7 +4517,7 @@ km.
     cell of a coarser level (one lattice point between them cannot be the pad's point for both),
     and a wall crossing a tile side within one cell of a tile's corner, at every level (no
     tile-side point stands for the pad between the corner and the crossing; moving the corner
-    would close the fin, not the sheet). Leftovers within the design are `TERRAIN-87`.
+    would close the fin, not the sheet). Leftovers within the design were `TERRAIN-87` (below).
   - **An end near a tile side** (round W2a3). Where a true end of the crossing side (a pad's
     corner) stands more than one and at most 3 cells from the crossing (2.5 in W2a3;
     `TERRAIN-84`: a corner on lattice lines 3 cells away reaches the points beside the tile side
@@ -4551,6 +4551,32 @@ km.
     tile side. Not reachable: a wall through a tile's corner cell, whose one triangle has all
     three vertices on the tile's sides, one of them the corner (not moved by the exact tile
     sides either).
+  - **The leftovers within the design** (`TERRAIN-87`). (1) A cell diagonal from a tile-side
+    point whose free end lies past the side's crossing (the tile side between the point and the
+    one beside the free end crosses the side) is no strip pair: that end is the strip's end and
+    keeps its own class, and the tile-side rule takes it to the crossing; at a shallow crossing
+    off the lattice it had taken the other class and its twin a cell on stood past the
+    crossing, leaving a triangle up to the wall's top over the pad. Not where that piece of the
+    tile side ends at a tile's corner (`TERRAIN-86`'s crossings keep their drawing). (2) The strip rule's
+    45 degree test takes a side along both tile sides within a slack of `1e-4` of its length
+    (`STRIP_SLACK`): the `f32` corners of a lot turned 45 degrees leave `|dx|` and `|dz|` a few
+    millimetres apart either way, and the strict test chose one tile side by rounding. (3) Where
+    a turned pad's corner stands into the tile with two lattice points or more between its
+    crossings, the exact tile sides send two neighbouring tile-side points of the pad's class to
+    the two crossings; the triangle inside the tile on their lattice edge is then the pad's
+    wedge, its third point moves to the corner in the pad's class and the bank beside it follows
+    as at the wedge rule's twins (`tile_side_wedges`): at 44 to 60 degrees the corner's lattice
+    cell may hold no point of the pad, and the bank had buried the tip with a fin across it.
+    (4) A point placed at a corner (a crossing or an end) whose drawn triangles of nonzero area
+    all lie on its own site (their centroids held) takes the pad's height (`pad_corner_points`;
+    not where that adds a step to a mark at its place in a tile side's plane, a fin, and a tile
+    side's points keep the exact tile sides' class). (5) The faces follow the drawn bank
+    where the drawing cannot follow the wall's top: within the exact tile sides' span of a
+    crossing (`FAN_M`, 2.5 m) at the points moved onto the side's line, the pad's too, and near
+    a corner at a bank point a folded triangle draws over; the span's tile-side points fan to
+    the crossing, so the bank there is one triangle's edge, which a top bending where the
+    neighbour's bank tapers off left up to 0.2 m above or below the face (a gap in the wall).
+    The face's top is then the drawn bank's, within the drawing's reach of the true top.
   - **Moved heights and rows.** A marked point's delta is the height where it moves to (the
     nearest point of its row's segment, in the shader's `f32` arithmetic): the seam's on the
     region side (the pad's, or the ramp's along its line), the wall's top on the other (a corner:
@@ -27477,6 +27503,125 @@ branch with the side moves switched off (a temporary switch, removed before the 
   to about 3 x 1 m). Landed by the user's order with these recorded: `TERRAIN-86` (the
   families; a class shift with a second value per neighbour level, 3 to 4 days) and
   `TERRAIN-87` (the leftovers within the design and the bare patch).
+
+**The leftovers within the design (2026-12-02, branch `terrain-87`, `TERRAIN-87`; the analysis of
+the unreached cases, the user's V2 (a)).** The rules are in [Sites, pads and
+paving](#sites-pads-and-paving) (**The leftovers within the design**). Only the bake changed
+(`graded/pad_walls.rs`); the shader and the grass mask are round W2b's. Fresh unless said; "dev"
+is a control build of the branch's first commit (dev `a9b71dc4a` with this round's tests and
+tools, the rules dev's), "branch" the round's build.
+
+- **The random sequence, kept** (new, `pad_wall_random_tests`): the analysis' fixed sequence
+  (xorshift, its seed), 80 walls 16 m long and 1 m tall through a random point within 2 m of a
+  tile corner at a random angle and 60 pad corners standing 0.05 to 2 m past a tile side turned
+  10 to 80 degrees, each a lower pad and its neighbour 1 m away and 1.5 m up, at tile sides up
+  to 19 km from the origin (the analysis put them at 16 to 34 km, where past 32,768 m the `f32`
+  footprint predicate rounds the wall top's read 2 mm outside a pad's corner onto the pad: a
+  1 m groove at four pad corners there, a precision limit of larger worlds, not of this
+  sequence). Reported per level and family: corner walls and turned corners, each split into
+  `TERRAIN-86`'s (a side of the lower pad crossing a tile line within one lattice cell of the
+  tile corner, or two of its crossings of one tile line with fewer than two lattice points
+  between them) and the bars' (the rest). Per case: triangles above a pad along a walled side,
+  their area and volume over it, fins (vertical triangles in a tile side's plane above a pad),
+  the bank off the face's top at every face point (tile sides and their corner cells
+  included), soft-edge triangles (above a pad nearer an unwalled side, as before the walls)
+  and the grass mask's clearance beyond the walls (below). The test asserts the bars' families
+  clean but one case; the ignored `pad_wall_random_figures` writes each case's figures for
+  `tools/game.py compare test --worse`. `GL0` / `GL1` / `GL2`, clean cases (no triangle above a
+  pad, no fin, the bank within 1 mm):
+
+  | Family | dev | branch |
+  | --- | --- | --- |
+  | Corner walls, the bars' | 40 of 53 / 29 of 37 / 6 of 10 | **53 / 37 / 9** |
+  | their triangles above a pad, m2 | 13, 1.27 / 8, 3.74 / 3, 5.00 | 0 / 0 / 0 |
+  | their fins, m2 | 0 / 2, 1.52 / 2, 2.52 | 0 / 0 / 0 |
+  | Turned corners, the bars' | 34 of 54 / 31 of 44 / 26 of 28 | **54 / 44 / 28** |
+  | their triangles above a pad, m2 | 16, 2.57 / 13, 8.60 / 0 | 0 / 0 / 0 |
+  | their fins, m2 | 8, 4.20 / 9, 5.71 / 4, 6.66 | 0 / 0 / 0 |
+  | the bank off the top, at most | 0.21 / 0.19 / 0 m | 0 / 0 / 0 |
+  | Corner walls, `TERRAIN-86`'s | 1 of 27 / 1 of 43 / 2 of 70 | 1 / 2 / 2 |
+  | their triangles above a pad, m2 | 36, 3.55 / 60, 20.5 / 119, 219.3 | 33, 3.08 / 54, 17.0 / 111, 186.4 |
+  | their fins, m2 | 14, 2.66 / 19, 4.86 / 67, 92.9 | 12, 2.21 / 19, 4.86 / 65, 88.9 |
+  | Turned corners, `TERRAIN-86`'s | 0 of 6 / 0 of 16 / 2 of 32 | 0 / 0 / 2 |
+  | their triangles above a pad, m2 | 11, 0.41 / 29, 3.14 / 45, 15.4 | 12, 0.41 / 31, 2.38 / 49, 15.4 |
+  | their fins, m2 | 15, 3.33 / 37, 12.4 / 71, 37.5 | 14, 2.92 / 37, 12.2 / 57, 29.7 |
+
+  **The bar is met but at one case**, `R cut 40` at `GL2` (a wall at exactly 45 degrees whose
+  crossing of the tile side lies 1.41 m before its neighbour pad's side crosses it): no `GL2`
+  lattice point of the tile side lies in the bank strip between the two, so the wall's crossing
+  has no point for its top and the bank there drops to the pad's height (0.50 m off the face's
+  top in one tile-side cell; dev drew 2 fins of 2.52 m2 and a 1.67 m2 sheet there instead).
+  Reachable only with a tile-side point the strip does not hold, `TERRAIN-86`'s design.
+- **Against dev, case by case** (`compare test ... --worse`): no case of the bars' families is
+  worse in area above a pad, fins or bank but `R cut 40` at `GL2` (above); in `TERRAIN-86`'s
+  families four: the turned corners `R turned 2` (`GL0`/`GL1`, at exactly 45 degrees, 0.1 m
+  past the side: 3 fins of 0.28 m2 against 2 of 0.19, the bank 0.68 / 0.72 m off against
+  0.01 / 0.04) and `R turned 17` (`GL1`, 45 degrees: 3 fins of 1.19 against 2 of 0.86 m2, bank
+  0.58 against 0.14 m), both from the 45 degree slack, which the bars' `R cut 40` at `GL1`
+  needs (without it 2 fins of 1.52 m2); `R turned 26` (`GL1`, bank 0.068 against 0.063 m).
+  Six more rows draw one triangle more over the same area. Decided for review: the strip
+  diagonal rule and the pad corner points stay out of `TERRAIN-86`'s crossings (a tile side's
+  piece ending at a tile corner; a step in a tile side's plane). With the diagonal rule there
+  too, `TERRAIN-86`'s corner walls fall much further (`GL0` / `GL1` / `GL2` 1.8 / 13.1 /
+  116 m2 above pads against the branch's 3.1 / 17.0 / 186 and dev's 3.6 / 20.5 / 219) but six
+  more of their cases get worse, up to 4.9 m2 (`R cut 41` at `GL2`); with the pad corner points
+  there, 15 more draw a second fin.
+- **Measured first** (dev's figures above): the strip's end at a shallow off-lattice crossing
+  was the corner walls' every `GL0` miss and most at `GL1`/`GL2`; the 44 to 60 degree buried
+  tip the turned corners' (a fin across it, the bank 0.37 m off); the bank at tile sides,
+  now measured, 3 to 21 cm off at nine turned corners where the exact tile sides fan
+  tile-side points along a wall whose top tapers off; at `GL2` a bank point near a pad's end
+  under a folded triangle (0.24 m, `R cut 47`).
+- **`GL2` fins** (the analysis' 31 against 6): in the bars' families dev's 6 cases (2 corner
+  walls, 4 turned corners) are gone; every fin left at `GL2` is in `TERRAIN-86`'s families
+  (65 + 57; dev 67 + 71).
+- **The bare patch: cause traced, not the bake's.** The grass mask (`grass_graded_mask.gdshader`)
+  clears grass where a triangle's moved-vertex weight `w` (1 at a moved vertex, 0 at the
+  others) satisfies `(1 - w) / |grad w| < 0.3 m`. That is the distance to the wall's line only
+  when the triangle's moved vertices lie on one wall line. A triangle whose three vertices all
+  moved (a fan to a crossing or a corner, a wedge, a strip pair with a corner point) has
+  `w = 1` everywhere and is cleared whole; one with a single moved vertex is cleared in a band
+  through it parallel to its opposite side. Ported into `check_walls` (`bare_m2`: the area so
+  cleared farther than 0.35 m from every walled side's line, on a 5 cm grid): the random
+  sequence's bars' families at `GL0` 25.9 / 37.7 m2 on dev and 24.5 / 38.7 on the branch (a
+  case's 0.2 to 3.2 m2), the walled fixture 0.8 m2, the hillside fixture 3.3 m2 at `GL0`. `TERRAIN-84`/`85` move more points
+  to crossings and corners than before (tile-side fans, strip pairs, wedges), so more
+  triangles meet the condition: the patch the analysis saw. The bake must move those points;
+  the fix is the mask's: the distance to the rows of the triangle's moved vertices (they are in
+  the slot) instead of the weight's gradient. Recorded as a new row, not fixed here.
+- **`TERRAIN-83`/`84`/`85`'s bars**: every fixture bar holds, now with the bank beside a tile
+  side asserted (at most 9.5e-7 m on the walled, corners, strips and hillside fixtures; corner
+  cells 0); the border test passes (76,230 shared border vertices, moved per level 178 / 174 /
+  147 / 4, as dev).
+- **Bitwise elsewhere.** The pad-wall fixtures' tile bakes (444, `compare test ...
+  pad_wall_fixture_digests`): 34 differ, 32 of `TERRAIN-84`'s fixture (15 / 13 / 4 a level,
+  its slanted and shallow cases) and 2 of the walled fixture at `GL2` (faces near its turned
+  pair's corners following a fold); the corners fixture bitwise. The hillside product (3,159
+  rows, twelve rows of three kinds on 0 to 10 % at `GL0`-`GL2`) equals dev's row for row. The
+  flat 30k city's digests equal dev's at every level (`gl0=5ef1daece5b96c46`).
+- **Stills** (`tools/game.py stills shoot`, dev beside the branch, three machinery factories
+  on a 4 % street, 1920 x 1080 at 75 degrees): the row turned 45 degrees with the lowest pad's
+  rear corner 0.61 m past the tile side z = 64 m (its crossings 4.3 m apart), and turned
+  23 degrees with its front corner 1.3 m past x = 64 m (3.6 m apart), at 12 and 30 m and from
+  the pad along the bank; the analysis' 0.375 m case (`TERRAIN-86`'s) for the bare patch. At
+  most 0.27 % of a frame's pixels change (`stills diff`), all at the walls' corners: at
+  45 degrees dev's grey wedge at the wall's end beside the pad's corner is smaller, at
+  23 degrees the corner's end of the face and the bank above it move by a few pixels. The pale
+  patches on the bank behind the walls look alike on both (the mask's, above).
+- **Cost.** Per bake of a tile with walled sides: the strip diagonal test `O(1)` an edge; the
+  wedge at a tile side `O(tile-side points moved x (log marks + walled sides + corners))` and
+  the bank beside its twins `O(twins x (log marks + sites x their corners))`; the corner points
+  `O(corner marks x (log marks + sites x their corners))`; the faces' drawn bank `O(face
+  points near a corner x 81 cells)` and within a crossing's span `O(face points x (2 FAN_M /
+  spacing + 3)^2 cells)`, each vertex read from its texel and row in `O(1)`; no allocation
+  once warm (a mark the wedge adds re-sorts the marks in place). The graded benchmarks and
+  level F wait for a quiet machine (TIMING).
+- **Gates.** `./run.sh --test` (through a `tools/game.py chain` `gate` step, the round's final
+  code): passed, stages 5 min 32 s. Clippy `--all-targets`: no warning in the changed files.
+  The test-profile `pad_wall` tests and the hillside walls: 10 passed. `tools/test_game.py`: 51
+  passed.
+- **Tools.** `tools/game.py compare test|files --worse F,G` lists the joined rows whose numeric
+  fields the branch raises; the ignored `pad_wall_random_figures` writes the sequence's rows.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
