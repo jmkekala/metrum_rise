@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Where a scene's assets come from: the hillside fixture's kinds from the embedded frozen test
-//! pack (`test`, `test:setback`, `TOOLS-57`), a manifest mirror file (`mirrored_entries`' form),
+//! pack (`test`, `test:setback`, `TOOLS-57`), a checkout's city packs (`fixture:REPO`) or city
+//! stock (`stock:REPO`, a populated city's), a manifest mirror file (`mirrored_entries`' form),
 //! or pack folders read directly, each part's
 //! imported bounds from its LOD0 model through `glb_bounds` (the reader the asset tool uses,
 //! written to match the game's import). The guard refuses any path inside the player's Godot
@@ -33,7 +34,12 @@ pub(super) fn load_packs(packs: &[String], base: &Path) -> Outcome<(Vec<Entry>, 
             fixture if fixture.starts_with("fixture:") => {
                 let repository = resolve(base, &fixture["fixture:".len()..]);
                 guard_path(&repository)?;
-                entries.extend(crate::nodes::sim::core::fixture_entries(&repository, false)?);
+                entries.extend(crate::nodes::sim::core::fixture_entries(&repository)?);
+            }
+            stock if stock.starts_with("stock:") => {
+                let repository = resolve(base, &stock["stock:".len()..]);
+                guard_path(&repository)?;
+                entries.extend(crate::nodes::sim::core::stock_entries(&repository)?);
             }
             path => {
                 let path = resolve(base, path);

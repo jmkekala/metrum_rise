@@ -337,7 +337,7 @@ fn traffic14_rings_in_save() {
             2048.0, 2048.0, 40.0, 10.0,
         ))
     };
-    crate::nodes::sim::core::populated_city::install_bootstrap_assets(&mut core);
+    crate::nodes::sim::core::populated_city::install_city_stock(&mut core);
     core.load_game_internal(&path).unwrap();
     core.time.speed_multiplier = speed;
     let start = absolute_minute(&core);

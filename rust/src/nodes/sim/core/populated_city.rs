@@ -2,12 +2,13 @@
 
 //! Pre-populated city for timing the economy ticks (`ECON-13`).
 //!
-//! Residential streets run every 50 m with back-to-back lots between them, crossed by a street
-//! every 400 m, and are zoned in repeating row districts with the player's brush. Every lot is
-//! filled through the demand spawn path with the repository's bootstrap pack, and households are
-//! admitted through the demand admission path; their carriers are placed at home instead of
-//! driving in, which is the only step that bypasses the game. The city then runs frame by frame
-//! at maximum speed, so agents move and the trips the economy starts finish as in the game. See
+//! East-west row streets, crossed by a street every 400 m, bound bands of land zoned in a
+//! repeating district pattern with the player's brush, each band as deep as its stock's deepest
+//! lot (`TOOLS-57` TP3). Every lot is filled through the demand spawn path with the city stock
+//! (`godot/tests/city_stock.txt`, frozen Kuopio assets), and households are admitted through the
+//! demand admission path; their carriers are placed at home instead of driving in, which is the
+//! only step that bypasses the game. The city then runs frame by frame at maximum speed, so agents
+//! move and the trips the economy starts finish as in the game. See
 //! `docs/economy.md#econ-13-economy-tick-baseline`.
 //!
 //! Residents' cars need somewhere to stand (`PARK-02`, F8): the cross streets carry a parking
@@ -39,6 +40,7 @@ mod routing_benchmark;
 mod snapshot;
 #[cfg(test)]
 mod save_ids;
+pub(crate) mod stock;
 #[cfg(test)]
 mod walking_proof;
 #[cfg(test)]
@@ -51,7 +53,7 @@ use godot::prelude::Vector3;
 
 use super::budget::CityTreasury;
 use super::frame::FRAME_DT_S;
-use super::scenario::{GrowthDayRecord, install_bootstrap_assets, paint};
+use super::scenario::GrowthDayRecord;
 use super::state::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::core::config::WorldConfig;
@@ -62,28 +64,77 @@ use crate::simulation::network::road_types::RoadAttributes;
 
 use crate::simulation::zoning::ZoneType;
 use crate::simulation::zoning::cells::CellSelectionShape;
+use crate::simulation::zoning::profiles::ZoneDensity;
+pub(crate) use stock::install_city_stock;
 
-// Two bootstrap lots fit back to back between neighbouring rows.
-const ROW_SPACING_M: f32 = 50.0;
+// A row street's curb offset: half its 1 + 1 carriageway and its sidewalk. Neighbouring rows'
+// lots meet back to back when their centre lines are whole cells plus both offsets apart (the
+// zoning snap's rule, `docs/zoning.md`).
+const ROW_CURB_OFFSET_M: f32 = 5.0;
+const CELL_M: f32 = 10.0;
 const CROSS_SPACING_M: f32 = 400.0;
 const WORLD_MARGIN_M: f32 = 512.0;
-// Measured fill of this layout with the bootstrap pack: about 2,800 residents per km².
-const RESIDENTS_PER_M2: f32 = 2.8e-3;
+// The layout's fill with the city stock, sizing a tier's grid: 1,500 residents per km² of the
+// side, which the headroom widens. Measured (TP3): the 10k grid keeps 5.6% of its homes spare
+// and the 30k grid 4.0%.
+const RESIDENTS_PER_M2: f32 = 1.5e-3;
 // Admission stops at the requested residents, so the grid keeps some homes empty.
 const SIDE_HEADROOM: f32 = 1.08;
-// Bootstrap homes hold one household of about two people.
-const RESIDENTS_PER_HOUSEHOLD: u32 = 2;
-// Rows repeat this district pattern from south to north.
-const DISTRICTS: [ZoneType; 8] = [
-    ZoneType::Residential,
-    ZoneType::Residential,
-    ZoneType::Commercial,
-    ZoneType::Residential,
-    ZoneType::Residential,
-    ZoneType::Industrial,
-    ZoneType::Residential,
-    ZoneType::Residential,
+// The stock's homes hold one household of 1.75 people on average (a filled 10k grid, `TOOLS-57`
+// TP3): admission asks for the households the residents still missing make at that size.
+const RESIDENTS_PER_HOUSEHOLD: f32 = 1.75;
+
+// One district: its zone and density and how many cells its band paints on each side. A
+// district is a band of the grid, the land between two neighbouring row streets, so both of a
+// band's sides front a street. A street generates at most six rows of cells (`CELL_DEPTH`) and,
+// in a band more than six cells deep, the southern street's rows hold the cells they reach: the
+// northern street keeps only the rest (measured, TP3: an eight-cell band gave its northern side
+// no four-cell lot).
+#[derive(Clone, Copy)]
+struct District {
+    zone: ZoneType,
+    density: ZoneDensity,
+    depth_cells: u8,
+}
+
+const fn district(zone: ZoneType, density: ZoneDensity, depth_cells: u8) -> District {
+    District {
+        zone,
+        density,
+        depth_cells,
+    }
+}
+
+// Bands repeat this pattern from south to north. Homes take six cells (three a side, the houses'
+// and rowhouses' depth), factories ten (four a side after the southern street's six rows) and
+// shops twelve (the grocery's five a side). Measured (TP3): a factory band beside each home band
+// employs about half the residents (the stock's factories hire four to ten on 20-24 cells), and
+// two shop bands in eleven stand a grocery for every 60-80 residents.
+const DISTRICTS: [District; 11] = [
+    district(ZoneType::Residential, ZoneDensity::Medium, 3),
+    district(ZoneType::Industrial, ZoneDensity::Low, 5),
+    district(ZoneType::Residential, ZoneDensity::Medium, 3),
+    district(ZoneType::Industrial, ZoneDensity::Low, 5),
+    district(ZoneType::Commercial, ZoneDensity::Low, 6),
+    district(ZoneType::Industrial, ZoneDensity::Low, 5),
+    district(ZoneType::Residential, ZoneDensity::Medium, 3),
+    district(ZoneType::Industrial, ZoneDensity::Low, 5),
+    district(ZoneType::Residential, ZoneDensity::Low, 3),
+    district(ZoneType::Industrial, ZoneDensity::Low, 5),
+    district(ZoneType::Commercial, ZoneDensity::Low, 6),
 ];
+
+// The district of band `band`, between rows `band` and `band + 1`.
+fn band_district(band: usize) -> District {
+    DISTRICTS[band % DISTRICTS.len()]
+}
+
+// The distance between the centre lines of rows `band` and `band + 1`: the band's lots on both
+// sides, back to back between the two curbs.
+fn band_width_m(band: usize) -> f32 {
+    2.0 * (ROW_CURB_OFFSET_M + CELL_M * f32::from(band_district(band).depth_cells))
+}
+
 // Construction is free and the treasury never runs out, so city services stay funded in every
 // tier; solvency is the growth scenario's measure, not this one. A 100k city spends about 1e6 a
 // day, and at 1e10 an f64 still resolves 2e-6: at 1e15 every posting rounded to 0.125, which
@@ -282,9 +333,7 @@ impl PopulatedCity {
         loop {
             let core = &mut self.core;
             let housed = core.daily_city_flow_diagnostics().resident_agents;
-            let wanted = residents
-                .saturating_sub(housed)
-                .div_ceil(RESIDENTS_PER_HOUSEHOLD);
+            let wanted = (residents.saturating_sub(housed) as f32 / RESIDENTS_PER_HOUSEHOLD).ceil() as u32;
             let launched = core
                 .allocator
                 .execute_demand_household_admission_with_income(
@@ -452,21 +501,34 @@ fn add_parking_lots(core: &mut SimCore, row_z: &[f32], half_x: f32) {
     }
 }
 
-// Zones every row street in the repeating district pattern with the player's brush.
+// Zones every band in the repeating district pattern with the player's brush: the strip along
+// each of its two streets, from the curb to its depth, the brush on the strip's middle line
+// selecting its cell centres and no other. The outer sides of the first and last rows take their
+// band's district too.
 fn paint_districts(core: &mut SimCore, row_z: &[f32], half_x: f32) {
-    let brush = CellSelectionShape::Brush {
-        radius_m: f64::from(ROW_SPACING_M) * 0.5 - 1.0,
-    };
-    for (row, &z) in row_z.iter().enumerate() {
-        let z = f64::from(z);
-        paint(
-            core,
-            DISTRICTS[row % DISTRICTS.len()],
-            brush,
-            &[
-                DVec2::new(f64::from(-half_x), z),
-                DVec2::new(f64::from(half_x), z),
-            ],
+    let bands = row_z.len() - 1;
+    let strips = (0..bands).flat_map(|band| [(band, band, 1.0), (band, band + 1, -1.0)]);
+    let outer = [(0, 0, -1.0), (bands - 1, bands, 1.0)];
+    for (band, row, side) in strips.chain(outer) {
+        let district = band_district(band);
+        let depth_m = CELL_M * f32::from(district.depth_cells);
+        let z = f64::from(row_z[row] + side * (ROW_CURB_OFFSET_M + 0.5 * depth_m));
+        let shape = CellSelectionShape::Brush {
+            radius_m: f64::from(0.5 * depth_m - 1.0),
+        };
+        let path = [
+            DVec2::new(f64::from(-half_x), z),
+            DVec2::new(f64::from(half_x), z),
+        ];
+        let profile = core
+            .zoning
+            .profiles
+            .runtime_id_for_zone_density(district.zone, district.density)
+            .expect("a zoning profile for every district");
+        let preview = core.preview_cell_selection_internal(shape, &path);
+        assert!(
+            core.apply_cell_selection_internal(&preview, profile),
+            "band {band} selected no paintable cells along row {row}"
         );
     }
 }
@@ -485,15 +547,31 @@ fn street_grid_with_crosses(side_m: f32, crosses: usize) -> (SimCore, Vec<f32>, 
     street_grid_in_world(side_m, crosses, None)
 }
 
+// The z of every row street of a `side_m` grid, centred on 0: rows go in band by band while
+// they stay within the side, as whole cross blocks floor x.
+pub(super) fn row_z_for(side_m: f32) -> Vec<f32> {
+    let mut row_z = vec![0.0];
+    loop {
+        let next = row_z[row_z.len() - 1] + band_width_m(row_z.len() - 1);
+        if next > side_m {
+            break;
+        }
+        row_z.push(next);
+    }
+    let half_z = row_z[row_z.len() - 1] * 0.5;
+    row_z.iter().map(|z| z - half_z).collect()
+}
+
 // `street_grid_with_crosses` in a world `world_m` wide, or the grid's own margin around it.
 fn street_grid_in_world(
     side_m: f32,
     crosses: usize,
     world_m: Option<f32>,
 ) -> (SimCore, Vec<f32>, f32) {
-    let rows = (side_m / ROW_SPACING_M) as usize + 1;
+    let row_z = row_z_for(side_m);
+    let rows = row_z.len();
     let half_x = (crosses - 1) as f32 * CROSS_SPACING_M * 0.5;
-    let half_z = (rows - 1) as f32 * ROW_SPACING_M * 0.5;
+    let half_z = row_z[rows - 1];
     // The margin's world rounded up to the world rules' 128 m side step.
     let world = world_m.unwrap_or_else(|| {
         let side_m = 2.0 * half_x.max(half_z) + 2.0 * WORLD_MARGIN_M;
@@ -505,11 +583,8 @@ fn street_grid_in_world(
         ..SimCore::new(WorldConfig::new(world, world, 40.0, 10.0))
     };
     core.precompute_road_mesh_data();
-    install_bootstrap_assets(&mut core);
+    install_city_stock(&mut core);
 
-    let row_z: Vec<f32> = (0..rows)
-        .map(|i| i as f32 * ROW_SPACING_M - half_z)
-        .collect();
     let residents = (side_m / SIDE_HEADROOM).powi(2) * RESIDENTS_PER_M2;
     let trunks = ((residents / RESIDENTS_PER_BORDER).round() as usize).clamp(1, rows);
     // Trunk k runs from the west edge when k is even and to the east edge when it is odd; a

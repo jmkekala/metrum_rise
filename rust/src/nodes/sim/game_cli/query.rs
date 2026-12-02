@@ -121,12 +121,25 @@ pub(super) fn run(
 
 fn summary(core: &SimCore) -> Value {
     let parcels = core.zoning.parcels();
+    let graph = &core.region_graph;
+    let junctions = (0..graph.node_count() as u32).filter(|&n| graph.node_adjacency(n).len() >= 3);
+    // The city's shape (`TOOLS-57` TP3): buildings by asset, lanes, junctions, usable parking
+    // places and loading docks, so a cost that grew with the city tells from one that grew per unit.
+    let mut by_asset = std::collections::BTreeMap::<&str, u32>::new();
+    for building in &core.allocator.buildings {
+        *by_asset.entry(building.asset_id.as_str()).or_default() += 1;
+    }
+    let docks: usize = (0..core.allocator.buildings.len())
+        .map(|b| core.parking.building_dock_rows(core.allocator.building_handles.handle(b).to_bits()).count())
+        .sum();
     json!({"buildings": core.allocator.buildings.len(), "lots": parcels.len(),
         "free_lots": parcels.iter().filter(|p| p.is_available()).count(),
-        "edges": core.region_graph.edge_count(),
+        "edges": graph.edge_count(),
         "world_m": [core.config.width_m, core.config.height_m],
         "day": core.time.day_index, "minute": core.time.minute_of_day, "agents": core.agents.len(),
-        "assets": core.allocator.registry.len()})
+        "assets": core.allocator.registry.len(),
+        "lanes": core.transit_network.lane_system.lanes.len(), "junctions": junctions.count(),
+        "places": core.parking.counts().0, "docks": docks, "by_asset": by_asset})
 }
 
 /// A lot's frame: its centre, the middle of its front line, the unit direction from the lot

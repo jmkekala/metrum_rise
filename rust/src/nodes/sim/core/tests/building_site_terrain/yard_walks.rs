@@ -474,7 +474,7 @@ fn the_kinds_with_yard_ways() {
     };
     list(&core, &ids, "kuopio-test");
     let mut fixture = test_core();
-    crate::nodes::sim::core::scenario::install_fixture_assets(&mut fixture, false);
+    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut fixture);
     let mut ids: Vec<String> = fixture
         .allocator
         .registry

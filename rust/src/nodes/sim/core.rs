@@ -59,6 +59,7 @@ pub use scenario::{
 };
 #[cfg(test)]
 pub(crate) use scenario::city_pack_folders;
+pub(crate) use populated_city::stock::stock_entries;
 pub(crate) use scenario::{fixture_entries, use_fixture_repository};
 pub(crate) use schedule::SimEvent;
 pub use snapshot::RenderSnapshot;

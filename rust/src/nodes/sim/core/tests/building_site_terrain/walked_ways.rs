@@ -223,7 +223,7 @@ fn an_asset_reload_under_a_walker_leaves_none_stuck() {
 #[test]
 fn the_fixture_packs_door_ways() {
     let mut core = test_core();
-    crate::nodes::sim::core::scenario::install_fixture_assets(&mut core, false);
+    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
     let registry = &core.allocator.registry;
     let mut ids: Vec<&str> = registry.qualified_ids().collect();
     ids.sort_unstable();

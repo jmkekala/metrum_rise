@@ -44,7 +44,7 @@ fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
         assert!(issues.is_none(), "{issues:?}");
     }
     let small_lots = lots.len();
-    let row_blocks = 2 * (side_m / 50.0 + 1.0).floor() as usize;
+    let row_blocks = 2 * super::row_z_for(side_m).len();
     assert_eq!(small_lots, row_blocks.div_ceil(ROW_BLOCKS_PER_LOT));
     let bays = core.parking.counts().0;
     assert!(bays >= kerb + 12 * small_lots, "{bays} bays, {kerb} at the kerb, {small_lots} lots");
