@@ -4496,12 +4496,26 @@ km.
     others: a shared corner, or a ramp's side line starting near its pad's corner) sends its
     marked points to that end instead (a row of zero length); a point already at an end names no
     side here, and two collinear sides need none.
-  - **Tile sides.** A point on the tile's side never moves: neighbouring tiles at other levels
-    share those points by position. A triangle that straddles one walled side and keeps an
-    unmoved point on the tile's side sends its other marked points to where that side crosses
-    the tile side, so it becomes a line along the tile side or a vertical triangle in its plane,
-    with no slanted cell in plan (round W2a2). The lattice edge ends left on a tile side are
-    counted (`pad_fallback`).
+  - **Tile sides.** A triangle that straddles one walled side and keeps an unmoved point on the
+    tile's side sends its other marked points to where that side crosses the tile side, so it
+    becomes a line along the tile side or a vertical triangle in its plane, with no slanted cell
+    in plan (round W2a2). The lattice edge ends left on a tile side are counted
+    (`pad_fallback`).
+  - **Exact tile sides** (`TERRAIN-85`). Last, where a walled side crosses the tile side with
+    its wall standing there (more than 5 cm above the seam), the tile-side points about the
+    crossing move along the side to it, each in its class (the seam's height on the region's
+    side, the wall's top on the other): those between the `GL2` lattice point at or before half
+    a `GL0` cell before the crossing and the one at or after half a cell after it, but not past
+    another pad side's crossing of the same tile side, never a tile's corner (four tiles share
+    it, and the diagonal one does not see the crossing) nor a point under a road; a point two
+    crossings claim takes the nearer. The set is of world points and the rule reads only the
+    point and the crossing, so every tile sharing the side, at every level (`GL3` too, which
+    moves only these points), moves the same points to the same place and height: a finer tile
+    stitched to a coarser one reads its own texel of the coarser point, and the shared border
+    keeps its bits. The vertical triangle the tile-side rule left in the side's plane closes to
+    the wall's line. Counted (`pad_sides`). Not reachable: two crossings within a cell of a
+    coarser level (one lattice point between them cannot be the pad's point for both), and a
+    wall through a tile's corner cell.
   - **An end near a tile side** (round W2a3). Where a true end of the crossing side (a pad's
     corner) stands more than one and at most 3 cells from the crossing (2.5 in W2a3;
     `TERRAIN-84`: a corner on lattice lines 3 cells away reaches the points beside the tile side
@@ -4532,8 +4546,9 @@ km.
     on the bank's side. Sides meeting past the tile's side (the corner in the next tile) send
     each point to its own side's crossing, and a tile-side triangle whose marks name such sides
     goes to the crossing nearest its point on the tile side. Crossings are put exactly on the
-    tile side. Not reachable with fixed tile-side points: a wall through a tile's corner cell,
-    whose one triangle has all three vertices on the tile's sides (`TERRAIN-85`).
+    tile side. Not reachable: a wall through a tile's corner cell, whose one triangle has all
+    three vertices on the tile's sides, one of them the corner (not moved by the exact tile
+    sides either).
   - **Moved heights and rows.** A marked point's delta is the height where it moves to (the
     nearest point of its row's segment, in the shader's `f32` arithmetic): the seam's on the
     region side (the pad's, or the ramp's along its line), the wall's top on the other (a corner:
@@ -27368,6 +27383,81 @@ fixtures, digests and tool queries (the rules not), "branch" the round's build.
   same tiles at the coarser levels), `buildings` rows carry the pad's `outline`;
   `tools/game.py compare` reads a test's `.json` product written as JSON lines;
   `timing_session.py --bench NAME` takes a test's short name.
+
+**Exact tile sides (2026-12-02, branch `terrain-84-85`, round 2 of `TERRAIN-85`; the user's U2,
+the analyses F6 and F8).** The rule is in [Sites, pads and paving](#sites-pads-and-paving)
+(**Exact tile sides**). Only the bake changed (`graded/pad_walls.rs`, a counter in
+`graded/tile.rs`; a comment in `terrain_cells.gdshaderinc`): the shader already moves any marked
+vertex and reads a stitched vertex's texel at the coarser point, which is what makes a set of
+world points enough. Fresh unless said; "dev" as in round 1, "round 1" the same tests on this
+branch with the side moves switched off (a temporary switch, removed before the commit).
+
+- **Measured first** (round 1's drawing, the test's new count of a wall's step standing in a
+  tile side's plane above a pad: two vertices at one place more than 5 cm apart): walled
+  fixture 2 / 2 / 2 at `GL0` / `GL1` / `GL2`, corners near a tile side 18 / 12 / 6, within a
+  cell (W2a3's pairs) - / 6 / 12, the round-1 fixture 87 / 87 / 85, the hillside fixture 8 / 8 /
+  4; up to 1.5 m2.
+- **Decisions under the delegation, for review.** (1) One set of points for every level: the
+  span between the `GL2` lattice points about the crossing, widened to half a `GL0` cell past
+  it (a crossing on or beside a `GL2` point spans the cells on both sides), so a pad point and
+  a bank point exist on both sides at every level and the set is the same world points at
+  `GL0` to `GL3`; F6's "a row per neighbour level" and moving only between equal levels are
+  not needed (the renderer's codes cannot tell an equal neighbour from a finer one).
+  (2) `GL3` moves these points too (and nothing else), so a `GL2` tile beside it keeps its
+  border. (3) A span stops at any other pad side's crossing of the same tile side (the ground
+  changes there; without it a turned pad's corner pulled points across the pad between its two
+  crossings). (4) Only crossings where the wall stands more than 5 cm (the least wall) move
+  points: the same test in both tiles; a softer crossing keeps round 1's soft slope.
+  (5) A tile's corner never moves, so **two cases stay unreached**: a wall through a tile's
+  corner cell (round 1's above-the-pad case: 1 triangle, 1.0 m, at `GL1`, 2 at `GL2`, 0.56 m;
+  round 1: 2 / 2, 0.84 / 0.56 m), and two crossings within a cell of a coarser level (the turned
+  corner standing 0.375 m into a tile: 2 slivers of 0.27 m2 at `GL1` and `GL2`, none at `GL0`):
+  one lattice point between them cannot be the pad's point for both. The corner cell's
+  triangles are counted apart (`above_fixed`, with a sliver in that cell at `GL1`), the narrow
+  case's slivers asserted to stay at 2 a level. Keeping the corner's span unmoved instead
+  returns `GL1` to round 1's 0.84 m but leaves a sliver at `GL0` near the corner; the near view
+  was preferred.
+- **No pinholes** (new, `pad_wall_tests::exact_tile_sides_share_their_border_vertices`): every
+  tile pair sharing a side on the walled, corners-near, round-1 and a new crossings fixture
+  (pads crossing x and z tile sides at 32.6, 47.3, 20.3, 21.0, 22.0, 63.4 and 1.2 m: a `GL3`
+  point, a `GL1` and a `GL2` point on the crossing, a tile's corner in the span), at every pair
+  of levels among `GL0`, `GL1`, `GL2` and `GL3` (step 2) both ways round, the finer stitched to
+  the coarser as `cell_vertex_position_hm` does: 76,230 shared border vertices bitwise equal in
+  place and height; border vertices moved per level 178 / 174 / 147 / 4.
+- **No sliver** (the wall bars now assert it on every fixture and the hillside): 0 at every
+  level but the two cases above; walls standing in a tile side's plane on the bank's side
+  (under the bank, hidden) counted apart. The 12 m still, round W2b's reference view
+  (`blk_factory_h16_close0`: the 4 % back-to-back machinery factory block, its 2.1 m rear wall
+  crossing x = 0): dev shows the thin grass-coloured line across the wall, the branch none.
+- **`TERRAIN-83`'s and round 1's bars**: all asserted bars hold on the walled, corners,
+  round-1 and hillside fixtures (above a pad, at a tile side, the bank within 1 mm, U1, U5,
+  unresolved 0); round 1's tile-corner case as in (5).
+- **Bitwise elsewhere.** Tile bakes where no wall crosses the tile's side keep their bits: the
+  hillside product (3,159 rows) differs from dev only in round 1's 8 rows (its scenes' walls
+  cross no tile side); the three fixtures differ in 438 of 444 tiles (each has a crossing:
+  they are built about tile sides); the flat 30k city's digests equal dev's at every level
+  (`gl0=5ef1daece5b96c46`).
+- **Cost.** Per walled side's crossing of the tile's side: the wall's top there (`O(setters)`),
+  the span's points (at most 13 at `GL0`) with a class test each (`O(region corners)`), and the
+  other pad sides' crossings (`O(sides meeting the tile)`); no allocation once warm. `GL3` bakes
+  of tiles with walled sides now run the walled-side search. Benchmarks (as round 1, against
+  dev): `benchmark_graded_tiles` p50 5.19 against 5.16 ms, max 13.14 against 13.17 ms;
+  `benchmark_graded_point_queries` ground 11.05 against 11.20 us, four contacts 200.7 against
+  200.3 us; `benchmark_graded_site_placement` bake 0.84 against 0.89 ms on the rerun (the mean of
+  12 single shots, spread 0.72 to 1.11 ms; 3.0 against 3.9 ms summed in the first session, its
+  `select` alike +50 % though untouched: the fixture has no wall, so its path is dev's line for
+  line); all level. `benchmark_walled_point_queries_without_an_index` ground 150.3 against
+  154.8 us (+3.0 %), four contacts 191.5 against 196.9 us. Level F (`./run.sh --timing --level
+  F`, one session and a rerun of its 30k 32x rows): 30k 32x mean 3.919 against 3.919 ms, the
+  rerun 3.928 against 3.909 ms (level), p99.9 7.56 / 7.47 and 7.84 / 7.62 ms; one run of each
+  side past 8.0 ms unpreempted in the first session (8.04 dev, 8.00 branch) and one dev run's
+  p99.9 at 8.06 ms on the rerun, the branch's both passing; 30k 1x day mean 1.455 (dev, reused
+  under calibration, +1.5 %) against 1.483 ms (+1.9 %, within the 2 % tolerance), both pass, the
+  branch's worst frame 11.7 ms (an agent frame of 10.7 ms; its graded slot frames at most
+  0.03 ms).
+- **Gates.** `./run.sh --test` (round 2's code): passed, stages 5 min 19 s. Clippy
+  `--all-targets`: no warning in the changed files. The test-profile `terrain`,
+  `building_site_terrain` and `game_cli` tests: 290 passed.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
