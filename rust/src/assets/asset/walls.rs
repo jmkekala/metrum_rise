@@ -62,11 +62,13 @@ impl<P: Copy> WallPool<P> {
 }
 
 /// How far plants and hedges keep off a part's outer wall (its footprint's ring 0) inside the
-/// part's box, metres (`BUILD-06` F3): what hangs off the outer wall and is not in the ring, a
-/// canopy (1.2 m on the Kuopio food factory), an eave (1.5 m on the grocery), a porch landing
-/// and its steps (1.74 m on the houses), stands over this strip. Free solids (further rings)
-/// carry nothing and keep no clearance; outside the box nothing is kept.
-pub const PLANT_WALL_CLEARANCE_M: f32 = 2.0;
+/// part's box, metres (`BUILD-06` F3): what hangs off the outer wall and is not in the ring
+/// stands over this strip: on the Kuopio models a canopy (1.2 m, the food factory), an eave
+/// (1.5 m, the grocery), a porch and its steps (1.74 m, the houses), the food factory's covered
+/// strip on its pillars (3.0 m) and `house_2`'s terrace and steps (3.24 m, with a plant's own
+/// 0.3 m). Free solids (further rings) carry nothing and keep no clearance; outside the box
+/// nothing is kept.
+pub const PLANT_WALL_CLEARANCE_M: f32 = 3.0;
 
 /// A building's walls in one pool: the parts' plan boxes (what the road rule keeps off, and
 /// yard plants, hedges and kerbs where no part has a footprint), then, when a part declares a

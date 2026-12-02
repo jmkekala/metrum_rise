@@ -475,9 +475,9 @@ mod tests {
     #[test]
     fn a_footprint_lets_the_rows_run_along_a_chamfered_corner() {
         // A box reaching to 0.2 m of the right lot line and 0.25 m of the front row, its outer
-        // wall chamfered from (9.8, 4) to (4.8, 9) across the front right corner (`BUILD-06`).
+        // wall chamfered from (9.8, 0) to (0.8, 9) across the front right corner (`BUILD-06`).
         let boxes = [[[-6.0, -5.0], [9.8, 9.0]]];
-        let ring: &[[f32; 2]] = &[[-6.0, -5.0], [9.8, -5.0], [9.8, 4.0], [4.8, 9.0], [-6.0, 9.0]];
+        let ring: &[[f32; 2]] = &[[-6.0, -5.0], [9.8, -5.0], [9.8, 0.0], [0.8, 9.0], [-6.0, 9.0]];
         let boxed = YardLot { structures: &boxes, ..lot(&[], None) };
         let walled = YardLot { outer_rings: &[ring], ..boxed };
         let piece = |lot: &YardLot<'_>, edge| {
@@ -489,14 +489,14 @@ mod tests {
         // On the box the right row stops short of it and the front row's right end is cut.
         assert_eq!(piece(&boxed, LotEdge::Right).len(), 1);
         assert_eq!(piece(&boxed, LotEdge::Front).len(), 1);
-        // On the footprint each gains a piece beside the chamfer, 2.6 m clear of it (2 m of
+        // On the footprint each gains a piece beside the chamfer, 3.6 m clear of it (3 m of
         // clearance and the rows' 0.6 m), and the chamfer's corner joins them.
         let right = piece(&walled, LotEdge::Right);
         assert_eq!(right.len(), 2, "{right:?}");
         let (from, to) = right[1];
-        assert!(from[1] > 7.4 && from[1] < 7.8 && to == [10.0, 9.25], "{right:?}");
+        assert!(from[1] > 4.7 && from[1] < 5.1 && to == [10.0, 9.25], "{right:?}");
         let front = piece(&walled, LotEdge::Front);
         assert_eq!(front.len(), 2, "{front:?}");
-        assert!(front[1].0[0] > 8.0 && front[1].0[0] < 8.5 && front[1].1 == [10.0, 9.25], "{front:?}");
+        assert!(front[1].0[0] > 5.4 && front[1].0[0] < 5.9 && front[1].1 == [10.0, 9.25], "{front:?}");
     }
 }

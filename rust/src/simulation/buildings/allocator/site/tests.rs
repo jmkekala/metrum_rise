@@ -888,15 +888,15 @@ fn a_yard_plant_keeps_off_the_outer_wall_inside_the_box_and_off_solids() {
     // The box: everything inside it is wall.
     assert!(boxed.blocks_yard_plant(at(0.0, 11.0)));
     assert!(!boxed.blocks_yard_plant(at(0.0, 12.5)));
-    // Inside the wall; under the canopy and on the porch, within 2 m of the wall; the lawn
+    // Inside the wall; under the canopy and on the porch, within 3 m of the wall; the lawn
     // inside the box beyond that strip; the pillar; outside the box.
     assert!(walled.blocks_yard_plant(at(0.0, 5.0)));
     assert!(walled.blocks_yard_plant(at(0.0, 9.0)));
-    assert!(walled.blocks_yard_plant(at(-4.9, 9.9)));
-    assert!(!walled.blocks_yard_plant(at(0.0, 10.1)));
-    assert!(!walled.blocks_yard_plant(at(-4.0, 11.0)));
-    assert!(walled.blocks_yard_plant(at(3.5, 11.0)));
-    assert!(!walled.blocks_yard_plant(at(4.5, 11.0)));
+    assert!(walled.blocks_yard_plant(at(-4.9, 10.9)));
+    assert!(!walled.blocks_yard_plant(at(0.0, 11.1)));
+    assert!(!walled.blocks_yard_plant(at(-4.0, 11.5)));
+    assert!(walled.blocks_yard_plant(at(3.5, 11.2)));
+    assert!(!walled.blocks_yard_plant(at(4.5, 11.3)));
     assert!(!walled.blocks_yard_plant(at(0.0, 12.5)));
     // Kerbs stop at the walls themselves: the outer ring and the pillar, no clearance.
     let yard: Vec<Vec<Vector2>> = walled.yard_walls().map(<[_]>::to_vec).collect();
