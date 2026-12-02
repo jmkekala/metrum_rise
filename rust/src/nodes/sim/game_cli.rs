@@ -33,13 +33,14 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
   place --asset DIR|ID [--packs LIST] [--climb A:B:STEP|LIST] [--across LIST]
         [--sides both|1|-1] [--along M]   one asset on streets of each grade: verdicts, pads,
                                           setback ramps, the steepest street built
-  query SAVE summary|buildings|lots|ways|tiles|agents|trips|day [--packs LIST] [--free-lots]
-        [--bulldoze I,J] [--at DAY:HH:MM|+HOURS] [--speed S] [--box X0,Z0,X1,Z1]
+  query SAVE summary|buildings|lots|ways|yards|tiles|agents|trips|day [--packs LIST]
+        [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM|+HOURS] [--speed S] [--box X0,Z0,X1,Z1]
         [--where FIELD=V|FIELD!=V] [--rows N]
                                           --at runs the save's clock on first (whole frames);
                                           day: the SIM-02 day records it crossed
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
-        presets: street, oblique, drive, overview, wall@D, point:X:Z@D, walkers, yard;
+        presets: street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D,
+        point:X:Z@D, walkers, yard;
         --buildings I,J limits the per-lot views
   product FILE --out DIR                  a product file's steps to DIR/product.jsonl
   bounds --packs LIST [--against FILE]    model bounds through glb_bounds, against the

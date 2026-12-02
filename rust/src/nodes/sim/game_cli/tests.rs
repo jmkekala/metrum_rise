@@ -113,6 +113,15 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     assert_eq!(summary["tiles"], tiles.len());
     let (ways, _) = query::run(&mut core, &Default::default(), "ways", false, None).unwrap();
     assert_eq!(ways.len(), 3);
+    // Each building place's yard way, by building and anchor, its length as priced.
+    let (yards, summary) = query::run(&mut core, &Default::default(), "yards", false, None).unwrap();
+    assert_eq!(summary["places"], yards.len());
+    assert!(summary["walked"].as_u64() > Some(0), "{summary}");
+    for row in yards.iter().filter(|r| r["points"].as_u64() > Some(1)) {
+        let way: Vec<[f32; 2]> = serde_json::from_value(row["way"].clone()).unwrap();
+        let walked: f32 = way.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        assert!((row["metres"].as_f64().unwrap() as f32 - walked).abs() < 1e-3, "{row}");
+    }
     assert!(matches!(query::run(&mut core, &Default::default(), "nonesuch", false, None), Err(Failure { status: 3, .. })));
 
     let mut report = Vec::new();
@@ -143,6 +152,23 @@ fn the_scene_command_writes_its_files_and_views_read_them() {
     // The scene's four lots' street and oblique views (the refused farm's too), two overviews
     // and the point.
     assert_eq!(views["rows"].as_array().unwrap().len(), 4 * 2 + 2 + 1, "{views}");
+    // A lot-local view per built lot (`local:`), named after its lot, with the lot's frame: 10 m
+    // along `right`, 5 m along `facing` from the lot's centre.
+    let (text, _) = execute(&args(&["views", save.to_str().unwrap(), "--preset", "local:yard:10:5:2:0:0:0.5",
+        "--where", "verdict=built", "--json"])).unwrap();
+    let local: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let scene: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("street.scene.json")).unwrap()).unwrap();
+    let rows = local["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), scene["lots"].as_array().unwrap().iter().filter(|l| l["verdict"] == "built").count());
+    for row in rows {
+        let lot = &scene["lots"][row["lot"].as_u64().unwrap() as usize];
+        assert_eq!(row["kind"], "yard");
+        assert!(row["name"].as_str().unwrap().ends_with("_yard"), "{row}");
+        let (c, r, f) = (&lot["centre"], &lot["right"], &lot["facing"]);
+        let x = c[0].as_f64().unwrap() + 10.0 * r[0].as_f64().unwrap() + 5.0 * f[0].as_f64().unwrap();
+        assert!((row["eye"][0].as_f64().unwrap() - x).abs() < 1e-3, "{row} {lot}");
+    }
     let failure = execute(&args(&["query", save.to_str().unwrap(), "nonesuch"])).unwrap_err();
     assert_eq!(failure.status, 3);
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `footprint PART model|box` (`BUILD-06`): a mesh part's `footprint` copied from its model's
-//! facts sidecar, or removed so the part's box is its wall again. The sidecar is the pack's ledger
+//! `footprint PART model|solid|box` (`BUILD-06`): a mesh part's `footprint` copied from its
+//! model's facts sidecar, a free solid's rectangle added to it as a further ring, or the key
+//! removed so the part's box is its wall again. The sidecar is the pack's ledger
 //! (`model_sources/<asset_id>.json`) unless `--sidecar` names a ledger or sidecar file (a setback
 //! copy shares its model but has no ledger of its own); one whose bounds differ from the part's
 //! model is refused. The copy notes any solid the model's `LOD0` has at ground level outside the
@@ -32,6 +33,9 @@ const MAX_LISTED: usize = 12;
 pub(super) enum Source<'a> {
     /// The model's outer wall ring, from the ledger or the named sidecar file.
     Model { sidecar: Option<&'a str> },
+    /// A free solid the outer ring leaves out (a pillar, a column, a bin): its plan rectangle,
+    /// part-local `[min, max]`, appended as a further ring.
+    Solid([[f32; 2]; 2]),
     /// No footprint: the part's plan box is its wall.
     Box,
 }
@@ -50,6 +54,7 @@ pub(super) fn footprint(asset: &mut Asset, part: &str, source: Source) -> Result
                 format!("mesh part #{index} has no footprint: its box is its wall")
             });
         }
+        Source::Solid(rect) => return add_solid(asset, index, rect),
         Source::Model { sidecar } => sidecar,
     };
     let facts = read_facts(asset, sidecar)?;
@@ -101,6 +106,49 @@ pub(super) fn footprint(asset: &mut Asset, part: &str, source: Source) -> Result
     }
     asset.params_mut()["mesh_parts"][index]["footprint"] = serde_json::json!(rings);
     Ok(said)
+}
+
+// Appends the rectangle `[min, max]` (part-local) to part `index`'s footprint as a ring wound
+// positively, refused unless the part has its model's ring and the rectangle lies inside the
+// part's bounds within the manifest's tolerance.
+fn add_solid(asset: &mut Asset, index: usize, [a, b]: [[f32; 2]; 2]) -> Result<String, String> {
+    use crate::assets::asset::walls::{FOOTPRINT_BOUNDS_TOLERANCE_M, FOOTPRINT_MAX_RINGS};
+    if !(b[0] > a[0] && b[1] > a[1]) {
+        return Err("A solid needs X0 < X1 and Z0 < Z1".into());
+    }
+    let bounds = asset
+        .part_bounds
+        .get(index * 6..index * 6 + 6)
+        .filter(|b| b[3] - b[0] >= 0.001)
+        .ok_or("The part has no bounds read from its model")?
+        .to_vec();
+    let tolerance = FOOTPRINT_BOUNDS_TOLERANCE_M;
+    if a[0] < bounds[0] - tolerance
+        || a[1] < bounds[2] - tolerance
+        || b[0] > bounds[3] + tolerance
+        || b[1] > bounds[5] + tolerance
+    {
+        return Err(format!(
+            "the solid x {}..{}, z {}..{} leaves the part's bounds x {}..{}, z {}..{}",
+            a[0], b[0], a[1], b[1], bounds[0], bounds[3], bounds[2], bounds[5]
+        ));
+    }
+    let footprint = &mut asset.params_mut()["mesh_parts"][index]["footprint"];
+    let rings = footprint.as_array_mut().filter(|rings| !rings.is_empty()).ok_or(
+        "The part has no footprint: copy its model's ring first (footprint PART model)",
+    )?;
+    if rings.len() >= FOOTPRINT_MAX_RINGS {
+        return Err(format!("The footprint holds {FOOTPRINT_MAX_RINGS} rings already"));
+    }
+    rings.push(serde_json::json!([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]));
+    Ok(format!(
+        "mesh part #{index}: footprint ring {} added, a solid x {}..{}, z {}..{}",
+        rings.len() - 1,
+        a[0],
+        b[0],
+        a[1],
+        b[1]
+    ))
 }
 
 // The sidecar: the named file (a ledger entry or a sidecar), else the pack's ledger of the asset.

@@ -5,7 +5,8 @@
 One front door for a round's machine work: builds through the build slot, worktrees with the
 isolated Godot import, comparisons of two builds, a round's chain of jobs with its locks, waits
 on PIDs, digests of gate, timing and SIM-02 logs, and a clean-up that keeps the worktrees kept
-test executables need. Game questions go to `metrum-game`; this file holds no game rule.
+test executables need; stills and the real asset editor through Godot live in
+`game_stills.py`. Game questions go to `metrum-game`; this file holds no game rule.
 
     tools/game.py help                      every command in one line
     tools/game.py help COMMAND              one command, with an example
@@ -1113,7 +1114,7 @@ def command_digest(args, machine):
 # ---------------------------------------------------------------------------------------------
 # chain
 
-STEP_KINDS = ("build", "gate", "clippy", "sim02", "compare", "scene", "timing", "cmd", "wait", "stills")
+STEP_KINDS = ("build", "gate", "clippy", "sim02", "compare", "scene", "timing", "cmd", "wait", "stills", "editor")
 
 
 class Step:
@@ -1194,8 +1195,12 @@ class Step:
             return [("cmd", locked(self.machine, spec.get("locks", []), command), cwd, None, bool(spec.get("godot")))]
         if kind == "wait":
             return [("wait", None, None, None, False)]
-        raise Failure(f"step {self.name}: stills arrive with TOOLS-54 round G2; wait on the stills' PID "
-                      "with a `wait` step until then")
+        if kind == "editor":
+            # The editor command takes the shared timing lock for its launch itself.
+            return [("editor", self.game("editor", *self.need("args")), self.rnd, None, True)]
+        # stills: the command takes .run.lock, then .timing.lock exclusive, per launch itself.
+        return [("stills", self.game("stills", "shoot", self.path(self.need("job")), *spec.get("args", [])),
+                 self.rnd, None, True)]
 
     def wait_pid(self):
         spec = self.spec
@@ -1226,7 +1231,7 @@ def step_note(step, label, log):
                  if line.strip() and not line.startswith("$ ")]
         if label == "build":
             lines = [line for line in lines if line.startswith("built ")] or lines
-        if label in ("build", "compare"):
+        if label in ("build", "compare", "stills", "editor"):
             return short(lines[0], 100) if lines else ""
         return short(lines[-1], 100) if lines else ""
     except (OSError, ValueError):
@@ -1579,6 +1584,8 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   digest gate LOG | worst LOG... | spread | sim02   a gate's failures, worst frames, spreads, SIM-02
   record sim02 DIR [--to FILE]                  a SIM-02 run's day fingerprints as dev's record
   locks                                         who holds and who waits on each machine lock
+  stills shoot JOB | sheet NAME | diff A B      stills through Godot, sheets, INDEX.txt, pixel diffs
+  editor validate|export --pack COPY --tag T    the real asset editor's Validate & export, headless
   clean WT [--force] | --bins DIR               removes a worktree no kept test executable needs
 
 A round's folder: --round DIR or METRUM_ROUND. Exit: 0 done/equal, 1 no/differs, 2 failure,
@@ -1641,6 +1648,8 @@ chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
     timing {wt, level, control, branch, base}   ./run.sh --timing (its own locks and quiet
                                    wait); control and branch are tags or test executable paths
     cmd {cmd, cwd, locks: [gate|run|timing|timing-shared], godot: guard it}
+    stills {job, args}             tools/game.py stills shoot (its own locks per launch); guarded
+    editor {args}                  tools/game.py editor ARGS (validate|export ...); guarded
     wait {pid | pid_file, timeout_min}      waits on a PID, never on a log
   Paths are relative to the round (the file's "round", default its folder).
   --detach starts it in its own session and prints the PID; `wait` then blocks on it.
@@ -1686,6 +1695,33 @@ locks
   from the kernel's flock table. Answers "why is my build waiting?" without fuser or ps.
 Example:
   tools/game.py locks""",
+    "stills": """\
+stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot] [--no-sheet] [--dry-run]
+stills sheet NAME|DIR [--by side|lot]
+stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
+  shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
+  job's specs and its own views (`metrum-game views` presets), then every save of the side in one
+  Godot launch: the committed stills_capture.gd, isolated profile with the job's pack copy,
+  gamescope headless, P-cores, .run.lock then exclusive .timing.lock; the player's profile is
+  guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
+  sheets. sheet: per view the sides side by side (by side), or a scene's lots side by side with
+  their verdicts (by lot); far views add their centre enlarged; INDEX.txt; phone/*.jpg.
+  diff: changed pixels per image (exit 1 when any differ) and difference images.
+  Job: {"v":1,"name":"l3","sides":["ctl","br"],"mods":"mods","hours":[10],"weather":"clear",
+        "walls":"textured","views":[{"preset":"street,oblique"}],
+        "scenes":[{"name":"c08","spec":"specs/l3.json","world":{"climb":0.08}},{"name":"x","save":"x.sqlite"}]}
+Example:
+  tools/game.py stills shoot $R/jobs/l3.json --round $R && tools/game.py stills diff l3 --base ctl --branch br""",
+    "editor": """\
+editor validate|export --pack PACK_COPY --tag T [--ids A,B] [--out DIR]
+  Opens each asset (default all) of a copy of one pack in the real asset editor of build T
+  (headless, isolated profile holding only that copy, `-- --asset-editor`) and runs Validate &
+  export's check; `export` also publishes through the editor's own Validate & export and compares
+  every written file with the copy byte for byte. With bin/T/metrum-asset, its check's issues
+  and warnings are compared too. Out: <round>/editor/<pack>-T/<asset>.json, editor.json, written/.
+  Exit 0 all ready (and identical), 1 an issue, a difference or an asset not opened.
+Example:
+  tools/game.py editor export --round $R --pack $R/mods/kuopio --tag br --ids building.x_setback""",
     "clean": """\
 clean WT [--force] [--target-only] [--unrecorded-ok] [--round DIR]
 clean --bins DIR
@@ -1760,6 +1796,23 @@ def parser():
     digest.add_argument("what", nargs="?")
     digest.add_argument("paths", nargs="*")
     digest.add_argument("--scan", action="store_true")
+    stills = sub("stills")
+    stills.add_argument("action", nargs="?")
+    stills.add_argument("inputs", nargs="*")
+    stills.add_argument("--only")
+    stills.add_argument("--sides")
+    stills.add_argument("--by", choices=("side", "lot"))
+    stills.add_argument("--no-sheet", action="store_true")
+    stills.add_argument("--dry-run", action="store_true")
+    stills.add_argument("--out")
+    stills.add_argument("--base")
+    stills.add_argument("--branch")
+    editor = sub("editor")
+    editor.add_argument("action", nargs="?")
+    editor.add_argument("--pack")
+    editor.add_argument("--tag")
+    editor.add_argument("--ids")
+    editor.add_argument("--out")
     clean = sub("clean")
     clean.add_argument("wt", nargs="?")
     clean.add_argument("--bins")
@@ -1816,6 +1869,9 @@ def dispatch(args, machine):
         return command_wait(args, machine)
     if command == "digest":
         return command_digest(args, machine)
+    if command in ("stills", "editor"):
+        import game_stills
+        return (game_stills.command_stills if command == "stills" else game_stills.command_editor)(args, machine)
     if command == "clean":
         if args.bins:
             return command_clean_bins(args, machine)
@@ -1853,4 +1909,6 @@ def main(argv=None, machine=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run as the module `game`, so game_stills.py shares its classes (Failure and the rest).
+    import game
+    sys.exit(game.main())

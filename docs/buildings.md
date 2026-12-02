@@ -411,7 +411,7 @@ steps needs walkable surfaces, which no sidecar version describes.
 
 ## Walls (`BUILD-06`)
 
-**As built (round F1, 2026-12-02; no pack carries the key yet).** A building's walls were its mesh
+**As built (round F1, 2026-12-02; the Kuopio pack carries the key since round F2, 2026-12-02).** A building's walls were its mesh
 parts' bounding boxes, so porches, steps, canopies, chamfered corners and lawn inside a model's box
 counted as wall. A part may now state its walls:
 
@@ -461,7 +461,8 @@ footprint = [
   `check` (never blocking): the ground it opens is open already. A lane through open ground inside
   the ring (a drive-through) still cuts it and gets none.
 - **Authoring:** the draft writes the sidecar's ring; `metrum-asset footprint PART model|box` copies
-  it into an existing asset or removes it ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
+  it into an existing asset or removes it, and `footprint PART solid X0 Z0 X1 Z1` adds a free
+  solid's plan rectangle as a further ring (round F2) ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
   the stale report says when a part's ring differs from the model's. `plan` and the editor's
   preview draw each ring.
 
@@ -474,7 +475,7 @@ every footprint one simple counter-clockwise ring inside `LOD0`'s plan bounds, n
   `muuntajakentta_walled`'s yard wall ring (the footprint is the hut only);
 - the rowhouses' rear yards: `rivitalo_two_storey` and `rivitalo_brick_gable` have their yards
   sealed by walls and fences with painted gates, so under the outer ring alone the lot check sees
-  them open. F2 draws no paving, route or bay there, or adds their rings;
+  them open. Round F2 lays no paving, route or bay there and adds no ring for them;
 - open ground inside the ring: the drive-through lanes of `hiilisiilo_drive_through`,
   `hiilenvastaanotto_brick_shed` and `konehalli_open_bays`, which keep their passages.
 
@@ -549,6 +550,75 @@ bay. Steps differ by tier, so only `LOD0` is read.
   profile, copies of the probe pack, the parking pack and the test pack, 36 buildings): its foot
   ways equal `metrum-asset check`'s within 1e-6 m, Validate & export's issues and warnings word for
   word, and the preview draws the 21 parts' rings.
+
+**Round F2 record** (2026-12-02, branch `build-06-f2`, fresh runs; `$ARTIFACTS` holds the edit
+files, the `check --json` and `plan` outputs, the scenes and the products).
+
+- **The pack** (Kuopio, version 0.2.0: `MeshPart` refuses unknown keys in older builds). Every
+  one of its 24 assets carries `footprint` on its building parts, ring 0 from the model's version
+  4 sidecar (the ledger, or `--sidecar` the models repository's sidecar for the setback copies
+  and the farm's, the mine's and the power plant's parts): 34 parts, every sidecar's bounds
+  within 1 mm of the shipped `LOD0`. The power plant's 38 boundary-wall parts keep their boxes
+  (D8). Free solids get rings where they stand on paving or by a route or bay, from the ground
+  slice note and the models session's list: the four pillars under the food factories' east
+  overhang, the grocery's loading-bay column, the hair salon's corner column, the farm's
+  detached bin (its square), the coal mine's two trestle footings, the coal shed's two gallery
+  trestle legs, and the transformer yard's closed wall (a ring on the part's bounds: the gate
+  is shut, so the yard is solid). Steps, landings, pilasters, buttresses, quoins and downpipe
+  shoes get none. The five workaround passages are gone (`forecourt` on both food factories and
+  both machinery factories, the setback food factory's `back_lawn`); the drive-through lanes
+  keep theirs, and the coal shed's `under_gallery` (a sidecar passage that now cuts no
+  footprint, a note) stays. Both food factories' main doors stand on the sidecar's front door,
+  part (6.5, 0, 9.0) facing +Z: (13.5, 8.7) and (13.5, 3.7). The rowhouses' sealed rear yards
+  have no paving, route or bay, and get no ring.
+- **The asset checks** (`metrum-asset`, against the same tool on the pack before the edits):
+  `check` is ready with no issue on all 24, `round-trip` clean, and the real asset editor
+  (headless, isolated profile, a copy) validates each with the tool's issues and warnings and
+  exports each byte-identical to the tool's file. Every spot's and dock's verdict and route
+  (`access`) is equal on all 24. Door ways:
+
+| Kind | Before | After |
+| --- | --- | --- |
+| `grocery_store_1` | no way | straight 20.75 m |
+| `house_4` | no way | 10.67 m, 3 points |
+| `house_4_level_2` | no way | 9.47 m, 3 points |
+| `machinery_factory_1_setback` | 40.40 m, 4 points | 39.20 m, 3 points |
+| `food_processing_factory_1_setback` | 44.88 m, 4 points | 46.46 m, 5 points, from the moved door |
+| `food_processing_factory_1` | straight 5.04 m | straight 6.30 m, from the moved door |
+| the other 18 kinds | | equal |
+
+  The parking places' walks to the door change on 18 kinds (none to the street but the setback
+  food factory's seven, -0.06 to -0.67 m): they round walls, not boxes, so most shorten (the
+  power plant's eight by 2.1 m, the setback machinery factory's six by 2.7 to 2.9 m, the
+  machinery factory's by 0.5 to 1.2 m, the coal mine's by 0.1 to 0.8 m, the pharmacy, barber,
+  hair salon and six house kinds by up to 0.55 m); the food factories' lengthen with their
+  doors (0.5 to 1.3 m); the grocery's 17 and the two `house_4` kinds' two gain a walk. The farm,
+  the kiosk and the four rowhouses are unchanged. Writing through the editor's export drops each
+  dirty manifest's retired `y_m` and the two factories' dormant `worker_capacity = 1`
+  (`TOOLS-38`).
+- **The game** (`metrum-game`, release, the pack before and after): `place` sweeps of all 24
+  kinds (108 cells each) are byte equal, as D4 keeps the pad and the road rule on the box. Two
+  scenes, a 5 % street with the setback factories, the grocery, the machinery factory, the
+  pharmacy, all eight house kinds, the barber, the hair salon, the kiosk and the setback rowhouse,
+  and a flat street with the food factory, the coal mine, the power plant, the farm, the
+  rowhouses and the setback factories, build every lot with the same verdicts, pads and ramps
+  (`scene.json` equal), and `query lots --free-lots` is equal. `query ways`: the setback food
+  factory's door way is walked 47.21 m (45.63), the setback machinery factory's 39.95 m (41.15),
+  `house_4` 11.42 m and level 2 10.22 m (the straight line before), the food factory's straight
+  line 7.05 m (5.79); the rest equal. `query yards` (round F2's new query, W3's place to door
+  walks): the same kinds change as in `check`, 63 places on the slope street all walked
+  (42 before: the grocery's and `house_4`'s now are). These are the new products D9 accepts,
+  widened from F1's list (`house_4`, its level 2, the setback machinery factory; the barber,
+  `house_1` and both setback factories by F1's decision 3) to the 18 kinds above.
+- **Gate and the rest:** `SIM-02` (`sim02_gate.py envelope determinism`, release library test
+  binaries of the branch and of `dev` e16e6df69; the test pack carries no key): all 56 day
+  fingerprints of the four envelope runs are equal (day 17: baseline 10k 16295955639787643222,
+  fiscal stress 10k 16254700242015485466, baseline 30k 12500654902129686240, fiscal stress 30k
+  10977327869951258186), `envelope.json` equal but for its build and run times, and the
+  determinism record shows no difference on either side. `./run.sh --test` (under the gate and
+  timing locks, after the isolated import): Rust 3624 passed, godot-main and godot-vehicle
+  passed; clippy adds no warning in changed code. No engine code changed, so no timing round. The editor settings file
+  kept its modification time through every run.
 
 ## Lots and site layout
 

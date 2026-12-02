@@ -110,12 +110,25 @@ class LockOrderTests(Temp):
         self.assertEqual(command[command.index("env"):], ["env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY",
                                                          "METRUM_SKIP_GODOT_IMPORT_REPAIR=1", "./run.sh", "--test"])
 
-    def test_stills_wait_for_g2_and_a_bad_step_stops_the_chain_before_it_runs(self):
+    def test_a_bad_step_stops_the_chain_before_it_runs(self):
         file = self.round / "chain.json"
         file.write_text(json.dumps({"v": 1, "steps": [{"kind": "cmd", "cmd": "touch ran"}, {"kind": "stills"}]}))
-        with self.assertRaises(game.Failure):
+        with self.assertRaises(game.Failure):  # a stills step needs its job
             game.Chain(file, self.machine)
         self.assertFalse((self.round / "ran").exists())
+
+    def test_stills_and_editor_steps_run_their_commands_guarded(self):
+        file = self.round / "chain.json"
+        file.write_text(json.dumps({"v": 1, "steps": [{"kind": "stills", "job": "jobs/l3.json", "args": ["--by", "lot"]}]}))
+        [(label, command, cwd, env, guarded)] = game.Chain(file, self.machine).steps[0].plan()
+        self.assertTrue(guarded)
+        command = [str(part) for part in command]
+        self.assertEqual(command[2:5], ["stills", "shoot", str(self.round / "jobs/l3.json")])
+        self.assertIn("lot", command)
+        file.write_text(json.dumps({"v": 1, "steps": [{"kind": "editor", "args": ["validate", "--pack", "mods/k", "--tag", "br"]}]}))
+        [(label, command, cwd, env, guarded)] = game.Chain(file, self.machine).steps[0].plan()
+        self.assertTrue(guarded)
+        self.assertEqual([str(part) for part in command][2:4], ["editor", "validate"])
 
 
 class GuardTests(Temp):
@@ -642,6 +655,262 @@ class LocksTests(Temp):
                          f"3: POSIX  ADVISORY  WRITE 14 {dev}:{st.st_ino} 0 EOF\n")
         self.assertEqual(game.lock_table(self.machine, table),
                          [(".timing.lock", "holds", "exclusive", 11), (".timing.lock", "waits", "shared", 12)])
+
+
+# ---------------------------------------------------------------------------------------------
+# Stills and the editor (`TOOLS-54` G2): fake metrum-game, gamescope and godot; no Godot runs.
+
+FAKE_GAME = """\
+#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args[0] == "scene":
+    out, name = Path(args[args.index("--out") + 1]), args[args.index("--name") + 1]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{name}.sqlite").write_text("save " + name)
+    lots = [{"lot": 0, "asset": "k:building.a", "verdict": "refused", "reason": "SiteSupportTieInInvalid"},
+            {"lot": 1, "asset": "k:building.a_setback", "verdict": "built", "pad": 0.48}]
+    (out / f"{name}.scene.json").write_text(json.dumps({"lots": lots}))
+elif args[0] == "views":
+    presets = args[args.index("--preset") + 1].split(",")
+    rows = []
+    for preset in presets:
+        for lot, short, verdict in ((0, "a", "refused"), (1, "a_setback", "built")):
+            rows.append({"name": f"{short}_{preset}", "kind": preset, "lot": lot, "verdict": verdict,
+                         "eye": [0, 2, 19], "target": [0, 0, 150 if preset == "far" else 0],
+                         "h": f"{short}_{preset}:0,19,2,0,0,0"})
+    if "--where" in args:
+        field, value = args[args.index("--where") + 1].split("=")
+        rows = [r for r in rows if str(r.get(field)) == value]
+    print(json.dumps({"rows": rows, "summary": {"views": len(rows)}}))
+"""
+
+# gamescope: drops its own arguments up to `--`, then runs the rest.
+FAKE_GAMESCOPE = 'while [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n'
+
+# godot: the capture or editor script's work, from its job file. Each launch is counted.
+FAKE_GODOT = """\
+#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+from PIL import Image
+args = sys.argv[1:]
+with open(os.environ["FAKE_LAUNCHES"], "a") as out:
+    out.write(" ".join(args) + "\\n")
+if os.environ.get("FAKE_SETTINGS"):
+    os.utime(os.environ["FAKE_SETTINGS"], ns=(1, 1))
+project = Path(args[args.index("--path") + 1])
+script = args[args.index("--script") + 1]
+assert (project / script[len("res://"):]).is_file(), script
+if "METRUM_STILLS_JOB" in os.environ:
+    job = json.loads(Path(os.environ["METRUM_STILLS_JOB"]).read_text())
+    for shot in job["shots"]:
+        out = Path(shot["out"]); out.mkdir(parents=True, exist_ok=True)
+        images = []
+        for view in shot["views"]:
+            # Godot is given each camera once: world eye and target, or else the `h` form.
+            assert not ("eye" in view and "h" in view), view
+            for plain in ([False, True] if job["walls"] == "both" else [False]):
+                name = view["name"] + ("_plain" if plain else "") + ".png"
+                Image.new("RGB", (160, 100), (len(view["name"]) * 7 % 255, 90, 30)).save(out / name)
+                images.append({"image": name, "settled": True, "saved": True})
+        (out / "capture.json").write_text(json.dumps({"images": images}))
+else:
+    job = json.loads(Path(os.environ["METRUM_EDITOR_JOB"]).read_text())
+    assert args[-1] == "--asset-editor" and args[-2] == "--", args
+    name = [l.split("=")[1].strip('"') for l in (project / "override.cfg").read_text().splitlines() if "config/name" in l][0]
+    mods = Path(os.environ["XDG_DATA_HOME"]) / "godot/app_userdata" / name / "mods"
+    for aid in job["ids"]:
+        pack, asset = aid.split(":")
+        report = {"opened": True, "issues": [], "warnings": [{"message": "Warning: near the side"}],
+                  "bounds": [0, 1, 0, 1, 2, 1] if asset.endswith("_changed") else [0, 0, 0, 1, 1, 1],
+                  "access_list": [], "exported": job["export"], "export_result": "Exported" if job["export"] else ""}
+        if job["export"] and asset.endswith("_changed"):
+            (mods / pack / "assets" / asset / "asset.toml").write_text("rewritten\\n")
+        (Path(job["out"]) / f"{asset}.json").write_text(json.dumps(report))
+"""
+
+
+class StillsBase(Temp):
+    def setUp(self):
+        super().setUp()
+        try:
+            from PIL import Image  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is needed for the stills")
+        self.path = self.temp / "path"
+        script(self.path / "gamescope", FAKE_GAMESCOPE)
+        (self.path / "godot").write_text(FAKE_GODOT)
+        (self.path / "godot").chmod(0o755)
+        self.launches = self.temp / "launches"
+        self._env = dict(os.environ)
+        os.environ.update(PATH=f"{self.path}:{os.environ['PATH']}", FAKE_LAUNCHES=str(self.launches))
+        self.wt = self.temp / "wt"
+        (self.wt / "godot/.godot").mkdir(parents=True)
+        (self.wt / "godot/bin").mkdir()
+        (self.wt / "godot/bin/metrum_rise.gdextension").write_text("[configuration]\n")
+        (self.wt / "godot/project.godot").write_text("")
+        folder = self.fake_build("br", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)
+        (folder / "metrum-game").write_text(FAKE_GAME)
+        self.mods = self.round / "mods"
+        (self.mods / "kuopio").mkdir(parents=True)
+        (self.mods / "kuopio/pack.toml").write_text('id = "kuopio"\n')
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+        super().tearDown()
+
+    def job(self, **extra):
+        (self.round / "specs").mkdir(exist_ok=True)
+        (self.round / "specs/street.json").write_text(json.dumps({"v": 1, "packs": ["test", "../mods/kuopio"]}))
+        job = {"v": 1, "name": "l3", "sides": ["br"], "mods": "mods",
+               "views": [{"preset": "street,oblique"}, {"preset": "drive", "where": "verdict=built"}],
+               "scenes": [{"name": "c08", "spec": "specs/street.json", "world": {"climb": 0.08}},
+                          {"name": "c11", "spec": "specs/street.json", "world": {"climb": 0.11}}]}
+        job.update(extra)
+        file = self.round / "job.json"
+        file.write_text(json.dumps(job))
+        return file
+
+
+class StillsTests(StillsBase):
+    def test_a_job_shoots_every_save_of_a_side_in_one_launch_and_makes_its_sheets(self):
+        status, out, err = run_main(["stills", "shoot", str(self.job()), "--round", str(self.round), "--by", "lot"],
+                                    self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertEqual(len(self.launches.read_text().splitlines()), 1)
+        folder = self.round / "stills/l3"
+        raw = sorted(p.name for p in (folder / "raw/br/c08").glob("*.png"))
+        # Both lots' street and oblique views; the drive only of the built lot.
+        self.assertEqual(raw, ["a_oblique.png", "a_setback_drive.png", "a_setback_oblique.png",
+                               "a_setback_street.png", "a_street.png"])
+        # Each scene's spec is the job's world over the spec, its packs made absolute.
+        spec = json.loads((folder / "specs/c11.json").read_text())
+        self.assertEqual(spec["world"], {"climb": 0.11})
+        self.assertEqual(spec["packs"], ["test", str(self.mods / "kuopio")])
+        sheets = sorted(p.name for p in (folder / "sheets").glob("*.png"))
+        self.assertEqual(sheets, ["c08_a_setback_drive.png", "c08_oblique.png", "c08_street.png",
+                                  "c11_a_setback_drive.png", "c11_oblique.png", "c11_street.png"])
+        self.assertEqual(len(list((folder / "phone").glob("*.jpg"))), 6)
+        index = (folder / "INDEX.txt").read_text()
+        self.assertIn("c08_street.png: c08 a: REFUSED: SiteSupportTieInInvalid | c08 a_setback: built, pad 0.48 m", index)
+        self.assertIn("1 Godot launch(es)", index)
+        self.assertNotIn(str(self.temp), index.split("Raw frames")[1])
+        record = json.loads((folder / "shoot.json").read_text())
+        self.assertEqual(record["launches"], 1)
+
+    def test_the_launch_takes_run_then_timing_exclusive_on_the_p_cores_in_gamescope(self):
+        command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60)]
+        self.assertEqual(lock_positions(command), [".run.lock", ".timing.lock"])
+        self.assertEqual(command[command.index(str(self.machine.lock("timing"))) - 1], "-x")
+        self.assertEqual(command[command.index("taskset") + 1:command.index("taskset") + 3], ["-c", "0,2,4,6,8,10,12,14"])
+        self.assertIn("--backend", command)
+        self.assertEqual(command[command.index("--resolution") + 1], "1600x1000")
+
+    def test_by_side_sheets_put_the_sides_side_by_side_and_enlarge_far_views(self):
+        folder = self.fake_build("ctl", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)
+        (folder / "metrum-game").write_text(FAKE_GAME)
+        job = self.job(sides=[{"tag": "ctl", "label": "dev"}, {"tag": "br", "label": "branch"}],
+                       views=[{"preset": "street,far"}], walls="both")
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round), "--only", "c08"], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertEqual(len(self.launches.read_text().splitlines()), 2)  # one per side
+        from PIL import Image
+        with Image.open(self.round / "stills/l3/sheets/c08_a_far.png") as sheet:
+            # dev plain | dev textured | branch plain | branch textured, and the centre x2 below.
+            self.assertEqual(sheet.size, (4 * 800 + 3 * 8, 2 * 500 + 8))
+        with Image.open(self.round / "stills/l3/sheets/c08_a_street.png") as sheet:
+            self.assertEqual(sheet.size[1], 500)
+        status, out, _ = run_main(["stills", "diff", "l3", "--base", "ctl", "--branch", "br", "--round", str(self.round)],
+                                  self.machine)
+        self.assertEqual(status, game.OK, out)
+        self.assertIn("equal: 8 of 8 images identical", out)
+
+    def test_a_rounds_views_file_and_a_given_save_need_no_metrum_game_views(self):
+        (self.round / "views.txt").write_text("close:10,5,2.5,0,0,0.5;far300:300,0,100,0,0,0.5")
+        (self.round / "dump.sqlite").write_text("save")
+        job = self.job(scenes=[{"name": "dump", "save": "dump.sqlite", "views": [{"file": "views.txt"}]}])
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        views = json.loads((self.round / "stills/l3/views/br/dump.json").read_text())
+        self.assertEqual(views, [{"name": "close", "h": "10,5,2.5,0,0,0.5"}, {"name": "far300", "h": "300,0,100,0,0,0.5"}])
+        from PIL import Image
+        with Image.open(self.round / "stills/l3/sheets/dump_far300.png") as sheet:
+            self.assertEqual(sheet.size[1], 2 * 500 + 8)  # 316 m away: the centre x4 below
+
+    def test_a_launch_that_touches_the_players_settings_is_status_4(self):
+        home = self.temp / "home"
+        settings = home / ".config/godot/editor_settings-4.7.tres"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("settings")
+        env = dict(os.environ, HOME=str(home), FAKE_SETTINGS=str(settings), METRUM_GAME_TARGET=str(self.machine.target))
+        result = subprocess.run([sys.executable, ROOT / "tools/game.py", "stills", "shoot", self.job(),
+                                 "--round", self.round], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, game.GUARD, result.stdout + result.stderr)
+        self.assertIn("GUARD: the player's Godot profile changed", result.stderr)
+
+    def test_a_job_refuses_the_players_packs_and_a_scene_with_both_sources(self):
+        job = self.job(mods=str(Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods"))
+        with self.assertRaises(game.Refusal):
+            game_stills().load_job(job)
+        job = self.job(scenes=[{"name": "x", "spec": "s.json", "save": "x.sqlite"}])
+        with self.assertRaises(game.Failure):
+            game_stills().load_job(job)
+
+    def test_diff_counts_changed_pixels_and_draws_them(self):
+        from PIL import Image
+        a, b = self.temp / "a", self.temp / "b"
+        a.mkdir()
+        b.mkdir()
+        Image.new("RGB", (10, 10), (100, 100, 100)).save(a / "v.png")
+        image = Image.new("RGB", (10, 10), (100, 100, 100))
+        image.putpixel((1, 1), (101, 100, 100))
+        image.putpixel((2, 2), (100, 160, 100))
+        image.save(b / "v.png")
+        Image.new("RGB", (10, 10)).save(a / "same.png")
+        Image.new("RGB", (10, 10)).save(b / "same.png")
+        out = self.temp / "d"
+        status, text, _ = run_main(["stills", "diff", str(a), str(b), "--out", str(out)], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("1 of 2 images identical", text)
+        self.assertIn("v.png: 2 px (2.000 %), max 60/255, 1 px over 2 %", text)
+        with Image.open(out / "v.png") as drawn:
+            self.assertEqual(drawn.getpixel((2, 2)), (255, 0, 0))
+            self.assertEqual(drawn.getpixel((1, 1)), (255, 255, 0))
+
+
+class EditorTests(StillsBase):
+    def pack(self):
+        for asset in ("building.a", "building.a_changed"):
+            (self.mods / "kuopio/assets" / asset).mkdir(parents=True)
+            (self.mods / "kuopio/assets" / asset / "asset.toml").write_text(f"asset {asset}\n")
+        script(self.round / "bin/br/metrum-asset",
+               'echo \'{"issues": [], "warnings": [{"message": "Warning: near the side"}], "bounds": [[0, 0, 0, 1, 1, 1]]}\'\n')
+        return self.mods / "kuopio"
+
+    def test_export_reports_byte_identity_and_metrum_assets_agreement(self):
+        pack = self.pack()
+        status, out, err = run_main(["editor", "export", "--pack", str(pack), "--tag", "br", "--round", str(self.round)],
+                                    self.machine)
+        self.assertEqual(status, game.NO, out + err)  # one asset's export differs
+        self.assertIn("building.a: ready, 0 issue(s), 1 warning(s); export byte-identical; metrum-asset agrees", out)
+        self.assertIn("building.a_changed: ready, 0 issue(s), 1 warning(s); export differs: asset.toml differs; "
+                      "metrum-asset agrees; 1 part box(es) differ from glb_bounds", out)
+        self.assertIn("part 0: editor [0, 1, 0, 1, 2, 1], glb_bounds [0, 0, 0, 1, 1, 1]", out)
+        # The copy is only read: the editor wrote into its profile's own copy.
+        self.assertEqual((pack / "assets/building.a_changed/asset.toml").read_text(), "asset building.a_changed\n")
+        launch = self.launches.read_text()
+        self.assertIn("--headless", launch)
+        status, out, err = run_main(["editor", "validate", "--pack", str(pack), "--tag", "br", "--ids", "building.a",
+                                     "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+
+
+def game_stills():
+    import game_stills
+    return game_stills
 
 
 class HelpTests(unittest.TestCase):

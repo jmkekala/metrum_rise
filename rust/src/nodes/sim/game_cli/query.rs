@@ -5,9 +5,10 @@
 //! from the simulation's own state: `summary`, `buildings` (pad, lot, setback ramps), `lots`
 //! (every candidate of every free lot with its site verdict, the allocator's
 //! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
-//! `ways` (each building's walked way from its door to its kerb), `tiles` (the graded
-//! terrain's finest tiles, each payload's SHA-256), and the moving city's `agents`, `trips` and
-//! `day` (its `SIM-02` day records), after `--at` runs the save's clock on.
+//! `ways` (each building's walked way from its door to its kerb), `yards` (each building
+//! place's yard way to its door, `PARK-40` round W3), `tiles` (the graded terrain's finest
+//! tiles, each payload's SHA-256), and the moving city's `agents`, `trips` and `day` (its
+//! `SIM-02` day records), after `--at` runs the save's clock on.
 
 mod agents;
 mod day;
@@ -19,6 +20,7 @@ use super::stage::{Clock, Stage};
 use super::{Args, Failure, Outcome};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
+use crate::simulation::core::handles::Handle;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::terrain::graded::{Level, TILE_M, TileKey, TilePayload, WallFace, bake_tiles};
 use godot::prelude::Vector2;
@@ -26,7 +28,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 8] = ["summary", "buildings", "lots", "ways", "tiles", "agents", "trips", "day"];
+pub(super) const QUERIES: [&str; 9] =
+    ["summary", "buildings", "lots", "ways", "yards", "tiles", "agents", "trips", "day"];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
 fn side(save: &Path) -> Option<Value> {
@@ -96,6 +99,7 @@ pub(super) fn run(
         "buildings" => Ok(buildings(core)),
         "lots" => Ok(lots(core, bits)),
         "ways" => Ok(ways(core)),
+        "yards" => Ok(yards(core)),
         "tiles" => tiles(core, area),
         "agents" => Ok(agents::agents(core)),
         "trips" => Ok(trips::trips(core)),
@@ -207,6 +211,26 @@ fn ways(core: &SimCore) -> (Vec<Value>, Value) {
         })
         .collect();
     let summary = json!({"buildings": rows.len(),
+        "walked": rows.iter().filter(|r| r["points"].as_u64() > Some(0)).count()});
+    (rows, summary)
+}
+
+// Each building place's yard way (`PARK-40` round W3), by building and anchor: the place first,
+// the door last; no points where the place has none.
+fn yards(core: &SimCore) -> (Vec<Value>, Value) {
+    let allocator = &core.allocator;
+    let mut rows: Vec<(usize, u32, Value)> = core
+        .parking
+        .building_yard_ways()
+        .filter_map(|(bits, anchor, way, metres)| {
+            let idx = allocator.building_handles.resolve(Handle::from_bits(bits))?;
+            Some((idx, anchor, json!({"building": idx, "asset": allocator.buildings[idx].asset_id,
+                "anchor": anchor, "metres": metres, "points": way.len(), "way": way})))
+        })
+        .collect();
+    rows.sort_by_key(|(idx, anchor, _)| (*idx, *anchor));
+    let rows: Vec<Value> = rows.into_iter().map(|(_, _, row)| row).collect();
+    let summary = json!({"places": rows.len(),
         "walked": rows.iter().filter(|r| r["points"].as_u64() > Some(0)).count()});
     (rows, summary)
 }
@@ -328,7 +352,7 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows", "--at", "--speed"])?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let save = resolve(&cwd, args.positional(1, "save")?);
-    let kind = args.positional(2, "query (summary, buildings, lots, ways, tiles, agents, trips, day)")?;
+    let kind = args.positional(2, "query (summary, buildings, lots, ways, yards, tiles, agents, trips, day)")?;
     if !QUERIES.contains(&kind) {
         return Err(Failure::missing_query(kind));
     }

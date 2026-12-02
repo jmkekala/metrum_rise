@@ -3,14 +3,11 @@
 //! A model's imported bounds without Godot (`TOOLS-52`), and its triangles for the footprint
 //! command's ground-solid note (`BUILD-06`): the mesh-root box the game's import
 //! (`nodes/sim/bridge/assets/mesh_bounds.rs`) and the asset editor's preview take from a `.glb`,
-//! read from its JSON chunk. The import measures from the generated scene's root and skips the
-//! root's own transform: a scene of one root node becomes that root, so its transform is dropped
-//! and its children's apply (`TOOLS-54` round G1 found the parking pack's heater posts and sign,
-//! whose single root node is moved, read 1.34 m and 2.61 m off the game's bounds before); a
-//! scene of several roots is generated under a new root, so every glTF node's transform applies.
-//! Each mesh contributes its primitives' `POSITION` bounds (the accessors' `min`/`max`, which
-//! glTF requires) through its node's transform, in `f32` as Godot's `Transform3D * AABB` lays
-//! them. Authoring only: once per model per command, O(nodes + primitives).
+//! read from its JSON chunk. Godot generates the glTF scene under a new root node, so every glTF
+//! node's transform applies; each mesh contributes its primitives' `POSITION` bounds (the
+//! accessors' `min`/`max`, which glTF requires) through its node's transform, in `f32` as Godot's
+//! `Transform3D * AABB` lays them. Authoring only: once per model per command, O(nodes +
+//! primitives).
 
 use super::files::read_gltf;
 use serde_json::Value;
@@ -24,15 +21,13 @@ pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
         .as_array()
         .ok_or_else(|| format!("no scene nodes in '{}'", path.display()))?;
     let mut bounds: Option<[[f32; 3]; 2]> = None;
-    // A single root is the generated scene's root, whose own transform the import skips.
-    let single_root = roots.len() == 1;
-    let mut stack: Vec<(usize, Affine, bool)> = roots
+    let mut stack: Vec<(usize, Affine)> = roots
         .iter()
         .filter_map(Value::as_u64)
-        .map(|node| (node as usize, Affine::IDENTITY, single_root))
+        .map(|node| (node as usize, Affine::IDENTITY))
         .collect();
     let mut visited = 0;
-    while let Some((index, parent, is_root)) = stack.pop() {
+    while let Some((index, parent)) = stack.pop() {
         visited += 1;
         if visited > 1_000_000 {
             return Err(format!("node cycle in '{}'", path.display()));
@@ -41,7 +36,7 @@ pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
         if !node.is_object() {
             return Err(format!("missing node {index} in '{}'", path.display()));
         }
-        let transform = if is_root { parent } else { parent.then(&node_transform(node)) };
+        let transform = parent.then(&node_transform(node));
         if let Some(mesh) = node["mesh"].as_u64() {
             for primitive in gltf["meshes"][mesh as usize]["primitives"]
                 .as_array()
@@ -74,7 +69,7 @@ pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
         }
         for child in node["children"].as_array().into_iter().flatten() {
             if let Some(child) = child.as_u64() {
-                stack.push((child as usize, transform, false));
+                stack.push((child as usize, transform));
             }
         }
     }
@@ -330,32 +325,24 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("part.glb");
         // A 2 x 1 x 4 box under a root moved 10 m along x, its child turned a quarter about y
-        // (x goes to -z) and scaled twice; `roots` names the scene's roots.
+        // (x goes to -z) and scaled twice.
         let half = std::f64::consts::FRAC_1_SQRT_2;
-        let bounds = |roots: serde_json::Value| {
-            std::fs::write(
-                &path,
-                glb(&json!({
-                    "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": roots}],
-                    "nodes": [
-                        {"translation": [10, 0, 0], "children": [1]},
-                        {"rotation": [0, half, 0, half], "scale": [2, 2, 2], "mesh": 0},
-                        {"name": "empty"},
-                    ],
-                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
-                    "accessors": [{"count": 8, "min": [-1, 0, -2], "max": [1, 1, 2]}],
-                })),
-            )
-            .unwrap();
-            glb_bounds(&path).unwrap()
-        };
+        std::fs::write(
+            &path,
+            glb(&json!({
+                "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+                "nodes": [
+                    {"translation": [10, 0, 0], "children": [1]},
+                    {"rotation": [0, half, 0, half], "scale": [2, 2, 2], "mesh": 0},
+                ],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                "accessors": [{"count": 8, "min": [-1, 0, -2], "max": [1, 1, 2]}],
+            })),
+        )
+        .unwrap();
+        let [min, max] = glb_bounds(&path).unwrap();
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
-        // Two roots: generated under a new root, the moved root's transform applies.
-        let [min, max] = bounds(json!([0, 2]));
         assert!(near(min, [6.0, 0.0, -2.0]) && near(max, [14.0, 2.0, 2.0]), "{min:?} {max:?}");
-        // One root: it is the scene's root, and its own move is skipped (the game's import).
-        let [min, max] = bounds(json!([0]));
-        assert!(near(min, [-4.0, 0.0, -2.0]) && near(max, [4.0, 2.0, 2.0]), "{min:?} {max:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

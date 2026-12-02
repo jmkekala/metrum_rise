@@ -12,13 +12,14 @@ saves: work on copies.
 | A street of a given grade with assets on lots, saved | `metrum-game scene SPEC --out DIR` |
 | The steepest street an asset builds on (a grade sweep) | `metrum-game place --asset DIR\|ID` |
 | A benchmark city or a scene run on, cars parked, walkers set at given points of their walks | `metrum-game scene SPEC` with `city` and `ops` |
-| What a save holds: buildings and pads, every free lot's verdicts, walked ways, terrain tiles | `metrum-game query SAVE KIND` |
+| What a save holds: buildings and pads, every free lot's verdicts, walked ways, yard walks, terrain tiles | `metrum-game query SAVE KIND` |
 | What moves: agents by state and phase, their trips and quotes, the `SIM-02` day fingerprint | `metrum-game query SAVE agents\|trips\|day [--at T]` |
 | Camera views of a save for stills | `metrum-game views SAVE` |
-| A product set to compare two builds | `metrum-game product FILE --out DIR` on each build; `tools/game.py compare` (G3) |
+| A product set to compare two builds | `metrum-game product FILE --out DIR` on each build; `tools/game.py compare` |
 | A model's bounds against the game's import | `metrum-game bounds --packs LIST --against FILE` |
-| Stills, sheets and pixel differences | `tools/game.py stills` (G2) |
-| Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` (G3) |
+| Stills, sheets and pixel differences | `tools/game.py stills shoot\|sheet\|diff` |
+| The real asset editor's Validate & export on a pack copy | `tools/game.py editor validate\|export` |
+| Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` |
 | An asset's checks, edits and plan image (`--solids`: the model's ground solids) | `metrum-asset check\|plan\|<edit>` |
 | Two pack copies' checks side by side (before and after an edit) | `tools/game.py compare asset-check A B --tag T` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
@@ -52,8 +53,8 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 |---|---|---|
 | `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot, a `stage` row per operation), `N.side.json` (packs, the clock's sampled departures, time); prints a line per lot and operation |
 | `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1_setback` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
-| `query SAVE summary\|buildings\|lots\|ways\|tiles\|agents\|trips\|day [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `--at` first runs the save's clock on in whole frames |
-| `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the stills scripts' `name:cx,cz,eye,tx,tz,at` form; `walkers` and `yard` are the `PARK-40` walker stills' per-building views |
+| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|agents\|trips\|day [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `--at` first runs the save's clock on in whole frames |
+| `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D`, and per building `walkers` and `yard` (the `PARK-40` walker stills' views) |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
 | `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a fixture mirror's), and how many are bitwise equal |
 
@@ -142,9 +143,11 @@ from a spec reading the pack copy directly gives the same verdicts, refusals, fr
 rows for the `_setback10` versions the copy now holds); `place` gives round L3's cap matrix for
 `food_processing_factory_1_setback` in all 108 cells (verdict, reason, pad, ramp fall and steepest
 grade bitwise): 11 %, first refused at 12 % by `SetbackRampTooSteep`, the same with the pack's
-newer version, whose door walk is yard paving the placement does not read. `bounds` on copies of
-the Kuopio and parking packs: every part bitwise equal to the game's imported bounds and the
-fixture's.
+newer version, whose door walk is yard paving the placement does not read. Round G2's `editor
+validate` read the real editor's imported box of every part of copies of the Kuopio and parking
+packs: all equal to `glb_bounds` within 0.1 mm once a single moved root node's transform applies
+again (G1 had dropped it, matching round SB's `bounds.json`, which held the accessors' raw boxes,
+not the import's).
 
 **Checked against the envelope and the walker rounds** (`TOOLS-54` round G4, fresh, release):
 the four envelope cities (`baseline` and `fiscal_stress` at 10,000 and 30,000 residents) built
@@ -190,7 +193,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
-| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `box` removes the key |
+| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `solid X0 Z0 X1 Z1` adds a free solid's plan rectangle (part-local) as a further ring, after ring 0 and inside the part's bounds; `box` removes the key |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
 
@@ -264,6 +267,10 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `digest sim02 CTL BR` | `digest sim02 recorded sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved`; a side is an artefact folder, a recorded file or `recorded` |
 | `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock` and the build slots (shared or exclusive), with each process's age and command |
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
+| `stills shoot JOB [--only S] [--sides T] [--by side\|lot] [--dry-run]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets |
+| `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
+| `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
+| `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
 
 **Comparing.** Products are data, never code: each side runs its own binary, and the tool joins
 the rows and prints `equal: N rows` or the first differences (`--rows N`), with the whole diff in
@@ -304,11 +311,12 @@ knows its locks, so a chain never orders them by hand:
 | `timing` | `wt`, `level`, `control`, `branch` (tags or test executable paths), `base`, `args` | `./run.sh --timing`, which takes its own locks and waits for a quiet machine |
 | `cmd` | `cmd` (a string for bash, or a list), `cwd`, `locks`, `godot` | anything else; `locks` from `gate`, `run`, `timing`, `timing-shared`, refused out of order; `godot: true` guards it |
 | `wait` | `pid` or `pid_file`, `timeout_min` | waits until that process ends |
+| `stills` | `job`, `args` | `tools/game.py stills shoot JOB [args]`, which takes `.run.lock` then `.timing.lock` exclusive per Godot launch; guarded |
+| `editor` | `args` | `tools/game.py editor ARGS` (`validate\|export ...`; the launch holds the shared `.timing.lock`); guarded |
 
 Every step is checked before the first runs. The status is `chain/NAME/status.json`, a log per
 step beside it. Start a long chain with `--detach` (its own session; the PID is printed) or as a
 background command, then `wait` on it: do not poll logs. `--from STEP` restarts at a step.
-Stills steps arrive with round G2.
 
 **The guard.** Every Godot step (the isolated import, the gate, a `cmd` marked `godot`) stats
 the player's `~/.config/godot` folder, its `editor_settings-*.tres` and the game's app_userdata
@@ -330,6 +338,86 @@ path, a needed worktree); 5 still running when `wait` gave up. `--json` prints t
 know is refused (exit 2) before any build; the game's own arguments (`--asset-editor`,
 `--world-editor`, `--benchmark`, `--generate-benchmark`, `--huge-map`,
 `--gameplay-road-benchmark`) still pass through.
+
+### Stills
+
+`stills shoot JOB` takes pictures through the game: no capture script, view script or sheet
+script is written by hand. A job file names the builds, the pack copy, the light and the scenes:
+
+```json
+{"v": 1, "name": "l3", "title": "...", "notes": "text for INDEX.txt",
+ "sides": [{"tag": "ctl", "label": "dev"}, {"tag": "br", "label": "branch"}],
+ "mods": "mods", "packs": ["kuopio", "parking", "vehicles"],
+ "size": [1600, 1000], "hours": [10, 16], "weather": "clear", "grass": true,
+ "fill_parking": true, "walls": "textured", "fov": 60, "saves_per_launch": 0,
+ "views": [{"preset": "street,oblique"},
+           {"preset": "drive,local:parking_rear:-4:-38:14:-4:-14:0.5", "where": "verdict=built", "buildings": 1}],
+ "scenes": [{"name": "climb08", "spec": "specs/l3.json", "world": {"climb": 0.08}},
+            {"name": "dump", "save": "$HILL_DUMP", "packs": ["mods"], "views": [{"name": "saved"}]}],
+ "sheet": {"by": "lot", "enlarge": [[100, 2], [200, 4]]}}
+```
+
+- **Sides** are build tags of the round (`build --what bins,so`): each side's library, its
+  worktree's Godot scripts (imported: `worktree new` does it), and its `metrum-game`. Each side
+  builds its own saves from the specs (`world` overrides the spec's, for a climb sweep from one
+  spec) and asks its own `metrum-game views` for the cameras (`preset`, `buildings`, `where`), so a
+  save never passes between builds (`SAVE-14`). A view may also be given as it stands: `{"name",
+  "eye": [x, y, z], "target": [x, y, z]}` in world metres, `{"name", "h": "cx,cz,eye,tx,tz,at"}`
+  (heights above the ground), `{"file": "views.txt"}` (an earlier round's `name:cx,cz,...;...`
+  views), or `{"name": "saved"}` for the save's own camera. A scene of a `save` takes `packs` for
+  its views when no side file lies beside it; two scenes may share a save (another `hours`).
+- **One launch per side.** The committed capture script (`godot/scripts/benchmarks/
+  stills_capture.gd`, this tree's copy on every side, so a base without it still shoots) loads
+  each save in a fresh Main scene in the same process, as the rounds' capture scripts loaded
+  one, and takes every view at every hour, with `walls` `both` also the walls' flat colour
+  (`_plain`). `saves_per_launch` splits a side's saves over several launches (0: all in one).
+  **Checked** (round G2, fresh): the same save shot alone in two launches is bitwise equal (0
+  pixels of 8 views); shot second in a launch it differs from that only in time-driven shading,
+  the drifting cloud band in the sky and wind-moved far foliage: 0.12 to 2.1 % of the pixels a view,
+  at most 74 pixels a view over 2 % of full scale. Shoot both sides of a comparison from the same
+  job so a save has the same place in each launch, or use `saves_per_launch: 1` where a
+  comparison must be bitwise against a single-save launch.
+  Round L3's sheet (three saves, 20 views) is one launch of 2 min 02 s in Godot (L3: three
+  launches); round W2B's 17 scene entries of 13 saves, 268 frames with the walls both ways, one
+  launch of 13 min 28 s a side (W2B: 35 launches for its branch, 57 with the control), with the
+  same frame names, 71 of them bitwise equal to W2B's from the day before and the median frame
+  0.05 % changed.
+- **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
+  job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
+  eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is
+  stat'ed before and after every launch (exit 4). A failed launch keeps its profile.
+- **Out** (`<round>/stills/NAME/`): `raw/<tag>/<scene>/<view>[_h<hour>][_plain].png` with
+  `capture.json` (each image, whether the terrain settled before it), `saves/<tag>/`,
+  `views/<tag>/<scene>.json`, `logs/`, `shoot.json` (builds, launches, times), then
+  `sheets/*.png`, `phone/*.jpg` (at most 1,600 px a side) and `INDEX.txt`: the builds, the
+  render settings, the job's notes, each scene's lots with their verdicts and pads, each sheet's
+  panels and the frames not settled.
+- **Sheets.** `by side` (default): per view, every side (and walls variant) side by side,
+  labelled; a view 100 m or more from its target adds a row of the image centre enlarged x2, from
+  200 m x4 (`enlarge`). `by lot`: per scene and view kind, the lots side by side with their
+  verdicts (`built, pad 0.48 m`, `REFUSED: reason`), a row per side; a view of one lot alone
+  is a sheet of its own. `stills sheet` redraws them from the raw frames.
+- **`stills diff`** compares two PNG files or folders, or two sides of a shoot: per image the
+  changed pixels (any channel), their share, the largest change and the pixels over 2 % and 5 %
+  of full scale; difference images draw B in grey with changed pixels yellow, orange (over 2 %)
+  or red (over 5 %). Exit 1 when any image differs: the visual rule's pixel counts.
+
+### Editor
+
+`editor validate|export --pack COPY --tag T [--ids A,B]` runs the real asset editor (build T's
+library and scripts, headless, an isolated profile holding only a copy of the pack, `--
+--asset-editor` as a user argument, so the editor runs in its own mode and sandbox world) over
+named assets (default all): each opened as the asset browser opens it, then Validate & export's
+issue list (`validate`), or the editor's own Validate & export (`export`), whose written files
+are compared with the copy byte for byte. With `bin/T/metrum-asset` the tool's `check` issues
+and warnings are compared too, and each part's box from the editor's own import of its model
+against `glb_bounds` (a difference over 0.1 mm is listed). It replaces the rounds' hand-written
+editor probes (L2, L3, WF), which passed `--asset-editor` as an engine argument and so validated
+outside the editor's mode.
+Out: `<round>/editor/<pack>-T/<asset>.json` (issues, warnings, the access list's notes and
+rejections, the export's result line), `written/` (what the export wrote), `editor.json`,
+`editor.log`. Exit 0 when every asset opened and is ready (and, exporting, identical); 1
+otherwise.
 
 ## Extending the tools
 

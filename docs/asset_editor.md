@@ -926,8 +926,9 @@ output and exit status) is in [agent tools](agent_tools.md#metrum-asset).
 the document's `params` from the manifest (`manifest_document`, the load JSON's body, with the
 pack's name and author), its LOD source paths and colour sources, and each part's imported
 bounds read from its LOD0 model's glTF JSON (`authoring/glb_bounds.rs`: every node's transform
-under the imported scene's root, a single root node's own transform skipped as the game's import
-skips it (`TOOLS-54` round G1), each primitive's `POSITION` bounds through it, in `f32`). It writes
+under the imported scene's new root, a single root node's own transform included, as the game's
+Godot generates the scene (`TOOLS-54` round G2 checked it against the real editor's import), each
+primitive's `POSITION` bounds through it, in `f32`). It writes
 through the editor's export (`validated_tomls`, after `colours::canonical_names`), so a written
 manifest is the file Validate & export writes; only `asset.toml` changes, never `pack.toml` or
 `checksums.sha256`. Validate & export's list is one Rust function both call
