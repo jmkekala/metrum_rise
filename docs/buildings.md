@@ -971,7 +971,9 @@ version replaces the old in place, even where the lot grows). Batch files: `$ART
   sides): the coal mine 20 cells to 4 % → 24 to 5 % (its two drives, 22.8 m apart, hold the pad near
   the road at two places: within the 12 % cap the street may fall about 4.6 % along the frontage);
   the power plant 4 cells, flat only → 36 to 8 % (with a 1.5 m marked walk at the office door too:
-  16 to 3 %). No cell dev builds is refused.
+  16 to 3 %). No cell dev builds is refused. A row of three plants on the 4 % and 8 % streets refuses
+  the middle one by the neighbour rule (`TERRAIN-83`; 3.3 and 6.9 m between pads, 90 m lots), as the
+  setback grocery's row on 12 %.
 - **A save with the old buildings** (`metrum-game scene` on the pack before: two coal mines and the
   plant, loaded with the pack after, `query buildings|ways`, `--at +26`): no refusal and no
   missing-asset path. Each placed building keeps its saved lot (40 or 50 m deep) and is kept through
@@ -986,7 +988,18 @@ version replaces the old in place, even where the lot grows). Batch files: `$ART
   of both with the tool's issues and warnings word for word (the coal mine's `ZONE-23` note on
   `truck_in`, now 2.8 m from the lot's side; the plant's door-way note), each export byte-identical;
   `editor thumbnail` gave each a new thumbnail. `hillside-kinds.json` mirrors both again (`tools/game.py
-  packs mirror`); the hillside kinds test expects the plant to 8 %.
+  packs mirror`); the hillside kinds test expects the plant to 8 %, the neighbour rows its middle
+  lot refused on 4 and 8 %.
+- **The pack:** the live pack equalled the round's starting copy before the write and the checked
+  copy after (`diff -r`). The two thumbnails are committed one by one; both `asset.toml` files also
+  hold the owner's uncommitted edits (the `BUILD-06` footprint rings, the coal loop's and the
+  passage's tweaks), so they are left uncommitted for review, the rings unchanged.
+- **Stills** (`tools/game.py stills shoot`, one build, the pack before and after as two sides;
+  flat and 8 %, street and oblique, and the old save under each pack; `$ARTIFACTS/stills/a3`).
+- **Gates** (fresh): debug `cargo test --lib` 3641 passed and the neighbour rows' new expectation
+  (rerun alone); `./run.sh --test` through a `tools/game.py chain` `gate` step: rust, godot-main and
+  godot-vehicle passed on the first run; clippy adds no warning in changed code. No runtime code
+  changed: no timing, no `SIM-02` run.
 
 ## Catalogue
 
