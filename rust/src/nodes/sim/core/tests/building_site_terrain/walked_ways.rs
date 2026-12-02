@@ -12,9 +12,9 @@
 use super::hillside_kinds::{hillside_street, place_kind};
 use super::setback_ramps::{polygon_distance, register_setback_kinds};
 use super::*;
+use crate::nodes::sim::core::street_scene::{along_line, door_walker};
 use crate::simulation::economy::agents::{
-    ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
+    TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
 };
 use crate::simulation::network::lanes::LaneSystem;
 
@@ -46,61 +46,6 @@ fn polyline_distance(p: Vector2, line: &[Vector2]) -> f32 {
             p.distance_to(w[0] + ab * t)
         })
         .fold(f32::INFINITY, f32::min)
-}
-
-// How far along `line` the point `p` lies, projected onto its nearest segment. O(points).
-fn along(p: Vector2, line: &[Vector2]) -> f32 {
-    let mut before = 0.0;
-    let mut best = (f32::INFINITY, 0.0);
-    for w in line.windows(2) {
-        let ab = w[1] - w[0];
-        let t = ((p - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
-        let d = p.distance_to(w[0] + ab * t);
-        if d < best.0 {
-            best = (d, before + ab.length() * t);
-        }
-        before += ab.length();
-    }
-    best.1
-}
-
-// A walker of building `idx` at the start of its leg: leaving its door (`egress`) or arriving
-// at its kerb point, planned onto or off the entrance's forward sidewalk there.
-fn spawn_walker(core: &mut SimCore, idx: usize, egress: bool) -> usize {
-    let entrance = core.allocator.entrances[idx].clone();
-    let lane_id = entrance.foot_lane_fwd;
-    let lane = &core.transit_network.lane_system.lanes[lane_id];
-    let lane_d =
-        BuildingAllocator::project_point_to_polyline_s(&lane.geometry, entrance.curb_pos);
-    let start = if egress {
-        entrance.door_pos
-    } else {
-        entrance.curb_pos
-    };
-    let id = core.agents.spawn_housed_agent(idx, start.x, start.y);
-    let a = &mut core.agents;
-    a.transit_mode[id] = MODE_WALK;
-    a.access_flags[id] = ACCESS_PLAN_VALID;
-    let (start_node, end_node) = {
-        let edge = core.region_graph.edge(lane.edge_id);
-        (edge.start_node, edge.end_node)
-    };
-    // A whole trip's plan: leave by this sidewalk and come back off it.
-    a.target_building[id] = idx;
-    a.planned_detach_lane_id[id] = lane_id as u32;
-    a.planned_detach_lane_d[id] = lane_d;
-    a.planned_detach_node[id] = if lane.is_fwd { start_node } else { end_node };
-    if egress {
-        a.transit[id] = TRANSIT_ACCESS_EGRESS;
-        a.current_building[id] = idx;
-        a.planned_attach_lane_id[id] = lane_id as u32;
-        a.planned_attach_lane_d[id] = lane_d;
-        a.planned_attach_node[id] = if lane.is_fwd { end_node } else { start_node };
-    } else {
-        a.transit[id] = TRANSIT_ACCESS_INGRESS;
-        a.current_building[id] = usize::MAX;
-    }
-    id
 }
 
 fn tick(core: &mut SimCore) {
@@ -159,7 +104,7 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
                     .fold(f32::INFINITY, f32::min)
             };
             for egress in [true, false] {
-                let id = spawn_walker(&mut core, idx, egress);
+                let id = door_walker(&mut core, idx, egress);
                 let at = walk_leg(&mut core, id);
                 let mut worst: f32 = 0.0;
                 // The leg's length as walked, along the way: from where the walker set out to
@@ -167,7 +112,7 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
                 let mut reversed = way.clone();
                 reversed.reverse();
                 let line = if egress { &way } else { &reversed };
-                let walked = along(at[at.len() - 1], line) - along(at[0], line);
+                let walked = along_line(at[at.len() - 1], line) - along_line(at[0], line);
                 for &p in &at {
                     // Every position lies on the way, but within the 5 cm a step may cut a
                     // corner by (`local_access_target_segment`'s snap to a vertex).
@@ -186,7 +131,7 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
                 // Tick ends move on along the way, never back.
                 let mut last = 0.0;
                 for &p in &at {
-                    let s = along(p, line);
+                    let s = along_line(p, line);
                     assert!(s + 0.05 >= last, "{label} {egress}: back at {p:?}");
                     last = s;
                 }
@@ -207,7 +152,7 @@ fn walkers_keep_to_the_setback_factorys_paving_both_ways_on_a_slope() {
 fn a_save_in_the_middle_of_a_walk_continues_tick_for_tick() {
     let (mut core, idx) = factory_on(0.07, 1.0);
     for egress in [true, false] {
-        let id = spawn_walker(&mut core, idx, egress);
+        let id = door_walker(&mut core, idx, egress);
         for _ in 0..60 {
             tick(&mut core);
         }
@@ -248,7 +193,7 @@ fn a_save_in_the_middle_of_a_walk_continues_tick_for_tick() {
 fn an_asset_reload_under_a_walker_leaves_none_stuck() {
     for egress in [true, false] {
         let (mut core, idx) = factory_on(0.0, 1.0);
-        let id = spawn_walker(&mut core, idx, egress);
+        let id = door_walker(&mut core, idx, egress);
         for _ in 0..80 {
             tick(&mut core);
         }
@@ -294,89 +239,4 @@ fn the_fixture_packs_door_ways() {
         }
     }
     eprintln!("PARK-40 fixture kinds with a door way: {with:?}");
-}
-
-// The point `t` of the way along `line` (0 its start, 1 its end). O(points).
-fn point_along(line: &[Vector2], t: f32) -> Vector2 {
-    let total: f32 = line.windows(2).map(|w| w[0].distance_to(w[1])).sum();
-    let mut left = total * t;
-    for w in line.windows(2) {
-        let leg = w[0].distance_to(w[1]);
-        if left <= leg && leg > 0.0 {
-            return w[0] + (w[1] - w[0]) * (left / leg);
-        }
-        left -= leg;
-    }
-    line[line.len() - 1]
-}
-
-// The stills of round W2: on the hillside street, level and climbing 8 %, the setback
-// machinery and food factories on one side and `house_1` and the farm on the other, with
-// walkers standing along each building's walked leg (its way, or the straight line), leaving
-// and arriving in turn; a save per street and the camera views beside it
-// (`<scene>.views`, the capture's `name:cx,cz,eye,tx,tz,at;...` form).
-#[test]
-#[ignore = "manual fixture for PARK-40 W2's stills; requires METRUM_PW2_OUT"]
-fn write_the_walker_still_saves() {
-    let out = std::env::var("METRUM_PW2_OUT").expect("METRUM_PW2_OUT is required");
-    let out = std::path::Path::new(&out);
-    std::fs::create_dir_all(out).unwrap();
-    for climb in [0.0, 0.08] {
-        let scene = format!("climb{:02}", (climb * 100.0f32).round() as u32);
-        let mut core = hillside_street(climb, 0.0);
-        let setbacks = register_setback_kinds(&mut core);
-        let kinds = super::hillside_kinds::register_kinds(&mut core);
-        let pick = |ids: &[String], end: &str| ids.iter().find(|id| id.ends_with(end)).unwrap().clone();
-        let lots = [
-            (pick(&setbacks, ".machinery_factory_1_setback"), -35.0, 1.0),
-            (pick(&setbacks, ".food_processing_factory_1_setback"), 35.0, 1.0),
-            (pick(&kinds, ".house_1"), -40.0, -1.0),
-            (pick(&kinds, ".grain_farm_1"), 40.0, -1.0),
-        ];
-        let mut views = Vec::new();
-        for (asset, along_m, side) in lots {
-            let name = asset.rsplit('.').next().unwrap().to_owned();
-            let idx = match super::hillside_kinds::place_kind_at(&mut core, &asset, 0, along_m, side, None) {
-                Ok(idx) => idx,
-                Err(error) => {
-                    eprintln!("PARK-40 still {scene}: no {name}: {error}");
-                    continue;
-                }
-            };
-            let entrance = core.allocator.entrances[idx].clone();
-            let way = core.allocator.walk_ways.way(idx).to_vec();
-            let line = if way.is_empty() {
-                vec![entrance.door_pos, entrance.curb_pos]
-            } else {
-                way.clone()
-            };
-            eprintln!(
-                "PARK-40 still {scene} {name}: building {idx}, {} way points, walked {:.2} m",
-                way.len(),
-                entrance.walked_m()
-            );
-            for (k, t) in [0.12f32, 0.3, 0.5, 0.7, 0.88].into_iter().enumerate() {
-                let egress = k % 2 == 0;
-                let id = spawn_walker(&mut core, idx, egress);
-                let p = point_along(&line, t);
-                core.agents.pos_x[id] = p.x;
-                core.agents.pos_y[id] = p.y;
-            }
-            // Beside the leg's middle, 9 m off it and 5 m up; low on the street looking back
-            // up the leg.
-            let mid = point_along(&line, 0.5);
-            let end = line[line.len() - 1];
-            let facing = core.allocator.buildings[idx].facing_dir;
-            let across = Vector2::new(facing.y, -facing.x);
-            let eye = mid + across * 9.0 + facing * 3.0;
-            views.push(format!("{name}_walkers:{:.2},{:.2},5,{:.2},{:.2},0.8", eye.x, eye.y, mid.x, mid.y));
-            let low = end + facing * 5.0 + across * 2.0;
-            let back = point_along(&line, 0.6);
-            views.push(format!("{name}_slope:{:.2},{:.2},1.7,{:.2},{:.2},1.0", low.x, low.y, back.x, back.y));
-        }
-        let path = out.join(format!("{scene}.sqlite"));
-        core.save_game_settled_at(path.to_str().unwrap(), None, 0)
-            .expect("the still street saves");
-        std::fs::write(out.join(format!("{scene}.views")), views.join(";")).unwrap();
-    }
 }

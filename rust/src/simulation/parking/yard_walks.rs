@@ -139,8 +139,8 @@ impl ParkingSystem {
         );
     }
 
-    /// The car places of building `building` (its handle bits), in source order. Test builds.
-    #[cfg(test)]
+    /// The car places of building `building` (its handle bits), in source order: the walker tests'
+    /// and the agent tool's staging. O(the building's places).
     pub(crate) fn building_places(&self, building: u64) -> Vec<Handle<Place>> {
         self.building_sources
             .get(&building)
