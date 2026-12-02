@@ -13,6 +13,7 @@ mod explain;
 mod foot_ways;
 mod footprint;
 mod ops;
+mod pack_version;
 mod plan;
 mod raster;
 #[cfg(test)]
@@ -29,7 +30,10 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   (or --pack <pack folder> --id <asset id> in place of the folder)
 
   check                                   the editor's Validate & export entries; exit 1 if blocked
-  plan [--out FILE] [--scale PX_PER_M]    a top-down PNG (default <asset folder>/../<id>.plan.png)
+  plan [--out FILE] [--scale PX_PER_M] [--solids]
+                                          a top-down PNG (default <asset folder>/../<id>.plan.png);
+                                          --solids: each footprinted part's ground solids outside
+                                          its outer ring, dashed (the footprint note's slice)
   round-trip                              compare asset.toml with the editor's export of it
   move-site DX DZ                         Move whole site
   set-lot WIDTH DEPTH                     lot size in 10 m cells
@@ -56,6 +60,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
                                           the part's walls from its model's sidecar (the pack's
                                           ledger, or FILE), or its box again
   batch FILE|-                            edit commands one per line (' # ' comments), written once
+
+metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
+                                          pack.toml's version shown, set, or one part bumped
 
 Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
 0-based. Exit status: 0 done (check: ready to export), 1 check blocked or round-trip differs,
@@ -85,7 +92,7 @@ struct Args {
     switches: Vec<String>,
 }
 
-const SWITCHES: [&str; 5] = ["--json", "--dry-run", "--check", "--setback", "--help"];
+const SWITCHES: [&str; 6] = ["--json", "--dry-run", "--check", "--setback", "--help", "--solids"];
 
 impl Args {
     fn parse(args: &[String]) -> Result<Self, String> {
@@ -190,6 +197,23 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
     if args.switch("--help") || command == "help" {
         return Ok((format!("{USAGE}\n"), 0));
     }
+    if command == "pack-version" {
+        args.known(&[])?;
+        let pack = args.positional.get(1).ok_or("Usage: pack-version <pack folder> [VERSION|major|minor|patch]")?;
+        if args.positional.len() > 3 {
+            return Err("Usage: pack-version <pack folder> [VERSION|major|minor|patch]".into());
+        }
+        let (id, before, after, written) =
+            pack_version::pack_version(std::path::Path::new(pack), args.positional.get(2).map(String::as_str), args.switch("--dry-run"))?;
+        let text = if args.switch("--json") {
+            format!("{}\n", json!({"pack": id, "version": before, "new": after, "written": written}))
+        } else if before == after {
+            format!("{id}: version {before}\n")
+        } else {
+            format!("{id}: version {before} -> {after}{}\n", if written { "" } else { " (not written)" })
+        };
+        return Ok((text, 0));
+    }
     let (folder, rest_from) = match (args.value("--pack"), args.value("--id")) {
         (Some(pack), Some(id)) => (PathBuf::from(pack).join("assets").join(id), 1),
         (None, None) => (
@@ -226,7 +250,8 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
                 return Err("--scale is 2 to 64 pixels a metre".into());
             }
             let report = check::report(&asset);
-            let image = plan::draw(&asset, &report, scale).png()?;
+            let (canvas, notes) = plan::draw(&asset, &report, scale, args.switch("--solids"));
+            let image = canvas.png()?;
             let out = args.value("--out").map(PathBuf::from).unwrap_or_else(|| {
                 folder
                     .parent()
@@ -235,9 +260,10 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             });
             std::fs::write(&out, image).map_err(|e| format!("{}: {e}", out.display()))?;
             let text = if json {
-                format!("{}\n", json!({"plan": out, "verdict": report["verdict"]}))
+                format!("{}\n", json!({"plan": out, "verdict": report["verdict"], "notes": notes}))
             } else {
-                format!("wrote {} ({})\n", out.display(), report["verdict"].as_str().unwrap_or_default())
+                let notes: String = notes.iter().map(|n| format!("note: {n}\n")).collect();
+                format!("wrote {} ({})\n{notes}", out.display(), report["verdict"].as_str().unwrap_or_default())
             };
             return Ok((text, 0));
         }
