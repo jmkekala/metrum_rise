@@ -605,6 +605,8 @@ def run_test_side(rnd, tag, name, var, out, machine, heavy):
         raise Failure(f"{tag}'s test executable needs its worktree {wt}, which is gone")
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"{name.rsplit('::', 1)[-1]}.json"
+    # An earlier run's output never stands in for this one's.
+    shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
     env = dict(os.environ, **{var: str(target)})
     command = [binary, name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
     status = run_logged(locked(machine, ["run", "timing-shared"] if heavy else ["timing-shared"], command),
@@ -612,7 +614,7 @@ def run_test_side(rnd, tag, name, var, out, machine, heavy):
     text = (out / "test.log").read_text()
     if status or "1 passed" not in text:
         raise Failure(f"{tag}: {name} did not pass (exit {status}); see {out / 'test.log'}")
-    if not target.is_file():
+    if not target.exists():  # a file, or a folder of products (saves, views)
         raise Failure(f"{tag}: {name} wrote nothing to ${var}")
     return target
 

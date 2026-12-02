@@ -364,6 +364,16 @@ class CompareTests(Temp):
                                      "--base", "ctl", "--branch", "br"], self.machine)
         self.assertEqual(status, game.NO, err)
         self.assertIn("asset=b climb=0.0: support 2 -> 3", out)
+        # A test that writes a folder (saves and views) compares file by file, saves by bytes.
+        folder = """\
+            mkdir -p "$L1_OUT"; echo save > "$L1_OUT/climb00.sqlite"; echo '{"v":1}' > "$L1_OUT/climb00.views.json"
+            echo "test result: ok. 1 passed"
+            """
+        for tag in ("ctl", "br"):
+            script(self.round / "bin" / tag / "lib-test", folder)
+        status, out, err = run_main(["compare", "test", "probe::l1_hillside_shipped", "--out-env", "L1_OUT",
+                                     "--round", str(self.round), "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows in 2 files"), err)
         self.assertTrue((self.round / "compare/l1_hillside_shipped/diff.json").is_file())
 
     def test_files_compare_by_key_ignoring_times(self):
