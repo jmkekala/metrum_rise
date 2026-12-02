@@ -278,9 +278,9 @@ def command_shoot(args, machine):
                 views = scene_views(binary, save, scene["views"], log, scene.get("packs"))
                 game.write_json(folder / "views" / tag / f"{scene['name']}.json", views)
                 out = folder / "raw" / tag / scene["name"]
-                if out.is_dir():
-                    shutil.rmtree(out)  # an earlier shoot's images never stand in for this one's
-                shot = {"save": str(save), "out": str(out), "views": views}
+                # The capture script reads a camera from `eye` and `target`, or else from `h`.
+                shot = {"save": str(save), "out": str(out),
+                        "views": [{k: v for k, v in view.items() if k != "h" or "eye" not in view} for view in views]}
                 for key in ("hours", "walls", "grass"):
                     if key in scene:
                         shot[key] = scene[key]
@@ -299,6 +299,9 @@ def command_shoot(args, machine):
     failures = []
     for side, library, godot_dir, build, shots, entries in plans:
         tag = side["tag"]
+        for shot in shots:
+            if Path(shot["out"]).is_dir():
+                shutil.rmtree(shot["out"])  # an earlier shoot's images never stand in for this one's
         side_record = {"tag": tag, "label": side["label"], "commit": build["commit"], "dirty": build.get("dirty", []),
                        "worktree": build["worktree"], "library_sha256": build["files"]["libmetrum_rise.so"].get("sha256"),
                        "scenes": entries, "launches": []}
@@ -403,7 +406,7 @@ def view_distance(view):
     """The camera's distance from its target; for the rounds' `h` form, in plan and height above
     the ground (the ground's own rise left out)."""
     if "h" in view and "eye" not in view:
-        cx, cz, eye, tx, tz, at = (float(v) for v in str(view["h"]).split(","))
+        cx, cz, eye, tx, tz, at = (float(v) for v in str(view["h"]).rsplit(":", 1)[-1].split(","))
         return ((cx - tx) ** 2 + (cz - tz) ** 2 + (eye - at) ** 2) ** 0.5
     if "eye" not in view or "target" not in view:
         return 0.0

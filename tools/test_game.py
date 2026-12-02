@@ -626,7 +626,8 @@ elif args[0] == "views":
     for preset in presets:
         for lot, short, verdict in ((0, "a", "refused"), (1, "a_setback", "built")):
             rows.append({"name": f"{short}_{preset}", "kind": preset, "lot": lot, "verdict": verdict,
-                         "eye": [0, 2, 19], "target": [0, 0, 150 if preset == "far" else 0]})
+                         "eye": [0, 2, 19], "target": [0, 0, 150 if preset == "far" else 0],
+                         "h": f"{short}_{preset}:0,19,2,0,0,0"})
     if "--where" in args:
         field, value = args[args.index("--where") + 1].split("=")
         rows = [r for r in rows if str(r.get(field)) == value]
@@ -656,6 +657,8 @@ if "METRUM_STILLS_JOB" in os.environ:
         out = Path(shot["out"]); out.mkdir(parents=True, exist_ok=True)
         images = []
         for view in shot["views"]:
+            # Godot is given each camera once: world eye and target, or else the `h` form.
+            assert not ("eye" in view and "h" in view), view
             for plain in ([False, True] if job["walls"] == "both" else [False]):
                 name = view["name"] + ("_plain" if plain else "") + ".png"
                 Image.new("RGB", (160, 100), (len(view["name"]) * 7 % 255, 90, 30)).save(out / name)

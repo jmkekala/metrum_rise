@@ -1130,7 +1130,7 @@ def step_note(step, label, log):
                  if line.strip() and not line.startswith("$ ")]
         if label == "build":
             lines = [line for line in lines if line.startswith("built ")] or lines
-        if label in ("build", "compare"):
+        if label in ("build", "compare", "stills", "editor"):
             return short(lines[0], 100) if lines else ""
         return short(lines[-1], 100) if lines else ""
     except (OSError, ValueError):

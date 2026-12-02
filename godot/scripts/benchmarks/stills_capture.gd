@@ -143,8 +143,10 @@ func _aim(view: Dictionary) -> void:
 		(_scene.get_node("CameraNode") as Camera3D).current = true
 		return
 	_camera.current = true
-	if view.has("h"):
-		var v := Array(str(view["h"]).split(",")).map(func(value): return float(value))
+	if not view.has("eye") and view.has("h"):
+		# `metrum-game views` writes the form after the view's name and a colon.
+		var v := Array(str(view["h"]).get_slice(":", str(view["h"]).get_slice_count(":") - 1).split(",")).map(
+			func(value): return float(value))
 		var from := Vector2(v[0], v[1])
 		var to := Vector2(v[3], v[4])
 		_camera.position = Vector3(from.x, _sim.get_world_surface_height(from) + v[2], from.y)
