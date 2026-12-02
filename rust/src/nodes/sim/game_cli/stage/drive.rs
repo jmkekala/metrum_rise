@@ -54,7 +54,9 @@ fn simulated(core: &SimCore, i: usize) -> Vector2 {
         .lanes
         .get(a.current_lane_id[i])
         .and_then(|lane| sample_lane_pose(lane, a.lane_distance[i]))
-        .map_or(Vector2::new(a.pos_x[i], a.pos_y[i]), |(p, _)| Vector2::new(p.x, p.z))
+        .map_or(Vector2::new(a.pos_x[i], a.pos_y[i]), |(p, _)| {
+            Vector2::new(p.x, p.z)
+        })
 }
 
 // The point of lane `lane` at `d`, if it is a lane.
@@ -67,7 +69,8 @@ fn lane_point(core: &SimCore, lane: u32, d: f32) -> Option<Vector2> {
 // point (`in`).
 fn join_of(core: &SimCore, i: usize, at: Vector2) -> Option<&'static str> {
     let a = &core.agents;
-    let near = |lane, d| lane_point(core, lane, d).is_some_and(|p| p.distance_to(at) <= JOIN_REACH_M);
+    let near =
+        |lane, d| lane_point(core, lane, d).is_some_and(|p| p.distance_to(at) <= JOIN_REACH_M);
     if near(a.planned_attach_lane_id[i], a.planned_attach_lane_d[i]) {
         Some("out")
     } else if near(a.planned_detach_lane_id[i], a.planned_detach_lane_d[i]) {
@@ -121,14 +124,17 @@ pub(super) fn drive(core: &mut SimCore, seconds: f32, trace: bool) -> Vec<Value>
         joins.resize_with(count, Vec::new);
         for i in 0..count {
             let at = simulated(core, i);
-            let Some(((drawn, nose, on_lane, _), join)) =
-                core.posed_car_pose(i).and_then(|pose| Some((pose, join_of(core, i, at)?)))
+            let Some(((drawn, nose, on_lane, _), join)) = core
+                .posed_car_pose(i)
+                .and_then(|pose| Some((pose, join_of(core, i, at)?)))
             else {
                 last[i] = None;
                 continue;
             };
             let before = last[i].filter(|(seen, _)| seen.join == join);
-            let turn = before.map_or(0.0, |(seen, _)| seen.nose.dot(nose).clamp(-1.0, 1.0).acos().to_degrees());
+            let turn = before.map_or(0.0, |(seen, _)| {
+                seen.nose.dot(nose).clamp(-1.0, 1.0).acos().to_degrees()
+            });
             let moved = before.map_or(0.0, |(seen, _)| seen.at.distance_to(at));
             let switched = before.is_some_and(|(_, lane)| lane != on_lane);
             let entry = match joins[i].iter().position(|(name, _)| *name == join) {
@@ -146,22 +152,32 @@ pub(super) fn drive(core: &mut SimCore, seconds: f32, trace: bool) -> Vec<Value>
             }
             if trace {
                 let a = &core.agents;
-                rows.push(json!({"op": "drive", "agent": i, "tick": tick, "join": join,
+                rows.push(
+                    json!({"op": "drive", "agent": i, "tick": tick, "join": join,
                     "phase": format!("{:?}", a.parking_trip[i].phase), "transit": a.transit[i],
                     "on_lane": on_lane, "at": [at.x, at.y], "drawn": [drawn.x, drawn.y],
-                    "heading": nose.y.atan2(nose.x).to_degrees(), "turn": turn, "moved": moved}));
+                    "heading": nose.y.atan2(nose.x).to_degrees(), "turn": turn, "moved": moved}),
+                );
             }
             last[i] = Some((Seen { join, at, nose }, on_lane));
         }
     }
     for (i, followed) in joins.iter().enumerate().filter(|(_, j)| !j.is_empty()) {
-        let vehicle = if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY { "truck" } else { "car" };
+        let vehicle = if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY {
+            "truck"
+        } else {
+            "car"
+        };
         let joins: Vec<Value> = followed
             .iter()
-            .map(|(name, j)| json!({"join": name, "ticks": j.ticks, "max_turn": j.max_turn,
-                "at_tick": j.at_tick, "lane_switches": j.switches}))
+            .map(|(name, j)| {
+                json!({"join": name, "ticks": j.ticks, "max_turn": j.max_turn,
+                "at_tick": j.at_tick, "lane_switches": j.switches})
+            })
             .collect();
-        rows.push(json!({"op": "drive", "agent": i, "vehicle": vehicle, "ticks": steps, "joins": joins}));
+        rows.push(
+            json!({"op": "drive", "agent": i, "vehicle": vehicle, "ticks": steps, "joins": joins}),
+        );
     }
     rows
 }

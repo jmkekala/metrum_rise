@@ -18,7 +18,11 @@ use crate::simulation::economy::logistics::{
 /// plan. Returns the carrier agent; `None` when the logistics system refuses it (no route).
 ///
 /// [`dispatch_shipment`]: crate::simulation::economy::logistics::ShipmentSystem::dispatch_shipment
-pub(crate) fn dispatch_truck(core: &mut SimCore, source: usize, destination: usize) -> Option<usize> {
+pub(crate) fn dispatch_truck(
+    core: &mut SimCore,
+    source: usize,
+    destination: usize,
+) -> Option<usize> {
     let catalog = load_runtime_economy_catalog().ok()?;
     let id = core.logistics.next_shipment_id;
     core.logistics.shipments.push(Shipment {
@@ -49,6 +53,9 @@ pub(crate) fn dispatch_truck(core: &mut SimCore, source: usize, destination: usi
         &mut treasury,
     );
     let index = core.logistics.shipment_index(id)?;
-    sent.then(|| core.agents.resolve_agent(core.logistics.shipments[index].carrier))
-        .flatten()
+    sent.then(|| {
+        core.agents
+            .resolve_agent(core.logistics.shipments[index].carrier)
+    })
+    .flatten()
 }
