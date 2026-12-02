@@ -1086,7 +1086,9 @@ player paths:
   with the bundled parking lots and vehicles, embedded with their parts' LOD0 bounds (`TOOLS-57`
   TP2; before, the Kenney test pack). The kiosk is left out because its `grocery_kiosk` store
   takes the town's food demand before a grocery opens. On day 30 the town stands 69 buildings:
-  50 houses, 4 rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories.
+  51 houses, 3 rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories,
+  with 62 households, 110 residents, 89 employed and 7 vacant places (since `DEM-03`; before,
+  50 houses, 4 rowhouses, 60 households and 14 vacant places).
 
 It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 

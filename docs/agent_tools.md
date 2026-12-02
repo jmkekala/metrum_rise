@@ -616,6 +616,23 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
   No firm went bankrupt on either side. Three of the four growth tests pass; the two-year
   acceptance fails its `DEM-02-C` vacancy bound alone (`DEM-03`; its other assertions pass with
   the bound skipped locally).
+- **`DEM-03` fixed on the branch** (fresh, release, the fix before the dev merge): a demand home
+  keeps its parcel id as its applicant seed from proposal to placement
+  ([`demand.md`](demand.md#growth-redesign-dem-02)), and all four growth tests pass with the
+  bound unchanged:
+
+  | Town, day | Households | Residents | Employed / jobs | Vacant places | Firms (as above) | Treasury |
+  |---|---|---|---|---|---|---|
+  | Starter, 365, frozen | 62 | 110 | 89 / 103 | 7 | 5, 7, 1, 1, 1 | 1,087,920 |
+  | Starter, 731, frozen | 62 | 110 | 89 / 103 | 7 | 5, 7, 1, 1, 1 | 1,728,231 |
+  | Producer, 365, frozen | 67 | 117 | 98 / 110 | | 5, 7, 1, 1, 1; 1, 1 | 854,400 |
+
+  On day 30 (`metrum-game scene`, `query buildings`): 69 buildings, 51 houses, 3 rowhouses and
+  the same shops and factories; the 7 vacant places are 5 level-1 houses and 2 places in one
+  rowhouse, against a reserve of 7 and one rowhouse of 6. No firm went bankrupt. On the branch
+  merged with dev `fe194248f` (`TOOLS-57` TP3), `compare sim02 --base recorded`: 56 days, 56
+  same as TP3's record, envelope and determinism without a failure, so the fix leaves the record
+  as it stands.
 - **Tests.** Every test naming a Kenney id reads a frozen one; tests that only labelled their own
   manifests `kenney` say `fixture`; `no_fixture_pack_asset_publishes_a_dock` became
   `the_town_stocks_docks_are_its_frozen_yards_with_a_freight_gate` (seven frozen yards, none of
@@ -627,11 +644,11 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
   `TestPacks.mods_root()` links the frozen pack into the test profile (90 MiB, read only) beside
   its copies of the city packs. `save_and_load` loads into a town holding the saved game's assets.
   The populated-city tests (and the probes on city saves) stay on the city packs: TP3 moves them.
-- **Defects found.** `DEM-03`: the two-year acceptance fails its vacancy bound alone, held for
-  the user (nothing relaxed). The user asked for a bound that follows building capacity; the
-  day-30 save's buildings (`query buildings`, which now gives each building's `households` of
-  `places`) show 12 empty one-household level-1 houses and 2 free places in one rowhouse, so no
-  such bound fits and the row stays open. `ZONE-28`: on the first town of the round, which still held the
+- **Defects found.** `DEM-03`: the two-year acceptance failed its vacancy bound alone (nothing
+  relaxed). The user asked for a bound that follows building capacity; the day-30 save's
+  buildings (`query buildings`, which now gives each building's `households` of `places`) showed
+  12 empty one-household level-1 houses and 2 free places in one rowhouse, so no such bound fit.
+  The analysis found the cause in the applicant stream, fixed above. `ZONE-28`: on the first town of the round, which still held the
   kiosk, the renumbered-permits continuation failed: a road split left cached generated cells a
   load regenerates otherwise (a probe: invalidating them after the edits made the two games
   equal); the final town passes that test, so no committed test reproduces it.
