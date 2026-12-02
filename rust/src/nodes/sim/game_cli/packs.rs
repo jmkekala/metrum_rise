@@ -29,6 +29,11 @@ pub(super) fn load_packs(packs: &[String], base: &Path) -> Outcome<(Vec<Entry>, 
         match pack.as_str() {
             "test" => entries.extend(mirrored_entries(HILLSIDE_KINDS, false)?),
             "test:setback" => entries.extend(mirrored_entries(HILLSIDE_SETBACK_KINDS, true)?),
+            fixture if fixture.starts_with("fixture:") => {
+                let repository = resolve(base, &fixture["fixture:".len()..]);
+                guard_path(&repository)?;
+                entries.extend(crate::nodes::sim::core::fixture_entries(&repository, false)?);
+            }
             path => {
                 let path = resolve(base, path);
                 guard_path(&path)?;

@@ -11,14 +11,19 @@ saves: work on copies.
 |---|---|
 | A street of a given grade with assets on lots, saved | `metrum-game scene SPEC --out DIR` |
 | The steepest street an asset builds on (a grade sweep) | `metrum-game place --asset DIR\|ID` |
+| A benchmark city or a scene run on, cars parked, walkers set at given points of their walks | `metrum-game scene SPEC` with `city` and `ops` |
 | What a save holds: buildings and pads, every free lot's verdicts, walked ways, yard walks, terrain tiles | `metrum-game query SAVE KIND` |
+| What moves: agents by state and phase, their trips and quotes, the `SIM-02` day fingerprint | `metrum-game query SAVE agents\|trips\|day [--at T]` |
 | Camera views of a save for stills | `metrum-game views SAVE` |
 | A product set to compare two builds | `metrum-game product FILE --out DIR` on each build; `tools/game.py compare` |
 | A model's bounds against the game's import | `metrum-game bounds --packs LIST --against FILE` |
 | Stills, sheets and pixel differences | `tools/game.py stills shoot\|sheet\|diff` |
 | The real asset editor's Validate & export on a pack copy | `tools/game.py editor validate\|export` |
 | Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` |
-| An asset's checks, edits and plan image | `metrum-asset check\|plan\|<edit>` |
+| An asset's checks, edits and plan image (`--solids`: the model's ground solids) | `metrum-asset check\|plan\|<edit>` |
+| Two pack copies' checks side by side (before and after an edit) | `tools/game.py compare asset-check A B --tag T` |
+| A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
+| A branch's `SIM-02` day fingerprints against dev's, no control build | `tools/game.py compare sim02 --base recorded --branch T` |
 
 If no tool answers your question, extend the tool on your branch ([below](#extending-the-tools))
 instead of installing a probe or writing a script.
@@ -46,20 +51,50 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 
 | Command | Example | Answer |
 |---|---|---|
-| `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot), `N.side.json` (packs, time); prints a line per lot |
+| `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot, a `stage` row per operation), `N.side.json` (packs, the clock's sampled departures, time); prints a line per lot and operation |
 | `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1_setback` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
-| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles [--packs L] [--free-lots] [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced) |
-| `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D` |
+| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|agents\|trips\|day [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `--at` first runs the save's clock on in whole frames |
+| `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D`, and per building `walkers` and `yard` (the `PARK-40` walker stills' views) |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
 | `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a fixture mirror's), and how many are bitwise equal |
 
 A save's packs default to those its scene used (`N.side.json` beside it). Every command takes
 `--where FIELD=V` / `FIELD!=V` and `--rows N` on its rows.
 
+**Sources and staging.** A spec starts from a street (above), a `save`, or a `city`: a
+populated benchmark city (`"city":{"residents":10000,"workload":"baseline"}`, the `SIM-02`
+envelope's and the timing tiers' `PopulatedCity`; workloads `baseline`, `fiscal_stress`,
+`arrivals`) or the growth scenario's town (`"city":{"kind":"starter_town"}`). A city reads its
+assets from a checkout's fixture packs, named as its one pack, `"packs":["fixture:$WT"]`, so a
+copied binary needs no source tree. Then `ops`, in order, each reported as a `stage` row:
+
+| Operation | Does |
+|---|---|
+| `"free_lots"`, `"bulldoze:I"` | every building bulldozed and the cell lots prepared again; one building |
+| `"fill_parking"` | a car in every free bay, the game's debug fill (no household's cars: a save drops them; the stills' `fill_parking` toggle fills them at load) |
+| `{"op":"run","hours":H}` (or `days`, `minutes`, `"until":"D:HH:MM"`; `speed`) | whole simulation frames at the core's speed (the fastest when paused); each day entered gives a day record (`query ... day`) |
+| `{"op":"walk","seconds":S}` | agent movement alone in the walker tests' 0.1 s ticks, the clock standing, until every door leg and yard walk under way has ended (default 600 s); a row per leg: `walked_m` along its way, `way_m`, `quoted_m`, ticks |
+| `{"op":"door_walkers","lot":L,"at":[0.12,0.5],"leaving":"alternate"}` | `PARK-40` W2: walkers on a building's door leg (`lot`, or `building` by index), leaving the door or arriving at the kerb (`true`, `false` or in turn), standing at fractions of the leg |
+| `{"op":"yard_walkers","lot":L,"from":0.15,"step":0.13}` (or `"at":[...]`) | `PARK-40` W3: a dropped-off household member on each place's yard walk to the door, at `from + step × k` (or a fraction per place) |
+
+An operation on a refused lot is skipped with a `skipped` row, so one spec serves a grade sweep.
+
+**Agents, trips and days.** `agents` is a row per agent as the agent inspector reads it: `state`,
+`mode`, `activity`, car trip `phase`, `at` (its lane, the door of its building, or where it
+stands), its buildings and speed; the summary counts states, activities and phases. `trips` is a
+row per agent under way: the way out still ahead (`out`, `out_m`), the lanes and `road_m`, the
+way in (`in`, `in_m`; a yard walk's way on a yard), how the route ends, and the `quote`: the
+door way's walked metres and the yard walk's. `day` is a row per day the run or `--at` entered:
+the `SIM-02` envelope's day `fingerprint` (`SIM02_DAY`), its named `parts` and the city totals;
+the summary is the record now. The fingerprint, parts and record are the envelope's own code
+(`core/populated_city/day_record.rs`), so a city's fingerprints equal the envelope's for the
+same city and day.
+
 **Shapes.** Every file carries `"v": 1`; fields are added, never renamed.
 
 ```json
-// scene spec: a street scene, or {"v":1,"save":"$DUMP","packs":[...],"ops":["free_lots","bulldoze:3"]}
+// scene spec: a street scene, or {"v":1,"save":"$DUMP","packs":[...],"ops":["free_lots","bulldoze:3"]},
+// or {"v":1,"city":{"residents":10000},"packs":["fixture:$WT"],"ops":[{"op":"run","days":14}]}
 {"v":1,"world":{"climb":0.08,"across":0.0},
  "streets":[{"points":[[-150,0],[150,0]]}],
  "packs":["test","test:setback","../mods/kuopio"],
@@ -86,10 +121,10 @@ prints `{"rows":[...],"summary":{...}}`; `--out FILE` writes the rows as JSON li
 summary last and prints the summary with the file's SHA-256. Keys are sorted and floats print as
 their `f32` shortest text, so the same answer is the same bytes; times go to standard error and
 side files, never into a product (`--quiet` drops the time line). The same spec gives the same
-save and products at any worker count (`RAYON_NUM_THREADS`). The simulation's own debug lines go to standard output
-only on a debug channel (`run.sh --debug`); a line that still uses `println!` would land before
-the answer (none on these commands' paths; the daily `[SIM_DEBUG]` and `[ECON]` lines will once
-time runs), so machine readers use `--out FILE`.
+save and products at any worker count (`RAYON_NUM_THREADS`). The simulation's own debug lines
+go to standard output only on a debug channel (`run.sh --debug`, [debug](debug.md)); the tool
+turns none on, so hours of `run` print nothing of their own. Machine readers still use `--out
+FILE`.
 
 **Exit status:** 0 done; 1 the answer is no (`bounds` found differences); 2 usage or failure; 3
 this build lacks the query (a product naming a newer query on an older build); 4 a safety refusal.
@@ -114,6 +149,15 @@ packs: all equal to `glb_bounds` within 0.1 mm once a single moved root node's t
 again (G1 had dropped it, matching round SB's `bounds.json`, which held the accessors' raw boxes,
 not the import's).
 
+**Checked against the envelope and the walker rounds** (`TOOLS-54` round G4, fresh, release):
+the four envelope cities (`baseline` and `fiscal_stress` at 10,000 and 30,000 residents) built
+and run 14 days by `scene` give all 56 day fingerprints of dev's `SIM-02` record; the scene
+specs of rounds W2 and W3's still fixtures write saves byte-identical to the fixtures' (both
+streets each), and `views --preset walkers|yard` gives their views; the `walk` operation walks
+the setback machinery factory's door way 41.145 m, its quote, both ways, both sides, level and
+at 12 %. A 10k city builds and runs 14 days in 37-47 s, a 30k one in 121-229 s (machine load
+varied); a W2 street with 20 walkers 0.1 s.
+
 ## metrum-asset
 
 A `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`): the
@@ -132,7 +176,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | Command | Example | Rule |
 |---|---|---|
 | `check` | `check $A --json` | Validate & export's entries; exit 1 when one blocks |
-| `plan` | `plan $A --out $ARTIFACTS/f.png --scale 16` | the image below |
+| `plan` | `plan $A --out $ARTIFACTS/f.png --scale 16 [--solids]` | the image below |
 | `round-trip` | `round-trip $A` | the file against the editor's export of it; exit 1 if they differ |
 | `move-site` | `move-site $A 0 -5` | Move whole site (`site_move`) |
 | `set-lot` | `set-lot $A 5 4` | the lot's cells (the Footprint fields) |
@@ -151,6 +195,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
 | `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `solid X0 Z0 X1 Z1` adds a free solid's plan rectangle (part-local) as a further ring, after ring 0 and inside the part's bounds; `box` removes the key |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
+| `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
 (`clamp_driveway_to_street_edge`). Where the editor's field clamps an access point back into the
@@ -180,7 +225,10 @@ its walls filled, each ring outlined dark and its box dashed, `BUILD-06`), every
 point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
 ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
 rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
-listed under the drawing. `--grade` (the pad and ramp heights against a falling street) is not
+listed under the drawing. With `--solids`, each part with a `footprint` also shows its model's
+ground solids outside the outer ring (the `footprint` note's slice, 0.05-0.3 m above ground),
+dashed magenta, so a solid that touches paving, a route or a bay is seen without placing it by
+hand. `--grade` (the pad and ramp heights against a falling street) is not
 built: it needs the placement solve over a street, not the asset alone.
 
 ## tools/game.py
@@ -206,7 +254,9 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
 | `compare test NAME --out-env VAR --base T --branch T [--key F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON (or a folder) to `$VAR` |
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
-| `compare sim02 --base T --branch T [--reuse]` | `compare sim02 --base ctl --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints |
+| `compare asset-check A B --tag T` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br` | One build's checks on two pack copies (before and after an edit), joined by asset folder |
+| `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
+| `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
 | `compare files A B [--key F,G] [--ignore K]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
 | `chain FILE [--detach] [--from STEP] [--dry-run]` | `chain $ARTIFACTS/finish.json --detach` | A round's steps from one file (below) |
 | `status DIR` | `status $ARTIFACTS/chain/finish` | A chain in at most ten lines: each step's state, time, exit and note |
@@ -214,7 +264,8 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `digest gate LOG` | `digest gate $ARTIFACTS/chain/finish/02-gate.log` | The stage table; per failed stage its tests with their first assertion line |
 | `digest worst LOG\|DIR... [--scan]` | `digest worst $ARTIFACTS/timing-F` | Each `PERF-07` day's worst-frame lists; `--scan` one line per day |
 | `digest spread SESSION\|DIR...` | `digest spread $ARTIFACTS/timing-F` | The same-binary run-to-run spread of `PERF-07` day figures over timing sessions' `session.json` (a cached day counts once) |
-| `digest sim02 CTL_DIR BR_DIR` | `digest sim02 sim02-ctl sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved` |
+| `digest sim02 CTL BR` | `digest sim02 recorded sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved`; a side is an artefact folder, a recorded file or `recorded` |
+| `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock` and the build slots (shared or exclusive), with each process's age and command |
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
 | `stills shoot JOB [--only S] [--sides T] [--by side\|lot] [--dry-run]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets |
 | `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
@@ -226,6 +277,14 @@ the rows and prints `equal: N rows` or the first differences (`--rows N`), with 
 `compare/NAME/diff.json`. Values compare as JSON: `1` and `1.0` differ, so a bitwise product stays
 bitwise. A save is never handed from one build to the other (`SAVE-14`): each side builds its own
 scenes from the spec.
+
+**Dev's SIM-02 record.** `tools/sim02_fingerprints.json` holds dev's day fingerprints for the
+four envelope runs (14 days each, with households, employed, deliveries and trip failures) and
+the commit and test binary that made them. A round that must leave the simulation unchanged runs
+`sim02` on its branch and compares with `--base recorded`, without building a control. The
+coordinator refreshes the file at each landing that moves a fingerprint (`record sim02` on dev's
+own run) and commits it with the landing; a record older than dev's simulation code is a stale
+control, so the comparison prints the record's commit.
 
 **Chains.** A chain file lists steps; paths are relative to the round (`"round"`, default the
 file's folder). A failed step stops the chain unless it says `"continue": true`. Each step kind

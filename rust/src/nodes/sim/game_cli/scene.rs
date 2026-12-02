@@ -3,14 +3,19 @@
 //! `scene SPEC --out DIR`: a scene spec built on the real placement path and saved. A `street`
 //! scene is a blank 512 m world on a plane (`world.climb` along x, `world.across` along z),
 //! street strokes following the ground, and lots placed beside a street by the hillside
-//! fixture's builders (`core::street_scene`); a `save` scene is a save loaded with its packs,
-//! then its `ops`. Writes `NAME.sqlite` (saved at time 0, so the same spec gives the same
-//! bytes), `NAME.scene.json` (each lot's front, facing, depth, verdict, refusal reason, pad
-//! height, marked surfaces and setback ramps) and `NAME.side.json` (packs and time: what a
-//! product must not hold).
+//! fixture's builders (`core::street_scene`); a `save` scene is a save loaded with its packs; a
+//! `city` scene is a populated benchmark city or the starter town ([`super::city`]). Then the
+//! spec's `ops`, in order ([`super::stage`]: clearing lots, running hours, parking cars, setting
+//! walkers). Writes `NAME.sqlite` (saved at time 0, so the same spec gives the same bytes),
+//! `NAME.scene.json` (each lot's front, facing, depth, verdict, refusal reason, pad height,
+//! marked surfaces and setback ramps, each operation's report, and the day records of its runs)
+//! and `NAME.side.json` (packs,
+//! the clock's sampled departures and time: what a product must not hold).
 
+use super::city::CitySpec;
 use super::output::{answer, sha256};
 use super::packs::{Entry, find_asset, guard_path, load_packs, resolve};
+use super::stage::{Clock, Stage};
 use super::{Args, Outcome};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world, kind_frame, place_kind_at, plane};
@@ -33,11 +38,14 @@ pub(super) struct SceneSpec {
     pub(super) packs: Vec<String>,
     #[serde(default)]
     lots: Vec<LotSpec>,
-    // A save to start from instead of a blank world, and the operations on it.
+    // A save or a city to start from instead of a blank world.
     #[serde(default)]
     save: Option<String>,
     #[serde(default)]
-    ops: Vec<String>,
+    city: Option<CitySpec>,
+    // The operations after the lots ([`super::stage`]).
+    #[serde(default)]
+    pub(super) ops: Vec<Value>,
 }
 
 /// The plane a street scene's world lies on: rise over run along x and along z.
@@ -89,9 +97,16 @@ impl SceneSpec {
         if spec.v != 1 {
             return Err(format!("scene spec version {} (this build reads 1)", spec.v).into());
         }
-        if spec.save.is_some() && (!spec.streets.is_empty() || !spec.lots.is_empty()) {
-            return Err("a save scene takes ops, not streets or lots".into());
+        if (spec.save.is_some() || spec.city.is_some()) && (!spec.streets.is_empty() || !spec.lots.is_empty()) {
+            return Err("a save or city scene takes ops, not streets or lots".into());
         }
+        if spec.save.is_some() && spec.city.is_some() {
+            return Err("a scene starts from a save or a city, not both".into());
+        }
+        if let Some(city) = &spec.city {
+            city.check()?;
+        }
+        super::stage::check(&spec.ops)?;
         for lot in &spec.lots {
             if lot.asset.is_some() == !lot.row.is_empty() {
                 return Err("each lot names one `asset` or a `row` of them".into());
@@ -104,19 +119,34 @@ impl SceneSpec {
     }
 }
 
-/// A built scene: the core and one row per lot.
+/// A built scene: the core, one row per lot, its clock and the operations' reports.
 pub(super) struct Built {
     pub(super) core: SimCore,
     pub(super) lots: Vec<Value>,
+    pub(super) clock: Clock,
+    pub(super) stage: Vec<Value>,
+}
+
+impl Built {
+    // The scene's operations applied in order.
+    fn staged(mut self, ops: &[Value]) -> Outcome<Self> {
+        Stage { core: &mut self.core, lots: &self.lots, clock: &mut self.clock, report: &mut self.stage }.apply(ops)?;
+        Ok(self)
+    }
 }
 
 /// Builds `spec`, its relative paths against `base`, with `entries` registered.
 pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome<Built> {
     if let Some(save) = &spec.save {
         let path = resolve(base, save);
-        let mut core = super::query::load_save(&path, entries)?;
-        super::query::apply_ops(&mut core, &spec.ops)?;
-        return Ok(Built { core, lots: Vec::new() });
+        let core = super::query::load_save(&path, entries)?;
+        let clock = super::query::save_clock(&path);
+        return Built { core, lots: Vec::new(), clock, stage: Vec::new() }.staged(&spec.ops);
+    }
+    if let Some(city) = &spec.city {
+        let repository = super::city::fixture_repository(&spec.packs, base)?;
+        let (core, clock) = super::city::build(city, &repository)?;
+        return Built { core, lots: Vec::new(), clock, stage: Vec::new() }.staged(&spec.ops);
     }
     let world = spec.world;
     let mut core = blank_world(|c| plane(c, Vector2::new(world.climb, world.across)));
@@ -149,7 +179,7 @@ pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome
     core.prepare_site_queries();
     core.publish_pending_building_site_changes();
     core.build_snapshot();
-    Ok(Built { core, lots })
+    Built { core, lots, clock: Clock::default(), stage: Vec::new() }.staged(&spec.ops)
 }
 
 // A registered asset's lot width and depth, metres.
@@ -276,6 +306,9 @@ fn absolute_packs(packs: &[String], base: &Path) -> Vec<String> {
         .iter()
         .map(|p| match p.as_str() {
             "test" | "test:setback" => p.clone(),
+            fixture if fixture.starts_with("fixture:") => std::path::absolute(resolve(base, &fixture["fixture:".len()..]))
+                .map(|a| format!("fixture:{}", a.to_string_lossy()))
+                .unwrap_or_else(|_| fixture.to_owned()),
             path => std::path::absolute(resolve(base, path))
                 .map(|a| a.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| path.to_owned()),
@@ -305,21 +338,23 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let save_path = dir.join(format!("{name}.sqlite"));
     let save_sha = save(&mut built.core, &save_path)?;
-    let scene = super::output::tidied(&json!({"v": 1, "lots": built.lots}));
+    let scene = super::output::tidied(&json!({"v": 1, "lots": built.lots, "stage": built.stage, "days": built.clock.days}));
     let scene_text = format!("{scene}\n");
     std::fs::write(dir.join(format!("{name}.scene.json")), &scene_text)
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     let side = json!({"v": 1, "packs": absolute_packs(&spec.packs, &base),
+        "departures": built.clock.departures, "benchmark_mode": built.core.benchmark_mode,
         "spec": std::path::absolute(&spec_path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         "seconds": started.elapsed().as_secs_f64(), "model_warnings": warnings});
     std::fs::write(side_path(&save_path), format!("{side}\n"))
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     let built_count = built.lots.iter().filter(|l| l["verdict"] == "built").count();
     let summary = json!({"scene": name, "lots": built.lots.len(), "built": built_count,
-        "buildings": built.core.allocator.buildings.len(), "save_sha256": save_sha,
+        "buildings": built.core.allocator.buildings.len(), "agents": built.core.agents.len(),
+        "clock": super::stage::clock_text(super::stage::absolute_minute(&built.core)), "save_sha256": save_sha,
         "scene_sha256": sha256(scene_text.as_bytes()), "model_warnings": warnings.len()});
     // The scene's rows are already on disk: `--out` here is the folder, so print them.
-    let rows: Vec<Value> = built
+    let mut rows: Vec<Value> = built
         .lots
         .iter()
         .map(|l| {
@@ -332,7 +367,8 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
             short
         })
         .collect();
+    rows.extend(built.stage.iter().cloned());
     let text_args = Args { values: args.values.iter().filter(|(k, _)| k != "--out").cloned().collect(), ..Args::default() };
     let text_args = Args { switches: args.switches.clone(), positional: args.positional.clone(), ..text_args };
-    Ok((answer(&text_args, &rows, &summary, &["lot", "verdict", "asset"])?, 0))
+    Ok((answer(&text_args, &rows, &summary, &["lot", "op", "verdict", "asset"])?, 0))
 }

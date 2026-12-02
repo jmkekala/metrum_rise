@@ -291,9 +291,9 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "far_side_gate_turn_metres",
 ];
 
-/// Hashes a value's `Debug` rendering without building the string. Test-only exact state
-/// comparison: float rendering round-trips, so equal hashes follow equal bits.
-#[cfg(test)]
+/// Hashes a value's `Debug` rendering without building the string. Exact state comparison for
+/// the tests and the agent tool (`SIM-02`'s day fingerprint): float rendering round-trips, so
+/// equal hashes follow equal bits. Never on a simulation path.
 pub(crate) fn debug_hash(value: &(impl std::fmt::Debug + ?Sized)) -> u64 {
     use std::hash::Hasher;
     struct Sink(std::collections::hash_map::DefaultHasher);

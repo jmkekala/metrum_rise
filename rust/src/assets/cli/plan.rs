@@ -5,7 +5,9 @@
 //! (setback ones hatched), each setback ramp's extent, the parts' footprints and passages, the
 //! access points with labels, the accepted spots' and docks' routes with their corridors' turn
 //! squares, the foot ways (`PARK-40`), and every failure in red with its index. Everything drawn comes from the same lot
-//! check and pad as `check`. O(pixels + drawn shapes).
+//! check and pad as `check`. With `solids`, each footprinted part's ground solids outside its
+//! outer ring (the `footprint` note's slice of the model, `BUILD-06`) are drawn too, dashed.
+//! O(pixels + drawn shapes), plus the models' triangles with `solids`.
 
 use super::check::{bounded_part, setback_layouts};
 use super::document::Asset;
@@ -32,10 +34,15 @@ const BAY: Rgb = [250, 210, 40];
 const ROUTE: Rgb = [30, 110, 255];
 const DOCK_ROUTE: Rgb = [160, 50, 200];
 const FAIL: Rgb = [230, 20, 20];
+// A ground solid the model has outside its footprint's outer ring.
+const SOLID: Rgb = [200, 30, 160];
 const TEXT: Rgb = [10, 10, 10];
 
-/// Draws the plan of `asset` with `scale` pixels per metre, given `check`'s report.
-pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
+/// Draws the plan of `asset` with `scale` pixels per metre, given `check`'s report; with
+/// `solids`, each footprinted part's ground solids too. A model whose slice cannot be read is
+/// named in the returned notes.
+pub(super) fn draw(asset: &Asset, report: &Value, scale: f64, solids: bool) -> (Canvas, Vec<String>) {
+    let mut notes = Vec::new();
     let [hx, hz] = asset.lot_half();
     let reach = STREET_DEPTH_M + MARGIN_M;
     let (x0, z0) = (-hx - reach, -hz - reach);
@@ -151,6 +158,22 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
             if let Some([a, b]) = crate::assets::asset::structure_footprint(&placed) {
                 let rect = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].map(|p| px(p.map(f64::from)));
                 c.outline(&rect, [90, 60, 30], 1.0, 5.0);
+            }
+        }
+        if solids && bounds.len() == 6 && let Some(ring) = placed.footprint.first() {
+            let file = part["lods"][0]["file"].as_str().unwrap_or_default();
+            match super::footprint::ground_solids(&asset.dir.join(file), ring, bounds) {
+                Ok(boxes) => {
+                    let transform = placed.local_transform();
+                    for [a, b] in boxes {
+                        let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].map(|[x, z]| {
+                            let p = transform.transform_point3(glam::Vec3::new(x, 0.0, z));
+                            px([f64::from(p.x), f64::from(p.z)])
+                        });
+                        c.outline(&corners, SOLID, 2.0, 3.0);
+                    }
+                }
+                Err(error) => notes.push(format!("{file}: the ground slice was not read: {error}")),
             }
         }
         if let Some(Some(plan)) = placed.imported_bounds.map(|b| Some(placed.plan_bounds(b))) {
@@ -273,13 +296,14 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64) -> Canvas {
     );
     let size = if title.chars().count() * 12 + 12 <= width { 2 } else { 1 };
     c.text([6.0, 6.0], &title, if verdict == "ready" { TEXT } else { FAIL }, size);
+    let legend = "pad blue dashed - setback ramp orange - car route blue (dashed auto) - dock purple - foot way green (none: red) - failure red - +x right +z down";
     c.text(
         [6.0, 24.0],
-        "pad blue dashed - setback ramp orange - car route blue (dashed auto) - dock purple - foot way green (none: red) - failure red - +x right +z down",
+        &if solids { format!("{legend} - ground solid magenta dashed") } else { legend.to_owned() },
         TEXT,
         1,
     );
-    c
+    (c, notes)
 }
 
 // The footer: each blocking issue (`X<n>` in the drawing, in the lot check's order), the

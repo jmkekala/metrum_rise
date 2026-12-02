@@ -558,10 +558,10 @@ impl AgentSystem {
     }
 }
 
-#[cfg(test)]
 impl AgentSystem {
-    /// Test builds: starts agent `i` on the walk of its parking trip's phase between a bay and
-    /// the door of building `door`, quoted and planned as the commit plans it: `WalkToCar` from
+    /// Fixtures (the walker tests and the agent tool's staging, `TOOLS-54`): starts agent `i`
+    /// on the walk of its parking trip's phase between a bay and the door of building `door`,
+    /// quoted and planned as the commit plans it: `WalkToCar` from
     /// the door to its `source`, `WalkToDoor` from its `destination` to the door. Its quote, or
     /// `None` when the walk could not be planned.
     pub(crate) fn start_parking_walk(

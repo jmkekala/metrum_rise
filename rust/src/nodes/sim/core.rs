@@ -42,6 +42,8 @@ mod water_preview;
 pub(crate) use budget::CityServicePolicy;
 pub use budget::CityTreasury;
 pub use populated_city::{EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
+pub(crate) use frame::FRAME_DT_S;
+pub(crate) use populated_city::day_record;
 pub(crate) use graded_edits::{GradedEdit, GradedEditJournal, GradedEditSelection, GradedInstallTiles};
 pub(crate) use graded_stage::{GradedPose, GradedPreview, GradedUndo, ShownChanges};
 pub(crate) use road_commit::RoadCommitAck;
@@ -55,6 +57,7 @@ pub(crate) use scenario::install_bootstrap_assets;
 pub use scenario::{
     GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthDayRecord, GrowthReport, GrowthScenario,
 };
+pub(crate) use scenario::{fixture_entries, use_fixture_repository};
 pub(crate) use schedule::SimEvent;
 pub use snapshot::RenderSnapshot;
 pub use state::SimCore;

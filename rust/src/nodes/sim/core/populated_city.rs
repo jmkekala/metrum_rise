@@ -22,6 +22,7 @@ mod batch_commit;
 mod commit_locality;
 #[cfg(test)]
 mod contract;
+pub(crate) mod day_record;
 #[cfg(test)]
 mod envelope;
 #[cfg(test)]
@@ -199,24 +200,36 @@ impl PopulatedCity {
 
     /// City totals at the current clock, in the growth scenario's record form.
     pub fn record(&self) -> GrowthDayRecord {
-        let city = self.core.daily_city_flow_diagnostics();
-        let (net_open_jobs, vacancy_reserve, _) = self.core.demand.housing_balance();
+        Self::record_of(&self.core, self.departures)
+    }
+
+    /// [`Self::record`] of any core, with the `departures` counted so far (the agent tool's day
+    /// record of a scene or save, `TOOLS-54`).
+    pub(crate) fn record_of(core: &SimCore, departures: u32) -> GrowthDayRecord {
+        let city = core.daily_city_flow_diagnostics();
+        let (net_open_jobs, vacancy_reserve, _) = core.demand.housing_balance();
         GrowthDayRecord {
-            day: self.core.time.day_index,
+            day: core.time.day_index,
             households: city.active_households,
             residents: city.resident_agents,
             employed: city.employed_agents,
             jobs: city
                 .commercial_job_capacity
                 .saturating_add(city.industrial_job_capacity),
-            buildings: self.core.allocator.buildings.len() as u32,
-            treasury: self.core.treasury.balance,
+            buildings: core.allocator.buildings.len() as u32,
+            treasury: core.treasury.balance,
             vacant_homes: city.vacant_household_slots,
             vacancy_reserve,
             unhoused_households: city.unhoused_households,
             net_open_jobs,
-            departures: self.departures,
+            departures,
         }
+    }
+
+    /// The built city's core and the departures its record has counted, for the agent tool's
+    /// staging (`TOOLS-54`), which runs the core on its own.
+    pub(crate) fn into_core(self) -> (SimCore, u32) {
+        (self.core, self.departures)
     }
 
     /// Steps frames until the clock crosses the next whole hour and returns the cost of the

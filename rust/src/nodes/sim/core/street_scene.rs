@@ -4,8 +4,14 @@
 //! strokes, and assets placed on lots beside a street on the real placement path. The builders
 //! of the `TERRAIN-82` hillside fixture, shared by its tests and the `metrum-game` tool so the
 //! two cannot drift, and the fixture's asset mirrors (`hillside-kinds.json`,
-//! `hillside-setback-kinds.json`), embedded. Nothing in the game calls this module.
+//! `hillside-setback-kinds.json`), embedded. The walkers set on its buildings live in
+//! [`walkers`]. Nothing in the game calls this module.
 
+mod walkers;
+
+pub(crate) use walkers::{
+    along_line, door_line, door_walker, drop_off_walker, point_along, yard_places,
+};
 use super::SimCore;
 use super::road_commit::RoadCommitRequest;
 use crate::assets::AssetManifest;

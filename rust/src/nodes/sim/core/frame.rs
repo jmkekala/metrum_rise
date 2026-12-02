@@ -15,7 +15,7 @@ use crate::simulation::economy::agents::tick::TripQueryScratch;
 use godot::prelude::godot_error;
 
 /// Real seconds per sim-thread frame (~60 Hz); agents move this times the speed multiplier.
-pub(super) const FRAME_DT_S: f64 = 1.0 / 60.0;
+pub(crate) const FRAME_DT_S: f64 = 1.0 / 60.0;
 
 /// Read-only boundaries used by the headless economy report. The live path uses `()`;
 /// monomorphization removes its empty callbacks, without storing telemetry in `SimCore`.

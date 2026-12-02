@@ -4,9 +4,11 @@
 //! `views.py` copies): per lot `street` (from the far sidewalk), `oblique` (from about 35 m up
 //! the street), `drive` (a setback drive or walk from its side and from its gate); `overview`
 //! (the town from the north and the south), `wall@D` (the tallest walled pad face from `D`
-//! metres on its low side), `point:X:Z@D` and `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, an eye
+//! metres on its low side), `point:X:Z@D`, `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, an eye
 //! and a target in the lot's own metres: `right` x, `facing` z from the lot's centre, each
-//! height above the drawn ground). A scene's save takes its lots from
+//! height above the drawn ground), and per building the walker stills' views (`PARK-40`):
+//! `walkers` (beside its door leg's middle, and low on the street looking back up the leg) and
+//! `yard` (across its yard walks, and from above). A scene's save takes its lots from
 //! `NAME.scene.json` beside it, refused lots too; any other save its buildings' lots. Each view
 //! is world coordinates (`eye`, `target`, heights absolute) and the stills scripts'
 //! `name:cx,cz,eye,tx,tz,at` form (heights above the drawn ground); a lot's view also names its
@@ -17,6 +19,7 @@ use super::packs::{load_packs, resolve};
 use super::query::{LotFrame, bake, load_save, save_packs, town_box};
 use super::{Args, Outcome};
 use crate::nodes::sim::core::SimCore;
+use crate::nodes::sim::core::street_scene::{door_line, point_along, yard_places};
 use crate::simulation::terrain::graded::{Level, TILE_M};
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
@@ -166,12 +169,54 @@ fn tallest_pad_wall(core: &mut SimCore, area: [f32; 4]) -> Outcome<Option<(Vecto
     Ok(best)
 }
 
+// The walker stills' views of building `idx` on lot `lot`, named `name` (`PARK-40` rounds W2
+// and W3).
+fn walker_views(core: &SimCore, idx: usize, lot: usize, name: &str, presets: &[String]) -> Vec<View> {
+    let mut views = Vec::new();
+    let view = |name: String, kind: &str, eye, target| View { lot: Some((lot, "built".into())), ..View::plain(name, kind, eye, target) };
+    let facing = core.allocator.buildings[idx].facing_dir;
+    let across = Vector2::new(facing.y, -facing.x);
+    if presets.iter().any(|p| p == "walkers") {
+        // Beside the leg's middle, 9 m off it and 5 m up; low on the street looking back up it.
+        let line = door_line(core, idx);
+        let mid = point_along(&line, 0.5);
+        let low = line[line.len() - 1] + facing * 5.0 + across * 2.0;
+        views.push(view(format!("{name}_walkers"), "walkers", (mid + across * 9.0 + facing * 3.0, 5.0), (mid, 0.8)));
+        views.push(view(format!("{name}_slope"), "walkers", (low, 1.7), (point_along(&line, 0.6), 1.0)));
+    }
+    let places = yard_places(core, idx);
+    if let (true, Some(bay)) = (
+        presets.iter().any(|p| p == "yard"),
+        places.get(places.len() / 2).and_then(|&p| core.parking.yard_path(p, true)),
+    ) {
+        // Between the door and the middle place's bay: from the side, and from above.
+        let mid = (core.allocator.entrances[idx].door_pos + bay.as_slice()[0]) * 0.5;
+        views.push(view(format!("{name}_yard"), "yard", (mid + across * 16.0 + facing * 4.0, 7.0), (mid, 0.8)));
+        views.push(view(format!("{name}_yard_high"), "yard", (mid + facing * 22.0, 18.0), (mid, 0.5)));
+    }
+    views
+}
+
 /// The views of `presets` on `core` (its lots from `scene` when given); `buildings` limits the
 /// per-lot views to those lots (scene lots or buildings by index).
 fn views(core: &mut SimCore, scene: Option<&Value>, presets: &[String], buildings: Option<&[usize]>) -> Outcome<Vec<Value>> {
     let mut views = Vec::new();
     for lot in lots(core, scene, buildings) {
         views.extend(lot_views(&lot, presets)?);
+    }
+    // Per building, its lot as the per-lot views count lots: a scene's lot row, else the index.
+    let rows = scene.and_then(|s| s["lots"].as_array());
+    for idx in 0..core.allocator.buildings.len() {
+        let lot = rows
+            .and_then(|rows| rows.iter().find(|r| r["building"].as_u64() == Some(idx as u64)))
+            .and_then(|r| r["lot"].as_u64())
+            .map_or(idx, |lot| lot as usize);
+        if buildings.is_some_and(|keep| !keep.contains(&lot)) {
+            continue;
+        }
+        let asset = &core.allocator.buildings[idx].asset_id;
+        let name = asset.rsplit(['.', ':']).next().unwrap_or(asset).to_owned();
+        views.extend(walker_views(core, idx, lot, &name, presets));
     }
     for preset in presets {
         if preset == "overview" {
@@ -201,8 +246,8 @@ fn views(core: &mut SimCore, scene: Option<&Value>, presets: &[String], building
             };
             let p = Vector2::new(x, z);
             views.push(View::plain(format!("point_{x}_{z}"), "point", (p + Vector2::new(0.0, distance), (distance * 0.5).max(1.7)), (p, 1.0)));
-        } else if !["street", "oblique", "drive"].contains(&preset.as_str()) && !preset.starts_with("local:") {
-            return Err(format!("unknown preset '{preset}' (street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D, point:X:Z@D)").into());
+        } else if !["street", "oblique", "drive", "walkers", "yard"].contains(&preset.as_str()) && !preset.starts_with("local:") {
+            return Err(format!("unknown preset '{preset}' (street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D, point:X:Z@D, walkers, yard)").into());
         }
     }
     Ok(views.iter().map(|v| v.row(core)).collect())

@@ -13,6 +13,7 @@ use super::hillside_kinds::{hillside_street, place_kind, register_kinds};
 use super::setback_ramps::{polygon_distance, register_setback_kinds};
 use super::*;
 use crate::config::AGENT_WALK_SPEED_MS;
+use crate::nodes::sim::core::street_scene::{along_line, drop_off_walker, yard_places};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING};
 use crate::simulation::parking::{ParkingTrip, ParkingTripPhase, Place};
@@ -43,16 +44,6 @@ fn tick(core: &mut SimCore) {
     );
 }
 
-// Building `idx`'s places with a yard way, in source order.
-fn yard_places(core: &SimCore, idx: usize) -> Vec<Handle<Place>> {
-    let handle = core.allocator.building_handles.handle(idx).to_bits();
-    core.parking
-        .building_places(handle)
-        .into_iter()
-        .filter(|&p| core.parking.yard_metres(p, handle).is_some())
-        .collect()
-}
-
 fn polyline_distance(p: Vector2, line: &[Vector2]) -> f32 {
     line.windows(2)
         .map(|w| {
@@ -61,21 +52,6 @@ fn polyline_distance(p: Vector2, line: &[Vector2]) -> f32 {
             p.distance_to(w[0] + ab * t)
         })
         .fold(f32::INFINITY, f32::min)
-}
-
-fn along(p: Vector2, line: &[Vector2]) -> f32 {
-    let mut before = 0.0;
-    let mut best = (f32::INFINITY, 0.0);
-    for w in line.windows(2) {
-        let ab = w[1] - w[0];
-        let t = ((p - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
-        let d = p.distance_to(w[0] + ab * t);
-        if d < best.0 {
-            best = (d, before + ab.length() * t);
-        }
-        before += ab.length();
-    }
-    best.1
 }
 
 // A worker of building `idx` in it, with a car parked in `from` and booked into `to`, set off on
@@ -193,7 +169,7 @@ fn measure(core: &SimCore, idx: usize, leg: &YardLeg) -> (f32, f32) {
             .fold(f32::INFINITY, f32::min);
         worst = worst.max(off);
     }
-    let walked = along(leg.at[leg.at.len() - 1], &leg.way) - along(leg.at[0], &leg.way);
+    let walked = along_line(leg.at[leg.at.len() - 1], &leg.way) - along_line(leg.at[0], &leg.way);
     (worst, walked)
 }
 
@@ -381,24 +357,7 @@ fn a_save_in_the_middle_of_a_yard_walk_continues_tick_for_tick() {
         )
         .unwrap()
         .door_pos;
-    let id = core.agents.spawn_housed_agent(idx, at.x, at.y);
-    core.agents.agents.parking_trip[id] = ParkingTrip {
-        destination: bay,
-        target: core.allocator.building_handles.handle(idx).to_bits(),
-        phase: ParkingTripPhase::WalkToDoor,
-        drop_off: true,
-        ..Default::default()
-    };
-    core.agents
-        .start_parking_walk(
-            id,
-            idx,
-            &core.parking,
-            &core.allocator,
-            &core.transit_network,
-            &core.region_graph,
-        )
-        .expect("the walk to the door is planned");
+    let id = drop_off_walker(&mut core, idx, bay, at).expect("the walk to the door is planned");
     for _ in 0..40 {
         tick(&mut core);
     }
@@ -529,99 +488,4 @@ fn the_kinds_with_yard_ways() {
         .collect();
     ids.sort_unstable();
     list(&fixture, &ids, "fixture");
-}
-
-// The point `t` of `line` along it (0 its start, 1 its end). O(points).
-fn point_along(line: &[Vector2], t: f32) -> Vector2 {
-    let total: f32 = line.windows(2).map(|w| w[0].distance_to(w[1])).sum();
-    let mut left = total * t;
-    for w in line.windows(2) {
-        let leg = w[0].distance_to(w[1]);
-        if left <= leg && leg > 0.0 {
-            return w[0] + (w[1] - w[0]) * (left / leg);
-        }
-        left -= leg;
-    }
-    line[line.len() - 1]
-}
-
-// The stills of round W3: on the hillside street, level and climbing 8 %, the setback machinery
-// factory with a walker on the yard walk of each of its six places, set along it at fractions
-// from the bay to the door (members of households dropped off there, `PARK-34`: a save holds
-// only real households' cars). A save per street and its camera views (`<scene>.views`, the
-// capture's `name:cx,cz,eye,tx,tz,at;...` form).
-#[test]
-#[ignore = "manual fixture for PARK-40 W3's stills; requires METRUM_PW3_OUT"]
-fn write_the_yard_walk_still_saves() {
-    let out = std::env::var("METRUM_PW3_OUT").expect("METRUM_PW3_OUT is required");
-    let out = std::path::Path::new(&out);
-    std::fs::create_dir_all(out).unwrap();
-    for climb in [0.0, 0.08] {
-        let scene = format!("climb{:02}", (climb * 100.0f32).round() as u32);
-        let mut core = hillside_street(climb, 0.0);
-        let ids = register_setback_kinds(&mut core);
-        let asset = ids.iter().find(|id| id.ends_with(FACTORY)).unwrap().clone();
-        let idx = super::hillside_kinds::place_kind_at(&mut core, &asset, 0, -35.0, 1.0, None)
-            .expect("the factory builds");
-        let handle = core.allocator.building_handles.handle(idx).to_bits();
-        let places = yard_places(&core, idx);
-        for (k, &place) in places.iter().enumerate() {
-            let way = core
-                .parking
-                .yard_path(place, true)
-                .unwrap()
-                .as_slice()
-                .to_vec();
-            let id = core.agents.spawn_housed_agent(idx, way[0].x, way[0].y);
-            core.agents.agents.parking_trip[id] = ParkingTrip {
-                destination: place,
-                target: handle,
-                phase: ParkingTripPhase::WalkToDoor,
-                drop_off: true,
-                ..Default::default()
-            };
-            core.agents
-                .start_parking_walk(
-                    id,
-                    idx,
-                    &core.parking,
-                    &core.allocator,
-                    &core.transit_network,
-                    &core.region_graph,
-                )
-                .unwrap();
-            let p = point_along(&way, 0.15 + 0.13 * k as f32);
-            core.agents.pos_x[id] = p.x;
-            core.agents.pos_y[id] = p.y;
-        }
-        let door = core.allocator.entrances[idx].door_pos;
-        let bay = core
-            .parking
-            .yard_path(places[places.len() / 2], true)
-            .unwrap()
-            .as_slice()[0];
-        let mid = (door + bay) * 0.5;
-        let facing = core.allocator.buildings[idx].facing_dir;
-        let across = Vector2::new(facing.y, -facing.x);
-        let eye = mid + across * 16.0 + facing * 4.0;
-        let high = mid + facing * 22.0;
-        let views = [
-            format!(
-                "factory_yard:{:.2},{:.2},7,{:.2},{:.2},0.8",
-                eye.x, eye.y, mid.x, mid.y
-            ),
-            format!(
-                "factory_yard_high:{:.2},{:.2},18,{:.2},{:.2},0.5",
-                high.x, high.y, mid.x, mid.y
-            ),
-        ];
-        eprintln!(
-            "PARK-40 W3 still {scene}: factory {idx}, {} walkers",
-            places.len()
-        );
-        let path = out.join(format!("{scene}.sqlite"));
-        core.save_game_settled_at(path.to_str().unwrap(), None, 0)
-            .expect("the still street saves");
-        std::fs::write(out.join(format!("{scene}.views")), views.join(";")).unwrap();
-    }
 }

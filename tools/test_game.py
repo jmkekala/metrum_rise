@@ -421,6 +421,18 @@ class CompareTests(Temp):
                                      "--base", "ctl", "--branch", "br"], self.machine)
         self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows in 2 files"), err)
 
+    def test_asset_check_compares_two_packs_on_one_build(self):
+        for pack, verdict in (("a", "ready"), ("b", "blocked")):
+            for name in ("x", "y"):
+                (self.temp / pack / "assets" / name).mkdir(parents=True)
+                (self.temp / pack / "assets" / name / "asset.toml").write_text(verdict if name == "y" else "ready")
+        body = 'echo "{\\"asset\\":\\"$(basename $2)\\",\\"verdict\\":\\"$(cat $2/asset.toml)\\"}"\n'
+        self.fake_build("br", {"metrum-asset": body})
+        status, out, err = run_main(["compare", "asset-check", str(self.temp / "a"), str(self.temp / "b"),
+                                     "--round", str(self.round), "--tag", "br"], self.machine)
+        self.assertEqual(status, game.NO, err)
+        self.assertIn("differs: 1 of 2", out)
+
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})
@@ -539,6 +551,31 @@ class DigestTests(Temp):
         self.assertEqual(status, game.NO)
         self.assertEqual(out.splitlines()[0], "1 days: 0 same, 1 moved")
 
+    def test_a_recorded_file_stands_in_for_the_control(self):
+        folder = self.round / "sim02-dev"
+        folder.mkdir()
+        (folder / "envelope-baseline-10000.log").write_text(
+            "\n".join(SIM02_DAY.format(day=4 + i, fp=fp) for i, fp in enumerate((1, 2))) + "\n")
+        (folder / "report.json").write_text(json.dumps({"identity": {"git_head": "abc"}}))
+        recorded = self.temp / "fingerprints.json"
+        status, out, _ = run_main(["record", "sim02", str(folder), "--to", str(recorded)], self.machine)
+        self.assertEqual(status, game.OK, out)
+        self.assertEqual(json.loads(recorded.read_text())["commit"], "abc")
+        branch = self.round / "sim02-br"
+        branch.mkdir()
+        (branch / "envelope-baseline-10000.log").write_text(
+            "\n".join(SIM02_DAY.format(day=4 + i, fp=fp) for i, fp in enumerate((1, 3))) + "\n")
+        status, out, _ = run_main(["digest", "sim02", str(recorded), str(branch)], self.machine)
+        self.assertEqual(out.splitlines()[-1], "2 days: 1 same, 1 moved")
+        # `--base recorded` runs no control: no lib-test for it exists in this round.
+        game.RECORDED_SIM02, saved = recorded, game.RECORDED_SIM02
+        try:
+            status, out, _ = run_main(["compare", "sim02", "--reuse", "--round", str(self.round),
+                                       "--base", "recorded", "--branch", "br"], self.machine)
+        finally:
+            game.RECORDED_SIM02 = saved
+        self.assertEqual((status, out.splitlines()[0]), (game.NO, "2 days: 1 same, 1 moved"))
+
     def test_worst_frames(self):
         frame = {"minute": 485, "ms": 4.5, "agent_ms": 3.0, "snapshot_ms": 0.5, "minute_ms": 0.1, "hourly_ms": 0,
                  "pending_spawn_ms": 0, "wait_ms": 0.01, "elapsed_minutes": 1}
@@ -603,6 +640,21 @@ class DigestTests(Temp):
         early.write_text("Building Rust tests...\nerror[E0308]: mismatched types\n")
         status, out, _ = run_main(["digest", "gate", str(early)], self.machine)
         self.assertIn("error[E0308]", out)
+
+
+class LocksTests(Temp):
+    def test_holders_and_waiters_of_the_machine_locks(self):
+        timing = self.machine.target / ".timing.lock"
+        timing.write_text("")
+        st = timing.stat()
+        dev = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}"
+        table = self.temp / "locks"
+        table.write_text(f"1: FLOCK  ADVISORY  WRITE 11 {dev}:{st.st_ino} 0 EOF\n"
+                         f"1: -> FLOCK  ADVISORY  READ 12 {dev}:{st.st_ino} 0 EOF\n"
+                         f"2: FLOCK  ADVISORY  WRITE 13 {dev}:{st.st_ino + 1} 0 EOF\n"
+                         f"3: POSIX  ADVISORY  WRITE 14 {dev}:{st.st_ino} 0 EOF\n")
+        self.assertEqual(game.lock_table(self.machine, table),
+                         [(".timing.lock", "holds", "exclusive", 11), (".timing.lock", "waits", "shared", 12)])
 
 
 # ---------------------------------------------------------------------------------------------

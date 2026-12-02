@@ -87,6 +87,49 @@ class Machine:
                               "timing-shared": ".timing.lock"}[name]
 
 
+# The machine-wide lock files `locks` reports.
+LOCK_FILES = (".gate.lock", ".run.lock", ".timing.lock", ".build.lock", ".build.lock.2")
+
+
+def lock_table(machine, proc_locks="/proc/locks"):
+    """Who holds and who waits on each machine-wide lock file: rows of (file, holds|waits,
+    shared|exclusive, pid), from the kernel's flock table."""
+    files = {}
+    for name in LOCK_FILES:
+        path = machine.target / name
+        if path.exists():
+            st = path.stat()
+            files[(f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}", st.st_ino)] = name
+    rows = []
+    for line in Path(proc_locks).read_text().splitlines():
+        parts = line.split()
+        waiting = len(parts) > 1 and parts[1] == "->"
+        if waiting:
+            parts = parts[:1] + parts[2:]
+        if len(parts) < 6 or parts[1] != "FLOCK":
+            continue
+        device, _, inode = parts[5].rpartition(":")
+        name = files.get((device, int(inode))) if inode.isdigit() else None
+        if name:
+            rows.append((name, "waits" if waiting else "holds", "shared" if parts[3] == "READ" else "exclusive",
+                         int(parts[4])))
+    return sorted(rows, key=lambda r: (LOCK_FILES.index(r[0]), r[1], r[3]))
+
+
+def command_locks(machine, proc_locks="/proc/locks"):
+    rows = lock_table(machine, proc_locks)
+    lines, record = [], []
+    for name, state, mode, pid in rows:
+        try:
+            info = subprocess.run(["ps", "-o", "etime=,args=", "-p", str(pid)], capture_output=True,
+                                  text=True).stdout.strip()
+        except OSError:
+            info = ""
+        record.append({"file": name, "state": state, "mode": mode, "pid": pid, "ps": info})
+        lines.append(f"{name} {state} {mode} pid {pid}  {short(info, 100)}")
+    return OK, {"locks": record}, lines or ["no lock held or waited on"]
+
+
 # A lock's flock arguments. `.gate.lock` and `.run.lock` come before `.timing.lock`.
 LOCK_FLAGS = {"gate": [], "run": [], "timing": ["-x"], "timing-shared": ["-s"]}
 LOCK_RANK = {"gate": 0, "run": 0, "timing": 1, "timing-shared": 1}
@@ -643,11 +686,16 @@ def command_compare(args, machine):
         out = Path(args.out).resolve() if args.out else None
         return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys()), args, out)
     rnd = round_dir(args.round)
+    if args.what == "asset-check" and len(args.inputs) == 2:
+        return compare_two_packs(args, rnd, machine)
     if not (args.base and args.branch):
         raise Failure("compare needs --base TAG and --branch TAG")
     if args.what == "sim02":
         sides = {}
         for tag in (args.base, args.branch):
+            if tag == "recorded":
+                sides[tag] = tag  # dev's recorded fingerprints: no build, no run
+                continue
             artifacts = rnd / f"sim02-{tag}"
             if not (args.reuse and list(artifacts.glob("envelope-*.log"))):
                 binary, _ = build_file(rnd, tag, "lib-test")
@@ -661,6 +709,10 @@ def command_compare(args, machine):
         lines, record = digest_sim02(sides[args.base], sides[args.branch])
         moved = record["moved"]
         text = [record["summary"]] + [line for line in lines if " moved;" in line][:args.rows]
+        if "recorded" in sides:
+            recorded = json.loads(RECORDED_SIM02.read_text())
+            record["recorded"] = {key: recorded.get(key) for key in ("commit", "recorded")}
+            text.append(f"recorded: dev {recorded.get('commit')} ({recorded.get('recorded')})")
         return (NO if moved else OK), record, text
     names = args.inputs
     out = rnd / "compare" / (args.name or (Path(names[0].rsplit("::", 1)[-1]).stem if names else args.what))
@@ -696,6 +748,20 @@ def command_compare(args, machine):
         ignore = args.ignore_keys() or ("elapsed_ms", "foot_ways_ms")
         return finish_compare(compare_paths(*sides, ignore=ignore), args, out)
     raise Failure(f"compare {args.what}: choose product, test, asset-check, sim02 or files")
+
+
+def compare_two_packs(args, rnd, machine):
+    """One build's `metrum-asset check --json` on two pack copies (before and after an edit),
+    joined by asset folder."""
+    tag = args.tag or args.branch or args.base
+    if not tag:
+        raise Failure("compare asset-check PACK_A PACK_B --tag T (one build, two pack copies)")
+    for pack in args.inputs:
+        refuse_player_path(pack)
+    out = rnd / "compare" / (args.name or "asset-check-packs")
+    sides = [run_asset_check(rnd, tag, pack, out / side, machine) for pack, side in zip(args.inputs, ("a", "b"))]
+    ignore = args.ignore_keys() or ("elapsed_ms", "foot_ways_ms")
+    return finish_compare(compare_paths(*sides, ignore=ignore), args, out)
 
 
 def finish_compare(result, args, out):
@@ -736,14 +802,49 @@ def sim02_days(path):
     return days
 
 
+# The day record fields a recorded fingerprint file keeps (`digest_sim02`'s line).
+RECORD_FIELDS = ("day", "fingerprint", "households", "employed", "freight_deliveries", "trip_failures")
+# Dev's recorded SIM-02 day fingerprints, refreshed at landings (`record sim02`).
+RECORDED_SIM02 = ROOT / "tools/sim02_fingerprints.json"
+
+
+def sim02_runs(source):
+    """Each envelope run's days, {run: {day: record}}, from a SIM-02 artefact folder, a recorded
+    fingerprint file, or `recorded` (dev's, `tools/sim02_fingerprints.json`)."""
+    source = RECORDED_SIM02 if str(source) == "recorded" else Path(source)
+    if source.is_file():
+        recorded = json.loads(source.read_text())
+        return {run: {record["day"]: record for record in days} for run, days in recorded["runs"].items()}
+    return {run: sim02_days(source / f"envelope-{run}.log") for run in envelope_runs(source)}
+
+
+def record_sim02(artifacts, to=None):
+    """Writes a SIM-02 artefact folder's day fingerprints, with the build that made them, to the
+    recorded file (`to`, default dev's `tools/sim02_fingerprints.json`)."""
+    artifacts = Path(artifacts)
+    report = artifacts / "report.json"
+    identity = json.loads(report.read_text()).get("identity", {}) if report.is_file() else {}
+    runs = {run: [{key: record[key] for key in RECORD_FIELDS} for _, record in sorted(days.items())]
+            for run, days in sim02_runs(artifacts).items()}
+    if not runs:
+        raise Failure(f"no envelope-*.log in {artifacts}")
+    target = Path(to) if to else RECORDED_SIM02
+    write_json(target, {"v": 1, "commit": identity.get("git_head"), "binary_sha256": identity.get("binary_sha256"),
+                        "recorded": now(), "runs": runs})
+    days = sum(len(days) for days in runs.values())
+    return OK, {"file": str(target), "runs": list(runs), "days": days}, [
+        f"recorded {days} days of {len(runs)} runs from {identity.get('git_head') or artifacts} in {target}"]
+
+
 def digest_sim02(ctl, br):
-    """The day fingerprints of two SIM-02 artefact folders side by side, a line per day (the
-    form of PARK-40 W2's digests)."""
+    """The day fingerprints of two SIM-02 sources (artefact folders, a recorded file or
+    `recorded`) side by side, a line per day (the form of PARK-40 W2's digests)."""
     lines, same, moved = [], 0, 0
-    for run in envelope_runs(ctl):
-        if not (Path(br) / f"envelope-{run}.log").is_file():
+    ctl_runs, br_runs = sim02_runs(ctl), sim02_runs(br)
+    for run in ctl_runs:
+        if run not in br_runs:
             continue
-        c_days, b_days = sim02_days(Path(ctl) / f"envelope-{run}.log"), sim02_days(Path(br) / f"envelope-{run}.log")
+        c_days, b_days = ctl_runs[run], br_runs[run]
         for day in sorted(set(c_days) & set(b_days)):
             c, b = c_days[day], b_days[day]
             equal = c["fingerprint"] == b["fingerprint"]
@@ -991,7 +1092,7 @@ def digest_gate(path):
 def command_digest(args, machine):
     if args.what == "sim02":
         if len(args.paths) != 2:
-            raise Failure("digest sim02 CTL_DIR BR_DIR (SIM-02 artefact folders)")
+            raise Failure("digest sim02 CTL BR (SIM-02 artefact folders, recorded files or `recorded`)")
         lines, record = digest_sim02(*args.paths)
         return OK, record, lines + [record["summary"]]
     if args.what == "worst":
@@ -1481,6 +1582,8 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   status DIR                                    a chain's state in ten lines
   wait DIR | --pid PID                          blocks until the chain or PID ends, at most 9 min
   digest gate LOG | worst LOG... | spread | sim02   a gate's failures, worst frames, spreads, SIM-02
+  record sim02 DIR [--to FILE]                  a SIM-02 run's day fingerprints as dev's record
+  locks                                         who holds and who waits on each machine lock
   stills shoot JOB | sheet NAME | diff A B      stills through Godot, sheets, INDEX.txt, pixel diffs
   editor validate|export --pack COPY --tag T    the real asset editor's Validate & export, headless
   clean WT [--force] | --bins DIR               removes a worktree no kept test executable needs
@@ -1518,13 +1621,16 @@ Example:
 compare product --base T --branch T PRODUCT.json... [--name N]
 compare test NAME --out-env VAR --base T --branch T [--key F,G] [--heavy]
 compare asset-check PACK_COPY --base T --branch T
-compare sim02 --base T --branch T [--checks envelope,determinism] [--reuse]
+compare asset-check PACK_A PACK_B --tag T
+compare sim02 --base T|recorded --branch T [--checks envelope,determinism] [--reuse]
 compare files A B [--key F,G] [--ignore K,L] [--out DIR]
   Each side runs its own binary from <round>/bin/T: `metrum-game product` (lines joined by
   step, cell, query and key), one ignored library test writing JSON to $VAR (the escape hatch
   for a question the tool cannot answer yet; the test executable runs in its worktree),
-  `metrum-asset check --json` on every asset of a pack copy (elapsed times ignored), or
-  sim02_gate.py (.run.lock, then .timing.lock shared). Prints "equal: N rows" or the first
+  `metrum-asset check --json` on every asset of a pack copy (elapsed times ignored; with two
+  pack copies, one build on both, joined by asset folder), or sim02_gate.py (.run.lock, then
+  .timing.lock shared; `--base recorded` reads dev's recorded day fingerprints,
+  tools/sim02_fingerprints.json, with no control build). Prints "equal: N rows" or the first
   differences (--rows); the full diff goes to <round>/compare/N/diff.json. Exit 0 equal,
   1 differs, 3 a side lacks a query of the product.
 Example:
@@ -1570,9 +1676,25 @@ digest worst LOG|DIR... [--scan]   each PERF-07 day's worst-frame lists (a timin
                              perf07-*.log files); --scan one line per day, oldest first
 digest spread SESSION|DIR...  the same-binary run-to-run spread of PERF-07 day figures from
                              timing sessions' session.json (a day cached twice counts once)
-digest sim02 CTL_DIR BR_DIR  SIM-02 day fingerprints side by side, `same` or `moved`
+digest sim02 CTL BR          SIM-02 day fingerprints side by side, `same` or `moved`; each
+                             side an artefact folder, a recorded file or `recorded` (dev's)
 Example:
   tools/game.py digest worst $R/timing-F""",
+    "record": """\
+record sim02 ARTIFACTS [--to FILE] [--round DIR]
+  Writes a sim02_gate.py artefact folder's day fingerprints (each envelope run's days: the
+  fingerprint, households, employed, deliveries, trip failures) and its build identity to
+  tools/sim02_fingerprints.json (or FILE): dev's record, which `compare sim02 --base recorded`
+  and `digest sim02 recorded DIR` read. Refresh it at a landing from dev's own SIM-02 run.
+Example:
+  tools/game.py record sim02 $R/sim02-dev""",
+    "locks": """\
+locks
+  Each machine-wide lock file (.gate.lock, .run.lock, .timing.lock, the build slots): the
+  processes holding it (shared or exclusive) and those waiting, with their age and command,
+  from the kernel's flock table. Answers "why is my build waiting?" without fuser or ps.
+Example:
+  tools/game.py locks""",
     "stills": """\
 stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot] [--no-sheet] [--dry-run]
 stills sheet NAME|DIR [--by side|lot]
@@ -1649,6 +1771,12 @@ def parser():
     compare.add_argument("--checks", default="envelope,determinism")
     compare.add_argument("--reuse", action="store_true")
     compare.add_argument("--heavy", action="store_true")
+    compare.add_argument("--tag")
+    sub("locks")
+    record = sub("record")
+    record.add_argument("what", nargs="?")
+    record.add_argument("source", nargs="?")
+    record.add_argument("--to")
     chain = sub("chain")
     chain.add_argument("file", nargs="?")
     chain.add_argument("--detach", action="store_true")
@@ -1719,6 +1847,12 @@ def dispatch(args, machine):
         if not args.what:
             raise Failure("compare product|test|asset-check|sim02|files ...")
         return command_compare(args, machine)
+    if command == "locks":
+        return command_locks(machine)
+    if command == "record":
+        if args.what != "sim02" or not args.source:
+            raise Failure("record sim02 ARTIFACTS [--to FILE]")
+        return record_sim02(args.source, args.to)
     if command == "chain":
         if not args.file:
             raise Failure("chain FILE")

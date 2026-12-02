@@ -865,8 +865,9 @@ impl SimCore {
         let hours = minute_of_day / 60;
         let minutes = minute_of_day % 60;
 
-        println!(
-            "[SIM_DEBUG] Day {} {:02}:{:02} admit={} remove={} buildings={} households={} agents={} states=(home={}, work={}, shopping={}, travelling={}, other={}) actions=spawn({}/{}/{}) upgrade({}/{}/{}) downgrade({}/{}/{}) despawn({}/{}/{})",
+        crate::debug_log!(
+            "sim",
+            "Day {} {:02}:{:02} admit={} remove={} buildings={} households={} agents={} states=(home={}, work={}, shopping={}, travelling={}, other={}) actions=spawn({}/{}/{}) upgrade({}/{}/{}) downgrade({}/{}/{}) despawn({}/{}/{})",
             day_index,
             hours,
             minutes,
@@ -1349,8 +1350,9 @@ impl SimCore {
                 io_parts.join(" ")
             };
 
-            println!(
-                "[ECON] Day {:>4} idx={} {} asset={} profile={} workers={}/{} capacity=[active={} profile={} budget={} area={:.3}] budget={:.1} revenue={:.1} distress={} broken={} io=[{}] inventory=[{}] export=[{}]",
+            crate::debug_log!(
+                "economy",
+                "Day {:>4} idx={} {} asset={} profile={} workers={}/{} capacity=[active={} profile={} budget={} area={:.3}] budget={:.1} revenue={:.1} distress={} broken={} io=[{}] inventory=[{}] export=[{}]",
                 day_index,
                 idx,
                 zone_tag,
@@ -1446,8 +1448,9 @@ impl SimCore {
             } else {
                 String::new()
             };
-            println!(
-                "[ECON] Day {:>4} HH:{:<2} home_idx={:<2} asset={} residents={} children={} adults={} elders={} budget={:<5.1} supplies={:<4.2}days state={}{} ledger=(before={:.1} wage={:.1} transfer={:.1} unemployment={:.1} pension={:.1} child_support={:.1} property_tax={:.1} shopping={:.1} power={:.1} water={:.1} sewage={:.1} utility={:.1} supply_use={:.1} utility_supply={:.1} after={:.1} unemployed_adults={} shopper_trips={}/{})",
+            crate::debug_log!(
+                "economy",
+                "Day {:>4} HH:{:<2} home_idx={:<2} asset={} residents={} children={} adults={} elders={} budget={:<5.1} supplies={:<4.2}days state={}{} ledger=(before={:.1} wage={:.1} transfer={:.1} unemployment={:.1} pension={:.1} child_support={:.1} property_tax={:.1} shopping={:.1} power={:.1} water={:.1} sewage={:.1} utility={:.1} supply_use={:.1} utility_supply={:.1} after={:.1} unemployed_adults={} shopper_trips={}/{})",
                 day_index,
                 idx,
                 h.home_building_id,
@@ -1480,8 +1483,9 @@ impl SimCore {
                 ledger.shopper_trips_failed,
             );
         }
-        println!(
-            "[ECON] Day {:>4} household ledger summary: budget_floor={} supplies_below_1d={} supplies_below_2d={} supplies_below_3d={} wages_paid={:.1} shopping_spend={:.1} transfers_paid={:.1} unemployment_paid={:.1} pensions_paid={:.1} child_support_paid={:.1} property_tax_paid={:.1} utility_cost={:.1} supply_use_cost={:.1} utility_supply_cost={:.1}",
+        crate::debug_log!(
+            "economy",
+            "Day {:>4} household ledger summary: budget_floor={} supplies_below_1d={} supplies_below_2d={} supplies_below_3d={} wages_paid={:.1} shopping_spend={:.1} transfers_paid={:.1} unemployment_paid={:.1} pensions_paid={:.1} child_support_paid={:.1} property_tax_paid={:.1} utility_cost={:.1} supply_use_cost={:.1} utility_supply_cost={:.1}",
             day_index,
             households_at_budget_floor,
             households_below_1d_supplies,
@@ -1498,8 +1502,9 @@ impl SimCore {
             total_household_supply_use_cost,
             total_household_utility_cost + total_household_supply_use_cost,
         );
-        println!(
-            "[ECON] Day {:>4} fiscal summary: income_tax={:.1} household_vat={:.1} business_profit_tax={:.1} property_tax={:.1} residential_property_tax={:.1} commercial_property_tax={:.1} industrial_property_tax={:.1} tax_total={:.1} lifetime_tax={:.1} road_upkeep={:.1} treasury={:.1}",
+        crate::debug_log!(
+            "economy",
+            "Day {:>4} fiscal summary: income_tax={:.1} household_vat={:.1} business_profit_tax={:.1} property_tax={:.1} residential_property_tax={:.1} commercial_property_tax={:.1} industrial_property_tax={:.1} tax_total={:.1} lifetime_tax={:.1} road_upkeep={:.1} treasury={:.1}",
             day_index,
             self.treasury.last_daily_income_tax,
             self.treasury.last_daily_household_vat,
