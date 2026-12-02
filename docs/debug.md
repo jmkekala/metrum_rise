@@ -52,7 +52,10 @@ The groups decide the startup state:
 - **`events`** is always on and cannot be switched off.
 
 `debug_log!("<tag>", ...)` checks its tag at compile time, so an unknown tag fails the build.
-`traffic_log!(...)` logs on `traffic`.
+`traffic_log!(...)` logs on `traffic`. Simulation code writes no other stdout: the daily `economy` and `sim`
+summaries and the sim thread's `perf` lines go through `debug_log!` too (they used `println!`
+behind the same checks until `TOOLS-54` round G4), so a headless run such as `metrum-game`'s
+hours prints only what a channel asks for.
 
 ### Startup state
 
