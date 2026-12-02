@@ -352,6 +352,7 @@ pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
 
 /// Replaces the registry with the city packs ([`city_pack_folders`]). The building stock is
 /// the test-only pack; a release ships none of it.
+#[cfg(test)]
 pub(crate) fn install_bootstrap_assets(core: &mut SimCore) {
     let entries =
         fixture_entries(&fixture_repository()).unwrap_or_else(|error| panic!("{error}"));
