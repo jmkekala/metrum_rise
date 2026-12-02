@@ -632,7 +632,8 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
   rowhouse, against a reserve of 7 and one rowhouse of 6. No firm went bankrupt. On the branch
   merged with dev `fe194248f` (`TOOLS-57` TP3), `compare sim02 --base recorded`: 56 days, 56
   same as TP3's record, envelope and determinism without a failure, so the fix leaves the record
-  as it stands.
+  as it stands; the gate (`./run.sh --test` through a chain `gate` step) passed on the first run:
+  Rust 3,655 tests, godot-main and godot-vehicle; clippy adds no warning in a changed file.
 - **Tests.** Every test naming a Kenney id reads a frozen one; tests that only labelled their own
   manifests `kenney` say `fixture`; `no_fixture_pack_asset_publishes_a_dock` became
   `the_town_stocks_docks_are_its_frozen_yards_with_a_freight_gate` (seven frozen yards, none of
