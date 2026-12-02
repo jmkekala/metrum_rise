@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+## Stills of saves through the game's Main scene (`TOOLS-54`, docs/agent_tools.md "Stills"),
+## launched only by `tools/game.py stills shoot` in an isolated profile under gamescope. One job
+## file (METRUM_STILLS_JOB, JSON) names the saves, each with its output folder and camera views,
+## and the light: hours, weather, grass, walls, filled parking. Every save gets a fresh Main scene
+## in the same process (so several saves cost one launch) and is loaded as the rounds' capture
+## scripts loaded it: packs, load_game, the input manager's world refresh, packs again.
+##
+## A view is {name, eye: [x, y, z], target: [x, y, z]} in world metres, or {name: "saved"} for
+## the camera the save restored. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
+## when the job has several hours, `_plain` for the walls' flat colour when `walls` is "both".
+## <out>/capture.json lists every image with whether the terrain settled before it was taken.
+extends SceneTree
+
+var _job: Dictionary
+var _scene: Node3D
+var _sim: SimulationNode
+var _terrain: Node
+var _camera: Camera3D
+var _failed := false
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var text := FileAccess.get_file_as_string(OS.get_environment("METRUM_STILLS_JOB"))
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		push_error("STILLS: no job file in METRUM_STILLS_JOB")
+		quit(2)
+		return
+	_job = parsed
+	var size: Array = _job.get("size", [1600, 1000])
+	root.set_disable_input(true)
+	root.size = Vector2i(int(size[0]), int(size[1]))
+	for shot: Dictionary in _job.get("shots", []):
+		await _shoot(shot)
+	await process_frame
+	quit(1 if _failed else 0)
+
+# One save: a fresh Main scene, the save loaded, every view at every hour (and walls variant).
+func _shoot(shot: Dictionary) -> void:
+	var out := str(shot["out"])
+	DirAccess.make_dir_recursive_absolute(out)
+	var started := Time.get_ticks_msec()
+	if not await _load(str(shot["save"])):
+		_failed = true
+		push_error("STILLS: the save %s did not load" % shot["save"])
+		await _free_scene()
+		return
+	var records: Array = []
+	var hours: Array = shot.get("hours", _job.get("hours", [10.0]))
+	var walls := str(shot.get("walls", _job.get("walls", "textured")))
+	var grass: Node3D = _scene.get_node("Grass")
+	var with_grass := bool(shot.get("grass", _job.get("grass", true)))
+	grass.visible = with_grass
+	grass.set_process(with_grass)
+	for hour in hours:
+		_scene.get_node("SceneLighting").pin_hour_of_day(float(hour))
+		for view: Dictionary in shot.get("views", []):
+			_aim(view)
+			var variants: Array = [true]
+			if walls == "both" and _wall_material() != null:
+				variants = [true, false]
+			elif walls == "plain" and _wall_material() != null:
+				variants = [false]
+			for textured in variants:
+				var material := _wall_material()
+				if material != null and walls != "textured":
+					material.set_shader_parameter(&"textured", textured)
+				var settled := await _settle()
+				await RenderingServer.frame_post_draw
+				var label := str(view["name"])
+				if hours.size() > 1:
+					label += "_h%02d" % int(round(float(hour)))
+				if not textured and walls == "both":
+					label += "_plain"
+				var path := out.path_join(label + ".png")
+				var saved := root.get_texture().get_image().save_png(path) == OK
+				_failed = _failed or not saved
+				records.append({"image": label + ".png", "view": view["name"], "hour": float(hour),
+					"textured": textured, "settled": settled, "saved": saved,
+					"camera": _vector(get_root().get_camera_3d().global_position)})
+				print("STILL %s settled %s saved %s" % [path, settled, saved])
+	var record := {"v": 1, "save": shot["save"], "images": records,
+		"seconds": float(Time.get_ticks_msec() - started) / 1000.0}
+	var file := FileAccess.open(out.path_join("capture.json"), FileAccess.WRITE)
+	file.store_string(JSON.stringify(record, " ", true))
+	file.close()
+	await _free_scene()
+
+# The rounds' load sequence (BUILD-05 L1's capture): the packs, the save, the input manager's world
+# refresh, the packs again; input, the game camera and the UI off; the weather pinned, parking
+# filled; then 120 frames for the world to stream in.
+func _load(save: String) -> bool:
+	var packs := PackedStringArray(_job.get("packs", ["kuopio", "parking", "vehicles"]))
+	preload("res://scripts/core/mod_pack_config.gd").save_enabled_pack_ids(Array(packs))
+	_scene = load("res://scenes/Main.tscn").instantiate()
+	_scene.set_script(null)
+	root.add_child(_scene)
+	current_scene = _scene
+	await process_frame
+	_sim = _scene.get_node("SimulationNode")
+	var manager: Node = _scene.get_node("InputManager")
+	var mods := ProjectSettings.globalize_path("user://mods")
+	_sim.load_asset_packs(mods, packs)
+	_scene.get_node("Buildings").reload_asset_packs()
+	if not _sim.load_game(save):
+		return false
+	manager._refresh_after_world_load()
+	_sim.load_asset_packs(mods, packs)
+	_scene.get_node("Buildings").reload_asset_packs()
+	manager.set_process(false)
+	manager.set_process_input(false)
+	manager.set_process_unhandled_input(false)
+	_sim.set_simulation_speed(0.0)
+	_sim.set_weather_automatic(false)
+	_sim.set_weather_scenario(int(_job.get("weather", 0)), 0.0)
+	if bool(_job.get("fill_parking", true)):
+		print("STILLS filled parking %d" % _sim.debug_fill_parking())
+	var game_camera: Node = _scene.get_node("CameraNode")
+	game_camera.set_process(false)
+	game_camera.set_process_input(false)
+	_camera = Camera3D.new()
+	_scene.add_child(_camera)
+	_camera.far = float(_job.get("far", 3000.0))
+	_camera.fov = float(_job.get("fov", 60.0))
+	_camera.current = true
+	for child in _scene.get_children():
+		if child is CanvasLayer:
+			child.visible = false
+	_terrain = _scene.get_node("Terrain")
+	manager.terrain_brush.set_process(false)
+	for frame in int(_job.get("load_frames", 120)):
+		await process_frame
+	return true
+
+func _aim(view: Dictionary) -> void:
+	if str(view["name"]) == "saved" and not view.has("eye"):
+		# The save's own view: the game camera as the load restored it.
+		(_scene.get_node("CameraNode") as Camera3D).current = true
+		return
+	_camera.current = true
+	var eye: Array = view["eye"]
+	var target: Array = view["target"]
+	_camera.position = Vector3(eye[0], eye[1], eye[2])
+	_camera.look_at(Vector3(target[0], target[1], target[2]), Vector3.UP)
+
+# Until the terrain is clean and settled three frames running (at most 60 s), then 60 frames more.
+func _settle() -> bool:
+	var deadline := Time.get_ticks_msec() + 60000
+	var stable := 0
+	while stable < 3 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		stable = stable + 1 if (not _sim.is_terrain_dirty() and _terrain.is_render_settled()) else 0
+	for frame in int(_job.get("settle_frames", 60)):
+		await process_frame
+	return stable >= 3
+
+func _free_scene() -> void:
+	if _scene != null:
+		_scene.queue_free()
+		_scene = null
+	for frame in 4:
+		await process_frame
+
+func _wall_material() -> ShaderMaterial:
+	var tiles = _terrain.get("graded_tiles")
+	if tiles == null:
+		return null
+	return tiles.get("_wall_material")
+
+func _vector(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
