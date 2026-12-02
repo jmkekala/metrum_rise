@@ -27,7 +27,7 @@ saves: work on copies.
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
 | Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |
-| A fixture mirror (`hillside-*.json`) re-mirrored from a pack copy | `tools/game.py packs mirror FIXTURE --from COPY --tag T ID...` |
+| A fixture mirror (`hillside-*.json`) re-mirrored from a pack copy; an entry's id renamed | `tools/game.py packs mirror FIXTURE --from COPY --tag T ID...`; `--rename OLD=NEW` |
 | A branch's `SIM-02` day fingerprints against dev's, no control build | `tools/game.py compare sim02 --base recorded --branch T` |
 
 If no tool answers your question, extend the tool on your branch ([below](#extending-the-tools))
@@ -57,7 +57,7 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 | Command | Example | Answer |
 |---|---|---|
 | `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot, a `stage` row per operation), `N.side.json` (packs, the clock's sampled departures, time); prints a line per lot and operation |
-| `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1_setback` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
+| `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
 | `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|tiles_gl1\|tiles_gl2\|agents\|trips\|day [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `buildings` carries each pad's `outline`; `tiles` the town's tiles at `GL0` by payload SHA-256 with their walled pad sides' counts, `tiles_gl1`/`tiles_gl2` the same tiles at those levels (`TERRAIN-84`); `--at` first runs the save's clock on in whole frames |
 | `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D`, and per building `walkers` and `yard` (the `PARK-40` walker stills' views) |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
@@ -106,7 +106,7 @@ same city and day.
 {"v":1,"world":{"climb":0.08,"across":0.0},
  "streets":[{"points":[[-150,0],[150,0]]}],
  "packs":["test","test:setback","../mods/kuopio"],
- "lots":[{"asset":"kuopio:building.industrial.machinery_factory_1_setback","side":1,"along":10},
+ "lots":[{"asset":"kuopio:building.industrial.machinery_factory_1","side":1,"along":10},
          {"row":["building.residential.rowhouse_1","building.residential.rowhouse_2"],"side":-1,"along":-40,"gap":0}]}
 // scene.json, one row per lot (asset ids may drop their pack when unique)
 {"lot":1,"asset":"...","verdict":"built","building":1,"pad":2.4,"front":[10,-10],"facing":[0,1],"right":[1,0],
@@ -119,7 +119,7 @@ same city and day.
 // product file
 {"v":1,"steps":[{"scene":"scenes/hillside.json","sweep":{"climb":[0,0.08,0.12],"across":[0,0.1]},"queries":["scene","buildings","tiles","save"]},
                 {"save":"$HILL_DUMP","packs":["$COPY/mods"],"ops":["free_lots"],"queries":["lots"]},
-                {"place":"building.residential.rowhouse_1_setback","climb":"0:0.26:0.01"}]}
+                {"place":"building.residential.rowhouse_1","climb":"0:0.26:0.01"}]}
 // product.jsonl, one line per row, joined across builds by step, cell, query and key
 {"cell":{"across":0,"climb":0.08},"key":3,"query":"buildings","row":{...},"step":0}
 ```
@@ -301,7 +301,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
 | `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
 | `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
-| `packs mirror FIXTURE --from COPY --tag T [OLD=NEW\|ID]... [--drop ID]...` | `packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $ARTIFACTS/mods/kuopio --tag br building.x=building.x_setback --drop building.y` | A fixture mirror's entry OLD becomes NEW's `asset.toml` text with its parts' imported bounds (build T's `check`), an id the file lacks is added at the end, `--drop` removes one; order and the file's form kept (`BUILD-07`) |
+| `packs mirror FIXTURE [--from COPY --tag T] [OLD=NEW\|ID]... [--drop ID]... [--rename OLD=NEW]...` | `packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $ARTIFACTS/mods/kuopio --tag br building.x=building.x_setback --drop building.y` | A fixture mirror's entry OLD becomes NEW's `asset.toml` text with its parts' imported bounds (build T's `check`), an id the file lacks is added at the end, `--drop` removes one, `--rename` changes only an entry's `asset_id` line (an id renamed in the pack; the mirror's text and bounds kept, no pack copy needed); mirrors, then drops, then renames; order and the file's form kept (`BUILD-07`) |
 | `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
 | `compare files A B [--key F,G] [--ignore K] [--worse F,G]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |

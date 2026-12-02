@@ -811,6 +811,39 @@ chain` `gate` step (the isolated import, the gate and timing locks): rust, godot
 godot-vehicle passed in 7 min. Clippy adds no warning in changed code. No runtime code changed, so
 no timing. The editor settings file kept its modification time through every run.
 
+**Round A2, the plain ids (2026-12-02, branch `build-07-ids`; for review).** The user: "refactor
+the asset ids to be without _setback". The shipped designs are gone (A1 removed four, the owner
+deleted the old `rowhouse_1` and `rowhouse_2`), so each setback version takes its plain id:
+`grocery_store_1`, `pharmacy_1`, `food_processing_factory_1`, `machinery_factory_1`, `rowhouse_1`
+and `rowhouse_2` (each was `<id>_setback`). Per asset the folder moves to `assets/<id>/` and the
+`asset_id` line changes; no other file or field in the pack named the old ids (no `asset_set`), and
+the models' ledgers already lie at `model_sources/<id>.json`, so the setback designs now find them
+without `--sidecar`. Every other file is byte-identical to before (a SHA-256 list per file,
+`asset.toml` without its first line), the owner's uncommitted edits in the two rowhouses (display
+names, moved parts, entrance and paving) included. Display names are unchanged: the four other
+assets still read "… Setback".
+
+- **Checks** (fresh, release `metrum-asset` and the real editor, on a copy, then the live pack):
+  all 32 assets `ready`; each renamed asset's `check --json` equal to before apart from its id,
+  `round-trip` byte-identical; `compare asset-check` ways (doors, places, docks, walks) equal for
+  all 32 with the six paired; the editor's Validate & export of the six byte-identical with the
+  tool's issues and warnings word for word. After the write the live pack equals the checked copy
+  (`diff -r`) and gives the same `check` for every asset.
+- **The pack's history:** one commit per asset moving the committed files and changing the id line,
+  built from the commit's own blobs so the owner's working-tree edits stay unstaged; the commit
+  replaces the old designs' committed files at the plain paths, which the working tree had already
+  deleted. Version stays 0.3.0 (A1's uncommitted bump, the day's one breaking change).
+- **Saves** (`metrum-game`): a street of the six old ids built on the pack before, loaded with the
+  pack after, keeps the six buildings with their old ids until the day's cleanup (`query --at +26`),
+  which clears them through the missing-asset path ([building allocator](building_allocator.md));
+  their lots come back free with the renamed assets as candidates.
+- **Fixtures:** `hillside-kinds.json` drops the removed `rowhouse_1` design and renames the pharmacy
+  and grocery entries; `hillside-setback-kinds.json` renames the factories and rowhouses
+  (`tools/game.py packs mirror --rename`, which keeps an entry's text and bounds: these entries
+  predate the pack's `BUILD-06` footprints, so a full re-mirror would change the tests' geometry).
+  The round L1 test versions (`_setback3`, `_setback5`) keep their ids. The neighbour tests'
+  mixed row takes the setback-design `rowhouse_1`.
+
 ## Catalogue
 
 **The reference set: the Kuopio pack**, the owner's own pack of Finnish buildings from the models
@@ -824,17 +857,17 @@ sidecar). All ledger sidecars are version 1 on that date.
 | `commercial.kiosk_1` | `lippakioski_corner_glazed` | grocery kiosk (`grocery_kiosk`) | 1 × 1 | ochre, cream, green, red boards | no parking or dock: kerb deliveries; lot-wide paving; ledger `dc0fd03` |
 | `commercial.barber_1` | `parturi_brick_pyramid` | barber (`personal_service_small`) | 2 × 2 | yellow, brown, red, white brick | drafted by the tool; lobby slab in the entrance recess; sign PARTURI; ledger `dc0fd03` |
 | `commercial.hair_salon_1` | `kampaamo_tile_corner` | hair salon (`personal_service_small`) | 2 × 2 | teal, blue, brown, rose tile | a corner shop on a mid-block lot (`ZONE-15`); shop-door slab; ledger `db65c64` (the corner recess stays unfloored by the owner's decision; the pack's paving is its floor) |
-| `commercial.pharmacy_1_setback` (`pharmacy_1` until `BUILD-07`) | `liikekeskus_pharmacy` | pharmacy (`health_essentials_small`) | 3 × 4 (3 × 3) | grey, beige, brown, red stone | part moved −0.09 m in `x` for the 9 cm pivot move; 6 places, dock; ledger `dc0fd03` |
-| `commercial.grocery_store_1_setback` (`grocery_store_1` until `BUILD-07`) | `lahikauppa_corner` | grocery (`grocery_basic`) | 4 × 5 (4 × 4) | red, brown, grey, yellow brick | 45° corner door; part moved −0.09 m in `z`; lobby slab; 17 places, backed-into dock; ledger `dc0fd03` |
-| `industrial.food_processing_factory_1` (removed in `BUILD-07`; its `_setback` version, 6 × 4, stays) | `tehdas_brick_gable` | food processing (`food_processor_basic`) | 6 × 3 | red, brown, grey, yellow brick | eight doors; `forecourt` passage; backed-into dock at the loading door; the only `--check` failure: `entrance/main` 1.30 m from the `front` door |
-| `industrial.machinery_factory_1` (removed in `BUILD-07`; its `_setback` version, 5 × 4, stays) | `konepaja_element_monitors` | machinery (`machinery_factory_basic`) | 5 × 3 | grey, beige, red aggregate | raised main entrance, threshold 0.1562 m on its landing; `forecourt` passage; backed-into dock; ledger `dc0fd03` |
+| `commercial.pharmacy_1` (the setback design since `BUILD-07`: `pharmacy_1_setback` in round A1, its id since round A2) | `liikekeskus_pharmacy` | pharmacy (`health_essentials_small`) | 3 × 4 (3 × 3) | grey, beige, brown, red stone | part moved −0.09 m in `x` for the 9 cm pivot move; 6 places, dock; ledger `dc0fd03` |
+| `commercial.grocery_store_1` (the setback design since `BUILD-07`: `grocery_store_1_setback` in round A1, its id since round A2) | `lahikauppa_corner` | grocery (`grocery_basic`) | 4 × 5 (4 × 4) | red, brown, grey, yellow brick | 45° corner door; part moved −0.09 m in `z`; lobby slab; 17 places, backed-into dock; ledger `dc0fd03` |
+| `industrial.food_processing_factory_1` (the 10 m setback design, `BUILD-05` round L3, since `BUILD-07`; the 6 × 3 design removed) | `tehdas_brick_gable` | food processing (`food_processor_basic`) | 6 × 4 (6 × 3) | red, brown, grey, yellow brick | eight doors; `forecourt` passage; backed-into dock at the loading door; the only `--check` failure: `entrance/main` 1.30 m from the `front` door |
+| `industrial.machinery_factory_1` (the 10 m setback design, `BUILD-05` round L2, since `BUILD-07`; the 5 × 3 design removed) | `konepaja_element_monitors` | machinery (`machinery_factory_basic`) | 5 × 4 (5 × 3) | grey, beige, red aggregate | raised main entrance, threshold 0.1562 m on its landing; `forecourt` passage; backed-into dock; ledger `dc0fd03` |
 | `residential.house_1`, `_level_2` | `rintamamiestalo_balcony` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | front and back doors at 0.70 m (raised floor), a balcony door; level 2 is the same model placed further forward |
 | `residential.house_2`, `_level_2` | `rintamamiestalo_gable_entry` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | gable entrance; balcony door at 3.9 m |
 | `residential.house_3`, `_level_2` | `rintamamiestalo_porch` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | the sidecar's worked example |
 | `residential.house_4`, `_level_2` | `rintamamiestalo_side_entry` | detached house, 1 household, 80 m² | 2 × 3 | red, blue, green, white, yellow | side entrance facing `+X` |
 | `residential.house_1_left`, `_right`, `house_3_left`, `_right`, `house_4_left`, `_right`, each with `_level_2` (`BUILD-07`) | the house's model, turned | detached house, 1 household, 80 m² | 2 × 2 | as the house | one place beside the house, the entrance turned to face it ([setback parking](#setback-parking-build-07)) |
-| `residential.rowhouse_1` | `rivitalo_two_storey` | terrace, 6 households, 80 m² | 4 × 2 | yellow, brown, green, red, white | 18 doors (unit, back and store doors at 0.35 m); its part is named after the other terrace's file |
-| `residential.rowhouse_2` | `rivitalo_brick_gable` | terrace, 4 households, 100 m² (hand value; R5 gives 90) | 4 × 2 | brown, green, grey, ochre, red | balcony doors at 3.4375 m |
+| `residential.rowhouse_1` (the 10 m setback design, `BUILD-05` round L2, since `BUILD-07`; the 4 × 2 design removed by the owner) | `rivitalo_two_storey` | terrace, 6 households, 80 m² | 4 × 3 (4 × 2) | yellow, brown, green, red, white | 18 doors (unit, back and store doors at 0.35 m); its part is named after the other terrace's file |
+| `residential.rowhouse_2` (the 10 m setback design, `BUILD-05` round L2, since `BUILD-07`; the 4 × 2 design removed by the owner) | `rivitalo_brick_gable` | terrace, 4 households, 100 m² (hand value; R5 gives 90) | 4 × 3 (4 × 2) | brown, green, grey, ochre, red | balcony doors at 3.4375 m |
 | `agricultural.grain_farm_1` (explicit) | `rintamamiestalo_porch`, `navetta_board_gable`, `viljakuivuri_tower`, `konehalli_open_bays` | grain farm (`grain_farm_basic`) | 4 × 3 | red, grey, yellow ochre | four parts turned on the yard; farmyard surface; dock |
 | `industrial.coal_mine_1` (explicit) | `kaivoskonttori_brick`, `hiilisiilo_drive_through`, `kaivostorni_concrete`, `nostokonehuone_brick` | coal mine (`coal_mine_basic`) | 5 × 4 | red, yellow, brown brick | drive-through dock through the bunker's `tunnel` (part turned 180°) |
 | `power.power_plant_1` (explicit) | `voimalaitos_brick_hall`, `savupiippu_brick_round`, `hiilenvastaanotto_brick_shed`, `voimalan_konttori_brick`, `muuntajakentta_walled`, six `tiilimuuri_*` wall pieces | power plant (`power_plant_basic`, service `power`) | 9 × 5 | red, yellow, brown brick | 43 parts, the wall pieces placed 38 times round the lot; `truck_lane` and `under_gallery` passages |
