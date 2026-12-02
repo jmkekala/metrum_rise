@@ -1845,7 +1845,7 @@ editor validate|export --pack PACK_COPY --tag T [--ids A,B] [--out DIR]
   every written file with the copy byte for byte. With bin/T/metrum-asset, its check's issues
   and warnings are compared too. Out: <round>/editor/<pack>-T/<asset>.json, editor.json, written/.
   Exit 0 all ready (and identical), 1 an issue, a difference or an asset not opened.
-editor thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame site|model]
+editor thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame model|site]
   The editor rendered (gamescope headless, 2560x1440, the stills' locks): each asset opened,
   Frame entire asset (`model`: its mesh parts framed, as Frame selection frames them),
   "Capture thumbnail from preview…", "Take snapshot", then Validate &

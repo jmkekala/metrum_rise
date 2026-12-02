@@ -733,7 +733,7 @@ def bounds_differ(editor, tool, tolerance=1e-4):
     return out
 
 
-EDITOR_USAGE = "editor validate|export|thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame site|model]"
+EDITOR_USAGE = "editor validate|export|thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame model|site]"
 # The window of a thumbnail launch: its preview pane must be at least the thumbnail's 1024 px
 # wide, or the editor upscales the capture (and says so).
 THUMBNAIL_WINDOW = (2560, 1440)
@@ -788,7 +788,7 @@ def command_editor(args, machine):
     status = launch_editor(machine, rnd, godot_dir, library, pack, {"ids": [f"{pid}:{i}" for i in ids], "out": str(out),
                                                                      "export": action != "validate",
                                                                      "thumbnail": thumbnail,
-                                                                     "frame": args.frame or "site"}, log, collect,
+                                                                     "frame": args.frame or "model"}, log, collect,
                            size=THUMBNAIL_WINDOW if thumbnail else None)
     if thumbnail:
         return finish_thumbnails(args, pack, ids, out, log, status, record, exported)

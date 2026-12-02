@@ -296,7 +296,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
 | `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
-| `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame site\|model]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
+| `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame model\|site]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
 
 **Comparing.** Products are data, never code: each side runs its own binary, and the tool joins
 the rows and prints `equal: N rows` or the first differences (`--rows N`), with the whole diff in
@@ -449,8 +449,8 @@ otherwise.
 **`editor thumbnail`** (`TOOLS-53`) gives an asset its own thumbnail: a `copy-asset` copy keeps
 its source's. The editor runs rendered (gamescope's headless backend at 2560 x 1440, so its
 preview pane is wider than the 1024 px thumbnail; the stills' locks and P-cores), opens each asset,
-frames it with Frame entire asset (`--frame model`: its mesh parts, as Frame selection frames them
-all), presses the Overview's "Capture thumbnail from preview…" and the framing's "Take snapshot",
+frames its mesh parts as Frame selection frames them all (the default, the user's choice of
+2026-12-02; `--frame site` frames the whole lot with Frame entire asset), presses the Overview's "Capture thumbnail from preview…" and the framing's "Take snapshot",
 and publishes through Validate & export; the folder it wrote replaces the asset's folder in the
 pack copy (publication writes exactly the files the document references). The camera is the
 editor's default orbit at that framing and the light its Day preset, so a thumbnail is the same

@@ -9,8 +9,8 @@
 ## into the profile's pack copy. <out>/<asset_id>.json holds the issues, warnings, the access
 ## list's notes and rejections, the parts' imported boxes and whether it exported; the tool
 ## compares the written files. With `thumbnail` (`TOOLS-53`, a rendered launch), each asset's
-## thumbnail is captured first as an author captures it: Frame entire asset (`frame` "site"; or
-## "model", every mesh part framed as Frame selection frames them), then the Overview's "Capture
+## thumbnail is captured first as an author captures it: every mesh part framed as Frame selection
+## frames them (`frame` "model", the default), or Frame entire asset (`frame` "site"), then the Overview's "Capture
 ## thumbnail from preview…" and the framing's "Take snapshot" buttons. The capture frame itself,
 ## cropped and resized as the capture does, is kept losslessly as <out>/<asset_id>.render.png
 ## and encoded as the capture encodes it as <out>/<asset_id>.render.webp, to compare with the
@@ -89,13 +89,13 @@ func _check(editor: Node, id: String, export: bool, framing: String, out: String
 func _capture(editor: Node, framing: String, render: String) -> Dictionary:
 	var session = editor._session
 	var before := str(session.document.snapshot().get("thumbnail_source", ""))
-	if framing == "model":
+	if framing == "site":
+		editor._menus.actions.frame_all()
+	else:
 		var parts: Array[Dictionary] = []
 		for index in editor._parts.size():
 			parts.append({"kind": "mesh", "index": index})
 		editor._menus.actions.frame(parts)
-	else:
-		editor._menus.actions.frame_all()
 	# Let the preview settle at the framed camera (model and textures loaded, LOD chosen).
 	for frame in 30:
 		await process_frame
