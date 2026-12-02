@@ -1063,7 +1063,11 @@ class Chain:
                 entry = status["steps"][step.index]
                 entry.update(state="running", started=now())
                 self.save(status)
-                code, note = self.run_step(step, entry, status, guard)
+                try:
+                    code, note = self.run_step(step, entry, status, guard)
+                except (OSError, ValueError, Failure) as error:
+                    # A missing PID file or folder fails the step, never the chain's bookkeeping.
+                    code, note = FAIL, f"{type(error).__name__}: {error}"
                 entry.update(exit=code, note=note, ended=now(),
                              state={OK: "ok", GUARD: "guard"}.get(code, "failed"))
                 self.save(status)
@@ -1104,14 +1108,18 @@ class Chain:
             paths = guard() if guard else None
             try:
                 with Guarded(f"step {step.name} ({label})", paths) if guarded else _Nothing(), log.open("a") as out:
+                    out.write(f"$ {shlex.join(str(part) for part in command)}\n")
+                    out.flush()
+                    # Its own process group, so a stopped chain stops the whole step (a gate's
+                    # cargo and Godot children too), not only flock.
                     child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
-                                             stdout=out, stderr=subprocess.STDOUT)
+                                             stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
                     entry["child"] = child.pid
                     self.save(status)
                     try:
                         code = child.wait()
                     except KeyboardInterrupt:
-                        child.terminate()
+                        os.killpg(child.pid, signal.SIGTERM)
                         child.wait()
                         raise
             except Refusal as refusal:

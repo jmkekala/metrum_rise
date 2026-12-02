@@ -239,6 +239,32 @@ class ChainTests(Temp):
         self.assertEqual(status, game.OK)
         self.assertEqual([s["state"] for s in record["steps"]], ["skipped", "skipped", "ok"])
 
+    def test_a_missing_pid_file_fails_its_step_not_the_runner(self):
+        status, record = self.chain([{"kind": "wait", "pid_file": "nothing.pid"},
+                                     {"kind": "cmd", "cmd": "true"}]).run()
+        self.assertEqual(status, game.NO)
+        self.assertEqual([s["state"] for s in record["steps"]], ["failed", "not run"])
+        self.assertIn("FileNotFoundError", record["steps"][0]["note"])
+
+    def test_a_stopped_chain_stops_its_steps_children(self):
+        file = self.round / "k.json"
+        file.write_text(json.dumps({"v": 1, "steps": [
+            {"kind": "cmd", "cmd": "sleep 60 & echo $! > child.pid; wait"}]}))
+        status, out, _ = run_main(["chain", str(file), "--detach"], self.machine)
+        chain_pid = int((self.round / "chain/k/chain.pid").read_text())
+        deadline = time.monotonic() + 10
+        while not (self.round / "child.pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        grandchild = int((self.round / "child.pid").read_text())
+        os.kill(chain_pid, 15)
+        while game.pid_alive(grandchild) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(game.pid_alive(grandchild))
+        while game.pid_alive(chain_pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        record = game.read_status(self.round / "chain/k/status.json")
+        self.assertEqual((record["state"], record["steps"][0]["state"]), ("failed", "killed"))
+
     def test_detach_and_wait_on_the_chains_pid(self):
         chain_file = self.round / "d.json"
         chain_file.write_text(json.dumps({"v": 1, "steps": [{"kind": "cmd", "cmd": "sleep 0.5"}]}))
