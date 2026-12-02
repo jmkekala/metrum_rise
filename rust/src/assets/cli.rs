@@ -51,6 +51,8 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   remove part|anchor|surface NAME | rename part|anchor|surface NAME NEW
   route BAY add [--way in|out] [--before I] X Z | move [--way W] I X Z | delete [--way W] I
             clear [--way W] | exit DRIVEWAY|'' | stand tail_in|nose_in | unpin | pin
+            propose   (a spot the lot check rejects: its own route, every bend under 30°,
+                       written and printed as route lines)
             arc [--way W] [--after I] --radius R --angle DEG --side left|right
   add-setback-strip --to ANCHOR --width W [--name N] [--material M]
   passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
@@ -512,6 +514,10 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                 "pin" => {
                     r.exactly(2)?;
                     RouteOp::Pin
+                }
+                "propose" => {
+                    r.exactly(2)?;
+                    RouteOp::Propose
                 }
                 "arc" => {
                     r.exactly(2)?;
