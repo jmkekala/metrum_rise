@@ -107,10 +107,18 @@ pub struct YardLot<'a> {
     pub surfaces: &'a [Vec<[f32; 2]>],
     /// Main entrance position (local X, Z), which keeps a walkway gap in the front row.
     pub entrance: Option<[f32; 2]>,
-    /// The building's walls: each mesh part's footprint as a local `[min, max]` rectangle in
+    /// The building's walls: each mesh part's plan box as a local `[min, max]` rectangle in
     /// X and Z. A row keeps off them as off a surface, which is also where the game refuses a
     /// plant, so a planned row is never cut in the world.
     pub structures: &'a [[[f32; 2]; 2]],
+    /// Where a part has a footprint (`BUILD-06` F3), the parts' outer walls (each footprint's
+    /// ring 0, local `[x, z]`): inside the boxes a row keeps
+    /// [`super::walls::PLANT_WALL_CLEARANCE_M`] more off them, as the game's plants do. Empty
+    /// when no part has a footprint: the boxes are the walls.
+    pub outer_rings: &'a [&'a [[f32; 2]]],
+    /// With `outer_rings`, the parts' solids: the further footprint rings and the box of each
+    /// part without a footprint. Rows keep off them as off a surface.
+    pub solids: &'a [&'a [[f32; 2]]],
     /// The lot's edges other than the front that border a road too (`ZONE-16`): a corner lot's
     /// street side. Their rows stand `FRONT_INSET_M` inside the lot like the front row, clear of
     /// that road's sidewalk. Empty in the asset editor, which has no roads.
@@ -130,6 +138,28 @@ impl YardLot<'_> {
         let half =
             |axis: [f32; 2]| axis[0].abs() * self.half_width_m + axis[1].abs() * self.half_depth_m;
         (front, right, half(front), half(right))
+    }
+
+    // Whether `p` lies on the building's walls or within `clear` of them: the boxes, or, with a
+    // footprint, the solids and, inside the boxes' reach, the outer walls' clearance strip.
+    fn near_walls(&self, p: [f32; 2], clear: f32) -> bool {
+        let near_box = || {
+            self.structures
+                .iter()
+                .any(|&[a, b]| near_polygon(p, &[a, [a[0], b[1]], b, [b[0], a[1]]], clear))
+        };
+        if self.outer_rings.is_empty() && self.solids.is_empty() {
+            return near_box();
+        }
+        let ring_clear = super::walls::PLANT_WALL_CLEARANCE_M + clear;
+        self.solids
+            .iter()
+            .any(|solid| near_polygon(p, solid, clear))
+            || (self
+                .outer_rings
+                .iter()
+                .any(|ring| near_polygon(p, ring, ring_clear))
+                && near_box())
     }
 
     // Whether `edge` borders a road: the front, or one of `street_edges`.
@@ -293,9 +323,7 @@ pub fn plan_yard_hedge(lot: &YardLot<'_>, edges: &[LotEdge]) -> Vec<YardHedgeRow
                     .surfaces
                     .iter()
                     .any(|polygon| near_polygon(p, polygon, SURFACE_CLEAR_M))
-                || lot.structures.iter().any(|&[a, b]| {
-                    near_polygon(p, &[a, [a[0], b[1]], b, [b[0], a[1]]], SURFACE_CLEAR_M)
-                })
+                || lot.near_walls(p, SURFACE_CLEAR_M)
         };
         let samples = (length / SAMPLE_M).round().max(1.0) as usize;
         let mut start: Option<usize> = None;
@@ -361,6 +389,8 @@ mod tests {
             surfaces,
             entrance,
             structures: &[],
+            outer_rings: &[],
+            solids: &[],
             street_edges: &[],
         }
     }

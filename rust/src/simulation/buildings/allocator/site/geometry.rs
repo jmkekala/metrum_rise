@@ -143,6 +143,22 @@ pub(super) fn point_in_polygon_slice(pos: Vector2, polygon: &[Vector2]) -> bool 
     inside
 }
 
+/// Whether `pos` lies in `polygon` or within `clear` of its outline. O(points).
+pub(super) fn point_near_polygon_slice(pos: Vector2, polygon: &[Vector2], clear: f32) -> bool {
+    point_in_polygon_slice(pos, polygon)
+        || (0..polygon.len()).any(|i| {
+            let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+            let ab = b - a;
+            let length_sq = ab.length_squared();
+            let t = if length_sq > 0.0 {
+                ((pos - a).dot(ab) / length_sq).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            pos.distance_squared_to(a + ab * t) < clear * clear
+        })
+}
+
 pub(super) fn point_on_segment(pos: Vector2, a: Vector2, b: Vector2) -> bool {
     let ab = b - a;
     let ap = pos - a;

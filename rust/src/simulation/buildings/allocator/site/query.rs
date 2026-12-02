@@ -2,7 +2,10 @@
 
 //! Spatial lookup and ray-query operations for derived building sites.
 
-use super::geometry::{point_in_polygon_slice, site_lot_center, site_radius_m};
+use super::geometry::{
+    point_in_polygon_slice, point_near_polygon_slice, site_lot_center, site_radius_m,
+};
+use crate::assets::asset::walls::PLANT_WALL_CLEARANCE_M;
 #[cfg(test)]
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
@@ -839,10 +842,10 @@ impl BuildingSiteClient {
             .flat_map(move |walls| walls.class(class as usize))
     }
 
-    /// The parts' plan boxes placed in the world: what yard plants and the paving's kerbs keep
-    /// off. O(1) each.
-    pub(crate) fn structure_boxes(&self) -> impl Iterator<Item = &[Vector2]> + Clone {
-        self.walls.iter().flat_map(|walls| walls.boxes())
+    /// The yard's walls placed in the world, where the paving's kerbs stop (`BUILD-06` F3): the
+    /// parts' footprints uncut by passages, or their boxes where no part has one. O(1) each.
+    pub(crate) fn yard_walls(&self) -> impl Iterator<Item = &[Vector2]> + Clone {
+        self.walls.iter().flat_map(|walls| walls.yard())
     }
 
     pub(crate) fn contains_point(&self, pos: Vector2) -> bool {
@@ -859,11 +862,26 @@ impl BuildingSiteClient {
     }
 
     /// Walls and paving, where even a yard plant cannot stand. A site without imported mesh
-    /// bounds knows no walls, so its whole support stays closed as before.
+    /// bounds knows no walls, so its whole support stays closed as before. The walls are the
+    /// parts' boxes, or, where a part has a footprint (`BUILD-06` F3), its solids and, inside the
+    /// boxes, the strip [`PLANT_WALL_CLEARANCE_M`] round its outer wall, where its canopies,
+    /// eaves, porches and steps stand. O(wall and paving points).
     pub(crate) fn blocks_yard_plant(&self, pos: Vector2) -> bool {
-        let mut boxes = self.structure_boxes().peekable();
-        boxes.peek().is_none()
-            || boxes.any(|quad| point_in_polygon_slice(pos, quad))
+        let Some(walls) = self.walls.as_deref().filter(|walls| walls.boxes().next().is_some())
+        else {
+            return true;
+        };
+        let walled = if walls.has_footprint() {
+            walls
+                .solids()
+                .any(|solid| point_in_polygon_slice(pos, solid))
+                || (walls.outer_rings().any(|ring| {
+                    point_near_polygon_slice(pos, ring, PLANT_WALL_CLEARANCE_M)
+                }) && walls.boxes().any(|quad| point_in_polygon_slice(pos, quad)))
+        } else {
+            walls.boxes().any(|quad| point_in_polygon_slice(pos, quad))
+        };
+        walled
             || self
                 .surfaces
                 .iter()

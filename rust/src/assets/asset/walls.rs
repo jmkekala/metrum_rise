@@ -61,18 +61,31 @@ impl<P: Copy> WallPool<P> {
     }
 }
 
-/// A building's walls in one pool: the parts' plan boxes (what yard plants, hedges, kerbs and the
-/// road rule keep off), then, when a part declares a passage or a footprint, the walls each
-/// vehicle class meets in `ProofClass` order (`PARK-19`, `BUILD-06`). Without those sets every
-/// class meets the boxes.
+/// How far plants and hedges keep off a part's outer wall (its footprint's ring 0) inside the
+/// part's box, metres (`BUILD-06` F3): what hangs off the outer wall and is not in the ring, a
+/// canopy (1.2 m on the Kuopio food factory), an eave (1.5 m on the grocery), a porch landing
+/// and its steps (1.74 m on the houses), stands over this strip. Free solids (further rings)
+/// carry nothing and keep no clearance; outside the box nothing is kept.
+pub const PLANT_WALL_CLEARANCE_M: f32 = 2.0;
+
+/// A building's walls in one pool: the parts' plan boxes (what the road rule keeps off, and
+/// yard plants, hedges and kerbs where no part has a footprint), then, when a part declares a
+/// passage or a footprint, the walls each vehicle class meets in `ProofClass` order (`PARK-19`,
+/// `BUILD-06`), and, when a part has a footprint, the yard's walls: the parts' outer rings, then
+/// their solids (`BUILD-06` F3). Without the class sets every class meets the boxes; without a
+/// footprint the yard's walls are the boxes.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Walls<P> {
     pool: WallPool<P>,
-    // Polygons `0..boxes` are the boxes; with `classes`, `boxes..car` the car set and the rest
-    // the freight set.
+    // Polygons `0..boxes` are the boxes; with `classes`, `boxes..car` the car set and
+    // `car..freight` the freight set; with `footprint`, `freight..outer` the parts' outer rings
+    // and the rest their solids.
     boxes: u32,
     car: u32,
+    freight: u32,
+    outer: u32,
     classes: bool,
+    footprint: bool,
 }
 
 /// Asset-local walls, `[x, z]`, each polygon wound positively.
@@ -89,9 +102,43 @@ impl<P: Copy> Walls<P> {
         let range = match (self.classes, class) {
             (false, _) => 0..self.boxes as usize,
             (true, 0) => self.boxes as usize..self.car as usize,
-            (true, _) => self.car as usize..self.pool.len(),
+            (true, _) => self.car as usize..self.freight as usize,
         };
         self.pool.polygons(range)
+    }
+
+    /// Whether a part has a footprint, so the yard's walls are not the boxes.
+    pub(crate) fn has_footprint(&self) -> bool {
+        self.footprint
+    }
+
+    /// The parts' outer walls, each footprint's ring 0, uncut by passages: what plants and
+    /// hedges keep [`PLANT_WALL_CLEARANCE_M`] off inside the boxes. None without a footprint.
+    /// O(1) each.
+    pub(crate) fn outer_rings(&self) -> impl Iterator<Item = &[P]> + Clone {
+        let range = if self.footprint {
+            self.freight as usize..self.outer as usize
+        } else {
+            0..0
+        };
+        self.pool.polygons(range)
+    }
+
+    /// The parts' solids, uncut by passages: each footprint's further rings and the box of each
+    /// part without one; the boxes when no part has a footprint. O(1) each.
+    pub(crate) fn solids(&self) -> impl Iterator<Item = &[P]> + Clone {
+        let range = if self.footprint {
+            self.outer as usize..self.pool.len()
+        } else {
+            0..self.boxes as usize
+        };
+        self.pool.polygons(range)
+    }
+
+    /// The yard's walls, what the paving's kerbs stop at: the outer rings and the solids, the
+    /// boxes when no part has a footprint. O(1) each.
+    pub(crate) fn yard(&self) -> impl Iterator<Item = &[P]> + Clone {
+        self.outer_rings().chain(self.solids())
     }
 
     /// The same walls through `f`, each polygon's points from its first point in the opposite
@@ -113,7 +160,10 @@ impl<P: Copy> Walls<P> {
             },
             boxes: self.boxes,
             car: self.car,
+            freight: self.freight,
+            outer: self.outer,
             classes: self.classes,
+            footprint: self.footprint,
         }
     }
 
@@ -134,14 +184,17 @@ impl<P: Copy> Walls<P> {
             pool,
             boxes,
             car: boxes,
+            freight: boxes,
+            outer: boxes,
             classes: false,
+            footprint: false,
         }
     }
 }
 
-/// The walls of `parts` for the vehicle classes of `clear_heights` (`ProofClass` order); `None`
-/// when no part has a box (no imported bounds, or ground dressing only). O(parts × (P² + overlay))
-/// for P passages of a part, once per asset.
+/// The walls of `parts` for the vehicle classes of `clear_heights` (`ProofClass` order) and, when
+/// a part has a footprint, the yard's; `None` when no part has a box (no imported bounds, or
+/// ground dressing only). O(parts × (P² + overlay)) for P passages of a part, once per asset.
 pub(crate) fn asset_walls(parts: &[MeshPart], clear_heights: [f32; 2]) -> Option<AssetWalls> {
     let mut pool = WallPool::default();
     for part in parts {
@@ -167,11 +220,38 @@ pub(crate) fn asset_walls(parts: &[MeshPart], clear_heights: [f32; 2]) -> Option
             }
         }
     }
+    let freight = pool.len() as u32;
+    let footprint = parts
+        .iter()
+        .any(|part| !part.footprint.is_empty() && structure_footprint(part).is_some());
+    let mut outer = freight;
+    if footprint {
+        let walled = || parts.iter().filter(|part| structure_footprint(part).is_some());
+        for part in walled() {
+            if let Some(ring) = footprint_rings(part).into_iter().next() {
+                pool.push(ring.into_iter().map(|p| p.map(|v| v as f32)));
+            }
+        }
+        outer = pool.len() as u32;
+        for part in walled() {
+            match (part.footprint.is_empty(), structure_footprint(part)) {
+                (true, Some(rect)) => pool.push(rect_corners(rect)),
+                _ => {
+                    for ring in footprint_rings(part).into_iter().skip(1) {
+                        pool.push(ring.into_iter().map(|p| p.map(|v| v as f32)));
+                    }
+                }
+            }
+        }
+    }
     Some(Walls {
         pool,
         boxes,
         car,
+        freight,
+        outer,
         classes,
+        footprint,
     })
 }
 

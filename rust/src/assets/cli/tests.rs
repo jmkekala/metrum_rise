@@ -209,6 +209,23 @@ fn unchanged_assets_round_trip_and_edits_write_the_editors_export() {
 }
 
 #[test]
+fn the_yard_hedge_is_set_on_named_edges_and_removed() {
+    let fixture = Fixture::new("hedge");
+    fixture.run(&["yard-hedge", "medium", "back", "left"]).unwrap();
+    let text = fixture.manifest();
+    assert!(text.contains("[building.yard_hedge]\nhedge = \"medium\"\nedges = [\"back\", \"left\"]"), "{text}");
+    fixture.run(&["yard-hedge", "low"]).unwrap();
+    let text = fixture.manifest();
+    assert!(text.contains("[building.yard_hedge]\nhedge = \"low\"\n") && !text.contains("edges ="), "{text}");
+    assert!(fixture.run(&["yard-hedge", "thick"]).unwrap_err().contains("Unknown yard hedge"));
+    assert!(fixture.run(&["yard-hedge", "low", "side"]).unwrap_err().contains("Unknown lot edge"));
+    fixture.run(&["yard-hedge", "none"]).unwrap();
+    assert!(!fixture.manifest().contains("yard_hedge"));
+    let (_, status) = fixture.run(&["round-trip"]).unwrap();
+    assert_eq!(status, 0);
+}
+
+#[test]
 fn surfaces_setbacks_and_routes_follow_the_editors_commands() {
     let fixture = Fixture::new("ops");
     fixture.run(&["add-surface", "concrete", "-6", "5", "-4", "15", "--name", "walk", "--setback"]).unwrap();

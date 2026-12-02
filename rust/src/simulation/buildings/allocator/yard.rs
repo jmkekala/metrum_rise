@@ -253,6 +253,14 @@ impl BuildingAllocator {
             .iter()
             .filter_map(structure_footprint)
             .collect();
+        // The footprint's walls (`BUILD-06` F3), derived once at registration.
+        let walls = self
+            .registry
+            .get(&building.asset_id)
+            .and_then(|entry| entry.walls.as_deref())
+            .filter(|walls| walls.has_footprint());
+        let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
+        let solids: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.solids()).collect();
         let entrance = manifest
             .anchors
             .iter()
@@ -265,6 +273,8 @@ impl BuildingAllocator {
             surfaces: &surfaces,
             entrance,
             structures: &structures,
+            outer_rings: &outer_rings,
+            solids: &solids,
             street_edges,
         };
         let world = |p: [f32; 2]| building_local_xz_pos(building, [p[0], 0.0, p[1]], frontage);
@@ -301,6 +311,8 @@ impl BuildingAllocator {
             surfaces: &[],
             entrance: None,
             structures: &[],
+            outer_rings: &[],
+            solids: &[],
             street_edges: &[],
         };
         [LotEdge::Back, LotEdge::Left, LotEdge::Right]

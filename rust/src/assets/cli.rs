@@ -40,6 +40,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   copy-asset NEW_ID [--name DISPLAY]      copy the folder to a new asset id
   setback SURFACE on|off                  mark or unmark a setback drive or walk
   material SURFACE MATERIAL               asphalt, concrete or a planting kind
+  yard-hedge low|medium|tall|none [EDGE]...
+                                          the Yard hedge field; EDGE front, back, left, right
+                                          (all four when none is named)
   add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
   set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
@@ -400,6 +403,13 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             let r = Rest(rest, "material <asset> SURFACE MATERIAL");
             r.exactly(2)?;
             ops::set_material(asset, r.text(0)?, r.text(1)?)
+        }
+        "yard-hedge" => {
+            let r = Rest(rest, "yard-hedge <asset> low|medium|tall|none [EDGE]...");
+            if rest.is_empty() {
+                r.exactly(1)?;
+            }
+            ops::set_yard_hedge(asset, r.text(0)?, &rest[1..])
         }
         "add-surface" => {
             args.known(&["--name"])?;
