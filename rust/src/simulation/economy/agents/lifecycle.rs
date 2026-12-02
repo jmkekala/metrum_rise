@@ -17,7 +17,7 @@ use crate::simulation::economy::agents::tick::{
     BuiltTripPlan, plan_border_arrival, plan_building_to_border_trip,
     plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_immigration_trip,
 };
-use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place};
+use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place, route_budget};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use godot::prelude::Vector2;
@@ -207,7 +207,7 @@ impl AgentSystem {
             target: home_handle,
             phase: ParkingTripPhase::Drive,
             drop_off: true,
-            route_capacity: plan.current_path.len(),
+            route_capacity: route_budget(plan.current_path.len()),
             ..Default::default()
         };
         self.leave_lane_buckets(i);
@@ -277,7 +277,7 @@ impl AgentSystem {
         }
         self.agents.parking_trip[i] = ParkingTrip { vehicle: car, arrival_ownership: true,
             destination: place, target: home_handle, phase: ParkingTripPhase::Drive,
-            route_capacity: plan.current_path.len(), ..Default::default() };
+            route_capacity: route_budget(plan.current_path.len()), ..Default::default() };
         self.leave_lane_buckets(i);
         self.apply_border_origin_freight_plan(i, border, home, plan, graph);
         self.join_lane_buckets(i);
@@ -324,7 +324,7 @@ impl AgentSystem {
             self.agents.age_group[i] = AGE_CHILD; // A vehicle carrier never participates in employment.
             self.agents.parking_trip[i] = ParkingTrip { vehicle: car, destination: candidate.place,
                 target: home, phase: ParkingTripPhase::Drive, delivery_only: true,
-                route_capacity: plan.current_path.len(), ..Default::default() };
+                route_capacity: route_budget(plan.current_path.len()), ..Default::default() };
             self.apply_border_origin_freight_plan(i, border, target, plan, graph);
             self.agents.journey_start_time[i] = self.sim_time;
             return true;

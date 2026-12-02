@@ -23,7 +23,7 @@ pub(crate) mod turns;
 mod ways;
 mod yard_walks;
 pub use trips::ParkingTrip;
-pub(crate) use trips::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase};
+pub(crate) use trips::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase, route_budget};
 pub(crate) mod saved;
 #[cfg(test)]
 mod tests;

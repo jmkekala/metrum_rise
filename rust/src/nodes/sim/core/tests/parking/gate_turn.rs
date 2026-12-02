@@ -3,8 +3,9 @@
 //! `PARK-31` gate turns as the snapshot poses them: a resident leaving one lot and parking in
 //! another is drawn joining and leaving its lane on an arc, continuous in position and heading
 //! across both lane switches; held at its attach point it stands where it
-//! joined, facing along the arc; and on a curved lane the lane half meets the lane pose where the
-//! reach begins and the arc's middle at the lane point.
+//! joined, facing along the arc; on a curved lane the lane half meets the lane pose where the
+//! reach begins and the arc's middle at the lane point; and trucks and cars turning out of their
+//! yards, kerb stops and lots left and right are drawn continuously onto their lanes (`PARK-41`).
 
 use super::*;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
@@ -327,4 +328,79 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
         c.agents.current_lane_id[i] = usize::MAX;
         c.agents.transit[i] = crate::simulation::economy::agents::TRANSIT_IN_BUILDING;
     }
+}
+
+// `PARK-41`: on a street of the hillside kinds, a truck each way between two machinery
+// factories out of its yard's dock, a third, the dock taken, out of the first one's kerb stop,
+// and a resident's car each way between two houses. Of each pair one turns out left, across the
+// near lane to the far one (`PARK-32`), and the other right; the truck from the kerb stop turns
+// left. Each is drawn continuously from its way out onto its lane: consecutive snapshots near
+// its lane point never jump in position or heading. On `dev` the trucks turning left flipped to
+// the right-hand arc as they joined the lane, their trips no longer knowing the yard or the door
+// they left.
+#[test]
+fn trucks_and_cars_turn_out_left_and_right_continuously() {
+    use crate::nodes::sim::core::street_scene::{
+        HILLSIDE_KINDS, add_street, blank_world, dispatch_truck, place_kind_at,
+        register_mirrored_kinds,
+    };
+    use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
+    use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;
+    let mut c = blank_world(|_| {});
+    add_street(&mut c, &[Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)]).unwrap();
+    let ids = register_mirrored_kinds(&mut c, HILLSIDE_KINDS, false).unwrap();
+    let id = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
+    let (factory, house) = (id("machinery_factory_1"), id("house_1"));
+    let mut place = |asset: &str, side: f32, along: f32| {
+        place_kind_at(&mut c, asset, 0, along, side, None).unwrap()
+    };
+    let yards = [place(&factory, 1.0, -80.0), place(&factory, 1.0, 80.0)];
+    // Far enough apart for the commute to drive.
+    let homes = [place(&house, -1.0, -215.0), place(&house, -1.0, 215.0)];
+    let mut vehicles = Vec::new();
+    for (from, to) in [(0, 1), (1, 0), (0, 1)] {
+        vehicles.push(dispatch_truck(&mut c, yards[from], yards[to]).unwrap());
+    }
+    let docked: Vec<bool> = vehicles
+        .iter()
+        .map(|&i| !c.agents.parking_trip[i].source.is_none())
+        .collect();
+    assert_eq!(docked, [true, true, false], "out of the docks, then a kerb stop");
+    for (from, to) in [(0, 1), (1, 0)] {
+        let agent = c.debug_add_parking_commuter(homes[from], homes[to]).unwrap();
+        c.agents.release_departure(agent);
+        vehicles.push(agent);
+    }
+    // Per vehicle: its lane point, whether it crossed the near lane, and its snapshots near the
+    // lane point.
+    let mut gates = vec![None::<Vector2>; vehicles.len()];
+    let mut crossed = vec![false; vehicles.len()];
+    let mut near = vec![Vec::new(); vehicles.len()];
+    for _ in 0..900 {
+        tick(&mut c);
+        for (k, &i) in vehicles.iter().enumerate() {
+            let a = &c.agents;
+            if a.transit[i] == TRANSIT_ACCESS_EGRESS && a.planned_attach_lane_id[i] != u32::MAX {
+                let lane = &c.transit_network.lane_system.lanes[a.planned_attach_lane_id[i] as usize];
+                gates[k] = sample_lane_pose(lane, a.planned_attach_lane_d[i]).map(|(p, _)| Vector2::new(p.x, p.z));
+                crossed[k] |= a.crossing_lane[i] != u32::MAX;
+            }
+            let Some(frame) = frame(&c, i) else {
+                continue;
+            };
+            if gates[k].is_some_and(|gate| gate.distance_to(frame.0) < FREIGHT_GATE_RADIUS_M + 4.0) {
+                near[k].push(frame);
+            }
+        }
+    }
+    for (k, frames) in near.iter().enumerate() {
+        assert!(
+            frames.iter().any(|f| f.3) && frames.iter().any(|f| !f.3),
+            "vehicle {k} joined its lane near its lane point"
+        );
+        assert_smooth(frames, false);
+    }
+    let (yard_trucks, kerb_truck, cars) = (&crossed[..2], crossed[2], &crossed[3..]);
+    assert!(yard_trucks[0] != yard_trucks[1] && cars[0] != cars[1], "left and right: {crossed:?}");
+    assert!(kerb_truck, "the kerb stop's truck turns out left");
 }

@@ -57,7 +57,9 @@ pub struct ParkingTrip {
     #[serde(with = "saved_handle")]
     pub(crate) vehicle: Handle<Vehicle>,
     /// Saved node budget prepared by an explicit event; independent of allocator spare capacity.
-    pub(crate) route_capacity: usize,
+    /// A `u32` so that [`Self::joined_from_left`] fits the row (`PARK-41`); saved as the same
+    /// number.
+    pub(crate) route_capacity: u32,
     pub(crate) retry_pending: bool,
     pub(crate) arrival_ownership: bool,
     pub(crate) delivery_only: bool,
@@ -93,6 +95,14 @@ pub struct ParkingTrip {
     /// written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) drop_off: bool,
+    /// A freight carrier's access lay on the left of its lane's travel where it joined that lane
+    /// (`PARK-41`): across the road (`PARK-32`), or at the left kerb of a one-way road. Written
+    /// when it reaches its lane point, from the access's road side and the lane's direction, and
+    /// kept on its lane, where its trip no longer knows the building or dock it left: the drawn
+    /// gate turn (`PARK-31`) reads it to arc from that side. Nothing in the simulation reads it.
+    /// Lives in the row's padding and is not written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) joined_from_left: bool,
 }
 
 // Every agent's row is in the movement pass's working set: growth here costs each tick.
@@ -101,6 +111,11 @@ const _: () = assert!(std::mem::size_of::<ParkingTrip>() == 56);
 /// The `target` of a freight carrier's pull-out whose plan ends at a door or a border rather than
 /// at a freight gate (`PARK-20`): `Handle::NONE`'s bits, which no building handle has.
 pub(crate) const NO_FREIGHT_GATE: u64 = (u32::MAX as u64) << 32;
+
+/// A route's node count as a trip's saved node budget ([`ParkingTrip::route_capacity`]).
+pub(crate) fn route_budget(nodes: usize) -> u32 {
+    u32::try_from(nodes).unwrap_or(u32::MAX)
+}
 
 impl ParkingTrip {
     /// A freight carrier's pull-out of `dock`, its plan ending at the freight gate of the
@@ -131,16 +146,20 @@ impl ParkingTrip {
     }
 
     /// A freight carrier's row once its pull-out has reached its departure gate's lane point
-    /// (`PARK-20`): on to the freight gate of building `target`, or no yard trip at all. The
-    /// dock it held is free from then on. O(1).
+    /// (`PARK-20`): on to the freight gate of building `target`, or no yard trip at all, keeping
+    /// the side it joined its lane from (`PARK-41`). The dock it held is free from then on. O(1).
     pub(crate) fn after_freight_pull_out(&self) -> Self {
+        let next = Self {
+            joined_from_left: self.joined_from_left,
+            ..Self::default()
+        };
         if self.target == NO_FREIGHT_GATE {
-            Self::default()
+            next
         } else {
             Self {
                 target: self.target,
                 freight_gate: true,
-                ..Self::default()
+                ..next
             }
         }
     }
@@ -148,15 +167,16 @@ impl ParkingTrip {
     /// Reconstructs derived route storage after a saved/cloned record is restored.
     /// O(prepared nodes) allocation at load/undo only; no work when capacity is sufficient.
     pub(crate) fn prepare_route_buffer(&self, route: &mut Vec<u32>) {
-        if route.capacity() < self.route_capacity {
-            route.reserve(self.route_capacity - route.len());
+        let budget = self.route_capacity as usize;
+        if route.capacity() < budget {
+            route.reserve(budget - route.len());
         }
     }
 
     /// Keeps the saved preparation budget within a replacement route's guaranteed storage.
     /// O(1), independent of allocator spare capacity, so edits and load make identical retries.
     pub(crate) fn route_replaced(&mut self, nodes: usize) {
-        self.route_capacity = self.route_capacity.min(nodes);
+        self.route_capacity = self.route_capacity.min(route_budget(nodes));
     }
 }
 

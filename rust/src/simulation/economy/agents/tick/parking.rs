@@ -14,7 +14,7 @@ use super::trip_failures::FailureOutcome;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::parking::stats::DepartureOutcome;
-use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase};
+use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, route_budget};
 use std::sync::atomic::AtomicU32;
 mod candidates;
 mod drop_off;
@@ -358,14 +358,14 @@ impl AgentSystem {
             target,
             activity,
             &mut self.agents.current_path[i],
-            self.agents.parking_trip[i].route_capacity,
+            self.agents.parking_trip[i].route_capacity as usize,
             known,
             network,
             graph,
         ) {
             Ok(plan) => Some(plan),
             Err(needed) => {
-                self.agents.parking_trip[i].route_capacity = needed;
+                self.agents.parking_trip[i].route_capacity = route_budget(needed);
                 self.queue_parking_retry(i, if needed == 0 { 30 } else { 0 });
                 None
             }
@@ -455,6 +455,7 @@ impl AgentSystem {
                     walk_origin: crate::simulation::core::handles::Handle::NONE,
                     freight_gate: false,
                     drop_off: false,
+                    joined_from_left: false,
                 };
                 self.set_off_on_parking_leg(i, plan, origin);
                 return;
