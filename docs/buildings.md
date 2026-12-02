@@ -444,13 +444,32 @@ footprint = [
   a cut leaves inside a ring is split away along a line through it, so every wall is one simple
   polygon. They are derived once per asset at registration and cached on the registry entry beside
   `door_way` (`AssetEntry::walls`): the parts' boxes, then, when a part declares a passage or a
-  footprint, the car set and the freight set. A placed site transforms the points into one flat
-  pool (`BuildingSiteClient::walls`, `Walls::placed`; two allocations, O(wall points)); nothing is
-  saved.
+  footprint, the car set and the freight set, and, when a part has a footprint, the yard's sets
+  (round F3): the parts' outer rings (each footprint's ring 0) and their solids (the further rings,
+  and the box of each part without a footprint), uncut by passages. A placed site transforms the
+  points into one flat pool (`BuildingSiteClient::walls`, `Walls::placed`; two allocations,
+  O(wall points)); nothing is saved.
 - **Who reads the footprint (D3):** the walk plan (walls and the door link) and the lot check (bays,
-  car routes, docks) in the game, the editor and `metrum-asset`. **Who keeps the box (D4, D5):**
-  yard plants and hedges, the paving's kerbs, the rule that walls never stand on a road (`ZONE-16`)
-  and the level pad; F3 may move plants, hedges and kerbs after stills.
+  car routes, docks) in the game, the editor and `metrum-asset`; since round F3 (D5, the user's
+  choice from stills, 2026-12-02) yard plants, yard hedges and the paving's kerbs too, below.
+  **Who keeps the box (D4):** the rule that walls never stand on a road (`ZONE-16`) and the level
+  pad.
+- **Yard plants and hedges (F3):** an authored plant (a yard planting area's, a hedge module, the
+  player's brush in a yard) is refused on a part's solids, and, inside the parts' boxes, within
+  `PLANT_WALL_CLEARANCE_M` (3 m) of a part's outer ring (`BuildingSiteClient::blocks_yard_plant`,
+  each of a plant's nine samples). What hangs off the outer wall stands over that strip: on the
+  Kuopio models a canopy (1.2 m), an eave (1.5 m), a porch and its steps (1.74 m), the food
+  factory's roof on its free pillars (3.0 m) and `house_2`'s terrace and steps (3.24 m, with a
+  plant's own 0.3 m), so no plant grows under a canopy, on a porch or on steps, and lawn inside the
+  box beyond the strip (between a factory's wings, a rowhouse's rear gardens) is planted. Free
+  solids carry nothing overhead and keep no strip. Outside the boxes, and for an asset without a
+  footprint, nothing changes. The hedge planner keeps its rows 0.6 m off the same shape
+  (`YardLot::outer_rings` and `solids`: off a solid, or within 3.6 m of an outer ring inside 0.6 m
+  of a box), so a planned row is never cut in the world, and hedges run past a chamfered corner. A
+  first try at 2 m let flowers stand between the food factory's pillars under the roof's edge.
+- **Kerbs (F3):** a paving side gets no edge where a wall lies beyond it, and the walls are the
+  footprint's rings uncut (or the boxes without a footprint): a kerb runs to the wall, under an
+  eave or a canopy too, where the box used to cut it at the eave line ([kerbs](asset_editor.md#paving-edges-render-83)).
 - **The door rule (D2,** [entrance and exit](entrance_and_exit.md#walk-plan-park-40)**):** the door
   link takes the first paving along the door's `forward` that begins within 0.5 m past the walls or
   past the parts' boxes, whichever is further: the zone between a model's wall and its box is its
@@ -461,8 +480,10 @@ footprint = [
   `check` (never blocking): the ground it opens is open already. A lane through open ground inside
   the ring (a drive-through) still cuts it and gets none.
 - **Authoring:** the draft writes the sidecar's ring; `metrum-asset footprint PART model|box` copies
-  it into an existing asset or removes it, and `footprint PART solid X0 Z0 X1 Z1` adds a free
-  solid's plan rectangle as a further ring (round F2) ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
+  it into an existing asset or removes it, `footprint PART solid X0 Z0 X1 Z1` adds a free
+  solid's plan rectangle as a further ring (round F2), and `footprint PART mesh` proposes ring 0
+  from `LOD0`'s ground band for a model without a sidecar (round F3, for the author's eye)
+  ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
   the stale report says when a part's ring differs from the model's. `plan` and the editor's
   preview draw each ring.
 
@@ -619,6 +640,85 @@ files, the `check --json` and `plan` outputs, the scenes and the products).
   timing locks, after the isolated import): Rust 3624 passed, godot-main and godot-vehicle
   passed; clippy adds no warning in changed code. No engine code changed, so no timing round. The editor settings file
   kept its modification time through every run.
+
+**Round F3 record** (2026-12-02, branch `build-06-f3`; the user's choice from side-by-side stills,
+2026-12-02: plants on the footprint with the 3 m strip, hedges with them, kerbs to the wall, fence
+rings on the four rowhouses, the multi-part tests and "propose from mesh"; `$ARTIFACTS` holds the
+stills, the products and the logs).
+
+- **Stills** (`tools/game.py stills shoot`, dev beside the branch, one launch a side, a flat
+  street of `food_processing_factory_1_setback`, `food_processing_factory_1`, `grocery_store_1`,
+  `house_4`, `house_4_level_2`, `house_2` and `rowhouse_1` with a fenced copy, on pack copies with
+  a flower bed over each whole lot, a medium hedge on all four lot edges, or plain): one sheet an
+  item, street and close range (`--by scene`), and the plants from above.
+- **Per lot** (`metrum-game query plants|edges`, each side's own build; plants and hedge modules
+  as the save records them, kerb and flush metres as planned, in brackets what stands inside the
+  parts' boxes):
+
+| Lot | Plants dev | Plants F3 | Hedge modules dev | Hedge modules F3 | Kerb m dev | Kerb m F3 | Flush m dev | Flush m F3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `food_processing_factory_1_setback` | 378 (0) | 429 (43) | 126 | 150 | 75.6 (21.5) | 94.5 (41.3) | 0 | 58.4 (58.4) |
+| `food_processing_factory_1` | 117 (0) | 234 (102) | 53 | 77 | 34.7 (0) | 49.3 (14.2) | 0 | 0 |
+| `grocery_store_1` | 119 (0) | 123 (3) | 124 | 124 | 37.3 (0) | 111.1 (72.1) | 0 | 0 |
+| `house_4` | 227 (0) | 227 (0) | 66 | 66 | 20.1 (0) | 26.6 (1.5) | 0 | 0 |
+| `house_4_level_2` | 214 (0) | 214 (0) | 66 | 66 | 0 | 0 | 18.7 (0) | 24.1 (4.6) |
+| `house_2` | 242 (0) | 242 (0) | 68 | 68 | 11.4 (0) | 16.0 (0.5) | 0 | 0 |
+| `rowhouse_1` (fence rings) | 64 (0) | 88 (22) | | | 7.6 (0) | 33.9 (26.8) | 0 | 0 |
+| `rowhouse_2` (fence rings) | 80 (0) | 143 (62) | | | 11.1 (0.4) | 13.3 (1.7) | 0 | 0 |
+| `rowhouse_1_setback` (fence rings) | 267 (0) | 287 (19) | | | 63.0 (0) | 89.3 (26.8) | 0 | 0 |
+| `rowhouse_2_setback` (fence rings) | 275 (0) | 328 (51) | | | 59.9 (0.4) | 62.1 (1.7) | 0 | 0 |
+
+  No plant stands under a canopy, on a porch or on steps on any house; the factories gain lawn
+  between their wings and front hedge pieces, the rowhouses their rear gardens; kerbs now edge
+  paving that stops under an eave (the grocery's surround) or a canopy.
+- **The pack** (the live Kuopio pack, version unchanged, `BUILD-07` raises it): the rowhouses'
+  sealed rear yards as solid rings (`footprint '#0' solid`), from the models session's measures:
+  `rowhouse_1` and its setback the seven 0.15 m divider walls and the end wall; `rowhouse_2` and
+  its setback the screens and fences on the three party lines (x -7.41, 0.09, 7.59, 0.1 m) and
+  both ends and the back fence. Without them a flower can stand on a divider wall. The setbacks
+  are committed (`71b72c9`, `7ff52ce`); the two base folders hold the user's uncommitted work and
+  are left uncommitted with backups. `check` and the real editor: ready, the other checks equal.
+- **The editor:** the hedge rows' and the yard preview's walls come from the document's mesh
+  parts with the loaded bounds through the registry's own derivation (`yard_walls`,
+  `document_mesh_parts`; the scripts pass `part_bounds()` and the live parts), and its kerb plan
+  reads the yard's walls, as a placed building's.
+- **Multi-part assets (item 3):** the farm, the mine and the power plant carry footprints since F2
+  (4 of 4, 4 of 4 and 5 of 43 parts; the power plant's 38 boundary-wall parts keep their boxes,
+  D8, which are their walls); a table test covers each shape: per-part outer rings and solids, a
+  turned part, a box-only wall part as a solid.
+- **Propose from mesh (item 4):** `metrum-asset footprint PART mesh`, a ring from `LOD0`'s ground
+  band for a model without a sidecar ([agent tools](agent_tools.md#metrum-asset)); tested on an L
+  of walls with a door gap (area within 6 m² of 150, the outer corners within a cell and a half,
+  the same ring on every run).
+- **Unchanged** (fresh, release): `SIM-02` (`compare sim02`, a control of `dev` `8662825e0`, as
+  the recorded fingerprints predate it): all 56 day fingerprints equal (day 17: baseline 10k
+  16295955639787643222, fiscal stress 10k 16254700242015485466, baseline 30k
+  12500654902129686240, fiscal stress 30k 10977327869951258186), the determinism record clean on
+  both; the test pack has no footprint, and plants are not simulation state. `metrum-asset check
+  --json` of the Kuopio (24 assets), parking (2) and test (10) pack copies is equal between `dev`
+  and the branch, and the Kuopio copy before and after the fence rings is equal (no paving, route
+  or bay lies in the rear yards). The real editor's Validate & export agrees with the tool on all
+  36 (the fenced Kuopio copy ready; the parking copy's `service_class` and the test pack's
+  rejected spots block in `dev`'s equal tool check too).
+- **Table tests:** a plant refused under a canopy and on a porch and allowed on lawn inside the
+  box beyond the strip, and on a pillar; a hedge along a chamfer; a kerb running to the wall and
+  not cut at the eave line; the multi-part shapes; the mesh proposal; the `yard-hedge` command and
+  the `plants` and `edges` queries.
+- **Cost:** per asset at registration (release, one worker, the fenced Kuopio copy) the walls take
+  at most 12.5 µs (the power plant's 43 parts; 11.8 µs on `dev`) and 0.2 to 0.9 µs a footprint
+  part; the door ways are unchanged. Nothing runs per tick: the plant test runs when a yard is
+  planted, a hedge laid or the player brushes in a yard, the hedge plan once a building, the kerb
+  plan when a site's edges are marked dirty. The round's benchmark
+  (`benchmark_site_walls_and_lot_proofs`, C B B C three rounds): sites derive in 0.19 to 0.23 µs
+  (`dev` 0.19 to 0.29), lot proofs 0.25 to 0.46 µs, level (+1 to 2%); the yard-plant test costs
+  9 ns a sample on a box (`dev` 9 ns) and 24 ns on a footprint (the distance to the outer ring's
+  edges; `dev` 9 ns on its box), O(ring points), so about 0.2 µs a plant. Timing level R (`PERF-07`
+  30k 32× C B B C, the noisy branch row timed again): every component level (mean 3.868 against
+  3.911 ms, p99 7.06 against 7.10, p99.9 8.65 against 8.13 within its tolerance, max unpreempted
+  7.51 against 7.72); the machine was busy and all four rows miss the 8 ms acceptance, the control's
+  as the branch's.
+- **Gate:** `./run.sh --test` (debug test profile, after the isolated import): Rust 3643 passed,
+  godot-main and godot-vehicle passed; clippy adds no warning in changed files.
 
 ## Lots and site layout
 

@@ -512,18 +512,12 @@ func extend_lot_at_back(cells: int) -> void:
 			vertex[1] = float(vertex[1]) + shift.y
 	document.apply(state, "Extend lot at back" if cells > 0 else "Trim lot at back")
 
-# After rendering, so the rows keep off the walls of the meshes now shown, as the game's do.
-func yard_structure_bounds() -> PackedFloat32Array:
-	var walls := PackedFloat32Array()
-	for index in _editor._parts.size():
-		# Ground dressing (paint, kerbs) blocks nothing; the limit matches Rust's
-		# GROUND_DRESSING_MAX_HEIGHT_M.
-		if _editor._parts[index].aabb.size.y * _editor._parts[index].scale <= 0.15:
-			continue
-		var rect: Rect2 = _editor._mesh_part_footprint_bounds(index, _editor._parts[index].position)
-		if rect.has_area():
-			walls.append_array([rect.position.x, rect.position.y, rect.end.x, rect.end.y])
-	return walls
+## The document with the loaded mesh parts as they stand, for the yard's plans: Rust reads their
+## footprints and, with `part_bounds()`, their walls as a placed building's (`BUILD-06` F3).
+func yard_document() -> String:
+	var data: Dictionary = params.duplicate()
+	data["mesh_parts"] = _adapter.geometry()["mesh_parts"]
+	return JSON.stringify(data)
 
 ## Each mesh part's imported LOD0 bounds in mesh-root coordinates, six floats per part in part
 ## order (minimum, then maximum): the parking check cuts each vehicle class's walls from them,
@@ -536,7 +530,8 @@ func part_bounds() -> PackedFloat32Array:
 	return bounds
 
 func _preview_yard_hedge() -> void:
-	var rows = JSON.parse_string(policy.yard_hedge_rows_json(JSON.stringify(params), yard_structure_bounds()))
+	# After rendering, so the rows keep off the walls of the meshes now shown, as the game's do.
+	var rows = JSON.parse_string(policy.yard_hedge_rows_json(yard_document(), part_bounds()))
 	_editor._preview.set_yard_hedge(rows if rows is Array else [],
 		["low", "medium", "tall"].find(str(params.get("yard_hedge", ""))))
 

@@ -107,6 +107,39 @@ pub(super) fn set_lot(asset: &mut Asset, width: u16, depth: u16) -> Op {
     Ok(format!("set the lot to {width} x {depth} cells"))
 }
 
+/// The Yard hedge field and its edges (`[building.yard_hedge]`): `kind` `low`, `medium`, `tall`
+/// or `none` (no hedge), `edges` the lot edges it lines (all four when empty).
+pub(super) fn set_yard_hedge(asset: &mut Asset, kind: &str, edges: &[String]) -> Op {
+    if kind != "none" && crate::assets::asset::YardHedgeKind::from_name(kind).is_none() {
+        return Err(format!("Unknown yard hedge '{kind}': low, medium, tall or none"));
+    }
+    if let Some(edge) = edges
+        .iter()
+        .find(|edge| crate::assets::asset::LotEdge::from_name(edge).is_none())
+    {
+        return Err(format!("Unknown lot edge '{edge}': front, back, left or right"));
+    }
+    let zoned = matches!(
+        crate::assets::authoring::kind(asset.params()),
+        "residential" | "commercial" | "industrial"
+    );
+    if kind != "none" && !zoned {
+        return Err("Only a zoned building lays a yard hedge".into());
+    }
+    let params = asset.params_mut();
+    params["yard_hedge"] = json!(kind);
+    params["yard_hedge_edges"] = if edges.is_empty() || kind == "none" {
+        Value::Null
+    } else {
+        json!(edges)
+    };
+    Ok(if kind == "none" {
+        "removed the yard hedge".into()
+    } else {
+        format!("set the yard hedge to {kind}")
+    })
+}
+
 /// The inspector's upgrade family field (`asset_set`, `DEM-02`): the levels of one family
 /// replace each other; an empty name leaves the asset without a family.
 pub(super) fn set_asset_set(asset: &mut Asset, family: &str) -> Op {

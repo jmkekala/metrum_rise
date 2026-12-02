@@ -61,18 +61,33 @@ impl<P: Copy> WallPool<P> {
     }
 }
 
-/// A building's walls in one pool: the parts' plan boxes (what yard plants, hedges, kerbs and the
-/// road rule keep off), then, when a part declares a passage or a footprint, the walls each
-/// vehicle class meets in `ProofClass` order (`PARK-19`, `BUILD-06`). Without those sets every
-/// class meets the boxes.
+/// How far plants and hedges keep off a part's outer wall (its footprint's ring 0) inside the
+/// part's box, metres (`BUILD-06` F3): what hangs off the outer wall and is not in the ring
+/// stands over this strip: on the Kuopio models a canopy (1.2 m, the food factory), an eave
+/// (1.5 m, the grocery), a porch and its steps (1.74 m, the houses), the food factory's covered
+/// strip on its pillars (3.0 m) and `house_2`'s terrace and steps (3.24 m, with a plant's own
+/// 0.3 m). Free solids (further rings) carry nothing and keep no clearance; outside the box
+/// nothing is kept.
+pub const PLANT_WALL_CLEARANCE_M: f32 = 3.0;
+
+/// A building's walls in one pool: the parts' plan boxes (what the road rule keeps off, and
+/// yard plants, hedges and kerbs where no part has a footprint), then, when a part declares a
+/// passage or a footprint, the walls each vehicle class meets in `ProofClass` order (`PARK-19`,
+/// `BUILD-06`), and, when a part has a footprint, the yard's walls: the parts' outer rings, then
+/// their solids (`BUILD-06` F3). Without the class sets every class meets the boxes; without a
+/// footprint the yard's walls are the boxes.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Walls<P> {
     pool: WallPool<P>,
-    // Polygons `0..boxes` are the boxes; with `classes`, `boxes..car` the car set and the rest
-    // the freight set.
+    // Polygons `0..boxes` are the boxes; with `classes`, `boxes..car` the car set and
+    // `car..freight` the freight set; with `footprint`, `freight..outer` the parts' outer rings
+    // and the rest their solids.
     boxes: u32,
     car: u32,
+    freight: u32,
+    outer: u32,
     classes: bool,
+    footprint: bool,
 }
 
 /// Asset-local walls, `[x, z]`, each polygon wound positively.
@@ -89,9 +104,43 @@ impl<P: Copy> Walls<P> {
         let range = match (self.classes, class) {
             (false, _) => 0..self.boxes as usize,
             (true, 0) => self.boxes as usize..self.car as usize,
-            (true, _) => self.car as usize..self.pool.len(),
+            (true, _) => self.car as usize..self.freight as usize,
         };
         self.pool.polygons(range)
+    }
+
+    /// Whether a part has a footprint, so the yard's walls are not the boxes.
+    pub(crate) fn has_footprint(&self) -> bool {
+        self.footprint
+    }
+
+    /// The parts' outer walls, each footprint's ring 0, uncut by passages: what plants and
+    /// hedges keep [`PLANT_WALL_CLEARANCE_M`] off inside the boxes. None without a footprint.
+    /// O(1) each.
+    pub(crate) fn outer_rings(&self) -> impl Iterator<Item = &[P]> + Clone {
+        let range = if self.footprint {
+            self.freight as usize..self.outer as usize
+        } else {
+            0..0
+        };
+        self.pool.polygons(range)
+    }
+
+    /// The parts' solids, uncut by passages: each footprint's further rings and the box of each
+    /// part without one; the boxes when no part has a footprint. O(1) each.
+    pub(crate) fn solids(&self) -> impl Iterator<Item = &[P]> + Clone {
+        let range = if self.footprint {
+            self.outer as usize..self.pool.len()
+        } else {
+            0..self.boxes as usize
+        };
+        self.pool.polygons(range)
+    }
+
+    /// The yard's walls, what the paving's kerbs stop at: the outer rings and the solids, the
+    /// boxes when no part has a footprint. O(1) each.
+    pub(crate) fn yard(&self) -> impl Iterator<Item = &[P]> + Clone {
+        self.outer_rings().chain(self.solids())
     }
 
     /// The same walls through `f`, each polygon's points from its first point in the opposite
@@ -113,11 +162,15 @@ impl<P: Copy> Walls<P> {
             },
             boxes: self.boxes,
             car: self.car,
+            freight: self.freight,
+            outer: self.outer,
             classes: self.classes,
+            footprint: self.footprint,
         }
     }
 
-    /// Walls of the given boxes alone (tests and previews that place no asset).
+    /// Walls of the given boxes alone (tests that place no asset).
+    #[cfg(test)]
     pub(crate) fn from_boxes<'a>(boxes: impl IntoIterator<Item = &'a [P]>) -> Self
     where
         P: 'a,
@@ -134,14 +187,17 @@ impl<P: Copy> Walls<P> {
             pool,
             boxes,
             car: boxes,
+            freight: boxes,
+            outer: boxes,
             classes: false,
+            footprint: false,
         }
     }
 }
 
-/// The walls of `parts` for the vehicle classes of `clear_heights` (`ProofClass` order); `None`
-/// when no part has a box (no imported bounds, or ground dressing only). O(parts × (P² + overlay))
-/// for P passages of a part, once per asset.
+/// The walls of `parts` for the vehicle classes of `clear_heights` (`ProofClass` order) and, when
+/// a part has a footprint, the yard's; `None` when no part has a box (no imported bounds, or
+/// ground dressing only). O(parts × (P² + overlay)) for P passages of a part, once per asset.
 pub(crate) fn asset_walls(parts: &[MeshPart], clear_heights: [f32; 2]) -> Option<AssetWalls> {
     let mut pool = WallPool::default();
     for part in parts {
@@ -167,11 +223,38 @@ pub(crate) fn asset_walls(parts: &[MeshPart], clear_heights: [f32; 2]) -> Option
             }
         }
     }
+    let freight = pool.len() as u32;
+    let footprint = parts
+        .iter()
+        .any(|part| !part.footprint.is_empty() && structure_footprint(part).is_some());
+    let mut outer = freight;
+    if footprint {
+        let walled = || parts.iter().filter(|part| structure_footprint(part).is_some());
+        for part in walled() {
+            if let Some(ring) = footprint_rings(part).into_iter().next() {
+                pool.push(ring.into_iter().map(|p| p.map(|v| v as f32)));
+            }
+        }
+        outer = pool.len() as u32;
+        for part in walled() {
+            match (part.footprint.is_empty(), structure_footprint(part)) {
+                (true, Some(rect)) => pool.push(rect_corners(rect)),
+                _ => {
+                    for ring in footprint_rings(part).into_iter().skip(1) {
+                        pool.push(ring.into_iter().map(|p| p.map(|v| v as f32)));
+                    }
+                }
+            }
+        }
+    }
     Some(Walls {
         pool,
         boxes,
         car,
+        freight,
+        outer,
         classes,
+        footprint,
     })
 }
 
@@ -482,5 +565,51 @@ mod tests {
         let mut box_part = part(Vec::new());
         box_part.passages.push(lane([0.0, 0.0, 12.0], 4.0, 6.0, false));
         assert!(!passage_cuts_no_wall(&box_part, 0));
+    }
+
+    // `BUILD-06` F3, item 3: the yard's walls of the three multi-part Kuopio shapes. Each part
+    // brings its outer ring (kept the plant clearance off) and its solids, transformed by its
+    // own place; a part without a footprint (the power plant's boundary walls) is a solid box.
+    #[test]
+    fn the_yard_walls_of_multi_part_assets_follow_each_part() {
+        let at = |mut part: MeshPart, position: [f32; 3], yaw: f32| {
+            part.position = position;
+            part.rotation_degrees = [0.0, yaw, 0.0];
+            part
+        };
+        let ring = |x0: f32, z0: f32, x1: f32, z1: f32| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+        let outer = |walls: &AssetWalls| walls.outer_rings().map(<[_]>::to_vec).collect::<Vec<_>>();
+        let solids = |walls: &AssetWalls| walls.solids().map(<[_]>::to_vec).collect::<Vec<_>>();
+
+        // The farm: a barn and a dryer with a detached bin (a second ring) beside it.
+        let barn = at(part(vec![ring(-5.0, -2.0, 5.0, 12.0)]), [-10.0, 0.0, 0.0], 0.0);
+        let dryer = at(part(vec![ring(-5.0, -2.0, 0.0, 3.0), ring(2.0, 8.0, 4.0, 10.0)]), [10.0, 0.0, 0.0], 0.0);
+        let farm = asset_walls(&[barn, dryer], [2.0, 4.0]).unwrap();
+        assert!(farm.has_footprint());
+        assert_eq!(outer(&farm), vec![ring(-15.0, -2.0, -5.0, 12.0), ring(5.0, -2.0, 10.0, 3.0)]);
+        assert_eq!(solids(&farm), vec![ring(12.0, 8.0, 14.0, 10.0)]);
+
+        // The mine: a shed turned a quarter; its ring turns with it (asset-local).
+        let shed = at(part(vec![ring(-5.0, -2.0, 5.0, 2.0)]), [0.0, 0.0, 0.0], 90.0);
+        let mine = asset_walls(&[shed], [2.0, 4.0]).unwrap();
+        let turned = &outer(&mine)[0];
+        for corner in [[-2.0, 5.0], [2.0, 5.0], [2.0, -5.0], [-2.0, -5.0]] {
+            assert!(turned.iter().any(|p| (p[0] - corner[0]).abs() < 1e-4 && (p[1] - corner[1]).abs() < 1e-4), "{turned:?}");
+        }
+
+        // The power plant: a hall with a footprint and a boundary wall run that keeps its box,
+        // a solid: kerbs stop at both, plants keep the clearance only off the hall.
+        let hall = part(vec![ring(-5.0, -2.0, 5.0, 8.0)]);
+        let mut wall_run = MeshPart::single_lod0("tiilimuuri_run_10m", "run.glb");
+        wall_run.imported_bounds = Some([[-5.0, 0.0, -0.1], [5.0, 2.0, 0.1]]);
+        let wall_run = at(wall_run, [0.0, 0.0, 20.0], 0.0);
+        let plant = asset_walls(&[hall, wall_run], [2.0, 4.0]).unwrap();
+        assert_eq!(outer(&plant), vec![ring(-5.0, -2.0, 5.0, 8.0)]);
+        assert_eq!(solids(&plant), vec![ring(-5.0, 19.9, 5.0, 20.1)]);
+        assert_eq!(plant.yard().count(), 2);
+        // Without a footprint anywhere the yard's walls are the boxes, as before.
+        let boxes = asset_walls(&[part(Vec::new())], [2.0, 4.0]).unwrap();
+        assert!(!boxes.has_footprint() && boxes.outer_rings().count() == 0);
+        assert_eq!(boxes.solids().collect::<Vec<_>>(), boxes.boxes().collect::<Vec<_>>());
     }
 }

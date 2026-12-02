@@ -10,11 +10,14 @@
 //! tiles, each payload's SHA-256 and its walled pad sides' counts; `tiles_gl1` and `tiles_gl2`
 //! the same tiles at the next two levels, where the walled pad sides are drawn too,
 //! `TERRAIN-84`), and the moving city's
-//! `agents`, `trips` and `day` (its `SIM-02` day records), after `--at` runs the save's clock on.
+//! `agents`, `trips` and `day` (its `SIM-02` day records), after `--at` runs the save's clock on;
+//! `plants` and `edges` (`BUILD-06` F3: each building's yard hedge and planted plants, and its
+//! paving's kerb and flush stretches, with what stands inside its parts' boxes).
 
 mod agents;
 mod day;
 mod trips;
+mod yard;
 
 use super::output::{answer, filters, passes, sha256};
 use super::packs::{Entry, guard_path, load_packs, resolve};
@@ -30,9 +33,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 11] = [
+pub(super) const QUERIES: [&str; 13] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day",
+    "trips", "day", "plants", "edges",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -110,6 +113,8 @@ pub(super) fn run(
         "agents" => Ok(agents::agents(core)),
         "trips" => Ok(trips::trips(core)),
         "day" => Ok(day::day(core, clock)),
+        "plants" => Ok(yard::plants(core)),
+        "edges" => Ok(yard::edges(core)),
         other => Err(Failure::missing_query(other)),
     }
 }

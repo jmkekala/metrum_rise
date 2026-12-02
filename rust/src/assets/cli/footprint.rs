@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `footprint PART model|solid|box` (`BUILD-06`): a mesh part's `footprint` copied from its
-//! model's facts sidecar, a free solid's rectangle added to it as a further ring, or the key
-//! removed so the part's box is its wall again. The sidecar is the pack's ledger
+//! `footprint PART model|mesh|solid|box` (`BUILD-06`): a mesh part's `footprint` copied from its
+//! model's facts sidecar, proposed from its model's ground band where it has none (`mesh`, round
+//! F3, [`mesh`]), a free solid's rectangle added to it as a further ring, or the key removed so
+//! the part's box is its wall again. The sidecar is the pack's ledger
 //! (`model_sources/<asset_id>.json`) unless `--sidecar` names a ledger or sidecar file (a setback
 //! copy shares its model but has no ledger of its own); one whose bounds differ from the part's
 //! model is refused. The copy notes any solid the model's `LOD0` has at ground level outside the
@@ -15,6 +16,8 @@ use super::ops::find;
 use crate::assets::authoring::model_draft::sidecar::Facts;
 use std::collections::BTreeSet;
 use std::path::Path;
+
+mod mesh;
 
 /// The ground slice the note reads, metres above the model's ground: above a floor slab or
 /// paving, below a window sill.
@@ -33,6 +36,8 @@ const MAX_LISTED: usize = 12;
 pub(super) enum Source<'a> {
     /// The model's outer wall ring, from the ledger or the named sidecar file.
     Model { sidecar: Option<&'a str> },
+    /// A ring proposed from the model's `LOD0` ground band, for a model without a sidecar.
+    Mesh,
     /// A free solid the outer ring leaves out (a pillar, a column, a bin): its plan rectangle,
     /// part-local `[min, max]`, appended as a further ring.
     Solid([[f32; 2]; 2]),
@@ -55,6 +60,7 @@ pub(super) fn footprint(asset: &mut Asset, part: &str, source: Source) -> Result
             });
         }
         Source::Solid(rect) => return add_solid(asset, index, rect),
+        Source::Mesh => return from_mesh(asset, index),
         Source::Model { sidecar } => sidecar,
     };
     let facts = read_facts(asset, sidecar)?;
@@ -105,6 +111,30 @@ pub(super) fn footprint(asset: &mut Asset, part: &str, source: Source) -> Result
         Err(error) => said.push_str(&format!("\nnote: the ground slice of {file} was not read: {error}")),
     }
     asset.params_mut()["mesh_parts"][index]["footprint"] = serde_json::json!(rings);
+    Ok(said)
+}
+
+// Part `index`'s footprint as the ring proposed from its `LOD0`'s ground band (its only ring),
+// written through the tool's edit like every edit: `--dry-run` shows it, `--check` checks it.
+fn from_mesh(asset: &mut Asset, index: usize) -> Result<String, String> {
+    let bounds = asset
+        .part_bounds
+        .get(index * 6..index * 6 + 6)
+        .filter(|b| b[3] - b[0] >= 0.001)
+        .ok_or("The part has no bounds read from its model")?
+        .to_vec();
+    let file = asset.params()["mesh_parts"][index]["lods"][0]["file"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let ring = mesh::mesh_ring(&asset.dir.join(&file), &bounds)?;
+    let area = crate::assets::asset::geometry::signed_area(&ring);
+    let box_area = (bounds[3] - bounds[0]) * (bounds[5] - bounds[2]);
+    let said = format!(
+        "mesh part #{index}: footprint proposed from {file}'s ground band, {} points, {area:.1} m² of the box's {box_area:.1} m²: check it by eye (steps, plinths and low yard walls count as wall; notches under 2.5 m close)",
+        ring.len()
+    );
+    asset.params_mut()["mesh_parts"][index]["footprint"] = serde_json::json!([ring]);
     Ok(said)
 }
 

@@ -11,7 +11,8 @@ mod editor;
 mod route;
 pub(super) use drive_lines::DriveLines;
 pub(crate) use editor::{
-    RouteProposal, car_route_to_pin, document_lot, editor_lot_payload, propose_car_route, route_arc,
+    RouteProposal, car_route_to_pin, document_lot, document_mesh_parts, editor_lot_payload,
+    propose_car_route, route_arc,
 };
 #[cfg(test)]
 pub(crate) use editor::editor_lot_edges;

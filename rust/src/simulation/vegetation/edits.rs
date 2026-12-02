@@ -350,6 +350,15 @@ impl VegetationEdits {
         self.yard_hedges.iter()
     }
 
+    /// What the yard of `key` laid: its hedge's modules and its planting areas' plants, as
+    /// recorded. O(log yards).
+    pub(crate) fn yard_record(
+        &self,
+        key: (u64, u32),
+    ) -> [Option<&Vec<(VegetationCell, AuthoredPlant)>>; 2] {
+        [self.yard_hedges.get(&key), self.yard_planting.get(&key)]
+    }
+
     /// Records the plants a building's yard planting areas planted, keyed as its hedge.
     pub(crate) fn record_yard_planting(
         &mut self,

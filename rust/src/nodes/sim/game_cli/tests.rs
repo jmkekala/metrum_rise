@@ -129,6 +129,15 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
         let walked: f32 = way.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         assert!((row["metres"].as_f64().unwrap() as f32 - walked).abs() < 1e-3, "{row}");
     }
+    // `BUILD-06` F3: a row per building of its yard's laid plants, and the paving's edges with
+    // the metres inside the parts' boxes.
+    let (plants, summary) = query::run(&mut core, &Default::default(), "plants", false, None).unwrap();
+    assert_eq!(plants.len(), core.allocator.buildings.len());
+    assert_eq!(summary["buildings"], plants.len());
+    assert!(plants.iter().all(|r| r["hedge_in_box"].as_u64() <= r["hedge"].as_u64()), "{plants:?}");
+    let (edges, _) = query::run(&mut core, &Default::default(), "edges", false, None).unwrap();
+    assert!(!edges.is_empty());
+    assert!(edges.iter().all(|r| r["kerb_in_box_m"].as_f64() <= r["kerb_m"].as_f64()), "{edges:?}");
     assert!(matches!(query::run(&mut core, &Default::default(), "nonesuch", false, None), Err(Failure { status: 3, .. })));
 
     let mut report = Vec::new();

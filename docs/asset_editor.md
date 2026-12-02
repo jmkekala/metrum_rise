@@ -1146,8 +1146,10 @@ vertices = [...]
   2. a road, sidewalk or walkway road: the grounded roadbed's top, cut exactly where its outer
      seam crosses the side, at any per-side sidewalk width (`ROAD-135`); a bridge deck or a tunnel
      cuts nothing;
-  3. a wall: a mesh part's footprint (`structure_world`, the rectangles the yard hedge keeps off;
-     ground dressing no taller than 0.15 m is none), the site's or a neighbour's;
+  3. a wall: a mesh part's footprint rings uncut by passages, or its box where it has none
+     (`yard_walls`, `BUILD-06` F3: a kerb runs to the wall under an eave or a canopy, where the box
+     used to cut it at the eave line; ground dressing no taller than 0.15 m is none), the site's
+     or a neighbour's;
   and, for a `kerb` only, where the side lies
   4. in a Driveway's rectangle (its authored footprint, grown 1 cm), so a car never drives
      through a kerb;
@@ -1383,11 +1385,15 @@ lot geometry alone, so the preview and a spawned building lay the same rows:
   rows stays open ([`ZONE-16`](zoning.md#non-overlap-and-coexistence)); the editor's lot has no
   roads.
 - A row is cut where it would pass within `0.6 m` of a yard surface (driveway, walkway) or of a
-  mesh part's footprint (its imported bounds, axis-aligned in the lot frame), and the front row is
-  also cut `0.8 m` either side of the main entrance. Pieces under `1 m` are dropped. The game reads
-  the footprints from imported bounds and the editor from the meshes it shows
-  (`yard_hedge_rows_json`), so a house whose eaves reach the back lot line gets a back row with a
-  gap behind it in both (`VEG-16`).
+  building's walls, and the front row is also cut `0.8 m` either side of the main entrance. Pieces
+  under `1 m` are dropped. The walls are the mesh parts' boxes (their imported bounds, axis-aligned
+  in the lot frame), or, where a part has a `footprint` (`BUILD-06` F3,
+  [walls](buildings.md#walls-build-06)), its solids and, inside the boxes, the 3 m strip round its
+  outer ring that plants keep off: a row keeps `0.6 m` off that shape, so the game never cuts it.
+  The game reads the parts' bounds from its import, the editor from the meshes it loaded
+  (`part_bounds`, passed with the live mesh parts to `yard_hedge_rows_json`, the same Rust), so a
+  house whose eaves reach the back lot line gets a back row with a gap behind it in both
+  (`VEG-16`), and a row runs on past a chamfered corner where the footprint lets it.
 - Planning samples each row every `0.25 m`: O(row length / 0.25 x surface vertices), on document
   changes only.
 
@@ -1416,7 +1422,9 @@ every one still stands as laid; if the player cut or rebuilt any of them the res
 player drew are never recorded, so a hedge joined to a yard stays when the building goes.
 Authored plants, the yard's hedge among them, keep off a building's walls and paving only, not its
 whole flat support: wild vegetation still keeps the support clear, but a lawn inside it takes
-hedges, shrubs and trees (`VEG-16`). Undoing a
+hedges, shrubs and trees (`VEG-16`). The walls are the parts' boxes, or with a footprint its solids
+and the 3 m strip inside the boxes round its outer ring, where canopies, eaves, porches and steps
+stand (`BUILD-06` F3, [walls](buildings.md#walls-build-06)). Undoing a
 bulldoze lays the yard's hedge again. Buildings placed before an asset gained a yard hedge, and
 buildings in saves older than version `68`, have none recorded.
 
@@ -1457,8 +1465,12 @@ standing goes with its building, and undoing a bulldoze plants the same set agai
 player added are never recorded. Planting costs O(area / spacing²) bounded clearance tests per
 area, each with a scan of the few dozen plants that area already planted, once per spawn.
 
+Plants keep off the walls as hedges do (above): with a `footprint`, inside the parts' boxes only
+its solids and the 3 m strip round its outer ring (`BUILD-06` F3).
+
 **Preview** also replaces planting washes with the trees, shrubs and flowers the shared Rust
-planting kernel accepts, keeping the same area order, spacing, wall/paving clearance and
+planting kernel accepts, keeping the same area order, spacing, wall/paving clearance (the walls
+from the loaded parts' bounds and footprints, `yard_preview_plants`, as a placed building's) and
 parcel/build-generation hash. The preview uses an incrementing synthetic parcel id with build
 generation zero. While active, the button becomes **Reroll**; each press requests another valid
 layout. **Exit preview** (or Escape) restores the exact editing meshes, labels, guide visibility

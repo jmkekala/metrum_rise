@@ -723,8 +723,10 @@ pub struct BuildingAllocator {
 
 pub(crate) use site::{
     BuildingSiteClient, BuildingSiteTerrainSnapshot, CapturedRamps, PoseRamps, RAMP_SEARCH_REACH_M,
-    RampOverrides, SiteSnapshot, SiteWalls,
+    RampOverrides, SiteSnapshot,
 };
+#[cfg(test)]
+pub(crate) use site::SiteWalls;
 pub use site::SiteChange;
 pub(crate) use site::site_footprint_contains;
 

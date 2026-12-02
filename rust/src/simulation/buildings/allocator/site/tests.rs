@@ -854,3 +854,91 @@ vertices = [[-1.0, -2.0], [1.0, -2.0], [1.0, 15.0], [-1.0, 15.0]]
     unmarked.site_surfaces[1].setback = false;
     assert_eq!(front(&unmarked), 13.0, "unmarked paving levels to the front strip");
 }
+
+// `BUILD-06` F3: a 10 m by 14 m part, its box x -5..5, z -2..12; its outer wall z -2..8, so
+// z 8..12 is its canopy, porch and steps and the lawn beyond them; a pillar at x 3..4, z
+// 10.5..11.5. A site placed at the origin, unrotated, with no paving.
+fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
+    let mut part = MeshPart::single_lod0("hall", "hall.glb");
+    part.imported_bounds = Some([[-5.0, 0.0, -2.0], [5.0, 6.0, 12.0]]);
+    part.footprint = footprint;
+    let walls = crate::assets::asset::walls::asset_walls(&[part], [2.0, 4.0]).unwrap();
+    let square = |h: f32| vec![Vector2::new(-h, -h), Vector2::new(h, -h), Vector2::new(h, h), Vector2::new(-h, h)];
+    BuildingSiteClient {
+        walls: Some(Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),
+        front_dir: Default::default(),
+        corner_side: None,
+        ramps: Default::default(),
+        planting_world: Vec::new(),
+        footprint_world: square(20.0),
+        lot_footprint_world: [Vector2::new(-20.0, -20.0), Vector2::new(20.0, -20.0), Vector2::new(20.0, 20.0), Vector2::new(-20.0, 20.0)],
+        support_height_m: 0.0,
+        surfaces: Vec::new(),
+    }
+}
+
+#[test]
+fn a_yard_plant_keeps_off_the_outer_wall_inside_the_box_and_off_solids() {
+    let at = |x: f32, z: f32| Vector2::new(x, z);
+    let boxed = yard_site(Vec::new());
+    let walled = yard_site(vec![
+        vec![[-5.0, -2.0], [5.0, -2.0], [5.0, 8.0], [-5.0, 8.0]],
+        vec![[3.0, 10.5], [4.0, 10.5], [4.0, 11.5], [3.0, 11.5]],
+    ]);
+    // The box: everything inside it is wall.
+    assert!(boxed.blocks_yard_plant(at(0.0, 11.0)));
+    assert!(!boxed.blocks_yard_plant(at(0.0, 12.5)));
+    // Inside the wall; under the canopy and on the porch, within 3 m of the wall; the lawn
+    // inside the box beyond that strip; the pillar; outside the box.
+    assert!(walled.blocks_yard_plant(at(0.0, 5.0)));
+    assert!(walled.blocks_yard_plant(at(0.0, 9.0)));
+    assert!(walled.blocks_yard_plant(at(-4.9, 10.9)));
+    assert!(!walled.blocks_yard_plant(at(0.0, 11.1)));
+    assert!(!walled.blocks_yard_plant(at(-4.0, 11.5)));
+    assert!(walled.blocks_yard_plant(at(3.5, 11.2)));
+    assert!(!walled.blocks_yard_plant(at(4.5, 11.3)));
+    assert!(!walled.blocks_yard_plant(at(0.0, 12.5)));
+    // Kerbs stop at the walls themselves: the outer ring and the pillar, no clearance.
+    let yard: Vec<Vec<Vector2>> = walled.yard_walls().map(<[_]>::to_vec).collect();
+    assert_eq!(yard.len(), 2);
+    assert_eq!(boxed.yard_walls().count(), 1);
+}
+
+#[test]
+fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
+    use super::edging::{EdgeSite, plan_edges};
+    use crate::assets::SiteSurfaceEdge;
+    // A walk from the wall (z 8) out past the box's edge (z 12, the canopy's eave line) to z 14.
+    let walk = BuildingSiteSurfaceClient {
+        material: SiteSurfaceMaterial::Asphalt,
+        setback: false,
+        name: String::new(),
+        vertices_world: vec![Vector2::new(-1.0, 8.0), Vector2::new(1.0, 8.0), Vector2::new(1.0, 14.0), Vector2::new(-1.0, 14.0)],
+    };
+    let side_kerb = |site: &BuildingSiteClient| {
+        let walls: Vec<&[Vector2]> = site.yard_walls().collect();
+        let stretches = plan_edges(&EdgeSite {
+            surfaces: std::slice::from_ref(&walk),
+            kinds: &[SiteSurfaceEdge::Kerb],
+            other_paving: &[],
+            walls: &walls,
+            driveways: &[],
+            entrance_walk: None,
+            road_seams: &[],
+            on_road: &|_| false,
+        });
+        // No kerb where the walk meets the wall, at z 8.
+        assert!(stretches.iter().all(|s| s.from[1].max(s.to[1]) > 8.2), "{stretches:?}");
+        stretches
+            .iter()
+            .filter(|s| s.from[0] > 0.9 && s.to[0] > 0.9)
+            .map(|s| (s.from[1] - s.to[1]).abs())
+            .sum::<f32>()
+    };
+    // On the box the kerb along the walk's side stops at the eave line; on the footprint it runs
+    // on under the canopy to the wall.
+    let boxed = side_kerb(&yard_site(Vec::new()));
+    let walled = side_kerb(&yard_site(vec![vec![[-5.0, -2.0], [5.0, -2.0], [5.0, 8.0], [-5.0, 8.0]]]));
+    assert!((1.9..2.3).contains(&boxed), "{boxed}");
+    assert!((5.9..6.3).contains(&walled), "{walled}");
+}

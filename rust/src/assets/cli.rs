@@ -42,6 +42,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   asset-set FAMILY                        the upgrade family (asset_set); '' for none
   setback SURFACE on|off                  mark or unmark a setback drive or walk
   material SURFACE MATERIAL               asphalt, concrete or a planting kind
+  yard-hedge low|medium|tall|none [EDGE]...
+                                          the Yard hedge field; EDGE front, back, left, right
+                                          (all four when none is named)
   add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
   set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
@@ -63,10 +66,12 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
       FIELD: name, x, z (the mouth, part-local), forward (+x|-x|+z|-z), width, length,
       height (clear), through (on|off)
-  footprint PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box
+  footprint PART model [--sidecar FILE] | mesh | solid X0 Z0 X1 Z1 | box
                                           the part's walls from its model's sidecar (the pack's
-                                          ledger, or FILE), a free solid's rectangle (part-local)
-                                          added as a further ring, or its box again
+                                          ledger, or FILE), proposed from LOD0's ground band
+                                          (mesh: for a model without a sidecar, check by eye), a
+                                          free solid's rectangle (part-local) added as a further
+                                          ring, or its box again
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
@@ -411,6 +416,13 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             r.exactly(2)?;
             ops::set_material(asset, r.text(0)?, r.text(1)?)
         }
+        "yard-hedge" => {
+            let r = Rest(rest, "yard-hedge <asset> low|medium|tall|none [EDGE]...");
+            if rest.is_empty() {
+                r.exactly(1)?;
+            }
+            ops::set_yard_hedge(asset, r.text(0)?, &rest[1..])
+        }
         "add-surface" => {
             args.known(&["--name"])?;
             let r = Rest(rest, "add-surface <asset> MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]");
@@ -557,7 +569,7 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
         }
         "footprint" => {
             args.known(&["--sidecar"])?;
-            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box");
+            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | mesh | solid X0 Z0 X1 Z1 | box");
             let sidecar = args.value("--sidecar");
             let source = match r.text(1)? {
                 "model" => footprint::Source::Model { sidecar },
@@ -569,7 +581,8 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                     footprint::Source::Solid([[x0, z0], [x1, z1]])
                 }
                 "box" => footprint::Source::Box,
-                other => return Err(format!("Expected model, solid or box, not '{other}'")),
+                "mesh" => footprint::Source::Mesh,
+                other => return Err(format!("Expected model, mesh, solid or box, not '{other}'")),
             };
             if !matches!(source, footprint::Source::Solid(_)) {
                 r.exactly(2)?;

@@ -35,7 +35,7 @@ func reroll() -> void:
 		active = true
 	_seed += 1
 	placements = _editor._session.policy.yard_preview_plants(
-		JSON.stringify(_editor._session.params), _editor._session.yard_structure_bounds(), _seed)
+		_editor._session.yard_document(), _editor._session.part_bounds(), _seed)
 	# Rust plans a lot at height zero; the editor's lot plane sits just below it.
 	for i in range(1, placements.size(), 6):
 		placements[i] = _editor._preview.LOT_PLANE_Y

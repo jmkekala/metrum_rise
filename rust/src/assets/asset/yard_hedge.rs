@@ -107,10 +107,18 @@ pub struct YardLot<'a> {
     pub surfaces: &'a [Vec<[f32; 2]>],
     /// Main entrance position (local X, Z), which keeps a walkway gap in the front row.
     pub entrance: Option<[f32; 2]>,
-    /// The building's walls: each mesh part's footprint as a local `[min, max]` rectangle in
+    /// The building's walls: each mesh part's plan box as a local `[min, max]` rectangle in
     /// X and Z. A row keeps off them as off a surface, which is also where the game refuses a
     /// plant, so a planned row is never cut in the world.
     pub structures: &'a [[[f32; 2]; 2]],
+    /// Where a part has a footprint (`BUILD-06` F3), the parts' outer walls (each footprint's
+    /// ring 0, local `[x, z]`): inside the boxes a row keeps
+    /// [`super::walls::PLANT_WALL_CLEARANCE_M`] more off them, as the game's plants do. Empty
+    /// when no part has a footprint: the boxes are the walls.
+    pub outer_rings: &'a [&'a [[f32; 2]]],
+    /// With `outer_rings`, the parts' solids: the further footprint rings and the box of each
+    /// part without a footprint. Rows keep off them as off a surface.
+    pub solids: &'a [&'a [[f32; 2]]],
     /// The lot's edges other than the front that border a road too (`ZONE-16`): a corner lot's
     /// street side. Their rows stand `FRONT_INSET_M` inside the lot like the front row, clear of
     /// that road's sidewalk. Empty in the asset editor, which has no roads.
@@ -130,6 +138,28 @@ impl YardLot<'_> {
         let half =
             |axis: [f32; 2]| axis[0].abs() * self.half_width_m + axis[1].abs() * self.half_depth_m;
         (front, right, half(front), half(right))
+    }
+
+    // Whether `p` lies on the building's walls or within `clear` of them: the boxes, or, with a
+    // footprint, the solids and, inside the boxes' reach, the outer walls' clearance strip.
+    fn near_walls(&self, p: [f32; 2], clear: f32) -> bool {
+        let near_box = || {
+            self.structures
+                .iter()
+                .any(|&[a, b]| near_polygon(p, &[a, [a[0], b[1]], b, [b[0], a[1]]], clear))
+        };
+        if self.outer_rings.is_empty() && self.solids.is_empty() {
+            return near_box();
+        }
+        let ring_clear = super::walls::PLANT_WALL_CLEARANCE_M + clear;
+        self.solids
+            .iter()
+            .any(|solid| near_polygon(p, solid, clear))
+            || (self
+                .outer_rings
+                .iter()
+                .any(|ring| near_polygon(p, ring, ring_clear))
+                && near_box())
     }
 
     // Whether `edge` borders a road: the front, or one of `street_edges`.
@@ -176,7 +206,7 @@ impl YardLot<'_> {
 }
 
 /// Mesh parts no taller than this are ground dressing (paint, kerbs): cars and hedges may
-/// cross them. The asset editor's `yard_structure_bounds` keeps the same limit.
+/// cross them. The asset editor reads it through the same Rust (`BUILD-06` F3).
 pub const GROUND_DRESSING_MAX_HEIGHT_M: f32 = 0.15;
 
 /// The local `[min, max]` X/Z rectangle a mesh part's imported `[min, max]` bounds cover once
@@ -293,9 +323,7 @@ pub fn plan_yard_hedge(lot: &YardLot<'_>, edges: &[LotEdge]) -> Vec<YardHedgeRow
                     .surfaces
                     .iter()
                     .any(|polygon| near_polygon(p, polygon, SURFACE_CLEAR_M))
-                || lot.structures.iter().any(|&[a, b]| {
-                    near_polygon(p, &[a, [a[0], b[1]], b, [b[0], a[1]]], SURFACE_CLEAR_M)
-                })
+                || lot.near_walls(p, SURFACE_CLEAR_M)
         };
         let samples = (length / SAMPLE_M).round().max(1.0) as usize;
         let mut start: Option<usize> = None;
@@ -361,6 +389,8 @@ mod tests {
             surfaces,
             entrance,
             structures: &[],
+            outer_rings: &[],
+            solids: &[],
             street_edges: &[],
         }
     }
@@ -440,5 +470,33 @@ mod tests {
         let rows = plan_yard_hedge(&lot, &[LotEdge::Back]);
         let xs: Vec<_> = rows.iter().map(|row| (row.from[0], row.to[0])).collect();
         assert_eq!(xs, vec![(-10.0, -5.75), (5.75, 10.0)], "{rows:?}");
+    }
+
+    #[test]
+    fn a_footprint_lets_the_rows_run_along_a_chamfered_corner() {
+        // A box reaching to 0.2 m of the right lot line and 0.25 m of the front row, its outer
+        // wall chamfered from (9.8, 0) to (0.8, 9) across the front right corner (`BUILD-06`).
+        let boxes = [[[-6.0, -5.0], [9.8, 9.0]]];
+        let ring: &[[f32; 2]] = &[[-6.0, -5.0], [9.8, -5.0], [9.8, 0.0], [0.8, 9.0], [-6.0, 9.0]];
+        let boxed = YardLot { structures: &boxes, ..lot(&[], None) };
+        let walled = YardLot { outer_rings: &[ring], ..boxed };
+        let piece = |lot: &YardLot<'_>, edge| {
+            plan_yard_hedge(lot, &[edge])
+                .iter()
+                .map(|row| (row.from, row.to))
+                .collect::<Vec<_>>()
+        };
+        // On the box the right row stops short of it and the front row's right end is cut.
+        assert_eq!(piece(&boxed, LotEdge::Right).len(), 1);
+        assert_eq!(piece(&boxed, LotEdge::Front).len(), 1);
+        // On the footprint each gains a piece beside the chamfer, 3.6 m clear of it (3 m of
+        // clearance and the rows' 0.6 m), and the chamfer's corner joins them.
+        let right = piece(&walled, LotEdge::Right);
+        assert_eq!(right.len(), 2, "{right:?}");
+        let (from, to) = right[1];
+        assert!(from[1] > 4.7 && from[1] < 5.1 && to == [10.0, 9.25], "{right:?}");
+        let front = piece(&walled, LotEdge::Front);
+        assert_eq!(front.len(), 2, "{front:?}");
+        assert!(front[1].0[0] > 5.4 && front[1].0[0] < 5.9 && front[1].1 == [10.0, 9.25], "{front:?}");
     }
 }
