@@ -98,25 +98,28 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     assert!(lots[2]["along"].as_f64().unwrap() > lots[1]["along"].as_f64().unwrap());
 
     let mut core = query::load_save(&dir.join("one.sqlite"), &entries).unwrap();
-    let (rows, summary) = query::run(&mut core, "buildings", false, None).unwrap();
+    let (rows, summary) = query::run(&mut core, &Default::default(), "buildings", false, None).unwrap();
     assert_eq!(summary["buildings"], 3);
     for (row, lot) in rows.iter().zip(&lots) {
         assert_eq!(row["asset"], lot["asset"]);
         assert_eq!(row["pad"], lot["pad"], "the save keeps the scene's pads");
     }
-    let (_, summary) = query::run(&mut core, "summary", false, None).unwrap();
+    let (_, summary) = query::run(&mut core, &Default::default(), "summary", false, None).unwrap();
     assert_eq!(summary["buildings"], 3);
-    let (tiles, summary) = query::run(&mut core, "tiles", false, None).unwrap();
+    let (tiles, summary) = query::run(&mut core, &Default::default(), "tiles", false, None).unwrap();
     assert!(!tiles.is_empty());
-    let (again, _) = query::run(&mut core, "tiles", false, None).unwrap();
+    let (again, _) = query::run(&mut core, &Default::default(), "tiles", false, None).unwrap();
     assert_eq!(tiles, again);
     assert_eq!(summary["tiles"], tiles.len());
-    let (ways, _) = query::run(&mut core, "ways", false, None).unwrap();
+    let (ways, _) = query::run(&mut core, &Default::default(), "ways", false, None).unwrap();
     assert_eq!(ways.len(), 3);
-    assert!(matches!(query::run(&mut core, "agents", false, None), Err(Failure { status: 3, .. })));
+    assert!(matches!(query::run(&mut core, &Default::default(), "nonesuch", false, None), Err(Failure { status: 3, .. })));
 
-    query::apply_ops(&mut core, &["free_lots".into()]).unwrap();
-    let (lots_free, summary) = query::run(&mut core, "lots", true, None).unwrap();
+    let mut report = Vec::new();
+    stage::Stage { core: &mut core, lots: &[], clock: &mut Default::default(), report: &mut report }
+        .apply(&["free_lots".into()])
+        .unwrap();
+    let (lots_free, summary) = query::run(&mut core, &Default::default(), "lots", true, None).unwrap();
     assert!(summary["free_lots"].as_u64() >= Some(3), "{summary}");
     assert!(lots_free.iter().all(|r| r["support_bits"].is_u64()));
 }
@@ -140,7 +143,7 @@ fn the_scene_command_writes_its_files_and_views_read_them() {
     // The scene's four lots' street and oblique views (the refused farm's too), two overviews
     // and the point.
     assert_eq!(views["rows"].as_array().unwrap().len(), 4 * 2 + 2 + 1, "{views}");
-    let failure = execute(&args(&["query", save.to_str().unwrap(), "agents"])).unwrap_err();
+    let failure = execute(&args(&["query", save.to_str().unwrap(), "nonesuch"])).unwrap_err();
     assert_eq!(failure.status, 3);
 }
 
@@ -163,12 +166,12 @@ fn a_product_runs_its_steps_and_refuses_a_query_it_lacks() {
     assert_eq!(lines.iter().filter(|l| l["query"] == "scene").count(), 8);
     std::fs::write(
         dir.join("later.json"),
-        r#"{"v": 1, "steps": [{"scene": "street.json", "queries": ["trips"]}]}"#,
+        r#"{"v": 1, "steps": [{"scene": "street.json", "queries": ["nonesuch"]}]}"#,
     )
     .unwrap();
     let failure = execute(&args(&["product", dir.join("later.json").to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap_err();
     assert_eq!(failure.status, 3);
-    assert!(failure.message.contains("trips"));
+    assert!(failure.message.contains("nonesuch"));
 }
 
 #[test]
@@ -177,4 +180,119 @@ fn floats_print_as_their_f32_text() {
     output::tidy(&mut value);
     assert_eq!(value.to_string(), r#"{"a":0.08,"b":[0.1,2.5],"c":1}"#);
     assert_eq!(value["a"].as_f64().unwrap() as f32, 0.08f32);
+}
+
+#[test]
+fn staging_ops_and_clock_times_are_checked() {
+    assert!(stage::RunTo::at("2:00:30", None).is_ok());
+    assert!(stage::RunTo::at("0:00", None).is_err(), "days start at 1");
+    assert!(stage::RunTo::at("+1.5", None).is_ok());
+    assert_eq!(stage::clock_text(24 * 60 + 90), "2:01:30");
+    let ok = r#"{"v": 1, "ops": ["free_lots", "fill_parking", "bulldoze:2", {"op": "run", "hours": 2},
+        {"op": "walk"}, {"op": "door_walkers", "lot": 0, "at": [0.5]}, {"op": "yard_walkers", "building": 1, "from": 0.1, "step": 0.2}]}"#;
+    assert!(SceneSpec::parse(ok).is_ok());
+    for bad in [
+        r#"{"v": 1, "ops": ["paint"]}"#,
+        r#"{"v": 1, "ops": [{"op": "run"}]}"#,
+        r#"{"v": 1, "ops": [{"op": "run", "hours": 1, "until": "2:00:00"}]}"#,
+        r#"{"v": 1, "ops": [{"op": "door_walkers", "at": [0.5]}]}"#,
+        r#"{"v": 1, "ops": [{"op": "door_walkers", "lot": 0, "at": [1.5]}]}"#,
+        r#"{"v": 1, "ops": [{"op": "walk", "minutes": 1}]}"#,
+        r#"{"v": 1, "city": {"residents": 0}}"#,
+        r#"{"v": 1, "city": {"residents": 100}, "save": "x.sqlite"}"#,
+    ] {
+        assert!(SceneSpec::parse(bad).is_err(), "{bad}");
+    }
+}
+
+// The setback machinery factory's door leg (`PARK-40` round W2) on a level street.
+const WALKERS: &str = r#"{"v": 1, "streets": [{"points": [[-80, -0.0], [80, 0]]}], "packs": ["test:setback"],
+    "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -35}],
+    "ops": [{"op": "door_walkers", "lot": 0, "at": [0, 1], "leaving": "alternate"}, {"op": "walk"}]}"#;
+
+// A walker leaving the door and one arriving at the kerb each walk the whole way, as quoted;
+// the agents and trips queries read them on their legs.
+#[test]
+fn door_walkers_walk_the_way_they_are_quoted() {
+    let dir = scratch("walkers");
+    let mut spec = SceneSpec::parse(WALKERS).unwrap();
+    let walk = spec.ops.pop().unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let placed = &built.stage[0];
+    assert_eq!(placed["agents"], json!([0, 1]), "{placed}");
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "agents", false, None).unwrap();
+    assert_eq!(summary["states"]["leaving a building"], 1, "{summary}");
+    assert_eq!(rows[1]["state"], "arriving at a building");
+    let (trips, _) = query::run(&mut built.core, &built.clock, "trips", false, None).unwrap();
+    assert_eq!(trips.len(), 2);
+    let quoted = trips[0]["quote"]["door_m"].as_f64().unwrap();
+    assert!(quoted > 30.0, "the setback factory's way: {quoted}");
+    let mut report = Vec::new();
+    stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
+        .apply(std::slice::from_ref(&walk))
+        .unwrap();
+    assert_eq!(report.len(), 2);
+    for leg in &report {
+        assert_eq!(leg["ended"], true, "{leg}");
+        let walked = leg["walked_m"].as_f64().unwrap();
+        assert!((walked - leg["quoted_m"].as_f64().unwrap()).abs() <= 0.01, "{leg}");
+        assert!((walked - quoted).abs() <= 0.01, "{leg}");
+    }
+    assert_eq!(report[0]["leg"], "door out");
+    assert_eq!(report[1]["leg"], "door in");
+}
+
+// The W3 scene: a dropped-off walker on each of the factory's yard walks; the trips query
+// quotes each walk, and the views name the walkers' and the yard's views.
+#[test]
+fn yard_walkers_stand_on_their_walks() {
+    let dir = scratch("yard");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-80, -0.0], [80, 0]]}], "packs": ["test:setback"],
+        "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -35}],
+        "ops": [{"op": "yard_walkers", "lot": 0, "from": 0.15, "step": 0.13}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let places = built.stage[0]["places"].as_u64().unwrap();
+    assert!(places >= 2, "{}", built.stage[0]);
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "agents", false, None).unwrap();
+    assert_eq!(summary["phases"]["WalkToDoor"], places, "{summary}");
+    assert_eq!(rows.len() as u64, places);
+    let (trips, _) = query::run(&mut built.core, &built.clock, "trips", false, None).unwrap();
+    assert!(trips.iter().all(|t| t["quote"]["yard_m"].as_f64() > Some(0.0)), "{trips:?}");
+    let path = dir.join("yard.sqlite");
+    scene::save(&mut built.core, &path).unwrap();
+    std::fs::write(dir.join("yard.side.json"), r#"{"v": 1, "packs": ["test:setback"]}"#).unwrap();
+    let (text, status) = execute(&args(&["views", path.to_str().unwrap(), "--preset", "walkers,yard", "--json"])).unwrap();
+    assert_eq!(status, 0);
+    let views: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = views["rows"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        ["machinery_factory_1_setback_walkers", "machinery_factory_1_setback_slope",
+         "machinery_factory_1_setback_yard", "machinery_factory_1_setback_yard_high"]
+    );
+}
+
+// A run steps whole frames into the next day: the clock moves and the day's record is taken.
+#[test]
+fn a_run_records_each_day_it_enters() {
+    let dir = scratch("run");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-80, 0], [80, 0]]}], "packs": ["test"],
+        "lots": [{"asset": "building.residential.house_1", "side": 1}],
+        "ops": [{"op": "run", "until": "2:00:10"}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    assert_eq!(built.stage[0]["to"], "2:00:10", "{}", built.stage[0]);
+    assert_eq!(built.clock.days.len(), 1);
+    let (days, now) = query::run(&mut built.core, &built.clock, "day", false, None).unwrap();
+    assert_eq!(days[0]["day"], 2);
+    assert!(days[0]["fingerprint"].is_u64());
+    assert_eq!(now["parts"].as_object().unwrap().len(), 7);
 }

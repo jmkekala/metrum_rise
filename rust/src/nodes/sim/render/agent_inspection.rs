@@ -341,7 +341,8 @@ fn edge_label(edge_id: usize) -> i64 {
     }
 }
 
-fn mode_label(mode: u8) -> &'static str {
+/// An agent's travel mode as the inspector names it.
+pub(crate) fn mode_label(mode: u8) -> &'static str {
     match mode {
         MODE_WALK => "walking",
         MODE_CAR => "car",
@@ -352,7 +353,8 @@ fn mode_label(mode: u8) -> &'static str {
     }
 }
 
-fn transit_label(transit: u8) -> &'static str {
+/// An agent's transit state as the inspector names it.
+pub(crate) fn transit_label(transit: u8) -> &'static str {
     match transit {
         TRANSIT_IN_BUILDING => "in a building",
         TRANSIT_ACCESS_EGRESS => "leaving a building",
@@ -364,7 +366,8 @@ fn transit_label(transit: u8) -> &'static str {
     }
 }
 
-fn activity_label(activity: u8) -> &'static str {
+/// An agent's activity as the inspector names it.
+pub(crate) fn activity_label(activity: u8) -> &'static str {
     match activity {
         ACTIVITY_HOME => "home",
         ACTIVITY_WORK => "work",

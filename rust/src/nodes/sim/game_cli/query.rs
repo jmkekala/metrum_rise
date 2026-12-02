@@ -5,11 +5,17 @@
 //! from the simulation's own state: `summary`, `buildings` (pad, lot, setback ramps), `lots`
 //! (every candidate of every free lot with its site verdict, the allocator's
 //! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
-//! `ways` (each building's walked way from its door to its kerb) and `tiles` (the graded
-//! terrain's finest tiles, each payload's SHA-256).
+//! `ways` (each building's walked way from its door to its kerb), `tiles` (the graded
+//! terrain's finest tiles, each payload's SHA-256), and the moving city's `agents`, `trips` and
+//! `day` (its `SIM-02` day records), after `--at` runs the save's clock on.
+
+mod agents;
+mod day;
+mod trips;
 
 use super::output::{answer, filters, passes, sha256};
 use super::packs::{Entry, guard_path, load_packs, resolve};
+use super::stage::{Clock, Stage};
 use super::{Args, Failure, Outcome};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
@@ -20,13 +26,27 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 5] = ["summary", "buildings", "lots", "ways", "tiles"];
+pub(super) const QUERIES: [&str; 8] = ["summary", "buildings", "lots", "ways", "tiles", "agents", "trips", "day"];
 
-/// Loads the save at `path` with `entries` as the registry, its derived state settled.
+// The side file beside a save (`NAME.side.json`), when there is one.
+fn side(save: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(super::scene::side_path(save)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// A save's clock: the departures its scene's runs sampled (its side file), no day records yet.
+pub(super) fn save_clock(save: &Path) -> Clock {
+    let departures = side(save).and_then(|s| s["departures"].as_u64()).unwrap_or(0) as u32;
+    Clock { departures, days: Vec::new() }
+}
+
+/// Loads the save at `path` with `entries` as the registry, its derived state settled; a scene
+/// save keeps its scene's benchmark mode (its side file).
 pub(super) fn load_save(path: &Path, entries: &[Entry]) -> Outcome<SimCore> {
     guard_path(path)?;
     let text = path.to_str().ok_or("a save path must be UTF-8")?;
     let mut core = SimCore::new(WorldConfig::default());
+    core.benchmark_mode = side(path).and_then(|s| s["benchmark_mode"].as_bool()).unwrap_or(false);
     core.replace_asset_registry(entries.iter().cloned());
     core.load_game_internal(text).map_err(|e| format!("{}: {e}", path.display()))?;
     settle(&mut core);
@@ -41,35 +61,6 @@ fn settle(core: &mut SimCore) {
             break;
         }
     }
-}
-
-/// Applies `ops` in order: `free_lots` (every building bulldozed, the cell lots prepared
-/// again) and `bulldoze:I` (building I).
-pub(super) fn apply_ops(core: &mut SimCore, ops: &[String]) -> Outcome<()> {
-    for op in ops {
-        match op.split_once(':') {
-            None if op == "free_lots" => {
-                while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
-                    if !core.bulldoze_building(last) {
-                        return Err(format!("building {last} would not bulldoze").into());
-                    }
-                }
-                core.prepare_cell_lots_internal();
-                core.build_snapshot();
-            }
-            Some(("bulldoze", which)) => {
-                let idx: usize = which
-                    .parse()
-                    .map_err(|_| format!("bulldoze:I expects a building index, not '{which}'"))?;
-                if idx >= core.allocator.buildings.len() || !core.bulldoze_building(idx) {
-                    return Err(format!("building {idx} would not bulldoze").into());
-                }
-                core.build_snapshot();
-            }
-            _ => return Err(format!("unknown op '{op}' (free_lots, bulldoze:I)").into()),
-        }
-    }
-    Ok(())
 }
 
 /// The packs of a command on a save: `--packs`, else those its scene used (`NAME.side.json`).
@@ -91,14 +82,24 @@ pub(super) fn save_packs(args: &Args, save: &Path) -> Outcome<Vec<String>> {
         .collect())
 }
 
-/// The rows of query `kind` on `core`, and its summary. Status 3 for a query this build lacks.
-pub(super) fn run(core: &mut SimCore, kind: &str, bits: bool, area: Option<[f32; 4]>) -> Outcome<(Vec<Value>, Value)> {
+/// The rows of query `kind` on `core` with its `clock`, and its summary. Status 3 for a query
+/// this build lacks.
+pub(super) fn run(
+    core: &mut SimCore,
+    clock: &Clock,
+    kind: &str,
+    bits: bool,
+    area: Option<[f32; 4]>,
+) -> Outcome<(Vec<Value>, Value)> {
     match kind {
         "summary" => Ok((Vec::new(), summary(core))),
         "buildings" => Ok(buildings(core)),
         "lots" => Ok(lots(core, bits)),
         "ways" => Ok(ways(core)),
         "tiles" => tiles(core, area),
+        "agents" => Ok(agents::agents(core)),
+        "trips" => Ok(trips::trips(core)),
+        "day" => Ok(day::day(core, clock)),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -109,7 +110,7 @@ fn summary(core: &SimCore) -> Value {
         "free_lots": parcels.iter().filter(|p| p.is_available()).count(),
         "edges": core.region_graph.edge_count(),
         "world_m": [core.config.width_m, core.config.height_m],
-        "day": core.time.day_index, "minute": core.time.minute_of_day,
+        "day": core.time.day_index, "minute": core.time.minute_of_day, "agents": core.agents.len(),
         "assets": core.allocator.registry.len()})
 }
 
@@ -321,18 +322,20 @@ pub(super) fn area_arg(args: &Args) -> Outcome<Option<[f32; 4]>> {
     }
 }
 
-/// `query SAVE KIND [--packs LIST] [--free-lots] [--bulldoze I,J] [--box ..] [--where ..]`.
+/// `query SAVE KIND [--packs LIST] [--free-lots] [--bulldoze I,J] [--at T] [--speed S]
+/// [--box ..] [--where ..]`.
 pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
-    args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows"])?;
+    args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows", "--at", "--speed"])?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let save = resolve(&cwd, args.positional(1, "save")?);
-    let kind = args.positional(2, "query (summary, buildings, lots, ways, tiles)")?;
+    let kind = args.positional(2, "query (summary, buildings, lots, ways, tiles, agents, trips, day)")?;
     if !QUERIES.contains(&kind) {
         return Err(Failure::missing_query(kind));
     }
     let (entries, _) = load_packs(&save_packs(args, &save)?, &cwd)?;
     let mut core = load_save(&save, &entries)?;
-    let mut ops = Vec::new();
+    let mut clock = save_clock(&save);
+    let mut ops: Vec<Value> = Vec::new();
     let mut bulldoze: Vec<usize> = args
         .list("--bulldoze")
         .iter()
@@ -340,17 +343,25 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
         .collect::<Result<_, _>>()?;
     // Highest first, so each index names the building it named in the save.
     bulldoze.sort_unstable_by(|a, b| b.cmp(a));
-    ops.extend(bulldoze.iter().map(|i| format!("bulldoze:{i}")));
+    ops.extend(bulldoze.iter().map(|i| Value::from(format!("bulldoze:{i}"))));
     if args.switch("--free-lots") {
         ops.push("free_lots".into());
     }
-    apply_ops(&mut core, &ops)?;
-    let (rows, summary) = run(&mut core, kind, args.switch("--bits"), area_arg(args)?)?;
+    let mut report = Vec::new();
+    Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops)?;
+    if let Some(at) = args.value("--at") {
+        let speed = args
+            .value("--speed")
+            .map(|s| s.parse::<f32>().map_err(|_| format!("--speed expects a multiplier, not '{s}'")))
+            .transpose()?;
+        super::stage::run_to(&mut core, &mut clock, &super::stage::RunTo::at(at, speed)?)?;
+    }
+    let (rows, summary) = run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?;
     let filters = filters(args)?;
     let rows: Vec<Value> = rows.into_iter().filter(|r| passes(r, &filters)).collect();
     let mut summary = summary;
     summary["query"] = kind.into();
     summary["rows"] = rows.len().into();
-    Ok((answer(args, &rows, &summary, &["building", "lot", "tile", "asset", "verdict"])?, 0))
+    Ok((answer(args, &rows, &summary, &["building", "lot", "tile", "agent", "day", "asset", "verdict", "state"])?, 0))
 }
 

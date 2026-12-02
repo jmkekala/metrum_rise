@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The game command-line tool for agents, `metrum-game` (`TOOLS-54`, docs/agent_tools.md):
-//! builds street scenes and saves from a JSON spec, sweeps one asset over street grades, answers
-//! questions about a save (buildings, lots, walked ways, terrain tiles), gives camera views, and
-//! runs product files for comparisons across builds. It drives the simulation only through the
+//! builds street scenes, saves and benchmark cities from a JSON spec and stages them (hours run,
+//! cars parked, walkers set), sweeps one asset over street grades, answers questions about a save
+//! (buildings, lots, walked ways, terrain tiles, agents, trips, the `SIM-02` day record), gives
+//! camera views, and runs product files for comparisons across builds. It drives the simulation only through the
 //! mutators the fixtures use and holds no game rule of its own; it needs no Godot and never
 //! reads or writes the player's profile. Authoring and testing only: nothing in the game calls
 //! it.
 
+mod city;
 mod output;
 mod packs;
 mod place;
 mod product;
 mod query;
 mod scene;
+mod stage;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -23,21 +26,28 @@ use std::time::Instant;
 const USAGE: &str = "\
 metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
 
-  scene SPEC --out DIR [--name NAME]      a scene spec to DIR/NAME.sqlite and NAME.scene.json
+  scene SPEC --out DIR [--name NAME]      a scene spec to DIR/NAME.sqlite and NAME.scene.json:
+                                          a street, a save or a city (`city`), then its `ops`
+                                          (free_lots, bulldoze:I, fill_parking, run, walk,
+                                          door_walkers, yard_walkers)
   place --asset DIR|ID [--packs LIST] [--climb A:B:STEP|LIST] [--across LIST]
         [--sides both|1|-1] [--along M]   one asset on streets of each grade: verdicts, pads,
                                           setback ramps, the steepest street built
-  query SAVE summary|buildings|lots|ways|tiles [--packs LIST] [--free-lots]
-        [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--where FIELD=V|FIELD!=V] [--rows N]
+  query SAVE summary|buildings|lots|ways|tiles|agents|trips|day [--packs LIST] [--free-lots]
+        [--bulldoze I,J] [--at DAY:HH:MM|+HOURS] [--speed S] [--box X0,Z0,X1,Z1]
+        [--where FIELD=V|FIELD!=V] [--rows N]
+                                          --at runs the save's clock on first (whole frames);
+                                          day: the SIM-02 day records it crossed
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
-        presets: street, oblique, drive, overview, wall@D, point:X:Z@D;
+        presets: street, oblique, drive, overview, wall@D, point:X:Z@D, walkers, yard;
         --buildings I,J limits the per-lot views
   product FILE --out DIR                  a product file's steps to DIR/product.jsonl
   bounds --packs LIST [--against FILE]    model bounds through glb_bounds, against the
                                           game's (a bounds dump or a fixture mirror)
 
 Packs: `test` (the hillside fixture's kinds, embedded), `test:setback` (its setback
-versions), or a pack folder or mods folder (a copy: never the player's profile). A save's
+versions), `fixture:REPO` (a checkout's test and bootstrap packs, as the benchmark cities
+register them), or a pack folder or mods folder (a copy: never the player's profile). A save's
 packs default to those its scene used (NAME.side.json).
 Output is short text; --json prints JSON; --out FILE writes it and prints a summary.
 Workers: RAYON_NUM_THREADS (the answer is the same bytes at any count).
@@ -53,8 +63,10 @@ pub fn main(args: &[String]) -> i32 {
         Ok(parsed) => parsed,
         Err(failure) => return failure.report(),
     };
-    // The extension's shared pool, sized by RAYON_NUM_THREADS as the game's is.
-    let result = crate::thread_pools::install(|| execute(&parsed));
+    // On the main thread, as the simulation thread and the tests call the game: its parallel
+    // regions enter the extension's shared pool (sized by RAYON_NUM_THREADS) themselves, and a
+    // frame's pure jobs must not be waited for on a pool worker (`PureJob`).
+    let result = execute(&parsed);
     match result {
         Ok((text, status)) => {
             print!("{text}");

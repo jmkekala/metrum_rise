@@ -4,15 +4,16 @@
 //! lines to `DIR/product.jsonl` (no times or paths: those go to `DIR/product.side.json`), so two
 //! builds' products compare line by line. A step is a scene spec (optionally swept over
 //! `climb` and `across`), a save with packs and ops, or a `place` sweep; each scene or save step
-//! runs its `queries`: `scene` (the lot rows), `save` (the save's SHA-256), or any `query`.
+//! runs its `queries`: `scene` (the lot rows), `stage` (its operations' reports), `save` (the
+//! save's SHA-256), or any `query`.
 //! A query this build lacks stops the run with status 3, naming it.
 
 use super::output::sha256;
 use super::packs::{guard_path, load_packs, resolve};
-use super::query::{QUERIES, apply_ops, load_save};
-use super::scene::{SceneSpec, build};
+use super::query::{QUERIES, load_save, save_clock};
+use super::scene::{Built, SceneSpec, build};
+use super::stage::Stage;
 use super::{Args, Failure, Outcome};
-use crate::nodes::sim::core::SimCore;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -36,7 +37,7 @@ struct Step {
     #[serde(default)]
     packs: Vec<String>,
     #[serde(default)]
-    ops: Vec<String>,
+    ops: Vec<Value>,
     #[serde(default)]
     place: Option<String>,
     #[serde(default)]
@@ -59,22 +60,15 @@ struct Sweep {
 // Checks every query a step names before any runs.
 fn check_queries(step: &Step) -> Outcome<()> {
     for query in &step.queries {
-        if query != "scene" && query != "save" && !QUERIES.contains(&query.as_str()) {
+        if !["scene", "stage", "save"].contains(&query.as_str()) && !QUERIES.contains(&query.as_str()) {
             return Err(Failure::missing_query(query));
         }
     }
     Ok(())
 }
 
-// Runs `step`'s queries on `core`, appending a line per row and summary.
-fn run_queries(
-    core: &mut SimCore,
-    step: &Step,
-    head: &Value,
-    scene_rows: &[Value],
-    save_to: &Path,
-    lines: &mut Vec<Value>,
-) -> Outcome<()> {
+// Runs `step`'s queries on a built scene, appending a line per row and summary.
+fn run_queries(built: &mut Built, step: &Step, head: &Value, save_to: &Path, lines: &mut Vec<Value>) -> Outcome<()> {
     let mut line = |query: &str, key: Value, row: Value| {
         let mut l = head.clone();
         l["query"] = query.into();
@@ -84,17 +78,18 @@ fn run_queries(
     };
     for query in &step.queries {
         match query.as_str() {
-            "scene" => {
-                for (k, row) in scene_rows.iter().enumerate() {
+            "scene" | "stage" => {
+                let rows = if query == "scene" { &built.lots } else { &built.stage };
+                for (k, row) in rows.iter().enumerate() {
                     line(query, k.into(), row.clone());
                 }
             }
             "save" => {
-                let sha = super::scene::save(core, save_to)?;
+                let sha = super::scene::save(&mut built.core, save_to)?;
                 line(query, "sha256".into(), sha.into());
             }
             kind => {
-                let (rows, summary) = super::query::run(core, kind, true, None)?;
+                let (rows, summary) = super::query::run(&mut built.core, &built.clock, kind, true, None)?;
                 for (k, row) in rows.into_iter().enumerate() {
                     line(query, k.into(), row);
                 }
@@ -147,15 +142,16 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
                     cell.world.across = across;
                     let mut built = build(&cell, &spec_base, &entries)?;
                     let head = json!({"step": index, "cell": {"climb": climb, "across": across}});
-                    run_queries(&mut built.core, step, &head, &built.lots, &save_to, &mut lines)?;
+                    run_queries(&mut built, step, &head, &save_to, &mut lines)?;
                 }
             }
         } else if let Some(save) = &step.save {
             let (entries, _) = load_packs(&step.packs, &base)?;
-            let mut core = load_save(&resolve(&base, save), &entries)?;
-            apply_ops(&mut core, &step.ops)?;
+            let path = resolve(&base, save);
+            let mut built = Built { core: load_save(&path, &entries)?, lots: Vec::new(), clock: save_clock(&path), stage: Vec::new() };
+            Stage { core: &mut built.core, lots: &[], clock: &mut built.clock, report: &mut built.stage }.apply(&step.ops)?;
             let head = json!({"step": index, "cell": null});
-            run_queries(&mut core, step, &head, &[], &save_to, &mut lines)?;
+            run_queries(&mut built, step, &head, &save_to, &mut lines)?;
         } else if let Some(asset) = &step.place {
             let packs = if step.packs.is_empty() { vec!["test".into(), "test:setback".into()] } else { step.packs.clone() };
             let (entries, _) = load_packs(&packs, &base)?;
