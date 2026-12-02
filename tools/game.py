@@ -1922,8 +1922,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
-  packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture's JSON
-                                                (--rename OLD=NEW: an entry's id alone)
+  packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture (--rename)
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
