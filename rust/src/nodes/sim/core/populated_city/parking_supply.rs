@@ -44,7 +44,7 @@ fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
         assert!(issues.is_none(), "{issues:?}");
     }
     let small_lots = lots.len();
-    let row_blocks = 2 * (side_m / 50.0 + 1.0).floor() as usize;
+    let row_blocks = 2 * super::row_z_for(side_m).len();
     assert_eq!(small_lots, row_blocks.div_ceil(ROW_BLOCKS_PER_LOT));
     let bays = core.parking.counts().0;
     assert!(bays >= kerb + 12 * small_lots, "{bays} bays, {kerb} at the kerb, {small_lots} lots");
@@ -74,7 +74,8 @@ fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(core.parking.counts().0, bays);
     assert!(core.parking.diagnostics.is_empty());
-    assert!(!rejected.1.is_empty());
+    // The frozen stock rejects no anchor on this fixture (`TOOLS-57` TP3, `PARK-07` closed), so
+    // the reasons survive empty; `PARK-17`'s own test keeps a rejected lot across a load.
     assert_eq!(reasons(&core), rejected);
 }
 
@@ -182,8 +183,8 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
 
 // The car products a lot-proof change must keep (`PARK-19`): every place row of the 800 m
 // fixture, every rejected lot's reasons as the inspector and the panel show them, and the asset
-// editor's rejections of every fixture-pack asset. Recorded at `dev` 2c8b47bdd before the vehicle
-// class table; a change that moves any bay or reason moves this digest.
+// editor's rejections of every fixture-pack asset. Recorded again on the frozen Kuopio stock
+// (`TOOLS-57` TP3); a change that moves any bay or reason moves this digest.
 #[test]
 fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     use crate::simulation::core::stable_hash64;
@@ -206,10 +207,10 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
         let payload = crate::simulation::parking::validation::editor_payload(&params, &[]);
         text_hash(text_hash(hash, id), &payload.to_string())
     });
-    assert!(core.parking.counts().0 > 0 && !core.parking_rejection_lines().is_empty());
-    // No fixture asset has a freight Driveway (`PARK-19`): no dock, no dock rejection.
-    assert!(core.parking.dock_rows().is_empty() && core.parking.dock_diagnostics.is_empty());
-    assert!(core.allocator.freight_gates.is_empty());
+    // The frozen stock's lots: places, docks behind freight gates, and no rejected anchor
+    // (`PARK-07` closed: the Kenney stock rejected one on 1,029 of 1,091 buildings).
+    assert!(core.parking.counts().0 > 0 && core.parking_rejection_lines().is_empty());
+    assert!(!core.parking.dock_rows().is_empty() && !core.allocator.freight_gates.is_empty());
     let digest = [lots, reasons, editor];
     // `ZONE-16`: the grid's block corners gained their cells, and corner lots their buildings.
     // `ZONE-20`: 79 of the 1104 lots stand elsewhere (a run's leftover in its middle, runs whole
@@ -218,7 +219,9 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // `TERRAIN-77`: the streets lay their carriageways a kerb step below the ground, so the bays'
     // heights move; the reasons and the editor's digests held, and against the control (`dev`
     // c4befeac9) the city's every graph and roadbed height equal to the control's less the kerb step within 1e-5 m, every other coordinate equal.
-    let recorded = [0x8ea9_67e5_e49e_8e29, 0xf6e4_5f9a_6236_7342, 0xbf68_7441_d5fc_8bfa];
+    // `TOOLS-57` TP3: the frozen Kuopio stock on banded rows; every digest moved, and no lot
+    // rejects an anchor (the reasons' digest is empty).
+    let recorded = [0x9657_a106_e423_1cc0, 0x0, 0xbbdb_c881_8bba_e73d];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 

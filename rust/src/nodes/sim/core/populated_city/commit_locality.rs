@@ -239,7 +239,7 @@ fn profile_demolitions(core: &mut SimCore, background: usize) -> serde_json::Val
     use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
     use crate::nodes::sim::core::RoadCommitRequest;
     house_residents(core);
-    let half_z = (NEIGHBOURHOOD_SIDE_M / super::ROW_SPACING_M).floor() * super::ROW_SPACING_M * 0.5;
+    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
     let median_ms = |run: &mut dyn FnMut()| {
         let mut samples: Vec<f64> = (0..9)
             .map(|_| {
@@ -253,8 +253,7 @@ fn profile_demolitions(core: &mut SimCore, background: usize) -> serde_json::Val
     };
     let mut takes = Vec::new();
     for (stroke, &(x, row)) in DEMOLITIONS.iter().enumerate() {
-        let z = row as f32 * super::ROW_SPACING_M - half_z;
-        let points = [(x, z), (x + DEMOLITION_RUN_M, z + super::ROW_SPACING_M)]
+        let points = [(x, row_z[row]), (x + DEMOLITION_RUN_M, row_z[row + 1])]
             .map(|(x, z)| Vector3::new(x, core.heightmap.sample_height_world(x, z), z));
         // The removal's scans alone, on the city as the commit finds it.
         let last = core.allocator.buildings.len() - 1;
@@ -470,13 +469,13 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
 fn profile_placements(core: &mut SimCore, background: usize) -> serde_json::Value {
     use crate::nodes::sim::core::{CoreLand, RoadLandTake};
     use crate::simulation::agriculture::PolygonFootprint;
-    const ROW_Z: f32 = -400.0;
-    const REQUEST_Z: f32 = ROW_Z - 15.0;
+    // South of the neighbourhood's first row street, on its outer side.
+    let request_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M)[0] - 15.0;
     // Beside the trunk west of the grid, on unzoned land: the placement taking nothing, the
     // reference for what the take adds at each tier.
     const FREE_Z: f32 = 15.0;
-    const FARM: &str = "kenney:building.industrial.small_farm";
-    const MINE: &str = "kenney:building.coal.mine";
+    const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
+    const MINE: &str = "kuopio-test:building.industrial.coal_mine_1";
     // The grid's parking lot (`add_parking_lots`).
     let lot_asset = "parking:building.parking.small_lot";
     let rect = |x0: f32, x1: f32, z0: f32, z1: f32| {
@@ -510,9 +509,9 @@ fn profile_placements(core: &mut SimCore, background: usize) -> serde_json::Valu
         // field's or area's polygon.
         let preview_lot = |core: &mut SimCore, asset: &str, x: f32| {
             let preview = if asset == lot_asset {
-                core.get_service_building_placement_preview_internal(asset, x, REQUEST_Z)
+                core.get_service_building_placement_preview_internal(asset, x, request_z)
             } else {
-                core.get_industry_building_placement_preview_internal(asset, x, REQUEST_Z)
+                core.get_industry_building_placement_preview_internal(asset, x, request_z)
             };
             preview
                 .unwrap_or_else(|error| panic!("{asset} at x {x}: {error:?}"))
@@ -577,14 +576,14 @@ fn profile_placements(core: &mut SimCore, background: usize) -> serde_json::Valu
                 .map(|_| ())
                 .map_err(|error| format!("{error:?}")),
             "service" => {
-                core.place_service_building_internal(lot_asset, -100.0, REQUEST_Z)
+                core.place_service_building_internal(lot_asset, -100.0, request_z)
                     .map(|_| ())
                     .map_err(|error| format!("{error:?}"))
             }
             "farm" | "mine" => {
                 let asset = if name == "farm" { FARM } else { MINE };
                 let x = if name == "farm" { -300.0 } else { 300.0 };
-                core.place_industry_building_internal(asset, x, REQUEST_Z)
+                core.place_industry_building_internal(asset, x, request_z)
                     .map(|index| {
                         let handle = Some(core.allocator.building_handles.handle(index));
                         if name == "farm" {
@@ -1014,23 +1013,21 @@ fn benchmark_preview_locality() {
             .expect("the fixture roadbed is current");
         let mut context = RoadPreviewContext::capture(view);
         preview_land(&mut core, &mut context);
-        let half_z =
-            (NEIGHBOURHOOD_SIDE_M / super::ROW_SPACING_M).floor() * super::ROW_SPACING_M * 0.5;
+        let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
         let ground = |x: f32, z: f32| Vector3::new(x, core.heightmap.sample_height_world(x, z), z);
         let mut strokes: Vec<(String, [Vector3; 2])> = DEMOLITIONS
             .iter()
             .enumerate()
             .map(|(stroke, &(x, row))| {
-                let z = row as f32 * super::ROW_SPACING_M - half_z;
                 (
                     format!("demolition{stroke}"),
-                    [ground(x, z), ground(x + DEMOLITION_RUN_M, z + super::ROW_SPACING_M)],
+                    [ground(x, row_z[row]), ground(x + DEMOLITION_RUN_M, row_z[row + 1])],
                 )
             })
             .collect();
         // Along the rears of the lots between row streets 2 and 3, west of the block's parking
         // lot and clear of the cross street at x = -400.
-        let rear_z = 2.5 * super::ROW_SPACING_M - half_z;
+        let rear_z = 0.5 * (row_z[2] + row_z[3]);
         strokes.push(("rears".into(), [ground(-380.0, rear_z), ground(-230.0, rear_z)]));
         let mut products = Vec::new();
         for (name, stroke) in &strokes {

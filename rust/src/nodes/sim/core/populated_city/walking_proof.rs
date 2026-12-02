@@ -10,7 +10,8 @@ use crate::simulation::network::types::TransitType;
 
 #[test]
 fn street_grid_walking_proof_holds_at_its_corner_bends() {
-    let (core, _, _) = street_grid(400.0);
+    let (core, row_z, half_x) = street_grid(400.0);
+    let half_z = row_z[row_z.len() - 1];
     let graph = &core.region_graph;
     // Its only degree-two nodes are the four corner bends of the 400 m grid.
     let corners: Vec<_> = (0..graph.node_count() as u32)
@@ -29,7 +30,7 @@ fn street_grid_walking_proof_holds_at_its_corner_bends() {
     assert!(
         corners
             .iter()
-            .all(|pos| (pos.x.abs() - 200.0).abs() < 1e-3 && (pos.z.abs() - 200.0).abs() < 1e-3),
+            .all(|pos| (pos.x.abs() - half_x).abs() < 1e-3 && (pos.z.abs() - half_z).abs() < 1e-3),
         "{corners:?}"
     );
     let mut scratch = TripQueryScratch::default();

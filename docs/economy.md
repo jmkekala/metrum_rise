@@ -1183,7 +1183,7 @@ publishing its cache. Snapshots are local build products and are not committed.
 **Parking supply (`PARK-02`).** The fixture's cross streets carry a parking lane on both kerbs,
 the rows and border trunks none, and a small lot stands on every other row block in a
 checkerboard, placed before the rows are zoned. A row has no depth to give: its back-to-back lots
-fill the 50 m between streets. Each household's car starts parked near its home, like the household
+fill its band between streets. Each household's car starts parked near its home, like the household
 placed at home: without that, a city admitted at once queues every car at the border, days of a
 road's capacity (14,576 cars at 30k). A car with no free bay near home stays stored and arrives as
 in the game. `parking_supply.rs` holds the fixture to this; `commit_locality.rs` inherits it.
@@ -2341,11 +2341,15 @@ Performance acceptance uses matched, unprofiled release runs at 10k residents. T
 deferred.
 
 - **Fixture:** `PopulatedCity::build(residents)` (`nodes/sim/core/populated_city.rs`):
-  - a square grid with streets every 50 m and cross streets every 400 m, its width floored to
+  - a square grid of east-west row streets and cross streets every 400 m, its width floored to
     whole blocks; a tier that grid cannot house (`ROAD-68-K24`: 1,300 and 13,000 residents, 30,000
     since `PARK-02`), or houses with under 2% of its homes to spare, so that the city cannot grow
     (`PARK-02`: 10,000 residents), is built one block wider;
-  - zoning in eight-row repeats of six residential, one commercial and one industrial row;
+  - since `TOOLS-57` TP3 (2026-12-02) the frozen Kuopio stock (`godot/tests/city_stock.txt`) on
+    bands as deep as their lots ([`simulation.md`](simulation.md#frozen-stock-cities-tools-57-tp3)):
+    eleven-band repeats of three medium and one low residential band (70 m), five industrial
+    (110 m) and two commercial (130 m); before, the Kenney pack's 2 x 2 lots on streets every 50 m
+    in eight-row repeats of six residential, one commercial and one industrial row;
   - every lot built through the demand spawn executor, without economic proofs except the store
     size rule: a smaller store only for the demand of the requested residents that the larger
     stores leave ([store sizes](demand.md#store-sizes-econ-32), `ECON-32`);

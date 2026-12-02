@@ -15,8 +15,9 @@ use crate::simulation::zoning::ZoneType;
 use std::sync::atomic::AtomicU32;
 
 const CITY_SIDE_M: f32 = 800.0;
-// Every home would take minutes at test optimization; a stride still covers every row and column.
-const HOME_STRIDE: usize = 23;
+// Every home would take minutes at test optimization; a stride still covers every row and column
+// (`TOOLS-57` TP3: the stock's rowhouses hold six homes a building, so fewer buildings).
+const HOME_STRIDE: usize = 3;
 
 #[test]
 fn bounded_commute_estimates_match_exhaustive_estimates() {
@@ -41,7 +42,7 @@ fn bounded_commute_estimates_match_exhaustive_estimates() {
     let homes = buildings_of(|zone| zone == ZoneType::Residential);
     let jobs = buildings_of(|zone| matches!(zone, ZoneType::Commercial | ZoneType::Industrial));
     assert!(
-        homes.len() > 500 && jobs.len() > 100,
+        homes.len() > 100 && jobs.len() > 100,
         "{} homes, {} jobs",
         homes.len(),
         jobs.len()

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The store mix of a populated city with a second store size (`ECON-32`): groceries and kiosks
-//! standing and built each day, and each kind's share of household-supply sales. Run once with
-//! `METRUM_TEST_KIOSK=1` (a synthetic one-cell kiosk joins the building pack) and once without
-//! (the shipped packs, as `dev` builds them):
+//! standing and built each day, and each kind's share of household-supply sales. The city stock's
+//! `kiosk_1` is the one-cell kiosk (`TOOLS-57` TP3 retired the synthetic test kiosk):
 //!
-//! `METRUM_TEST_KIOSK=1 METRUM_KIOSK_MIX_RESIDENTS=10000 METRUM_KIOSK_MIX_DAYS=4 $TEST_BINARY
+//! `METRUM_KIOSK_MIX_RESIDENTS=10000 METRUM_KIOSK_MIX_DAYS=4 $TEST_BINARY
 //! nodes::sim::core::populated_city::kiosk_mix::kiosk_mix --exact --ignored --nocapture`
 
 use super::PopulatedCity;
@@ -91,8 +90,7 @@ fn kiosk_mix() {
     let residents = env_u32("METRUM_KIOSK_MIX_RESIDENTS", 10_000);
     let days = env_u32("METRUM_KIOSK_MIX_DAYS", 4);
     let mut city = PopulatedCity::build(residents);
-    let kiosk = std::env::var_os("METRUM_TEST_KIOSK").is_some();
-    println!("kiosk_mix residents={residents} kiosk_asset={kiosk}");
+    println!("kiosk_mix residents={residents}");
     let mut previous = census(&city.core);
     println!("day {} after build: {previous:?}", city.core.time.day_index);
     for _ in 0..days {
@@ -140,7 +138,6 @@ fn one_cell_lots_take_kiosks() {
     use crate::simulation::zoning::cells::CellSelectionShape;
     use glam::DVec2;
     let (mut core, row_z, half_x) = super::street_grid(400.0);
-    super::super::scenario::install_fixture_assets(&mut core, true);
     // Lanes 3.5 m and sidewalks 1.5 m: the first cell row's centres stand 10 m off the centre
     // line; a 4 m brush there selects that row alone.
     let (x0, x1, z) = (
@@ -177,18 +174,17 @@ fn one_cell_lots_take_kiosks() {
 }
 
 // The starter town grows from an empty main street through the demand planner, where the store
-// size rule decides (`ECON-32`): its daily store census, with and without the kiosk asset.
+// size rule decides (`ECON-32`): its daily store census.
 //
-// `METRUM_TEST_KIOSK=1 METRUM_KIOSK_TOWN_DAYS=120 $TEST_BINARY
+// `METRUM_KIOSK_TOWN_DAYS=120 $TEST_BINARY
 // nodes::sim::core::populated_city::kiosk_mix::starter_town_store_mix --exact --ignored --nocapture`
 #[test]
 #[ignore = "grows the starter town; run in a release test build"]
 fn starter_town_store_mix() {
     use super::super::scenario::GrowthScenario;
     let days = env_u32("METRUM_KIOSK_TOWN_DAYS", 120);
-    let kiosk = std::env::var_os("METRUM_TEST_KIOSK").is_some();
     let mut town = GrowthScenario::starter_town();
-    println!("starter_town_store_mix days={days} kiosk_asset={kiosk}");
+    println!("starter_town_store_mix days={days}");
     let mut previous = String::new();
     for _ in 0..days {
         let record = town.run_days(1)[0];

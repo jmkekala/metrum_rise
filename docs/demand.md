@@ -475,10 +475,11 @@ customers they claim first in the census (stores claim in building order); one t
 closes through the ordinary failure and removal rules. No other rule, state or saved data was
 added.
 
-**Measured (2026-11-22, release test binary of branch `kiosk`).** The packs ship no kiosk, so
-the measurements add a synthetic one-cell kiosk to the test building pack (`METRUM_TEST_KIOSK=1`,
+**Measured (2026-11-22, release test binary of branch `kiosk`).** The packs shipped no kiosk, so
+the measurements added a synthetic one-cell kiosk to the test building pack (`METRUM_TEST_KIOSK=1`,
 `nodes/sim/core/populated_city/kiosk_mix.rs`); without it the `SIM-02` envelope and determinism
-records equal `dev`'s.
+records equal `dev`'s. Since `TOOLS-57` TP3 the benchmark cities' frozen stock holds Kuopio's
+`kiosk_1`, and the synthetic kiosk and its switch are retired.
 
 - The starter town grown by demand over 150 days (`starter_town_store_mix`): without the kiosk
   one grocery opens on day 3 and serves the town (159 residents); with it three kiosks open

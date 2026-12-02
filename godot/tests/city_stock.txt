@@ -1,0 +1,25 @@
+# The benchmark cities' stock (TOOLS-57 TP3): the packs and assets the populated cities register
+# (the SIM-02 envelope, the timing tiers, K22, the economy contract and the routing benchmark).
+# A pack folder under godot/ a line, then the asset ids it registers, indented, one a line; a
+# folder without ids registers its whole pack. Named, never "every asset in the folder", so an
+# asset frozen for a unit test leaves the cities, the SIM-02 record and the timing baseline as
+# they are. The snapshot key hashes this file and the listed assets' manifests.
+tests/mods/kuopio-test
+    building.residential.house_1
+    building.residential.house_1_level_2
+    building.residential.house_1_left
+    building.residential.house_1_left_level_2
+    building.residential.house_1_right
+    building.residential.house_1_right_level_2
+    building.residential.rowhouse_1
+    building.commercial.kiosk_1
+    building.commercial.barber_1
+    building.commercial.pharmacy_1
+    building.commercial.grocery_store_1
+    building.industrial.food_processing_factory_1
+    building.industrial.machinery_factory_1
+    building.agricultural.grain_farm_1
+    building.industrial.coal_mine_1
+    building.power.power_plant_1
+bootstrap/mods/parking
+bootstrap/mods/vehicles

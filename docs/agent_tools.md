@@ -60,7 +60,7 @@ the examples `$COPY` is such a copy and `$ARTIFACTS` an output folder ([README](
 |---|---|---|
 | `scene SPEC --out DIR [--name N]` | `scene specs/climb08.json --out $ARTIFACTS/saves` | `N.sqlite` (saved at time 0), `N.scene.json` (a row per lot, a `stage` row per operation), `N.side.json` (packs, the clock's sampled departures, time); prints a line per lot and operation |
 | `place --asset DIR\|ID [--packs L] [--climb A:B:STEP\|LIST] [--across LIST] [--sides both\|1\|-1] [--along M]` | `place --asset $COPY/kuopio/assets/building.industrial.food_processing_factory_1` | a row per cell (climb, across, side): verdict, reason, pad, setback ramps; the summary's `steepest_built` and `first_refusal` |
-| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|tiles_gl1\|tiles_gl2\|agents\|trips\|day\|plants\|edges [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `buildings` carries each pad's `outline` and its `households` of `places` (`TOOLS-57` TP2); `tiles` the town's tiles at `GL0` by payload SHA-256 with their walled pad sides' counts, `tiles_gl1`/`tiles_gl2` the same tiles at those levels (`TERRAIN-84`); `plants` each building's yard hedge modules and planting-area plants as the save records them, with how many stand inside its parts' boxes, and `edges` its paving's kerb and flush stretches and metres (derived by the binary's own code, so each build answers its own) with the metres inside the boxes (`BUILD-06` F3); `--at` first runs the save's clock on in whole frames |
+| `query SAVE summary\|buildings\|lots\|ways\|yards\|tiles\|tiles_gl1\|tiles_gl2\|agents\|trips\|day\|plants\|edges [--packs L] [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM\|+H] [--speed S] [--box X0,Z0,X1,Z1] [--bits]` | `query $COPY/dump.sqlite lots --packs $COPY/mods --free-lots --where verdict!=ok` | rows of the kind; `summary` the save's totals and its shape (`TOOLS-57` TP3: `by_asset`, `lanes`, `junctions`, usable parking `places`, `docks`); `lots` is every candidate of every free lot with its site verdict; `yards` every building place's yard walk to its door (`PARK-40` W3: building, anchor, points, metres as priced); `buildings` carries each pad's `outline` and its `households` of `places` (`TOOLS-57` TP2); `tiles` the town's tiles at `GL0` by payload SHA-256 with their walled pad sides' counts, `tiles_gl1`/`tiles_gl2` the same tiles at those levels (`TERRAIN-84`); `plants` each building's yard hedge modules and planting-area plants as the save records them, with how many stand inside its parts' boxes, and `edges` its paving's kerb and flush stretches and metres (derived by the binary's own code, so each build answers its own) with the metres inside the boxes (`BUILD-06` F3); `--at` first runs the save's clock on in whole frames |
 | `views SAVE [--preset L] [--buildings I,J] [--h]` | `views saves/climb08.sqlite --preset street,drive,wall@30 --h` | views with world `eye` and `target` and the `name:cx,cz,eye,tx,tz,at` form; a lot's view names its `lot`, `verdict` and `kind`. Presets: `street`, `oblique`, `drive` (a setback drive from its side and gate), `local:NAME:EX:EZ:EH:TX:TZ:TH` (per lot, eye and target in the lot's own metres: x along `right`, z along `facing` from its centre, heights above the ground), `overview`, `wall@D`, `point:X:Z@D`, and per building `walkers` and `yard` (the `PARK-40` walker stills' views) |
 | `product FILE --out DIR` | `product products/hillside.json --out $ARTIFACTS/br` | `DIR/product.jsonl`, one canonical line per row; times in `DIR/product.side.json` |
 | `bounds --packs L [--against FILE]` | `bounds --packs $COPY/mods --against bounds.json` | the parts whose model bounds differ from a dump of the game's (or a manifest mirror's), and how many are bitwise equal |
@@ -72,10 +72,11 @@ A save's packs default to those its scene used (`N.side.json` beside it). Every 
 populated benchmark city (`"city":{"residents":10000,"workload":"baseline"}`, the `SIM-02`
 envelope's and the timing tiers' `PopulatedCity`; workloads `baseline`, `fiscal_stress`,
 `arrivals`) or the growth scenario's town (`"city":{"kind":"starter_town"}`). A city reads its
-assets from a checkout's city packs (`godot/tests/city_packs.txt`), named as its one pack,
-`"packs":["fixture:$WT"]`, so a copied binary needs no source tree; the starter town registers the
-embedded frozen stock instead ([TP2](#round-tp2-the-tests-and-the-starter-town)). Then `ops`,
-in order, each reported as a `stage` row:
+assets from a checkout, named as its one pack, `"packs":["fixture:$WT"]`, so a copied binary needs
+no source tree: a populated city the city stock (`godot/tests/city_stock.txt`, `TOOLS-57` TP3),
+which its save's side file names `stock:$WT`; the starter town registers the embedded frozen stock
+instead ([TP2](#round-tp2-the-tests-and-the-starter-town)). Then `ops`, in order, each reported as
+a `stage` row:
 
 | Operation | Does |
 |---|---|
@@ -510,8 +511,9 @@ A frozen copy of sixteen live Kuopio assets in the repository, so an edit to the
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
-fixtures. Kenney stays the cities' building pack until `TOOLS-57` TP3; the starter town and the
-tests moved off it in TP2 ([below](#round-tp2-the-tests-and-the-starter-town)).
+fixtures. Since `TOOLS-57` TP3 the benchmark cities register it through the city stock (below),
+in place of the Kenney pack; the starter town and the tests moved off Kenney in TP2
+([below](#round-tp2-the-tests-and-the-starter-town)).
 
 **The contract** (stable: TP2 and TP3 build on it):
 
@@ -521,7 +523,8 @@ tests moved off it in TP2 ([below](#round-tp2-the-tests-and-the-starter-town)).
 | The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list |
 | The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
 | The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
-| The city packs | `godot/tests/city_packs.txt` | the packs the test and benchmark cities register, by folder, one a line (today `tests/mods/kenney`, `bootstrap/mods/parking`, `bootstrap/mods/vehicles`): never every pack under a folder, so the frozen pack enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes these packs' manifests only |
+| The city packs | `godot/tests/city_packs.txt` | the packs the test cities (the starter town and the unit tests) register, by folder, one a line: never every pack under a folder |
+| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all sixteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
 (`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
@@ -538,8 +541,9 @@ compares each bound with its model bit for bit where the LFS file is checked out
 profile (`user_data_bootstrap.gd`) nor enables `kenney` by default (`mod_pack_config.gd`); a
 profile seeded before keeps its copy until its owner removes it. The rendered tools
 (`tools/stream_benchmark.py` rows and stills, `tools/graded_drag_probe.py`, `run.sh`'s gameplay
-road benchmark) copy the checkout's city packs into their isolated profile and enable exactly them
-(`godot_isolated.py --mods checkout`), so their rows draw the buildings the cities were built from;
+road benchmark) copy the checkout's city packs and the city stock's pack folders (TP3) into their
+isolated profile and enable exactly them (`godot_isolated.py --mods checkout`), so their rows draw
+the buildings the cities were built from;
 before, they copied the player's installed packs (a `kenney` copy seeded on 2026-11-20 and never
 updated). `tools/capture_parking.py` captures the frozen pack, or a pack copy given with `--mods`.
 Godot tests' `TestPacks.mods_root()` copies the city packs only.
@@ -571,6 +575,16 @@ commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work 
 - **Gates:** `./run.sh --test` through a `tools/game.py chain` `gate` step passed on the first run
   (rust 3,650 tests, the debug suite and `metrum_game`; godot-main; godot-vehicle); clippy adds no
   warning in changed code.
+
+**Round TP3** (2026-12-02, fresh). The benchmark cities register the city stock
+(`godot/tests/city_stock.txt`) instead of the Kenney pack; their layout, measurement and timing
+bridge are in [`simulation.md`](simulation.md#frozen-stock-cities-tools-57-tp3). The tools:
+`metrum-game query SAVE summary` reports the city's shape (buildings by asset, lanes, junctions,
+usable parking places, docks), and a populated city scene's side file names its registry
+`stock:$WT`, so later queries of the save register the stock (`fixture:$WT` stays the city packs,
+the starter town's); `godot_isolated.py --mods checkout` copies the stock's pack folders beside the
+city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired: the stock's
+`kiosk_1` is the one-cell store.
 
 ### Round TP2: the tests and the starter town
 

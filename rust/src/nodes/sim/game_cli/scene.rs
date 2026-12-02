@@ -306,9 +306,12 @@ fn absolute_packs(packs: &[String], base: &Path) -> Vec<String> {
         .iter()
         .map(|p| match p.as_str() {
             "test" | "test:setback" => p.clone(),
-            fixture if fixture.starts_with("fixture:") => std::path::absolute(resolve(base, &fixture["fixture:".len()..]))
-                .map(|a| format!("fixture:{}", a.to_string_lossy()))
-                .unwrap_or_else(|_| fixture.to_owned()),
+            fixture if fixture.starts_with("fixture:") || fixture.starts_with("stock:") => {
+                let (form, repository) = fixture.split_once(':').unwrap_or_default();
+                std::path::absolute(resolve(base, repository))
+                    .map(|a| format!("{form}:{}", a.to_string_lossy()))
+                    .unwrap_or_else(|_| fixture.to_owned())
+            }
             path => std::path::absolute(resolve(base, path))
                 .map(|a| a.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| path.to_owned()),
@@ -342,7 +345,12 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     let scene_text = format!("{scene}\n");
     std::fs::write(dir.join(format!("{name}.scene.json")), &scene_text)
         .map_err(|e| format!("{}: {e}", dir.display()))?;
-    let side = json!({"v": 1, "packs": absolute_packs(&spec.packs, &base),
+    // A populated city's registry is the stock (`TOOLS-57` TP3): its save names it so.
+    let mut packs = absolute_packs(&spec.packs, &base);
+    if spec.city.as_ref().is_some_and(super::city::CitySpec::is_populated) {
+        packs = packs.iter().map(|p| p.replacen("fixture:", "stock:", 1)).collect();
+    }
+    let side = json!({"v": 1, "packs": packs,
         "departures": built.clock.departures, "benchmark_mode": built.core.benchmark_mode,
         "spec": std::path::absolute(&spec_path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         "seconds": started.elapsed().as_secs_f64(), "model_warnings": warnings});

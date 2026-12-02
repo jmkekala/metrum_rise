@@ -353,11 +353,9 @@ pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
 /// Replaces the registry with the city packs ([`city_pack_folders`]). The building stock is
 /// the test-only pack; a release ships none of it.
 pub(crate) fn install_bootstrap_assets(core: &mut SimCore) {
-    #[cfg(test)]
-    let kiosk = std::env::var_os("METRUM_TEST_KIOSK").is_some();
-    #[cfg(not(test))]
-    let kiosk = false;
-    install_fixture_assets(core, kiosk);
+    let entries =
+        fixture_entries(&fixture_repository()).unwrap_or_else(|error| panic!("{error}"));
+    core.replace_asset_registry(entries);
 }
 
 // The checkout a relocated `metrum-game` reads the fixture packs from
@@ -382,14 +380,10 @@ pub(crate) fn use_fixture_repository(repository: &Path) -> Result<(), String> {
 
 /// The registry entries of the city packs ([`city_pack_folders`]) of the checkout
 /// `repository`, in the registry's order: pack id, manifest (no imported bounds: these cities
-/// read no meshes), asset folder. With `kiosk`, test builds add `test_kiosk_manifest` to the
-/// building pack; other builds ignore it.
+/// read no meshes), asset folder.
 pub(crate) fn fixture_entries(
     repository: &Path,
-    kiosk: bool,
 ) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
-    #[cfg(not(test))]
-    let _ = kiosk;
     let mut packs = Vec::new();
     for folder in city_pack_folders() {
         let folder = repository.join(folder);
@@ -401,22 +395,6 @@ pub(crate) fn fixture_entries(
         }
     }
     packs.sort_by(|a, b| a.pack.pack_id.cmp(&b.pack.pack_id));
-    // `METRUM_TEST_KIOSK` adds a synthetic one-cell kiosk to the building pack, the measured
-    // store mix of `ECON-32` (`populated_city::kiosk_mix`); unset, the packs are as shipped.
-    #[cfg(test)]
-    if kiosk
-        && let Some(pack) = packs.iter_mut().find(|pack| pack.pack.pack_id == "kenney")
-    {
-        let grocery = "building.commercial.small_grocery_store";
-        if let Some(dir) = pack
-            .assets
-            .iter()
-            .find(|(manifest, _)| manifest.asset_id == grocery)
-            .map(|(_, dir)| dir.clone())
-        {
-            pack.assets.push((test_kiosk_manifest(), dir));
-        }
-    }
     Ok(packs
         .into_iter()
         .flat_map(|pack| {
@@ -428,55 +406,13 @@ pub(crate) fn fixture_entries(
         .collect())
 }
 
-/// [`install_bootstrap_assets`], with the synthetic kiosk of `test_kiosk_manifest` in the
-/// building pack when `kiosk` (test builds only; other builds ignore it).
-pub(crate) fn install_fixture_assets(core: &mut SimCore, kiosk: bool) {
-    let repository = FIXTURE_REPOSITORY
+/// The checkout the fixture packs are read from: the one [`use_fixture_repository`] named, else
+/// the build's own.
+pub(crate) fn fixture_repository() -> PathBuf {
+    FIXTURE_REPOSITORY
         .get()
         .cloned()
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
-    let entries = fixture_entries(&repository, kiosk).unwrap_or_else(|error| panic!("{error}"));
-    core.replace_asset_registry(entries);
-}
-
-/// A synthetic one-cell (10 x 10 m) kiosk bound to `grocery_kiosk`: its entrance on the
-/// frontage, no parking and no loading bay, so trucks deliver at its door (`ECON-32`). It reuses
-/// the grocery's mesh file; tests read no mesh.
-#[cfg(test)]
-pub(crate) fn test_kiosk_manifest() -> crate::assets::AssetManifest {
-    crate::assets::AssetManifest::from_str(
-        r#"
-asset_id = "building.commercial.test_kiosk"
-display_name = "Test Kiosk"
-
-[building]
-placement_mode = "zoned_private"
-zone_type = "commercial"
-density = "low"
-lot_width_cells = 1
-lot_depth_cells = 1
-frontage_forward = [0, 0, -1]
-level = 1
-economy_profile = "grocery_kiosk"
-
-[[mesh_parts]]
-name = "main"
-position = [0, 0, 0]
-rotation_degrees = [0, 0, 0]
-scale = 2
-
-[[mesh_parts.lods]]
-file = "building-c.glb"
-distance_min_m = 0
-
-[[anchors]]
-type = "entrance"
-name = "main"
-position = [0, 0, -2.6]
-forward = [0, 0, -1]
-"#,
-    )
-    .expect("the test kiosk parses")
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
 }
 
 pub(super) fn commit_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32)) {

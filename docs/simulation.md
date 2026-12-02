@@ -1830,6 +1830,111 @@ against 100 G: cell generation 103 G against 64 G and its checks against the lot
 28 G against 4 G, so three quarters of the growth is the fixture's explicit lots (`PERF-16`). The
 catchment publication is 14 G, 17% of the growth, near the 0.73 s round M6a timed.
 
+### Frozen-stock cities (`TOOLS-57` TP3)
+
+Since 2026-12-02 the populated cities (`PopulatedCity::build`: the `SIM-02` envelope, the timing
+tiers, K22, the economy contract) register the city stock, sixteen frozen Kuopio assets
+(`godot/tests/city_stock.txt`, [frozen test pack](agent_tools.md#frozen-test-pack-tools-57)), in
+place of the Kenney pack's 2 x 2 lots. The user's decision (2026-12-02): the Kuopio city is the
+new timing baseline; the step from the Kenney city is recorded here as a bridge, not judged as a
+regression, and an absolute limit it misses becomes a `PERF` row, not a block. Relative
+tolerances apply from now on with the Kuopio city as the control.
+
+**Layout.** Row streets bound bands of land zoned with the player's brush, each band as deep as
+its stock's deepest lot, in eleven-band repeats: three medium-density residential bands
+(rowhouses) and one low-density band (houses), six cells deep (70 m between centre lines); five
+industrial bands, ten cells (110 m: four-cell factory lots on both sides); two commercial bands,
+twelve cells (130 m: the grocery's five-cell lots on both sides). The fixture constants follow:
+`ROW_SPACING_M` (50 m) became the bands' widths, `RESIDENTS_PER_M2` 2.8e-3 became 1.5e-3 and
+`RESIDENTS_PER_HOUSEHOLD` 2 became 1.75 (measured: the 10k city's households average 1.76).
+Measured while choosing (metrum-game cities, fresh, not timing):
+- a street generates at most six cell rows, and between streets more than six cells apart the
+  southern street's rows hold the band: an eight-cell industrial band gave its northern side no
+  factory lot, ten cells gave both (`ZONE-27`);
+- the demand executor picks a lot's asset among those that fit, so a grocery lot takes a grocery
+  about a third of the time and a smaller store re-cuts the rest: groceries need deep commercial
+  land (one five-cell band in nine: 24 groceries at 10k; one twelve-cell band: 59; two in eleven:
+  165);
+- shops hire only what their sales fund and factories what export funds, and the stock's factories
+  hire four to ten on 20-24 cells (Kenney's ten on four): employment follows the industrial land.
+  Trial patterns with less industrial land employed 12-38% of the residents; the chosen pattern
+  49% (Kenney 68%).
+
+**City shape** (fresh, release `metrum-game` of `dev` `151410f7a` and of the branch, each city
+built by `scene` from `fixture:$WT` and run four days; "spare" the empty homes; trips the agents
+under way at day 7, 08:00). The stock registers manifests without their parts' LOD0 bounds, as
+the Kenney fixture did (meshless sites): a build that gave them the bounds file's
+(`godot/tests/lod0_bounds.txt`) reached `SAVE-19` and is held for it (the counts were the same but
+for a few level-2 houses):
+
+| | Kenney 10k | Kuopio 10k | Kenney 30k | Kuopio 30k |
+| --- | --- | --- | --- | --- |
+| World side | 3,072 m | 3,840 m | 4,736 m | 5,888 m |
+| Residents / households / spare homes | 10,120 / 5,044 / 157 | 10,054 / 5,715 / 339 | 32,337 / 16,114 / 95 | 30,001 / 17,143 / 707 |
+| Employed / jobs | 6,867 / 13,003 | 4,980 / 10,489 | 22,055 / 41,936 | 14,578 / 28,859 |
+| Buildings | 7,004 | 3,346 | 22,037 | 9,783 |
+| Homes (of them medium density) | 5,201 (0) | 1,434 (924) | 16,209 (0) | 4,415 (2,687) |
+| Shops (of them groceries) | 845 (281) | 995 (165) | 2,745 (904) | 2,757 (381) |
+| Factories / parking lots | 855 / 103 | 815 / 102 | 2,763 / 320 | 2,317 / 294 |
+| Lots (free) | 6,901 (0) | 3,874 (630) | 21,717 (0) | 11,172 (1,683) |
+| Lanes / junctions | 18,300 / 242 | 17,808 / 228 | 56,796 / 706 | 51,778 / 633 |
+| Parking places / docks | 11,463 / 0 | 16,884 / 1,181 | 35,788 / 0 | 46,482 / 3,240 |
+| Trips under way at 08:00 | 1,497 | 2,018 | 6,448 | 6,160 |
+
+The free lots are one-cell shop lots the store size rule leaves for the kiosk (`ECON-32`). One
+stills sheet of the 10k cities side by side (the game's own capture, `tools/game.py stills`, each
+side's city built by its own binary): `$ARTIFACTS/stills/city10k/sheets/`.
+
+**Envelope** (`sim02_gate.py record-baseline envelope determinism`, fresh, release `$TEST_BINARY`
+of the branch, SHA-256 `e13bd8265fc0e386`; `tools/sim02_envelope_baseline.json` and
+`tools/sim02_fingerprints.json` recorded from it). Fourteen-day means of the 1.00x variant,
+Kenney's from the record it replaces:
+
+| Workload | Employment | Households / target | Net income / resident / day | Bankruptcies / 1k buildings / day | Deliveries / 1k buildings / day | Out of stock | Trip failures |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Baseline 10k, Kenney / Kuopio | 68.4% / 49.3% | 0.570 / 0.572 | 11.54 / 1.40 | 0 / 0.09 | 174.9 / 329.0 | 10.0% / 31.5% | 0 / 0 |
+| Baseline 30k | 68.2% / 48.5% | 0.520 / 0.571 | 11.58 / 0.96 | 0 / 0.07 | 182.4 / 328.4 | 7.7% / 27.1% | 0 / 0 |
+| Fiscal stress 10k | 8.1% / 5.8% | 0.567 / 0.572 | 24.75 / 16.03 | 15.3 / 41.4 | 8.9 / 18.5 | 77.5% / 79.8% | 0 / 0 |
+| Fiscal stress 30k | 8.1% / 5.8% | 0.519 / 0.571 | 26.36 / 13.19 | 15.3 / 40.2 | 11.1 / 19.7 | 74.6% / 79.0% | 0 / 0 |
+
+Every invariant holds (no reference, occupancy or job violation; the largest hourly money
+residual 0.03), no household departs, trip failures stay 0, and determinism (repeat, reload, 1 and
+3 workers) is identical. Against its own bands the gate reads no note. The Kuopio cities employ
+fewer residents (the stock's factories hire fewer a lot), so their treasury earns less income tax
+and more families run out of household supplies between paydays; their docks deliver about twice
+as often per building.
+
+**Bridge** (level L, 2026-12-02 20:55-21:13, one boot, P-cores `0,2,…,14`, eight workers, no
+Godot or build in the timed phase; control `dev` `151410f7a` on the Kenney city, release
+`$TEST_BINARY` SHA-256 `37820d5f7ae3aa17`; branch the same simulation code on the frozen-stock
+city, `e13bd8265fc0e386`; every snapshot prepared fresh for its key, the 30k continuation checks
+passing; the control's K22 and contract rows timed by the session's one rerun, 21:31-21:33):
+
+| Row | Kenney city (control) | Kuopio city (branch) | `PERF-07` limit |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99, ms | 1.471 / 3.12 | 1.400, 1.386 / 2.55, 2.59 | |
+| 30k 1x worst unpreempted / p99.9 / preempted less wait, ms | 4.29 / 3.53 / 3.71 | 18.81, 17.34 / 4.52, 4.40 / 11.00, 18.92 | 8: **miss** (`PERF-38`) |
+| 30k 1x frames over 8 ms; mean agent / snapshot / slot, ms | 2; 0.93 / 0.47 / 0.048 | 30 (mean of two days); 0.97 / 0.31 / 0.079 | |
+| 30k 32x mean / p99, ms | 3.912, 3.920 / 6.97, 6.91 | 4.386, 4.417 / 11.35, 11.62 | |
+| 30k 32x worst unpreempted / p99.9 / preempted less wait, ms | 7.80, 7.79 / 7.62, 7.96 / 6.19, 6.45 | 37.83, 38.20 / 28.73, 27.93 / 29.05, 18.59 | 8: **miss** (`PERF-38`) |
+| 30k 32x frames over 8 ms; mean agent / snapshot / slot, ms | 1; 1.85 / 0.93 / 1.08 | 148.5 (mean of two days); 1.69 / 0.61 / 2.04 | |
+| 30k `load_s` (1x, 32x), s | 2.28, 2.30 | 2.30, 2.30 | |
+| K22 30k click-to-ack / commit, ms | 8.08 / 8.04 | 5.69 / 5.66 | |
+| Contract hour mean 10k / 30k, ms | 0.85 / 3.05 | 3.28 / 9.73 (limits 40 / 120) | |
+| Contract fiscal hour mean 10k / 30k, ms | 4.60 / 10.31 | 13.41 / 55.90 | |
+| Contract work-scaling failures | `supplier_searches` 5.45x (limit 3.83x; per staffing trial 1.35x, limit 1.2x) | `cch_searches` 3.89x (limit 3.60x) | **miss** (`PERF-38`) |
+
+The control's 32x pair is marked noisy (one run with over twice the other's preempted frames);
+the branch's misses are many times the tolerance either way. Per the user's decision the step is
+the new baseline, not a regression: the misses are `PERF-38`. Its worst frames are minute slot
+work: 26-35 ms at the shift minutes (06:59-07:00, 13:59-14:00, 17:59-18:00) at 32x and 15-17 ms
+at 13:59 and 17:59 at 1x, then minute 4 of each hour (8-12 ms of slot work with 1.6-2.6 ms of
+snapshot); the agent tick and the snapshot are cheaper than Kenney's (fewer, larger buildings).
+The economy contract's hour means triple within their limits (30k 3.05 to 9.73 ms, fiscal 10.31 to
+55.90 ms against 120 ms) and its work-scaling misses change (Kenney's `supplier_searches`, the
+Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
+Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
+
 ## GPU compute
 
 Deferred (2026-10-15). The deciding facts were not render contention:
@@ -2175,6 +2280,8 @@ RAYON_NUM_THREADS=8 python3 tools/sim02_gate.py envelope determinism perf07 \
   same binary. Re-recorded with `TRAFFIC-38` (2026-11-22, landed on `dev` the same day): real body
   lengths in lanes and the fixture's border trunk per 5,000 residents (v12); the new baseline
   cities match or beat the old ones ([numbers](vehicles.md#lane-length-by-body-class-traffic-38)).
+  Re-recorded with `TOOLS-57` TP3 (2026-12-02): the cities on the frozen Kuopio stock
+  ([numbers](#frozen-stock-cities-tools-57-tp3)).
 - **Tolerance bands.** Variants at 0.97×, 1.00× and 1.03× of each tier's residents. Metrics are
   normalised per resident, household or building. A band is the variant range widened by half
   the range, by at least 2% of the base value, and by an absolute floor for rare counts. Trip

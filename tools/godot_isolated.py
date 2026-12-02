@@ -103,11 +103,21 @@ def player_mods():
 
 
 def city_packs(godot_dir):
-    """The city packs (`godot/tests/city_packs.txt`, `TOOLS-57`): the folders under `godot_dir`
-    the test and benchmark cities register, so a rendered run draws the buildings those cities
-    were built from."""
-    lines = (Path(godot_dir) / "tests/city_packs.txt").read_text().splitlines()
-    return [Path(godot_dir) / line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    """The city packs (`godot/tests/city_packs.txt`, `TOOLS-57`) and the city stock's pack folders
+    (`godot/tests/city_stock.txt`, TP3: a folder a line, its asset ids indented under it): the
+    folders under `godot_dir` the test and benchmark cities register, each once in the order
+    read, so a rendered run draws the buildings those cities were built from."""
+    folders = []
+    for name in ("city_packs.txt", "city_stock.txt"):
+        path = Path(godot_dir) / "tests" / name
+        lines = path.read_text().splitlines() if path.is_file() else []
+        for line in lines:
+            # An indented line is an asset id of the stock's folder above it.
+            if line.strip() and not line.startswith("#") and not line[0].isspace():
+                folder = Path(godot_dir) / line.strip()
+                if folder not in folders:
+                    folders.append(folder)
+    return folders
 
 
 def copy_city_packs(godot_dir, user):

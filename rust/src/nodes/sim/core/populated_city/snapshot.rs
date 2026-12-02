@@ -4,7 +4,8 @@
 //! `ROAD-68-K22` commit breakdown's saved cities.
 
 use super::PopulatedCity;
-use crate::nodes::sim::core::scenario::{city_pack_folders, install_bootstrap_assets};
+use super::install_city_stock;
+use super::stock::{city_stock, stock_manifest_roots};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
@@ -293,7 +294,7 @@ fn load_snapshot_from_path(residents: u32, path: &Path, fixture: Fixture) -> Pop
         benchmark_mode: true,
         ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
     };
-    install_bootstrap_assets(&mut core);
+    install_city_stock(&mut core);
     core.load_game_internal(
         path.to_str()
             .expect("performance snapshot path must be UTF-8"),
@@ -399,6 +400,16 @@ fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
             "/src/nodes/sim/core/scenario.rs"
         ))
         .as_slice(),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/nodes/sim/core/populated_city/stock.rs"
+        ))
+        .as_slice(),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../godot/tests/city_stock.txt"
+        ))
+        .as_slice(),
     ] {
         hasher.update(source.len().to_le_bytes());
         hasher.update(source);
@@ -410,8 +421,14 @@ fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
         repository.join("economy/profiles.toml"),
         repository.join("demand/growth_profiles.toml"),
     ];
-    for folder in city_pack_folders() {
-        collect_bootstrap_manifests(&repository.join(folder), &mut manifests);
+    // The stock's packs: each named asset's manifests and its pack's, or a whole unnamed pack
+    // (`TOOLS-57`): an asset of a stock pack the stock does not name is no input.
+    for root in stock_manifest_roots(repository) {
+        if root.is_file() {
+            manifests.push(root);
+        } else {
+            collect_bootstrap_manifests(&root, &mut manifests);
+        }
     }
     manifests.sort();
     for path in manifests {
@@ -463,14 +480,24 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
             .unwrap()
             .as_nanos(),
     ));
-    // A manifest in each city pack (`TOOLS-57`: only named packs are inputs).
-    let packs: Vec<String> = city_pack_folders().collect();
+    // Each named asset's manifest and its pack's `pack.toml`, and a manifest of each unnamed
+    // stock pack (`TOOLS-57`: only the stock's named assets, or a whole unnamed pack, are inputs).
+    let stock = city_stock();
     let mut inputs = vec![
         "economy/profiles.toml".to_owned(),
         "demand/growth_profiles.toml".to_owned(),
     ];
-    inputs.extend(packs.iter().map(|folder| format!("{folder}/assets/a/asset.toml")));
-    inputs.push(format!("{}/pack.json", packs[0]));
+    for pack in &stock {
+        if pack.assets.is_empty() {
+            inputs.push(format!("{}/assets/a/asset.toml", pack.folder));
+        } else {
+            inputs.push(format!("{}/pack.toml", pack.folder));
+            let manifests = pack.assets.iter();
+            inputs.extend(manifests.map(|id| format!("{}/assets/{id}/asset.toml", pack.folder)));
+        }
+    }
+    let unnamed = stock.iter().find(|pack| pack.assets.is_empty()).unwrap();
+    inputs.push(format!("{}/pack.json", unnamed.folder));
     for input in &inputs {
         let path = root.join(input);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -544,8 +571,14 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         &revision,
         Fixture::Baseline
     ));
-    // A pack beside the city packs is no input: the frozen test pack never moves a city.
-    let beside = root.join("godot/tests/mods/kuopio-test/assets/a/asset.toml");
+    // An asset of a stock pack the stock does not name is no input: a frozen asset added for a
+    // unit test never moves a city; nor is a pack beside the stock's.
+    let named = stock.iter().find(|pack| !pack.assets.is_empty()).unwrap();
+    let unlisted = root.join(format!("{}/assets/building.unlisted/asset.toml", named.folder));
+    fs::create_dir_all(unlisted.parent().unwrap()).unwrap();
+    fs::write(&unlisted, "frozen").unwrap();
+    assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    let beside = root.join("godot/tests/mods/other/assets/a/asset.toml");
     fs::create_dir_all(beside.parent().unwrap()).unwrap();
     fs::write(&beside, "frozen").unwrap();
     assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
@@ -565,7 +598,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     // Identical bytes under another asset path still describe a different registry input.
     fs::rename(
         root.join(inputs.last().unwrap()),
-        root.join(format!("{}/other.json", packs[0])),
+        root.join(format!("{}/other.json", unnamed.folder)),
     )
     .unwrap();
     assert_ne!(revision, fixture_revision_at(&root, SAVE_VERSION));

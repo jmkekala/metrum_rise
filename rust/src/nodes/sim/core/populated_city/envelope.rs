@@ -883,7 +883,7 @@ fn reload_continuation(residents: u32, days: u32) -> Option<String> {
         },
         departures: straight.departures,
     };
-    super::super::scenario::install_bootstrap_assets(&mut loaded.core);
+    super::install_city_stock(&mut loaded.core);
     loaded
         .core
         .load_game_internal(path.to_str().unwrap())

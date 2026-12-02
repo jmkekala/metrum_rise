@@ -4,7 +4,9 @@
 //! (`PopulatedCity::build`, `residents` and a `workload`), or the growth scenario's starter town
 //! (`GrowthScenario::starter_town`), built as the tests build them. Their assets are the
 //! repository's fixture packs, read from the checkout the spec names (`"packs":
-//! ["fixture:REPO"]`), so a copied binary needs no source tree of its own.
+//! ["fixture:REPO"]`), so a copied binary needs no source tree of its own: a populated city's
+//! the city stock (`godot/tests/city_stock.txt`, `TOOLS-57` TP3), which its save's side file
+//! names as `stock:REPO`, the starter town's the city packs (`godot/tests/city_packs.txt`).
 
 use super::Outcome;
 use super::packs::resolve;
@@ -36,6 +38,12 @@ fn baseline() -> String {
 }
 
 impl CitySpec {
+    /// Whether this is a populated city, built from the city stock (`godot/tests/city_stock.txt`)
+    /// rather than the city packs.
+    pub(super) fn is_populated(&self) -> bool {
+        self.kind == "populated"
+    }
+
     /// Checks the city's fields before anything is built.
     pub(super) fn check(&self) -> Outcome<()> {
         match self.kind.as_str() {

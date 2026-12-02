@@ -81,7 +81,7 @@ fn perf_contract_saved_agent_plans() {
         benchmark_mode: true,
         ..super::SimCore::new(super::WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
     };
-    super::install_bootstrap_assets(&mut core);
+    super::install_city_stock(&mut core);
     core.load_game_internal(&path).unwrap();
     let connection =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
