@@ -222,7 +222,9 @@ fn staging_ops_and_clock_times_are_checked() {
     assert!(stage::RunTo::at("+1.5", None).is_ok());
     assert_eq!(stage::clock_text(24 * 60 + 90), "2:01:30");
     let ok = r#"{"v": 1, "ops": ["free_lots", "fill_parking", "bulldoze:2", {"op": "run", "hours": 2},
-        {"op": "walk"}, {"op": "door_walkers", "lot": 0, "at": [0.5]}, {"op": "yard_walkers", "building": 1, "from": 0.1, "step": 0.2}]}"#;
+        {"op": "walk"}, {"op": "door_walkers", "lot": 0, "at": [0.5]}, {"op": "yard_walkers", "building": 1, "from": 0.1, "step": 0.2},
+        {"op": "truck", "from": {"lot": 0}, "to": {"building": 1}}, {"op": "commuter", "from": {"lot": 1}, "to": {"lot": 0}},
+        {"op": "drive", "seconds": 5, "trace": false}]}"#;
     assert!(SceneSpec::parse(ok).is_ok());
     for bad in [
         r#"{"v": 1, "ops": ["paint"]}"#,
@@ -231,6 +233,9 @@ fn staging_ops_and_clock_times_are_checked() {
         r#"{"v": 1, "ops": [{"op": "door_walkers", "at": [0.5]}]}"#,
         r#"{"v": 1, "ops": [{"op": "door_walkers", "lot": 0, "at": [1.5]}]}"#,
         r#"{"v": 1, "ops": [{"op": "walk", "minutes": 1}]}"#,
+        r#"{"v": 1, "ops": [{"op": "truck", "from": 0, "to": {"lot": 1}}]}"#,
+        r#"{"v": 1, "ops": [{"op": "commuter", "from": {"lot": 0}}]}"#,
+        r#"{"v": 1, "ops": [{"op": "drive", "trace": 1}]}"#,
         r#"{"v": 1, "city": {"residents": 0}}"#,
         r#"{"v": 1, "city": {"residents": 100}, "save": "x.sqlite"}"#,
     ] {
@@ -328,4 +333,36 @@ fn a_run_records_each_day_it_enters() {
     assert_eq!(days[0]["day"], 2);
     assert!(days[0]["fingerprint"].is_u64());
     assert_eq!(now["parts"].as_object().unwrap().len(), 7);
+}
+
+// `PARK-41`: a truck each way between two machinery factories, followed through its joins: a row
+// per tick near each lane point with the drawn pose, and per truck each join's largest turn in
+// one tick, the largest of its rows'.
+#[test]
+fn drive_follows_each_truck_through_its_joins() {
+    let dir = scratch("drive");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-160, 0], [160, 0]]}], "packs": ["test"],
+        "lots": [{"asset": "building.industrial.machinery_factory_1", "side": 1, "along": -80},
+                 {"asset": "building.industrial.machinery_factory_1", "side": 1, "along": 80}],
+        "ops": [{"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}},
+                {"op": "truck", "from": {"lot": 1}, "to": {"lot": 0}}, {"op": "drive", "seconds": 30}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    assert_eq!(built.stage[0]["dock"], true, "{}", built.stage[0]);
+    let trucks: Vec<&serde_json::Value> = built.stage.iter().filter(|r| r["vehicle"] == "truck").collect();
+    assert_eq!(trucks.len(), 2);
+    for truck in trucks {
+        let agent = &truck["agent"];
+        let rows: Vec<&serde_json::Value> =
+            built.stage.iter().filter(|r| r["op"] == "drive" && r["tick"].is_u64() && r["agent"] == *agent).collect();
+        let out = &truck["joins"][0];
+        assert_eq!(out["join"], "out", "{truck}");
+        assert_eq!(out["lane_switches"], 1, "it joined its lane: {truck}");
+        let turns = rows.iter().filter(|r| r["join"] == "out").map(|r| r["turn"].as_f64().unwrap());
+        assert_eq!(turns.fold(0.0, f64::max), out["max_turn"].as_f64().unwrap(), "{truck}");
+        assert!(rows.iter().any(|r| r["on_lane"] == true) && rows.iter().any(|r| r["on_lane"] == false));
+    }
 }
