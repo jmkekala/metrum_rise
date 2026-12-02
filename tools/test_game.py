@@ -1,0 +1,637 @@
+"""The round runner (`TOOLS-54` G3): lock order, the profile guard, chains, comparisons of two
+builds, digests, `clean`'s refusal and `run.sh --help`. Every binary is a fake: no build, no
+Godot, no game run."""
+
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+
+import game
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def script(path, body):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/bash\n" + textwrap.dedent(body))
+    path.chmod(0o755)
+    return path
+
+
+def run_main(argv, machine):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        status = game.main(argv, machine)
+    return status, out.getvalue(), err.getvalue()
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.temp = Path(self._temp.name).resolve()
+        self.machine = game.Machine(self.temp / "target")
+        self.machine.target.mkdir()
+        # The build slot runs its command, as the real one does once it has a slot.
+        script(self.machine.build_slot, 'exec "$@"\n')
+        self.round = self.temp / "round"
+        self.round.mkdir()
+
+    def tearDown(self):
+        self._temp.cleanup()
+
+    def fake_build(self, tag, files, worktree=None, needs=None):
+        folder = self.round / "bin" / tag
+        folder.mkdir(parents=True)
+        for name, body in files.items():
+            script(folder / name, body)
+        game.write_json(folder / "build.json", {
+            "v": 1, "tag": tag, "worktree": str(worktree or self.temp), "commit": "0" * 40,
+            "files": {name: {} for name in files}, "needs_worktree": str(needs) if needs else None})
+        return folder
+
+
+def lock_positions(command):
+    """The order in which `command` takes its lock files."""
+    return [Path(part).name for part in command if str(part).endswith(".lock")]
+
+
+class LockOrderTests(Temp):
+    def test_timing_lock_comes_last(self):
+        self.assertEqual(lock_positions(game.locked(self.machine, ["run", "timing-shared"], ["x"])),
+                         [".run.lock", ".timing.lock"])
+        for order in (["timing-shared", "run"], ["timing", "gate"], ["timing", "timing-shared"], ["gate", "run"]):
+            with self.assertRaises(game.Failure, msg=order):
+                game.locked(self.machine, order, ["x"])
+
+    def test_every_chain_kind_takes_run_or_gate_before_timing(self):
+        wt = self.temp / "wt"
+        (wt / "rust").mkdir(parents=True)
+        spec = {"v": 1, "steps": [
+            {"kind": "build", "wt": str(wt), "tag": "br"},
+            {"kind": "clippy", "wt": str(wt)},
+            {"kind": "gate", "wt": str(wt)},
+            {"kind": "sim02", "tag": "br"},
+            {"kind": "scene", "tag": "br", "spec": "s.json", "out": "saves"},
+            {"kind": "compare", "args": ["sim02", "--base", "ctl", "--branch", "br"]},
+            {"kind": "timing", "wt": str(wt), "level": "R", "control": "ctl", "branch": "br", "base": "dev"},
+            {"kind": "cmd", "cmd": "true", "locks": ["run", "timing-shared"]},
+            {"kind": "wait", "pid": 1}]}
+        file = self.round / "chain.json"
+        file.write_text(json.dumps(spec))
+        chain = game.Chain(file, self.machine)
+        seen = {}
+        for step in chain.steps:
+            for label, command, *_ in step.plan():
+                if command is None:
+                    continue
+                order = lock_positions(command)
+                seen[label] = order
+                if ".timing.lock" in order:
+                    self.assertEqual(order[-1], ".timing.lock", label)
+                    self.assertEqual(order.count(".timing.lock"), 1, label)
+        self.assertEqual(seen["gate"], [".gate.lock", ".timing.lock"])
+        self.assertEqual(seen["sim02"], [".run.lock", ".timing.lock"])
+        self.assertEqual(seen["clippy"], [".timing.lock"])
+        gate = game.Chain(file, self.machine).steps[2].plan()
+        self.assertEqual([label for label, *_ in gate], ["import", "gate"])
+        self.assertIn("-x", gate[1][1])
+        self.assertTrue(all(guarded for *_, guarded in gate))
+        # The gate never sees a display and never repairs imports on the real profile.
+        command = [str(part) for part in gate[1][1]]
+        self.assertEqual(command[command.index("env"):], ["env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY",
+                                                         "METRUM_SKIP_GODOT_IMPORT_REPAIR=1", "./run.sh", "--test"])
+
+    def test_stills_wait_for_g2_and_a_bad_step_stops_the_chain_before_it_runs(self):
+        file = self.round / "chain.json"
+        file.write_text(json.dumps({"v": 1, "steps": [{"kind": "cmd", "cmd": "touch ran"}, {"kind": "stills"}]}))
+        with self.assertRaises(game.Failure):
+            game.Chain(file, self.machine)
+        self.assertFalse((self.round / "ran").exists())
+
+
+class GuardTests(Temp):
+    def settings(self):
+        home = self.temp / "home"
+        settings = home / ".config/godot/editor_settings-4.7.tres"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("settings")
+        return home, settings
+
+    def test_a_touched_settings_file_is_a_refusal(self):
+        home, settings = self.settings()
+        paths = game.guard_paths(home)
+        self.assertIn(settings, paths)
+        with self.assertRaises(game.Refusal) as caught, contextlib.redirect_stderr(io.StringIO()):
+            with game.Guarded("a fake launch", paths):
+                os.utime(settings, ns=(1, 1))
+        self.assertEqual(caught.exception.status, game.GUARD)
+        self.assertIn("editor_settings-4.7.tres", str(caught.exception))
+        with game.Guarded("a quiet launch", paths):
+            pass
+
+    def test_a_chain_step_that_touches_the_settings_stops_with_status_4(self):
+        home, settings = self.settings()
+        file = self.round / "chain.json"
+        file.write_text(json.dumps({"v": 1, "name": "g", "steps": [
+            {"kind": "cmd", "name": "launch", "godot": True, "cmd": f"touch -d '2001-01-01' '{settings}'"},
+            {"kind": "cmd", "name": "after", "cmd": "touch after"}]}))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            status, record = game.Chain(file, self.machine).run(guard=lambda: game.guard_paths(home))
+        self.assertEqual(status, game.GUARD)
+        self.assertEqual([s["state"] for s in record["steps"]], ["guard", "not run"])
+        self.assertIn("GUARD", err.getvalue())
+        self.assertFalse((self.round / "after").exists())
+
+    def test_the_isolated_import_is_guarded_end_to_end(self):
+        # A fake godot that fills .godot and, like the 2026-11-29 bare import, rewrites the
+        # player's settings: the command exits 4 with the loud line.
+        home, settings = self.settings()
+        bin_dir = self.temp / "path"
+        script(bin_dir / "godot", 'mkdir -p "$3/.godot"; touch -d 2001-01-01 "$FAKE_SETTINGS"\n')
+        wt = self.temp / "wt"
+        (wt / "godot").mkdir(parents=True)
+        env = dict(os.environ, HOME=str(home), FAKE_SETTINGS=str(settings),
+                   PATH=f"{bin_dir}:{os.environ['PATH']}", METRUM_GAME_TARGET=str(self.machine.target))
+        result = subprocess.run([sys.executable, ROOT / "tools/game.py", "worktree", "import", wt,
+                                 "--round", self.round], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, game.GUARD, result.stderr)
+        self.assertIn("GUARD: the player's Godot profile changed", result.stderr)
+        # Untouched, the same import passes.
+        script(bin_dir / "godot", 'mkdir -p "$3/.godot"\n')
+        result = subprocess.run([sys.executable, ROOT / "tools/game.py", "worktree", "import", wt,
+                                 "--round", self.round], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, game.OK, result.stderr)
+
+    def test_a_pack_inside_the_players_profile_is_refused(self):
+        mods = Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods/kuopio"
+        with self.assertRaises(game.Refusal):
+            game.refuse_player_path(mods)
+        game.refuse_player_path(self.temp)
+
+
+class ChainTests(Temp):
+    def fake_worktree(self):
+        wt = self.temp / "wt"
+        script(wt / "run.sh", """\
+            env > "$(dirname "$0")/gate.env"
+            echo "Test stages (logs in $(dirname "$0")/logs):"
+            echo "  rust           PASS  0m01s"
+            echo "  godot-main     PASS  0m01s"
+            echo
+            echo "Tests PASSED: stages 0m01s, overall 0m02s."
+            """)
+        return wt
+
+    def chain(self, steps, name="r"):
+        file = self.round / f"{name}.json"
+        file.write_text(json.dumps({"v": 1, "name": name, "steps": steps}))
+        return game.Chain(file, self.machine)
+
+    def test_a_chain_runs_its_steps_waits_on_a_pid_and_records_statuses(self):
+        wt = self.fake_worktree()
+        sleeper = subprocess.Popen(["sleep", "0.3"])
+        (self.round / "stills.pid").write_text(f"{sleeper.pid}\n")
+        chain = self.chain([
+            {"kind": "wait", "name": "stills", "pid_file": "stills.pid", "poll_s": 0.05},
+            {"kind": "cmd", "name": "check", "cmd": "echo first > order"},
+            {"kind": "gate", "wt": str(wt), "import": False},
+            {"kind": "cmd", "name": "last", "cmd": "echo last >> order"}])
+        status, record = chain.run(guard=lambda: [])
+        sleeper.wait()
+        self.assertEqual(status, game.OK)
+        self.assertEqual([s["state"] for s in record["steps"]], ["ok"] * 4)
+        self.assertEqual((self.round / "order").read_text(), "first\nlast\n")
+        self.assertIn("Tests PASSED", record["steps"][2]["note"])
+        env = (wt / "gate.env").read_text()
+        self.assertIn("METRUM_SKIP_GODOT_IMPORT_REPAIR=1", env)
+        self.assertNotIn("\nDISPLAY=", "\n" + env)
+        saved = json.loads((self.round / "chain/r/status.json").read_text())
+        self.assertEqual(saved["state"], "done")
+        status, out, _ = run_main(["status", str(self.round / "chain/r")], self.machine)
+        self.assertEqual(status, game.OK)
+        self.assertLessEqual(len(out.splitlines()), 10)
+        self.assertIn("done, 4/4 steps ok", out)
+
+    def test_a_failed_step_stops_the_chain_unless_it_continues(self):
+        chain = self.chain([
+            {"kind": "cmd", "name": "soft", "cmd": "exit 3", "continue": True},
+            {"kind": "cmd", "name": "hard", "cmd": "exit 1"},
+            {"kind": "cmd", "name": "never", "cmd": "touch never"}])
+        status, record = chain.run()
+        self.assertEqual(status, game.NO)
+        self.assertEqual([(s["state"], s["exit"]) for s in record["steps"]],
+                         [("failed", 3), ("failed", 1), ("not run", None)])
+        self.assertFalse((self.round / "never").exists())
+        status, out, _ = run_main(["status", str(self.round)], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("log:", out)
+        # --from restarts at a step; the earlier ones are skipped.
+        status, record = chain.run(start="never")
+        self.assertEqual(status, game.OK)
+        self.assertEqual([s["state"] for s in record["steps"]], ["skipped", "skipped", "ok"])
+
+    def test_a_missing_pid_file_fails_its_step_not_the_runner(self):
+        status, record = self.chain([{"kind": "wait", "pid_file": "nothing.pid"},
+                                     {"kind": "cmd", "cmd": "true"}]).run()
+        self.assertEqual(status, game.NO)
+        self.assertEqual([s["state"] for s in record["steps"]], ["failed", "not run"])
+        self.assertIn("FileNotFoundError", record["steps"][0]["note"])
+
+    def test_a_stopped_chain_stops_its_steps_children(self):
+        file = self.round / "k.json"
+        file.write_text(json.dumps({"v": 1, "steps": [
+            {"kind": "cmd", "cmd": "sleep 60 & echo $! > child.pid; wait"}]}))
+        status, out, _ = run_main(["chain", str(file), "--detach"], self.machine)
+        chain_pid = int((self.round / "chain/k/chain.pid").read_text())
+        deadline = time.monotonic() + 10
+        while not (self.round / "child.pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        grandchild = int((self.round / "child.pid").read_text())
+        os.kill(chain_pid, 15)
+        while game.pid_alive(grandchild) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(game.pid_alive(grandchild))
+        while game.pid_alive(chain_pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        record = game.read_status(self.round / "chain/k/status.json")
+        self.assertEqual((record["state"], record["steps"][0]["state"]), ("failed", "killed"))
+
+    def test_detach_and_wait_on_the_chains_pid(self):
+        chain_file = self.round / "d.json"
+        chain_file.write_text(json.dumps({"v": 1, "steps": [{"kind": "cmd", "cmd": "sleep 0.5"}]}))
+        status, out, _ = run_main(["chain", str(chain_file), "--detach"], self.machine)
+        self.assertEqual(status, game.OK, out)
+        pid = int((self.round / "chain/d/chain.pid").read_text())
+        deadline = time.monotonic() + 10
+        while not (self.round / "chain/d/status.json").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        game.POLL_S, poll = 0.05, game.POLL_S
+        try:
+            status, out, _ = run_main(["wait", str(self.round / "chain/d")], self.machine)
+        finally:
+            game.POLL_S = poll
+        self.assertEqual(status, game.OK, out)
+        self.assertIn("done", out)
+        self.assertEqual(game.read_status(self.round / "chain/d/status.json")["pid"], pid)
+
+    def test_wait_gives_up_with_status_5(self):
+        sleeper = subprocess.Popen(["sleep", "30"])
+        game.POLL_S, poll = 0.05, game.POLL_S
+        try:
+            status, out, _ = run_main(["wait", "--pid", str(sleeper.pid), "--timeout-min", "0.005"], self.machine)
+            self.assertEqual(status, game.RUNNING)
+        finally:
+            game.POLL_S = poll
+            sleeper.kill()
+            sleeper.wait()
+
+    def test_dry_run_shows_every_command(self):
+        wt = self.fake_worktree()
+        file = self.round / "x.json"
+        file.write_text(json.dumps({"v": 1, "steps": [{"kind": "gate", "wt": str(wt)}]}))
+        status, out, _ = run_main(["chain", str(file), "--dry-run"], self.machine)
+        self.assertEqual(status, game.OK)
+        self.assertIn("gate-0/import [guarded]", out)
+        self.assertIn(".gate.lock flock -x", out)
+        self.assertFalse((self.round / "chain/x/status.json").exists())
+
+
+class CompareTests(Temp):
+    PRODUCT = """\
+        out="$4"; mkdir -p "$out"
+        if [ -n "$MISSING" ]; then echo "this build lacks the query lots" >&2; exit 3; fi
+        printf '%s\\n' '{"cell":{"climb":0.08},"key":0,"query":"scene","row":{"pad":1.5,"verdict":"built"},"step":0}' \\
+          '{"cell":{"climb":0.08},"key":1,"query":"scene","row":{"pad":PAD,"verdict":"built"},"step":0}' > "$out/product.jsonl"
+        echo '{"seconds":[1.0],"v":1}' > "$out/product.side.json"
+        """
+
+    def builds(self, branch_pad="2.25"):
+        self.fake_build("ctl", {"metrum-game": self.PRODUCT.replace("PAD", "2.25")})
+        self.fake_build("br", {"metrum-game": self.PRODUCT.replace("PAD", branch_pad)})
+        product = self.round / "hill.json"
+        product.write_text('{"v":1,"steps":[]}')
+        return product
+
+    def test_equal_products_and_a_changed_side(self):
+        product = self.builds()
+        argv = ["compare", "product", "--round", str(self.round), "--base", "ctl", "--branch", "br", str(product)]
+        status, out, err = run_main(argv, self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows"), err)
+        for tag in ("ctl", "br"):
+            (self.round / "bin" / tag / "metrum-game").unlink()
+            (self.round / "bin" / tag / "build.json").unlink()
+            (self.round / "bin" / tag).rmdir()
+        self.builds(branch_pad="2.5")
+        status, out, _ = run_main(argv, self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("differs: 1 of 2 rows", out)
+        self.assertIn("pad 2.25 -> 2.5", out)
+        diff = json.loads((self.round / "compare/hill/diff.json").read_text())
+        self.assertEqual(diff["differs"][0]["fields"], [["pad", 2.25, 2.5]])
+
+    def test_a_side_lacking_the_query_is_status_3(self):
+        product = self.builds()
+        os.environ["MISSING"] = "1"
+        try:
+            status, _, err = run_main(["compare", "product", "--round", str(self.round), "--base", "ctl",
+                                       "--branch", "br", str(product)], self.machine)
+        finally:
+            del os.environ["MISSING"]
+        self.assertEqual(status, game.MISSING)
+        self.assertIn("lacks", err)
+
+    def test_the_test_escape_hatch_runs_in_the_executables_worktree(self):
+        wt = self.temp / "wt"
+        (wt / "rust").mkdir(parents=True)
+        body = """\
+            [ "$(basename "$PWD")" = rust ] || exit 9
+            echo '[{"asset":"a","climb":0.0,"support":1},{"asset":"b","climb":0.0,"support":2}]' > "$L1_OUT"
+            echo "test result: ok. 1 passed"
+            """
+        self.fake_build("ctl", {"lib-test": body}, needs=wt)
+        self.fake_build("br", {"lib-test": body.replace('"support":2', '"support":3')}, needs=wt)
+        status, out, err = run_main(["compare", "test", "probe::l1_hillside_shipped", "--out-env", "L1_OUT",
+                                     "--key", "asset,climb", "--round", str(self.round),
+                                     "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual(status, game.NO, err)
+        self.assertIn("asset=b climb=0.0: support 2 -> 3", out)
+        # A test that writes a folder (saves and views) compares file by file, saves by bytes.
+        folder = """\
+            mkdir -p "$L1_OUT"; echo save > "$L1_OUT/climb00.sqlite"; echo '{"v":1}' > "$L1_OUT/climb00.views.json"
+            echo "test result: ok. 1 passed"
+            """
+        for tag in ("ctl", "br"):
+            script(self.round / "bin" / tag / "lib-test", folder)
+        status, out, err = run_main(["compare", "test", "probe::l1_hillside_shipped", "--out-env", "L1_OUT",
+                                     "--round", str(self.round), "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows in 2 files"), err)
+        self.assertTrue((self.round / "compare/l1_hillside_shipped/diff.json").is_file())
+
+    def test_files_compare_by_key_ignoring_times(self):
+        a, b = self.temp / "a", self.temp / "b"
+        for folder, ms in ((a, 1.0), (b, 2.0)):
+            folder.mkdir()
+            (folder / "x.json").write_text(json.dumps({"verdict": "ready", "elapsed_ms": ms}))
+        status, out, _ = run_main(["compare", "files", str(a), str(b)], self.machine)
+        self.assertEqual(status, game.NO)
+        status, out, _ = run_main(["compare", "files", str(a), str(b), "--ignore", "elapsed_ms"], self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 1 rows in 1 files"))
+        # Other files compare by their bytes; logs and side files are not products.
+        (a / "s.sqlite").write_bytes(b"save")
+        (b / "s.sqlite").write_bytes(b"savf")
+        (a / "x.log").write_text("1")
+        status, out, _ = run_main(["compare", "files", str(a), str(b), "--ignore", "elapsed_ms"], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("s.sqlite", out)
+        self.assertNotIn("x.log", out)
+        # 1 and 1.0 are different bytes in a product.
+        self.assertTrue(game.compare_values([1], [1.0])["differs"])
+
+    def test_asset_check_compares_every_asset_without_its_times(self):
+        pack = self.temp / "mods/kuopio"
+        for name in ("a", "b"):
+            (pack / "assets" / name).mkdir(parents=True)
+            (pack / "assets" / name / "asset.toml").write_text("x")
+        body = 'echo "{\\"asset\\":\\"$(basename $2)\\",\\"verdict\\":\\"ready\\",\\"elapsed_ms\\":$RANDOM}"\n'
+        self.fake_build("ctl", {"metrum-asset": body})
+        self.fake_build("br", {"metrum-asset": body})
+        status, out, err = run_main(["compare", "asset-check", str(pack), "--round", str(self.round),
+                                     "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual((status, out.strip()), (game.OK, "equal: 2 rows in 2 files"), err)
+
+    def test_asset_check_refuses_the_players_packs(self):
+        self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
+        self.fake_build("br", {"metrum-asset": "exit 0\n"})
+        mods = Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods/kuopio"
+        status, _, _ = run_main(["compare", "asset-check", str(mods), "--round", str(self.round),
+                                 "--base", "ctl", "--branch", "br"], self.machine)
+        self.assertEqual(status, game.GUARD)
+
+
+class BuildTests(Temp):
+    def test_build_copies_the_binaries_and_records_the_worktree_a_test_executable_needs(self):
+        wt = self.temp / "wt"
+        (wt / "rust/src").mkdir(parents=True)
+        (wt / "rust/Cargo.toml").write_text('[[bin]]\nname = "metrum-asset"\npath = "x"\n\n[[bin]]\nname = "metrum-game"\n')
+        subprocess.run(["git", "init", "-q", str(wt)], check=True)
+        subprocess.run(["git", "-C", str(wt), "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q",
+                        "--allow-empty", "-m", "x"], check=True)
+        exe = wt / "rust/target/release/deps/metrum_rise-0123"
+        # A fake cargo: release bins, and the test executable named in its JSON messages.
+        bin_dir = self.temp / "path"
+        script(bin_dir / "cargo", f"""\
+            mkdir -p target/release/deps
+            if [ "$1" = build ]; then echo game > target/release/metrum-game; echo asset > target/release/metrum-asset; fi
+            if [ "$1" = test ]; then echo test > {exe}
+              echo '{{"reason":"compiler-artifact","executable":"{exe}","profile":{{"test":true}},"target":{{"kind":["cdylib","rlib"]}}}}'; fi
+            """)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{bin_dir}:{path}"
+        try:
+            status, out, err = run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "br",
+                                         "--what", "bins,test"], self.machine)
+        finally:
+            os.environ["PATH"] = path
+        self.assertEqual(status, game.OK, err)
+        record = json.loads((self.round / "bin/br/build.json").read_text())
+        self.assertEqual(sorted(record["files"]), ["lib-test", "metrum-asset", "metrum-game"])
+        self.assertEqual(record["needs_worktree"], str(wt))
+        self.assertEqual((self.round / "bin/br/metrum-game").read_text(), "game\n")
+        self.assertIn(f"lib-test needs {wt}", out)
+
+
+class CleanTests(Temp):
+    def test_clean_refuses_a_worktree_a_kept_test_executable_needs(self):
+        wt = self.temp / "wt"
+        wt.mkdir()
+        self.fake_build("ctl", {"lib-test": "true\n"}, needs=wt)
+        status, out, _ = run_main(["clean", str(wt), "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.GUARD)
+        self.assertIn("bin/ctl/lib-test", out)
+        self.assertTrue(wt.is_dir())
+
+    def test_clean_refuses_an_unrecorded_binary_holding_the_path(self):
+        wt = self.temp / "wt-ctl"
+        wt.mkdir()
+        loose = self.round / "bin/rel-ctl"
+        loose.parent.mkdir(parents=True)
+        loose.write_bytes(b"\0" * (2 << 20) + str(wt).encode() + b"/rust\0")
+        loose.chmod(0o755)
+        status, out, _ = run_main(["clean", str(wt), "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.GUARD, out)
+        self.assertIn("rel-ctl", out)
+        # A worktree whose path is a prefix of the baked one is not held.
+        self.assertEqual(game.unrecorded_binaries([self.round], self.temp / "wt"), [])
+
+
+class PacksTests(Temp):
+    def test_packs_copy_reads_the_players_packs_without_git(self):
+        data = self.temp / "data"
+        pack = data / "godot/app_userdata/Metrum Rise/mods/kuopio"
+        (pack / "assets/a").mkdir(parents=True)
+        (pack / "assets/a/asset.toml").write_text("x")
+        (pack / ".git").write_text("gitdir: elsewhere")
+        before = game.guard_snapshot([pack, pack / "assets/a/asset.toml"])
+        old = os.environ.get("XDG_DATA_HOME")
+        os.environ["XDG_DATA_HOME"] = str(data)
+        try:
+            status, out, err = run_main(["packs", "copy", "kuopio", "--round", str(self.round)], self.machine)
+            again, _, _ = run_main(["packs", "copy", "kuopio", "--round", str(self.round)], self.machine)
+        finally:
+            os.environ.pop("XDG_DATA_HOME") if old is None else os.environ.update(XDG_DATA_HOME=old)
+        self.assertEqual(status, game.OK, err)
+        self.assertEqual(again, game.FAIL)
+        self.assertTrue((self.round / "mods/kuopio/assets/a/asset.toml").is_file())
+        self.assertFalse((self.round / "mods/kuopio/.git").exists())
+        self.assertEqual(before, game.guard_snapshot([pack, pack / "assets/a/asset.toml"]))
+
+
+SIM02_DAY = ('SIM02_DAY {{"day": {day}, "fingerprint": {fp}, "households": 5, "employed": 7, '
+             '"freight_deliveries": 3, "trip_failures": 0}}')
+
+
+class DigestTests(Temp):
+    def test_sim02_fingerprints_side_by_side(self):
+        for side, fps in (("ctl", (11, 12)), ("br", (11, 13))):
+            folder = self.temp / side
+            folder.mkdir()
+            for run in ("baseline-30000", "baseline-10000", "fiscal_stress-10000"):
+                (folder / f"envelope-{run}.log").write_text(
+                    "\n".join(SIM02_DAY.format(day=4 + i, fp=fp) for i, fp in enumerate(fps)) + "\n")
+        status, out, _ = run_main(["digest", "sim02", str(self.temp / "ctl"), str(self.temp / "br")], self.machine)
+        lines = out.splitlines()
+        self.assertEqual([line.split(" day")[0] for line in lines[:-1:2]],
+                         ["baseline-10000", "fiscal_stress-10000", "baseline-30000"])
+        self.assertEqual(lines[0], "baseline-10000 day 4: ctl 11 br 11 same; households 5/5, employed 7/7, "
+                                   "deliveries 3/3, trip failures 0/0")
+        self.assertIn("day 5: ctl 12 br 13 moved", lines[1])
+        self.assertEqual(lines[-1], "6 days: 3 same, 3 moved")
+
+    def test_compare_sim02_reuses_kept_records_and_reports_moved_days(self):
+        for side, fp in (("ctl", 1), ("br", 2)):
+            folder = self.round / f"sim02-{side}"
+            folder.mkdir()
+            (folder / "envelope-baseline-10000.log").write_text(SIM02_DAY.format(day=4, fp=fp) + "\n")
+        status, out, _ = run_main(["compare", "sim02", "--reuse", "--round", str(self.round), "--base", "ctl",
+                                   "--branch", "br"], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertEqual(out.splitlines()[0], "1 days: 0 same, 1 moved")
+
+    def test_worst_frames(self):
+        frame = {"minute": 485, "ms": 4.5, "agent_ms": 3.0, "snapshot_ms": 0.5, "minute_ms": 0.1, "hourly_ms": 0,
+                 "pending_spawn_ms": 0, "wait_ms": 0.01, "elapsed_minutes": 1}
+        day = {"speed": 1.0, "mean_ms": 2.0, "p99_ms": 3.0, "p999_ms": 4.0, "max_unpreempted_ms": 4.5, "max_ms": 5.0,
+               "max_agent_ms": 3.0, "max_snapshot_ms": 0.5, "preempted_frames": 7, "worst_unpreempted": [frame] * 3,
+               "worst": [frame], "wait_classes": [{"wait_below_ms": 0.25, "frames": 9, "max_ms": 4.456}]}
+        log = self.temp / "session/p07-1-ctl/perf07-30000-1x.log"
+        log.parent.mkdir(parents=True)
+        log.write_text("noise\nPERF07_DAY " + json.dumps(day) + "\n")
+        status, out, _ = run_main(["digest", "worst", str(self.temp / "session")], self.machine)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], f"== {log}")
+        self.assertIn("08:05 ms 4.50 agent 3.00", out)
+        self.assertEqual(lines[-1], "   wait classes [(0.25, 9, 4.46)]")
+        status, out, _ = run_main(["digest", "worst", "--scan", str(log)], self.machine)
+        self.assertIn("unp1 4.50 unp2 4.50 unp3 4.50 unp12 4.50 at 08:05", out)
+
+    def test_spread_of_same_binary_days(self):
+        def day(run_s, ms):
+            frames = [{"ms": ms}] * 12
+            return {"speed": 1.0, "tier": 30000, "side": "ctl", "day": {
+                "run_s": run_s, "max_unpreempted_ms": ms, "p999_ms": ms, "p99_ms": ms, "mean_ms": ms,
+                "worst_unpreempted": frames}}
+        session = self.temp / "s/session.json"
+        session.parent.mkdir()
+        session.write_text(json.dumps({"binary_sha": {"ctl": "abc"}, "results": {
+            "a": day(1.0, 4.0), "b": day(2.0, 4.4), "c": day(1.0, 9.9)}}))
+        status, out, _ = run_main(["digest", "spread", str(self.temp / "s")], self.machine)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "1x, same session and binary")
+        # Two days (the third repeats a run_s), one pair 10 % apart.
+        self.assertIn("maxunp  df   1", lines[1])
+        self.assertIn("median 10.0%", lines[1])
+        self.assertIn("over 8.5%: 100%  over 12%: 0%", lines[1])
+        self.assertEqual(lines[-1], "32x, same session and binary")
+
+    def test_gate_failures_with_their_first_assertion(self):
+        stages = self.temp / "logs/test/1"
+        stages.mkdir(parents=True)
+        (stages / "rust.log").write_text(textwrap.dedent("""\
+                    FAIL [   0.067s] (1043/3462) metrum_rise nodes::a::b_test
+              stderr ───
+                thread 'nodes::a::b_test' (1) panicked at src/a.rs:4:9:
+                assertion failed: x < 1
+                    FAIL [   0.067s] (1043/3462) metrum_rise nodes::a::b_test
+            """))
+        (stages / "godot-main.log").write_text(
+            "ERROR: Create blank world failed (an earlier test's expected refusal)\n"
+            "ERROR: 1 resources still in use at exit\nERROR: the four-way is marked: []\n"
+            "       [0] _expect (res://tests/road_pocket_test.gd:57)\nERROR: the marked junctions have dots\n"
+            "Godot test road_pocket_test FAILED with exit status 2.\n")
+        gate = self.temp / "gate.log"
+        gate.write_text(f"Test stages (logs in {stages}):\n  rust           FAIL  3m21s  (status 100)\n"
+                        "  godot-main     FAIL  0m22s  (status 1)\n  godot-vehicle  PASS  1m23s\n\n"
+                        "Tests FAILED (rust, godot-main): stages 3m21s, overall 5m01s.\n")
+        status, out, _ = run_main(["digest", "gate", str(gate)], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertIn("nodes::a::b_test: src/a.rs:4:9: assertion failed: x < 1", out)
+        self.assertIn("road_pocket_test: ERROR: the four-way is marked: []", out)
+        self.assertEqual(out.count("b_test"), 1)
+        early = self.temp / "early.log"
+        early.write_text("Building Rust tests...\nerror[E0308]: mismatched types\n")
+        status, out, _ = run_main(["digest", "gate", str(early)], self.machine)
+        self.assertIn("error[E0308]", out)
+
+
+class HelpTests(unittest.TestCase):
+    def test_every_command_has_a_short_help_with_an_example(self):
+        for name, text in game.HELP.items():
+            self.assertLess(len(text.splitlines()), 40, name)
+            self.assertIn("Example:", text, name)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(game.main(["help"]), 0)
+        self.assertLess(len(out.getvalue().splitlines()), 25)
+
+
+class RunShHelpTests(unittest.TestCase):
+    """`./run.sh --help` and an unknown option start nothing: shims for every tool a build or
+    launch would call record any call."""
+
+    def run_sh(self, *args):
+        with tempfile.TemporaryDirectory() as temp:
+            shims = Path(temp)
+            for name in ("cargo", "rustc", "godot", "git", "git-lfs", "flock", "gamescope"):
+                script(shims / name, f'echo {name} >> "{shims}/called"\n')
+            result = subprocess.run(["bash", ROOT / "run.sh", *args], capture_output=True, text=True,
+                                    env=dict(os.environ, PATH=f"{shims}:{os.environ['PATH']}"))
+            called = (shims / "called").read_text() if (shims / "called").exists() else ""
+        return result, called
+
+    def test_help_prints_usage_and_starts_nothing(self):
+        for flag in ("--help", "-h"):
+            result, called = self.run_sh(flag)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(called, "")
+            self.assertIn("--test ", result.stdout)
+            self.assertIn("--help, -h", result.stdout)
+            self.assertFalse(result.stdout.startswith("#"))
+
+    def test_an_unknown_option_is_refused_before_any_build(self):
+        result, called = self.run_sh("--no-such-flag")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(called, "")
+        self.assertIn("unknown option '--no-such-flag'", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

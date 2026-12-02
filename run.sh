@@ -1,6 +1,11 @@
 #!/bin/bash
 # Metrum Rise Run Script
 #
+#   --help, -h           Print this text; builds and launches nothing. An option this script does
+#                        not know is refused before any build (exit 2). Game arguments it passes
+#                        on: --asset-editor, --world-editor, --benchmark, --generate-benchmark,
+#                        --huge-map, --gameplay-road-benchmark.
+#
 # Verification:
 #   --perf-contract [--diff BASE | --phase PHASE | --agents | --prepare]
 #                        Run short saved-city/agent release performance contracts
@@ -134,6 +139,14 @@ if [ "${1:-}" = "--timing" ]; then
     shift
     exec python3 "$PROJECT_ROOT/tools/timing_session.py" "$@"
 fi
+# Help builds nothing (`TOOLS-54`): before it, `--help` fell through to a debug build and a game
+# launch, as every unknown option still would without the refusal in the argument loop below.
+for arg in "$@"; do
+    if [ "$arg" = "--help" ] || [ "$arg" = "-h" ]; then
+        sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}"
+        exit 0
+    fi
+done
 GODOT_DIR="$PROJECT_ROOT/godot"
 case "$(uname -s)" in
     Linux)
@@ -748,6 +761,9 @@ build_gate_targets() {
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_model_draft.py; then
         return 1
     fi
+    if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_game.py; then
+        return 1
+    fi
     # A linked crate whose licence cannot be combined with the game's fails here, not at release
     # time (`TOOLS-31`, docs/release.md).
     if ! python3 "$PROJECT_ROOT/tools/ci/third_party_licenses.py" --check "$PROJECT_ROOT/rust"; then
@@ -1188,6 +1204,16 @@ repair_seeded_mod_stubs() {
     fi
 }
 
+# The arguments the game itself reads after `--` (launch_router.gd, simulation_node.rs); run.sh
+# passes them on unchanged.
+is_game_user_arg() {
+    case "$1" in
+        --asset-editor|--world-editor|--benchmark|--generate-benchmark|--huge-map|--gameplay-road-benchmark)
+            return 0 ;;
+    esac
+    return 1
+}
+
 i=1
 while [ $i -le $# ]; do
     arg="${!i}"
@@ -1358,6 +1384,9 @@ while [ $i -le $# ]; do
         else
             DEBUG=1
         fi
+    elif [[ "$arg" == -* ]] && ! is_game_user_arg "$arg"; then
+        echo "Error: unknown option '$arg'; ./run.sh --help lists the options. Nothing was built." >&2
+        exit 2
     else
         GODOT_ARGS+=("$arg")
     fi
