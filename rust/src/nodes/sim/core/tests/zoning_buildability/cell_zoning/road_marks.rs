@@ -131,18 +131,18 @@ fn narrow_road_marks_match_marking_the_whole_refreshed_ring() {
     narrow_marks_match_the_whole_ring(None);
 }
 
-// `ZONE-28` (found by `TOOLS-57` TP3): on the banded grid the last T off the trunk, 36 m west of
+// `ZONE-29` (found by `TOOLS-57` TP3): on the banded grid the last T off the trunk, 36 m west of
 // the west cross street (beside the Kenney grid's painted rows, where it passed), leaves different
 // cell claims and generated cells under narrow marks than under the whole ring; 80 m west it does
 // too. The gate test leaves that step out; this reproduction keeps it until the row is fixed.
 #[test]
-#[ignore = "ZONE-28: open defect, a reproduction"]
+#[ignore = "ZONE-29: open defect, a reproduction"]
 fn narrow_road_marks_match_the_whole_ring_for_a_t_36_m_west_of_the_bands() {
     narrow_marks_match_the_whole_ring(Some(36.0));
 }
 
 // The edits of the test above; the last T, `last_t_west_m` west of the grid's west cross street,
-// only when given (`ZONE-28`).
+// only when given (`ZONE-29`).
 fn narrow_marks_match_the_whole_ring(last_t_west_m: Option<f32>) {
     let mut cores = [false, true].map(|full| {
         let mut core = zoned_city(CITY_SIDE_M);
