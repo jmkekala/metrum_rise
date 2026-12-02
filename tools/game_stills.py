@@ -79,6 +79,17 @@ def load_job(path):
         raise Failure(f"{path}: no pack copy at {mods} (tools/game.py packs copy)")
     job["mods"] = str(mods)
     job["packs"] = job.get("packs") or sorted(p.name for p in mods.iterdir() if (p / "pack.toml").is_file())
+    for side in sides:
+        # A side's own pack copy (an asset round's packs before and after, one build): its
+        # Godot profile holds it, and its scenes read it in place of the job's.
+        if "mods" in side:
+            side["mods"] = str(at(side["mods"]))
+            game.refuse_player_path(side["mods"])
+            if not Path(side["mods"]).is_dir():
+                raise Failure(f"{path}: no pack copy at {side['mods']} for side {side['tag']}")
+        # A side's asset ids in place of the specs' (a removed asset's replacement beside it).
+        if not isinstance(side.get("assets", {}), dict):
+            raise Failure(f"{path}: a side's assets map ids to ids ({side['tag']})")
     weather = job.get("weather", "clear")
     if weather not in WEATHER:
         raise Failure(f"{path}: weather {weather!r}; choose from {', '.join(WEATHER)}")
@@ -108,16 +119,28 @@ def load_job(path):
     return job
 
 
-def derived_spec(scene, folder):
-    """The scene's spec with its `world` override (a climb sweep from one spec): written to
-    `folder` with its pack paths made absolute, since they are the spec file's relative paths."""
-    if "world" not in scene:
+def derived_spec(scene, folder, mods=None, assets=None):
+    """The scene's spec with its `world` override (a climb sweep from one spec) and, for a side
+    with its own pack copy, every pack inside the job's `mods` (`mods` = (job's, side's)) read
+    from the side's and its lots' asset ids renamed by `assets`: written to `folder` with its
+    pack paths made absolute, since they are the spec file's relative paths."""
+    if "world" not in scene and mods is None and not assets:
         return Path(scene["spec"])
     source = Path(scene["spec"])
     spec = json.loads(source.read_text())
-    spec["world"] = dict(spec.get("world", {}), **scene["world"])
+    spec["world"] = dict(spec.get("world", {}), **scene.get("world", {}))
     spec["packs"] = [p if p == "test" or p.startswith("test:") or Path(p).is_absolute()
                      else str((source.parent / p).resolve()) for p in spec.get("packs", [])]
+    if mods is not None:
+        job_mods, side_mods = (Path(m).resolve() for m in mods)
+        spec["packs"] = [str(side_mods / Path(p).relative_to(job_mods))
+                         if not p.startswith("test") and Path(p).is_relative_to(job_mods) else p
+                         for p in spec["packs"]]
+    for lot in spec.get("lots", []) if assets else []:
+        if "asset" in lot:
+            lot["asset"] = assets.get(lot["asset"], lot["asset"])
+        if "row" in lot:
+            lot["row"] = [assets.get(a, a) for a in lot["row"]]
     target = folder / f"{scene['name']}.json"
     game.write_json(target, spec)
     return target
@@ -269,7 +292,9 @@ def command_shoot(args, machine):
             for scene in scenes:
                 log = logs / f"scene-{tag}.log"
                 if "spec" in scene:
-                    spec = derived_spec(scene, folder / "specs")
+                    own = (job["mods"], side["mods"]) if "mods" in side else None
+                    renames = side.get("assets")
+                    spec = derived_spec(scene, folder / "specs" / tag if own or renames else folder / "specs", own, renames)
                     saves = folder / "saves" / tag
                     status = game.run_logged([binary, "scene", spec, "--out", saves, "--name", scene["name"]],
                                              log, append=True)
@@ -305,7 +330,7 @@ def command_shoot(args, machine):
         for shot in shots:
             if Path(shot["out"]).is_dir():
                 shutil.rmtree(shot["out"])  # an earlier shoot's images never stand in for this one's
-        side_record = {"tag": tag, "label": side["label"], "commit": build["commit"], "dirty": build.get("dirty", []),
+        side_record = {"tag": tag, "label": side["label"], "mods": side.get("mods", job["mods"]), "commit": build["commit"], "dirty": build.get("dirty", []),
                        "worktree": build["worktree"], "library_sha256": build["files"]["libmetrum_rise.so"].get("sha256"),
                        "scenes": entries, "launches": []}
         for number, group in enumerate(chunks(shots, job.get("saves_per_launch", 0))):
@@ -314,7 +339,7 @@ def command_shoot(args, machine):
                 2 if capture["walls"] == "both" else 1)
             status, waited, ran = launch(machine, rnd, f"stills-{tag}", godot_dir, library, CAPTURE, "metrum_stills_capture.gd",
                             "METRUM_STILLS_JOB", dict(capture, shots=group), log, size,
-                            timeout_s=300 + 90 * images, mods=Path(job["mods"]))
+                            timeout_s=300 + 90 * images, mods=Path(side.get("mods", job["mods"])))
             record["launches"] += 1
             side_record["launches"].append({"saves": [Path(s["save"]).name for s in group], "exit": status,
                                             "waited_s": waited, "ran_s": ran, "log": str(log)})

@@ -100,6 +100,18 @@ pub(super) fn set_lot(asset: &mut Asset, width: u16, depth: u16) -> Op {
     Ok(format!("set the lot to {width} x {depth} cells"))
 }
 
+/// The inspector's upgrade family field (`asset_set`, `DEM-02`): the levels of one family
+/// replace each other; an empty name leaves the asset without a family.
+pub(super) fn set_asset_set(asset: &mut Asset, family: &str) -> Op {
+    let family = family.trim();
+    asset.params_mut()["asset_set"] = json!(family);
+    Ok(if family.is_empty() {
+        "removed the upgrade family".into()
+    } else {
+        format!("set the upgrade family to {family}")
+    })
+}
+
 /// Mark or unmark surface `name` as a setback drive or walk (`BUILD-05`): the checkbox writes
 /// `setback = true` or removes the key.
 pub(super) fn set_setback(asset: &mut Asset, name: &str, on: bool) -> Op {
@@ -512,6 +524,100 @@ pub(super) fn move_anchor(
     }
     said.push_str(&format!(" (moved by {} m, {} m)", mm(dx), mm(dz)));
     Ok(said)
+}
+
+/// The mesh part panel's transform fields on part `name` (`part`): its position `[x, z]` and
+/// yaw (the rotate gesture's `rotation_degrees`: wrapped to ±180°, snapped to a cardinal
+/// within 4°, else to 0.1°), at the position fields' 0.1 mm. `carry` names access points that
+/// turn and move with the part as if fixed to it (an entrance on the model's door), with their
+/// waypoints; the footprint and passages are part-local and follow on their own. Refused,
+/// naming it, when the part's box or a carried point would leave the lot (the editor's field
+/// clamps it instead).
+pub(super) fn set_part(
+    asset: &mut Asset,
+    name: &str,
+    at: Option<[f64; 2]>,
+    yaw: Option<f64>,
+    carry: &[String],
+) -> Op {
+    let index = find(asset.params(), "mesh_parts", name)?;
+    let backup = asset.params().clone();
+    let part = &backup["mesh_parts"][index];
+    let old = [number(&part["position"][0]), number(&part["position"][2])];
+    let old_yaw = number(&part["rotation_degrees"][1]);
+    let new = at.map_or(old, |[x, z]| [mm(x), mm(z)]);
+    let new_yaw = yaw.map_or(old_yaw, |y| {
+        f64::from(crate::assets::authoring::edits::rotation_degrees(y as f32)) + 0.0
+    });
+    let [hx, hz] = asset.lot_half();
+    let mut moved = part.clone();
+    moved["position"][0] = json!(new[0]);
+    moved["position"][2] = json!(new[1]);
+    let mut rotation = moved["rotation_degrees"].as_array().cloned().unwrap_or_else(|| vec![json!(0.0); 3]);
+    rotation.resize(3, json!(0.0));
+    rotation[1] = json!(new_yaw);
+    moved["rotation_degrees"] = Value::Array(rotation);
+    let bounds = asset.part_bounds.get(index * 6..index * 6 + 6);
+    if let Some(b) = bounds.filter(|b| b[3] - b[0] >= 0.001 && b[5] - b[2] >= 0.001) {
+        let mut placed = crate::assets::MeshPart::single_lod0("", "");
+        placed.position = [new[0] as f32, number(&moved["position"][1]) as f32, new[1] as f32];
+        placed.rotation_degrees = [0.0, new_yaw as f32, 0.0];
+        placed.scale = moved["scale"].as_f64().unwrap_or(1.0) as f32;
+        placed.pivot_offset = moved
+            .get("pivot_offset")
+            .and_then(Value::as_array)
+            .map(|p| [0, 1, 2].map(|i| number(&p[i]) as f32));
+        let plan = placed.plan_bounds([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
+        if !crate::assets::asset::geometry::fits_lot(plan, [hx as f32, hz as f32], 0.01) {
+            return Err(format!(
+                "mesh part '{}' would leave the lot (±{hx} × ±{hz} m): its box spans x {:.2}..{:.2}, z {:.2}..{:.2}",
+                part["name"].as_str().unwrap_or_default(),
+                plan[0][0], plan[1][0], plan[0][1], plan[1][1]
+            ));
+        }
+    }
+    list(asset.params_mut(), "mesh_parts")[index] = moved;
+    // A carried point keeps its place on the part: turned by the yaw's change about the part's
+    // position, then moved with it (`local_transform`: x' = x cos + z sin, z' = z cos - x sin).
+    let turn = (new_yaw - old_yaw).to_radians();
+    let (sin, cos) = turn.sin_cos();
+    let carry_point = |[x, z]: [f64; 2]| {
+        let (dx, dz) = (x - old[0], z - old[1]);
+        [mm(new[0] + dx * cos + dz * sin), mm(new[1] + dz * cos - dx * sin)]
+    };
+    let result = (|| {
+        for carried in carry {
+            let other = find(asset.params(), "anchors", carried)?;
+            let mut anchor = asset.params()["anchors"][other].clone();
+            if anchor["anchor_type"] == "driveway" {
+                return Err(format!("Driveway '{carried}' stays on its street edge: move it with move-anchor"));
+            }
+            let [x, z] = carry_point([number(&anchor["position"][0]), number(&anchor["position"][2])]);
+            anchor["position"][0] = json!(x);
+            anchor["position"][2] = json!(z);
+            let [fx, fz] = [number(&anchor["forward"][0]), number(&anchor["forward"][2])];
+            // Rounded as the position fields, so a quarter turn stays a cardinal.
+            let forward = [mm(fx * cos + fz * sin), mm(fz * cos - fx * sin)];
+            anchor["forward"] = json!([forward[0], 0.0, forward[1]]);
+            check_in_lot(&anchor, [hx, hz])?;
+            for key in ["route_in", "route_out"] {
+                let Some(points) = anchor[key].as_array().cloned() else { continue };
+                let turned: Vec<[f64; 2]> =
+                    points.iter().map(|p| carry_point([number(&p[0]), number(&p[1])])).collect();
+                if let Some(k) = turned.iter().position(|p| p[0].abs() > hx + 0.001 || p[1].abs() > hz + 0.001) {
+                    return Err(format!("waypoint {} of '{carried}' would leave the lot", k + 1));
+                }
+                anchor[key] = json!(turned);
+            }
+            list(asset.params_mut(), "anchors")[other] = anchor;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        *asset.params_mut() = backup;
+        return Err(error);
+    }
+    Ok(format!("set mesh part #{index} at ({}, {}), yaw {new_yaw}°", new[0], new[1]))
 }
 
 /// The route panel's commands on loading bay or parking spot `name` (`route`): `add` (before

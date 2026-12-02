@@ -566,6 +566,62 @@ class CompareTests(Temp):
         self.assertEqual(status, game.NO, err)
         self.assertIn("differs: 1 of 2", out)
 
+    def test_the_ways_table_joins_a_removed_asset_to_its_replacement(self):
+        # `BUILD-07`: x keeps its id, its spot now on its own route; old is replaced by old_setback.
+        reports = {
+            "a/x": {"foot_ways": {"entry_points": [{"label": "Entrance", "way": {"length_m": 7.751}}],
+                                  "stops": [{"label": "P1", "owners": [{"length_m": 5.0}], "street": {"length_m": 6.0}}]},
+                    "access": {"spots": [{"name": "P1", "kind": "street", "route": [[0, 0]]}]}},
+            "b/x": {"foot_ways": {"entry_points": [{"label": "Entrance", "way": {"length_m": 11.84}}],
+                                  "stops": [{"label": "P1", "owners": [{"length_m": 5.94}], "street": {"length_m": 6.5}}]},
+                    "access": {"spots": [{"name": "P1", "kind": "yours", "route": [[0, 0]]}]}},
+            "a/old": {"foot_ways": {"entry_points": [{"label": "Entrance", "way": None}]},
+                      "access": {"docks": [{"name": "D", "route": [[0, 0]]}]}},
+            "b/old_setback": {"foot_ways": {"entry_points": [{"label": "Entrance", "way": None}]},
+                              "access": {"docks": [{"name": "D", "route": [[0, 0]]}]}},
+        }
+        for key, report in reports.items():
+            pack, name = key.split("/")
+            folder = self.temp / pack / "assets" / name
+            folder.mkdir(parents=True)
+            (folder / "asset.toml").write_text(json.dumps(dict(report, verdict="ready")))
+        self.fake_build("br", {"metrum-asset": 'cat $2/asset.toml\n'})
+        status, out, err = run_main(["compare", "asset-check", str(self.temp / "a"), str(self.temp / "b"),
+                                     "--round", str(self.round), "--tag", "br", "--pair", "old=old_setback"], self.machine)
+        self.assertEqual(status, game.NO, err)
+        self.assertIn("ways: 1 of 2 assets' ways changed", out)
+        table = (self.round / "compare/asset-check-packs/ways.txt").read_text()
+        self.assertIn("old -> old_setback: equal: ready; door Entrance none; spots []; docks [accepted]", table)
+        self.assertIn("x:\n  A ready; door Entrance 7.75; spots [street]; docks []; walks door/street [5.0/6.0]\n"
+                      "  B ready; door Entrance 11.84; spots [yours]; docks []; walks door/street [5.94/6.5]", table)
+
+    def test_place_lists_every_cell_the_new_pack_refuses_with_its_reason(self):
+        # Each asset.toml holds its sweep's lines; the fake tool copies it to --out.
+        cell = lambda climb, verdict, reason=None: json.dumps(dict(
+            {"climb": climb, "across": 0.0, "side": 1.0, "verdict": verdict}, **({"reason": reason} if reason else {})))
+        summary = lambda built, steepest: json.dumps({"built": built, "cells": 2, "steepest_built": steepest})
+        sweeps = {"a/x": [cell(0.0, "built"), cell(0.1, "built"), summary(2, 0.1)],
+                  "b/x": [cell(0.0, "built"), cell(0.1, "refused", "SetbackRampTooSteep"), summary(1, 0.0)],
+                  "a/old": [cell(0.0, "built"), cell(0.1, "refused", "Steep"), summary(1, 0.0)],
+                  "b/old_left": [cell(0.0, "built"), cell(0.1, "built"), summary(2, 0.1)],
+                  "b/old_right": [cell(0.0, "built"), cell(0.1, "built"), summary(2, 0.1)]}
+        for key, lines in sweeps.items():
+            pack, name = key.split("/")
+            folder = self.temp / pack / "assets" / name
+            folder.mkdir(parents=True)
+            (folder / "asset.toml").write_text("\n".join(lines) + "\n")
+        body = 'while [ "$1" != "--asset" ]; do shift; done; dir=$2; while [ "$1" != "--out" ]; do shift; done; cp $dir/asset.toml $2\n'
+        self.fake_build("br", {"metrum-game": body})
+        status, out, err = run_main(["compare", "place", str(self.temp / "a"), str(self.temp / "b"), "--round", str(self.round),
+                                     "--tag", "br", "--pair", "old=old_left", "--pair", "old=old_right"], self.machine)
+        self.assertEqual(status, game.NO, err)
+        self.assertIn("place: 3 assets, 1 refuse cells A builds", out)
+        table = (self.round / "compare/place-packs/place.txt").read_text()
+        self.assertIn("x: 2/2 built, steepest 0.1 -> 1/2 built, steepest 0.0; refuses 1 cells A builds, from climb 0.1 "
+                      "(SetbackRampTooSteep)", table)
+        self.assertIn("old -> old_left: 1/2 built, steepest 0.0 -> 2/2 built, steepest 0.1; builds 1 cells A refuses", table)
+        self.assertIn("old -> old_right:", table)
+
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})
@@ -950,6 +1006,31 @@ class StillsTests(StillsBase):
         self.assertEqual(command[command.index("taskset") + 1:command.index("taskset") + 3], ["-c", "0,2,4,6,8,10,12,14"])
         self.assertIn("--backend", command)
         self.assertEqual(command[command.index("--resolution") + 1], "1600x1000")
+
+    def test_a_side_with_its_own_pack_copy_builds_its_scenes_from_it(self):
+        # One build, the packs before and after an asset edit (`BUILD-07`).
+        folder = self.fake_build("ctl", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)
+        (folder / "metrum-game").write_text(FAKE_GAME)
+        before = self.round / "mods-before"
+        (before / "kuopio").mkdir(parents=True)
+        (before / "kuopio/pack.toml").write_text('id = "kuopio"\n')
+        job = self.job(sides=[{"tag": "ctl", "label": "dev pack", "mods": "mods-before", "assets": {"x_setback": "x"}},
+                              {"tag": "br", "label": "branch"}])
+        # The job's spec, written by `job`, now names a setback version the dev pack lacks.
+        (self.round / "specs/street.json").write_text(json.dumps(
+            {"v": 1, "packs": ["test", "../mods/kuopio"], "lots": [{"asset": "x_setback"}, {"row": ["x_setback", "y"]}]}))
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round), "--only", "c08"], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        shots = self.round / "stills/l3"
+        spec = json.loads((shots / "specs/ctl/c08.json").read_text())
+        self.assertEqual(spec["packs"], ["test", str(before / "kuopio")])
+        self.assertEqual(spec["lots"], [{"asset": "x"}, {"row": ["x", "y"]}])
+        self.assertEqual(json.loads((shots / "specs/c08.json").read_text())["packs"], ["test", str(self.mods / "kuopio")])
+        sides = {s["tag"]: s["mods"] for s in json.loads((shots / "shoot.json").read_text())["sides"]}
+        self.assertEqual(sides, {"ctl": str(before), "br": str(self.mods)})
+        missing = self.job(sides=[{"tag": "br", "mods": "nowhere"}])
+        with self.assertRaises(game.Failure):
+            game_stills().load_job(missing)
 
     def test_by_side_sheets_put_the_sides_side_by_side_and_enlarge_far_views(self):
         folder = self.fake_build("ctl", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)

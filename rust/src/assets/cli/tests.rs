@@ -283,6 +283,37 @@ fn a_gate_slides_along_the_frontage_and_carries_a_route() {
     assert!(fixture.run(&["move-anchor", "p1", "19", "2"]).unwrap_err().contains("parking 'p1' would leave the lot"));
 }
 
+// A part turned a quarter (`BUILD-07`'s 2 x 2 houses): the entrance carried with it stays on the
+// same wall and faces the turned way; a turn whose box would leave the lot, or a carried
+// Driveway, is refused and changes nothing.
+#[test]
+fn a_part_turns_and_carries_its_entrance() {
+    let fixture = Fixture::new("part");
+    let (said, _) = fixture.run(&["part", "block", "--yaw", "88", "--carry", "main"]).unwrap();
+    assert!(said.contains("yaw 90"), "{said}");
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(asset.params()["mesh_parts"][0]["rotation_degrees"], json!([0.0, 90.0, 0.0]));
+    // (0, 5.5) from the part's position turns to (5.5, 0); +z turns to +x.
+    assert_eq!(asset.params()["anchors"][0]["position"], json!([0.5, 0.0, -5.0]));
+    assert_eq!(asset.params()["anchors"][0]["forward"], json!([1.0, 0.0, 0.0]));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    let before = fixture.manifest();
+    let refusal = fixture.run(&["part", "block", "--at", "-5", "-10"]).unwrap_err();
+    assert!(refusal.contains("mesh part 'block' would leave the lot"), "{refusal}");
+    let refusal = fixture.run(&["part", "#0", "--yaw", "0", "--carry", "gate"]).unwrap_err();
+    assert!(refusal.contains("stays on its street edge"), "{refusal}");
+    assert_eq!(fixture.manifest(), before);
+    fixture.run(&["asset-set", "cli_family"]).unwrap();
+    assert!(fixture.manifest().contains("asset_set = \"cli_family\"\n"));
+    fixture.run(&["asset-set", ""]).unwrap();
+    assert!(!fixture.manifest().contains("asset_set"));
+    // Turned back, the entrance returns to where it stood.
+    fixture.run(&["part", "block", "--yaw", "0", "--carry", "main"]).unwrap();
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(asset.params()["anchors"][0]["position"], json!([-5.0, 0.0, 0.5]));
+    assert_eq!(asset.params()["anchors"][0]["forward"], json!([0.0, 0.0, 1.0]));
+}
+
 #[test]
 fn a_setback_strip_runs_from_the_pad_to_the_front_line_and_copies_keep_their_models() {
     let fixture = Fixture::new("strip");
