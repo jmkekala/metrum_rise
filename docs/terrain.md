@@ -27559,7 +27559,7 @@ tools, the rules dev's), "branch" the round's build.
   0.01 / 0.04) and `R turned 17` (`GL1`, 45 degrees: 3 fins of 1.19 against 2 of 0.86 m2, bank
   0.58 against 0.14 m), both from the 45 degree slack, which the bars' `R cut 40` at `GL1`
   needs (without it 2 fins of 1.52 m2); `R turned 26` (`GL1`, bank 0.068 against 0.063 m).
-  Six more rows draw one triangle more over the same area. Decided for review: the strip
+  Seven more rows draw one triangle more over the same area. Decided for review: the strip
   diagonal rule and the pad corner points stay out of `TERRAIN-86`'s crossings (a tile side's
   piece ending at a tile corner; a step in a tile side's plane). With the diagonal rule there
   too, `TERRAIN-86`'s corner walls fall much further (`GL0` / `GL1` / `GL2` 1.8 / 13.1 /
@@ -27596,9 +27596,8 @@ tools, the rules dev's), "branch" the round's build.
   cells 0); the border test passes (76,230 shared border vertices, moved per level 178 / 174 /
   147 / 4, as dev).
 - **Bitwise elsewhere.** The pad-wall fixtures' tile bakes (444, `compare test ...
-  pad_wall_fixture_digests`): 34 differ, 32 of `TERRAIN-84`'s fixture (15 / 13 / 4 a level,
-  its slanted and shallow cases) and 2 of the walled fixture at `GL2` (faces near its turned
-  pair's corners following a fold); the corners fixture bitwise. The hillside product (3,159
+  pad_wall_fixture_digests`): 32 differ, all of `TERRAIN-84`'s fixture (15 / 13 / 4 a level,
+  its slanted and shallow cases); the walled and corners fixtures bitwise. The hillside product (3,159
   rows, twelve rows of three kinds on 0 to 10 % at `GL0`-`GL2`) equals dev's row for row. The
   flat 30k city's digests equal dev's at every level (`gl0=5ef1daece5b96c46`).
 - **Stills** (`tools/game.py stills shoot`, dev beside the branch, three machinery factories
@@ -27607,20 +27606,38 @@ tools, the rules dev's), "branch" the round's build.
   23 degrees with its front corner 1.3 m past x = 64 m (3.6 m apart), at 12 and 30 m and from
   the pad along the bank; the analysis' 0.375 m case (`TERRAIN-86`'s) for the bare patch. At
   most 0.27 % of a frame's pixels change (`stills diff`), all at the walls' corners: at
-  45 degrees dev's grey wedge at the wall's end beside the pad's corner is smaller, at
-  23 degrees the corner's end of the face and the bank above it move by a few pixels; on the
-  0.375 m case at 10 m dev's pale striped fin at the wall's end is gone (the face ends clean).
+  45 degrees dev's grey wedge at the wall's end beside the pad's corner is smaller; at
+  23 degrees at most 0.03 %, under 25/255 (not seen); on the 0.375 m case at 10 m dev's pale
+  striped fin at the wall's end is gone (the face ends clean).
   The pale patches on the bank behind the walls look alike on both (the mask's, above).
 - **Cost.** Per bake of a tile with walled sides: the strip diagonal test `O(1)` an edge; the
   wedge at a tile side `O(tile-side points moved x (log marks + walled sides + corners))` and
   the bank beside its twins `O(twins x (log marks + sites x their corners))`; the corner points
-  `O(corner marks x (log marks + sites x their corners))`; the faces' drawn bank `O(face
+  `O(points at crossings x (log marks + sites x their corners))`; the faces' drawn bank `O(face
   points near a corner x 81 cells)` and within a crossing's span `O(face points x (2 FAN_M /
   spacing + 3)^2 cells)`, each vertex read from its texel and row in `O(1)`; no allocation
-  once warm (a mark the wedge adds re-sorts the marks in place). The graded benchmarks and
-  level F wait for a quiet machine (TIMING).
+  once warm (a mark the wedge adds re-sorts the marks in place). Benchmarks (release test
+  executables, C B B C, P-cores, eight workers, medians of three rounds per row, the second
+  session's, against the branch's final build): `benchmark_graded_tiles` p50 20.39 against
+  21.33 ms summed over its fixtures and levels, max 13.35 against 13.20 ms;
+  `benchmark_graded_point_queries` ground 11.33 against 11.58 us, surface 8.35 against
+  8.35 us, four contacts 205.2 against 201.9 us; `benchmark_graded_site_placement` bake 0.73
+  against 0.75 ms (the mean of 12 single shots); all level. **Missed:**
+  `benchmark_walled_point_queries_without_an_index` (each near point finding its tile's walled
+  sides again, not a production path: with the query index the moved points are found once per
+  tile entry) ground 172.7 against 157.6 us (+9.6 %), four contacts 218.3 against 200.2 us. An
+  experiment build without the pad corner points read dev's 156.5 against 156.4 us, yet the
+  rule itself does not show in a profile (under 0.7 %), and taking it only near a true end, or
+  out of line, or testing its centroids against the side's region first left 171 to 173 us:
+  not traced (record of the attempts in the round's tool log). Level F (`./run.sh --timing
+  --level F`, the round's control and the branch before the last commit, whose change narrows
+  a bake rule the flat city never reaches): 30k 1x day mean 1.494 against 1.510 ms (level),
+  both pass; 30k 32x in that session failed acceptance on every run of both sides (a noisy
+  machine: the control 4.07 ms mean, flagged NOISY), rerun with the final build: mean 3.880
+  against 3.917 ms (+1.0 %, level), p99.9 7.99 against 7.84 ms, both branch runs pass, one
+  control run's p99.9 at 8.04 ms.
 - **Gates.** `./run.sh --test` (through a `tools/game.py chain` `gate` step, the round's final
-  code): passed, stages 5 min 32 s. Clippy `--all-targets`: no warning in the changed files.
+  code): passed, stages 5 min 22 s. Clippy `--all-targets`: no warning in the changed files.
   The test-profile `pad_wall` tests and the hillside walls: 10 passed. `tools/test_game.py`: 51
   passed.
 - **Tools.** `tools/game.py compare test|files --worse F,G` lists the joined rows whose numeric
