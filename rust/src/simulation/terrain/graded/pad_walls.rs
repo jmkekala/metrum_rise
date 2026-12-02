@@ -1119,9 +1119,12 @@ fn strip_pair<B, R: Fn(usize) -> bool>(
     // A cell diagonal whose free end lies past the side's crossing of the tile side (the tile
     // side between `p` and the point beside `q` crosses the side; `TERRAIN-87`): `q` stands
     // beside the tile side's other class, the strip's end ([`strip_end`]), and keeps its own.
+    // Not where that piece of the tile side ends at a tile's corner (`TERRAIN-86`'s crossings,
+    // drawn as before).
     if p.0 != q.0 && p.1 != q.1 {
         let foot = if p.0 == m0 || p.0 == m1 { (p.0, q.1) } else { (q.0, p.1) };
-        if segments_meet(at(p), at(foot), seam) {
+        let corner = |(i, j): Lattice| (i == m0 || i == m1) && (j == m0 || j == m1);
+        if segments_meet(at(p), at(foot), seam) && !corner(p) && !corner(foot) {
             return None;
         }
     }
@@ -2029,8 +2032,9 @@ pub(super) fn moved_to(row: [f32; 4], p: [f32; 2]) -> [f32; 2] {
 // seam's height there (`TERRAIN-87`): the corner rules choose a point's class from where it
 // stands, and beside a corner standing into the tile a point just outside one side may draw only
 // the pad between the crossing and the corner, which the bank's height buried. A point with any
-// triangle off the pad keeps the bank's, and a tile side's points keep theirs. Runs on the placed
-// targets, so the classes move no point.
+// triangle off the pad keeps the bank's, so does one whose pad height would add a step to a mark
+// at its place in a tile side's plane (a fin; where a wall passes a tile's corner cell), and a
+// tile side's points keep theirs. Runs on the placed targets, so the classes move no point.
 // `O(corner points x (log marks + sites x their corners))`, allocation-free.
 fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch) {
     let PadWallScratch { walled, marks, .. } = scratch;
@@ -2055,7 +2059,15 @@ fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallSc
         if i == 1 || j == 1 || i == width - 2 || j == width - 2 {
             continue;
         }
-        let (mut drawn, mut on_pad) = (false, true);
+        let seam = &walled[m.side as usize].side.seam;
+        let pad = seam_height(
+            seam,
+            origin[0] + f64::from(m.at[0]),
+            origin[1] + f64::from(m.at[1]),
+        );
+        // A step between two marks at one place: a vertical triangle.
+        let step = |a: f64, b: f64| (a - b).abs() > LEAST_WALL_M;
+        let (mut drawn, mut on_pad, mut fins) = (false, true, 0i32);
         for (ci, cj) in [(i - 1, j - 1), (i, j - 1), (i - 1, j), (i, j)] {
             for upper in 0..2 {
                 let points = triangle_points(cj * width + ci, upper, width);
@@ -2064,22 +2076,36 @@ fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallSc
                 }
                 let [a, b, c] = points.map(place);
                 let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-                if area.abs() < 1.0e-9 {
+                if area.abs() >= 1.0e-9 {
+                    drawn = true;
+                    let centroid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
+                    let held = inputs.sites.hold_owner_at(centroid[0], centroid[1]);
+                    on_pad &= held.is_some_and(|(owner, _)| owner == site);
                     continue;
                 }
-                drawn = true;
-                let centroid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
-                let held = inputs.sites.hold_owner_at(centroid[0], centroid[1]);
-                on_pad &= held.is_some_and(|(owner, _)| owner == site);
+                // A triangle in a tile side's plane: the pad's height must not add a fin there,
+                // a step to another mark at the point's place.
+                let rect = tile_rect(inputs.tile);
+                let on_side = |axis: usize| {
+                    [a, b, c].iter().all(|p| p[axis] == rect[axis])
+                        || [a, b, c].iter().all(|p| p[axis] == rect[axis + 2])
+                };
+                if !(on_side(0) || on_side(1)) {
+                    continue;
+                }
+                for other in points.into_iter().filter(|&q| q != m.point) {
+                    if let Ok(o) = marks.binary_search_by_key(&other, |m| m.point)
+                        && marks[o].row != NO_ROW
+                        && marks[o].at == m.at
+                    {
+                        fins += i32::from(step(marks[o].height, pad))
+                            - i32::from(step(marks[o].height, m.height));
+                    }
+                }
             }
         }
-        if drawn && on_pad {
-            let seam = &walled[m.side as usize].side.seam;
-            let (x, z) = (
-                origin[0] + f64::from(m.at[0]),
-                origin[1] + f64::from(m.at[1]),
-            );
-            (marks[k].inside, marks[k].height) = (true, seam_height(seam, x, z));
+        if drawn && on_pad && fins <= 0 {
+            (marks[k].inside, marks[k].height) = (true, pad);
         }
     }
 }
