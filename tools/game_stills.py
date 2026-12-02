@@ -146,6 +146,26 @@ def derived_spec(scene, folder, mods=None, assets=None):
     return target
 
 
+def renamed_views(views, spec_file, assets):
+    """A side's views of lots whose asset it renamed (`assets`) take the spec's asset name, so
+    the sheets set them beside the other sides' views of the same lot."""
+    lots = []
+    for lot in json.loads(Path(spec_file).read_text()).get("lots", []):
+        lots += lot["row"] if "row" in lot else [lot["asset"]]
+    short = lambda asset: asset.rsplit(".", 1)[-1]
+    out = []
+    for view in views:
+        lot = view.get("lot")
+        if isinstance(lot, int) and lot < len(lots) and lots[lot] in assets:
+            ours, theirs = short(assets[lots[lot]]), short(lots[lot])
+            if view["name"].startswith(ours):
+                view = dict(view, name=theirs + view["name"][len(ours):])
+                if "h" in view:
+                    view["h"] = theirs + view["h"][len(ours):] if view["h"].startswith(ours) else view["h"]
+        out.append(view)
+    return out
+
+
 def as_list(value):
     if value is None:
         return []
@@ -304,6 +324,8 @@ def command_shoot(args, machine):
                 else:
                     save = Path(scene["save"])
                 views = scene_views(binary, save, scene["views"], log, scene.get("packs"))
+                if "spec" in scene and side.get("assets"):
+                    views = renamed_views(views, Path(scene["spec"]), side["assets"])
                 game.write_json(folder / "views" / tag / f"{scene['name']}.json", views)
                 out = folder / "raw" / tag / scene["name"]
                 # The capture script reads a camera from `eye` and `target`, or else from `h`.
