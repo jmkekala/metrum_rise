@@ -682,7 +682,8 @@ impl BuildingAllocator {
     }
 
     /// [`Self::execute_demand_spawn_action`] seeding the building's applicant stream with
-    /// `applicant_seed` (a queued spawn's id), or the city counter's next value without one.
+    /// `applicant_seed` (a queued spawn's parcel id), or the city counter's next value without
+    /// one.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_seeded_demand_spawn_action(
         &mut self,

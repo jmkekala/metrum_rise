@@ -1256,7 +1256,8 @@ fn register_home_upgrades(core: &mut SimCore) {
 
 // Queues one level change that fits now, with its permit, as the hour's actions slot queues a
 // proved one (`SIM-02-J`): the first building, in dense order, whose upgrade or else downgrade
-// fits, preferring `zone`. Returns the building.
+// fits, preferring `zone`. A deserted building, one awaiting its clearance, is skipped, as the
+// planner's viability checks skip it. Returns the building.
 fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Option<usize> {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::demand::{QueuedLevelChange, level_change_permit};
@@ -1266,7 +1267,7 @@ fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Opt
     let allocator = &core.allocator;
     let (building_idx, target) = (0..allocator.buildings.len()).find_map(|index| {
         let building = &allocator.buildings[index];
-        if zone.is_some_and(|zone| building.zone_type != zone) {
+        if building.is_deserted || zone.is_some_and(|zone| building.zone_type != zone) {
             return None;
         }
         [

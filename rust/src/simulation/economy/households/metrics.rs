@@ -1207,8 +1207,8 @@ pub(crate) fn applicant_offer_limit(arrivals: usize) -> usize {
 
 /// The deterministic outside household offered one residential place: size and ages.
 ///
-/// `home_seed` is the home's building index (the index it will have once placed while it is
-/// queued, `queued_home_seed`; a proposed home's parcel id before it is queued) and
+/// `home_seed` is the home's applicant seed ([`Building::applicant_seed`]; a proposed or queued
+/// home's parcel id, the seed it is placed with, `DEM-03`) and
 /// `household_seed` the applicant's position. The workforce calendar credits each free place
 /// with the applicant at the place's ordinal in its home, and admission offers a vacancy that
 /// applicant first (`ECON-28`); a refused one is followed by the applicant at the hour's

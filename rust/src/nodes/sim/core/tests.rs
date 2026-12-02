@@ -1768,8 +1768,11 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
         );
         core.households.households[household].budget = 10_000.0;
     }
-    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
-    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 2);
+    // Homes are seeded by their parcel ids (`DEM-03`): the places of these two left after the
+    // four elders draw applicants with 9 adults, too few for the factory; the third home's six
+    // places add 9 more.
+    execute_test_construction(&mut core, &homes[3], ZoneType::Residential, 1);
+    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 2);
     execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 3);
     assert_eq!(
         core.allocator.buildings.len(),
@@ -1782,7 +1785,7 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
             .iter()
             .all(|building| building.operating_budget == 0.0)
     );
-    execute_test_construction(&mut core, &homes[2], ZoneType::Residential, 4);
+    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 4);
     execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 5);
     assert_eq!(core.allocator.buildings.len(), 4);
     assert_eq!(core.allocator.buildings[3].worker_count, 0);
@@ -1986,8 +1989,9 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 assert_eq!(factories.len(), 3);
                 factories[1].asset_id = middle_asset;
             }
-            // Applicants for these three homes' places bring 24 adults (`DEM-02-C`).
-            for (index, home) in homes.iter().take(3).enumerate() {
+            // Applicants for these four homes' places, seeded by their parcel ids (`DEM-03`),
+            // bring 29 or 30 adults (`DEM-02-C`): two factories' workers, not three.
+            for (index, home) in homes.iter().take(4).enumerate() {
                 execute_test_construction(&mut core, home, ZoneType::Residential, index as u16 + 1);
             }
             for (index, action) in factories.iter().take(3).enumerate() {
@@ -2289,15 +2293,19 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
     assert_eq!(core.allocator.buildings[0].zone_type, ZoneType::Residential);
 }
 
-// Every home's applicant stream is seeded by a stable identity (`SIM-02-I`): a queued home by
-// its spawn id, which it keeps once placed, so planning and the planning slot's permits count
-// the applicants it draws once placed, as the workforce calendar counts a placed home's. An
-// earlier spawn that fails to place shifts no other home's seed.
+// Every home's applicant stream is seeded by a stable identity (`SIM-02-I`): its parcel id,
+// which its proposal is counted with, its queue entry keeps and it keeps once placed. So the
+// pass that proposes a home, planning and permits while it is queued, and the workforce
+// calendar once it stands all credit the same families (`DEM-03`: a queued home redrawn by
+// its spawn id brought other families than its proposal counted, and the town overbuilt).
+// An earlier spawn that fails to place shifts no other home's seed.
 #[test]
-fn queued_homes_estimate_the_applicants_they_draw_once_placed() {
+fn homes_credit_the_same_families_proposed_queued_and_placed() {
     use crate::simulation::economy::households::applicant_places_and_members;
     let (mut core, homes, factories) = construction_execution_fixture();
     assert!(homes.len() >= 4);
+    // Spawn ids run apart from parcel ids, as in a city with earlier spawns.
+    core.next_spawn_id = 1_000;
     let queue = [
         (ZoneType::Residential, &homes[0]),
         (ZoneType::Residential, &homes[1]),
@@ -2305,6 +2313,13 @@ fn queued_homes_estimate_the_applicants_they_draw_once_placed() {
         (ZoneType::Residential, &homes[3]),
         (ZoneType::Industrial, &factories[0]),
     ];
+    let proposed: Vec<_> = [0, 1, 2, 3]
+        .map(|position| {
+            core.demand
+                .proposed_home_estimate_for_test(&core.allocator, queue[position].1)
+                .unwrap()
+        })
+        .into();
     for (minute, &(zone_type, action)) in queue.iter().enumerate() {
         queue_test_spawn(&mut core, minute as u64 + 1, zone_type, action);
     }
@@ -2314,22 +2329,23 @@ fn queued_homes_estimate_the_applicants_they_draw_once_placed() {
         .map(|pending| pending.id)
         .collect();
     core.prove_construction_permits_for_test(1, 0);
-    let estimates: Vec<_> = [0, 1, 2, 3]
+    let queued: Vec<_> = [0, 1, 2, 3]
         .map(|position| {
             core.demand
                 .queued_home_estimate_for_test(ids[position], queue[position].1.parcel_id)
                 .unwrap()
         })
         .into();
+    assert_eq!(queued, proposed, "a queued home credits its proposal's families");
     // The second home's lot is gone by its start: the later homes keep their seeds.
     let removed = std::iter::once(homes[1].parcel_id).collect();
     assert_eq!(core.zoning.remove_parcels_by_raw_ids(&removed), 1);
     for minute in 1..=queue.len() as u16 {
         core.execute_pending_demand_spawns_for_minute(1, minute);
     }
-    for (position, (seed, workers, members)) in [0, 1, 2, 3].into_iter().zip(estimates) {
+    for (position, (seed, workers, members)) in [0, 1, 2, 3].into_iter().zip(proposed) {
         let home = queue[position].1;
-        assert_eq!(seed, ids[position] as usize);
+        assert_eq!(seed, home.parcel_id as usize);
         let Some(placed) = core
             .allocator
             .buildings
@@ -2341,7 +2357,7 @@ fn queued_homes_estimate_the_applicants_they_draw_once_placed() {
         };
         assert_eq!(
             core.allocator.buildings[placed].applicant_seed,
-            ids[position]
+            home.parcel_id
         );
         let (places, drawn_members) = applicant_places_and_members(
             core.allocator.flat_size_m2(placed),
@@ -2350,7 +2366,8 @@ fn queued_homes_estimate_the_applicants_they_draw_once_placed() {
         );
         assert_eq!(
             (workers, members),
-            (places[1] + 2 * places[2], drawn_members)
+            (places[1] + 2 * places[2], drawn_members),
+            "a placed home draws the families its proposal was counted with"
         );
     }
 }

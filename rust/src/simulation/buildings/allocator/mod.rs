@@ -167,7 +167,7 @@ pub(crate) enum ExplicitServicePlacementRejection {
 }
 
 /// The applicant seeds of buildings placed outside the demand queue (`SIM-02-I`): this bit
-/// and the city counter. Queued spawn ids, the seeds of demand-placed buildings, stay below it.
+/// and the city counter. Parcel ids, the seeds of demand-placed buildings, stay below it.
 pub(crate) const CITY_APPLICANT_SEEDS: u64 = 1 << 62;
 
 /// Slots a construction site's completion trails its whole construction hours (`PERF-25`): half
@@ -198,7 +198,8 @@ pub struct Building {
     /// Stable authored parcel id claimed by this private zoned building; `0` means no parcel.
     pub parcel_id: u64,
     /// Seed of the applicant stream offered this building's household places (`SIM-02-I`):
-    /// the id of the queued spawn that placed it, or the city counter's next value
+    /// the parcel id of the queued spawn that placed it, the seed its proposal and queue entry
+    /// were counted with (`DEM-03`), or the city counter's next value
     /// ([`CITY_APPLICANT_SEEDS`]) for a building placed outside the demand queue. A stable
     /// identity, so planning, admission and arrivals draw the same applicants across remaps,
     /// removals and loads. Saved.

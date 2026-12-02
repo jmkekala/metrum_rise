@@ -23,8 +23,9 @@ pub(super) struct QueuedConstruction {
     pub(super) parcel_id: u64,
     pub(super) completion_hour: u64,
     pub(super) household_slots: u32,
-    /// Seed of a home's applicant stream: its spawn id, the applicant seed it is placed with
-    /// (`SIM-02-I`), so planning and permits count the applicants it draws once placed.
+    /// Seed of a home's applicant stream: its parcel id, the seed its proposal was counted
+    /// with and the applicant seed it is placed with (`SIM-02-I`, `DEM-03`), so planning and
+    /// permits count the applicants it draws once placed.
     pub(super) home_seed: usize,
     /// Adults the applicant stream offers these places (`DEM-02-C`), seeded by `home_seed`.
     pub(super) household_workers: u32,
@@ -87,7 +88,7 @@ impl DemandSystem {
                 0
             };
             let flat_size_m2 = allocator.registry.flat_size_m2(&action.asset_id);
-            let home_seed = spawn_id as usize;
+            let home_seed = action.parcel_id as usize;
             let (places, household_members) =
                 applicant_places_and_members(flat_size_m2, home_seed, 0..household_slots);
             self.queued_construction.push(QueuedConstruction {
@@ -172,6 +173,21 @@ impl DemandSystem {
                     project.household_members,
                 )
             })
+    }
+
+    /// A proposed home's seed, applicant adults and members, as the workforce calendar credits
+    /// them in the pass that proposes it.
+    #[cfg(test)]
+    pub(crate) fn proposed_home_estimate_for_test(
+        &self,
+        allocator: &BuildingAllocator,
+        action: &DemandSpawnAction,
+    ) -> Option<(usize, u32, u32)> {
+        super::workforce::WorkforceReservations::proposed_home_estimate_for_test(
+            allocator,
+            &self.runtime_tuning,
+            action,
+        )
     }
 
     /// Numeric reservation fixtures do not need road geometry; runtime queues always supply doors.

@@ -1330,7 +1330,7 @@ impl SimCore {
         let execution = self.allocator.execute_single_demand_spawn_action(
             pending.zone_type,
             &pending.action,
-            Some(pending.id),
+            Some(pending.action.parcel_id),
             &mut self.zoning,
             &self.region_graph,
             &self.transit_network.lane_system,

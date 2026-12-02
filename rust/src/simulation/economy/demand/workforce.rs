@@ -89,8 +89,8 @@ impl ReadySupply {
 }
 
 // `order` is the building index, or the parcel id before placement. `seed` seeds the applicant
-// offered each place: the building's applicant seed, a queued home's spawn id, or a proposed
-// home's parcel id. Places `first_slot..first_slot + slots` are free.
+// offered each place: the building's applicant seed, or a proposed or queued home's parcel id,
+// the seed it is placed with. Places `first_slot..first_slot + slots` are free.
 struct FutureHome {
     hour: usize,
     level: u8,
@@ -436,6 +436,26 @@ impl WorkforceReservations {
             optional,
             arrival_workers: 0,
         });
+    }
+
+    /// The seed, applicant adults and members the calendar credits a proposed home with
+    /// ([`Self::add_home`] on a one-hour scratch calendar), as `match_homes` draws them.
+    #[cfg(test)]
+    pub(super) fn proposed_home_estimate_for_test(
+        allocator: &BuildingAllocator,
+        tuning: &RuntimeEconomyTuning,
+        action: &DemandSpawnAction,
+    ) -> Option<(usize, u32, u32)> {
+        let mut calendar = Self {
+            hours: vec![0],
+            ..Default::default()
+        };
+        calendar.add_home(allocator, tuning, action, false);
+        let home = calendar.homes.first()?;
+        let end = home.first_slot + home.slots;
+        let (places, members) =
+            applicant_places_and_members(home.flat_size_m2, home.seed, home.first_slot..end);
+        Some((home.seed, place_workers(&places), members))
     }
 
     /// Reserves incumbents first, including their unmet hiring needs after completion.

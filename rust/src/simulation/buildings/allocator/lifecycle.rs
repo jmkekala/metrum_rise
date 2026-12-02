@@ -983,7 +983,7 @@ impl BuildingAllocator {
     }
 
     /// Executes one queued demand spawn through the same final placement path as batch demand,
-    /// seeding its applicants with `applicant_seed` (its spawn id; the city counter without).
+    /// seeding its applicants with `applicant_seed` (its parcel id; the city counter without).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn execute_single_demand_spawn_action(
         &mut self,
