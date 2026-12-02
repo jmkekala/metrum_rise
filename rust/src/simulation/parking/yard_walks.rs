@@ -81,6 +81,22 @@ impl ParkingSystem {
         }
     }
 
+    /// Every building place's yard way, for the tools (`metrum-game query yards`): its
+    /// building's handle bits, its anchor index, its points (place first; empty without one)
+    /// and its length as priced, in place-row order. O(places).
+    pub(crate) fn building_yard_ways(
+        &self,
+    ) -> impl Iterator<Item = (u64, u32, &[[f32; 2]], Option<f32>)> + '_ {
+        (0..self.places.len()).filter_map(move |p| match self.places.source[p] {
+            PlaceSource::Building { building, anchor } => {
+                let way = self.places.yard[p];
+                let metres = (way != ways::NO_WAY).then(|| self.yard_ways.metres(way));
+                Some((building, anchor, self.yard_points(p), metres))
+            }
+            _ => None,
+        })
+    }
+
     /// The length of `place`'s yard way to the door of the building whose handle bits are
     /// `building`: `None` unless the place is that building's and has one. O(1).
     pub(crate) fn yard_metres(&self, place: Handle<Place>, building: u64) -> Option<f32> {

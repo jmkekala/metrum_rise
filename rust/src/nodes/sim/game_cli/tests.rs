@@ -113,6 +113,15 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     assert_eq!(summary["tiles"], tiles.len());
     let (ways, _) = query::run(&mut core, "ways", false, None).unwrap();
     assert_eq!(ways.len(), 3);
+    // Each building place's yard way, by building and anchor, its length as priced.
+    let (yards, summary) = query::run(&mut core, "yards", false, None).unwrap();
+    assert_eq!(summary["places"], yards.len());
+    assert!(summary["walked"].as_u64() > Some(0), "{summary}");
+    for row in yards.iter().filter(|r| r["points"].as_u64() > Some(1)) {
+        let way: Vec<[f32; 2]> = serde_json::from_value(row["way"].clone()).unwrap();
+        let walked: f32 = way.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        assert!((row["metres"].as_f64().unwrap() as f32 - walked).abs() < 1e-3, "{row}");
+    }
     assert!(matches!(query::run(&mut core, "agents", false, None), Err(Failure { status: 3, .. })));
 
     query::apply_ops(&mut core, &["free_lots".into()]).unwrap();

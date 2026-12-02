@@ -27,7 +27,7 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
   place --asset DIR|ID [--packs LIST] [--climb A:B:STEP|LIST] [--across LIST]
         [--sides both|1|-1] [--along M]   one asset on streets of each grade: verdicts, pads,
                                           setback ramps, the steepest street built
-  query SAVE summary|buildings|lots|ways|tiles [--packs LIST] [--free-lots]
+  query SAVE summary|buildings|lots|ways|yards|tiles [--packs LIST] [--free-lots]
         [--bulldoze I,J] [--box X0,Z0,X1,Z1] [--where FIELD=V|FIELD!=V] [--rows N]
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
         presets: street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D, point:X:Z@D;

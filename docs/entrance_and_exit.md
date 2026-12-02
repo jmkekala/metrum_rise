@@ -1089,7 +1089,10 @@ equal. On a probe copy of the Kuopio pack with footprints, `grocery_store_1` wal
 line (20.75 m), `house_4` and `house_4_level_2` get paved ways of 10.67 and 9.47 m across their
 steps, and `machinery_factory_1_setback`'s way rounds the wall (39.20 m against 40.40); every
 other entrance's way is unchanged ([record](buildings.md#walls-build-06)). Those three kinds' walkers
-change with F2's pack (D9).
+change with F2's pack (D9). Round F2 (2026-12-02, branch `build-06-f2`, for review) put the
+footprints in the Kuopio pack with those ways, moved both food factories' doors onto the model's
+front door, and changed the parking places' yard walks on 18 kinds, widening D9
+([record](buildings.md#walls-build-06)).
 
 ## Current System
 
