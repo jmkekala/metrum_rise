@@ -4,8 +4,10 @@
 
 use crate::nodes::sim::core::PendingDemandSpawnAction;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite, validate_field_polygon_world};
-use crate::simulation::buildings::allocator::resolve_building_economy_profile_binding;
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, SavedVacancyOrder};
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, SavedVacancyOrder, placed_building_asset,
+    resolve_building_economy_profile_binding,
+};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::core::scheduler::{LEVELER_MINUTES, MinuteLeveler};
@@ -1692,7 +1694,10 @@ pub(super) fn load_buildings(
             return Err(SaveLoadError::custom("non-contiguous building ids"));
         }
         let asset_id: String = row.get(18)?;
-        let broken = (row.get::<_, i64>(22)? != 0) || registry.get(&asset_id).is_none();
+        let width_cells = i64_to_u16(row.get(16)?)?;
+        let depth_cells = i64_to_u16(row.get(17)?)?;
+        let broken = (row.get::<_, i64>(22)? != 0)
+            || placed_building_asset(registry, &asset_id, width_cells, depth_cells).is_none();
         let economy_binding = resolve_building_economy_profile_binding(registry, &asset_id);
         let profile_runtime_id = i64_to_u16(row.get(7)?)?;
         let zone_type = profiles.zone_type_for_runtime_id(profile_runtime_id);
@@ -1731,8 +1736,8 @@ pub(super) fn load_buildings(
             center_x: 0.0,
             center_y: 0.0,
             support_height_m: row.get(33)?,
-            width_cells: i64_to_u16(row.get(16)?)?,
-            depth_cells: i64_to_u16(row.get(17)?)?,
+            width_cells,
+            depth_cells,
             zone_profile_runtime_id: profile_runtime_id,
             parcel_id: i64_to_u64(row.get(1)?)?,
             applicant_seed: i64_to_u64(row.get(44)?)?,

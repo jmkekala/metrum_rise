@@ -56,7 +56,7 @@ pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
 pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout};
 
-use crate::assets::{AssetRegistry, ZoneClass};
+use crate::assets::{AssetEntry, AssetRegistry, ZoneClass};
 use crate::debug_log;
 use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::core::handles::{Handle, HandleTable};
@@ -938,6 +938,23 @@ impl Building {
         }
         self.resource_inventory = retained;
     }
+}
+
+/// The registry entry a placed building of `asset_id` on a `width_cells` x `depth_cells` lot still
+/// stands on. `None` takes the missing-asset path (the building loads broken and the day's cleanup
+/// clears it): the asset is gone, or it kept its id but its lot is no longer the building's
+/// (`BUILD-08`). O(1).
+pub(crate) fn placed_building_asset<'a>(
+    registry: &'a AssetRegistry,
+    asset_id: &str,
+    width_cells: u16,
+    depth_cells: u16,
+) -> Option<&'a AssetEntry> {
+    registry.get(asset_id).filter(|entry| {
+        entry.manifest.building.as_ref().is_none_or(|building| {
+            building.lot_width_cells == width_cells && building.lot_depth_cells == depth_cells
+        })
+    })
 }
 
 /// Resolves the live runtime economy-profile binding for one asset id.

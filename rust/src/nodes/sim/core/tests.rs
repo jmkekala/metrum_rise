@@ -3281,3 +3281,67 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
         "reload must preserve each replacement, placement and queued permit"
     );
 }
+
+// `BUILD-08`: an asset that keeps its id but changes its lot takes a saved building of the old lot
+// through the missing-asset path. The building loads broken and the day's cleanup clears it,
+// freeing its lot. A building whose asset's lot is unchanged loads whole and stays.
+#[test]
+fn a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup() {
+    use super::street_scene::{add_street, blank_world, place_kind_at};
+    use crate::simulation::core::scheduler::SLOTS_PER_DAY;
+    use godot::prelude::Vector2;
+
+    let mut core = blank_world(|_| {});
+    add_street(
+        &mut core,
+        &[Vector2::new(-150.0, 0.0), Vector2::new(150.0, 0.0)],
+    )
+    .unwrap();
+    let street = (0..core.region_graph.edge_count())
+        .find(|&edge| !core.region_graph.edge(edge).deleted)
+        .expect("the street");
+    let grown = register_test_asset(&mut core.allocator, "lot_grows", ZoneType::Residential);
+    let kept = register_test_asset(&mut core.allocator, "lot_kept", ZoneType::Residential);
+    for (asset, along_m) in [(&grown, -40.0), (&kept, 40.0)] {
+        place_kind_at(&mut core, asset, street, along_m, -1.0, None).expect("a built lot");
+    }
+    let at = |core: &SimCore, asset: &str| {
+        core.allocator
+            .buildings
+            .iter()
+            .find(|building| building.asset_id == asset)
+            .map(|building| Vector2::new(building.center_x, building.center_y))
+    };
+    let grown_lot = at(&core, &grown).unwrap();
+    let path = std::env::temp_dir().join(format!("metrum-build-08-{}.sqlite", std::process::id()));
+    core.save_game_settled(path.to_str().unwrap(), None).unwrap();
+
+    // The pack's asset keeps its id and gains a row of cells at the back.
+    let mut manifest = core.allocator.registry.get(&grown).unwrap().manifest.clone();
+    manifest.building.as_mut().unwrap().lot_depth_cells += 1;
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+    core.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let broken = |core: &SimCore, asset: &str| {
+        core.allocator
+            .buildings
+            .iter()
+            .find(|building| building.asset_id == asset)
+            .map(|building| building.broken)
+    };
+    assert_eq!(broken(&core, &grown), Some(true), "loads as a missing asset");
+    assert_eq!(broken(&core, &kept), Some(false));
+
+    // Every building's daily phase falls within a day.
+    core.run_slots_through_for_test(core.time.absolute_slot() + SLOTS_PER_DAY);
+    assert_eq!(at(&core, &grown), None, "the day's cleanup clears it");
+    assert!(at(&core, &kept).is_some(), "an unchanged lot keeps its building");
+    let lot = core.zoning.parcel_at(grown_lot);
+    assert!(
+        lot.is_some_and(|parcel| parcel.occupied_building().is_none()),
+        "its lot is free: {:?}",
+        lot.map(|parcel| parcel.occupied_building())
+    );
+}

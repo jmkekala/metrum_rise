@@ -41,7 +41,8 @@ This document owns the allocator-side contracts. It does not own:
 Daily settlement passes one elapsed day. Immediate no-building road edits pass zero: they remove
 invalid attachments immediately without consuming unrelated buildings' rezoning grace. The first
 incompatible-zone detection starts three full grace days; subsequent daily calls consume one each.
-Restoring compatible zoning clears the pending state even when no day has elapsed. Missing assets,
+Restoring compatible zoning clears the pending state even when no day has elapsed. Missing assets
+(an asset whose lot no longer matches the building's counts as missing, `BUILD-08`),
 parcels, deleted roads and roads that disallow buildings remain immediate-removal conditions;
 an edit that deletes a road removes its buildings itself ([below](#stale-building-cleanup), `SAVE-07`).
 
