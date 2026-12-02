@@ -3618,7 +3618,7 @@ a site with parking anchors is validated. The inspector pays one lot validation;
 typed debug command, O(buildings) plus one per such lot, in parallel. Decided by the coordinator
 under the user's delegation 2026-11-16, for review: derive on demand rather than at load. `households.shopping_has_car` is stored, not rebuilt from the agents: the flag changes
 only at the hourly recount, while car custody changes every tick. So a loaded game saves the same
-bytes and continues the same census as the uninterrupted one. A dock's `freight_holder` is saved only while its holder's trip names the dock (`SAVE-17`): a truck that has left leaves its holder recorded until the lot's next publication (`PARK-20`), and a load's first publication reconciles every lot, so a saved left holder would not survive the load (a retired dock row has the same gap, `SAVE-18`). SQLite stores opaque event payloads
+bytes and continues the same census as the uninterrupted one. A truck that has left a dock leaves its `freight_holder` recorded until the lot's next publication (`PARK-20`), and a load's first publication reconciles every lot, so the settled save clears every left holder first, in the running game too (`SAVE-17`, `SimCore::clear_every_left_dock_holder`); a retired dock row has the same gap (`SAVE-18`). SQLite stores opaque event payloads
 as signed bit patterns, so negative chunk coordinates round-trip. The JSON columns are `PARK-06`.
 
 ### Freight and round 2b
