@@ -14,8 +14,9 @@ use crate::simulation::parking::ParkingTripPhase;
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
 
+// From 0, not `sum`'s -0: an empty leg reads `0`.
 fn metres(points: &[Vector2]) -> f32 {
-    points.windows(2).map(|w| w[0].distance_to(w[1])).sum()
+    points.windows(2).fold(0.0, |m, w| m + w[0].distance_to(w[1]))
 }
 
 fn end(route_end: RouteEnd) -> Value {
@@ -38,7 +39,7 @@ pub(super) fn trips(core: &SimCore) -> (Vec<Value>, Value) {
             route.ingress = points.clone();
         }
         let trip = a.parking_trip[i];
-        let road_m: f32 = route.spans.iter().map(|s| s.to_d - s.from_d).sum();
+        let road_m = route.spans.iter().fold(0.0, |m, s| m + (s.to_d - s.from_d));
         let target = a.target_building[i];
         let mut quote = json!({});
         if let Some(entrance) = core.allocator.entrances.get(target) {

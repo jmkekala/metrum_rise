@@ -112,7 +112,7 @@ pub(super) fn walk(core: &mut SimCore, seconds: f32) -> Vec<Value> {
     }
     legs.iter()
         .map(|leg| {
-            let way_m: f32 = leg.line.windows(2).map(|w| w[0].distance_to(w[1])).sum();
+            let way_m = leg.line.windows(2).fold(0.0, |m, w| m + w[0].distance_to(w[1]));
             let mut row = json!({"op": "walk", "agent": leg.agent, "leg": leg.kind, "building": leg.building,
                 "points": leg.line.len(), "way_m": way_m, "quoted_m": leg.quoted, "ended": leg.to.is_some(),
                 "ticks": if leg.to.is_some() { leg.ticks } else { ticks }});
