@@ -621,9 +621,11 @@ commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work 
   kiosk, the renumbered-permits continuation failed: a road split left cached generated cells a
   load regenerates otherwise (a probe: invalidating them after the edits made the two games
   equal); the final town passes that test, so no committed test reproduces it.
-- **Checks** (all fresh): debug library suite through the gate, 3,652 tests, one failure (the
-  two-year acceptance, `DEM-03`); godot-main and godot-vehicle pass; the five moved Godot tests
-  also passed alone on the round's library; `compare sim02 --base recorded`: 56 days, 56 same
+- **Checks** (all fresh): the gate (`./run.sh --test` through a chain `gate` step) on the branch
+  merged with dev `151410f7a`: Rust 3,653 tests, one failure (the two-year acceptance,
+  `DEM-03`), godot-main and godot-vehicle pass (the second gate's one-off
+  `core_busy_input_test` failure, `TOOLS-55`, passed alone twice and in the rerun); the five
+  moved Godot tests also passed alone on the round's library; `compare sim02 --base recorded`: 56 days, 56 same
   (record `e16e6df69`); clippy adds no warning in a changed file; the editor settings file kept
   its time.
 
