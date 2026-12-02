@@ -19,6 +19,8 @@ saves: work on copies.
 | A model's bounds against the game's import | `metrum-game bounds --packs LIST --against FILE` |
 | Stills, sheets and pixel differences | `tools/game.py stills shoot\|sheet\|diff` |
 | The real asset editor's Validate & export on a pack copy | `tools/game.py editor validate\|export` |
+| A copied asset's own thumbnail, captured by the real editor into a pack copy | `tools/game.py editor thumbnail` |
+| An own route for a parking spot the lot check rejects | `metrum-asset route BAY propose` |
 | Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` |
 | An asset's checks, edits and plan image (`--solids`: the model's ground solids) | `metrum-asset check\|plan\|<edit>` |
 | Two pack copies' checks side by side (before and after an edit) | `tools/game.py compare asset-check A B --tag T` |
@@ -190,7 +192,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `set-anchor` | `set-anchor $A gate --at 19 20 --class freight` | the access point fields (yaw snaps to a cardinal within 4°) |
 | `move-anchor` | `move-anchor $A truck_gate 19 20 --carry-route loading_door` | a move; `--carry` moves other bays by the same offset, `--carry-route` only their waypoints |
 | `remove`, `rename` | `rename $A anchor "parking 2" p2` | Delete and Rename |
-| `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
+| `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`); and `propose` (below) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
 | `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `solid X0 Z0 X1 Z1` adds a free solid's plan rectangle (part-local) as a further ring, after ring 0 and inside the part's bounds; `box` removes the key |
@@ -203,6 +205,25 @@ lot, the tool refuses the edit and names it. `batch` exists because a file canno
 states the editor's document passes through: a lot made one cell deeper leaves its Driveways off
 the street edge until they are moved, so a setback version is `set-lot`, `move-site`, the
 surfaces and `move-anchor` in one batch.
+
+**`route BAY propose`** (`TOOLS-53`) gives a parking spot the lot check rejects its own route
+(`PARK-26`): waypoints from a car Driveway with every bend under 30°, so the proof needs no turn
+square, and every leg's corridor paved and clear of walls and the other spots, as the proof reads
+them. It writes the route (or, with `--dry-run`, only shows it) and prints it as `route` lines for
+a batch file (`route BAY clear`, then one `add` a waypoint), and names the Driveway, the length and
+the states searched. The search (`parking/validation/editor/propose.rs`) steps the car 1 m at a
+time over a 0.5 m lattice of positions and 10° headings, turning at most 20° a step (a 2.88 m
+circle, wider than the 2.5 m a car's bends are drawn with), then cuts the path to the fewest
+waypoints whose legs stay clear and whose bends stay under 29.5°; the result is proven by the lot
+check (`validate_car_route`) before it is written. It proposes a route only; the check decides.
+Refused for a spot already accepted (by the automatic route or its own), a spot the lot rejects
+for itself (on a wall, off the paving, over another spot: no route helps) and a lot without a car
+Driveway; "No route found" when the search finds none (it stops at 400,000 states a Driveway).
+Round L2's bay 1 of the setback machinery factory, unpinned: two waypoints, 36.98 m from
+`truck_gate`, accepted, in 48 ms (debug build; L2's hand route had three). On the Kuopio pack's
+copy, every spot moved 3 m each way: 25 moves left the spot sound but its route failing; the
+proposal solved 23, found none for 2 (the search exhausted, at most 1.6 s), and the check
+rejected none it wrote.
 
 **`check --json`:** `{asset, verdict ("ready"|"blocked"), issues [{section, field, message,
 anchor?}], warnings [...], notes [...] (the access list's notes Validate & export leaves out),
@@ -243,13 +264,16 @@ commands, and extend the tool on your branch where one is missing.
 ```bash
 tools/game.py help                # every command in one line
 tools/game.py help COMMAND        # one command, with an example
-export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every command)
+export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every command, or run
+                                  # in it: a folder holding TOOL-LOG.md, chain/, profiles/ or
+                                  # bin/<tag>/build.json is a round's)
 ```
 
 | Command | Example | Does |
 |---|---|---|
 | `build --wt WT --tag T [--what bins,so,test]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, and `needs_worktree` |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
+| `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/` |
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
 | `compare test NAME --out-env VAR --base T --branch T [--key F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON (or a folder) to `$VAR` |
@@ -259,6 +283,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
 | `compare files A B [--key F,G] [--ignore K]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
 | `chain FILE [--detach] [--from STEP] [--dry-run]` | `chain $ARTIFACTS/finish.json --detach` | A round's steps from one file (below) |
+| `chain stop DIR` | `chain stop $ARTIFACTS/chain/finish` | SIGTERM to the running chain's runner (only a `tools/game.py chain` process; anything else is refused, exit 4), which stops its step's whole process group and records it `killed` |
 | `status DIR` | `status $ARTIFACTS/chain/finish` | A chain in at most ten lines: each step's state, time, exit and note |
 | `wait DIR` / `wait --pid PID` | `wait $ARTIFACTS/chain/finish` | Blocks on the chain's PID (never a log line) until it ends, at most 9 minutes |
 | `digest gate LOG` | `digest gate $ARTIFACTS/chain/finish/02-gate.log` | The stage table; per failed stage its tests with their first assertion line |
@@ -271,6 +296,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
 | `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
+| `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame site\|model]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
 
 **Comparing.** Products are data, never code: each side runs its own binary, and the tool joins
 the rows and prints `equal: N rows` or the first differences (`--rows N`), with the whole diff in
@@ -304,7 +330,7 @@ knows its locks, so a chain never orders them by hand:
 |---|---|---|
 | `build` | `wt`, `tag`, `what` | `tools/game.py build` |
 | `clippy` | `wt` | `cargo clippy --all-targets` through the build slot, shared `.timing.lock`; the note counts warnings |
-| `gate` | `wt`, `import` (default on) | the isolated import, then `.gate.lock` and exclusive `.timing.lock`, no displays, `METRUM_SKIP_GODOT_IMPORT_REPAIR=1`, `./run.sh --test`; the note is the gate's digest |
+| `gate` | `wt`, `import` (default on) | the isolated import, then `.gate.lock` and exclusive `.timing.lock`, no displays, `METRUM_SKIP_GODOT_IMPORT_REPAIR=1`, `./run.sh --test`; the note is the gate's digest (the import's line only when the import failed) |
 | `sim02` | `tag` or `binary`, `checks`, `artifacts`, `wt` | `sim02_gate.py` under `.run.lock`, then shared `.timing.lock` |
 | `compare` | `args` | `tools/game.py compare ...` |
 | `scene` | `tag`, `spec`, `out` | the tag's `metrum-game scene`, shared `.timing.lock` |
@@ -312,11 +338,12 @@ knows its locks, so a chain never orders them by hand:
 | `cmd` | `cmd` (a string for bash, or a list), `cwd`, `locks`, `godot` | anything else; `locks` from `gate`, `run`, `timing`, `timing-shared`, refused out of order; `godot: true` guards it |
 | `wait` | `pid` or `pid_file`, `timeout_min` | waits until that process ends |
 | `stills` | `job`, `args` | `tools/game.py stills shoot JOB [args]`, which takes `.run.lock` then `.timing.lock` exclusive per Godot launch; guarded |
-| `editor` | `args` | `tools/game.py editor ARGS` (`validate\|export ...`; the launch holds the shared `.timing.lock`); guarded |
+| `editor` | `args` | `tools/game.py editor ARGS` (`validate\|export ...` hold the shared `.timing.lock`, `thumbnail` the stills' locks); guarded |
 
 Every step is checked before the first runs. The status is `chain/NAME/status.json`, a log per
 step beside it. Start a long chain with `--detach` (its own session; the PID is printed) or as a
-background command, then `wait` on it: do not poll logs. `--from STEP` restarts at a step.
+background command, then `wait` on it: do not poll logs. `--from STEP` restarts at a step;
+`chain stop DIR` stops a running one, so stopping needs no `kill`.
 
 **The guard.** Every Godot step (the isolated import, the gate, a `cmd` marked `godot`) stats
 the player's `~/.config/godot` folder, its `editor_settings-*.tres` and the game's app_userdata
@@ -418,6 +445,26 @@ Out: `<round>/editor/<pack>-T/<asset>.json` (issues, warnings, the access list's
 rejections, the export's result line), `written/` (what the export wrote), `editor.json`,
 `editor.log`. Exit 0 when every asset opened and is ready (and, exporting, identical); 1
 otherwise.
+
+**`editor thumbnail`** (`TOOLS-53`) gives an asset its own thumbnail: a `copy-asset` copy keeps
+its source's. The editor runs rendered (gamescope's headless backend at 2560 x 1440, so its
+preview pane is wider than the 1024 px thumbnail; the stills' locks and P-cores), opens each asset,
+frames it with Frame entire asset (`--frame model`: its mesh parts, as Frame selection frames them
+all), presses the Overview's "Capture thumbnail from preview…" and the framing's "Take snapshot",
+and publishes through Validate & export; the folder it wrote replaces the asset's folder in the
+pack copy (publication writes exactly the files the document references). The camera is the
+editor's default orbit at that framing and the light its Day preset, so a thumbnail is the same
+bytes in every launch. Out also: `<asset>.thumbnail.png` (decoded), `<asset>.render.png` (the
+capture's own frame, cropped and resized as the capture does, lossless) and `.render.webp` (that
+frame encoded as the capture encodes it), each compared: the thumbnail is byte-identical to the
+encoded frame, and its changed pixels against the lossless frame (the WebP loss) and against the
+copy's thumbnail before are printed. **Checked** (`TOOLS-53`, fresh): the Kuopio copy's
+`machinery_factory_1_setback` and `rowhouse_1_setback` (copies of their sources): thumbnail
+byte-identical to the capture frame's encoding; against the lossless frame 98.9 % of pixels move,
+5.6 % by over 2 % of full scale, at most 35/255 (WebP at quality 0.9); against the source's
+thumbnail they had, 100 % and 99.4 % of pixels changed; a second launch wrote byte-identical
+thumbnails (0 pixels). 10 s a launch for two assets. Standardised per-class catalog rigs
+remain later work ([asset editor](asset_editor.md)).
 
 ## Extending the tools
 
