@@ -392,6 +392,15 @@ fn the_footprint_command_copies_the_models_ring_and_box_removes_it() {
     let mut walls = crate::assets::asset::walls::WallPool::default();
     crate::assets::asset::walls::part_walls(&part, 2.0, &mut walls);
     assert_eq!(walls.polygon(0)[3], [-5.0, -5.0]);
+    // A free solid in the open quarter (`F2`): refused outside the bounds, else a further ring.
+    let refusal = fixture.run(&["footprint", "block", "solid", "2", "1", "11", "3"]).unwrap_err();
+    assert!(refusal.contains("leaves the part's bounds"), "{refusal}");
+    let (said, _) = fixture.run(&["footprint", "block", "solid", "2", "1", "3.5", "2.25"]).unwrap();
+    assert!(said.contains("footprint ring 1 added"), "{said}");
+    assert!(fixture.manifest().contains("    [[2, 1], [3.5, 1], [3.5, 2.25], [2, 2.25]],\n]\n"));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
     fixture.run(&["footprint", "block", "box"]).unwrap();
     assert!(!fixture.manifest().contains("footprint"));
+    let refusal = fixture.run(&["footprint", "block", "solid", "2", "1", "3", "2"]).unwrap_err();
+    assert!(refusal.contains("copy its model's ring first"), "{refusal}");
 }

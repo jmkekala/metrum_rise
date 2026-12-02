@@ -52,9 +52,10 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
       FIELD: name, x, z (the mouth, part-local), forward (+x|-x|+z|-z), width, length,
       height (clear), through (on|off)
-  footprint PART model [--sidecar FILE] | footprint PART box
+  footprint PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box
                                           the part's walls from its model's sidecar (the pack's
-                                          ledger, or FILE), or its box again
+                                          ledger, or FILE), a free solid's rectangle (part-local)
+                                          added as a further ring, or its box again
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
@@ -518,14 +519,23 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
         }
         "footprint" => {
             args.known(&["--sidecar"])?;
-            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | box");
-            r.exactly(2)?;
+            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box");
+            let sidecar = args.value("--sidecar");
             let source = match r.text(1)? {
-                "model" => footprint::Source::Model { sidecar: args.value("--sidecar") },
-                "box" if args.value("--sidecar").is_none() => footprint::Source::Box,
-                "box" => return Err("box takes no --sidecar".into()),
-                other => return Err(format!("Expected model or box, not '{other}'")),
+                "model" => footprint::Source::Model { sidecar },
+                other if sidecar.is_some() => return Err(format!("{other} takes no --sidecar")),
+                "solid" => {
+                    r.exactly(6)?;
+                    let [x0, z0] = r.point(2)?.map(|v| v as f32);
+                    let [x1, z1] = r.point(4)?.map(|v| v as f32);
+                    footprint::Source::Solid([[x0, z0], [x1, z1]])
+                }
+                "box" => footprint::Source::Box,
+                other => return Err(format!("Expected model, solid or box, not '{other}'")),
             };
+            if !matches!(source, footprint::Source::Solid(_)) {
+                r.exactly(2)?;
+            }
             footprint::footprint(asset, r.text(0)?, source)
         }
         "passage" => {
