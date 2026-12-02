@@ -418,18 +418,15 @@ fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
         }
     }
     assert!(straight > 40, "{straight}");
-    // Paper check of the plan: the grocery's fourth place turns on the gate line. Proven without
-    // mesh walls, as the fixtures' editor digest proves them. The frozen Kuopio yards (`TOOLS-57`
-    // TP2) reach most of their places only along their drive lines: the straight path, the
-    // Kenney pack's pin (`PARK-24`), would drop them.
+    // Proven without mesh walls, as the fixtures' editor digest proves them. The frozen Kuopio
+    // yards (`TOOLS-57` TP2) reach most of their places only along their drive lines: the straight
+    // path, the deleted Kenney pack's pin (`PARK-24`, `PARK-43`), would drop them.
     let expected = BTreeMap::from([
         ("building.commercial.barber_1".to_owned(), vec![1, 2]),
         ("building.commercial.grocery_store_1".to_owned(), (2..=17).collect()),
         ("building.commercial.pharmacy_1".to_owned(), (1..=6).collect()),
-        ("building.commercial.small_grocery_store".to_owned(), vec![4]),
         ("building.industrial.coal_mine_1".to_owned(), (1..=5).collect()),
         ("building.industrial.food_processing_factory_1".to_owned(), (1..=8).collect()),
-        ("building.power.coal_power_plant".to_owned(), vec![6]),
         ("building.power.power_plant_1".to_owned(), (1..=8).collect()),
     ]);
     assert_eq!(rescued, expected);
