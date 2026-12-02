@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -562,6 +563,51 @@ def command_packs(args, machine):
     return OK, {"copied": copied, "to": str(target)}, [f"copied {', '.join(copied)} to {target}"]
 
 
+def command_mirror(args, machine):
+    """Mirrors assets of a pack copy into a fixture mirror (`hillside-kinds.json` form): each
+    `OLD=NEW` (or `ID`) entry's manifest becomes NEW's `asset.toml` text, its bounds NEW's
+    parts' imported bounds as `metrum-asset check` reads them; `--drop ID` removes an entry.
+    Entries keep their order; the file keeps its form (one-space indent, no final newline)."""
+    rnd = round_dir(args.round)
+    if not (args.fixture and args.source and args.tag):
+        raise Failure("packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]...")
+    pack = Path(args.source).resolve()
+    refuse_player_path(pack)
+    binary, _ = build_file(rnd, args.tag, "metrum-asset")
+    fixture = Path(args.fixture)
+    data = json.loads(fixture.read_text())
+    entries = data["assets"]
+    asset_id = lambda entry: re.search(r'^asset_id = "([^"]+)"', entry["manifest"], re.M).group(1)
+    said = []
+    for name in args.names:
+        old, _, new = name.partition("=")
+        new = new or old
+        folder = pack / "assets" / new
+        text = (folder / "asset.toml").read_text()
+        report = json.loads(subprocess.run([str(binary), "check", str(folder), "--json"], capture_output=True,
+                                           text=True).stdout)
+        parts = [part["name"] for part in tomllib.loads(text).get("mesh_parts", [])]
+        if report.get("bounds_errors") or len(parts) != len(report["bounds"]):
+            raise Failure(f"{new}: its parts' bounds could not all be read: {report.get('bounds_errors')}")
+        bounds = {part: [b[:3], b[3:]] for part, b in zip(parts, report["bounds"])}
+        entry = {"pack": pack.name, "manifest": text, "bounds": bounds}
+        at = [i for i, e in enumerate(entries) if asset_id(e) == old]
+        if at:
+            entries[at[0]] = dict(entries[at[0]], **entry)
+            said.append(f"{old} -> {new}" if old != new else f"{new} mirrored again")
+        else:
+            entries.append(entry)
+            said.append(f"{new} added")
+    for drop in args.drop:
+        before = len(entries)
+        entries[:] = [e for e in entries if asset_id(e) != drop]
+        if len(entries) == before:
+            raise Failure(f"{fixture}: no entry {drop}")
+        said.append(f"{drop} dropped")
+    fixture.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    return OK, {"fixture": str(fixture), "changes": said}, [f"{fixture.name}: {'; '.join(said)}"]
+
+
 # ---------------------------------------------------------------------------------------------
 # Comparing JSON products
 
@@ -632,20 +678,36 @@ def read_product(path):
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-def compare_values(base, branch, key_fields=(), ignore=()):
+def worse_fields(base_row, branch_row, worse):
+    """(field, base, branch) of the `worse` fields (lower is better) the branch's row raises."""
+    number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not (isinstance(base_row, dict) and isinstance(branch_row, dict)):
+        return []
+    return [(field, base_row.get(field), branch_row.get(field)) for field in worse
+            if number(base_row.get(field)) and number(branch_row.get(field))
+            and branch_row[field] > base_row[field]]
+
+
+def compare_values(base, branch, key_fields=(), ignore=(), worse=()):
     base_rows = rows_of(strip_keys(base, set(ignore)), key_fields)
     branch_rows = rows_of(strip_keys(branch, set(ignore)), key_fields)
-    differs = []
+    differs, raised = [], []
     for key in base_rows:
         if key in branch_rows and canonical(base_rows[key]) != canonical(branch_rows[key]):
             differs.append({"key": key, "fields": field_diffs(base_rows[key], branch_rows[key])})
-    return {"rows": len(set(base_rows) | set(branch_rows)),
-            "only_base": [key for key in base_rows if key not in branch_rows],
-            "only_branch": [key for key in branch_rows if key not in base_rows],
-            "differs": differs}
+            fields = worse_fields(base_rows[key], branch_rows[key], worse)
+            if fields:
+                raised.append({"key": key, "fields": fields})
+    result = {"rows": len(set(base_rows) | set(branch_rows)),
+              "only_base": [key for key in base_rows if key not in branch_rows],
+              "only_branch": [key for key in branch_rows if key not in base_rows],
+              "differs": differs}
+    if worse:
+        result["worse"] = raised
+    return result
 
 
-def compare_paths(base, branch, key_fields=(), ignore=()):
+def compare_paths(base, branch, key_fields=(), ignore=(), worse=()):
     """Compares two product files, or two folders file by file (`.json`, `.jsonl`)."""
     base, branch = Path(base), Path(branch)
     if base.is_dir() and branch.is_dir():
@@ -654,18 +716,23 @@ def compare_paths(base, branch, key_fields=(), ignore=()):
                                 if p.is_file() and p.name != "build.json" and p.suffix not in (".log", ".err")
                                 and not p.name.endswith(".side.json")}
         result = {"files": 0, "rows": 0, "only_base": [], "only_branch": [], "differs": []}
+        if worse:
+            result["worse"] = []
         base_names, branch_names = names(base), names(branch)
         result["only_base"] += [f"{name}: the file" for name in sorted(base_names - branch_names)]
         result["only_branch"] += [f"{name}: the file" for name in sorted(branch_names - base_names)]
         for name in sorted(base_names & branch_names):
-            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore)
+            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore,
+                                 worse)
             result["files"] += 1
             result["rows"] += one["rows"]
             for field in ("only_base", "only_branch"):
                 result[field] += [f"{name}: {key}" for key in one[field]]
             result["differs"] += [dict(entry, key=f"{name}: {entry['key']}") for entry in one["differs"]]
+            result.get("worse", []).extend(dict(entry, key=f"{name}: {entry['key']}")
+                                           for entry in one.get("worse", []))
         return result
-    return compare_values(read_product(base), read_product(branch), key_fields, ignore)
+    return compare_values(read_product(base), read_product(branch), key_fields, ignore, worse)
 
 
 def key_text(key):
@@ -690,6 +757,12 @@ def compare_text(result, rows, diff_path=None):
     text = [f"differs: {len(result['differs'])} of {result['rows']} rows{files} changed, "
             f"{len(result['only_base'])} only in base, {len(result['only_branch'])} only in branch"
             + (f"; full diff {diff_path}" if diff_path else "")]
+    if "worse" in result:
+        # `--worse`: the rows whose named fields the branch raises (lower is better), first.
+        text.append(f"worse: {len(result['worse'])} rows raise a --worse field")
+        for entry in result["worse"][:rows]:
+            fields = "; ".join(f"{path} {short(a, 24)} -> {short(b, 24)}" for path, a, b in entry["fields"])
+            text.append(f"  worse {short(key_text(entry['key']), 86)}: {fields}")
     for entry in result["differs"][:rows]:
         fields = "; ".join(f"{path} {short(a, 24)} -> {short(b, 24)}" for path, a, b in entry["fields"][:4])
         text.append(f"  {short(key_text(entry['key']), 90)}: {fields}")
@@ -756,10 +829,13 @@ def command_compare(args, machine):
             raise Failure("compare files A B")
         base, branch = args.inputs
         out = Path(args.out).resolve() if args.out else None
-        return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys()), args, out)
+        return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys(),
+                                            args.worse_keys()), args, out)
     rnd = round_dir(args.round)
     if args.what == "asset-check" and len(args.inputs) == 2:
         return compare_two_packs(args, rnd, machine)
+    if args.what == "place":
+        return compare_place(args, rnd, machine)
     if not (args.base and args.branch):
         raise Failure("compare needs --base TAG and --branch TAG")
     if args.what == "sim02":
@@ -811,7 +887,8 @@ def command_compare(args, machine):
             raise Failure("compare test NAME --out-env VAR")
         sides = [run_test_side(rnd, tag, names[0], args.out_env, out / tag, machine, args.heavy)
                  for tag in (args.base, args.branch)]
-        return finish_compare(compare_paths(*sides, args.key_fields(), args.ignore_keys()), args, out)
+        return finish_compare(compare_paths(*sides, args.key_fields(), args.ignore_keys(), args.worse_keys()),
+                              args, out)
     if args.what == "asset-check":
         if len(names) != 1:
             raise Failure("compare asset-check PACK (a copy of a pack)")
@@ -833,7 +910,143 @@ def compare_two_packs(args, rnd, machine):
     out = rnd / "compare" / (args.name or "asset-check-packs")
     sides = [run_asset_check(rnd, tag, pack, out / side, machine) for pack, side in zip(args.inputs, ("a", "b"))]
     ignore = args.ignore_keys() or ("elapsed_ms", "foot_ways_ms")
-    return finish_compare(compare_paths(*sides, ignore=ignore), args, out)
+    status, record, text = finish_compare(compare_paths(*sides, ignore=ignore), args, out)
+    # The ways table: every asset's door ways, spots, docks and place walks, A beside B, an
+    # asset of A joined to its replacement in B by `--pair OLD=NEW` (a setback version).
+    pairs = dict(pair.split("=", 1) for pair in args.pair)
+    rows = ways_table(sides[0], sides[1], pairs)
+    write_json(out / "ways.json", rows)
+    lines = [ways_line(row) for row in rows]
+    (out / "ways.txt").write_text("\n".join(lines) + "\n")
+    record["ways"] = str(out / "ways.txt")
+    text.append(f"ways: {sum(r['changed'] for r in rows)} of {len(rows)} assets' ways changed; {out / 'ways.txt'}")
+    return status, record, text
+
+
+PLACE_SWEEP = ["--climb", "0:0.26:0.01", "--across", "0,0.1"]
+
+
+def compare_place(args, rnd, machine):
+    """One build's `metrum-game place` grade sweep of every asset of two pack copies (before and
+    after an asset edit), joined by asset folder or `--pair OLD=NEW`: per asset the cells built,
+    the steepest street, and every cell A builds that B refuses, with B's reason."""
+    tag = args.tag or args.branch
+    if len(args.inputs) != 2 or not tag:
+        raise Failure("compare place PACK_A PACK_B --tag T [--pair OLD=NEW]...")
+    for pack in args.inputs:
+        refuse_player_path(pack)
+    binary, _ = build_file(rnd, tag, "metrum-game")
+    out = rnd / "compare" / (args.name or "place-packs")
+    sweep = shlex.split(args.sweep) if args.sweep else PLACE_SWEEP
+    with Held(machine):
+        for pack, side in zip(args.inputs, ("a", "b")):
+            (out / side).mkdir(parents=True, exist_ok=True)
+            for folder in asset_dirs(pack):
+                with (out / side / f"{folder.name}.err").open("w") as err:
+                    subprocess.run([str(binary), "place", "--asset", str(folder), *sweep, "--quiet",
+                                    "--out", str(out / side / f"{folder.name}.jsonl")],
+                                   stdout=subprocess.DEVNULL, stderr=err)
+    pairs = {}
+    for pair in args.pair:
+        old, new = pair.split("=", 1)
+        pairs.setdefault(old, []).append(new)
+    names = sorted({p.stem for p in (out / "a").glob("*.jsonl")} | {p.stem for p in (out / "b").glob("*.jsonl")})
+    replaced = {new for news in pairs.values() for new in news}
+    in_a = {p.stem for p in (out / "a").glob("*.jsonl")}
+    rows, lines = [], []
+    for name in names:
+        if name in replaced and name not in in_a:
+            continue  # shown on its old asset's row
+        for new in pairs.get(name, [name]):
+            rows.append(place_row(out, name, new))
+    for row in rows:
+        lines.append(place_line(row))
+    write_json(out / "place.json", rows)
+    (out / "place.txt").write_text("\n".join(lines) + "\n")
+    lost = [r for r in rows if r["lost"]]
+    text = [f"place: {len(rows)} assets, {len(lost)} refuse cells A builds; {out / 'place.txt'}"]
+    text += [place_line(r) for r in lost][:args.rows]
+    return (NO if lost else OK), {"rows": rows, "table": str(out / "place.txt")}, text
+
+
+def place_row(out, old, new):
+    def load(path):
+        if not path.is_file() or not path.stat().st_size:
+            return None, None
+        lines = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        return {(r["climb"], r["across"], r["side"]): r for r in lines[:-1]}, lines[-1]
+    (a, a_sum), (b, b_sum) = load(out / "a" / f"{old}.jsonl"), load(out / "b" / f"{new}.jsonl")
+    row = {"asset": old, "as": new, "a": a_sum, "b": b_sum, "lost": [], "gained": 0}
+    if a is None or b is None:
+        return row
+    for cell, before in a.items():
+        after = b.get(cell, {})
+        if before["verdict"] == "built" and after.get("verdict") != "built":
+            row["lost"].append({"climb": cell[0], "across": cell[1], "side": cell[2], "reason": after.get("reason")})
+    row["gained"] = sum(1 for c, r in b.items() if r["verdict"] == "built" and a.get(c, {}).get("verdict") != "built")
+    return row
+
+
+def place_line(row):
+    name = row["asset"] if row["as"] == row["asset"] else f"{row['asset']} -> {row['as']}"
+    summary = lambda s: "-" if s is None else f"{s['built']}/{s['cells']} built, steepest {round(s['steepest_built'], 3)}"
+    text = f"{name}: {summary(row['a'])} -> {summary(row['b'])}"
+    if row["lost"]:
+        reasons = sorted({str(c["reason"]) for c in row["lost"]})
+        first = min(c["climb"] for c in row["lost"])
+        text += f"; refuses {len(row['lost'])} cells A builds, from climb {round(first, 3)} ({', '.join(reasons)})"
+    if row["gained"]:
+        text += f"; builds {row['gained']} cells A refuses"
+    return text
+
+
+def asset_ways(report):
+    """An asset's ways from its `check --json`: each door way's length (None without a way),
+    each spot's route kind and each dock's (None: rejected), and each place's walks to the door
+    and the street, in metres to the centimetre."""
+    if report is None:
+        return None
+    cm = lambda v: None if v is None else round(v, 2)
+    foot = report.get("foot_ways") or {}
+    doors = {e["label"]: cm((e.get("way") or {}).get("length_m")) for e in foot.get("entry_points", [])}
+    access = report.get("access") or {}
+    spots = {s["name"]: s.get("kind") if s.get("route") else None for s in access.get("spots", [])}
+    docks = {d["name"]: "accepted" if d.get("route") else None for d in access.get("docks", [])}
+    walks = {}
+    for stop in foot.get("stops", []):
+        to_door = [o.get("length_m") for o in stop.get("owners", [])]
+        walks[stop["label"]] = [cm(min(to_door)) if to_door else None, cm((stop.get("street") or {}).get("length_m"))]
+    return {"verdict": report.get("verdict"), "doors": doors, "spots": spots, "docks": docks, "walks": walks}
+
+
+def ways_table(a_dir, b_dir, pairs):
+    read = lambda folder, name: json.loads((folder / f"{name}.json").read_text()) \
+        if (folder / f"{name}.json").is_file() and (folder / f"{name}.json").stat().st_size else None
+    names = sorted({p.stem for p in Path(a_dir).glob("*.json")} | {p.stem for p in Path(b_dir).glob("*.json")})
+    replaced = set(pairs.values())
+    rows = []
+    for name in names:
+        if name in replaced and name not in pairs:
+            continue  # shown on its old asset's row
+        new = pairs.get(name, name)
+        a, b = asset_ways(read(a_dir, name)), asset_ways(read(b_dir, new))
+        rows.append({"asset": name, "as": new, "a": a, "b": b, "changed": a != b})
+    return rows
+
+
+def ways_line(row):
+    def side(ways):
+        if ways is None:
+            return "-"
+        doors = ", ".join(f"{k} {'none' if v is None else v}" for k, v in ways["doors"].items())
+        spots = " ".join("rejected" if v is None else v for v in ways["spots"].values())
+        docks = " ".join("rejected" if v is None else v for v in ways["docks"].values())
+        walks = " ".join(f"{d}/{s}" for d, s in ways["walks"].values())
+        return f"{ways['verdict']}; door {doors}; spots [{spots}]; docks [{docks}]; walks door/street [{walks}]"
+    name = row["asset"] if row["as"] == row["asset"] else f"{row['asset']} -> {row['as']}"
+    if not row["changed"]:
+        return f"{name}: equal: {side(row['a'])}"
+    return f"{name}:\n  A {side(row['a'])}\n  B {side(row['b'])}"
 
 
 def finish_compare(result, args, out):
@@ -1691,6 +1904,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
+  packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture's JSON
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -1737,24 +1951,39 @@ packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
   their .git entries: tools, products and Godot runs then read the copy, never the profile.
   The player's packs are only read.
+packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]... [--round DIR]
+  Mirrors assets of a pack copy into a fixture mirror (benchmarks/fixtures/kuopio-terrain/
+  hillside-*.json): each entry OLD becomes NEW's asset.toml text and its parts' imported
+  bounds (build T's metrum-asset check), an id the file lacks is added at the end, --drop
+  removes an entry. Order and the file's form are kept.
 Example:
-  tools/game.py packs copy kuopio --round $R""",
+  tools/game.py packs copy kuopio --round $R
+  tools/game.py packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $R/mods/kuopio \\
+      --tag br building.commercial.pharmacy_1=building.commercial.pharmacy_1_setback --drop building.x""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
-compare test NAME --out-env VAR --base T --branch T [--key F,G] [--heavy]
+compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G] [--heavy]
 compare asset-check PACK_COPY --base T --branch T
-compare asset-check PACK_A PACK_B --tag T
+compare asset-check PACK_A PACK_B --tag T [--pair OLD=NEW]...
+compare place PACK_A PACK_B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]
 compare sim02 --base T|recorded --branch T [--checks envelope,determinism] [--reuse]
-compare files A B [--key F,G] [--ignore K,L] [--out DIR]
+compare files A B [--key F,G] [--ignore K,L] [--worse F,G] [--out DIR]
   Each side runs its own binary from <round>/bin/T: `metrum-game product` (lines joined by
   step, cell, query and key), one ignored library test writing JSON to $VAR (the escape hatch
   for a question the tool cannot answer yet; the test executable runs in its worktree),
   `metrum-asset check --json` on every asset of a pack copy (elapsed times ignored; with two
-  pack copies, one build on both, joined by asset folder), or sim02_gate.py (.run.lock, then
+  pack copies, one build on both, joined by asset folder, plus the ways table ways.txt: each
+  asset's door ways, spots, docks and place walks, A beside B, `--pair OLD=NEW` joining a
+  removed asset to its replacement), `metrum-game place` grade sweeps of every asset of two
+  pack copies (climb 0-26 %, level and 10 % across, both sides, or --sweep; place.txt: cells
+  built, the steepest street and every cell A builds that B refuses, with its reason; a --pair
+  OLD may name several NEW), or sim02_gate.py (.run.lock, then
   .timing.lock shared; `--base recorded` reads dev's recorded day fingerprints,
   tools/sim02_fingerprints.json, with no control build). Prints "equal: N rows" or the first
-  differences (--rows); the full diff goes to <round>/compare/N/diff.json. Exit 0 equal,
-  1 differs, 3 a side lacks a query of the product.
+  differences (--rows); the full diff goes to <round>/compare/N/diff.json. `--worse F,G`
+  (test, files) lists first the joined rows whose numeric fields F, G the branch raises (lower
+  is better: a measure of misses). Exit 0 equal, 1 differs, 3 a side lacks a query of the
+  product.
 Example:
   tools/game.py compare product --round $R --base ctl --branch br products/hillside.json""",
     "chain": """\
@@ -1822,7 +2051,7 @@ Example:
   tools/game.py locks""",
     "stills": """\
 stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run]
-stills sheet NAME|DIR [--by side|lot|scene]
+stills sheet NAME|DIR [--by side|lot|scene|images [--columns N]]
 stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
   job's specs and its own views (`metrum-game views` presets), then every save of the side in one
@@ -1832,6 +2061,8 @@ stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   sheets. sheet: per view the sides side by side (by side), a scene's lots side by side with
   their verdicts (by lot), or one sheet a scene, a row per lot of its views' sides (by scene);
   far views add their centre enlarged (not by scene); INDEX.txt; phone/*.jpg.
+  --by images: any folder of PNGs (e.g. `metrum-asset plan` images), a sheet per subfolder,
+  each image whole in its panel with its file name, N (3) to a row; sheets/ and phone/*.jpg.
   diff: changed pixels per image (exit 1 when any differ) and difference images.
   Job: {"v":1,"name":"l3","sides":["ctl","br"],"mods":"mods","hours":[10],"weather":"clear",
         "walls":"textured","views":[{"preset":"street,oblique"}],
@@ -1903,10 +2134,13 @@ def parser():
     compare.add_argument("--out-env")
     compare.add_argument("--key", default="")
     compare.add_argument("--ignore", default="")
+    compare.add_argument("--worse", default="")
     compare.add_argument("--checks", default="envelope,determinism")
     compare.add_argument("--reuse", action="store_true")
     compare.add_argument("--heavy", action="store_true")
     compare.add_argument("--tag")
+    compare.add_argument("--pair", action="append", default=[])
+    compare.add_argument("--sweep")
     sub("locks")
     record = sub("record")
     record.add_argument("what", nargs="?")
@@ -1923,6 +2157,9 @@ def parser():
     packs.add_argument("action", nargs="?")
     packs.add_argument("names", nargs="*")
     packs.add_argument("--to")
+    packs.add_argument("--from", dest="source")
+    packs.add_argument("--tag")
+    packs.add_argument("--drop", action="append", default=[])
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
@@ -1938,7 +2175,8 @@ def parser():
     stills.add_argument("inputs", nargs="*")
     stills.add_argument("--only")
     stills.add_argument("--sides")
-    stills.add_argument("--by", choices=("side", "lot", "scene"))
+    stills.add_argument("--by", choices=("side", "lot", "scene", "images"))
+    stills.add_argument("--columns", type=int)
     stills.add_argument("--no-sheet", action="store_true")
     stills.add_argument("--dry-run", action="store_true")
     stills.add_argument("--out")
@@ -1984,6 +2222,7 @@ def dispatch(args, machine):
     if command == "compare":
         args.key_fields = lambda: split(args.key)
         args.ignore_keys = lambda: split(args.ignore)
+        args.worse_keys = lambda: split(getattr(args, "worse", ""))
         if not args.what:
             raise Failure("compare product|test|asset-check|sim02|files ...")
         return command_compare(args, machine)
@@ -1998,8 +2237,11 @@ def dispatch(args, machine):
             raise Failure("chain FILE")
         return command_chain(args, machine)
     if command == "packs":
+        if args.action == "mirror":
+            args.fixture, args.names = (args.names[0], args.names[1:]) if args.names else (None, [])
+            return command_mirror(args, machine)
         if args.action != "copy":
-            raise Failure("packs copy [NAME...] [--to DIR]")
+            raise Failure("packs copy [NAME...] [--to DIR] | packs mirror FIXTURE --from COPY --tag T ...")
         return command_packs(args, machine)
     if command == "status":
         if not args.dir:
@@ -2032,6 +2274,10 @@ def main(argv=None, machine=None):
         topic = getattr(args, "topic", None) or (args.command if args.command not in (None, "help") else None)
         print(HELP.get(topic, SUMMARY))
         return OK if topic in (None, *HELP) else FAIL
+    if args.command == "packs" and getattr(args, "action", None) == "mirror":
+        # Its ids may follow the options (argparse leaves a positional after them unparsed).
+        args.names += [e for e in extra if not e.startswith("-")]
+        extra = [e for e in extra if e.startswith("-")]
     if extra:
         print(f"tools/game.py {args.command}: unknown arguments {' '.join(extra)}\n\n{HELP.get(args.command, SUMMARY)}",
               file=sys.stderr)

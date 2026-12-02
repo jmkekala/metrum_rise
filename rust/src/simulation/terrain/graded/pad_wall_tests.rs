@@ -31,7 +31,7 @@ pub(crate) fn flat_terrain() -> TerrainSystem {
     TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0)
 }
 
-fn site(footprint: Vec<Vector2>, height: f32) -> TestSite {
+pub(super) fn site(footprint: Vec<Vector2>, height: f32) -> TestSite {
     TestSite {
         footprint,
         height,
@@ -99,6 +99,8 @@ struct Drawn {
     n: usize,
     at: Vec<[f64; 2]>,
     height: Vec<f64>,
+    // Whether the vertex moved (its texel carries a pad mark).
+    moved: Vec<bool>,
 }
 
 fn f32s(bytes: &[u8]) -> Vec<[f32; 4]> {
@@ -123,7 +125,7 @@ fn drawn(payload: &TilePayload, cell_m: f64, base: impl Fn(f64, f64) -> f64) -> 
     let spacing_hm = (payload.level.spacing_m(cell_m) * 2.0) as i32;
     let n = (128 / spacing_hm + 1) as usize;
     let origin = payload.tile.origin();
-    let (mut at, mut height) = (Vec::new(), Vec::new());
+    let (mut at, mut height, mut moved) = (Vec::new(), Vec::new(), Vec::new());
     for kz in 0..n {
         for kx in 0..n {
             let p_hm = [kx as i32 * spacing_hm, kz as i32 * spacing_hm];
@@ -137,9 +139,15 @@ fn drawn(payload: &TilePayload, cell_m: f64, base: impl Fn(f64, f64) -> f64) -> 
             let b = base(origin[0] + world[0], origin[1] + world[1]) as f32;
             at.push(p.map(f64::from));
             height.push(f64::from(b + texel[0]));
+            moved.push(mark >= 0);
         }
     }
-    Drawn { n, at, height }
+    Drawn {
+        n,
+        at,
+        height,
+        moved,
+    }
 }
 
 impl Drawn {
@@ -256,6 +264,11 @@ pub(crate) struct WallReport {
     pub(crate) above_fixed_max_m: f64,
     pub(crate) above_unwalled: usize,
     pub(crate) above_unwalled_max_m: f64,
+    // Of the walled ones (`above`, `above_at_side`, `above_fixed`), the area of the pad they stand
+    // over (square metres, 1 mm in from its sides) and that area times the mean height of the
+    // piece's corners over the pad (a rough volume, cubic metres; `TERRAIN-87`).
+    pub(crate) above_m2: f64,
+    pub(crate) above_m3: f64,
     // The drawn bank at the seam against the wall's top: points checked and the most off, but
     // the middles of faces along a ramp's side line, whose most off is apart (`TERRAIN-83` U1:
     // at `GL1`/`GL2` no lattice point lies between a pad's corner and the road along a ramp).
@@ -264,6 +277,10 @@ pub(crate) struct WallReport {
     pub(crate) bank_ramp_side: usize,
     pub(crate) bank_ramp_side_max_m: f64,
     pub(crate) bank_at_side: usize,
+    // The same in a cell beside a tile side (`TERRAIN-87`: a groove there was unseen), but in a
+    // tile's corner cell (`TERRAIN-86`), apart: the most off each.
+    pub(crate) bank_side_max_m: f64,
+    pub(crate) bank_corner_max_m: f64,
     pub(crate) bank_on_road: usize,
     pub(crate) bank_held: usize,
     pub(crate) faces_inverted: usize,
@@ -284,8 +301,16 @@ pub(crate) struct WallReport {
     pub(crate) slivers: usize,
     pub(crate) sliver_max_m2: f64,
     pub(crate) slivers_at_corner: usize,
+    // The area of every sliver above a pad, those of a corner cell included (square metres).
+    pub(crate) fins_m2: f64,
     // Those standing above no pad (beside the wall on the bank's side, under the bank).
     pub(crate) slivers_hidden: usize,
+    // The grass mask's wall clearance ported (`grass_graded_mask.gdshader`, `TERRAIN-87`): the
+    // area it clears farther than 0.35 m from every walled side's line (a pad row or a face),
+    // where its distance estimate (one minus the moved-vertex weight over its gradient) reads a
+    // triangle whose moved vertices do not all lie on one wall line as near a wall: square metres,
+    // sampled on a 5 cm grid.
+    pub(crate) bare_m2: f64,
     // Tile-side points moved to a crossing (`TERRAIN-85`).
     pub(crate) sides: u32,
     // At face middles (the ramp side faces' apart): the drawn bank and the face's top against the
@@ -318,11 +343,15 @@ impl WallReport {
         self.above_fixed_max_m = self.above_fixed_max_m.max(other.above_fixed_max_m);
         self.above_unwalled += other.above_unwalled;
         self.above_unwalled_max_m = self.above_unwalled_max_m.max(other.above_unwalled_max_m);
+        self.above_m2 += other.above_m2;
+        self.above_m3 += other.above_m3;
         self.bank_checked += other.bank_checked;
         self.bank_max_m = self.bank_max_m.max(other.bank_max_m);
         self.bank_ramp_side += other.bank_ramp_side;
         self.bank_ramp_side_max_m = self.bank_ramp_side_max_m.max(other.bank_ramp_side_max_m);
         self.bank_at_side += other.bank_at_side;
+        self.bank_side_max_m = self.bank_side_max_m.max(other.bank_side_max_m);
+        self.bank_corner_max_m = self.bank_corner_max_m.max(other.bank_corner_max_m);
         self.bank_on_road += other.bank_on_road;
         self.bank_held += other.bank_held;
         self.faces_inverted += other.faces_inverted;
@@ -337,7 +366,9 @@ impl WallReport {
         self.slivers += other.slivers;
         self.sliver_max_m2 = self.sliver_max_m2.max(other.sliver_max_m2);
         self.slivers_at_corner += other.slivers_at_corner;
+        self.fins_m2 += other.fins_m2;
         self.slivers_hidden += other.slivers_hidden;
+        self.bare_m2 += other.bare_m2;
         self.sides += other.sides;
         self.true_checked += other.true_checked;
         self.true_bank_max_m = self.true_bank_max_m.max(other.true_bank_max_m);
@@ -447,6 +478,9 @@ pub(crate) fn check_walls(
                 });
                 inside && top > f64::from(*height) + 0.05
             });
+            if above {
+                report.fins_m2 += area;
+            }
             if !above {
                 report.slivers_hidden += 1;
             } else if mesh.in_corner_cell(t) {
@@ -487,6 +521,7 @@ pub(crate) fn check_walls(
                 [back(a), back(b)]
             })
             .collect();
+        report.bare_m2 += bare_beyond_walls(&mesh, &rows, &face_seams);
         for (footprint, height, _) in pads {
             let ring: Vec<[f64; 2]> = ccw(footprint).into_iter().map(local).collect();
             // Each side's distance from a point, and whether it is walled in the tile: a pad row
@@ -545,7 +580,23 @@ pub(crate) fn check_walls(
                 if high > h + F32_M && nearest(false) < nearest(true) {
                     report.above_unwalled += 1;
                     report.above_unwalled_max_m = report.above_unwalled_max_m.max(high - h);
-                } else if high > h + F32_M && mesh.in_corner_cell(t) {
+                    continue;
+                }
+                if high > h + F32_M {
+                    let area = 0.5
+                        * (0..piece.len())
+                            .map(|k| {
+                                let (p, q) = (piece[k], piece[(k + 1) % piece.len()]);
+                                p[0] * q[1] - q[0] * p[1]
+                            })
+                            .sum::<f64>()
+                            .abs();
+                    let mean = (piece.iter()).map(|&p| mesh.plane(t, p) - h).sum::<f64>()
+                        / piece.len() as f64;
+                    report.above_m2 += area;
+                    report.above_m3 += area * mean;
+                }
+                if high > h + F32_M && mesh.in_corner_cell(t) {
                     report.above_fixed += 1;
                     report.above_fixed_max_m = report.above_fixed_max_m.max(high - h);
                     let place = [origin[0] + at[0], origin[1] + at[1], high - h];
@@ -626,13 +677,24 @@ pub(crate) fn check_walls(
                 let Some((t, at_side)) = mesh.holding(outside) else {
                     continue;
                 };
-                if at_side {
-                    report.bank_at_side += 1;
-                    continue;
-                }
                 let top = f64::from(face.top[0]) + s * f64::from(face.top[1] - face.top[0]);
                 let bank = mesh.plane(t, seam);
                 let off = (bank - top).abs();
+                // Beside a tile side (`TERRAIN-87`): measured apart, a tile's corner cell
+                // (`TERRAIN-86`) apart again.
+                if at_side {
+                    report.bank_at_side += 1;
+                    if mesh.in_corner_cell(t) {
+                        report.bank_corner_max_m = report.bank_corner_max_m.max(off);
+                    } else {
+                        report.bank_side_max_m = report.bank_side_max_m.max(off);
+                        if off > 0.001 {
+                            let place = [origin[0] + seam[0], origin[1] + seam[1], off];
+                            report.misses.push(("bank_side", place));
+                        }
+                    }
+                    continue;
+                }
                 let truth = (s == 0.5)
                     .then(|| {
                         true_top(
@@ -675,7 +737,66 @@ pub(crate) fn check_walls(
     report
 }
 
-fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
+// The grass mask's wall clearance on `mesh` (`grass_graded_mask.gdshader`): in a triangle with a
+// moved vertex the weight `w` is 1 at moved vertices and 0 at the others, linear, and the mask
+// clears where `w > 0` and `(1 - w) / |grad w| < 0.3 m`. The area so cleared farther than 0.35 m
+// from every segment of `rows` and `faces` (tile-local), sampled every 5 cm.
+fn bare_beyond_walls(mesh: &Drawn, rows: &[[f64; 4]], faces: &[[[f64; 2]; 2]]) -> f64 {
+    const STEP: f64 = 0.05;
+    let to_segment = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = dx * dx + dz * dz;
+        let t = if len2 > 0.0 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dz * t)
+    };
+    let mut bare = 0.0;
+    for (t, _) in mesh.triangles() {
+        let d = mesh.area2(t);
+        if !t.iter().any(|&k| mesh.moved[k]) || d.abs() < 1e-9 {
+            continue;
+        }
+        let [a, b, c] = t.map(|k| mesh.at[k]);
+        let [wa, wb, wc] = t.map(|k| f64::from(u8::from(mesh.moved[k])));
+        // The weight's gradient in the plane.
+        let grad = [
+            ((wb - wa) * (c[1] - a[1]) - (wc - wa) * (b[1] - a[1])) / d,
+            ((wc - wa) * (b[0] - a[0]) - (wb - wa) * (c[0] - a[0])) / d,
+        ];
+        let slope = grad[0].hypot(grad[1]).max(1e-6);
+        let (lo, hi) = (
+            [a[0].min(b[0]).min(c[0]), a[1].min(b[1]).min(c[1])],
+            [a[0].max(b[0]).max(c[0]), a[1].max(b[1]).max(c[1])],
+        );
+        let mut z = (lo[1] / STEP).floor() * STEP + 0.5 * STEP;
+        while z < hi[1] {
+            let mut x = (lo[0] / STEP).floor() * STEP + 0.5 * STEP;
+            while x < hi[0] {
+                let p = [x, z];
+                let w1 = ((p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0])) / d;
+                let w2 = ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / d;
+                if w1 >= 0.0 && w2 >= 0.0 && w1 + w2 <= 1.0 {
+                    let w = wa + w1 * (wb - wa) + w2 * (wc - wa);
+                    let near = (rows.iter())
+                        .map(|r| to_segment(p, [r[0], r[1]], [r[2], r[3]]))
+                        .chain(faces.iter().map(|f| to_segment(p, f[0], f[1])))
+                        .fold(f64::INFINITY, f64::min);
+                    if w > 0.0 && (1.0 - w) < 0.3 * slope && near > 0.35 {
+                        bare += STEP * STEP;
+                    }
+                }
+                x += STEP;
+            }
+            z += STEP;
+        }
+    }
+    bare
+}
+
+pub(super) fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
     sites
         .0
         .iter()
@@ -704,6 +825,12 @@ fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
     assert!(
         report.bank_max_m <= 0.001,
         "{what} {level:?}: the bank at the seam"
+    );
+    // `TERRAIN-87`: in the cells beside a tile side too (a tile's corner cell is `TERRAIN-86`'s,
+    // reported apart).
+    assert!(
+        report.bank_side_max_m <= 0.001,
+        "{what} {level:?}: the bank at the seam beside a tile side"
     );
     assert!(
         report.bank_ramp_side_max_m <= ramp_side_limit_m(level),

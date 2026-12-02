@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 const SETBACK_MIN_M: f64 = crate::assets::asset::validation::SETBACK_MIN_RUN_M as f64;
 
 /// The check's report: `verdict` (`ready` or `blocked`), the editor's `issues`, `warnings` and
-/// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback`, the
-/// walk plan's `foot_ways` (`PARK-40`) and the models' `bounds`.
+/// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback`, what
+/// meets the front line (`front`, `BUILD-07`), the walk plan's `foot_ways` (`PARK-40`) and the
+/// models' `bounds`.
 pub(super) fn report(asset: &Asset) -> Value {
     let inspection = crate::assets::authoring::inspect(
         &asset.params().to_string(),
@@ -88,9 +89,10 @@ pub(super) fn report(asset: &Asset) -> Value {
         "issues": found.issues,
         "warnings": found.warnings,
         "notes": found.notes,
-        "access": {"spots": spots, "docks": docks},
+        "access": {"spots": &spots, "docks": docks},
         "explanations": explanations,
         "setback": setback_report(asset),
+        "front": super::front::report(asset, &spots),
         "foot_ways": found.foot_ways,
         "bounds": asset.part_bounds.chunks(6).collect::<Vec<_>>(),
         "bounds_errors": asset.bounds_errors,
@@ -317,6 +319,7 @@ pub(super) fn text(report: &Value) -> String {
             let _ = writeln!(out, "  setback '{name}' (tool rule, not an editor check): {}", warning.as_str().unwrap_or_default());
         }
     }
+    super::front::text(&report["front"], &mut out);
     super::foot_ways::text(report, &mut out);
     for error in list("bounds_errors") {
         let _ = writeln!(out, "  model: {}", error.as_str().unwrap_or_default());

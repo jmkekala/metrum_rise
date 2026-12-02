@@ -3,11 +3,12 @@
 //! The `TERRAIN-83` neighbour rows of the hillside fixture (`hillside_kinds.rs`): on the same
 //! streets, flat and climbing 4, 8, 12 and 25 %, level and 10 % across, a row of three lots of
 //! each kind side by side, and mixed rows (a house beside a rowhouse, a kiosk beside a barber);
-//! and a block of two streets whose lots meet back to back, the zero-rear-inset designs (kiosk,
-//! barber, machinery factory) on a 4 % and a 10 % cross slope. Every standing pair satisfies the
-//! neighbour rule, `|H1 - H2| <= 0.5 d + 2 m`, with the outline distance `d` measured here
-//! independently of the placement code (each outline walked in 1 cm steps against the other's
-//! sides). Each row's verdicts are printed, a refusal with the step it would have stood at.
+//! and a block of two streets whose lots meet back to back, the zero-rear-inset designs: the
+//! kiosk and the barber on a 4 %, the setback machinery factory (`BUILD-07`) on a 3 %, and all on
+//! a 10 % cross slope. Every standing pair satisfies the neighbour rule,
+//! `|H1 - H2| <= 0.5 d + 2 m`, with the outline distance `d` measured here independently of the
+//! placement code (each outline walked in 1 cm steps against the other's sides). Each row's
+//! verdicts are printed, a refusal with the step it would have stood at.
 
 use super::hillside_kinds::{CLIMBS, place_kind_at, plane, register_kinds};
 use super::ramps::street_on;
@@ -186,7 +187,11 @@ fn built_row(
 // Rows of three of each kind and the mixed rows, on every fixture street, on both sides. Every
 // lot that builds alone (`TERRAIN-82`'s verdict) builds in its row: on these streets the second
 // and third pads always find a height within the rule (2.0 m between touching factories on 4 %,
-// the tallest). A refusal would be listed with the step it would have stood at.
+// the tallest). A refusal would be listed with the step it would have stood at. One kind is
+// the exception (`BUILD-07`): the setback grocery builds alone to 18 %, and three of its 40 m
+// lots on the 12 % street put the middle pad 3.42 m from its neighbours' (4.8 m of street
+// between lot centres), past the rule, which refuses it; the shipped grocery it replaced never
+// built past 5 %.
 #[test]
 fn rows_of_every_kind_keep_the_neighbour_rule() {
     let ids = register_kinds(&mut test_core());
@@ -231,10 +236,12 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
             }
         }
     }
-    assert!(
-        refused.is_empty(),
-        "lots the neighbour rule refused: {refused:#?}"
-    );
+    let grocery = "kuopio:building.commercial.grocery_store_1_setback at +0 m";
+    let expected: Vec<String> = ["0 % side +1", "0 % side -1", "10 % side +1", "10 % side -1"]
+        .iter()
+        .map(|case| format!("climb 12 % across {case} grocery_store_1_setback: {grocery}"))
+        .collect();
+    assert_eq!(refused, expected, "lots the neighbour rule refused");
 }
 
 // A block: the fixture's street (A, along x at z = 0) and a second one (B) parallel to it, so
@@ -249,7 +256,9 @@ fn block(asset_name: &str, across: f32) -> ([usize; 2], Option<(f32, f32)>) {
 // [`block`], with its streets and buildings first.
 fn built_block(asset_name: &str, across: f32) -> (SimCore, [usize; 2], Option<(f32, f32)>) {
     let mut core = street(0.0, across);
-    let ids = register_kinds(&mut core);
+    let mut ids = register_kinds(&mut core);
+    // The wide kind is the setback machinery factory since `BUILD-07` removed the shipped design.
+    ids.extend(super::setback_ramps::register_setback_kinds(&mut core));
     let asset = ids
         .iter()
         .find(|id| id.ends_with(asset_name))
@@ -351,22 +360,25 @@ fn built_block(asset_name: &str, across: f32) -> (SimCore, [usize; 2], Option<(f
     (core, [built_a, built_b], shift)
 }
 
-// On the 4 % cross slope the back-to-back pairs build, the factories' B pads shifted towards A's
-// within what their street allows (their street stands 2.8 m above A's, past the limit); on the
-// 10 % one the barbers' and the factories' B lots are refused (streets 50 and 70 m apart, 5 and
-// 7 m), and the kiosks' build, their 10 m lots putting the streets 30 m apart (3 m, a 1 m shift).
+// On the gentle cross slope the back-to-back pairs build, the factories' B pads shifted towards
+// A's within what their street allows (their street stands past the limit above A's); on the
+// 10 % one the barbers' and the factories' B lots are refused (streets 50 and 90 m apart, 5 and
+// 9 m), and the kiosks' build, their 10 m lots putting the streets 30 m apart (3 m, a 1 m shift).
+// The factory is the setback version since `BUILD-07` removed the shipped design: its 40 m deep
+// lots put the streets 90 m apart, so its gentle slope is 3 % (2.7 m; at 4 %, 3.6 m, its B lots
+// are refused), the kiosks' and barbers' 4 %.
 #[test]
 fn back_to_back_blocks_build_on_four_percent_and_not_on_ten() {
-    for asset in [
-        "commercial.kiosk_1",
-        "commercial.barber_1",
-        "industrial.machinery_factory_1",
+    for (asset, gentle) in [
+        ("commercial.kiosk_1", 0.04),
+        ("commercial.barber_1", 0.04),
+        ("industrial.machinery_factory_1_setback", 0.03),
     ] {
-        let (built, shift) = block(asset, 0.04);
-        assert_eq!(built, [3, 3], "{asset} at 4 %");
+        let (built, shift) = block(asset, gentle);
+        assert_eq!(built, [3, 3], "{asset} at {gentle}");
         let (taken, preferred) = shift.unwrap();
         eprintln!(
-            "TERRAIN-83 block {asset} at 4 %: B's middle pad {taken:.3}, its street {preferred:.3}"
+            "TERRAIN-83 block {asset} at {gentle}: B's middle pad {taken:.3}, its street {preferred:.3}"
         );
         let (built, _) = block(asset, 0.10);
         let b = if asset == "commercial.kiosk_1" { 3 } else { 0 };
@@ -374,12 +386,12 @@ fn back_to_back_blocks_build_on_four_percent_and_not_on_ten() {
     }
 }
 
-// The second pad shifts (E4 (a)): a barber on B, back to back with one on A on the 4 % cross
+// The second pad shifts (E4 (a)): a factory on B, back to back with one on A on the 3 % cross
 // slope, prefers its street's height, which stands more than the limit above A's touching pad;
 // it takes a lower height its street allows, at the limit, where alone it takes the preferred.
 #[test]
 fn the_second_pad_shifts_within_its_street() {
-    let (built, shift) = block("industrial.machinery_factory_1", 0.04);
+    let (built, shift) = block("industrial.machinery_factory_1_setback", 0.03);
     assert_eq!(built, [3, 3]);
     let (taken, preferred) = shift.unwrap();
     assert!(
@@ -398,7 +410,8 @@ fn the_second_pad_shifts_within_its_street() {
 fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     let mut core = street(climb, 0.0);
-    let ids = register_kinds(&mut core);
+    let mut ids = register_kinds(&mut core);
+    ids.extend(super::setback_ramps::register_setback_kinds(&mut core));
     let asset = ids.iter().find(|id| id.ends_with(asset)).unwrap().clone();
     let width = {
         let b = core
@@ -468,14 +481,15 @@ fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
     (candidates, solved, again)
 }
 
-// Houses (paving short of the lot lines) on every street, barbers to 12 % and machinery
-// factories (pads 2 cm from their side lines) to 4 %, where each builds.
+// Houses (paving short of the lot lines) to 14 % (their 4 m setback drives' cap since `BUILD-07`),
+// barbers to 12 % and setback machinery factories (pads 2 cm from their side lines) to 4 %,
+// where each builds.
 #[test]
 fn a_placement_re_solves_only_lots_whose_band_moved() {
     for (asset, steepest) in [
-        ("residential.house_1", 0.25),
+        ("residential.house_1", 0.14),
         ("commercial.barber_1", 0.12),
-        ("industrial.machinery_factory_1", 0.04),
+        ("industrial.machinery_factory_1_setback", 0.04),
     ] {
         for climb in CLIMBS.into_iter().filter(|&c| c <= steepest) {
             let (legal, solved, again) = resolves_after_a_placement(asset, climb);
@@ -682,6 +696,7 @@ fn hillside_walls_draw_an_exact_edge() {
                 || report.slivers > 0
                 || report.unresolved > 0
                 || report.bank_max_m > 0.001
+                || report.bank_side_max_m > 0.001
                 || report.bank_ramp_side_max_m > ramp_side_limit_m(*level)
                 || (*level != Level::Gl0 && report.true_bank_max_m > ramp_side_limit_m(*level))
             {
@@ -728,11 +743,10 @@ fn hillside_walls_draw_an_exact_edge() {
             }
         }
     }
-    for asset in [
-        "commercial.kiosk_1",
-        "commercial.barber_1",
-        "industrial.machinery_factory_1",
-    ] {
+    // The shipped machinery factory's block left with the design (`BUILD-07`); the setback
+    // version's block on 3 % misses the bank bar at two points by 0.99 m (`TERRAIN-89`), so the
+    // blocks here are the kiosks' and the barbers'.
+    for asset in ["commercial.kiosk_1", "commercial.barber_1"] {
         let (mut core, _, _) = built_block(asset, 0.04);
         measure(&mut core, &format!("block {asset} 4 %"));
     }

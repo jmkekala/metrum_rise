@@ -23,8 +23,11 @@ saves: work on copies.
 | An own route for a parking spot the lot check rejects | `metrum-asset route BAY propose` |
 | Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` |
 | An asset's checks, edits and plan image (`--solids`: the model's ground solids) | `metrum-asset check\|plan\|<edit>` |
-| Two pack copies' checks side by side (before and after an edit) | `tools/game.py compare asset-check A B --tag T` |
+| Two pack copies' checks side by side (before and after an edit), with each asset's ways | `tools/game.py compare asset-check A B --tag T [--pair OLD=NEW]` |
+| A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
+| Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |
+| A fixture mirror (`hillside-*.json`) re-mirrored from a pack copy | `tools/game.py packs mirror FIXTURE --from COPY --tag T ID...` |
 | A branch's `SIM-02` day fingerprints against dev's, no control build | `tools/game.py compare sim02 --base recorded --branch T` |
 
 If no tool answers your question, extend the tool on your branch ([below](#extending-the-tools))
@@ -185,7 +188,9 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `round-trip` | `round-trip $A` | the file against the editor's export of it; exit 1 if they differ |
 | `move-site` | `move-site $A 0 -5` | Move whole site (`site_move`) |
 | `set-lot` | `set-lot $A 5 4` | the lot's cells (the Footprint fields) |
-| `copy-asset` | `copy-asset $A building.industrial.x_setback --name "X Setback"` | the folder's files copied, ids changed, written through the export |
+| `copy-asset` | `copy-asset $A building.industrial.x_setback --name "X Setback"` | the folder's files copied, ids changed, written through the export; the copy lands beside its source, in the source's pack |
+| `asset-set` | `asset-set $A kuopio_house_1_left` | the upgrade family field (`asset_set`, `DEM-02`); `''` leaves the asset without one. A copy keeps its source's family, so a copy on another lot needs its own (`BUILD-07`) |
+| `part` | `part $A '#0' --at -1.71 0.65 --yaw 90 --carry main` | the mesh part panel's position and yaw (the rotate gesture's snapping: a cardinal within 4°, else 0.1°); `--carry ANCHOR` turns and moves an access point with the model as if fixed to it (the entrance on its door), waypoints too; the footprint and passages are part-local and follow on their own. Refused, naming it, when the part's box would leave the lot or a carried point would (`BUILD-07`) |
 | `setback` | `setback $A walk on` | the surface's Setback checkbox |
 | `material` | `material $A yard concrete` | a surface's material |
 | `add-surface` | `add-surface $A asphalt 6 -15 20 10 --name yard2 [--setback]` | a new surface (named after its material unless named) laid by Set rectangle |
@@ -235,10 +240,23 @@ access {spots [{anchor, name, kind, route}], docks [{anchor, name, route, way_in
 (`route` the lot check's four-point summary, `way_in`/`way_out` the whole proven ways),
 explanations [{anchor, name, leg, shape, hits [text]}], setback [{surface, name, run_m [min, max],
 shoulders_m, paving_across, ramp_across, pad_edge, front, strip, street_fall_limit?, warnings}],
-foot_ways (the walk plan, [asset editor](asset_editor.md#asset-command-line-tool-tools-52)),
-bounds [[six floats] per part], bounds_errors, elapsed_ms, foot_ways_ms}`. Edits with `--json`
+front {line, lot_width_m, paved_m, pad_gap_m, surfaces [{surface, name, material, setback,
+from, to, width_m}], bays [{anchor, name, kind, spot, gap_m, from, to, width_m}], gates [{anchor,
+name, class, from, to, width_m}], clear}, foot_ways (the walk plan, [asset
+editor](asset_editor.md#asset-command-line-tool-tools-52)), bounds [[six floats] per part],
+bounds_errors, elapsed_ms, foot_ways_ms}`. Edits with `--json`
 print `{ok, message, file, written, check?}`; with `--dry-run` nothing is written and they print
 the lines the edit would change (`diff`) and, with `--check`, the check of the edited document.
+
+**`front`** (`BUILD-07`) is what meets the lot's front line, the street edge: each site surface
+reaching within 0.25 m of it (the paving run-on rule) with the span it covers there (`from`/`to`
+asset-local, `setback` for a marked drive or walk); each parking place or loading bay whose painted
+rectangle comes within the 3 m setback minimum of it (`gap_m`; `spot` the lot check's kind for an
+accepted place, `street` opening straight onto the street); the Driveways; `paved_m` the length
+of the front line under unmarked paving; `pad_gap_m` how far the level pad stands behind it.
+`clear` when only marked setback paving reaches the street and no bay lies within 3 m of it. The
+text check prints it as `front: clear` or `front: at the street` with the rows under it. The
+tool's reading, no editor or game rule.
 
 **Exit status:** 0 done (`check`: ready to export); 1 `check` blocked (or `--check` after an
 edit) or `round-trip` differs; 2 refused or failed.
@@ -280,12 +298,14 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/` |
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
-| `compare test NAME --out-env VAR --base T --branch T [--key F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR` |
+| `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
-| `compare asset-check A B --tag T` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br` | One build's checks on two pack copies (before and after an edit), joined by asset folder |
+| `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
+| `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
+| `packs mirror FIXTURE --from COPY --tag T [OLD=NEW\|ID]... [--drop ID]...` | `packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $ARTIFACTS/mods/kuopio --tag br building.x=building.x_setback --drop building.y` | A fixture mirror's entry OLD becomes NEW's `asset.toml` text with its parts' imported bounds (build T's `check`), an id the file lacks is added at the end, `--drop` removes one; order and the file's form kept (`BUILD-07`) |
 | `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
-| `compare files A B [--key F,G] [--ignore K]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
+| `compare files A B [--key F,G] [--ignore K] [--worse F,G]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
 | `chain FILE [--detach] [--from STEP] [--dry-run]` | `chain $ARTIFACTS/finish.json --detach` | A round's steps from one file (below) |
 | `chain stop DIR` | `chain stop $ARTIFACTS/chain/finish` | SIGTERM to the running chain's runner (only a `tools/game.py chain` process; anything else is refused, exit 4), which stops its step's whole process group and records it `killed` |
 | `status DIR` | `status $ARTIFACTS/chain/finish` | A chain in at most ten lines: each step's state, time, exit and note |
@@ -298,6 +318,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
 | `stills shoot JOB [--only S] [--sides T] [--by side\|lot\|scene] [--dry-run]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets |
 | `stills sheet NAME [--by side\|lot\|scene]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
+| `stills sheet DIR --by images [--columns N]` | `stills sheet $ARTIFACTS/plans --by images` | Any folder of PNGs (`metrum-asset plan` images): a sheet per subfolder (and one of the folder's own), each image whole in its panel with its file name, N (default three) to a row; `sheets/` and phone JPEGs in `phone/` |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
 | `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
 | `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame model\|site]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
@@ -389,7 +410,12 @@ script is written by hand. A job file names the builds, the pack copy, the light
 ```
 
 - **Sides** are build tags of the round (`build --what bins,so`): each side's library, its
-  worktree's Godot scripts (imported: `worktree new` does it), and its `metrum-game`. Each side
+  worktree's Godot scripts (imported: `worktree new` does it), and its `metrum-game`. A side may
+  hold its own pack copy, `"mods"` (an asset round's packs before and after on one build,
+  `BUILD-07`): its Godot profile holds it and its scenes read it in place of every pack inside the
+  job's `mods`; and `"assets"`, a map of the specs' asset ids to its own (a removed asset's
+  predecessor shown beside its replacement): its lots' views keep the spec's names, so the sheets
+  pair them. Each side
   builds its own saves from the specs (`world` overrides the spec's, for a climb sweep from one
   spec) and asks its own `metrum-game views` for the cameras (`preset`, `buildings`, `where`), so a
   save never passes between builds (`SAVE-14`). A view may also be given as it stands: `{"name",

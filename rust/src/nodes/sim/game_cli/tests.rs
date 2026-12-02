@@ -351,9 +351,9 @@ fn a_run_records_each_day_it_enters() {
 fn drive_follows_each_truck_through_its_joins() {
     let dir = scratch("drive");
     let spec = SceneSpec::parse(
-        r#"{"v": 1, "streets": [{"points": [[-160, 0], [160, 0]]}], "packs": ["test"],
-        "lots": [{"asset": "building.industrial.machinery_factory_1", "side": 1, "along": -80},
-                 {"asset": "building.industrial.machinery_factory_1", "side": 1, "along": 80}],
+        r#"{"v": 1, "streets": [{"points": [[-160, 0], [160, 0]]}], "packs": ["test:setback"],
+        "lots": [{"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": -80},
+                 {"asset": "building.industrial.machinery_factory_1_setback", "side": 1, "along": 80}],
         "ops": [{"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}},
                 {"op": "truck", "from": {"lot": 1}, "to": {"lot": 0}}, {"op": "drive", "seconds": 30}]}"#,
     )

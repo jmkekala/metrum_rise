@@ -12,6 +12,7 @@ mod document;
 mod explain;
 mod foot_ways;
 mod footprint;
+mod front;
 mod ops;
 mod pack_version;
 mod plan;
@@ -38,6 +39,7 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   move-site DX DZ                         Move whole site
   set-lot WIDTH DEPTH                     lot size in 10 m cells
   copy-asset NEW_ID [--name DISPLAY]      copy the folder to a new asset id
+  asset-set FAMILY                        the upgrade family (asset_set); '' for none
   setback SURFACE on|off                  mark or unmark a setback drive or walk
   material SURFACE MATERIAL               asphalt, concrete or a planting kind
   yard-hedge low|medium|tall|none [EDGE]...
@@ -51,6 +53,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
       KIND: entrance, driveway, parking, loading_bay
   set-anchor ANCHOR [--at X Z] [--yaw DEG] [--width W] [--length L] [--class C]
   move-anchor ANCHOR X Z [--carry BAY]... [--carry-route BAY]...
+  part PART [--at X Z] [--yaw DEG] [--carry ANCHOR]...
+                                          the part panel's position and yaw; --carry turns and
+                                          moves access points with the part (its entrance)
   remove part|anchor|surface NAME | rename part|anchor|surface NAME NEW
   route BAY add [--way in|out] [--before I] X Z | move [--way W] I X Z | delete [--way W] I
             clear [--way W] | exit DRIVEWAY|'' | stand tail_in|nose_in | unpin | pin
@@ -391,6 +396,11 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             };
             ops::set_lot(asset, cells(0)?, cells(1)?)
         }
+        "asset-set" => {
+            let r = Rest(rest, "asset-set <asset> FAMILY");
+            r.exactly(1)?;
+            ops::set_asset_set(asset, r.text(0)?)
+        }
         "setback" => {
             let r = Rest(rest, "setback <asset> SURFACE on|off");
             r.exactly(2)?;
@@ -455,17 +465,13 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             args.known(&["--at", "--yaw", "--width", "--length", "--class"])?;
             let r = Rest(rest, "set-anchor <asset> ANCHOR [--at X Z] [options]");
             r.exactly(1)?;
-            let at = args
-                .value("--at")
-                .map(|v| {
-                    let mut parts = v.split(' ');
-                    Ok::<_, String>([
-                        parse_number(parts.next().unwrap_or_default(), "--at")?,
-                        parse_number(parts.next().unwrap_or_default(), "--at")?,
-                    ])
-                })
-                .transpose()?;
-            ops::set_anchor(asset, r.text(0)?, at, &anchor_fields(args)?)
+            ops::set_anchor(asset, r.text(0)?, at_value(args)?, &anchor_fields(args)?)
+        }
+        "part" => {
+            args.known(&["--at", "--yaw", "--carry"])?;
+            let r = Rest(rest, "part <asset> PART [--at X Z] [--yaw DEG] [--carry ANCHOR]...");
+            r.exactly(1)?;
+            ops::set_part(asset, r.text(0)?, at_value(args)?, args.number("--yaw")?, &args.all("--carry"))
         }
         "move-anchor" => {
             args.known(&["--carry", "--carry-route"])?;
@@ -609,6 +615,19 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
         }
         other => Err(format!("Unknown command '{other}'\n{USAGE}")),
     }
+}
+
+// The `--at X Z` point, when given.
+fn at_value(args: &Args) -> Result<Option<[f64; 2]>, String> {
+    args.value("--at")
+        .map(|v| {
+            let mut parts = v.split(' ');
+            Ok([
+                parse_number(parts.next().unwrap_or_default(), "--at")?,
+                parse_number(parts.next().unwrap_or_default(), "--at")?,
+            ])
+        })
+        .transpose()
 }
 
 // The lines only one of two manifests has: `- ` the first's, `+ ` the second's.

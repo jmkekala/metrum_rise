@@ -300,6 +300,40 @@ fn a_gate_slides_along_the_frontage_and_carries_a_route() {
     assert!(fixture.run(&["move-anchor", "p1", "19", "2"]).unwrap_err().contains("parking 'p1' would leave the lot"));
 }
 
+// A part turned a quarter (`BUILD-07`'s 2 x 2 houses): the entrance carried with it stays on the
+// same wall and faces the turned way; a turn whose box would leave the lot, or a carried
+// Driveway, is refused and changes nothing.
+#[test]
+fn a_part_turns_and_carries_its_entrance() {
+    let fixture = Fixture::new("part");
+    let (said, _) = fixture.run(&["part", "block", "--yaw", "88", "--carry", "main"]).unwrap();
+    assert!(said.contains("yaw 90"), "{said}");
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(asset.params()["mesh_parts"][0]["rotation_degrees"], json!([0.0, 90.0, 0.0]));
+    // (0, 5.5) from the part's position turns to (5.5, 0); +z turns to +x.
+    assert_eq!(asset.params()["anchors"][0]["position"], json!([0.5, 0.0, -5.0]));
+    assert_eq!(asset.params()["anchors"][0]["forward"], json!([1.0, 0.0, 0.0]));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    let before = fixture.manifest();
+    let refusal = fixture.run(&["part", "block", "--at", "-5", "-10"]).unwrap_err();
+    assert!(refusal.contains("mesh part 'block' would leave the lot"), "{refusal}");
+    let refusal = fixture.run(&["part", "#0", "--yaw", "0", "--carry", "gate"]).unwrap_err();
+    assert!(refusal.contains("stays on its street edge"), "{refusal}");
+    assert_eq!(fixture.manifest(), before);
+    // The yaw field's forward is the editor's, to 0.001: a half turn is exactly -z.
+    fixture.run(&["set-anchor", "p1", "--yaw", "180"]).unwrap();
+    assert_eq!(Asset::open(&fixture.dir()).unwrap().params()["anchors"][2]["forward"], json!([0.0, 0.0, -1.0]));
+    fixture.run(&["asset-set", "cli_family"]).unwrap();
+    assert!(fixture.manifest().contains("asset_set = \"cli_family\"\n"));
+    fixture.run(&["asset-set", ""]).unwrap();
+    assert!(!fixture.manifest().contains("asset_set"));
+    // Turned back, the entrance returns to where it stood.
+    fixture.run(&["part", "block", "--yaw", "0", "--carry", "main"]).unwrap();
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(asset.params()["anchors"][0]["position"], json!([-5.0, 0.0, 0.5]));
+    assert_eq!(asset.params()["anchors"][0]["forward"], json!([0.0, 0.0, 1.0]));
+}
+
 #[test]
 fn a_setback_strip_runs_from_the_pad_to_the_front_line_and_copies_keep_their_models() {
     let fixture = Fixture::new("strip");
@@ -536,4 +570,42 @@ fn the_footprint_command_proposes_a_ring_from_the_models_ground_band() {
     fixture.run(&["footprint", "block", "mesh"]).unwrap();
     let again = Asset::open(&fixture.dir()).unwrap();
     assert_eq!(again.params()["mesh_parts"][0]["footprint"], asset.params()["mesh_parts"][0]["footprint"]);
+}
+
+// The front report (`BUILD-07`): the yard reaches the street along 14 m beside the gate; a spot
+// moved onto the street edge is at the street; the setback version's only paving there is its
+// marked drive, and nothing else meets the front line.
+#[test]
+fn the_front_report_names_what_meets_the_street_edge() {
+    let fixture = Fixture::new("front");
+    let report = |fixture: &Fixture| -> Value {
+        serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap()
+    };
+    let front = report(&fixture)["front"].clone();
+    assert_eq!(front["line"], json!(15.0), "{front}");
+    assert_eq!(front["lot_width_m"], json!(40.0), "{front}");
+    assert!((front["paved_m"].as_f64().unwrap() - 14.0).abs() < 1e-9, "{front}");
+    assert_eq!(front["surfaces"][0]["name"], "yard");
+    assert_eq!(front["surfaces"][0]["setback"], false);
+    assert_eq!(front["gates"][0]["width_m"], json!(6.0), "{front}");
+    assert_eq!(front["gates"][0]["from"], json!([7.0, 15.0]), "{front}");
+    assert!(front["bays"].as_array().unwrap().is_empty(), "{front}");
+    assert_eq!(front["clear"], false);
+    fixture.run(&["set-anchor", "p1", "--at", "15", "15"]).unwrap();
+    let front = report(&fixture)["front"].clone();
+    let bay = &front["bays"][0];
+    assert_eq!((bay["name"].as_str(), bay["kind"].as_str()), (Some("Parking - p1"), Some("parking")), "{front}");
+    assert_eq!(bay["gap_m"], json!(0.0), "{front}");
+    assert_eq!(bay["spot"], "street", "{front}");
+    let (text, _) = fixture.run(&["check"]).unwrap();
+    assert!(text.contains("front: at the street (unmarked paving 14.00 of 40.00 m"), "{text}");
+    fixture.run(&["set-anchor", "p1", "--at", "15", "2"]).unwrap();
+    let script = fixture.root.join("setback.txt");
+    std::fs::write(&script, "set-lot 4 4\nmove-site 0 -5\nset-rect yard 6 -15 20 10\nmove-anchor gate 10 20\nadd-setback-strip --to gate --width 6\n").unwrap();
+    fixture.run(&["batch", script.to_str().unwrap()]).unwrap();
+    let front = report(&fixture)["front"].clone();
+    assert_eq!(front["clear"], true, "{front}");
+    assert_eq!(front["paved_m"], json!(0.0), "{front}");
+    assert_eq!(front["surfaces"][0]["setback"], true, "{front}");
+    assert!(front["pad_gap_m"].as_f64().unwrap() >= 3.0, "{front}");
 }

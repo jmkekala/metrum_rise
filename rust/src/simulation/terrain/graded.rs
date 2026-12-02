@@ -77,6 +77,8 @@ mod render_tests;
 #[cfg(test)]
 pub(crate) mod pad_wall_tests;
 #[cfg(test)]
+mod pad_wall_random_tests;
+#[cfg(test)]
 pub(crate) mod site_tests;
 #[cfg(test)]
 pub(crate) mod tests;

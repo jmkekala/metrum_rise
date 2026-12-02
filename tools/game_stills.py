@@ -36,6 +36,9 @@ PANEL = (800, 500)
 # A view this far from its target (metres) gets a row of its centre enlarged by the factor.
 ENLARGE = [[100.0, 2], [200.0, 4]]
 PHONE_SIDE = 1600
+# `stills sheet DIR --by images`: panels a plan image is fitted into, and panels to a row.
+IMAGE_PANEL = (800, 800)
+IMAGE_COLUMNS = 3
 LOCKS_TAKEN = "STILLS locks taken at"
 
 
@@ -76,6 +79,17 @@ def load_job(path):
         raise Failure(f"{path}: no pack copy at {mods} (tools/game.py packs copy)")
     job["mods"] = str(mods)
     job["packs"] = job.get("packs") or sorted(p.name for p in mods.iterdir() if (p / "pack.toml").is_file())
+    for side in sides:
+        # A side's own pack copy (an asset round's packs before and after, one build): its
+        # Godot profile holds it, and its scenes read it in place of the job's.
+        if "mods" in side:
+            side["mods"] = str(at(side["mods"]))
+            game.refuse_player_path(side["mods"])
+            if not Path(side["mods"]).is_dir():
+                raise Failure(f"{path}: no pack copy at {side['mods']} for side {side['tag']}")
+        # A side's asset ids in place of the specs' (a removed asset's replacement beside it).
+        if not isinstance(side.get("assets", {}), dict):
+            raise Failure(f"{path}: a side's assets map ids to ids ({side['tag']})")
     weather = job.get("weather", "clear")
     if weather not in WEATHER:
         raise Failure(f"{path}: weather {weather!r}; choose from {', '.join(WEATHER)}")
@@ -105,19 +119,55 @@ def load_job(path):
     return job
 
 
-def derived_spec(scene, folder):
-    """The scene's spec with its `world` override (a climb sweep from one spec): written to
-    `folder` with its pack paths made absolute, since they are the spec file's relative paths."""
-    if "world" not in scene:
+def derived_spec(scene, folder, mods=None, assets=None):
+    """The scene's spec with its `world` override (a climb sweep from one spec) and, for a side
+    with its own pack copy, every pack inside the job's `mods` (`mods` = (job's, side's)) read
+    from the side's and its lots' asset ids renamed by `assets`: written to `folder` with its
+    pack paths made absolute, since they are the spec file's relative paths."""
+    if "world" not in scene and mods is None and not assets:
         return Path(scene["spec"])
     source = Path(scene["spec"])
     spec = json.loads(source.read_text())
-    spec["world"] = dict(spec.get("world", {}), **scene["world"])
+    spec["world"] = dict(spec.get("world", {}), **scene.get("world", {}))
     spec["packs"] = [p if p == "test" or p.startswith("test:") or Path(p).is_absolute()
                      else str((source.parent / p).resolve()) for p in spec.get("packs", [])]
+    if mods is not None:
+        job_mods, side_mods = (Path(m).resolve() for m in mods)
+        spec["packs"] = [str(side_mods / Path(p).relative_to(job_mods))
+                         if not p.startswith("test") and Path(p).is_relative_to(job_mods) else p
+                         for p in spec["packs"]]
+    for lot in spec.get("lots", []) if assets else []:
+        if "asset" in lot:
+            lot["asset"] = assets.get(lot["asset"], lot["asset"])
+        if "row" in lot:
+            lot["row"] = [assets.get(a, a) for a in lot["row"]]
     target = folder / f"{scene['name']}.json"
     game.write_json(target, spec)
     return target
+
+
+def renamed_views(views, spec_file, assets):
+    """A side's views of lots whose asset it renamed (`assets`) take the spec's asset name, so
+    the sheets set them beside the other sides' views of the same lot."""
+    lots = []
+    for lot in json.loads(Path(spec_file).read_text()).get("lots", []):
+        lots += lot["row"] if "row" in lot else [lot["asset"]]
+    short = lambda asset: asset.rsplit(".", 1)[-1]
+    out = []
+    for view in views:
+        lot = view.get("lot")
+        if isinstance(lot, int) and lot < len(lots) and lots[lot] in assets:
+            ours, theirs = short(assets[lots[lot]]), short(lots[lot])
+            if view["name"].startswith(ours):
+                # `views` names a lot whose asset repeats in the scene `<asset>_<lot>_<view>`; the
+                # spec's asset is the other sides' own name, without the lot.
+                rest = view["name"][len(ours):]
+                rest = rest[len(f"_{lot}"):] if rest.startswith(f"_{lot}_") else rest
+                view = dict(view, name=theirs + rest)
+                if "h" in view and ":" in view["h"]:
+                    view["h"] = view["name"] + view["h"][view["h"].index(":"):]
+        out.append(view)
+    return out
 
 
 def as_list(value):
@@ -266,7 +316,9 @@ def command_shoot(args, machine):
             for scene in scenes:
                 log = logs / f"scene-{tag}.log"
                 if "spec" in scene:
-                    spec = derived_spec(scene, folder / "specs")
+                    own = (job["mods"], side["mods"]) if "mods" in side else None
+                    renames = side.get("assets")
+                    spec = derived_spec(scene, folder / "specs" / tag if own or renames else folder / "specs", own, renames)
                     saves = folder / "saves" / tag
                     status = game.run_logged([binary, "scene", spec, "--out", saves, "--name", scene["name"]],
                                              log, append=True)
@@ -276,6 +328,8 @@ def command_shoot(args, machine):
                 else:
                     save = Path(scene["save"])
                 views = scene_views(binary, save, scene["views"], log, scene.get("packs"))
+                if "spec" in scene and side.get("assets"):
+                    views = renamed_views(views, Path(scene["spec"]), side["assets"])
                 game.write_json(folder / "views" / tag / f"{scene['name']}.json", views)
                 out = folder / "raw" / tag / scene["name"]
                 # The capture script reads a camera from `eye` and `target`, or else from `h`.
@@ -302,7 +356,7 @@ def command_shoot(args, machine):
         for shot in shots:
             if Path(shot["out"]).is_dir():
                 shutil.rmtree(shot["out"])  # an earlier shoot's images never stand in for this one's
-        side_record = {"tag": tag, "label": side["label"], "commit": build["commit"], "dirty": build.get("dirty", []),
+        side_record = {"tag": tag, "label": side["label"], "mods": side.get("mods", job["mods"]), "commit": build["commit"], "dirty": build.get("dirty", []),
                        "worktree": build["worktree"], "library_sha256": build["files"]["libmetrum_rise.so"].get("sha256"),
                        "scenes": entries, "launches": []}
         for number, group in enumerate(chunks(shots, job.get("saves_per_launch", 0))):
@@ -311,7 +365,7 @@ def command_shoot(args, machine):
                 2 if capture["walls"] == "both" else 1)
             status, waited, ran = launch(machine, rnd, f"stills-{tag}", godot_dir, library, CAPTURE, "metrum_stills_capture.gd",
                             "METRUM_STILLS_JOB", dict(capture, shots=group), log, size,
-                            timeout_s=300 + 90 * images, mods=Path(job["mods"]))
+                            timeout_s=300 + 90 * images, mods=Path(side.get("mods", job["mods"])))
             record["launches"] += 1
             side_record["launches"].append({"saves": [Path(s["save"]).name for s in group], "exit": status,
                                             "waited_s": waited, "ran_s": ran, "log": str(log)})
@@ -370,7 +424,7 @@ def font(size=16):
 def panel(path, label, crop=1, size=PANEL):
     """One labelled panel: the image (or a dark stand-in when missing), its centre enlarged
     `crop` times."""
-    from PIL import Image, ImageDraw
+    from PIL import Image
     if path is None or not Path(path).is_file():
         image = Image.new("RGB", size, (40, 40, 40))
         label += " (none)"
@@ -382,6 +436,12 @@ def panel(path, label, crop=1, size=PANEL):
             cw, ch = w // (2 * crop), h // (2 * crop)
             image = image.crop((w // 2 - cw, h // 2 - ch, w // 2 + cw, h // 2 + ch))
         image = image.resize(size, Image.LANCZOS)
+    return panel_label(image, label)
+
+
+def panel_label(image, label):
+    """`image` with `label` on a black box at its top left."""
+    from PIL import ImageDraw
     draw = ImageDraw.Draw(image)
     face = font()
     box = draw.textbbox((6, 4), label, font=face)
@@ -565,6 +625,49 @@ def scene_sheet(scene, keys, images, views, lots, sides):
     return (scene, sheet, "")
 
 
+def image_panel(path, label, size=IMAGE_PANEL):
+    """One labelled panel of `path` fitted whole into `size`, its aspect kept, on white."""
+    from PIL import Image
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+    image.thumbnail(size, Image.LANCZOS)
+    framed = Image.new("RGB", size, (255, 255, 255))
+    framed.paste(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    return panel_label(framed, label)
+
+
+def image_sheets(folder, columns=None):
+    """`stills sheet DIR --by images`: a sheet of any images, such as `metrum-asset plan`
+    PNGs: one sheet per subfolder holding PNGs (and one of the folder's own), each image fitted
+    whole into its panel with its file name, `columns` (`IMAGE_COLUMNS`) to a row; then phone
+    JPEGs."""
+    from PIL import Image
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise Failure(f"{folder}: not a folder of images")
+    groups = [(d.name, sorted(d.glob("*.png"))) for d in sorted(p for p in folder.iterdir() if p.is_dir())]
+    groups = [(folder.name, sorted(folder.glob("*.png")))] + groups
+    groups = [(name, images) for name, images in groups if images and name not in ("sheets", "phone")]
+    if not groups:
+        raise Failure(f"{folder}: no PNG images in it or its subfolders")
+    sheets, phone = folder / "sheets", folder / "phone"
+    for target in (sheets, phone):
+        if target.is_dir():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+    lines = []
+    for name, images in groups:
+        panels = [image_panel(path, path.stem) for path in images]
+        sheet = compose(list(chunks(panels, columns or IMAGE_COLUMNS)), IMAGE_PANEL)
+        sheet.save(sheets / f"{name}.png")
+        small = sheet.copy()
+        small.thumbnail((PHONE_SIDE, PHONE_SIDE), Image.LANCZOS)
+        small.save(phone / f"{name}.jpg", quality=82)
+        lines.append({"sheet": f"{name}.png", "images": [path.name for path in images]})
+    said = [f"{line['sheet'][:-4]}: {len(line['images'])} image(s)" for line in lines]
+    return OK, lines, said + [f"{len(groups)} sheets in {sheets}; phone JPEGs in {phone}"]
+
+
 def make_sheets(folder, by="side"):
     from PIL import Image
     folder = Path(folder)
@@ -710,8 +813,10 @@ def command_stills(args, machine):
         return command_shoot(args, machine)
     if action == "sheet":
         if len(args.inputs) != 1:
-            raise Failure("stills sheet NAME|DIR [--by side|lot]")
+            raise Failure("stills sheet NAME|DIR [--by side|lot|images]")
         folder = Path(args.inputs[0])
+        if args.by == "images":
+            return image_sheets(folder, args.columns or IMAGE_COLUMNS)
         if not (folder / "shoot.json").is_file():
             folder = game.round_dir(args.round) / "stills" / args.inputs[0]
         record = read_json(folder / "shoot.json", {}) or {}
