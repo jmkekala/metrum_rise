@@ -909,6 +909,16 @@ def first_assertion(lines, start):
     return ""
 
 
+def backtrace(lines, at):
+    """The indented lines under an ERROR line (Godot's `at:` and backtrace), joined."""
+    following = []
+    for line in lines[at + 1:at + 12]:
+        if not line.startswith((" ", "\t")):
+            break
+        following.append(line)
+    return "\n".join(following)
+
+
 def stage_failures(stage, log_lines):
     """(test, first assertion) of a failed stage's log."""
     failures = []
@@ -920,15 +930,20 @@ def stage_failures(stage, log_lines):
                 seen.add(match["test"])
                 failures.append((match["test"], first_assertion(log_lines, index)))
         return failures
-    last_error = ""
-    for line in log_lines:
+    # A chain's log holds every test's output and no start markers, and passing tests print
+    # expected errors too: a failed test's first ERROR is the first whose backtrace names its
+    # script, else the last ERROR before its FAILED line.
+    errors = []
+    for index, line in enumerate(log_lines):
         stripped = line.strip()
         if stripped.startswith(("ERROR:", "SCRIPT ERROR:")) and "resources still in use" not in stripped:
-            last_error = last_error or stripped
+            errors.append((index, stripped))
         match = GODOT_FAIL.search(line)
         if match:
-            failures.append((match["test"], last_error))
-            last_error = ""
+            script = f"res://tests/{match['test']}.gd"
+            own = [text for at, text in errors if script in backtrace(log_lines, at)]
+            failures.append((match["test"], own[0] if own else errors[-1][1] if errors else ""))
+            errors = []
     return failures
 
 
@@ -1315,7 +1330,10 @@ def command_status(args, machine):
     if not paths:
         raise Failure(f"no chain status under {args.dir}")
     statuses = [read_status(path) for path in paths]
-    text = [line for status in statuses for line in status_lines(status)]
+    # Of a round's several chains, a finished clean one takes its head line only.
+    text = [line for status in statuses
+            for line in (status_lines(status)[:1] if len(statuses) > 1 and status["state"] == "done"
+                         else status_lines(status))]
     running = any(s["state"] == "running" for s in statuses)
     bad = any(s["state"] not in ("running", "done") for s in statuses)
     return (NO if bad else RUNNING if running else OK), {"chains": statuses}, text

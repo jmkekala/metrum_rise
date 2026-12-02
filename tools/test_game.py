@@ -572,8 +572,11 @@ class DigestTests(Temp):
                 assertion failed: x < 1
                     FAIL [   0.067s] (1043/3462) metrum_rise nodes::a::b_test
             """))
-        (stages / "godot-main.log").write_text("ERROR: 1 resources still in use at exit\nERROR: the four-way is marked: []\n"
-                                               "Godot test road_pocket_test FAILED with exit status 2.\n")
+        (stages / "godot-main.log").write_text(
+            "ERROR: Create blank world failed (an earlier test's expected refusal)\n"
+            "ERROR: 1 resources still in use at exit\nERROR: the four-way is marked: []\n"
+            "       [0] _expect (res://tests/road_pocket_test.gd:57)\nERROR: the marked junctions have dots\n"
+            "Godot test road_pocket_test FAILED with exit status 2.\n")
         gate = self.temp / "gate.log"
         gate.write_text(f"Test stages (logs in {stages}):\n  rust           FAIL  3m21s  (status 100)\n"
                         "  godot-main     FAIL  0m22s  (status 1)\n  godot-vehicle  PASS  1m23s\n\n"
