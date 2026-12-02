@@ -4,11 +4,9 @@
 //! Scratch edits reuse vegetation's cell index; no sandbox or document state is changed.
 
 use super::*;
-use crate::assets::asset::{SiteSurfaceMaterial, YardHedgeKind, YardPlantKind};
+use crate::assets::asset::{MeshPart, SiteSurfaceMaterial, YardHedgeKind, YardPlantKind};
 use crate::simulation::buildings::allocator::yard::YardPlantingArea;
-use crate::simulation::buildings::allocator::{
-    BuildingSiteClient, BuildingSiteSurfaceClient, SiteWalls,
-};
+use crate::simulation::buildings::allocator::{BuildingSiteClient, BuildingSiteSurfaceClient};
 use crate::simulation::vegetation::edits::VegetationEdits;
 use placement::HedgeSite;
 use serde_json::Value;
@@ -102,11 +100,13 @@ pub(crate) fn records(plants: &[Plant]) -> Vec<f32> {
     packed
 }
 
-/// Plan one isolated, flat, developed lot from editor parameters and loaded wall bounds.
+/// Plan one isolated, flat, developed lot from editor parameters and the document's mesh parts
+/// with their loaded bounds: walls, footprints and the yard's clearance as a placed site reads
+/// them (`BUILD-06` F3).
 /// The synthetic parcel salt uses the same area seeding as a spawned building. Work is local:
 /// O(V² + L × V + C × (V + P)) for lot vertices V, hedge length L, candidates C
 /// and accepted area plants P, plus bounded indexed neighbor checks; never city size.
-pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec<Plant> {
+pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
     let number = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
     let polygon = |v: &Value| -> Vec<Vector2> {
         v.as_array()
@@ -152,20 +152,9 @@ pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec
     ];
     let mut yard = FlatYard {
         site: BuildingSiteClient {
-            walls: (!structures.is_empty()).then(|| {
-                let quads: Vec<[Vector2; 4]> = structures
-                    .iter()
-                    .map(|[a, b]| {
-                        [
-                            Vector2::new(a[0], a[1]),
-                            Vector2::new(b[0], a[1]),
-                            Vector2::new(b[0], b[1]),
-                            Vector2::new(a[0], b[1]),
-                        ]
-                    })
-                    .collect();
-                Box::new(SiteWalls::from_boxes(quads.iter().map(|q| &q[..])))
-            }),
+            walls: crate::assets::authoring::yard_walls(parts)
+                .1
+                .map(|walls| Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),
             front_dir: Default::default(),
             corner_side: None,
             ramps: Default::default(),
@@ -189,7 +178,7 @@ pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec
     if let Some(preset) = YardHedgeKind::from_name(data["yard_hedge"].as_str().unwrap_or_default())
         .and_then(|hedge| preset(brush::HEDGE_LOW_PRESET + hedge.index() as i64))
     {
-        let rows = crate::assets::authoring::yard_hedge_rows(data, structures);
+        let rows = crate::assets::authoring::yard_hedge_rows(data, parts);
         for row in rows.as_array().into_iter().flatten() {
             let point = |v: &Value| Vector2::new(number(&v[0]), number(&v[1]));
             let modules = placement::plan_row(
@@ -226,7 +215,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn fixture() -> (Value, [[[f32; 2]; 2]; 1]) {
+    // A 6 x 6 m house at the lot's middle, 5 m tall.
+    fn house() -> MeshPart {
+        let mut part = MeshPart::single_lod0("house", "house.glb");
+        part.imported_bounds = Some([[-3.0, 0.0, -3.0], [3.0, 5.0, 3.0]]);
+        part
+    }
+
+    fn fixture() -> (Value, [MeshPart; 1]) {
         (
             json!({"asset_class": "building", "zone_type": "residential", "lot_width_cells": 4, "lot_depth_cells": 4,
             "yard_hedge": "medium", "frontage_forward": [0, 0, 1],
@@ -234,7 +230,7 @@ mod tests {
                 {"material": "mixed", "vertices": [[-18,-18],[18,-18],[18,-4],[-18,-4]]},
                 {"material": "flowers", "vertices": [[-18,4],[18,4],[18,18],[-18,18]]},
                 {"material": "concrete", "vertices": [[-2,0],[2,0],[2,20],[-2,20]]}]}),
-            [[[-3.0, -3.0], [3.0, 3.0]]],
+            [house()],
         )
     }
 

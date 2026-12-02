@@ -169,7 +169,8 @@ impl<P: Copy> Walls<P> {
         }
     }
 
-    /// Walls of the given boxes alone (tests and previews that place no asset).
+    /// Walls of the given boxes alone (tests that place no asset).
+    #[cfg(test)]
     pub(crate) fn from_boxes<'a>(boxes: impl IntoIterator<Item = &'a [P]>) -> Self
     where
         P: 'a,
@@ -564,5 +565,51 @@ mod tests {
         let mut box_part = part(Vec::new());
         box_part.passages.push(lane([0.0, 0.0, 12.0], 4.0, 6.0, false));
         assert!(!passage_cuts_no_wall(&box_part, 0));
+    }
+
+    // `BUILD-06` F3, item 3: the yard's walls of the three multi-part Kuopio shapes. Each part
+    // brings its outer ring (kept the plant clearance off) and its solids, transformed by its
+    // own place; a part without a footprint (the power plant's boundary walls) is a solid box.
+    #[test]
+    fn the_yard_walls_of_multi_part_assets_follow_each_part() {
+        let at = |mut part: MeshPart, position: [f32; 3], yaw: f32| {
+            part.position = position;
+            part.rotation_degrees = [0.0, yaw, 0.0];
+            part
+        };
+        let ring = |x0: f32, z0: f32, x1: f32, z1: f32| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+        let outer = |walls: &AssetWalls| walls.outer_rings().map(<[_]>::to_vec).collect::<Vec<_>>();
+        let solids = |walls: &AssetWalls| walls.solids().map(<[_]>::to_vec).collect::<Vec<_>>();
+
+        // The farm: a barn and a dryer with a detached bin (a second ring) beside it.
+        let barn = at(part(vec![ring(-5.0, -2.0, 5.0, 12.0)]), [-10.0, 0.0, 0.0], 0.0);
+        let dryer = at(part(vec![ring(-5.0, -2.0, 0.0, 3.0), ring(2.0, 8.0, 4.0, 10.0)]), [10.0, 0.0, 0.0], 0.0);
+        let farm = asset_walls(&[barn, dryer], [2.0, 4.0]).unwrap();
+        assert!(farm.has_footprint());
+        assert_eq!(outer(&farm), vec![ring(-15.0, -2.0, -5.0, 12.0), ring(5.0, -2.0, 10.0, 3.0)]);
+        assert_eq!(solids(&farm), vec![ring(12.0, 8.0, 14.0, 10.0)]);
+
+        // The mine: a shed turned a quarter; its ring turns with it (asset-local).
+        let shed = at(part(vec![ring(-5.0, -2.0, 5.0, 2.0)]), [0.0, 0.0, 0.0], 90.0);
+        let mine = asset_walls(&[shed], [2.0, 4.0]).unwrap();
+        let turned = &outer(&mine)[0];
+        for corner in [[-2.0, 5.0], [2.0, 5.0], [2.0, -5.0], [-2.0, -5.0]] {
+            assert!(turned.iter().any(|p| (p[0] - corner[0]).abs() < 1e-4 && (p[1] - corner[1]).abs() < 1e-4), "{turned:?}");
+        }
+
+        // The power plant: a hall with a footprint and a boundary wall run that keeps its box,
+        // a solid: kerbs stop at both, plants keep the clearance only off the hall.
+        let hall = part(vec![ring(-5.0, -2.0, 5.0, 8.0)]);
+        let mut wall_run = MeshPart::single_lod0("tiilimuuri_run_10m", "run.glb");
+        wall_run.imported_bounds = Some([[-5.0, 0.0, -0.1], [5.0, 2.0, 0.1]]);
+        let wall_run = at(wall_run, [0.0, 0.0, 20.0], 0.0);
+        let plant = asset_walls(&[hall, wall_run], [2.0, 4.0]).unwrap();
+        assert_eq!(outer(&plant), vec![ring(-5.0, -2.0, 5.0, 8.0)]);
+        assert_eq!(solids(&plant), vec![ring(-5.0, 19.9, 5.0, 20.1)]);
+        assert_eq!(plant.yard().count(), 2);
+        // Without a footprint anywhere the yard's walls are the boxes, as before.
+        let boxes = asset_walls(&[part(Vec::new())], [2.0, 4.0]).unwrap();
+        assert!(!boxes.has_footprint() && boxes.outer_rings().count() == 0);
+        assert_eq!(boxes.solids().collect::<Vec<_>>(), boxes.boxes().collect::<Vec<_>>());
     }
 }

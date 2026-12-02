@@ -315,27 +315,24 @@ impl AssetAuthoringPolicy {
     }
 
     /// The yard hedge rows `document` would lay, as JSON `[{from, to, join_from, join_to}]` in
-    /// asset-local metres. `structures` is the loaded mesh parts' local footprints as a flat
-    /// array of `min_x, min_z, max_x, max_z` quadruples: the walls the rows keep off, which the
-    /// game reads from imported bounds and the editor from the meshes it shows.
+    /// asset-local metres. `part_bounds` is the loaded mesh parts' imported bounds, six floats
+    /// per part in the document's part order: with the parts' footprints, the walls the rows
+    /// keep off as a placed building's do (`BUILD-06` F3).
     #[func]
     pub fn yard_hedge_rows_json(
         &self,
         document: GString,
-        structures: PackedFloat32Array,
+        part_bounds: PackedFloat32Array,
     ) -> GString {
         let Ok(data) = serde_json::from_str::<Value>(&document.to_string()) else {
             return GString::from("[]");
         };
-        let walls: Vec<[[f32; 2]; 2]> = structures
-            .as_slice()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| [[c[0], c[1]], [c[2], c[3]]])
-            .collect();
+        let (parts, _, _) = crate::simulation::parking::validation::document_mesh_parts(
+            &data,
+            part_bounds.as_slice(),
+        );
         GString::from(
-            authoring::yard_hedge_rows(&data, &walls)
+            authoring::yard_hedge_rows(&data, &parts)
                 .to_string()
                 .as_str(),
         )
@@ -347,21 +344,18 @@ impl AssetAuthoringPolicy {
     pub fn yard_preview_plants(
         &self,
         document: GString,
-        structures: PackedFloat32Array,
+        part_bounds: PackedFloat32Array,
         salt: i64,
     ) -> PackedFloat32Array {
         let Ok(data) = serde_json::from_str::<Value>(&document.to_string()) else {
             return PackedFloat32Array::new();
         };
-        let walls: Vec<_> = structures
-            .as_slice()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| [[c[0], c[1]], [c[2], c[3]]])
-            .collect();
+        let (parts, _, _) = crate::simulation::parking::validation::document_mesh_parts(
+            &data,
+            part_bounds.as_slice(),
+        );
         use crate::nodes::simulation_node::vegetation_api::yard_preview;
-        let plants = yard_preview::plan(&data, &walls, salt as u64);
+        let plants = yard_preview::plan(&data, &parts, salt as u64);
         PackedFloat32Array::from(yard_preview::records(&plants).as_slice())
     }
 

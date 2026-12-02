@@ -28,7 +28,7 @@ use super::{
 };
 use crate::assets::asset::passage::{check_passages_in_bounds, lot_axis_forward, passage_rectangle};
 use crate::assets::asset::walls::{
-    WallPool, check_footprint_in_bounds, check_footprint_shape, passage_cuts_no_wall, part_walls,
+    WallPool, asset_walls, check_footprint_in_bounds, check_footprint_shape, passage_cuts_no_wall, part_walls,
 };
 use crate::assets::asset::{MeshPart, Passage};
 use crate::simulation::buildings::allocator::{
@@ -138,6 +138,59 @@ struct CarSpot {
     gate: Option<usize>,
 }
 
+/// The document's mesh parts as the manifest's, each with its imported bounds from
+/// `part_bounds` (six floats per part, in part order; none where the box has no plan area), and
+/// the parts whose passages or footprint could not be read, with why (they get none). Shared by
+/// the lot check and the yard preview (`BUILD-06` F3), so both read the walls the registry
+/// derives. O(parts × footprint points).
+#[allow(clippy::type_complexity)]
+pub(crate) fn document_mesh_parts(
+    params: &Value,
+    part_bounds: &[f32],
+) -> (Vec<MeshPart>, Vec<(usize, String)>, Vec<(usize, String)>) {
+    let mut passage_errors = Vec::new();
+    let mut footprint_errors = Vec::new();
+    let parts: Vec<_> = params["mesh_parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, part)| {
+            let passages = match part.get("passages") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(list) => serde_json::from_value::<Vec<Passage>>(list.clone())
+                    .unwrap_or_else(|error| {
+                        passage_errors.push((index, error.to_string()));
+                        Vec::new()
+                    }),
+            };
+            let bounds = part_bounds.get(index * 6..index * 6 + 6).and_then(|b| {
+                (b[3] - b[0] >= 0.001 && b[5] - b[2] >= 0.001)
+                    .then(|| [[b[0], b[1], b[2]], [b[3], b[4], b[5]]])
+            });
+            MeshPart {
+                imported_bounds: bounds,
+                name: part["name"].as_str().unwrap_or_default().to_owned(),
+                position: triple(&part["position"], [0.0; 3]),
+                rotation_degrees: triple(&part["rotation_degrees"], [0.0; 3]),
+                scale: part["scale"].as_f64().unwrap_or(1.0) as f32,
+                pivot_offset: part
+                    .get("pivot_offset")
+                    .filter(|v| v.is_array())
+                    .map(|v| triple(v, [0.0; 3])),
+                lods: Vec::new(),
+                passages,
+                footprint: crate::assets::authoring::export_issues::part_footprint(part)
+                    .unwrap_or_else(|error| {
+                        footprint_errors.push((index, error));
+                        Vec::new()
+                    }),
+            }
+        })
+        .collect();
+    (parts, passage_errors, footprint_errors)
+}
+
 impl<'a> EditorLot<'a> {
     // `part_bounds` holds six floats per mesh part, in part order: its imported mesh-root
     // bounds' minimum and maximum; a part without bounds has a box of no plan area. O(anchors +
@@ -206,46 +259,7 @@ impl<'a> EditorLot<'a> {
                 open(side, Some(outward));
             }
         }
-        let mut passage_errors = Vec::new();
-        let mut footprint_errors = Vec::new();
-        let parts: Vec<_> = params["mesh_parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .map(|(index, part)| {
-                let passages = match part.get("passages") {
-                    None | Some(Value::Null) => Vec::new(),
-                    Some(list) => serde_json::from_value::<Vec<Passage>>(list.clone())
-                        .unwrap_or_else(|error| {
-                            passage_errors.push((index, error.to_string()));
-                            Vec::new()
-                        }),
-                };
-                let bounds = part_bounds.get(index * 6..index * 6 + 6).and_then(|b| {
-                    (b[3] - b[0] >= 0.001 && b[5] - b[2] >= 0.001)
-                        .then(|| [[b[0], b[1], b[2]], [b[3], b[4], b[5]]])
-                });
-                MeshPart {
-                    imported_bounds: bounds,
-                    name: part["name"].as_str().unwrap_or_default().to_owned(),
-                    position: triple(&part["position"], [0.0; 3]),
-                    rotation_degrees: triple(&part["rotation_degrees"], [0.0; 3]),
-                    scale: part["scale"].as_f64().unwrap_or(1.0) as f32,
-                    pivot_offset: part
-                        .get("pivot_offset")
-                        .filter(|v| v.is_array())
-                        .map(|v| triple(v, [0.0; 3])),
-                    lods: Vec::new(),
-                    passages,
-                    footprint: crate::assets::authoring::export_issues::part_footprint(part)
-                        .unwrap_or_else(|error| {
-                            footprint_errors.push((index, error));
-                            Vec::new()
-                        }),
-                }
-            })
-            .collect();
+        let (parts, passage_errors, footprint_errors) = document_mesh_parts(params, part_bounds);
         // Each class meets the parts' footprints or boxes less the passages high enough for it,
         // as the registry derives them for a placed site (`BUILD-06`).
         let walls = ProofClass::ALL.map(|class| {
@@ -1131,14 +1145,11 @@ impl EditorLot<'_> {
                 vertices_world,
             });
         }
-        let corners = |[a, b]: [[f32; 2]; 2]| {
-            [[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]]].map(|[x, z]| Vector2::new(x, z))
-        };
-        let boxes: Vec<[Vector2; 4]> = (self.parts.iter())
-            .filter_map(crate::assets::asset::structure_footprint)
-            .map(corners)
-            .collect();
-        let walls: Vec<&[Vector2]> = boxes.iter().map(|quad| &quad[..]).collect();
+        // The yard's walls as a placed site keeps them (`BUILD-06` F3): the footprints uncut, or
+        // the boxes, clockwise.
+        let yard = asset_walls(&self.parts, ProofClass::ALL.map(|c| c.proof().clear_height))
+            .map(|walls| walls.placed(|[x, z]| Vector2::new(x, z)));
+        let walls: Vec<&[Vector2]> = yard.iter().flat_map(|walls| walls.yard()).collect();
         let driveways: Vec<[Vector2; 4]> = (self.anchors.iter())
             .filter(|a| a["anchor_type"] == "driveway")
             .filter_map(|a| {

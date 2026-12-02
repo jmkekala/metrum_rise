@@ -444,13 +444,32 @@ footprint = [
   a cut leaves inside a ring is split away along a line through it, so every wall is one simple
   polygon. They are derived once per asset at registration and cached on the registry entry beside
   `door_way` (`AssetEntry::walls`): the parts' boxes, then, when a part declares a passage or a
-  footprint, the car set and the freight set. A placed site transforms the points into one flat
-  pool (`BuildingSiteClient::walls`, `Walls::placed`; two allocations, O(wall points)); nothing is
-  saved.
+  footprint, the car set and the freight set, and, when a part has a footprint, the yard's sets
+  (round F3): the parts' outer rings (each footprint's ring 0) and their solids (the further rings,
+  and the box of each part without a footprint), uncut by passages. A placed site transforms the
+  points into one flat pool (`BuildingSiteClient::walls`, `Walls::placed`; two allocations,
+  O(wall points)); nothing is saved.
 - **Who reads the footprint (D3):** the walk plan (walls and the door link) and the lot check (bays,
-  car routes, docks) in the game, the editor and `metrum-asset`. **Who keeps the box (D4, D5):**
-  yard plants and hedges, the paving's kerbs, the rule that walls never stand on a road (`ZONE-16`)
-  and the level pad; F3 may move plants, hedges and kerbs after stills.
+  car routes, docks) in the game, the editor and `metrum-asset`; since round F3 (D5, the user's
+  choice from stills, 2026-12-02) yard plants, yard hedges and the paving's kerbs too, below.
+  **Who keeps the box (D4):** the rule that walls never stand on a road (`ZONE-16`) and the level
+  pad.
+- **Yard plants and hedges (F3):** an authored plant (a yard planting area's, a hedge module, the
+  player's brush in a yard) is refused on a part's solids, and, inside the parts' boxes, within
+  `PLANT_WALL_CLEARANCE_M` (3 m) of a part's outer ring (`BuildingSiteClient::blocks_yard_plant`,
+  each of a plant's nine samples). What hangs off the outer wall stands over that strip: on the
+  Kuopio models a canopy (1.2 m), an eave (1.5 m), a porch and its steps (1.74 m), the food
+  factory's roof on its free pillars (3.0 m) and `house_2`'s terrace and steps (3.24 m, with a
+  plant's own 0.3 m), so no plant grows under a canopy, on a porch or on steps, and lawn inside the
+  box beyond the strip (between a factory's wings, a rowhouse's rear gardens) is planted. Free
+  solids carry nothing overhead and keep no strip. Outside the boxes, and for an asset without a
+  footprint, nothing changes. The hedge planner keeps its rows 0.6 m off the same shape
+  (`YardLot::outer_rings` and `solids`: off a solid, or within 3.6 m of an outer ring inside 0.6 m
+  of a box), so a planned row is never cut in the world, and hedges run past a chamfered corner. A
+  first try at 2 m let flowers stand between the food factory's pillars under the roof's edge.
+- **Kerbs (F3):** a paving side gets no edge where a wall lies beyond it, and the walls are the
+  footprint's rings uncut (or the boxes without a footprint): a kerb runs to the wall, under an
+  eave or a canopy too, where the box used to cut it at the eave line ([kerbs](asset_editor.md#paving-edges-render-83)).
 - **The door rule (D2,** [entrance and exit](entrance_and_exit.md#walk-plan-park-40)**):** the door
   link takes the first paving along the door's `forward` that begins within 0.5 m past the walls or
   past the parts' boxes, whichever is further: the zone between a model's wall and its box is its
@@ -461,8 +480,10 @@ footprint = [
   `check` (never blocking): the ground it opens is open already. A lane through open ground inside
   the ring (a drive-through) still cuts it and gets none.
 - **Authoring:** the draft writes the sidecar's ring; `metrum-asset footprint PART model|box` copies
-  it into an existing asset or removes it, and `footprint PART solid X0 Z0 X1 Z1` adds a free
-  solid's plan rectangle as a further ring (round F2) ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
+  it into an existing asset or removes it, `footprint PART solid X0 Z0 X1 Z1` adds a free
+  solid's plan rectangle as a further ring (round F2), and `footprint PART mesh` proposes ring 0
+  from `LOD0`'s ground band for a model without a sidecar (round F3, for the author's eye)
+  ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
   the stale report says when a part's ring differs from the model's. `plan` and the editor's
   preview draw each ring.
 

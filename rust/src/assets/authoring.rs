@@ -284,12 +284,30 @@ fn profile_workers(kind: &str, profile: &EconomyProfileRuntime) -> String {
 // Lot cell size the editor's lot fields are authored in ("10 m cells"), as in its preview.
 const EDITOR_LOT_CELL_M: f32 = 10.0;
 
+/// The walls a yard keeps off for the document's `parts` (with the bounds only the editor's
+/// loaded meshes know), as the registry derives them for a placed building (`BUILD-06` F3): the
+/// parts' plan boxes and, when a part has a footprint, the asset's walls with the yard's sets.
+pub(crate) fn yard_walls(
+    parts: &[super::asset::MeshPart],
+) -> (Vec<[[f32; 2]; 2]>, Option<super::asset::walls::AssetWalls>) {
+    let boxes = parts
+        .iter()
+        .filter_map(super::asset::structure_footprint)
+        .collect();
+    let walls = super::asset::walls::asset_walls(
+        parts,
+        crate::simulation::parking::validation::ProofClass::ALL
+            .map(|class| class.proof().clear_height),
+    );
+    (boxes, walls)
+}
+
 /// The rows the document's yard hedge would lay, `[{from: [x, z], to: [x, z], join_from,
-/// join_to}]` in asset-local metres, from the same plan a spawned building lays. `structures`
-/// are the mesh parts' local `[min, max]` X/Z footprints, which only the editor's loaded meshes
-/// know. Empty for an asset that is not zoned or has no yard hedge.
+/// join_to}]` in asset-local metres, from the same plan a spawned building lays: the rows keep
+/// off the walls of `parts` (the document's mesh parts with their loaded bounds,
+/// [`yard_walls`]). Empty for an asset that is not zoned or has no yard hedge.
 /// O(row samples x surface and wall vertices).
-pub(crate) fn yard_hedge_rows(data: &Value, structures: &[[[f32; 2]; 2]]) -> Value {
+pub(crate) fn yard_hedge_rows(data: &Value, parts: &[super::asset::MeshPart]) -> Value {
     if !matches!(kind(data), "residential" | "commercial" | "industrial")
         || super::asset::YardHedgeKind::from_name(text(data, "yard_hedge")).is_none()
     {
@@ -334,15 +352,19 @@ pub(crate) fn yard_hedge_rows(data: &Value, structures: &[[[f32; 2]; 2]]) -> Val
     } else {
         [0.0, 1.0]
     };
+    let (structures, walls) = yard_walls(parts);
+    let walls = walls.filter(|walls| walls.has_footprint());
+    let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
+    let solids: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.solids()).collect();
     let lot = super::asset::YardLot {
         half_width_m: number(&data["lot_width_cells"]) * EDITOR_LOT_CELL_M * 0.5,
         half_depth_m: number(&data["lot_depth_cells"]) * EDITOR_LOT_CELL_M * 0.5,
         frontage,
         surfaces: &surfaces,
         entrance,
-        structures,
-        outer_rings: &[],
-        solids: &[],
+        structures: &structures,
+        outer_rings: &outer_rings,
+        solids: &solids,
         street_edges: &[],
     };
     json!(

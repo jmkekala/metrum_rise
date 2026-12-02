@@ -61,10 +61,12 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
       FIELD: name, x, z (the mouth, part-local), forward (+x|-x|+z|-z), width, length,
       height (clear), through (on|off)
-  footprint PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box
+  footprint PART model [--sidecar FILE] | mesh | solid X0 Z0 X1 Z1 | box
                                           the part's walls from its model's sidecar (the pack's
-                                          ledger, or FILE), a free solid's rectangle (part-local)
-                                          added as a further ring, or its box again
+                                          ledger, or FILE), proposed from LOD0's ground band
+                                          (mesh: for a model without a sidecar, check by eye), a
+                                          free solid's rectangle (part-local) added as a further
+                                          ring, or its box again
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
@@ -561,7 +563,7 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
         }
         "footprint" => {
             args.known(&["--sidecar"])?;
-            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | solid X0 Z0 X1 Z1 | box");
+            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | mesh | solid X0 Z0 X1 Z1 | box");
             let sidecar = args.value("--sidecar");
             let source = match r.text(1)? {
                 "model" => footprint::Source::Model { sidecar },
@@ -573,7 +575,8 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                     footprint::Source::Solid([[x0, z0], [x1, z1]])
                 }
                 "box" => footprint::Source::Box,
-                other => return Err(format!("Expected model, solid or box, not '{other}'")),
+                "mesh" => footprint::Source::Mesh,
+                other => return Err(format!("Expected model, mesh, solid or box, not '{other}'")),
             };
             if !matches!(source, footprint::Source::Solid(_)) {
                 r.exactly(2)?;

@@ -206,7 +206,7 @@ impl YardLot<'_> {
 }
 
 /// Mesh parts no taller than this are ground dressing (paint, kerbs): cars and hedges may
-/// cross them. The asset editor's `yard_structure_bounds` keeps the same limit.
+/// cross them. The asset editor reads it through the same Rust (`BUILD-06` F3).
 pub const GROUND_DRESSING_MAX_HEIGHT_M: f32 = 0.15;
 
 /// The local `[min, max]` X/Z rectangle a mesh part's imported `[min, max]` bounds cover once

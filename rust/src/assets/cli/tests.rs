@@ -448,3 +448,92 @@ fn the_footprint_command_copies_the_models_ring_and_box_removes_it() {
     let refusal = fixture.run(&["footprint", "block", "solid", "2", "1", "3", "2"]).unwrap_err();
     assert!(refusal.contains("copy its model's ring first"), "{refusal}");
 }
+
+// A `.glb` of axis boxes `[x0, y0, z0, x1, y1, z1]`, twelve triangles each, its positions and
+// indices in the binary chunk.
+fn boxes_glb(boxes: &[[f32; 6]]) -> Vec<u8> {
+    let mut positions: Vec<f32> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    for b in boxes {
+        let base = (positions.len() / 3) as u32;
+        for k in 0..8 {
+            positions.extend([b[if k & 1 == 0 { 0 } else { 3 }], b[if k & 2 == 0 { 1 } else { 4 }], b[if k & 4 == 0 { 2 } else { 5 }]]);
+        }
+        for [a, c, d] in [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]] {
+            indices.extend([base + a, base + c, base + d]);
+        }
+    }
+    let min = (0..3).map(|k| positions.iter().skip(k).step_by(3).copied().fold(f32::INFINITY, f32::min)).collect::<Vec<_>>();
+    let max = (0..3).map(|k| positions.iter().skip(k).step_by(3).copied().fold(f32::NEG_INFINITY, f32::max)).collect::<Vec<_>>();
+    let mut bin: Vec<u8> = positions.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let index_at = bin.len();
+    bin.extend(indices.iter().flat_map(|v| v.to_le_bytes()));
+    let mut chunk = json!({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "buffers": [{"byteLength": bin.len()}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": index_at},
+                        {"buffer": 0, "byteOffset": index_at, "byteLength": bin.len() - index_at}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": positions.len() / 3, "type": "VEC3", "min": min, "max": max},
+                      {"bufferView": 1, "componentType": 5125, "count": indices.len(), "type": "SCALAR"}],
+    })
+    .to_string()
+    .into_bytes();
+    while !chunk.len().is_multiple_of(4) {
+        chunk.push(b' ');
+    }
+    let total = 12 + 8 + chunk.len() + 8 + bin.len();
+    let mut bytes = Vec::new();
+    for word in [0x46546c67u32, 2, total as u32, chunk.len() as u32, 0x4e4f534a] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(chunk);
+    bytes.extend((bin.len() as u32).to_le_bytes());
+    bytes.extend(0x004e_4942u32.to_le_bytes());
+    bytes.extend(bin);
+    bytes
+}
+
+// `BUILD-06` F3 (item 4): `footprint PART mesh` proposes the outer ring from the model's ground
+// band: an L of 0.3 m walls, 20 x 10 m less its north-east quarter, with a 1.2 m door gap and a
+// roof over the whole box. The ring is the L within a cell, closed across the door, the same on
+// every run; `--dry-run` writes nothing.
+#[test]
+fn the_footprint_command_proposes_a_ring_from_the_models_ground_band() {
+    let fixture = Fixture::new("mesh");
+    let walls = [
+        [-10.0, 0.0, -5.0, -1.0, 3.0, -4.7],
+        [0.2, 0.0, -5.0, 10.0, 3.0, -4.7],
+        [-10.0, 0.0, -5.0, -9.7, 3.0, 5.0],
+        [-10.0, 0.0, 4.7, 0.0, 3.0, 5.0],
+        [-0.3, 0.0, 0.0, 0.0, 3.0, 5.0],
+        [0.0, 0.0, -0.3, 10.0, 3.0, 0.0],
+        [9.7, 0.0, -5.0, 10.0, 3.0, 0.0],
+        [-10.0, 5.7, -5.0, 10.0, 6.0, 5.0],
+    ];
+    std::fs::write(fixture.dir().join("block.glb"), boxes_glb(&walls)).unwrap();
+    let before = fixture.manifest();
+    let (dry, _) = fixture.run(&["footprint", "block", "mesh", "--dry-run"]).unwrap();
+    assert_eq!(fixture.manifest(), before, "{dry}");
+    let (said, _) = fixture.run(&["footprint", "block", "mesh"]).unwrap();
+    assert!(said.contains("footprint proposed from block.glb's ground band"), "{said}");
+    let asset = Asset::open(&fixture.dir()).unwrap();
+    let rings: Vec<Vec<[f32; 2]>> = serde_json::from_value(asset.params()["mesh_parts"][0]["footprint"].clone()).unwrap();
+    assert_eq!(rings.len(), 1);
+    let ring = &rings[0];
+    let area = crate::assets::asset::geometry::signed_area(ring);
+    assert!((area - 150.0).abs() < 6.0, "{area} {ring:?}");
+    assert!(ring.len() <= 10, "{ring:?}");
+    // The outer corners within a cell and a half; the inside corner cut on the closing's arc.
+    for corner in [[-10.0, -5.0], [10.0, -5.0], [10.0, 0.0], [0.0, 5.0], [-10.0, 5.0]] {
+        assert!(ring.iter().any(|p| (p[0] - corner[0]).abs() < 0.4 && (p[1] - corner[1]).abs() < 0.4), "{corner:?} {ring:?}");
+    }
+    assert!(ring.iter().any(|p| p[0].hypot(p[1]) < 2.0), "{ring:?}");
+    assert!(ring.iter().all(|p| p[0].abs() <= 10.0 && p[1].abs() <= 5.0));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    // The same model, the same ring.
+    fixture.run(&["footprint", "block", "box"]).unwrap();
+    fixture.run(&["footprint", "block", "mesh"]).unwrap();
+    let again = Asset::open(&fixture.dir()).unwrap();
+    assert_eq!(again.params()["mesh_parts"][0]["footprint"], asset.params()["mesh_parts"][0]["footprint"]);
+}

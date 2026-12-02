@@ -2,7 +2,8 @@
 
 //! `BUILD-06` round F1's timing: placed sites' walls derived from the registry's per-asset walls
 //! (`rebuild_building_site_clients`), and lot proofs against them (`structure_collision`, a
-//! car's and a truck's 2.6 m by 6 m sweep beside and over the hall), on a grid of sites. A hall
+//! car's and a truck's 2.6 m by 6 m sweep beside and over the hall), on a grid of sites, and
+//! (round F3) the yard-plant test over the first site's lot (`blocks_yard_plant`). A hall
 //! with a passage keeps its box (the shipped form); with a footprint it is an L ring less the
 //! passage (round F1's form, skipped where the build does not read the key). Release, one
 //! worker: `cargo test --release --lib benchmark_site_walls_and_lot_proofs -- --ignored
@@ -119,9 +120,30 @@ fn benchmark_site_walls_and_lot_proofs() {
                     })
                     .collect(),
             );
+            // `BUILD-06` F3: the yard-plant test at 400 points over the first site's lot, a
+            // metre apart (what a plant's nine samples ask).
+            let site = &allocator.building_sites[0];
+            let points: Vec<Vector2> = (0..400)
+                .map(|k| Vector2::new(-9.5 + (k % 20) as f32, -9.5 + (k / 20) as f32))
+                .collect();
+            let mut blocked = 0;
+            let plant = median(
+                (0..21)
+                    .map(|_| {
+                        let start = Instant::now();
+                        for _ in 0..16 {
+                            for &p in &points {
+                                blocked += usize::from(site.blocks_yard_plant(black_box(p)));
+                            }
+                        }
+                        start.elapsed().as_secs_f64() * 1e9 / (16 * points.len()) as f64
+                    })
+                    .collect(),
+            );
             println!(
-                "SITE_WALLS form={label} sites={sites} derive_us_per_site={derive:.3} proof_us={proof:.3} hits_per_round={}",
-                hits / 21 / 64
+                "SITE_WALLS form={label} sites={sites} derive_us_per_site={derive:.3} proof_us={proof:.3} hits_per_round={} plant_ns={plant:.1} plant_blocked={}",
+                hits / 21 / 64,
+                blocked / 21 / 16
             );
         }
     }
