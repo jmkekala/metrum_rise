@@ -57,7 +57,9 @@ pub(crate) use scenario::install_bootstrap_assets;
 pub use scenario::{
     GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthDayRecord, GrowthReport, GrowthScenario,
 };
-pub(crate) use scenario::{city_pack_folders, fixture_entries, use_fixture_repository};
+#[cfg(test)]
+pub(crate) use scenario::city_pack_folders;
+pub(crate) use scenario::{fixture_entries, use_fixture_repository};
 pub(crate) use schedule::SimEvent;
 pub use snapshot::RenderSnapshot;
 pub use state::SimCore;

@@ -90,7 +90,9 @@ pub(crate) const HILLSIDE_SETBACK_KINDS: [&str; 3] = [
 ];
 
 // Each part's bounds by `(pack:asset, part)`.
-fn bounds() -> Result<HashMap<(&'static str, &'static str), [[f32; 3]; 2]>, String> {
+type Bounds = HashMap<(&'static str, &'static str), [[f32; 3]; 2]>;
+
+fn bounds() -> Result<Bounds, String> {
     let mut out = HashMap::new();
     for line in BOUNDS.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let fields: Vec<&str> = line.split('\t').collect();
