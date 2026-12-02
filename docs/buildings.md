@@ -735,6 +735,17 @@ use them.
   factory 5 × 4 and food factory 6 × 4 (setback versions; the 5 × 3 and 6 × 3 designs were removed
   in `BUILD-07`). The explicit (placed by the player) assets: grain farm 4 × 3, coal mine 5 × 5 and
   power plant 9 × 6 (5 × 4 and 9 × 5 before `BUILD-07` round A3).
+- **An asset that changes its lot under the same id** (`BUILD-08`, the user, 2026-12-02) takes a
+  saved building of the old lot through the missing-asset path, as a removed id does: the save
+  loads with the building broken, the building's daily cleanup clears it, and its lot is free for the
+  current candidates. A lot differs when its width or depth in cells differs from the building's
+  saved lot. No save version or migration is involved; a building whose asset kept its lot is
+  untouched. The check is one comparison against the registry entry the load and the cleanup
+  already read (`placed_building_asset`), O(1) per building. Checks (fresh, 2026-12-02): the test
+  `a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup` (fails on dev at the
+  load); round A3's save of two coal mines and the power plant on the old lots, loaded with a copy of
+  the current Kuopio pack (`metrum-game query ... buildings --at +26`): 3 buildings at load, none
+  after the day (dev keeps all 3), no lot or pad left; `SIM-02` equal to the record (56 days the same).
 - **The building stands at the back of its lot with a forecourt in front.** The draft starts it
   flush with the back edge and centred across (R2); the shops keep that, and an asphalt or
   concrete forecourt runs from the front wall to the street.
@@ -980,7 +991,8 @@ version replaces the old in place, even where the lot grows). Batch files: `$ART
   the day's cleanup, but takes the new layout centred on that lot, so the layout reaches 5 m past the
   saved lot at the front and at the back: the coal mine's door way runs down its drive to the road's
   centre line, and the setback ramps are laid from the pad to the saved front line. Recorded as
-  `BUILD-08`.
+  `BUILD-08`; since `BUILD-08` such a building takes the missing-asset path
+  ([lots](#lots-and-site-layout)).
 - **Tool:** `metrum-asset remove-override PART [--scheme ID]`, the Colour schemes panel's Remove
   override: a part deleted while overrides name it no longer exports, in the editor as in the tool.
 - **Checks** (fresh, release `metrum-asset` and the real editor, on a copy, then the live pack): all
