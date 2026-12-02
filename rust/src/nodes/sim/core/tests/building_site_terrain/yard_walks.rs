@@ -472,7 +472,7 @@ fn the_kinds_with_yard_ways() {
             );
         }
     };
-    list(&core, &ids, "kuopio");
+    list(&core, &ids, "kuopio-test");
     let mut fixture = test_core();
     crate::nodes::sim::core::scenario::install_fixture_assets(&mut fixture, false);
     let mut ids: Vec<String> = fixture

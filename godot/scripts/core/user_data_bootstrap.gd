@@ -7,7 +7,8 @@
 ## only copies out of the bundle, moves a stale pre-receipt pack to the system Trash, hands each
 ## step back to Rust and logs. An installed copy the player changed stays theirs until they
 ## restore the game's version (Options > Mods > Restore, `restore_bundled`), which takes the same
-## steps.
+## steps. No test pack is seeded into the profile (`TOOLS-57`): a development run gets the
+## bundled packs only.
 extends RefCounted
 
 const GameSettings = preload("res://scripts/core/game_settings.gd")
@@ -19,9 +20,6 @@ const USER_MODS_DIR := "user://mods"
 const USER_SAVES_DIR := "user://saves"
 const BOOTSTRAP_DIR := "res://bootstrap"
 const BOOTSTRAP_MODS_DIR := "res://bootstrap/mods"
-# The repository's test building pack, for development runs. Exports exclude res://tests. Seeded
-# only when missing and never updated (decision D7 of `TOOLS-17`).
-const DEV_MODS_DIR := "res://tests/mods"
 const COPY_CHUNK_BYTES := 1024 * 1024
 
 static func run() -> void:
@@ -31,8 +29,6 @@ static func run() -> void:
 	# A normal start reads the receipt and stats three paths per bundled entry: no hashing, no
 	# copy, no write. A start after an update hashes and copies only the changed entries.
 	reconcile_bundled(BOOTSTRAP_DIR, USER_DIR, AssetAuthoringFiles.bundled_plan(USER_DIR), OS.move_to_trash)
-	if not OS.has_feature("template"):
-		_seed_top_level_entries(DEV_MODS_DIR, USER_MODS_DIR)
 	# Pack imports that never finished (a crash mid-import) leave hidden staging folders.
 	AssetAuthoringFiles.sweep_imports(USER_MODS_DIR)
 	GameSettings.seed_default_config_if_missing()
@@ -143,7 +139,7 @@ static func _ensure_user_dir(path: String) -> bool:
 		return false
 	return true
 
-# Copies each top-level entry of `source_dir` that `target_dir` lacks (the development packs).
+# Copies each top-level entry of `source_dir` that `target_dir` lacks (the tests' pack folder).
 static func _seed_top_level_entries(source_dir: String, target_dir: String) -> void:
 	var dir := DirAccess.open(source_dir)
 	if not dir:

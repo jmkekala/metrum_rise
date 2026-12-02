@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The graded drag probe's runner (`TERRAIN-23`, docs/terrain.md T60, `RENDER-32`): the gameplay
 harness's `graded_drag` matrix (godot/scripts/benchmarks/graded_drag_probe.gd) in an isolated
-profile with a copy of the player's packs (`godot_isolated.py`, `TOOLS-19`), rendered in
+profile with the checkout's city packs (`godot_isolated.py`, `TOOLS-19`, `TOOLS-57`), rendered in
 gamescope's headless backend at 1920x1080 (or `--headless`, which renders nothing: the flow only).
 
 It fails loudly: the exit status is non-zero when Godot's own status is (gamescope exits 0 whatever
@@ -193,7 +193,7 @@ def main(argv=None):
     try:
         profile, project, _name, env = godot_isolated.create(
             out, prefix="drag.", godot_dir=Path(args.godot_dir).resolve(), name_prefix="MetrumGradedDrag",
-            mods=godot_isolated.player_mods(),
+            mods="checkout",
             library=Path(args.library).resolve() if args.library else None,
             # A control keeps its own probe: the probe reads its renderer's internals.
             scripts=Path(args.scripts).resolve() if args.scripts else None)

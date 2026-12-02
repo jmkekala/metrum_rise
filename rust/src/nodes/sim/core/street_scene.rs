@@ -3,13 +3,17 @@
 //! Street scenes (`TOOLS-54`): a blank 512 m world shaped by a plane, followed-ground street
 //! strokes, and assets placed on lots beside a street on the real placement path. The builders
 //! of the `TERRAIN-82` hillside fixture, shared by its tests and the `metrum-game` tool so the
-//! two cannot drift, and the fixture's asset mirrors (`hillside-kinds.json`,
-//! `hillside-setback-kinds.json`), embedded. The walkers set on its buildings live in
-//! [`walkers`], the trucks dispatched between them in [`vehicles`]. Nothing in the game calls
-//! this module.
+//! two cannot drift, and the fixture's assets: the frozen test pack, embedded ([`test_pack`],
+//! `TOOLS-57`). The walkers set on its buildings live in [`walkers`], the trucks dispatched
+//! between them in [`vehicles`]. Nothing in the game calls this module.
 
+mod test_pack;
 mod vehicles;
 mod walkers;
+
+pub(crate) use test_pack::{hillside_entries, hillside_setback_entries};
+#[cfg(test)]
+pub(crate) use test_pack::{TEST_PACK, test_pack_manifest};
 
 pub(crate) use vehicles::dispatch_truck;
 pub(crate) use walkers::{
@@ -26,19 +30,6 @@ use crate::simulation::zoning::profiles::ZoneDensity;
 use godot::prelude::{Vector2, Vector3};
 use std::collections::HashMap;
 
-/// The hillside fixture's mirror of one asset of every shipped kind (`TERRAIN-82`): pack ids,
-/// manifests and their parts' LOD0 bounds.
-pub(crate) const HILLSIDE_KINDS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
-));
-
-/// The hillside fixture's mirror of the setback versions (`BUILD-05`).
-pub(crate) const HILLSIDE_SETBACK_KINDS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
-));
-
 #[derive(serde::Deserialize)]
 struct Kinds {
     assets: Vec<Kind>,
@@ -51,9 +42,10 @@ struct Kind {
     bounds: HashMap<String, [[f32; 3]; 2]>,
 }
 
-/// The entries of a fixture mirror (`kinds`, the `hillside-kinds.json` form) in its order: pack
-/// id, manifest with its parts' imported bounds from the mirror, and no folder. `validate`
-/// checks each manifest first.
+/// The entries of a manifest mirror (`kinds`: `{"assets": [{"pack", "manifest", "bounds"}]}`, the
+/// setback test versions' form and `metrum-game`'s mirror files) in its order: pack id, manifest
+/// with its parts' imported bounds from the mirror, and no folder. `validate` checks each
+/// manifest first.
 pub(crate) fn mirrored_entries(
     kinds: &str,
     validate: bool,
@@ -79,22 +71,22 @@ pub(crate) fn mirrored_entries(
     Ok(entries)
 }
 
-/// Registers every asset of a fixture mirror ([`mirrored_entries`]) in its order; returns their
-/// qualified ids. The hillside tests' registration.
+/// Registers `entries` ([`hillside_entries`], [`hillside_setback_entries`]) in their order;
+/// returns their qualified ids. The hillside tests' registration.
 #[cfg(test)]
-pub(crate) fn register_mirrored_kinds(
+pub(crate) fn register_entries(
     core: &mut SimCore,
-    kinds: &str,
-    validate: bool,
-) -> Result<Vec<String>, String> {
-    Ok(mirrored_entries(kinds, validate)?
+    entries: Result<Vec<(String, AssetManifest, String)>, String>,
+) -> Vec<String> {
+    entries
+        .unwrap()
         .into_iter()
         .map(|(pack, manifest, dir)| {
             let id = manifest.qualified_id(&pack);
             core.allocator.registry.register(&pack, manifest, dir);
             id
         })
-        .collect())
+        .collect()
 }
 
 /// A core for a scene: the default world configuration, an empty treasury, benchmark mode, no

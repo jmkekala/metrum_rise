@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Lawn setbacks on the `TERRAIN-82` hillside fixture (`BUILD-05`): the Kuopio pack's 10 m
-//! setback designs `rowhouse_1`, `rowhouse_2` (4 x 3 cells), `machinery_factory_1` (5 x 4, its
-//! yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places behind
-//! the hall, round L3), each the `_setback` version of its id until `BUILD-07` removed the
-//! shipped design, mirrored as test-only manifests, and round L1's 3 m and 5 m
-//! test versions, each with its walk or drive across the lawn marked `setback`
-//! (`hillside-setback-kinds.json`), on streets climbing up to 25 %, level and 10 %
+//! Lawn setbacks on the `TERRAIN-82` hillside fixture (`BUILD-05`): the frozen test pack's
+//! (`TOOLS-57`) 10 m setback designs `rowhouse_1` (4 x 3 cells), `machinery_factory_1` (5 x 4,
+//! its yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places
+//! behind the hall, round L3), and round L1's 3 m and 5 m test versions (test-only manifests
+//! beside this file, `setback_versions.json`), each with its walk or drive across the lawn
+//! marked `setback`, on streets climbing up to 25 %, level and 10 %
 //! across, on both sides. A built site's drive or walk lies on one eased ramp whose steepest
 //! grade is within the cap, sampled every 0.5 m along its centreline and both edges from the
 //! sidewalk into the yard: no step steeper than the cap, no grade change between neighbouring
@@ -17,7 +16,7 @@ use super::hillside_kinds::{
 };
 use super::*;
 use crate::simulation::buildings::allocator::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
-use crate::nodes::sim::core::street_scene::{HILLSIDE_SETBACK_KINDS, register_mirrored_kinds};
+use crate::nodes::sim::core::street_scene::{hillside_setback_entries, register_entries};
 use crate::simulation::terrain::graded::{TileKey, eased_steepest_grade};
 use std::sync::atomic::Ordering;
 
@@ -30,7 +29,7 @@ const BESIDE_M: f32 = 0.1;
 
 // Registers the setback versions; returns their qualified ids.
 pub(super) fn register_setback_kinds(core: &mut SimCore) -> Vec<String> {
-    register_mirrored_kinds(core, HILLSIDE_SETBACK_KINDS, true).expect("a valid setback manifest")
+    register_entries(core, hillside_setback_entries())
 }
 
 // What a built site's setback drive or walk measures, sampled every `STEP_M` from 0.5 m out on
@@ -303,8 +302,9 @@ fn setback_versions_build_on_the_hillside() {
     let steepest = |asset: &str| match asset.rsplit('.').next().unwrap() {
         "rowhouse_1_setback3" => 0.08,
         "rowhouse_1_setback5" => 0.13,
-        "rowhouse_1" => 0.24,
-        "rowhouse_2" => 0.25,
+        // The frozen pack's design (`TOOLS-57`): `BUILD-07` moved its row 6.3 m nearer the street,
+        // so its pad meets the street's fall sooner; the hillside mirror's older design built to 24 %.
+        "rowhouse_1" => 0.08,
         "machinery_factory_1_setback3" => 0.04,
         "machinery_factory_1_setback5" => 0.07,
         "food_processing_factory_1" => 0.11,

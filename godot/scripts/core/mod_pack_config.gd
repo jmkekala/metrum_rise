@@ -4,7 +4,8 @@
 ##
 ## Missing config means a fresh player profile and enables the default packs. Once the
 ## player saves a selection, even an empty enabled list is treated as intentional. The game
-## bundles no building pack; a development run also enables the repository's test building pack.
+## bundles no building pack, and a development run enables only the bundled packs too: the
+## repository's test packs are never seeded into a profile (`TOOLS-57`).
 extends RefCounted
 
 const CFG_PATH := "user://active_packs.cfg"
@@ -15,13 +16,9 @@ const BUNDLED_ENABLED_PACK_IDS := ["parking", "vehicles"]
 # existed was offered `parking` only.
 const OFFERED_KEY := "bundled_offered"
 const OFFERED_BEFORE_LIST := ["parking"]
-# Seeded from res://tests/mods by UserDataBootstrap; an exported game has neither.
-const DEV_ENABLED_PACK_IDS := ["kenney"]
 
 static func default_enabled_pack_ids() -> Array:
-	if OS.has_feature("template"):
-		return BUNDLED_ENABLED_PACK_IDS.duplicate()
-	return DEV_ENABLED_PACK_IDS + BUNDLED_ENABLED_PACK_IDS
+	return BUNDLED_ENABLED_PACK_IDS.duplicate()
 
 static func load_enabled_pack_ids() -> Array:
 	if not FileAccess.file_exists(CFG_PATH):

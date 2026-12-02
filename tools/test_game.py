@@ -622,43 +622,6 @@ class CompareTests(Temp):
         self.assertIn("old -> old_left: 1/2 built, steepest 0.0 -> 2/2 built, steepest 0.1; builds 1 cells A refuses", table)
         self.assertIn("old -> old_right:", table)
 
-    def test_mirror_replaces_an_entry_with_the_packs_asset_and_drops_one(self):
-        fixture = self.temp / "kinds.json"
-        entry = lambda id_, part: {"pack": "kuopio", "manifest": f'asset_id = "{id_}"\n', "bounds": {part: [[0, 0, 0], [1, 1, 1]]}}
-        fixture.write_text(json.dumps({"assets": [entry("a", "p"), entry("old", "q"), entry("gone", "r")]}, indent=1))
-        folder = self.temp / "mods/kuopio/assets/new"
-        folder.mkdir(parents=True)
-        (folder / "asset.toml").write_text('asset_id = "new"\n\n[[mesh_parts]]\nname = "m.glb"\n')
-        self.fake_build("br", {"metrum-asset": 'echo \'{"bounds": [[-1, 0, -2, 1, 3, 2]], "bounds_errors": []}\'\n'})
-        status, out, err = run_main(["packs", "mirror", str(fixture), "--from", str(self.temp / "mods/kuopio"), "--tag", "br",
-                                     "old=new", "--drop", "gone", "--round", str(self.round)], self.machine)
-        self.assertEqual(status, game.OK, out + err)
-        self.assertIn("kinds.json: old -> new; gone dropped", out)
-        text = fixture.read_text()
-        self.assertFalse(text.endswith("\n"))
-        assets = json.loads(text)["assets"]
-        self.assertEqual([a["manifest"].split('"')[1] for a in assets], ["a", "new"])
-        self.assertEqual(assets[1]["bounds"], {"m.glb": [[-1, 0, -2], [1, 3, 2]]})
-        status, _, _ = run_main(["packs", "mirror", str(fixture), "--from", str(self.temp / "mods/kuopio"), "--tag", "br",
-                                 "--drop", "nothing", "--round", str(self.round)], self.machine)
-        self.assertEqual(status, game.FAIL)
-
-    def test_mirror_renames_an_entry_keeping_its_text_and_bounds_after_a_drop(self):
-        fixture = self.temp / "kinds.json"
-        manifest = lambda id_: f'asset_id = "{id_}"\ndisplay_name = "X"\n'
-        entry = lambda id_, part: {"pack": "kuopio", "manifest": manifest(id_), "bounds": {part: [[0, 0, 0], [1, 1, 1]]}}
-        fixture.write_text(json.dumps({"assets": [entry("x", "p"), entry("x_setback", "q")]}, indent=1))
-        status, out, err = run_main(["packs", "mirror", str(fixture), "--drop", "x", "--rename", "x_setback=x",
-                                     "--round", str(self.round)], self.machine)
-        self.assertEqual(status, game.OK, out + err)
-        self.assertIn("kinds.json: x dropped; x_setback renamed x", out)
-        self.assertEqual(json.loads(fixture.read_text())["assets"],
-                         [{"pack": "kuopio", "manifest": manifest("x"), "bounds": {"q": [[0, 0, 0], [1, 1, 1]]}}])
-        fixture.write_text(json.dumps({"assets": [entry("x", "p"), entry("x_setback", "q")]}, indent=1))
-        for refused in (["--rename", "x_setback=x"], ["--rename", "nothing=y"], ["x_setback=x"]):
-            status, _, _ = run_main(["packs", "mirror", str(fixture), *refused, "--round", str(self.round)], self.machine)
-            self.assertEqual(status, game.FAIL, refused)
-
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})
@@ -744,6 +707,96 @@ class PacksTests(Temp):
         self.assertTrue((self.round / "mods/kuopio/assets/a/asset.toml").is_file())
         self.assertFalse((self.round / "mods/kuopio/.git").exists())
         self.assertEqual(before, game.guard_snapshot([pack, pack / "assets/a/asset.toml"]))
+        self.assertIsNone(json.loads((self.round / "mods/kuopio.source.json").read_text())["commit"])
+
+    def live_copy(self):
+        """A copy of a live pack holding the frozen assets, as `packs copy` leaves it."""
+        copy = self.round / "mods/kuopio"
+        for asset in game.FROZEN_ASSETS:
+            folder = copy / "assets" / asset
+            (folder / "colours").mkdir(parents=True)
+            (folder / "asset.toml").write_text(f'asset_id = "{asset}"\nthumbnail = "thumbnail.webp"\n')
+            (folder / "m_lod0.glb").write_bytes(b"glb " + asset.encode())
+            (folder / "colours/m_albedo.png").write_bytes(b"png")
+            (folder / "thumbnail.webp").write_bytes(b"webp")
+        (copy / "assets/building.residential.house_2").mkdir()
+        (copy / "model_sources").mkdir()
+        (copy / "model_sources/building.residential.house_1.json").write_text('{"pack_id": "kuopio"}')
+        (copy / "model_sources/building.residential.house_2.json").write_text("{}")
+        (copy / "pack.toml").write_text('pack_id = "kuopio"\nschema_version = 1\ndisplay_name = "Kuopio"\n'
+                                        'version = "0.3.0"\nauthor = "Metrum Models"\nlicense = "CC-BY-4.0"\n'
+                                        'description = "Finnish buildings."\n')
+        game.write_json(self.round / "mods/kuopio.source.json",
+                        {"v": 1, "pack": "kuopio", "commit": "ab" * 20, "commit_date": "2026-12-02T17:26:26+02:00",
+                         "uncommitted": 3, "copied": "2026-12-02T17:30:00"})
+        godot = self.temp / "godot"
+        (godot / "bootstrap/mods/parking").mkdir(parents=True)
+        # The fake tool's bounds: one part per pack it is given.
+        self.fake_build("br", {"metrum-game": """\
+            packs=$3; while [ "$1" != "--out" ]; do shift; done
+            printf '%s\\n' '{"max":[1,3.25,2],"min":[-1.5,0,-2.0e-5],"part":"kuopio-test:building.residential.house_1|m_lod0.glb"}' \\
+              '{"max":[1,1,1],"min":[0,0,0],"part":"parking:building.parking.small_lot|p_sign"}' \\
+              '{"model_warnings":0,"parts":2}' > $2
+            echo "$packs" > $(dirname $0)/packs.txt
+            """})
+        return copy, godot
+
+    def test_freeze_writes_the_frozen_pack_its_record_bounds_and_digests(self):
+        copy, godot = self.live_copy()
+        status, out, err = run_main(["packs", "freeze", "--from", str(copy), "--tag", "br", "--to", str(godot),
+                                     "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        pack = godot / "tests/mods/kuopio-test"
+        self.assertEqual(sorted(p.name for p in (pack / "assets").iterdir()), sorted(game.FROZEN_ASSETS))
+        house = pack / "assets/building.residential.house_1"
+        self.assertEqual(sorted(p.name for p in house.rglob("*")),
+                         ["asset.toml", "colours", "m_albedo.png", "m_albedo.png.import", "m_lod0.glb", "m_lod0.glb.import"])
+        self.assertEqual((house / "asset.toml").read_text(), (copy / "assets/building.residential.house_1/asset.toml").read_text())
+        self.assertEqual((house / "m_lod0.glb.import").read_text(), '[remap]\n\nimporter="keep"\n')
+        self.assertEqual(sorted(p.name for p in (pack / "model_sources").iterdir()), ["building.residential.house_1.json"])
+        toml = game.tomllib.loads((pack / "pack.toml").read_text())
+        self.assertEqual((toml["pack_id"], toml["version"], toml["license"]), ("kuopio-test", "1.0.0", "CC-BY-4.0"))
+        record = game.tomllib.loads((pack / "freeze.toml").read_text())
+        self.assertEqual((record["source_commit"], record["source_version"], record["source_uncommitted_paths"]),
+                         ("ab" * 20, "0.3.0", 3))
+        self.assertEqual(len(record["assets"]), 16)
+        bounds = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
+        self.assertEqual([line for line in bounds if not line.startswith("#")],
+                         ["kuopio-test:building.residential.house_1\tm_lod0.glb\t-1.5 0 -2.0e-5\t1 3.25 2",
+                          "parking:building.parking.small_lot\tp_sign\t0 0 0\t1 1 1"])
+        self.assertTrue((self.round / "bin/br/packs.txt").read_text().strip().endswith("/bootstrap/mods/parking"))
+        digests = (godot / "tests/frozen_pack.sha256").read_text()
+        self.assertEqual(digests, f"{game.sha256(godot / 'tests/lod0_bounds.txt')}  lod0_bounds.txt\n"
+                                  f"{game.folder_digest(pack)}  mods/kuopio-test\n")
+        # A refresh raises the version; a copy without its source record is refused.
+        status, _, err = run_main(["packs", "freeze", "--from", str(copy), "--tag", "br", "--to", str(godot),
+                                   "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, err)
+        self.assertEqual(game.tomllib.loads((pack / "pack.toml").read_text())["version"], "1.1.0")
+        (self.round / "mods/kuopio.source.json").unlink()
+        status, _, err = run_main(["packs", "freeze", "--from", str(copy), "--tag", "br", "--to", str(godot),
+                                   "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.FAIL)
+        self.assertIn("packs copy kuopio", err)
+
+    def test_freeze_refuses_the_players_pack(self):
+        mods = Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods/kuopio"
+        status, _, _ = run_main(["packs", "freeze", "--from", str(mods), "--tag", "br", "--to", str(self.temp),
+                                 "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.GUARD)
+
+    def test_folder_digest_reads_an_lfs_stub_through_its_oid(self):
+        real, stub = self.temp / "real", self.temp / "stub"
+        for folder in (real, stub):
+            (folder / "a").mkdir(parents=True)
+            (folder / "a/asset.toml").write_text("x")
+            (folder / "a/m.glb.import").write_text("ignored")
+        (real / "a/m.glb").write_bytes(b"model")
+        oid = game.hashlib.sha256(b"model").hexdigest()
+        (stub / "a/m.glb").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize 5\n")
+        self.assertEqual(game.folder_digest(real), game.folder_digest(stub))
+        (stub / "a/asset.toml").write_text("y")
+        self.assertNotEqual(game.folder_digest(real), game.folder_digest(stub))
 
 
 SIM02_DAY = ('SIM02_DAY {{"day": {day}, "fingerprint": {fp}, "households": 5, "employed": 7, '

@@ -1,0 +1,8 @@
+# The packs the test and benchmark cities register (TOOLS-57), by folder under godot/, one a
+# line: named, never every pack under a folder, so a pack added for a test (the frozen test pack
+# in tests/mods) leaves the cities, the SIM-02 record and the timing baseline as they are. Read
+# by the Rust fixtures (scenario.rs, embedded) and by the rendered tools' isolated profiles
+# (tools/godot_isolated.py --mods checkout), which enable exactly these packs.
+tests/mods/kenney
+bootstrap/mods/parking
+bootstrap/mods/vehicles

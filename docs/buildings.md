@@ -1001,6 +1001,13 @@ version replaces the old in place, even where the lot grows). Batch files: `$ART
   godot-vehicle passed on the first run; clippy adds no warning in changed code. No runtime code
   changed: no timing, no `SIM-02` run.
 
+**Test fixtures since `TOOLS-57` (round TP1).** The hillside mirrors and `packs mirror` the
+records above name are gone: the hillside tests and `metrum-game`'s `test` packs read the frozen
+test pack `kuopio-test`, frozen from the live pack after A3 ([agent
+tools](agent_tools.md#frozen-test-pack-tools-57)), with the `BUILD-06` footprints the mirrors
+lacked. An asset round no longer touches repository fixtures; a live change reaches the tests
+only through a refresh, its own round on the user's word.
+
 ## Catalogue
 
 **The reference set: the Kuopio pack**, the owner's own pack of Finnish buildings from the models

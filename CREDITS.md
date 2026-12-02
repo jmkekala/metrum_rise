@@ -32,6 +32,9 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   `kivijalka_betoni` plinth kit's texture set from the Metrum Rise models repository.
 - [Vehicles](godot/bootstrap/mods/vehicles/pack.toml): the bundled `vehicles` pack's cars and
   trucks, built in the Metrum Rise models repository; CC BY 4.0, as its `pack.toml` states.
+- [Kuopio test pack](godot/tests/mods/kuopio-test/pack.toml): a frozen copy of sixteen Kuopio
+  buildings from the Metrum Rise models repository, used by tests only, not in release packages;
+  CC BY 4.0, as its `pack.toml` states.
 - [Tree impostor atlases](godot/assets/textures/vegetation/credits.txt)
 
 ## Third-party assets

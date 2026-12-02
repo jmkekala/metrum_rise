@@ -372,8 +372,9 @@ fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
     let mut files = Vec::new();
-    for pack in ["tests/mods", "bootstrap/mods"] {
-        manifests(&root.join(pack), &mut files);
+    // The city packs (`TOOLS-57`), not the frozen test pack beside them.
+    for pack in crate::nodes::sim::core::city_pack_folders() {
+        manifests(&root.join("..").join(pack), &mut files);
     }
     files.sort();
     let bits = |spot: &Value| -> Vec<u64> {
@@ -429,8 +430,8 @@ fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
     use std::path::Path;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
     let mut pinned = 0;
-    for pack in ["tests/mods", "bootstrap/mods"] {
-        let mut stack = vec![root.join(pack)];
+    for pack in crate::nodes::sim::core::city_pack_folders() {
+        let mut stack = vec![root.join("..").join(pack)];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -684,30 +685,13 @@ fn the_kuopio_machinery_factorys_truck_gate_is_warned_of() {
 // behind the yard and the dock reads as rejected: the bug was the test helper's, not the editor's.
 #[test]
 fn the_factorys_dock_is_proven_along_its_own_way_in() {
-    #[derive(serde::Deserialize)]
-    struct Kinds {
-        assets: Vec<Kind>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Kind {
-        manifest: String,
-        bounds: std::collections::HashMap<String, [[f32; 3]; 2]>,
-    }
-    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
-    )))
-    .unwrap();
-    let factory = kinds
-        .assets
-        .iter()
-        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
-        .unwrap();
-    let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
+    let manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+        "building.industrial.machinery_factory_1",
+    );
     let bounds: Vec<f32> = manifest
         .mesh_parts
         .iter()
-        .flat_map(|part| factory.bounds[&part.name].concat())
+        .flat_map(|part| part.imported_bounds.unwrap().concat())
         .collect();
     let params = editor_params(&manifest).unwrap();
     let dock = params["anchors"]
@@ -762,30 +746,13 @@ fn a_footprint_opens_the_lawn_its_box_covered_and_its_issues_are_reported() {
 // proposal is accepted by the lot check, every bend under 30°, the same twice.
 #[test]
 fn a_proposed_route_solves_l2s_bay_1() {
-    #[derive(serde::Deserialize)]
-    struct Kinds {
-        assets: Vec<Kind>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Kind {
-        manifest: String,
-        bounds: std::collections::HashMap<String, [[f32; 3]; 2]>,
-    }
-    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
-    )))
-    .unwrap();
-    let factory = kinds
-        .assets
-        .iter()
-        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1\""))
-        .unwrap();
-    let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
+    let manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+        "building.industrial.machinery_factory_1",
+    );
     let bounds: Vec<f32> = manifest
         .mesh_parts
         .iter()
-        .flat_map(|part| factory.bounds[&part.name].concat())
+        .flat_map(|part| part.imported_bounds.unwrap().concat())
         .collect();
     let mut params = editor_params(&manifest).unwrap();
     let bay = params["anchors"]

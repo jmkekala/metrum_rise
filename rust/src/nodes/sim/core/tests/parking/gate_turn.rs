@@ -341,15 +341,15 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
 #[test]
 fn trucks_and_cars_turn_out_left_and_right_continuously() {
     use crate::nodes::sim::core::street_scene::{
-        HILLSIDE_KINDS, HILLSIDE_SETBACK_KINDS, add_street, blank_world, dispatch_truck,
-        place_kind_at, register_mirrored_kinds,
+        add_street, blank_world, dispatch_truck, hillside_entries, hillside_setback_entries,
+        place_kind_at, register_entries,
     };
     use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
     use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;
     let mut c = blank_world(|_| {});
     add_street(&mut c, &[Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)]).unwrap();
-    let mut ids = register_mirrored_kinds(&mut c, HILLSIDE_KINDS, false).unwrap();
-    ids.extend(register_mirrored_kinds(&mut c, HILLSIDE_SETBACK_KINDS, true).unwrap());
+    let mut ids = register_entries(&mut c, hillside_entries());
+    ids.extend(register_entries(&mut c, hillside_setback_entries()));
     let id = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
     let (factory, house) = (id("machinery_factory_1"), id("house_1"));
     let mut place = |asset: &str, side: f32, along: f32| {
