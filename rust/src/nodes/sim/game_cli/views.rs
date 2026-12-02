@@ -169,11 +169,11 @@ fn tallest_pad_wall(core: &mut SimCore, area: [f32; 4]) -> Outcome<Option<(Vecto
     Ok(best)
 }
 
-// The walker stills' views of building `idx`, named `name` (`PARK-40` rounds W2 and W3).
-fn walker_views(core: &SimCore, idx: usize, name: &str, presets: &[String]) -> Vec<View> {
+// The walker stills' views of building `idx` on lot `lot`, named `name` (`PARK-40` rounds W2
+// and W3).
+fn walker_views(core: &SimCore, idx: usize, lot: usize, name: &str, presets: &[String]) -> Vec<View> {
     let mut views = Vec::new();
-    // Named after the building, its lot the building's index.
-    let view = |name: String, kind: &str, eye, target| View { lot: Some((idx, "built".into())), ..View::plain(name, kind, eye, target) };
+    let view = |name: String, kind: &str, eye, target| View { lot: Some((lot, "built".into())), ..View::plain(name, kind, eye, target) };
     let facing = core.allocator.buildings[idx].facing_dir;
     let across = Vector2::new(facing.y, -facing.x);
     if presets.iter().any(|p| p == "walkers") {
@@ -204,10 +204,19 @@ fn views(core: &mut SimCore, scene: Option<&Value>, presets: &[String], building
     for lot in lots(core, scene, buildings) {
         views.extend(lot_views(&lot, presets)?);
     }
-    for idx in (0..core.allocator.buildings.len()).filter(|i| buildings.is_none_or(|keep| keep.contains(i))) {
+    // Per building, its lot as the per-lot views count lots: a scene's lot row, else the index.
+    let rows = scene.and_then(|s| s["lots"].as_array());
+    for idx in 0..core.allocator.buildings.len() {
+        let lot = rows
+            .and_then(|rows| rows.iter().find(|r| r["building"].as_u64() == Some(idx as u64)))
+            .and_then(|r| r["lot"].as_u64())
+            .map_or(idx, |lot| lot as usize);
+        if buildings.is_some_and(|keep| !keep.contains(&lot)) {
+            continue;
+        }
         let asset = &core.allocator.buildings[idx].asset_id;
         let name = asset.rsplit(['.', ':']).next().unwrap_or(asset).to_owned();
-        views.extend(walker_views(core, idx, &name, presets));
+        views.extend(walker_views(core, idx, lot, &name, presets));
     }
     for preset in presets {
         if preset == "overview" {

@@ -78,6 +78,9 @@ pub(super) fn yard_walkers(core: &mut SimCore, idx: usize, at: &Fractions) -> Ou
         Fractions::List(list) => list.clone(),
         &Fractions::Steps(from, step) => (0..places.len()).map(|k| from + step * k as f32).collect(),
     };
+    if let Some(&beyond) = fractions.iter().find(|t| !(0.0..=1.0).contains(*t)) {
+        return Err(format!("op yard_walkers: building {idx}'s {} walks reach fraction {beyond}, past the walk", places.len()).into());
+    }
     let mut agents = Vec::with_capacity(fractions.len());
     for (&place, &t) in places.iter().zip(&fractions) {
         let way = core.parking.yard_path(place, true).ok_or("a yard place without its walk")?.as_slice().to_vec();
