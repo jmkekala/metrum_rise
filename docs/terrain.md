@@ -4513,9 +4513,11 @@ km.
     moves only these points), moves the same points to the same place and height: a finer tile
     stitched to a coarser one reads its own texel of the coarser point, and the shared border
     keeps its bits. The vertical triangle the tile-side rule left in the side's plane closes to
-    the wall's line. Counted (`pad_sides`). Not reachable: two crossings within a cell of a
-    coarser level (one lattice point between them cannot be the pad's point for both), and a
-    wall through a tile's corner cell.
+    the wall's line. Counted (`pad_sides`). Not reachable (`TERRAIN-86`): two crossings within a
+    cell of a coarser level (one lattice point between them cannot be the pad's point for both),
+    and a wall crossing a tile side within one cell of a tile's corner, at every level (no
+    tile-side point stands for the pad between the corner and the crossing; moving the corner
+    would close the fin, not the sheet). Leftovers within the design are `TERRAIN-87`.
   - **An end near a tile side** (round W2a3). Where a true end of the crossing side (a pad's
     corner) stands more than one and at most 3 cells from the crossing (2.5 in W2a3;
     `TERRAIN-84`: a corner on lattice lines 3 cells away reaches the points beside the tile side
@@ -27458,6 +27460,23 @@ branch with the side moves switched off (a temporary switch, removed before the 
 - **Gates.** `./run.sh --test` (round 2's code): passed, stages 5 min 19 s. Clippy
   `--all-targets`: no warning in the changed files. The test-profile `terrain`,
   `building_site_terrain` and `game_cli` tests: 290 passed.
+- **Measured after the round** (the analysis of the unreached cases, 2026-12-02; dev's rules
+  under the round's tests, 198 added cases including a fixed random sequence of 80 walls within
+  2 m of a tile corner and 60 turned corners). The bars hold on the fixtures, not in general.
+  Clean (no triangle above the pad, no fin, the bank within 1 mm, no groove over 5 cm): corner
+  walls 41 / 30 / 8 of 80, turned corners 37 / 32 / 29 of 60 at `GL0` / `GL1` / `GL2`; dev
+  none. Volume above pads 1.8 / 9.3 / 83.2 against 9.9 / 58.1 / 234.0 m3 (corner walls) and
+  1.3 / 5.9 / 8.2 against 4.0 / 31.4 / 68.9 m3 (turned corners); worse than dev in 17 / 12 / 12
+  and 5 / 5 / 2 cases, at most 0.09 / 0.76 / 4.36 m3. A crossing within one cell of a tile corner
+  misses almost always (25 of 26, 41 of 42, 68 of 70), at `GL0` too; the round's (5) named two
+  members of these families. Farther away about a quarter of slanted crossings keep a triangle
+  (the strip's end at an off-lattice shallow crossing). The two named cases are not worse than
+  dev at any level (the tile corner at `GL1`: dev 19 triangles, 12.2 m2, here 1, 0.38 m2; the
+  `GL1` height of 0.84 to 1.0 m between rounds is the same triangle, smaller). Near stills show
+  a pale bare patch on the bank behind the wall where bank points move, larger than dev's (up
+  to about 3 x 1 m). Landed by the user's order with these recorded: `TERRAIN-86` (the
+  families; a class shift with a second value per neighbour level, 3 to 4 days) and
+  `TERRAIN-87` (the leftovers within the design and the bare patch).
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
