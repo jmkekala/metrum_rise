@@ -236,6 +236,8 @@ load:
   names the tables whose rows differ in storage order. Before the fix it failed on
   `lane_connections` alone.
 - Ids are saved state (`SAVE-11`, format 121; retired nodes `ROAD-124`, format 122): see [Ids are saved state](#ids-are-saved-state-save-11).
+- A planning slot's held setup (`SIM-02-K`) names its building candidates by dense index. A setup taken before the building store last shifted (a player's edit removed buildings between its setup slot and its plan) is not saved (`SAVE-16`): it records the store's structure revision, and its plan never reads a stale one, since the published books are not valid for the shifted store either. Before, a load whose store had shrunk below a saved index refused the save.
+- A dock's recorded holder is saved only while the holder's trip still names the dock (`SAVE-17`, [parking in a save](traffic.md#parking-in-a-save)): a holder whose truck has left counts as none, and a load's first publication, which reconciles every lot, clears it. A dock row retired for a truck that has since left is still removed by that reconcile and kept by the running game (`SAVE-18`, open).
 
 ### Ids are saved state (`SAVE-11`)
 
