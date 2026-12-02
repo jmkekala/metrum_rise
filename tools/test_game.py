@@ -643,6 +643,22 @@ class CompareTests(Temp):
                                  "--drop", "nothing", "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.FAIL)
 
+    def test_mirror_renames_an_entry_keeping_its_text_and_bounds_after_a_drop(self):
+        fixture = self.temp / "kinds.json"
+        manifest = lambda id_: f'asset_id = "{id_}"\ndisplay_name = "X"\n'
+        entry = lambda id_, part: {"pack": "kuopio", "manifest": manifest(id_), "bounds": {part: [[0, 0, 0], [1, 1, 1]]}}
+        fixture.write_text(json.dumps({"assets": [entry("x", "p"), entry("x_setback", "q")]}, indent=1))
+        status, out, err = run_main(["packs", "mirror", str(fixture), "--drop", "x", "--rename", "x_setback=x",
+                                     "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertIn("kinds.json: x dropped; x_setback renamed x", out)
+        self.assertEqual(json.loads(fixture.read_text())["assets"],
+                         [{"pack": "kuopio", "manifest": manifest("x"), "bounds": {"q": [[0, 0, 0], [1, 1, 1]]}}])
+        fixture.write_text(json.dumps({"assets": [entry("x", "p"), entry("x_setback", "q")]}, indent=1))
+        for refused in (["--rename", "x_setback=x"], ["--rename", "nothing=y"], ["x_setback=x"]):
+            status, _, _ = run_main(["packs", "mirror", str(fixture), *refused, "--round", str(self.round)], self.machine)
+            self.assertEqual(status, game.FAIL, refused)
+
     def test_asset_check_refuses_the_players_packs(self):
         self.fake_build("ctl", {"metrum-asset": "exit 0\n"})
         self.fake_build("br", {"metrum-asset": "exit 0\n"})

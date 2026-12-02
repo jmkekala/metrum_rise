@@ -566,44 +566,62 @@ def command_packs(args, machine):
 def command_mirror(args, machine):
     """Mirrors assets of a pack copy into a fixture mirror (`hillside-kinds.json` form): each
     `OLD=NEW` (or `ID`) entry's manifest becomes NEW's `asset.toml` text, its bounds NEW's
-    parts' imported bounds as `metrum-asset check` reads them; `--drop ID` removes an entry.
-    Entries keep their order; the file keeps its form (one-space indent, no final newline)."""
-    rnd = round_dir(args.round)
-    if not (args.fixture and args.source and args.tag):
-        raise Failure("packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]...")
-    pack = Path(args.source).resolve()
-    refuse_player_path(pack)
-    binary, _ = build_file(rnd, args.tag, "metrum-asset")
+    parts' imported bounds as `metrum-asset check` reads them; `--rename OLD=NEW` changes only an
+    entry's `asset_id` line, its manifest and bounds otherwise kept (an id renamed in the pack,
+    the mirror's older text kept, `BUILD-07`); `--drop ID` removes an entry. Mirrors first, then
+    drops, then renames, so a renamed entry may take a dropped one's id. Entries keep their
+    order; the file keeps its form (one-space indent, no final newline)."""
+    usage = "packs mirror FIXTURE [--from PACK_COPY --tag T] [OLD=NEW|ID]... [--rename OLD=NEW]... [--drop ID]..."
+    if not args.fixture or (args.names and not (args.source and args.tag)):
+        raise Failure(usage)
+    if not (args.names or args.rename or args.drop):
+        raise Failure(usage)
     fixture = Path(args.fixture)
     data = json.loads(fixture.read_text())
     entries = data["assets"]
-    asset_id = lambda entry: re.search(r'^asset_id = "([^"]+)"', entry["manifest"], re.M).group(1)
+    id_line = re.compile(r'^asset_id = "([^"]+)"', re.M)
+    asset_id = lambda entry: id_line.search(entry["manifest"]).group(1)
     said = []
-    for name in args.names:
-        old, _, new = name.partition("=")
-        new = new or old
-        folder = pack / "assets" / new
-        text = (folder / "asset.toml").read_text()
-        report = json.loads(subprocess.run([str(binary), "check", str(folder), "--json"], capture_output=True,
-                                           text=True).stdout)
-        parts = [part["name"] for part in tomllib.loads(text).get("mesh_parts", [])]
-        if report.get("bounds_errors") or len(parts) != len(report["bounds"]):
-            raise Failure(f"{new}: its parts' bounds could not all be read: {report.get('bounds_errors')}")
-        bounds = {part: [b[:3], b[3:]] for part, b in zip(parts, report["bounds"])}
-        entry = {"pack": pack.name, "manifest": text, "bounds": bounds}
-        at = [i for i, e in enumerate(entries) if asset_id(e) == old]
-        if at:
-            entries[at[0]] = dict(entries[at[0]], **entry)
-            said.append(f"{old} -> {new}" if old != new else f"{new} mirrored again")
-        else:
-            entries.append(entry)
-            said.append(f"{new} added")
+    if args.names:
+        pack = Path(args.source).resolve()
+        refuse_player_path(pack)
+        binary, _ = build_file(round_dir(args.round), args.tag, "metrum-asset")
+        for name in args.names:
+            old, _, new = name.partition("=")
+            new = new or old
+            folder = pack / "assets" / new
+            text = (folder / "asset.toml").read_text()
+            report = json.loads(subprocess.run([str(binary), "check", str(folder), "--json"], capture_output=True,
+                                               text=True).stdout)
+            parts = [part["name"] for part in tomllib.loads(text).get("mesh_parts", [])]
+            if report.get("bounds_errors") or len(parts) != len(report["bounds"]):
+                raise Failure(f"{new}: its parts' bounds could not all be read: {report.get('bounds_errors')}")
+            bounds = {part: [b[:3], b[3:]] for part, b in zip(parts, report["bounds"])}
+            entry = {"pack": pack.name, "manifest": text, "bounds": bounds}
+            at = [i for i, e in enumerate(entries) if asset_id(e) == old]
+            if at:
+                entries[at[0]] = dict(entries[at[0]], **entry)
+                said.append(f"{old} -> {new}" if old != new else f"{new} mirrored again")
+            else:
+                entries.append(entry)
+                said.append(f"{new} added")
     for drop in args.drop:
         before = len(entries)
         entries[:] = [e for e in entries if asset_id(e) != drop]
         if len(entries) == before:
             raise Failure(f"{fixture}: no entry {drop}")
         said.append(f"{drop} dropped")
+    for name in args.rename:
+        old, _, new = name.partition("=")
+        if not new:
+            raise Failure(f"--rename {name}: OLD=NEW")
+        if any(asset_id(e) == new for e in entries):
+            raise Failure(f"{fixture}: an entry {new} already exists")
+        at = [e for e in entries if asset_id(e) == old]
+        if not at:
+            raise Failure(f"{fixture}: no entry {old}")
+        at[0]["manifest"] = id_line.sub(f'asset_id = "{new}"', at[0]["manifest"], count=1)
+        said.append(f"{old} renamed {new}")
     fixture.write_text(json.dumps(data, indent=1, ensure_ascii=False))
     return OK, {"fixture": str(fixture), "changes": said}, [f"{fixture.name}: {'; '.join(said)}"]
 
@@ -1905,6 +1923,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
   packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture's JSON
+                                                (--rename OLD=NEW: an entry's id alone)
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -1951,15 +1970,19 @@ packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
   their .git entries: tools, products and Godot runs then read the copy, never the profile.
   The player's packs are only read.
-packs mirror FIXTURE --from PACK_COPY --tag T [OLD=NEW|ID]... [--drop ID]... [--round DIR]
+packs mirror FIXTURE [--from PACK_COPY --tag T] [OLD=NEW|ID]... [--drop ID]... [--rename OLD=NEW]...
+             [--round DIR]
   Mirrors assets of a pack copy into a fixture mirror (benchmarks/fixtures/kuopio-terrain/
   hillside-*.json): each entry OLD becomes NEW's asset.toml text and its parts' imported
   bounds (build T's metrum-asset check), an id the file lacks is added at the end, --drop
-  removes an entry. Order and the file's form are kept.
+  removes an entry, --rename changes only an entry's asset_id line (an id renamed in the
+  pack, the mirror's text and bounds kept; no pack copy needed). Mirrors, then drops, then
+  renames. Order and the file's form are kept.
 Example:
   tools/game.py packs copy kuopio --round $R
   tools/game.py packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $R/mods/kuopio \\
-      --tag br building.commercial.pharmacy_1=building.commercial.pharmacy_1_setback --drop building.x""",
+      --tag br building.residential.house_1=building.residential.house_1_left --drop building.x \\
+      --rename building.y_setback=building.y""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
 compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G] [--heavy]
@@ -2159,6 +2182,7 @@ def parser():
     packs.add_argument("--from", dest="source")
     packs.add_argument("--tag")
     packs.add_argument("--drop", action="append", default=[])
+    packs.add_argument("--rename", action="append", default=[])
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
