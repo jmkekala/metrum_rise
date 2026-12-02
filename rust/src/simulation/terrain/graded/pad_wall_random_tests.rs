@@ -308,13 +308,23 @@ fn print_families(levels: &[(Level, [Family; 4])]) {
     }
 }
 
-// The random sequence per family at `GL0` to `GL2`, printed (with each bar family's misses).
+// The random sequence per family at `GL0` to `GL2`, printed (with each bar family's misses):
+// the bar families draw no triangle above a pad and no fin, the bank within 1 mm of the face's
+// top, but one case named in the record (`TERRAIN-87`): at `GL2` the 45 degree wall `R cut 40`
+// crosses the tile side 1.41 m before its neighbour pad's side does, and no `GL2` lattice point
+// of the tile side lies in the bank between, so its crossing has no point for the wall's top.
 #[test]
 fn random_walls_near_tile_lines_draw_an_exact_edge() {
     let levels = measure_random_walls();
     print_families(&levels);
-    for (_, families) in &levels {
+    for (level, families) in &levels {
         assert_eq!(families.iter().map(|f| f.cases).sum::<usize>(), 140);
+        for (name, f) in FAMILIES.iter().zip(families).skip(1).step_by(2) {
+            let misses: Vec<&String> = (f.misses.iter())
+                .filter(|miss| !(*level == Level::Gl2 && miss.starts_with("R cut 40 at ")))
+                .collect();
+            assert!(misses.is_empty(), "{level:?} {name}: {misses:#?}");
+        }
     }
 }
 

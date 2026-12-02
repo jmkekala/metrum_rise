@@ -826,6 +826,12 @@ fn assert_wall_bars(report: &WallReport, level: Level, what: &str) {
         report.bank_max_m <= 0.001,
         "{what} {level:?}: the bank at the seam"
     );
+    // `TERRAIN-87`: in the cells beside a tile side too (a tile's corner cell is `TERRAIN-86`'s,
+    // reported apart).
+    assert!(
+        report.bank_side_max_m <= 0.001,
+        "{what} {level:?}: the bank at the seam beside a tile side"
+    );
     assert!(
         report.bank_ramp_side_max_m <= ramp_side_limit_m(level),
         "{what} {level:?}: the bank along the ramp"
