@@ -690,6 +690,35 @@ stills, the products and the logs).
   band for a model without a sidecar ([agent tools](agent_tools.md#metrum-asset)); tested on an L
   of walls with a door gap (area within 6 m² of 150, the outer corners within a cell and a half,
   the same ring on every run).
+- **Unchanged** (fresh, release): `SIM-02` (`compare sim02`, a control of `dev` `8662825e0`, as
+  the recorded fingerprints predate it): all 56 day fingerprints equal (day 17: baseline 10k
+  16295955639787643222, fiscal stress 10k 16254700242015485466, baseline 30k
+  12500654902129686240, fiscal stress 30k 10977327869951258186), the determinism record clean on
+  both; the test pack has no footprint, and plants are not simulation state. `metrum-asset check
+  --json` of the Kuopio (24 assets), parking (2) and test (10) pack copies is equal between `dev`
+  and the branch, and the Kuopio copy before and after the fence rings is equal (no paving, route
+  or bay lies in the rear yards). The real editor's Validate & export agrees with the tool on all
+  36 (the fenced Kuopio copy ready; the parking copy's `service_class` and the test pack's
+  rejected spots block in `dev`'s equal tool check too).
+- **Table tests:** a plant refused under a canopy and on a porch and allowed on lawn inside the
+  box beyond the strip, and on a pillar; a hedge along a chamfer; a kerb running to the wall and
+  not cut at the eave line; the multi-part shapes; the mesh proposal; the `yard-hedge` command and
+  the `plants` and `edges` queries.
+- **Cost:** per asset at registration (release, one worker, the fenced Kuopio copy) the walls take
+  at most 12.5 µs (the power plant's 43 parts; 11.8 µs on `dev`) and 0.2 to 0.9 µs a footprint
+  part; the door ways are unchanged. Nothing runs per tick: the plant test runs when a yard is
+  planted, a hedge laid or the player brushes in a yard, the hedge plan once a building, the kerb
+  plan when a site's edges are marked dirty. The round's benchmark
+  (`benchmark_site_walls_and_lot_proofs`, C B B C three rounds): sites derive in 0.19 to 0.23 µs
+  (`dev` 0.19 to 0.29), lot proofs 0.25 to 0.46 µs, level (+1 to 2%); the yard-plant test costs
+  9 ns a sample on a box (`dev` 9 ns) and 24 ns on a footprint (the distance to the outer ring's
+  edges; `dev` 9 ns on its box), O(ring points), so about 0.2 µs a plant. Timing level R (`PERF-07`
+  30k 32× C B B C, the noisy branch row timed again): every component level (mean 3.868 against
+  3.911 ms, p99 7.06 against 7.10, p99.9 8.65 against 8.13 within its tolerance, max unpreempted
+  7.51 against 7.72); the machine was busy and all four rows miss the 8 ms acceptance, the control's
+  as the branch's.
+- **Gate:** `./run.sh --test` (debug test profile, after the isolated import): Rust 3643 passed,
+  godot-main and godot-vehicle passed; clippy adds no warning in changed files.
 
 ## Lots and site layout
 
