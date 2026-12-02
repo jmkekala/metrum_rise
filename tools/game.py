@@ -284,7 +284,8 @@ def test_executable(messages):
             continue
         if (message.get("reason") == "compiler-artifact" and message.get("executable")
                 and message.get("profile", {}).get("test")
-                and "lib" in message.get("target", {}).get("kind", [])):
+                # The library's kinds (["cdylib", "rlib"] here), not a [[bin]], [[test]] or bench.
+                and {"lib", "rlib", "cdylib"} & set(message.get("target", {}).get("kind", []))):
             found = message["executable"]
     return found
 

@@ -384,7 +384,7 @@ class BuildTests(Temp):
             mkdir -p target/release/deps
             if [ "$1" = build ]; then echo game > target/release/metrum-game; echo asset > target/release/metrum-asset; fi
             if [ "$1" = test ]; then echo test > {exe}
-              echo '{{"reason":"compiler-artifact","executable":"{exe}","profile":{{"test":true}},"target":{{"kind":["lib"]}}}}'; fi
+              echo '{{"reason":"compiler-artifact","executable":"{exe}","profile":{{"test":true}},"target":{{"kind":["cdylib","rlib"]}}}}'; fi
             """)
         path = os.environ["PATH"]
         os.environ["PATH"] = f"{bin_dir}:{path}"
@@ -465,6 +465,16 @@ class DigestTests(Temp):
                                    "deliveries 3/3, trip failures 0/0")
         self.assertIn("day 5: ctl 12 br 13 moved", lines[1])
         self.assertEqual(lines[-1], "6 days: 3 same, 3 moved")
+
+    def test_compare_sim02_reuses_kept_records_and_reports_moved_days(self):
+        for side, fp in (("ctl", 1), ("br", 2)):
+            folder = self.round / f"sim02-{side}"
+            folder.mkdir()
+            (folder / "envelope-baseline-10000.log").write_text(SIM02_DAY.format(day=4, fp=fp) + "\n")
+        status, out, _ = run_main(["compare", "sim02", "--reuse", "--round", str(self.round), "--base", "ctl",
+                                   "--branch", "br"], self.machine)
+        self.assertEqual(status, game.NO)
+        self.assertEqual(out.splitlines()[0], "1 days: 0 same, 1 moved")
 
     def test_worst_frames(self):
         frame = {"minute": 485, "ms": 4.5, "agent_ms": 3.0, "snapshot_ms": 0.5, "minute_ms": 0.1, "hourly_ms": 0,
