@@ -26,6 +26,10 @@ use std::sync::Arc;
 pub(super) struct PlanningSetup {
     slot: PlanningSlot,
     plan_at: u64,
+    // The building store's structure revision the scans were taken at: their building
+    // candidates name buildings by dense index, which a removal or remap since shifts
+    // (`SAVE-16`).
+    buildings: u64,
     workforce: WorkforceView,
     scans: PlanningScans,
 }
@@ -133,6 +137,7 @@ impl DemandSystem {
             self.planning_setup = Some(PlanningSetup {
                 slot,
                 plan_at: setup_at + PLANNING_SETUP_LEAD,
+                buildings: households.structure.buildings,
                 workforce,
                 scans,
             });
@@ -156,25 +161,34 @@ impl DemandSystem {
 
     /// The held planning setup's saved form, `None` without one (`SIM-02-K`): its planning
     /// slot and plan slot, the counted workforce and the scans' candidates, building candidates
-    /// by dense index. O(setup).
-    pub(crate) fn saved_planning_setup(&self) -> Option<Vec<u8>> {
-        self.planning_setup.as_ref().map(|setup| {
-            let mut out = Vec::new();
-            put_u64(&mut out, setup.slot as u64);
-            put_u64(&mut out, setup.plan_at);
-            setup.workforce.write_saved(&mut out);
-            setup.scans.write_saved(&mut out);
-            out
-        })
+    /// by dense index. A setup taken before `households`' building indices last shifted (a
+    /// player's edit removed buildings between its setup slot and its plan) is not saved
+    /// (`SAVE-16`): its indices may name buildings past the store's end, and its plan never reads
+    /// it, since the published books are not valid for the shifted store either. O(setup).
+    pub(crate) fn saved_planning_setup(&self, households: &HouseholdSystem) -> Option<Vec<u8>> {
+        let live = households.structure.buildings;
+        self.planning_setup
+            .as_ref()
+            .filter(|setup| setup.buildings == live)
+            .map(|setup| {
+                let mut out = Vec::new();
+                put_u64(&mut out, setup.slot as u64);
+                put_u64(&mut out, setup.plan_at);
+                setup.workforce.write_saved(&mut out);
+                setup.scans.write_saved(&mut out);
+                out
+            })
     }
 
     /// Restores [`Self::saved_planning_setup`] on the loaded `allocator`, whose buildings keep
     /// their dense order, so each building candidate's key is its building's. A malformed buffer
-    /// or a building the loaded city does not hold is an error. O(setup).
+    /// or a building the loaded city does not hold is an error. The setup is held at the loaded
+    /// `households`' building structure revision. O(setup).
     pub(crate) fn restore_planning_setup(
         &mut self,
         bytes: &[u8],
         allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
     ) -> Result<(), String> {
         let malformed = || "malformed saved planning setup".to_owned();
         let mut reader = SavedReader { rest: bytes };
@@ -194,6 +208,7 @@ impl DemandSystem {
         self.planning_setup = Some(PlanningSetup {
             slot,
             plan_at,
+            buildings: households.structure.buildings,
             workforce,
             scans,
         });

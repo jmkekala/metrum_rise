@@ -612,17 +612,31 @@ fn a_planning_setup_continues_identically_after_save_load_inside_its_span() {
         for chunk in [planning.setup_slot(), planning as u64 - 1] {
             step_to_chunk(&mut source.core, chunk);
             let label = format!("setup-slot-{chunk}");
-            let held = source.core.demand.saved_planning_setup();
+            let held = source
+                .core
+                .demand
+                .saved_planning_setup(&source.core.households);
             assert!(held.is_some(), "{label}: no setup held");
             let mut loaded = reloaded(&source.core, &label);
-            assert_eq!(loaded.core.demand.saved_planning_setup(), held, "{label}");
+            assert_eq!(
+                loaded
+                    .core
+                    .demand
+                    .saved_planning_setup(&loaded.core.households),
+                held,
+                "{label}"
+            );
             // The minute's last slot: its plan has run, the next setup not yet.
             let minute_end = planning.setup_slot() + SLOTS_PER_MINUTE - 1;
             for core in [&mut source.core, &mut loaded.core] {
                 step_to_chunk(core, minute_end);
             }
             assert!(
-                loaded.core.demand.saved_planning_setup().is_none(),
+                loaded
+                    .core
+                    .demand
+                    .saved_planning_setup(&loaded.core.households)
+                    .is_none(),
                 "{label}"
             );
             assert_eq!(
@@ -666,10 +680,67 @@ fn a_plan_on_its_setup_equals_one_that_scans_an_unchanged_city_itself() {
         assert_eq!(tables[0], tables[1], "{label}: the sliced plan differs");
         // The plan read its setup.
         assert!(
-            games[0].core.demand.saved_planning_setup().is_none(),
+            games[0]
+                .core
+                .demand
+                .saved_planning_setup(&games[0].core.households)
+                .is_none(),
             "{label}"
         );
     }
+}
+
+// `SAVE-16`: buildings a player removes between a planning slot's setup and its plan shift the
+// building indices the held setup's candidates name. The plan never reads that setup (the
+// published books are not valid for the shifted store) and the save leaves it out, so the game
+// loads and continues as the running one. Before, the save wrote the stale indices, and a load
+// whose store had shrunk below one refused the save ("malformed saved planning setup").
+#[test]
+fn a_save_after_removals_inside_a_planning_setup_span_loads_and_continues() {
+    use super::save_cases::{run_alike, save_and_load};
+    use crate::simulation::economy::demand::PlanningSlot;
+    let mut town = GrowthScenario::starter_town();
+    town.run_days(2);
+    let core = &mut town.core;
+    // The last empty completed home, deserted: a despawn candidate of the residential setup.
+    let home = (0..core.allocator.buildings.len())
+        .rev()
+        .find(|&i| {
+            let b = &core.allocator.buildings[i];
+            b.zone_type == ZoneType::Residential
+                && !b.is_under_construction()
+                && !b.broken
+                && !b.economy_broken
+                && !b.pending_redevelopment
+                && b.occupancy == 0
+                && b.worker_count == 0
+        })
+        .expect("an empty home");
+    let identity =
+        |b: &crate::simulation::buildings::allocator::Building| (b.parcel_id, b.build_generation);
+    let deserted = identity(&core.allocator.buildings[home]);
+    core.allocator.mark_building_deserted(home);
+    // The next hour's residential setup slot: the setup holds the candidate.
+    step_to_chunk(core, SLOTS_PER_HOUR - 1);
+    step_to_chunk(core, PlanningSlot::Residential.setup_slot());
+    assert!(core.demand.saved_planning_setup(&core.households).is_some());
+    // The player bulldozes the home and every building after it, at the same slot.
+    let home = core
+        .allocator
+        .buildings
+        .iter()
+        .position(|b| identity(b) == deserted)
+        .unwrap();
+    while core.allocator.buildings.len() > home {
+        assert!(core.bulldoze_building(core.allocator.buildings.len() - 1));
+    }
+    assert!(core.demand.saved_planning_setup(&core.households).is_none());
+    let path =
+        std::env::temp_dir().join(format!("metrum-save16-town-{}.sqlite", std::process::id()));
+    let mut loaded = save_and_load(core, &path);
+    std::fs::remove_file(path).unwrap();
+    // Past the plan: both games skip it alike.
+    run_alike(core, &mut loaded, 300, "save16");
 }
 
 // A copy of `core` through a save and a load.
