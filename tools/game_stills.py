@@ -733,12 +733,20 @@ def bounds_differ(editor, tool, tolerance=1e-4):
     return out
 
 
+EDITOR_USAGE = "editor validate|export|thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame site|model]"
+# The window of a thumbnail launch: its preview pane must be at least the thumbnail's 1024 px
+# wide, or the editor upscales the capture (and says so).
+THUMBNAIL_WINDOW = (2560, 1440)
+
+
 def command_editor(args, machine):
     action = args.action
-    if action not in ("validate", "export"):
-        raise Failure("editor validate|export --pack PACK_COPY --tag T [--ids A,B]")
+    if action not in ("validate", "export", "thumbnail"):
+        raise Failure(EDITOR_USAGE)
+    if args.frame and (action != "thumbnail" or args.frame not in ("site", "model")):
+        raise Failure("--frame site|model goes with editor thumbnail")
     if not (args.pack and args.tag):
-        raise Failure("editor validate|export --pack PACK_COPY --tag T [--ids A,B]")
+        raise Failure(EDITOR_USAGE)
     rnd = game.round_dir(args.round)
     pack = Path(args.pack).resolve()
     game.refuse_player_path(pack)
@@ -769,8 +777,21 @@ def command_editor(args, machine):
 
     (rnd / "profiles").mkdir(parents=True, exist_ok=True)
     log = out / "editor.log"
+    thumbnail = action == "thumbnail"
+    if thumbnail:
+        # The thumbnails the copy holds now, to tell how the new ones differ.
+        for asset in ids:
+            old = pack / "assets" / asset / "thumbnail.webp"
+            if old.is_file():
+                (out / "before").mkdir(exist_ok=True)
+                shutil.copy2(old, out / "before" / f"{asset}.webp")
     status = launch_editor(machine, rnd, godot_dir, library, pack, {"ids": [f"{pid}:{i}" for i in ids], "out": str(out),
-                                                                     "export": action == "export"}, log, collect)
+                                                                     "export": action != "validate",
+                                                                     "thumbnail": thumbnail,
+                                                                     "frame": args.frame or "site"}, log, collect,
+                           size=THUMBNAIL_WINDOW if thumbnail else None)
+    if thumbnail:
+        return finish_thumbnails(args, pack, ids, out, log, status, record, exported)
     asset_tool = rnd / "bin" / args.tag / "metrum-asset"
     rows, bad = [], False
     for asset in ids:
@@ -832,9 +853,82 @@ def command_editor(args, machine):
     return (NO if bad or status else OK), {"rows": rows, "out": str(out), "status": status}, text
 
 
-def launch_editor(machine, rnd, godot_dir, library, pack, job_value, log, after):
-    """The editor script in a profile holding only a copy of `pack`, headless, `-- --asset-editor`
-    (a user argument: an engine argument leaves the editor out of its mode)."""
+def webp_png(source, target):
+    """`source` (the thumbnail's WebP) decoded to a PNG, for sheets and `stills diff`."""
+    from PIL import Image
+    with Image.open(source) as image:
+        image.convert("RGB").save(target)
+
+
+def finish_thumbnails(args, pack, ids, out, log, status, record, exported):
+    """`editor thumbnail`: each asset's folder as the editor's Validate & export wrote it, with its
+    new thumbnail, replaces the asset's folder in the pack copy (publication writes exactly the
+    files the document references); the thumbnail is decoded to `<asset>.thumbnail.png` and
+    compared with the capture frame (`<asset>.render.png`; `.render.webp` is that frame encoded as
+    the capture encodes it, so equal bytes mean the thumbnail is that frame) and with the copy's
+    thumbnail before."""
+    rows, bad = [], bool(status)
+    for asset in ids:
+        report = read_json(out / f"{asset}.json") or {"opened": False}
+        capture = report.get("thumbnail", {})
+        written = exported.get(asset)
+        row = {"asset": asset, "opened": report["opened"], "captured": capture.get("captured", False),
+               "exported": report.get("exported", False), "issues": entries_text(report.get("issues", [])),
+               "status": capture.get("status", ""), "region": capture.get("region")}
+        webp = written / "thumbnail.webp" if written else None
+        if not (row["captured"] and row["exported"] and webp and webp.is_file()):
+            row["error"] = report.get("export_result") or "no thumbnail captured or exported"
+            rows.append(row)
+            bad = True
+            continue
+        row["files"] = files_differ(pack / "assets" / asset, written)
+        shutil.rmtree(pack / "assets" / asset)
+        shutil.copytree(written, pack / "assets" / asset)
+        png = out / f"{asset}.thumbnail.png"
+        webp_png(webp, png)
+        render = out / f"{asset}.render.png"
+        if render.is_file():
+            row["against_render"] = diff_image(render, png)
+            encoded = out / f"{asset}.render.webp"
+            row["render_webp_identical"] = encoded.is_file() and encoded.read_bytes() == webp.read_bytes()
+        before = out / "before" / f"{asset}.webp"
+        if before.is_file():
+            webp_png(before, out / "before" / f"{asset}.png")
+            row["against_before"] = diff_image(out / "before" / f"{asset}.png", png)
+        rows.append(row)
+    errors = [line for line in log.read_text(errors="replace").splitlines() if line.startswith("ERROR:")]
+    text = [f"editor thumbnail {pack.name} ({args.tag}, {record['commit'][:10]}): {len(rows)} asset(s), Godot exit "
+            f"{status}, {len(errors)} ERROR line(s) -> {out}"]
+    if errors:
+        text.append(f"  first: {errors[0][:120]}")
+    game.write_json(out / "editor.json", {"v": 1, "action": "thumbnail", "pack": str(pack), "tag": args.tag,
+                                          "status": status, "errors": errors, "rows": rows})
+
+    def share(result):
+        if not result or result.get("changed") is None:
+            return "n/a"
+        return (f"{result['changed']} px ({100 * result['share']:.2f} %), {result['over_2pc']} over 2 %, "
+                f"max {result['max']}/255")
+    for row in rows[:args.rows]:
+        if row.get("error"):
+            text.append(f"  {row['asset']}: NO THUMBNAIL ({row['error']}; see {log})")
+            continue
+        changed = ", ".join(f["file"] + " " + f["state"] for f in row["files"][:4]) or "nothing"
+        text.append(f"  {row['asset']}: thumbnail.webp written to the copy (changed: {changed}); "
+                    f"the capture frame encoded as the editor encodes it "
+                    f"{'is byte-identical' if row.get('render_webp_identical') else 'DIFFERS'}, "
+                    f"lossless frame against it {share(row.get('against_render'))}; "
+                    f"against the copy's thumbnail before {share(row.get('against_before'))}")
+        if row["status"]:
+            text.append(f"    editor: {row['status'].replace(chr(10), ' / ')}")
+    return (NO if bad else OK), {"rows": rows, "out": str(out), "status": status}, text
+
+
+def launch_editor(machine, rnd, godot_dir, library, pack, job_value, log, after, size=None):
+    """The editor script in a profile holding only a copy of `pack`, `-- --asset-editor` (a user
+    argument: an engine argument leaves the editor out of its mode): headless, or with `size`
+    rendered in gamescope's headless backend at that window size as the stills are (`.run.lock`
+    then `.timing.lock` exclusive, the P-cores) for a thumbnail capture."""
     profiles = rnd / "profiles"
     profile, project, name, env = godot_isolated.create(root=profiles, prefix="editor.", godot_dir=godot_dir,
                                                         library=library)
@@ -845,9 +939,13 @@ def launch_editor(machine, rnd, godot_dir, library, pack, job_value, log, after)
         job_file = profile / "job.json"
         job_file.write_text(json.dumps(job_value, indent=1))
         env.update({"METRUM_EDITOR_JOB": str(job_file), "RAYON_NUM_THREADS": "8"})
-        command = game.locked(machine, ["timing-shared"], [
-            "timeout", "900", "godot", "--headless", "--path", str(project), "--audio-driver", "Dummy",
-            "--script", "res://metrum_editor_check.gd", "--", "--asset-editor"])
+        if size:
+            command = launch_command(machine, size, project, "res://metrum_editor_check.gd", 900,
+                                     user_args=("--asset-editor",))
+        else:
+            command = game.locked(machine, ["timing-shared"], [
+                "timeout", "900", "godot", "--headless", "--path", str(project), "--audio-driver", "Dummy",
+                "--script", "res://metrum_editor_check.gd", "--", "--asset-editor"])
         with game.Guarded("the editor's Godot launch"):
             status = game.run_logged(command, log, cwd=project, env=env)
         after(profile, project, name)

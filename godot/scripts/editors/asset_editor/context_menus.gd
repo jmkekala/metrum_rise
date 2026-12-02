@@ -272,12 +272,7 @@ func dispatch(action: String, captured: Dictionary, args: Dictionary = {}) -> vo
 		"new": editor._session.new_asset_dialog()
 		"properties": actions.properties(hit)
 		"frame": actions.frame(objects, hit.get("kind", ""))
-		"frame_all":
-			var all: Array[Dictionary] = []
-			for index in editor._parts.size(): all.append({"kind": "mesh", "index": index})
-			for index in editor._site_anchors_data.size(): all.append({"kind": "anchor", "index": index})
-			for index in editor._site_surfaces_data.size(): all.append({"kind": "surface", "index": index})
-			actions.frame(all)
+		"frame_all": actions.frame_all()
 		"rename": actions.rename(objects, func(): return valid(captured))
 		"delete", "material", "delete_vertex", "insert_vertex": actions.edit(action, objects, args)
 		"delete_waypoint", "insert_waypoint":

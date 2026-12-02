@@ -303,10 +303,26 @@ def pid_alive(pid):
         return True
 
 
+# What marks a folder as a round's: its friction log, chains, recorded builds or Godot profiles.
+ROUND_MARKS = ("TOOL-LOG.md", "chain", "profiles")
+
+
+def is_round(folder):
+    """Whether `folder` is a round's folder: it holds a mark of `ROUND_MARKS` or a build's
+    `bin/<tag>/build.json`. A checkout or the folder of many rounds holds none."""
+    folder = Path(folder)
+    return any((folder / mark).exists() for mark in ROUND_MARKS) or any(folder.glob("bin/*/build.json"))
+
+
 def round_dir(value):
+    """The round's folder: `--round`, else `METRUM_ROUND`, else the current folder when it is a
+    round's (`is_round`)."""
     value = value or os.environ.get("METRUM_ROUND")
     if not value:
-        raise Failure("name the round's directory: --round DIR or METRUM_ROUND")
+        if not is_round(Path.cwd()):
+            raise Failure("name the round's directory: --round DIR or METRUM_ROUND (the current folder "
+                          f"holds none of {', '.join(ROUND_MARKS)} or bin/<tag>/build.json)")
+        value = Path.cwd()
     path = Path(value).resolve()
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -453,6 +469,56 @@ def isolated_import(wt, rnd, machine, label="import"):
         raise Failure(f"the import left no {wt}/godot/.godot (exit {status}); see {log}, profile {profile}")
     shutil.rmtree(profile, ignore_errors=True)
     return status, log
+
+
+def lfs_noise(wt):
+    """The worktree's changed paths that are Git LFS files (`filter=lfs`), the checkout's noise
+    (`TOOLS-54` G3: 12 `screenshots/` files show as modified in every worktree), and the other
+    changed or untracked-but-staged paths."""
+    changed = [line[3:].split(" -> ")[-1] for line in git(wt, "status", "--porcelain", "--untracked-files=no").splitlines()]
+    if not changed:
+        return [], []
+    attrs = git(wt, "check-attr", "filter", "--", *changed).splitlines()
+    lfs = {line.split(": ")[0] for line in attrs if line.endswith(": filter: lfs")}
+    return [p for p in changed if p in lfs], [p for p in changed if p not in lfs]
+
+
+def command_worktree_rebase(args, machine):
+    """The worktree's branch replayed onto `--onto` (default dev) without `git rebase`, which
+    refuses while the LFS noise shows as changes (and `git stash` is not used): `git replay`
+    writes the new commits, the branch ref moves, and the worktree is reset to it. Refused with
+    any other uncommitted change; a conflict leaves everything as it was."""
+    wt = Path(args.name).resolve()
+    onto = args.onto
+    branch = git(wt, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
+    noise, real = lfs_noise(wt)
+    if real:
+        raise Failure(f"{wt} has uncommitted changes: {', '.join(real[:6])}: commit them first")
+    old = git(wt, "rev-parse", "HEAD").strip()
+    target = git(wt, "rev-parse", f"{onto}^{{commit}}").strip()
+    if git(wt, "merge-base", old, target).strip() == target:
+        return OK, {"worktree": str(wt), "branch": branch, "head": old}, [f"{branch} already contains {onto}"]
+    # Older `git replay` prints the ref updates for `update-ref --stdin`; newer ones (2.52 on)
+    # move the branch themselves unless told `--ref-action=print`.
+    replay = subprocess.run(["git", "-C", str(wt), "replay", "--onto", target, f"{target}..{branch}"],
+                            capture_output=True, text=True)
+    if replay.returncode:
+        raise Failure(f"git replay of {branch} onto {onto} stopped (nothing changed): "
+                      f"{(replay.stderr or replay.stdout).strip()[:300]}; rebase by hand")
+    if replay.stdout.strip():
+        update = subprocess.run(["git", "-C", str(wt), "update-ref", "--stdin"], input=replay.stdout,
+                                capture_output=True, text=True)
+        if update.returncode:
+            raise Failure(f"git update-ref: {update.stderr.strip()}")
+    if git(wt, "rev-parse", f"refs/heads/{branch}").strip() == old:
+        raise Failure(f"git replay left {branch} at {old[:10]}; rebase by hand")
+    git(wt, "reset", "--quiet", "--hard", "HEAD")
+    subprocess.run(["git", "lfs", "checkout", "godot"], cwd=wt, capture_output=True)
+    new = git(wt, "rev-parse", "HEAD").strip()
+    count = git(wt, "rev-list", "--count", f"{target}..{new}").strip()
+    return OK, {"worktree": str(wt), "branch": branch, "old": old, "head": new, "onto": target, "noise": noise}, [
+        f"{branch}: {count} commit(s) replayed onto {onto} {target[:10]}; head {old[:10]} -> {new[:10]}"
+        + (f"; {len(noise)} LFS noise file(s) ignored" if noise else "")]
 
 
 def command_worktree(args, machine):
@@ -1350,7 +1416,8 @@ class Chain:
                 code, notes = GUARD, [str(refusal).splitlines()[0]]
                 break
             note = step_note(step, label, log)
-            if note:
+            # A gate step's note is the gate's digest: its import shows only when it failed.
+            if note and (code or label != "import"):
                 notes.append(note)
             if code:
                 break
@@ -1366,7 +1433,48 @@ class _Nothing:
         return False
 
 
+def chain_process(pid):
+    """Whether `pid` runs this tool's `chain` command (its command line names game.py and
+    chain), so `chain stop` signals nothing else."""
+    try:
+        words = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError):
+        return False
+    words = [w.decode(errors="replace") for w in words]
+    return any(Path(w).name == "game.py" for w in words) and "chain" in words
+
+
+def command_chain_stop(args, machine):
+    """Stops a running chain: SIGTERM to its runner, which stops its running step's whole
+    process group and records the step `killed`; then waits up to `--timeout-min` for it."""
+    if not args.target:
+        raise Failure("chain stop DIR (a chain's folder, or a round's with one running chain)")
+    statuses = [(path, read_status(path)) for path in chain_statuses(args.target)]
+    running = [(path, status) for path, status in statuses if status["state"] == "running"]
+    if not running:
+        raise Failure(f"no running chain under {args.target}")
+    if len(running) > 1:
+        raise Failure("several chains run: name one's folder (" +
+                      ", ".join(str(path.parent) for path, _ in running) + ")")
+    path, status = running[0]
+    pid = status["pid"]
+    if not chain_process(pid):
+        raise Refusal(f"pid {pid} of {path} is not a tools/game.py chain: not signalled")
+    os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + 60 * args.timeout_min
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if pid_alive(pid):
+        return RUNNING, {"pid": pid}, [f"chain pid {pid} signalled, still running"]
+    status = read_status(path)
+    return OK, status, [f"chain {status['chain']} stopped (pid {pid})"] + status_lines(status)[1:]
+
+
 def command_chain(args, machine):
+    if args.file == "stop":
+        return command_chain_stop(args, machine)
+    if args.target:
+        raise Failure(f"chain FILE takes no second argument ({args.target}); chain stop DIR stops one")
     chain = Chain(args.file, machine, args.round)
     if args.dry_run:
         text = [f"chain {chain.name}: {len(chain.steps)} steps, status in {chain.status_path}"]
@@ -1574,11 +1682,13 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
 
   build --wt WT --tag T [--what bins,so,test]   release build through the build slot into <round>/bin/T
   worktree new NAME --from REF [--branch B]     a worktree, LFS checked out, the isolated import done
+  worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
+  chain stop DIR                                stops a running chain and its running step
   status DIR                                    a chain's state in ten lines
   wait DIR | --pid PID                          blocks until the chain or PID ends, at most 9 min
   digest gate LOG | worst LOG... | spread | sim02   a gate's failures, worst frames, spreads, SIM-02
@@ -1586,9 +1696,10 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   locks                                         who holds and who waits on each machine lock
   stills shoot JOB | sheet NAME | diff A B      stills through Godot, sheets, INDEX.txt, pixel diffs
   editor validate|export --pack COPY --tag T    the real asset editor's Validate & export, headless
+  editor thumbnail --pack COPY --tag T --ids A  the editor's own thumbnail capture, into the copy
   clean WT [--force] | --bins DIR               removes a worktree no kept test executable needs
 
-A round's folder: --round DIR or METRUM_ROUND. Exit: 0 done/equal, 1 no/differs, 2 failure,
+A round's folder: --round DIR, METRUM_ROUND, or the current folder when it is one. Exit: 0 done/equal, 1 no/differs, 2 failure,
 3 a build lacks the query, 4 safety refusal, 5 still running. Docs: docs/agent_tools.md."""
 
 HELP = {
@@ -1604,12 +1715,17 @@ Example:
     "worktree": """\
 worktree new NAME --from REF [--branch B] [--no-import] [--round DIR]
 worktree import WT [--round DIR]
+worktree rebase WT [--onto REF]
   `new` adds <round>/NAME at REF (detached, or on a new branch B), checks out the LFS files
   and fills godot/.godot with a headless import in a throwaway profile (TOOLS-51), so the
   first gate never imports on the player's profile. The player's editor settings and
   app_userdata are stat'ed before and after: a change is exit 4.
+  `rebase` replays the worktree's branch onto REF (default dev) with `git replay`, moves the
+  branch and resets the worktree to it: `git rebase` refuses while the LFS files show as changed
+  (the checkout's noise). Refused with any other uncommitted change; a conflict changes nothing.
 Example:
-  tools/game.py worktree new wt-ctl --from dev --round $R""",
+  tools/game.py worktree new wt-ctl --from dev --round $R
+  tools/game.py worktree rebase $R/wt --onto dev""",
     "packs": """\
 packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
@@ -1637,6 +1753,7 @@ Example:
   tools/game.py compare product --round $R --base ctl --branch br products/hillside.json""",
     "chain": """\
 chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
+chain stop DIR [--timeout-min M]
   Runs a round's steps in order; a failed step stops the chain unless it says "continue".
   Status in <round>/chain/NAME/status.json, a log per step beside it. Kinds and their locks:
     build {wt, tag, what}          the build command (shared .timing.lock, build slot)
@@ -1653,6 +1770,8 @@ chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
     wait {pid | pid_file, timeout_min}      waits on a PID, never on a log
   Paths are relative to the round (the file's "round", default its folder).
   --detach starts it in its own session and prints the PID; `wait` then blocks on it.
+  `stop` signals the running chain under DIR (its runner only), which stops its step's
+  process group and records the step `killed`; the gate step's note is the gate's digest.
 Example:
   {"v":1,"steps":[{"kind":"clippy","wt":"wt"},{"kind":"gate","wt":"wt"}]}
   tools/game.py chain $R/finish.json --detach && tools/game.py wait $R/chain/finish""",
@@ -1720,8 +1839,16 @@ editor validate|export --pack PACK_COPY --tag T [--ids A,B] [--out DIR]
   every written file with the copy byte for byte. With bin/T/metrum-asset, its check's issues
   and warnings are compared too. Out: <round>/editor/<pack>-T/<asset>.json, editor.json, written/.
   Exit 0 all ready (and identical), 1 an issue, a difference or an asset not opened.
+editor thumbnail --pack PACK_COPY --tag T [--ids A,B] [--frame site|model]
+  The editor rendered (gamescope headless, 2560x1440, the stills' locks): each asset opened,
+  Frame entire asset (`model`: its mesh parts framed, as Frame selection frames them),
+  "Capture thumbnail from preview…", "Take snapshot", then Validate &
+  export; the folder it wrote replaces the asset's folder in the copy (a copy-asset copy gets its
+  own thumbnail.webp). Out also: <asset>.thumbnail.png, <asset>.render.png (the capture frame),
+  each compared in changed pixels with the thumbnail, and with the copy's thumbnail before.
 Example:
-  tools/game.py editor export --round $R --pack $R/mods/kuopio --tag br --ids building.x_setback""",
+  tools/game.py editor export --round $R --pack $R/mods/kuopio --tag br --ids building.x_setback
+  tools/game.py editor thumbnail --round $R --pack $R/mods/kuopio --tag br --ids building.x_setback""",
     "clean": """\
 clean WT [--force] [--target-only] [--unrecorded-ok] [--round DIR]
 clean --bins DIR
@@ -1753,11 +1880,12 @@ def parser():
     build.add_argument("--tag")
     build.add_argument("--what", default="bins")
     worktree = sub("worktree")
-    worktree.add_argument("action", nargs="?", choices=("new", "import"))
+    worktree.add_argument("action", nargs="?", choices=("new", "import", "rebase"))
     worktree.add_argument("name", nargs="?")
     worktree.add_argument("--from", dest="ref", default="dev")
     worktree.add_argument("--branch")
     worktree.add_argument("--no-import", action="store_true")
+    worktree.add_argument("--onto", default="dev")
     compare = sub("compare")
     compare.add_argument("what", nargs="?")
     compare.add_argument("inputs", nargs="*")
@@ -1779,6 +1907,8 @@ def parser():
     record.add_argument("--to")
     chain = sub("chain")
     chain.add_argument("file", nargs="?")
+    chain.add_argument("target", nargs="?")
+    chain.add_argument("--timeout-min", type=float, default=1.0)
     chain.add_argument("--detach", action="store_true")
     chain.add_argument("--from", dest="start")
     chain.add_argument("--dry-run", action="store_true")
@@ -1813,6 +1943,7 @@ def parser():
     editor.add_argument("--tag")
     editor.add_argument("--ids")
     editor.add_argument("--out")
+    editor.add_argument("--frame")
     clean = sub("clean")
     clean.add_argument("wt", nargs="?")
     clean.add_argument("--bins")
@@ -1838,8 +1969,10 @@ def dispatch(args, machine):
             status, log = isolated_import(wt, round_dir(args.round), machine, f"import-{wt.name}")
             return OK, {"worktree": str(wt), "status": status, "log": str(log)}, [
                 f"isolated import of {wt} done (exit {status}); log {log}"]
+        if args.action == "rebase" and args.name:
+            return command_worktree_rebase(args, machine)
         if args.action != "new" or not args.name:
-            raise Failure("worktree new NAME --from REF, or worktree import WT")
+            raise Failure("worktree new NAME --from REF, worktree import WT, or worktree rebase WT --onto REF")
         return command_worktree(args, machine)
     if command == "compare":
         args.key_fields = lambda: split(args.key)

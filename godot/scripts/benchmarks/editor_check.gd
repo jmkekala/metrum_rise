@@ -8,7 +8,13 @@
 ## with `export` published through the session's own Validate & export (`publish`), which writes
 ## into the profile's pack copy. <out>/<asset_id>.json holds the issues, warnings, the access
 ## list's notes and rejections, the parts' imported boxes and whether it exported; the tool
-## compares the written files.
+## compares the written files. With `thumbnail` (`TOOLS-53`, a rendered launch), each asset's
+## thumbnail is captured first as an author captures it: Frame entire asset (`frame` "site"; or
+## "model", every mesh part framed as Frame selection frames them), then the Overview's "Capture
+## thumbnail from preview…" and the framing's "Take snapshot" buttons. The capture frame itself,
+## cropped and resized as the capture does, is kept losslessly as <out>/<asset_id>.render.png
+## and encoded as the capture encodes it as <out>/<asset_id>.render.webp, to compare with the
+## editor's published `thumbnail.webp`.
 extends SceneTree
 
 const EditorScene = preload("res://scenes/AssetEditor.tscn")
@@ -33,7 +39,8 @@ func _run() -> void:
 			break
 	var failed: bool = not editor._session.ready
 	for id: String in job.get("ids", []):
-		var report: Dictionary = await _check(editor, id, bool(job.get("export", false)))
+		var report: Dictionary = await _check(editor, id, bool(job.get("export", false)),
+			str(job.get("frame", "")) if job.get("thumbnail", false) else "", out)
 		failed = failed or not report["opened"]
 		var file := FileAccess.open(out.path_join(id.split(":")[-1] + ".json"), FileAccess.WRITE)
 		file.store_string(JSON.stringify(report, " ", true))
@@ -44,7 +51,7 @@ func _run() -> void:
 	await process_frame
 	quit(1 if failed else 0)
 
-func _check(editor: Node, id: String, export: bool) -> Dictionary:
+func _check(editor: Node, id: String, export: bool, framing: String, out: String) -> Dictionary:
 	var session = editor._session
 	editor._load_asset_manifest(id)
 	for frame in 4:
@@ -56,6 +63,8 @@ func _check(editor: Node, id: String, export: bool) -> Dictionary:
 		"access_list": [], "exported": false, "export_result": ""}
 	if not opened:
 		return report
+	if not framing.is_empty():
+		report["thumbnail"] = await _capture(editor, framing, out.path_join(id.split(":")[-1] + ".render"))
 	session.validate()
 	# Each part's box as the editor imported its model (six floats a part), for the bounds check.
 	report["bounds"] = Array(session.part_bounds())
@@ -73,3 +82,50 @@ func _check(editor: Node, id: String, export: bool) -> Dictionary:
 		report["export_result"] = str(editor._view.export_result.text)
 		report["exported"] = report["export_result"].begins_with("Exported")
 	return report
+
+# The author's capture: the camera framed, the Overview's capture button (framing mode), then
+# the framing's "Take snapshot". The frame the capture reads is grabbed too, cropped to the
+# capture's region and resized as the capture resizes it, and saved to `render` .png and .webp.
+func _capture(editor: Node, framing: String, render: String) -> Dictionary:
+	var session = editor._session
+	var before := str(session.document.snapshot().get("thumbnail_source", ""))
+	if framing == "model":
+		var parts: Array[Dictionary] = []
+		for index in editor._parts.size():
+			parts.append({"kind": "mesh", "index": index})
+		editor._menus.actions.frame(parts)
+	else:
+		editor._menus.actions.frame_all()
+	# Let the preview settle at the framed camera (model and textures loaded, LOD chosen).
+	for frame in 30:
+		await process_frame
+	_button(editor, "Capture thumbnail from preview…").pressed.emit()
+	await process_frame
+	var grabbed := {}
+	RenderingServer.frame_post_draw.connect(func():
+		grabbed["image"] = editor.get_viewport().get_texture().get_image(), CONNECT_ONE_SHOT)
+	var region: Rect2i = session.thumbnails._capture_region()
+	_button(session.thumbnails._actions, "Take snapshot").pressed.emit()
+	var source := before
+	for frame in 30:
+		await process_frame
+		source = str(session.document.snapshot().get("thumbnail_source", ""))
+		if source != before:
+			break
+	var result := {"captured": source != before, "source": source, "status": str(editor._view.status.text),
+		"region": [region.position.x, region.position.y, region.size.x, region.size.y]}
+	var image: Image = grabbed.get("image")
+	if image != null:
+		image = image.get_region(region.intersection(Rect2i(Vector2i.ZERO, image.get_size())))
+		image.convert(Image.FORMAT_RGB8)
+		image.resize(session.thumbnails.OUTPUT_SIZE.x, session.thumbnails.OUTPUT_SIZE.y, Image.INTERPOLATE_LANCZOS)
+		result["render_saved"] = image.save_png(render + ".png") == OK \
+			and image.save_webp(render + ".webp", true, session.thumbnails.WEBP_QUALITY) == OK
+	return result
+
+func _button(parent: Node, title: String) -> Button:
+	for node in parent.find_children("*", "Button", true, false):
+		if (node as Button).text == title:
+			return node
+	push_error("EDITOR: no button '%s'" % title)
+	return Button.new()
