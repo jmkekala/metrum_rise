@@ -820,7 +820,13 @@ impl SimCore {
                 SimSystem::CensusPublish => {
                     let publish_start = Instant::now();
                     record_crash_phase_for_core(self, "census publish");
-                    run_sim_phase("census publish", || self.publish_census(slot));
+                    run_sim_phase("census publish", || {
+                        self.publish_census(slot);
+                        // The live route cache prices the census's supplier pairs too, so its
+                        // pair tables take the census's demand (`PERF-38`).
+                        self.logistics
+                            .reserve_route_tables(self.households.census_inputs.routes_priced());
+                    });
                     report.hourly_ms += publish_start.elapsed().as_secs_f64() * 1000.0;
                 }
                 SimSystem::OperationalHour => {

@@ -633,6 +633,12 @@ impl CensusInputs {
         );
     }
 
+    /// Routes the census's route cache priced since its last preparation, the last census's
+    /// once it finished (`PERF-38`). O(1).
+    pub(crate) fn routes_priced(&self) -> [usize; 2] {
+        self.routes.routes_priced()
+    }
+
     /// Building and household rows of the front a census reads.
     pub(crate) fn front_len(&self) -> (usize, usize) {
         (

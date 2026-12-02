@@ -3515,9 +3515,12 @@ fn prepared_freight_quotes_stay_exact_after_cache_saturation_and_invalidation() 
     let mut cache = FreightRouteCache::default();
     // A town can add buildings after initial preparation. Saturation must affect only
     // retention, never route answers or query allocation, even before the next preparation.
+    // The pair tables grow, keeping their entries, for the routes priced since then
+    // (`PERF-38`); the border quotes stay bounded and saturate.
     cache.prepare_border_costs(&[border], 0, &network, &graph);
-    let capacities = cache.storage().map(|(_, capacity)| capacity);
+    let mut capacities = cache.storage().map(|(_, capacity)| capacity);
     assert!(capacities[2] < allocator.buildings.len());
+    let mut routes = 0;
     let costs = network
         .cch_graph
         .costs_from_each(&[border], &graph, TransitFlags::CAR);
@@ -3605,13 +3608,22 @@ fn prepared_freight_quotes_stay_exact_after_cache_saturation_and_invalidation() 
                     );
                     assert_eq!(cache.building_cache_counts[1], hits + 1);
                     assert_eq!(cache.node_cache_counts[0], node_requests);
-                    assert_eq!(cache.storage().map(|(_, capacity)| capacity), capacities);
+                    routes += 2;
+                    let grown = cache.storage().map(|(_, capacity)| capacity);
+                    for table in 0..2 {
+                        assert!(grown[table] >= capacities[table]);
+                        assert!(grown[table].is_power_of_two());
+                        assert!(grown[table] <= capacities[table].max(8 * routes));
+                    }
+                    assert_eq!(grown[2], capacities[2]);
+                    capacities = grown;
                 }
             }
         }
     }
     let storage = cache.storage();
-    assert_eq!(storage[1].0, storage[1].1);
+    assert_eq!(storage[0].1, (4 * routes).next_power_of_two());
+    assert_eq!(storage[1].1, (4 * routes).next_power_of_two());
     assert_eq!(storage[2].0, storage[2].1);
 }
 

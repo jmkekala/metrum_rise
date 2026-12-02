@@ -29,11 +29,23 @@ fn sweep_border(
 // Generation, sampled revision and ETA of one border-to-building quote.
 type BorderQuote = (u64, u64, Option<f32>);
 
+// Pair-table slots kept for each route priced since the cache's last preparation (`PERF-38`):
+// a route reads at most four node pairs (two ends of each door's edge), and a two-way bucket
+// table filled to a quarter rarely drops a pair it reads again.
+const SLOTS_PER_ROUTE: usize = 4;
+
+// The most slots either pair table grows to for routes priced (`PERF-38`): 2 MiB of node pairs
+// (16-byte entries) and 10 MiB of building pairs (80-byte entries) a cache. The 30k city's
+// census prices about 15,500 routes and keeps 65,536 slots in each, 1 MiB and 5 MiB.
+const MAX_ROUTE_SLOTS: usize = 1 << 17;
+
 /// Caches expensive network searches without freezing changing frontage delays.
 #[derive(Clone, Debug, Default)]
 pub(super) struct FreightRouteCache {
     // Two most-recent exact entries per fixed hash bucket. Unlike retaining the first
     // pairs forever, bounded replacement follows changing demand without query allocation.
+    // Both pair tables hold at least the road graph's bound, and grow for the routes priced
+    // since the last preparation (`PERF-38`, [`Self::price_route`]).
     node_to_node: Vec<[Option<NodeCost>; 2]>,
     node_hash: foldhash::fast::FixedState,
     /// Lifetime node-cost requests, retained hits, and misses requiring replacement.
@@ -43,6 +55,9 @@ pub(super) struct FreightRouteCache {
     #[cfg(test)]
     pub(super) building_cache_counts: [u64; 4],
     query: CchQueryScratch,
+    // Routes priced since the last preparation: every quote, and the building-pair quotes
+    // among them (`PERF-38`); slot sizing only, never read by a result.
+    routes_priced: [usize; 2],
     // Network searches made on cache misses so far, which the funding census counts as work
     // (`SIM-02-K`); monotonic, never read by any result.
     searches: u64,
@@ -164,6 +179,43 @@ fn resize_in_parallel<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value: T) 
             crate::thread_pools::install(|| rows.par_extend(rayon::iter::repeat_n(value, new)))
         }
         None => rows.truncate(len),
+    }
+}
+
+// The pair table regrown to `buckets`, a larger power of two, keeping every entry
+// (`PERF-38`). A bucket's entries split between the two buckets its hash reaches under the
+// wider mask, so none is dropped and each keeps its order. O(buckets): the new rows written in
+// parallel, the old entries moved serially.
+fn grow_pairs<T: Copy + Send, K: std::hash::Hash>(
+    table: &mut Vec<[Option<T>; 2]>,
+    buckets: usize,
+    hash: &foldhash::fast::FixedState,
+    key: impl Fn(&T) -> K,
+) {
+    let old = std::mem::take(table);
+    resize_in_parallel(table, buckets, [None; 2]);
+    for entries in &old {
+        for entry in entries.iter().rev().flatten() {
+            let bucket = &mut table[hash.hash_one(key(entry)) as usize & (buckets - 1)];
+            bucket[1] = bucket[0];
+            bucket[0] = Some(*entry);
+        }
+    }
+}
+
+// Grows a pair table to `SLOTS_PER_ROUTE` slots for each of `routes`, a power of two, at most
+// `MAX_ROUTE_SLOTS` (`PERF-38`). Grow-only and keeping every entry, so a table grows at most
+// log2(MAX_ROUTE_SLOTS / its graph bound) times in a cache's life and lookups stay O(1). An
+// unprepared (empty) table stays empty. Entries are exact, so sizes change no result.
+fn grow_for_routes<T: Copy + Send, K: std::hash::Hash>(
+    table: &mut Vec<[Option<T>; 2]>,
+    routes: usize,
+    hash: &foldhash::fast::FixedState,
+    key: impl Fn(&T) -> K,
+) {
+    let buckets = routes.saturating_mul(SLOTS_PER_ROUTE).min(MAX_ROUTE_SLOTS) / 2;
+    if !table.is_empty() && buckets > table.len() {
+        grow_pairs(table, buckets.next_power_of_two(), hash, key);
     }
 }
 
@@ -349,8 +401,10 @@ impl FreightRouteCache {
     }
 
     /// [`Self::prepare_border_costs`]'s first phase (`SIM-02-K`): the query scratch, the cost
-    /// bounds and the bounded quote storage. O(N + E) after a metric change, O(1) warm; the
-    /// storage grows only with the road graph and the buildings.
+    /// bounds and the bounded quote storage, and a new count of routes priced for the pair
+    /// tables' sizing (`PERF-38`). O(N + E) after a metric change, O(1) warm; the storage
+    /// grows only with the road graph, the buildings and the routes priced between
+    /// preparations.
     pub(super) fn prepare_border_storage(
         &mut self,
         buildings: usize,
@@ -361,7 +415,9 @@ impl FreightRouteCache {
         self.cost_bounds.prepare(&transit_network.cch_graph, graph);
         // Bound retained pair costs by road graph storage rather than all possible N²
         // pairs. Each lookup/replace is worst-case O(1), with fewer than twice this many
-        // slots after power-of-two rounding. Preparation alone may allocate or rehash.
+        // slots after power-of-two rounding. Preparation alone may allocate or rehash; so
+        // may pricing, for the routes priced since now (`Self::price_route`).
+        self.routes_priced = [0; 2];
         let entries = 2 * graph.edge_count() + graph.node_count();
         let buckets = entries.div_ceil(2).max(1).next_power_of_two();
         if self.node_to_node.len() < buckets {
@@ -545,6 +601,7 @@ impl FreightRouteCache {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
+        self.price_route(false);
         let source = self.building_access(source_idx, allocator, network, graph)?;
         let destination = self.site_access(destination, network, graph);
         source.eta_to(&destination, network, graph, |from, to| {
@@ -561,6 +618,7 @@ impl FreightRouteCache {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
+        self.price_route(false);
         self.site_access(source, network, graph).eta_to(
             &self.building_access(destination_idx, allocator, network, graph)?,
             network,
@@ -578,6 +636,7 @@ impl FreightRouteCache {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
+        self.price_route(false);
         let source = self.site_access(source, network, graph);
         let destination = self.site_access(destination, network, graph);
         source.eta_to(&destination, network, graph, |from, to| {
@@ -625,6 +684,46 @@ impl FreightRouteCache {
             }
         }
         Some(minimum)
+    }
+
+    // Counts a route priced, a building pair's when `building_pair`, and grows the pair tables
+    // for the routes priced since the last preparation (`PERF-38`, `grow_for_routes`).
+    // Amortized O(1) a route.
+    fn price_route(&mut self, building_pair: bool) {
+        self.routes_priced[0] += 1;
+        self.routes_priced[1] += usize::from(building_pair);
+        grow_for_routes(&mut self.node_to_node, self.routes_priced[0], &self.node_hash, |entry| {
+            entry.key
+        });
+        if building_pair {
+            grow_for_routes(
+                &mut self.building_to_building,
+                self.routes_priced[1],
+                &self.node_hash,
+                |entry| entry.key,
+            );
+        }
+    }
+
+    /// Routes priced since the last preparation: every quote, and the building-pair quotes
+    /// among them (`PERF-38`). O(1).
+    pub(super) fn routes_priced(&self) -> [usize; 2] {
+        self.routes_priced
+    }
+
+    /// Grows the pair tables for `routes` priced, as [`Self::routes_priced`] counts them, as
+    /// pricing them would (`PERF-38`): another cache's demand, such as the census's for the
+    /// live cache. O(new slots) when a table grows, else O(1).
+    pub(super) fn reserve_routes(&mut self, routes: [usize; 2]) {
+        grow_for_routes(&mut self.node_to_node, routes[0], &self.node_hash, |entry| {
+            entry.key
+        });
+        grow_for_routes(
+            &mut self.building_to_building,
+            routes[1],
+            &self.node_hash,
+            |entry| entry.key,
+        );
     }
 
     fn node_cost(
@@ -685,6 +784,7 @@ impl FreightRouteCache {
         {
             self.building_cache_counts[0] += 1;
         }
+        self.price_route(true);
         let key = (source_idx, destination_idx);
         let revision = transit_network.frontage_delay_revision;
         let bucket = (!self.building_to_building.is_empty())
@@ -811,6 +911,63 @@ mod tests {
         assert_eq!(cache.access.as_ptr(), rows);
         cache.prepare_buildings(999);
         assert_eq!(cache.access.len(), 999);
+    }
+
+    // `PERF-38`: the pair tables grow by powers of two for the routes priced since the last
+    // preparation, keep every entry in its order when they grow, and stop at the cap.
+    #[test]
+    fn pair_tables_grow_with_routes_priced_keep_their_entries_and_stop_at_the_cap() {
+        let mut cache = FreightRouteCache::default();
+        cache.price_route(true);
+        assert_eq!(cache.storage()[0].1, 0, "an unprepared table stays empty");
+        cache.routes_priced = [0; 2];
+        cache.node_to_node.resize(1, [None; 2]);
+        cache.building_to_building.resize(1, [None; 2]);
+        let pairs: Vec<NodeCost> = (0..2)
+            .map(|index| NodeCost {
+                key: (index, 7 - index),
+                cost: Some(index as f32 + 0.5),
+            })
+            .collect();
+        cache.node_to_node[0] = [Some(pairs[1]), Some(pairs[0])];
+        for routes in 1..=MAX_ROUTE_SLOTS {
+            cache.price_route(routes % 2 == 0);
+            let slots = (routes * SLOTS_PER_ROUTE)
+                .next_power_of_two()
+                .min(MAX_ROUTE_SLOTS);
+            assert_eq!(cache.node_to_node.len() * 2, slots);
+            let building_slots = (routes / 2 * SLOTS_PER_ROUTE)
+                .next_power_of_two()
+                .clamp(2, MAX_ROUTE_SLOTS);
+            assert_eq!(cache.building_to_building.len() * 2, building_slots);
+        }
+        assert_eq!(cache.storage()[0].0, 2);
+        let mask = cache.node_to_node.len() - 1;
+        let bucket = |pair: &NodeCost| cache.node_hash.hash_one(pair.key) as usize & mask;
+        for pair in &pairs {
+            let entries = cache.node_to_node[bucket(pair)];
+            assert!(entries.iter().flatten().any(|entry| entry.key == pair.key
+                && entry.cost.map(f32::to_bits) == pair.cost.map(f32::to_bits)));
+        }
+        if bucket(&pairs[0]) == bucket(&pairs[1]) {
+            let entries = cache.node_to_node[bucket(&pairs[0])];
+            assert_eq!(entries.map(|entry| entry.unwrap().key), [(1, 6), (0, 7)]);
+        }
+        // Another cache's demand grows the tables as pricing it would.
+        let mut live = FreightRouteCache::default();
+        live.node_to_node.resize(4, [None; 2]);
+        live.building_to_building.resize(4, [None; 2]);
+        live.reserve_routes([15_511, 3]);
+        assert_eq!(live.node_to_node.len() * 2, 65_536);
+        assert_eq!(live.building_to_building.len() * 2, 16);
+        live.reserve_routes([1, 1]);
+        assert_eq!(live.node_to_node.len() * 2, 65_536, "grow-only");
+        // A new preparation counts afresh; the grown tables stay.
+        let (graph, network, ..) = super::super::tests::simple_graph_with_border();
+        cache.prepare_border_storage(0, &network, &graph);
+        cache.price_route(true);
+        assert_eq!(cache.routes_priced, [1, 1]);
+        assert_eq!(cache.node_to_node.len() * 2, MAX_ROUTE_SLOTS);
     }
 
     #[test]

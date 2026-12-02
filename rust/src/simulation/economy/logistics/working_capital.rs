@@ -53,6 +53,19 @@ impl ShipmentSystem {
         self.freight_route_cache.building_cache_counts
     }
 
+    /// Routes the freight route cache priced since its last preparation: every quote, and the
+    /// building-pair quotes among them (`PERF-38`). O(1).
+    pub(crate) fn routes_priced(&self) -> [usize; 2] {
+        self.freight_route_cache.routes_priced()
+    }
+
+    /// Grows the freight route cache's pair tables for `routes` priced elsewhere, as
+    /// [`Self::routes_priced`] counts them (`PERF-38`): the live cache takes the census's.
+    /// O(new slots) when a table grows, else O(1); no result changes.
+    pub(crate) fn reserve_route_tables(&mut self, routes: [usize; 2]) {
+        self.freight_route_cache.reserve_routes(routes);
+    }
+
     /// Freight route searches made on cache misses so far, for the funding census's work units
     /// (`SIM-02-K`). A monotonic counter; O(1).
     pub(crate) fn route_searches(&self) -> u64 {
