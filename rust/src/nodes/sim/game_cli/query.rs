@@ -7,8 +7,9 @@
 //! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
 //! `ways` (each building's walked way from its door to its kerb), `yards` (each building
 //! place's yard way to its door, `PARK-40` round W3), `tiles` (the graded terrain's finest
-//! tiles, each payload's SHA-256; `tiles_gl1` and `tiles_gl2` the same tiles at the next two
-//! levels, where the walled pad sides are drawn too, `TERRAIN-84`), and the moving city's
+//! tiles, each payload's SHA-256 and its walled pad sides' counts; `tiles_gl1` and `tiles_gl2`
+//! the same tiles at the next two levels, where the walled pad sides are drawn too,
+//! `TERRAIN-84`), and the moving city's
 //! `agents`, `trips` and `day` (its `SIM-02` day records), after `--at` runs the save's clock on.
 
 mod agents;
@@ -334,9 +335,13 @@ fn tiles(core: &mut SimCore, area: Option<[f32; 4]>, level: Level) -> Outcome<(V
                 .iter()
                 .map(|f| (f.top[0] - f.bottom[0]).max(f.top[1] - f.bottom[1]))
                 .fold(0.0f32, f32::max);
+            let stats = &payload.stats;
             json!({"tile": [key.x, key.z], "sha256": sha256(&bytes), "graded": payload.graded,
                 "walls": payload.walls.len(), "pad_walls": payload.pad_walls.len(),
-                "tallest_pad_wall": tallest})
+                "tallest_pad_wall": tallest, "pad_marks": stats.pad_marks,
+                "pad_fallback": stats.pad_fallback, "pad_strips": stats.pad_strips,
+                "pad_ends": stats.pad_ends, "pad_ends_skipped": stats.pad_ends_skipped,
+                "pad_ends_at_side": stats.pad_ends_at_side})
         })
         .collect();
     let origin = |k: &TileKey| [k.x as f64 * TILE_M, k.z as f64 * TILE_M];

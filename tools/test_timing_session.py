@@ -70,6 +70,13 @@ class PlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ts.parse_bench(bad)
 
+    def test_a_short_bench_name_takes_its_tests_path(self):
+        listing = "a::b::bench_x: test\na::c::bench_y: test\na::d::bench_y: test\n"
+        benches = ts.resolve_benches([ts.parse_bench("bench_x"), ts.parse_bench("q::bench_z")], listing)
+        self.assertEqual([b["test"] for b in benches], ["a::b::bench_x", "q::bench_z"])
+        with self.assertRaises(ValueError):
+            ts.resolve_benches([ts.parse_bench("bench_y")], listing)
+
     def test_r_alternates_benchmarks_and_32x(self):
         rows = ts.plan_rows("R", benches=[ts.parse_bench("m::bench_a")])
         self.assertEqual(self.labels(rows), [

@@ -402,6 +402,21 @@ def perf07_row(side, tier, speed, **extra):
     return {"kind": "perf07", "side": side, "tier": tier, "speed": speed, **extra}
 
 
+def resolve_benches(benches, listing):
+    """Gives each benchmark the full path of the test it names: a name with no `::` matches the
+    one test of `listing` (the binary's `--list --ignored` lines, `PATH: test`) ending in it.
+    A row runs its test with `--exact`, so a short name would match nothing (`TERRAIN-84`)."""
+    tests = [line.rsplit(": ", 1)[0] for line in listing.splitlines() if line.endswith(": test")]
+    for bench in benches:
+        if "::" in bench["test"]:
+            continue
+        found = [test for test in tests if test.rsplit("::", 1)[-1] == bench["test"]]
+        if len(found) != 1:
+            raise ValueError(f"benchmark {bench['test']!r} names {len(found)} tests; give its path")
+        bench["test"] = found[0]
+    return benches
+
+
 def parse_perf07(spec):
     """`TIER:SPEEDS:ORDER`, e.g. `30000:1+32:ctl,br,br,ctl`: each visit of a side runs every
     speed, as `sim02_gate.py perf07` does. Replaces the level's PERF-07 rows (a custom plan)."""
@@ -1309,6 +1324,9 @@ def build_session(args, settings):
     elif args.level and args.base and path_level is None:
         warning = f"the brief says {args.level}; the path rule finds no timed path"
     benches = [parse_bench(spec) for spec in args.bench]
+    if any("::" not in bench["test"] for bench in benches):
+        listing = subprocess.check_output([str(args.control), "--list", "--ignored"], text=True)
+        resolve_benches(benches, listing)
     rows = plan_rows(level, args.merge, benches, k22=args.k22 or edit,
                      contract=args.contract,
                      k22_tiers=args.k22_tiers,

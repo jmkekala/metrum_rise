@@ -1213,21 +1213,27 @@ fn resolve_corners<B, R>(
 // about one of them then holds two points off that corner on the bank's side (marked so, or
 // unmarked outside the end's site), the nearer one free to move goes to the corner on the bank's
 // side, so no bank triangle sinks to the pad's height there. Runs on `resolve_corners`'
-// targets; marks stay one a point, sorted. `O(marked triangles x log marks + twins x (log marks +
-// sites x their corners))`, allocation-free once warm.
+// targets; marks stay one a point, sorted. Nothing where no end's points were taken, else
+// `O(marked triangles x log marks + twins x (log marks + sites x their corners))`,
+// allocation-free once warm.
 fn wedge_twins<B, R: Fn(usize) -> bool>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch) {
     let PadWallScratch {
         walled,
         marks,
         triangles,
         taken,
+        stripped,
         twins,
         corners,
         ..
     } = scratch;
+    twins.clear();
+    // Only an end whose points the tile-side rule took has crossings to span.
+    if !stripped.iter().any(|&stripped| stripped) {
+        return;
+    }
     let width = inputs.lattice.0.len() as u32;
     let find = |marks: &[Mark], point: u32| marks.binary_search_by_key(&point, |m| m.point).ok();
-    twins.clear();
     for &triangle in triangles.iter() {
         let triangle = triangle & !TAKEN;
         let points = triangle_points(triangle / 2, triangle % 2, width);

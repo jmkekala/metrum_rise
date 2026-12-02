@@ -4503,15 +4503,37 @@ km.
     with no slanted cell in plan (round W2a2). The lattice edge ends left on a tile side are
     counted (`pad_fallback`).
   - **An end near a tile side** (round W2a3). Where a true end of the crossing side (a pad's
-    corner) stands more than one and at most 2.5 cells from the crossing, its cell reaches the
-    points beside the tile side. The tile-side rule then runs first and takes such a
-    triangle's marked points to the crossing, the end's points too. A triangle with a point so
-    taken and one still at that end then sends its third marked point to the end, keeping its
-    pad or bank side (the end's pad-height twin moves one point inward), at most four steps. An
-    end lying on a lattice point whose lower left cell the pad holds is its own pad twin (the
-    other five triangles about that point have a second vertex at the end); through it a third
-    point moves only where its wall top stands above the pad. Counted (`pad_ends_at_side`). An
-    end within one cell of the tile side keeps the plain rule (no lattice point lies between).
+    corner) stands more than one and at most 3 cells from the crossing (2.5 in W2a3;
+    `TERRAIN-84`: a corner on lattice lines 3 cells away reaches the points beside the tile side
+    through the corner rule), its cell reaches the points beside the tile side. The tile-side
+    rule then runs first and takes such a triangle's marked points to the crossing nearest its
+    point on the tile side, the end's points too; a point taken keeps its crossing. A triangle
+    with a point so taken and one still at that end then sends its third marked point to the
+    end, keeping its pad or bank side (the end's pad-height twin moves one point inward), at
+    most four steps. An end lying on a lattice point whose lower left cell the pad holds is its
+    own pad twin (the other five triangles about that point have a second vertex at the end);
+    through it a third point moves only where its wall top stands above the pad. Counted
+    (`pad_ends_at_side`).
+  - **A strip beside a tile side** (`TERRAIN-84`). A walled side running along a tile side
+    (within 45 degrees of its direction) within a cell of it leaves no free point between them.
+    A lattice edge across the side from a tile-side point (not through it) moves the next pair
+    on instead: its free end takes the tile-side point's class (pad or bank) and the next point
+    on along the edge the other, both onto the side (`pad_strips`). The pad's strip then lies
+    flat to the seam and the wall stands upright; a bank strip stays at the wall's top. Where
+    the side crosses the tile side, the free point beside the first tile-side point past the
+    crossing joins the last pair in its own class, and the tile-side rule takes both to the
+    crossing. An end within a cell of a tile side (not on it) takes the lattice cell one step
+    away from that side, its points beside the tile side in their strip class (but a point on
+    the line of the other side ending there, which is the bank's), and the end-near-a-tile-side
+    rule at any distance from the crossing. Where both sides of an end cross the tile side (a
+    turned pad's corner standing into the tile), the triangle with a point at each crossing and
+    one at the end is the pad's wedge and takes the pad's height, and a bank triangle about one
+    of its points with two bank points off that corner moves the nearer free one to the corner
+    on the bank's side. Sides meeting past the tile's side (the corner in the next tile) send
+    each point to its own side's crossing, and a tile-side triangle whose marks name such sides
+    goes to the crossing nearest its point on the tile side. Crossings are put exactly on the
+    tile side. Not reachable with fixed tile-side points: a wall through a tile's corner cell,
+    whose one triangle has all three vertices on the tile's sides (`TERRAIN-85`).
   - **Moved heights and rows.** A marked point's delta is the height where it moves to (the
     nearest point of its row's segment, in the shader's `f32` arithmetic): the seam's on the
     region side (the pad's, or the ramp's along its line), the wall's top on the other (a corner:
@@ -27239,6 +27261,113 @@ level F miss above, fixed exactly (the rules: [Sites, pads and paving](#sites-pa
   (`TERRAIN-84`); U5 (a), a face's top against the true wall's top at face middles is judged by
   distance, within 0.3 m at `GL1` and 0.6 m at `GL2`, reported at `GL0`; U2, the tile-side rule's
   vertical sliver is accepted at 30 m (`TERRAIN-85`).
+
+**Corners within a cell of a tile side (2026-12-02, branch `terrain-84-85`, round 1 of
+`TERRAIN-84`; the user's U4 (a), the analysis F8).** The rule is in [Sites, pads and
+paving](#sites-pads-and-paving) (**A strip beside a tile side**, **An end near a tile side**).
+Only the bake changed (`graded/pad_walls.rs`, a counter in `graded/tile.rs`); the shader is
+round W2b's. Fresh unless said; "dev" is a control build of dev `64f32261a` carrying this round's
+fixtures, digests and tool queries (the rules not), "branch" the round's build.
+
+- **Decisions under the delegation, for review.** (1) F8's full chain is written as rules
+  rather than as F8's hand-drawn assignment: the strip pair (the free end in the tile-side
+  point's class, the next point on in the other), the end's cell shifted one step from the tile
+  side, and W2a3's tile-side-rule-near-an-end at any distance; both orientations reach 0 with a
+  different but equally exact assignment than F8's paper chain. (2) The strip rule applies to a
+  side within 45 degrees of the tile side's direction; a steeper crossing keeps the plain
+  tile-side rule (shifting there would pull points a cell past the crossing). (3) The strip is
+  symmetric: a bank strip (the pad beyond the side) shifts too, which removes F8's groove behind
+  the wall there. (4) The new fixture showed misses outside F8's case that the same rules
+  reach, fixed in this round: the shallow crossing of a turned pad's side (a regression of the
+  strip rule until the strip's end joins the crossing; on dev already missed at `GL2`), a turned
+  pad's corner standing into a tile (both sides crossing; dev missed it at every level), sides
+  meeting past the tile side (the corner rule sent points into the next tile), the
+  end-near-a-tile-side rule reaching 3 cells (on lattice lines, and in the second orientation,
+  dev missed 3-cell corners at `GL0`), crossings put exactly on the tile side. (5) The reach is
+  3 cells, not 3.5: at 3.4 cells a 25 % kiosk's face missed the true wall's top by 0.41 m at
+  `GL1`, past U5; U5 is now asserted at `GL1`/`GL2` on every fixture and the hillside.
+  (6) **A bar not met with fixed tile-side points: a pad over a tile corner** whose wall passes
+  through the tile's corner cell (here 0.75 m from the corner): one triangle of that cell has
+  all three vertices on the tile's sides, so nothing can move; 2 triangles at `GL1` and `GL2`
+  (0.84 / 0.56 m above the pad), none at `GL0`. Counted apart (`above_fixed`) and left to the
+  exact tile sides (`TERRAIN-85`). F8's far-crossing risk did not show: the strip's points no
+  longer fall back to a crossing.
+- **The fixture** (new, `pad_wall_tests::strip_corner_sites`, 59 cases, 120 tiles, each case's
+  misses printed apart): pad corners 0.375 to 2 m from a tile side (0.75 and 1 cell at each
+  level), the corner's far side on a lattice line and 0.3 m off it, both orientations to the
+  mesh diagonal, along x and z tile sides, at the tile's low and high side; the pairs turned
+  23 degrees either way about the corner (0.375, 0.75, 1.5 m); a walled side crossing a tile
+  side 8 m from its corners at 23 and 67 degrees either way; a pad over a tile corner.
+  `GL0` / `GL1` / `GL2`:
+
+  | | dev | branch |
+  | --- | --- | --- |
+  | Terrain above a pad at a tile side | 135 / 154 / 161 triangles, up to 1.0 m | 0 / 0 / 0 |
+  | the same in a tile's corner cell (unreachable) | 0 / 3 / 3 | 0 / 2 / 2 (0.84 / 0.56 m) |
+  | Terrain above a pad along a walled side | 0 / 0 / 2 | 0 / 0 / 0 |
+  | Bank off the face's top, at most | 9e-7 / 9e-7 / 0.138 m | 1.8e-6 / 1.0e-6 / 9.4e-7 m |
+  | The true wall's top at face middles (U5) | 0.06 / 0.32 / 0.50 m | 0.06 / 0.25 / 0.50 m |
+  | Unresolved triangles | 6 / 8 / 10 | 0 / 0 / 0 |
+  | Ends given a vertex, skipped | 310 / 254 / 202, 40 / 96 / 148 | 350 / 350 / 350, 0 / 0 / 0 |
+  | Tile-side lattice edge ends left (fallback) | 926 / 939 / 784 | 377 / 357 / 341 |
+  | Strip pairs | 0 | 549 / 582 / 443 |
+  | Moved points, faces, folds | 7,474 / 3,621 / 1,754, 2,193 / 1,046 / 530, 586 / 204 / 87 | 7,794 / 4,021 / 2,146, 2,186 / 1,039 / 518, 608 / 211 / 96 |
+
+  Pruned equals unpruned at `GL0`, `GL2` and `GL3`; each case's upper neighbour placed and
+  removed, the site selection holds every tile whose bake changes.
+- **`TERRAIN-83`'s bars, line for line** (each side's release test executable, the printed
+  reports compared field by field): the walled fixture `GL0`/`GL1` identical, `GL2` identical
+  but 2 ends now given a vertex (30 / 2 skipped to 32 / 0); the corners near a tile side `GL2`
+  identical, `GL0`/`GL1` identical but 2 more ends taken by the reach of 3 cells (one face and
+  one pad row fewer); the corners within a cell (W2a3's printed-only case) 22 / 26 triangles
+  above a pad at `GL1` / `GL2` to 0 / 0, every bar now asserted. The hillside fixture: `GL0` and
+  `GL1` identical, `GL2` identical but 2 more ends taken (6 to 8).
+- **Bitwise elsewhere.** The three pad-wall fixtures' tile bakes at `GL0` to `GL2` (444, by
+  payload digest, `tools/game.py compare test ...pad_wall_fixture_digests`): 151 differ, each a
+  tile of the new fixture (31 / 44 / 61 of 120 a level), a corner within a cell or 3 cells from a
+  tile side on the corners fixture (1 / 5 / 8 of 24) or the walled fixture's `GL2` tile whose two
+  ends now take a vertex (1 of 4); the rest bitwise. The
+  hillside rows on a product (`products/hillside-walls.json`: twelve rows of three kinds and
+  mixes on a 300 m street at 0, 4 and 10 % climb and 0 and 10 % across, `tiles`, `tiles_gl1`,
+  `tiles_gl2`): 3,159 rows, 8 differ: one tile of the grocery stores' row on 4 % (both across
+  values) at `GL1` and `GL2`, 4 and 2 more faces: the middle pad's east side stands 0.75 m from
+  the tile side x = 0 (within a cell at `GL1`/`GL2`, 1.5 cells at `GL0`); `GL0` and every other
+  row bitwise. The flat 30k city (`city_30k_tiles_lie_in_one_patch_and_keep_their_
+  products`, under the run lock): digests equal dev's at every level (`gl0=5ef1daece5b96c46`).
+- **Stills** (`tools/game.py stills shoot`, dev beside the branch, three machinery factories on
+  a 4 % street whose lowest pad's walled east side stands 0.30 m inside the tile side x = 64 m,
+  from its front corner to its rear chamfer's corner: 0.6 / 0.3 / 0.15 cells): dev draws the
+  wall's foot as a sheet splayed over the pad strip at both corners, plainest from 8 to 12 m
+  (`front_corner`, `rear_corner`) and as a sloped band along the strip from the street
+  (`strip_along`); the branch an upright textured face with the pad flat to it. The 30, 70 and
+  130 m views aim at the chamfer's wall beside the rear corner, where the change is a few
+  pixels.
+- **Cost.** Per bake of a tile with walled sides: a strip test per lattice edge across a
+  walled side with an end on the tile's side (`O(1)`), its end test (`O(region corners)`), a
+  class test per point of an end's cell beside a tile side (`O(walled sides x region
+  corners)`), the nearest crossing over every named side in the near-end rule, and the wedge
+  pass only where an end's points were taken (`O(marked triangles x log marks)`); no
+  allocation once warm (the wedge's added marks reuse the marks buffer). Benchmarks (release
+  test executables, C B B C, P-cores, eight workers, medians of three rounds per row, each figure the sum over the benchmark's fixtures or levels):
+  `benchmark_graded_tiles` p50 4.94 against 4.96 ms (+0.4 %), max 12.15 against 12.25 ms;
+  `benchmark_graded_point_queries` ground 9.39 against 9.41 us, surface 7.00 against 7.06 us,
+  four contacts 169.3 against 168.9 us; `benchmark_graded_site_placement` bake 0.85 against
+  0.83 ms (the mean of 12 single shots each, their spread 0.65 to 1.34 ms; its fixture has no
+  wall); all level. `benchmark_walled_point_queries_without_an_index` (the walled fixture with
+  no query index, each near point finding its tile's walled sides again: not a production path)
+  ground 150.3 against 153.5 us (+2.1 %), four contacts 191.8 against 195.5 us; +17 % before
+  the wedge pass was skipped where no end's points were taken.
+  Level F (`./run.sh --timing --level F`, the round's control and branch): `PERF-07` 30k 32x
+  mean 3.861 against 3.838 ms (level), p99.9 7.48 against 7.38 ms, every run passes; 30k 1x
+  day mean 1.455 against 1.430 ms (level), both pass, worst frames 4.5 against 7.8 ms
+  (reported: an agent frame of 6.3 ms, not a bake; no frame over 8 ms).
+- **Gates.** `./run.sh --test` (round 1's code): passed, stages 5 min 18 s. Clippy
+  `--all-targets`: no warning in the changed files. The test-profile `terrain::graded`,
+  `building_site_terrain` and `game_cli` tests: 141 passed.
+- **Tools** (`TOOLS-54`'s, extended here): `metrum-game query SAVE tiles_gl1|tiles_gl2` (the
+  same tiles at the coarser levels), `buildings` rows carry the pad's `outline`;
+  `tools/game.py compare` reads a test's `.json` product written as JSON lines;
+  `timing_session.py --bench NAME` takes a test's short name.
 
 ### 2. WorldEditor V1 Terrain And Water Authoring Is Live
 
