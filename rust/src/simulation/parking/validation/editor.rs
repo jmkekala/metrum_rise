@@ -38,6 +38,9 @@ use crate::simulation::parking::paint::{PaintPlace, paint_rows, paint_segments};
 use godot::prelude::Vector2;
 use serde_json::{Map, Value, json};
 
+mod propose;
+pub(crate) use propose::{RouteProposal, propose_car_route};
+
 // How far the assumed street reaches beyond the lot's street edge, and past its side edges. A
 // corridor runs half a body length past its road connection (2.25 m for a car, 4 m for a
 // truck); a real road with its sidewalk is wider than either.

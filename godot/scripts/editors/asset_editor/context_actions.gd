@@ -132,6 +132,15 @@ func frame(objects: Array[Dictionary], helper: String = "") -> void:
 	var scale := maxf(viewport_size.x / maxf(1, pane.x), viewport_size.y / maxf(1, pane.y))
 	editor._cam_input.focus_on(bounds.get_center(), maxf(2, bounds.size.length() * 0.5) * scale)
 
+## Frame entire asset: every mesh part, access point and surface (the view's context menu, and
+## the thumbnail helper's camera, `TOOLS-53`).
+func frame_all() -> void:
+	var all: Array[Dictionary] = []
+	for index in editor._parts.size(): all.append({"kind": "mesh", "index": index})
+	for index in editor._site_anchors_data.size(): all.append({"kind": "anchor", "index": index})
+	for index in editor._site_surfaces_data.size(): all.append({"kind": "surface", "index": index})
+	frame(all)
+
 func begin_rotation(objects: Array[Dictionary], angle: float = NAN) -> void:
 	cancel()
 	if not editor._session.document.selection_actions(objects).get("rotate", false):

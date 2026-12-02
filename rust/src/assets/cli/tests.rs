@@ -241,6 +241,33 @@ fn surfaces_setbacks_and_routes_follow_the_editors_commands() {
     assert!(fixture.run(&["route", "p1", "stand", "tail_in"]).unwrap_err().contains("only a way in"));
 }
 
+// `TOOLS-53`: a spot in the yard's corner is rejected along the automatic route; `route
+// propose` gives it its own, prints it as route lines and the check accepts it.
+#[test]
+fn a_rejected_spot_gets_a_proposed_route_as_route_lines() {
+    let fixture = Fixture::new("propose");
+    let error = fixture.run(&["route", "p1", "propose"]).unwrap_err();
+    assert!(error.contains("accepted along the automatic route (straight)"), "{error}");
+    fixture.run(&["set-anchor", "p1", "--at", "18.5", "-2"]).unwrap();
+    assert_eq!(fixture.run(&["check"]).unwrap().1, 1);
+    let before = fixture.manifest();
+    let (text, status) = fixture.run(&["route", "p1", "propose", "--dry-run", "--check"]).unwrap();
+    assert_eq!((status, fixture.manifest() == before), (0, true), "{text}");
+    let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("route p1 ")).collect();
+    assert!(lines.len() >= 2 && lines[0] == "route p1 clear", "{text}");
+    assert!(text.contains("proposed a route for p1 from Driveway 'gate'"), "{text}");
+    // The printed lines, as a batch, write what the command writes.
+    let copy = Fixture::new("propose-lines");
+    copy.run(&["set-anchor", "p1", "--at", "18.5", "-2"]).unwrap();
+    let file = copy.root.join("lines.txt");
+    std::fs::write(&file, lines.join("\n")).unwrap();
+    copy.run(&["batch", &file.to_string_lossy()]).unwrap();
+    fixture.run(&["route", "p1", "propose"]).unwrap();
+    assert_eq!(fixture.manifest(), copy.manifest());
+    assert!(fixture.manifest().contains("route_in"));
+    assert_eq!(fixture.run(&["check"]).unwrap().1, 0);
+}
+
 #[test]
 fn a_gate_slides_along_the_frontage_and_carries_a_route() {
     let fixture = Fixture::new("gate");

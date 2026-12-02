@@ -755,3 +755,79 @@ fn a_footprint_opens_the_lawn_its_box_covered_and_its_issues_are_reported() {
     let note = payload["wall_notes"][0]["message"].as_str().unwrap_or_default();
     assert!(note.contains("passage 'lawn' cuts none"), "{payload}");
 }
+
+// `TOOLS-53`: round L2's bay 1 of the setback machinery factory, against the hall's east wall
+// (its part's box), is rejected along the automatic route; L2 drew its own route by hand. The
+// proposal is accepted by the lot check, every bend under 30°, the same twice.
+#[test]
+fn a_proposed_route_solves_l2s_bay_1() {
+    #[derive(serde::Deserialize)]
+    struct Kinds {
+        assets: Vec<Kind>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        manifest: String,
+        bounds: std::collections::HashMap<String, [[f32; 3]; 2]>,
+    }
+    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/hillside-setback-kinds.json"
+    )))
+    .unwrap();
+    let factory = kinds
+        .assets
+        .iter()
+        .find(|kind| kind.manifest.contains("\"building.industrial.machinery_factory_1_setback\""))
+        .unwrap();
+    let manifest = crate::assets::AssetManifest::from_str(&factory.manifest).unwrap();
+    let bounds: Vec<f32> = manifest
+        .mesh_parts
+        .iter()
+        .flat_map(|part| factory.bounds[&part.name].concat())
+        .collect();
+    let mut params = editor_params(&manifest).unwrap();
+    let bay = params["anchors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|a| a["name"] == "parking")
+        .unwrap();
+    assert!(params["anchors"][bay]["route_in"].is_array(), "L2's own route is in the fixture");
+    params["anchors"][bay].as_object_mut().unwrap().remove("route_in");
+    let payload = editor_lot_payload(&params, &bounds);
+    assert_eq!(payload["rejected"][0]["anchor"], json!(bay), "{}", payload["rejected"]);
+    let proposal = propose_car_route(&params, &bounds, bay).unwrap();
+    assert_eq!(proposal.driveway, "truck_gate");
+    let again = propose_car_route(&params, &bounds, bay).unwrap();
+    assert_eq!(again.waypoints, proposal.waypoints);
+    params["anchors"][bay]["route_in"] = json!(proposal.waypoints);
+    let payload = editor_lot_payload(&params, &bounds);
+    let rejected = payload["rejected"].as_array().unwrap();
+    assert!(!rejected.iter().any(|r| r["anchor"] == json!(bay)), "{rejected:?}");
+    let spot = payload["spots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["anchor"] == json!(bay))
+        .unwrap();
+    assert_eq!(spot["kind"], "yours");
+    // No bend of the whole route (connection, waypoints, stop) needs a turn square.
+    let route: Vec<Vector2> = spot["route"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| Vector2::new(p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32))
+        .collect();
+    for w in route.windows(3) {
+        let bend = (w[1] - w[0]).normalized().dot((w[2] - w[1]).normalized());
+        assert!(bend >= 30f32.to_radians().cos(), "{route:?}");
+    }
+    assert_eq!(spot["envelopes"], json!([]), "{spot}");
+    // An accepted spot gets no proposal; nor does one the lot rejects for itself.
+    let error = propose_car_route(&params, &bounds, bay).err().unwrap();
+    assert!(error.contains("accepted along its own route"), "{error}");
+    params["anchors"][bay]["position"] = json!([0, 0, 0]);
+    let error = propose_car_route(&params, &bounds, bay).err().unwrap();
+    assert!(error.contains("The spot itself is rejected"), "{error}");
+}

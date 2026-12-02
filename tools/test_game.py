@@ -278,6 +278,51 @@ class ChainTests(Temp):
         record = game.read_status(self.round / "chain/k/status.json")
         self.assertEqual((record["state"], record["steps"][0]["state"]), ("failed", "killed"))
 
+    def test_chain_stop_signals_the_runner_which_stops_its_step(self):
+        file = self.round / "s.json"
+        file.write_text(json.dumps({"v": 1, "steps": [
+            {"kind": "cmd", "cmd": "sleep 60 & echo $! > child.pid; wait"}, {"kind": "cmd", "cmd": "touch never"}]}))
+        status, out, _ = run_main(["chain", str(file), "--detach"], self.machine)
+        deadline = time.monotonic() + 10
+        while not (self.round / "child.pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        grandchild = int((self.round / "child.pid").read_text())
+        status, out, _ = run_main(["chain", "stop", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out)
+        self.assertIn("chain s stopped", out)
+        self.assertFalse(game.pid_alive(grandchild))
+        record = game.read_status(self.round / "chain/s/status.json")
+        self.assertEqual([s["state"] for s in record["steps"]], ["killed", "not run"])
+        self.assertFalse((self.round / "never").exists())
+        # Nothing runs now; and a PID that is no chain runner is never signalled.
+        status, out, err = run_main(["chain", "stop", str(self.round)], self.machine)
+        self.assertEqual(status, game.FAIL)
+        sleeper = subprocess.Popen(["sleep", "30"])
+        try:
+            record.update(state="running", pid=sleeper.pid)
+            game.write_json(self.round / "chain/s/status.json", record)
+            status, out, err = run_main(["chain", "stop", str(self.round / "chain/s")], self.machine)
+            self.assertEqual(status, game.GUARD, err)
+            self.assertTrue(game.pid_alive(sleeper.pid))
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+    def test_a_gate_steps_note_is_the_gates_digest_not_the_imports_line(self):
+        wt = self.fake_worktree()
+        (wt / "godot").mkdir()
+        path = self.temp / "path"
+        script(path / "godot", 'mkdir -p "$3/.godot"\n')
+        env = dict(os.environ)
+        os.environ.update(PATH=f"{path}:{os.environ['PATH']}", METRUM_GAME_TARGET=str(self.machine.target))
+        try:
+            status, record = self.chain([{"kind": "gate", "wt": str(wt)}], name="g").run(guard=lambda: [])
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+        self.assertEqual(status, game.OK, record)
+        self.assertTrue(record["steps"][0]["note"].startswith("Tests PASSED"), record["steps"][0]["note"])
+
     def test_detach_and_wait_on_the_chains_pid(self):
         chain_file = self.round / "d.json"
         chain_file.write_text(json.dumps({"v": 1, "steps": [{"kind": "cmd", "cmd": "sleep 0.5"}]}))
@@ -316,6 +361,70 @@ class ChainTests(Temp):
         self.assertIn("gate-0/import [guarded]", out)
         self.assertIn(".gate.lock flock -x", out)
         self.assertFalse((self.round / "chain/x/status.json").exists())
+
+
+class RoundTests(Temp):
+    def test_the_current_folder_is_the_round_when_it_holds_a_rounds_mark(self):
+        env, cwd = dict(os.environ), os.getcwd()
+        os.environ.pop("METRUM_ROUND", None)
+        try:
+            os.chdir(self.round)
+            with self.assertRaises(game.Failure):
+                game.round_dir(None)
+            (self.round / "TOOL-LOG.md").write_text("# log\n")
+            self.assertEqual(game.round_dir(None), self.round)
+            (self.round / "TOOL-LOG.md").unlink()
+            self.fake_build("br", {"metrum-game": ""})
+            self.assertEqual(game.round_dir(None), self.round)
+            # The flag and the variable still win.
+            self.assertEqual(game.round_dir(str(self.temp / "other")), self.temp / "other")
+        finally:
+            os.chdir(cwd)
+            os.environ.clear()
+            os.environ.update(env)
+
+
+class RebaseTests(Temp):
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-C", str(cwd or self.repo), *args], check=True, capture_output=True,
+                              text=True).stdout
+
+    def test_a_branch_is_replayed_onto_dev_past_the_lfs_noise(self):
+        self.repo = self.temp / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "dev")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        (self.repo / ".gitattributes").write_text("*.png filter=lfs diff=lfs merge=lfs -text\n")
+        (self.repo / "shot.png").write_text("image\n")
+        (self.repo / "code.txt").write_text("one\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "base")
+        wt = self.temp / "wt"
+        self.git("worktree", "add", "-q", "-b", "feature", str(wt))
+        (wt / "feature.txt").write_text("feature\n")
+        self.git("add", "feature.txt", cwd=wt)
+        self.git("commit", "-q", "-m", "feature", cwd=wt)
+        (self.repo / "dev.txt").write_text("dev\n")
+        self.git("add", "dev.txt")
+        self.git("commit", "-q", "-m", "dev moved")
+        # The LFS noise: an LFS file shows as changed in the worktree, as the pointer files do.
+        (wt / "shot.png").write_text("version https://git-lfs.github.com/spec/v1\n")
+        (wt / "code.txt").write_text("uncommitted\n")
+        status, out, err = run_main(["worktree", "rebase", str(wt), "--onto", "dev", "--round", str(self.round)],
+                                    self.machine)
+        self.assertEqual(status, game.FAIL, out + err)
+        self.assertIn("code.txt", err)
+        (wt / "code.txt").write_text("one\n")
+        status, out, err = run_main(["worktree", "rebase", str(wt), "--onto", "dev", "--round", str(self.round)],
+                                    self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertIn("feature: 1 commit(s) replayed onto dev", out)
+        self.assertIn("1 LFS noise file(s) ignored", out)
+        self.assertEqual(self.git("log", "--format=%s", cwd=wt).split(), ["feature", "dev", "moved", "base"])
+        self.assertTrue((wt / "dev.txt").is_file() and (wt / "feature.txt").is_file())
+        status, out, err = run_main(["worktree", "rebase", str(wt), "--round", str(self.round)], self.machine)
+        self.assertIn("already contains dev", out)
 
 
 class CompareTests(Temp):
@@ -736,6 +845,15 @@ else:
                   "access_list": [], "exported": job["export"], "export_result": "Exported" if job["export"] else ""}
         if job["export"] and asset.endswith("_changed"):
             (mods / pack / "assets" / asset / "asset.toml").write_text("rewritten\\n")
+        if job.get("thumbnail"):
+            # The capture: the frame (a colour per framing), its WebP as the editor encodes it, and
+            # the export's thumbnail.webp, the same bytes.
+            frame = Image.new("RGB", (64, 48), (200, 90, 30) if job["frame"] == "model" else (30, 90, 200))
+            render = Path(job["out"]) / f"{asset}.render"
+            frame.save(f"{render}.png")
+            frame.save(f"{render}.webp", quality=90)
+            (mods / pack / "assets" / asset / "thumbnail.webp").write_bytes(Path(f"{render}.webp").read_bytes())
+            report["thumbnail"] = {"captured": True, "status": "Ready to export", "region": [0, 0, 64, 48]}
         (Path(job["out"]) / f"{asset}.json").write_text(json.dumps(report))
 """
 
@@ -914,6 +1032,32 @@ class EditorTests(StillsBase):
         status, out, err = run_main(["editor", "validate", "--pack", str(pack), "--tag", "br", "--ids", "building.a",
                                      "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.OK, out + err)
+
+
+    def test_thumbnail_writes_the_editors_capture_into_the_copy_from_a_rendered_launch(self):
+        pack = self.pack()
+        from PIL import Image
+        # A copy keeps its source's thumbnail: the helper replaces it with the editor's capture.
+        Image.new("RGB", (64, 48), (90, 90, 90)).save(pack / "assets/building.a/thumbnail.webp")
+        status, out, err = run_main(["editor", "thumbnail", "--pack", str(pack), "--tag", "br", "--ids", "building.a",
+                                     "--frame", "model", "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        self.assertIn("building.a: thumbnail.webp written to the copy (changed: thumbnail.webp differs); the capture "
+                      "frame encoded as the editor encodes it is byte-identical", out)
+        self.assertIn("against the copy's thumbnail before 3072 px (100.00 %)", out)
+        folder = self.round / "editor/kuopio-br"
+        self.assertEqual((pack / "assets/building.a/thumbnail.webp").read_bytes(),
+                         (folder / "building.a.render.webp").read_bytes())
+        with Image.open(folder / "building.a.thumbnail.png") as png:
+            self.assertEqual(png.size, (64, 48))
+        # Rendered in gamescope under the stills' locks, never headless; the framing reaches the job.
+        launch = self.launches.read_text()
+        self.assertNotIn("--headless", launch)
+        self.assertIn("--resolution 2560x1440", launch)
+        self.assertEqual(json.loads((folder / "building.a.json").read_text())["thumbnail"]["captured"], True)
+        with self.assertRaises(game.Failure):
+            game_stills().command_editor(game.parser().parse_args(
+                ["editor", "export", "--pack", str(pack), "--tag", "br", "--frame", "model"]), self.machine)
 
 
 def game_stills():

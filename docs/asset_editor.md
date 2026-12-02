@@ -790,7 +790,10 @@ draw and list the results.
   straight ahead of a car Driveway, the last leg within 30° of the spot's direction, a square at
   every bend over 30°; a failing own route rejects its spot with the reason and "This spot
   follows its own route: move its waypoints, or choose Back to automatic", and blocks export. No
-  automatic route stands in for it. The own route is the only route written to the file.
+  automatic route stands in for it. The own route is the only route written to the file. Agents
+  can have one proposed for a rejected spot (`metrum-asset route BAY propose`, `TOOLS-53`: every
+  bend under 30°, proven by this lot check before it is written; [agent
+  tools](agent_tools.md#metrum-asset)); the editor itself offers no proposal.
 - **Loading bays** are proven for a truck (2.6 × 8 m body) from the asset's freight driveways of at
   least 4 m, all docks through the first dock's gate. A rejected loading bay blocks Validate &
   export only when the asset has such a gate; otherwise it is a note on the bay, in amber in the
@@ -2517,6 +2520,11 @@ Thumbnail generation rules:
   folder with exactly the files the document references (`TOOLS-08`), so a `thumbnail.png` left
   by an earlier export is removed on the next publish.
 - Capture requires a rendered window; headless validation/export still works with existing thumbnail files.
+- A `copy-asset` copy keeps its source's thumbnail. Agents give it its own with `tools/game.py
+  editor thumbnail` (`TOOLS-53`): the editor rendered headless in gamescope, Frame entire asset,
+  this capture through its own buttons, then Validate & export into a pack copy; the thumbnail is
+  byte-identical to the capture frame's encoding and the same in every launch ([agent
+  tools](agent_tools.md#editor)).
 - Standardized per-class catalog-thumbnail rigs remain later work; current captures use the author's preview camera and lighting.
 
 V1 inspector and viewport contract:

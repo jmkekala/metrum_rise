@@ -519,7 +519,7 @@ pub(super) fn move_anchor(
 /// `exit` (a Driveway's name, empty clears it and the way out), `stand` (`tail_in`, or
 /// `nose_in`/empty for the default), `unpin` (a spot's Back to automatic), `clear` (every
 /// waypoint of the way, as deleting each), `arc` (`route_arc`) and `pin` (Edit this route,
-/// `car_route_to_pin`).
+/// `car_route_to_pin`) and `propose` (a proposed own route, `propose_car_route`).
 pub(super) fn route(asset: &mut Asset, name: &str, op: &RouteOp) -> Op {
     let index = find(asset.params(), "anchors", name)?;
     let params = asset.params().clone();
@@ -553,6 +553,16 @@ pub(super) fn route(asset: &mut Asset, name: &str, op: &RouteOp) -> Op {
             )?;
             anchor["route_in"] = json!(points);
         }
+        RouteOp::Propose => {
+            let proposal = crate::simulation::parking::validation::propose_car_route(
+                &params,
+                &asset.part_bounds,
+                index,
+            )?;
+            anchor["route_in"] = json!(proposal.waypoints);
+            list(asset.params_mut(), "anchors")[index] = anchor;
+            return Ok(proposal_text(name, &proposal));
+        }
         RouteOp::Clear { way_in } => {
             let key = if *way_in { "route_in" } else { "route_out" };
             let count = anchor[key].as_array().map_or(0, Vec::len);
@@ -566,6 +576,23 @@ pub(super) fn route(asset: &mut Asset, name: &str, op: &RouteOp) -> Op {
     }
     list(asset.params_mut(), "anchors")[index] = anchor;
     Ok(format!("edited the route of access point #{index}"))
+}
+
+// The proposal (`TOOLS-53`) as the `route` lines that make it, for a batch file: `clear` first,
+// so the lines also replace an own route that fails.
+fn proposal_text(name: &str, proposal: &crate::simulation::parking::validation::RouteProposal) -> String {
+    let quoted = if name.contains(char::is_whitespace) { format!("'{name}'") } else { name.to_owned() };
+    let mut text = format!(
+        "proposed a route for {quoted} from Driveway '{}': {} waypoint(s), {:.2} m, every bend under 30° ({} states searched); as route lines:\nroute {quoted} clear",
+        proposal.driveway,
+        proposal.waypoints.len(),
+        proposal.length_m,
+        proposal.expanded
+    );
+    for [x, z] in &proposal.waypoints {
+        text.push_str(&format!("\nroute {quoted} add {x} {z}"));
+    }
+    text
 }
 
 /// One `route` command.
@@ -586,6 +613,8 @@ pub(super) enum RouteOp {
         left: bool,
     },
     Pin,
+    /// A proposed own route (`TOOLS-53`, `propose_car_route`).
+    Propose,
     Clear {
         way_in: bool,
     },
