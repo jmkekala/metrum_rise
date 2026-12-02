@@ -65,7 +65,7 @@
 //!   45 degree test takes the rule along both tile sides within a slack; where a turned corner
 //!   stands into the tile with two lattice points or more between its crossings, the triangle
 //!   on the exact tile sides' two pad points is the pad's wedge (its third point to the corner);
-//!   a point placed at a corner whose drawn triangles all lie on its pad takes the pad's height.
+//!   a point placed at a crossing whose drawn triangles all lie on its pad takes the pad's height.
 //! - **Faces.** Along each walled side's part in the tile, through its ends and the moved
 //!   vertices on its bank side, a face from the seam's height (with a foot below) to the wall's
 //!   top wherever either end stands above the seam, 1 cm in front of the seam on the region's
@@ -2027,7 +2027,7 @@ pub(super) fn moved_to(row: [f32; 4], p: [f32; 2]) -> [f32; 2] {
     }
 }
 
-// A point placed at a corner (a crossing or an end) on the bank's side whose drawn triangles of
+// A point placed at a crossing of the tile's side on the bank's side whose drawn triangles of
 // nonzero area all lie on its own site's pad or ramp (their centroids held by it) takes the
 // seam's height there (`TERRAIN-87`): the corner rules choose a point's class from where it
 // stands, and beside a corner standing into the tile a point just outside one side may draw only
@@ -2035,15 +2035,18 @@ pub(super) fn moved_to(row: [f32; 4], p: [f32; 2]) -> [f32; 2] {
 // triangle off the pad keeps the bank's, so does one whose pad height would add a step to a mark
 // at its place in a tile side's plane (a fin; where a wall passes a tile's corner cell), and a
 // tile side's points keep theirs. Runs on the placed targets, so the classes move no point.
-// `O(corner points x (log marks + sites x their corners))`, allocation-free.
+// `O(points at crossings x (log marks + sites x their corners))`, allocation-free.
 fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallScratch) {
     let PadWallScratch { walled, marks, .. } = scratch;
     let (xs, zs) = inputs.lattice;
     let width = xs.len() as u32;
     let origin = inputs.tile.origin();
+    let side_line = |v: f32| v == 0.0 || v == TILE_M as f32;
     for k in 0..marks.len() {
         let m = marks[k];
-        if m.inside || m.corner == NO_ROW || m.row == NO_ROW {
+        // Points placed at a crossing of the tile's side only (ends inside the tile keep the
+        // corner rules' classes).
+        if m.inside || m.corner == NO_ROW || m.row == NO_ROW || !m.at.into_iter().any(side_line) {
             continue;
         }
         let place = |point: u32| match marks.binary_search_by_key(&point, |m| m.point) {
@@ -2068,7 +2071,7 @@ fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallSc
         // A step between two marks at one place: a vertical triangle.
         let step = |a: f64, b: f64| (a - b).abs() > LEAST_WALL_M;
         let (mut drawn, mut on_pad, mut fins) = (false, true, 0i32);
-        for (ci, cj) in [(i - 1, j - 1), (i, j - 1), (i - 1, j), (i, j)] {
+        'triangles: for (ci, cj) in [(i - 1, j - 1), (i, j - 1), (i - 1, j), (i, j)] {
             for upper in 0..2 {
                 let points = triangle_points(cj * width + ci, upper, width);
                 if !points.contains(&m.point) {
@@ -2080,7 +2083,10 @@ fn pad_corner_points<B, R>(inputs: &PadInputs<'_, B, R>, scratch: &mut PadWallSc
                     drawn = true;
                     let centroid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
                     let held = inputs.sites.hold_owner_at(centroid[0], centroid[1]);
-                    on_pad &= held.is_some_and(|(owner, _)| owner == site);
+                    on_pad = held.is_some_and(|(owner, _)| owner == site);
+                    if !on_pad {
+                        break 'triangles;
+                    }
                     continue;
                 }
                 // A triangle in a tile side's plane: the pad's height must not add a fin there,

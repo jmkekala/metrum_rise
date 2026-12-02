@@ -4567,7 +4567,7 @@ km.
     wedge, its third point moves to the corner in the pad's class and the bank beside it follows
     as at the wedge rule's twins (`tile_side_wedges`): at 44 to 60 degrees the corner's lattice
     cell may hold no point of the pad, and the bank had buried the tip with a fin across it.
-    (4) A point placed at a corner (a crossing or an end) whose drawn triangles of nonzero area
+    (4) A point placed at a crossing of the tile's side whose drawn triangles of nonzero area
     all lie on its own site (their centroids held) takes the pad's height (`pad_corner_points`;
     not where that adds a step to a mark at its place in a tile side's plane, a fin, and a tile
     side's points keep the exact tile sides' class). (5) The faces follow the drawn bank
@@ -27540,7 +27540,7 @@ tools, the rules dev's), "branch" the round's build.
   | their fins, m2 | 8, 4.20 / 9, 5.71 / 4, 6.66 | 0 / 0 / 0 |
   | the bank off the top, at most | 0.21 / 0.19 / 0 m | 0 / 0 / 0 |
   | Corner walls, `TERRAIN-86`'s | 1 of 27 / 1 of 43 / 2 of 70 | 1 / 2 / 2 |
-  | their triangles above a pad, m2 | 36, 3.55 / 60, 20.5 / 119, 219.3 | 33, 3.08 / 54, 17.0 / 111, 186.4 |
+  | their triangles above a pad, m2 | 36, 3.55 / 60, 20.5 / 119, 219.3 | 33, 3.08 / 54, 17.0 / 112, 193.1 |
   | their fins, m2 | 14, 2.66 / 19, 4.86 / 67, 92.9 | 12, 2.21 / 19, 4.86 / 65, 88.9 |
   | Turned corners, `TERRAIN-86`'s | 0 of 6 / 0 of 16 / 2 of 32 | 0 / 0 / 2 |
   | their triangles above a pad, m2 | 11, 0.41 / 29, 3.14 / 45, 15.4 | 12, 0.41 / 31, 2.38 / 49, 15.4 |
@@ -27563,9 +27563,11 @@ tools, the rules dev's), "branch" the round's build.
   diagonal rule and the pad corner points stay out of `TERRAIN-86`'s crossings (a tile side's
   piece ending at a tile corner; a step in a tile side's plane). With the diagonal rule there
   too, `TERRAIN-86`'s corner walls fall much further (`GL0` / `GL1` / `GL2` 1.8 / 13.1 /
-  116 m2 above pads against the branch's 3.1 / 17.0 / 186 and dev's 3.6 / 20.5 / 219) but six
+  116 m2 above pads against the branch's 3.1 / 17.0 / 193 and dev's 3.6 / 20.5 / 219) but six
   more of their cases get worse, up to 4.9 m2 (`R cut 41` at `GL2`); with the pad corner points
-  there, 15 more draw a second fin.
+  there, 15 more draw a second fin. The pad corner points take only points at crossings: at
+  ends inside the tile they improved one case (`R cut 57`, `GL2`, 9.5 to 2.8 m2, back to dev's
+  9.5 now) and cost the walled queries without an index 15 %.
 - **Measured first** (dev's figures above): the strip's end at a shallow off-lattice crossing
   was the corner walls' every `GL0` miss and most at `GL1`/`GL2`; the 44 to 60 degree buried
   tip the turned corners' (a fin across it, the bank 0.37 m off); the bank at tile sides,
@@ -27606,8 +27608,9 @@ tools, the rules dev's), "branch" the round's build.
   the pad along the bank; the analysis' 0.375 m case (`TERRAIN-86`'s) for the bare patch. At
   most 0.27 % of a frame's pixels change (`stills diff`), all at the walls' corners: at
   45 degrees dev's grey wedge at the wall's end beside the pad's corner is smaller, at
-  23 degrees the corner's end of the face and the bank above it move by a few pixels. The pale
-  patches on the bank behind the walls look alike on both (the mask's, above).
+  23 degrees the corner's end of the face and the bank above it move by a few pixels; on the
+  0.375 m case at 10 m dev's pale striped fin at the wall's end is gone (the face ends clean).
+  The pale patches on the bank behind the walls look alike on both (the mask's, above).
 - **Cost.** Per bake of a tile with walled sides: the strip diagonal test `O(1)` an edge; the
   wedge at a tile side `O(tile-side points moved x (log marks + walled sides + corners))` and
   the bank beside its twins `O(twins x (log marks + sites x their corners))`; the corner points
