@@ -1306,7 +1306,9 @@ about 90 MB of lanes at 100k after every road edit.
   expansion sweep's priced supplier routes weigh 230 (`EXPANSION_ROUTE_EXTRA`, `SIM-02-K` part 5),
   the current-staff sweep's 30. A uniform step takes the rows its budget covers; a
   serial sweep stops at the row whose work reaches the budget. The budget is ceil(R / D): R the
-  previous census's work per step less this census's, summed, or, if more, the rows left at
+  previous census's work per step less this census's, summed (in a closure pass the previous
+  census did not take, a pass step's plan is at least its work in this census's first pass for
+  each pass started, `PERF-38`), or, if more, the rows left at
   their weights with a sweep in progress at its observed rate; D = max(S − 96, S / 4, 1), S the window
   slots left. The census so plans to finish 96 slots before the window ends; from S = 128 on,
   work it did not plan for spreads over the slots left. Slot 959 takes the rest. The
@@ -1317,7 +1319,7 @@ about 90 MB of lanes at 100k after every road edit.
   book not retained the claims' accounts in household ranges and each index's availability, one
   at least a slice; its end) and setup as four (the port counts and the supplier order sliced,
   the import plans' layout and the end whole). Route quotes run as four steps (their start with
-  the route cache's storage; after a routing or border change the border sweeps; when the quote
+  the route cache's storage, whose pair tables grow with the routes priced, `PERF-38`; after a routing or border change the border sweeps; when the quote
   inputs changed the door access and the quotes, in building ranges, named current only once
   every row is written). Each closure pass's input-source reset runs as five (its start; after
   a geometry change the supplier layout in source ranges, the index entries sorted into one run
@@ -1934,6 +1936,97 @@ The economy contract's hour means triple within their limits (30k 3.05 to 9.73 m
 55.90 ms against 120 ms) and its work-scaling misses change (Kenney's `supplier_searches`, the
 Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
 Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
+
+### `PERF-38` round 1: the census's route tables and pass plan
+
+Round 1 of the three the `PERF-38` analysis recommended (2026-12-03, branch `perf-38-r1`, for
+review; decided under the user's night delegation). It changes no game outcome. The analysis
+found the funding census at 52 % of the 30k city's slot work: its staffing sweep priced supplier
+routes with fresh CCH point searches because the route cache's node-pair table (2 × edges + nodes
+entries, 4,096 slots here) held about a quarter of the 16-20 thousand node pairs a census asks
+for, and a census that took a second closure pass after a one-pass hour left that pass to the
+hour's last slot (06:59, 13:59, 17:59: 15 ms of census in one slot).
+
+- **Lever A, the pair tables sized by demand** (`logistics/route_cache.rs`). Both pair tables
+  keep `SLOTS_PER_ROUTE` = 4 slots for each route priced since the cache's last preparation (a
+  route reads at most four node pairs; a two-way bucket table filled to a quarter rarely drops a
+  pair it reads again), on top of the graph bound they had: grow-only, powers of two, capped at
+  `MAX_ROUTE_SLOTS` = 2^17 slots, so at most 2 MiB of node pairs (16-byte entries) and 10 MiB of
+  building pairs (80-byte entries) a cache. A growth rehashes every entry into the doubled
+  table (each new bucket takes entries from one old bucket only, so none is dropped), O(new
+  slots), amortized O(1) a route and at most log2(cap / graph bound) times in a cache's life;
+  lookups stay O(1). The census's cache grows as it prices, so the census a load recomputes sizes
+  it and the first census after loading is warm; each publication gives the live cache the
+  census's figure (`ShipmentSystem::reserve_route_tables`, called by the census publish slot),
+  since live freight and restock price the same supplier pairs. The 30k census prices about
+  15,500 routes: 65,536 slots in each table, 1 MiB and 5 MiB a cache. Entries are exact, so a
+  table's size is no input to any result.
+- **Lever B, a repeated pass planned from the census's own first pass** (`hiring/steps.rs`,
+  `hiring/rolling.rs`). Once a census has started more closure passes than the previous one
+  took, each pass step's plan is at least its work in this census's first pass for each pass
+  started (`CensusProgress::planned_work`), in place of the row-rate estimate that read the
+  staffing sweep's cheap first rows as its rate. Slicing changes no result.
+
+**Proof of no outcome change** (fresh, release `$TEST_BINARY` of the branch):
+`compare sim02 --base recorded`: 56 days, 56 same; the envelope's metrics and bursts of all
+four runs equal to `tools/sim02_envelope_baseline.json`; determinism (repeat, reload, 1 and 3
+workers) identical. Unit tests: the tables grow by powers of two to the cap and keep every entry
+in order; the saturation test's quotes stay exact while the tables grow; a pass beyond the
+expected count is planned at the first pass's work.
+
+**Diagnostic days** (fresh, not acceptance timing: the branch with the analysis' timing points
+applied uncommitted, release, `perf07_frame_budget` on the frozen-stock cities, P-cores
+`0,2,…,14`, eight workers, under `.run.lock` then `.timing.lock`; the analysis' figures are its
+own diagnostic build of `fe194248f`):
+
+| 30k day, diagnostic | Analysis: tables as they were | Analysis: tables 16 times | Branch |
+| --- | ---: | ---: | ---: |
+| Census, ms a day (32x / 1x) | 2,895 / – | 547 / – | 481 / 590 |
+| Census route searches a day (32x) | 376,261 | 13,436 | 7,185 |
+| Live cache route searches a day (32x) | 18,469 | about 7,700 (inferred) | 7,755 |
+| All `cch_point_searches` a day (32x) | 574,192 | 200,571 | 194,387 |
+| Freight requests, ms a day (32x) | 188 | 120 | 121 |
+| 32x mean frame / mean slot work, ms | 4.42 / 2.08 | 3.48 / 1.18 | 3.48 / 1.17 |
+| 32x p99 / p99.9 / worst unpreempted, ms | 11.36 / 28.25 / 37.45 | 9.56 / 15.51 / 15.94 | 9.66 / 14.73 / 16.16 |
+| 32x unpreempted frames over 8 ms led by the census | 84 | 0 | 0 |
+| 32x largest census share of one frame, ms | 34.2 | 4.15 | 3.87 (00:31, the first census after loading) |
+| Census in an hour's last slot on a pass-count change, ms (32x; 1x) | 15.2 (06:59, 13:59, 17:59); 15.2-17.1 | – | 0; 0 (each two-pass census done by slot 848-873) |
+| 1x largest census slot, ms; 1x unpreempted frames over 8 ms led by the census | 15.2-17.1; 3 | not measured | 1.98 (06:53, the second pass's start); 0 |
+
+- **Pass plan.** The three censuses that take a second pass after a one-pass hour finish at
+  slots 848, 871 and 873 of 960; none leaves work to slot 959. A second pass costs less than the
+  first in work units (its household claims are mostly settled: 0.25 against 8.0 million units),
+  so the plan front-loads it: at 06:52 the pass runs in nine slots, 1.7-2.2 ms in its first
+  slot and 3.5-3.9 ms of census in its 32x frame (6.4-7.0 ms in all).
+- **What is left over 8 ms** at 32x: 24 house-upgrade frames (minute 4), 24 commercial-planning
+  frames (minute 1) and the 00:00 commercial setup, rounds 2 and 3; at 1x the house upgrades and
+  the 00:00 setup (23 and 1 unpreempted frames, and one commercial-planning frame).
+- **The contract's `cch_searches` ratio**, read from the same diagnostic days' point searches as
+  the analysis did: 194,387 / 53,495 = 3.63 (analysis at 16 times 3.70; limit 3.60). The
+  contract itself runs at landing (level L).
+
+**Acceptance timing** (level R, `./run.sh --timing --level R`, 2026-12-03 01:30-01:32, boot
+`045c7fed`, P-cores `0,2,…,14`, eight workers, no build or Godot in the timed phase; control
+`dev` `b0b7aeaf4`, release `$TEST_BINARY` SHA-256 `fd3e9bcd378d4561`; branch `99178dec02567e43`;
+the 30k frozen-stock city, snapshot key `8fc3b02f326310ea`; 30k 32x C B B C):
+
+| 30k 32x | Control (`dev`) | Branch | Delta (tolerance) | Bar |
+| --- | --- | --- | --- | --- |
+| Mean frame, ms | 4.442, 4.422 | 3.371, 3.358 | -24.1 % (1.4 %) | |
+| Mean slot work, ms | 2.09 (mean) | 1.082 (mean) | -48.2 % (2.5 %) | at most 1.25: met |
+| p99, ms | 12.52, 12.35 | 9.84, 9.58 | -21.9 % (3.4 %) | |
+| p99.9, ms | 29.19, 29.92 | 14.89, 14.73 | -49.9 % (8 %) | at most 16: met |
+| Worst unpreempted frame, ms | 36.48, 36.29 | 16.17, 15.04 | -57.1 % (6 %) | `PERF-07` 8: miss (rounds 2, 3) |
+| Frames over 8 ms (mean) | 176.5 | 49 | | |
+| Mean agent / snapshot, ms | 1.692 / 0.592 | 1.649 / 0.581 | -2.6 % / -1.8 % | |
+| `load_s`, s | 2.324 | 2.298 | level | |
+
+Ten of the control's twelve worst unpreempted frames are census frames at minutes 59 and 00
+(15-36 ms; the worst at 19:00, 05:59, 13:59 and 03:59); the branch's twelve worst unpreempted frames are all house upgrades at minute 4 (12.4-16.2 ms)
+and the 00:01 commercial planning (14.1 ms), none in the census window. The session exits as a
+`PERF-07` acceptance miss on both sides, as `dev` does since TP3; every compared metric is better
+or level. Session: `$ARTIFACTS/timing-R` (`summary.txt`, `p07-*`); diagnostic days
+`$ARTIFACTS/diag/out2` (32x) and `$ARTIFACTS/diag/out3` (1x).
 
 ## GPU compute
 
