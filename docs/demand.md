@@ -552,9 +552,10 @@ Claims are made in this order:
 3. New proposals claim last.
 
 A future place supplies the adults of its applicant (`households::applicant_offer`), keyed by
-the building's stable applicant seed (the queued spawn's id, kept once placed, or a city
-counter's value for other buildings), by parcel ID while only proposed, and by place ordinal; an
-elder applicant supplies none (`DEM-02-C`). Admission offers each vacancy that family first
+the home's stable applicant seed and by place ordinal: a demand home's parcel ID, which its
+proposal is counted with, its queue entry keeps and it keeps once placed (`DEM-03`), or a city
+counter's value for a building placed outside the queue; an elder applicant supplies none
+(`DEM-02-C`). Admission offers each vacancy that family first
 ([offers](#household-admission), `ECON-28`). Arrivals also shop: each
 hour's arrival adults are reduced by `ceil(members × store labor per resident)`. Store labor per
 resident is the authored consumption rate of each resource households buy from stores, times the
@@ -668,9 +669,10 @@ its current door, profile and level; otherwise it is rejected and its queue entr
 Nothing is proved at the start, and a missing permit always rejects. A home the actions slot
 counted that fails to place voids the queue's granted business permits; those spawns wait, in
 queue order, until the next hour's actions slot proves them again. Queued homes' applicants are seeded
-by the spawn id each keeps once placed (`Building::applicant_seed`); buildings placed outside
-the queue take a city counter's next value, so planning and the permits count what a home draws
-once placed. Residential spawns need no permit. Construction itself is owned by
+by their parcel id, the seed their proposal was counted with, which each keeps once placed
+(`Building::applicant_seed`, `DEM-03`); buildings placed outside the queue take a city counter's
+next value, so the proposing pass, planning and the permits count what a home draws once
+placed. Residential spawns need no permit. Construction itself is owned by
 [`economy.md`](economy.md#private-construction).
 
 ## Level changes

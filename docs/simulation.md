@@ -6787,7 +6787,12 @@ alternatives and the evidence. The user reviews these on return.
   any swap-remove, and it needed its own voiding), fixing the planner's estimates and the grocery
   absorption margin instead (widens the part into demand balance; the grocery margin is its own
   issue), or counting only placed homes at the permit (stricter than before: same-hour firms
-  would wait an hour).
+  would wait an hour). **Changed by `DEM-03` (2026-12-02):** the proposing pass (parcel id)
+  and the queue (spawn id) then counted different families for the same homes; on the
+  frozen-pack starter town the next hour built more homes for the shortfall, and 14 places
+  stayed vacant against a bound of 12. A demand home is now seeded by its parcel id from
+  proposal through the queue to placement (`Building::applicant_seed` holds it; parcel ids stay
+  below `CITY_APPLICANT_SEEDS`), still O(1); the spawn id no longer seeds anything.
 - **`SIM-02-I` — a voided permit waits; a denied one rejects.** A home that fails to place after
   its applicants backed the slot's proof voids the queue's granted business permits. A voided
   spawn is not rejected: it moves, keeping queue order, to start after the next planning slot,
