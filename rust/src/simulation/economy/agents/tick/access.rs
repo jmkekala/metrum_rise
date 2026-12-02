@@ -11,8 +11,8 @@ mod timing;
 pub(crate) use crossing::{CROSSING_GAVE_UP, CROSSING_GIVE_UP_S};
 pub(super) use crossing::{crossing_at, crossing_clear};
 pub(super) use geometry::{
-    local_access_point, local_access_side_label, projected_lane_distance_for_entrance,
-    same_side_car_lane,
+    access_left_of_lane, local_access_point, local_access_side_label,
+    projected_lane_distance_for_entrance, same_side_car_lane,
 };
 pub(crate) use geometry::{
     DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, KERB_QUEUE_SPACING_M, gate_line_d,

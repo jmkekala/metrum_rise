@@ -78,6 +78,9 @@ copied binary needs no source tree. Then `ops`, in order, each reported as a `st
 | `{"op":"walk","seconds":S}` | agent movement alone in the walker tests' 0.1 s ticks, the clock standing, until every door leg and yard walk under way has ended (default 600 s); a row per leg: `walked_m` along its way, `way_m`, `quoted_m`, ticks |
 | `{"op":"door_walkers","lot":L,"at":[0.12,0.5],"leaving":"alternate"}` | `PARK-40` W2: walkers on a building's door leg (`lot`, or `building` by index), leaving the door or arriving at the kerb (`true`, `false` or in turn), standing at fractions of the leg |
 | `{"op":"yard_walkers","lot":L,"from":0.15,"step":0.13}` (or `"at":[...]`) | `PARK-40` W3: a dropped-off household member on each place's yard walk to the door, at `from + step × k` (or a fraction per place) |
+| `{"op":"truck","from":{"lot":L},"to":{"lot":M}}` (or `{"building":I}`) | `PARK-41`: a loaded shipment's truck sent from the first building to the second by the logistics system's dispatch (`street_scene::dispatch_truck`): it starts in the source's free dock or at its kerb stop, on the game's plan; the row names the `agent`, its `phase` and whether it has a `dock` |
+| `{"op":"commuter","from":{"lot":L},"to":{"lot":M}}` | a resident of the first building on a car commute to the second, departing now (`debug_add_parking_commuter`); `agent` null when the home has no room |
+| `{"op":"drive","seconds":S,"trace":true}` | vehicle movement alone in the parking tests' 0.1 s ticks with the parking retries, the clock standing, for `S` seconds (default 60); each car or truck the snapshot draws within 12 m of its attach (`out`) or detach (`in`) lane point gets a row per tick with its pose as drawn (`posed_car_pose`): `drawn`, `heading` (degrees), `turn` from the tick before, `moved` (simulated metres), `on_lane`, `phase`; then a row per vehicle with each join's largest `max_turn` in one tick, its `at_tick` and its `lane_switches` (`trace: false` keeps only these) |
 
 An operation on a refused lot is skipped with a `skipped` row, so one spec serves a grade sweep.
 
@@ -296,7 +299,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `stills sheet NAME [--by side\|lot]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
 | `editor validate\|export --pack COPY --tag T [--ids A,B]` | `editor export --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The real asset editor's Validate & export, headless ([editor](#editor)) |
-| `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame site\|model]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
+| `editor thumbnail --pack COPY --tag T [--ids A,B] [--frame model\|site]` | `editor thumbnail --pack $ARTIFACTS/mods/kuopio --tag br --ids building.x_setback` | The editor's own thumbnail capture, rendered, written into the pack copy ([editor](#editor)) |
 
 **Comparing.** Products are data, never code: each side runs its own binary, and the tool joins
 the rows and prints `equal: N rows` or the first differences (`--rows N`), with the whole diff in
@@ -449,8 +452,8 @@ otherwise.
 **`editor thumbnail`** (`TOOLS-53`) gives an asset its own thumbnail: a `copy-asset` copy keeps
 its source's. The editor runs rendered (gamescope's headless backend at 2560 x 1440, so its
 preview pane is wider than the 1024 px thumbnail; the stills' locks and P-cores), opens each asset,
-frames it with Frame entire asset (`--frame model`: its mesh parts, as Frame selection frames them
-all), presses the Overview's "Capture thumbnail from preview…" and the framing's "Take snapshot",
+frames its mesh parts as Frame selection frames them all (the default, the user's choice of
+2026-12-02; `--frame site` frames the whole lot with Frame entire asset), presses the Overview's "Capture thumbnail from preview…" and the framing's "Take snapshot",
 and publishes through Validate & export; the folder it wrote replaces the asset's folder in the
 pack copy (publication writes exactly the files the document references). The camera is the
 editor's default orbit at that framing and the light its Day preset, so a thumbnail is the same

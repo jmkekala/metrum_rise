@@ -217,3 +217,23 @@ pub(in crate::simulation::economy::agents::tick) fn local_access_side_label(
         "unknown-side"
     }
 }
+
+/// Whether `entrance` lies on the left of lane `lane_id`'s travel (`PARK-41`): its road side
+/// (`1` left of the road's geometry, `-1` right) against the lane's direction along that road.
+/// A same-side access lies on the right of its lane; the far lane across the road (`PARK-32`) or
+/// a one-way road's lane by its left kerb has it on the left. False for a lane off the
+/// entrance's road. O(1).
+pub(in crate::simulation::economy::agents::tick) fn access_left_of_lane(
+    entrance: &BuildingEntrance,
+    lane_id: usize,
+    network: &TransitNetwork,
+) -> bool {
+    network.lane_system.lanes.get(lane_id).is_some_and(|lane| {
+        lane.edge_id == entrance.edge_idx
+            && match entrance.side {
+                1 => lane.is_fwd,
+                -1 => !lane.is_fwd,
+                _ => false,
+            }
+    })
+}

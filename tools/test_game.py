@@ -1055,8 +1055,9 @@ class EditorTests(StillsBase):
         from PIL import Image
         # A copy keeps its source's thumbnail: the helper replaces it with the editor's capture.
         Image.new("RGB", (64, 48), (90, 90, 90)).save(pack / "assets/building.a/thumbnail.webp")
+        # No --frame: the default framing is the model's mesh parts (the user, 2026-12-02).
         status, out, err = run_main(["editor", "thumbnail", "--pack", str(pack), "--tag", "br", "--ids", "building.a",
-                                     "--frame", "model", "--round", str(self.round)], self.machine)
+                                     "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.OK, out + err)
         self.assertIn("building.a: thumbnail.webp written to the copy (changed: thumbnail.webp differs); the capture "
                       "frame encoded as the editor encodes it is byte-identical", out)
@@ -1066,6 +1067,8 @@ class EditorTests(StillsBase):
                          (folder / "building.a.render.webp").read_bytes())
         with Image.open(folder / "building.a.thumbnail.png") as png:
             self.assertEqual(png.size, (64, 48))
+            # The fake editor paints the model framing orange, the site framing blue.
+            self.assertGreater(png.convert("RGB").getpixel((0, 0))[0], 150)
         # Rendered in gamescope under the stills' locks, never headless; the framing reaches the job.
         launch = self.launches.read_text()
         self.assertNotIn("--headless", launch)

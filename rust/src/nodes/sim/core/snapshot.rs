@@ -276,7 +276,8 @@ pub(crate) fn off_lane_car_drawn(
         return drawn;
     }
     // A freight carrier leaving a door turns onto its lane on the gate turn too: on its lane it
-    // cannot be told from one that left a yard (`after_freight_pull_out` keeps no dock).
+    // cannot be told from one that left a yard (`after_freight_pull_out` keeps no dock, only the
+    // side it joined from).
     if egress == Some(true)
         && turns_at_gate(core, agent_idx, true, false)
         && let Some(entrance) = core.allocator.entrances.get(core.agents.current_building[agent_idx])
@@ -405,20 +406,25 @@ fn gate_lane(
 // The side of its lane's travel car `agent_idx`'s access lies on (`PARK-32`): +1 for the lot on
 // its right ([`LOT_HAND`](crate::simulation::parking::turns::LOT_HAND)), -1 for one across the road
 // on its left. Read from where the access meets the road: a car's place's kerb, a truck's door,
-// whose kerb stop and gate lie on its side. A truck already on its lane keeps no record of where
-// it came from and turns as from the right. O(1).
+// whose kerb stop and gate lie on its side. A truck that has joined its lane (or stands held at
+// its lane point) no longer has its building: it reads the side its trip kept when it reached
+// the lane point (`joined_from_left`, `PARK-41`). O(1).
 fn gate_hand(core: &SimCore, agent_idx: usize, egress: bool, point: Vector2, along: Vector2) -> f32 {
     use crate::simulation::parking::turns::LOT_HAND;
     let agents = &core.agents;
+    let trip = &agents.parking_trip[agent_idx];
     let access = if agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY {
         let building = if egress {
             agents.current_building[agent_idx]
         } else {
             agents.target_building[agent_idx]
         };
-        core.allocator.entrances.get(building).map(|door| door.door_pos)
+        match core.allocator.entrances.get(building) {
+            Some(door) => Some(door.door_pos),
+            None if egress && trip.joined_from_left => return -LOT_HAND,
+            None => None,
+        }
     } else {
-        let trip = &agents.parking_trip[agent_idx];
         core.parking.place_curb(if egress { trip.source } else { trip.destination })
     };
     match access {

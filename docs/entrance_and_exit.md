@@ -105,7 +105,8 @@ determinism records are unchanged.
    its attach point and a truck waiting at its gate for a dock stand at the arc's middle facing
    along it. A freight carrier's trip keeps no record of the dock it left once it is on its lane
    (`after_freight_pull_out`), so the lane test cannot tell a yard from a door: a freight carrier
-   leaving a door turns on the same arc (its access path's last leg as the hop).
+   leaving a door turns on the same arc (its access path's last leg as the hop). It keeps only the
+   side of its lane it joined from (`joined_from_left`, [`PARK-41`](#the-side-a-truck-joined-from-park-41)).
 4. **Cost and bounds.** Every lane car's pose pays two column reads and compares against its lane
    (the planned detach and attach lanes); only within reach of its own lane point does it read
    its trip, route and class, then O(1). No new pass, structure or allocation. The camera cull
@@ -121,6 +122,84 @@ determinism records are unchanged.
    point, and its nose crosses the lot edge within 1.95 m of the gate's centre line (inside every
    4 m gate); the car stays in its own lane. The lane half is drawn at the lane's height, so a
    truck's wheels over the kerb are grounded only from the lane point on.
+
+#### The side a truck joined from (`PARK-41`)
+
+Found by the user in play, 2026-12-02; built the same day on branch `park-41` (for review). Drawn
+pose only: positions, ticks and the `SIM-02` day records are unchanged.
+
+**The bug.** A truck leaving a yard, or a door's kerb stop (`PARK-36`), and turning left across
+the near lane to the far one (`PARK-32`) was drawn on the left-hand gate arc up to its lane point
+and, from the snapshot it joined the lane, on the right-hand one: mirrored about the lane, as if it
+came from the far kerb. On the fixture below its drawn point jumped 3.57 m and its heading 90.8°
+in one 0.1 s tick while it moved 0.1 m. Trucks turning right and every car were drawn
+continuously.
+
+**Cause.** `gate_hand` (`nodes/sim/core/snapshot.rs`) reads the side of the access from where it
+meets the road: a car's place kerb (`trip.source`, which its trip keeps while it drives), a
+truck's door (`current_building`). At the lane point the egress sets `current_building` to none
+(on the road) and `after_freight_pull_out` empties a yard trip, so a truck on its lane, or held at
+its lane point, had nothing to read and fell back to `LOT_HAND`, the right (`PARK-32` point 10
+recorded this as a limit). A car's trip keeps its place, so only trucks flipped.
+
+**Fix.** A freight carrier's trip row keeps `joined_from_left`. The egress writes it when the truck
+reaches its lane point, before a pull-out's yard trip is emptied (`after_freight_pull_out`
+carries it) and before a hold at the lane point: whether the access lies left of the lane's
+travel, from the access's road side and the lane's direction along that road
+(`access_left_of_lane`: `side` 1 is left of the road's geometry, so such an access lies left of a
+forward lane, and one of `side` -1 left of a backward lane, as for the far lane across the road
+or a one-way road's left kerb). `gate_hand` reads it for a truck leaving whose building is gone. The cost is
+O(1) at each join and one more field read in `gate_hand`, which runs only within the arc's reach
+of a lane point; no allocation. The row keeps its 56 bytes: `route_capacity` (a route's node
+budget) becomes a `u32`, saved as the same number, and the new field is serde default and not
+written when false, so the save format is unchanged (`SAVE-14`); a truck's row saves it from a
+join from the left until its next join, which writes it again. Nothing else reads it.
+
+**Measured** (fresh, 2026-12-02, release `metrum-game`, `dev` with the tool's new operations
+against the branch): a scene spec on a level two-lane street from -250 to 250 m (packs `test`),
+two `machinery_factory_1` lots on side 1 at -80 and 80 m, two `house_1` lots on side -1 at -215
+and 215 m; a truck each way between the factories out of their docks, a third out of the west one's
+kerb stop (its dock taken), a resident's car each way between the houses; then `drive` 90 s. The
+largest turn of the drawn heading in one 0.1 s tick within 12 m of each vehicle's lane point, on
+its way out:
+
+| Vehicle | Out of | Turns | `dev` | Branch |
+| --- | --- | --- | --- | --- |
+| truck 0 | dock, west factory | left, across | 90.8° (3.57 m in 0.1 m) | 6.7° |
+| truck 1 | dock, east factory | right | 6.7° | 6.7° |
+| truck 2 | kerb stop, west factory | left, across | 92.7° | 6.7° |
+| truck 3 | kerb stop, east factory | right | 45.0° (`PARK-42`) | 45.0° |
+| car 4 | driveway, west house | right | 12.2° | 12.2° |
+| car 5 | driveway, east house | left, across | 12.2° | 12.2° |
+
+At truck 0's join (tick 117) `dev` drew the heading from 45.8° to -45.0°, the branch to 45.0°
+(0.8°, the drawn point 0.08 m on). The simulated positions and phases of all 1,531 rows, every
+row of the other four vehicles and trucks 0 and 2 off the lane are bitwise the same on both
+builds; the saves differ by the new field of trucks 0 and 2. `SIM-02`: the four envelope runs'
+56 day fingerprints are those of `dev`'s record (`tools/game.py compare sim02 --base recorded`).
+
+**Timing** (level F, 2026-12-02 13:25-13:32, `./run.sh --timing --level F`, eight workers on the
+performance cores; control `dev` with the tool's commit, both release test builds; one rerun of
+the 32× rows, the first rows of each run flagged noisy). Every metric is level with the control:
+30k 1× mean 1.472 against 1.468 ms, p99.9 3.71 against 3.63, worst unpreempted frame 5.01 against
+4.28 (better), agent and snapshot components within 0.7 %; 30k 32× mean 3.905 against 3.867 ms
+(rerun 3.967 against 3.944), p99.9 9.80 against 9.27 (rerun 9.02 against 9.02), worst
+unpreempted 7.65 against 7.63 (rerun 7.58 against 7.75). The 30k 1× acceptance passes on both
+sides. The 30k 32× acceptance fails on p99.9 in every row of both sides in both runs (control 8.53
+to 9.85 ms, branch 8.73 to 9.65; one control row also over 8 ms unpreempted), so the miss is the
+control's as much as the branch's, not this change's.
+On the branch every way out but truck 3's keeps the gate turn tests' bound (the drawn heading
+turns at most 1.3 radians a metre moved plus 5° a tick, the drawn point moves at most 1.6 times
+as far as the simulated one plus 5 cm); its largest turns come on the lane at the arc's end, under
+15° a tick. Test: `trucks_and_cars_turn_out_left_and_right_continuously` (`nodes/sim/core/tests/
+parking/gate_turn.rs`, the same scene without truck 3), which fails on `dev` at truck 0's join
+(the drawn point 3.58 m on for 0.12 m moved). Tool:
+`metrum-game`'s `truck`, `commuter` and `drive` operations ([agent tools](agent_tools.md#metrum-game)).
+
+**Left open (`PARK-42`).** A truck pulling out of a kerb stop on its own side (truck 3) still jumps
+45° and 2.49 m at its first lane snapshot, on `dev` and the branch: its way out from its kerb stop
+(1.4 m inside the kerb, `PARK-36`) to its lane point is 0.35 m (`metrum-game query trips`), so it
+has no room for the off-lane half of the 6 m arc, and the lane half starts at the arc's middle.
 
 #### Lanes to cross (`PARK-32`), as built
 
@@ -316,8 +395,9 @@ arrival ticks move.
    pulling-out vehicle's lookup; no allocation past the largest tick.
 10. **Drawn.** The gate turn (`PARK-31`) arcs toward the access's side per car (`gate_hand`: a
    car's place kerb, a truck's door, against the lane's travel) instead of the constant
-   `LOT_HAND`; a truck already on its lane keeps no record of where it came from and arcs as from
-   the right.
+   `LOT_HAND`. As built here a truck already on its lane kept no record of where it came from and
+   arced as from the right, so a truck turning out left flipped at its lane point; since
+   `PARK-41` its trip keeps the side it joined from ([below](#the-side-a-truck-joined-from-park-41)).
 11. **Save.** `crossing_lane` and `crossing_wait_s` are saved in `agent_crossings`, one row per
     vehicle crossing or waiting to, or carrying the give-up mark (`CROSSING_GAVE_UP`, -1, the one
     negative wait a load accepts; round 3 found a save with the mark refused on load); format 130.

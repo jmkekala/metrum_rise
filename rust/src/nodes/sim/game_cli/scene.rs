@@ -368,6 +368,8 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
         })
         .collect();
     rows.extend(built.stage.iter().cloned());
+    let filters = super::output::filters(args)?;
+    rows.retain(|row| super::output::passes(row, &filters));
     let text_args = Args { values: args.values.iter().filter(|(k, _)| k != "--out").cloned().collect(), ..Args::default() };
     let text_args = Args { switches: args.switches.clone(), positional: args.positional.clone(), ..text_args };
     Ok((answer(&text_args, &rows, &summary, &["lot", "op", "verdict", "asset"])?, 0))

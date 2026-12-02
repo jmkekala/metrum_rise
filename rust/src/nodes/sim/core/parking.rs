@@ -923,7 +923,7 @@ impl SimCore {
         let mut requests = std::mem::take(&mut self.agents.parking_retries);
         for (agent, seconds) in requests.drain(..) {
             if let Some(i) = self.agents.resolve_agent(agent) {
-                let needed = self.agents.agents.parking_trip[i].route_capacity;
+                let needed = self.agents.agents.parking_trip[i].route_capacity as usize;
                 let route = &mut self.agents.agents.current_path[i];
                 if needed > route.capacity() {
                     route.reserve(needed - route.len());

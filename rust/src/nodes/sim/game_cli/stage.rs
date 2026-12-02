@@ -7,8 +7,11 @@
 //! `{"op":"run"}` steps whole simulation frames, recording each day's `SIM-02` record;
 //! `{"op":"walk"}` ticks agent movement alone, as the walker tests do, and measures each leg
 //! walked; `{"op":"door_walkers"}` and `{"op":"yard_walkers"}` set walkers on a building's door
-//! leg or yard walks (`PARK-40` rounds W2 and W3).
+//! leg or yard walks (`PARK-40` rounds W2 and W3); `{"op":"truck"}` and `{"op":"commuter"}` send
+//! a truck or a resident's car between two buildings and `{"op":"drive"}` ticks vehicle
+//! movement, following each vehicle's drawn pose through its joins with the road (`PARK-41`).
 
+mod drive;
 mod run;
 mod walk;
 mod walkers;
@@ -36,6 +39,9 @@ enum Op {
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
     YardWalkers { target: Target, at: walkers::Fractions },
+    Truck { from: Target, to: Target },
+    Commuter { from: Target, to: Target },
+    Drive { seconds: f32, trace: bool },
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -63,6 +69,14 @@ fn target(op: &Value) -> Outcome<Target> {
         (None, Some(building)) => Ok(Target::Building(building as usize)),
         _ => Err(format!("op {}: name one `lot` (a scene lot) or `building` (an index)", op["op"]).into()),
     }
+}
+
+// A vehicle op's end `key`: an object naming one `lot` or `building`.
+fn end(op: &Value, key: &str) -> Outcome<Target> {
+    let named = op.get(key).filter(|v| v.is_object()).ok_or_else(|| {
+        format!("op {}: `{key}` is an object naming one `lot` or `building`", op["op"])
+    })?;
+    target(named).map_err(|_| format!("op {}: `{key}` names one `lot` or `building`", op["op"]).into())
 }
 
 // The fractions of `at`, each 0 to 1.
@@ -127,12 +141,26 @@ fn parse(op: &Value) -> Outcome<Op> {
             };
             Ok(Op::YardWalkers { target: target(op)?, at })
         }
+        "truck" | "commuter" => {
+            known(op, &["from", "to"])?;
+            let (from, to) = (end(op, "from")?, end(op, "to")?);
+            Ok(if kind == "truck" { Op::Truck { from, to } } else { Op::Commuter { from, to } })
+        }
+        "drive" => {
+            known(op, &["seconds", "trace"])?;
+            let trace = match op.get("trace") {
+                None => true,
+                Some(v) => v.as_bool().ok_or("op drive: trace is true or false")?,
+            };
+            Ok(Op::Drive { seconds: number(op, "seconds")?.unwrap_or(60.0) as f32, trace })
+        }
         "free_lots" | "fill_parking" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
         other => Err(format!(
-            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, free_lots, fill_parking, bulldoze:I)"
+            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, free_lots, \
+             fill_parking, bulldoze:I)"
         )
         .into()),
     }
@@ -164,6 +192,22 @@ impl Stage<'_> {
             return Err(format!("building {idx}: the scene has {}", self.core.allocator.buildings.len()).into());
         }
         Ok(Some(idx))
+    }
+
+    // Operation `name` from building `from` to building `to` by `send`; skipped when either
+    // lot was refused.
+    fn between(
+        &mut self,
+        name: &str,
+        from: Target,
+        to: Target,
+        send: fn(&mut SimCore, usize, usize) -> Value,
+    ) -> Outcome<Value> {
+        Ok(match (self.building(from)?, self.building(to)?) {
+            (Some(a), Some(b)) => send(self.core, a, b),
+            (None, _) => Self::skipped(name, from),
+            (_, None) => Self::skipped(name, to),
+        })
     }
 
     // The row of an operation skipped on a refused lot.
@@ -220,6 +264,15 @@ impl Stage<'_> {
                     };
                     self.report.push(row);
                 }
+                Op::Truck { from, to } => {
+                    let row = self.between("truck", from, to, drive::truck)?;
+                    self.report.push(row);
+                }
+                Op::Commuter { from, to } => {
+                    let row = self.between("commuter", from, to, drive::commuter)?;
+                    self.report.push(row);
+                }
+                Op::Drive { seconds, trace } => self.report.extend(drive::drive(self.core, seconds, trace)),
             }
         }
         Ok(())

@@ -293,8 +293,10 @@ impl Yard {
     }
 }
 
-// Whether `trip` is the row of an agent with no trip: never written, or its yard trip ended.
+// Whether `trip` is the row of an agent with no trip: never written, or its yard trip ended. The
+// side of its lane a truck joined from (`PARK-41`) stays with it, for its drawn turn only.
 fn idle(trip: ParkingTrip) -> bool {
+    let trip = ParkingTrip { joined_from_left: false, ..trip };
     format!("{trip:?}") == format!("{:?}", ParkingTrip::default())
 }
 

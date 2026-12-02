@@ -145,7 +145,7 @@ impl AgentSystem {
                     target: trip.target,
                     phase: ParkingTripPhase::PullOut,
                     drop_off: true,
-                    route_capacity: plan.current_path.len(),
+                    route_capacity: crate::simulation::parking::route_budget(plan.current_path.len()),
                     ..Default::default()
                 };
                 self.apply_parking_leg(i, plan, stop);

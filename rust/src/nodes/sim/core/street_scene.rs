@@ -5,10 +5,13 @@
 //! of the `TERRAIN-82` hillside fixture, shared by its tests and the `metrum-game` tool so the
 //! two cannot drift, and the fixture's asset mirrors (`hillside-kinds.json`,
 //! `hillside-setback-kinds.json`), embedded. The walkers set on its buildings live in
-//! [`walkers`]. Nothing in the game calls this module.
+//! [`walkers`], the trucks dispatched between them in [`vehicles`]. Nothing in the game calls
+//! this module.
 
+mod vehicles;
 mod walkers;
 
+pub(crate) use vehicles::dispatch_truck;
 pub(crate) use walkers::{
     along_line, door_line, door_walker, drop_off_walker, point_along, yard_places,
 };

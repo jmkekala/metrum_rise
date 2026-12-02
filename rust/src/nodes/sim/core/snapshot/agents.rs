@@ -919,10 +919,13 @@ impl SimCore {
             .flatten()
             .map(|agent| (agent.key, agent.custom))
     }
+}
 
-    /// Car `i` as the snapshot poses it with nothing cut (`PARK-31` tests): its drawn ground
-    /// point, its nose direction on the ground plane, whether it is posed on a lane, and its
-    /// instance custom data. `None` for a walker or a hidden agent.
+impl SimCore {
+    /// Car `i` as the snapshot poses it with nothing cut (`PARK-31` tests, `metrum-game`'s
+    /// `drive`, `PARK-41`): its drawn ground point, its nose direction on the ground plane,
+    /// whether it is posed on a lane, and its instance custom data. `None` for a walker or a
+    /// hidden agent.
     pub(crate) fn posed_car_pose(&self, i: usize) -> Option<(Vector2, Vector2, bool, [f32; 4])> {
         let view = AgentView {
             rect: None,
@@ -942,7 +945,10 @@ impl SimCore {
             agent.custom,
         ))
     }
+}
 
+#[cfg(test)]
+impl SimCore {
     /// The serial loop that posed every visible agent before culling (before `SIM-02-K`),
     /// kept as the reference the culled, parallel path must reproduce bit for bit.
     pub(in crate::nodes::sim::core) fn build_agent_instances_full_pose(

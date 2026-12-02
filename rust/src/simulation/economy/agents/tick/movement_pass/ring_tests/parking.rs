@@ -119,7 +119,7 @@ fn parking_gridlock_detour_keeps_the_reserved_driveway_and_never_teleports() {
     assert_eq!(ring.agents.current_path[head][..2], [1, 4]);
     assert_eq!(ring.agents.planned_detach_lane_id[head], 2);
     assert_eq!(ring.agents.planned_detach_lane_d[head], 290.0);
-    assert!(ring.agents.parking_trip[head].route_capacity <= ring.agents.current_path[head].len());
+    assert!(ring.agents.parking_trip[head].route_capacity as usize <= ring.agents.current_path[head].len());
     assert!(parking.trip_reserved(car, places[1]));
     assert_eq!(parking.borrowed_by(car), Some(borrower));
     assert_eq!(

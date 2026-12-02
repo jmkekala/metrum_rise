@@ -4,7 +4,7 @@
 
 use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR};
 use super::super::super::access::{
-    AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, crossing_at, crossing_clear,
+    AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, access_left_of_lane, crossing_at, crossing_clear,
     kerb_stop_entrance, left_along, local_access_path, local_access_should_log_step,
     local_access_side_label, local_access_target_segment, planned_attach_is_legal,
     point_back_along, projected_lane_distance_for_entrance,
@@ -385,11 +385,19 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                         *slices.lane_d.get_mut(i) = stop;
                     }
                 };
+                // A truck keeps the side of its lane it joins from: on the lane its trip no
+                // longer knows the building or dock it left, and its drawn gate turn arcs from
+                // that side (`PARK-41`). Drawn pose only; written again at every join.
+                let mut trip = trip;
+                if freight {
+                    trip.joined_from_left = access_left_of_lane(entrance, attach_lane_id, transit_network);
+                    slices.parking_trip.get_mut(i).joined_from_left = trip.joined_from_left;
+                }
                 if trip.phase == crate::simulation::parking::ParkingTripPhase::PullOut {
                     if trip.freight_gate {
                         // A truck out of its dock at the gate's lane point: its yard trip ends
                         // here, which frees the dock (`PARK-20`), and the plan's own end, a gate
-                        // or a door or a border, is all it keeps.
+                        // or a door or a border, is all it keeps, with the side it joined from.
                         *slices.parking_trip.get_mut(i) = trip.after_freight_pull_out();
                     } else if trip.drop_off {
                         // A drop-off car out of its stop is a car bound for its border, as an
