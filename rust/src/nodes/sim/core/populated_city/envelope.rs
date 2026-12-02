@@ -57,132 +57,23 @@ fn release_only() {
         .store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Raises commercial and industrial property tax to the fiscal-stress fixture's level.
-// Every tenth household leaves at once: its home and jobs open, so demand admits newcomers
-// over the next days and the arrival burst limit has hours to check (`SIM-02-E`).
+// Every tenth household leaves at once (`SIM-02-E`, `day_record::apply_arrival_wave`).
 fn apply_arrival_wave(city: &mut PopulatedCity) {
-    let core = &mut city.core;
-    let mut leaving: Vec<usize> = (0..core.households.households.len()).step_by(10).collect();
-    core.households
-        .remove_households(&mut leaving, &mut core.agents, &mut core.allocator);
+    super::day_record::apply_arrival_wave(&mut city.core);
 }
 
+/// Raises commercial and industrial property tax to the fiscal-stress fixture's level.
 pub(super) fn apply_fiscal_stress(city: &mut PopulatedCity) {
-    for policy in [
-        crate::simulation::economy::fiscal::POLICY_COMMERCIAL_PROPERTY_TAX,
-        crate::simulation::economy::fiscal::POLICY_INDUSTRIAL_PROPERTY_TAX,
-    ] {
-        assert!(city.core.set_fiscal_policy_value(policy, 500.0));
-    }
+    super::day_record::apply_fiscal_stress(&mut city.core);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Fingerprints
 
-/// Layout-independent state hash: plain values only, in dense order, so a change of entity
-/// storage or references that leaves the simulation identical keeps the hash. Named parts let a
-/// failed comparison say where the states first differ.
+/// Layout-independent state hash of the city (`day_record::semantic_fingerprint`), in named
+/// parts.
 pub(super) fn semantic_fingerprint(city: &PopulatedCity) -> Vec<(&'static str, u64)> {
-    let core = &city.core;
-    let mut parts = Vec::with_capacity(8);
-    let mut part = |name: &'static str, fill: &dyn Fn(&mut DefaultHasher)| {
-        let mut hasher = DefaultHasher::new();
-        fill(&mut hasher);
-        parts.push((name, hasher.finish()));
-    };
-    part("clock", &|h| {
-        (core.time.day_index, core.time.minute_of_day).hash(h);
-        core.time.time_elapsed.to_bits().hash(h);
-    });
-    part("record", &|h| {
-        let record = city.record();
-        (
-            record.households,
-            record.residents,
-            record.employed,
-            record.jobs,
-            record.buildings,
-            record.vacant_homes,
-            record.vacancy_reserve,
-            record.unhoused_households,
-            record.net_open_jobs,
-            record.departures,
-        )
-            .hash(h);
-        record.treasury.to_bits().hash(h);
-    });
-    part("agents", &|h| {
-        let a = &core.agents.agents;
-        a.len().hash(h);
-        for i in 0..a.len() {
-            (
-                a.pos_x[i].to_bits(),
-                a.pos_y[i].to_bits(),
-                a.speed[i].to_bits(),
-                a.lane_distance[i].to_bits(),
-                a.activity[i],
-                a.transit[i],
-                a.transit_mode[i],
-                a.age_group[i],
-                a.pending_household_size[i],
-                a.freight_shipment_id[i],
-                a.happiness[i].to_bits(),
-            )
-                .hash(h);
-        }
-    });
-    part("buildings", &|h| {
-        core.allocator.buildings.len().hash(h);
-        for b in &core.allocator.buildings {
-            (
-                b.parcel_id,
-                b.build_generation,
-                b.economy_profile_runtime_id,
-                b.level,
-                b.occupancy,
-                b.worker_count,
-                b.is_deserted,
-                b.operating_budget.to_bits(),
-                b.revenue.to_bits(),
-            )
-                .hash(h);
-            for units in &b.resource_inventory {
-                units.to_bits().hash(h);
-            }
-        }
-    });
-    part("households", &|h| {
-        core.households.households.len().hash(h);
-        for household in &core.households.households {
-            (
-                household.budget.to_bits(),
-                household.stock.to_bits(),
-                household.member_count,
-                household.replenishment_state,
-                household.reserved_amount.to_bits(),
-                household.reserved_total_cost.to_bits(),
-            )
-                .hash(h);
-        }
-    });
-    part("shipments", &|h| {
-        for shipment in &core.logistics.shipments {
-            (
-                shipment.id,
-                shipment.status.code(),
-                shipment.resource_runtime_id,
-                shipment.amount.to_bits(),
-                shipment.total_cost.to_bits(),
-                shipment.freight_cost.to_bits(),
-            )
-                .hash(h);
-        }
-    });
-    part("treasury", &|h| {
-        core.treasury.balance.to_bits().hash(h);
-        core.pending_demand_spawns.len().hash(h);
-    });
-    parts
+    super::day_record::semantic_fingerprint(&city.core, &city.record())
 }
 
 /// Order-insensitive hash of every saved table, so a reload or repeat run can be compared
@@ -644,9 +535,7 @@ fn sim02_envelope() {
             continue;
         }
         day = city.core.time.day_index;
-        if city.core.time.minute_of_day == 0 {
-            city.departures += city.core.demand.housing_balance().2;
-        }
+        city.departures += super::day_record::sampled_day_departures(&city.core);
         let work = work_snapshot();
         let delta = |counter: Work| work[counter as usize] - day_work[counter as usize];
         let record = city.record();
@@ -676,7 +565,7 @@ fn sim02_envelope() {
                 "money_residual":day_money_residual,
                 "money_flows":flows,
                 "bursts":bursts.close_day(),
-                "fingerprint":crate::debug::work::debug_hash(&semantic_fingerprint(&city)),
+                "fingerprint":super::day_record::day_fingerprint(&semantic_fingerprint(&city)),
             })
         );
         // `TRAFFIC-24` attribution, outside the day record so a control's records compare

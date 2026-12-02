@@ -11,7 +11,8 @@
 //! meshless support path. Results are deterministic for one build and asset pack, not across
 //! changes to either; see `docs/economy.md#econ-12-growth-scenario`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 #[cfg(test)]
@@ -202,6 +203,12 @@ impl GrowthScenario {
         &self.core
     }
 
+    /// The town's core and the departures its record has counted, for the agent tool's staging
+    /// (`TOOLS-54`), which runs the core on its own.
+    pub(crate) fn into_core(self) -> (SimCore, u32) {
+        (self.core, self.departures)
+    }
+
     /// Runs `days` game days frame by frame and records the city after each calendar close.
     pub fn run_days(&mut self, days: u32) -> Vec<GrowthDayRecord> {
         let mut records = Vec::with_capacity(days as usize);
@@ -320,22 +327,43 @@ pub(crate) fn install_bootstrap_assets(core: &mut SimCore) {
     install_fixture_assets(core, kiosk);
 }
 
-/// [`install_bootstrap_assets`], with the synthetic kiosk of `test_kiosk_manifest` in the
-/// building pack when `kiosk` (test builds only; other builds ignore it).
-pub(crate) fn install_fixture_assets(core: &mut SimCore, kiosk: bool) {
+// The checkout a relocated `metrum-game` reads the fixture packs from
+// (`use_fixture_repository`); unset, the build's own.
+static FIXTURE_REPOSITORY: OnceLock<PathBuf> = OnceLock::new();
+
+/// Reads the fixture packs from the checkout `repository` for the rest of the process: the
+/// agent tool's city scenes (`TOOLS-54`), whose copied binary has no source tree of its own.
+/// Refused when its pack folders are missing or another checkout was named first.
+pub(crate) fn use_fixture_repository(repository: &Path) -> Result<(), String> {
+    let repository = std::path::absolute(repository).map_err(|e| format!("{}: {e}", repository.display()))?;
+    if let Some(root) = FIXTURE_PACK_ROOTS.iter().find(|root| !repository.join(root).is_dir()) {
+        return Err(format!("{} has no {root}: name a checkout of the repository", repository.display()));
+    }
+    let set = FIXTURE_REPOSITORY.get_or_init(|| repository.clone());
+    if *set == repository {
+        Ok(())
+    } else {
+        Err(format!("the fixture packs are already read from {}", set.display()))
+    }
+}
+
+/// The registry entries of every pack under [`FIXTURE_PACK_ROOTS`] of the checkout
+/// `repository`, in the registry's order: pack id, manifest (no imported bounds: these cities
+/// read no meshes), asset folder. With `kiosk`, test builds add `test_kiosk_manifest` to the
+/// building pack; other builds ignore it.
+pub(crate) fn fixture_entries(
+    repository: &Path,
+    kiosk: bool,
+) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
     #[cfg(not(test))]
     let _ = kiosk;
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut packs = Vec::new();
     for root in FIXTURE_PACK_ROOTS {
         let mods = repository.join(root);
         let scan = scan_pack_dir(&mods);
-        assert!(
-            scan.warnings.is_empty() && !scan.packs.is_empty(),
-            "fixture packs in {}: {:?}",
-            mods.display(),
-            scan.warnings
-        );
+        if !scan.warnings.is_empty() || scan.packs.is_empty() {
+            return Err(format!("fixture packs in {}: {:?}", mods.display(), scan.warnings));
+        }
         packs.extend(scan.packs);
     }
     packs.sort_by(|a, b| a.pack.pack_id.cmp(&b.pack.pack_id));
@@ -355,12 +383,26 @@ pub(crate) fn install_fixture_assets(core: &mut SimCore, kiosk: bool) {
             pack.assets.push((test_kiosk_manifest(), dir));
         }
     }
-    core.replace_asset_registry(packs.into_iter().flat_map(|pack| {
-        let pack_id = pack.pack.pack_id;
-        pack.assets
-            .into_iter()
-            .map(move |(manifest, dir)| (pack_id.clone(), manifest, dir))
-    }));
+    Ok(packs
+        .into_iter()
+        .flat_map(|pack| {
+            let pack_id = pack.pack.pack_id;
+            pack.assets
+                .into_iter()
+                .map(move |(manifest, dir)| (pack_id.clone(), manifest, dir))
+        })
+        .collect())
+}
+
+/// [`install_bootstrap_assets`], with the synthetic kiosk of `test_kiosk_manifest` in the
+/// building pack when `kiosk` (test builds only; other builds ignore it).
+pub(crate) fn install_fixture_assets(core: &mut SimCore, kiosk: bool) {
+    let repository = FIXTURE_REPOSITORY
+        .get()
+        .cloned()
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+    let entries = fixture_entries(&repository, kiosk).unwrap_or_else(|error| panic!("{error}"));
+    core.replace_asset_registry(entries);
 }
 
 /// A synthetic one-cell (10 x 10 m) kiosk bound to `grocery_kiosk`: its entrance on the
