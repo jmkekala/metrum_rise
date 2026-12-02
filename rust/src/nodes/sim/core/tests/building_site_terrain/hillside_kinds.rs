@@ -248,17 +248,19 @@ fn every_kind_meets_its_street_within_one_in_two() {
     }
     // Each kind builds on both sides of the streets up to the steepest it fits (its whole front
     // falling about 2 m at most, within the strip's 1:2), level and 10 % across, and on none
-    // steeper: the kiosk, whose narrow front meets the strip, on every street; the farm and the
-    // 90 m power plant only on the flat. The `BUILD-07` setback kinds reach as far as their
-    // drives' 12 % cap allows (`metrum-game place`): the house's 4 m drive 14 %, the barber's
-    // 3 m one 15 %, the pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %.
+    // steeper: the kiosk, whose narrow front meets the strip, on every street; the farm only on
+    // the flat. The `BUILD-07` setback kinds reach as far as their drives' 12 % cap allows
+    // (`metrum-game place`): the house's 4 m drive 14 %, the barber's 3 m one 15 %, the
+    // pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %, the 90 m power plant's one 10 m
+    // drive 8 % (A3); the coal mine's two drives 23 m apart 5 %.
     let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
         "building.commercial.kiosk_1" => 0.25,
         "building.commercial.grocery_store_1" => 0.18,
         "building.commercial.barber_1" => 0.15,
         "building.residential.house_1" => 0.14,
         "building.commercial.pharmacy_1" => 0.11,
-        "building.power.power_plant_1" | "building.agricultural.grain_farm_1" => 0.0,
+        "building.power.power_plant_1" => 0.08,
+        "building.agricultural.grain_farm_1" => 0.0,
         _ => 0.04,
     };
     for (asset, climb, across, side, built) in &matrix {
