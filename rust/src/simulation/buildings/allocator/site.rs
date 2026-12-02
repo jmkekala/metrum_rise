@@ -24,7 +24,7 @@ pub(crate) use model::BuildingSiteSurfaceClient;
 pub(crate) use neighbours::{NEIGHBOUR_REACH_M, NEIGHBOUR_TOUCH_M};
 #[cfg(test)]
 pub(crate) use neighbours::{PAD_WALL_LIMIT_M, outline_distance};
-pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};
+pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot, SiteWalls};
 #[cfg(test)]
 pub(crate) use model::{RampView, SiteRamp, SiteRamps};
 #[cfg(test)]

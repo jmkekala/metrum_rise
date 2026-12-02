@@ -146,6 +146,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `route` | `route $A loading_door arc --radius 6 --angle 90 --side right` | the route panel: `add`, `move`, `delete`, `clear`, `exit`, `stand`, `unpin`, `arc` (`route_arc`), `pin` (Edit this route, `car_route_to_pin`) |
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
+| `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `box` removes the key |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
@@ -171,12 +172,13 @@ edit) or `round-trip` differs; 2 refused or failed.
 
 **`plan`** writes a PNG (default 16 px a metre, +X right, +Z down): the assumed street, the lot and
 its 10 m cells, the pad (blue, dashed), surfaces by material with setback ones hatched, each
-setback ramp's extent (orange, dashed), the parts' wall rectangles and passages, every access
+setback ramp's extent (orange, dashed), the parts' walls and passages (a part with a `footprint`:
+its walls filled, each ring outlined dark and its box dashed, `BUILD-06`), every access
 point with its index, the accepted spots' routes (blue, dashed when automatic) and docks' whole
 ways in (purple, way out green) with their turn squares, waypoints as squares, and each blocking
 rejection's shape, leg and last tried route in red; the issues, explanations and warnings are
-listed under the drawing. Grade questions (the pad and ramps against a falling street) need the
-placement solve: ask `metrum-game place --asset <the folder>`.
+listed under the drawing. `--grade` (the pad and ramp heights against a falling street) is not
+built: it needs the placement solve over a street, not the asset alone.
 
 ## tools/game.py
 

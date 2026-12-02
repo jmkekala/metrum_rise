@@ -89,6 +89,7 @@ pub(crate) fn stale_report(
         lines.extend(entrance(facts, ledger, manifest, part));
         lines.extend(site_layout(facts, ledger, manifest, part));
         lines.extend(passages(facts, part));
+        lines.extend(footprint(facts, part));
     } else if part.is_none() {
         lines.push(line(
             "lot_fit",
@@ -349,6 +350,36 @@ fn passages(facts: &Facts, part: &MeshPart) -> Vec<Line> {
         lines.push(line("passages", "mesh_parts", message));
     }
     lines
+}
+
+// The part's footprint against the model's (`BUILD-06`): its first ring is the model's outer
+// wall, so one that differs from the sidecar's by 1 mm or more at any point (up to the start
+// point; the sidecar rounds to 0.1 mm) marks the asset stale. A part without the key keeps its
+// box and says nothing. O(n²) for n points.
+fn footprint(facts: &Facts, part: &MeshPart) -> Vec<Line> {
+    let Some(ring) = part.footprint.first() else {
+        return Vec::new();
+    };
+    let model = &facts.footprint;
+    let close = |a: [f64; 2], b: [f32; 2]| {
+        (a[0] - f64::from(b[0])).abs() < PASSAGE_TOLERANCE_M
+            && (a[1] - f64::from(b[1])).abs() < PASSAGE_TOLERANCE_M
+    };
+    let same = ring.len() == model.len()
+        && (0..model.len()).any(|start| {
+            (0..ring.len()).all(|i| close(model[(start + i) % model.len()], ring[i]))
+        });
+    if same {
+        return Vec::new();
+    }
+    vec![line(
+        "footprint",
+        "mesh_parts",
+        format!(
+            "the footprint of part '{}' differs from the model's; `metrum-asset footprint` copies it",
+            part.name
+        ),
+    )]
 }
 
 fn entrance(

@@ -1413,3 +1413,26 @@ fn version_4_doors_list_their_floor_through_the_part() {
     assert_eq!(doors[1]["floor_y_m"], 0.52);
     assert_eq!(doors[1]["storey"], Value::Null);
 }
+
+// `BUILD-06`: a part's footprint is compared with the model's ring, up to the start point and
+// 1 mm; a part without one says nothing.
+#[test]
+fn a_parts_footprint_unlike_the_models_marks_the_asset_stale() {
+    let fixture = Fixture::new();
+    let facts = fixture.inputs().facts;
+    let files = published(&fixture, &facts);
+    let stale = |footprint: Vec<Vec<[f32; 2]>>| {
+        let mut manifest = hand_manifest([-1.14, 0.0, 1.58], "[[0, 0], [1, 0], [1, 1]]");
+        manifest.mesh_parts[0].footprint = footprint;
+        stale_report(&facts, None, &manifest, &files)
+            .iter()
+            .any(|l| l.message.starts_with("the footprint of part"))
+    };
+    assert!(!stale(Vec::new()));
+    let mut ring = facts.part_footprint();
+    ring[0].rotate_left(3);
+    ring[0][1][0] += 0.0004;
+    assert!(!stale(ring.clone()));
+    ring[0][1][0] += 0.002;
+    assert!(stale(ring));
+}

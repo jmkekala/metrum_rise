@@ -124,7 +124,6 @@ pub(super) fn structure_collision(
             if let Some(site) = allocator.building_sites.get(idx) {
                 collision |= site
                     .vehicle_structures(class)
-                    .iter()
                     .any(|structure| footprint.overlaps(&PolygonFootprint::new(structure)));
             }
         },

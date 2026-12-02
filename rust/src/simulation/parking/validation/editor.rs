@@ -26,8 +26,9 @@ use super::{
     driveway_points_inward, is_dock_class, is_freight_class, opens_onto_street, validate_bay,
     validate_car_route, validate_dock,
 };
-use crate::assets::asset::passage::{
-    check_passages_in_bounds, class_structure_footprints, lot_axis_forward, passage_rectangle,
+use crate::assets::asset::passage::{check_passages_in_bounds, lot_axis_forward, passage_rectangle};
+use crate::assets::asset::walls::{
+    WallPool, check_footprint_in_bounds, check_footprint_shape, passage_cuts_no_wall, part_walls,
 };
 use crate::assets::asset::{MeshPart, Passage};
 use crate::simulation::buildings::allocator::{
@@ -74,10 +75,13 @@ struct EditorLot<'a> {
     streets: Vec<[Vector2; 4]>,
     // The mesh parts with their passages and the bounds the editor imported, if any.
     parts: Vec<MeshPart>,
-    // The structure rectangles each class meets, by `ProofClass` index.
-    walls: [Vec<[Vector2; 4]>; 2],
+    // The walls each class meets, by `ProofClass` index (`BUILD-06`): the parts' footprints or
+    // boxes less the passages high enough for it.
+    walls: [Vec<Vec<Vector2>>; 2],
     // Parts whose passages did not parse: (part index, error).
     passage_errors: Vec<(usize, String)>,
+    // Parts whose footprint did not parse: (part index, error).
+    footprint_errors: Vec<(usize, String)>,
     // Whether the asset pins its cars to the straight path (`car_routes = "direct"`, `PARK-24`).
     direct: bool,
 }
@@ -200,6 +204,7 @@ impl<'a> EditorLot<'a> {
             }
         }
         let mut passage_errors = Vec::new();
+        let mut footprint_errors = Vec::new();
         let parts: Vec<_> = params["mesh_parts"]
             .as_array()
             .into_iter()
@@ -230,26 +235,24 @@ impl<'a> EditorLot<'a> {
                         .map(|v| triple(v, [0.0; 3])),
                     lods: Vec::new(),
                     passages,
+                    footprint: crate::assets::authoring::export_issues::part_footprint(part)
+                        .unwrap_or_else(|error| {
+                            footprint_errors.push((index, error));
+                            Vec::new()
+                        }),
                 }
             })
             .collect();
-        // Each class meets the parts' rectangles less the passages high enough for it, as the
-        // site derivation cuts them.
+        // Each class meets the parts' footprints or boxes less the passages high enough for it,
+        // as the registry derives them for a placed site (`BUILD-06`).
         let walls = ProofClass::ALL.map(|class| {
-            let mut local = Vec::new();
+            let mut local = WallPool::default();
             for part in &parts {
-                class_structure_footprints(part, class.proof().clear_height, &mut local);
+                part_walls(part, class.proof().clear_height, &mut local);
             }
             local
-                .into_iter()
-                .map(|[a, b]| {
-                    [
-                        Vector2::new(a[0], a[1]),
-                        Vector2::new(b[0], a[1]),
-                        Vector2::new(b[0], b[1]),
-                        Vector2::new(a[0], b[1]),
-                    ]
-                })
+                .polygons(0..local.len())
+                .map(|wall| wall.iter().map(|&[x, z]| Vector2::new(x, z)).collect())
                 .collect()
         });
         Self {
@@ -261,6 +264,7 @@ impl<'a> EditorLot<'a> {
             parts,
             walls,
             passage_errors,
+            footprint_errors,
             direct: params["car_routes"] == "direct",
         }
     }
@@ -801,6 +805,58 @@ impl<'a> EditorLot<'a> {
     }
 }
 
+impl EditorLot<'_> {
+    // Every part's footprint rings through its transform, asset-local, for drawing (`BUILD-06`):
+    // `{part, rings}` per part that has one.
+    fn footprints_json(&self) -> Vec<Value> {
+        self.parts
+            .iter()
+            .enumerate()
+            .filter(|(_, part)| !part.footprint.is_empty())
+            .map(|(index, part)| {
+                let rings = crate::assets::asset::walls::footprint_rings(part);
+                json!({"part": index, "rings": rings
+                    .iter()
+                    .map(|ring| ring.iter().map(|p| p.map(|v| v as f32)).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()})
+            })
+            .collect()
+    }
+
+    // Footprints that do not parse, break their own rules or leave their part's imported bounds
+    // (`BUILD-06`), as manifest validation and a pack load refuse them.
+    fn wall_issues(&self) -> Vec<Value> {
+        let errors = self.footprint_errors.iter().map(|(index, error)| {
+            json!({"part": index, "message": format!("mesh part {} footprint: {error}", index + 1)})
+        });
+        let rules = self.parts.iter().enumerate().filter_map(|(index, part)| {
+            check_footprint_shape(part)
+                .and_then(|()| check_footprint_in_bounds(part))
+                .err()
+                .map(|message| json!({"part": index, "message": message}))
+        });
+        errors.chain(rules).collect()
+    }
+
+    // A note per passage that cuts none of its part's footprint (`BUILD-06`): the footprint
+    // already leaves that ground open, so the passage may be a box-era workaround. Never
+    // blocking; a lane through open ground inside the ring still cuts it.
+    fn wall_notes(&self) -> Vec<Value> {
+        let mut notes = Vec::new();
+        for (part_index, part) in self.parts.iter().enumerate() {
+            for (index, passage) in part.passages.iter().enumerate() {
+                if passage_cuts_no_wall(part, index) {
+                    notes.push(json!({"part": part_index, "message": format!(
+                        "mesh part '{}' passage '{}' cuts none of the part's footprint: the ground it opens is open already",
+                        part.name, passage.name
+                    )}));
+                }
+            }
+        }
+        notes
+    }
+}
+
 // A loading bay's drive-through as the editor sends it (`PARK-21`): `exit` by name, resolved
 // among the usable gates' `names`, and `route_in` and `route_out` as `[x, z]` waypoints in
 // asset-local metres. O(waypoints + gates).
@@ -1010,6 +1066,17 @@ pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     if let Some(corner) = lot.corner_json() {
         payload.insert("corner".into(), corner);
     }
+    // The footprints and their issues and notes (`BUILD-06`), only where there are any, so an
+    // asset without the key keeps its payload.
+    for (key, list) in [
+        ("footprints", lot.footprints_json()),
+        ("wall_issues", lot.wall_issues()),
+        ("wall_notes", lot.wall_notes()),
+    ] {
+        if !list.is_empty() {
+            payload.insert(key.into(), Value::Array(list));
+        }
+    }
     Value::Object(payload)
 }
 
@@ -1064,10 +1131,11 @@ impl EditorLot<'_> {
         let corners = |[a, b]: [[f32; 2]; 2]| {
             [[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]]].map(|[x, z]| Vector2::new(x, z))
         };
-        let walls: Vec<[Vector2; 4]> = (self.parts.iter())
+        let boxes: Vec<[Vector2; 4]> = (self.parts.iter())
             .filter_map(crate::assets::asset::structure_footprint)
             .map(corners)
             .collect();
+        let walls: Vec<&[Vector2]> = boxes.iter().map(|quad| &quad[..]).collect();
         let driveways: Vec<[Vector2; 4]> = (self.anchors.iter())
             .filter(|a| a["anchor_type"] == "driveway")
             .filter_map(|a| {

@@ -828,15 +828,21 @@ impl SiteSource for SiteSnapshot {
 }
 
 impl BuildingSiteClient {
-    /// The walls `class` meets on this site: the passage-cut set when a part declares a
-    /// passage, else the whole part rectangles. O(1).
+    /// The walls `class` meets on this site (`BUILD-06`): its footprints or boxes less the
+    /// passages high enough for it, or the boxes when no part declares either. O(1) each.
     pub(crate) fn vehicle_structures(
         &self,
         class: crate::simulation::parking::validation::ProofClass,
-    ) -> &[[Vector2; 4]] {
-        self.vehicle_structure_world
-            .as_deref()
-            .map_or(&self.structure_world, |sets| &sets[class as usize])
+    ) -> impl Iterator<Item = &[Vector2]> + Clone {
+        self.walls
+            .iter()
+            .flat_map(move |walls| walls.class(class as usize))
+    }
+
+    /// The parts' plan boxes placed in the world: what yard plants and the paving's kerbs keep
+    /// off. O(1) each.
+    pub(crate) fn structure_boxes(&self) -> impl Iterator<Item = &[Vector2]> + Clone {
+        self.walls.iter().flat_map(|walls| walls.boxes())
     }
 
     pub(crate) fn contains_point(&self, pos: Vector2) -> bool {
@@ -855,11 +861,9 @@ impl BuildingSiteClient {
     /// Walls and paving, where even a yard plant cannot stand. A site without imported mesh
     /// bounds knows no walls, so its whole support stays closed as before.
     pub(crate) fn blocks_yard_plant(&self, pos: Vector2) -> bool {
-        self.structure_world.is_empty()
-            || self
-                .structure_world
-                .iter()
-                .any(|quad| point_in_polygon_slice(pos, quad))
+        let mut boxes = self.structure_boxes().peekable();
+        boxes.peek().is_none()
+            || boxes.any(|quad| point_in_polygon_slice(pos, quad))
             || self
                 .surfaces
                 .iter()

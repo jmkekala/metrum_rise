@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A model's imported bounds without Godot (`TOOLS-52`): the mesh-root box the game's import
+//! A model's imported bounds without Godot (`TOOLS-52`), and its triangles for the footprint
+//! command's ground-solid note (`BUILD-06`): the mesh-root box the game's import
 //! (`nodes/sim/bridge/assets/mesh_bounds.rs`) and the asset editor's preview take from a `.glb`,
 //! read from its JSON chunk. The import measures from the generated scene's root and skips the
 //! root's own transform: a scene of one root node becomes that root, so its transform is dropped
@@ -85,6 +86,132 @@ pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
     Ok([min, max])
 }
 
+/// Every triangle of the model at `path` in mesh-root coordinates (`BUILD-06`'s ground-solid
+/// note): each mesh's triangle primitives (mode 4) through its node's transforms, read from the
+/// `.glb`'s binary chunk (`f32` `POSITION`, optional `u8`/`u16`/`u32` indices). Authoring only,
+/// once per command: O(vertices + triangles).
+pub(crate) fn glb_triangles(path: &Path) -> Result<Vec<[[f32; 3]; 3]>, String> {
+    let gltf = read_gltf(path)?;
+    let bin = glb_binary(path)?;
+    let scene = gltf["scene"].as_u64().unwrap_or(0) as usize;
+    let mut stack: Vec<(usize, Affine)> = gltf["scenes"][scene]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .map(|node| (node as usize, Affine::IDENTITY))
+        .collect();
+    let mut triangles = Vec::new();
+    let mut visited = 0;
+    while let Some((index, parent)) = stack.pop() {
+        visited += 1;
+        if visited > 1_000_000 {
+            return Err(format!("node cycle in '{}'", path.display()));
+        }
+        let node = &gltf["nodes"][index];
+        let transform = parent.then(&node_transform(node));
+        if let Some(mesh) = node["mesh"].as_u64() {
+            for primitive in gltf["meshes"][mesh as usize]["primitives"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["mode"].as_u64().unwrap_or(4) == 4)
+            {
+                let Some(position) = primitive["attributes"]["POSITION"].as_u64() else {
+                    continue;
+                };
+                let positions = accessor_values(&gltf, &bin, position as usize)?;
+                let vertices: Vec<[f32; 3]> = positions
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|v| transform.point(v.map(|c| c as f32)))
+                    .collect();
+                let indices: Vec<usize> = match primitive["indices"].as_u64() {
+                    Some(accessor) => accessor_values(&gltf, &bin, accessor as usize)?
+                        .into_iter()
+                        .map(|i| i as usize)
+                        .collect(),
+                    None => (0..vertices.len()).collect(),
+                };
+                for t in indices.as_chunks::<3>().0 {
+                    let corner = |i: usize| {
+                        vertices.get(i).copied().ok_or_else(|| {
+                            format!("an index past its vertices in '{}'", path.display())
+                        })
+                    };
+                    triangles.push([corner(t[0])?, corner(t[1])?, corner(t[2])?]);
+                }
+            }
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            if let Some(child) = child.as_u64() {
+                stack.push((child as usize, transform));
+            }
+        }
+    }
+    Ok(triangles)
+}
+
+// The `.glb`'s binary chunk (the one buffer a `.glb` holds), empty without one.
+fn glb_binary(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    let json_length = word(12).ok_or_else(|| format!("Invalid GLB header: {}", path.display()))?;
+    let at = 20 + json_length as usize;
+    match (word(at), word(at + 4)) {
+        (Some(length), Some(0x004e_4942)) => bytes
+            .get(at + 8..at + 8 + length as usize)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| format!("a short binary chunk in '{}'", path.display())),
+        _ => Ok(Vec::new()),
+    }
+}
+
+// An accessor's components in order, as `f64`: `f32`, `u8`, `u16` or `u32`, scalar or vector,
+// through its buffer view's offset and stride. Sparse accessors are refused.
+fn accessor_values(gltf: &Value, bin: &[u8], index: usize) -> Result<Vec<f64>, String> {
+    let accessor = &gltf["accessors"][index];
+    if accessor.get("sparse").is_some() {
+        return Err("a sparse accessor".into());
+    }
+    let view = &gltf["bufferViews"][accessor["bufferView"].as_u64().ok_or("an accessor without a buffer view")? as usize];
+    let components = match accessor["type"].as_str() {
+        Some("SCALAR") => 1,
+        Some("VEC2") => 2,
+        Some("VEC3") => 3,
+        Some("VEC4") => 4,
+        _ => return Err("an accessor of an unknown type".into()),
+    };
+    let size = match accessor["componentType"].as_u64() {
+        Some(5121) => 1,
+        Some(5123) => 2,
+        Some(5125) | Some(5126) => 4,
+        _ => return Err("an accessor of an unknown component type".into()),
+    };
+    let float = accessor["componentType"] == 5126;
+    let count = accessor["count"].as_u64().unwrap_or(0) as usize;
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+        + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let stride = view["byteStride"].as_u64().map_or(components * size, |s| s as usize);
+    let mut out = Vec::with_capacity(count * components);
+    for element in 0..count {
+        for component in 0..components {
+            let at = start + element * stride + component * size;
+            let bytes = bin.get(at..at + size).ok_or("an accessor past its buffer")?;
+            out.push(match (size, float) {
+                (1, _) => f64::from(bytes[0]),
+                (2, _) => f64::from(u16::from_le_bytes([bytes[0], bytes[1]])),
+                (_, true) => f64::from(f32::from_le_bytes(bytes.try_into().expect("four bytes"))),
+                _ => f64::from(u32::from_le_bytes(bytes.try_into().expect("four bytes"))),
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// Six floats per mesh part of the editor document `params` (minimum, then maximum), each its
 /// first LOD's bounds read from `asset_dir`, in part order: the `part_bounds` the editor's lot
 /// check, fit check and Move whole site take. A part whose model cannot be read gets a box of no
@@ -130,6 +257,11 @@ impl Affine {
             origin[i] += (0..3).map(|k| self.basis[i][k] * child.origin[k]).sum::<f32>();
         }
         Self { basis, origin }
+    }
+
+    // A point through the transform.
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| self.origin[i] + (0..3).map(|k| self.basis[i][k] * p[k]).sum::<f32>())
     }
 
     // Godot's `Transform3D::xform(AABB)`: per axis, the origin plus each basis term's smaller

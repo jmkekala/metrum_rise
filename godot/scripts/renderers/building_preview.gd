@@ -62,6 +62,8 @@ const FOOT_WAY_Y_M := 0.2
 const DOCK_ROUTE_Y_M := 0.16
 const WAYPOINT_Y_M := 0.2
 const PASSAGE_COLOR := Color(1.0, 0.75, 0.2)
+# A part's footprint (`BUILD-06`): its walls as the model states them.
+const FOOTPRINT_COLOR := Color(0.85, 0.3, 0.1)
 # A corner asset's side street and the stretches where a Driveway may not cut the kerb
 # (`ZONE-15`): the street outlined, the sidewalk rounding and the junction stretch hatched.
 const SIDE_STREET_COLOR := Color(0.7, 0.75, 0.85)
@@ -169,6 +171,8 @@ var _car_routes_visible := false
 var _foot_ways: Dictionary = {}
 # Every passage's ground rectangle and ends, as the lot check reports them.
 var _passages: Array = []
+# Every part's footprint rings (`BUILD-06`), asset-local XZ, as the lot check reports them.
+var _footprints: Array = []
 # A corner asset's streets from the lot check (`ZONE-15`): {street, rounding, junction, hatch} in
 # asset-local XZ, or {} for an ordinary asset.
 var _corner: Dictionary = {}
@@ -650,6 +654,7 @@ func set_parking_diagnostics(payload: Dictionary) -> void:
 		if dock.has("route_in"):
 			_dock_ways[int(dock["anchor"])] = dock
 	_passages = payload.get("passages", [])
+	_footprints = payload.get("footprints", [])
 	_corner = payload.get("corner", {})
 	_set_lot_paint(PackedFloat32Array(payload.get("paint_rows", [])))
 	_set_lot_edges(PackedFloat32Array(payload.get("edge_rows", [])))
@@ -1394,7 +1399,7 @@ func _build_site_anchor_overlay() -> void:
 		return
 	_clear_site_anchor_labels()
 	_place_side_street_label()
-	if _site_anchors.is_empty() and _passages.is_empty() and _corner.is_empty():
+	if _site_anchors.is_empty() and _passages.is_empty() and _corner.is_empty() and _footprints.is_empty():
 		_site_anchor_overlay.mesh = null
 		return
 
@@ -1542,6 +1547,7 @@ func _build_site_anchor_overlay() -> void:
 	_draw_waypoints(im)
 	_draw_standing_truck(im)
 	_draw_passages(im)
+	_draw_footprints(im)
 	_draw_corner(im)
 	im.surface_end()
 
@@ -1681,6 +1687,15 @@ func _draw_passages(im: ImmediateMesh) -> void:
 		var half := 0.5 * absf(diagonal.dot(across))
 		for end in [mouth, far] if bool(passage.get("through", false)) else [mouth]:
 			_draw_thick_line(im, end - across * half, end + across * half, PASSAGE_COLOR, DOCK_ROUTE_WIDTH_M)
+
+# Each part's footprint rings as solid closed outlines: what the lot check and walkers meet.
+func _draw_footprints(im: ImmediateMesh) -> void:
+	for footprint: Dictionary in _footprints:
+		for ring: Array in footprint["rings"]:
+			for index in ring.size():
+				var a: Array = ring[index]
+				var b: Array = ring[(index + 1) % ring.size()]
+				_draw_thick_line(im, Vector3(a[0], 0.12, a[1]), Vector3(b[0], 0.12, b[1]), FOOTPRINT_COLOR, ANCHOR_BORDER_WIDTH_M)
 
 # A corner asset's side street, outlined, and the sidewalk's corner rounding and the junction
 # stretches, filled faintly and hatched (`ZONE-15`); Rust lays every line.

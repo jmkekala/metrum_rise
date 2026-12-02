@@ -51,6 +51,8 @@ fn lot(
 ) -> WalkInputs {
     WalkInputs {
         areas,
+        // The walls are the parts' boxes unless a test says otherwise.
+        bounds: walls.clone(),
         walls,
         entry_points: entries,
         streets: vec![WalkStreet {
@@ -227,6 +229,7 @@ fn equal_ways_go_by_the_lower_node_and_the_lower_entry_point() {
     let corners = Free::new(
         inputs.areas.iter().map(|a| a.points.as_slice()),
         inputs.walls.iter().map(|w| w.points.as_slice()),
+        None::<std::iter::Empty<&[[f64; 2]]>>,
     )
     .reflex_corners();
     let index = |x: f64| {
@@ -303,6 +306,102 @@ fn the_door_link_reaches_half_a_metre_past_the_walls() {
         vec![door(0, [0.0, 0.0], [0.0, -1.0])],
     ));
     assert_eq!(inward.entries[0].way, Err(NoWay::NoPavingAtDoor));
+}
+
+// `BUILD-06`: the walls a footprint states, the box only for the door link's reach.
+fn walled(mut inputs: WalkInputs, footprint: Vec<[f64; 2]>, bounds: WalkWall) -> WalkInputs {
+    inputs.walls = vec![WalkWall {
+        points: footprint,
+        level: 0,
+    }];
+    inputs.bounds = vec![bounds];
+    inputs
+}
+
+#[test]
+fn a_door_in_a_chamfer_reaches_the_paving_its_box_covered() {
+    // A corner shop: the box x -3..3, z -5..0.5 (its eaves), the corner cut from (1, 0) to
+    // (3, -2), the door in the cut facing out of it, the paving the cut corner (kept off the
+    // box's side) out to the front line at z 1.
+    let chamfer = vec![[-3.0, -5.0], [3.0, -5.0], [3.0, -2.0], [1.0, 0.0], [-3.0, 0.0]];
+    let corner = WalkArea {
+        points: vec![[1.0, 0.0], [2.9, -1.9], [2.9, 1.0], [1.0, 1.0]],
+        level: 0,
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let shop = |walls: Vec<WalkWall>| {
+        lot(10.0, 1.0, vec![corner.clone()], walls, vec![door(0, [2.0, -1.0], [half, half])])
+    };
+    // The box covers the cut: the ray leaves it at its side, past the paving.
+    let boxed = derive(&shop(vec![wall(-3.0, -5.0, 3.0, 0.5)]));
+    assert_eq!(boxed.entries[0].way, Err(NoWay::NoPavingAtDoor));
+    let plan = derive(&walled(shop(Vec::new()), chamfer, wall(-3.0, -5.0, 3.0, 0.5)));
+    let w = way(&plan);
+    assert!(w.straight, "{w:?}");
+    close(&w.points, &[[2.0, -1.0], [2.0, 1.0]]);
+}
+
+#[test]
+fn a_door_in_a_porch_notch_crosses_its_steps_to_the_walk() {
+    // The house x -3..3, z -5..0 with a notch x -1..1, z -1..0 open to the street; the door on
+    // the notch's west wall facing +x over 1 m of steps to a walk in the notch's east half,
+    // which joins the front paving.
+    let notch = vec![
+        [-3.0, -5.0],
+        [3.0, -5.0],
+        [3.0, 0.0],
+        [1.0, 0.0],
+        [1.0, -1.0],
+        [-1.0, -1.0],
+        [-1.0, 0.0],
+        [-3.0, 0.0],
+    ];
+    let house = |walls: Vec<WalkWall>| {
+        lot(
+            10.0,
+            10.0,
+            vec![area(0.0, -1.0, 1.0, 0.5), area(-10.0, 0.0, 10.0, 10.0)],
+            walls,
+            vec![door(0, [-1.0, -0.5], [1.0, 0.0])],
+        )
+    };
+    // The box covers the notch and its walk.
+    let boxed = derive(&house(vec![wall(-3.0, -5.0, 3.0, 0.0)]));
+    assert_eq!(boxed.entries[0].way, Err(NoWay::NoPavingAtDoor));
+    // The footprint alone, under the old reach of 0.5 m past the walls: the steps are too long.
+    let mut old_rule = walled(house(Vec::new()), notch.clone(), wall(0.0, 0.0, 0.0, 0.0));
+    old_rule.bounds = old_rule.walls.clone();
+    assert_eq!(derive(&old_rule).entries[0].way, Err(NoWay::NoPavingAtDoor));
+    // Rule D2: the walk begins inside the box, so in reach.
+    let plan = derive(&walled(house(Vec::new()), notch, wall(-3.0, -5.0, 3.0, 0.0)));
+    let w = way(&plan);
+    close(&w.points, &[[-1.0, -0.5], [0.0, -0.5], [0.0, 10.0]]);
+    assert!(!w.straight && (w.length_m - 11.5).abs() < 1e-4, "{w:?}");
+}
+
+#[test]
+fn the_door_rule_reaches_half_a_metre_past_the_box_edge() {
+    // The wall at z 0 (the door on it); the box reaches 2 m further, over the steps.
+    let paving_from = |z: f64| {
+        derive(&walled(
+            lot(
+                10.0,
+                10.0,
+                vec![area(-10.0, z, 10.0, 10.0)],
+                Vec::new(),
+                vec![door(0, [0.0, 0.0], [0.0, 1.0])],
+            ),
+            rect(-3.0, -5.0, 3.0, 0.0),
+            wall(-3.0, -5.0, 3.0, 2.0),
+        ))
+    };
+    // The box ends at 1.95 (2.0 less the inset): paving from 2.4 is in reach, from 2.5 not.
+    let plan = paving_from(2.4);
+    let w = way(&plan);
+    assert!(w.straight, "{w:?}");
+    assert_eq!(paving_from(2.5).entries[0].way, Err(NoWay::NoPavingAtDoor));
+    // Paving at the wall's foot is taken first, as before.
+    assert!(way(&paving_from(0.3)).straight);
 }
 
 #[test]

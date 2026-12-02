@@ -55,6 +55,13 @@ pub struct MeshPart {
     /// opens the part's structure rectangle for the vehicle classes whose clear height it meets.
     #[serde(default)]
     pub passages: Vec<Passage>,
+    /// The part's walls at ground level (`BUILD-06`): simple rings of `[x, z]` points, part-local
+    /// (mesh-root coordinates, as passages are), each wound positively, 3 to
+    /// [`super::walls::FOOTPRINT_MAX_POINTS`] points, inside the part's imported bounds. The
+    /// first is the model's outer wall (its sidecar's `footprint`); others are free solids the
+    /// author adds (pillars, a bin). Empty: the part's plan box is its wall.
+    #[serde(default)]
+    pub footprint: Vec<Vec<[f32; 2]>>,
 }
 
 /// One opening in a mesh part that a vehicle drives into, or through when `through`.
@@ -135,6 +142,7 @@ impl MeshPart {
                 distance_max_m: None,
             }],
             passages: Vec::new(),
+            footprint: Vec::new(),
         }
     }
 }

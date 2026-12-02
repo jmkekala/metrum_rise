@@ -3783,9 +3783,16 @@ As built:
   (`PASSAGE_EAVES_MARGIN_M`) in front of the mouth and, when `through`, behind the far end, is cut
   from the part's structure rectangle for each class whose clear height it meets
   (`class_structure_footprints`). Ground dressing parts block nothing, as before.
-- The site derivation keeps the cut sets per class in
-  `BuildingSiteClient::vehicle_structure_world`, only for an asset with a passage; `structure_world`
-  (yard hedges, planting) keeps the whole rectangles. `structure_collision` takes a class.
+- The site derivation keeps the cut sets per class, only for an asset with a passage or a
+  footprint, beside the whole rectangles (yard hedges, planting, kerbs) in one point pool,
+  `BuildingSiteClient::walls`, transformed from the registry's per-asset walls
+  (`AssetEntry::walls`). `structure_collision` takes a class.
+- **Footprints** (`BUILD-06` round F1, 2026-12-02; [walls](buildings.md#walls-build-06)): a part
+  with a `footprint` meets each class with its footprint rings less the passages, cut through the
+  polygon overlay, not its box: lawn, porches and chamfered corners inside the box are open to the
+  lot check. Walls only shrink (a footprint lies inside its box), so no spot or dock accepted
+  against the boxes can be rejected. A passage that cuts none of its part's footprint gets a
+  note.
 - Manifest validation refuses an empty or repeated name, a forward that is not a level unit
   vector, a forward off the lot axes and a non-positive size; a pack load whose part bounds are
   imported refuses a passage that leaves its part by more than the margin
@@ -3841,8 +3848,11 @@ fewer docks than loading bays is validated again for its reasons when inspected.
   of the street edge is then rejected in the editor with the placed words ("the way in from the
   Driveway leaves the paved yard"). A curved street's verge and a real road's width stay with the
   placed building's inspector.
-- *Walls.* The editor sends each mesh part's imported mesh-root bounds; Rust cuts the class's
-  structure set from them with the parts' passages, as the site derivation does.
+- *Walls.* The editor sends each mesh part's imported mesh-root bounds and its `footprint`; Rust
+  cuts the class's walls from them with the parts' passages, as the registry does for a placed
+  site (`walls::part_walls`). The payload carries `footprints` (each part's rings, asset-local, for
+  the preview), `wall_issues` (a footprint that breaks its rules or leaves its bounds: blocking)
+  and `wall_notes` (a passage that cuts no wall), each only when there is one.
 - *Docks.* Loading bays are proven with the freight row and `dock_routes`. The payload carries the
   car rejections (`rejected`) and, for an asset with a truck's loading bay or a passage, `docks`
   (each dock's route), `dock_rejected` (with `blocks`), `passages` (their rectangles and ends) and

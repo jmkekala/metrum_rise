@@ -7,7 +7,8 @@
 //! the registry registers it).
 //!
 //! **Inputs**, named so later rounds only add to them: `areas` (the paved surfaces), `walls` (the
-//! parts' rectangles less their passages), `entry_points` (today one: the main entrance, owned by
+//! parts' footprints, or their plan boxes, less their passages: `BUILD-06`), `bounds` (the parts'
+//! plan boxes, uncut), `entry_points` (today one: the main entrance, owned by
 //! the building, no tenant), `stops` (the parking places), `streets` (the lot lines a way may end
 //! on) and `connectors` (between levels; none today). Everything is on level 0 today.
 //!
@@ -15,9 +16,12 @@
 //! 1. The areas' union, less the walls' union shrunk by [`WALL_INSET_M`], so paving drawn up to
 //!    a wall stays walkable. Paving within [`PAVING_SLACK_M`] of the free area counts as on it,
 //!    so pieces abutting within 2 cm are one piece and a way may run along an outline.
-//! 2. The door link: from an entry point along its `forward` until out of the walls; the paving
-//!    must begin within [`DOOR_LINK_REACH_M`] of that point. Where it does is the entry point's
-//!    foot, and the link is the first leg of every way from that door.
+//! 2. The door link: from an entry point along its `forward` until out of the walls; the first
+//!    paving on that ray that begins within [`DOOR_LINK_REACH_M`] past the walls or past the
+//!    parts' plan boxes, whichever is further (`BUILD-06` rule D2: the porch, steps and canopy
+//!    between a model's wall and its box). Where it does is the entry point's foot, and the link
+//!    is the first leg of every way from that door. Where the walls are the boxes the two reaches
+//!    are one.
 //! 3. Each street's portals: where the free area meets the street's lot line, at least
 //!    [`MIN_PORTAL_M`] long.
 //! 4. Nodes: the free area's reflex corners (shape, contour and vertex order; a shortest way bends
@@ -61,7 +65,8 @@ pub(crate) const PAVING_SLACK_M: f64 = 0.02;
 /// wall stays walkable.
 pub(crate) const WALL_INSET_M: f64 = 0.05;
 
-/// How far along an entry point's `forward`, past the walls, the paving must begin.
+/// How far along an entry point's `forward`, past the walls or the parts' plan boxes, the paving
+/// must begin.
 pub(crate) const DOOR_LINK_REACH_M: f64 = 0.5;
 
 /// The shortest stretch of a lot line that counts as a portal.
@@ -168,6 +173,8 @@ pub(crate) struct WalkInputs {
     pub(crate) areas: Vec<WalkArea>,
     /// The obstacle polygons.
     pub(crate) walls: Vec<WalkWall>,
+    /// The parts' plan boxes, uncut: how far a door's paving may begin (`BUILD-06`, D2).
+    pub(crate) bounds: Vec<WalkWall>,
     /// The entry points, in anchor order.
     pub(crate) entry_points: Vec<EntryPoint>,
     /// The parking places, in anchor order.
@@ -192,7 +199,8 @@ pub(crate) struct Way {
 /// Why an entry point has no way: a walker keeps the straight line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoWay {
-    /// No paving begins within [`DOOR_LINK_REACH_M`] past the walls along `forward`.
+    /// No paving begins within [`DOOR_LINK_REACH_M`] past the walls or the plan boxes along
+    /// `forward`.
     NoPavingAtDoor,
     /// The door's paving does not reach its street's lot line.
     ShortOfStreet,
@@ -338,6 +346,13 @@ pub(crate) fn derive(inputs: &WalkInputs) -> WalkPlan {
             .iter()
             .filter(|w| w.level == 0)
             .map(|w| w.points.as_slice()),
+        (inputs.bounds != inputs.walls).then(|| {
+            inputs
+                .bounds
+                .iter()
+                .filter(|w| w.level == 0)
+                .map(|w| w.points.as_slice())
+        }),
     );
     let mut nodes = free.reflex_corners();
     let feet: Vec<Result<[f64; 2], NoWay>> = inputs

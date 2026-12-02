@@ -745,8 +745,13 @@ draw and list the results.
   derivation does not extend paving either; on a curved one it extends paving drawn within 0.25 m
   of the lot line across the verge, which the editor does not model
   ([freight yards](traffic.md#stage-a1-docks-park-19-as-built) has the verified reach).
-- **Walls** are each mesh part's imported bounds, less its passages for the vehicle class, cut in
-  Rust as the site derivation cuts them; ground dressing blocks nothing.
+- **Walls** are each mesh part's `footprint` rings (`BUILD-06`), or its imported bounds where it
+  has none, less its passages for the vehicle class, cut in Rust as the registry cuts them for a
+  placed site; ground dressing blocks nothing. The preview draws each part's rings as a solid
+  outline (`footprints` in the payload); a footprint that breaks its rules or leaves its part's
+  bounds by more than 1 cm blocks Validate & export, and a passage that cuts none of its part's
+  footprint is a note there. The key is kept through the editor's document like a passage list;
+  the tool's `footprint` command or the draft fills it.
 - **Car routes** (`PARK-24`): a parking spot whose straight path from a Driveway fails is routed
   along the lot's drive lines (down the gate line, along its row's line 2.5 m in front of the row
   or onto its own line, and in), as the placed lot routes it

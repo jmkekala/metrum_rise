@@ -25,6 +25,7 @@ pub(super) fn import_building_bounds(
             .or_insert_with(|| import_bounds(&path));
         part.imported_bounds = Some(bounds.clone()?);
         crate::assets::asset::passage::check_passages_in_bounds(part)?;
+        crate::assets::asset::walls::check_footprint_in_bounds(part)?;
     }
     Ok(())
 }

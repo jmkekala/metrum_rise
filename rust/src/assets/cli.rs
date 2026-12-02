@@ -11,6 +11,7 @@ mod check;
 mod document;
 mod explain;
 mod foot_ways;
+mod footprint;
 mod ops;
 mod plan;
 mod raster;
@@ -51,6 +52,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   passage PART add | delete PASSAGE | set PASSAGE FIELD VALUE
       FIELD: name, x, z (the mouth, part-local), forward (+x|-x|+z|-z), width, length,
       height (clear), through (on|off)
+  footprint PART model [--sidecar FILE] | footprint PART box
+                                          the part's walls from its model's sidecar (the pack's
+                                          ledger, or FILE), or its box again
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
@@ -511,6 +515,18 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                 args.value("--name"),
                 args.value("--material").unwrap_or("asphalt"),
             )
+        }
+        "footprint" => {
+            args.known(&["--sidecar"])?;
+            let r = Rest(rest, "footprint <asset> PART model [--sidecar FILE] | box");
+            r.exactly(2)?;
+            let source = match r.text(1)? {
+                "model" => footprint::Source::Model { sidecar: args.value("--sidecar") },
+                "box" if args.value("--sidecar").is_none() => footprint::Source::Box,
+                "box" => return Err("box takes no --sidecar".into()),
+                other => return Err(format!("Expected model or box, not '{other}'")),
+            };
+            footprint::footprint(asset, r.text(0)?, source)
         }
         "passage" => {
             let usage = "passage <asset> PART add | delete PASSAGE | set PASSAGE FIELD VALUE";

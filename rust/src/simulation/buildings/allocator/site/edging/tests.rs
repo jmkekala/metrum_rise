@@ -52,11 +52,12 @@ impl Case {
 
     fn plan_with(&self, on_road: &(dyn Fn(Vector2) -> bool + Sync)) -> Vec<EdgeStretch> {
         let other: Vec<&[Vector2]> = self.other.iter().map(|p| &p[..]).collect();
+        let walls: Vec<&[Vector2]> = self.walls.iter().map(|w| &w[..]).collect();
         plan_edges(&EdgeSite {
             surfaces: &self.surfaces,
             kinds: &self.kinds,
             other_paving: &other,
-            walls: &self.walls,
+            walls: &walls,
             driveways: &self.driveways,
             entrance_walk: self.walk,
             road_seams: &self.seams,

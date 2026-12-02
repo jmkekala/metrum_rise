@@ -750,18 +750,25 @@ yard straight to the door ([below](#walkers-from-parked-cars-cross-the-yard-roun
 **Contract** (`rust/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
 one asset, so per asset, in asset-local metres, derived from the asset alone and never saved.
 - **Inputs**, named so later rounds only add to them: `areas` (each asphalt or concrete
-  `[[site_surfaces]]` polygon; planting is not walked), `walls` (each mesh part's structure
-  rectangle less every passage: a walker's clear height is 0, so any passage opens its part;
-  ground dressing blocks nothing), `entry_points` (`{owner, tenant, pos, forward, level, kind,
+  `[[site_surfaces]]` polygon; planting is not walked), `walls` (each mesh part's footprint, or
+  its structure rectangle where it has none (`BUILD-06`, [walls](buildings.md#walls-build-06)),
+  less every passage: a walker's clear height is 0, so any passage opens its part; ground
+  dressing blocks nothing), `bounds` (the parts' structure rectangles, uncut: the door link's
+  reach), `entry_points` (`{owner, tenant, pos, forward, level, kind,
   street}`; today one: the `main` entrance, owner the building, no tenant, D7), `stops` (each
   parking place's centre), `streets` (the front lot line and a corner asset's side one,
   `ZONE-15`) and `connectors` (between levels; none). Everything is level 0 today.
 - **Free area:** the areas' union less the walls' union shrunk 5 cm (mitred), so paving drawn up
   to a wall stays walkable and touching parts stay one wall. A point within 2 cm of the free
   area is on it: pieces abutting within 2 cm are one piece, and a way may run on an outline.
-- **Door link:** from the entry point along `forward` until out of the walls; the paving must
-  begin within 0.5 m of there. That point is the **foot**, and door to foot is every way's first
-  leg. No paving in reach (the ray never leaves the walls, or meets lawn) is no way.
+- **Door link:** from the entry point along `forward` until out of the walls; the first paving
+  on that ray that begins within 0.5 m past the walls, or within 0.5 m past the parts' boxes
+  (`bounds`, shrunk as the walls are) where that is further (`BUILD-06` rule D2, round F1: the
+  zone between a model's wall and its box is its porch, steps and canopy). That point is the
+  **foot**, and door to foot is every way's first leg. No paving in reach (the ray never leaves
+  the walls, or meets lawn) is no way. Where the walls are the boxes (no footprint, no passage)
+  the two reaches are one rule, and where the old rule found a foot the new one finds the same
+  point, so D2 only adds ways.
 - **Portals:** where the free area meets the entry point's street's lot line, each stretch at
   least 0.5 m long. A door whose piece of paving reaches no portal has no way.
 - **Graph and solve:** nodes are the free area's reflex corners (contour, then vertex order),
@@ -786,7 +793,8 @@ name, owner, tenant, kind, street, door, station, straight_m, way {points, lengt
 null, issue}], stops [{anchor, label, position, street, owners}], portals, warnings}`.
 `export_issues` adds its warnings to Validate & export's warnings, never blocking (D6): "<entrance>
 has no paved way to the street: no paving begins within 0.5 m in front of the door, past the
-walls / its paving does not reach the front line / its way has N points, more than 24. Its walkers
+walls (where a footprint or a passage leaves the walls inside the boxes: no paving begins in front
+of the door within 0.5 m past the walls or the building's bounds) / its paving does not reach the front line / its way has N points, more than 24. Its walkers
 keep the straight line (L m)." and a note where a way is more than twice the straight line ("a
 walk may be missing"). `metrum-asset check` lists the foot ways and `plan` draws them; the
 editor's **Foot ways** switch draws the same payload ([asset editor](asset_editor.md#asset-command-line-tool-tools-52)).
@@ -1071,6 +1079,17 @@ round's brief, for review).
   the bays filled. The walkers cross the yard from the bays at its back, round the hall's
   corner and walk along its wall to the side door, on the paving; the ways run on the paving's
   outline (W2's decision 3), so they brush the wall.
+
+### Walls from the footprint and rule D2 (`BUILD-06` round F1)
+
+Round F1 (2026-12-02, branch `build-06-f1`, for review) gives the walk plan the parts' footprints
+as walls where a part has the key, and the door link rule D2 above. No pack carries the key, so
+every way of the three packs is byte identical to `dev`'s and the `SIM-02` fingerprints are
+equal. On a probe copy of the Kuopio pack with footprints, `grocery_store_1` walks the straight
+line (20.75 m), `house_4` and `house_4_level_2` get paved ways of 10.67 and 9.47 m across their
+steps, and `machinery_factory_1_setback`'s way rounds the wall (39.20 m against 40.40); every
+other entrance's way is unchanged ([record](buildings.md#walls-build-06)). Those three kinds' walkers
+change with F2's pack (D9).
 
 ## Current System
 

@@ -726,3 +726,32 @@ fn the_factorys_dock_is_proven_along_its_own_way_in() {
     let payload = editor_lot_payload(&dropped, &bounds);
     assert_eq!(payload["dock_rejected"][0]["anchor"], json!(dock), "{payload}");
 }
+
+// `BUILD-06`: a part's footprint is its wall for the lot check; its box no longer is.
+#[test]
+fn a_footprint_opens_the_lawn_its_box_covered_and_its_issues_are_reported() {
+    let mut params = json!({"anchors":[{"anchor_type":"parking", "position":[0,0,8],
+        "forward":[0,0,1], "width_m":2.5, "length_m":5.0},
+        {"anchor_type":"driveway", "position":[0,0,-10], "forward":[0,0,1]}],
+        "site_surfaces":[{"material":"asphalt", "vertices":[[-20,-20],[20,-20],[20,20],[-20,20]]}],
+        "mesh_parts":[{"name":"hall", "position":[0,0,0]}]});
+    // The part's box x -5..5, z -2..12 stands over the spot and its way.
+    let bounds = [-5.0, 0.0, -2.0, 5.0, 6.0, 12.0];
+    let payload = editor_lot_payload(&params, &bounds);
+    assert_eq!(payload["rejected"].as_array().unwrap().len(), 1, "{payload}");
+    assert!(payload.get("footprints").is_none() && payload.get("wall_issues").is_none());
+    // Its footprint is a shed in the box's south-west corner: the spot is clear.
+    params["mesh_parts"][0]["footprint"] = json!([[[-5, -2], [-3, -2], [-3, 0], [-5, 0]]]);
+    let payload = editor_lot_payload(&params, &bounds);
+    assert_eq!(payload["rejected"], json!([]), "{payload}");
+    assert_eq!(payload["footprints"][0]["rings"][0][2], json!([-3.0, 0.0]));
+    // A footprint past its box blocks export; a passage over the open lawn gets a note.
+    params["mesh_parts"][0]["footprint"] = json!([[[-5.5, -2], [-3, -2], [-3, 0], [-5, 0]]]);
+    params["mesh_parts"][0]["passages"] = json!([{"name":"lawn", "position":[3,0,12],
+        "forward":[0,0,-1], "width_m":2.0, "length_m":4.0, "clear_height_m":4.5}]);
+    let payload = editor_lot_payload(&params, &bounds);
+    let issue = payload["wall_issues"][0]["message"].as_str().unwrap_or_default();
+    assert!(issue.contains("leaves the part's bounds"), "{payload}");
+    let note = payload["wall_notes"][0]["message"].as_str().unwrap_or_default();
+    assert!(note.contains("passage 'lawn' cuts none"), "{payload}");
+}

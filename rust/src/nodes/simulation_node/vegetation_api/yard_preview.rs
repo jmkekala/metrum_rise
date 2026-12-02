@@ -6,7 +6,9 @@
 use super::*;
 use crate::assets::asset::{SiteSurfaceMaterial, YardHedgeKind, YardPlantKind};
 use crate::simulation::buildings::allocator::yard::YardPlantingArea;
-use crate::simulation::buildings::allocator::{BuildingSiteClient, BuildingSiteSurfaceClient};
+use crate::simulation::buildings::allocator::{
+    BuildingSiteClient, BuildingSiteSurfaceClient, SiteWalls,
+};
 use crate::simulation::vegetation::edits::VegetationEdits;
 use placement::HedgeSite;
 use serde_json::Value;
@@ -150,18 +152,20 @@ pub(crate) fn plan(data: &Value, structures: &[[[f32; 2]; 2]], salt: u64) -> Vec
     ];
     let mut yard = FlatYard {
         site: BuildingSiteClient {
-            structure_world: structures
-                .iter()
-                .map(|[a, b]| {
-                    [
-                        Vector2::new(a[0], a[1]),
-                        Vector2::new(b[0], a[1]),
-                        Vector2::new(b[0], b[1]),
-                        Vector2::new(a[0], b[1]),
-                    ]
-                })
-                .collect(),
-            vehicle_structure_world: None,
+            walls: (!structures.is_empty()).then(|| {
+                let quads: Vec<[Vector2; 4]> = structures
+                    .iter()
+                    .map(|[a, b]| {
+                        [
+                            Vector2::new(a[0], a[1]),
+                            Vector2::new(b[0], a[1]),
+                            Vector2::new(b[0], b[1]),
+                            Vector2::new(a[0], b[1]),
+                        ]
+                    })
+                    .collect();
+                Box::new(SiteWalls::from_boxes(quads.iter().map(|q| &q[..])))
+            }),
             front_dir: Default::default(),
             corner_side: None,
             ramps: Default::default(),

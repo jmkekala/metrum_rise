@@ -68,7 +68,8 @@ relies on; a change on either side is a change on both.
   surface; they are the models side's to fix.)
 - **Footprint** is the outer wall outline at ground level, one simple polygon wound positively in
   `[x, z]`, without eaves, steps, fences or ladders. The game uses it to say when a site surface
-  lies under the building ([stale report](asset_editor.md#draft-command), site layout check).
+  lies under the building ([stale report](asset_editor.md#draft-command), site layout check), and,
+  copied into the manifest, as the part's walls ([Walls](#walls-build-06)).
 - Assets that meet (a gallery and the hall it enters) meet on a shared plan-bounds plane and never
   overlap: the game may take the whole plan bounds as solid.
 
@@ -354,7 +355,7 @@ The draft command reads every field to validate the file, and uses:
 | Fact | Used for |
 | --- | --- |
 | `bounds` | lot cells (R1), part position (R2), the lot fit and free space |
-| `footprint` | the stale report's site layout check (a surface under the walls) |
+| `footprint` | the drafted part's `footprint`, its walls ([Walls](#walls-build-06)); the stale report's site layout check (a surface under the walls) and its footprint line |
 | `storeys`, `dwellings` | household capacity and flat size (R5) |
 | `doors` (`main`) | the `entrance/main` anchor (R4) and its distance check |
 | `doors` (all, `kind`) | door sanity in the acceptance check, the doors listed in the lot frame for the author, the loading bays the editor offers at `vehicle` doors (`TOOLS-40`) |
@@ -407,6 +408,147 @@ steps needs walkable surfaces, which no sidecar version describes.
   centimetre.** A part's passage must lie inside the opening it drives through: the power plant's
   coal shed lane was narrowed from 5.6 m to 5.575 m and its centre moved 1.25 cm when the shed's
   rebuilt opening narrowed (2026-11-23). The sidecar's `passages` are the reference.
+
+## Walls (`BUILD-06`)
+
+**As built (round F1, 2026-12-02; no pack carries the key yet).** A building's walls were its mesh
+parts' bounding boxes, so porches, steps, canopies, chamfered corners and lawn inside a model's box
+counted as wall. A part may now state its walls:
+
+```toml
+[[mesh_parts]]
+name = "lahikauppa_corner_lod0.glb"
+position = [1.75, 0, -7.59]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16, -8.91], [16, -8.91], [16, 4.59], [11.5, 9.09], [-9, 9.09], [-9, 4.09], [-16, 4.09]],
+]
+```
+
+- **The key** (`footprint` on `[[mesh_parts]]`, `assets/asset/model.rs`): rings of `[x, z]` in the
+  part's own frame (the `.glb`'s, as passages are), each one simple polygon wound positively, 3 to
+  64 points, at most 32 rings. The first ring is the model's outer wall, the sidecar's
+  `footprint`; further rings are free solids the author adds where the outer ring leaves them out
+  (free pillars under an overhang, a column at a loading bay, a detached bin, a yard wall). Absent:
+  the part's plan box is its wall, as before.
+- **Validation.** Manifest validation checks each ring's own rules; once the part's bounds are
+  imported (a pack load, the editor, the tool) every point must lie inside them within 1 cm
+  (`walls::check_footprint_in_bounds`), so walls only shrink against the box. `MeshPart` refuses
+  unknown keys, so a pack with the key does not load in an older game: F2 raises the pack's
+  version.
+- **The walls** (`assets/asset/walls.rs`): each part's footprint, or its box, less the passages a
+  class fits through (with the eaves margins), per vehicle class and for walkers (no height). A
+  box keeps `PARK-19`'s rectangle cuts; a footprint is cut through the polygon overlay, and a hole
+  a cut leaves inside a ring is split away along a line through it, so every wall is one simple
+  polygon. They are derived once per asset at registration and cached on the registry entry beside
+  `door_way` (`AssetEntry::walls`): the parts' boxes, then, when a part declares a passage or a
+  footprint, the car set and the freight set. A placed site transforms the points into one flat
+  pool (`BuildingSiteClient::walls`, `Walls::placed`; two allocations, O(wall points)); nothing is
+  saved.
+- **Who reads the footprint (D3):** the walk plan (walls and the door link) and the lot check (bays,
+  car routes, docks) in the game, the editor and `metrum-asset`. **Who keeps the box (D4, D5):**
+  yard plants and hedges, the paving's kerbs, the rule that walls never stand on a road (`ZONE-16`)
+  and the level pad; F3 may move plants, hedges and kerbs after stills.
+- **The door rule (D2,** [entrance and exit](entrance_and_exit.md#walk-plan-park-40)**):** the door
+  link takes the first paving along the door's `forward` that begins within 0.5 m past the walls or
+  past the parts' boxes, whichever is further: the zone between a model's wall and its box is its
+  porch, steps and canopy. Where the walls are the boxes the two reaches are one.
+- **Open ground under eaves and canopies (D7):** outside the footprint the lot check sees open
+  ground whatever stands overhead; the author decides by where paving is drawn.
+- **A passage that cuts no wall** of its part's footprint gets a note in Validate & export and
+  `check` (never blocking): the ground it opens is open already. A lane through open ground inside
+  the ring (a drive-through) still cuts it and gets none.
+- **Authoring:** the draft writes the sidecar's ring; `metrum-asset footprint PART model|box` copies
+  it into an existing asset or removes it ([asset editor](asset_editor.md#asset-command-line-tool-tools-52));
+  the stale report says when a part's ring differs from the model's. `plan` and the editor's
+  preview draw each ring.
+
+**What the outer ring leaves out** (the models session, 2026-12-02; every sidecar is version 4,
+every footprint one simple counter-clockwise ring inside `LOD0`'s plan bounds, no courtyard):
+
+- free solids inside the box: `tehdas_brick_gable`'s four pillars (x 20.44..20.85) under the east
+  overhang, `lahikauppa_corner`'s steel column at the loading bay's corner (x -16.0..-15.68, z
+  8.77..9.09), `viljakuivuri_tower`'s detached bin, `hiilenvastaanotto_brick_shed`'s trestle legs,
+  `muuntajakentta_walled`'s yard wall ring (the footprint is the hut only);
+- the rowhouses' rear yards: `rivitalo_two_storey` and `rivitalo_brick_gable` have their yards
+  sealed by walls and fences with painted gates, so under the outer ring alone the lot check sees
+  them open. F2 draws no paving, route or bay there, or adds their rings;
+- open ground inside the ring: the drive-through lanes of `hiilisiilo_drive_through`,
+  `hiilenvastaanotto_brick_shed` and `konehalli_open_bays`, which keep their passages.
+
+`metrum-asset footprint PART model` lists the solids `LOD0` has 0.05 to 0.3 m above ground outside
+the ring but inside the box, so the author can add a ring for each that touches paving, a route or a
+bay. Steps differ by tier, so only `LOD0` is read.
+
+**Round F1 record** (2026-12-02, branch `build-06-f1`, fresh runs; `$ARTIFACTS` holds the logs).
+
+- **No pack carries the key, so nothing moves.** `metrum-asset check --json` of the 36 buildings
+  of an isolated copy of the Kuopio pack (pack commit `c64ec09`, the setback food factory's door
+  walk included), the bundled parking pack and the test pack is byte identical between the
+  release tool of `dev` (`1cedb4178`) and the branch's, timing fields (`elapsed_ms`,
+  `foot_ways_ms`) aside. `SIM-02` (`sim02_gate.py envelope determinism`, release lib test
+  binaries of both): every day fingerprint of the four envelope runs is equal (day 17: baseline
+  10k 18137268603093960182, 30k 12019962963365478961, fiscal stress 10k 3355212714175750519, 30k
+  5849480552925168117), `envelope.json` equal but for wall time, and the determinism record
+  (repeat, reload, 1 and 3 threads) shows no difference on either side.
+- **Table tests** (`walls.rs`, `walk_plan/tests.rs`, the editor's lot check, the tool, the stale
+  report): a part without the key (its box and `PARK-19`'s rectangle cuts, corner for corner), a
+  footprint with a second ring, a passage through a polygon and a blind one inside it (the hole
+  split away, the area kept), a footprint outside its box and broken rings refused, a passage over
+  open lawn noted and a drive-through lane not, a chamfer door, a porch-notch door (no way on the
+  box, none under the old reach, a way under D2), the door rule at and past the box edge, a car
+  spot the box covered and the footprint frees, and the `footprint` command (a sidecar of other
+  bounds refused, the key written and round-tripped, `box` removing it).
+- **A probe copy of the Kuopio pack with footprints** (the new command on the 17 assets with a
+  ledger and, with `--sidecar` their base asset's ledger, the four setbacks; the farm, the mine
+  and the power plant have no ledger and keep their boxes), against `dev`'s tool on the same pack
+  without them:
+
+| Kind | `dev` (boxes) | Footprints, D2 |
+| --- | --- | --- |
+| `grocery_store_1` | no way | straight 20.75 m |
+| `house_4` | no way | 10.67 m: door, over the steps to (-1.25, 5.94), down the walk |
+| `house_4_level_2` | no way | 9.47 m |
+| `machinery_factory_1_setback` | 40.40 m, 4 points | 39.20 m, 3 points: round the wall, not the box |
+| `food_processing_factory_1_setback` | 44.88 m (the pack's new door walk) | 44.88 m |
+| the other 17 kinds | straight or as before | the same |
+
+  The analysis's probe gave `house_4` 10.65 and 9.45 m: it ended the door link 2 cm early, inside
+  the paving's slack; the real link ends on the walk's edge at x -1.25. Every spot's and dock's
+  verdict and route (`access`) is equal on all 24 assets. The parking places' foot ways shorten
+  where they rounded a box corner: the barber's two by 0.19 and 0.28 m to the door, the setback
+  food factory's places by 0.05 to 0.68 m to the street (seven of eight; they bend at the wall's corner, (-14.0,
+  -8.3), not the box's) and 0.26 to 1.02 m to the door, the setback machinery factory's six by
+  2.7 to 2.9 m to the door, `house_1`'s second by 0.01 m. Validate & export's warnings change by
+  the grocery's and the two `house_4` kinds' lost "no paved way" warnings and five passage notes
+  (`forecourt` on both food factories and both machinery factories, the setback food factory's
+  `back_lawn`), the analysis's five unneeded passages (D6). The command's ground-slice notes list,
+  among others, the food factory's four pillars, the grocery's loading-bay column and pilasters,
+  the houses' steps and the rowhouses' sealed rear yards.
+
+- **Cost.** Per asset at registration (release, one worker, the probe pack with footprints):
+  the walls take at most 3.5 µs (the power plant's 43 boxes; a footprint part 0.1 to 2.7 µs), the
+  door way 0.008 to 0.56 ms (the grocery's footprint walls 0.56 ms against 0.017 ms on its box)
+  beside the unchanged coal mine (1.7 ms) and power plant (6.0 ms). Timing level R (one boot, P
+  cores, eight workers; the path rule says F for `simulation/buildings` and `parking`, the brief R:
+  no per-frame code reads the walls, but the site client shrinks by 24 bytes, its two wall fields
+  one boxed pool): the round's benchmark `benchmark_site_walls_and_lot_proofs` (one worker, C B B C
+  three rounds) derives a site with a passage in 0.41 to 0.44 µs against 0.56 to 0.61 µs (the
+  passage cuts moved from every building to registration) and proves a sweep in 0.432 µs against
+  0.421 µs (+2.6%, the walls read through an iterator); the footprint form derives in 0.38 µs and
+  proves in 0.245 µs. `PERF-07` 30k 32× C B B C, the noisy branch row timed again: every component
+  level (mean 3.927 against 3.903 ms, p99 6.89 against 6.76, p99.9 8.02 against 7.98, agent,
+  snapshot and slot components within 2%); the machine was busy (preempted frames 131 to 354), one
+  control row and both branch rows fail the 8 ms acceptance as dev's `PERF-17` frames do.
+- **Gate:** `./run.sh --test` (debug test profile, under the gate and timing locks after the
+  isolated import): Rust 3611 passed, godot-main and godot-vehicle passed. A first gate's
+  godot-main failed in `road_pocket_test` (junction markers, untouched here); the test passed twice
+  alone and in the second whole gate. Editor parity (the real asset editor, headless in an isolated
+  profile, copies of the probe pack, the parking pack and the test pack, 36 buildings): its foot
+  ways equal `metrum-asset check`'s within 1e-6 m, Validate & export's issues and warnings word for
+  word, and the preview draws the 21 parts' rings.
 
 ## Lots and site layout
 
@@ -491,7 +633,9 @@ sidecar). All ledger sidecars are version 1 on that date.
 - **`PARK-32`, both-sides lot access:** a car or truck cannot turn left into or out of a lot; it
   drives on to turn round. It decides how parking and gates sit on a lot only once built.
 - **The food factory's entrance anchor** stands 1.30 m from its `front` door, the one acceptance
-  failure of the reference set; the anchor is the owner's to move (no roadmap row).
+  failure of the reference set: 1.26 m outside the footprint, where nothing in the model stands
+  (the sidecar's front door is at (6.5, 0, 9.0) facing +Z, in a lobby recess under a canopy with
+  nothing at ground level). `BUILD-06` F2 aligns the anchor.
 - **Door recesses at grade** all stand on slabs since the models of 2026-11-23 (every pack asset
   takes them; the five doors where ground showed in the reveal are closed). One line of ground
   remains along the food factory's main facade: the pack's yard edge falls short of the wall
