@@ -78,39 +78,47 @@ pub fn scan_pack_dir(dir: &Path) -> ScanResult {
     pack_dirs.sort(); // deterministic order
 
     for pack_dir in pack_dirs {
-        let pack_toml_path = pack_dir.join("pack.toml");
-        let pack_toml = match std::fs::read_to_string(&pack_toml_path) {
-            Ok(s) => s,
-            Err(e) => {
-                result.warnings.push(format!(
-                    "skipping '{}': cannot read pack.toml: {e}",
-                    pack_dir.display()
-                ));
-                continue;
-            }
-        };
-
-        let pack_manifest = match PackManifest::from_str(&pack_toml) {
-            Ok(m) => m,
-            Err(e) => {
-                result.warnings.push(format!(
-                    "skipping '{}': invalid pack.toml: {e}",
-                    pack_dir.display()
-                ));
-                continue;
-            }
-        };
-
-        let mut assets = Vec::new();
-        collect_assets(&pack_dir, &mut assets, &mut result.warnings);
-
-        result.packs.push(ScannedPack {
-            pack: pack_manifest,
-            assets,
-        });
+        if let Some(pack) = scan_pack(&pack_dir, &mut result.warnings) {
+            result.packs.push(pack);
+        }
     }
 
     result
+}
+
+/// Scans the one pack folder `pack_dir` (holding `pack.toml`), as [`scan_pack_dir`] scans each
+/// of its packs; `None` (with a warning) when its `pack.toml` is missing or invalid.
+pub fn scan_pack(pack_dir: &Path, warnings: &mut Vec<String>) -> Option<ScannedPack> {
+    let pack_toml_path = pack_dir.join("pack.toml");
+    let pack_toml = match std::fs::read_to_string(&pack_toml_path) {
+        Ok(s) => s,
+        Err(e) => {
+            warnings.push(format!(
+                "skipping '{}': cannot read pack.toml: {e}",
+                pack_dir.display()
+            ));
+            return None;
+        }
+    };
+
+    let pack_manifest = match PackManifest::from_str(&pack_toml) {
+        Ok(m) => m,
+        Err(e) => {
+            warnings.push(format!(
+                "skipping '{}': invalid pack.toml: {e}",
+                pack_dir.display()
+            ));
+            return None;
+        }
+    };
+
+    let mut assets = Vec::new();
+    collect_assets(pack_dir, &mut assets, warnings);
+
+    Some(ScannedPack {
+        pack: pack_manifest,
+        assets,
+    })
 }
 
 /// Recursively walks `dir` and parses every `asset.toml` found.

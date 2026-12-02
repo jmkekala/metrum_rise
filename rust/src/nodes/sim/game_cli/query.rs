@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `query SAVE KIND`: a save loaded with its packs (as the game loads one: the registry first,
+//! then the save), optional operations (`--free-lots`, `--bulldoze`), and one question answered
+//! from the simulation's own state: `summary`, `buildings` (pad, lot, setback ramps), `lots`
+//! (every candidate of every free lot with its site verdict, the allocator's
+//! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
+//! `ways` (each building's walked way from its door to its kerb) and `tiles` (the graded
+//! terrain's finest tiles, each payload's SHA-256).
+
+use super::output::{answer, filters, passes, sha256};
+use super::packs::{Entry, guard_path, load_packs, resolve};
+use super::{Args, Failure, Outcome};
+use crate::nodes::sim::core::SimCore;
+use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
+use crate::simulation::core::config::WorldConfig;
+use crate::simulation::terrain::graded::{Level, TILE_M, TileKey, TilePayload, WallFace, bake_tiles};
+use godot::prelude::Vector2;
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// The questions this build answers.
+pub(super) const QUERIES: [&str; 5] = ["summary", "buildings", "lots", "ways", "tiles"];
+
+/// Loads the save at `path` with `entries` as the registry, its derived state settled.
+pub(super) fn load_save(path: &Path, entries: &[Entry]) -> Outcome<SimCore> {
+    guard_path(path)?;
+    let text = path.to_str().ok_or("a save path must be UTF-8")?;
+    let mut core = SimCore::new(WorldConfig::default());
+    core.replace_asset_registry(entries.iter().cloned());
+    core.load_game_internal(text).map_err(|e| format!("{}: {e}", path.display()))?;
+    settle(&mut core);
+    Ok(core)
+}
+
+// Builds snapshots until the parking paint and the lot edges are settled (at most 16).
+fn settle(core: &mut SimCore) {
+    for _ in 0..16 {
+        core.build_snapshot();
+        if !core.parking.has_paint_dirty() && !core.lot_edges.has_dirty() {
+            break;
+        }
+    }
+}
+
+/// Applies `ops` in order: `free_lots` (every building bulldozed, the cell lots prepared
+/// again) and `bulldoze:I` (building I).
+pub(super) fn apply_ops(core: &mut SimCore, ops: &[String]) -> Outcome<()> {
+    for op in ops {
+        match op.split_once(':') {
+            None if op == "free_lots" => {
+                while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
+                    if !core.bulldoze_building(last) {
+                        return Err(format!("building {last} would not bulldoze").into());
+                    }
+                }
+                core.prepare_cell_lots_internal();
+                core.build_snapshot();
+            }
+            Some(("bulldoze", which)) => {
+                let idx: usize = which
+                    .parse()
+                    .map_err(|_| format!("bulldoze:I expects a building index, not '{which}'"))?;
+                if idx >= core.allocator.buildings.len() || !core.bulldoze_building(idx) {
+                    return Err(format!("building {idx} would not bulldoze").into());
+                }
+                core.build_snapshot();
+            }
+            _ => return Err(format!("unknown op '{op}' (free_lots, bulldoze:I)").into()),
+        }
+    }
+    Ok(())
+}
+
+/// The packs of a command on a save: `--packs`, else those its scene used (`NAME.side.json`).
+pub(super) fn save_packs(args: &Args, save: &Path) -> Outcome<Vec<String>> {
+    let given = args.list("--packs");
+    if !given.is_empty() {
+        return Ok(given);
+    }
+    let side = super::scene::side_path(save);
+    let text = std::fs::read_to_string(&side).map_err(|_| {
+        format!("no --packs and no {} beside the save", side.display())
+    })?;
+    let side: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", side.display()))?;
+    Ok(side["packs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect())
+}
+
+/// The rows of query `kind` on `core`, and its summary. Status 3 for a query this build lacks.
+pub(super) fn run(core: &mut SimCore, kind: &str, bits: bool, area: Option<[f32; 4]>) -> Outcome<(Vec<Value>, Value)> {
+    match kind {
+        "summary" => Ok((Vec::new(), summary(core))),
+        "buildings" => Ok(buildings(core)),
+        "lots" => Ok(lots(core, bits)),
+        "ways" => Ok(ways(core)),
+        "tiles" => tiles(core, area),
+        other => Err(Failure::missing_query(other)),
+    }
+}
+
+fn summary(core: &SimCore) -> Value {
+    let parcels = core.zoning.parcels();
+    json!({"buildings": core.allocator.buildings.len(), "lots": parcels.len(),
+        "free_lots": parcels.iter().filter(|p| p.is_available()).count(),
+        "edges": core.region_graph.edge_count(),
+        "world_m": [core.config.width_m, core.config.height_m],
+        "day": core.time.day_index, "minute": core.time.minute_of_day,
+        "assets": core.allocator.registry.len()})
+}
+
+/// A lot's frame: its centre, the middle of its front line, the unit direction from the lot
+/// towards its street, its right hand (`facing` turned a quarter, the asset's +x) and depth.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LotFrame {
+    pub(super) centre: Vector2,
+    pub(super) front: Vector2,
+    pub(super) facing: Vector2,
+    pub(super) right: Vector2,
+    pub(super) depth: f32,
+}
+
+impl LotFrame {
+    /// The frame of a lot centred at `centre`, `depth` deep, facing `facing`.
+    pub(super) fn new(centre: Vector2, facing: Vector2, depth: f32) -> Self {
+        Self {
+            centre,
+            front: centre + facing * (depth * 0.5),
+            facing,
+            right: Vector2::new(facing.y, -facing.x),
+            depth,
+        }
+    }
+
+    /// Building `idx`'s lot as its site reserves it.
+    pub(super) fn of_building(core: &SimCore, idx: usize) -> Self {
+        let site = &core.allocator.building_sites[idx];
+        let corners = site.lot_footprint_world;
+        let facing = site.front_dir;
+        let along = corners.map(|c| c.dot(facing));
+        let (near, far) = along
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        let centre = corners.iter().fold(Vector2::ZERO, |s, &c| s + c) * 0.25;
+        Self::new(centre, facing, far - near)
+    }
+}
+
+fn buildings(core: &SimCore) -> (Vec<Value>, Value) {
+    let rows: Vec<Value> = (0..core.allocator.buildings.len())
+        .map(|idx| {
+            let lot = LotFrame::of_building(core, idx);
+            json!({"building": idx, "asset": core.allocator.buildings[idx].asset_id,
+                "pad": core.allocator.building_sites[idx].support_height_m,
+                "centre": [lot.centre.x, lot.centre.y], "front": [lot.front.x, lot.front.y],
+                "facing": [lot.facing.x, lot.facing.y], "depth": lot.depth,
+                "ramps": super::scene::setback_ramps(core, idx)})
+        })
+        .collect();
+    let summary = json!({"buildings": rows.len()});
+    (rows, summary)
+}
+
+fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
+    let verdicts = core.allocator.lot_verdicts(
+        &core.zoning,
+        &core.region_graph,
+        core.demand.runtime_catalog(),
+        BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+        },
+    );
+    let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();
+    let ok = verdicts.iter().filter(|v| v.refusal.is_none()).count();
+    let rows = verdicts
+        .into_iter()
+        .map(|v| {
+            let mut row = json!({"lot": v.parcel, "asset": v.asset,
+                "verdict": v.refusal.unwrap_or_else(|| "ok".into()), "support": v.support_m});
+            if bits {
+                row["support_bits"] = v.support_m.to_bits().into();
+            }
+            row
+        })
+        .collect::<Vec<_>>();
+    let summary = json!({"free_lots": lots.len(), "candidates": rows.len(), "ok": ok});
+    (rows, summary)
+}
+
+fn ways(core: &SimCore) -> (Vec<Value>, Value) {
+    let allocator = &core.allocator;
+    let rows: Vec<Value> = (0..allocator.buildings.len())
+        .filter_map(|idx| {
+            let way = allocator.walk_ways.way(idx);
+            let entrance = allocator.entrances.get(idx)?;
+            Some(json!({"building": idx, "asset": allocator.buildings[idx].asset_id,
+                "door": [entrance.door_pos.x, entrance.door_pos.y],
+                "kerb": [entrance.curb_pos.x, entrance.curb_pos.y],
+                "walk_m": entrance.walk_m, "walked_m": entrance.walked_m(), "points": way.len(),
+                "way": way.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()}))
+        })
+        .collect();
+    let summary = json!({"buildings": rows.len(),
+        "walked": rows.iter().filter(|r| r["points"].as_u64() > Some(0)).count()});
+    (rows, summary)
+}
+
+// The bytes a tile's payload is drawn from, in a fixed order (not its inputs or measurements).
+fn payload_bytes(p: &TilePayload) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut floats = |values: &mut dyn Iterator<Item = f32>| {
+        for v in values {
+            out.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+    };
+    let faces = |faces: &[WallFace]| -> Vec<f32> {
+        faces
+            .iter()
+            .flat_map(|f| f.a.into_iter().chain(f.b).chain(f.bottom).chain(f.top))
+            .collect()
+    };
+    floats(&mut p.samples.iter().map(|&n| n as f32));
+    floats(&mut p.texels.iter().flatten().copied());
+    floats(&mut p.seams.iter().flatten().copied());
+    floats(&mut p.seam_heights.iter().flatten().copied());
+    floats(&mut p.edges.iter().flatten().copied());
+    floats(&mut p.extras.iter().flatten().copied());
+    floats(&mut p.pad_rows.iter().flatten().copied());
+    floats(&mut faces(&p.walls).into_iter());
+    floats(&mut faces(&p.pad_walls).into_iter());
+    for &(a, b) in &p.square_extras {
+        out.extend_from_slice(&a.to_le_bytes());
+        out.extend_from_slice(&b.to_le_bytes());
+    }
+    out.push(u8::from(p.graded));
+    out.push(u8::from(p.behind));
+    out
+}
+
+/// The box a save's buildings and lots lie in, grown by 64 m: `[min_x, min_z, max_x, max_z]`.
+pub(super) fn town_box(core: &SimCore) -> Option<[f32; 4]> {
+    let points = core
+        .zoning
+        .parcels()
+        .iter()
+        .map(|p| p.center())
+        .chain(core.allocator.building_sites.iter().flat_map(|s| s.lot_footprint_world));
+    points.fold(None, |b: Option<[f32; 4]>, c| {
+        let b = b.unwrap_or([c.x, c.y, c.x, c.y]);
+        Some([b[0].min(c.x), b[1].min(c.y), b[2].max(c.x), b[3].max(c.y)])
+    })
+    .map(|b| [b[0] - 64.0, b[1] - 64.0, b[2] + 64.0, b[3] + 64.0])
+}
+
+/// The finest-level payloads of the tiles over `area` (`[min_x, min_z, max_x, max_z]`).
+pub(super) fn bake(core: &mut SimCore, area: [f32; 4]) -> Outcome<(Vec<TileKey>, Vec<TilePayload>)> {
+    let (a, c) = (
+        TileKey::at(f64::from(area[0]), f64::from(area[1])),
+        TileKey::at(f64::from(area[2]), f64::from(area[3])),
+    );
+    let keys: Vec<TileKey> = (a.x..=c.x)
+        .flat_map(|x| (a.z..=c.z).map(move |z| TileKey { x, z }))
+        .collect();
+    core.allocator
+        .prepare_building_site_query_index(core.config.zone_cell_m);
+    let mut payloads = Vec::new();
+    bake_tiles(
+        &core.heightmap,
+        &core.transit_network.roadbed,
+        &core.allocator,
+        &keys,
+        Level::Gl0,
+        &mut payloads,
+    )
+    .map_err(|e| format!("bake: {e:?}"))?;
+    Ok((keys, payloads))
+}
+
+fn tiles(core: &mut SimCore, area: Option<[f32; 4]>) -> Outcome<(Vec<Value>, Value)> {
+    let Some(area) = area.or_else(|| town_box(core)) else {
+        return Ok((Vec::new(), json!({"tiles": 0})));
+    };
+    let (keys, payloads) = bake(core, area)?;
+    let mut all = Vec::new();
+    let rows: Vec<Value> = keys
+        .iter()
+        .zip(&payloads)
+        .map(|(key, payload)| {
+            let bytes = payload_bytes(payload);
+            all.extend_from_slice(&bytes);
+            let tallest = payload
+                .pad_walls
+                .iter()
+                .map(|f| (f.top[0] - f.bottom[0]).max(f.top[1] - f.bottom[1]))
+                .fold(0.0f32, f32::max);
+            json!({"tile": [key.x, key.z], "sha256": sha256(&bytes), "graded": payload.graded,
+                "walls": payload.walls.len(), "pad_walls": payload.pad_walls.len(),
+                "tallest_pad_wall": tallest})
+        })
+        .collect();
+    let origin = |k: &TileKey| [k.x as f64 * TILE_M, k.z as f64 * TILE_M];
+    let summary = json!({"tiles": rows.len(), "box": area,
+        "first_origin": keys.first().map(origin), "sha256": sha256(&all)});
+    Ok((rows, summary))
+}
+
+// `--box X0,Z0,X1,Z1`.
+pub(super) fn area_arg(args: &Args) -> Outcome<Option<[f32; 4]>> {
+    let Some(text) = args.value("--box") else {
+        return Ok(None);
+    };
+    let values: Vec<f32> = text.split(',').filter_map(|v| v.parse().ok()).collect();
+    match values.as_slice() {
+        &[a, b, c, d] => Ok(Some([a.min(c), b.min(d), a.max(c), b.max(d)])),
+        _ => Err(format!("--box expects X0,Z0,X1,Z1, not '{text}'").into()),
+    }
+}
+
+/// `query SAVE KIND [--packs LIST] [--free-lots] [--bulldoze I,J] [--box ..] [--where ..]`.
+pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
+    args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows"])?;
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let save = resolve(&cwd, args.positional(1, "save")?);
+    let kind = args.positional(2, "query (summary, buildings, lots, ways, tiles)")?;
+    if !QUERIES.contains(&kind) {
+        return Err(Failure::missing_query(kind));
+    }
+    let (entries, _) = load_packs(&save_packs(args, &save)?, &cwd)?;
+    let mut core = load_save(&save, &entries)?;
+    let mut ops = Vec::new();
+    let mut bulldoze: Vec<usize> = args
+        .list("--bulldoze")
+        .iter()
+        .map(|i| i.parse().map_err(|_| format!("--bulldoze expects indices, not '{i}'")))
+        .collect::<Result<_, _>>()?;
+    // Highest first, so each index names the building it named in the save.
+    bulldoze.sort_unstable_by(|a, b| b.cmp(a));
+    ops.extend(bulldoze.iter().map(|i| format!("bulldoze:{i}")));
+    if args.switch("--free-lots") {
+        ops.push("free_lots".into());
+    }
+    apply_ops(&mut core, &ops)?;
+    let (rows, summary) = run(&mut core, kind, args.switch("--bits"), area_arg(args)?)?;
+    let filters = filters(args)?;
+    let rows: Vec<Value> = rows.into_iter().filter(|r| passes(r, &filters)).collect();
+    let mut summary = summary;
+    summary["query"] = kind.into();
+    summary["rows"] = rows.len().into();
+    Ok((answer(args, &rows, &summary, &["building", "lot", "tile", "asset", "verdict"])?, 0))
+}
+

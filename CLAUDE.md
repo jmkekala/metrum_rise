@@ -93,6 +93,7 @@ Player builds come only from GitHub Actions on pushes to `main` ([`docs/release.
 - Read existing code before suggesting changes. Understand the module's role and its interactions with adjacent modules.
 - **Never assume file state.** Before applying an edit to a file, actively read the target file or grep the exact lines you are changing. Do not rely on your context window's memory of the file structure.
 - **Before implementing anything new, check whether an existing system already solves the problem.** Extend existing simulation systems and indices before introducing new structures.
+- **Use the agent tools before writing round scripts.** [`docs/agent_tools.md`](docs/agent_tools.md) lists `metrum-game`, `tools/game.py` and `metrum-asset` for scenes, grade sweeps, queries, dev-against-branch comparisons, stills, round chains and asset edits. When a tool falls short, fix or extend it (with tests, sharing the game's and editor's Rust) instead of writing a throwaway probe or capture script.
 - Prefer targeted, minimal edits. Do not refactor or reorganise code that is not part of the current task.
 - Do not introduce new dependencies without a clear justification.
 - State the complexity bound of any new hot-path code. If it is worse than the existing path, it must be explicitly justified.

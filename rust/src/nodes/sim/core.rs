@@ -31,6 +31,7 @@ mod road_tool_context;
 mod road_tool_land;
 mod scenario;
 mod schedule;
+pub(crate) mod street_scene;
 mod snapshot;
 mod state;
 mod thread;

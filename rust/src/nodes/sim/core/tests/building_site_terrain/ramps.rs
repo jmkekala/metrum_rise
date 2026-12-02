@@ -11,6 +11,7 @@ use super::yards::register_lawn_yard;
 use super::*;
 use crate::simulation::buildings::allocator::{RampView, SiteRamps};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
+use crate::nodes::sim::core::street_scene;
 use crate::simulation::terrain::graded::RampRuling;
 use crate::simulation::terrain::graded::full_compare::{FullComparison, compare_every_query};
 
@@ -24,31 +25,10 @@ const GL0_M: f64 = 0.5;
 
 // A street through `points` (one stroke, followed ground) on a 512 m world shaped by `shape`.
 pub(super) fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
-    let mut core = test_core();
-    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
-        .expect("blank world");
-    core.treasury.balance = 1.0e9;
-    shape(&mut core);
-    let points = points
-        .iter()
-        .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
-        .collect();
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points,
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            snap_to_existing_roads: true,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-            preview: None,
-        },
-        std::time::Instant::now(),
-        Default::default(),
-    );
-    assert!(outcome.committed, "{}", outcome.rejection);
+    let mut core = street_scene::blank_world(shape);
+    if let Err(rejection) = street_scene::add_street(&mut core, points) {
+        panic!("{rejection}");
+    }
     core
 }
 

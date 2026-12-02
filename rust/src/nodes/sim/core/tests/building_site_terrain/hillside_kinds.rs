@@ -12,6 +12,9 @@
 
 use super::ramps::{straight, street_on};
 use super::*;
+// The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
+pub(super) use crate::nodes::sim::core::street_scene::{kind_lot, kind_point, place_kind_at, plane};
+use crate::nodes::sim::core::street_scene::{HILLSIDE_KINDS, register_mirrored_kinds};
 use crate::simulation::buildings::allocator::resolve_ramps_unruled;
 use crate::simulation::parking::PlaceSource;
 use crate::simulation::terrain::graded::{Level, TileKey, WallFace, bake_tiles};
@@ -44,35 +47,12 @@ struct Kind {
 
 // Registers every kind of the fixture, in its order; returns their qualified ids.
 pub(super) fn register_kinds(core: &mut SimCore) -> Vec<String> {
-    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
-    )))
-    .unwrap();
-    kinds
-        .assets
-        .into_iter()
-        .map(|kind| {
-            let mut manifest: AssetManifest = toml::from_str(&kind.manifest).unwrap();
-            for part in &mut manifest.mesh_parts {
-                part.imported_bounds = Some(kind.bounds[&part.name]);
-            }
-            let id = manifest.qualified_id(&kind.pack);
-            core.allocator
-                .registry
-                .register(&kind.pack, manifest, String::new());
-            id
-        })
-        .collect()
+    register_mirrored_kinds(core, HILLSIDE_KINDS, false).unwrap()
 }
 
 // The barber's corner variants (`ZONE-15`): its side street on either hand.
 fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
-    let kinds: Kinds = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/hillside-kinds.json"
-    )))
-    .unwrap();
+    let kinds: Kinds = serde_json::from_str(HILLSIDE_KINDS).unwrap();
     let barber = kinds
         .assets
         .iter()
@@ -100,116 +80,6 @@ fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
 // profile, an explicit one through its tool. The building, or the refusal.
 pub(super) fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
     place_kind_at(core, asset, 0, 0.0, side, None)
-}
-
-// [`place_kind`] on side `side` of the straight `edge`, its lot's centre `along_m` metres along
-// it in plan from its middle, the lot's point `out_m` from the centreline (default `10 m + half
-// the lot's depth`) (`TERRAIN-83`: rows of lots side by side, lots back to back).
-pub(super) fn place_kind_at(
-    core: &mut SimCore,
-    asset: &str,
-    edge: usize,
-    along_m: f32,
-    side: f32,
-    out_m: Option<f32>,
-) -> Result<usize, String> {
-    let point = kind_point(core, asset, edge, along_m, side, out_m);
-    let placed = if let Some(parcel) = kind_lot(core, asset, point)? {
-        let catalog = load_runtime_economy_catalog().unwrap();
-        core.allocator
-            .execute_demand_spawn_action(
-                &DemandSpawnAction {
-                    parcel_id: parcel,
-                    asset_id: asset.to_owned(),
-                },
-                &mut core.zoning,
-                &core.region_graph,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                &catalog,
-                core.demand.runtime_tuning(),
-            )
-            .map_err(|e| format!("{e:?}"))
-    } else {
-        use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection as R;
-        match core.place_service_building_internal(asset, point.x, point.y) {
-            Err(R::NotServiceBuilding) => {
-                core.place_industry_building_internal(asset, point.x, point.y)
-            }
-            other => other,
-        }
-        .map_err(|e| format!("{e:?}"))
-    };
-    core.rebuild_building_entrances_internal();
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    if let Ok(idx) = placed {
-        // Built, so its lot has its bays.
-        core.complete_construction_site(idx);
-    }
-    placed
-}
-
-// The point [`place_kind_at`] places `asset`'s lot by.
-pub(super) fn kind_point(
-    core: &SimCore,
-    asset: &str,
-    edge: usize,
-    along_m: f32,
-    side: f32,
-    out_m: Option<f32>,
-) -> Vector2 {
-    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
-    let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
-    // The parameter whose point lies `along_m` from the middle in plan: the parameter follows the
-    // road's length in 3D, and its grade is not uniform near the ends.
-    let (middle, dir) = (at(0.5), (at(1.0) - at(0.0)).normalized());
-    let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    let mut t = 0.5;
-    if along_m != 0.0 {
-        for _ in 0..40 {
-            t = 0.5 * (lo + hi);
-            if (at(t) - middle).dot(dir) < along_m {
-                lo = t;
-            } else {
-                hi = t;
-            }
-        }
-    }
-    let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge, t);
-    let out = out_m.unwrap_or(10.0 + depth * 0.5);
-    at(t) + Vector2::new(tangent.y, -tangent.x) * side * out
-}
-
-// A zoned kind's lot of its size and profile at `point`, its raw parcel id; `None` for an
-// explicit kind, which its tool places.
-pub(super) fn kind_lot(
-    core: &mut SimCore,
-    asset: &str,
-    point: Vector2,
-) -> Result<Option<u64>, String> {
-    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-    let Some(zone) = building.zone_type else {
-        return Ok(None);
-    };
-    let width = building.lot_width_cells as f32 * core.config.zone_cell_m;
-    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
-    let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
-    let density = match building.density_key() {
-        Some("medium") => ZoneDensity::Medium,
-        Some("high") => ZoneDensity::High,
-        _ => ZoneDensity::Low,
-    };
-    let profile = core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone, density)
-        .unwrap();
-    core.zoning
-        .place_or_rezone_parcel_at(point.x, point.y, profile, width, depth, &core.region_graph)
-        .map(|parcel| Some(parcel.raw()))
-        .map_err(|e| format!("lot: {e:?}"))
 }
 
 // The GL0 tiles about the box `[min_x, min_z, max_x, max_z]` grown by 16 m.
@@ -332,24 +202,6 @@ fn judge(
     assert!(tilt <= TILT_DEG, "{label}: a parked pose tilts {tilt:.1} degrees");
     *before = after;
     true
-}
-
-// A plane through the origin at height 0 climbing `gradient` (rise over run along x and z),
-// over the whole 512 m world.
-pub(super) fn plane(core: &mut SimCore, gradient: Vector2) {
-    let grade = gradient.length();
-    if grade > 0.0 {
-        let dir = gradient / grade;
-        core.slope_terrain_internal(
-            Vector2::ZERO,
-            256.0,
-            -dir * 128.0,
-            -128.0 * grade,
-            dir * 128.0,
-            128.0 * grade,
-            200.0,
-        );
-    }
 }
 
 // A street through the origin along x on a plane climbing `climb` along it and `across` across.
