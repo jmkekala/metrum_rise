@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The `TERRAIN-82` hillside fixture: one asset of every shipped kind (copies of the Kuopio and
-//! parking packs' manifests with their LOD0 bounds, `hillside-kinds.json`) and a corner variant,
+//! The `TERRAIN-82` hillside fixture: one asset of every shipped kind (the frozen test pack's
+//! Kuopio assets and the bundled small parking lot, with their LOD0 bounds, `TOOLS-57`) and a
+//! corner variant,
 //! on the real placement path, on streets flat and climbing 4, 8, 12 and 25 %, each level and
 //! 10 % across, on both sides; the corner variant on a T whose side street climbs those grades.
 //! Every accepted site meets its road within 1:2: its ramps keep every ruling that meets a road
@@ -14,7 +15,9 @@ use super::ramps::{straight, street_on};
 use super::*;
 // The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
 pub(super) use crate::nodes::sim::core::street_scene::{kind_lot, kind_point, place_kind_at, plane};
-use crate::nodes::sim::core::street_scene::{HILLSIDE_KINDS, register_mirrored_kinds};
+use crate::nodes::sim::core::street_scene::{
+    TEST_PACK, hillside_entries, register_entries, test_pack_manifest,
+};
 use crate::simulation::buildings::allocator::resolve_ramps_unruled;
 use crate::simulation::parking::PlaceSource;
 use crate::simulation::terrain::graded::{Level, TileKey, WallFace, bake_tiles};
@@ -33,44 +36,23 @@ const TILT_DEG: f32 = 12.0;
 // The grades the streets climb.
 pub(super) const CLIMBS: [f32; 5] = [0.0, 0.04, 0.08, 0.12, 0.25];
 
-#[derive(serde::Deserialize)]
-struct Kinds {
-    assets: Vec<Kind>,
-}
-
-#[derive(serde::Deserialize)]
-struct Kind {
-    pack: String,
-    manifest: String,
-    bounds: HashMap<String, [[f32; 3]; 2]>,
-}
-
 // Registers every kind of the fixture, in its order; returns their qualified ids.
 pub(super) fn register_kinds(core: &mut SimCore) -> Vec<String> {
-    register_mirrored_kinds(core, HILLSIDE_KINDS, false).unwrap()
+    register_entries(core, hillside_entries())
 }
 
 // The barber's corner variants (`ZONE-15`): its side street on either hand.
 fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
-    let kinds: Kinds = serde_json::from_str(HILLSIDE_KINDS).unwrap();
-    let barber = kinds
-        .assets
-        .iter()
-        .find(|kind| kind.manifest.contains("\"building.commercial.barber_1\""))
-        .unwrap();
     [crate::assets::CornerSide::Right, crate::assets::CornerSide::Left]
         .into_iter()
         .map(|hand| {
-            let mut manifest: AssetManifest = toml::from_str(&barber.manifest).unwrap();
-            for part in &mut manifest.mesh_parts {
-                part.imported_bounds = Some(barber.bounds[&part.name]);
-            }
+            let mut manifest = test_pack_manifest("building.commercial.barber_1");
             manifest.asset_id = format!("building.commercial.barber_1_corner_{hand:?}");
             manifest.building.as_mut().unwrap().corner_side = Some(hand);
-            let id = manifest.qualified_id(&barber.pack);
+            let id = manifest.qualified_id(TEST_PACK);
             core.allocator
                 .registry
-                .register(&barber.pack, manifest, String::new());
+                .register(TEST_PACK, manifest, String::new());
             id
         })
         .collect()
@@ -248,17 +230,19 @@ fn every_kind_meets_its_street_within_one_in_two() {
     }
     // Each kind builds on both sides of the streets up to the steepest it fits (its whole front
     // falling about 2 m at most, within the strip's 1:2), level and 10 % across, and on none
-    // steeper: the kiosk, whose narrow front meets the strip, on every street; the farm and the
-    // 90 m power plant only on the flat. The `BUILD-07` setback kinds reach as far as their
-    // drives' 12 % cap allows (`metrum-game place`): the house's 4 m drive 14 %, the barber's
-    // 3 m one 15 %, the pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %.
+    // steeper: the kiosk, whose narrow front meets the strip, on every street; the farm only on
+    // the flat. The `BUILD-07` setback kinds reach as far as their drives' 12 % cap allows
+    // (`metrum-game place`): the house's 4 m drive 14 %, the barber's 3 m one 15 %, the
+    // pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %, the 90 m power plant's one 10 m
+    // drive 8 % (A3); the coal mine's two drives 23 m apart 5 %.
     let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
         "building.commercial.kiosk_1" => 0.25,
         "building.commercial.grocery_store_1" => 0.18,
         "building.commercial.barber_1" => 0.15,
         "building.residential.house_1" => 0.14,
         "building.commercial.pharmacy_1" => 0.11,
-        "building.power.power_plant_1" | "building.agricultural.grain_farm_1" => 0.0,
+        "building.power.power_plant_1" => 0.08,
+        "building.agricultural.grain_farm_1" => 0.0,
         _ => 0.04,
     };
     for (asset, climb, across, side, built) in &matrix {

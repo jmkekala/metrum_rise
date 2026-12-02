@@ -41,7 +41,6 @@ use super::frame::FRAME_DT_S;
 use super::road_commit::RoadCommitRequest;
 use super::state::SimCore;
 use crate::assets::ZoneClass;
-use crate::assets::scan_pack_dir;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
 use crate::simulation::zoning::ZoneType;
@@ -312,12 +311,20 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
     owner
 }
 
-/// The pack folders test and benchmark cities register, relative to the repository root: the
-/// test-only building pack, then the bundled packs. Alphabetical pack order across both, the
-/// order one shared folder gave, so registry indices are unchanged.
-pub(crate) const FIXTURE_PACK_ROOTS: [&str; 2] = ["godot/tests/mods", "godot/bootstrap/mods"];
+/// The pack folders test and benchmark cities register, relative to the repository root, named
+/// one by one (`godot/tests/city_packs.txt`, `TOOLS-57`): never every pack under a folder, so a
+/// pack added beside them for a test (the frozen test pack) leaves the cities as they are. The
+/// registry takes them in pack id order, the order one shared folder gave, so registry indices
+/// are unchanged.
+pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/city_packs.txt"))
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|folder| format!("godot/{folder}"))
+}
 
-/// Replaces the registry with every pack under [`FIXTURE_PACK_ROOTS`]. The building stock is
+/// Replaces the registry with the city packs ([`city_pack_folders`]). The building stock is
 /// the test-only pack; a release ships none of it.
 pub(crate) fn install_bootstrap_assets(core: &mut SimCore) {
     #[cfg(test)]
@@ -336,8 +343,8 @@ static FIXTURE_REPOSITORY: OnceLock<PathBuf> = OnceLock::new();
 /// Refused when its pack folders are missing or another checkout was named first.
 pub(crate) fn use_fixture_repository(repository: &Path) -> Result<(), String> {
     let repository = std::path::absolute(repository).map_err(|e| format!("{}: {e}", repository.display()))?;
-    if let Some(root) = FIXTURE_PACK_ROOTS.iter().find(|root| !repository.join(root).is_dir()) {
-        return Err(format!("{} has no {root}: name a checkout of the repository", repository.display()));
+    if let Some(folder) = city_pack_folders().find(|folder| !repository.join(folder).is_dir()) {
+        return Err(format!("{} has no {folder}: name a checkout of the repository", repository.display()));
     }
     let set = FIXTURE_REPOSITORY.get_or_init(|| repository.clone());
     if *set == repository {
@@ -347,7 +354,7 @@ pub(crate) fn use_fixture_repository(repository: &Path) -> Result<(), String> {
     }
 }
 
-/// The registry entries of every pack under [`FIXTURE_PACK_ROOTS`] of the checkout
+/// The registry entries of the city packs ([`city_pack_folders`]) of the checkout
 /// `repository`, in the registry's order: pack id, manifest (no imported bounds: these cities
 /// read no meshes), asset folder. With `kiosk`, test builds add `test_kiosk_manifest` to the
 /// building pack; other builds ignore it.
@@ -358,13 +365,14 @@ pub(crate) fn fixture_entries(
     #[cfg(not(test))]
     let _ = kiosk;
     let mut packs = Vec::new();
-    for root in FIXTURE_PACK_ROOTS {
-        let mods = repository.join(root);
-        let scan = scan_pack_dir(&mods);
-        if !scan.warnings.is_empty() || scan.packs.is_empty() {
-            return Err(format!("fixture packs in {}: {:?}", mods.display(), scan.warnings));
+    for folder in city_pack_folders() {
+        let folder = repository.join(folder);
+        let mut warnings = Vec::new();
+        let pack = crate::assets::scanner::scan_pack(&folder, &mut warnings);
+        match pack {
+            Some(pack) if warnings.is_empty() => packs.push(pack),
+            _ => return Err(format!("fixture pack {}: {warnings:?}", folder.display())),
         }
-        packs.extend(scan.packs);
     }
     packs.sort_by(|a, b| a.pack.pack_id.cmp(&b.pack.pack_id));
     // `METRUM_TEST_KIOSK` adds a synthetic one-cell kiosk to the building pack, the measured

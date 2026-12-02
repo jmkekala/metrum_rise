@@ -1,0 +1,319 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        21.3,
+        10.042,
+        14.125
+      ],
+      "min": [
+        -21.3,
+        0.0,
+        -14.125
+      ]
+    },
+    "default_variant": "red_brick",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "front",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          6.5,
+          0.0,
+          9.0
+        ],
+        "storey": 0,
+        "width_m": 1.9062
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "stair",
+        "kind": "entrance",
+        "main": false,
+        "position": [
+          -18.5,
+          0.0,
+          9.0
+        ],
+        "storey": 0,
+        "width_m": 1.0625
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "east_porch",
+        "kind": "entrance",
+        "main": false,
+        "position": [
+          18.0,
+          0.0,
+          4.5
+        ],
+        "storey": 0,
+        "width_m": 1.9062
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "rear",
+        "kind": "service",
+        "main": false,
+        "position": [
+          3.5,
+          0.0,
+          -3.0
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "west",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -21.0,
+          0.0,
+          6.5
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 3.75,
+        "id": "loading",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          -21.0,
+          0.0,
+          1.5
+        ],
+        "storey": 0,
+        "width_m": 4.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "front_wing",
+        "kind": "service",
+        "main": false,
+        "position": [
+          17.4,
+          0.0,
+          12.4
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.125,
+        "id": "back_wing",
+        "kind": "service",
+        "main": false,
+        "position": [
+          17.4,
+          0.0,
+          -5.2
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -21.0,
+        -3.0
+      ],
+      [
+        6.0,
+        -3.0
+      ],
+      [
+        6.0,
+        -14.0
+      ],
+      [
+        17.4,
+        -14.0
+      ],
+      [
+        17.4,
+        -3.0
+      ],
+      [
+        18.0,
+        -3.0
+      ],
+      [
+        18.0,
+        9.0
+      ],
+      [
+        17.4,
+        9.0
+      ],
+      [
+        17.4,
+        14.0
+      ],
+      [
+        9.0,
+        14.0
+      ],
+      [
+        9.0,
+        9.0
+      ],
+      [
+        -21.0,
+        9.0
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "tehdas_brick_gable_lod0.glb",
+        "sha256": "ca45d79d70c89275fe633b1442a717cb205fd590e563faa9de7e74d8f861239a",
+        "triangles": 3868
+      },
+      {
+        "file": "tehdas_brick_gable_lod1.glb",
+        "sha256": "12127c0c873ed2af459e68082b0e9d63cfbb968a6ef7c4abcc17250dcb946b9f",
+        "triangles": 2860
+      },
+      {
+        "file": "tehdas_brick_gable_lod2.glb",
+        "sha256": "6445fd58c50287823479a18bff7acc699053657b8cfec743ebec6a6b2f74a119",
+        "triangles": 1476
+      },
+      {
+        "file": "tehdas_brick_gable_lod3.glb",
+        "sha256": "ce785d37da42c394957bdf50d9971ee8f52bf938971d092925105a3cca897306",
+        "triangles": 496
+      }
+    ],
+    "name": "tehdas_brick_gable",
+    "path": "buildings/industrial/tehdas_brick_gable",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "97ea221841d551f6b017ba44ccbf183ec4d5f8997887977e031f9f55fb59345c"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "2cbf90ddef5dd32754199a1e088c579cc8eee97b",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 635.4,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 504.0,
+        "floor_y_m": 3.3125
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "tehdas_brick_gable_emission.png",
+        "sha256": "2259baa03fc503f6968f294c185bfceb1d8ab80192535b23106666dff0379164"
+      },
+      "normal": {
+        "file": "tehdas_brick_gable_normal.png",
+        "sha256": "bd36d30dd28bc7c2fa8f1b969c15d1197af8d2a26f5055f1ce9fb4a44bb29248"
+      },
+      "orm": {
+        "file": "tehdas_brick_gable_orm.png",
+        "sha256": "481e08a4050397cd287ed797edace71ff77437493a7f11400c9ec07982440c20"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "tehdas_brick_gable_albedo_red_brick.png",
+        "id": "red_brick",
+        "sha256": "0e0524c8d8a12f8ca1e683ea7d4b9ceac1cadacda4c84042e882d2a7f0835823"
+      },
+      {
+        "albedo": "tehdas_brick_gable_albedo_brown_brick.png",
+        "id": "brown_brick",
+        "sha256": "34527a961992e8a40d2a2c1af9259044febb266b5050182d7dd8090f3da20378"
+      },
+      {
+        "albedo": "tehdas_brick_gable_albedo_yellow_brick.png",
+        "id": "yellow_brick",
+        "sha256": "5fc7c1ab8c28ead1441395272d3cc13c4cc944dbde58561bf34fd5eb98d19022"
+      },
+      {
+        "albedo": "tehdas_brick_gable_albedo_grey_brick.png",
+        "id": "grey_brick",
+        "sha256": "0d62ec79168424fdfcca8d1f2608292cd363d01b71683e3437b00b2f4d60640a"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.industrial.food_processing_factory_1",
+    "density": "low",
+    "display_name": "Food Processing Factory 1",
+    "economy_profile": "food_processor_basic",
+    "level": 1,
+    "lot_cells": [
+      6,
+      3
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "industrial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

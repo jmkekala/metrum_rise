@@ -225,6 +225,61 @@ fn the_yard_hedge_is_set_on_named_edges_and_removed() {
     assert_eq!(status, 0);
 }
 
+// The Colour schemes panel's Remove override (`BUILD-07` A3): a part deleted while a scheme's
+// override names it no longer exports, so `remove-override` takes the override out of every
+// scheme (or the one named) in the same batch.
+#[test]
+fn a_removed_part_takes_its_colour_overrides_with_it() {
+    let fixture = Fixture::new("override");
+    let dir = fixture.dir();
+    std::fs::write(
+        dir.join("block.glb"),
+        glb(&json!({
+            "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "materials": [{"name": "brick"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+            "accessors": [{"count": 8, "min": [-10, 0, -5], "max": [10, 6, 5]}],
+        })),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("colours")).unwrap();
+    // A 1 x 1 PNG.
+    std::fs::write(
+        dir.join("colours/red.png"),
+        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0\x90wS\xde\0\0\0\x0cIDATx\x9cc\xf8\xcf\xc0\0\0\x03\x01\x01\0\xc9\xfe\x92\xef\0\0\0\0IEND\xaeB`\x82",
+    )
+    .unwrap();
+    let wall = "[[mesh_parts]]\nname = \"wall\"\nposition = [5, 0, -5]\nrotation_degrees = [0, 0, 0]\nscale = 1\npivot_offset = [0, 0, 0]\n\n[[mesh_parts.lods]]\nfile = \"block.glb\"\ndistance_min_m = 0\n\n[[anchors]]";
+    let scheme = |id: &str| {
+        format!(
+            "\n[[building.appearance.schemes]]\nid = \"{id}\"\nname = \"{id}\"\n\n[[building.appearance.schemes.overrides]]\npart = \"block\"\nmaterials = [\"brick\"]\nalbedo = \"colours/red.png\"\n\n[[building.appearance.schemes.overrides]]\npart = \"wall\"\nmaterials = [\"brick\"]\nalbedo = \"colours/red.png\"\n"
+        )
+    };
+    let manifest = fixture.manifest().replacen("[[anchors]]", wall, 1)
+        + "\n[building.appearance]\ndefault_scheme = \"a\"\n"
+        + &scheme("a")
+        + &scheme("b");
+    std::fs::write(dir.join("asset.toml"), manifest).unwrap();
+    let overrides = |fixture: &Fixture, scheme: usize| -> Vec<Value> {
+        let asset = Asset::open(&fixture.dir()).unwrap();
+        let entries = asset.params()["appearance"]["schemes"][scheme]["overrides"].as_array().unwrap().clone();
+        entries.iter().map(|o| o["part"].clone()).collect()
+    };
+    // Deleting the part alone leaves the overrides naming it: the edit would not export.
+    assert!(fixture.run(&["remove", "part", "wall"]).unwrap_err().contains("targets missing part wall"));
+    assert!(fixture.run(&["remove-override", "tower"]).unwrap_err().contains("No material override"));
+    assert!(fixture.run(&["remove-override", "wall", "--scheme", "c"]).unwrap_err().contains("No colour scheme"));
+    fixture.run(&["remove-override", "wall", "--scheme", "b", "--dry-run"]).unwrap();
+    assert_eq!(overrides(&fixture, 1), [json!("block"), json!("wall")]);
+    let batch = fixture.root.join("edits.txt");
+    std::fs::write(&batch, "remove-override wall\nremove part wall\n").unwrap();
+    let (text, status) = fixture.run(&["batch", batch.to_str().unwrap()]).unwrap();
+    assert_eq!(status, 0, "{text}");
+    assert_eq!(overrides(&fixture, 0), [json!("block")]);
+    assert_eq!(overrides(&fixture, 1), [json!("block")]);
+    assert!(!fixture.manifest().contains("name = \"wall\""));
+}
+
 #[test]
 fn surfaces_setbacks_and_routes_follow_the_editors_commands() {
     let fixture = Fixture::new("ops");

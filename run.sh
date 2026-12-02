@@ -369,7 +369,8 @@ PY
 create_isolated_godot_profile() {
     local assignments
     local mods_args=()
-    [ -n "${1:-}" ] && [ -d "$1" ] && mods_args=(--mods "$1")
+    # `checkout`: the checkout's city packs, enabled (`TOOLS-57`); a folder: a copy of its packs.
+    { [ "${1:-}" = checkout ] || { [ -n "${1:-}" ] && [ -d "$1" ]; }; } && mods_args=(--mods "$1")
     assignments=$(python3 "$PROJECT_ROOT/tools/godot_isolated.py" profile --prefix metrum-godot-tests. \
         --name-prefix MetrumGodotTests --godot-dir "$GODOT_DIR" "${mods_args[@]}") || return 1
     eval "$assignments"
@@ -1100,8 +1101,8 @@ repair_godot_import_cache_if_needed() {
     fi
 }
 
-# The player's installed packs, seeded from godot/bootstrap/mods (and, in development runs,
-# godot/tests/mods) on first launch.
+# The player's installed packs, the bundled ones seeded from godot/bootstrap/mods on first launch
+# (no test pack is seeded since `TOOLS-57`).
 player_mods_dir() {
     if [ "$METRUM_PLATFORM" = "darwin" ]; then
         printf '%s\n' "$HOME/Library/Application Support/Godot/app_userdata/Metrum Rise/mods"
@@ -1173,7 +1174,7 @@ ensure_lfs_assets() {
 
 # Seeding never overwrites the player's files, so stubs seeded before the assets were fetched
 # stay broken. Replace each with its fetched original, bundled (bootstrap/mods) or the development
-# seed (tests/mods); packs without one are left alone.
+# seed older profiles hold (tests/mods, seeded before `TOOLS-57`); packs without one are left alone.
 repair_seeded_mod_stubs() {
     local mods_dir
     mods_dir="$(player_mods_dir)"
@@ -1765,8 +1766,9 @@ if [ -n "$GAMEPLAY_ROAD_PROFILE_MODE" ]; then
     fi
     echo "  Metrics: $GAMEPLAY_METRICS_PATH"
     echo "  Log:     $GAMEPLAY_LOG_PATH"
-    # An isolated profile with a copy of the player's packs (`TOOLS-19`): the run never writes them.
-    create_isolated_godot_profile "$(player_mods_dir)" || exit 1
+    # An isolated profile (`TOOLS-19`) with the checkout's city packs (`TOOLS-57`): the workload's
+    # buildings are the test cities', never the player's packs.
+    create_isolated_godot_profile checkout || exit 1
     cd "$GODOT_DIR"
     GAMEPLAY_COMMAND=(godot --path "$asset_test_project" --log-file "$GAMEPLAY_LOG_PATH")
     if [ "$GAMEPLAY_ROAD_PROFILE_MODE" = "headless" ]; then

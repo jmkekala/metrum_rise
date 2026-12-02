@@ -1,0 +1,169 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        5.4531,
+        5.9538,
+        4.7415
+      ],
+      "min": [
+        -5.4531,
+        0.0,
+        -4.7415
+      ]
+    },
+    "default_variant": "yellow_brick",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "barber",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -3.465,
+          0.0,
+          3.8916
+        ],
+        "storey": 0,
+        "width_m": 0.95
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.0555,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -2.0,
+          0.0,
+          -4.1084
+        ],
+        "storey": 0,
+        "width_m": 0.94
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -5.0,
+        -4.1084
+      ],
+      [
+        5.0,
+        -4.1084
+      ],
+      [
+        5.0,
+        3.8916
+      ],
+      [
+        -5.0,
+        3.8916
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "parturi_brick_pyramid_lod0.glb",
+        "sha256": "acb6909a6a6c6e8c6ffaead9ab95d040b53b339b67d7f0da2bfa3bdd5ddb5594",
+        "triangles": 1990
+      },
+      {
+        "file": "parturi_brick_pyramid_lod1.glb",
+        "sha256": "25fe96c42e5f72c4ee7d710cdeca784071c3f75831c3e922fa5c12c62c991c88",
+        "triangles": 1650
+      },
+      {
+        "file": "parturi_brick_pyramid_lod2.glb",
+        "sha256": "72bf149920ba75eda7fe4f14400aa030bbdaac0e689c7ff34133dc71192424b1",
+        "triangles": 1088
+      },
+      {
+        "file": "parturi_brick_pyramid_lod3.glb",
+        "sha256": "aec0e98a2a057520f8c567d59a932ef138597a7e36002153affe6abb3a83cc4f",
+        "triangles": 334
+      }
+    ],
+    "name": "parturi_brick_pyramid",
+    "path": "buildings/commercial/parturi_brick_pyramid",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "0ab0a03739b3252eace8401622a865f7683c147014bff1adc492299b8a173f30"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "045d6417f170449696f5e9a01b0f1ccc8508657a",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 78.02,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "parturi_brick_pyramid_emission.png",
+        "sha256": "bc0daf1caec7e5775be7e77f89406e803c32ea7f52c596442ffe1b70528af098"
+      },
+      "normal": {
+        "file": "parturi_brick_pyramid_normal.png",
+        "sha256": "1ec294e2df16bbed1fbf559908a8e36bf6ad576659c4ad56b22b41c924766a17"
+      },
+      "orm": {
+        "file": "parturi_brick_pyramid_orm.png",
+        "sha256": "5b278e10840963be21227d6c5a9c7ee9c89d48971e141c5f19a1b2f477b5bf19"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "parturi_brick_pyramid_albedo_yellow_brick.png",
+        "id": "yellow_brick",
+        "sha256": "9827c65f75df3e8d094b408de2ca002dcb56061cc23dd759177c5ac05df32b24"
+      },
+      {
+        "albedo": "parturi_brick_pyramid_albedo_red_brick.png",
+        "id": "red_brick",
+        "sha256": "0d8995b12d726f9cc8caaa1c3393c6a9ac75b99a9181b7347deba997cd83a031"
+      },
+      {
+        "albedo": "parturi_brick_pyramid_albedo_brown_brick.png",
+        "id": "brown_brick",
+        "sha256": "aab616157badfa5c734cb94bde97129acfc2897bd71c35223c18089498f9c4d2"
+      },
+      {
+        "albedo": "parturi_brick_pyramid_albedo_white_brick.png",
+        "id": "white_brick",
+        "sha256": "a5fbece6d304d4d72073e365cb1a1120eee8e100362de905a5238400dc822c60"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.barber_1",
+    "density": "low",
+    "display_name": "Barber 1",
+    "economy_profile": "personal_service_small",
+    "level": 1,
+    "lot_cells": [
+      2,
+      2
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

@@ -542,11 +542,30 @@ def command_worktree(args, machine):
 
 
 # ---------------------------------------------------------------------------------------------
-# packs copy
+# packs copy, packs freeze
+
+def source_record(source):
+    """What a copy of the pack folder `source` came from: its Git commit, the commit's date and
+    how many paths differ from it (`git status`, read only: `--no-optional-locks` keeps git from
+    refreshing the index), or no commit for a folder outside Git."""
+    record = {"v": 1, "pack": source.name, "copied": now(), "commit": None}
+    if not (source / ".git").exists():
+        return record
+    read = lambda *args: subprocess.run(["git", "--no-optional-locks", "-C", str(source), *args],
+                                        capture_output=True, text=True)
+    head = read("log", "-1", "--format=%H %cI")
+    status = read("status", "--porcelain")
+    if head.returncode or status.returncode:
+        return record
+    commit, _, date = head.stdout.strip().partition(" ")
+    return dict(record, commit=commit, commit_date=date, uncommitted=len(status.stdout.splitlines()))
+
 
 def command_packs(args, machine):
     """Copies the player's packs (read only) into the round's `mods/`, without their `.git`
-    entries, so the round's tools and Godot runs work on copies."""
+    entries, so the round's tools and Godot runs work on copies. Beside each copy,
+    `<name>.source.json` records its source's commit (`source_record`), which `packs freeze`
+    writes into the frozen pack's record."""
     rnd = round_dir(args.round)
     source = godot_isolated.player_mods()
     names = list(args.names) or sorted(p.name for p in source.iterdir() if p.is_dir())
@@ -557,73 +576,189 @@ def command_packs(args, machine):
             raise Failure(f"the player has no pack {name} (packs: {', '.join(sorted(p.name for p in source.iterdir()))})")
         if (target / name).exists():
             raise Failure(f"{target / name} exists: a round keeps one copy; delete it to copy again")
+        record = source_record(source / name)
         shutil.copytree(source / name, target / name, symlinks=True,
                         ignore=godot_isolated.without_git(source / name, 0))
+        write_json(target / f"{name}.source.json", record)
         copied.append(name)
     return OK, {"copied": copied, "to": str(target)}, [f"copied {', '.join(copied)} to {target}"]
 
 
-def command_mirror(args, machine):
-    """Mirrors assets of a pack copy into a fixture mirror (`hillside-kinds.json` form): each
-    `OLD=NEW` (or `ID`) entry's manifest becomes NEW's `asset.toml` text, its bounds NEW's
-    parts' imported bounds as `metrum-asset check` reads them; `--rename OLD=NEW` changes only an
-    entry's `asset_id` line, its manifest and bounds otherwise kept (an id renamed in the pack,
-    the mirror's older text kept, `BUILD-07`); `--drop ID` removes an entry. Mirrors first, then
-    drops, then renames, so a renamed entry may take a dropped one's id. Entries keep their
-    order; the file keeps its form (one-space indent, no final newline)."""
-    usage = "packs mirror FIXTURE [--from PACK_COPY --tag T] [OLD=NEW|ID]... [--rename OLD=NEW]... [--drop ID]..."
-    if not args.fixture or (args.names and not (args.source and args.tag)):
-        raise Failure(usage)
-    if not (args.names or args.rename or args.drop):
-        raise Failure(usage)
-    fixture = Path(args.fixture)
-    data = json.loads(fixture.read_text())
-    entries = data["assets"]
-    id_line = re.compile(r'^asset_id = "([^"]+)"', re.M)
-    asset_id = lambda entry: id_line.search(entry["manifest"]).group(1)
-    said = []
-    if args.names:
-        pack = Path(args.source).resolve()
-        refuse_player_path(pack)
-        binary, _ = build_file(round_dir(args.round), args.tag, "metrum-asset")
-        for name in args.names:
-            old, _, new = name.partition("=")
-            new = new or old
-            folder = pack / "assets" / new
-            text = (folder / "asset.toml").read_text()
-            report = json.loads(subprocess.run([str(binary), "check", str(folder), "--json"], capture_output=True,
-                                               text=True).stdout)
-            parts = [part["name"] for part in tomllib.loads(text).get("mesh_parts", [])]
-            if report.get("bounds_errors") or len(parts) != len(report["bounds"]):
-                raise Failure(f"{new}: its parts' bounds could not all be read: {report.get('bounds_errors')}")
-            bounds = {part: [b[:3], b[3:]] for part, b in zip(parts, report["bounds"])}
-            entry = {"pack": pack.name, "manifest": text, "bounds": bounds}
-            at = [i for i, e in enumerate(entries) if asset_id(e) == old]
-            if at:
-                entries[at[0]] = dict(entries[at[0]], **entry)
-                said.append(f"{old} -> {new}" if old != new else f"{new} mirrored again")
-            else:
-                entries.append(entry)
-                said.append(f"{new} added")
-    for drop in args.drop:
-        before = len(entries)
-        entries[:] = [e for e in entries if asset_id(e) != drop]
-        if len(entries) == before:
-            raise Failure(f"{fixture}: no entry {drop}")
-        said.append(f"{drop} dropped")
-    for name in args.rename:
-        old, _, new = name.partition("=")
-        if not new:
-            raise Failure(f"--rename {name}: OLD=NEW")
-        if any(asset_id(e) == new for e in entries):
-            raise Failure(f"{fixture}: an entry {new} already exists")
-        at = [e for e in entries if asset_id(e) == old]
-        if not at:
-            raise Failure(f"{fixture}: no entry {old}")
-        at[0]["manifest"] = id_line.sub(f'asset_id = "{new}"', at[0]["manifest"], count=1)
-        said.append(f"{old} renamed {new}")
-    fixture.write_text(json.dumps(data, indent=1, ensure_ascii=False))
-    return OK, {"fixture": str(fixture), "changes": said}, [f"{fixture.name}: {'; '.join(said)}"]
+# The frozen test pack (`TOOLS-57`): its id and folder under godot/, the live Kuopio assets it
+# holds, and the files beside it. The library's embedded list (`street_scene/test_pack.rs`) names
+# the same assets; a library test checks the folder against it and against the digests.
+FROZEN_PACK = "kuopio-test"
+FROZEN_FOLDER = "tests/mods/" + FROZEN_PACK
+FROZEN_ASSETS = (
+    "building.residential.house_1", "building.residential.house_1_level_2",
+    "building.residential.house_1_left", "building.residential.house_1_left_level_2",
+    "building.residential.house_1_right", "building.residential.house_1_right_level_2",
+    "building.residential.rowhouse_1", "building.commercial.kiosk_1", "building.commercial.barber_1",
+    "building.commercial.pharmacy_1", "building.commercial.grocery_store_1",
+    "building.industrial.food_processing_factory_1", "building.industrial.machinery_factory_1",
+    "building.agricultural.grain_farm_1", "building.industrial.coal_mine_1", "building.power.power_plant_1")
+# The bounds file holds every part's LOD0 bounds of the frozen pack and of the bundled parking
+# pack, whose small lot the hillside fixture places beside it (folders under godot/).
+BOUNDS_FILE = "tests/lod0_bounds.txt"
+BOUNDS_PACKS = (FROZEN_FOLDER, "bootstrap/mods/parking")
+# `<digest>  <path>` per guarded entry, paths under godot/tests (`frozen_pack_digests`).
+DIGEST_FILE = "tests/frozen_pack.sha256"
+FREEZE_RECORD = "freeze.toml"
+# What Godot imports: such a pack file gets a `keep` sidecar, as the other packs' files have, so
+# the editor never imports it (`TOOLS-15`); the list is run.sh's import check's.
+IMPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".exr", ".hdr", ".svg", ".glb", ".gltf"}
+KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
+LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
+
+
+def seeded(name):
+    """The bootstrap's rule for a pack's files (`assets::bundled::seeds`): no hidden entry and no
+    `.import` sidecar."""
+    return not name.startswith(".") and not name.endswith(".import")
+
+
+def content_sha256(path):
+    """A file's SHA-256, or, for a Git LFS pointer stub, the SHA-256 of the content it names (its
+    `oid`), so a checkout without the LFS files gives the same digest."""
+    with open(path, "rb") as handle:
+        head = handle.read(len(LFS_POINTER))
+    if head == LFS_POINTER:
+        match = re.search(r"^oid sha256:([0-9a-f]{64})$", Path(path).read_text(), re.M)
+        if match:
+            return match.group(1)
+    return sha256(path)
+
+
+def folder_digest(root):
+    """The SHA-256 of `<content_sha256>  <path>` lines over every seeded file under `root`,
+    sorted by path: `assets::bundled::folder_digest`, with LFS stubs read through their oid."""
+    files = sorted(str(path.relative_to(root)) for path in root.rglob("*")
+                   if path.is_file() and not path.is_symlink()
+                   and all(seeded(part) for part in path.relative_to(root).parts))
+    lines = "".join(f"{content_sha256(root / relative)}  {relative}\n" for relative in files)
+    return hashlib.sha256(lines.encode()).hexdigest()
+
+
+def frozen_pack_digests(godot):
+    """The digest file's text for the checkout's `godot/`: the frozen pack's folder digest and
+    the bounds file's SHA-256, a `sha256sum` line each, sorted by path."""
+    lines = [f"{sha256(godot / BOUNDS_FILE)}  {Path(BOUNDS_FILE).relative_to('tests')}",
+             f"{folder_digest(godot / FROZEN_FOLDER)}  {Path(FROZEN_FOLDER).relative_to('tests')}"]
+    return "".join(f"{line}\n" for line in sorted(lines, key=lambda line: line[66:]))
+
+
+def raised_version(version):
+    major, minor, _ = (int(part) for part in version.split("."))
+    return f"{major}.{minor + 1}.0"
+
+
+def frozen_pack_toml(source_text, version):
+    """The live pack's `pack.toml` with the frozen pack's id, name, version and description; its
+    author and licence kept."""
+    fields = {"pack_id": FROZEN_PACK, "display_name": "Kuopio (frozen test pack)", "version": version,
+              "description": "A frozen copy of Kuopio assets for the repository's tests (TOOLS-57), "
+                             "not shipped: refreshed only by `tools/game.py packs freeze`."}
+    text = source_text
+    for key, value in fields.items():
+        line = f"{key} = {json.dumps(value)}"
+        text, count = re.subn(rf"^{key} = .*$", lambda _: line, text, count=1, flags=re.M)
+        if not count:
+            text = text.rstrip("\n") + f"\n{line}\n"
+    return text
+
+
+def freeze_record(source, version, assets):
+    commit = source.get("commit")
+    lines = ["# The freeze record of the frozen test pack (TOOLS-57), written by `tools/game.py packs freeze`:",
+             "# the live pack it was copied from and when. Not read by the game.",
+             f"source_pack = {json.dumps(source.get('pack', 'kuopio'))}",
+             f"source_version = {json.dumps(source['version'])}",
+             f"source_commit = {json.dumps(commit or 'none (not a Git folder)')}"]
+    if commit:
+        lines += [f"source_commit_date = {json.dumps(source.get('commit_date', ''))}",
+                  f"source_uncommitted_paths = {source.get('uncommitted', 0)}"]
+    lines += [f"copied = {json.dumps(source.get('copied', ''))}",
+              f"frozen = {json.dumps(datetime.date.today().isoformat())}",
+              f"version = {json.dumps(version)}",
+              "assets = [", *(f"    {json.dumps(asset)}," for asset in assets), "]"]
+    return "\n".join(lines) + "\n"
+
+
+def bounds_lines(binary, folders):
+    """`<pack:asset>\t<part>\t<min x y z>\t<max x y z>` per part of the pack `folders`, from
+    `metrum-game bounds` (each part's LOD0 model through `glb_bounds`, the game's import's
+    reader), the floats as the tool printed them (`f32` shortest text), sorted."""
+    with tempfile.TemporaryDirectory() as scratch:
+        out = Path(scratch) / "bounds.jsonl"
+        done = subprocess.run([str(binary), "bounds", "--packs", ",".join(str(f) for f in folders), "--out", str(out),
+                               "--quiet"], capture_output=True, text=True)
+        if done.returncode:
+            raise Failure(f"metrum-game bounds failed: {done.stderr.strip() or done.stdout.strip()}")
+        rows = [json.loads(line, parse_float=str, parse_int=str) for line in out.read_text().splitlines() if line]
+    summary = rows.pop() if rows and "part" not in rows[-1] else {}
+    if summary.get("model_warnings") not in (None, 0, "0"):
+        raise Failure(f"metrum-game bounds could not read every model: {summary}")
+    lines = []
+    for row in rows:
+        asset, _, part = row["part"].partition("|")
+        lines.append("\t".join([asset, part, " ".join(row["min"]), " ".join(row["max"])]))
+    return sorted(lines)
+
+
+def command_freeze(args, machine):
+    """`packs freeze --from COPY --tag T`: the frozen test pack written from a copy of the live
+    pack (`packs copy`, never the live folder): the `FROZEN_ASSETS` folders with their models
+    and ledgers, no thumbnails, each imported file with a `keep` sidecar; `pack.toml` with the
+    pack's own id and a raised version; the freeze record; the bounds file (build T's
+    `metrum-game bounds`); the digest file. The folder is replaced whole."""
+    if not (args.source and args.tag) or args.names:
+        raise Failure("packs freeze --from PACK_COPY --tag T [--to GODOT_DIR]")
+    copy = Path(args.source).resolve()
+    refuse_player_path(copy)
+    godot = Path(args.to).resolve() if args.to else ROOT / "godot"
+    record_file = copy.parent / f"{copy.name}.source.json"
+    if not record_file.is_file():
+        raise Failure(f"no {record_file.name} beside {copy}: take the copy with `tools/game.py packs copy {copy.name}`, "
+                      "which records the commit it came from")
+    missing = [asset for asset in FROZEN_ASSETS if not (copy / "assets" / asset / "asset.toml").is_file()]
+    if missing:
+        raise Failure(f"{copy} lacks {', '.join(missing)}")
+    binary, _ = build_file(round_dir(args.round), args.tag, "metrum-game")
+    source_toml = (copy / "pack.toml").read_text()
+    source = dict(json.loads(record_file.read_text()), version=tomllib.loads(source_toml)["version"])
+    target = godot / FROZEN_FOLDER
+    version = raised_version(tomllib.loads((target / "pack.toml").read_text())["version"]) \
+        if (target / "pack.toml").is_file() else "1.0.0"
+    stage = target.with_name(f".{FROZEN_PACK}.staging")
+    shutil.rmtree(stage, ignore_errors=True)
+    skip = lambda folder, names: {n for n in names if n == "thumbnail.webp" or not seeded(n)}
+    for asset in FROZEN_ASSETS:
+        shutil.copytree(copy / "assets" / asset, stage / "assets" / asset, ignore=skip)
+        ledger = copy / "model_sources" / f"{asset}.json"
+        if ledger.is_file():
+            (stage / "model_sources").mkdir(exist_ok=True)
+            shutil.copy2(ledger, stage / "model_sources" / ledger.name)
+    for path in sorted(stage.rglob("*")):
+        if path.is_file() and path.suffix.lower() in IMPORTED_SUFFIXES:
+            path.with_name(path.name + ".import").write_text(KEEP_IMPORT)
+    (stage / "pack.toml").write_text(frozen_pack_toml(source_toml, version))
+    (stage / FREEZE_RECORD).write_text(freeze_record(source, version, FROZEN_ASSETS))
+    bounds = bounds_lines(binary, [stage] + [godot / folder for folder in BOUNDS_PACKS[1:]])
+    header = ("# LOD0 bounds of the frozen test pack's and the bundled parking pack's parts (TOOLS-57), written by\n"
+              "# `tools/game.py packs freeze`: pack:asset, part, min x y z, max x y z (metres, f32, as glb_bounds reads them)\n")
+    shutil.rmtree(target, ignore_errors=True)
+    stage.rename(target)
+    (godot / BOUNDS_FILE).write_text(header + "".join(f"{line}\n" for line in bounds))
+    (godot / DIGEST_FILE).write_text(frozen_pack_digests(godot))
+    files = [path for path in target.rglob("*") if path.is_file() and seeded(path.name)]
+    unique = {sha256(path): path.stat().st_size for path in files}
+    record = {"pack": FROZEN_PACK, "folder": str(target), "version": version, "assets": len(FROZEN_ASSETS),
+              "files": len(files), "bytes": sum(path.stat().st_size for path in files),
+              "unique_bytes": sum(unique.values()), "parts": len(bounds), "source": source}
+    return OK, record, [
+        f"froze {len(FROZEN_ASSETS)} assets of {copy} ({source.get('commit') or 'no commit'}) as {FROZEN_PACK} "
+        f"{version} in {target}: {record['files']} files, {record['bytes'] / 2**20:.1f} MiB "
+        f"({record['unique_bytes'] / 2**20:.1f} MiB unique); {len(bounds)} parts' bounds; digests in {godot / DIGEST_FILE}"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1922,7 +2057,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
-  packs mirror FIXTURE --from COPY --tag T ID... a pack copy's assets mirrored into a fixture (--rename)
+  packs freeze --from COPY --tag T              the frozen test pack written from a pack copy (TOOLS-57)
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -1969,19 +2104,18 @@ packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
   their .git entries: tools, products and Godot runs then read the copy, never the profile.
   The player's packs are only read.
-packs mirror FIXTURE [--from PACK_COPY --tag T] [OLD=NEW|ID]... [--drop ID]... [--rename OLD=NEW]...
-             [--round DIR]
-  Mirrors assets of a pack copy into a fixture mirror (benchmarks/fixtures/kuopio-terrain/
-  hillside-*.json): each entry OLD becomes NEW's asset.toml text and its parts' imported
-  bounds (build T's metrum-asset check), an id the file lacks is added at the end, --drop
-  removes an entry, --rename changes only an entry's asset_id line (an id renamed in the
-  pack, the mirror's text and bounds kept; no pack copy needed). Mirrors, then drops, then
-  renames. Order and the file's form are kept.
+packs freeze --from PACK_COPY --tag T [--to GODOT_DIR] [--round DIR]
+  Writes the frozen test pack kuopio-test (TOOLS-57) into godot/tests/mods/kuopio-test of this
+  checkout (or GODOT_DIR) from a copy of the live Kuopio pack, never the live folder: its 16
+  assets with their models and ledgers, no thumbnails, a keep .import per imported file;
+  pack.toml with the pack's own id and a raised version (1.0.0 the first time); freeze.toml,
+  the copy's source commit (from `packs copy`'s <name>.source.json), version and date; every
+  part's LOD0 bounds with the parking pack's in godot/tests/lod0_bounds.txt (build T's
+  metrum-game bounds); the digests a library test checks in godot/tests/frozen_pack.sha256.
+  The folder is replaced whole. A refresh is its own round, on the user's word.
 Example:
   tools/game.py packs copy kuopio --round $R
-  tools/game.py packs mirror $WT/benchmarks/fixtures/kuopio-terrain/hillside-kinds.json --from $R/mods/kuopio \\
-      --tag br building.residential.house_1=building.residential.house_1_left --drop building.x \\
-      --rename building.y_setback=building.y""",
+  tools/game.py packs freeze --from $R/mods/kuopio --tag br --round $R""",
     "compare": """\
 compare product --base T --branch T PRODUCT.json... [--name N]
 compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G] [--heavy]
@@ -2181,8 +2315,6 @@ def parser():
     packs.add_argument("--to")
     packs.add_argument("--from", dest="source")
     packs.add_argument("--tag")
-    packs.add_argument("--drop", action="append", default=[])
-    packs.add_argument("--rename", action="append", default=[])
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
@@ -2260,11 +2392,10 @@ def dispatch(args, machine):
             raise Failure("chain FILE")
         return command_chain(args, machine)
     if command == "packs":
-        if args.action == "mirror":
-            args.fixture, args.names = (args.names[0], args.names[1:]) if args.names else (None, [])
-            return command_mirror(args, machine)
+        if args.action == "freeze":
+            return command_freeze(args, machine)
         if args.action != "copy":
-            raise Failure("packs copy [NAME...] [--to DIR] | packs mirror FIXTURE --from COPY --tag T ...")
+            raise Failure("packs copy [NAME...] [--to DIR] | packs freeze --from COPY --tag T")
         return command_packs(args, machine)
     if command == "status":
         if not args.dir:
@@ -2297,10 +2428,6 @@ def main(argv=None, machine=None):
         topic = getattr(args, "topic", None) or (args.command if args.command not in (None, "help") else None)
         print(HELP.get(topic, SUMMARY))
         return OK if topic in (None, *HELP) else FAIL
-    if args.command == "packs" and getattr(args, "action", None) == "mirror":
-        # Its ids may follow the options (argparse leaves a positional after them unparsed).
-        args.names += [e for e in extra if not e.startswith("-")]
-        extra = [e for e in extra if e.startswith("-")]
     if extra:
         print(f"tools/game.py {args.command}: unknown arguments {' '.join(extra)}\n\n{HELP.get(args.command, SUMMARY)}",
               file=sys.stderr)

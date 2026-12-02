@@ -199,7 +199,9 @@ fn built_row(
 // the exception (`BUILD-07`): the setback grocery builds alone to 18 %, and three of its 40 m
 // lots on the 12 % street put the middle pad 3.42 m from its neighbours' (4.8 m of street
 // between lot centres), past the rule, which refuses it; the shipped grocery it replaced never
-// built past 5 %.
+// built past 5 %. So is the power plant (`BUILD-07` A3): one cell deeper, it builds alone to 8 %,
+// and three of its 90 m lots on the 4 % and 8 % streets put the middle pad 3.3 and 6.9 m from its
+// neighbours'; the plant it replaced built only on the flat.
 #[test]
 fn rows_of_every_kind_keep_the_neighbour_rule() {
     let ids = register_kinds(&mut test_core());
@@ -245,11 +247,21 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
             }
         }
     }
-    let grocery = "kuopio:building.commercial.grocery_store_1 at +0 m";
-    let expected: Vec<String> = ["0 % side +1", "0 % side -1", "10 % side +1", "10 % side -1"]
-        .iter()
-        .map(|case| format!("climb 12 % across {case} grocery_store_1: {grocery}"))
-        .collect();
+    let mut expected = Vec::new();
+    for across in [0, 10] {
+        for (climb, asset) in [
+            (4, "power.power_plant_1"),
+            (8, "power.power_plant_1"),
+            (12, "commercial.grocery_store_1"),
+        ] {
+            for side in ["+1", "-1"] {
+                expected.push(format!(
+                    "climb {climb} % across {across} % side {side} {}: kuopio-test:building.{asset} at +0 m",
+                    short(asset)
+                ));
+            }
+        }
+    }
     assert_eq!(refused, expected, "lots the neighbour rule refused");
 }
 

@@ -54,7 +54,7 @@ impl CitySpec {
 pub(super) fn fixture_repository(packs: &[String], base: &Path) -> Outcome<std::path::PathBuf> {
     match packs {
         [one] if one.starts_with("fixture:") => Ok(resolve(base, &one["fixture:".len()..])),
-        _ => Err("a city's packs are one \"fixture:REPO\" entry: the checkout whose godot/tests/mods and godot/bootstrap/mods it is built from".into()),
+        _ => Err("a city's packs are one \"fixture:REPO\" entry: the checkout whose city packs (godot/tests/city_packs.txt) it is built from".into()),
     }
 }
 

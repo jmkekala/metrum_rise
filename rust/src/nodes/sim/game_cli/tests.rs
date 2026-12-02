@@ -26,7 +26,7 @@ const SPEC: &str = r#"{"v": 1, "world": {"climb": 0.04},
     "streets": [{"points": [[-120, 0], [120, 0]]}],
     "packs": ["test"],
     "lots": [{"asset": "building.residential.house_1", "side": 1, "along": -40},
-             {"row": ["kuopio:building.commercial.kiosk_1", "building.commercial.kiosk_1"], "side": -1, "along": 20, "gap": 2},
+             {"row": ["kuopio-test:building.commercial.kiosk_1", "building.commercial.kiosk_1"], "side": -1, "along": 20, "gap": 2},
              {"asset": "building.agricultural.grain_farm_1", "side": 1, "along": 60}]}"#;
 
 #[test]

@@ -44,11 +44,12 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
         --buildings I,J limits the per-lot views
   product FILE --out DIR                  a product file's steps to DIR/product.jsonl
   bounds --packs LIST [--against FILE]    model bounds through glb_bounds, against the
-                                          game's (a bounds dump or a fixture mirror)
+                                          game's (a bounds dump or a manifest mirror)
 
-Packs: `test` (the hillside fixture's kinds, embedded), `test:setback` (its setback
-versions), `fixture:REPO` (a checkout's test and bootstrap packs, as the benchmark cities
-register them), or a pack folder or mods folder (a copy: never the player's profile). A save's
+Packs: `test` (the hillside fixture's kinds from the frozen test pack kuopio-test, embedded),
+`test:setback` (its setback versions), `fixture:REPO` (a checkout's city packs,
+godot/tests/city_packs.txt, as the benchmark cities register them), or a pack folder or mods
+folder (a copy: never the player's profile). A save's
 packs default to those its scene used (NAME.side.json).
 Output is short text; --json prints JSON; --out FILE writes it and prints a summary.
 Workers: RAYON_NUM_THREADS (the answer is the same bytes at any count).

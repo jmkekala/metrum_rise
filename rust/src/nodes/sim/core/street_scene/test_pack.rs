@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The frozen test pack `kuopio-test` (`TOOLS-57`), embedded: its sixteen Kuopio assets'
+//! manifests and every part's LOD0 bounds (`godot/tests/lod0_bounds.txt`, which also holds the
+//! bundled parking pack's), so the tests and `metrum-game` read the pack without its models
+//! (no Git LFS files) and a copied binary needs no source tree. `tools/game.py packs freeze`
+//! writes the folder `godot/tests/mods/kuopio-test`, the bounds file and the digests
+//! (`godot/tests/frozen_pack.sha256`) a test here checks, so a hand edit fails the gate. The
+//! hillside fixture's kinds (`metrum-game`'s `test` and `test:setback`) are lists of these
+//! assets, with the bundled small parking lot and the setback test versions kept beside their
+//! tests.
+
+use super::mirrored_entries;
+use crate::assets::AssetManifest;
+use std::collections::HashMap;
+
+/// The frozen test pack's id: its own, so a save made on it never loads the live pack's
+/// manifests.
+pub(crate) const TEST_PACK: &str = "kuopio-test";
+
+/// One registry entry: pack id, manifest with its parts' imported bounds, asset folder (none).
+pub(crate) type Entry = (String, AssetManifest, String);
+
+macro_rules! frozen {
+    ($($id:literal),* $(,)?) => {
+        [$(($id, include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../godot/tests/mods/kuopio-test/assets/",
+            $id,
+            "/asset.toml"
+        )))),*]
+    };
+}
+
+// The frozen assets' ids and manifests, `packs freeze`'s list (`FROZEN_ASSETS`) in its order.
+const FROZEN: [(&str, &str); 16] = frozen!(
+    "building.residential.house_1",
+    "building.residential.house_1_level_2",
+    "building.residential.house_1_left",
+    "building.residential.house_1_left_level_2",
+    "building.residential.house_1_right",
+    "building.residential.house_1_right_level_2",
+    "building.residential.rowhouse_1",
+    "building.commercial.kiosk_1",
+    "building.commercial.barber_1",
+    "building.commercial.pharmacy_1",
+    "building.commercial.grocery_store_1",
+    "building.industrial.food_processing_factory_1",
+    "building.industrial.machinery_factory_1",
+    "building.agricultural.grain_farm_1",
+    "building.industrial.coal_mine_1",
+    "building.power.power_plant_1",
+);
+
+// The bundled parking pack's small lot, which the hillside fixture places beside the frozen kinds.
+const SMALL_LOT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../godot/bootstrap/mods/parking/assets/building.parking.small_lot/asset.toml"
+));
+
+// `pack:asset\tpart\tmin x y z\tmax x y z` per part; `#` lines are comments.
+const BOUNDS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../godot/tests/lod0_bounds.txt"
+));
+
+// The setback test versions (`_setback3`, `_setback5` of the machinery factory and rowhouse 1,
+// round L1's 3 m and 5 m setbacks, `BUILD-05`) in the mirror form, with their parts' bounds:
+// test-only manifests, kept beside their tests.
+const SETBACK_VERSIONS: &str = include_str!("../tests/building_site_terrain/setback_versions.json");
+
+/// The hillside fixture's kinds (`TERRAIN-82`), one asset of every shipped kind, in its order.
+pub(crate) const HILLSIDE_KINDS: [&str; 9] = [
+    "kuopio-test:building.residential.house_1",
+    "kuopio-test:building.commercial.kiosk_1",
+    "kuopio-test:building.commercial.barber_1",
+    "kuopio-test:building.commercial.pharmacy_1",
+    "kuopio-test:building.commercial.grocery_store_1",
+    "kuopio-test:building.industrial.coal_mine_1",
+    "kuopio-test:building.power.power_plant_1",
+    "parking:building.parking.small_lot",
+    "kuopio-test:building.agricultural.grain_farm_1",
+];
+
+/// The hillside fixture's 10 m setback kinds (`BUILD-05`), after the setback test versions.
+pub(crate) const HILLSIDE_SETBACK_KINDS: [&str; 3] = [
+    "kuopio-test:building.industrial.machinery_factory_1",
+    "kuopio-test:building.residential.rowhouse_1",
+    "kuopio-test:building.industrial.food_processing_factory_1",
+];
+
+// Each part's bounds by `(pack:asset, part)`.
+type Bounds = HashMap<(&'static str, &'static str), [[f32; 3]; 2]>;
+
+fn bounds() -> Result<Bounds, String> {
+    let mut out = HashMap::new();
+    for line in BOUNDS.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let corner = |text: &str| -> Result<[f32; 3], String> {
+            let v: Vec<f32> = text
+                .split(' ')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("lod0_bounds.txt: '{line}': {e}"))?;
+            v.try_into().map_err(|_| format!("lod0_bounds.txt: '{line}': three numbers a corner"))
+        };
+        let [asset, part, min, max] = fields[..] else {
+            return Err(format!("lod0_bounds.txt: '{line}': four fields"));
+        };
+        out.insert((asset, part), [corner(min)?, corner(max)?]);
+    }
+    Ok(out)
+}
+
+/// The frozen (or bundled parking) assets `ids`, qualified, in order, each part given its LOD0
+/// bounds; `validate` checks each manifest first.
+pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entry>, String> {
+    let bounds = bounds()?;
+    ids.iter()
+        .map(|id| {
+            let (pack, asset) = id.split_once(':').ok_or_else(|| format!("{id}: not qualified"))?;
+            let text = match pack {
+                TEST_PACK => FROZEN.iter().find(|(a, _)| *a == asset).map(|(_, text)| *text),
+                "parking" if asset == "building.parking.small_lot" => Some(SMALL_LOT),
+                _ => None,
+            }
+            .ok_or_else(|| format!("{id}: not in the frozen test pack"))?;
+            let mut manifest: AssetManifest = toml::from_str(text).map_err(|e| format!("{id}: {e}"))?;
+            if validate {
+                manifest.validate().map_err(|e| format!("{id}: {e:?}"))?;
+            }
+            for part in &mut manifest.mesh_parts {
+                let b = bounds
+                    .get(&(*id, part.name.as_str()))
+                    .ok_or_else(|| format!("{id}: no bounds for part {}", part.name))?;
+                part.imported_bounds = Some(*b);
+            }
+            Ok((pack.to_owned(), manifest, String::new()))
+        })
+        .collect()
+}
+
+/// `metrum-game`'s `test`: the hillside kinds.
+pub(crate) fn hillside_entries() -> Result<Vec<Entry>, String> {
+    test_pack_entries(&HILLSIDE_KINDS, false)
+}
+
+/// `metrum-game`'s `test:setback`: the setback test versions, then the 10 m setback kinds.
+pub(crate) fn hillside_setback_entries() -> Result<Vec<Entry>, String> {
+    let mut entries = mirrored_entries(SETBACK_VERSIONS, true)?;
+    entries.extend(test_pack_entries(&HILLSIDE_SETBACK_KINDS, true)?);
+    Ok(entries)
+}
+
+/// The frozen asset `asset` (unqualified), its parts' bounds set.
+#[cfg(test)]
+pub(crate) fn test_pack_manifest(asset: &str) -> AssetManifest {
+    let id = format!("{TEST_PACK}:{asset}");
+    test_pack_entries(&[id.as_str()], false).unwrap().remove(0).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::authoring::glb_bounds::glb_bounds;
+    use sha2::{Digest, Sha256};
+    use std::path::{Path, PathBuf};
+
+    fn godot() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot")
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    // A file's SHA-256, or for a Git LFS pointer stub the SHA-256 it names (its `oid`), so a
+    // checkout without the LFS files gives the same digest (`tools/game.py`'s `content_sha256`).
+    fn content_sha256(path: &Path) -> String {
+        let bytes = std::fs::read(path).unwrap();
+        if bytes.starts_with(b"version https://git-lfs.github.com/spec/v1")
+            && let Some(oid) = String::from_utf8_lossy(&bytes)
+                .lines()
+                .find_map(|l| l.strip_prefix("oid sha256:").map(str::to_owned))
+        {
+            return oid;
+        }
+        hex(&Sha256::digest(&bytes))
+    }
+
+    fn files(root: &Path, prefix: &str, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(root.join(prefix)).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !crate::assets::bundled::seeds(&name) {
+                continue;
+            }
+            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                files(root, &relative, out);
+            } else if kind.is_file() {
+                out.push(relative);
+            }
+        }
+    }
+
+    // `assets::bundled::folder_digest` with LFS stubs read through their oid.
+    fn folder_digest(root: &Path) -> String {
+        let mut found = Vec::new();
+        files(root, "", &mut found);
+        found.sort_unstable();
+        let lines: String = found
+            .iter()
+            .map(|relative| format!("{}  {relative}\n", content_sha256(&root.join(relative))))
+            .collect();
+        hex(&Sha256::digest(lines.as_bytes()))
+    }
+
+    // The frozen pack and its bounds file are as `packs freeze` wrote them: a hand edit (or a
+    // freeze whose digests were not committed) fails here. The same with or without LFS files.
+    #[test]
+    fn the_frozen_pack_matches_its_recorded_digests() {
+        let tests = godot().join("tests");
+        let mut lines = [
+            format!("{}  lod0_bounds.txt\n", content_sha256(&tests.join("lod0_bounds.txt"))),
+            format!("{}  mods/kuopio-test\n", folder_digest(&tests.join("mods/kuopio-test"))),
+        ];
+        lines.sort_by(|a, b| a[66..].cmp(&b[66..]));
+        let recorded = std::fs::read_to_string(tests.join("frozen_pack.sha256")).unwrap();
+        assert_eq!(
+            lines.concat(),
+            recorded,
+            "godot/tests/mods/kuopio-test or lod0_bounds.txt changed by hand: refresh the frozen \
+             pack only with `tools/game.py packs freeze`, as its own round"
+        );
+    }
+
+    // The embedded list is the folder's assets and the freeze record's, and every part of every
+    // frozen and bundled parking asset has its bounds.
+    #[test]
+    fn the_embedded_assets_are_the_frozen_folder() {
+        let pack = godot().join("tests/mods/kuopio-test");
+        let mut folder: Vec<String> = std::fs::read_dir(pack.join("assets"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        folder.sort();
+        let mut embedded: Vec<String> = FROZEN.iter().map(|(id, _)| (*id).to_owned()).collect();
+        let record: toml::Value =
+            toml::from_str(&std::fs::read_to_string(pack.join("freeze.toml")).unwrap()).unwrap();
+        let recorded: Vec<&str> =
+            record["assets"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(recorded, embedded);
+        embedded.sort();
+        assert_eq!(folder, embedded);
+        let pack_toml = std::fs::read_to_string(pack.join("pack.toml")).unwrap();
+        assert_eq!(crate::assets::PackManifest::from_str(&pack_toml).unwrap().pack_id, TEST_PACK);
+        let mut ids: Vec<String> = FROZEN.iter().map(|(id, _)| format!("{TEST_PACK}:{id}")).collect();
+        ids.push("parking:building.parking.small_lot".into());
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        assert_eq!(test_pack_entries(&ids, false).unwrap().len(), 17);
+        assert_eq!(hillside_setback_entries().unwrap().len(), 7);
+    }
+
+    // Each bound is its LOD0 model's (`glb_bounds`, the game's import's reader) bit for bit,
+    // where the model is checked out; an LFS stub is skipped (the digest test covers it).
+    #[test]
+    fn the_bounds_file_holds_each_lod0_models_bounds() {
+        let bounds = bounds().unwrap();
+        let folders = [
+            (TEST_PACK, godot().join("tests/mods/kuopio-test/assets")),
+            ("parking", godot().join("bootstrap/mods/parking/assets")),
+        ];
+        let (mut read, mut stubs) = (0, 0);
+        for (pack, assets) in folders {
+            for entry in std::fs::read_dir(&assets).unwrap() {
+                let dir = entry.unwrap().path();
+                let text = std::fs::read_to_string(dir.join("asset.toml")).unwrap();
+                let manifest: AssetManifest = toml::from_str(&text).unwrap();
+                let id = manifest.qualified_id(pack);
+                for part in &manifest.mesh_parts {
+                    let model = dir.join(&part.lods[0].file);
+                    let recorded = bounds[&(id.as_str(), part.name.as_str())];
+                    match glb_bounds(&model) {
+                        Ok(read_bounds) => {
+                            assert_eq!(
+                                read_bounds.map(|c| c.map(f32::to_bits)),
+                                recorded.map(|c| c.map(f32::to_bits)),
+                                "{id} {}",
+                                part.name
+                            );
+                            read += 1;
+                        }
+                        Err(_) if std::fs::read(&model).unwrap().starts_with(b"version https://git-lfs") => {
+                            stubs += 1;
+                        }
+                        Err(error) => panic!("{id} {}: {error}", part.name),
+                    }
+                }
+            }
+        }
+        assert_eq!(read + stubs, bounds.len(), "a bounds line names no part");
+        eprintln!("TOOLS-57 bounds: {read} parts read from their models, {stubs} LFS stubs skipped");
+    }
+}

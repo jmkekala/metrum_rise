@@ -57,6 +57,8 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
                                           the part panel's position and yaw; --carry turns and
                                           moves access points with the part (its entrance)
   remove part|anchor|surface NAME | rename part|anchor|surface NAME NEW
+  remove-override PART [--scheme ID]      the Colour schemes panel's Remove override: PART's
+                                          material override out of scheme ID (or every scheme)
   route BAY add [--way in|out] [--before I] X Z | move [--way W] I X Z | delete [--way W] I
             clear [--way W] | exit DRIVEWAY|'' | stand tail_in|nose_in | unpin | pin
             propose   (a spot the lot check rejects: its own route, every bend under 30°,
@@ -483,6 +485,12 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             let r = Rest(rest, "remove <asset> part|anchor|surface NAME");
             r.exactly(2)?;
             ops::remove(asset, collection(r.text(0)?)?, r.text(1)?)
+        }
+        "remove-override" => {
+            args.known(&["--scheme"])?;
+            let r = Rest(rest, "remove-override <asset> PART [--scheme ID]");
+            r.exactly(1)?;
+            ops::remove_override(asset, r.text(0)?, args.value("--scheme"))
         }
         "rename" => {
             let r = Rest(rest, "rename <asset> part|anchor|surface NAME NEW");

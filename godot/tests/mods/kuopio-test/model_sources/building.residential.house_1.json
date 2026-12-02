@@ -1,0 +1,213 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        5.35,
+        9.5625,
+        7.04
+      ],
+      "min": [
+        -5.35,
+        0.0,
+        -7.04
+      ]
+    },
+    "default_variant": "red",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.7,
+        "height_m": 2.1,
+        "id": "front",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -1.3,
+          0.7,
+          5.3
+        ],
+        "storey": 0,
+        "width_m": 0.9
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.7,
+        "height_m": 2.1,
+        "id": "back",
+        "kind": "service",
+        "main": false,
+        "position": [
+          1.2,
+          0.7,
+          -5.3
+        ],
+        "storey": 0,
+        "width_m": 0.9
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 3.8,
+        "height_m": 2.1,
+        "id": "balcony",
+        "kind": "balcony",
+        "main": false,
+        "position": [
+          0.0,
+          3.8,
+          2.7
+        ],
+        "storey": 1,
+        "width_m": 0.9
+      }
+    ],
+    "dwellings": 1,
+    "footprint": [
+      [
+        5.0,
+        -5.3
+      ],
+      [
+        5.0,
+        2.7
+      ],
+      [
+        2.2,
+        2.7
+      ],
+      [
+        2.2,
+        5.3
+      ],
+      [
+        -2.2,
+        5.3
+      ],
+      [
+        -2.2,
+        2.7
+      ],
+      [
+        -5.0,
+        2.7
+      ],
+      [
+        -5.0,
+        -5.3
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "rintamamiestalo_balcony_lod0.glb",
+        "sha256": "a7f7efd0dd785927adfc211680feef75c557b5f589a963708f81e8106de434c0",
+        "triangles": 2896
+      },
+      {
+        "file": "rintamamiestalo_balcony_lod1.glb",
+        "sha256": "a181a77b03b4882282ed2685e4b749ea857f5627adf1fbbd39a00e6244b4c0db",
+        "triangles": 2214
+      },
+      {
+        "file": "rintamamiestalo_balcony_lod2.glb",
+        "sha256": "1ecc55400a73eccbc431079fa03f2ebdfa1a293f566d1858164384320c284b2d",
+        "triangles": 980
+      },
+      {
+        "file": "rintamamiestalo_balcony_lod3.glb",
+        "sha256": "b2eaa458ae8ce321be38fa1d3d819f454b63dd087e7ad5067312eb4c20fa4e68",
+        "triangles": 498
+      }
+    ],
+    "name": "rintamamiestalo_balcony",
+    "path": "buildings/residential/rintamamiestalo_balcony",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "958efaf7cfede2cb9d9c0a43ba35660dfbba09b4192ca70288612b88317b1d00"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.0",
+      "commit": "83de2bc684d9a7f88b337be3ececae2c24c66169",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 91.44,
+        "floor_y_m": 0.7
+      },
+      {
+        "area_m2": 62.84,
+        "floor_y_m": 3.8
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "rintamamiestalo_balcony_emission.png",
+        "sha256": "587cfc8ffc3bb41bee3dc7e7836dfb37e8bae346370ddc6adc626253de7016dc"
+      },
+      "normal": {
+        "file": "rintamamiestalo_balcony_normal.png",
+        "sha256": "d43c289589ef441dd97e3939383ec7429dbbe0ecc39cf412b8a45ffe947416cb"
+      },
+      "orm": {
+        "file": "rintamamiestalo_balcony_orm.png",
+        "sha256": "36f3e20193ae2bb1b7147620af0fa4609f337cbeaeace5a5bc3cbfa24c7bc953"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "rintamamiestalo_balcony_albedo_red.png",
+        "id": "red",
+        "sha256": "ad0f211ee9ba2d6c7ccd1c4f1c5363803e1dd03ce3a59f80141fda06e035b0a9"
+      },
+      {
+        "albedo": "rintamamiestalo_balcony_albedo_yellow.png",
+        "id": "yellow",
+        "sha256": "c5411cfbd9f005434170006cf6bbe98cd84d2b4db7939de290d78b8bf9a2de20"
+      },
+      {
+        "albedo": "rintamamiestalo_balcony_albedo_white.png",
+        "id": "white",
+        "sha256": "28dfe89a1e1e7c939cc54d75dfe248ccb14c6c2802eddcd76c7f204e73a0f7f9"
+      },
+      {
+        "albedo": "rintamamiestalo_balcony_albedo_blue.png",
+        "id": "blue",
+        "sha256": "80e6638020e3dc1284f3eea6dd7dc5904e4778ad358d684a426b1ff0be24b65f"
+      },
+      {
+        "albedo": "rintamamiestalo_balcony_albedo_green.png",
+        "id": "green",
+        "sha256": "b2e35f1361e88f695407f8c71bbdd164b786f49cbe5a5b27a7762a8ccb114250"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.residential.house_1",
+    "asset_set": "kuopio_house_1",
+    "density": "low",
+    "display_name": "House 1",
+    "level": 1,
+    "lot_cells": [
+      2,
+      3
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "residential"
+  },
+  "source_commit": "dc0fd0324aa894b0d1c01e6ddfafe11ddbcdee95"
+}

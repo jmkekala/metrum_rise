@@ -4,7 +4,7 @@
 //! `ROAD-68-K22` commit breakdown's saved cities.
 
 use super::PopulatedCity;
-use crate::nodes::sim::core::scenario::{FIXTURE_PACK_ROOTS, install_bootstrap_assets};
+use crate::nodes::sim::core::scenario::{city_pack_folders, install_bootstrap_assets};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
@@ -410,8 +410,8 @@ fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
         repository.join("economy/profiles.toml"),
         repository.join("demand/growth_profiles.toml"),
     ];
-    for root in FIXTURE_PACK_ROOTS {
-        collect_bootstrap_manifests(&repository.join(root), &mut manifests);
+    for folder in city_pack_folders() {
+        collect_bootstrap_manifests(&repository.join(folder), &mut manifests);
     }
     manifests.sort();
     for path in manifests {
@@ -463,13 +463,15 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
             .unwrap()
             .as_nanos(),
     ));
-    let inputs = [
-        "economy/profiles.toml",
-        "demand/growth_profiles.toml",
-        "godot/bootstrap/mods/test/manifest.json",
-        "godot/tests/mods/test/asset.toml",
+    // A manifest in each city pack (`TOOLS-57`: only named packs are inputs).
+    let packs: Vec<String> = city_pack_folders().collect();
+    let mut inputs = vec![
+        "economy/profiles.toml".to_owned(),
+        "demand/growth_profiles.toml".to_owned(),
     ];
-    for input in inputs {
+    inputs.extend(packs.iter().map(|folder| format!("{folder}/assets/a/asset.toml")));
+    inputs.push(format!("{}/pack.json", packs[0]));
+    for input in &inputs {
         let path = root.join(input);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "original").unwrap();
@@ -542,7 +544,12 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         &revision,
         Fixture::Baseline
     ));
-    for input in inputs {
+    // A pack beside the city packs is no input: the frozen test pack never moves a city.
+    let beside = root.join("godot/tests/mods/kuopio-test/assets/a/asset.toml");
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    fs::write(&beside, "frozen").unwrap();
+    assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    for input in &inputs {
         fs::write(root.join(input), "changed").unwrap();
         let changed = fixture_revision_at(&root, SAVE_VERSION);
         assert_ne!(revision, changed, "untracked fixture input: {input}");
@@ -557,8 +564,8 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     }
     // Identical bytes under another asset path still describe a different registry input.
     fs::rename(
-        root.join(inputs[2]),
-        root.join("godot/bootstrap/mods/test/other.json"),
+        root.join(inputs.last().unwrap()),
+        root.join(format!("{}/other.json", packs[0])),
     )
     .unwrap();
     assert_ne!(revision, fixture_revision_at(&root, SAVE_VERSION));

@@ -308,6 +308,38 @@ pub(super) fn remove(asset: &mut Asset, key: &str, name: &str) -> Op {
     Ok(format!("removed {} #{index}", singular(key)))
 }
 
+/// The Colour schemes panel's "Remove override" (`colour_schemes.gd`): every material override
+/// naming part `part` removed from scheme `scheme`, or from every scheme, as that button pressed
+/// on each. A part deleted while overrides name it no longer exports ("targets missing part"),
+/// so its overrides go in the same batch. Refused when no override names the part.
+pub(super) fn remove_override(asset: &mut Asset, part: &str, scheme: Option<&str>) -> Op {
+    let schemes = asset
+        .params_mut()
+        .pointer_mut("/appearance/schemes")
+        .and_then(Value::as_array_mut)
+        .ok_or("The asset has no colour schemes")?;
+    if let Some(id) = scheme
+        && !schemes.iter().any(|s| s["id"] == id)
+    {
+        return Err(format!("No colour scheme '{id}'"));
+    }
+    let mut removed = Vec::new();
+    for entry in schemes.iter_mut().filter(|s| scheme.is_none_or(|id| s["id"] == id)) {
+        let id = entry["id"].as_str().unwrap_or_default().to_owned();
+        if let Some(overrides) = entry["overrides"].as_array_mut() {
+            let before = overrides.len();
+            overrides.retain(|o| o["part"] != part);
+            if overrides.len() < before {
+                removed.push(id);
+            }
+        }
+    }
+    if removed.is_empty() {
+        return Err(format!("No material override names part '{part}'"));
+    }
+    Ok(format!("removed the material override of '{part}' from {}", removed.join(", ")))
+}
+
 /// Rename one entry (`rename`): not the main entrance, non-empty and unique among its kind.
 pub(super) fn rename(asset: &mut Asset, key: &str, name: &str, new_name: &str) -> Op {
     let index = find(asset.params(), key, name)?;

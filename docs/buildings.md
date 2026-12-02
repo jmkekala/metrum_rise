@@ -733,8 +733,8 @@ use them.
   (their setback versions since `BUILD-07`); houses 2 × 3 (a back yard behind the 2 × 2 the draft
   gives), and the side-parking houses 2 × 2; rowhouses 4 × 2 (setback versions 4 × 3); machinery
   factory 5 × 4 and food factory 6 × 4 (setback versions; the 5 × 3 and 6 × 3 designs were removed
-  in `BUILD-07`). The explicit (placed by the player) assets: grain farm 4 × 3, coal mine 5 × 4,
-  power plant 9 × 5.
+  in `BUILD-07`). The explicit (placed by the player) assets: grain farm 4 × 3, coal mine 5 × 5 and
+  power plant 9 × 6 (5 × 4 and 9 × 5 before `BUILD-07` round A3).
 - **The building stands at the back of its lot with a forecourt in front.** The draft starts it
   flush with the back edge and centred across (R2); the shops keep that, and an asphalt or
   concrete forecourt runs from the front wall to the street.
@@ -743,10 +743,11 @@ use them.
   in front of the house at the head of a 5 m drive; the barber's and the salon's two at one end of
   their forecourt, turned to face the lot's side, the forecourt their aisle; the pharmacy's six
   nose to its shop front with an aisle on the street side; the grocery's car park of seventeen
-  behind 10 m of lawn; the setback factories' in their yards. Before `BUILD-07` these places stood
-  on the street edge, opening straight onto it (a bay on the street edge needs no driveway,
-  [anchor lots](traffic.md#anchor-lots-park-01)); the coal mine and the power plant still do (a
-  second round). [Setback parking](#setback-parking-build-07) records the layouts.
+  behind 10 m of lawn; the setback factories' in their yards; the coal mine's five nose to the
+  office forecourt with an aisle off its truck exit drive; the power plant's eight inside its walls
+  by the truck gate. Before `BUILD-07` these places stood on the street edge, opening straight onto
+  it (a bay on the street edge needs no driveway,
+  [anchor lots](traffic.md#anchor-lots-park-01)). [Setback parking](#setback-parking-build-07) records the layouts.
 - **A 1 × 1 lot has no dock, driveway or parking.** The kiosk is delivered at the kerb: a truck
   stops at the kerb before the door and stands there ([kerb
   deliveries](traffic.md#kerb-deliveries-and-the-dock-queue-park-36-as-built), `PARK-36`).
@@ -780,7 +781,7 @@ moved back, beside it or behind it. `metrum-asset check` reports it as `front: c
 2026-12-02): the eight houses, the barber and the hair salon keep their lots and ids; the pharmacy
 and the grocery move to a lot one cell deeper under new `_setback` ids, the old ids removed; the
 two shipped factories are removed (their setback versions exist); the coal mine and the power plant
-wait for a second round; the kiosk, the grain farm and the two old rowhouses stay.
+follow in a second round (A3); the kiosk, the grain farm and the two old rowhouses stay.
 
 **Round A1 (2026-12-02, branch `build-07`, the Kuopio pack's version 0.3.0; for review).** Every
 layout below is a `metrum-asset batch` on a copy of the player's pack, written to the live pack
@@ -948,6 +949,65 @@ assets still read "… Setback".
   passed; clippy adds no warning in changed code. No runtime code changed: no timing, no
   `SIM-02` run (the envelope cities hold no Kuopio asset).
 
+**Round A3, the coal mine and the power plant (2026-12-02, branch `build-07-a3`; for review).** The
+two explicit assets, each one cell deeper under its plain id (the user: no `_setback` ids; a new
+version replaces the old in place, even where the lot grows). Batch files: `$ARTIFACTS/edits/`.
+
+| Asset | Layout | Lot | Front |
+| --- | --- | --- | --- |
+| `coal_mine_1` | the whole site 5 m back (10 m of lawn); the five staff places stay nose to the office forecourt, with a 6 m aisle on the street side running 3 m past the last place, off the `truck_out` drive; `truck_in` 2.5 m east so its drive keeps both shoulders; both 6 m truck drives marked, the truck loop's two legs carried to them (the `truck_in` leg's front raised inside the pad's hull, so no lawn lies between the leg and its drive) | 5 × 5 (5 × 4) | clear, pad 4 m back |
+| `power_plant_1` | the walled site 5 m back (10 m of lawn); the truck gate's 6 m drive marked; the eight staff places inside the front wall east of the gate, nose to the wall, the yard their aisle; the car pocket outside the wall becomes lawn; the 5 m wall run beside the office (`tiilimuuri_run_5m_lod0.glb 3`) removed with its three colour overrides, a 4.5 m staff opening from the yard onto the office forecourt (the office's only door faces the street, outside the wall) | 9 × 6 (9 × 5) | clear, pad 10 m back |
+
+- **Ways, old against new** (`tools/game.py compare asset-check A B`): every place and the dock
+  accepted on both (`auto` routes; before, `street` places). The coal mine's places walk 5.76-13.35 m
+  to the door as before and 13.2-20.1 m to the street up the exit drive (2.5 m); its door way 25.03 m
+  over the exit drive (7.80 m). The power plant's places walk 32.0-48.5 m to the door through the
+  staff opening (9.5-27.0 m outside the wall before) and 14.7-31.1 m to the street through the truck
+  gate; its door way 62.41 m through the opening, the yard and the gate (3.66 m), more than twice the
+  straight line (13.66 m), so the check adds "a walk may be missing". A marked walk from the
+  forecourt to the street would shorten it but cost the street grade (below). The other 30 assets'
+  ways are equal.
+- **Slopes** (`tools/game.py compare place`, 108 cells, climbs 0-26 %, level and 10 % across, both
+  sides): the coal mine 20 cells to 4 % → 24 to 5 % (its two drives, 22.8 m apart, hold the pad near
+  the road at two places: within the 12 % cap the street may fall about 4.6 % along the frontage);
+  the power plant 4 cells, flat only → 36 to 8 % (with a 1.5 m marked walk at the office door too:
+  16 to 3 %). No cell dev builds is refused. A row of three plants on the 4 % and 8 % streets refuses
+  the middle one by the neighbour rule (`TERRAIN-83`; 3.3 and 6.9 m between pads, 90 m lots), as the
+  setback grocery's row on 12 %.
+- **A save with the old buildings** (`metrum-game scene` on the pack before: two coal mines and the
+  plant, loaded with the pack after, `query buildings|ways`, `--at +26`): no refusal and no
+  missing-asset path. Each placed building keeps its saved lot (40 or 50 m deep) and is kept through
+  the day's cleanup, but takes the new layout centred on that lot, so the layout reaches 5 m past the
+  saved lot at the front and at the back: the coal mine's door way runs down its drive to the road's
+  centre line, and the setback ramps are laid from the pad to the saved front line. Recorded as
+  `BUILD-08`.
+- **Tool:** `metrum-asset remove-override PART [--scheme ID]`, the Colour schemes panel's Remove
+  override: a part deleted while overrides name it no longer exports, in the editor as in the tool.
+- **Checks** (fresh, release `metrum-asset` and the real editor, on a copy, then the live pack): all
+  32 assets `ready`, `round-trip` byte-identical; both `front: clear`; the editor's Validate & export
+  of both with the tool's issues and warnings word for word (the coal mine's `ZONE-23` note on
+  `truck_in`, now 2.8 m from the lot's side; the plant's door-way note), each export byte-identical;
+  `editor thumbnail` gave each a new thumbnail. `hillside-kinds.json` mirrors both again (`tools/game.py
+  packs mirror`); the hillside kinds test expects the plant to 8 %, the neighbour rows its middle
+  lot refused on 4 and 8 %.
+- **The pack:** the live pack equalled the round's starting copy before the write and the checked
+  copy after (`diff -r`). The two thumbnails are committed one by one; both `asset.toml` files also
+  hold the owner's uncommitted edits (the `BUILD-06` footprint rings, the coal loop's and the
+  passage's tweaks), so they are left uncommitted for review, the rings unchanged.
+- **Stills** (`tools/game.py stills shoot`, one build, the pack before and after as two sides;
+  flat and 8 %, street and oblique, and the old save under each pack; `$ARTIFACTS/stills/a3`).
+- **Gates** (fresh): debug `cargo test --lib` 3641 passed and the neighbour rows' new expectation
+  (rerun alone); `./run.sh --test` through a `tools/game.py chain` `gate` step: rust, godot-main and
+  godot-vehicle passed on the first run; clippy adds no warning in changed code. No runtime code
+  changed: no timing, no `SIM-02` run.
+
+**Test fixtures since `TOOLS-57` (round TP1).** The hillside mirrors and `packs mirror` the
+records above name are gone: the hillside tests and `metrum-game`'s `test` packs read the frozen
+test pack `kuopio-test`, frozen from the live pack after A3 ([agent
+tools](agent_tools.md#frozen-test-pack-tools-57)), with the `BUILD-06` footprints the mirrors
+lacked. An asset round no longer touches repository fixtures; a live change reaches the tests
+only through a refresh, its own round on the user's word.
+
 ## Catalogue
 
 **The reference set: the Kuopio pack**, the owner's own pack of Finnish buildings from the models
@@ -973,8 +1033,8 @@ sidecar). All ledger sidecars are version 1 on that date.
 | `residential.rowhouse_1` (the 10 m setback design, `BUILD-05` round L2, since `BUILD-07`; the 4 × 2 design removed by the owner) | `rivitalo_two_storey` | terrace, 6 households, 80 m² | 4 × 3 (4 × 2) | yellow, brown, green, red, white | 18 doors (unit, back and store doors at 0.35 m); its part is named after the other terrace's file |
 | `residential.rowhouse_2` (the 10 m setback design, `BUILD-05` round L2, since `BUILD-07`; the 4 × 2 design removed by the owner) | `rivitalo_brick_gable` | terrace, 4 households, 100 m² (hand value; R5 gives 90) | 4 × 3 (4 × 2) | brown, green, grey, ochre, red | balcony doors at 3.4375 m |
 | `agricultural.grain_farm_1` (explicit) | `rintamamiestalo_porch`, `navetta_board_gable`, `viljakuivuri_tower`, `konehalli_open_bays` | grain farm (`grain_farm_basic`) | 4 × 3 | red, grey, yellow ochre | four parts turned on the yard; farmyard surface; dock |
-| `industrial.coal_mine_1` (explicit) | `kaivoskonttori_brick`, `hiilisiilo_drive_through`, `kaivostorni_concrete`, `nostokonehuone_brick` | coal mine (`coal_mine_basic`) | 5 × 4 | red, yellow, brown brick | drive-through dock through the bunker's `tunnel` (part turned 180°) |
-| `power.power_plant_1` (explicit) | `voimalaitos_brick_hall`, `savupiippu_brick_round`, `hiilenvastaanotto_brick_shed`, `voimalan_konttori_brick`, `muuntajakentta_walled`, six `tiilimuuri_*` wall pieces | power plant (`power_plant_basic`, service `power`) | 9 × 5 | red, yellow, brown brick | 43 parts, the wall pieces placed 38 times round the lot; `truck_lane` and `under_gallery` passages |
+| `industrial.coal_mine_1` (explicit) | `kaivoskonttori_brick`, `hiilisiilo_drive_through`, `kaivostorni_concrete`, `nostokonehuone_brick` | coal mine (`coal_mine_basic`) | 5 × 5 (5 × 4 before `BUILD-07` A3) | red, yellow, brown brick | drive-through dock through the bunker's `tunnel` (part turned 180°) |
+| `power.power_plant_1` (explicit) | `voimalaitos_brick_hall`, `savupiippu_brick_round`, `hiilenvastaanotto_brick_shed`, `voimalan_konttori_brick`, `muuntajakentta_walled`, six `tiilimuuri_*` wall pieces | power plant (`power_plant_basic`, service `power`) | 9 × 6 (9 × 5 before `BUILD-07` A3) | red, yellow, brown brick | 42 parts, the wall pieces placed 37 times round the lot (one run removed for the staff opening, `BUILD-07` A3); `truck_lane` and `under_gallery` passages |
 
 ## Open items
 
