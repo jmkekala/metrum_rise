@@ -16,7 +16,8 @@ pub(crate) use maps::{CellMaps, LiveMaps, SharedMaps};
 
 use super::sources::{CellCurveSource, CurveSourceKey};
 use super::{
-    BLOCK_CELLS, BLOCK_SIDE, BlockKey, CellBounds, CellKey, CellLot, CellRoadFrontage, GridFrame,
+    BLOCK_CELLS, BLOCK_SIDE, BlockKey, CELL_DEPTH, CELL_GROUP_COLUMNS, CellBounds, CellKey,
+    CellLot, CellRoadFrontage, GridFrame,
 };
 use crate::simulation::network::graph::RegionGraph;
 use glam::DVec2;
@@ -345,6 +346,25 @@ impl<M: CellMaps> CellStore<M> {
         )
     }
 
+    /// Test-only: leaves only paint and lot claims, every other cell and every frontage
+    /// dropped and every chunk to generate again, as a load restores the store (`ZONE-28`).
+    #[cfg(test)]
+    pub(crate) fn drop_generated_cells(&mut self) {
+        let mut keys = Vec::new();
+        for (&key, block) in self.blocks.iter() {
+            keys.extend(
+                (0..BLOCK_CELLS)
+                    .filter(|&offset| block.valid & (1 << offset) != 0)
+                    .map(|offset| key.cell(offset)),
+            );
+        }
+        for key in keys {
+            self.set_frontages(key, Vec::new());
+            self.remove_unreserved(key);
+        }
+        self.invalidate_all_generated_cells();
+    }
+
     /// Test-only [`Self::digests`] of the cells whose centre `keep` accepts, with each grid
     /// named by its frame and each lot id and frontage road by `lot` and `road`, so stores whose
     /// ids differ compare by what their ids name (`ROAD-68-G` part 8, the commit locality
@@ -541,6 +561,18 @@ impl<M: CellMaps> CellStore<M> {
     pub(crate) fn frame(&self, grid: u64) -> Option<GridFrame> {
         let index = usize::try_from(grid.checked_sub(1)?).ok()?;
         self.frames.get(index)
+    }
+
+    /// The strip and direct conflict halo whose generated cells a change of `key`'s paint can
+    /// change: generation reads paint up to a retained four-column, six-row strip away (it pins
+    /// that strip's grid) plus the conflict ring of the cells it pins. `None` for a key on no
+    /// registered frame. O(1).
+    pub(crate) fn paint_halo(&self, key: CellKey) -> Option<CellBounds> {
+        let frame = self.frame(key.grid)?;
+        Some(
+            CellBounds::from_points(frame.corners(key.x, key.y))
+                .expanded((CELL_DEPTH + CELL_GROUP_COLUMNS + 2) as f64 * frame.cell_m()),
+        )
     }
 
     /// Generation and paint edits advance this epoch; stale gestures cannot target new cells.

@@ -278,14 +278,16 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             .then(std::time::Instant::now);
         // Share cell selection's completeness cache, including local dirty envelopes.
         // Growth can depend on a front row just outside the changed paint's chunk.
-        self.prepare_generated_cells(
-            graph,
-            bounds.expanded(f64::from(MAX_PARCEL_FRONTAGE_M)),
-            blocked,
-        );
+        let reach = bounds.expanded(f64::from(MAX_PARCEL_FRONTAGE_M));
+        self.prepare_generated_cells(graph, reach, blocked);
         let generation_ms = phase.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0);
         let phase = phase.map(|_| std::time::Instant::now());
-        self.inherit_paint();
+        // Inherited paint invalidates the cells it pins, which generated while it was erased:
+        // they generate again with it before the lots derive, as a load generates them
+        // (`ZONE-28`, `ZONE-29`). Each pass paints at least one cell more, so it ends.
+        while self.inherit_paint() {
+            self.prepare_generated_cells(graph, reach, blocked);
+        }
         let inheritance_ms = phase.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0);
         let phase = phase.map(|_| std::time::Instant::now());
         let report = self.derive(graph, bounds, sizes, &|corners, _| blocked(corners), blocked);
@@ -361,15 +363,17 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
     // generation; a cell decided before is painted or stays unpainted, so deciding again changes
     // nothing. A pass after which no chunk's generation completed and no claim was released
     // (the store's eligibility epoch unchanged) finds no new candidate and is skipped (round
-    // RL2: about half of a stroke's regions generate nothing). O(erased cells * cells over each)
-    // plus the paint writes, O(1) for a skipped pass.
-    fn inherit_paint(&mut self) {
+    // RL2: about half of a stroke's regions generate nothing). Each painted cell invalidates its
+    // paint halo, as a paint edit does: its cells generated while it stood unpainted, and its
+    // paint pins its grid against them. Returns whether it painted a cell. O(erased cells *
+    // cells over each) plus the paint writes and their halos' chunks, O(1) for a skipped pass.
+    fn inherit_paint(&mut self) -> bool {
         let Some(inheritance) = self.inheritance.as_mut() else {
-            return;
+            return false;
         };
         let epoch = self.cells.eligibility_epoch();
         if inheritance.passed_epoch == Some(epoch) {
-            return;
+            return false;
         }
         inheritance.passed_epoch = Some(epoch);
         let cells = &*self.cells;
@@ -401,7 +405,7 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             });
         }
         if overlaps.is_empty() {
-            return;
+            return false;
         }
         // Stable, so each cell's erased cells stay in key order and the first largest area is
         // the lowest key's.
@@ -421,10 +425,16 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             let painted = self.cells.paint_free_cells(&keys, run[0].0);
             debug_assert!(painted, "new cells are unpainted and unclaimed");
         }
+        for &(_, key) in &chosen {
+            if let Some(halo) = self.cells.paint_halo(key) {
+                self.cells.invalidate_generated_cells(halo);
+            }
+        }
         inheritance
             .inherited
             .extend(chosen.iter().map(|&(profile, key)| (key, profile)));
         self.overlay_bumps += 1;
+        true
     }
 
     /// Ends the plan, leaving its parcel changes for the installer.
