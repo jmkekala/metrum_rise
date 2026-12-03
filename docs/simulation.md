@@ -1852,8 +1852,9 @@ twelve cells (130 m: the grocery's five-cell lots on both sides). The fixture co
 `RESIDENTS_PER_HOUSEHOLD` 2 became 1.75 (measured: the 10k city's households average 1.76).
 Measured while choosing (metrum-game cities, fresh, not timing):
 - a street generates at most six cell rows, and between streets more than six cells apart the
-  southern street's rows hold the band: an eight-cell industrial band gave its northern side no
-  factory lot, ten cells gave both (`ZONE-27`);
+  southern street's rows held the band: an eight-cell industrial band gave its northern side no
+  factory lot, ten cells gave both (`ZONE-27`, fixed 2026-12-03: each side now keeps its rows to
+  the middle; the bands keep their widths, [city change](#the-city-change-of-zone-27-and-the-stocks-lod0-bounds));
 - the demand executor picks a lot's asset among those that fit, so a grocery lot takes a grocery
   about a third of the time and a smaller store re-cuts the rest: groceries need deep commercial
   land (one five-cell band in nine: 24 groceries at 10k; one twelve-cell band: 59; two in eleven:
@@ -1868,7 +1869,8 @@ built by `scene` from `fixture:$WT` and run four days; "spare" the empty homes; 
 under way at day 7, 08:00). The stock registers manifests without their parts' LOD0 bounds, as
 the Kenney fixture did (meshless sites): a build that gave them the bounds file's
 (`godot/tests/lod0_bounds.txt`) reached `SAVE-19` and is held for it (the counts were the same but
-for a few level-2 houses; the defect is fixed, the bounds wait for the user's turn-on):
+for a few level-2 houses; the defect is fixed, and the bounds are on since the [city
+change](#the-city-change-of-zone-27-and-the-stocks-lod0-bounds) of 2026-12-03):
 
 | | Kenney 10k | Kuopio 10k | Kenney 30k | Kuopio 30k |
 | --- | --- | --- | --- | --- |
@@ -1937,6 +1939,99 @@ The economy contract's hour means triple within their limits (30k 3.05 to 9.73 m
 55.90 ms against 120 ms) and its work-scaling misses change (Kenney's `supplier_searches`, the
 Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
 Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
+
+### The city change of `ZONE-27` and the stock's LOD0 bounds
+
+The benchmark cities moved once more on 2026-12-03 (branch `zone-27`, for review; the user's
+decisions of that morning): the zoning fix of [`ZONE-27`](zoning.md#paint-a-present-road-generates-pins-nothing-zone-27)
+lets each street of a band keep its rows to the middle (TP3's fixture painted each band's
+southern strip first, so the northern street had lost rows to the southern street's grid, at
+block corners too), and the stock's parts carry their LOD0 bounds from
+`godot/tests/lod0_bounds.txt` (`SAVE-19`'s second half; its defect fix was already on `dev`).
+`FIXTURE_ALGORITHM_REVISION` is `v14`: the snapshot key hashes the fixture's sources, not the
+zoning code. The bands keep their widths (six, ten and twelve cells).
+
+**City shape** (fresh, release `metrum-game` of each build, each city built by `scene` from its
+own checkout's stock and run four days, as TP3's table; "zoning only" is the branch's zoning and
+`PARK-44` commits without the bounds):
+
+| | 10k dev | 10k zoning only | 10k branch | 30k dev | 30k zoning only | 30k branch |
+| --- | --- | --- | --- | --- | --- | --- |
+| World side | 3,840 m | 3,840 m | 3,840 m | 5,888 m | 5,888 m | 5,888 m |
+| Residents / households / spare homes | 10,054 / 5,715 / 339 | 10,375 / 5,890 / 164 | 10,373 / 5,889 / 165 | 30,001 / 17,143 / 707 | 30,040 / 17,166 / 684 | 30,040 / 17,166 / 684 |
+| Employed / jobs | 4,980 / 10,489 | 8,083 / 13,876 | 8,083 / 13,876 | 14,578 / 28,859 | 23,398 / 39,088 | 23,388 / 39,078 |
+| Buildings | 3,346 | 3,619 | 3,619 | 9,783 | 10,462 | 10,462 |
+| Homes (of them medium density) | 1,434 (924) | 1,434 (924) | 1,434 (924) | 4,415 (2,687) | 4,415 (2,687) | 4,415 (2,687) |
+| Shops (of them groceries) | 995 (165) | 1,086 (164) | 1,086 (164) | 2,757 (381) | 2,908 (468) | 2,908 (468) |
+| Factories / parking lots | 815 / 102 | 997 / 102 | 997 / 102 | 2,317 / 294 | 2,845 / 294 | 2,845 / 294 |
+| Lots (free) | 3,874 (630) | 4,136 (619) | 4,136 (619) | 11,172 (1,683) | 11,820 (1,652) | 11,820 (1,652) |
+| Lanes / junctions | 17,808 / 228 | 17,808 / 228 | 17,808 / 228 | 51,778 / 633 | 51,778 / 633 | 51,778 / 633 |
+| Parking places / docks | 16,884 / 1,181 | 18,981 / 1,438 | 18,981 / 1,438 | 46,482 / 3,240 | 53,718 / 4,082 | 53,718 / 4,082 |
+| Trips under way at 08:00 | 2,018 | 2,567 | 2,697 | 6,161 | 9,139 | 8,996 |
+
+The dev columns equal TP3's Kuopio columns (one trip more at 30k). The zoning fix is the city
+change: 8 % (10k) and 7 % (30k) more buildings, all of them factories and shops on the rows the
+northern streets had lost (food factories 172 to 531 at 10k); homes do not move, so the tiers
+stay housed, and employment rises from 49 % to 78 % of the residents. More jobs raise the wealth
+tier, so more houses stand at level 2. The bounds alone move a few level-2 houses (two to five a
+tier), ten jobs at 30k and the trips under way (+130 at 10k, -143 at 30k); every count of
+buildings, lots, places and docks is the same.
+
+**Envelope** (`sim02_gate.py record-baseline envelope determinism`, fresh, release
+`$TEST_BINARY` of branch `657255eab`, SHA-256 `e365d0b05e847e50`; `tools/sim02_envelope_baseline.json`
+and `tools/sim02_fingerprints.json` recorded from it, the fingerprint record keeping the
+envelope's four runs). Before recording, against dev's record: 56 of 56 days moved. Fourteen-day
+means of the 1.00x variant, dev's from TP3's record:
+
+| Workload | Employment | Households / target | Net income / resident / day | Bankruptcies / 1k buildings / day | Deliveries / 1k buildings / day | Out of stock | Trip failures |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Baseline 10k, dev / branch | 49.3% / 77.7% | 0.572 / 0.589 | 1.40 / 15.89 | 0.09 / 0.06 | 329.0 / 383.8 | 31.5% / 11.3% | 0 / 0 |
+| Baseline 30k | 48.5% / 77.3% | 0.571 / 0.572 | 0.96 / 15.36 | 0.07 / 0.27 | 328.4 / 379.2 | 27.1% / 12.4% | 0 / 0 |
+| Fiscal stress 10k | 5.8% / 8.7% | 0.572 / 0.588 | 16.03 / 27.08 | 41.4 / 46.4 | 18.5 / 21.8 | 79.8% / 78.2% | 0 / 0 |
+| Fiscal stress 30k | 5.8% / 8.7% | 0.571 / 0.572 | 13.19 / 26.18 | 40.2 / 43.6 | 19.7 / 26.6 | 79.0% / 76.2% | 0 / 0 |
+
+Every invariant holds (no reference, occupancy or job violation; the largest hourly money
+residual 0.035), no household departs, trip failures stay 0, and determinism (repeat, reload, 1
+and 3 workers) is identical. Employed residents earn and spend, so net income and the shops'
+stock recover (out of stock 31.5 % to 11.3 % at 10k).
+
+**Bridge** (level L with the three cell benchmarks, 2026-12-03 10:39-10:50, one boot, P-cores
+`0,2,…,14`, eight workers, no Godot or build in the timed phase; control `dev` `e05dfa233` on its
+city, release `$TEST_BINARY` SHA-256 `1e43941f1ee38d79`; branch `657255eab` on its own city,
+`e365d0b05e847e50`; every branch snapshot prepared fresh for its key; the control's K22 and
+contract rows, which had no cached row of the boot, timed by the session's one rerun at
+10:57-10:58). The cities differ, so each binary times its own city: the bridge reads the city,
+and the code's own cost is read from the cell benchmarks, whose fixtures do not depend on the
+benchmark city.
+
+| Row | dev city (control) | changed city (branch) | `PERF-07` limit |
+| --- | --- | --- | --- |
+| Cell generation / pick / brush, µs (three tiers) | 63.5-64.5 / 0.511-0.512 / 2.97-3.02 | 64.2-65.5 / 0.515-0.517 / 2.95-3.00 | |
+| Populated cell preparation, median ms | 1.948 | 1.699 | |
+| Lot derive and retire, µs (three tiers) | 21.9-22.5 | 22.1-22.4 | |
+| 30k 1x mean / p99 / p99.9, ms | 1.366 / 2.31 / 3.31 | 1.713 / 2.82 / 3.92 | |
+| 30k 1x worst unpreempted, ms; frames over 8 ms | 13.86; 26 | 16.70, 15.71; 29 | 8: miss both (`PERF-38`) |
+| 30k 1x mean agent / snapshot / slot, ms | 0.976 / 0.313 / 0.045 | 1.228 / 0.389 / 0.057 | |
+| 30k 32x mean / p99 / p99.9, ms | 3.343 / 6.32 / 14.51 | 4.083 / 10.33 / 14.91 | |
+| 30k 32x worst unpreempted, ms; frames over 8 ms | 15.24, 15.12; 24.5 | 17.46, 17.37; 44 | 8: miss both (`PERF-38`) |
+| 30k 32x mean agent / snapshot / slot, ms | 1.646 / 0.585 / 1.057 | 1.973 / 0.683 / 1.368 | |
+| 30k `load_s`, s | 2.31 | 2.41 | |
+| K22 30k click-to-ack / commit, ms | 6.56 / 6.53 | 5.96 / 5.93 | |
+| Contract hour mean 10k / 30k, ms | 2.08 / 5.70 | 2.21 / 7.89 (limits 40 / 120) | |
+| Contract fiscal hour mean 10k / 30k, ms | 13.45 / 55.89 | 10.97 / 57.92 | |
+| Contract work-scaling failures | `cch_searches` 3.64x (limit 3.60x; `PERF-41`) | `buyer_sites_built` per rebuild 8.33x, `supplier_searches` 5.06x (per staffing trial 1.24x, limit 1.2x), fiscal `cch_searches` 3.61x (limits 3.50x; `PERF-42`) | |
+
+The edit paths the fix touches are level: cell generation +1.1 to +1.5 %, pick +0.6 to +1.0 %,
+lot derivation -2 to +2 %, and the populated preparation is faster on the changed city (the
+benchmarks' local products are their own assertions and held at every tier). The frame rows read
+the city: at 30k the changed city has 46 % more trips under way at 08:00 (6,161 to 8,996), 60 %
+more employed residents (14,578 to 23,388) and 26 % more docks, against 26 % more mean agent time
+and 26 to 29 % more slot time, so the cost per trip under way fell. Both sides miss `PERF-07`'s
+8 ms at 30k (`PERF-38`); K22 is faster on the changed city. The control's contract fails its
+route-search check as on `dev` (`PERF-41`); the changed city's 10k-to-30k ratios move elsewhere
+(`PERF-42`). The K22 30k commit city's exact continuation (24 hours, in its snapshot's
+generation) passes on the bounded stock. Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`,
+`k22-*`, `contract-*`, `bench-*`).
 
 ### `PERF-38` round 1: the census's route tables and pass plan
 

@@ -3632,7 +3632,10 @@ The freight half of round 2b is now planned as [freight yards](#freight-yards-pa
 below (`PARK-19` to `PARK-22`): a truck drives into a yard and stops at a loading bay. That plan
 replaces "freight custody" and "outside-door deliveries" as the next freight work. Since stage A2
 (`PARK-20`) a truck inside a yard never reaches the watchdog; `TRAFFIC-20` stays on the road as it
-is.
+is. A truck pulling into its dock whose plan a road edit dropped ends in its bay, as one whose
+way in went stale does (`PARK-44`, 2026-12-03): the ingress step's freight branch had sent it back
+to its lane point, which the edit's plan drop clears too, so it stood on the road with no place to
+plan from and reached the watchdog (its debug assertion; release cleared its yard trip there).
 
 ### Freight yards (`PARK-19` to `PARK-22`)
 

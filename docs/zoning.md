@@ -1270,7 +1270,10 @@ reading is not supported.
 
 For incompatible frames, apply the stable ownership rule above before emitting cells. Prefer
 nearby frontage rows over distant rear rows and canonical geometry for ties. Painting a different
-profile must not itself move the grid or change geometric ownership. The first geometry milestone
+profile must not itself move the grid or change geometric ownership. Between two facing streets
+each side therefore keeps its rows to the middle whatever the paint order, and painting one side
+never changes the other side's unpainted cells (`ZONE-27`, [paint a present road
+generates](#paint-a-present-road-generates-pins-nothing-zone-27)). The first geometry milestone
 must prove that conflict resolution has a bounded spatial dependency: an acceptance/rejection
 chain must not propagate through an entire city after one local edit. Avoid an unbounded greedy
 repacking pass; a deterministic result alone is not proof of acceptable locality.
@@ -2869,6 +2872,56 @@ other supplier. The lot's front centre selects its attachment from those supplie
 retain their stable ids, footprints, claims and build generations while their attachment updates.
 The following checkpoint extends this to occupied buildings. Curved split/merge provenance is
 still incomplete.
+
+#### Paint a present road generates pins nothing (`ZONE-27`)
+
+A painted, claimed or held cell pins a retained strip only where no present road generates that
+cell on that frame (the 2026-12-03 fix, the user's decision of that morning). Before it, one
+street's paint captured the curb of a street facing it: where the two curbs lay a whole number
+of cells apart (7 to 11; snapping gives exactly this) and their frames were out of step along the
+street (a widened cross street, an inner block length no whole number of cells, or no shared
+cross street), the facing curb lay on a cell line of the painted frame, got a retained strip
+there, and its top rank beat the facing street's own rows. The side painted first kept its rows,
+the other kept `gap - 6` and lost the rows between to holes; a band painted in one stroke lost
+both front rows' road links and cut no lot, also after a load. Three paint orders gave three
+cities. The test is the one `generate` already made for single cells ("only historical geometry
+absent from the current roads needs retained priority"), now applied to the strip's pin: a split
+or re-phased road keeps its painted frontage (its paint lies on a frame no present road
+generates), claims on a no-build road keep their supplier links (a no-build road generates
+nothing), and painted land is never moved.
+
+"Generated" is read from the frame's own line table (`continuity::frame_candidates`, the local
+straight roads of the generation's one R-tree query by curb line): a road holding the frame on the
+side facing the cell (its persistent curb frame, `road_alignments`) and zoning that side, whose
+curb line lies within six rows of the cell and whose frontage covers the cell's column as
+`edge_candidates` offers it (a whole column, or one at the road's end that the line's continuing
+frontage covers). A road without prepared curb frames counts as generating nothing; a straight
+surface road has them from its edit's refresh on. The answer depends on roads, curb frames,
+paint and claims only, never on the query bounds: a generating road's curb lies within 60 m of a
+tested cell, inside the query's pad. Cost: per tested reserved cell one range lookup in the line
+table, `O(log L + k)` for `L` local curb lines and the `k` intervals within six rows; no
+allocation, one flag on the existing interval; event work only (edits, paint, loads); no saved
+state and no save format change. Old saves: paint and lots load as saved; a band that lost its
+links (one stroke) heals at the load, and a side already painted on the other street's frame
+stays until erased and painted again.
+
+**Checked** (2026-12-03, fresh, debug test build of branch `zone-27`):
+- `populated_city::facing_streets`: two 1 + 1 streets 400 m long, curbs 70, 80, 90, 100 and 110 m
+  apart with frames 2.5 m out of step, and a block drawn round (inner length 393 m), each painted
+  in one stroke, south strip first and north strip first: equal cells and links in every order
+  (equal paint between the strip orders), the first strip leaves the other half's cells and links
+  bit for bit, every step's cells equal a load's (`SimCore::freshly_generated_cells`), and from
+  80 m each side holds at least five four-cell lots; the fixture's 800 m grid keeps every cell of
+  every band painted, each side with lots of its district's depth. All four fail without the
+  fix. The narrow-marks sequence (`road_marks.rs`) gains a street 80 m off the grid's south row,
+  its frame out of step, after painting the row's far side six cells deep, and the facing side
+  painted after: narrow marks equal the whole ring and a load at every step.
+- Against the analysis's prototype (its candidate-key set, switched by an environment variable in
+  the same binary): bitwise equal products on its 49 two-street scenes, its fixture-like build
+  and the 10k-side fixture grid (57,569 painted cells, 3,013 built lots against dev's 54,971 and
+  2,807).
+- The retained-frame tests (split and re-phased roads keep their painted frontage, no-build
+  claims keep their links, paint and erase keep an unchanged grid's addresses) pass unchanged.
 
 Erase can release a strip's alignment constraint, allowing its empty cached addresses to change.
 Gesture undo validates current reservations first, restores the original frame/addresses and
