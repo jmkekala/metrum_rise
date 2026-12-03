@@ -176,7 +176,91 @@ class PlanTests(unittest.TestCase):
                    "workers": 8, "needs": {"br": ts.prepare_needs(rows, "br")}}
         chains = ts.prepare_chains(session, "br", Path("."))
         # Per tier the baseline then its fiscal city; the commit city in its own run.
-        self.assertEqual([len(chain) for chain in chains], [2, 2, 1])
+        self.assertEqual([(kind, len(chain)) for kind, chain in chains],
+                         [("economy", 2), ("economy", 2), ("commit", 1)])
+
+    def session(self, keys, shas=("s1", "s2"), caches=("/c", "/c")):
+        rows = ts.plan_rows("L", merge=True)
+        return {"binaries": {"ctl": "c", "br": "b"}, "caches": dict(zip(ts.SIDES, caches)),
+                "workers": 8, "binary_sha": dict(zip(ts.SIDES, shas)),
+                "snapshot_keys": dict(zip(ts.SIDES, keys)),
+                "needs": {side: ts.prepare_needs(rows, side) for side in ts.SIDES}}
+
+    def test_shared_fixtures(self):
+        # PERF-41: one key, or a side whose key is unknown (a build older than its key test),
+        # shares the economy cities; the commit city is keyed by its binary.
+        self.assertEqual(ts.shared_fixtures(self.session(("k", "k"))), {"economy"})
+        self.assertEqual(ts.shared_fixtures(self.session(("k", None))), {"economy"})
+        self.assertEqual(ts.shared_fixtures(self.session(("k", "j"))), set())
+        self.assertEqual(ts.shared_fixtures(self.session(("k", "k"), shas=("s", "s"))),
+                         {"economy", "commit"})
+        self.assertEqual(ts.shared_fixtures(self.session(("k", "k"), caches=("/c", "/b"))), set())
+        self.assertIn("one key: the control generates or reuses it first",
+                      ts.prepare_plan_lines(self.session(("k", "k")))[0])
+        self.assertIn("two keys", ts.prepare_plan_lines(self.session(("k", "j")))[0])
+
+    def prepare(self, session, real_keys=None):
+        """Runs `prepare_sides` against a fake cache that publishes a key's file once and logs
+        each prepare (side, fixture, tier, generated). `real_keys` are the binaries' keys when
+        the session does not know one."""
+        real_keys = real_keys or session["snapshot_keys"]
+        files, calls = {}, []
+
+        def run_test(binary, test, env, log, tags):
+            side = "ctl" if binary == "c" else "br"
+            key = real_keys[side]
+            tiers = [int(env["METRUM_PERF_RESIDENTS"])] if "METRUM_PERF_RESIDENTS" in env \
+                else [int(tier) for tier in env["METRUM_COMMIT_TIERS"].split(",")]
+            records = {tag: [] for tag in tags}
+            for tier in tiers:
+                fixture = {ts.gate.PREPARE_TEST: "baseline", ts.FISCAL_PREPARE_TEST: "fiscal"} \
+                    .get(test, "commit")
+                name = (fixture, tier, session["binary_sha"][side] if fixture == "commit" else key)
+                generated = name not in files
+                files.setdefault(name, side)
+                calls.append((side, fixture, tier, generated))
+                records[tags[0]].append({"residents": tier, "key": name[2],
+                                         "generation_s": 1.0 if generated else None})
+            return records
+
+        with tempfile.TemporaryDirectory() as out, patch.object(ts.gate, "run_test", run_test):
+            session["caches"] = {side: out for side in ts.SIDES}
+            prepared = ts.prepare_sides(session, Path(out), parallel=True)
+        return prepared, files, calls
+
+    def test_one_key_is_generated_once_by_the_control_first(self):
+        for keys in (("k", "k"), ("k", None)):
+            session = self.session(keys)
+            prepared, files, calls = self.prepare(session, {"ctl": "k", "br": "k"})
+            economy = [call for call in calls if call[1] != "commit"]
+            # Every control prepare runs before any branch prepare of a shared city, and only
+            # the control generates; the branch reads each file.
+            last_ctl = max(index for index, call in enumerate(economy) if call[0] == "ctl")
+            first_br = min(index for index, call in enumerate(economy) if call[0] == "br")
+            self.assertLess(last_ctl, first_br, keys)
+            self.assertEqual({call[0] for call in economy if call[3]}, {"ctl"}, keys)
+            self.assertEqual(len([call for call in economy if call[3]]), 4, keys)
+            self.assertEqual(ts.published_under_shared_key(session, prepared), [], keys)
+            # The commit city is the binary's own: each side generates its own.
+            self.assertEqual({call[0] for call in calls if call[1] == "commit" and call[3]},
+                             {"ctl", "br"})
+
+    def test_two_keys_each_publish_their_own(self):
+        session = self.session(("k", "j"))
+        prepared, files, calls = self.prepare(session)
+        self.assertEqual(sorted(side for side in files.values()), ["br"] * 5 + ["ctl"] * 5)
+        self.assertEqual(ts.published_under_shared_key(session, prepared), [])
+
+    def test_a_branch_generation_under_the_controls_key_is_a_problem(self):
+        prepared = {"ctl": {"baseline": {"30000": {"key": "k", "generation_s": 3.0}},
+                            "fiscal": {}, "commit": {}},
+                    "br": {"baseline": {"30000": {"key": "k", "generation_s": 2.0}},
+                           "fiscal": {}, "commit": {}}}
+        problems = ts.published_under_shared_key(self.session(("k", "k")), prepared)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("br baseline 30000 generated under the control's key", problems[0])
+        prepared["br"]["baseline"]["30000"]["generation_s"] = None
+        self.assertEqual(ts.published_under_shared_key(self.session(("k", "k")), prepared), [])
 
 
 class CacheTests(unittest.TestCase):
@@ -362,6 +446,21 @@ class SnapshotTests(unittest.TestCase):
             connection.commit()
             connection.close()
             self.assertNotEqual(ts.snapshot_meta(path)["key"], meta["key"])
+            # PERF-41: a snapshot names the binary that generated it, and its key covers it.
+            self.assertIsNone(meta["generator"])
+            unnamed = ts.snapshot_meta(path)
+            connection = sqlite3.connect(path)
+            connection.executescript(
+                "ALTER TABLE perf_fixture_meta ADD COLUMN generator TEXT;"
+                "UPDATE perf_fixture_meta SET generator = 's1';")
+            connection.close()
+            named = ts.snapshot_meta(path)
+            self.assertEqual(named["generator"], "s1")
+            self.assertNotEqual(named["key"], unnamed["key"])
+            session = {"binary_sha": {"ctl": "s1", "br": "s2"}}
+            self.assertEqual(ts.generator_label(session, "s1"), "ctl")
+            self.assertEqual(ts.generator_label(session, "s3" * 8), "another build s3s3s3s3s3s3")
+            self.assertIn("older", ts.generator_label(session, None))
             dead = Path(directory) / ".populated_city_30000.999999999.tmp.sqlite"
             live = Path(directory) / f".populated_city_30000.{os.getpid()}.tmp.sqlite"
             dead.write_text("")
