@@ -242,7 +242,13 @@ A trip is checked when its agent gets where the leg ends, not polled while it tr
     slot work 8.5 % less; 30k 1x mean 1.82 to 1.68 ms, the agent tick 9 % less; K22 level. The
     worst frames rise (32x unpreempted 10.7 to 15.9 ms, 1x 8.5 to 14.0 ms), all at minute 1, the
     commercial planning slot (`PERF-38`): the contract's planning hour alone costs 7.4 ms on
-    `dev`'s city and 12.7 ms on this one, whose code it does not touch.
+    `dev`'s city and 12.7 ms on this one, whose code it does not touch. Attributed the same day
+    (`dev`'s and this branch's code each on both cities, five interleaved repeats): 6.9 and
+    7.4 ms on `dev`'s city, 13.3 and 13.4 ms on this one, so the city costs it. Here 21
+    households keep a personal-services budget the existing stores leave unclaimed, and each of
+    the 1,647 free commercial lots' store proofs scans the category's index out to them (2,175
+    proofs, 3.6 of 80 units claimed, all rejected for customers); on `dev`'s city every budget is
+    spent and the empty index rejects a proof at once (`PERF-38`).
 
 ## Authored data
 
