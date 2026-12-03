@@ -34,12 +34,9 @@ impl<M: CellMaps> CellStore<M> {
 
     /// Tests only the bounded group, keeping unrelated city reservations off edit paths.
     pub(crate) fn curve_source_reserved(&self, source: &CellCurveSource) -> bool {
-        self.frame_ids.get(&source.key.frame).is_some_and(|&grid| {
-            source.key.cells(grid).any(|key| {
-                self.profile(key).is_some_and(|p| p != 0)
-                    || self.lot(key).is_some_and(|lot| lot != 0)
-            })
-        })
+        self.frame_ids
+            .get(&source.key.frame)
+            .is_some_and(|&grid| source.key.cells(grid).any(|key| self.reserves(key)))
     }
 
     /// Publishes source provenance after cells pass geometry and reservation validation.

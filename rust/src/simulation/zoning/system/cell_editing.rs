@@ -363,7 +363,7 @@ impl ZoningSystem {
     ) -> (Vec<CellKey>, Vec<u64>) {
         let mut keys = Vec::new();
         let mut lots = Vec::new();
-        let halos = covered.iter().filter_map(|&key| self.cell_key_halo(key));
+        let halos = covered.iter().filter_map(|&key| self.cells.paint_halo(key));
         for bounds in region.iter().copied().chain(halos) {
             self.cells.visit_reserved_in_bounds(bounds, |key| {
                 if self.cells.profile(key).is_none_or(|profile| profile == 0) {

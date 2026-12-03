@@ -175,9 +175,21 @@ pub(crate) fn frozen_entries() -> Result<Vec<Entry>, String> {
 /// bounds as the game's import gives them. Embedded, so a copied binary builds the town without a
 /// checkout.
 pub(crate) fn town_entries() -> Result<Vec<Entry>, String> {
+    town_stock(&TOWN_LEFT_OUT)
+}
+
+/// [`town_entries`] with the kiosk: `TOOLS-57` TP2's first town, whose 1 x 1 lots stand beside
+/// the larger ones (`ZONE-28`).
+#[cfg(test)]
+pub(crate) fn town_entries_with_kiosk() -> Result<Vec<Entry>, String> {
+    town_stock(&[])
+}
+
+// The frozen assets but `left_out`, then the bundled parking lots and vehicles.
+fn town_stock(left_out: &[&str]) -> Result<Vec<Entry>, String> {
     let ids: Vec<String> = FROZEN
         .iter()
-        .filter(|(asset, _)| !TOWN_LEFT_OUT.contains(asset))
+        .filter(|(asset, _)| !left_out.contains(asset))
         .map(|(asset, _)| format!("{TEST_PACK}:{asset}"))
         .chain(BUNDLED.iter().map(|(pack, asset, _)| format!("{pack}:{asset}")))
         .collect();

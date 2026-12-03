@@ -5,7 +5,7 @@
 //! the curb-frame refresh touched (part 4). Every road edit invalidates generated cells over its
 //! roads' candidate rows, without the lot regions' parcel frontage reach (part 4). Every kind of
 //! edit must leave the zoning products bit for bit as marking that whole ring with the wider
-//! invalidation did.
+//! invalidation did, and its generated cells as a load generates them (`ZONE-29`).
 
 use super::*;
 use crate::nodes::sim::core::populated_city::{row_z_for, zoned_city};
@@ -34,13 +34,7 @@ fn trunk_z() -> f32 {
 // lot claims, the generated cells, parcels in store order, the queued lot regions, the curb
 // frames and every building's attachment.
 fn products(core: &mut SimCore) -> [u64; 6] {
-    let (half_x, half_z) = core.heightmap.half_world_extents();
-    let chunk = |value: f32| (value / RegionGraph::CHUNK_SIZE).floor() as i32;
-    for x in chunk(-half_x)..=chunk(half_x) {
-        for z in chunk(-half_z)..=chunk(half_z) {
-            core.prepare_cell_chunk_internal((x, z));
-        }
-    }
+    generate_every_chunk(core);
     let hash = |value: &dyn std::fmt::Debug| crate::debug::work::debug_hash(value);
     let (claims, generated) = core.zoning.cells.digests();
     let attachments: Vec<_> = core
@@ -57,6 +51,28 @@ fn products(core: &mut SimCore) -> [u64; 6] {
         hash(&core.zoning.cells.saved_road_alignments()),
         hash(&attachments),
     ]
+}
+
+fn generate_every_chunk(core: &mut SimCore) {
+    let (half_x, half_z) = core.heightmap.half_world_extents();
+    let chunk = |value: f32| (value / RegionGraph::CHUNK_SIZE).floor() as i32;
+    for x in chunk(-half_x)..=chunk(half_x) {
+        for z in chunk(-half_z)..=chunk(half_z) {
+            core.prepare_cell_chunk_internal((x, z));
+        }
+    }
+}
+
+// The digest of the generated cells a load of `core` generates: every cell but paint and claims
+// dropped and generated again from the roads, paint and claims alone. Leaves `core`'s cells as
+// they were.
+fn freshly_generated(core: &mut SimCore) -> u64 {
+    let cached = core.zoning.cells.clone();
+    core.zoning.cells.drop_generated_cells();
+    generate_every_chunk(core);
+    let fresh = core.zoning.cells.digests().1;
+    core.zoning.cells = cached;
+    fresh
 }
 
 fn live(graph: &RegionGraph, node: u32) -> bool {
@@ -128,22 +144,22 @@ fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) -> bool {
 
 #[test]
 fn narrow_road_marks_match_marking_the_whole_refreshed_ring() {
-    narrow_marks_match_the_whole_ring(None);
+    narrow_marks_match_the_whole_ring(36.0);
 }
 
-// `ZONE-29` (found by `TOOLS-57` TP3): on the banded grid the last T off the trunk, 36 m west of
-// the west cross street (beside the Kenney grid's painted rows, where it passed), leaves different
-// cell claims and generated cells under narrow marks than under the whole ring; 80 m west it does
-// too. The gate test leaves that step out; this reproduction keeps it until the row is fixed.
+// `ZONE-29` (found by `TOOLS-57` TP3): on the banded grid a T 36 m (the test above) or 80 m west
+// of the west cross street differed under narrow marks from the whole ring. Not the marks: a
+// road edit's plan generated cells while the edit's released paint stood erased, and the paint
+// it handed back pinned other cells than those generated, which both marks kept until a wider
+// invalidation (the whole ring's, at the last step) generated them again.
 #[test]
-#[ignore = "ZONE-29: open defect, a reproduction"]
-fn narrow_road_marks_match_the_whole_ring_for_a_t_36_m_west_of_the_bands() {
-    narrow_marks_match_the_whole_ring(Some(36.0));
+fn narrow_road_marks_match_the_whole_ring_for_a_t_80_m_west_of_the_bands() {
+    narrow_marks_match_the_whole_ring(80.0);
 }
 
-// The edits of the test above; the last T, `last_t_west_m` west of the grid's west cross street,
-// only when given (`ZONE-29`).
-fn narrow_marks_match_the_whole_ring(last_t_west_m: Option<f32>) {
+// The edits of the test above; the last T `last_t_west_m` west of the grid's west cross street.
+// After each, the narrow-marked city's generated cells must equal a load's.
+fn narrow_marks_match_the_whole_ring(last_t_west_m: f32) {
     let mut cores = [false, true].map(|full| {
         let mut core = zoned_city(CITY_SIDE_M);
         // The player's edits record undo.
@@ -161,6 +177,11 @@ fn narrow_marks_match_the_whole_ring(last_t_west_m: Option<f32>) {
         assert!(outcomes[0], "{name}: the edit must apply");
         let [narrow, full] = cores.each_mut().map(products);
         assert_eq!(narrow, full, "{name}: narrow marks against the whole ring");
+        assert_eq!(
+            narrow[1],
+            freshly_generated(&mut cores[0]),
+            "{name}: generated cells against a load's"
+        );
     };
 
     // A T split of the trunk 100 m west of the grid, its undo, and the split again.
@@ -205,11 +226,9 @@ fn narrow_marks_match_the_whole_ring(last_t_west_m: Option<f32>) {
     step("T off the road beside painted cells", &|core| {
         commit(core, (H + 55.0, 0.0), (H + 135.0, 0.0))
     });
-    if let Some(west) = last_t_west_m {
-        step("T beside painted cells", &|core| {
-            commit(core, (-H - west, t), (-H - west, t - 70.0))
-        });
-    }
+    step("T beside painted cells", &|core| {
+        commit(core, (-H - last_t_west_m, t), (-H - last_t_west_m, t - 70.0))
+    });
 }
 
 // `ROAD-68-G` part 7: what a commit's lots leave beyond `products`, read before them so that

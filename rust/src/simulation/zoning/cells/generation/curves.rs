@@ -210,9 +210,7 @@ fn source_candidates<M: CellMaps>(
                 };
                 let claimed = store.lot(cell).is_some_and(|lot| lot != 0);
                 if (!graph.edge(interval.edge).zones_side(interval.side) && !claimed)
-                    || (eligible_end < end - epsilon
-                        && !claimed
-                        && !store.profile(cell).is_some_and(|p| p != 0))
+                    || (eligible_end < end - epsilon && !store.reserves(cell))
                 {
                     continue;
                 }

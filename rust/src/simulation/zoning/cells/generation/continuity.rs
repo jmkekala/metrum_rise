@@ -244,9 +244,7 @@ fn frame_candidates<M: CellMaps>(
                             } else {
                                 (depth, column)
                             };
-                            let key = CellKey { grid, x, y };
-                            store.profile(key).is_some_and(|profile| profile != 0)
-                                || store.lot(key).is_some_and(|lot| lot != 0)
+                            store.reserves(CellKey { grid, x, y })
                         })
                     });
                     if !pinned {
@@ -304,10 +302,7 @@ fn frame_candidates<M: CellMaps>(
                             if !graph.edge(supplier.edge).zones_side(supplier.side) && !claimed {
                                 continue;
                             }
-                            if !full_eligible_column
-                                && !claimed
-                                && !store.profile(key).is_some_and(|profile| profile != 0)
-                            {
+                            if !full_eligible_column && !store.reserves(key) {
                                 continue;
                             }
                             let candidate = Candidate {

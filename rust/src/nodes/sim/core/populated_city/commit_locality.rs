@@ -377,9 +377,16 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
             })
             .expect("a street between the nodes")
     };
-    // Row 11's west block; row 13's west block into the crossing at x = 0.
-    let (row, _) = edge_between(core, node_at(core, -400.0, 150.0), node_at(core, 0.0, 150.0));
-    let (arm, end) = edge_between(core, node_at(core, -400.0, 250.0), node_at(core, 0.0, 250.0));
+    // On the banded grid (`TOOLS-58`): row 7's west block, which holds no parking lot; row 6's
+    // west block into the crossing at x = 0, whose right pocket takes a built corner lot; the
+    // ring at row 8's crossing at x = 0. Clear of the demolitions, whose last stroke meets row 6
+    // east of that crossing.
+    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
+    let block = |core: &SimCore, z: f32| {
+        edge_between(core, node_at(core, -400.0, z), node_at(core, 0.0, z))
+    };
+    let (row, _) = block(core, row_z[7]);
+    let (arm, end) = block(core, row_z[6]);
     let mut takes = Vec::new();
     // Each taking edit, and the narrowing and the pocket's removal, the same transactions taking
     // no land: the reference for what the take adds.
@@ -412,7 +419,7 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
             }
             "pocket" | "pocket_off" => core.set_road_pocket_internal(pocket(name == "pocket")),
             _ => {
-                let site = RoundaboutSite::Junction(node_at(core, 0.0, 350.0));
+                let site = RoundaboutSite::Junction(node_at(core, 0.0, row_z[8]));
                 core.place_roundabout_internal(RoundaboutRequest {
                     site,
                     diameter_m: default_diameter_m(site.lanes(&core.region_graph)),
@@ -457,7 +464,7 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
     serde_json::Value::Array(takes)
 }
 
-// The plotted placements of `ZONE-11` on the grid's south row (z = -400), south curb, which no
+// The plotted placements of `ZONE-11` on the grid's south row (z = -390), south curb, which no
 // earlier edit touches and no parking lot fronts: a parking lot at x -100, a farm at x -300 and a
 // mine at x 300, each over built lots; the farm's field behind the rows west of the lot, then
 // resized over their rear row; the mine's area over the rear row west of it. First a parking lot

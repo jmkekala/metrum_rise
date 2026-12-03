@@ -1777,7 +1777,11 @@ fn business_permit_queued(core: &SimCore) -> bool {
 
 // A starter town stepped to a mid-hour moment with a business spawn queued under its permit.
 fn town_with_a_queued_business_permit() -> GrowthScenario {
-    let mut source = GrowthScenario::starter_town();
+    queued_business_permit_in(GrowthScenario::starter_town())
+}
+
+// `town` stepped to a mid-hour moment with a business spawn queued under its permit.
+fn queued_business_permit_in(mut source: GrowthScenario) -> GrowthScenario {
     loop {
         assert!(
             source.day() < 5,
@@ -1935,7 +1939,33 @@ fn a_save_after_the_actions_slot_before_the_first_start_continues_identically() 
 // the running game's lane count.
 #[test]
 fn queued_business_permits_survive_edge_and_lane_renumbering_across_a_save() {
-    let mut source = town_with_a_queued_business_permit();
+    permits_survive_a_road_split_across_a_save(
+        town_with_a_queued_business_permit(),
+        "renumbered-permits",
+        |_| {},
+    );
+}
+
+// `ZONE-28`: the same on the starter town with the kiosk (`TOOLS-57` TP2's first town), whose
+// 1 x 1 lots stand beside the 2 x 3 and larger ones, so a commercial site that re-lots its
+// leftover cells cuts them by the generated cells it reads: the split and the bulldoze far west
+// must leave the cells near the town as a load generates them.
+#[test]
+fn queued_business_permits_survive_a_road_split_across_a_save_on_mixed_lot_sizes() {
+    permits_survive_a_road_split_across_a_save(
+        queued_business_permit_in(GrowthScenario::starter_town_with_kiosk()),
+        "mixed-lot-permits",
+        super::install_town_assets_with_kiosk,
+    );
+}
+
+// Splits `source`'s main street far west of the town, bulldozes the stub, saves as `name` and
+// loads into a fresh town readied by `prepare`, and steps both a day.
+fn permits_survive_a_road_split_across_a_save(
+    mut source: GrowthScenario,
+    name: &str,
+    prepare: impl FnOnce(&mut SimCore),
+) {
     let core = &mut source.core;
     let x = BORDER_INSET_M - core.heightmap.half_world_extents().0 + 120.0;
     super::commit_road(core, (x, 0.0), (x, 80.0));
@@ -1957,9 +1987,10 @@ fn queued_business_permits_survive_edge_and_lane_renumbering_across_a_save() {
         "the split and the bulldoze leave edges a save renumbers"
     );
     assert!(business_permit_queued(core));
-    assert_continues_identically_after_checked_reload(
+    assert_continues_identically_after_prepared_reload(
         source,
-        "renumbered-permits",
+        name,
+        prepare,
         |source, loaded| {
             assert_eq!(
                 source.transit_network.lane_system.lanes.len(),

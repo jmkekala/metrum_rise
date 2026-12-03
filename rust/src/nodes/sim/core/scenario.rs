@@ -123,9 +123,25 @@ impl GrowthScenario {
         world_size_m: f32,
         residential_streets: usize,
     ) -> Self {
+        Self::starter_town_with_stock(world_size_m, residential_streets, install_town_assets)
+    }
+
+    /// The starter town on the frozen stock with its kiosk too, as `TOOLS-57` TP2's first town
+    /// registered it: 1 x 1 lots beside the 2 x 3 and larger ones (`ZONE-28`).
+    #[cfg(test)]
+    pub(crate) fn starter_town_with_kiosk() -> Self {
+        Self::starter_town_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
+    }
+
+    // The starter town with its stock registered by `stock`.
+    fn starter_town_with_stock(
+        world_size_m: f32,
+        residential_streets: usize,
+        stock: fn(&mut SimCore),
+    ) -> Self {
         let mut core = SimCore::new(WorldConfig::new(world_size_m, world_size_m, 40.0, 10.0));
         core.precompute_road_mesh_data();
-        install_town_assets(&mut core);
+        stock(&mut core);
 
         let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
         commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
@@ -334,6 +350,14 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
 /// release ships none of it.
 pub(crate) fn install_town_assets(core: &mut SimCore) {
     let entries = super::street_scene::town_entries().unwrap_or_else(|error| panic!("{error}"));
+    core.replace_asset_registry(entries);
+}
+
+/// [`install_town_assets`] with the frozen kiosk too (`ZONE-28`).
+#[cfg(test)]
+pub(crate) fn install_town_assets_with_kiosk(core: &mut SimCore) {
+    let entries = super::street_scene::town_entries_with_kiosk()
+        .unwrap_or_else(|error| panic!("{error}"));
     core.replace_asset_registry(entries);
 }
 

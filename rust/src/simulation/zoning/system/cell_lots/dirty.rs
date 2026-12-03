@@ -5,9 +5,7 @@
 
 use super::ZoningSystem;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::cells::{
-    CELL_GROUP_COLUMNS, CellBounds, CellKey, CellLotSize, CellMaps, CellStore,
-};
+use crate::simulation::zoning::cells::{CellBounds, CellKey, CellLotSize, CellMaps, CellStore};
 use crate::simulation::zoning::{MAX_PARCEL_FRONTAGE_M, cells::CELL_DEPTH};
 use glam::DVec2;
 use std::collections::{BTreeSet, HashSet, VecDeque};
@@ -262,24 +260,11 @@ impl ZoningSystem {
         keys: impl Iterator<Item = CellKey>,
     ) {
         for key in keys {
-            if let Some(bounds) = self.cell_key_halo(key) {
+            if let Some(bounds) = self.cells.paint_halo(key) {
                 self.cells.invalidate_generated_cells(bounds);
                 self.cell_lot_queue.mark(bounds);
             }
         }
-    }
-
-    // The strip and direct conflict halo [`Self::mark_cell_keys_dirty`] invalidates and queues
-    // for a changed cell; `None` for a key on no registered frame.
-    pub(in crate::simulation::zoning::system) fn cell_key_halo(
-        &self,
-        key: CellKey,
-    ) -> Option<CellBounds> {
-        let frame = self.cells.frame(key.grid)?;
-        Some(
-            CellBounds::from_points(frame.corners(key.x, key.y))
-                .expanded((CELL_DEPTH + CELL_GROUP_COLUMNS + 2) as f64 * frame.cell_m()),
-        )
     }
 
     /// True only for queued authoring work; idle demand updates do not enumerate cells.
