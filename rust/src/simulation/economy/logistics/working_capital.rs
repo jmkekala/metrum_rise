@@ -3,7 +3,9 @@
 //! Unsettled freight assets used by the shared business funding forecast.
 
 use super::{ShipmentEndpoint, ShipmentStatus, ShipmentSystem};
-use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+};
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use rayon::prelude::*;
@@ -213,16 +215,19 @@ impl ShipmentSystem {
 
     /// Prices a proposed door using the same physical route and fee as live dispatch.
     /// O(K) to check the prepared border set, then constant-time entrance pricing; no allocation.
+    /// `access` is the door's freight access when the caller keeps it (`PERF-38`): the same
+    /// quote without projecting the door's car lanes again; `None` projects them.
     pub(crate) fn site_carrier_quote(
         &self,
         entrance: &BuildingEntrance,
+        access: Option<&FreightEntranceAccess>,
         network: &TransitNetwork,
         graph: &RegionGraph,
         borders: &[u32],
         tuning: &RuntimeEconomyTuning,
     ) -> Option<f32> {
         self.freight_route_cache
-            .minimum_site_border_eta(borders, entrance, network, graph)
+            .minimum_site_border_eta(borders, entrance, access, network, graph)
             .map(|seconds| {
                 super::timing::freight_cost(
                     seconds,

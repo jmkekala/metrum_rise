@@ -568,15 +568,21 @@ impl FreightRouteCache {
     }
 
     /// Reads prepared border sweeps for a proposed door without caching a temporary building ID.
+    /// `access` is `entrance`'s freight access when the caller keeps it (`PERF-38`); `None`
+    /// projects it here.
     pub(super) fn minimum_site_border_eta(
         &self,
         borders: &[u32],
         entrance: &BuildingEntrance,
+        access: Option<&FreightEntranceAccess>,
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
         if self.minimum_borders == borders {
-            return self.prepared_minimum_border_eta(entrance, network, graph);
+            return match access {
+                Some(access) => self.minimum_border_eta_from_access(access, network, graph),
+                None => self.prepared_minimum_border_eta(entrance, network, graph),
+            };
         }
         borders
             .iter()

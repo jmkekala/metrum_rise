@@ -14,7 +14,7 @@ use crate::simulation::network::TransitNetwork;
 use crate::simulation::zoning::ZoningSystem;
 
 // Key fields that rebuild every row when changed.
-const FULL_FIELDS: usize = 5;
+pub(super) const FULL_FIELDS: usize = 5;
 const BUILDINGS: usize = 5;
 const OCCUPANCY: usize = 6;
 const BASE: usize = 7;

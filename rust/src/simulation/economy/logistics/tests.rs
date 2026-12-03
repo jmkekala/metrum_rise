@@ -864,7 +864,7 @@ fn prepared_border_minima_preserve_each_border_quote_bits() {
                             );
                             assert_eq!(
                                 cache
-                                    .minimum_site_border_eta(&borders, entrance, &network, &graph)
+                                    .minimum_site_border_eta(&borders, entrance, None, &network, &graph)
                                     .map(f32::to_bits),
                                 expected
                             );
@@ -877,7 +877,7 @@ fn prepared_border_minima_preserve_each_border_quote_bits() {
                     let entrance = &allocator.entrances[1];
                     assert_eq!(
                         cache
-                            .minimum_site_border_eta(subset, entrance, &network, &graph)
+                            .minimum_site_border_eta(subset, entrance, None, &network, &graph)
                             .map(f32::to_bits),
                         BuildingAllocator::freight_car_eta_to_entrance(
                             subset[0], entrance, &costs[0], &network, &graph
