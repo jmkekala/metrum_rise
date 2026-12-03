@@ -2120,8 +2120,10 @@ time the timer does not resolve (`load_s` level). Session: `$ARTIFACTS/timing-R`
 
 ### `PERF-38` round 2: house upgrades one a game minute (2026-12-03)
 
-Branch `perf-38-r2`, decided under the user's night delegation (2026-12-03), for review; the
-analysis' lever C. The 30k Kuopio city upgrades about 80 level-1 houses a day; the `level changes`
+Branch `perf-38-r2`, decided under the user's night delegation (2026-12-03) and accepted by the
+user that morning as recommended: the 1x p99.9 rise below is accepted, level changes stay one a
+game minute at slot 8 with the carry past 56 an hour, the `PERF-17` exception is unchanged, and a
+later round takes the yards' and parking site publication's retention. The analysis' lever C. The 30k Kuopio city upgrades about 80 level-1 houses a day; the `level changes`
 queue applied an hour's three or four in one slot at minute 4 (quota 8 a slot), each with its
 site, yard and parking publication, then rebuilt the whole entrance cache and zone index.
 
