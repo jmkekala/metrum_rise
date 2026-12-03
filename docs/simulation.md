@@ -1666,9 +1666,9 @@ and binaries with one key share one file. The keys (`TOOLS-35`):
 
 | Cached file | Key | Checked |
 | --- | --- | --- |
-| Baseline `populated_city` and fiscal `fiscal_stress` | the fixture revision: the hash of its algorithm marker, the save format (`SAVE_VERSION`), the fixture's sources (`populated_city.rs`, its `snapshot.rs`, `scenario.rs`), the economy and demand profiles and the fixture packs' manifests | by the prepare and every load: the file's metadata must hold this revision, the tier, the fixture's clock and this build's save format, else the prepare regenerates it and a load refuses it |
+| Baseline `populated_city` and fiscal `fiscal_stress` | the fixture revision: the hash of its algorithm marker, the save format (`SAVE_VERSION`), the recorded `SIM-02` days (`tools/sim02_fingerprints.json`'s runs, as the binary was built; since `PERF-41`), the fixture's sources (`populated_city.rs`, its `snapshot.rs`, `scenario.rs`), the economy and demand profiles and the fixture packs' manifests | by the prepare and every load: the file's metadata must hold this revision, the tier, the fixture's clock and this build's save format, else the prepare regenerates it and a load refuses it |
 | K22 `commit_city` | the fixture revision and the binary's SHA-256: one build only | the same, without a fixed clock |
-| A cached timed row (control reuse, below) | its binary's SHA-256 and the hash of the baseline file's revision, tier, clock and save format, with the rest of the identity below | by the runner before reuse |
+| A cached timed row (control reuse, below) | its binary's SHA-256 and the hash of the baseline file's revision, tier, clock, save format and generating binary (`PERF-41`), with the rest of the identity below | by the runner before reuse |
 
 A control and a branch on one save format with unchanged fixture sources and data share the
 economy cities, which keeps a session's prepare short; a branch that changes the format or a
@@ -1679,6 +1679,31 @@ session; only such a pair needs `--branch-cache` (a separate snapshot directory 
 as do builds older than `PERF-19`, which use the unkeyed name. `TOOLS-35` re-keyed every economy
 city once: files under the earlier keys are never matched again and may be deleted, as may the
 commit cities of binaries no longer timed.
+
+**One key, one generation (`PERF-41`).** The key does not see simulation code, so before
+`PERF-41` a branch that changed the cities without touching a fixture source shared the
+control's key, both sides generated it at once and the last rename won: a branch's city stood
+under `dev`'s key and later sessions timed `dev` on it (the economy contract read 194.7k route
+searches at 30k on a stale city where `dev`'s own reads 190.1k). Now:
+
+- The key hashes the recorded `SIM-02` days (above): a change that moves the cities moves its
+  day fingerprints, and recording them (`tools/game.py record sim02`) gives it its own cities.
+  Nothing else joins the key: the simulation code itself would give every build its own cities
+  (a 30k city and its fiscal day take about four minutes to generate), the envelope baseline file holds timing
+  envelopes that move without the cities moving, and the cities do not depend on the worker
+  count (`SIM-02` determinism). The marker is bumped by hand only when the inputs or their
+  hashing change.
+- Before its prepare the runner asks each binary for its key (`contract::perf_contract_key`,
+  which prepares nothing). With one cache and one key, or a side too old to answer, the
+  control's prepares run first and the branch's after them: the branch finds the control's file
+  and reads it, and a branch generation under the control's key stops the session. With two
+  keys both sides prepare at once, each publishing its own. The commit cities are each binary's
+  own (shared only by two copies of one build). The plan prints the keys and the order.
+- Every snapshot's metadata names the SHA-256 of the binary that generated it
+  (`perf_fixture_meta.generator`); the prepare records print it, the summary names each file's
+  generator (`ctl`, `br`, another build or an older unrecorded one), and the contract runner
+  notes a city another build made.
+- `--prepare-only` plans and prepares a session's cities and stops before the timed phase.
 
 **Comparison.** For each tier and speed the runner compares the branch's mean against the
 control's on `mean_ms`, `p99_ms`, `p999_ms`, `max_unpreempted_ms`, the mean agent, snapshot, slot

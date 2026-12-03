@@ -1145,8 +1145,8 @@ Routine commands:
 ./run.sh --perf-contract --diff HEAD     # Select affected phases; keep full-day coverage
 ```
 
-The runner writes timings, deterministic work counts and failures to `report.json` under its
-artifact directory. Current full runs return exit code 1 for the known budget/scaling failures
+The runner writes timings, work counts and failures to `report.json` under its artifact
+directory. The counts are deterministic except the CCH searches (`PERF-41`, below). Current full runs return exit code 1 for the known budget/scaling failures
 while retaining the complete report. Compilation and initial snapshot generation are reported
 separately from cached runtime; `--binary "$TEST_BINARY"` skips compilation. Use `--plan` to
 inspect selection without running, and `--prepare --keep-baseline` to prepare snapshots and
@@ -1194,8 +1194,33 @@ Fixture revisions hash the fixture source and algorithm marker, bootstrap JSON/T
 manifests, `economy/profiles.toml`, and `demand/growth_profiles.toml`. Relative paths and
 contents participate, so changed tuning or renamed assets cannot silently reuse a city
 generated from different inputs. Meshes and textures are excluded because fixture setup
-does not read them. Simulation changes that alter fixture generation still require a
-fixture-source change or an explicit algorithm-marker bump.
+does not read them. Since `PERF-41` the revision also hashes the recorded `SIM-02` days (the
+runs of `tools/sim02_fingerprints.json` as the binary was built, not the file's build identity
+or recording time): a simulation change that alters the cities moves its day fingerprints, and
+recording them (`tools/game.py record sim02`) gives it its own cities, with no hand bump of the
+algorithm marker, which moves only when the inputs or their hashing change. Until a branch
+records, it reads the control's cities: the timing runner prepares a shared key on the control
+first and never lets the branch publish under it
+([`simulation.md`](simulation.md#timing-levels-and-the-session-runner-perf-19)). Each snapshot's
+`perf_fixture_meta` names the SHA-256 of the binary that generated it (`generator`), and the
+prepare records print it, so a city another build left under a key is visible.
+
+**The CCH counts' spread (`PERF-41`).** `cch_point_searches` (and so `cch_searches`) differ
+between identical runs on one snapshot: the parking answers pass hands its candidates to workers
+off one counter, and the workers share one leg cache, so which legs a worker finds priced, and
+whether two price one leg at once, depends on scheduling; answers do not. Two contract runs on
+fresh 30k snapshots (2026-12-03, release test binary `fdac45899ce52ce1`, eight workers, P-cores,
+both locks; branch `perf-41`): 74,406 and 74,443 point searches at 10k (0.050 %), 214,505 and
+214,553 at 30k (0.022 %); every other count of the 18 day and phase rows was equal, and the
+fiscal days' CCH counts too. The `PERF-41` analysis saw 17 of 53.6k and 45 of 190.1k on the
+earlier city. Deterministic counts would need the pass to assign candidates statically and
+publish its legs after the pass, as the workplace search does since 2026-10-14 (below): that
+gives up its load balancing and its within-pass sharing, a per-tick change to time at level F,
+not part of a tools round. So the contract tolerates it explicitly: the verdict keeps its exact
+limit, and a `cch_searches` result within about 0.2 % of its limit (0.1 % on each tier's
+count, twice the measured spread) is printed as a `NOTE` and kept under `spread_notes` in the
+report, because a rerun may flip it. Neither run came near: baseline 2.88 against 3.50; the fiscal day's
+3.54 against 3.50 fails with equal counts in both runs (`PERF-42`).
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

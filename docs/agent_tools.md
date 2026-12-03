@@ -311,7 +311,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `packs freeze --from COPY --tag T [--to GODOT_DIR]` | `packs freeze --from $ARTIFACTS/mods/kuopio --tag br` | The [frozen test pack](#frozen-test-pack-tools-57) written into this checkout from a pack copy: assets, bounds file, freeze record, digests |
 | `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
-| `compare files A B [--key F,G] [--ignore K] [--worse F,G]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk |
+| `compare files A B [--key F,G] [--ignore K] [--worse F,G] [--tables]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk; `--tables` compares `.sqlite` saves table by table (row count and a digest of the rows in any order; `PERF-41`: two builds' benchmark cities) |
 | `chain FILE [--detach] [--from STEP] [--dry-run]` | `chain $ARTIFACTS/finish.json --detach` | A round's steps from one file (below) |
 | `chain stop DIR` | `chain stop $ARTIFACTS/chain/finish` | SIGTERM to the running chain's runner (only a `tools/game.py chain` process; anything else is refused, exit 4), which stops its step's whole process group and records it `killed` |
 | `status DIR` | `status $ARTIFACTS/chain/finish` | A chain in at most ten lines: each step's state, time, exit and note |

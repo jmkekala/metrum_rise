@@ -48,12 +48,13 @@ DRIVERS = {
 }
 # Work per event of a driver that grows with the city is expected flat: this is its margin.
 PER_EVENT_MARGIN = 1.2
-# Counts that are not deterministic, with their run-to-run spread (`PERF-41`). The CCH searches
-# depend on which legs a worker finds already priced: the parking answers pass hands candidates
-# to its workers off one counter, and its workers share one leg cache, so two can price one leg
-# at once. Answers never depend on it. Identical runs differ by up to SPREAD_MEASURED; the band
-# is three times that. A verdict inside the band is reported as such and kept exact, never
-# relaxed: a rerun may flip it.
+# Counts that are not deterministic, with the band around a limit in which a verdict may flip
+# between identical runs (`PERF-41`). The CCH searches depend on which legs a worker finds
+# already priced: the parking answers pass hands candidates to its workers off one counter, and
+# workers share one leg cache, so two can price one leg at once. Answers never depend on it.
+# Identical runs differed by up to 0.05 % of a tier's count (37 of 74.4k and 48 of 214.5k point
+# searches, 2026-12-03; every other count was equal). The band allows twice that on each tier's
+# count. A verdict inside it is noted and kept exact, never relaxed.
 SPREAD = {"cch_searches": 0.001}
 TEST_PREFIX = "nodes::sim::core::populated_city::contract::"
 AGENT_TEST = "simulation::economy::agents::tick::contract::benchmark_agent_tick_contract"
