@@ -1129,12 +1129,13 @@ fn benchmark_populated_commit_prepare() {
         .into_iter()
         .filter(|&residents| residents > 0)
     {
-        let (generation, key) =
+        let (prepared, key) =
             super::snapshot::ensure_commit_snapshot(residents, &super::contract::cache_dir());
         eprintln!(
             "COMMIT_PREPARE {}",
             serde_json::json!({"residents": residents, "key": key,
-                "generation_s": generation.map(|value| value.as_secs_f64())})
+                "generation_s": prepared.generation.map(|value| value.as_secs_f64()),
+                "generator": prepared.generator})
         );
     }
 }
@@ -1165,8 +1166,8 @@ fn commit_breakdown_products_survive_the_snapshot() {
         &mut PopulatedCity::build(residents).core,
         true,
     );
-    let (generation, _) = super::snapshot::ensure_commit_snapshot(residents, &cache_dir);
-    assert!(generation.is_some());
+    let (prepared, _) = super::snapshot::ensure_commit_snapshot(residents, &cache_dir);
+    assert!(prepared.generation.is_some());
     let mut loaded = super::snapshot::load_commit_snapshot(residents, &cache_dir).core;
     std::fs::remove_dir_all(&cache_dir).expect("remove the temporary snapshot directory");
     assert_eq!(built, profile_commits(residents, &mut loaded, true));
@@ -1198,7 +1199,8 @@ pub(super) fn commit_city(residents: u32) -> (crate::nodes::sim::core::state::Si
         Ok(other) => panic!("METRUM_COMMIT_CITIES must be saved or built, not {other}"),
     }
     let cache_dir = super::contract::cache_dir();
-    let (generation, key) = super::snapshot::ensure_commit_snapshot(residents, &cache_dir);
+    let (prepared, key) = super::snapshot::ensure_commit_snapshot(residents, &cache_dir);
+    let generation = prepared.generation;
     let load = Instant::now();
     let city = super::snapshot::load_commit_snapshot(residents, &cache_dir);
     let fixture = serde_json::json!({

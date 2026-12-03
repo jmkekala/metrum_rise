@@ -17,11 +17,19 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 // Bump when the revision inputs or their hashing algorithm changes. The source and bootstrap
-// manifests are hashed below; simulation changes that alter a fixture must also touch one of the
-// included sources or bump this marker explicitly. The save format is a revision input too
-// (`TOOLS-35`): builds on different formats name their files apart, and the metadata check still
-// refuses a file whose saved format is not this build's.
+// manifests are hashed below, and so is the recorded `SIM-02` behaviour (`PERF-41`): a change
+// that alters the benchmark cities moves the day fingerprints, and recording them again
+// (`tools/game.py record sim02`) moves this key, so the change gets its own cities. A change
+// timed before it records `SIM-02` reads the control's cities under a shared key (the timing
+// runner prepares the control first and never lets a branch publish under it). The save format is
+// a revision input too (`TOOLS-35`): builds on different formats name their files apart, and the
+// metadata check still refuses a file whose saved format is not this build's.
 const FIXTURE_ALGORITHM_REVISION: &[u8] = b"perf-fixture-revision-v15";
+// Dev's recorded `SIM-02` day fingerprints, as this binary was built.
+const RECORDED_SIM02: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../tools/sim02_fingerprints.json"
+));
 // Day 7 had no execution census.
 const SNAPSHOT_DAY: u32 = 12;
 const SNAPSHOT_MINUTE: u16 = 0;
@@ -53,10 +61,11 @@ impl Fixture {
         }
     }
 
-    // The economy fixtures are keyed by their sources and data inputs, and simulation changes
-    // that alter them bump the marker. The commit city is built by the road, zoning and building
-    // code that the branches it times change, so its key adds this binary's digest: two binaries
-    // share a commit city only when they are the same build.
+    // The economy fixtures are keyed by their sources, their data inputs and the recorded
+    // `SIM-02` days, which move with a simulation change that alters them (`PERF-41`). The
+    // commit city is built by the road, zoning and building code that the branches it times
+    // change, so its key adds this binary's digest: two binaries share a commit city only when
+    // they are the same build.
     fn revision(self) -> String {
         match self {
             Self::Baseline | Self::FiscalStress => fixture_revision(),
@@ -65,24 +74,29 @@ impl Fixture {
     }
 }
 
-/// Ensures a valid tier snapshot exists and returns its generation time when it was rebuilt.
-pub(super) fn ensure_snapshot(residents: u32, cache_dir: &Path) -> Option<Duration> {
+/// What a prepare left in the cache (`PERF-41`): the generation time when this call rebuilt the
+/// file, and the SHA-256 of the binary that generated it, so a city another build left under a
+/// shared key is visible in the prepare's report.
+pub(super) struct Prepared {
+    pub(super) generation: Option<Duration>,
+    pub(super) generator: String,
+}
+
+/// Ensures a valid tier snapshot exists.
+pub(super) fn ensure_snapshot(residents: u32, cache_dir: &Path) -> Prepared {
     ensure_fixture(residents, cache_dir, Fixture::Baseline)
 }
 
 /// Prepares a separately validated hourly-churn fixture without replacing the baseline workload.
-pub(super) fn ensure_fiscal_snapshot(residents: u32, cache_dir: &Path) -> Option<Duration> {
+pub(super) fn ensure_fiscal_snapshot(residents: u32, cache_dir: &Path) -> Prepared {
     ensure_fixture(residents, cache_dir, Fixture::FiscalStress)
 }
 
-/// Ensures a valid commit-breakdown city snapshot of this binary exists (`ROAD-68-K22`) and
-/// returns its generation time when it was built, with the snapshot's key.
-pub(super) fn ensure_commit_snapshot(
-    residents: u32,
-    cache_dir: &Path,
-) -> (Option<Duration>, String) {
-    let generation = ensure_fixture(residents, cache_dir, Fixture::CommitCity);
-    (generation, Fixture::CommitCity.revision())
+/// Ensures a valid commit-breakdown city snapshot of this binary exists (`ROAD-68-K22`), with
+/// the snapshot's key.
+pub(super) fn ensure_commit_snapshot(residents: u32, cache_dir: &Path) -> (Prepared, String) {
+    let prepared = ensure_fixture(residents, cache_dir, Fixture::CommitCity);
+    (prepared, Fixture::CommitCity.revision())
 }
 
 /// Loads this binary's validated commit-breakdown city snapshot.
@@ -90,13 +104,16 @@ pub(super) fn load_commit_snapshot(residents: u32, cache_dir: &Path) -> Populate
     load_fixture(residents, cache_dir, Fixture::CommitCity)
 }
 
-fn ensure_fixture(residents: u32, cache_dir: &Path, fixture: Fixture) -> Option<Duration> {
+fn ensure_fixture(residents: u32, cache_dir: &Path, fixture: Fixture) -> Prepared {
     fs::create_dir_all(cache_dir)
         .unwrap_or_else(|error| panic!("could not create performance snapshot directory: {error}"));
     let path = snapshot_path(residents, cache_dir, fixture);
     let fixture_revision = fixture.revision();
     if snapshot_metadata_matches(&path, residents, &fixture_revision, fixture) {
-        return None;
+        return Prepared {
+            generation: None,
+            generator: snapshot_generator(&path),
+        };
     }
 
     let started = Instant::now();
@@ -120,6 +137,7 @@ fn ensure_fixture(residents: u32, cache_dir: &Path, fixture: Fixture) -> Option<
         city.departures,
         &fixture_revision,
         (city.core.time.day_index, city.core.time.minute_of_day),
+        binary_sha256(),
     );
 
     // A cache is accepted only after a fresh load produces the same next daily record as the
@@ -135,7 +153,10 @@ fn ensure_fixture(residents: u32, cache_dir: &Path, fixture: Fixture) -> Option<
             path.display()
         )
     });
-    Some(started.elapsed())
+    Prepared {
+        generation: Some(started.elapsed()),
+        generator: binary_sha256().to_owned(),
+    }
 }
 
 /// Loads a previously validated populated-city snapshot.
@@ -196,6 +217,7 @@ fn annotate_snapshot(
     departures: u32,
     fixture_revision: &str,
     (day, minute): (u32, u16),
+    generator: &str,
 ) {
     let mut connection = Connection::open(path)
         .unwrap_or_else(|error| panic!("could not reopen populated-city snapshot: {error}"));
@@ -209,25 +231,40 @@ fn annotate_snapshot(
                 residents INTEGER NOT NULL,
                 day_index INTEGER NOT NULL,
                 minute_of_day INTEGER NOT NULL,
-                departures INTEGER NOT NULL
+                departures INTEGER NOT NULL,
+                generator TEXT NOT NULL
             );",
         )
         .unwrap_or_else(|error| panic!("could not create populated-city metadata: {error}"));
     transaction
         .execute(
-            "INSERT INTO perf_fixture_meta(fixture_revision, residents, day_index, minute_of_day, departures) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO perf_fixture_meta(fixture_revision, residents, day_index, minute_of_day, departures, generator) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 fixture_revision,
                 i64::from(residents),
                 i64::from(day),
                 i64::from(minute),
                 i64::from(departures),
+                generator,
             ],
         )
         .unwrap_or_else(|error| panic!("could not write populated-city metadata: {error}"));
     transaction
         .commit()
         .unwrap_or_else(|error| panic!("could not commit populated-city metadata: {error}"));
+}
+
+// The SHA-256 of the binary that generated a snapshot whose metadata matched.
+fn snapshot_generator(path: &Path) -> String {
+    Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|connection| {
+            connection.query_row(
+                "SELECT generator FROM perf_fixture_meta LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+        })
+        .unwrap_or_else(|error| panic!("invalid populated-city metadata: {error}"))
 }
 
 fn snapshot_metadata_matches(
@@ -341,49 +378,81 @@ fn read_departures(path: &Path, residents: u32, fixture: Fixture) -> (u32, (i64,
 
 /// The revision the baseline and fiscal fixtures are keyed and named by (prepare reports print it).
 pub(super) fn fixture_revision() -> String {
-    fixture_revision_at(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), SAVE_VERSION)
+    fixture_revision_at(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
+        SAVE_VERSION,
+        RECORDED_SIM02,
+    )
 }
 
-// The economy fixtures' revision and the running binary's SHA-256, hashed once per process
-// (a release test binary is about 0.8 GB, about half a second).
+// The economy fixtures' revision and the running binary's SHA-256, once per process.
 fn commit_city_revision() -> String {
     static REVISION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     REVISION
         .get_or_init(|| {
-            let binary = std::env::current_exe()
-                .unwrap_or_else(|error| panic!("could not locate the test binary: {error}"));
-            let mut file = fs::File::open(&binary).unwrap_or_else(|error| {
-                panic!(
-                    "could not open the test binary {}: {error}",
-                    binary.display()
-                )
-            });
             let mut hasher = Sha256::new();
-            hasher.update(b"commit-city-revision-v1");
+            hasher.update(b"commit-city-revision-v2");
             hasher.update(fixture_revision().as_bytes());
-            let mut buffer = vec![0; 1 << 20];
-            loop {
-                let read = std::io::Read::read(&mut file, &mut buffer).unwrap_or_else(|error| {
-                    panic!(
-                        "could not read the test binary {}: {error}",
-                        binary.display()
-                    )
-                });
-                if read == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..read]);
-            }
-            let digest = hasher.finalize();
-            digest.iter().map(|byte| format!("{byte:02x}")).collect()
+            hasher.update(binary_sha256().as_bytes());
+            hex(&hasher.finalize())
         })
         .clone()
 }
 
-fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
+// The running binary's SHA-256, hashed once per process (a release test binary is about
+// 0.8 GB, about half a second): the commit city's key and every snapshot's generator.
+fn binary_sha256() -> &'static str {
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST.get_or_init(|| {
+        let binary = std::env::current_exe()
+            .unwrap_or_else(|error| panic!("could not locate the test binary: {error}"));
+        let mut file = fs::File::open(&binary).unwrap_or_else(|error| {
+            panic!(
+                "could not open the test binary {}: {error}",
+                binary.display()
+            )
+        });
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0; 1 << 20];
+        loop {
+            let read = std::io::Read::read(&mut file, &mut buffer).unwrap_or_else(|error| {
+                panic!(
+                    "could not read the test binary {}: {error}",
+                    binary.display()
+                )
+            });
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+        hex(&hasher.finalize())
+    })
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+// The behaviour a recorded `SIM-02` file holds: its format and its runs' day records. The build
+// identity and the recording time are left out, so recording equal days again from another build
+// keeps the cities (`PERF-41`).
+fn recorded_sim02_behaviour(recorded: &[u8]) -> Vec<u8> {
+    let value: serde_json::Value = serde_json::from_slice(recorded)
+        .unwrap_or_else(|error| panic!("invalid recorded SIM-02 fingerprints: {error}"));
+    let runs = value
+        .get("runs")
+        .expect("recorded SIM-02 fingerprints hold no runs");
+    serde_json::to_vec(&(value.get("v"), runs)).expect("SIM-02 runs serialize")
+}
+
+fn fixture_revision_at(repository: &Path, save_version: i64, recorded_sim02: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(FIXTURE_ALGORITHM_REVISION);
     hasher.update(save_version.to_le_bytes());
+    let behaviour = recorded_sim02_behaviour(recorded_sim02);
+    hasher.update(behaviour.len().to_le_bytes());
+    hasher.update(&behaviour);
     for source in [
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -446,8 +515,7 @@ fn fixture_revision_at(repository: &Path, save_version: i64) -> String {
         hasher.update(bytes.len().to_le_bytes());
         hasher.update(bytes);
     }
-    let digest = hasher.finalize();
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex(&hasher.finalize())
 }
 
 fn collect_bootstrap_manifests(root: &Path, manifests: &mut Vec<PathBuf>) {
@@ -506,7 +574,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "original").unwrap();
     }
-    let revision = fixture_revision_at(&root, SAVE_VERSION);
+    let revision = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02);
     let saved = root.join("snapshot.sqlite");
     {
         let connection = Connection::open(&saved).unwrap();
@@ -523,7 +591,9 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         0,
         &revision,
         Fixture::Baseline.boundary().unwrap(),
+        "generator",
     );
+    assert_eq!(snapshot_generator(&saved), "generator");
     assert!(snapshot_metadata_matches(
         &saved,
         10_000,
@@ -545,7 +615,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     // Another save format is another revision and so another file name (`TOOLS-35`): a control
     // and a branch on different formats never share or overwrite one snapshot. A file of another
     // format under this build's name is still refused by its saved version.
-    let other_format = fixture_revision_at(&root, SAVE_VERSION + 1);
+    let other_format = fixture_revision_at(&root, SAVE_VERSION + 1, RECORDED_SIM02);
     assert_ne!(revision[..16], other_format[..16]);
     assert!(!snapshot_metadata_matches(
         &saved,
@@ -567,7 +637,10 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         Fixture::Baseline
     ));
     set_version(SAVE_VERSION);
-    assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    assert_eq!(
+        revision,
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
+    );
     assert!(snapshot_metadata_matches(
         &saved,
         10_000,
@@ -577,17 +650,26 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     // An asset of a stock pack the stock does not name is no input: a frozen asset added for a
     // unit test never moves a city; nor is a pack beside the stock's.
     let named = stock.iter().find(|pack| !pack.assets.is_empty()).unwrap();
-    let unlisted = root.join(format!("{}/assets/building.unlisted/asset.toml", named.folder));
+    let unlisted = root.join(format!(
+        "{}/assets/building.unlisted/asset.toml",
+        named.folder
+    ));
     fs::create_dir_all(unlisted.parent().unwrap()).unwrap();
     fs::write(&unlisted, "frozen").unwrap();
-    assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    assert_eq!(
+        revision,
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
+    );
     let beside = root.join("godot/tests/mods/other/assets/a/asset.toml");
     fs::create_dir_all(beside.parent().unwrap()).unwrap();
     fs::write(&beside, "frozen").unwrap();
-    assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    assert_eq!(
+        revision,
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
+    );
     for input in &inputs {
         fs::write(root.join(input), "changed").unwrap();
-        let changed = fixture_revision_at(&root, SAVE_VERSION);
+        let changed = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02);
         assert_ne!(revision, changed, "untracked fixture input: {input}");
         assert!(!snapshot_metadata_matches(
             &saved,
@@ -596,7 +678,10 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
             Fixture::Baseline
         ));
         fs::write(root.join(input), "original").unwrap();
-        assert_eq!(revision, fixture_revision_at(&root, SAVE_VERSION));
+        assert_eq!(
+            revision,
+            fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
+        );
     }
     // Identical bytes under another asset path still describe a different registry input.
     fs::rename(
@@ -604,8 +689,47 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         root.join(format!("{}/other.json", unnamed.folder)),
     )
     .unwrap();
-    assert_ne!(revision, fixture_revision_at(&root, SAVE_VERSION));
+    assert_ne!(
+        revision,
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
+    );
     fs::remove_dir_all(root).unwrap();
+}
+
+// `PERF-41`: the key moves with the recorded `SIM-02` days, so a round that records them again
+// gets its own cities; recording equal days again from another build keeps them.
+#[test]
+fn snapshot_revision_follows_the_recorded_sim02_days() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let recorded: serde_json::Value = serde_json::from_slice(RECORDED_SIM02).unwrap();
+    let key = |value: &serde_json::Value| {
+        fixture_revision_at(
+            &repository,
+            SAVE_VERSION,
+            &serde_json::to_vec_pretty(value).unwrap(),
+        )
+    };
+    let revision = key(&recorded);
+    assert_eq!(revision, fixture_revision());
+    let mut again = recorded.clone();
+    for field in ["commit", "binary_sha256", "recorded"] {
+        again[field] = "another build".into();
+    }
+    assert_eq!(key(&again), revision);
+    let runs = recorded["runs"].as_object().unwrap();
+    assert!(!runs.is_empty());
+    for (run, days) in runs {
+        for field in ["fingerprint", "employed"] {
+            let mut moved = recorded.clone();
+            let value = &mut moved["runs"][run][0][field];
+            *value = (value.as_u64().unwrap() ^ 1).into();
+            assert_ne!(key(&moved), revision, "{run} {field}");
+        }
+        let mut dropped = recorded.clone();
+        dropped["runs"][run].as_array_mut().unwrap().pop();
+        assert_ne!(key(&dropped), revision, "{run} last day");
+        assert!(!days.as_array().unwrap().is_empty());
+    }
 }
 
 // The street grid's lanes, built by the fixture's local rebuilds, equal a loaded game's lanes:
@@ -640,8 +764,8 @@ fn small_snapshot_continuation_round_trip() {
             .as_nanos()
     ));
     // Two cross-street columns are the smallest non-degenerate populated-city layout.
-    let generation = ensure_snapshot(500, &cache_dir);
-    assert!(generation.is_some());
+    let prepared = ensure_snapshot(500, &cache_dir);
+    assert!(prepared.generation.is_some());
     let city = load_snapshot(500, &cache_dir);
     assert_eq!(
         (city.core.time.day_index, city.core.time.minute_of_day),

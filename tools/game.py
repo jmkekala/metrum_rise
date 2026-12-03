@@ -813,10 +813,32 @@ def rows_of(value, key_fields=()):
     return {"": value}
 
 
-def read_product(path):
-    """A JSON file, a JSON-lines file as a list, or any other file (a save, an image) as its
-    SHA-256 and size."""
+def sqlite_tables(path):
+    """A SQLite file's tables as product lines, one a table: its row count and the SHA-256 of its
+    rows as a multiset (row order is storage, not content), so `compare files --tables` names the
+    tables two saves differ in (`PERF-41`: two builds' benchmark cities)."""
+    import sqlite3
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        names = [row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        lines = []
+        for name in names:
+            rows = connection.execute(f'SELECT * FROM "{name}"')
+            digests = sorted(hashlib.sha256(repr(row).encode()).digest() for row in rows)
+            lines.append({"table": name, "row": {"rows": len(digests),
+                                                 "sha256": hashlib.sha256(b"".join(digests)).hexdigest()}})
+    finally:
+        connection.close()
+    return lines
+
+
+def read_product(path, tables=False):
+    """A JSON file, a JSON-lines file as a list, a SQLite file's tables with `tables`, or any
+    other file (a save, an image) as its SHA-256 and size."""
     path = Path(path)
+    if tables and path.suffix == ".sqlite":
+        return sqlite_tables(path)
     if path.suffix not in (".json", ".jsonl"):
         return {"sha256": sha256(path), "size": path.stat().st_size}
     text = path.read_text()
@@ -860,8 +882,9 @@ def compare_values(base, branch, key_fields=(), ignore=(), worse=()):
     return result
 
 
-def compare_paths(base, branch, key_fields=(), ignore=(), worse=()):
-    """Compares two product files, or two folders file by file (`.json`, `.jsonl`)."""
+def compare_paths(base, branch, key_fields=(), ignore=(), worse=(), tables=False):
+    """Compares two product files, or two folders file by file (`.json`, `.jsonl`; `.sqlite`
+    table by table with `tables`)."""
     base, branch = Path(base), Path(branch)
     if base.is_dir() and branch.is_dir():
         # Side files hold times and paths, logs and errors are not products.
@@ -875,8 +898,8 @@ def compare_paths(base, branch, key_fields=(), ignore=(), worse=()):
         result["only_base"] += [f"{name}: the file" for name in sorted(base_names - branch_names)]
         result["only_branch"] += [f"{name}: the file" for name in sorted(branch_names - base_names)]
         for name in sorted(base_names & branch_names):
-            one = compare_values(read_product(base / name), read_product(branch / name), key_fields, ignore,
-                                 worse)
+            one = compare_values(read_product(base / name, tables), read_product(branch / name, tables),
+                                 key_fields, ignore, worse)
             result["files"] += 1
             result["rows"] += one["rows"]
             for field in ("only_base", "only_branch"):
@@ -885,7 +908,8 @@ def compare_paths(base, branch, key_fields=(), ignore=(), worse=()):
             result.get("worse", []).extend(dict(entry, key=f"{name}: {entry['key']}")
                                            for entry in one.get("worse", []))
         return result
-    return compare_values(read_product(base), read_product(branch), key_fields, ignore, worse)
+    return compare_values(read_product(base, tables), read_product(branch, tables), key_fields, ignore,
+                          worse)
 
 
 def key_text(key):
@@ -983,7 +1007,7 @@ def command_compare(args, machine):
         base, branch = args.inputs
         out = Path(args.out).resolve() if args.out else None
         return finish_compare(compare_paths(base, branch, args.key_fields(), args.ignore_keys(),
-                                            args.worse_keys()), args, out)
+                                            args.worse_keys(), args.tables), args, out)
     rnd = round_dir(args.round)
     if args.what == "asset-check" and len(args.inputs) == 2:
         return compare_two_packs(args, rnd, machine)
@@ -2123,7 +2147,7 @@ compare asset-check PACK_COPY --base T --branch T
 compare asset-check PACK_A PACK_B --tag T [--pair OLD=NEW]...
 compare place PACK_A PACK_B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]
 compare sim02 --base T|recorded --branch T [--checks envelope,determinism] [--reuse]
-compare files A B [--key F,G] [--ignore K,L] [--worse F,G] [--out DIR]
+compare files A B [--key F,G] [--ignore K,L] [--worse F,G] [--tables] [--out DIR]
   Each side runs its own binary from <round>/bin/T: `metrum-game product` (lines joined by
   step, cell, query and key), one ignored library test writing JSON to $VAR (the escape hatch
   for a question the tool cannot answer yet; the test executable runs in its worktree),
@@ -2138,8 +2162,9 @@ compare files A B [--key F,G] [--ignore K,L] [--worse F,G] [--out DIR]
   tools/sim02_fingerprints.json, with no control build). Prints "equal: N rows" or the first
   differences (--rows); the full diff goes to <round>/compare/N/diff.json. `--worse F,G`
   (test, files) lists first the joined rows whose numeric fields F, G the branch raises (lower
-  is better: a measure of misses). Exit 0 equal, 1 differs, 3 a side lacks a query of the
-  product.
+  is better: a measure of misses). `--tables` (files) reads `.sqlite` files table by table:
+  each table's row count and the digest of its rows, whatever their stored order. Exit 0
+  equal, 1 differs, 3 a side lacks a query of the product.
 Example:
   tools/game.py compare product --round $R --base ctl --branch br products/hillside.json""",
     "chain": """\
@@ -2294,6 +2319,7 @@ def parser():
     compare.add_argument("--checks", default="envelope,determinism")
     compare.add_argument("--reuse", action="store_true")
     compare.add_argument("--heavy", action="store_true")
+    compare.add_argument("--tables", action="store_true")
     compare.add_argument("--tag")
     compare.add_argument("--pair", action="append", default=[])
     compare.add_argument("--sweep")

@@ -41,6 +41,7 @@ PREFIX = gate.PREFIX
 FISCAL_PREPARE_TEST = PREFIX + "contract::perf_contract_fiscal_prepare"
 COMMIT_PREPARE_TEST = PREFIX + "routing_benchmark::benchmark_populated_commit_prepare"
 COMMIT_TEST = PREFIX + "routing_benchmark::benchmark_populated_commit_breakdown"
+KEY_TEST = PREFIX + "contract::perf_contract_key"
 CONTRACT_TIERS = (10000, 30000)
 
 # ---------------------------------------------------------------------------------------------
@@ -538,18 +539,53 @@ def snapshot_name(fixture, tier, key):
 
 
 def snapshot_meta(path):
-    """The key a snapshot was saved under: fixture revision, residents, clock and save version."""
+    """The key a snapshot was saved under: fixture revision, residents, clock and save version,
+    and the SHA-256 of the binary that generated it (`PERF-41`; None for older builds' files).
+    The generator is in the key, so a cached row never stands for a city another build made."""
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
     try:
-        meta = connection.execute("SELECT fixture_revision, residents, day_index, minute_of_day "
-                                  "FROM perf_fixture_meta LIMIT 1").fetchone()
+        meta = connection.execute("SELECT * FROM perf_fixture_meta LIMIT 1").fetchone()
         version = connection.execute("SELECT version FROM save_meta LIMIT 1").fetchone()
     finally:
         connection.close()
-    values = {"fixture_revision": meta[0], "residents": meta[1], "day": meta[2], "minute": meta[3],
-              "save_version": version[0]}
+    values = {"fixture_revision": meta["fixture_revision"], "residents": meta["residents"],
+              "day": meta["day_index"], "minute": meta["minute_of_day"], "save_version": version[0],
+              "generator": meta["generator"] if "generator" in meta.keys() else None}
     values["key"] = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:16]
     return values
+
+
+def snapshot_key(binary):
+    """A binary's baseline and fiscal snapshot key (`PERF-41`), read without preparing anything;
+    None for a build older than its key test, which the prepare plan treats as shared."""
+    command = [str(binary), KEY_TEST, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+    result = subprocess.run(command, cwd=ROOT / "rust", capture_output=True, text=True)
+    records = tagged(result.stdout + result.stderr, "PERF_KEY")
+    return records[0]["key"] if result.returncode == 0 and records else None
+
+
+def shared_fixtures(session):
+    """The fixtures whose snapshot file both sides name alike (`PERF-41`): the baseline and
+    fiscal cities when the sides' keys are equal or one is unknown, the commit city (keyed by
+    its binary) when both sides are one build. None with separate caches."""
+    if session["caches"]["ctl"] != session["caches"]["br"]:
+        return set()
+    keys = session.get("snapshot_keys", {})
+    shared = set()
+    if keys.get("ctl") is None or keys.get("br") is None or keys["ctl"] == keys["br"]:
+        shared.add("economy")
+    if session["binary_sha"]["ctl"] == session["binary_sha"]["br"]:
+        shared.add("commit")
+    return shared
+
+
+def generator_label(session, generator):
+    """Who generated a snapshot: a side's binary, another build, or an unrecorded older build."""
+    if generator is None:
+        return "a build older than PERF-41 (unrecorded)"
+    sides = [side for side in SIDES if session["binary_sha"][side] == generator]
+    return "+".join(sides) if sides else f"another build {generator[:12]}"
 
 
 def sweep_temporary(cache):
@@ -614,9 +650,9 @@ def test_command(binary, name):
 
 
 def prepare_chains(session, side, out):
-    """One side's prepares as independent chains: per tier the baseline, then its fiscal city
-    (which starts from the baseline), and the K22 commit cities. A step returns a list of
-    (fixture, tier, record)."""
+    """One side's prepares as independent (kind, chain) pairs: per tier the baseline, then its
+    fiscal city (which starts from the baseline), as kind `economy`, and the K22 commit cities as
+    kind `commit`. A step returns a list of (fixture, tier, record)."""
     binary = session["binaries"][side]
     env = dict(base_env(session), METRUM_PERF_CACHE=session["caches"][side])
     needs = (session.get("rerun_needs") or session["needs"])[side]
@@ -641,22 +677,56 @@ def prepare_chains(session, side, out):
         if tier in needs["fiscal"]:
             chain.append(economy(FISCAL_PREPARE_TEST, "PERF_FISCAL_PREPARE", "fiscal", tier,
                                  f"fiscal-prepare-{tier}-{side}.log"))
-        chains.append(chain)
-    return chains + ([[commit]] if needs["commit"] else [])
+        chains.append(("economy", chain))
+    return chains + ([("commit", [commit])] if needs["commit"] else [])
+
+
+def prepare_waves(session, out):
+    """The prepare's two waves of (side, chain) jobs (`PERF-41`): first the control's chains and
+    the branch's chains under keys of its own, then the branch's chains under a key it shares
+    with the control. Those find the control's file and read it: one key is generated once, by
+    the control, and a branch never publishes under it."""
+    shared = shared_fixtures(session)
+    waves = ([], [])
+    for side in SIDES:
+        for kind, chain in prepare_chains(session, side, out):
+            waves[side == "br" and kind in shared].append((side, chain))
+    return waves
+
+
+def prepare_plan_lines(session):
+    """The prepare's plan in words, for the dry run and the plan file."""
+    keys = session.get("snapshot_keys", {})
+    shared = shared_fixtures(session)
+    names = ", ".join(f"{side} {(keys.get(side) or 'unknown (a build older than PERF-41)')[:16]}"
+                      for side in SIDES)
+    if session["caches"]["ctl"] != session["caches"]["br"]:
+        return [f"snapshot keys {names}; separate caches: each side prepares its own, in parallel"]
+    if "economy" in shared:
+        how = "one key: the control generates or reuses it first, then the branch reads it"
+    else:
+        how = "two keys: each side prepares its own, in parallel"
+    lines = [f"snapshot keys {names}; {how}"]
+    if "commit" in shared:
+        lines.append("commit city: one build on both sides, the control prepares it first")
+    return lines
 
 
 def prepare_sides(session, out, parallel):
-    """Runs every side's chains, concurrently when `parallel` (generation is outside the timed
-    phase; two sides with one key may both generate it, and the last rename wins)."""
+    """Runs every side's chains in the waves of `prepare_waves`, each wave's chains concurrently
+    when `parallel` (generation is outside the timed phase)."""
     for side in SIDES:
         Path(session["caches"][side]).mkdir(parents=True, exist_ok=True)
-    jobs = [(side, chain) for side in SIDES for chain in prepare_chains(session, side, out)]
 
     def run(job):
         return job[0], [item for step in job[1] for item in step()]
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs) if parallel else 1) as pool:
-        done = list(pool.map(run, jobs)) if jobs else []
+    done = []
+    for jobs in prepare_waves(session, out):
+        if not jobs:
+            continue
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs) if parallel else 1) as pool:
+            done += list(pool.map(run, jobs))
     result = {side: {"baseline": {}, "fiscal": {}, "commit": {}} for side in SIDES}
     for side, items in done:
         for fixture, tier, record in items:
@@ -697,9 +767,9 @@ def phase_prepare(session, path):
                           for side in SIDES}
     for side, names in swept.items():
         session["prepare"][side]["swept"] = names
+    problems = published_under_shared_key(session, fresh)
     verify_dir = out / "verify"
     verify_dir.mkdir(exist_ok=True)
-    problems = []
     verified = prepare_sides(session, verify_dir, parallel=False)
     for side in SIDES:
         again = verified[side]
@@ -720,6 +790,23 @@ def phase_prepare(session, path):
     for problem in problems:
         print("PREPARE FAIL: " + problem, file=sys.stderr)
     return not problems
+
+
+def published_under_shared_key(session, prepared):
+    """Branch generations under a key the control also prepared in this session (`PERF-41`):
+    the control's file vanished between the waves, or the branch's key query was wrong."""
+    if session["caches"]["ctl"] != session["caches"]["br"]:
+        return []
+    problems = []
+    for fixture in ("baseline", "fiscal", "commit"):
+        for tier, record in prepared["br"][fixture].items():
+            control = prepared["ctl"][fixture].get(tier)
+            if record.get("generation_s") is not None and control is not None \
+                    and record.get("key") == control.get("key"):
+                problems.append(f"br {fixture} {tier} generated under the control's key "
+                                f"{str(record.get('key'))[:16]}: a branch never publishes under a "
+                                "shared key")
+    return problems
 
 
 def check_snapshots(session, row):
@@ -1138,8 +1225,9 @@ def summary_lines(session):
                  f"workers {session['workers']}")
     for side in SIDES:
         files = session.get("prepare", {}).get(side, {}).get("files", {})
-        keys = ", ".join(f"{name} {entry['meta']['key']}" for name, entry in files.items()
-                         if "meta" in entry)
+        keys = ", ".join(f"{name} {entry['meta']['key']} by "
+                         f"{generator_label(session, entry['meta'].get('generator'))}"
+                         for name, entry in files.items() if "meta" in entry)
         lines.append(f"{side} {session['binary_sha'][side][:16]}; snapshot keys: {keys or '–'}")
     if "timed_s" in session:
         working = session["timed_s"] - session.get("held_s", 0)
@@ -1346,6 +1434,8 @@ def build_session(args, settings):
         "path_level": path_level, "path_reasons": reasons, "level_warning": warning,
         "base": args.base, "rows": rows, "binaries": binaries, "caches": caches,
         "binary_sha": {side: file_sha256(path) for side, path in binaries.items()},
+        # Whether the sides share a city decides the prepare's order (`PERF-41`).
+        "snapshot_keys": {side: snapshot_key(path) for side, path in binaries.items()},
         "cpus": cpus, "workers": args.workers, "boot": boot, "machine": machine,
         "cache_root": str(main_target() / "timing-cache/rows"), "settings": settings,
         "wait_s": args.wait_min * 60, "results": {},
@@ -1368,6 +1458,7 @@ def plan_lines(session):
     for side in SIDES:
         lines.append(f"{side}: {session['binaries'][side]} ({session['binary_sha'][side][:16]}), "
                      f"cache {session['caches'][side]}, prepare {session['needs'][side]}")
+    lines += prepare_plan_lines(session)
     total = 0
     for row in session["rows"]:
         estimate = session["estimates"][row["label"]]
@@ -1440,6 +1531,8 @@ def main():
     parser.add_argument("--wait-min", type=float, default=30.0,
                         help="minutes to wait for a quiet machine before refusing a row")
     parser.add_argument("--dry-run", action="store_true", help="print the plan only")
+    parser.add_argument("--prepare-only", action="store_true",
+                        help="plan and prepare every snapshot, then stop before the timed phase")
     parser.add_argument("--rerun", help="comma list of row labels to time again in --artifacts")
     parser.add_argument("--summary", action="store_true",
                         help="print the summary of the session in --artifacts; runs nothing")
@@ -1503,6 +1596,10 @@ def main():
     if run_phase_child("prepare", session_path, settings):
         print("FAIL: prepare phase; nothing timed", file=sys.stderr)
         return 1
+    if args.prepare_only:
+        session = json.loads(session_path.read_text())
+        print("\n".join(line for line in summary_lines(session) if line.startswith(SIDES)))
+        return 0
     status = run_phase_child("timed", session_path, settings)
     session = json.loads(session_path.read_text())
     return status or finish(session, session_path)

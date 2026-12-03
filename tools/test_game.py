@@ -451,6 +451,28 @@ class CompareTests(Temp):
         result = game.compare_paths(a, b, ("tile",))
         self.assertEqual((result["rows"], len(result["differs"])), (2, 1))
 
+    def test_sqlite_files_compare_table_by_table(self):
+        # PERF-41: two cities equal in content whatever their stored row order; a changed table
+        # is named.
+        import sqlite3
+        a, b = self.temp / "a.sqlite", self.temp / "b.sqlite"
+        for path, rows in ((a, [(1, 0.5), (2, 1.5)]), (b, [(2, 1.5), (1, 0.5)])):
+            connection = sqlite3.connect(path)
+            connection.executescript("CREATE TABLE agents(id INTEGER, x REAL); CREATE TABLE meta(v TEXT);"
+                                     "INSERT INTO meta VALUES ('k');")
+            connection.executemany("INSERT INTO agents VALUES (?, ?)", rows)
+            connection.commit()
+            connection.close()
+        result = game.compare_paths(a, b, tables=True)
+        self.assertEqual((result["rows"], result["differs"]), (2, []))
+        connection = sqlite3.connect(b)
+        connection.execute("UPDATE agents SET x = 1.25 WHERE id = 2")
+        connection.commit()
+        connection.close()
+        result = game.compare_paths(a, b, tables=True)
+        self.assertEqual([json.loads(entry["key"])["table"] for entry in result["differs"]], ["agents"])
+        self.assertEqual(len(game.compare_paths(a, b)["differs"]), 1)
+
     def test_equal_products_and_a_changed_side(self):
         product = self.builds()
         argv = ["compare", "product", "--round", str(self.round), "--base", "ctl", "--branch", "br", str(product)]
