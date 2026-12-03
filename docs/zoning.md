@@ -1593,6 +1593,92 @@ Godot or backup during the timed phase:
 
 The pathing component reads -4% / -9% on 0.4-1.4 µs, under the comparison's floor. Session exit 0.
 
+### Inherited paint generates again (`ZONE-28`, `ZONE-29`)
+
+**Rule.** A road edit's lot plan generates its region while the free paint the edit released
+stands erased, then hands that paint back to the cells over it (a released cell regenerated in
+place takes its own paint back). Paint is an input of generation: a painted cell pins its frame's
+retained candidates along a curb line (`continuity::pinned_candidates`: any reserved cell of that
+frame in the line's four-column group, rows 0-5), and pinned candidates outrank the current
+roads' own. So every cell that inherits paint invalidates its paint halo
+(`CellStore::paint_halo`, the 12-cell strip and conflict halo a paint edit invalidates), and the
+region generates again before its lots derive, until no cell inherits more
+(`CellLotPlanner::plan_region`; the run search's own regeneration loop inherits the same way).
+The cached cells then equal what a load generates from the same roads, paint and claims, and no
+lot is derived on a cell a load would not generate. Bound: the extra work is the invalidation of
+the inherited cells' halos, O(inherited cells × chunks per halo), and a second generation of the
+halos inside the region's lot reach, which the release had already regenerated once; it follows
+the released neighbourhood, never the city.
+
+**Diagnosis** (2026-12-03, fresh, debug test build of branch `zone-29`). `ZONE-29` was not the
+narrow marks: a test-only probe compared each city's cached cells, after every step of
+`narrow_road_marks_match_marking_the_whole_refreshed_ring`, with a generation from paint and
+claims alone (every other cell and frontage dropped, as a load restores the store). Both the
+narrow-marked and the whole-ring city held the same stale cells from the first T split on: 31
+after the split (0 after its undo), then 31, 22, 9, 62, 62, 62, 81, 65 and 65; at the last step
+the whole ring's wider invalidation generated 32 of them again (65 against 33 stale), which was
+the whole difference between the two cities (60 cells, 305 against 302 parcels). One traced cell,
+row 0 north of the row street at z -320 and 290 m from the T: a load's generation gives it no
+frontage, as a retained candidate of the next street's frame (curb phase 7.5 m instead of 5 m),
+pinned by painted cells 50-60 m north, outranks it; during the T split's plan those painted cells
+read unpainted, the cell generated with frontage and the plan derived a lot on it. With the fix
+every step's cached cells equal a load's (0 stale), at 36 m and 80 m. `ZONE-28` is the same:
+the split's changed main-street piece runs from x -903 m to the town's west cross street, so
+its plan releases and hands back the paint up to about x -65 m beside the town; the starter town
+with the kiosk (`GrowthScenario::starter_town_with_kiosk`) parted from its loaded save at day 1
+11:00 before the fix (the running game planned `house_1_right` on parcel 290, the loaded one
+`house_1` on parcel 293) and runs identical for the day with it. The town's cells were not traced
+one by one.
+
+**Tests.** `narrow_road_marks_match_marking_the_whole_refreshed_ring` takes its last T (36 m west
+of the bands) back and checks every step's generated cells against a load's;
+`narrow_road_marks_match_the_whole_ring_for_a_t_80_m_west_of_the_bands` replaces the ignored
+36 m reproduction; `queued_business_permits_survive_a_road_split_across_a_save_on_mixed_lot_sizes`
+saves the kiosk town after the split and the bulldoze. `SIM-02` (`compare sim02 --base recorded`):
+56 days, all 56 fingerprints the same (the benchmark days run no road edits).
+
+**Cost** (level R, 2026-12-03 03:37-03:38, fresh, boot `045c7fed`, eight workers on the
+performance cores, the runner's locks; control: `dev` `8d078695` with the benchmark's
+`METRUM_LOCALITY_DEMOLITIONS_ONLY` commit, SHA-256 `f0167379`; branch `zone-29` `b0bb9801`,
+`981b0769`). The second generation is the price: a land-taking stroke's lot plan generates the
+released neighbourhood twice.
+
+```bash
+./run.sh --timing --level R --base dev --control "$ARTIFACTS/ctl" --branch "$TEST_BINARY" \
+    --bench 'nodes::sim::core::populated_city::commit_locality::benchmark_commit_locality;METRUM_LOCALITY_TIERS=0,10000,30000;METRUM_LOCALITY_DEMOLITIONS_ONLY=1' \
+    --artifacts "$ARTIFACTS/timing-R2"
+```
+
+The populated-map locality check (`benchmark_commit_locality`, the three demolishing strokes of
+the zoned 800 m grid with 0 / 10k / 30k remote sites, three alternated runs a side, medians, ms;
+the in-place edits and placements do not run on the banded grid, `TOOLS-58`):
+
+| Stroke | Adoption, control | Adoption, branch | Commit, control | Commit, branch |
+| --- | --- | --- | --- | --- |
+| 1 (867 cells inherit) | 34.1 / 34.7 / 35.1 | 60.8 / 60.2 / 63.0 | 20.6 / 22.4 / 26.7 | 21.6 / 23.2 / 25.8 |
+| 2 (1,265) | 36.1 / 35.7 / 35.6 | 60.0 / 61.2 / 60.9 | 25.0 / 26.5 / 30.0 | 24.1 / 25.8 / 27.4 |
+| 3 (1,317) | 46.2 / 47.1 / 47.3 | 68.8 / 68.6 / 68.0 | 25.8 / 28.7 / 31.3 | 25.6 / 28.1 / 31.1 |
+
+The next frame's adoption (waiting for the deferred lot plan) is 21-27 ms dearer, flat with the
+remote city; the commit is level. Local products (claims, generated cells, parcels, buildings)
+are bitwise equal across the tiers on each side; the sides differ, as the fix intends: the
+control derives 302 local parcels, the branch 293 (the nine were not traced one by one), the
+buildings equal. The `PERF-07` 30k 32× rows are level (mean +0.1%, p99 +0.6%, p99.9 -2.2%, worst
+unpreempted -0.3%, components within ±0.6% but the 1 µs pathing mean, under the comparison's
+floor); every run on both sides misses the 8 ms limit, `PERF-38`.
+
+The session before (03:00, same boot; `dev` `8d078695` against `24d9e8a9`, SHA-256 `c7bf3352`
+and `9064c522`, with `--k22`) read the `PERF-07` rows level too (mean +1.2%, p99 -2.4%) and K22
+30k click-to-ack 6.28 against 6.53 ms, every K22 commit's generated-cell and lot digest equal on
+both sides; its locality rows stopped at the in-place edits (`TOOLS-58`) after the same strokes:
+adoption 32.4-47.1 against 59.8-71.2 ms.
+
+**Recommendation** (for review): keep the fix (a save must continue as the running game) and
+narrow the second generation in a later round: in the first, count the released cells as
+reserved for frame pinning alone, then generate again only around the cells that did not take
+their own paint back in place and the inherited cells on new frames. It must keep every step of
+the narrow-marks test equal to a load's generation.
+
 ### Tool contract
 
 Provide an explicit **Cells / Parcels** workflow choice. Cell mode separates **selection shape**
@@ -1874,8 +1960,10 @@ border edits) queues the corridors of its roads and of the whole ring at their e
 part 3: undo and border edits leave their regions to the `cell lots` queue, where fewer regions
 would be served at other slots. A digest test runs each edit kind with the narrow and the
 whole-ring marks and compares the paint and claims, generated cells, parcels, queued regions,
-curb frames and building attachments; the commit breakdown checks the commit's products at
-every tier ([`roads.md`](roads.md#commit-cell-lots-road-68-g-part-3-2026-10-24)).
+curb frames and building attachments, and after every edit the generated cells with those a load
+generates (`ZONE-29`, [inherited paint](#inherited-paint-generates-again-zone-28-zone-29)); the
+commit breakdown checks the commit's products at every tier
+([`roads.md`](roads.md#commit-cell-lots-road-68-g-part-3-2026-10-24)).
 Before hourly demand selection and committed-road entrance rebuilds, queued neighborhoods
 regenerate transient frontage links, repair supported occupied attachments, retire unsupported
 empty lots and derive replacements. Pending spawns revalidate their current parcel,
