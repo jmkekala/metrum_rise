@@ -3,6 +3,7 @@
 //! Main simulation loop for agents: transit state machine and movement.
 
 mod access;
+mod arrivals;
 mod claims;
 #[cfg(test)]
 mod contract;
@@ -147,6 +148,7 @@ impl AgentSystem {
         if let Some(parking) = parking {
             self.commit_parking_transitions(delta, parking, allocator, transit_network, graph);
         }
+        self.collect_trip_arrivals();
         self.report_trip_failures(allocator);
         self.log_stationary_visible_pedestrians(delta, n);
 

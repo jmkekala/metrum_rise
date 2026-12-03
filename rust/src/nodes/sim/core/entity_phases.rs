@@ -90,6 +90,11 @@ impl SimCore {
         handles.phases().hourly(hour_phase(slot), &mut phase);
         self.households
             .run_household_phase(&phase, &mut self.agents, &mut self.allocator);
+        let mut arrived = std::mem::take(&mut self.households.arrived_shoppers);
+        for household in arrived.drain(..) {
+            self.schedule_trip(slot + 1, super::trips::TripEvent::ShopperCheck { household });
+        }
+        self.households.arrived_shoppers = arrived;
         self.households
             .queue_household_requests(&phase, slot, &self.agents, &self.allocator);
         self.household_phase_scratch = phase;

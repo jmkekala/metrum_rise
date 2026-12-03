@@ -217,6 +217,8 @@ impl AgentSystem {
             a.speed[i] = 0.0;
             a.transit[i] = TRANSIT_IN_BUILDING;
             a.current_building[i] = usize::MAX;
+            // Done here, outside any step: its check is noted as an arrival (`PERF-40`).
+            self.note_trip_arrival_outside_tick(i);
             return;
         }
         a.planned_detach_node[i] = border;

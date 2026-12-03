@@ -19,6 +19,8 @@ pub(crate) struct TripQueryScratch {
     parking_candidates: Vec<usize>,
     // Car egress steps this movement shard left for the serial part (`PERF-33`).
     deferred_egress: Vec<usize>,
+    // Agents whose step this movement shard saw end a trip's leg (`arrivals.rs`, `PERF-40`).
+    trip_arrivals: Vec<usize>,
     cch: CchPathScratch,
     possible: Vec<usize>,
     next: Vec<usize>,
@@ -485,6 +487,17 @@ impl TripQueryScratch {
     /// Moves this shard's deferred egress steps to `merged`; the caller sorts. O(notes).
     pub(in super::super::super) fn drain_deferred_egress(&mut self, merged: &mut Vec<usize>) {
         merged.append(&mut self.deferred_egress);
+    }
+
+    /// Notes agent `i`, whose step ended its trip's leg (`arrivals.rs`, `PERF-40`), in the
+    /// running shard's list. O(1); the list keeps its storage.
+    pub(in super::super::super) fn note_trip_arrival(i: usize) {
+        QUERY.with_borrow_mut(|scratch| scratch.trip_arrivals.push(i));
+    }
+
+    /// Moves this shard's arrival notes to `merged`; the caller sorts. O(notes).
+    pub(in super::super::super) fn drain_trip_arrivals(&mut self, merged: &mut Vec<usize>) {
+        merged.append(&mut self.trip_arrivals);
     }
 
     /// Runs a planning callback with `owned` installed as the current thread-local scratch.

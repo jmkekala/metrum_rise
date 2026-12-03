@@ -187,6 +187,39 @@ at its seed's slot of its minute, `floor(frac(seed/φ) × 16)` of the minute's 1
 agents due in one minute plan over the minute instead of all in its first frame; the day's last
 minute keeps slot 0. Rush hour emerges from overlapping windows.
 
+### Trip arrivals (`PERF-40`)
+
+A trip is checked when its agent gets where the leg ends, not polled while it travels
+(`agents/tick/arrivals.rs`, `nodes/sim/core/trips.rs`):
+
+- **Notes.** The agent tick notes an agent a trip check waits on (a freight carrier, a shopper or
+  service visitor, an arrival carrier or drop-off driver) when its movement step or its parking
+  commit enters a place where a leg ends: inside a building, in a dock or at a kerb stop, or at
+  its target border node with no lane and no path left. Notes use the parking candidates'
+  per-shard lists, are merged in agent order and become handles before anything removes an
+  agent. O(1) a step on bytes it reads anyway, O(A log A) for A notes, no allocation a tick.
+- **Checks.** `SimCore::schedule_trip_arrivals` drains the notes after the tick and schedules
+  the owner's existing check at the next slot when it would settle the leg: `FreightCheck` for a
+  carrier at its shipment's endpoint (a truck at a kerb stop at its stand's floor),
+  `ArrivalCheck` for a carrier at its home or a drop-off done, `ShopperCheck` for a shopper where
+  its leg ends, `VisitReturn` for a visitor whose visit ran its hour on the way. O(log S) an
+  event, so a trip costs a fixed handful of events and a day O(trips).
+- **Deadlines.** A freight check that finds its carrier on a leg re-arms at the slot after the
+  hour tick that times the leg out (`leg_hours_left`); the arrival's check takes the shipment's
+  one live event, so the deadline's event is a leftover. A shopping leg times out in the
+  household's hourly phase as before; that phase also checks at the next slot a shopper it finds
+  arrived with no check taken (counted as `shopper_arrivals_at_phase` in test builds). A visit
+  that ran its hour on the way joins `AgentSystem::overdue_visits` and ends at the arrival.
+- **Saves.** Notes are drained after the tick that takes them, after the frame's slots, at a
+  frame's start and before a settled save (for notes an edit or undo takes between frames), so a
+  save holds none, and nothing new is saved: an arrival after the load is noted by the loaded game's own steps, freight
+  deadlines are saved events, shopping timeouts saved household state, and the overdue visits
+  are rebuilt at the load from the travelling visitors and the pending `VisitReturn` events. A
+  row an undo restores is noted as an arrival would be.
+- **Outcome.** Deliveries, pickups and move-ins settle in the next slot instead of up to eight
+  game minutes later (the poll's cap), and a freight leg that never arrives times out at its
+  hour instead of at the first poll after it; `SIM-02` was recorded again.
+
 ## Authored data
 
 ### Economy profiles file

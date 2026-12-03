@@ -1317,6 +1317,8 @@ impl SimCore {
         for (agent_idx, mut agent) in undo.agents {
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
+            // A restored row may stand where its leg ends with no step to note it (`PERF-40`).
+            self.agents.note_trip_arrival_outside_tick(agent_idx);
         }
         // Restored records and the agents they displaced changed slots directly.
         self.agents.rebuild_household_members();

@@ -258,6 +258,40 @@ impl ShipmentSystem {
         }
     }
 
+    /// Whether shipment `id`'s carrier stands where its current leg ends, so its check would
+    /// settle the leg: what an arrival note asks before it schedules one (`PERF-40`). O(log S).
+    pub(crate) fn carrier_arrived(
+        &self,
+        id: u64,
+        agents: &AgentSystem,
+        allocator: &BuildingAllocator,
+    ) -> bool {
+        let Some(idx) = self.shipment_index(id) else {
+            return false;
+        };
+        let shipment = &self.shipments[idx];
+        let endpoint = match shipment.status {
+            ShipmentStatus::Returning => shipment.source,
+            ShipmentStatus::InTransit if !shipment.carrier.is_none() => shipment.destination,
+            _ => return false,
+        };
+        matches!(
+            shipment_carrier_progress_to_endpoint(shipment, agents, allocator, endpoint),
+            CarrierProgress::Arrived
+        )
+    }
+
+    /// The logistics hour ticks still to come before shipment `id`'s current leg times out, at
+    /// least one: its check re-arms at that deadline instead of polling (`PERF-40`). O(log S).
+    pub(crate) fn leg_hours_left(&self, id: u64) -> u32 {
+        self.shipment_index(id).map_or(1, |idx| {
+            let shipment = &self.shipments[idx];
+            (shipment.leg_started_hour + u32::from(in_transit_timeout_hours(shipment)))
+                .saturating_sub(self.hour_ticks)
+                .max(1)
+        })
+    }
+
     // Whether `shipment`'s current leg has run its timeout's logistics hours. The hourly pass
     // aged a carrier still on the road by one hour at each hour start; comparing the hours since
     // the leg's start at each check expires it at the first check of the same hour.

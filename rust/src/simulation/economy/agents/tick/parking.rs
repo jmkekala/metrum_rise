@@ -153,7 +153,9 @@ impl AgentSystem {
             TripQueryScratch::with_owned(&mut scratch, || {
                 for (k, &i) in block.iter().enumerate() {
                     let known = answers.visit(k, &quotes);
+                    let trip_leg = self.trip_leg_before(i);
                     self.commit_parking_visit(i, known, parking, allocator, network, graph);
+                    self.note_trip_arrival(i, trip_leg);
                 }
             });
             self.movement_serial_query = scratch;

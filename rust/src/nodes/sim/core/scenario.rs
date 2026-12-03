@@ -31,6 +31,8 @@ mod graded_cases;
 mod query_cases;
 #[cfg(test)]
 pub(super) mod save_cases;
+#[cfg(test)]
+mod trip_cases;
 mod diagnostics;
 pub use diagnostics::{GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthReport};
 

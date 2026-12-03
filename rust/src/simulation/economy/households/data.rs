@@ -230,6 +230,10 @@ pub struct HouseholdSystem {
     pub(crate) pending_arrivals: PendingHouseholdArrivals,
     /// Households whose shopper was reserved and held since SimCore last paced departures.
     pub(crate) held_shoppers: Vec<Handle<Household>>,
+    /// Households whose shopper the hourly phase found standing where its leg ends with no
+    /// check taken; `SimCore` checks them at the next slot, in the same slot, so the list is
+    /// empty between slots and never saved (`PERF-40`).
+    pub(crate) arrived_shoppers: Vec<Handle<Household>>,
     /// Service visitors held since SimCore last paced departures.
     pub(crate) held_visitors: Vec<AgentHandle>,
     pub(crate) job_funding: crate::simulation::economy::hiring::JobFunding,
@@ -353,6 +357,7 @@ impl HouseholdSystem {
             parking_changes: Vec::new(),
             pending_arrivals: PendingHouseholdArrivals::default(),
             held_shoppers: Vec::new(),
+            arrived_shoppers: Vec::new(),
             held_visitors: Vec::new(),
             job_funding: Default::default(),
             census_inputs: Default::default(),
@@ -537,6 +542,7 @@ impl HouseholdSystem {
         self.note_household_structure_change();
         self.pending_arrivals = PendingHouseholdArrivals::default();
         self.held_shoppers.clear();
+        self.arrived_shoppers.clear();
         self.held_visitors.clear();
         self.removal_candidates_scratch.clear();
         self.removal_agent_indices_scratch.clear();

@@ -46,6 +46,8 @@ impl SimCore {
         self.publish_deferred_parking_frontages();
         self.complete_parking_economy_publication();
         self.clear_every_left_dock_holder();
+        // Arrivals an edit noted since the last frame, as that frame's start would (`PERF-40`).
+        self.schedule_trip_arrivals();
         self.save_game_at(path, camera, saved_at_unix)
     }
 
@@ -68,6 +70,10 @@ impl SimCore {
         debug_assert!(
             !self.transit_network.cch_result_pending(),
             "a save during a routing hold installs the rebuild first (save_game_settled)"
+        );
+        debug_assert!(
+            self.agents.trip_arrivals.is_empty(),
+            "a save schedules the trip arrivals noted outside a frame first (save_game_settled)"
         );
         debug_assert!(
             !self.parking.frontages_deferred(),
@@ -240,6 +246,9 @@ impl SimCore {
         };
         self.environment_sweep = loaded.scheduler.environment;
         self.agents.rebuild_arrival_carriers();
+        // So are the visits that ran their hour on the way: from the loaded agents, households
+        // and events (`PERF-40`).
+        self.rebuild_overdue_visits();
         self.treasury = loaded.treasury;
         self.service_policy = loaded.service_policy;
         self.fiscal_policy = loaded.fiscal_policy;

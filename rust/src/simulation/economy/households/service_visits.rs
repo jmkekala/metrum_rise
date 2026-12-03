@@ -297,6 +297,20 @@ impl HouseholdSystem {
             && agents.current_building[agent_idx] != agents.home_building[agent_idx]
     }
 
+    /// Whether agent `agent_idx` is a service visitor on its way to its service building, as
+    /// [`Self::end_service_visit`] finds one still travelling; a shopper on its trip or a
+    /// freight carrier, which shares the activity, is not, nor a visitor whose visit ended with
+    /// its plan home and whose building went before it left (`PERF-40`). O(1).
+    pub(crate) fn visitor_on_its_way(&self, agent_idx: usize, agents: &AgentSystem) -> bool {
+        agents.household_id[agent_idx] != usize::MAX
+            && agents.freight_shipment_id[agent_idx] == u64::MAX
+            && agents.planned_target_building[agent_idx] == usize::MAX
+            && agents.activity[agent_idx] == ACTIVITY_SHOPPING
+            && agents.transit[agent_idx] != TRANSIT_IN_BUILDING
+            && agents.current_building[agent_idx] != agents.home_building[agent_idx]
+            && !active_household_replenishment_carrier(agent_idx, agents, &self.households)
+    }
+
     /// Queues household `household_id`'s visible service visit at its hourly phase in absolute
     /// hour `absolute_hour` (`SIM-02-J`) when the hour's sampled draw picks it, unless an hour
     /// of visits already waits. O(1).

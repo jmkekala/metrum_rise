@@ -935,8 +935,9 @@ impl HouseholdSystem {
 
     #[allow(clippy::too_many_arguments)]
     // A leg still under way counts one hour down its timeout, at the household's hourly phase.
-    // Arrivals are taken by the trip's own checks (`SIM-02-E`), so an arrived shopper is left
-    // for its next check.
+    // Arrivals are taken by the trip's own checks, scheduled when the shopper's step ends the
+    // leg (`PERF-40`); a shopper found arrived here is listed for a check at the next slot, so
+    // an arrival no step noted still settles within the hour.
     #[allow(clippy::too_many_arguments)]
     fn time_out_shopping_leg(
         &mut self,
@@ -952,8 +953,12 @@ impl HouseholdSystem {
         if !matches!(
             state,
             REPLENISHMENT_SHOPPING_TO_STORE | REPLENISHMENT_SHOPPING_RETURNING
-        ) || self.shopping_leg_arrived(hid, agents)
-        {
+        ) {
+            return;
+        }
+        if self.shopping_leg_arrived(hid, agents) {
+            crate::debug::work::add(crate::debug::work::Work::ShopperArrivalsAtPhase, 1);
+            self.arrived_shoppers.push(self.handles.handle(hid));
             return;
         }
         if state == REPLENISHMENT_SHOPPING_TO_STORE {
@@ -985,6 +990,13 @@ impl HouseholdSystem {
             // Re-issues the trip home if a failed route dropped it.
             schedule_shopper_home(&self.households[hid], agents, ACTIVITY_SHOPPING);
         }
+    }
+
+    /// Whether agent `agent_idx` is household `hid`'s shopper and stands where its current leg
+    /// ends, so the trip's check settles the leg: what an arrival note asks (`PERF-40`). O(1).
+    pub(crate) fn shopper_arrived(&self, hid: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
+        shopping_carrier(&self.households[hid], hid, agents) == Some(agent_idx)
+            && self.shopping_leg_arrived(hid, agents)
     }
 
     // Whether household `hid`'s shopper stands where its current leg ends.

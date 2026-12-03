@@ -310,6 +310,17 @@ pub struct AgentSystem {
     /// SimCore drains it after movement in the same frame, so it is empty between frames and
     /// never saved: the household steps out of the car there (`PARK-35`).
     pub(crate) parked_arrivals: Vec<AgentHandle>,
+    /// This tick's arrival notes by agent index, merged into [`Self::trip_arrivals`] at the
+    /// tick's end (`tick/arrivals.rs`, `PERF-40`); scratch, empty between ticks.
+    pub(super) trip_arrival_notes: Vec<usize>,
+    /// Agents whose step ended a trip's leg, in agent order: `SimCore::schedule_trip_arrivals`
+    /// drains it after movement in the same frame and checks each trip's owner at the next
+    /// slot, so it is empty between frames and never saved (`PERF-40`).
+    pub(crate) trip_arrivals: Vec<AgentHandle>,
+    /// Service visitors whose visit ended while they were still on their way: their arrival
+    /// ends it (`VisitReturn`, `PERF-40`). Sorted by handle bits. Derived: a load rebuilds it
+    /// from the travelling visitors and the pending visit events.
+    pub(crate) overdue_visits: Vec<AgentHandle>,
     /// The ordered parking phase's candidate lists (`tick/parking/candidates.rs`).
     pub(crate) parking_work: super::tick::ParkingWork,
     /// The wait-for cycle check's state between checks (`TRAFFIC-14`): per-lane stamps sized
@@ -384,6 +395,9 @@ impl AgentSystem {
             parking_retries: Vec::new(),
             completed_parking_deliveries: Vec::new(),
             parked_arrivals: Vec::new(),
+            trip_arrival_notes: Vec::new(),
+            trip_arrivals: Vec::new(),
+            overdue_visits: Vec::new(),
             parking_work: Default::default(),
             gridlock: GridlockChecker::default(),
         }

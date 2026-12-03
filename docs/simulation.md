@@ -765,9 +765,10 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     already obeys (`next_replan_time` = `f32::MAX`), so neither the work schedule nor another
     planner takes it. Loading keeps the hold. A freight carrier is spawned only at its slot;
     its cargo already left the source on the hour (`Shipment::cargo_loaded`).
-  - From departure on, a trip is checked until it arrives: a minute after it sets out, then
-    after a quarter of the agent's time on the road, from one to eight minutes
-    (`TRIP_CHECK_SLOTS`, `TRIP_CHECK_MAX_SLOTS`):
+  - From departure on, a trip is checked when it arrives (`PERF-40`; until then it was polled a
+    minute after it set out, then every one to eight minutes): the agent tick notes an agent
+    whose step ends its leg and `SimCore::schedule_trip_arrivals` schedules the owner's check at
+    the next slot ([economy: trip arrivals](economy.md#trip-arrivals-perf-40)).
     `FreightCheck` delivers at the destination and finishes back at the source; `ShopperCheck`
     picks up at the store, collecting VAT then, and delivers at home; `ArrivalCheck` turns the
     carrier into a household. A service visit ends an hour after the visitor set out

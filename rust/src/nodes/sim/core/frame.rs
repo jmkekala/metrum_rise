@@ -281,6 +281,10 @@ impl SimCore {
         adoption_start: Instant,
     ) -> FrameStepReport {
         let mut report = FrameStepReport::default();
+        // Trip arrivals noted outside a frame (an edit, an undo) are checked from the next slot
+        // (`PERF-40`), before anything else of the frame schedules an event, as a settled save
+        // schedules them.
+        self.schedule_trip_arrivals();
         // A commit's parking first: it needs the entrances the adoption above updated, and the
         // hold leaves nothing else for this frame to do.
         self.publish_deferred_parking_frontages();
@@ -349,6 +353,7 @@ impl SimCore {
             self.schedule_parking_retries();
             self.agents.remove_completed_parking_deliveries();
             self.settle_parked_arrivals();
+            self.schedule_trip_arrivals();
             self.schedule_stored_parking_arrivals();
         });
         self.last_agent_tick_us = t_agent.elapsed().as_micros() as u64;
@@ -373,6 +378,9 @@ impl SimCore {
                 self.step_slot(slot, &mut report, observer);
             }
         });
+        // And those the slots noted (a removal's drop-off stopped where it was), so no note waits
+        // past the frame for a save to miss.
+        self.schedule_trip_arrivals();
         self.frame_end_slot = u64::MAX;
         self.slot_route_scratch = route_scratch;
         report.minute_ms = minute_start.elapsed().as_secs_f64() * 1000.0;

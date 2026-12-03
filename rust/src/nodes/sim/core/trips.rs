@@ -10,10 +10,15 @@
 //! queue loads leaves near its shipment id's slot of the hour ahead (`spread_slot`), moved to
 //! the least busy nearby minute (`MinuteLeveler`), and shoppers and visitors leave as
 //! `household_requests.rs` schedules them. A shipment has one live trip event, whose slot it
-//! records; another event of it is a leftover and does nothing. A trip is then checked until it
-//! arrives, so deliveries, pickups and move-ins happen when the agent gets there instead of at
-//! the next hour. Rechecks back off with the trip's age, so a trip stuck in traffic is checked
-//! every few minutes. Each event costs O(1) plus the arrival it settles.
+//! records; another event of it is a leftover and does nothing. A trip is checked when its agent
+//! gets there (`PERF-40`): the agent tick notes an agent whose step ends its leg
+//! (`agents/tick/arrivals.rs`), and [`SimCore::schedule_trip_arrivals`] schedules the owner's
+//! check at the next slot, so deliveries, pickups and move-ins happen when the agent arrives
+//! and nothing polls a trip under way. A leg that never arrives ends at its deadline: a
+//! freight leg's check re-arms at the hour its timeout runs out, a shopping leg times out in
+//! the household's hourly phase, and a visit that ran its hour on the way ends at the visitor's
+//! arrival. Each event costs O(log S) plus the arrival it settles, so a trip costs a fixed
+//! handful of events, not one every few minutes.
 
 use super::frame::EconomyObserver;
 use super::schedule::{SimEvent, event_slot};
@@ -21,10 +26,9 @@ use super::state::SimCore;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{
-    SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_MAX_SLOTS, TRIP_CHECK_SLOTS, paced_slot,
-    spread_slot,
+    SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, paced_slot, spread_slot,
 };
-use crate::simulation::economy::agents::AgentHandle;
+use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING};
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::Household;
 use crate::simulation::economy::logistics::Shipment;
@@ -56,6 +60,23 @@ pub(crate) enum TripEvent {
 }
 
 impl TripEvent {
+    // The economy contract's phase of this event's kind (`PERF-40`).
+    #[cfg(test)]
+    fn contract_phase(self) -> &'static str {
+        match self {
+            Self::ParkingRetry { .. } => "trip: parking retry",
+            Self::StoredCarArrival { .. } => "trip: stored car arrival",
+            Self::FreightDispatch { .. } => "trip: freight dispatch",
+            Self::FreightCheck { .. } => "trip: freight check",
+            Self::ShopperDeparture { .. } => "trip: shopper departure",
+            Self::ShopperCheck { .. } => "trip: shopper check",
+            Self::VisitDeparture { .. } => "trip: visit departure",
+            Self::VisitReturn { .. } => "trip: visit return",
+            Self::ArrivalDeparture { .. } => "trip: arrival departure",
+            Self::ArrivalCheck { .. } => "trip: arrival check",
+        }
+    }
+
     // Saved kinds 2..=9 follow the construction events in `SimEvent::to_saved`.
     pub(super) fn to_saved(self) -> (u16, u64) {
         match self {
@@ -323,17 +344,107 @@ impl SimCore {
         self.events.schedule(slot, SimEvent::Trip(trip));
     }
 
-    // Slot of the next check of a trip whose agent is `agent`: a quarter of the agent's time on
-    // the road, from one to eight minutes. An on-time arrival settles within minutes, and a trip
-    // stuck in traffic costs a check every few minutes instead of every minute. O(1).
-    fn next_trip_check(&self, slot: u64, agent: Option<usize>) -> u64 {
-        let Some(agent_idx) = agent else {
-            return slot + TRIP_CHECK_SLOTS;
-        };
-        let on_road_s = (self.agents.sim_time - self.agents.journey_start_time[agent_idx]).max(0.0);
-        let on_road_slots = (f64::from(on_road_s) * SLOTS_PER_MINUTE as f64
-            / self.time.seconds_per_minute()) as u64;
-        slot + (on_road_slots / 4).clamp(TRIP_CHECK_SLOTS, TRIP_CHECK_MAX_SLOTS)
+    // The first slot after the hour tick that times out shipment `shipment`'s current leg, seen
+    // from an event at `slot`: events run before the slot's operational hour, so an hour tick at
+    // `slot` itself is still to come. The check there finds the leg overdue (`check_shipment`)
+    // unless its carrier arrived first, whose note checks it sooner (`PERF-40`). O(log S).
+    fn freight_leg_deadline(&self, shipment: u64, slot: u64) -> u64 {
+        let first_tick = slot.div_ceil(SLOTS_PER_HOUR) * SLOTS_PER_HOUR;
+        let hours = u64::from(self.logistics.leg_hours_left(shipment));
+        first_tick + (hours - 1) * SLOTS_PER_HOUR + 1
+    }
+
+    /// Schedules at the next slot the check of each trip whose agent the last tick noted where
+    /// its leg ends (`PERF-40`), when that check would settle the leg: a carrier at its
+    /// shipment's endpoint (a truck at a kerb stop after its stand's floor), an arrival carrier
+    /// at its home or a drop-off driver done, a shopper where its leg ends, a visitor whose visit
+    /// ran its hour on the way. The tick drained its notes in agent order, so the events are the
+    /// same at any worker count. Runs after the tick, after the frame's slots and at the start of
+    /// a frame and of a settled save, for notes taken outside the tick (a removal's drop-off
+    /// stopped where it was, a row an undo restored), so none waits for a save to miss.
+    /// O(A log S) for A notes.
+    pub(crate) fn schedule_trip_arrivals(&mut self) {
+        let mut arrivals = std::mem::take(&mut self.agents.trip_arrivals);
+        let slot = self.events.next_slot();
+        for agent in arrivals.drain(..) {
+            if let Some(i) = self.agents.resolve_agent(agent) {
+                self.schedule_trip_arrival(agent, i, slot);
+            }
+        }
+        self.agents.trip_arrivals = arrivals;
+    }
+
+    // One noted agent's check, if its trip's owner would settle anything. O(log S).
+    fn schedule_trip_arrival(&mut self, agent: AgentHandle, i: usize, slot: u64) {
+        let a = &self.agents.agents;
+        let shipment = a.freight_shipment_id[i];
+        if shipment != u64::MAX {
+            if self.logistics.carrier_arrived(shipment, &self.agents, &self.allocator) {
+                let at = self.kerb_stand_floor_slot(shipment, slot).unwrap_or(slot);
+                self.schedule_freight_trip(at, shipment, TripEvent::FreightCheck { shipment });
+            }
+            return;
+        }
+        if a.pending_household_size[i] > 0 || a.parking_trip[i].drop_off {
+            let home = a.home_building[i];
+            let at_home = a.pending_household_size[i] > 0
+                && a.transit[i] == TRANSIT_IN_BUILDING
+                && a.current_building[i] == home;
+            if at_home || self.agents.drop_off_finished(i) {
+                self.schedule_trip(slot, TripEvent::ArrivalCheck { carrier: agent });
+            }
+            return;
+        }
+        let hid = a.household_id[i];
+        if hid < self.households.households.len()
+            && self.households.shopper_arrived(hid, i, &self.agents)
+        {
+            let household = self.households.handles.handle(hid);
+            self.schedule_trip(slot, TripEvent::ShopperCheck { household });
+            return;
+        }
+        if a.transit[i] == TRANSIT_IN_BUILDING
+            && let Ok(at) = self.overdue_visit(agent)
+        {
+            self.agents.overdue_visits.remove(at);
+            self.schedule_trip(slot, TripEvent::VisitReturn { visitor: agent });
+        }
+    }
+
+    // Where `visitor` stands in the sorted overdue visits, or would. O(log V).
+    fn overdue_visit(&self, visitor: AgentHandle) -> Result<usize, usize> {
+        self.agents
+            .overdue_visits
+            .binary_search_by_key(&visitor.to_bits(), |handle| handle.to_bits())
+    }
+
+    /// Rebuilds the overdue visits after a load replaced the agents and the events (`PERF-40`):
+    /// each visitor still on its way to its service building, as `end_service_visit` reads it,
+    /// whose `VisitReturn` is no longer pending. The list is derived, so a game saved mid-visit
+    /// ends the visit at the visitor's arrival as the unbroken game does. O(E + agents).
+    pub(crate) fn rebuild_overdue_visits(&mut self) {
+        let mut pending: Vec<u64> = self
+            .events
+            .pending()
+            .into_iter()
+            .filter_map(|timed| match timed.event {
+                SimEvent::Trip(TripEvent::VisitReturn { visitor }) => Some(visitor.to_bits()),
+                _ => None,
+            })
+            .collect();
+        pending.sort_unstable();
+        let mut overdue = std::mem::take(&mut self.agents.overdue_visits);
+        overdue.clear();
+        for i in 0..self.agents.len() {
+            if self.households.visitor_on_its_way(i, &self.agents) {
+                let handle = self.agents.handles.handle(i);
+                if pending.binary_search(&handle.to_bits()).is_err() {
+                    overdue.push(handle);
+                }
+            }
+        }
+        overdue.sort_unstable_by_key(|handle| handle.to_bits());
+        self.agents.overdue_visits = overdue;
     }
 
     // The slot at which the truck of shipment `shipment`, standing at a kerb stop to deliver or
@@ -365,6 +476,8 @@ impl SimCore {
         observer: &mut impl EconomyObserver,
     ) {
         let next_check = slot + TRIP_CHECK_SLOTS;
+        #[cfg(test)]
+        let _contract_phase = crate::debug::work::phases::enter(event.contract_phase());
         match event {
             TripEvent::StoredCarArrival { chunk } => self.run_stored_parking_arrivals(chunk, slot),
             TripEvent::ParkingRetry { agent } => {
@@ -387,14 +500,17 @@ impl SimCore {
                     &self.region_graph,
                     &mut self.treasury.balance,
                 ) {
+                    // Its arrival is noted; the check at the leg's deadline times it out.
+                    let deadline = self.freight_leg_deadline(shipment, slot);
                     self.schedule_freight_trip(
-                        next_check,
+                        deadline,
                         shipment,
                         TripEvent::FreightCheck { shipment },
                     );
                 }
             }
             TripEvent::FreightCheck { shipment } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
                 if !self.logistics.trip_event_due(shipment, slot) {
                     return;
                 }
@@ -417,13 +533,11 @@ impl SimCore {
                     )
                 };
                 if under_way {
-                    let carrier = self.logistics.shipment_index(shipment).and_then(|idx| {
-                        self.agents
-                            .resolve_agent(self.logistics.shipments[idx].carrier)
-                    });
-                    let next = self.next_trip_check(slot, carrier);
+                    // On a leg, the one just started at a delivery or one a note checked early:
+                    // its deadline, unless its arrival is noted first (`PERF-40`).
+                    let deadline = self.freight_leg_deadline(shipment, slot);
                     self.schedule_freight_trip(
-                        next,
+                        deadline,
                         shipment,
                         TripEvent::FreightCheck { shipment },
                     );
@@ -435,14 +549,16 @@ impl SimCore {
                         .households
                         .release_shopper(hid, &mut self.agents, &mut self.allocator)
                 {
-                    self.schedule_trip(next_check, TripEvent::ShopperCheck { household });
+                    // Its arrival is noted, and the household's hourly phase times its leg out.
                 }
             }
             TripEvent::ShopperCheck { household } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
                 let Some(hid) = self.households.handles.resolve(household) else {
                     return;
                 };
-                let (under_way, household_vat) = self.households.check_shopping_trip(
+                // A leg still under way is checked again at its arrival (`PERF-40`).
+                let (_, household_vat) = self.households.check_shopping_trip(
                     hid,
                     &mut self.agents,
                     &mut self.allocator,
@@ -457,13 +573,6 @@ impl SimCore {
                         ..FiscalRevenue::default()
                     });
                 }
-                if under_way {
-                    let shopper = self
-                        .agents
-                        .resolve_agent(self.households.households[hid].shopping_agent);
-                    let next = self.next_trip_check(slot, shopper);
-                    self.schedule_trip(next, TripEvent::ShopperCheck { household });
-                }
             }
             TripEvent::VisitDeparture { visitor } => {
                 if let Some(agent_idx) = self.agents.resolve_agent(visitor)
@@ -475,6 +584,7 @@ impl SimCore {
                 }
             }
             TripEvent::VisitReturn { visitor } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
                 if let Some(agent_idx) = self.agents.resolve_agent(visitor)
                     && self.households.end_service_visit(
                         agent_idx,
@@ -482,8 +592,16 @@ impl SimCore {
                         &self.allocator,
                     )
                 {
-                    let next = self.next_trip_check(slot, Some(agent_idx));
-                    self.schedule_trip(next, TripEvent::VisitReturn { visitor });
+                    // Still on its way: its arrival ends the visit (`PERF-40`). Visitors removed
+                    // on their way leave the list here, O(V) for V overdue visits.
+                    let agents = &mut self.agents;
+                    let handles = &agents.handles;
+                    agents
+                        .overdue_visits
+                        .retain(|&handle| handles.resolve(handle).is_some());
+                    if let Err(at) = self.overdue_visit(visitor) {
+                        self.agents.overdue_visits.insert(at, visitor);
+                    }
                 }
             }
             TripEvent::ArrivalDeparture { carrier } => {
@@ -517,10 +635,11 @@ impl SimCore {
                             add(Work::ArrivalBorderWalks, 1);
                         }
                     }
-                    self.schedule_trip(next_check, TripEvent::ArrivalCheck { carrier });
+                    // Its arrival at home, or its drop-off's end, is noted (`PERF-40`).
                 }
             }
             TripEvent::ArrivalCheck { carrier } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
                 let Some(agent_idx) = self.agents.resolve_agent(carrier) else {
                     return;
                 };
@@ -529,20 +648,15 @@ impl SimCore {
                     // (`PARK-34`).
                     if self.agents.drop_off_finished(agent_idx) {
                         self.agents.retire_drop_off(agent_idx);
-                    } else if self.agents.drives_drop_off_back(agent_idx) {
-                        let next = self.next_trip_check(slot, Some(agent_idx));
-                        self.schedule_trip(next, TripEvent::ArrivalCheck { carrier });
                     }
                     return;
                 }
-                if !self.households.materialize_arrival_carrier(
+                // One still on its way is checked again when it reaches its home.
+                self.households.materialize_arrival_carrier(
                     agent_idx,
                     &mut self.agents,
                     &self.allocator,
-                ) {
-                    let next = self.next_trip_check(slot, Some(agent_idx));
-                    self.schedule_trip(next, TripEvent::ArrivalCheck { carrier });
-                }
+                );
             }
         }
     }

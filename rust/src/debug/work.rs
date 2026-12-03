@@ -129,11 +129,17 @@ pub(crate) enum Work {
     FarSideGateTurns,
     /// The metres of those drives round, from the far lane's end to the gate.
     FarSideGateTurnMetres,
+    /// Shoppers the household's hourly phase found standing where their leg ends with no check
+    /// taken, checked at the next slot (`PERF-40`): an arrival no step noted.
+    ShopperArrivalsAtPhase,
+    /// Trip check events run (`PERF-40`): freight, shopper, visit-return and arrival checks,
+    /// leftovers included.
+    TripChecks,
 }
 
 /// Number of [`Work`] counters.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::FarSideGateTurnMetres as usize + 1;
+pub(crate) const WORK_COUNT: usize = Work::TripChecks as usize + 1;
 
 #[cfg(test)]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
@@ -289,6 +295,8 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "arrival_border_walks",
     "far_side_gate_turns",
     "far_side_gate_turn_metres",
+    "shopper_arrivals_at_phase",
+    "trip_checks",
 ];
 
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for

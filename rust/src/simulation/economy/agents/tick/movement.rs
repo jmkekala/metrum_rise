@@ -100,6 +100,7 @@ impl AgentSystem {
             let previous_z = *s_pos_y.get(i);
             let pulling_out =
                 slices.parking_trip.get(i).phase == crate::simulation::parking::ParkingTripPhase::PullOut;
+            let trip_leg = slices.trip_leg_before(i);
 
             match *s_transit.get(i) {
                 TRANSIT_IN_BUILDING => {
@@ -170,6 +171,7 @@ impl AgentSystem {
             }
 
             slices.note_parking_step(i, pulling_out, sim_time);
+            slices.note_trip_arrival(i, trip_leg);
 
             // Visual-only state: derive the walk cycle from actual movement after
             // the FSM has advanced the agent. This keeps local access walking and

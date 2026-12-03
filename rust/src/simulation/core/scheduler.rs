@@ -20,10 +20,8 @@ pub(crate) fn absolute_slot(day_index: u32, minute_of_day: u16, slot_in_minute: 
         + slot_in_minute
 }
 
-/// Shortest wait before checking a trip in progress again: one authored minute.
+/// Wait before a held trip that could not start tries again: one authored minute.
 pub(crate) const TRIP_CHECK_SLOTS: u64 = SLOTS_PER_MINUTE;
-/// Longest wait between two checks of one trip: eight authored minutes.
-pub(crate) const TRIP_CHECK_MAX_SLOTS: u64 = 8 * SLOTS_PER_MINUTE;
 
 /// Departure slot of the `index`-th of `count` trips released together at `slot`: evenly
 /// spaced over the following hour, so the busiest minute holds at most `count / 60 + 2` of them
