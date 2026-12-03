@@ -11,9 +11,10 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 
 // One building's index entries, derived on the pool by a zone-index rebuild, so its ordered
-// fill reads these compact rows instead of the buildings (`SIM-02-K`).
+// fill reads these compact rows instead of the buildings (`SIM-02-K`); read before an in-place
+// change, they say what the change moved (`PERF-38`).
 #[derive(Clone, Copy)]
-struct IndexedBuilding {
+pub(super) struct IndexedBuilding {
     chunk: (i32, i32),
     // An explicit cell site: no parcel and no zone.
     explicit_site: bool,
@@ -33,20 +34,19 @@ pub(crate) struct IndexScratch {
     // The chunk lists during a rebuild, by cell of the dense grid over the chunk bounds;
     // empty between rebuilds, some keeping storage.
     grid_lists: Vec<Vec<usize>>,
-    // Each building's vacancy list while a kept index returns them to building order
-    // (`SIM-02-K`); `u8::MAX` for none.
-    vacancy_slots: Vec<u8>,
 }
 
-/// What a zone index kept across swap-removes still owes a rebuild (`SIM-02-K`): each removal
-/// applies its swap-remove to the zone, chunk and vacancy lists
-/// ([`BuildingAllocator::keep_index_across_swap_remove`]), and the removal queue's repair
-/// ([`BuildingAllocator::rebuild_zone_index_after_removals`]) gives what a rebuild gives
-/// without deriving every building again. Derived, never saved.
+/// What a zone index kept across swap-removes and in-place changes still owes a rebuild
+/// (`SIM-02-K`, `PERF-38`): each removal applies its swap-remove to the zone, chunk and vacancy
+/// lists ([`BuildingAllocator::keep_index_across_swap_remove`]), each level change its vacancy
+/// ([`BuildingAllocator::keep_index_across_in_place_change`]), and the queues' repair
+/// ([`BuildingAllocator::rebuild_kept_zone_index`]) gives what a rebuild gives without deriving
+/// every building again. Derived, never saved.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct KeptIndex {
-    // Every change since the last rebuild was applied to the lists: only swap-removes, each on
-    // a current or kept index. Anything else that marks the index stale clears it.
+    // Every change since the last rebuild was applied to the lists: only swap-removes and
+    // in-place changes, each on a current or kept index. Anything else that marks the index
+    // stale clears it.
     kept: bool,
     // A kept swap-remove shortened the vacancy positions since the last rebuild, where an
     // unkept one leaves them at their length: an append then still waits for the rebuild.
@@ -646,16 +646,78 @@ impl BuildingAllocator {
         true
     }
 
-    /// The zone index after the removal queue's swap-removes (`SIM-02-K`): what
-    /// [`Self::rebuild_zone_index`] gives, without deriving every building again when each
-    /// swap-remove kept the lists ([`Self::keep_index_across_swap_remove`]): the vacancy lists
-    /// return to building order (`ALLOC-03`) and the admission order is recomputed; the maxima
-    /// only when a removal took a maximum's last building, the chunk bounds only when one
-    /// emptied an edge chunk. Otherwise a rebuild. Test builds with the whole-city checks
-    /// compare the kept index with a rebuild. O(B + V) on reused storage for the vacancy lists
-    /// and O(V log V) for the admission order, plus O(B) for a maximum and O(chunks) for the
-    /// bounds when they may fall.
-    pub(crate) fn rebuild_zone_index_after_removals(&mut self) {
+    /// Building `idx`'s index entries now: read before an in-place change for
+    /// [`Self::keep_index_across_in_place_change`]. O(1).
+    pub(super) fn index_entry(&self, idx: usize) -> IndexedBuilding {
+        self.indexed_building(idx, &self.buildings[idx])
+    }
+
+    /// Applies an in-place change of building `idx` (a level change: asset, level and economy
+    /// profile, `PERF-38`), whose index entries were `before`, to the vacancy lists when the index
+    /// is current or kept, so the level change queue's repair needs no rebuild
+    /// ([`Self::rebuild_kept_zone_index`]); a change that moved anything else in the index (its
+    /// chunk, zone list, explicit site, support or lot radius), or an entry not where the lists'
+    /// invariants put it, leaves the index to a rebuild. Marks the index stale for every other
+    /// reader, as [`Self::mark_index_stale`] does. O(1) plus the admission order's O(log V).
+    pub(super) fn keep_index_across_in_place_change(&mut self, idx: usize, before: IndexedBuilding) {
+        let current = (!self.dirty_index || self.kept_index.kept)
+            && self.vacancy_pos.len() == self.buildings.len();
+        self.kept_index.kept = current && self.apply_kept_in_place_change(idx, before);
+        self.dirty_index = true;
+        self.site_chunks_current = false;
+    }
+
+    // The lists' part of `keep_index_across_in_place_change`: the building leaves the vacancy
+    // list it was on and joins the one it now belongs on. False when anything else moved or an
+    // entry is missing.
+    fn apply_kept_in_place_change(&mut self, idx: usize, before: IndexedBuilding) -> bool {
+        let after = self.indexed_building(idx, &self.buildings[idx]);
+        if after.chunk != before.chunk
+            || after.explicit_site != before.explicit_site
+            || after.zone != before.zone
+            || after.support_height_m.to_bits() != before.support_height_m.to_bits()
+            || after.lot_radius_cells.to_bits() != before.lot_radius_cells.to_bits()
+        {
+            return false;
+        }
+        let position = self.vacancy_pos[idx];
+        // A current or kept index lists exactly the buildings with a vacancy.
+        match before.vacancy {
+            Some(slot) if self.vacancy_index[slot].get(position) == Some(&idx) => {}
+            None if position == usize::MAX => {}
+            _ => return false,
+        }
+        if before.vacancy == after.vacancy {
+            return true;
+        }
+        if let Some(slot) = before.vacancy {
+            let list = &mut self.vacancy_index[slot];
+            list.swap_remove(position);
+            if let Some(&shifted) = list.get(position) {
+                self.vacancy_pos[shifted] = position;
+            }
+            self.vacancy_pos[idx] = usize::MAX;
+            self.admission_vacancy_removed(slot, position);
+        }
+        if let Some(slot) = after.vacancy {
+            self.vacancy_pos[idx] = self.vacancy_index[slot].len();
+            self.vacancy_index[slot].push(idx);
+            self.admission_vacancy_pushed(slot, idx);
+        }
+        true
+    }
+
+    /// The zone index after the removal queue's swap-removes (`SIM-02-K`) and the level change
+    /// queue's in-place changes (`PERF-38`): what [`Self::rebuild_zone_index`] gives, without
+    /// deriving every building again when each change kept the lists
+    /// ([`Self::keep_index_across_swap_remove`], [`Self::keep_index_across_in_place_change`]):
+    /// the vacancy lists return to building order (`ALLOC-03`) and the admission order is
+    /// recomputed; the maxima only when a removal took a maximum's last building, the chunk
+    /// bounds only when one emptied an edge chunk. Otherwise a rebuild. Test builds with the
+    /// whole-city checks compare the kept index with a rebuild. O(V log V) for the vacancy lists
+    /// and the admission order, plus O(B) for a maximum and O(chunks) for the bounds when they
+    /// may fall.
+    pub(crate) fn rebuild_kept_zone_index(&mut self) {
         let kept = std::mem::take(&mut self.kept_index);
         if !(kept.kept && self.dirty_index && self.vacancy_pos.len() == self.buildings.len()) {
             self.rebuild_zone_index();
@@ -704,26 +766,16 @@ impl BuildingAllocator {
         self.kept_index.kept
     }
 
-    // Returns a kept index's vacancy lists to building order, as a rebuild fills them: each
-    // listed building is tagged with its list, then the tags are read in building order.
-    // O(B + V), sequential, on reused storage.
+    // Returns a kept index's vacancy lists to building order, as a rebuild fills them: a list
+    // holds each building once, so building order is ascending order (`PERF-38`: no pass over
+    // every building). O(V log V), in place.
     fn vacancy_lists_in_building_order(&mut self) {
-        let mut slots = std::mem::take(&mut self.index_scratch.vacancy_slots);
-        slots.clear();
-        slots.resize(self.buildings.len(), u8::MAX);
-        for (slot, list) in self.vacancy_index.iter_mut().enumerate() {
-            for &building_idx in list.iter() {
-                slots[building_idx] = slot as u8;
-            }
-            list.clear();
-        }
-        for (building_idx, &slot) in slots.iter().enumerate() {
-            if let Some(list) = self.vacancy_index.get_mut(usize::from(slot)) {
-                self.vacancy_pos[building_idx] = list.len();
-                list.push(building_idx);
+        for list in &mut self.vacancy_index {
+            list.sort_unstable();
+            for (position, &building_idx) in list.iter().enumerate() {
+                self.vacancy_pos[building_idx] = position;
             }
         }
-        self.index_scratch.vacancy_slots = slots;
     }
 
     // Test builds: the kept index equals a rebuild's, which then stands.

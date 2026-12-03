@@ -1049,8 +1049,9 @@ hour's actions slot (slot 56, in minute 3) decided on the census published at sl
   minutes). A removal's
   dependent work (agents evicted or evacuated, households left unhoused, shipments and caches)
   happens with it, through the existing lifecycle helpers.
-- **`level changes`** (quota 8, slots 65–959 but the census book's preparation slots, each
-  skipped share served in the slot after): the actions slot still proves the hour's business
+- **`level changes`** (one a game minute since `PERF-38` round 2, at the minute's slot 8 from minute
+  4, the next slot when that one is queue-free, `level_change_due`; quota 8 a slot over slots
+  65–959 before): the actions slot still proves the hour's business
   level changes in its construction epoch and checks that each target fits (lot, occupants, workers,
   economy profile, site), but no longer applies them. A proved change keeps its claims in the epoch
   for the changes after it and is queued with a permit: a digest of the building's asset, level,
@@ -1059,8 +1060,11 @@ hour's actions slot (slot 56, in minute 3) decided on the census published at sl
   whose cache is rebuilt, compares the same digest. A residential change needs no proof; its permit
   leaves out the door. The queue applies a change only while the building's digest equals its permit
   and the target still fits; a stale permit is rejected and nothing is proved again
-  (`Work::LevelChangePermitRejections`). After a slot that applied any, the zone index and the
-  entrance cache are rebuilt once, as the actions slot rebuilt them. A level change is an in-place
+  (`Work::LevelChangePermitRejections`). After a change the derived caches equal a rebuild's,
+  repaired for the changed building alone (`PERF-38`): its entrance and walk way re-derived when
+  the cache was clean, and the zone index kept across the change and repaired as the removal
+  queue's is ([building allocator](building_allocator.md#indices-and-vacancy-rules)); before,
+  the whole index and cache were rebuilt after each slot that applied any. A level change is an in-place
   change: `record_building_changes` names its row for the census input copy, which copies it again
   over slots 0–479 and defers it while a census reads the front, so it restarts no census. The queue
   does not serve slots 0–63, so the planning slots never see a building change under them.
@@ -2208,6 +2212,76 @@ a `PERF-07` acceptance miss on both sides, as `dev` does since TP3. Loading does
 time the timer does not resolve (`load_s` level). Session: `$ARTIFACTS/timing-R`; diagnostic days
 `$ARTIFACTS/diaglite` (branch) and `$ARTIFACTS/diagdev` (control), the attribution in
 `$ARTIFACTS/diag1`.
+
+### `PERF-38` round 2: house upgrades one a game minute (2026-12-03)
+
+Branch `perf-38-r2`, decided under the user's night delegation (2026-12-03) and accepted by the
+user that morning as recommended: the 1x p99.9 rise below is accepted, level changes stay one a
+game minute at slot 8 with the carry past 56 an hour, the `PERF-17` exception is unchanged, and a
+later round takes the yards' and parking site publication's retention. The analysis' lever C. The 30k Kuopio city upgrades about 80 level-1 houses a day; the `level changes`
+queue applied an hour's three or four in one slot at minute 4 (quota 8 a slot), each with its
+site, yard and parking publication, then rebuilt the whole entrance cache and zone index.
+
+- **Spread:** one change a game minute, at the minute's slot 8 from minute 4 (the next slot when
+  that one is queue-free), half a minute from the construction starts at the minute's first slot
+  (`schedule::level_change_due`, [request queues](#request-queues)). The pace follows from the
+  slot number; the queue was already saved; no saved state is added. More than 56 changes an hour
+  carry into the next hour's minute 4.
+- **Cheaper:** the changed building's entrance and walk way alone are re-derived on a clean cache
+  (`rebuild_entrances_of`, O(changed)), and the zone index is kept across the in-place change and
+  repaired as the removal queue's is, its vacancy lists now sorted back to building order instead
+  of a pass over every building (O(V log V) with the admission order;
+  [building allocator](building_allocator.md#indices-and-vacancy-rules)). Both equal a rebuild
+  (`level_changes_apply_one_a_minute_and_leave_the_caches_a_rebuild_gives`,
+  `a_zone_index_kept_across_level_changes_equals_a_rebuild`; test builds also compare every kept
+  index and local entrance update with a rebuild, so the measured repair below includes that
+  check). The yards and the parking site publication are unchanged.
+
+**Level-change frames** (fresh; diagnostic release builds with the analysis' timing points on
+`dev` `b0b7aeaf4` and on the branch, not for landing; one 30k city day each, snapshot key
+`377c32ccee8c56fa`, P-cores, eight workers, under `.run.lock` and `.timing.lock`, 01:01-01:06,
+boot `045c7fed`; every frame that applied a level change):
+
+| 30k day | `dev`: frames, worst, mean, over 8 ms | Branch: frames, worst, mean, over 8 ms, over 7.5 ms |
+| --- | --- | --- |
+| 32x, run 1 | 24 (80 houses), 16.87, 12.75, 24 | 80, 8.14 (1.51 ms run-queue wait; 6.63 less it), 6.41, 1 preempted, 5 |
+| 32x, run 2 | 24, 16.34, 12.87, 24 | 80, 7.93, 6.40, 0, 5 |
+| 1x | 24, 14.04, 11.09, 24 | 80, 5.91, 4.77, 0, 0 |
+
+A branch level-change frame's slot work is 3.3 ms at 32x (`dev` 9.2 ms for a batch): the site
+publication 2.27 ms a house (parking sites 1.10, yards 0.70, graded edit 0.46), the change itself
+0.10, the zone-index repair 0.09, the entrance 0.002 (`dev`: 1.19, 0.30 and 0.88 ms a batch);
+the frame's snapshot 1.34 ms. The frames over 7.5 ms at 32x hold 3.4-4.7 ms of slot work: the
+level change and another system's minute work in the same frame.
+
+**Acceptance timing** (fresh, level F, `./run.sh --timing`, 00:55-01:01, same boot; control
+`dev` `b0b7aeaf4` release `$TEST_BINARY` `c29bb3a0e15c722d`, branch `474db9bb396e71b2`; the
+round-1 census work is not in either, so both miss `PERF-07` through the census frames,
+`PERF-38`):
+
+| Row | Control | Branch | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9, ms | 4.448 / 12.45 / 29.42 | 4.455 / 9.825 / 29.16 | level / better / level |
+| 30k 32x worst unpreempted, ms; frames over 8 ms | 36.39; 179.5 | 35.56; 151.5 | level |
+| 30k 1x mean / p99 / p99.9, ms | 1.431 / 2.587 / 4.21 | 1.432 / 2.604 / 4.88 | level / level / worse (+16%, tolerance 11.3%) |
+| 30k 1x worst unpreempted, ms; frames over 8 ms | 17.36; 30 | 17.39; 7 | level |
+
+The 1x p99.9 rises because the day's 80 level-change frames, each about 4.8 ms, now fall among
+its 86 worst where 24 frames of 11-14 ms did before; the 32x p99 falls with the batches. The
+worst frames left at both speeds are the census's (round 1).
+
+**`SIM-02`** (fresh, `sim02_gate.py record-baseline envelope determinism`, branch `66a2b0f1b`,
+`$TEST_BINARY` `474db9bb396e71b2`; `tools/sim02_fingerprints.json` and
+`tools/sim02_envelope_baseline.json` recorded from it): no failure, no note, determinism (repeat,
+reload, 1 and 3 workers) identical. Against `dev`'s record 24 of 56 days are the same: fiscal
+stress 10k (no upgrade) all 14, fiscal stress 30k days 5-14. Moved: baseline 10k and 30k every
+day and fiscal stress 30k days 4, 15-17, each a day with upgrades, which now land a minute apart
+from minute 4 with the vacancy lists reordered after each. Baseline 10k keeps every day's
+households, employed and deliveries; baseline 30k keeps its households, and its employed (at most
+22 apart) and deliveries (at most 22 apart) differ from day 9. Fourteen-day means of baseline
+30k: employment 48.49% (48.49%), net income a resident 0.956 (0.958), bankruptcies 0.066 (0.073)
+and deliveries 328.3 (328.4) a 1k buildings a day, out of stock 27.0% (27.1%); the other runs'
+means are unchanged but fiscal stress 30k's net income in the sixth digit.
 
 ## GPU compute
 

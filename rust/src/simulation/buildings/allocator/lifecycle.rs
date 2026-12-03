@@ -2329,7 +2329,9 @@ impl BuildingAllocator {
     /// Replaces building `building_idx` in place by `target_asset_id` when it fits
     /// ([`Self::level_change_fits`]): asset, level and economy profile, its site and yard; its
     /// occupants and workers stay. Records the row for the census input copy, an in-place
-    /// change that restarts no census. O(site check).
+    /// change that restarts no census. A current or kept zone index keeps the change
+    /// ([`Self::keep_index_across_in_place_change`], `PERF-38`); the entrance cache is marked
+    /// stale, for the caller's repair. O(site check).
     pub(crate) fn apply_level_change_action(
         &mut self,
         building_idx: usize,
@@ -2357,6 +2359,7 @@ impl BuildingAllocator {
         .filter_map(|asset| self.registry.get(asset)?.manifest.building.as_ref())
         .any(|data| data.yard_hedge.is_some() || !data.yard_planting.is_empty());
         let old_site = self.site_change(building_idx);
+        let indexed = self.index_entry(building_idx);
         let building = &mut self.buildings[building_idx];
         building.asset_id = target_asset_id.to_owned();
         building.level = target_level;
@@ -2380,7 +2383,7 @@ impl BuildingAllocator {
         self.record_building_site_change(building_idx, self.site_change(building_idx));
         self.record_building_changes([building_idx]);
         self.dirty = true;
-        self.mark_index_stale();
+        self.keep_index_across_in_place_change(building_idx, indexed);
         self.entrances_dirty = true;
         if let Some(zone_idx) = baseline_private_zone_slot(zone_type) {
             self.dirty_zones[zone_idx] = true;

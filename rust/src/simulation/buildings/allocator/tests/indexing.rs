@@ -579,7 +579,7 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
     }
     let mut rebuilt = allocator.clone();
     rebuilt.rebuild_zone_index();
-    allocator.rebuild_zone_index_after_removals();
+    allocator.rebuild_kept_zone_index();
 
     assert!(!allocator.dirty_index);
     assert_eq!(allocator.zone_index, rebuilt.zone_index);
@@ -596,6 +596,97 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
     );
     assert_eq!(allocator.max_building_support_m, 3.0);
     assert!(allocator.admission_order.same_as(&rebuilt.admission_order));
+}
+
+// `PERF-38`: a zone index kept across in-place changes (level changes: a home's asset and with
+// it its household capacity) and a removal equals a rebuild: a home that fills by its new
+// capacity leaves its vacancy list, one that gains room joins it, one that keeps room stays, and
+// the repair returns the lists to building order after claims took homes out of it. A change
+// that moves anything else in the index (here the support) leaves it to a rebuild.
+#[test]
+fn a_zone_index_kept_across_level_changes_equals_a_rebuild() {
+    use crate::simulation::core::config::WorldConfig;
+    use crate::simulation::economy::agents::AgentSystem;
+    use crate::simulation::economy::households::HouseholdSystem;
+    use crate::simulation::economy::logistics::ShipmentSystem;
+    use crate::simulation::zoning::ZoningSystem;
+
+    let mut allocator = BuildingAllocator::new();
+    // Six households a home, and four.
+    let six = register_test_asset(&mut allocator, "base", "b.res.six", ZoneClass::Residential);
+    let four = register_test_asset(&mut allocator, "base", "b.mix.four", ZoneClass::Mixed);
+    for i in 0..12 {
+        let asset = if i == 3 { &four } else { &six };
+        let mut building = indexed_test_building(asset.clone(), ZoneType::Residential, i);
+        building.center_x = (i % 4) as f32 * 600.0 + 10.0;
+        allocator.buildings.push(building);
+    }
+    allocator.rebuild_building_site_clients(10.0);
+    allocator.rebuild_zone_index();
+    // Home 3 fills its four places; home 5 holds five of six; home 1 fills and frees one, out of
+    // building order.
+    for building_idx in [3, 3, 3, 3, 5, 5, 5, 5, 5, 1, 1, 1, 1, 1, 1] {
+        allocator.claim_vacancy(building_idx);
+    }
+    allocator.release_vacancy(1);
+    let slot = zone_bucket(ZoneType::Residential);
+    assert!(!allocator.vacancy_index[slot].contains(&3));
+    assert!(!allocator.vacancy_index[slot].is_sorted());
+
+    let change = |allocator: &mut BuildingAllocator, building_idx: usize, asset: &str| {
+        let before = allocator.index_entry(building_idx);
+        allocator.buildings[building_idx].asset_id = asset.to_owned();
+        allocator.keep_index_across_in_place_change(building_idx, before);
+        assert!(allocator.zone_index_kept_for_test(), "home {building_idx} kept the index");
+        assert!(allocator.dirty_index, "other readers see a stale index");
+    };
+    change(&mut allocator, 5, &four);
+    assert!(!allocator.vacancy_index[slot].contains(&5), "five of four places: full");
+    change(&mut allocator, 3, &six);
+    assert!(allocator.vacancy_index[slot].contains(&3), "four of six places: room");
+    change(&mut allocator, 8, &four);
+    assert!(allocator.vacancy_index[slot].contains(&8), "an empty home keeps its room");
+    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    assert!(allocator.remove_building_for_bulldoze(
+        0,
+        &mut zoning,
+        &mut AgentSystem::new(),
+        &mut HouseholdSystem::new(),
+        &mut ShipmentSystem::new(),
+        &mut 0.0
+    ));
+    assert!(allocator.zone_index_kept_for_test());
+
+    let lists = |allocator: &BuildingAllocator| {
+        (
+            allocator.zone_index.clone(),
+            allocator.vacancy_index.clone(),
+            allocator.vacancy_pos.clone(),
+            allocator.building_chunks.clone(),
+            allocator.building_chunk_bounds,
+            allocator.max_building_support_m.to_bits(),
+            allocator.max_lot_radius_cells.to_bits(),
+            allocator.explicit_cell_sites.clone(),
+        )
+    };
+    let mut rebuilt = allocator.clone();
+    rebuilt.rebuild_zone_index();
+    allocator.rebuild_kept_zone_index();
+    assert!(!allocator.dirty_index);
+    assert_eq!(lists(&allocator), lists(&rebuilt));
+    assert!(allocator.admission_order.same_as(&rebuilt.admission_order));
+
+    // A change that also moved the building's support is not kept: the repair rebuilds.
+    let before = allocator.index_entry(2);
+    allocator.buildings[2].asset_id = four.clone();
+    allocator.buildings[2].support_height_m = 5.0;
+    allocator.keep_index_across_in_place_change(2, before);
+    assert!(!allocator.zone_index_kept_for_test());
+    let mut rebuilt = allocator.clone();
+    rebuilt.rebuild_zone_index();
+    allocator.rebuild_kept_zone_index();
+    assert_eq!(lists(&allocator), lists(&rebuilt));
+    assert_eq!(allocator.max_building_support_m, 5.0);
 }
 
 // `ZONE-11` round RZ11b: a hover readies a stale index's site part alone
@@ -702,7 +793,7 @@ fn a_hovers_site_refresh_leaves_the_order_to_the_next_reader() {
     );
     let mut rebuilt = allocator.clone();
     rebuilt.rebuild_zone_index();
-    allocator.rebuild_zone_index_after_removals();
+    allocator.rebuild_kept_zone_index();
     assert_eq!(order(&allocator), order(&rebuilt));
     assert_eq!(site_part(&allocator), site_part(&rebuilt));
 }

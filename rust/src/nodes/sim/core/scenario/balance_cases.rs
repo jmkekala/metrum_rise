@@ -1259,6 +1259,15 @@ fn register_home_upgrades(core: &mut SimCore) {
 // fits, preferring `zone`. A deserted building, one awaiting its clearance, is skipped, as the
 // planner's viability checks skip it. Returns the building.
 fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Option<usize> {
+    queue_fitting_level_change_skipping(core, zone, &[])
+}
+
+// `queue_fitting_level_change` past the buildings in `skip`.
+fn queue_fitting_level_change_skipping(
+    core: &mut SimCore,
+    zone: Option<ZoneType>,
+    skip: &[usize],
+) -> Option<usize> {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::demand::{QueuedLevelChange, level_change_permit};
     let cell_m = core.config.zone_cell_m;
@@ -1267,7 +1276,10 @@ fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Opt
     let allocator = &core.allocator;
     let (building_idx, target) = (0..allocator.buildings.len()).find_map(|index| {
         let building = &allocator.buildings[index];
-        if building.is_deserted || zone.is_some_and(|zone| building.zone_type != zone) {
+        if building.is_deserted
+            || zone.is_some_and(|zone| building.zone_type != zone)
+            || skip.contains(&index)
+        {
             return None;
         }
         [
@@ -1469,8 +1481,13 @@ fn a_removal_requested_in_the_census_window_waits_for_the_removal_window_and_res
         .expect("a home whose level change fits");
     let level = core.allocator.buildings[changed].level;
     let changed = core.allocator.building_handles.handle(changed);
+    // Applied at the queue's next level-change slot, one a game minute (`PERF-38`).
     let now = core.time.absolute_slot();
-    step_to_slot(core, now + 1);
+    let due = (now + 1..)
+        .find(|&slot| super::super::schedule::level_change_due(slot))
+        .unwrap();
+    assert!(due < (hour + 1) * SLOTS_PER_HOUR, "in this hour");
+    step_to_slot(core, due);
     let changed = core.allocator.building_handles.resolve(changed).unwrap();
     assert_ne!(
         core.allocator.buildings[changed].level, level,
@@ -1574,6 +1591,82 @@ fn a_stale_level_change_permit_is_rejected() {
     let mut home = changed;
     home.zone_type = ZoneType::Residential;
     assert_eq!(digest(&home, &original), digest(&home, &entrance));
+}
+
+// `PERF-38`: the level change queue applies one change a game minute, in the minute's
+// level-change slot from the removal window's start, and nothing in the slots between. After
+// each change the entrance cache, the walk ways and the zone index equal a rebuild's, though the
+// queue repaired them for the changed building alone; after the changes every door's parking
+// list equals a rebuild from scratch.
+#[test]
+fn level_changes_apply_one_a_minute_and_leave_the_caches_a_rebuild_gives() {
+    use super::super::schedule::{LEVEL_CHANGE_SLOT, level_change_due};
+    use crate::simulation::core::scheduler::{SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
+    use crate::simulation::economy::hiring::REMOVAL_WINDOW_START;
+    let mut scenario = GrowthScenario::starter_town();
+    register_home_upgrades(&mut scenario.core);
+    scenario.run_days(2);
+    let core = &mut scenario.core;
+    let hour = core.time.absolute_slot() / SLOTS_PER_HOUR + 1;
+    let start = hour * SLOTS_PER_HOUR + REMOVAL_WINDOW_START;
+    step_to_slot(core, start);
+    // The hour's own changes, if any, go first.
+    let queued = core.demand.level_change_requests.len() as u64 + 3;
+    let mut changed = Vec::new();
+    for _ in 0..3 {
+        let building = queue_fitting_level_change_skipping(core, None, &changed)
+            .expect("a level change that fits");
+        changed.push(building);
+    }
+    let levels: Vec<_> = changed
+        .iter()
+        .map(|&b| core.allocator.buildings[b].level)
+        .collect();
+    let handles: Vec<_> = changed
+        .iter()
+        .map(|&b| core.allocator.building_handles.handle(b))
+        .collect();
+    let mut served = Vec::new();
+    for slot in start + 1..start + (queued + 1) * SLOTS_PER_MINUTE {
+        let waiting = core.demand.level_change_requests.len();
+        step_to_slot(core, slot);
+        if waiting > core.demand.level_change_requests.len() {
+            served.push(slot);
+        }
+    }
+    let minutes = (4..4 + queued).map(|minute| hour * SLOTS_PER_HOUR + minute * SLOTS_PER_MINUTE);
+    assert_eq!(
+        served,
+        minutes.map(|minute| minute + LEVEL_CHANGE_SLOT).collect::<Vec<_>>(),
+        "one change a minute, at the minute's level-change slot"
+    );
+    assert!(served.iter().all(|&slot| level_change_due(slot)));
+    for (handle, level) in handles.iter().zip(levels) {
+        let building = core.allocator.building_handles.resolve(*handle).unwrap();
+        assert_ne!(core.allocator.buildings[building].level, level, "applied");
+    }
+    core.audit_every_parking_catchment();
+
+    // The queue's own repair, read before any other system of the slot moves the indices.
+    let building = queue_fitting_level_change(core, None).expect("a level change that fits");
+    let level = core.allocator.buildings[building].level;
+    core.serve_level_change_queue(1, &mut ());
+    assert_ne!(core.allocator.buildings[building].level, level, "applied");
+    let allocator = &core.allocator;
+    assert!(!allocator.dirty_index && !allocator.entrances_dirty);
+    let mut rebuilt = allocator.clone();
+    rebuilt.rebuild_zone_index();
+    rebuilt.rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
+    assert_eq!(allocator.entrances, rebuilt.entrances);
+    for index in 0..allocator.buildings.len() {
+        assert_eq!(allocator.walk_ways.way(index), rebuilt.walk_ways.way(index));
+    }
+    assert_eq!(allocator.zone_index, rebuilt.zone_index);
+    assert_eq!(allocator.vacancy_index, rebuilt.vacancy_index);
+    assert_eq!(allocator.vacancy_pos, rebuilt.vacancy_pos);
+    assert_eq!(allocator.building_chunks, rebuilt.building_chunks);
+    assert!(allocator.admission_order.same_as(&rebuilt.admission_order));
+    core.audit_every_parking_catchment();
 }
 
 // One action of the hour's plan: kind, parcel, side, cell, width, depth, level, asset, target.
