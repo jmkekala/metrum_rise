@@ -88,10 +88,10 @@ const RESIDENTS_PER_HOUSEHOLD: f32 = 1.75;
 
 // One district: its zone and density and how many cells its band paints on each side. A
 // district is a band of the grid, the land between two neighbouring row streets, so both of a
-// band's sides front a street. A street generates at most six rows of cells (`CELL_DEPTH`) and,
-// in a band more than six cells deep, the southern street's rows hold the cells they reach: the
-// northern street keeps only the rest (measured, TP3: an eight-cell band gave its northern side
-// no four-cell lot).
+// band's sides front a street. A street generates at most six rows of cells (`CELL_DEPTH`), and
+// each street of a band keeps its rows to the middle whatever the paint order (`ZONE-27`; before
+// its fix the southern street, painted first, held the rows it reached and an eight-cell band
+// gave its northern side no four-cell lot, measured by TP3).
 #[derive(Clone, Copy)]
 struct District {
     zone: ZoneType,
@@ -108,8 +108,10 @@ const fn district(zone: ZoneType, density: ZoneDensity, depth_cells: u8) -> Dist
 }
 
 // Bands repeat this pattern from south to north. Homes take six cells (three a side, the houses'
-// and rowhouses' depth), factories ten (four a side after the southern street's six rows) and
-// shops twelve (the grocery's five a side). Measured (TP3): a factory band beside each home band
+// and rowhouses' depth), factories ten (five a side for the four-cell factory lots) and shops
+// twelve (six a side for the grocery's five). TP3 sized the factory and shop bands while
+// `ZONE-27` stood; the widths are kept (eight and ten cells would now do), a resize being a new
+// city design. Measured (TP3): a factory band beside each home band
 // employs about half the residents (the stock's factories hire four to ten on 20-24 cells), and
 // two shop bands in eleven stand a grocery for every 60-80 residents.
 const DISTRICTS: [District; 11] = [

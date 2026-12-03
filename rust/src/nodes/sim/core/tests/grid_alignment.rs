@@ -149,9 +149,12 @@ const DEFAULT_WORLD: &str = "lists=26557009401c858a patches=14 tiles=105 gl0=322
 const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db7e0a91 \
      gl1=45addea23f41c9b0 gl2=71f40fa6705aeb1d gl3s2=16fdbdb8016b150a gl3s4=db030437310937d7 \
      gl3s8=90cd03c27fd1c46a";
-const CITY_30K: &str = "lists=be9a3eec59d71801 patches=106 tiles=5788 gl0=a42bcb78f7fa905a \
-     gl1=0dca7b6d10c970fa gl2=3fef8d0a4f4e9683 gl3s2=be9cdcbecd0ee241 gl3s4=2503fa04b8c9e001 \
-     gl3s8=4084b01ff0d3ef22";
+// Recorded again for the city change of `ZONE-27` (each street of a band keeps its rows to the
+// middle: more lots built, so more sites and tiles, 5,788 to 5,824) with the stock's LOD0 bounds
+// (`SAVE-19`, which alone moved only the levels' digests).
+const CITY_30K: &str = "lists=86180d2ed7d8c482 patches=106 tiles=5824 gl0=338fb1e6d7b0fd1f \
+     gl1=bfe26c29766b5109 gl2=dbf43e3c9f45d8ba gl3s2=3ef2403d30dee329 gl3s4=4952dde22bb80d98 \
+     gl3s8=83a55a656c07ce92";
 
 #[test]
 fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {

@@ -221,7 +221,10 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // c4befeac9) the city's every graph and roadbed height equal to the control's less the kerb step within 1e-5 m, every other coordinate equal.
     // `TOOLS-57` TP3: the frozen Kuopio stock on banded rows; every digest moved, and no lot
     // rejects an anchor (the reasons' digest is empty).
-    let recorded = [0x9657_a106_e423_1cc0, 0x0, 0xbbdb_c881_8bba_e73d];
+    // `ZONE-27`: each street of a band keeps its rows to the middle, so the city's lots, and their
+    // bays, moved; the reasons and the editor's digests held. The stock's LOD0 bounds
+    // (`SAVE-19`) moved nothing here (the same digest with and without them).
+    let recorded = [0x1865_a15b_a2f8_6b13, 0x0, 0xbbdb_c881_8bba_e73d];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 
