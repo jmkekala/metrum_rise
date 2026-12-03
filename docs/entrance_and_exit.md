@@ -743,7 +743,8 @@ arrival ticks move.
    order) and enters. Other holds' stop lines are not bodies: two joiners at overlapping slots
    both see their slot free and the claim lets one in; the other then waits for that body to
    clear. A far-side joiner at its mouth holds its target lane only while the lane it crosses
-   passes the gap test (`lane_distance` below zero meanwhile): a far lane held for a busy near
+   passes the gap test (`lane_distance` `NO_JOIN_HOLD`, -1, meanwhile, which a save keeps:
+   `SAVE-19`): a far lane held for a busy near
    lane would only stand. It crosses when the crossed lane is clear and its target slot is
    ready, and keeps its stop line in the target lane, at the line itself, while it crosses: it
    holds both lanes for the crossing's 2-3 s.
