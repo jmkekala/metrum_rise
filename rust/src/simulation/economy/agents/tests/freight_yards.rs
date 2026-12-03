@@ -1054,6 +1054,28 @@ fn a_stale_pull_in_ends_in_its_bay() {
     assert!(yard.holds(carrier, dock));
 }
 
+// A pull-in whose plan a road edit dropped (its lane point gone with it) ends in its bay as well:
+// it is not sent back to the road, where it had no place to plan from and the watchdog met a yard
+// trip it never expects there.
+#[test]
+fn a_pull_in_whose_plan_a_road_edit_dropped_ends_in_its_bay() {
+    let mut yard = yard(1);
+    let carrier = yard.dispatch(0);
+    yard.tick_until(|y| y.phase(carrier) == ParkingTripPhase::PullIn);
+    yard.tick();
+    let dock = yard.dock(0);
+    yard.agents
+        .clear_route_plan_after_road_edit(carrier, &yard.network.lane_system);
+    yard.tick_until(|y| y.phase(carrier) != ParkingTripPhase::PullIn);
+    assert_eq!(yard.phase(carrier), ParkingTripPhase::AtDock);
+    let stop = yard.parking.dock_route(dock).unwrap()[3];
+    let a = &yard.agents.agents;
+    assert_eq!((a.pos_x[carrier], a.pos_y[carrier]), (stop[0], stop[1]));
+    assert_eq!(a.transit[carrier], crate::simulation::economy::agents::TRANSIT_ACCESS_INGRESS);
+    assert!(yard.holds(carrier, dock));
+    assert!(yard.agents.trip_failures.lines.is_empty(), "{:?}", yard.agents.trip_failures.lines);
+}
+
 // A removed carrier holds no dock, in every phase that holds one: pulling in, standing, and
 // backing out after a delivery or after a dispatch from its source's dock. Nothing calls the
 // parking system: the next gate commit or dispatch finds the dock free.

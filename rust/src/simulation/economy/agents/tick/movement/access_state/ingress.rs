@@ -83,9 +83,13 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             (*s_access_flags.get(i) & ACCESS_PLAN_VALID) != 0 && b_id < allocator.entrances.len();
         // A freight carrier never enters a building (`PARK-36`): one whose plan a road edit
         // dropped, or one the gate commit sent on to the kerb stop (`ToKerb`, its plan dropped
-        // there), goes back onto the lane at its lane point and plans again.
+        // there), goes back onto the lane at its lane point and plans again. A truck pulling
+        // into its dock is in its yard, off the road: it ends in its bay below (`PARK-20`), as
+        // one whose way in went stale does; its lane point may be gone with the edit, which
+        // left it on the road with no place to plan from.
         let freight = *slices.freight_shipment_id.get(i) != u64::MAX;
-        if !plan_valid && freight && b_id < allocator.entrances.len() {
+        let pulling_in = trip.freight_gate && trip.phase == ParkingTripPhase::PullIn;
+        if !plan_valid && freight && !pulling_in && b_id < allocator.entrances.len() {
             return_to_lane(
                 i,
                 b_id,
