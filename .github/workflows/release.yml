@@ -4,7 +4,7 @@ name: Release
 # branch here temporarily: it builds and smoke-tests, and publish runs on `main` only.
 on:
   push:
-    branches: [main, tools-59]
+    branches: [main]
     paths-ignore: ["**.md", "docs/**"]
 
 permissions:
