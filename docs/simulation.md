@@ -2037,6 +2037,27 @@ route-search check as on `dev` (`PERF-41`); the changed city's 10k-to-30k ratios
 generation) passes on the bounded stock. Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`,
 `k22-*`, `contract-*`, `bench-*`).
 
+**The landing session** (2026-12-03 11:45-11:56, level L, one boot, fresh snapshots on both
+sides). The session above timed a branch without `PERF-38` round 2 and a control whose 30k city
+was a stale snapshot under dev's key (`PERF-41`), so the landing timed the merged tree (`5bda21eb5`,
+the changed city with round 2) against dev `a3ed5d334` (dev's city with round 2), with the shared
+cache's stale entries deleted first. The user accepted the result on 2026-12-03: the changed city
+is the new baseline, and its `PERF-07` miss and `PERF-42` are the next performance work.
+
+| Row | dev city (control) | changed city (merged) | `PERF-07` limit |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99 / p99.9, ms | 1.376 / 2.30 / 3.95 | 1.777 / 2.86 / 4.62 | |
+| 30k 1x worst unpreempted, ms; frames over 8 ms | 5.55; 1 | 8.46, 8.66; 3.5 | 8: dev meets, merged misses |
+| 30k 32x mean / p99 / p99.9, ms | 3.296 / 6.49 / 7.57 | 4.073 / 8.18 / 10.12 | |
+| 30k 32x worst unpreempted, ms; frames over 8 ms | 7.67, 7.65; 0.5 | 10.39, 10.83; 32.5 | 8: dev meets, merged misses |
+| 30k 32x mean agent / snapshot / slot, ms | 1.624 / 0.569 / 1.051 | 1.977 / 0.681 / 1.358 | |
+| K22 30k click-to-ack / commit, ms | 6.32 / 6.29 | 6.16 / 6.13 | |
+| Contract hour mean 10k / 30k, ms | 2.1 / 5.7 | 2.2 / 8.9 (limits 40 / 120) | |
+| Contract work-scaling failures | none (`cch_searches` 3.55x) | `buyer_sites_built` per rebuild 17.6x, `supplier_searches` 5.01x, fiscal `cch_searches` 3.54x (limits 3.50x; `PERF-42`) | |
+
+With round 2, dev's own city meets 8 ms at 30k in both speeds; the changed city misses it by its
+size (slot +29 %, agent +22 % for 46 % more trips under way). Session: `$ARTIFACTS/timing-L2`.
+
 ### `PERF-38` round 1: the census's route tables and pass plan
 
 Round 1 of the three the `PERF-38` analysis recommended (2026-12-03, branch `perf-38-r1`, for
