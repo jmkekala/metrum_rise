@@ -238,6 +238,7 @@ load:
 - Ids are saved state (`SAVE-11`, format 121; retired nodes `ROAD-124`, format 122): see [Ids are saved state](#ids-are-saved-state-save-11).
 - A planning slot's held setup (`SIM-02-K`) names its building candidates by dense index. A setup taken before the building store last shifted (a player's edit removed buildings between its setup slot and its plan) is not saved (`SAVE-16`): it records the store's structure revision, and its plan never reads a stale one, since the published books are not valid for the shifted store either. Before, a load whose store had shrunk below a saved index refused the save.
 - The settled save clears every dock holder whose truck has left, in the running game too (`SAVE-17`, [parking in a save](traffic.md#parking-in-a-save)): such a holder counts as none, and a load's first publication, which reconciles every lot, would clear it in the loaded game alone. A dock row retired for a truck that has since left is still removed by that reconcile and kept by the running game (`SAVE-18`, open).
+- A car or truck waiting at its access mouth to join its lane after the 30 s give-up with no place held there keeps `NO_JOIN_HOLD` (-1) in its `lane_distance` ([`TRAFFIC-45`](entrance_and_exit.md#joining-a-queued-lane-traffic-45-as-built)), and a load keeps it (`SAVE-19`). The load's row check read any negative lane distance as a broken row: it cleared the travel state and sent the vehicle into its destination, so its leaving line lost a member and the loaded game parted from the running one. A negative lane distance is still refused on any other row. Test `a_vehicle_waiting_to_join_without_a_hold_loads_at_its_mouth` (fails without the fix). Save format unchanged (`SAVE-14`).
 
 ### Ids are saved state (`SAVE-11`)
 
@@ -1867,7 +1868,7 @@ built by `scene` from `fixture:$WT` and run four days; "spare" the empty homes; 
 under way at day 7, 08:00). The stock registers manifests without their parts' LOD0 bounds, as
 the Kenney fixture did (meshless sites): a build that gave them the bounds file's
 (`godot/tests/lod0_bounds.txt`) reached `SAVE-19` and is held for it (the counts were the same but
-for a few level-2 houses):
+for a few level-2 houses; the defect is fixed, the bounds wait for the user's turn-on):
 
 | | Kenney 10k | Kuopio 10k | Kenney 30k | Kuopio 30k |
 | --- | --- | --- | --- | --- |
