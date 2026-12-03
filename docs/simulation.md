@@ -2028,6 +2028,91 @@ and the 00:01 commercial planning (14.1 ms), none in the census window. The sess
 or level. Session: `$ARTIFACTS/timing-R` (`summary.txt`, `p07-*`); diagnostic days
 `$ARTIFACTS/diag/out2` (32x) and `$ARTIFACTS/diag/out3` (1x).
 
+### `PERF-38` round 3: commercial planning on free lots and the first setup after loading
+
+Round 3 of the three the `PERF-38` analysis recommended (lever D; 2026-12-03, branch
+`perf-38-r3`, for review; decided under the user's night delegation). It changes no game
+outcome. The analysis saw the commercial plan at minute 1 cost 5.6-6.0 ms every hour and the
+commercial setup at 00:00 cost 9.3-9.6 ms, and inferred that the 1,683 free kiosk lots caused
+both; the round timed them first.
+
+**Attribution** (fresh diagnostic build of `dev` `b0b7aeaf4` with timing points nested in the
+setup and plan, not acceptance timing; the nested points add their own cost, so their sums read
+above the slot-only figures below):
+
+- **The setup "at 00:00" is the first setup after loading, not a daily refresh.** The timed day
+  starts at 00:00 right after the snapshot loads. The site feasibility cache is derived and
+  unsaved, so that setup's lot scan solved all 1,678 free commercial poses (61 ms of solves
+  across the eight workers, 9.4 ms of slot); every later setup found all 1,678 cached (dependency
+  checks only, 0.8 ms across the workers) and took 1.7-2.1 ms. A player pays the same after
+  every load.
+- **The plan proves every free kiosk lot again each hour.** All 1,678 lots are rejected every
+  hour: four proofs a lot (6,712 an hour), of which the barber and pharmacy proofs (3,356) each
+  derived the proposed door (1.8 ms an hour) and projected its car lanes for the border carrier
+  quote (2.1 ms an hour), then searched buyer rows that a recipe without inputs never has. The
+  operation proof itself is 0.14 ms an hour; most of the rest is per-proof overhead.
+
+**What changed:**
+
+- **Free lots' doors kept between plans** (`demand/supply/doors.rs`, `SiteDoors`, in the
+  project reservations). A free lot's door and freight access are a function of its parcel, the
+  cells beside its front row, the registry, the network topology and the lanes: exactly the
+  revisions that rebuild every prepared site row (`site_rows_key`'s full fields). The table is
+  kept under them and dropped whole when one moves, which bounds it by the free lots of one
+  revision times their profile's assets (1,678 commercial lots times four assets at 30k, plus
+  any free industrial lots); an occupied lot (a
+  replacement) derives as before. A kept door costs one parcel lookup and a scan of the lot's few
+  assets, O(1); only a miss derives and allocates. The kept freight access goes to the border
+  quote in place of projecting it again (`site_carrier_quote` takes it). A recipe without inputs
+  skips the buyer-row search: buyer rows are prepared for recipes with inputs alone.
+- **Warmed at load** (`SimCore::warm_loaded_site_feasibility`, from `warm_loaded_planning`):
+  every free lot's site solves (the scan the setup runs, all zones) and every free business lot's
+  doors, so neither the first setup nor the first plan after a load builds them cold. A cached
+  pose verdict is the solve's own and a kept door is the derived one, so warming changes no plan.
+- Nothing is saved; no slot is split.
+
+**Proof of no outcome change** (fresh, release `$TEST_BINARY` of the branch on `dev`
+`8d0786950`): `compare sim02 --base recorded`: 56 days, 56 same; the envelope's four run
+summaries (records, money residuals, violations) equal to `tools/sim02_envelope_baseline.json`;
+determinism (repeat, reload, 1 and 3 workers) identical. Test builds compare every door `begin`
+takes, kept or not, and its border quote's bits with a fresh derivation (`city_checks`), which the
+envelope's 14-day cities and the debug suite exercise.
+
+**Bars** (diagnostic: the analysis' slot timing points alone, release, `perf07_frame_budget` on
+the 30k frozen-stock city, P-cores `0,2,…,14`, eight workers, under `.run.lock` then
+`.timing.lock`, 2026-12-03 03:07-03:15; control: the same points on `dev` `8d0786950`):
+
+| 30k, diagnostic | `dev` 32x | Branch 32x | `dev` 1x | Branch 1x | Bar |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Commercial setup, first after loading (00:00), ms | 9.49 | 2.12 | 9.67 | 1.66 | at most 3: met |
+| Commercial setup, other hours, ms | 1.64-1.99 | 1.63-1.97 | 1.66-2.30 | 1.66-2.01 | at most 3: met |
+| Commercial planning slot, every hour, ms | 5.63-6.04 | 1.83-2.02 | 5.61-5.92 | 1.76-1.99 | at most 3: met |
+| Commercial planning, ms a day | 137.5 | 46.6 | 138.6 | 45.9 | |
+
+**Acceptance timing** (level R, `./run.sh --timing --level R`, 2026-12-03 03:02-03:04, boot
+`045c7fed`, P-cores `0,2,…,14`, eight workers; control `dev` `8d0786950`, release `$TEST_BINARY`
+SHA-256 `454073ff098ef8d8`; branch `66bda73267bac7ea`; snapshot key `8fc3b02f326310ea`; 30k 32x
+C B B C; the path rule asks for F because of the load path in `nodes/sim/core/state.rs` and an
+accessor in `buildings/allocator/placement.rs`, the brief R):
+
+| 30k 32x | Control (`dev`) | Branch | Delta (tolerance) |
+| --- | --- | --- | --- |
+| Mean frame, ms | 3.388, 3.400 | 3.342, 3.346 | -1.5 % (1.4 %), better |
+| Mean slot work, ms | 1.087 (mean) | 1.053 (mean) | -3.2 % (2.5 %), better |
+| p99, ms | 9.78, 9.75 | 6.79, 6.78 | -30.5 % (3.4 %), better |
+| p99.9, ms | 14.60, 15.27 | 14.53, 14.22 | -3.7 % (8 %), level |
+| Worst unpreempted frame, ms | 15.33, 15.66 | 15.89, 15.93 | +2.7 % (6 %), level |
+| Frames over 8 ms (mean) | 50 | 25.5 | reported |
+| `load_s`, s | 2.302, 2.305 | 2.224, 2.218 | -3.6 % (7 %), level |
+
+The control's 00:01 frame (14.2 ms, 9.7 ms of it the first commercial setup) and its minute-1
+frames are gone; every one of the branch's twelve worst frames is a house-upgrade frame at
+minute 4 (12.5-15.9 ms, round 2), which also sets the unchanged worst frame. The session exits as
+a `PERF-07` acceptance miss on both sides, as `dev` does since TP3. Loading does the warming in
+time the timer does not resolve (`load_s` level). Session: `$ARTIFACTS/timing-R`; diagnostic days
+`$ARTIFACTS/diaglite` (branch) and `$ARTIFACTS/diagdev` (control), the attribution in
+`$ARTIFACTS/diag1`.
+
 ## GPU compute
 
 Deferred (2026-10-15). The deciding facts were not render contention:

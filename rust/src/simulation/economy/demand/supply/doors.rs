@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Proposed doors kept between planning passes (`PERF-38`).
+//!
+//! Every hour the commercial plan proves its candidates again on every free lot, and each proof
+//! derives the proposed building's door and projects the door's car lanes for its carrier
+//! quote. A free lot's door is a function of its parcel and the cells beside its front row, the
+//! registry, the network topology and the lanes: exactly the inputs whose revisions rebuild
+//! every prepared site row (`supply/site_rows.rs`). The table is kept under those revisions and
+//! dropped whole when one moves; an occupied lot's door (a replacement's) is derived each time.
+//! Nothing here is saved: a load derives the table again
+//! ([`DemandSystem::warm_site_doors`](crate::simulation::economy::demand::DemandSystem::warm_site_doors)).
+
+use super::site_rows::{FULL_FIELDS, site_rows_key};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+};
+use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
+use crate::simulation::zoning::ZoningSystem;
+use std::collections::HashMap;
+
+/// Each free lot's proposed doors with their freight access, under the revisions they follow.
+#[derive(Default)]
+pub(in crate::simulation::economy::demand) struct SiteDoors {
+    // By parcel id, the door of each asset proposed on the free lot.
+    lots: HashMap<u64, Vec<KeptDoor>>,
+    // The site-row revisions the doors were derived under; a change drops them all, which also
+    // bounds the table by the free lots of one revision and their profiles' assets.
+    key: [u64; FULL_FIELDS],
+}
+
+struct KeptDoor {
+    asset: String,
+    // `None` where the allocator derives no door (the asset's plot does not stand on the lot).
+    door: Option<(BuildingEntrance, FreightEntranceAccess)>,
+}
+
+impl SiteDoors {
+    /// The door of `asset` on lot `parcel` and its freight access, as
+    /// [`BuildingAllocator::demand_site_entrance`] and [`FreightEntranceAccess::new`] derive
+    /// them now; `None` where the allocator derives no door. A free lot's kept answer, a door
+    /// or none, is returned without deriving or projecting: O(assets on the lot) after one
+    /// parcel lookup. Otherwise the door is derived and its lanes projected, and a free lot's
+    /// answer is kept, which alone allocates.
+    pub(in crate::simulation::economy::demand) fn door(
+        &mut self,
+        parcel: u64,
+        asset: &str,
+        allocator: &BuildingAllocator,
+        zoning: &ZoningSystem,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<(BuildingEntrance, FreightEntranceAccess)> {
+        let key = site_rows_key(allocator, zoning, network);
+        let key: [u64; FULL_FIELDS] = key[..FULL_FIELDS].try_into().unwrap();
+        if key != self.key {
+            self.lots.clear();
+            self.key = key;
+        }
+        let free = zoning
+            .parcel_by_raw_id(parcel)
+            .is_some_and(|lot| lot.is_available());
+        if free
+            && let Some(kept) = self
+                .lots
+                .get(&parcel)
+                .and_then(|doors| doors.iter().find(|door| door.asset == asset))
+        {
+            return kept.door.clone();
+        }
+        let door = allocator
+            .demand_site_entrance(parcel, asset, zoning, graph, &network.lane_system)
+            .map(|entrance| {
+                let access = FreightEntranceAccess::new(&entrance, network, graph);
+                (entrance, access)
+            });
+        if free {
+            self.lots.entry(parcel).or_default().push(KeptDoor {
+                asset: asset.to_owned(),
+                door: door.clone(),
+            });
+        }
+        door
+    }
+}
+
+impl crate::simulation::economy::demand::DemandSystem {
+    /// Derives at load the doors the first business plans would derive (`PERF-38`): every
+    /// asset of a free commercial or industrial lot's profile, as its proofs probe them. The
+    /// table is unsaved, so without this the first commercial plan after a load derives every
+    /// lot's doors (about 4 ms at 30k). Kept doors equal derived ones, so this changes no plan.
+    /// O(P × A) for P free lots and A assets a lot; load only.
+    pub(crate) fn warm_site_doors(
+        &mut self,
+        allocator: &BuildingAllocator,
+        zoning: &ZoningSystem,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) {
+        use crate::simulation::zoning::ZoneType;
+        let catalog = self.shared_runtime_catalog();
+        let assets = allocator.collect_spawn_asset_candidates_by_profile(zoning, &catalog);
+        let doors = &mut self.construction_execution.reservations.doors;
+        for parcel in zoning
+            .parcels()
+            .iter()
+            .filter(|parcel| parcel.is_available())
+        {
+            let business = zoning
+                .profiles
+                .profile_by_runtime_id(parcel.zone_profile_runtime_id())
+                .is_some_and(|profile| {
+                    matches!(
+                        profile.zone_type,
+                        ZoneType::Commercial | ZoneType::Industrial
+                    )
+                });
+            let Some(candidates) = assets
+                .get(&parcel.zone_profile_runtime_id())
+                .filter(|_| business)
+            else {
+                continue;
+            };
+            for asset in candidates.assets() {
+                doors.door(parcel.id().raw(), asset, allocator, zoning, network, graph);
+            }
+        }
+    }
+}

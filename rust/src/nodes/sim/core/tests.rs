@@ -2719,6 +2719,7 @@ fn queued_business_reprices_freight_before_owner_funding() {
         .logistics
         .site_carrier_quote(
             &entrance,
+            None,
             &core.transit_network,
             &core.region_graph,
             &borders,
