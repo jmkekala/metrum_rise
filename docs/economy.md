@@ -219,6 +219,30 @@ A trip is checked when its agent gets where the leg ends, not polled while it tr
 - **Outcome.** Deliveries, pickups and move-ins settle in the next slot instead of up to eight
   game minutes later (the poll's cap), and a freight leg that never arrives times out at its
   hour instead of at the first poll after it; `SIM-02` was recorded again.
+- **Record** (2026-12-03, branch `perf-40` `e02c054bc` on `dev` `d2a6966df`, fresh, release
+  `$TEST_BINARY`, P-cores, eight workers):
+  - Check events a trip, the contract's 1x day (`trip:` phases, test builds only): freight
+    checks 3.00 a dispatch at 10k and 2.93 at 30k (the arrival's check, the deadline's leftover,
+    the same for the return), shopper checks 2.01 and 1.98 a trip, visit returns 1.96 and 1.99 a
+    visit; 35,220 check events a 30k day, where `dev` polled 1.1 to 1.2 million (the analysis's
+    32x days on the city before and after `ZONE-27`). Every check settles a leg except the deadlines' leftovers. Shopper and freight
+    checks cost 260 and 131 ms a 30k day, almost all the pickup budgets' and return legs' route
+    searches (23,391 and 10,929 searches at about 10.6 µs); the rest, settlement and leftovers
+    included, is at most 27 ms.
+  - `SIM-02`: all 56 envelope days move; envelope bands, invariants and money hold, trip
+    failures stay 0, repeat, reload and 1 and 3 workers identical. Over the 14 days freight
+    deliveries rise 0.5 % at 10k and 2.7 % at 30k and out-of-stock household-days fall 21 % and
+    26 % (baseline workload; the fiscal-stress runs move within their noise). A diagnostic count
+    (uncommitted) over days 5 to 17 of the baseline runs: at 30k `dev` picks up 84,967 purchases
+    and fails 2,820 shopping trips by timeout or cancellation (3.3 %), the branch picks up 91,650
+    and fails 1,088 (1.2 %); at 10k 31,400 against 32,045, with 108 and 136 failures. So the moved
+    outcomes are trips the poll lost: a shopper who reached its store or home and left again
+    before the next poll is never settled and times out (our reading; not traced trip by trip).
+  - Timing level F against `dev` (each side on its own city): 30k 32x mean frame 4.11 to 3.92 ms,
+    slot work 8.5 % less; 30k 1x mean 1.82 to 1.68 ms, the agent tick 9 % less; K22 level. The
+    worst frames rise (32x unpreempted 10.7 to 15.9 ms, 1x 8.5 to 14.0 ms), all at minute 1, the
+    commercial planning slot (`PERF-38`): the contract's planning hour alone costs 7.4 ms on
+    `dev`'s city and 12.7 ms on this one, whose code it does not touch.
 
 ## Authored data
 
