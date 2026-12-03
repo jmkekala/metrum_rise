@@ -2538,17 +2538,15 @@ in the world). The editor payload lists each accepted spot's route as `spots` (`
 `straight` or `auto`, its Driveway index and the turn squares its proof checked); the editor
 draws them (stage C1b, [asset editor](asset_editor.md#lot-checks-docks-and-passages-in-the-editor-park-18-park-19-park-21)).
 
-**The test pack is pinned (temporary).** Without a pin the drive lines rescue places in the test
-pack (in the editor frame: `small_grocery_store`'s fourth parking anchor and
-`coal_power_plant`'s sixth); placed, every `small_grocery_store` of the populated fixture gains
-one place (55 places, 1,905 to 1,960) and its recorded digest moves. `[building] car_routes =
-"direct"` on the ten test-pack manifests keeps them on the straight path, with today's reasons
-word for word; the key is the only one of its kind, read by the placed lot and the editor (it
-round-trips through export), and is removed at the `PARK-07` rebaseline (`TOOLS-57` TP3 moved the
-cities to the frozen Kuopio stock, which pins nothing, and deleted the Kenney pack; the key's
-code goes with `PARK-43`). The bundled `parking` pack is not pinned: drive lines rescue none of its
-bays, so its supply is unchanged. The pin is in the fixture inputs, so it re-keys the populated
-snapshots once (same content).
+**The pin is gone (`PARK-43`, 2026-12-03).** Until the `PARK-07` rebaseline the Kenney test pack
+carried `[building] car_routes = "direct"`, which kept its lots on the straight path so the
+populated fixtures stood still (unpinned, every `small_grocery_store` of the old populated
+fixture gained one place, 1,905 to 1,960). `TOOLS-57` TP3 moved the cities to the frozen Kuopio
+stock, which pinned nothing, and deleted the Kenney pack; `PARK-43` deleted the key, its
+straight-only branches in the placed lot and the editor, and its export round trip. Every car
+place is proven as above. A manifest still naming `car_routes` is refused as any unknown key is
+("unknown field `car_routes`"), and the asset scanner skips it with that warning; no shipped,
+fixture or player asset names it.
 
 Cost: unchanged for a bay whose straight path proves. A bay whose straight path fails pays at most
 four candidates per gate, each at most five shape tests (three corridors and up to two squares,
@@ -2662,9 +2660,8 @@ game edits a route; the placed building's inspector shows the result and the rea
     leg or shape, and blocks export in the editor; no automatic route is tried for the place.
   The freight texts are unchanged; the row table gained `bend_limit_deg` (car 30, freight 15) for
   the words and the arc chords.
-- **The pin.** `car_routes = "direct"` (the Kenney test pack until `TOOLS-57` TP3; no asset since, `PARK-43`) governs the automatic
-  routes only: a place with its own route uses it on any lot. The simpler rule; no test-pack asset
-  has one.
+- **The pin.** `car_routes = "direct"` governed the automatic routes only: a place with its own
+  route used it on any lot. The key is gone (`PARK-43`).
 - **Row and way.** A proven own route of four points is the row's `path` itself; of three (one
   waypoint), the path splits the leg into the spot at its middle (the same line); of five or more,
   the path holds its ends and the whole route goes to the long-way pool (`PARK-25`) through
@@ -2687,9 +2684,9 @@ whole route; the preview draws it solid, an automatic one dashed.
 Tests: `route/tests.rs` (a two-bend own route, its row path and a long one; a post in a bend's
 square named; the start and end rules and a way touching itself), `editor/tests.rs` (every
 fixture-pack spot reached from a Driveway pins its shown route, proves `yours` on the same points
-and is restored exactly by Back to automatic; an own route drawn whole on a pinned lot, its arc in
-30° chords, a failing one carrying the hint), `asset_export.rs` (round trip; way out, exit and
-stand refused), `nodes/sim/core/tests/parking/drive_lines/long_ways.rs` (the `PARK-25` scenarios
+and is restored exactly by Back to automatic; an own route drawn whole (on a pinned lot until
+`PARK-43`), its arc in 30° chords, a failing one carrying the hint), `asset_export.rs` (round
+trip; way out, exit and stand refused), `nodes/sim/core/tests/parking/drive_lines/long_ways.rs` (the `PARK-25` scenarios
 now produced by own routes through the real lot reconcile: six-point ways, a resident leaving and
 parking within 5 cm of them, a save on the way in continuing tick for tick, Back to automatic
 under a pulling car; a two-waypoint route stored as the plain path the automatic route takes; a

@@ -14,7 +14,9 @@
 //! **Costs** (`SIM-02-K`). Work is counted in work units (`hiring/steps.rs`), never measured
 //! time. Each window slot gets ceil(R / D) work units, at least one. R is the work
 //! left: per step, the previous census's work in the step less this census's, summed (a step
-//! that takes more than before leaves the other steps' plans as they were), or, if more, the
+//! that takes more than before leaves the other steps' plans as they were; in a closure pass
+//! the previous census did not take, a pass step's plan is at least its work in this census's
+//! first pass for each pass started, `PERF-38`), or, if more, the
 //! estimate of
 //! [`CensusProgress::remaining_work`] (the rows left at their weights, a serial sweep in
 //! progress at its observed rate, as many closure passes as the previous census took). D is
@@ -287,7 +289,10 @@ impl RollingCensus {
             let rows = self
                 .progress
                 .remaining_work(buildings, households, self.expected_passes);
-            let planned = self.progress.planned_work(&self.expected_work).max(rows);
+            let planned = self
+                .progress
+                .planned_work(&self.expected_work, self.expected_passes)
+                .max(rows);
             let divisor = slots_left
                 .saturating_sub(SLACK_SLOTS)
                 .max(slots_left / 4)

@@ -202,6 +202,21 @@ fn building_rejects_unknown_top_level_manifest_field() {
     );
 }
 
+// `car_routes`, `PARK-24`'s straight-path pin, was removed with `PARK-43`: a manifest still
+// naming it is refused as any unknown key is, and the scanner skips it with that warning.
+#[test]
+fn building_refuses_the_removed_car_routes_key() {
+    let toml = BUILDING_TOML.replace(
+        "economy_profile = \"residential_basic\"",
+        "economy_profile = \"residential_basic\"\ncar_routes = \"direct\"",
+    );
+    let err = toml.parse::<AssetManifest>().unwrap_err();
+    assert!(
+        err.to_string().contains("unknown field `car_routes`"),
+        "{err}"
+    );
+}
+
 #[test]
 fn building_rejects_unknown_anchor_field() {
     let toml = BUILDING_TOML.replace(

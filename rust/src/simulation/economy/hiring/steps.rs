@@ -479,6 +479,9 @@ pub(crate) struct CensusProgress {
     // only, never read by the census itself.
     step_used: u64,
     step_work: StepWork,
+    // `step_work` when the second closure pass started: the first pass's own work in each
+    // pass step (`PERF-38`); slicing only, never read by the census itself.
+    first_pass_work: StepWork,
     reduced: bool,
     settled: bool,
     // Diagnostic step times for the `funding_detail` debug line; never read by the census.
@@ -544,15 +547,31 @@ impl CensusProgress {
         self.step_work
     }
 
-    /// The work left if each step takes what it took in the census that used `expected`
-    /// (`SIM-02-K`): per step, its work there less its work here, summed, so a step that takes
-    /// more than it did leaves the other steps' plans as they were. O(steps).
-    pub(crate) fn planned_work(&self, expected: &StepWork) -> u64 {
+    /// The work left if each step takes what it took in the census that used `expected` over
+    /// `expected_passes` closure passes (`SIM-02-K`): per step, its work there less its work
+    /// here, summed, so a step that takes more than it did leaves the other steps' plans as
+    /// they were. Once this census has started more passes than that, each pass step is
+    /// planned at least at its work in this census's first pass for every pass started
+    /// (`PERF-38`): a pass the previous census did not take is planned at what it costs, not
+    /// at the row-rate estimate, which reads a staffing sweep's cheap first rows as its rate.
+    /// O(steps).
+    pub(crate) fn planned_work(&self, expected: &StepWork, expected_passes: usize) -> u64 {
+        let beyond = self.passes > expected_passes;
+        let passes = self.passes as u64;
         expected
             .0
             .iter()
             .zip(&self.step_work.0)
-            .map(|(&expected, &used)| expected.saturating_sub(used))
+            .zip(&self.first_pass_work.0)
+            .enumerate()
+            .map(|(step, ((&expected, &used), &first))| {
+                let planned = if beyond && step >= Step::PassStart as usize {
+                    expected.max(first.saturating_mul(passes))
+                } else {
+                    expected
+                };
+                planned.saturating_sub(used)
+            })
             .fold(0_u64, u64::saturating_add)
     }
 
@@ -987,6 +1006,9 @@ impl JobFunding {
                     self.closure_passes += 1;
                 }
                 progress.passes += 1;
+                if progress.passes == 2 {
+                    progress.first_pass_work = progress.step_work;
+                }
                 if !progress.first_pass {
                     let household_census = household_claims::Census::new(
                         ctx.allocator,
@@ -2191,5 +2213,35 @@ impl JobFunding {
                 self.household_detail[2]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `PERF-38`: a closure pass the previous census did not take is planned at its work in
+    // this census's first pass, not at the row-rate estimate; a pass it did take keeps the
+    // previous census's plan.
+    #[test]
+    fn a_pass_beyond_the_expected_count_is_planned_at_the_first_pass_work() {
+        let staff = Step::CurrentStaff as usize;
+        let setup = Step::SetupCount as usize;
+        let mut expected = StepWork::default();
+        expected.0[staff] = 100;
+        expected.0[setup] = 40;
+        let mut progress = CensusProgress {
+            passes: 2,
+            ..CensusProgress::default()
+        };
+        progress.first_pass_work.0[staff] = 100;
+        progress.first_pass_work.0[setup] = 40;
+        progress.step_work.0[staff] = 130;
+        progress.step_work.0[setup] = 40;
+        assert_eq!(progress.planned_work(&expected, 2), 0);
+        assert_eq!(progress.planned_work(&expected, 1), 70);
+        // A first pass dearer than the previous census's planned work keeps the larger plan.
+        expected.0[staff] = 300;
+        assert_eq!(progress.planned_work(&expected, 1), 170);
     }
 }

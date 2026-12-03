@@ -10,7 +10,7 @@ use super::super::super::access::{
     point_back_along, projected_lane_distance_for_entrance,
 };
 use super::super::super::parking::exit_hold;
-use super::super::super::access::CROSSING_GIVE_UP_S;
+use super::super::super::access::{CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
 use super::super::super::claims::LaneClaimContext;
 use super::super::super::lane_nav::{
     lane_hosts_turn_preparation, lane_origin_node, lane_terminal_node,
@@ -309,7 +309,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                         let lag = if placed { 0.0 } else { delta };
                         *slices.lane_d.get_mut(i) = match hold(lag) {
                             Some((stop, _)) if clear(crossed, crossed_d) => stop,
-                            _ => -1.0,
+                            _ => NO_JOIN_HOLD,
                         };
                     }
                     let mouth = path[path.len() - 2];

@@ -551,7 +551,6 @@ fn register_test_asset_with_profile(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
-            car_routes: None,
             corner_side: None,
         }),
         prop: None,
@@ -616,7 +615,6 @@ fn register_test_city_service_asset(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
-            car_routes: None,
             corner_side: None,
         }),
         prop: None,
@@ -682,7 +680,6 @@ fn register_test_field_asset(
             }),
             yard_hedge: None,
             yard_planting: Vec::new(),
-            car_routes: None,
             corner_side: None,
         }),
         prop: None,
@@ -864,7 +861,7 @@ fn prepared_border_minima_preserve_each_border_quote_bits() {
                             );
                             assert_eq!(
                                 cache
-                                    .minimum_site_border_eta(&borders, entrance, &network, &graph)
+                                    .minimum_site_border_eta(&borders, entrance, None, &network, &graph)
                                     .map(f32::to_bits),
                                 expected
                             );
@@ -877,7 +874,7 @@ fn prepared_border_minima_preserve_each_border_quote_bits() {
                     let entrance = &allocator.entrances[1];
                     assert_eq!(
                         cache
-                            .minimum_site_border_eta(subset, entrance, &network, &graph)
+                            .minimum_site_border_eta(subset, entrance, None, &network, &graph)
                             .map(f32::to_bits),
                         BuildingAllocator::freight_car_eta_to_entrance(
                             subset[0], entrance, &costs[0], &network, &graph
@@ -3515,9 +3512,12 @@ fn prepared_freight_quotes_stay_exact_after_cache_saturation_and_invalidation() 
     let mut cache = FreightRouteCache::default();
     // A town can add buildings after initial preparation. Saturation must affect only
     // retention, never route answers or query allocation, even before the next preparation.
+    // The pair tables grow, keeping their entries, for the routes priced since then
+    // (`PERF-38`); the border quotes stay bounded and saturate.
     cache.prepare_border_costs(&[border], 0, &network, &graph);
-    let capacities = cache.storage().map(|(_, capacity)| capacity);
+    let mut capacities = cache.storage().map(|(_, capacity)| capacity);
     assert!(capacities[2] < allocator.buildings.len());
+    let mut routes = 0;
     let costs = network
         .cch_graph
         .costs_from_each(&[border], &graph, TransitFlags::CAR);
@@ -3605,13 +3605,22 @@ fn prepared_freight_quotes_stay_exact_after_cache_saturation_and_invalidation() 
                     );
                     assert_eq!(cache.building_cache_counts[1], hits + 1);
                     assert_eq!(cache.node_cache_counts[0], node_requests);
-                    assert_eq!(cache.storage().map(|(_, capacity)| capacity), capacities);
+                    routes += 2;
+                    let grown = cache.storage().map(|(_, capacity)| capacity);
+                    for table in 0..2 {
+                        assert!(grown[table] >= capacities[table]);
+                        assert!(grown[table].is_power_of_two());
+                        assert!(grown[table] <= capacities[table].max(8 * routes));
+                    }
+                    assert_eq!(grown[2], capacities[2]);
+                    capacities = grown;
                 }
             }
         }
     }
     let storage = cache.storage();
-    assert_eq!(storage[1].0, storage[1].1);
+    assert_eq!(storage[0].1, (4 * routes).next_power_of_two());
+    assert_eq!(storage[1].1, (4 * routes).next_power_of_two());
     assert_eq!(storage[2].0, storage[2].1);
 }
 

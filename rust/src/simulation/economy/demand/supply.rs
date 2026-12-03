@@ -5,7 +5,9 @@
 use super::spawn_need::{
     OutputAbsorptionContext, candidate_economy_profile, constructing_area_covers_operation,
 };
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+};
 use crate::simulation::economy::customers::ConsumerMarket;
 use crate::simulation::economy::customers::business::{BusinessMarket, PreparedBusinessSite};
 use crate::simulation::economy::definitions::EconomyProfileRuntime;
@@ -28,6 +30,7 @@ use crate::simulation::zoning::{ParcelId, ZoningSystem};
 use rayon::prelude::*;
 
 mod buyers;
+mod doors;
 mod replacements;
 mod site_rows;
 mod storage;
@@ -157,6 +160,8 @@ pub(super) struct ProjectReservations {
     freight_capital: Vec<f64>,
     staged_site: Option<OperationSite>,
     replacement_proof: ReplacementProof,
+    // Free lots' proposed doors kept between passes (`PERF-38`).
+    pub(super) doors: doors::SiteDoors,
     // The owner slots of free lots for the storage estimates, under the parcel revisions it
     // was counted at (`SIM-02-K`).
     free_lot_estimate: Option<([u64; 3], usize)>,
@@ -930,6 +935,17 @@ impl<'a> SiteSupply<'a> {
         buyer: Option<usize>,
         goods_multiplier: f32,
     ) -> Option<f32> {
+        self.begin_entrance_at(entrance, None, buyer, goods_multiplier)
+    }
+
+    // [`Self::begin_entrance`] with the door's freight access when it is kept (`PERF-38`).
+    fn begin_entrance_at(
+        &mut self,
+        entrance: Option<BuildingEntrance>,
+        access: Option<FreightEntranceAccess>,
+        buyer: Option<usize>,
+        goods_multiplier: f32,
+    ) -> Option<f32> {
         self.reject();
         self.book.begin_revalidation();
         self.reservations.business.begin_revalidation();
@@ -949,6 +965,7 @@ impl<'a> SiteSupply<'a> {
             .and_then(|entrance| {
                 self.logistics.site_carrier_quote(
                     entrance,
+                    access.as_ref(),
                     self.network,
                     self.graph,
                     self.borders,
@@ -1512,13 +1529,53 @@ impl ProjectSupply for SiteSupply<'_> {
     }
 
     fn begin(&mut self, parcel: u64, asset: &str) -> Option<f32> {
-        let entrance = self.allocator.demand_site_entrance(
-            parcel,
-            asset,
-            self.zoning,
-            self.graph,
-            &self.network.lane_system,
-        );
+        // The door and its freight access as an earlier pass kept them for a free lot whose
+        // inputs hold, or derived now (`PERF-38`).
+        let (entrance, access) = self
+            .reservations
+            .doors
+            .door(
+                parcel,
+                asset,
+                self.allocator,
+                self.zoning,
+                self.network,
+                self.graph,
+            )
+            .map_or((None, None), |(entrance, access)| {
+                (Some(entrance), Some(access))
+            });
+        // Test builds: the kept door and access equal a fresh derivation.
+        #[cfg(test)]
+        if crate::debug::work::city_checks() {
+            let fresh = self.allocator.demand_site_entrance(
+                parcel,
+                asset,
+                self.zoning,
+                self.graph,
+                &self.network.lane_system,
+            );
+            assert_eq!(entrance, fresh, "a kept door must equal its derivation");
+            if let Some(fresh) = &fresh {
+                let quote = |access: Option<&FreightEntranceAccess>| {
+                    self.logistics
+                        .site_carrier_quote(
+                            fresh,
+                            access,
+                            self.network,
+                            self.graph,
+                            self.borders,
+                            self.tuning,
+                        )
+                        .map(f32::to_bits)
+                };
+                assert_eq!(
+                    quote(access.as_ref()),
+                    quote(None),
+                    "a kept freight access must quote as its projection"
+                );
+            }
+        }
         let profile = candidate_economy_profile(self.allocator, self.catalog, asset);
         let zone = self
             .allocator
@@ -1541,11 +1598,14 @@ impl ProjectSupply for SiteSupply<'_> {
         let multiplier = profile.map_or(f32::INFINITY, |profile| {
             freight_goods_multiplier(profile, zone, self.tuning, self.minute_of_day)
         });
-        let carrier = self.begin_entrance(entrance, None, multiplier);
+        let carrier = self.begin_entrance_at(entrance, access, None, multiplier);
         self.reservations.staged_owner = self.project_owner(parcel);
+        // Buyer rows are prepared for recipes with inputs alone, so a recipe without inputs
+        // has none to search for (`PERF-38`).
         self.buyer_site = self
             .reservations
             .staged_owner
+            .filter(|_| profile.is_some_and(|profile| !profile.inputs.is_empty()))
             .and_then(|owner| self.reservations.business.prepared_site(owner, asset));
         carrier
     }

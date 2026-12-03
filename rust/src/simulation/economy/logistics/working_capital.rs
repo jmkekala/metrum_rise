@@ -3,7 +3,9 @@
 //! Unsettled freight assets used by the shared business funding forecast.
 
 use super::{ShipmentEndpoint, ShipmentStatus, ShipmentSystem};
-use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+};
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use rayon::prelude::*;
@@ -51,6 +53,19 @@ impl ShipmentSystem {
     #[cfg(test)]
     pub(crate) fn building_cache_counts_for_test(&self) -> [u64; 4] {
         self.freight_route_cache.building_cache_counts
+    }
+
+    /// Routes the freight route cache priced since its last preparation: every quote, and the
+    /// building-pair quotes among them (`PERF-38`). O(1).
+    pub(crate) fn routes_priced(&self) -> [usize; 2] {
+        self.freight_route_cache.routes_priced()
+    }
+
+    /// Grows the freight route cache's pair tables for `routes` priced elsewhere, as
+    /// [`Self::routes_priced`] counts them (`PERF-38`): the live cache takes the census's.
+    /// O(new slots) when a table grows, else O(1); no result changes.
+    pub(crate) fn reserve_route_tables(&mut self, routes: [usize; 2]) {
+        self.freight_route_cache.reserve_routes(routes);
     }
 
     /// Freight route searches made on cache misses so far, for the funding census's work units
@@ -200,16 +215,19 @@ impl ShipmentSystem {
 
     /// Prices a proposed door using the same physical route and fee as live dispatch.
     /// O(K) to check the prepared border set, then constant-time entrance pricing; no allocation.
+    /// `access` is the door's freight access when the caller keeps it (`PERF-38`): the same
+    /// quote without projecting the door's car lanes again; `None` projects them.
     pub(crate) fn site_carrier_quote(
         &self,
         entrance: &BuildingEntrance,
+        access: Option<&FreightEntranceAccess>,
         network: &TransitNetwork,
         graph: &RegionGraph,
         borders: &[u32],
         tuning: &RuntimeEconomyTuning,
     ) -> Option<f32> {
         self.freight_route_cache
-            .minimum_site_border_eta(borders, entrance, network, graph)
+            .minimum_site_border_eta(borders, entrance, access, network, graph)
             .map(|seconds| {
                 super::timing::freight_cost(
                     seconds,

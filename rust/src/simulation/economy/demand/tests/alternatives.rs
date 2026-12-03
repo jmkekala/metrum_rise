@@ -4696,7 +4696,7 @@ fn benchmark_demand_site_freight_quotes() {
                 assert!(
                     black_box(
                         logistics
-                            .site_carrier_quote(&entrance, &network, &graph, &borders, &tuning,)
+                            .site_carrier_quote(&entrance, None, &network, &graph, &borders, &tuning,)
                     )
                     .is_some()
                 );

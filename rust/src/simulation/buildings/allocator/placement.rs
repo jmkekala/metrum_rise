@@ -2631,6 +2631,13 @@ pub(crate) struct SpawnProfileAssetCandidates {
 }
 
 impl SpawnProfileAssetCandidates {
+    /// Every legal authored asset of the profile, in the prepared selection order.
+    pub(crate) fn assets(&self) -> impl Iterator<Item = &str> {
+        self.candidates
+            .iter()
+            .map(|candidate| candidate.qualified_id.as_str())
+    }
+
     /// Legal authored alternatives fitting this parcel, in the prepared selection order.
     /// Site preparation may index their doors; physical placement still checks obstructions.
     pub(crate) fn fitting_assets<'a>(

@@ -3,9 +3,8 @@
 ## Asset editor regression for car routes (`PARK-24`): a grocery layout (a shop across the back,
 ## one 6 m gate at the left, a row of eight spots nose to the shop front and six nose to the
 ## street) has no rejected spot, and the preview holds a route per spot, drawn for every spot with
-## Car routes on, its car's line rounded at the bends (`PARK-29`). Pinned to the straight path (`car_routes = "direct"`) the far spots are rejected
-## with today's reasons; a spot painted across the aisle rejects the spots behind it with the new
-## wording and the route last tried. The asset exports, and exporting the reopened asset writes the
+## Car routes on, its car's line rounded at the bends (`PARK-29`). A spot painted across the aisle
+## rejects the spots behind it with the new wording and the route last tried. The asset exports, and exporting the reopened asset writes the
 ## same file. The route panel (`PARK-26`): Edit this route makes the far spot's shown route its
 ## own, a waypoint drag, Add arc and Back to automatic are one undo step each, a failing own route
 ## blocks export naming Back to automatic, and an own route exports, reopens and exports the same;
@@ -90,17 +89,6 @@ func _run() -> void:
 	editor._view.car_routes_button.button_pressed = true
 	expect(editor._preview._car_routes_visible, "Car routes draws every spot's route")
 	editor._set_selected_site_anchors([9], 9)
-
-	# Pinned to the straight path, the far spots fail as before the drive lines.
-	var pinned: Dictionary = document.snapshot()
-	pinned["params"]["car_routes"] = "direct"
-	document.apply(pinned, "Pin")
-	diagnostics = editor._parking_diagnostics()
-	var rejected: Array = diagnostics.get("rejected", [])
-	expect(not rejected.is_empty() and rejected.all(func(issue): return str(issue["reason"]).begins_with("no room to drive in: ")), "pinned, the far spots keep today's reasons: %s" % [rejected])
-	expect(not _rejected_issues().is_empty(), "a rejected spot blocks export")
-	document.undo()
-	expect(editor._parking_diagnostics().get("rejected", []).is_empty(), "undo routes them again")
 
 	# A spot painted across the aisle in front of the far end of the front row.
 	var across: Dictionary = document.snapshot()

@@ -1427,7 +1427,6 @@ fn register_test_asset(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
-            car_routes: None,
             corner_side: None,
         }),
         prop: None,
@@ -2719,6 +2718,7 @@ fn queued_business_reprices_freight_before_owner_funding() {
         .logistics
         .site_carrier_quote(
             &entrance,
+            None,
             &core.transit_network,
             &core.region_graph,
             &borders,

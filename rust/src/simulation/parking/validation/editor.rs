@@ -85,8 +85,6 @@ struct EditorLot<'a> {
     passage_errors: Vec<(usize, String)>,
     // Parts whose footprint did not parse: (part index, error).
     footprint_errors: Vec<(usize, String)>,
-    // Whether the asset pins its cars to the straight path (`car_routes = "direct"`, `PARK-24`).
-    direct: bool,
 }
 
 fn vector(value: &Value) -> Vector2 {
@@ -282,7 +280,6 @@ impl<'a> EditorLot<'a> {
             walls,
             passage_errors,
             footprint_errors,
-            direct: params["car_routes"] == "direct",
         }
     }
 
@@ -473,9 +470,8 @@ impl<'a> EditorLot<'a> {
     // Every parking anchor's proof as the placed lot runs it, in anchor order: (anchor index,
     // bay, its spot or its rejection). A spot's kind is `street` from the street edge,
     // `straight` from a Driveway, `auto` along the drive lines (`PARK-24`) or `yours` along its
-    // own route (`PARK-26`, on any lot: `car_routes` governs only the automatic routes). A
-    // drive-line route whose points are the straight path's reads `straight`: it is drawn the
-    // same.
+    // own route (`PARK-26`). A drive-line route whose points are the straight path's reads
+    // `straight`: it is drawn the same.
     fn car_spots(&self) -> Vec<(usize, AnchorBay, Result<CarSpot, Rejection>)> {
         let parking = self.bays("parking", |_| true);
         let bays: Vec<_> = parking.iter().map(|&(_, bay)| bay).collect();
@@ -490,7 +486,7 @@ impl<'a> EditorLot<'a> {
             .map(|(_, path, inward)| (path, inward))
             .unzip();
         // The editor proves in the lot's own frame, whose axes are x and z.
-        let lines = (!self.direct).then_some(DriveLines {
+        let lines = Some(DriveLines {
             inward: &inward,
             axes: [Vector2::new(1.0, 0.0), Vector2::new(0.0, 1.0)],
         });
@@ -1048,9 +1044,9 @@ pub(crate) fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
 
 /// The editor document's lot-check keys for a building `manifest`, as the editor opens and
 /// sends them: the document's access points with their waypoints, `stand` and `exit`, paving,
-/// mesh parts and lot (`car_routes` only on a pinned lot, `PARK-24`), or `None` for an asset
-/// that is no building. Before `TOOLS-52` it dropped the waypoints, `stand` and `exit`, so a
-/// dock or spot proven only along its own route read as rejected (`PARK-39`). O(manifest).
+/// mesh parts and lot, or `None` for an asset that is no building. Before `TOOLS-52` it dropped
+/// the waypoints, `stand` and `exit`, so a dock or spot proven only along its own route read as
+/// rejected (`PARK-39`). O(manifest).
 #[cfg(test)]
 pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<Value> {
     manifest.building.as_ref()?;

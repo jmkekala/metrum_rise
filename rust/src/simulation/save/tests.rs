@@ -126,7 +126,6 @@ fn register_test_asset(
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
-                car_routes: None,
                 corner_side: None,
             }),
             prop: None,
@@ -2156,6 +2155,61 @@ fn a_loaded_walker_at_a_node_without_an_edge_replans_from_the_node() {
     assert_eq!(agents.current_node[walker], node);
     assert_eq!(agents.current_building[walker], usize::MAX);
     assert_eq!(agents.target_building[walker], 0);
+}
+
+// A truck at its access mouth waiting to join its lane after the give-up time with no place held
+// there keeps `NO_JOIN_HOLD` in its `lane_distance` (`TRAFFIC-45`). A save and load keep it at
+// its mouth on its way out, as the running game does; the load used to read the negative
+// distance as a broken row and send the truck into its destination (`SAVE-19`).
+#[test]
+fn a_vehicle_waiting_to_join_without_a_hold_loads_at_its_mouth() {
+    use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
+    use crate::simulation::economy::agents::tick::{CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
+    let (graph, edge) = snapshot_test_graph();
+    let mut allocator = BuildingAllocator::new();
+    for asset in ["test:factory", "test:shop"] {
+        allocator
+            .buildings
+            .push(snapshot_test_building(edge, 0, asset.to_owned()));
+    }
+    let mut agents = AgentSystem::new();
+    let truck = agents.spawn_housed_agent(usize::MAX, 3.0, 4.0);
+    agents.transit[truck] = TRANSIT_ACCESS_EGRESS;
+    agents.transit_mode[truck] = MODE_CAR;
+    agents.current_building[truck] = 0;
+    agents.target_building[truck] = 1;
+    agents.planned_attach_node[truck] = 0;
+    agents.planned_attach_lane_id[truck] = 0;
+    agents.planned_attach_lane_d[truck] = 5.0;
+    agents.planned_detach_node[truck] = 1;
+    agents.planned_detach_lane_id[truck] = 1;
+    agents.planned_detach_lane_d[truck] = 10.0;
+    agents.access_flags[truck] = ACCESS_PLAN_VALID;
+    agents.current_path[truck] = vec![0, 1];
+    agents.current_path_index[truck] = 1;
+    agents.crossing_wait_s[truck] = CROSSING_GIVE_UP_S + 1.0;
+    agents.lane_distance[truck] = NO_JOIN_HOLD;
+    let maps = build_snapshot_maps(&graph, &allocator).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(schema::SCHEMA).unwrap();
+    let tx = conn.transaction().unwrap();
+    agents::save_agents(&tx, &agents, &graph, &TransitNetwork::new(), &maps).unwrap();
+    tx.commit().unwrap();
+    let mut loaded = agents::load_agents(&conn, 0.0).unwrap();
+    agents::validate_loaded_agents(&mut loaded, &graph, &allocator).unwrap();
+    assert_eq!(loaded.transit[truck], TRANSIT_ACCESS_EGRESS);
+    assert_eq!(
+        (loaded.current_building[truck], loaded.target_building[truck]),
+        (0, 1)
+    );
+    assert_eq!(loaded.lane_distance[truck].to_bits(), NO_JOIN_HOLD.to_bits());
+    assert_eq!((loaded.pos_x[truck], loaded.pos_y[truck]), (3.0, 4.0));
+    assert_eq!(loaded.access_flags[truck], ACCESS_PLAN_VALID);
+    assert_eq!(
+        (loaded.planned_attach_lane_id[truck], loaded.planned_detach_lane_id[truck]),
+        (0, 1)
+    );
+    assert_eq!(loaded.crossing_wait_s[truck], CROSSING_GIVE_UP_S + 1.0);
 }
 
 // Open question 13: a save holding a bend whose first arm cannot hold the crossing loads, with

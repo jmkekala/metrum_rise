@@ -773,7 +773,9 @@ The save stores:
   its plan plans as the unloaded game does.
 
 Reservation books, the workforce calendar, execution proofs and the other diagnostics are derived.
-They are rebuilt after load, never saved.
+They are rebuilt after load, never saved. So are the free lots' proposed doors and freight access, which
+planning keeps between hours under the site-row revisions (`PERF-38` round 3), and the site
+feasibility cache: loading derives both, so the first setup and plan after a load find them warm.
 
 ## Determinism and complexity
 
