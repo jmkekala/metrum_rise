@@ -1,65 +1,124 @@
-# METRUM RISE
+# Metrum Rise
 
-## Description
-Open source city building game built with the Godot game engine and Rust programming language.
-License: [GNU General Public License, version 3 or later (GPL-3.0-or-later)](LICENSE.md)
+An open-source city-building game on real Finnish terrain. Every resident is simulated: they
+commute, shop, drive, park and walk, and the city's economy, traffic and growth come from what
+they do. Built with the Godot engine and a simulation written in Rust.
 
-Copyright © 2026 the Metrum Rise authors, see [CREDITS.md](CREDITS.md).
+![A town on the shore of a lake near Kuopio](screenshots/town.jpg)
 
-## Requirements
-- Godot
-- Rust
-- Git LFS
-- Linux, MacOS, WSL2
+Metrum Rise is in early development. Expect bugs, missing features and saves that stop loading
+between versions.
 
-## How-to
+## Play
 
-Before cloning for the first time, make sure Git LFS is set up on your
-machine (once per machine, not per clone):
+Download the latest build from the [Releases](https://github.com/jmkekala/metrum_rise/releases)
+page:
+
+| System | File |
+| --- | --- |
+| Windows (64-bit) | `MetrumRise-windows-x86_64.zip` |
+| Linux (64-bit) | `MetrumRise-linux-x86_64.tar.gz` |
+| macOS (Apple silicon and Intel) | `MetrumRise-macos-universal.zip` |
+
+Unpack it and start `MetrumRise` (`Metrum Rise.app` on macOS). To update, replace the game folder
+with the new one; your saves and packs are kept elsewhere.
+
+The builds are not signed:
+
+- **Windows** shows a SmartScreen warning: choose *More info → Run anyway*.
+- **macOS** refuses to open the app at first: choose *Open Anyway* under *System Settings →
+  Privacy & Security*.
+
+### Buildings
+
+The game itself comes without buildings. Download the Kuopio building pack
+(`kuopio-<version>.metrum.zip`) from the same release, then in the game choose *Options → Mods →
+Import pack…*, pick the file and enable the pack in the list.
+
+### Requirements
+
+- 64-bit Windows, Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (11 on Intel, 13 on
+  Apple silicon)
+- A graphics card with Vulkan (Windows, Linux) or Metal (macOS). The OpenGL fallback cannot draw
+  the terrain yet.
+
+### Saves
+
+A save loads only in a version with the same save format. Each release's notes say whether saves
+from the previous release still load.
+
+## Features
+
+- **Real terrain**: an 18 km × 18 km map of Kuopio, Finland, from the National Land Survey of
+  Finland's elevation model, with its lakes, forests and hills. Reshape the ground where you build.
+- **Roads**: curved roads, junctions, roundabouts, turn pockets, speed limits, sidewalks, zebra
+  crossings, bridges and tunnels.
+- **Zoning and growth**: paint residential, commercial and industrial land and the city grows on
+  it, lot by lot.
+- **People and traffic**: residents travel to work, to shops and home again by car and on foot.
+  Cars park at the kerb, in driveways and in parking lots; trucks deliver goods to shops and
+  factories.
+- **Economy**: farms, mines, factories, power plants and shops trade goods along supply chains,
+  and the city trades with the outside world.
+- **Day and night**: lit windows, street lights, headlights, clouds and water reflections.
+- **Modding**: an asset editor for buildings, vehicles and parking lots, and packs you can share
+  as `.metrum.zip` files.
+
+![A street of rowhouses with parked cars](screenshots/rowhouses.jpg)
+
+## Build from source
+
+Requirements:
+
+- Linux or macOS (Windows is not supported for development)
+- [Git LFS](https://git-lfs.com/)
+- [Godot](https://godotengine.org/) 4.7.2 and [Rust](https://rustup.rs/) 1.99.1, the versions the
+  release builds use
+
+Set up Git LFS once per machine, then clone:
+
 ```
 git lfs install
-```
-
-Then clone the repository:
-```
 git clone https://github.com/jmkekala/metrum_rise.git
+cd metrum_rise
 ```
 
-To start the game, run the following command in terminal:
-```
-./run.sh --release
-```
+Run the game, the asset editor or the test suite:
 
-For asset editor
 ```
-./run.sh --release --asset-editor
+./run.sh --release                  # the game
+./run.sh --release --asset-editor   # the asset editor
+./run.sh --test                     # the full test suite
 ```
 
-There are also economy and world editor. But these are not update in awhile so they are not that usable currently.
+`./run.sh --world-editor` opens the world editor, which is experimental. In a source build your
+saves and packs live in Godot's user folder, `~/.local/share/godot/app_userdata/Metrum Rise/` on
+Linux.
 
-
-## Bugs
-Loads of bugs
-
-## Credits
-Authors, assets and third-party software are listed in [CREDITS.md](CREDITS.md).
+The developer documentation starts at [docs/README.md](docs/README.md). The current state of the
+project is in [docs/project.md](docs/project.md), and known bugs and planned work are in
+[docs/roadmap.md](docs/roadmap.md).
 
 ## Contributing
+
 Contributions are accepted under the same licence as the project, `GPL-3.0-or-later`. You keep
 the copyright in your work. Add your name to [CREDITS.md](CREDITS.md) with your first change.
 
+## Licence and credits
+
+Metrum Rise is free software under the
+[GNU General Public License, version 3 or later](LICENSE.md) (`GPL-3.0-or-later`).
+Copyright © 2026 the Metrum Rise authors. Authors, assets and third-party software are listed in
+[CREDITS.md](CREDITS.md).
 
 ## Screenshots
 
-### Main gameplay
-![Main view](/screenshots/overview.png)
-### Nightview
-![Main view](/screenshots/moon.png)
-### Asset editor
-![Asset Editor](/screenshots/asset_editor_03.png)
-### My First attempt to do t-junction
-![First attempt to make a t-junction](/screenshots/t-junction.png)
+![Detached houses with hedges, driveways and parked cars](screenshots/homes.jpg)
 
+![A residential street at night](screenshots/cityscape.jpg)
 
-## State of the Game (10/2026)
+![A power plant at night, with a truck and pedestrians on the street](screenshots/power_plant_at_night.jpg)
+
+### State of the Game (10/2026)
+
 [![Metrum Rise - State of the Game - 10/2026](https://img.youtube.com/vi/g77z47cO7kM/0.jpg)](https://youtu.be/g77z47cO7kM)
