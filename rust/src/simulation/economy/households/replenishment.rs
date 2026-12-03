@@ -933,7 +933,6 @@ impl HouseholdSystem {
         self.close_visit_hour();
     }
 
-    #[allow(clippy::too_many_arguments)]
     // A leg still under way counts one hour down its timeout, at the household's hourly phase.
     // Arrivals are taken by the trip's own checks, scheduled when the shopper's step ends the
     // leg (`PERF-40`); a shopper found arrived here is listed for a check at the next slot, so

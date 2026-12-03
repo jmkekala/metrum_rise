@@ -2,19 +2,19 @@
  "bands": {
   "baseline-10000": {
    "bankruptcies_per_1k_buildings_day": {
-    "base": 0.059211305411913315,
-    "high": 0.5986855090198555,
-    "low": -0.4799807815502883
+    "base": 0.0592167606639321,
+    "high": 1.0405245104826846,
+    "low": -0.4407832393360679
    },
    "buildings_per_target": {
-    "base": 0.3619,
-    "high": 0.3760729656691022,
-    "low": 0.34312130917826045
+    "base": 0.3618928571428572,
+    "high": 0.37606538742010664,
+    "low": 0.3431145888442455
    },
    "deliveries_per_1k_buildings_day": {
-    "base": 383.84715588363,
-    "high": 403.16994726653536,
-    "low": 332.4314995338327
+    "base": 385.6130100516073,
+    "high": 418.20180924774274,
+    "low": 287.84661246320115
    },
    "departures_per_household": {
     "base": 0.0,
@@ -22,14 +22,14 @@
     "low": -0.005
    },
    "employment_rate": {
-    "base": 0.7771412045006956,
-    "high": 0.801681796347046,
-    "low": 0.7035194289616447
+    "base": 0.7788420487253997,
+    "high": 0.80731030137525,
+    "low": 0.6934372907758491
    },
    "final_employment_rate": {
-    "base": 0.7753783861949292,
-    "high": 0.7989276675065695,
-    "low": 0.7047305422600079
+    "base": 0.7774992769690543,
+    "high": 0.8142640964977912,
+    "low": 0.6672048183828438
    },
    "final_households_per_target": {
     "base": 0.5889,
@@ -42,19 +42,19 @@
     "low": 0.5596652989690722
    },
    "jobs_per_target": {
-    "base": 1.3867857142857143,
-    "high": 1.448190514320031,
-    "low": 1.3122767633727495
+    "base": 1.3873,
+    "high": 1.4427066502709582,
+    "low": 1.3122924203211461
    },
    "net_income_per_resident_day": {
-    "base": 15.889487487126392,
-    "high": 16.989898097352345,
-    "low": 12.588255656448531
+    "base": 16.004904045902162,
+    "high": 17.483324482662272,
+    "low": 11.56964273562183
    },
    "out_of_stock_rate": {
-    "base": 0.11318923901705359,
-    "high": 0.12130366685548527,
-    "low": 0.08884595550175853
+    "base": 0.0890764864274798,
+    "high": 0.20660863444405242,
+    "low": 0.04989910375528892
    },
    "residents_per_target": {
     "base": 1.0373,
@@ -79,19 +79,19 @@
   },
   "baseline-30000": {
    "bankruptcies_per_1k_buildings_day": {
-    "base": 0.43696464964481946,
-    "high": 0.9369646496448194,
-    "low": -0.3910673182713573
+    "base": 0.2799331096964654,
+    "high": 0.8631048369228338,
+    "low": -0.3361416828249174
    },
    "buildings_per_target": {
-    "base": 0.34872857142857144,
-    "high": 0.3985934119278779,
-    "low": 0.3321069579288026
+    "base": 0.34872619047619047,
+    "high": 0.3985946024040684,
+    "low": 0.3321033865002312
    },
    "deliveries_per_1k_buildings_day": {
-    "base": 373.24094542150334,
-    "high": 391.3682181460624,
-    "low": 343.1960528835484
+    "base": 383.34120866699334,
+    "high": 405.6863233924942,
+    "low": 316.3058644904907
    },
    "departures_per_household": {
     "base": 0.0,
@@ -99,43 +99,43 @@
     "low": -0.005
    },
    "employment_rate": {
-    "base": 0.7709543412596787,
-    "high": 0.7948999716069151,
-    "low": 0.7555352544344851
+    "base": 0.7734700346209112,
+    "high": 0.7914484158697395,
+    "low": 0.7567566424559898
    },
    "final_employment_rate": {
-    "base": 0.759387483355526,
-    "high": 0.7895801357295168,
-    "low": 0.7441997336884154
+    "base": 0.7663448735019973,
+    "high": 0.7869667988493962,
+    "low": 0.7436319016356772
    },
    "final_households_per_target": {
-    "base": 0.5722,
-    "high": 0.600550529209622,
-    "low": 0.560756
+    "base": 0.5722333333333334,
+    "high": 0.6005168316151203,
+    "low": 0.5607886666666667
    },
    "households_per_target": {
-    "base": 0.5721976190476191,
-    "high": 0.6004964806087384,
-    "low": 0.5607536666666667
+    "base": 0.5722309523809525,
+    "high": 0.6004652376043201,
+    "low": 0.5607863333333334
    },
    "jobs_per_target": {
-    "base": 1.2993,
-    "high": 1.5493167128987517,
-    "low": 1.215961095700416
+    "base": 1.3002714285714285,
+    "high": 1.5439835644937587,
+    "low": 1.2190340499306518
    },
    "net_income_per_resident_day": {
-    "base": 15.14699397642309,
-    "high": 16.876830583299693,
-    "low": 14.570381774130889
+    "base": 15.432458920810648,
+    "high": 16.10504763154872,
+    "low": 14.932458920810648
    },
    "out_of_stock_rate": {
-    "base": 0.13786388375692815,
-    "high": 0.16301237103748845,
-    "low": 0.06241842191524727
+    "base": 0.1015444915077932,
+    "high": 0.16448110189693801,
+    "low": 0.08056562137807827
    },
    "residents_per_target": {
     "base": 1.0013285714285713,
-    "high": 1.0514134148257241,
+    "high": 1.0513495954835543,
     "low": 0.9813019999999999
    },
    "trip_failures_per_1k_residents_day": {
@@ -149,26 +149,26 @@
     "low": -0.002
    },
    "vacancy_rate": {
-    "base": 0.03985053472306997,
-    "high": 0.107122582948042,
-    "low": 0.017426518648079294
+    "base": 0.039789961829621696,
+    "high": 0.10715999613282723,
+    "low": 0.017333283728553184
    }
   },
   "fiscal_stress-10000": {
    "bankruptcies_per_1k_buildings_day": {
-    "base": 46.41071805235335,
-    "high": 47.33893241340042,
-    "low": 43.889996856170626
+    "base": 46.676903097761866,
+    "high": 47.610441159717105,
+    "low": 43.90377012854443
    },
    "buildings_per_target": {
-    "base": 0.29195,
-    "high": 0.30672119192987973,
-    "low": 0.2757716230321576
+    "base": 0.29185,
+    "high": 0.30642900038606175,
+    "low": 0.2759707308005777
    },
    "deliveries_per_1k_buildings_day": {
-    "base": 21.835992504509246,
-    "high": 27.20296370997509,
-    "low": 20.047002102687298
+    "base": 21.158204014941443,
+    "high": 27.22453250504207,
+    "low": 19.136094518241237
    },
    "departures_per_household": {
     "base": 0.0,
@@ -176,44 +176,44 @@
     "low": -0.005
    },
    "employment_rate": {
-    "base": 0.08737281826453801,
-    "high": 0.09001472466392599,
-    "low": 0.0794470990663741
+    "base": 0.08710935884534264,
+    "high": 0.08989327724244953,
+    "low": 0.07967319276284024
    },
    "final_employment_rate": {
-    "base": 0.01437946342404941,
-    "high": 0.017622713280265087,
-    "low": 0.004649713855402381
+    "base": 0.010421692560069478,
+    "high": 0.017228858833573203,
+    "low": 0.004524316924247056
    },
    "final_households_per_target": {
-    "base": 0.5883,
-    "high": 0.6000660000000001,
-    "low": 0.5596772989690721
+    "base": 0.5884,
+    "high": 0.600168,
+    "low": 0.5596752989690722
    },
    "households_per_target": {
-    "base": 0.5883,
-    "high": 0.6000660000000001,
-    "low": 0.5596772989690721
+    "base": 0.5884,
+    "high": 0.600168,
+    "low": 0.5596752989690722
    },
    "jobs_per_target": {
-    "base": 0.9253,
-    "high": 0.9943113087493031,
-    "low": 0.8664916996725623
+    "base": 0.9254,
+    "high": 0.9903737649598925,
+    "low": 0.8701158185223845
    },
    "net_income_per_resident_day": {
-    "base": 27.081060018841043,
-    "high": 31.543934871445753,
-    "low": 25.499309115663305
+    "base": 27.012692738206447,
+    "high": 31.339939722865413,
+    "low": 25.570277076653458
    },
    "out_of_stock_rate": {
-    "base": 0.7823996503241786,
-    "high": 0.7980476433306621,
-    "low": 0.7531723982205467
+    "base": 0.7761119743614645,
+    "high": 0.7916342138486938,
+    "low": 0.7517646861074718
    },
    "residents_per_target": {
-    "base": 1.0362,
-    "high": 1.056924,
-    "low": 0.9843275463917527
+    "base": 1.0363,
+    "high": 1.057026,
+    "low": 0.9843255463917526
    },
    "trip_failures_per_1k_residents_day": {
     "base": 0.0,
@@ -226,26 +226,26 @@
     "low": -0.002
    },
    "vacancy_rate": {
-    "base": 0.02906680265170831,
+    "base": 0.028891910265125765,
     "high": 0.12549241176639758,
     "low": -0.007723852654415549
    }
   },
   "fiscal_stress-30000": {
    "bankruptcies_per_1k_buildings_day": {
-    "base": 43.57750509993442,
-    "high": 45.503678661722454,
-    "low": 42.660756044469515
+    "base": 43.42561983475576,
+    "high": 45.543266449488044,
+    "low": 42.55710743806064
    },
    "buildings_per_target": {
-    "base": 0.28691904761904763,
-    "high": 0.32180053166897826,
-    "low": 0.27529188626907075
+    "base": 0.2868952380952381,
+    "high": 0.3221106333795654,
+    "low": 0.2751567730004623
    },
    "deliveries_per_1k_buildings_day": {
-    "base": 26.586691298558733,
-    "high": 28.255656774883583,
-    "low": 21.579794869584184
+    "base": 26.817528085536676,
+    "high": 28.60471383477477,
+    "low": 21.45597083782239
    },
    "departures_per_household": {
     "base": 0.0,
@@ -253,43 +253,43 @@
     "low": -0.005
    },
    "employment_rate": {
-    "base": 0.0874416215650652,
-    "high": 0.08928501006462217,
-    "low": 0.08545315116587589
+    "base": 0.0874154642215099,
+    "high": 0.08938582782290677,
+    "low": 0.08552803105076806
    },
    "final_employment_rate": {
-    "base": 0.01008722285105533,
-    "high": 0.010641515184460165,
-    "low": 0.008424345850840826
+    "base": 0.009321526066981823,
+    "high": 0.012853136618804458,
+    "low": 0.005770796773088912
    },
    "final_households_per_target": {
-    "base": 0.5721666666666667,
-    "high": 0.5993814776632302,
-    "low": 0.5607233333333334
+    "base": 0.5722,
+    "high": 0.5993477800687286,
+    "low": 0.560756
    },
    "households_per_target": {
-    "base": 0.5721666666666667,
-    "high": 0.5993814776632302,
-    "low": 0.5607233333333334
+    "base": 0.5722,
+    "high": 0.5993477800687286,
+    "low": 0.560756
    },
    "jobs_per_target": {
-    "base": 0.885595238095238,
-    "high": 1.0460373324086918,
-    "low": 0.8321145399907535
+    "base": 0.8849571428571429,
+    "high": 1.0475075589459084,
+    "low": 0.8307736708275544
    },
    "net_income_per_resident_day": {
-    "base": 26.180475252320267,
-    "high": 33.65971008064086,
-    "low": 23.6873969762134
+    "base": 26.15917047716757,
+    "high": 33.838147414324624,
+    "low": 23.59951149811522
    },
    "out_of_stock_rate": {
-    "base": 0.7620823103491324,
-    "high": 0.7906981728470969,
-    "low": 0.7468406641421498
+    "base": 0.7633985785855761,
+    "high": 0.7900182972338913,
+    "low": 0.7481306070138646
    },
    "residents_per_target": {
     "base": 1.0012666666666667,
-    "high": 1.0495785979381442,
+    "high": 1.0494755051546392,
     "low": 0.9812413333333334
    },
    "trip_failures_per_1k_residents_day": {
@@ -303,9 +303,9 @@
     "low": -0.002
    },
    "vacancy_rate": {
-    "base": 0.03990678706670551,
-    "high": 0.10791573492503437,
-    "low": 0.01723713778059589
+    "base": 0.03984620761971339,
+    "high": 0.10795012544959702,
+    "low": 0.017144901676418852
    }
   }
  },
@@ -318,7 +318,7 @@
     },
     "freight": {
      "qualifying_days": 13,
-     "worst_minute_share": 0.03389830508474576
+     "worst_minute_share": 0.03333333333333333
     },
     "shopping": {
      "qualifying_days": 14,
@@ -335,14 +335,14 @@
     },
     "freight": {
      "qualifying_days": 14,
-     "worst_minute_share": 0.037037037037037035
+     "worst_minute_share": 0.025210084033613446
     },
     "shopping": {
      "qualifying_days": 14,
-     "worst_minute_share": 0.03125
+     "worst_minute_share": 0.027777777777777776
     }
    },
-   "worst_settlement_hour_share": 0.06735008818342152
+   "worst_settlement_hour_share": 0.06734637641223477
   },
   "fiscal_stress-10000": {
    "kinds": {
@@ -356,10 +356,10 @@
     },
     "shopping": {
      "qualifying_days": 1,
-     "worst_minute_share": 0.03125
+     "worst_minute_share": 0.03333333333333333
     }
    },
-   "worst_settlement_hour_share": 0.06813081115742226
+   "worst_settlement_hour_share": 0.0681198910081744
   },
   "fiscal_stress-30000": {
    "kinds": {
@@ -369,84 +369,84 @@
     },
     "freight": {
      "qualifying_days": 3,
-     "worst_minute_share": 0.03225806451612903
+     "worst_minute_share": 0.03508771929824561
     },
     "shopping": {
      "qualifying_days": 14,
-     "worst_minute_share": 0.0392156862745098
+     "worst_minute_share": 0.045454545454545456
     }
    },
-   "worst_settlement_hour_share": 0.06735008818342152
+   "worst_settlement_hour_share": 0.06734637641223477
   }
  },
  "fingerprints": {
   "baseline-10000": [
-   11721417669189766983,
-   474781035091261886,
-   4580050107529675573,
-   15374576602369799358,
-   15287489718690824379,
-   18340364087144533205,
-   9124155339723893669,
-   17944687361573911955,
-   11266296453844979845,
-   16101096475331485123,
-   17421593562684168025,
-   6259148167112009096,
-   17592576647180575756,
-   805643768201344865
+   3723828097395711491,
+   15842444217532025609,
+   9884975921756031683,
+   13396907698536841502,
+   17045317006575494931,
+   5865457620033073925,
+   2039275821953808049,
+   10330090128539776706,
+   3781400468724294067,
+   5081829645369838334,
+   6961654768022165219,
+   4828595911403871907,
+   8772066649578751862,
+   13593908360583309469
   ],
   "baseline-30000": [
-   9860788603048011944,
-   2935663611434352564,
-   6034670890303832159,
-   16136487771868297652,
-   328321760761824606,
-   18319947111731241105,
-   16604872039729237401,
-   17118942247396985840,
-   13956860574354452559,
-   15230572519253354476,
-   7915427648885935497,
-   7456692490926939296,
-   17098094719224700177,
-   10317163613838520881
+   13078778535456072242,
+   1012741447741436178,
+   10022997473264815168,
+   4272753199713637305,
+   493417089266108530,
+   5588446239719825205,
+   3754775688480829295,
+   8090971534672831762,
+   15805156897005083980,
+   6469607188331328098,
+   12312191164121705312,
+   16957307017745923501,
+   10314443226035502443,
+   13131846825529113713
   ],
   "fiscal_stress-10000": [
-   16571152172400077957,
-   14307574217073337839,
-   15876941028379550684,
-   5861425561812328847,
-   11436434397132227755,
-   15692758699256529954,
-   476613603450294748,
-   15982292455233434952,
-   15290572267857512789,
-   2561546121584402396,
-   13983887437109360608,
-   9797087312258084620,
-   7146209903698844758,
-   13463084448241738598
+   2185382915331392609,
+   12085591279553968000,
+   12988102051889002612,
+   7339239023346448680,
+   12976607423605486442,
+   157177996204963565,
+   9410329795591816705,
+   13277244222920017958,
+   395086845821908081,
+   5337643444566560435,
+   16615570077959007079,
+   2394151139911841750,
+   9244641288375830475,
+   15758454836238776161
   ],
   "fiscal_stress-30000": [
-   10358242512562328936,
-   3150704263221889417,
-   12333312942983427206,
-   12044086853527055986,
-   1024595291955619669,
-   12610224645039367823,
-   6162681586877925908,
-   6065490622093797698,
-   16928868308394647332,
-   8882164833363895706,
-   10052580914900066607,
-   1562519135176890414,
-   5290648831213895171,
-   6288905303931358678
+   8252921734880042516,
+   4240688065681389635,
+   998436928863003499,
+   17765903929128213854,
+   203727274488740769,
+   13177263743840140265,
+   3136080001160172736,
+   13857832694340283902,
+   16104478795815606280,
+   18326603347914902937,
+   14953483936523262111,
+   15879227283638437521,
+   1050662880819498133,
+   215525285552438750
   ]
  },
  "identity": {
-  "binary_sha256": "cc6c99b82de47bf75b49e922f23a6c2b40a4045f3c7b57292c4a3675c717d19f",
+  "binary_sha256": "841276a44edb42f46af4311dfc5cf8baa43cdd82e4b35d320b1991bc4bf8119c",
   "command": [
    "tools/sim02_gate.py",
    "record-baseline",
@@ -482,209 +482,209 @@
    23
   ],
   "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "git_head": "5bda21eb5e855760d9f7d3c9d2388f27565a8f40",
+  "git_head": "63a3fcf3e644e279557969c1636e6bb4ef1eb167",
   "workers": "8"
  },
  "metrics": {
   "baseline-10000": {
-   "bankruptcies_per_1k_buildings_day": 0.059211305411913315,
-   "buildings_per_target": 0.3619,
-   "deliveries_per_1k_buildings_day": 383.84715588363,
+   "bankruptcies_per_1k_buildings_day": 0.0592167606639321,
+   "buildings_per_target": 0.3618928571428572,
+   "deliveries_per_1k_buildings_day": 385.6130100516073,
    "departures_per_household": 0.0,
-   "employment_rate": 0.7771412045006956,
-   "final_employment_rate": 0.7753783861949292,
+   "employment_rate": 0.7788420487253997,
+   "final_employment_rate": 0.7774992769690543,
    "final_households_per_target": 0.5889,
    "households_per_target": 0.5889,
-   "jobs_per_target": 1.3867857142857143,
-   "net_income_per_resident_day": 15.889487487126392,
-   "out_of_stock_rate": 0.11318923901705359,
+   "jobs_per_target": 1.3873,
+   "net_income_per_resident_day": 16.004904045902162,
+   "out_of_stock_rate": 0.0890764864274798,
    "residents_per_target": 1.0373,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
    "vacancy_rate": 0.028018339276617423
   },
   "baseline-10300": {
-   "bankruptcies_per_1k_buildings_day": 0.09868550901985551,
-   "buildings_per_target": 0.35135922330097086,
-   "deliveries_per_1k_buildings_day": 385.48533533335967,
+   "bankruptcies_per_1k_buildings_day": 0.25658777870364313,
+   "buildings_per_target": 0.3513522884882108,
+   "deliveries_per_1k_buildings_day": 379.27731854375236,
    "departures_per_household": 0.0,
-   "employment_rate": 0.7749336523520757,
-   "final_employment_rate": 0.7697564731928,
+   "employment_rate": 0.7743698692298172,
+   "final_employment_rate": 0.7682163827124844,
    "final_households_per_target": 0.5731067961165048,
    "households_per_target": 0.5731067961165048,
-   "jobs_per_target": 1.3462552011095699,
-   "net_income_per_resident_day": 15.767241759401404,
-   "out_of_stock_rate": 0.09696038334019022,
+   "jobs_per_target": 1.3448959778085992,
+   "net_income_per_resident_day": 15.68068481206012,
+   "out_of_stock_rate": 0.11795455095472036,
    "residents_per_target": 1.008640776699029,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
    "vacancy_rate": 0.025580213450787734
   },
   "baseline-29100": {
-   "bankruptcies_per_1k_buildings_day": 0.2730971952918044,
+   "bankruptcies_per_1k_buildings_day": 0.16385831717508262,
    "buildings_per_target": 0.3595189003436426,
-   "deliveries_per_1k_buildings_day": 379.3251768304339,
+   "deliveries_per_1k_buildings_day": 382.96419695769725,
    "departures_per_household": 0.0,
-   "employment_rate": 0.774179573321007,
-   "final_employment_rate": 0.767757196162047,
-   "final_households_per_target": 0.589106529209622,
-   "households_per_target": 0.589052528227786,
-   "jobs_per_target": 1.341006381934217,
-   "net_income_per_resident_day": 15.475788513300134,
-   "out_of_stock_rate": 0.11864067799435005,
-   "residents_per_target": 1.0313868433971527,
+   "employment_rate": 0.7759790151773213,
+   "final_employment_rate": 0.7716399013793563,
+   "final_households_per_target": 0.5890721649484536,
+   "households_per_target": 0.5890206185567011,
+   "jobs_per_target": 1.3417525773195875,
+   "net_income_per_resident_day": 15.601822990379189,
+   "out_of_stock_rate": 0.11453906028634765,
+   "residents_per_target": 1.0313230240549829,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.041324376002841764
+   "vacancy_rate": 0.041384951380622
   },
   "baseline-30000": {
-   "bankruptcies_per_1k_buildings_day": 0.43696464964481946,
-   "buildings_per_target": 0.34872857142857144,
-   "deliveries_per_1k_buildings_day": 373.24094542150334,
+   "bankruptcies_per_1k_buildings_day": 0.2799331096964654,
+   "buildings_per_target": 0.34872619047619047,
+   "deliveries_per_1k_buildings_day": 383.34120866699334,
    "departures_per_household": 0.0,
-   "employment_rate": 0.7709543412596787,
-   "final_employment_rate": 0.759387483355526,
-   "final_households_per_target": 0.5722,
-   "households_per_target": 0.5721976190476191,
-   "jobs_per_target": 1.2993,
-   "net_income_per_resident_day": 15.14699397642309,
-   "out_of_stock_rate": 0.13786388375692815,
+   "employment_rate": 0.7734700346209112,
+   "final_employment_rate": 0.7663448735019973,
+   "final_households_per_target": 0.5722333333333334,
+   "households_per_target": 0.5722309523809525,
+   "jobs_per_target": 1.3002714285714285,
+   "net_income_per_resident_day": 15.432458920810648,
+   "out_of_stock_rate": 0.1015444915077932,
    "residents_per_target": 1.0013285714285713,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.03985053472306997
+   "vacancy_rate": 0.039789961829621696
   },
   "baseline-30900": {
-   "bankruptcies_per_1k_buildings_day": 0.10893268172864268,
+   "bankruptcies_per_1k_buildings_day": 0.36310483692283385,
    "buildings_per_target": 0.3819717984281091,
-   "deliveries_per_1k_buildings_day": 355.2390941991769,
+   "deliveries_per_1k_buildings_day": 338.6509792159916,
    "departures_per_household": 0.0,
-   "employment_rate": 0.7794808847817215,
-   "final_employment_rate": 0.7743923860624062,
-   "final_households_per_target": 0.576957928802589,
-   "households_per_target": 0.5769556171983357,
-   "jobs_per_target": 1.4659778085991677,
-   "net_income_per_resident_day": 16.300218381007493,
-   "out_of_stock_rate": 0.08756690919580756,
-   "residents_per_target": 1.0132963476652797,
+   "employment_rate": 0.772226043148408,
+   "final_employment_rate": 0.7589587991057171,
+   "final_households_per_target": 0.576925566343042,
+   "households_per_target": 0.5769232547387888,
+   "jobs_per_target": 1.462746185852982,
+   "net_income_per_resident_day": 15.605047631548723,
+   "out_of_stock_rate": 0.14350223176722307,
+   "residents_per_target": 1.0132639852057328,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.08469856687305133
+   "vacancy_rate": 0.08470331803175872
   },
   "baseline-9700": {
-   "bankruptcies_per_1k_buildings_day": 0.02001921844971172,
-   "buildings_per_target": 0.36783505154639173,
-   "deliveries_per_1k_buildings_day": 350.11611146700835,
+   "bankruptcies_per_1k_buildings_day": 0.5405245104826847,
+   "buildings_per_target": 0.3678276877761414,
+   "deliveries_per_1k_buildings_day": 320.4354116593365,
    "departures_per_household": 0.0,
-   "employment_rate": 0.7280600208079949,
-   "final_employment_rate": 0.7282798235716483,
+   "employment_rate": 0.7219055434256993,
+   "final_employment_rate": 0.7039696379115806,
    "final_households_per_target": 0.5714432989690722,
    "households_per_target": 0.5714432989690722,
-   "jobs_per_target": 1.4142120765832107,
-   "net_income_per_resident_day": 13.688666266674485,
-   "out_of_stock_rate": 0.10350248704930286,
+   "jobs_per_target": 1.4101030927835052,
+   "net_income_per_resident_day": 13.04806317238194,
+   "out_of_stock_rate": 0.16743125177186155,
    "residents_per_target": 1.0050515463917526,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
    "vacancy_rate": 0.0921883456611943
   },
   "fiscal_stress-10000": {
-   "bankruptcies_per_1k_buildings_day": 46.41071805235335,
-   "buildings_per_target": 0.29195,
-   "deliveries_per_1k_buildings_day": 21.835992504509246,
+   "bankruptcies_per_1k_buildings_day": 46.676903097761866,
+   "buildings_per_target": 0.29185,
+   "deliveries_per_1k_buildings_day": 21.158204014941443,
    "departures_per_household": 0.0,
-   "employment_rate": 0.08737281826453801,
-   "final_employment_rate": 0.01437946342404941,
-   "final_households_per_target": 0.5883,
-   "households_per_target": 0.5883,
-   "jobs_per_target": 0.9253,
-   "net_income_per_resident_day": 27.081060018841043,
-   "out_of_stock_rate": 0.7823996503241786,
-   "residents_per_target": 1.0362,
+   "employment_rate": 0.08710935884534264,
+   "final_employment_rate": 0.010421692560069478,
+   "final_households_per_target": 0.5884,
+   "households_per_target": 0.5884,
+   "jobs_per_target": 0.9254,
+   "net_income_per_resident_day": 27.012692738206447,
+   "out_of_stock_rate": 0.7761119743614645,
+   "residents_per_target": 1.0363,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.02906680265170831
+   "vacancy_rate": 0.028891910265125765
   },
   "fiscal_stress-10300": {
-   "bankruptcies_per_1k_buildings_day": 46.344517846482354,
-   "buildings_per_target": 0.2835090152565881,
-   "deliveries_per_1k_buildings_day": 22.859037553715265,
+   "bankruptcies_per_1k_buildings_day": 46.20585846549697,
+   "buildings_per_target": 0.2835852981969487,
+   "deliveries_per_1k_buildings_day": 21.826370824662273,
    "departures_per_household": 0.0,
-   "employment_rate": 0.08728325289110736,
-   "final_employment_rate": 0.007892963711618057,
+   "employment_rate": 0.0873382561225472,
+   "final_employment_rate": 0.007700452401578592,
    "final_households_per_target": 0.5731067961165048,
    "households_per_target": 0.5731067961165048,
-   "jobs_per_target": 0.8984466019417475,
-   "net_income_per_resident_day": 27.010465554608917,
-   "out_of_stock_rate": 0.7701531908714697,
+   "jobs_per_target": 0.9001803051317615,
+   "net_income_per_resident_day": 27.057757877653412,
+   "out_of_stock_rate": 0.7677936158369836,
    "residents_per_target": 1.008640776699029,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
    "vacancy_rate": 0.025580213450787734
   },
   "fiscal_stress-29100": {
-   "bankruptcies_per_1k_buildings_day": 43.5323061464682,
-   "buildings_per_target": 0.295640648011782,
-   "deliveries_per_1k_buildings_day": 25.688292309909034,
+   "bankruptcies_per_1k_buildings_day": 43.61381296773775,
+   "buildings_per_target": 0.29561610211094747,
+   "deliveries_per_1k_buildings_day": 26.28558636853987,
    "departures_per_household": 0.0,
-   "employment_rate": 0.0872019835971772,
-   "final_employment_rate": 0.008978638184245661,
-   "final_households_per_target": 0.5879381443298969,
-   "households_per_target": 0.5879381443298969,
-   "jobs_per_target": 0.9117034855179185,
-   "net_income_per_resident_day": 26.215225517797535,
-   "out_of_stock_rate": 0.7754565266401142,
-   "residents_per_target": 1.029553264604811,
+   "employment_rate": 0.08763751853847658,
+   "final_employment_rate": 0.011082551657375572,
+   "final_households_per_target": 0.5879037800687286,
+   "households_per_target": 0.5879037800687286,
+   "jobs_per_target": 0.9111389297987237,
+   "net_income_per_resident_day": 26.18121639211306,
+   "out_of_stock_rate": 0.7747503256621797,
+   "residents_per_target": 1.0294501718213058,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.04331053831316851
+   "vacancy_rate": 0.04337152209492635
   },
   "fiscal_stress-30000": {
-   "bankruptcies_per_1k_buildings_day": 43.57750509993442,
-   "buildings_per_target": 0.28691904761904763,
-   "deliveries_per_1k_buildings_day": 26.586691298558733,
+   "bankruptcies_per_1k_buildings_day": 43.42561983475576,
+   "buildings_per_target": 0.2868952380952381,
+   "deliveries_per_1k_buildings_day": 26.817528085536676,
    "departures_per_household": 0.0,
-   "employment_rate": 0.0874416215650652,
-   "final_employment_rate": 0.01008722285105533,
-   "final_households_per_target": 0.5721666666666667,
-   "households_per_target": 0.5721666666666667,
-   "jobs_per_target": 0.885595238095238,
-   "net_income_per_resident_day": 26.180475252320267,
-   "out_of_stock_rate": 0.7620823103491324,
+   "employment_rate": 0.0874154642215099,
+   "final_employment_rate": 0.009321526066981823,
+   "final_households_per_target": 0.5722,
+   "households_per_target": 0.5722,
+   "jobs_per_target": 0.8849571428571429,
+   "net_income_per_resident_day": 26.15917047716757,
+   "out_of_stock_rate": 0.7633985785855761,
    "residents_per_target": 1.0012666666666667,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.03990678706670551
+   "vacancy_rate": 0.03984620761971339
   },
   "fiscal_stress-30900": {
-   "bankruptcies_per_1k_buildings_day": 44.63212855972377,
-   "buildings_per_target": 0.3101733703190014,
-   "deliveries_per_1k_buildings_day": 23.248760345909034,
+   "bankruptcies_per_1k_buildings_day": 44.67475405279293,
+   "buildings_per_target": 0.31037216828478964,
+   "deliveries_per_1k_buildings_day": 23.243156587060486,
    "departures_per_household": 0.0,
-   "employment_rate": 0.08753617763332086,
-   "final_employment_rate": 0.009330862146098294,
+   "employment_rate": 0.08727634033519827,
+   "final_employment_rate": 0.007541381734517799,
    "final_households_per_target": 0.5766666666666667,
-   "households_per_target": 0.5766666666666667,
-   "jobs_per_target": 0.9925566343042072,
-   "net_income_per_resident_day": 31.166631804534,
-   "out_of_stock_rate": 0.7624686330000882,
-   "residents_per_target": 1.0127508090614887,
+   "households_per_target": 0.5766481738326399,
+   "jobs_per_target": 0.9933240869163199,
+   "net_income_per_resident_day": 31.278488435272273,
+   "out_of_stock_rate": 0.7648416197601963,
+   "residents_per_target": 1.012732316227462,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
-   "vacancy_rate": 0.08524608563892475
+   "vacancy_rate": 0.08524881950630248
   },
   "fiscal_stress-9700": {
-   "bankruptcies_per_1k_buildings_day": 44.818211217217694,
-   "buildings_per_target": 0.2989837997054492,
-   "deliveries_per_1k_buildings_day": 25.413973308153142,
+   "bankruptcies_per_1k_buildings_day": 44.83730819049967,
+   "buildings_per_target": 0.29881443298969074,
+   "deliveries_per_1k_buildings_day": 25.20242300834186,
    "departures_per_household": 0.0,
-   "employment_rate": 0.08208900546576206,
-   "final_employment_rate": 0.009949738434711253,
+   "employment_rate": 0.08222821388274255,
+   "final_employment_rate": 0.014052723356241666,
    "final_households_per_target": 0.5714432989690722,
    "households_per_target": 0.5714432989690722,
-   "jobs_per_target": 0.9623564064801179,
-   "net_income_per_resident_day": 30.03277843250014,
-   "out_of_stock_rate": 0.7688203912270303,
+   "jobs_per_target": 0.9603092783505155,
+   "net_income_per_resident_day": 29.897524061312424,
+   "out_of_stock_rate": 0.7672869255947011,
    "residents_per_target": 1.0050515463917526,
    "trip_failures_per_1k_residents_day": 0.0,
    "unhoused_rate": 0.0,
@@ -693,133 +693,133 @@
  },
  "summaries": {
   "baseline-10000": {
-   "build_s": 27.659088187000002,
+   "build_s": 27.126161784,
    "days": 14,
-   "max_hour_money_residual": 0.02781844139099121,
-   "record": "GrowthDayRecord { day: 17, households: 5889, residents: 10373, employed: 8043, jobs: 13870, buildings: 3619, treasury: 10002319819.000633, vacant_homes: 165, vacancy_reserve: 589, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.01776963472366333,
+   "record": "GrowthDayRecord { day: 17, households: 5889, residents: 10373, employed: 8065, jobs: 13862, buildings: 3618, treasury: 10002336070.447693, vacant_homes: 165, vacancy_reserve: 589, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 10000,
-   "total_s": 90.824405725,
+   "total_s": 89.003298206,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "baseline-10300": {
-   "build_s": 19.206853948,
+   "build_s": 18.627778135,
    "days": 14,
-   "max_hour_money_residual": 0.019555330276489258,
-   "record": "GrowthDayRecord { day: 17, households: 5903, residents: 10389, employed: 7997, jobs: 13850, buildings: 3619, treasury: 10002306272.728672, vacant_homes: 151, vacancy_reserve: 591, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.017853498458862305,
+   "record": "GrowthDayRecord { day: 17, households: 5903, residents: 10389, employed: 7981, jobs: 13824, buildings: 3619, treasury: 10002292276.58892, vacant_homes: 151, vacancy_reserve: 591, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 10300,
-   "total_s": 83.681352754,
+   "total_s": 83.946303468,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "baseline-29100": {
-   "build_s": 97.622408847,
+   "build_s": 91.645150715,
    "days": 14,
-   "max_hour_money_residual": 0.03125035762786865,
-   "record": "GrowthDayRecord { day: 17, households: 17143, residents: 30016, employed: 23045, jobs: 38980, buildings: 10462, treasury: 10006500263.298592, vacant_homes: 707, vacancy_reserve: 1715, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.04248319863108918,
+   "record": "GrowthDayRecord { day: 17, households: 17142, residents: 30014, employed: 23160, jobs: 39024, buildings: 10462, treasury: 10006556372.904549, vacant_homes: 708, vacancy_reserve: 1715, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 29100,
-   "total_s": 400.680757876,
+   "total_s": 335.019300153,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "baseline-30000": {
-   "build_s": 66.588603627,
+   "build_s": 61.857813894,
    "days": 14,
-   "max_hour_money_residual": 0.04431593418121338,
-   "record": "GrowthDayRecord { day: 17, households: 17166, residents: 30040, employed: 22812, jobs: 38886, buildings: 10461, treasury: 10006370130.34761, vacant_homes: 684, vacancy_reserve: 1717, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.036214232444763184,
+   "record": "GrowthDayRecord { day: 17, households: 17167, residents: 30040, employed: 23021, jobs: 38944, buildings: 10462, treasury: 10006492143.801704, vacant_homes: 683, vacancy_reserve: 1717, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 30000,
-   "total_s": 379.360462678,
+   "total_s": 313.350045631,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "baseline-30900": {
-   "build_s": 93.063791131,
+   "build_s": 87.938019815,
    "days": 14,
-   "max_hour_money_residual": 0.043851613998413086,
-   "record": "GrowthDayRecord { day: 17, households: 17828, residents: 31311, employed: 24247, jobs: 45230, buildings: 11802, treasury: 10007189432.18148, vacant_homes: 1510, vacancy_reserve: 1783, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.048629701137542725,
+   "record": "GrowthDayRecord { day: 17, households: 17827, residents: 31310, employed: 23763, jobs: 45042, buildings: 11803, treasury: 10006881831.795048, vacant_homes: 1510, vacancy_reserve: 1783, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 30900,
-   "total_s": 399.058266793,
+   "total_s": 357.989149158,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "baseline-9700": {
-   "build_s": 24.004475017,
+   "build_s": 23.767850369,
    "days": 14,
-   "max_hour_money_residual": 0.022243380546569824,
-   "record": "GrowthDayRecord { day: 17, households: 5543, residents: 9749, employed: 7100, jobs: 13720, buildings: 3568, treasury: 10001852819.962933, vacant_homes: 511, vacancy_reserve: 555, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.019465506076812744,
+   "record": "GrowthDayRecord { day: 17, households: 5543, residents: 9749, employed: 6863, jobs: 13586, buildings: 3568, treasury: 10001765951.803562, vacant_homes: 511, vacancy_reserve: 555, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 9700,
-   "total_s": 79.397882888,
+   "total_s": 83.717155032,
    "violation_examples": [],
    "violations": {},
    "workload": "baseline"
   },
   "fiscal_stress-10000": {
-   "build_s": 26.298118932,
+   "build_s": 25.621172099,
    "days": 14,
-   "max_hour_money_residual": 0.0080299973487854,
-   "record": "GrowthDayRecord { day: 17, households: 5883, residents: 10362, employed: 149, jobs: 3108, buildings: 1955, treasury: 10003940911.063591, vacant_homes: 171, vacancy_reserve: 589, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.007510244846343994,
+   "record": "GrowthDayRecord { day: 17, households: 5884, residents: 10363, employed: 108, jobs: 3038, buildings: 1954, treasury: 10003930861.760183, vacant_homes: 170, vacancy_reserve: 589, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 10000,
-   "total_s": 60.91852236,
+   "total_s": 57.822325341,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
   },
   "fiscal_stress-10300": {
-   "build_s": 18.931975359,
+   "build_s": 18.37238646,
    "days": 14,
-   "max_hour_money_residual": 0.006341874599456787,
-   "record": "GrowthDayRecord { day: 17, households: 5903, residents: 10389, employed: 82, jobs: 3128, buildings: 1954, treasury: 10003941554.65679, vacant_homes: 151, vacancy_reserve: 591, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.0064182281494140625,
+   "record": "GrowthDayRecord { day: 17, households: 5903, residents: 10389, employed: 80, jobs: 3164, buildings: 1960, treasury: 10003947026.358019, vacant_homes: 151, vacancy_reserve: 591, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 10300,
-   "total_s": 52.544835074,
+   "total_s": 50.358130185,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
   },
   "fiscal_stress-29100": {
-   "build_s": 106.289538324,
+   "build_s": 94.886243964,
    "days": 14,
-   "max_hour_money_residual": 0.010209202766418457,
-   "record": "GrowthDayRecord { day: 17, households: 17109, residents: 29960, employed: 269, jobs: 8896, buildings: 5917, treasury: 10010992969.758923, vacant_homes: 741, vacancy_reserve: 1711, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.02045494318008423,
+   "record": "GrowthDayRecord { day: 17, households: 17108, residents: 29957, employed: 332, jobs: 8822, buildings: 5912, treasury: 10010981173.056347, vacant_homes: 742, vacancy_reserve: 1711, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 29100,
-   "total_s": 275.325615111,
+   "total_s": 219.668030295,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
   },
   "fiscal_stress-30000": {
-   "build_s": 66.460420573,
+   "build_s": 64.547528497,
    "days": 14,
-   "max_hour_money_residual": 0.014066159725189209,
-   "record": "GrowthDayRecord { day: 17, households: 17165, residents: 30038, employed: 303, jobs: 8860, buildings: 5921, treasury: 10011009654.141384, vacant_homes: 685, vacancy_reserve: 1717, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.012877628207206726,
+   "record": "GrowthDayRecord { day: 17, households: 17166, residents: 30038, employed: 280, jobs: 8990, buildings: 5918, treasury: 10011002652.982836, vacant_homes: 684, vacancy_reserve: 1717, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 30000,
-   "total_s": 174.637495794,
+   "total_s": 173.424700934,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
   },
   "fiscal_stress-30900": {
-   "build_s": 77.220741053,
+   "build_s": 78.8756869,
    "days": 14,
-   "max_hour_money_residual": 0.009416639804840088,
-   "record": "GrowthDayRecord { day: 17, households: 17819, residents: 31294, employed: 292, jobs: 11370, buildings: 6519, treasury: 10013698783.00252, vacant_homes: 1519, vacancy_reserve: 1782, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.012741640210151672,
+   "record": "GrowthDayRecord { day: 17, households: 17819, residents: 31294, employed: 236, jobs: 11330, buildings: 6520, treasury: 10013744686.833904, vacant_homes: 1519, vacancy_reserve: 1782, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 30900,
-   "total_s": 173.176494569,
+   "total_s": 179.406980114,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
   },
   "fiscal_stress-9700": {
-   "build_s": 24.345159176,
+   "build_s": 23.716387383,
    "days": 14,
-   "max_hour_money_residual": 0.004697978496551514,
-   "record": "GrowthDayRecord { day: 17, households: 5543, residents: 9749, employed: 97, jobs: 3546, buildings: 1967, treasury: 10004083562.455997, vacant_homes: 511, vacancy_reserve: 555, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
+   "max_hour_money_residual": 0.007180929183959961,
+   "record": "GrowthDayRecord { day: 17, households: 5543, residents: 9749, employed: 137, jobs: 3536, buildings: 1963, treasury: 10004065667.322449, vacant_homes: 511, vacancy_reserve: 555, unhoused_households: 0, net_open_jobs: 0, departures: 0 }",
    "residents": 9700,
-   "total_s": 66.701910638,
+   "total_s": 66.676715996,
    "violation_examples": [],
    "violations": {},
    "workload": "fiscal_stress"
