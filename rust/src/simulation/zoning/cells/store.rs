@@ -28,8 +28,8 @@ use std::sync::Arc;
 struct CellBlock {
     valid: u64,
     reserved: u64,
-    // Unpainted cells whose erased paint a road edit's lot plan holds for generation alone:
-    // generation reads them as reserved, removal does not (`ZONE-29`, [`CellStore::hold`]).
+    // Unpainted cells whose erased paint a road edit's lot plan holds for frame pinning alone
+    // (`ZONE-29`, [`CellStore::hold`]).
     held: u64,
     profiles: [u16; BLOCK_CELLS],
     // A lot retains the claim while its building is in redevelopment grace, even when the
@@ -744,7 +744,7 @@ impl<M: CellMaps> CellStore<M> {
         (block.valid & (1_u64 << key.offset()) != 0).then_some(block.lots[key.offset()])
     }
 
-    /// Whether a valid cell reserves its land for generation: painted, claimed or held
+    /// Whether a valid cell pins its frame for generation: painted, claimed or held
     /// ([`Self::hold`]). O(1).
     pub(crate) fn reserves(&self, key: CellKey) -> bool {
         self.blocks.get(&key.block()).is_some_and(|block| {
@@ -753,10 +753,17 @@ impl<M: CellMaps> CellStore<M> {
         })
     }
 
+    /// Whether a valid cell is painted or claimed: land another frame's candidate cannot take.
+    /// O(1).
+    pub(crate) fn claims_land(&self, key: CellKey) -> bool {
+        self.reserves(key) && !self.held(key)
+    }
+
     /// Holds `key`, a valid unpainted and unclaimed cell whose paint a road edit erased, for the
-    /// edit's lot plan (`ZONE-29`): generation reads it as reserved, as the paint it takes back
-    /// in place will be, but drops it as an unpainted cell when no road proposes it again. A
-    /// dropped cell is held no more. False, with nothing written, for any other cell. O(1).
+    /// edit's lot plan (`ZONE-29`): generation's frame pinning reads it as reserved, as the paint
+    /// it takes back in place will be (`continuity` and curved sources), while conflicts and
+    /// removal read it as the unpainted cell it is. A dropped cell is held no more. False, with
+    /// nothing written, for any other cell. O(1).
     pub(crate) fn hold(&mut self, key: CellKey) -> bool {
         let offset = key.offset();
         let bit = 1_u64 << offset;
