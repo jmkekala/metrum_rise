@@ -72,6 +72,8 @@ releases by hand.
   Settings → Privacy & Security; only signing and notarization through a paid Apple Developer
   account would avoid that.
 - macOS minimums come from Godot's templates: macOS 13 on Apple silicon, 11 on Intel.
+- The Windows minimum is Windows 10 (64-bit): Rust has required it for `x86_64-pc-windows-gnu`
+  since Rust 1.78.
 - Players keep saves and packs in `user://`, so an update replaces only the game folder.
 - About 500 MB compressed per platform; 4K textures in `assets/textures/general` are most of it.
 - Extra content packs are shared separately as `.metrum.zip` (`TOOLS-09`/`TOOLS-10`).

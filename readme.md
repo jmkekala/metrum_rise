@@ -37,8 +37,8 @@ Import pack…*, pick the file and enable the pack in the list.
 
 ### Requirements
 
-- 64-bit Windows, Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (11 on Intel, 13 on
-  Apple silicon)
+- Windows 10 or 11 (64-bit), Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (11 on
+  Intel, 13 on Apple silicon)
 - A graphics card with Vulkan (Windows, Linux) or Metal (macOS). The OpenGL fallback cannot draw
   the terrain yet.
 
