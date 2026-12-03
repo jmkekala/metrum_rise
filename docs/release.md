@@ -42,12 +42,12 @@ releases by hand.
 | Job | Runner | Work |
 | --- | --- | --- |
 | `version` | Ubuntu 24.04 | the version above |
-| `lib-linux` | Ubuntu 22.04 | `libmetrum_rise.so`; the oldest supported image keeps the glibc requirement low. Also the linked crates' licence texts (`tools/ci/third_party_licenses.py`) |
+| `lib-linux` | Ubuntu 22.04 | `libmetrum_rise.so`; the oldest supported image keeps the glibc requirement low. Also the linked crates' licence texts (`tools/ci/third_party_licenses.py`), and the [content packs](#content-packs) checked by the `metrum-asset` it built |
 | `lib-windows` | Ubuntu 24.04 | `metrum_rise.dll`, cross-built with MinGW (`x86_64-pc-windows-gnu`) |
 | `lib-macos` | macOS 15 | `libmetrum_rise.dylib`, arm64 and x86_64 merged with `lipo`, macOS 11 minimum |
 | `export` | Ubuntu 24.04 | pinned official Godot editor and templates (`tools/ci/install_godot.sh`, checked against Godot's SHA512 sums), import, the three exports, the licence files, packages with `.sha256` files |
 | `smoke-linux`, `smoke-windows` | Ubuntu 24.04 | `tools/ci/smoke.sh` on the unpacked packages; Windows runs under WineHQ's Wine 11.0, pinned (Ubuntu's Wine 9.0 crashes starting Godot 4.7) |
-| `publish` | Ubuntu 24.04 | `main` only: a GitHub Release with the packages and notes, published only when complete |
+| `publish` | Ubuntu 24.04 | `main` only: a GitHub Release with the packages, the content packs and notes, published only when complete |
 
 - Rust is pinned to the version developers use (`RUST_VERSION`), Godot to `GODOT_VERSION`.
   Libraries are built `--locked` and without debug info.
@@ -75,6 +75,28 @@ releases by hand.
 - Players keep saves and packs in `user://`, so an update replaces only the game folder.
 - About 500 MB compressed per platform; 4K textures in `assets/textures/general` are most of it.
 - Extra content packs are shared separately as `.metrum.zip` (`TOOLS-09`/`TOOLS-10`).
+
+## Content packs
+
+The game ships no building pack (`TOOLS-32`); each release attaches the pinned building packs
+beside its packages instead (`TOOLS-59`), and players install them with Options → Mods →
+Import pack….
+
+- `tools/ci/content_packs.txt` pins each pack: id, version, HTTPS URL and the archive's SHA-256
+  (the `.metrum.zip.sha256` the editor writes on export). The packs are hosted on the project's
+  web server under `packs/<pack_id>/`.
+- `tools/ci/fetch_packs.sh` (in `lib-linux`) downloads each over HTTPS only and fails the run
+  when the SHA-256 differs from the pin, when the archive is not one root folder named after the
+  pack, when `pack.toml` names another id or version, when a file misses the pack's
+  `checksums.sha256`, or when `metrum-asset check` blocks an asset. `publish` attaches the
+  archive and its `.sha256`, and the notes name each pack.
+- A published file never changes, moves or disappears: a released commit's re-run and an old
+  tag's build download the same URL. A new pack version is a new file name and a new pin line,
+  and that commit builds a release, so each release pairs the game with known pack bytes.
+- To update a pack: export it from the editor (Validate & export), upload both files under a new
+  name, then change its pin line to the new version, URL and SHA-256.
+- Not covered in CI: installing the pack in the exported game. The import verifies the archive
+  again on the player's machine (`TOOLS-10`).
 
 ## Licence files
 
@@ -122,7 +144,8 @@ An exported game has neither the repository nor raw `res://` files (`TOOLS-15`):
   world regenerates it in the same commit, or the gate's manifest test fails and the update
   would reach no player; a changed pack also raises its `version` (`TOOLS-47`). The receipt `user://bundled.toml` lies outside `mods/` and `worlds/`, and
   no staging sibling survives a start, so the smoke test's byte comparison holds.
-- A release bundles no building pack (`TOOLS-32`). The Kenney building pack is test-only under
+- A release bundles no building pack (`TOOLS-32`); building packs are attached beside it
+  ([content packs](#content-packs)). The Kenney building pack is test-only under
   `godot/tests/mods/`, which the presets' `tests/*` exclude filter keeps out of every export.
 
 ## Smoke test

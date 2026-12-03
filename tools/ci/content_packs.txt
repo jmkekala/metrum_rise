@@ -1,0 +1,5 @@
+# Content packs every release attaches beside the game packages (docs/release.md, TOOLS-59).
+# One pack per line: <pack_id> <version> <https url> <sha256 of the .metrum.zip>
+# A published file never changes or moves: a new pack version gets a new file name and a new
+# line here, and that commit builds a release.
+kuopio 0.3.1 https://metrumrise.com/packs/kuopio/kuopio-0.3.1.metrum.zip 32943cfc17cd9a9feed7edcfee404adbd3798e7cd45cf93b718e0bb5574c5025
