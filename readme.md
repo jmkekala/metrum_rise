@@ -119,6 +119,6 @@ Copyright © 2026 the Metrum Rise authors. Authors, assets and third-party softw
 
 ![A power plant at night, with a truck and pedestrians on the street](screenshots/power_plant_at_night.jpg)
 
-### State of the Game (10/2026)
+### State of the Game (12/2026)
 
-[![Metrum Rise - State of the Game - 10/2026](https://img.youtube.com/vi/g77z47cO7kM/0.jpg)](https://youtu.be/g77z47cO7kM)
+[![Metrum Rise - State of the Game - 12/2026](https://img.youtube.com/vi/1xp5AUJ4c-Q/maxresdefault.jpg)](https://youtu.be/1xp5AUJ4c-Q)
