@@ -108,12 +108,20 @@ fn benchmark_commit_locality() {
             super::routing_benchmark::profile_commits(background as u32, &mut core, false);
         crate::debug::Channel::EconomyPhases.set_enabled(phases);
         let demolitions = profile_demolitions(&mut core, background);
-        let in_place = profile_in_place_edits(&mut core, background);
-        let placements = profile_placements(&mut core, background);
+        // `METRUM_LOCALITY_DEMOLITIONS_ONLY` stops after the demolishing strokes: the in-place
+        // edits and placements still name the Kenney grid's rows, which `TOOLS-57` TP3's banded
+        // grid moved (`TOOLS-58`).
+        let demolitions_only = std::env::var_os("METRUM_LOCALITY_DEMOLITIONS_ONLY").is_some();
+        let edits = (!demolitions_only).then(|| {
+            let in_place = profile_in_place_edits(&mut core, background);
+            (in_place, profile_placements(&mut core, background))
+        });
         let mut products = local_products(&mut core, &samples);
         products["demolitions"] = demolitions;
-        products["in_place_edits"] = in_place;
-        products["placements"] = placements;
+        if let Some((in_place, placements)) = edits {
+            products["in_place_edits"] = in_place;
+            products["placements"] = placements;
+        }
         eprintln!(
             "LOCALITY_PRODUCTS {}",
             serde_json::json!({"background": background, "products": products})
