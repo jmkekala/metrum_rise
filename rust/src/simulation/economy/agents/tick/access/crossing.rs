@@ -26,6 +26,12 @@ pub(crate) const CROSSING_GIVE_UP_S: f32 = 30.0;
 /// leaves the road. Below every real wait.
 pub(crate) const CROSSING_GAVE_UP: f32 = -1.0;
 
+/// The `lane_distance` of a car or truck waiting at its access mouth to join its lane after
+/// [`CROSSING_GIVE_UP_S`] while no place in that lane is held for it (`TRAFFIC-45`): below every
+/// stop line, so it holds nothing. Running-game state off the road, which a save keeps
+/// (`SAVE-19`).
+pub(crate) const NO_JOIN_HOLD: f32 = -1.0;
+
 /// The lane a vehicle at distance `lane_d` of lane `lane_id` crosses to or from kerb `side` of
 /// that lane's road under the crossing rule ([`lane_crossing`]), and the crossing's distance on
 /// it: the lane point projected on the crossed lane. `None` when the lane is the kerb's own

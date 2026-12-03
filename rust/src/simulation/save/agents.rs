@@ -5,14 +5,14 @@
 mod lanes;
 pub(super) use lanes::{place_lanes_at_saved_ids, restore_lane_references};
 
-use crate::simulation::economy::agents::tick::CROSSING_GAVE_UP;
+use crate::simulation::economy::agents::tick::{CROSSING_GAVE_UP, NO_JOIN_HOLD};
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_IMMIGRATION_ORIGIN, ACCESS_PLAN_VALID,
     ACCESS_WALK_STRANDED, ACCESS_WALK_TO_SIDEWALK, AGE_ELDER, Agent, AgentSystem, MODE_CAR,
-    MODE_WALK, TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING,
-    TRANSIT_INTERSECTION, TRANSIT_NETWORK, age_group_can_work,
+    MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING,
+    TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK, age_group_can_work,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -544,7 +544,9 @@ pub(super) fn validate_loaded_agents(
                 invalid_plan = true;
             }
         }
-        if agents.lane_distance[i] < 0.0 || !agents.lane_distance[i].is_finite() {
+        if (agents.lane_distance[i] < 0.0 && !waits_to_join_without_hold(agents, i))
+            || !agents.lane_distance[i].is_finite()
+        {
             clear = true;
         }
         if agents.current_edge[i] != usize::MAX
@@ -561,6 +563,15 @@ pub(super) fn validate_loaded_agents(
         }
     }
     Ok(())
+}
+
+// A car or truck at its access mouth waiting to join its lane with no place held there keeps
+// `NO_JOIN_HOLD` in its `lane_distance` (`TRAFFIC-45`), the running game's state: clearing it
+// sent the vehicle into its destination (`SAVE-19`). Off the road only.
+fn waits_to_join_without_hold(agents: &AgentSystem, i: usize) -> bool {
+    agents.transit[i] == TRANSIT_ACCESS_EGRESS
+        && agents.current_lane_id[i] == usize::MAX
+        && agents.lane_distance[i] == NO_JOIN_HOLD
 }
 
 fn loaded_empty_network_path_has_replan_context(
