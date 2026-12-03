@@ -29,7 +29,7 @@ use super::{AnchorBay, Rejection, VehicleProof, turns_at};
 use godot::prelude::Vector2;
 
 /// The drive lines a car place may be routed along when its straight path fails (`PARK-24`).
-/// Absent for freight and for a lot pinned to the straight path (`car_routes = "direct"`).
+/// Absent for freight.
 #[derive(Clone, Copy)]
 pub(in crate::simulation::parking) struct DriveLines<'a> {
     /// The unit inward heading of each gate the straight path was tried through, in its order:

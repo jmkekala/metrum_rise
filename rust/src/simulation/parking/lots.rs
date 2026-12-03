@@ -12,7 +12,6 @@ use super::{
         validate_dock,
     },
 };
-use crate::assets::asset::CarRoutes;
 use crate::assets::{Anchor, AnchorStreet, AnchorType};
 use crate::assets::asset::validation::{ANCHOR_FRONTAGE_EDGE_EPS_M, ZONE_CELL_M};
 use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
@@ -292,13 +291,7 @@ pub(crate) fn lot_proof(
             Some((driveway_path(driveway, ProofClass::Car)?, direction(driveway.forward)))
         })
         .unzip();
-    // A lot pinned to the straight path (the test pack, until `PARK-07`) has no drive lines.
-    let pinned = asset
-        .manifest
-        .building
-        .as_ref()
-        .is_some_and(|b| b.car_routes == Some(CarRoutes::Direct));
-    let lines = (!pinned).then_some(DriveLines {
+    let lines = Some(DriveLines {
         inward: &inward,
         axes: [bx.normalized(), bz.normalized()],
     });
@@ -311,8 +304,7 @@ pub(crate) fn lot_proof(
             )
         };
         let local = &anchors[anchor as usize];
-        // A place with its own route (`PARK-26`) is proven along it alone, on any lot: the
-        // `car_routes` pin governs only the automatic routes.
+        // A place with its own route (`PARK-26`) is proven along it alone.
         if !local.route_in.is_empty() {
             let route_in: Vec<_> = local
                 .route_in

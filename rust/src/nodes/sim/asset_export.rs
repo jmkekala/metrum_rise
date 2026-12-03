@@ -238,10 +238,6 @@ pub struct ExportParams {
     /// absent.
     #[serde(default)]
     pub yard_hedge_edges: Option<Vec<String>>,
-    /// `"direct"` pins the lot's cars to the straight path (`PARK-24`); absent routes along the
-    /// drive lines. Temporary: kept so a pinned test-pack asset exports as authored.
-    #[serde(default)]
-    pub car_routes: Option<String>,
     /// The lot side fronting a corner asset's side street, `"right"` or `"left"` (`ZONE-15`);
     /// absent (or empty) for an ordinary asset, which then exports as before.
     #[serde(default)]
@@ -365,9 +361,6 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
                 out.push_str(&format!("min_zone_depth_cells = {min_depth}\n"));
             }
             out.push_str(&format!("level = {}\n", p.level));
-            if let Some(routes) = non_empty_optional_string(&p.car_routes) {
-                out.push_str(&format!("car_routes = {}\n", toml_string(routes)));
-            }
             if let Some(hand) = non_empty_optional_string(&p.corner_side) {
                 out.push_str(&format!("corner_side = {}\n", toml_string(hand)));
             }
@@ -1066,10 +1059,6 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
 
     if let Some(b) = &m.building {
         obj["window_brightness"] = serde_json::json!(b.window_brightness);
-        // Only a pinned lot carries the key (`PARK-24`), so other documents stay as they were.
-        if b.car_routes == Some(crate::assets::asset::CarRoutes::Direct) {
-            obj["car_routes"] = serde_json::json!("direct");
-        }
         // Only a corner asset carries the key (`ZONE-15`), so other documents stay as they were.
         if let Some(hand) = b.corner_side {
             obj["corner_side"] = serde_json::json!(hand.name());
