@@ -53,11 +53,22 @@ pub(super) fn timing_mode() {
 #[ignore = "one-time PERF-01 snapshot generation and exact continuation check"]
 fn perf_contract_prepare() {
     timing_mode();
-    let elapsed = snapshot::ensure_snapshot(residents(), &cache_dir());
+    let prepared = snapshot::ensure_snapshot(residents(), &cache_dir());
     eprintln!(
         "PERF_PREPARE {}",
-        serde_json::json!({"residents":residents(),"generation_s":elapsed.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision()})
+        serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
+            "key":snapshot::fixture_revision(),"generator":prepared.generator})
+    );
+}
+
+// `PERF-41`: the baseline and fiscal fixtures' key without preparing anything, so the timing
+// runner knows before its prepare whether the control and the branch share a city.
+#[test]
+#[ignore = "PERF-41 snapshot key for the timing runner's prepare plan"]
+fn perf_contract_key() {
+    eprintln!(
+        "PERF_KEY {}",
+        serde_json::json!({"key": snapshot::fixture_revision()})
     );
 }
 
@@ -65,11 +76,11 @@ fn perf_contract_prepare() {
 #[ignore = "one-time PERF-01 fiscal snapshot generation and exact continuation check"]
 fn perf_contract_fiscal_prepare() {
     timing_mode();
-    let elapsed = snapshot::ensure_fiscal_snapshot(residents(), &cache_dir());
+    let prepared = snapshot::ensure_fiscal_snapshot(residents(), &cache_dir());
     eprintln!(
         "PERF_FISCAL_PREPARE {}",
-        serde_json::json!({"residents":residents(),"generation_s":elapsed.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision()})
+        serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
+            "key":snapshot::fixture_revision(),"generator":prepared.generator})
     );
 }
 
