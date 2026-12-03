@@ -61,7 +61,6 @@ mod tests {
                     field: None,
                     yard_hedge: None,
                     yard_planting: Vec::new(),
-                    car_routes: None,
                     corner_side: None,
                 }),
                 prop: None,

@@ -308,10 +308,9 @@ fn an_arc_bends_under_fifteen_degrees_at_every_chord() {
 }
 
 // A place in line behind a 3 m drive (`PARK-24`): the straight path's square just inside the
-// gate leaves the drive, the drive-line route needs none. Pinned to the straight path
-// (`car_routes = "direct"`), the editor rejects it with today's reason.
+// gate leaves the drive, the drive-line route needs none.
 #[test]
-fn the_editor_routes_along_the_drive_lines_unless_the_lot_is_pinned() {
+fn the_editor_routes_along_the_drive_lines() {
     let mut params = json!({"frontage_forward":[0,0,1], "lot_half_extents":[10,15],
         "anchors":[
         {"anchor_type":"parking", "position":[0,0,0], "forward":[0,0,-1],
@@ -326,18 +325,9 @@ fn the_editor_routes_along_the_drive_lines_unless_the_lot_is_pinned() {
     // Straight down the drive: no bend, no envelope.
     assert_eq!(routed["spots"][0]["envelopes"], json!([]));
     assert_eq!(routed["spots"][0]["route"][3], json!([0.0, -2.5]));
-    params["car_routes"] = json!("direct");
-    let pinned = editor_lot_payload(&params, &[]);
-    assert_eq!(pinned["spots"], json!([]));
-    assert_eq!(
-        pinned["rejected"][0]["reason"],
-        "no room to drive in: the turn off the Driveway leaves the paved yard (a car needs about 5 m by 5 m of clear paving just inside the Driveway to turn, so keep the Driveway about 2.5 m from the lot's side edges)"
-    );
-    assert!(pinned["rejected"][0].get("route").is_none());
     // A spot painted across the drive: no way reaches the first one. The rejection names the
     // straight way's failure and carries the drive-line route it was last tried along, with the
     // shape that blocked it.
-    params["car_routes"] = Value::Null;
     params["anchors"].as_array_mut().unwrap().push(json!({"anchor_type":"parking",
         "position":[-1.25,0,8], "forward":[1,0,0], "width_m":2.5, "length_m":5.0}));
     let blocked = editor_lot_payload(&params, &[]);
@@ -359,83 +349,10 @@ fn fixture_pack_folders() -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-// Every fixture-pack building (the test pack and the bundled packs), proven pinned to the
-// straight path and routed along its drive lines (`PARK-24`): every spot the straight path proves
-// keeps its route and gate bit for bit, and the spots only the drive lines reach are recorded.
-// They are what an unpinned test pack would gain; the bundled packs gain none, so the pin on the
-// test pack is what holds the fixtures still.
-#[test]
-fn every_straight_spot_keeps_its_route_and_the_drive_lines_only_add_spots() {
-    use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
-    fn manifests(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                manifests(&path, out);
-            } else if path.file_name().is_some_and(|n| n == "asset.toml") {
-                out.push(path);
-            }
-        }
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
-    let mut files = Vec::new();
-    for pack in fixture_pack_folders() {
-        manifests(&root.join("..").join(pack), &mut files);
-    }
-    files.sort();
-    let bits = |spot: &Value| -> Vec<u64> {
-        spot["route"].as_array().unwrap().iter().flat_map(|p| p.as_array().unwrap().iter())
-            .map(|x| x.as_f64().unwrap().to_bits())
-            .chain(spot["gate"].as_u64())
-            .collect()
-    };
-    let mut rescued = BTreeMap::new();
-    let mut straight = 0;
-    for file in &files {
-        let text = std::fs::read_to_string(file).unwrap();
-        let manifest = crate::assets::AssetManifest::from_str(&text).unwrap();
-        let Some(mut params) = editor_params(&manifest) else {
-            continue;
-        };
-        params["car_routes"] = json!("direct");
-        let pinned = editor_lot_payload(&params, &[]);
-        params["car_routes"] = Value::Null;
-        let routed = editor_lot_payload(&params, &[]);
-        let spots = |payload: &Value| -> BTreeMap<u64, Value> {
-            payload["spots"].as_array().unwrap().iter()
-                .map(|s| (s["anchor"].as_u64().unwrap(), s.clone()))
-                .collect()
-        };
-        let (before, after) = (spots(&pinned), spots(&routed));
-        for (anchor, spot) in &before {
-            assert_eq!(bits(spot), bits(&after[anchor]), "{} anchor {anchor}", manifest.asset_id);
-            straight += 1;
-        }
-        let gained: Vec<_> = after.keys().filter(|a| !before.contains_key(a)).copied().collect();
-        if !gained.is_empty() {
-            rescued.insert(manifest.asset_id.clone(), gained);
-        }
-    }
-    assert!(straight > 40, "{straight}");
-    // Proven without mesh walls, as the fixtures' editor digest proves them. The frozen Kuopio
-    // yards (`TOOLS-57` TP2) reach most of their places only along their drive lines: the straight
-    // path, the deleted Kenney pack's pin (`PARK-24`, `PARK-43`), would drop them.
-    let expected = BTreeMap::from([
-        ("building.commercial.barber_1".to_owned(), vec![1, 2]),
-        ("building.commercial.grocery_store_1".to_owned(), (2..=17).collect()),
-        ("building.commercial.pharmacy_1".to_owned(), (1..=6).collect()),
-        ("building.industrial.coal_mine_1".to_owned(), (1..=5).collect()),
-        ("building.industrial.food_processing_factory_1".to_owned(), (1..=8).collect()),
-        ("building.power.power_plant_1".to_owned(), (1..=8).collect()),
-    ]);
-    assert_eq!(rescued, expected);
-}
-
 // "Edit this route" and "Back to automatic" (`PARK-26`) on every fixture-pack building: every
 // spot reached from a Driveway pins its shown route as its own, which proves as `yours` along the
-// same points (to the 0.1 mm the pin rounds to) on a lot pinned to the straight path or not; with
-// the route removed again the payload is the automatic one exactly. A street spot has no route
+// same points (to the 0.1 mm the pin rounds to); with the route removed again the payload is the
+// automatic one exactly. A street spot has no route
 // to pin; a spot on a route its asset authored has its own already.
 #[test]
 fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
@@ -501,13 +418,12 @@ fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
     assert!(authored > 0, "{authored}");
 }
 
-// A drive lot: its own route of three waypoints proves as `yours` on a pinned lot too, drawn
-// whole with its two squares; an arc continues it in 30° chords; a failing one is rejected with
+// A drive lot: its own route of three waypoints proves as `yours`, drawn whole with its two
+// squares; an arc continues it in 30° chords; a failing one is rejected with
 // the hint and the whole route it was tried along.
 #[test]
 fn an_own_route_is_drawn_whole_and_its_arc_bends_under_thirty_degrees() {
     let mut params = json!({"frontage_forward":[0,0,1], "lot_half_extents":[10,15],
-        "car_routes":"direct",
         "anchors":[
         {"anchor_type":"parking", "position":[5,0,0], "forward":[0,0,-1],
             "width_m":2.5, "length_m":5.0,

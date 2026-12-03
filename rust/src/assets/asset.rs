@@ -20,8 +20,7 @@ mod yard_planting;
 
 pub use appearance::{BuildingAppearance, ColourScheme, MaterialOverride, SpawnAppearance};
 pub use building::{
-    BuildingData, BuildingExtractorData, BuildingFieldData, CarRoutes, CornerSide, PlacementMode,
-    ZoneClass,
+    BuildingData, BuildingExtractorData, BuildingFieldData, CornerSide, PlacementMode, ZoneClass,
 };
 pub use character::{ArchetypeFamily, CharacterData, SkinVariant};
 pub use model::{

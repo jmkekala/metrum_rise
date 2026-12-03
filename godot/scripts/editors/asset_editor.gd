@@ -1210,8 +1210,6 @@ func _lot_check_params() -> Dictionary:
 		"mesh_parts": _session._adapter.geometry()["mesh_parts"],
 		"frontage_forward": [_frontage_fwd.x, _frontage_fwd.y, _frontage_fwd.z],
 		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0],
-		# A lot pinned to the straight path (`PARK-24`; only the test pack, until `PARK-07`).
-		"car_routes": _session.params.get("car_routes"),
 		# A corner asset's side street (`ZONE-15`): the lot check assumes it beyond that edge.
 		"corner_side": _session.params.get("corner_side")}
 
