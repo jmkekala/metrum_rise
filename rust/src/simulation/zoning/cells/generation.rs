@@ -303,12 +303,17 @@ impl<M: CellMaps> CellStore<M> {
                 let mut comparisons = 0;
                 // Painted land is pinned. Distinct addresses on the same canonical lattice
                 // have disjoint interiors, just as in the raw-candidate check below. Only
-                // another frame can displace a painted or retained square.
+                // another frame can displace a painted or retained square. An unpainted cell
+                // a pending generation will decide again, these bounds' own or another dirty
+                // envelope's, stands for nothing yet, as land a load has not generated yet
+                // (`ZONE-29`): read, it would hand its stale lattice on to this generation.
                 let check_existing = |existing: CellKey, existing_corners: [DVec2; 4]| {
                     if valid
-                        && (self.profile(existing).is_some_and(|profile| profile != 0)
-                            || self.lot(existing).is_some_and(|lot| lot != 0)
-                            || !CellBounds::from_points(existing_corners).intersects(bounds))
+                        && (self.reserves(existing) || {
+                            let existing_bounds = CellBounds::from_points(existing_corners);
+                            !existing_bounds.intersects(bounds)
+                                && !self.generation_pending(existing_bounds)
+                        })
                     {
                         comparisons += 1;
                         valid = !interiors_overlap(&corners, &existing_corners);

@@ -71,6 +71,8 @@ struct Inheritance {
     covered: Vec<CellKey>,
     // The cells painted so far, with their paint.
     inherited: Vec<(CellKey, u16)>,
+    // The erased cells the store still holds for generation (`ZONE-29`), sorted.
+    held: Vec<CellKey>,
     // The cell store's eligibility epoch at the last pass, `None` before the first.
     passed_epoch: Option<u64>,
 }
@@ -327,11 +329,28 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             })
             .collect();
         debug_assert!(paint.covered.is_sorted());
+        // Each released cell is held for generation (`ZONE-29`): it pins and conflicts as the
+        // paint it takes back in place will, so the cells around it generate once, as a load
+        // generates them, and only where the paint lands elsewhere do they generate again. The
+        // erase invalidated every held cell's halo; one generated again since read the cell
+        // unreserved and generates once more.
+        let mut held = Vec::new();
+        for &(key, ..) in &sources {
+            if paint.covered.binary_search(&key).is_err() && self.cells.hold(key) {
+                held.push(key);
+                if let Some(halo) = self.cells.paint_halo(key)
+                    && self.cells.generation_partly_current(halo)
+                {
+                    self.cells.invalidate_generated_cells(halo);
+                }
+            }
+        }
         self.inheritance = Some(Inheritance {
             erase: paint.erase,
             sources,
             covered: paint.covered,
             inherited: Vec::new(),
+            held,
             passed_epoch: None,
         });
         self
@@ -342,6 +361,13 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
     /// cell inherited.
     pub(crate) fn take_inherited(&mut self) -> Option<RoadPaint> {
         let inheritance = self.inheritance.take()?;
+        // A cell still held took no paint in the plan: its land reads unreserved from now on.
+        for &key in &inheritance.held {
+            self.cells.release_hold(key);
+            if let Some(halo) = self.cells.paint_halo(key) {
+                self.cells.invalidate_generated_cells(halo);
+            }
+        }
         let mut cells = inheritance.inherited;
         cells.sort_unstable();
         // The road's pieces block every covered cell, which the plan's generation dropped.
@@ -363,10 +389,13 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
     // generation; a cell decided before is painted or stays unpainted, so deciding again changes
     // nothing. A pass after which no chunk's generation completed and no claim was released
     // (the store's eligibility epoch unchanged) finds no new candidate and is skipped (round
-    // RL2: about half of a stroke's regions generate nothing). Each painted cell invalidates its
-    // paint halo, as a paint edit does: its cells generated while it stood unpainted, and its
-    // paint pins its grid against them. Returns whether it painted a cell. O(erased cells *
-    // cells over each) plus the paint writes and their halos' chunks, O(1) for a skipped pass.
+    // RL2: about half of a stroke's regions generate nothing). A held cell that takes its own
+    // paint back in place is released and changes nothing generation read (`ZONE-29`). Every
+    // other painted cell invalidates its paint halo, as a paint edit does: its cells generated
+    // while it stood unpainted, and its paint pins its grid against them; so does a held cell
+    // the generation dropped, whose land they read as reserved. Returns whether it invalidated
+    // a halo, which the caller generates again. O(erased cells * cells over each) plus the paint
+    // writes and the invalidated halos' chunks, O(1) for a skipped pass.
     fn inherit_paint(&mut self) -> bool {
         let Some(inheritance) = self.inheritance.as_mut() else {
             return false;
@@ -404,9 +433,6 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
                 }
             });
         }
-        if overlaps.is_empty() {
-            return false;
-        }
         // Stable, so each cell's erased cells stay in key order and the first largest area is
         // the lowest key's.
         overlaps.sort_by_key(|&(key, ..)| key);
@@ -425,16 +451,36 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             let painted = self.cells.paint_free_cells(&keys, run[0].0);
             debug_assert!(painted, "new cells are unpainted and unclaimed");
         }
+        let mut regenerate = false;
         for &(_, key) in &chosen {
-            if let Some(halo) = self.cells.paint_halo(key) {
+            if !self.cells.release_hold(key)
+                && let Some(halo) = self.cells.paint_halo(key)
+            {
                 self.cells.invalidate_generated_cells(halo);
+                regenerate = true;
             }
         }
-        inheritance
-            .inherited
-            .extend(chosen.iter().map(|&(profile, key)| (key, profile)));
-        self.overlay_bumps += 1;
-        true
+        // A held cell neither held nor painted now was dropped by a generation.
+        let cells = &mut *self.cells;
+        inheritance.held.retain(|&key| {
+            if cells.held(key) {
+                return true;
+            }
+            if cells.profile(key).is_none_or(|profile| profile == 0)
+                && let Some(halo) = cells.paint_halo(key)
+            {
+                cells.invalidate_generated_cells(halo);
+                regenerate = true;
+            }
+            false
+        });
+        if !chosen.is_empty() {
+            inheritance
+                .inherited
+                .extend(chosen.iter().map(|&(profile, key)| (key, profile)));
+            self.overlay_bumps += 1;
+        }
+        regenerate
     }
 
     /// Ends the plan, leaving its parcel changes for the installer.

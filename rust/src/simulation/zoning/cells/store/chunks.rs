@@ -103,6 +103,22 @@ impl<M: CellMaps> CellStore<M> {
             .all(|chunk| self.chunks.get(&chunk).is_some_and(|entry| entry.generated))
     }
 
+    /// Whether `bounds` meets a warm chunk's pending dirty envelope: the unpainted cells there
+    /// are stale until that chunk generates again. O(touched chunks).
+    pub(crate) fn generation_pending(&self, bounds: CellBounds) -> bool {
+        chunks_for_bounds(bounds).any(|chunk| {
+            self.chunks.get(&chunk).is_some_and(|entry| {
+                !entry.generated && entry.dirty_bounds.is_some_and(|dirty| dirty.intersects(bounds))
+            })
+        })
+    }
+
+    /// Whether any chunk `bounds` touches holds current generated cells. O(touched chunks).
+    pub(crate) fn generation_partly_current(&self, bounds: CellBounds) -> bool {
+        chunks_for_bounds(bounds)
+            .any(|chunk| self.chunks.get(&chunk).is_some_and(|entry| entry.generated))
+    }
+
     /// Returns a bounded batch of nearby dirty envelopes, or the full chunk for a cold cache.
     /// Warm batches never exceed one chunk's width/height. Ready lookup uses one hash query;
     /// dirty lookup uses at most nine more, with no allocation or city-wide traversal.

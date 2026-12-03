@@ -28,6 +28,9 @@ use std::sync::Arc;
 struct CellBlock {
     valid: u64,
     reserved: u64,
+    // Unpainted cells whose erased paint a road edit's lot plan holds for generation alone:
+    // generation reads them as reserved, removal does not (`ZONE-29`, [`CellStore::hold`]).
+    held: u64,
     profiles: [u16; BLOCK_CELLS],
     // A lot retains the claim while its building is in redevelopment grace, even when the
     // underlying paint has been erased. An unpainted, unclaimed cell reserves nothing.
@@ -39,6 +42,7 @@ impl Default for CellBlock {
         Self {
             valid: 0,
             reserved: 0,
+            held: 0,
             profiles: [0; BLOCK_CELLS],
             lots: [0; BLOCK_CELLS],
         }
@@ -48,7 +52,7 @@ impl Default for CellBlock {
 impl CellBlock {
     fn refresh_reservation(&mut self, offset: usize) {
         let bit = 1_u64 << offset;
-        if self.profiles[offset] != 0 || self.lots[offset] != 0 {
+        if self.profiles[offset] != 0 || self.lots[offset] != 0 || self.held & bit != 0 {
             self.reserved |= bit;
         } else {
             self.reserved &= !bit;
@@ -110,6 +114,8 @@ pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     journal: CellJournal,
     painted_count: usize,
     claimed_count: usize,
+    // Cells held for generation ([`Self::hold`]); zero outside a lot plan.
+    held_count: usize,
     revision: u64,
     // Advances whenever a cell may newly stand unpainted, unclaimed and generated: a chunk's
     // generation completes or a lot releases its claim. A road edit's paint inheritance skips a
@@ -186,6 +192,7 @@ impl CellStore<SharedMaps> {
         self.road_alignments = live.road_alignments.clone();
         self.painted_count = live.painted_count;
         self.claimed_count = live.claimed_count;
+        self.held_count = live.held_count;
         self.revision = live.revision;
     }
 }
@@ -205,6 +212,7 @@ impl CellStore {
     pub(crate) fn adopt_plan(&mut self, mut planned: CellStore<SharedMaps>) {
         // A plan generates and claims; it never clears or invalidates the whole world.
         debug_assert!(!planned.journal.whole);
+        debug_assert_eq!(planned.held_count, 0, "a plan releases the cells it holds");
         copy_frames(&planned.frames, &mut self.frames, &mut self.frame_ids);
         let (journal, log) = (&mut planned.journal, &mut self.journal);
         copy_entries(
@@ -290,6 +298,7 @@ impl<M: CellMaps> CellStore<M> {
             journal: CellJournal::default(),
             painted_count: 0,
             claimed_count: 0,
+            held_count: 0,
             revision: 0,
             eligibility_epoch: 0,
         }
@@ -536,6 +545,7 @@ impl<M: CellMaps> CellStore<M> {
         self.road_alignments.clear();
         self.painted_count = 0;
         self.claimed_count = 0;
+        self.held_count = 0;
         self.journal.clear();
         self.journal.whole = true;
         self.bump_revision();
@@ -594,7 +604,7 @@ impl<M: CellMaps> CellStore<M> {
 
     /// Constant-time reservation presence, including fully erased occupied lots during grace.
     pub(crate) fn has_reservations(&self) -> bool {
-        self.painted_count != 0 || self.claimed_count != 0
+        self.painted_count != 0 || self.claimed_count != 0 || self.held_count != 0
     }
 
     /// Visits painted storage tiles during an explicit whole-catalog refresh, without sorting cells.
@@ -696,6 +706,12 @@ impl<M: CellMaps> CellStore<M> {
             return false;
         };
         block.valid &= !bit;
+        // A held cell the generation drops is held no more.
+        if block.held & bit != 0 {
+            block.held &= !bit;
+            block.refresh_reservation(offset);
+            self.held_count -= 1;
+        }
         let remove_block = block.valid == 0;
         self.frontages.remove(&key);
         self.journal.frontages.push(key);
@@ -726,6 +742,61 @@ impl<M: CellMaps> CellStore<M> {
     pub(crate) fn lot(&self, key: CellKey) -> Option<u64> {
         let block = self.blocks.get(&key.block())?;
         (block.valid & (1_u64 << key.offset()) != 0).then_some(block.lots[key.offset()])
+    }
+
+    /// Whether a valid cell reserves its land for generation: painted, claimed or held
+    /// ([`Self::hold`]). O(1).
+    pub(crate) fn reserves(&self, key: CellKey) -> bool {
+        self.blocks.get(&key.block()).is_some_and(|block| {
+            let bit = 1_u64 << key.offset();
+            block.valid & bit != 0 && block.reserved & bit != 0
+        })
+    }
+
+    /// Holds `key`, a valid unpainted and unclaimed cell whose paint a road edit erased, for the
+    /// edit's lot plan (`ZONE-29`): generation reads it as reserved, as the paint it takes back
+    /// in place will be, but drops it as an unpainted cell when no road proposes it again. A
+    /// dropped cell is held no more. False, with nothing written, for any other cell. O(1).
+    pub(crate) fn hold(&mut self, key: CellKey) -> bool {
+        let offset = key.offset();
+        let bit = 1_u64 << offset;
+        let Some(block) = self.blocks.get_mut_if(&key.block(), |block| {
+            block.valid & bit != 0
+                && block.held & bit == 0
+                && block.profiles[offset] == 0
+                && block.lots[offset] == 0
+        }) else {
+            return false;
+        };
+        block.held |= bit;
+        block.refresh_reservation(offset);
+        self.held_count += 1;
+        self.journal.blocks.push(key.block());
+        true
+    }
+
+    /// Whether [`Self::hold`] holds `key`. O(1).
+    pub(crate) fn held(&self, key: CellKey) -> bool {
+        self.blocks
+            .get(&key.block())
+            .is_some_and(|block| block.held & (1_u64 << key.offset()) != 0)
+    }
+
+    /// Ends [`Self::hold`] on `key`; false when it was not held. O(1).
+    pub(crate) fn release_hold(&mut self, key: CellKey) -> bool {
+        let offset = key.offset();
+        let bit = 1_u64 << offset;
+        let Some(block) = self
+            .blocks
+            .get_mut_if(&key.block(), |block| block.held & bit != 0)
+        else {
+            return false;
+        };
+        block.held &= !bit;
+        block.refresh_reservation(offset);
+        self.held_count -= 1;
+        self.journal.blocks.push(key.block());
+        true
     }
 
     /// Looks up an existing claim by canonical geometry when a temporary store has other ids.
