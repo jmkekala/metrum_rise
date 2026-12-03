@@ -100,9 +100,12 @@ pub(crate) fn stock_entries(
     Ok(entries)
 }
 
+// Each part's LOD0 bounds, min and max corners, by (`pack:asset`, part).
+type Lod0Bounds = HashMap<(String, String), [[f32; 3]; 2]>;
+
 // The bounds file of the checkout: each part's LOD0 bounds by (`pack:asset`, part), from lines
 // `pack:asset\tpart\tmin x y z\tmax x y z`; `#` lines are comments. O(lines).
-fn lod0_bounds(repository: &Path) -> Result<HashMap<(String, String), [[f32; 3]; 2]>, String> {
+fn lod0_bounds(repository: &Path) -> Result<Lod0Bounds, String> {
     let path = repository.join("godot/tests/lod0_bounds.txt");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = HashMap::new();

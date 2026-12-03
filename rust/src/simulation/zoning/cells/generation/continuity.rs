@@ -8,6 +8,10 @@ use crate::simulation::zoning::cells::frontage_line::{kerb_offset_m, side_toward
 use crate::simulation::zoning::cells::geometry::road_contact_precision;
 use std::collections::{BTreeMap, BTreeSet};
 
+// A frame's curb line, (along axis, inward depth sign, integer curb boundary), with its roads'
+// intervals sorted by start.
+type Line = ((usize, i32, i32), Vec<Interval>);
+
 struct Interval {
     min: f64,
     max: f64,
@@ -217,7 +221,7 @@ fn frame_candidates<M: CellMaps>(
     // Each line's candidates read only the store, the graph and the line table, so the lines are
     // visited on the pool and their candidates collected in line order, as the serial loop
     // pushed them. The table stays sorted by key for the generated-cell lookups.
-    let mut lines: Vec<_> = lines.into_iter().collect();
+    let mut lines: Vec<Line> = lines.into_iter().collect();
     for (_, intervals) in &mut lines {
         intervals.sort_unstable_by(|a, b| {
             a.min
@@ -365,7 +369,7 @@ fn covers_column(graph: &RegionGraph, intervals: &[Interval], column: i32, epsil
 // table and the k intervals of the lines within reach.
 fn generated(
     graph: &RegionGraph,
-    lines: &[((usize, i32, i32), Vec<Interval>)],
+    lines: &[Line],
     x: i32,
     y: i32,
     epsilon: f64,
