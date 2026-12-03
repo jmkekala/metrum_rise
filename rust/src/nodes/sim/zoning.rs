@@ -455,6 +455,32 @@ fn footprint_blocked_by_sites(
 }
 
 #[cfg(test)]
+impl SimCore {
+    /// Test-only: generates every cell chunk of the world.
+    pub(crate) fn generate_every_cell_chunk(&mut self) {
+        let (half_x, half_z) = self.heightmap.half_world_extents();
+        let chunk = |value: f32| (value / crate::simulation::network::graph::RegionGraph::CHUNK_SIZE).floor() as i32;
+        for x in chunk(-half_x)..=chunk(half_x) {
+            for z in chunk(-half_z)..=chunk(half_z) {
+                self.prepare_cell_chunk_internal((x, z));
+            }
+        }
+    }
+
+    /// Test-only: the digest of the generated cells a load generates: every cell but paint and
+    /// claims dropped and every chunk generated again from the roads, paint and claims alone
+    /// (`ZONE-28`). Leaves the cells as they were.
+    pub(crate) fn freshly_generated_cells(&mut self) -> u64 {
+        let cached = self.zoning.cells.clone();
+        self.zoning.cells.drop_generated_cells();
+        self.generate_every_cell_chunk();
+        let fresh = self.zoning.cells.digests().1;
+        self.zoning.cells = cached;
+        fresh
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::simulation::zoning::cells::GridFrame;

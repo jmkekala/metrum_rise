@@ -27,6 +27,8 @@ pub(crate) mod day_record;
 #[cfg(test)]
 mod envelope;
 #[cfg(test)]
+mod facing_streets;
+#[cfg(test)]
 mod frame_budget;
 #[cfg(test)]
 mod kiosk_mix;

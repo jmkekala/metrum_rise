@@ -13,6 +13,10 @@ struct Interval {
     max: f64,
     edge: usize,
     side: i8,
+    // The road offers its own cells on this frame on this side: it zones the side and its curb
+    // frame there is this one (`ZONE-27`). A road without prepared curb frames (a straight surface
+    // road has them from its edit's refresh on) counts as offering none.
+    generates: bool,
 }
 
 /// Proves that a cell crossing an edge endpoint has continuous, eligible straight frontage.
@@ -92,6 +96,9 @@ pub(super) fn column_is_covered(
 
 /// Reuses nearby reserved frames when the current curb lies on their exact lattice boundary.
 /// Full frontage coverage is the union of local collinear intervals, independent of edge splits.
+/// Only paint or a claim no present road generates pins a strip (`ZONE-27`): a road's own
+/// cells hold their paint without retained rank, so one street's paint never captures the
+/// curb of a street facing it, and painting never changes unpainted cells.
 pub(super) fn pinned_candidates<M: CellMaps>(
     store: &CellStore<M>,
     graph: &RegionGraph,
@@ -171,6 +178,7 @@ fn frame_candidates<M: CellMaps>(
         if !straight {
             continue;
         }
+        let alignment = store.road_alignment(graph, edge_id);
         let tangent = axes[along] * delta[along].signum();
         let right = DVec2::new(tangent.y, -tangent.x);
         for sign in [-1, 1] {
@@ -193,6 +201,8 @@ fn frame_candidates<M: CellMaps>(
                     max,
                     edge: edge_id,
                     side,
+                    generates: edge.zones_side(side)
+                        && alignment.is_some_and(|frames| frames[usize::from(side > 0)] == frame),
                 });
         }
     }
@@ -204,19 +214,22 @@ fn frame_candidates<M: CellMaps>(
     ]
     .map(|point| frame.local(point));
     let local_bounds = CellBounds::from_points(corners);
-    // Each line's candidates read only the store and the graph, so the lines are visited on the
-    // pool and their candidates collected in line order, as the serial loop pushed them.
-    let lines: Vec<_> = lines.into_iter().collect();
+    // Each line's candidates read only the store, the graph and the line table, so the lines are
+    // visited on the pool and their candidates collected in line order, as the serial loop
+    // pushed them. The table stays sorted by key for the generated-cell lookups.
+    let mut lines: Vec<_> = lines.into_iter().collect();
+    for (_, intervals) in &mut lines {
+        intervals.sort_unstable_by(|a, b| {
+            a.min
+                .total_cmp(&b.min)
+                .then(a.max.total_cmp(&b.max))
+                .then(a.edge.cmp(&b.edge))
+        });
+    }
     lines
-        .into_par_iter()
-        .flat_map_iter(|((along, sign, boundary), mut intervals)| {
+        .par_iter()
+        .flat_map_iter(|&((along, sign, boundary), ref intervals)| {
             let mut output = Vec::new();
-            intervals.sort_unstable_by(|a, b| {
-                a.min
-                    .total_cmp(&b.min)
-                    .then(a.max.total_cmp(&b.max))
-                    .then(a.edge.cmp(&b.edge))
-            });
             let mut begin = 0;
             while begin < intervals.len() {
                 let mut end = begin + 1;
@@ -245,27 +258,14 @@ fn frame_candidates<M: CellMaps>(
                                 (depth, column)
                             };
                             store.reserves(CellKey { grid, x, y })
+                                && !generated(graph, &lines, x, y, epsilon)
                         })
                     });
                     if !pinned {
                         continue;
                     }
-                    let mut eligible_end = f64::from(column);
-                    for interval in &intervals[begin..end] {
-                        if !graph.edge(interval.edge).zones_side(interval.side)
-                            || interval.max <= eligible_end
-                        {
-                            continue;
-                        }
-                        if interval.min > eligible_end + epsilon {
-                            break;
-                        }
-                        eligible_end = interval.max;
-                        if eligible_end >= f64::from(column) + 1.0 - epsilon {
-                            break;
-                        }
-                    }
-                    let full_eligible_column = eligible_end >= f64::from(column) + 1.0 - epsilon;
+                    let full_eligible_column =
+                        covers_column(graph, &intervals[begin..end], column, epsilon);
                     let suppliers = intervals[begin..end].iter().filter(|interval| {
                         interval.min < f64::from(column) + 1.0 - epsilon
                             && interval.max > f64::from(column) + epsilon
@@ -336,4 +336,59 @@ fn frame_candidates<M: CellMaps>(
             output
         })
         .collect()
+}
+
+// Whether `intervals` (one line's, sorted by start) that zone their side cover `column` whole,
+// within `epsilon`: the frontage a column at a road's end needs. O(k) for the k intervals.
+fn covers_column(graph: &RegionGraph, intervals: &[Interval], column: i32, epsilon: f64) -> bool {
+    let mut eligible_end = f64::from(column);
+    for interval in intervals {
+        if !graph.edge(interval.edge).zones_side(interval.side) || interval.max <= eligible_end {
+            continue;
+        }
+        if interval.min > eligible_end + epsilon {
+            break;
+        }
+        eligible_end = interval.max;
+        if eligible_end >= f64::from(column) + 1.0 - epsilon {
+            break;
+        }
+    }
+    eligible_end >= f64::from(column) + 1.0 - epsilon
+}
+
+// Whether a present road generates cell `(x, y)` of the frame whose line table `lines` is
+// (`ZONE-27`): a road holding the frame on the side facing the cell, zoning it, whose curb line
+// lies within `CELL_DEPTH` rows of the cell, and whose frontage covers the cell's column as
+// `edge_candidates` offers it (a whole column, or one at the road's end that the line's
+// continuing frontage covers). Either axis may hold the road. O(log L + k) for the L lines of the
+// table and the k intervals of the lines within reach.
+fn generated(
+    graph: &RegionGraph,
+    lines: &[((usize, i32, i32), Vec<Interval>)],
+    x: i32,
+    y: i32,
+    epsilon: f64,
+) -> bool {
+    let rows = CELL_DEPTH as i32;
+    (0..2).any(|along| {
+        let (column, depth) = if along == 0 { (x, y) } else { (y, x) };
+        // A curb `boundary` offers depths `boundary + r` inwards on a +1 side and
+        // `boundary - r - 1` on a -1 side, for rows `r` below `CELL_DEPTH`.
+        [(1, depth - rows + 1, depth), (-1, depth + 1, depth + rows)]
+            .into_iter()
+            .any(|(sign, low, high)| {
+                let first = lines.partition_point(|(key, _)| *key < (along, sign, low));
+                lines[first..]
+                    .iter()
+                    .take_while(|(key, _)| *key <= (along, sign, high))
+                    .any(|(_, intervals)| {
+                        intervals.iter().any(|interval| {
+                            interval.generates
+                                && interval.min < f64::from(column) + 1.0 - epsilon
+                                && interval.max > f64::from(column) + epsilon
+                        }) && covers_column(graph, intervals, column, epsilon)
+                    })
+            })
+    })
 }

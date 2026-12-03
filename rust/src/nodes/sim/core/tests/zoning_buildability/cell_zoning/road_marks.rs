@@ -11,6 +11,8 @@ use super::*;
 use crate::nodes::sim::core::populated_city::{row_z_for, zoned_city};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::zoning::ZoneType;
+use crate::simulation::zoning::profiles::ZoneDensity;
 use std::time::Instant;
 
 // The zoned street grid: row streets bounding the district bands between cross streets at
@@ -34,7 +36,7 @@ fn trunk_z() -> f32 {
 // lot claims, the generated cells, parcels in store order, the queued lot regions, the curb
 // frames and every building's attachment.
 fn products(core: &mut SimCore) -> [u64; 6] {
-    generate_every_chunk(core);
+    core.generate_every_cell_chunk();
     let hash = |value: &dyn std::fmt::Debug| crate::debug::work::debug_hash(value);
     let (claims, generated) = core.zoning.cells.digests();
     let attachments: Vec<_> = core
@@ -51,28 +53,6 @@ fn products(core: &mut SimCore) -> [u64; 6] {
         hash(&core.zoning.cells.saved_road_alignments()),
         hash(&attachments),
     ]
-}
-
-fn generate_every_chunk(core: &mut SimCore) {
-    let (half_x, half_z) = core.heightmap.half_world_extents();
-    let chunk = |value: f32| (value / RegionGraph::CHUNK_SIZE).floor() as i32;
-    for x in chunk(-half_x)..=chunk(half_x) {
-        for z in chunk(-half_z)..=chunk(half_z) {
-            core.prepare_cell_chunk_internal((x, z));
-        }
-    }
-}
-
-// The digest of the generated cells a load of `core` generates: every cell but paint and claims
-// dropped and generated again from the roads, paint and claims alone. Leaves `core`'s cells as
-// they were.
-fn freshly_generated(core: &mut SimCore) -> u64 {
-    let cached = core.zoning.cells.clone();
-    core.zoning.cells.drop_generated_cells();
-    generate_every_chunk(core);
-    let fresh = core.zoning.cells.digests().1;
-    core.zoning.cells = cached;
-    fresh
 }
 
 fn live(graph: &RegionGraph, node: u32) -> bool {
@@ -179,7 +159,7 @@ fn narrow_marks_match_the_whole_ring(last_t_west_m: f32) {
         assert_eq!(narrow, full, "{name}: narrow marks against the whole ring");
         assert_eq!(
             narrow[1],
-            freshly_generated(&mut cores[0]),
+            cores[0].freshly_generated_cells(),
             "{name}: generated cells against a load's"
         );
     };
@@ -229,6 +209,27 @@ fn narrow_marks_match_the_whole_ring(last_t_west_m: f32) {
     step("T beside painted cells", &|core| {
         commit(core, (-H - last_t_west_m, t), (-H - last_t_west_m, t - 70.0))
     });
+    // `ZONE-27`: a street facing the grid's south row, curbs 80 m apart and its frame out of
+    // step, with the row's far side painted six cells deep first and the facing side after.
+    let south = row(0);
+    step("paint south of the grid", &|core| paint_strip(core, south - 35.0, 29.0));
+    step("a street facing painted cells", &|core| {
+        commit(core, (-147.5, south - 90.0), (152.5, south - 90.0))
+    });
+    step("paint the facing street", &|core| paint_strip(core, south - 65.0, 19.0));
+}
+
+// Paints an industrial strip along x -150..150 at `z`, with a brush of `radius`.
+fn paint_strip(core: &mut SimCore, z: f32, radius: f64) -> bool {
+    let profile = core
+        .zoning
+        .profiles
+        .runtime_id_for_zone_density(ZoneType::Industrial, ZoneDensity::Low)
+        .unwrap();
+    let path = [-150.0, 150.0].map(|x| DVec2::new(x, f64::from(z)));
+    let preview =
+        core.preview_cell_selection_internal(CellSelectionShape::Brush { radius_m: radius }, &path);
+    !preview.selection.cells.is_empty() && core.apply_cell_selection_internal(&preview, profile)
 }
 
 // `ROAD-68-G` part 7: what a commit's lots leave beyond `products`, read before them so that
