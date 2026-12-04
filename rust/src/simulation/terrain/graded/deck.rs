@@ -362,4 +362,38 @@ mod tests {
         assert!(under > 1000 && above_before > 1000 && beside > 100, "{under} {above_before} {beside}");
         assert_exact_pruning(&terrain, &roadbed, &NoSites, &tiles, &tiles, "low_deck");
     }
+
+    // A high bridge leaves the ground as it was (`TERRAIN-90`): over the `TERRAIN-07-C`/`D`
+    // valley bridge (the mouth fixture whose abutment and mouth rows the structure tests
+    // measure), no deck bound lies below the base at any point a `GL0` or `GL1` bake evaluates,
+    // so `min(b, D)` is the base and every value is the one before decks were read, bitwise.
+    #[test]
+    fn a_high_bridge_leaves_the_ground_as_it_was() {
+        use super::super::sample::BaseWindow;
+        use super::super::site_tests::structure_mouth;
+        use super::super::tests::{compiled, window_tiles};
+        use super::super::tile::{Level, lattice};
+        use crate::simulation::network::types::EdgeClass;
+        let (graph, terrain) = structure_mouth(EdgeClass::Bridge, -0.5);
+        let roadbed = compiled(&graph);
+        let (mut xs, mut zs, mut base) = (Vec::new(), Vec::new(), BaseWindow::default());
+        let mut decks = DeckWindow::default();
+        let mut tested = 0;
+        for level in [Level::Gl0, Level::Gl1] {
+            for tile in window_tiles() {
+                lattice(&terrain, tile, level, &mut xs, &mut zs);
+                let points = grown([xs[0], zs[0], xs[xs.len() - 1], zs[zs.len() - 1]], 0.5);
+                base.fill(&terrain, grown(points, CAP_M + 2.0));
+                decks.gather(&roadbed, points, || base.range(points).1, None);
+                for &z in &zs {
+                    for &x in &xs {
+                        let (b, bound) = (base.at(x, z), decks.bound_at(x, z));
+                        assert!(bound >= b, "{level:?} ({x}, {z}): bound {bound} under {b}");
+                        tested += usize::from(bound.is_finite());
+                    }
+                }
+            }
+        }
+        assert!(tested > 1000, "{tested} points near the deck");
+    }
 }
