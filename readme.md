@@ -101,8 +101,10 @@ project is in [docs/project.md](docs/project.md), and known bugs and planned wor
 
 ## Contributing
 
-Contributions are accepted under the same licence as the project, `GPL-3.0-or-later`. You keep
-the copyright in your work. Add your name to [CREDITS.md](CREDITS.md) with your first change.
+Bug reports and ideas are welcome as [issues](https://github.com/jmkekala/metrum_rise/issues).
+If you want to contribute code, open an issue first so we can agree on the approach before you
+start. Contributions are accepted under the project's licence, `GPL-3.0-or-later`; you keep the
+copyright in your work and add your name to [CREDITS.md](CREDITS.md) with your first change.
 
 ## Licence and credits
 
