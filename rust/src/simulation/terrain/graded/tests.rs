@@ -1498,6 +1498,92 @@ fn benchmark_graded_tiles_locality() {
     }
 }
 
+// Locality of a bridge deck's edit (`TERRAIN-90`): a fixed low deck lying on the ground at the
+// origin (its span the edit, dropped and rebuilt) with a growing grid of background streets from
+// 400 m out, every third background street a deck too. The edit selects and bakes the same
+// tiles to the same bits at every size, at a flat cost. Background setup is not timed.
+#[test]
+#[ignore = "controlled release timing: cargo test --release --lib benchmark_graded_deck_locality -- --ignored --nocapture"]
+fn benchmark_graded_deck_locality() {
+    use crate::simulation::network::types::EdgeClass;
+    let terrain = TerrainSystem::with_chunking(2_001, 2_001, 8.0, 64, 0.0);
+    type Local = (Vec<TileKey>, Vec<Vec<[u32; 4]>>);
+    let mut reference: Option<Local> = None;
+    for blocks in [0usize, 8, 24, 48] {
+        let mut graph = RegionGraph::new();
+        let ends = [-60.0f32, 60.0].map(|x| graph.add_node(point(x, 0.0, false), NodeType::Junction));
+        let span = connect(&mut graph, ends[0], ends[1], 7.0, false);
+        graph.edge_mut(span).class = EdgeClass::Bridge;
+        let mut ids = Vec::new();
+        for j in 0..=blocks {
+            for i in 0..=blocks {
+                let (x, z) = (400.0 + 96.0 * i as f32, 400.0 + 96.0 * j as f32);
+                ids.push(graph.add_node(point(x, z, false), NodeType::Junction));
+            }
+        }
+        let side = blocks + 1;
+        for j in 0..=blocks {
+            for i in 0..=blocks {
+                let pairs = [(i < blocks, j * side + i + 1), (j < blocks, (j + 1) * side + i)];
+                for (present, other) in pairs {
+                    if present {
+                        let edge = connect(&mut graph, ids[j * side + i], ids[other], 7.0, false);
+                        if edge % 3 == 0 {
+                            graph.edge_mut(edge).class = EdgeClass::Bridge;
+                        }
+                    }
+                }
+            }
+        }
+        graph.rebuild_intersection_clips();
+        let roadbed = compiled(&graph);
+        let edges = graph.edge_count();
+        let mut times = Vec::new();
+        let (mut dirty, mut out) = (Vec::new(), Vec::new());
+        let mut scratch = SelectScratch::default();
+        for run in 0..12 {
+            let mut edited = roadbed.clone();
+            drop(edited.take_terrain_changes());
+            edited.remove_piece_for_test(PieceId::Span(span));
+            let changes = edited.take_terrain_changes();
+            let start = Instant::now();
+            dirty_tiles_for_road_changes(
+                &terrain,
+                &roadbed,
+                &edited,
+                &NoSites,
+                &changes,
+                Level::Gl0,
+                &mut scratch,
+                &mut dirty,
+            );
+            bake_tiles(&terrain, &edited, &NoSites, &dirty, Level::Gl0, &mut out).expect("bakes");
+            if run >= 2 {
+                times.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let bits: Vec<Vec<[u32; 4]>> = out.iter().map(texel_bits).collect();
+        // The deck changed the ground under it: its tiles are dirty.
+        assert!(!dirty.is_empty(), "the deck's edit dirties its tiles");
+        match &reference {
+            None => reference = Some((dirty.clone(), bits)),
+            Some((tiles, texels)) => {
+                assert_eq!(&dirty, tiles, "the same tiles at {edges} edges");
+                assert!(texels == &bits, "the same bits at {edges} edges");
+            }
+        }
+        eprintln!(
+            "GRADED_DECK_LOCALITY {}",
+            serde_json::json!({
+                "edges": edges, "pieces": roadbed.pieces_in_bounds([-1.0e7, -1.0e7, 1.0e7, 1.0e7]).count(), "tiles": dirty.len(),
+                "workers": crate::thread_pools::install(rayon::current_num_threads),
+                "stage_ms_p50": times[times.len() / 2], "stage_ms_max": times[times.len() - 1],
+            })
+        );
+    }
+}
+
 /// The graded terrain stage of one road edit (`TERRAIN-07-A`; no commit runs it yet): dirty
 /// tile selection from the edit's terrain changes between `before` and `after`, then the `GL0`
 /// bake of those tiles on the shared pool. Median of 7 warm runs, as JSON with the tiles, their

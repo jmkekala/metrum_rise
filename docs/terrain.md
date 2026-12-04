@@ -3616,8 +3616,10 @@ zoning overlays, building render probes, placement) read only the query API.
 ### Invariants
 
 1. **Pointwise and pure.** Every texel and every query answer is a function of its world position,
-   its level and three inputs only: the base heightmap, and the grounded road seams and the sites
-   within the cap (or within the footprint distance band, where a coarse level's band is wider).
+   its level and three inputs only: the base heightmap, and the grounded road seams (with the
+   bridge decks' seams and top triangles, [`TERRAIN-90`](#bridge-decks-bound-the-ground-from-above-terrain-90))
+   and the sites within the cap (or within the footprint distance band, where a coarse level's
+   band is wider).
    The level only chooses the lattice and the band. No edit history, tile order, batch, residency
    or camera enters a value.
 2. **Tiles are a residency cache.** Baked tiles exist only as GPU slots, in-flight payloads, the
@@ -4147,8 +4149,10 @@ lift the samples below it.
 
 The bake rasterizes the top triangles of the grounded pieces meeting the tile (found through
 `pieces_in_bounds` on the 32 m grid, then each piece's triangle grid) onto the level lattice.
-Bridge and tunnel spans are left out like their chains (`TERRAIN-07-A` correction: a deck or a
-tunnel's road would otherwise discard the terrain under or over it), so coverage equals
+Bridge and tunnel spans are left out of coverage and of the road seams (`TERRAIN-07-A`
+correction: a deck or a tunnel's road would otherwise discard the terrain under or over it; a
+deck's chains and top triangles bound the ground from above instead,
+[`TERRAIN-90`](#bridge-decks-bound-the-ground-from-above-terrain-90)), so coverage equals
 `height_at(p).is_some()` wherever no structure span covers `p`. Each
 candidate lattice point is tested with the roadbed's own point-in-triangle predicate, so coverage
 equals `height_at(p).is_some()` bitwise. Curb faces are vertical and cover nothing. Cost
@@ -4160,6 +4164,62 @@ no chain beyond the abutment. An open end changes the mask only within two texel
 the shader's exact test reads the nearest seam's side. This replaces the exact cut's
 `TerrainLoopError::OpenEnd` ([`roads.md` open question 19](roads.md#road-68-open-questions)) and
 the spike's flood fill ([T3](#terrain-07-open-questions)).
+
+### Bridge decks bound the ground from above (`TERRAIN-90`)
+
+Player report 2026-12-04: grass through the asphalt of a low bridge. A straight-grade draft
+whose centreline clearance exceeds 1.0 m somewhere becomes one bridge from landing to landing
+(`ROAD-112` round H), and with decks left out of the grading nothing kept cross-sloped ground
+under a deck 0.1 to 1.1 m above it (61 `GL0` points up to 4.1 cm above the deck in the user's
+save). The rule (the analysis' recommendation, decided under the user's night delegation,
+2026-12-04, for review):
+
+- A **deck** is a piece neither grounded nor buried: a bridge span, or a node piece where only
+  structures meet and no tunnel's bore. Its outer-chain segments are **deck seams**: no lower
+  bound, no coverage, no nearest seam, no mask, no wall. They mirror the retained seam of a
+  tunnel's approach, which bounds from below only.
+- At a point `p`, the deck seams within the cap give `U = min (h + k d)`, their cones' upper half.
+  Under a deck (`ρ`, the **lowest** deck top triangle holding `p`, by the roadbed's predicate) the
+  inside rule continues under it: `I = max(ρ - k D_in, min(ρ, A))`, `A` the largest arm
+  `h - k d` of the deck seams nearer than `D_in`. That is the nearest edge's arm on a level deck,
+  as a maximum so no nearest deck seam is searched, never above the deck (a higher deck's seam
+  within `D_in` of a lower deck's point cannot lift it) and at least the deep rule `ρ - k D_in`.
+  The deck's **bound** is `D = min(U, I)` (`U` alone off every deck).
+- The graded value is the overlap rule over the base capped by it,
+  `g = max(L, min(b, D, U_roads))`: a road's or pad's lower bound still wins (an approach's
+  cone continues under the slab near a mouth), and ground far below a deck keeps its base
+  bitwise. The delta stays `g - b`; the class, mask, nearest seam and walls do not read decks.
+  At the deck's edge `I` meets `U` at the seam height, so the ground ties in at `k` to the deck's
+  edge as at a grounded seam, and a low deck stands over the same hidden trench a grounded road
+  has; a high bridge's ground is unchanged.
+- **Exact pruning.** A deck seam is kept for a window when its box comes within
+  `max(D_in, (b_hi - h_lo) / k)` (grown like a reach) of the points evaluated, `b_hi` the highest
+  base there; a deck triangle when its lowest corner less `k D_in` is not above `b_hi` (1 mm
+  slack). The bake rasters `D` per lattice point, each kept seam over the points within its
+  reach and each kept triangle over its box (`deck.rs`); a point outside a seam's reach has
+  `h + k d > b` and no arm, so `min(b, D)` equals the evaluation over every deck within the cap,
+  bitwise, and the queries evaluate the same function over their window's kept decks
+  (`DeckWindow::bound_at`). The pass-1 lists stay as they are: an unlisted seam's cone holds the
+  base and so the capped base; a capped sample below its base goes to pass 2 like a cut. With a
+  deck in a window, pass 2's floor for the dirty selection and the queries' site lift is
+  unbounded (any lift within the cap may reach a capped sample).
+- **Inputs and selection.** The tile inputs list the kept deck seams' keys and deck triangles'
+  bits apart (`TileInputs::decks`, `deck_triangles`); a deck's chain segments are terrain chain
+  changes with a deck flag (a span that becomes a bridge with its chains' bits unchanged dirties
+  its tiles); the dirty selection compares the decks' top triangles with the grounded coverage's,
+  each tagged; the query index keeps each tile's deck pieces and counts their seams in its tile
+  choice as road seams; a render patch lists the tiles a deck seam's cone or a low deck triangle
+  reaches.
+- **Cost.** `O(kept deck seams x points within their reach + kept deck triangles x points in
+  their boxes)` per tile, no allocation once the scratch is warm (`deck_bound` and the raster's
+  three buffers are reused); a tile without a deck near pays one deck-piece lookup of its window;
+  a query `O(kept decks)` per lattice point it evaluates, none without a deck near.
+- Tests: `graded::deck::tests::{the_bound_ties_in_at_the_edge_and_stays_under_the_deck,
+  a_low_deck_keeps_the_ground_under_it}` (a deck over cross-sloped ground, base above it: never
+  above the deck, under it by the inside rule's drop past the approach's cones, tied in beside
+  it, bake equals query bitwise, pruned equals unpruned at 1, 4 and 8 workers, batch and order),
+  `core::tests::graded_queries::a_low_bridge_on_cross_sloped_ground_keeps_the_ground_under_its_deck`
+  (the save's edge 4 shape through the production index), `metrum-game query SAVE ground --box`.
 
 ### The exact seam mask
 
