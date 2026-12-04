@@ -4215,11 +4215,40 @@ save). The rule (the analysis' recommendation, decided under the user's night de
   three buffers are reused); a tile without a deck near pays one deck-piece lookup of its window;
   a query `O(kept decks)` per lattice point it evaluates, none without a deck near.
 - Tests: `graded::deck::tests::{the_bound_ties_in_at_the_edge_and_stays_under_the_deck,
-  a_low_deck_keeps_the_ground_under_it}` (a deck over cross-sloped ground, base above it: never
+  a_low_deck_keeps_the_ground_under_it, a_high_bridge_leaves_the_ground_as_it_was}` (the last:
+  over the valley bridge of the mouth tests no bound lies below the base at a `GL0` or `GL1`
+  point, so those bakes are the ones before, bitwise) (a deck over cross-sloped ground, base above it: never
   above the deck, under it by the inside rule's drop past the approach's cones, tied in beside
   it, bake equals query bitwise, pruned equals unpruned at 1, 4 and 8 workers, batch and order),
   `core::tests::graded_queries::a_low_bridge_on_cross_sloped_ground_keeps_the_ground_under_its_deck`
   (the save's edge 4 shape through the production index), `metrum-game query SAVE ground --box`.
+- **Record** (round `TERRAIN-90`, 2026-12-05, branch `terrain-90`, fresh; release `metrum-game`
+  of the branch on a copy of the user's save with a pack copy, `$ARTIFACTS`): along edge 4
+  (`--box -8800,9020,-8750,9235`, 43,531 `GL0` points) 0 points of ground above the road over
+  them outside a grounded road's footprint, the highest 0.119 m under it, bake equal to query at
+  every point; in the analysis' box 0 (dev: 61, up to 4.1 cm above the deck), 44 points within
+  0.3 m under the deck (dev: about 1,030), none within 0.1 m. The before/after still of the spot
+  (dev against the branch, gamescope headless, one launch a side): the grass pentagon and the
+  specks are gone (39,099 and 48,788 pixels differ on the two views, the spot and launch-driven
+  shading). `SIM-02`: 56 of 56 day fingerprints equal dev's record. A deck lying on the ground
+  (a bridge drawn at ground level, as the reference harness' `bridge_t`) now has the hidden
+  trench under it a grounded road has; the valley bridge of the mouth tests is unchanged.
+  Locality of a deck's edit (`benchmark_graded_deck_locality`, test profile, unpinned): 4 dirty
+  tiles and the same bits at 1, 145, 1,201 and 4,705 edges, 0.44-1.10 ms a stage.
+- **Timing** (level R, `./run.sh --timing`, release, 8 workers on the P-cores, dev `74f90f57`
+  control, same boot; `$ARTIFACTS/timing-R`, the rerun after the deck lookup moved to the query
+  cells' flags): 30k 32x level on every metric (mean +0.8 %, p99.9 -0.0 %; the absolute `PERF-07`
+  misses are both sides', `PERF-38`); K22 30k click-to-ack 6.37 ms (dev) against 6.29 ms (the
+  first session: 6.43 against 6.72, one sample each). **Miss, not met:** the graded tile bake's
+  own benchmark on its deck-free fixtures, a 16-tile batch's median, `GL0` +8 to +15 %, `GL1` +1
+  to +11 %, `GL2`/`GL3` level; `benchmark_graded_tiles_locality` +4 to +11 % (`GL0`). A profile
+  of both builds (perf, same benchmark) puts it outside the deck work, which a deck-free tile
+  skips (one deck-piece lookup a tile; the sampling's specialised form without the deck's reads,
+  the branch's last commit, measured C B B C beside dev: `GL0` still +11 %): `behind.rs`'s
+  per-square closure lost the inlining of its corner maps (6.4 % to 13.4 % of the samples) and
+  `evaluate_four` is outlined from the row sampling (forcing it inline changed nothing). The
+  code there is unchanged; the cause is the compiler's partition of the changed `tile.rs`, not
+  traced further (a follow-up for review).
 
 ### The exact seam mask
 

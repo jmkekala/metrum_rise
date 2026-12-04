@@ -1528,7 +1528,7 @@ fn benchmark_graded_deck_locality() {
                 for (present, other) in pairs {
                     if present {
                         let edge = connect(&mut graph, ids[j * side + i], ids[other], 7.0, false);
-                        if edge % 3 == 0 {
+                        if edge.is_multiple_of(3) {
                             graph.edge_mut(edge).class = EdgeClass::Bridge;
                         }
                     }
