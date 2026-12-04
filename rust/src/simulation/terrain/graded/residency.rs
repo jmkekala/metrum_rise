@@ -4,9 +4,9 @@
 //! graded, from the same inputs as the bake, and a baked tile packed into a page's slot layer and
 //! row atlas run for the Godot upload. Godot owns residency; nothing here is kept between calls.
 
-use super::grade::{CAP_M, TIE_IN_SLOPE};
+use super::grade::{CAP_M, INSIDE_REACH_M, TIE_IN_SLOPE};
 use super::sample::BaseWindow;
-use super::seams::{Seam, SeamScratch, gather_road_seams};
+use super::seams::{Seam, SeamScratch, gather_road_seams, road_seam};
 use super::sites::{SiteBuffer, SiteSource};
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, grown, meets};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
@@ -56,8 +56,10 @@ struct Candidate {
 /// parameter: `g = max(L, min(b, U))` differs from the base only where some seam's cone
 /// excludes it, so a tile is listed when a road or pad seam within the cap comes within
 /// `max(h_hi - b_lo, b_hi - h_lo) / k` of the tile (any seam meeting it
-/// does), when a grounded top triangle meets it (coverage and the mask's discard), or when a
-/// site footprint or surface meets it (pad and material classes). A tile left out has
+/// does), when a grounded top triangle meets it (coverage and the mask's discard), when a site
+/// footprint or surface meets it (pad and material classes), or when a bridge deck may cap its
+/// base (`TERRAIN-90`: a deck seam as a road seam's upper half, or a deck top triangle meeting
+/// it whose lowest corner less `k D_in` is not above the tile's highest base). A tile left out has
 /// `delta = 0`, no covered sample, no class and no seam inside, so its cells render the base.
 /// `O(P + S log S + S x tiles within the cap of each seam + T)`.
 pub fn graded_tiles_in_rect(
@@ -106,6 +108,22 @@ pub fn graded_tiles_in_rect(
     }
     for seam in &scratch.window {
         mark_cones(seam, first, columns, &mut scratch.tiles);
+    }
+    // A bridge deck's seam caps the base within its cone's upper half, its top triangles under it
+    // where the inside rule's deep value `h - k D_in` falls below the base (`TERRAIN-90`).
+    roadbed.deck_pieces_in_bounds(window, &mut scratch.pieces);
+    let PatchTilesScratch { pieces, tiles, .. } = &mut *scratch;
+    roadbed.for_each_deck_seam_from_pieces(window, pieces, |[a, b]| {
+        mark_cones(&road_seam(a, b), first, columns, tiles);
+    });
+    for tile in tiles.iter_mut().filter(|tile| !tile.graded) {
+        let base_hi = tile.base.1;
+        let mut capped = false;
+        roadbed.for_each_deck_top_triangle_from_pieces(grown(tile.rect, TOUCH_PAD_M), pieces, |t| {
+            let lowest = t.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+            capped |= lowest - TIE_IN_SLOPE * INSIDE_REACH_M <= base_hi + REACH_ABSOLUTE_M + 1e-3;
+        });
+        tile.graded = capped;
     }
     let edges = scratch.sites.edges();
     for tile in scratch.tiles.iter_mut().filter(|tile| !tile.graded) {

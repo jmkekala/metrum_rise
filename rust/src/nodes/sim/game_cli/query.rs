@@ -12,10 +12,12 @@
 //! `TERRAIN-84`), and the moving city's
 //! `agents`, `trips` and `day` (its `SIM-02` day records), after `--at` runs the save's clock on;
 //! `plants` and `edges` (`BUILD-06` F3: each building's yard hedge and planted plants, and its
-//! paving's kerb and flush stretches, with what stands inside its parts' boxes).
+//! paving's kerb and flush stretches, with what stands inside its parts' boxes); `ground` (each
+//! `GL0` lattice point of a box as baked and as queried, with the road over it, `TERRAIN-90`).
 
 mod agents;
 mod day;
+mod ground;
 mod trips;
 mod yard;
 
@@ -33,9 +35,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 13] = [
+pub(super) const QUERIES: [&str; 14] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day", "plants", "edges",
+    "trips", "day", "plants", "edges", "ground",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -115,6 +117,10 @@ pub(super) fn run(
         "day" => Ok(day::day(core, clock)),
         "plants" => Ok(yard::plants(core)),
         "edges" => Ok(yard::edges(core)),
+        "ground" => match area {
+            Some(area) => ground::ground(core, area),
+            None => Err("ground needs --box X0,Z0,X1,Z1".to_string().into()),
+        },
         other => Err(Failure::missing_query(other)),
     }
 }

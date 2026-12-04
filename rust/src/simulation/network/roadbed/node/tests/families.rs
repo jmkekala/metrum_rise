@@ -403,7 +403,8 @@ fn overlap_walk_visits_every_triangle_a_rectangle_meets() {
 
 // `TERRAIN-07-B`'s open risk, closed by `TERRAIN-07-C`: a node piece where only structures meet
 // (a bend between two bridges, a junction of tunnels, of bridges and a tunnel) is part of the
-// structure. It hangs no skirt and gives the terrain no seam, coverage or chain change; where a
+// structure. It hangs no skirt and gives the terrain no seam or coverage (a bridge deck's chains
+// are chain changes, `TERRAIN-90`); where a
 // standard road meets a structure the piece still stands on the terrain.
 #[test]
 fn a_node_piece_where_only_structures_meet_stands_off_the_terrain() {
@@ -461,8 +462,11 @@ fn a_node_piece_where_only_structures_meet_stands_off_the_terrain() {
             // Structure spans publish no seams either, so only a grounded hub's road gives any.
             roadbed.grounded_seams_in_bounds(bounds, &mut pieces, &mut seams);
             assert_eq!(!seams.is_empty(), *grounded, "{name}");
+            // A bridge deck's chains bound the ground from above (`TERRAIN-90`), so a bridge
+            // reports chain changes too; a tunnel's give none.
             let changes = roadbed.take_terrain_changes();
-            assert_eq!(!changes.segments.is_empty(), *grounded, "{name}");
+            let bridged = arms.iter().any(|&(_, _, arm)| matches!(arm, Bridge));
+            assert_eq!(!changes.segments.is_empty(), *grounded || bridged, "{name}");
         }
     }
 }

@@ -12,6 +12,7 @@ use super::coverage::{
     BoxedTriangle, covered_height_in, covered_height_in_boxed, covering_triangles, rasterize,
     triangle_box,
 };
+use super::deck::DeckWindow;
 use super::edge::{CROSSING_REACH_M, EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::extras::{ExtraScratch, Named, square_extras};
 use super::grade::{CAP_M, continues_ground, inside, may_lift};
@@ -177,6 +178,13 @@ pub struct TileInputs {
     /// footprint corner count and corner bits, its support height's bits, its surface count and
     /// per surface the material class, corner count and corner bits.
     pub sites: Vec<u32>,
+    /// The keys of the bridge deck seams that may cap the base at the lattice (`TERRAIN-90`), in
+    /// key order: kept apart from [`Self::seams`], so a span that becomes a bridge with its
+    /// chains' bits unchanged changes the inputs.
+    pub decks: Vec<[u64; 6]>,
+    /// The bits of the deck top triangles that may cap the base at the lattice, sorted and
+    /// unique (`TERRAIN-90`).
+    pub deck_triangles: Vec<[u64; 9]>,
 }
 
 /// Measurements of one bake, for `T1`, `T2` and `T7`.
@@ -418,6 +426,11 @@ pub(super) struct BakeScratch {
     // The covering triangles that may hold a neighbour the edge rule reads off the lattice
     // (`TERRAIN-79`).
     edge_triangles: Vec<BoxedTriangle>,
+    // The bridge decks that may cap the base at the lattice (`TERRAIN-90`), and per lattice point
+    // their bound (empty without one) with the raster's buffers.
+    decks: DeckWindow,
+    deck_bound: Vec<f64>,
+    deck_raster: (Vec<f64>, Vec<f64>, Vec<f32>),
 }
 
 // One row band's sampling products (`TERRAIN-07-E`): its ground samples left below their base
@@ -652,6 +665,7 @@ fn continue_ground_at_mouths(
     road: &[f32],
     pad: impl Fn(usize) -> Option<f64>,
     base_at: impl Fn(usize, usize) -> f64,
+    decks: &[f64],
     (nearest, band): (&[u32], f64),
     portals: Option<&PortalWindow>,
     points: &mut Vec<u32>,
@@ -691,10 +705,12 @@ fn continue_ground_at_mouths(
                 portals.hides_at_mouth(&seams[listed.index as usize], x, z, band)
             })
         });
+        // The overlap rule reads the base under the decks' bound (`TERRAIN-90`).
+        let capped = decks.get(index as usize).map_or(base, |&bound| base.min(bound));
         let ground = evaluate(
             x,
             z,
-            base,
+            capped,
             None,
             pad(index as usize),
             seams,
@@ -726,6 +742,8 @@ struct EdgePass<'a> {
     // The covered points continuing the ground across a structure mouth, sorted.
     mouth_points: &'a [u32],
     sites: &'a SiteBuffer,
+    // The bridge decks that may cap the base (`TERRAIN-90`).
+    decks: &'a DeckWindow,
     band: f64,
     evaluation: Evaluation,
     portals: Option<&'a PortalWindow>,
@@ -941,6 +959,8 @@ impl EdgePass<'_> {
             return None;
         }
         let base = self.base.at(x, z);
+        // The overlap rule reads the base under the decks' bound (`TERRAIN-90`).
+        let capped = base.min(self.decks.bound_at(x, z));
         let pad = self.sites.hold_at(x, z);
         let binned = self.binned;
         let in_bins = (binned[0]..=binned[2]).contains(&x) && (binned[1]..=binned[3]).contains(&z);
@@ -949,7 +969,7 @@ impl EdgePass<'_> {
             evaluate(
                 x,
                 z,
-                base,
+                capped,
                 None,
                 pad,
                 self.seams,
@@ -1101,6 +1121,9 @@ fn bake_tile(
         mouth_rows,
         extras,
         edge_triangles,
+        decks,
+        deck_bound,
+        deck_raster,
         inputs: gathered,
         ..
     } = scratch;
@@ -1114,6 +1137,9 @@ fn bake_tile(
     let road_count = seams.len();
     sites.push_pad_seams(seams);
     base.fill(terrain, window);
+    // The bridge decks' bound per lattice point (`TERRAIN-90`), empty without a deck near.
+    let (upper, arms, low) = deck_raster;
+    decks.raster((xs, zs), (upper, arms, low), deck_bound);
     let mut stats = BakeStats {
         window_seams: seams.len(),
         ..BakeStats::default()
@@ -1196,6 +1222,7 @@ fn bake_tile(
         road,
         pads,
         sites,
+        decks: deck_bound,
         band,
         spacing,
         evaluation,
@@ -1273,6 +1300,7 @@ fn bake_tile(
             road,
             pad,
             base_at,
+            deck_bound,
             (nearest, band),
             shadow,
             mouth_points,
@@ -1300,6 +1328,7 @@ fn bake_tile(
             mouth_points
         },
         sites,
+        decks,
         band,
         evaluation,
         portals: shadow,
@@ -1518,6 +1547,8 @@ struct Sampling<'a> {
     road: &'a [f32],
     pads: &'a [u32],
     sites: &'a SiteBuffer,
+    // Per lattice point the bridge decks' bound on the base (`TERRAIN-90`), empty without one.
+    decks: &'a [f64],
     band: f64,
     spacing: f64,
     evaluation: Evaluation,
@@ -1553,6 +1584,7 @@ impl Sampling<'_> {
             road,
             pads,
             sites,
+            decks,
             band,
             spacing,
             evaluation,
@@ -1594,7 +1626,15 @@ impl Sampling<'_> {
                     let site = pads.get(row + i + lane).copied().unwrap_or(NO_SITE);
                     (site != NO_SITE).then(|| sites.height(site))
                 };
-                let bare = |lane: usize| covering(lane).is_none() && pad(lane).is_none();
+                // Where no deck caps it, a point's capped base is its base.
+                let capped = |lane: usize, base: f64| {
+                    decks.get(row + i + lane).map_or(base, |&bound| base.min(bound))
+                };
+                let bare = |lane: usize| {
+                    covering(lane).is_none()
+                        && pad(lane).is_none()
+                        && decks.get(row + i + lane).is_none_or(|bound| bound.is_infinite())
+                };
                 if list.is_empty() && (0..run).all(bare) {
                     // Nothing within reach or band and uncovered: `evaluate` returns the base
                     // itself, so the delta is zero and the distance the band, without reading
@@ -1610,6 +1650,10 @@ impl Sampling<'_> {
                 let bases: [f64; LANES] = std::array::from_fn(|lane| {
                     base.at_stops(&columns[i + lane.min(run - 1)].1, &row_stop)
                 });
+                // The overlap rule reads the base under the decks' bound (`TERRAIN-90`); the
+                // delta and the second pass's test read the base itself.
+                let graded_bases: [f64; LANES] =
+                    std::array::from_fn(|lane| capped(lane.min(run - 1), bases[lane]));
                 let roads: [Option<f32>; LANES] =
                     std::array::from_fn(|lane| covering(lane.min(run - 1)));
                 let pad_heights: [Option<f64>; LANES] =
@@ -1618,7 +1662,7 @@ impl Sampling<'_> {
                     let value = evaluate(
                         points[0],
                         z,
-                        bases[0],
+                        graded_bases[0],
                         roads[0],
                         pad_heights[0],
                         seams,
@@ -1632,7 +1676,7 @@ impl Sampling<'_> {
                     evaluate_four(
                         &points,
                         z,
-                        &bases,
+                        &graded_bases,
                         &roads,
                         &pad_heights,
                         seams,
@@ -1655,6 +1699,7 @@ impl Sampling<'_> {
                             x,
                             z,
                             base: base_m,
+                            capped: graded_bases[lane],
                             ground: value.height,
                             cones: value.cones,
                             near_seam,
@@ -1837,6 +1882,8 @@ fn gather_window(
         covering_ring,
         sites,
         portals,
+        base,
+        decks,
         inputs: out,
         ..
     } = scratch;
@@ -1867,6 +1914,19 @@ fn gather_window(
         grown(rect, level.edge_reach_m()),
         &seam_scratch.pieces,
     );
+    // The decks over the points the bake evaluates: the lattice and the neighbours one `GL0`
+    // step off it the edge rule reads (`TERRAIN-79`), under the highest base there.
+    let points = grown(rect, level.edge_reach_m());
+    decks.gather(
+        roadbed,
+        points,
+        || {
+            base.fill(terrain, points);
+            base.range(points).1
+        },
+        None,
+    );
+    decks.inputs(&mut out.decks, &mut out.deck_triangles);
     finish_inputs(
         terrain,
         window,

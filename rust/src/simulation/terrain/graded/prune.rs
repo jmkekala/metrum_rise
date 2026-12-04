@@ -320,6 +320,9 @@ pub(super) struct Lifted {
     pub(super) x: f64,
     pub(super) z: f64,
     pub(super) base: f64,
+    // The base under the bridge decks' bound (`TERRAIN-90`), which the overlap rule reads: the
+    // base itself where no deck caps it.
+    pub(super) capped: f64,
     // The first-pass ground, below `base`: the bin's floor for pass 2's listing.
     pub(super) ground: f64,
     pub(super) cones: Cones,
@@ -496,7 +499,7 @@ pub(super) fn finish_second_pass(
                 cones.add(at.height, at.distance, seam.retained);
             }
         }
-        let delta = (cones.ground(sample.base) - sample.base) as f32;
+        let delta = (cones.ground(sample.capped) - sample.base) as f32;
         texels[(sample.sample - first) as usize][0] = delta;
         graded |= delta != 0.0 || sample.in_band;
         if cones.lower > cones.upper {

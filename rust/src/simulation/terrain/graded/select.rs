@@ -31,8 +31,10 @@ pub struct SelectScratch {
 struct CandidateScratch {
     pieces: Vec<PieceId>,
     other_pieces: Vec<PieceId>,
-    triangles: Vec<[[u64; 3]; 3]>,
-    other_triangles: Vec<[[u64; 3]; 3]>,
+    decks: Vec<PieceId>,
+    // A triangle's bits and whether it is a deck's.
+    triangles: Vec<([[u64; 3]; 3], bool)>,
+    other_triangles: Vec<([[u64; 3]; 3], bool)>,
     base: BaseWindow,
     bins: BinGrid,
     xs: Vec<f64>,
@@ -58,8 +60,10 @@ thread_local! {
 ///   among them (`D` the distance from a seam's box to the lattice), which lies under every
 ///   first-pass ground below the base; so a removed seam counts;
 /// - every tile whose lattice meets a changed piece and whose covering top triangles differ
-///   between the two roadbeds (coverage and the road surface under the deep inside rule), so a
-///   split trunk's far half, rebuilt bit for bit, marks nothing;
+///   between the two roadbeds (coverage and the road surface under the deep inside rule, and
+///   the bridge decks the ground stays under, `TERRAIN-90`), so a split trunk's far half,
+///   rebuilt bit for bit, marks nothing (a bridge deck's chain segments are changed segments
+///   too, and with a deck in a window the floor of the second pass is unbounded);
 /// - every tile whose lattice lies within the cap of a changed piece with a portal row
 ///   ([`TerrainChanges::portals`]) and whose portal rows ([`PortalWindow`]: the rows no cone
 ///   reaches past, `ROAD-61`) differ between the two roadbeds. An edit that replaces no portal
@@ -268,29 +272,44 @@ fn covering_triangles_changed(
     if !pieces.iter().any(|bounds| meets(*bounds, rect)) {
         return false;
     }
-    before.grounded_pieces_in_bounds(rect, &mut candidate.pieces);
-    after.grounded_pieces_in_bounds(rect, &mut candidate.other_pieces);
+    // The grounded pieces' coverage and the bridge decks' top triangles (`TERRAIN-90`, the
+    // ground stays under them), each list in piece order.
+    let mut grounded = [0; 2];
+    for (side, (roadbed, pieces)) in [
+        (before, &mut candidate.pieces),
+        (after, &mut candidate.other_pieces),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        roadbed.grounded_pieces_in_bounds(rect, pieces);
+        grounded[side] = pieces.len();
+        roadbed.deck_pieces_in_bounds(rect, &mut candidate.decks);
+        pieces.extend_from_slice(&candidate.decks);
+    }
     let shared = |id: &PieceId, other: &RoadbedSystem| {
         let (a, b) = (before.piece_mesh(*id), other.piece_mesh(*id));
         matches!((a, b), (Some(a), Some(b)) if std::ptr::eq(a, b))
     };
-    for (roadbed, ids, bits) in [
-        (before, &candidate.pieces, &mut candidate.triangles),
+    for (roadbed, ids, grounded, bits) in [
+        (before, &candidate.pieces, grounded[0], &mut candidate.triangles),
         (
             after,
             &candidate.other_pieces,
+            grounded[1],
             &mut candidate.other_triangles,
         ),
     ] {
         bits.clear();
-        for id in ids.iter().filter(|id| !shared(id, after)) {
+        for (index, id) in ids.iter().enumerate().filter(|(_, id)| !shared(id, after)) {
             let Some(mesh) = roadbed.piece_mesh(*id) else {
                 continue;
             };
+            let deck = index >= grounded;
             mesh.any_top_triangle_in_bounds(rect, |triangle| {
                 let points = mesh.triangle_points(triangle);
                 if meets(triangle_box(&points), rect) {
-                    bits.push(points.map(|p| [p.x, p.y, p.z].map(f64::to_bits)));
+                    bits.push((points.map(|p| [p.x, p.y, p.z].map(f64::to_bits)), deck));
                 }
                 false
             });
@@ -425,6 +444,11 @@ pub fn site_change_reaches(
             roadbed.for_each_grounded_seam_in_bounds(window, &mut candidate.pieces, |[a, b], _| {
                 floor = floor.min(lowest(&road_seam(a, b)));
             });
+            // A bridge deck's bound may hold a ground below every seam (`TERRAIN-90`).
+            roadbed.deck_pieces_in_bounds(window, &mut candidate.pieces);
+            if !candidate.pieces.is_empty() {
+                floor = f64::NEG_INFINITY;
+            }
             if sites.ready() {
                 candidate.sites.gather_unordered(sites, window);
                 candidate
@@ -568,6 +592,12 @@ fn reached(
     roadbed.for_each_grounded_seam_in_bounds(window, &mut scratch.pieces, |[a, b], _| {
         floor = floor.min(lowest(&road_seam(a, b)));
     });
+    // A bridge deck's bound may hold a first-pass ground below every seam's `h + k D`
+    // (`TERRAIN-90`): with a deck in the window any lift within the cap may reach it.
+    roadbed.deck_pieces_in_bounds(window, &mut scratch.pieces);
+    if !scratch.pieces.is_empty() {
+        floor = f64::NEG_INFINITY;
+    }
     if sites.ready() {
         // The floor is a minimum, so the sites need no canonical order.
         scratch.sites.gather_unordered(sites, window);

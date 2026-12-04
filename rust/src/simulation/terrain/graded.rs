@@ -15,6 +15,7 @@
 
 mod behind;
 mod coverage;
+mod deck;
 mod edge;
 mod extras;
 #[cfg(test)]

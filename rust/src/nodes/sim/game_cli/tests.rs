@@ -139,6 +139,15 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     let (edges, _) = query::run(&mut core, &Default::default(), "edges", false, None).unwrap();
     assert!(!edges.is_empty());
     assert!(edges.iter().all(|r| r["kerb_in_box_m"].as_f64() <= r["kerb_m"].as_f64()), "{edges:?}");
+    // `TERRAIN-90`: the ground's lattice points over a stretch of the street, as baked and as
+    // queried, none above the road over it; the box is required.
+    let area = Some([-20.0, -12.0, -10.0, 12.0]);
+    let (ground, summary) = query::run(&mut core, &Default::default(), "ground", false, area).unwrap();
+    assert_eq!(summary["points"], 21 * 49, "{summary}");
+    assert_eq!(ground.len(), 21 * 49);
+    assert_eq!((summary["differ"].as_u64(), summary["above_road"].as_u64()), (Some(0), Some(0)), "{summary}");
+    assert!(ground.iter().any(|r| r["mask"] == "Road") && ground.iter().any(|r| r["road"].is_null()));
+    assert!(query::run(&mut core, &Default::default(), "ground", false, None).is_err());
     assert!(matches!(query::run(&mut core, &Default::default(), "nonesuch", false, None), Err(Failure { status: 3, .. })));
 
     let mut report = Vec::new();

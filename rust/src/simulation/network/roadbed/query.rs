@@ -13,6 +13,7 @@ use super::geometry::{
 };
 use super::index::{IndexedPiece, QUERY_CELL_M, query_cell_at};
 use super::mesh::{PieceMesh, abutment_bottom_height};
+use super::system::PublishedPiece;
 use super::{BandKind, RoadVec2, RoadVec3, RoadbedSystem};
 use godot::prelude::Vector3;
 
@@ -769,6 +770,74 @@ impl RoadbedSystem {
                     }
                 }
             }
+        }
+    }
+
+    /// The bridge decks (`TERRAIN-90`): the pieces neither grounded nor buried, a bridge span or
+    /// a node piece where only structures meet, whose bounds touch the XZ bounds, sorted and
+    /// unique, into `pieces`. `O(P log P)` for the pieces of the query cells met.
+    pub fn deck_pieces_in_bounds(&self, bounds: [f64; 4], pieces: &mut Vec<PieceId>) {
+        pieces.clear();
+        self.any_piece_in_bounds(bounds, |id, _, _| {
+            pieces.push(id);
+            false
+        });
+        pieces.sort_unstable();
+        pieces.dedup();
+        pieces.retain(|id| self.pieces.get(id).is_some_and(PublishedPiece::deck));
+    }
+
+    /// The outer-chain segments of the bridge decks among `pieces` ([`Self::deck_pieces_in_bounds`])
+    /// whose own XZ bounds touch `bounds_xz`, in piece and chain order (a segment two pieces share
+    /// is visited twice): the graded terrain's deck seams, which bound the ground from above only
+    /// (`TERRAIN-90`). `O(V / 8 + S)` for the pieces' seam blocks and the `S` segments of the
+    /// blocks that meet the bounds.
+    pub(crate) fn for_each_deck_seam_from_pieces(
+        &self,
+        bounds_xz: [f64; 4],
+        pieces: &[PieceId],
+        mut visit: impl FnMut([RoadVec3; 2]),
+    ) {
+        for id in pieces {
+            let Some(published) = self.pieces.get(id).filter(|piece| piece.deck()) else {
+                continue;
+            };
+            let mesh = published.mesh();
+            for block in mesh.seam_blocks() {
+                if !bounds_intersect(block.bounds_xz, bounds_xz) {
+                    continue;
+                }
+                let chain = mesh.outer_chains()[block.chain as usize].vertices();
+                let (first, last) = (block.vertices.0 as usize, block.vertices.1 as usize);
+                for pair in chain[first..=last].windows(2) {
+                    let [a, b] = [pair[0], pair[1]].map(|v| mesh.positions()[v as usize]);
+                    let segment = [a.x.min(b.x), a.z.min(b.z), a.x.max(b.x), a.z.max(b.z)];
+                    if bounds_intersect(segment, bounds_xz) {
+                        visit([a, b]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Visits the top triangles of the bridge decks among `pieces` in the pieces' grid cells
+    /// touching `bounds_xz`, in piece order (a triangle may come more than once): the decks the
+    /// graded ground stays under (`TERRAIN-90`). `O(T)` for the triangles of the cells met.
+    pub(crate) fn for_each_deck_top_triangle_from_pieces(
+        &self,
+        bounds_xz: [f64; 4],
+        pieces: &[PieceId],
+        mut visit: impl FnMut([RoadVec3; 3]),
+    ) {
+        for id in pieces {
+            let Some(published) = self.pieces.get(id).filter(|piece| piece.deck()) else {
+                continue;
+            };
+            let mesh = published.mesh();
+            mesh.any_top_triangle_in_bounds(bounds_xz, |triangle| {
+                visit(mesh.triangle_points(triangle));
+                false
+            });
         }
     }
 

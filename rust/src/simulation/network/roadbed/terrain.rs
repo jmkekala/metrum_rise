@@ -36,21 +36,24 @@ pub struct TerrainChanges {
 // its piece is a node, whether it is a tunnel's approach (`PieceMesh::retained`, `ROAD-61`
 // round R8e: a tunnel attached to an existing road's far end republishes the span's segments
 // unchanged but retained, and the ground beside all of them changes), and whether it starts or
-// ends its chain (where chains join). A one-vertex chain is a segment from the vertex to itself
-// that starts and ends its chain.
-type ChainSegmentKey = ([u64; 6], bool, bool, bool, bool);
+// ends its chain (where chains join), and whether its piece is a bridge's deck, whose chains
+// bound the ground from above only (`TERRAIN-90`: a span that becomes a bridge with its chains'
+// bits unchanged changes the ground under it). A one-vertex chain is a segment from the vertex
+// to itself that starts and ends its chain.
+type ChainSegmentKey = ([u64; 6], bool, bool, bool, bool, bool);
 
-// Net count of each grounded chain segment over the pieces published (`+1`) and replaced
-// (`-1`) since the last take, so a piece rebuilt unchanged, or a clear followed by the same
-// pieces, cancels out (`ROAD-68-E`). The chains of structure spans, and of node pieces where only
-// structures meet, never reach the loops and are not counted.
+// Net count of each grounded or deck chain segment over the pieces published (`+1`) and
+// replaced (`-1`) since the last take, so a piece rebuilt unchanged, or a clear followed by the
+// same pieces, cancels out (`ROAD-68-E`). A buried piece's chains (a tunnel's) grade nothing and
+// are not counted; a bridge deck's are (`TERRAIN-90`).
 #[derive(Clone, Debug, Default)]
 pub(super) struct ChainChanges(BTreeMap<ChainSegmentKey, i64>);
 
 impl ChainChanges {
     // `O(V log S)` for the piece's chain vertices `V` and the counted segments `S`.
     pub(super) fn count(&mut self, piece: &PublishedPiece, sign: i64) {
-        if !piece.grounded() {
+        let deck = piece.deck();
+        if !piece.grounded() && !deck {
             return;
         }
         let (mesh, node) = match &piece.piece {
@@ -69,6 +72,7 @@ impl ChainChanges {
                     mesh.retained(),
                     index == 0,
                     index + 1 == segments,
+                    deck,
                 );
                 let count = self.0.entry(key).or_insert(0);
                 *count += sign;

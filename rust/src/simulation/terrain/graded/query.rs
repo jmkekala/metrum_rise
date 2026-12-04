@@ -19,6 +19,7 @@
 use super::coverage::{
     covered_height_in, gather as gather_coverage, gather_from_pieces, mark_covered_cells,
 };
+use super::deck::DeckWindow;
 use super::edge::{CROSSING_REACH_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::grade::{CAP_M, continues_ground, may_bind, may_lift};
 use super::pad_walls::WalledSides;
@@ -103,6 +104,9 @@ pub struct QueryScratch {
     pieces: Vec<PieceId>,
     indexed_road_pieces: Vec<PieceId>,
     indexed_coverage_pieces: Vec<PieceId>,
+    indexed_deck_pieces: Vec<PieceId>,
+    // The bridge decks that may cap the base at the prepared points (`TERRAIN-90`).
+    decks: DeckWindow,
     wall_segments: Vec<WallSegment>,
     walls: Vec<Seam>,
     sites: SiteBuffer,
@@ -868,6 +872,13 @@ impl GradedSurface<'_> {
                 rect,
                 &mut scratch.indexed_road_pieces,
                 &mut scratch.indexed_coverage_pieces,
+                &mut scratch.indexed_deck_pieces,
+            );
+            scratch.decks.gather(
+                self.roadbed,
+                rect,
+                || base.1,
+                Some(&scratch.indexed_deck_pieces),
             );
             if found {
                 scratch.coverage.clear();
@@ -975,6 +986,7 @@ impl GradedSurface<'_> {
         let band = Level::Gl0.band_m(cell_m);
         let base = scratch.base.bilinear_range(rect);
         let unpruned = Self::unpruned(scratch);
+        scratch.decks.gather(self.roadbed, rect, || base.1, None);
         let QueryScratch {
             window: listed,
             rest,
@@ -1071,12 +1083,18 @@ impl GradedSurface<'_> {
         if !complete {
             if lift {
                 // Less a slack, so rounding in a seam's interpolated height only keeps more.
-                let floor = scratch
-                    .window
-                    .iter()
-                    .map(|seam| seam.height_range().0)
-                    .fold(f64::INFINITY, f64::min)
-                    - 1.0e-6;
+                // A deck's bound may hold a value below every listed seam (`TERRAIN-90`): then
+                // every site may lift it.
+                let floor = if scratch.decks.is_empty() {
+                    scratch
+                        .window
+                        .iter()
+                        .map(|seam| seam.height_range().0)
+                        .fold(f64::INFINITY, f64::min)
+                        - 1.0e-6
+                } else {
+                    f64::NEG_INFINITY
+                };
                 scratch.sites.gather_first(
                     self.sites,
                     window,
@@ -1173,7 +1191,10 @@ impl GradedSurface<'_> {
     fn quiet(&self, scratch: &mut QueryScratch) -> bool {
         // A listed seam, or one already in `rest` (after an indexed preparation its road
         // seams, which every later gather keeps), answers without the sites' other seams.
-        if !scratch.window.is_empty() || (scratch.rest_ready && !scratch.rest.is_empty()) {
+        if !scratch.window.is_empty()
+            || (scratch.rest_ready && !scratch.rest.is_empty())
+            || scratch.decks.near()
+        {
             return false;
         }
         self.gather_rest(scratch);
@@ -1188,7 +1209,7 @@ impl GradedSurface<'_> {
             return quiet;
         }
         self.gather_rest(scratch);
-        if scratch.sites.hold_at(x, z).is_some() {
+        if scratch.sites.hold_at(x, z).is_some() || scratch.decks.near_to(rect) {
             return false;
         }
         scratch
@@ -1226,12 +1247,19 @@ impl GradedSurface<'_> {
         road: Option<f32>,
         scratch: &mut QueryScratch,
     ) -> f64 {
-        let mut first = self.value(x, z, base, road, false, scratch);
+        // The overlap rule reads the base under the bridge decks' bound (`TERRAIN-90`); the
+        // second pass's test reads the base itself, as the bake's.
+        let capped = if scratch.decks.is_empty() {
+            base
+        } else {
+            base.min(scratch.decks.bound_at(x, z))
+        };
+        let mut first = self.value(x, z, capped, road, false, scratch);
         let band = Level::Gl0.band_m(scratch.base.grid().cell_m);
         let continued =
             road.is_some() && continues_ground(&scratch.walls, x, z, first.nearest_distance, band);
         if continued {
-            first = self.value(x, z, base, None, true, scratch);
+            first = self.value(x, z, capped, None, true, scratch);
         }
         // A covered point beside a road edge continues its visible neighbours' ground
         // (`TERRAIN-79`), as the bake does.
@@ -1262,7 +1290,7 @@ impl GradedSurface<'_> {
                 }
             }
         }
-        let height = cones.ground(base);
+        let height = cones.ground(capped);
         #[cfg(test)]
         if height != first.height {
             scratch.lifts.set(scratch.lifts.get() + 1);

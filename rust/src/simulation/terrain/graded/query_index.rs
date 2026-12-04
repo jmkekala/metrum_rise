@@ -43,8 +43,11 @@ pub(crate) const GRADED_CHANGE_REACH_M: f64 = CAP_M + CHANGE_PAD_M;
 pub(super) struct QueryTileInputs {
     pub(super) road_pieces: Vec<PieceId>,
     pub(super) coverage_pieces: Vec<PieceId>,
+    // The bridge decks whose bounds come within the cap and window pad of the apron
+    // (`TERRAIN-90`): their outer chains bound the ground from above.
+    pub(super) deck_pieces: Vec<PieceId>,
     // Exact tile-level interpolation choice, `GradedSurface::quiet` over the tile's apron: false
-    // only when no road or pad seam's box comes within the cap and window pad of it (Euclidean
+    // only when no road, deck or pad seam's box comes within the cap and window pad of it (Euclidean
     // box distance, as the gather lists them). Point and vehicle queries read this instead of
     // walking the tile's inputs.
     has_seams: bool,
@@ -60,7 +63,9 @@ pub(super) struct QueryTileInputs {
 
 impl QueryTileInputs {
     fn is_empty(&self) -> bool {
-        self.road_pieces.is_empty() && self.coverage_pieces.is_empty()
+        self.road_pieces.is_empty()
+            && self.coverage_pieces.is_empty()
+            && self.deck_pieces.is_empty()
     }
 
     #[cfg(test)]
@@ -68,6 +73,7 @@ impl QueryTileInputs {
         std::mem::size_of::<Self>()
             + self.road_pieces.capacity() * std::mem::size_of::<PieceId>()
             + self.coverage_pieces.capacity() * std::mem::size_of::<PieceId>()
+            + self.deck_pieces.capacity() * std::mem::size_of::<PieceId>()
     }
 }
 
@@ -113,9 +119,11 @@ impl TerrainQueryIndex {
         rect: [f64; 4],
         road_pieces: &mut Vec<PieceId>,
         coverage_pieces: &mut Vec<PieceId>,
+        deck_pieces: &mut Vec<PieceId>,
     ) -> bool {
         road_pieces.clear();
         coverage_pieces.clear();
+        deck_pieces.clear();
         if !self.ready {
             return false;
         }
@@ -145,10 +153,13 @@ impl TerrainQueryIndex {
                 found = true;
                 road_pieces.extend_from_slice(&inputs.road_pieces);
                 coverage_pieces.extend_from_slice(&inputs.coverage_pieces);
+                deck_pieces.extend_from_slice(&inputs.deck_pieces);
             }
         }
         road_pieces.sort_unstable();
         road_pieces.dedup();
+        deck_pieces.sort_unstable();
+        deck_pieces.dedup();
         coverage_pieces.sort_unstable();
         coverage_pieces.dedup();
         found
@@ -370,9 +381,14 @@ impl TerrainQueryIndex {
         // (`TERRAIN-19`: counting them answered the `GL0` triangles where `ground_height_at`
         // answered the bilinear base).
         let reaches = |seam: &Seam| box_distance(seam.box_xz(), rect) <= CAP_M + WINDOW_PAD_M;
-        let roads = road_segments
+        let mut roads = road_segments
             .iter()
             .any(|&([a, b], _)| reaches(&road_seam(a, b)));
+        // A bridge deck's seams count as a road's (`TERRAIN-90`).
+        roadbed.deck_pieces_in_bounds(window, &mut inputs.deck_pieces);
+        roadbed.for_each_deck_seam_from_pieces(window, &inputs.deck_pieces, |[a, b]| {
+            roads |= reaches(&road_seam(a, b));
+        });
         let pads = has_sites && !roads && {
             let mut buffer = SiteBuffer::default();
             buffer.gather_unordered(sites, window);
@@ -418,6 +434,7 @@ impl TerrainQueryIndex {
             };
             a.road_pieces == b.road_pieces
                 && a.coverage_pieces == b.coverage_pieces
+                && a.deck_pieces == b.deck_pieces
                 && a.has_seams == b.has_seams
         })
     }
@@ -440,6 +457,7 @@ impl TerrainQueryIndex {
             let equal = [
                 a.road_pieces == b.road_pieces,
                 a.coverage_pieces == b.coverage_pieces,
+                a.deck_pieces == b.deck_pieces,
                 a.has_seams == b.has_seams,
             ];
             if !equal.into_iter().all(|value| value) {

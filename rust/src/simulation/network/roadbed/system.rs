@@ -66,6 +66,13 @@ impl PublishedPiece {
         }
     }
 
+    // Whether the piece is a bridge's deck: a bridge span, or a node piece where only structures
+    // meet and none is a tunnel's bore (neither grounded nor buried). Its outer chains bound the
+    // graded ground from above only (`TERRAIN-90`).
+    pub(super) fn deck(&self) -> bool {
+        !self.grounded() && !self.buried()
+    }
+
     fn parts(&self) -> (&Arc<PieceMesh>, &PieceFootprint) {
         match &self.piece {
             Piece::Span(span) => (span.shared_mesh(), span.footprint()),

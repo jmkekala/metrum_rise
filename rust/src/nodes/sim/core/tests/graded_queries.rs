@@ -296,3 +296,95 @@ fn single_tile_reads_answer_as_the_index_free_gather() {
         }
     }
 }
+
+// `TERRAIN-90`, the user's entrance road (edge 4 of the 2026-12-04 save): a road drawn on ground
+// that falls across it and then made a bridge, its deck at most a few decimetres above the
+// ground on its centreline and below it on the uphill side. No `GL0` lattice point under the
+// deck has graded ground above the deck's visible surface (`exposed_height_at`), by the
+// production queries and by the bake, which agree bitwise; before, the base stood above it over
+// the uphill half of the carriageway.
+#[test]
+fn a_low_bridge_on_cross_sloped_ground_keeps_the_ground_under_its_deck() {
+    use crate::simulation::network::types::EdgeClass;
+    use crate::simulation::terrain::graded::{Level, TILE_M, TileKey, bake_tiles};
+    let (_, strokes, order) = reference_fixtures().swap_remove(0);
+    let mut core = committed(&strokes, &order, false);
+    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
+        .expect("blank world");
+    core.treasury.balance = 1.0e9;
+    // The ground rises 6 % towards +z.
+    core.slope_terrain_internal(
+        Vector2::ZERO,
+        256.0,
+        Vector2::new(0.0, -128.0),
+        0.0,
+        Vector2::new(0.0, 128.0),
+        15.36,
+        20.0,
+    );
+    let points = [Vector2::new(-90.0, 0.0), Vector2::new(90.0, 0.0)]
+        .map(|p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
+        .to_vec();
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points,
+            fwd_lanes: 2,
+            bkw_lanes: 2,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: Default::default(),
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        std::time::Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.committed, "{}", outcome.rejection);
+    let edge = (0..core.region_graph.edge_count())
+        .find(|&e| core.region_graph.edge(e).class == EdgeClass::Standard)
+        .expect("the road's edge");
+    assert!(core.set_edge_class_internal(edge as i32, 1), "made a bridge");
+    core.precompute_road_mesh_data();
+    let roadbed = &core.transit_network.roadbed;
+    let surface = GradedSurface {
+        terrain: &core.heightmap,
+        roadbed,
+        sites: &core.allocator,
+        query_index: Some(&core.terrain_query_index),
+    };
+    let tiles: Vec<TileKey> = (-2..2)
+        .flat_map(|x| [-1, 0].map(|z| TileKey { x, z }))
+        .collect();
+    let mut payloads = Vec::new();
+    bake_tiles(&core.heightmap, roadbed, &core.allocator, &tiles, Level::Gl0, &mut payloads)
+        .expect("tiles bake");
+    let mut scratch = QueryScratch::default();
+    let (mut under, mut above_before) = (0, 0);
+    for payload in &payloads {
+        let [ox, oz] = payload.tile.origin();
+        let width = payload.samples[0];
+        for j in 0..=128 {
+            for i in 0..=128 {
+                let (x, z) = (ox + 0.5 * i as f64, oz + 0.5 * j as f64);
+                if x >= ox + TILE_M || z >= oz + TILE_M {
+                    continue;
+                }
+                let (Some(deck), None) = (
+                    roadbed.exposed_height_at(x as f32, z as f32),
+                    roadbed.grounded_height_at(x as f32, z as f32),
+                ) else {
+                    continue;
+                };
+                under += 1;
+                let base = surface.base_height_at(x, z, &mut scratch);
+                above_before += usize::from(base > f64::from(deck));
+                let drawn = base + f64::from(payload.texels[(j + 1) * width + i + 1][0]);
+                let query = surface.ground_height_at(x, z, &mut scratch);
+                assert_eq!(drawn.to_bits(), query.to_bits(), "({x}, {z})");
+                assert!(drawn <= f64::from(deck), "({x}, {z}): {drawn} over {deck}");
+            }
+        }
+    }
+    assert!(under > 5000 && above_before > 500, "{under} under, {above_before} above before");
+}
