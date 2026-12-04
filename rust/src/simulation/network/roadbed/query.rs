@@ -13,7 +13,6 @@ use super::geometry::{
 };
 use super::index::{IndexedPiece, QUERY_CELL_M, query_cell_at};
 use super::mesh::{PieceMesh, abutment_bottom_height};
-use super::system::PublishedPiece;
 use super::{BandKind, RoadVec2, RoadVec3, RoadbedSystem};
 use godot::prelude::Vector3;
 
@@ -777,14 +776,7 @@ impl RoadbedSystem {
     /// a node piece where only structures meet, whose bounds touch the XZ bounds, sorted and
     /// unique, into `pieces`. `O(P log P)` for the pieces of the query cells met.
     pub fn deck_pieces_in_bounds(&self, bounds: [f64; 4], pieces: &mut Vec<PieceId>) {
-        pieces.clear();
-        self.any_piece_in_bounds(bounds, |id, _, _| {
-            pieces.push(id);
-            false
-        });
-        pieces.sort_unstable();
-        pieces.dedup();
-        pieces.retain(|id| self.pieces.get(id).is_some_and(PublishedPiece::deck));
+        self.pieces_in_bounds_where(bounds, pieces, |grounded, buried| !grounded && !buried);
     }
 
     /// The outer-chain segments of the bridge decks among `pieces` ([`Self::deck_pieces_in_bounds`])
@@ -1099,6 +1091,18 @@ impl RoadbedSystem {
     /// The grounded pieces (standard spans, and node pieces where a standard edge meets) whose
     /// bounds touch the XZ bounds, sorted and unique, into `pieces` (`TERRAIN-07-A`).
     pub fn grounded_pieces_in_bounds(&self, bounds: [f64; 4], pieces: &mut Vec<PieceId>) {
+        self.pieces_in_bounds_where(bounds, pieces, |grounded, _| grounded);
+    }
+
+    // The pieces whose bounds touch the XZ bounds and whose flags `(grounded, buried)` `keep`
+    // accepts, sorted and unique, into `pieces`: the query cells' entries carry the flags, so no
+    // piece is looked up. `O(P log P)` for the entries of the cells met.
+    fn pieces_in_bounds_where(
+        &self,
+        bounds: [f64; 4],
+        pieces: &mut Vec<PieceId>,
+        keep: impl Fn(bool, bool) -> bool,
+    ) {
         pieces.clear();
         let Some(extent) = self.index.extent_xz() else {
             return;
@@ -1118,15 +1122,16 @@ impl RoadbedSystem {
             * (i64::from(last.1) - i64::from(first.1) + 1);
         if cells as u64 > self.pieces.len() as u64 {
             pieces.extend(self.pieces.iter().filter_map(|(&id, published)| {
-                (published.grounded() && bounds_intersect(published.mesh().bounds_xz(), bounds))
-                    .then_some(id)
+                (keep(published.grounded(), published.buried())
+                    && bounds_intersect(published.mesh().bounds_xz(), bounds))
+                .then_some(id)
             }));
             return;
         }
         for x in first.0..=last.0 {
             for z in first.1..=last.1 {
                 for indexed in self.index.cell((x, z)) {
-                    if indexed.grounded
+                    if keep(indexed.grounded, indexed.buried)
                         && bounds_intersect(indexed.mesh.bounds_xz(), bounds)
                         && !pieces.contains(&indexed.id)
                     {

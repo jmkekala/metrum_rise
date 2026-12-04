@@ -1633,7 +1633,7 @@ impl Sampling<'_> {
                 let bare = |lane: usize| {
                     covering(lane).is_none()
                         && pad(lane).is_none()
-                        && decks.get(row + i + lane).is_none_or(|bound| bound.is_infinite())
+                        && (decks.is_empty() || decks[row + i + lane].is_infinite())
                 };
                 if list.is_empty() && (0..run).all(bare) {
                     // Nothing within reach or band and uncovered: `evaluate` returns the base
@@ -1652,8 +1652,11 @@ impl Sampling<'_> {
                 });
                 // The overlap rule reads the base under the decks' bound (`TERRAIN-90`); the
                 // delta and the second pass's test read the base itself.
-                let graded_bases: [f64; LANES] =
-                    std::array::from_fn(|lane| capped(lane.min(run - 1), bases[lane]));
+                let graded_bases: [f64; LANES] = if decks.is_empty() {
+                    bases
+                } else {
+                    std::array::from_fn(|lane| capped(lane.min(run - 1), bases[lane]))
+                };
                 let roads: [Option<f32>; LANES] =
                     std::array::from_fn(|lane| covering(lane.min(run - 1)));
                 let pad_heights: [Option<f64>; LANES] =
