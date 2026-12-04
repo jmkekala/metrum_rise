@@ -1239,7 +1239,13 @@ fn bake_tile(
                 .zip(bands.par_iter_mut())
                 .enumerate()
                 .for_each(|(index, ((texels, nearest), out))| {
-                    sampling.rows(index * BAND_ROWS, texels, nearest, out)
+                    // A tile without a deck near samples on the form without the deck's reads
+                    // (`TERRAIN-90`), the same code as before decks were read.
+                    if sampling.decks.is_empty() {
+                        sampling.rows::<false>(index * BAND_ROWS, texels, nearest, out)
+                    } else {
+                        sampling.rows::<true>(index * BAND_ROWS, texels, nearest, out)
+                    }
                 })
         },
         || {
@@ -1563,9 +1569,10 @@ impl Sampling<'_> {
     // ground sample left below its base goes to `out.lifted` for pass 2 (by its index in the
     // tile); every other value is final. A covered sample within the crossing reach of its
     // nearest seam (at a coarse level one on the tile's sides) goes to `out.edge`, the edge
-    // rule's candidates. `O(points x their candidates)`, allocation-free once `out.lifted` and
-    // `out.edge` are warm.
-    fn rows(
+    // rule's candidates. With `DECKS` the overlap rule reads each point's base under the decks'
+    // bound (`TERRAIN-90`); without, no deck is near and the base is read as it is.
+    // `O(points x their candidates)`, allocation-free once `out.lifted` and `out.edge` are warm.
+    fn rows<const DECKS: bool>(
         &self,
         first_row: usize,
         texels: &mut [[f32; 4]],
@@ -1633,7 +1640,7 @@ impl Sampling<'_> {
                 let bare = |lane: usize| {
                     covering(lane).is_none()
                         && pad(lane).is_none()
-                        && (decks.is_empty() || decks[row + i + lane].is_infinite())
+                        && (!DECKS || decks[row + i + lane].is_infinite())
                 };
                 if list.is_empty() && (0..run).all(bare) {
                     // Nothing within reach or band and uncovered: `evaluate` returns the base
@@ -1652,7 +1659,7 @@ impl Sampling<'_> {
                 });
                 // The overlap rule reads the base under the decks' bound (`TERRAIN-90`); the
                 // delta and the second pass's test read the base itself.
-                let graded_bases: [f64; LANES] = if decks.is_empty() {
+                let graded_bases: [f64; LANES] = if !DECKS {
                     bases
                 } else {
                     std::array::from_fn(|lane| capped(lane.min(run - 1), bases[lane]))
