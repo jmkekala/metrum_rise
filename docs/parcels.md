@@ -1118,10 +1118,10 @@ frontage first, four have no wall within reach) and five slices fail as polygons
 reaches the curb inside the frontage; those stay unbuilt. The inside of a V-shaped block comes
 out as two large parcels. These are listed so that a port does not take them for its own faults.
 
-On the 299 test blocks of the repository the prototype counts no side line without a rear and
-one slice that fails as a polygon (block `049_060_0127`), and the port counts the same, on the
-same block ([section 13.3](#133-as-built-parcel-04)). The remainders are reproduced, not
-removed.
+The port reproduces them: on the prototype's house list it counts the same nine and five, and
+on the 299 test blocks of the repository, like the prototype, no side line without a rear and
+one slice that fails as a polygon (block `049_060_0127`). The remainders are reproduced, not
+removed ([section 13.3](#133-as-built-parcel-04)).
 
 ---
 
@@ -1954,6 +1954,14 @@ counters on these blocks are equal too, block by block
 
 Of the 3,348 parcels 109 are at a dead end, and 50 are pieces of 25 large parcels cut again.
 
+**Beyond the test blocks.** The repository carries 299 of the prototype's 15,362 blocks. In a
+scratch run outside the repository (2026-12-06) the port cut all 15,362 with the houses'
+profile, prepared in the same way, and the prototype hashed the same list with the first
+command of [section 13.1](#131-as-built-parcel-02): every block's count and hash are equal
+(133,566 parcels, list hash `a9f5ba09acf58cc7`), and the prototype's checker counted no fault.
+No skeleton failed. These blocks reach the rare branches the test blocks do not: 55 side lines
+without a rear and 31 slices that fail as polygons.
+
 **Dead ends.** The split reads them from the block and guesses none. `Block` carries all a dead
 end needs, unchanged: the edges round a road end are street edges of a side of their own with
 `dead_end` set, which is how [section 3.9](#39-street-sides-dead-ends-and-keys) gives a road
@@ -2083,7 +2091,8 @@ smoke test does). Until that has run, the bar is open.
 **The remainders of section 7.5.** On the 299 test blocks: no side line without a rear, and one
 slice that fails as a polygon, on block `049_060_0127`; the prototype counts the same on the same
 block. The nine and five of [section 7.5](#75-known-remainders) are the prototype's counts on its
-2,147 house blocks, of which the repository carries a subset. Reproduced, not removed.
+house list (2,444 blocks, 2,147 of them with street land); in the scratch run above the port
+counts nine and five on that list too, with its 19,669 parcels. Reproduced, not removed.
 
 **Cost and the benchmark.** For an outline of `n` edges the skeleton has at most `60 n + 600`
 events; a new node lists the lines it can reach and a new standing wall is offered to every live
