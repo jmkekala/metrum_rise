@@ -540,3 +540,195 @@ impl<'a> Prep<'a> {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::simulation::parcels::geom::orient;
+    use crate::simulation::parcels::types::{BlockInput, StreetSide};
+
+    // A block whose first edges are one street side; every other edge is a land edge.
+    fn block(outline: Vec<Point>, street_edges: usize) -> Block {
+        let n = outline.len();
+        Block::new(&BlockInput {
+            key: 3,
+            edge_kind: (0..n)
+                .map(|e| {
+                    if e < street_edges {
+                        EdgeKind::Street
+                    } else {
+                        EdgeKind::Land
+                    }
+                })
+                .collect(),
+            edge_side: (0..n)
+                .map(|e| if e < street_edges { 0 } else { NO_SIDE })
+                .collect(),
+            sides: vec![StreetSide {
+                start_key: 0xA11CE,
+                end_key: 0xB0B,
+                dead_end: false,
+            }],
+            outline,
+            built: Vec::new(),
+        })
+        .expect("a valid block")
+    }
+
+    #[test]
+    fn boundaries_keep_every_piece_between_the_hashed_widths() {
+        let pr = Profile::HOUSES;
+        for len in [30_000i64, 55_000, 120_000, 333_333, 800_000] {
+            let b = block(vec![[0, 0], [len, 0], [len, 50_000], [0, 50_000]], 1);
+            let prep = Prep::new(&b, &pr, &[]);
+            assert_eq!(prep.sides[0].len, len);
+            let mut c = vec![0];
+            prep.boundaries(0, 0, len, &mut c);
+            c.push(len);
+            assert!(c.windows(2).all(|w| w[0] < w[1]), "{c:?}");
+            let least = pr.middle_width - pr.width_spread;
+            let most = pr.middle_width + pr.width_spread;
+            // every piece is a hashed width, but the one or two round the middle of the side:
+            // a gap under twice the least hashed width stays whole, a wider one is halved
+            let odd: Vec<i64> = c
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .filter(|w| !(least..=most).contains(w))
+                .collect();
+            assert!(
+                odd.len() <= 1 && odd.iter().all(|&w| w < 2 * least),
+                "{c:?}"
+            );
+            // a part of the side holds exactly the boundaries that lie strictly inside it
+            let (x, y) = (len / 3, len - 7_000);
+            let mut part = Vec::new();
+            prep.boundaries(0, x, y, &mut part);
+            let inside: Vec<i64> = c.iter().copied().filter(|&s| s > x && s < y).collect();
+            assert_eq!(part, inside);
+            // beside a built parcel's corner the widths run from the corner
+            let mut from_corner = Vec::new();
+            prep.boundaries_beside_built(0, (x, y), Some([x, 0]), None, &mut from_corner);
+            assert!(from_corner.iter().all(|&s| s > x && s < y));
+            assert!(from_corner.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
+    fn a_point_along_a_side_is_rounded_to_the_lands_side_of_its_edge() {
+        // a side of two slanted edges
+        let b = block(
+            vec![
+                [0, 0],
+                [30_011, 7_003],
+                [61_000, 5_001],
+                [60_000, 40_000],
+                [0, 40_000],
+            ],
+            2,
+        );
+        let pr = Profile::HOUSES;
+        let prep = Prep::new(&b, &pr, &[]);
+        let sd = &prep.sides[0];
+        assert_eq!(sd.arc.len(), 3);
+        assert_eq!(prep.at(0, 0), ([0, 0], 0, Some(0)));
+        assert_eq!(prep.at(0, sd.arc[1]), ([30_011, 7_003], 1, Some(1)));
+        assert_eq!(prep.at(0, sd.len), ([61_000, 5_001], 1, Some(2)));
+        for s in (1..sd.len).step_by(977) {
+            let (p, e, vertex) = prep.at(0, s);
+            if vertex.is_some() {
+                continue;
+            }
+            let (a, b) = prep.edge(e);
+            // on the edge's line or left of it, under a millimetre and a half away
+            let c = orient(a, b, p);
+            assert!(c >= 0 && c * c <= 2 * len2(sub(b, a)), "{s}: {p:?}");
+            assert_eq!(prep.locate(0, s).0, e);
+        }
+        let mut chain = Vec::new();
+        prep.chain(0, 1_000, sd.len, &mut chain);
+        assert_eq!(chain.len(), 3);
+        assert_eq!((chain[1], chain[2]), ([30_011, 7_003], [61_000, 5_001]));
+    }
+
+    #[test]
+    fn a_sharp_bend_parts_a_side_into_legs_and_a_step_in_the_line_does_not() {
+        let pr = Profile::HOUSES;
+        // east 60 m, a left turn of 90 degrees over five short chords, north 60 m
+        let bend = block(
+            vec![
+                [0, 0],
+                [60_000, 0],
+                [63_000, 500],
+                [66_000, 2_000],
+                [68_000, 4_000],
+                [69_500, 7_000],
+                [70_000, 10_000],
+                [70_000, 70_000],
+                [0, 70_000],
+            ],
+            7,
+        );
+        let prep = Prep::new(&bend, &pr, &[]);
+        assert_eq!(
+            prep.bend_edge[..7],
+            [false, true, true, true, true, true, false]
+        );
+        assert_ne!(prep.leg[0], prep.leg[6]);
+        assert!(prep.leg[1..6].iter().all(|&l| l == -1));
+        // one piece takes the bend: no boundary lies strictly inside it
+        let sd = &prep.sides[0];
+        let mut c = vec![0];
+        prep.boundaries(0, 0, sd.len, &mut c);
+        c.push(sd.len);
+        super::super::rows::tests::tidy_for_tests(&prep, &mut c);
+        assert!(c.iter().all(|&s| s <= sd.arc[1] || s >= sd.arc[6]), "{c:?}");
+        // a step of 3 m in a street line (two turns that cancel) is no bend
+        let step = block(
+            vec![
+                [0, 0],
+                [60_000, 0],
+                [61_000, 3_000],
+                [120_000, 3_000],
+                [120_000, 60_000],
+                [0, 60_000],
+            ],
+            3,
+        );
+        let prep = Prep::new(&step, &pr, &[]);
+        assert!(prep.bend_edge.iter().all(|&b| !b));
+        assert!(prep.leg[..3].iter().all(|&l| l == prep.leg[0]));
+        assert!(prep.leg[3..].iter().all(|&l| l == -1));
+    }
+
+    #[test]
+    fn a_built_parcel_on_the_curb_gives_its_interval_and_its_side_lines() {
+        let b = block(
+            vec![[0, 0], [100_000, 0], [100_000, 50_000], [0, 50_000]],
+            1,
+        );
+        let pr = Profile::HOUSES;
+        let built = [
+            BuiltParcel {
+                polygon: vec![[30_000, 0], [52_000, 0], [52_000, 35_000], [30_000, 35_000]],
+            },
+            // off the curb: no interval
+            BuiltParcel {
+                polygon: vec![[60_000, 5], [80_000, 5], [80_000, 30_000], [60_000, 30_000]],
+            },
+        ];
+        let prep = Prep::new(&b, &pr, &built);
+        assert_eq!(
+            prep.built_ranges(0),
+            vec![(
+                30_000,
+                52_000,
+                [30_000, 0],
+                [52_000, 0],
+                Some([0, 35_000]),
+                Some([0, 35_000])
+            )]
+        );
+        // a longer side outranks a shorter one; equal lengths go by key
+        assert!(!prep.outranks(0, 0));
+    }
+}

@@ -1672,3 +1672,39 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
     }
     out
 }
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    // The bend and narrow-piece rules on the boundaries of a whole side, for the tests of the
+    // preparation.
+    pub(in crate::simulation::parcels::strips) fn tidy_for_tests(v: &Prep, c: &mut Vec<i64>) {
+        let (x, y) = (c[0], c[c.len() - 1]);
+        tidy(v, 0, c, x, y);
+    }
+
+    #[test]
+    fn the_width_at_the_building_line_is_measured_in_the_chords_frame() {
+        // a 30 x 40 m rectangle on its curb: 30 m wide at any depth it reaches
+        let poly = [[0, 0], [30_000, 0], [30_000, 40_000], [0, 40_000]];
+        let (w, l) = width_at(&poly, poly[0], poly[1], 18_000).expect("reaches the line");
+        assert_eq!((w, l), (30_000 * 30_000, 30_000));
+        assert_eq!(width_at(&poly, poly[0], poly[1], 40_001), None);
+        // a triangle narrows towards its rear: 30 m of curb, 12 m wide at 18 m of 30 m depth
+        let wedge = [[0, 0], [30_000, 0], [15_000, 30_000]];
+        let (w, l) = width_at(&wedge, wedge[0], wedge[1], 18_000).expect("reaches the line");
+        assert_eq!((w / l, l), (12_000, 30_000));
+    }
+
+    #[test]
+    fn stretches_cut_out_of_frontage_keep_their_end_marks() {
+        let free = vec![(0, 100, Bd::End, Bd::End)];
+        let built = Bd::Built([1, 2], None);
+        let holes = [(40, 60, built, built), (90, 120, Bd::End, Bd::End)];
+        assert_eq!(
+            cut_out(free, &holes),
+            vec![(0, 40, Bd::End, built), (60, 90, built, Bd::End)]
+        );
+    }
+}

@@ -8,9 +8,16 @@ use super::mesh::{Mesh, NONE};
 use super::skeleton::{SkeletonFault, skeleton};
 use super::*;
 use crate::simulation::parcels::box_split::box_split;
-use crate::simulation::parcels::box_split::tests::{both_checks, rewritten};
-use crate::simulation::parcels::fixtures::{RawBlock, TestProfile, expected, test_blocks};
+use crate::simulation::parcels::box_split::tests::{
+    BOX_PROFILES, BUILT_CASES, BuiltExpected, both_checks, built_cases, generated_case, rewritten,
+    with_built, write_case,
+};
+use crate::simulation::parcels::check::check_parcels;
+use crate::simulation::parcels::fixtures::{
+    RawBlock, TestProfile, expected, generated_key, test_blocks,
+};
 use crate::simulation::parcels::hash::{block_hash, list_hash};
+use crate::simulation::parcels::slab_check;
 use crate::simulation::parcels::split_block;
 use crate::simulation::parcels::types::SplitMethod;
 use rayon::prelude::*;
@@ -374,4 +381,428 @@ fn the_strips_do_not_depend_on_order_threads_or_how_the_outline_is_written() {
         });
         assert_eq!(scrambled, want, "rot {rot} reverse {reverse}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Built parcels (`docs/parcels.md` sections 9.1 and 13, item 7): a third of each block's
+// parcels built, then each edit of the generator. The prototype's results on the same cases
+// are stored in `expected_built_strips.txt`.
+// ---------------------------------------------------------------------------------------------
+
+// A block as the prototype cut it for the strips, with built parcels put in.
+fn houses_block_with(raw: &RawBlock, key: u64, built: &[BuiltParcel]) -> Block {
+    let mut block = houses_block(raw, key);
+    block.built = built.to_vec();
+    block
+}
+
+// `expected_built_strips.txt`: per block, in the order of `blocks.txt`, for each built case
+// "parcels hash built", or "-" for a case that does not exist.
+fn expected_built_strips() -> Vec<(String, [Option<BuiltExpected>; 3])> {
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/parcels/expected_built_strips.txt"
+    ));
+    text.lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|line| {
+            let mut tokens = line.split_whitespace();
+            let name = tokens.next().expect("a block name").to_string();
+            let mut row = [None; 3];
+            for cell in row.iter_mut() {
+                let first = tokens.next().expect("a case");
+                if first == "-" {
+                    continue;
+                }
+                let hash = tokens.next().expect("a hash");
+                let built = tokens.next().expect("a built count");
+                *cell = Some(BuiltExpected {
+                    parcels: first.parse().expect("a parcel count"),
+                    hash: u64::from_str_radix(hash, 16).expect("a hash"),
+                    built: built.parse().expect("a built count"),
+                });
+            }
+            (name, row)
+        })
+        .collect()
+}
+
+#[test]
+fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
+    let blocks = test_blocks();
+    let stored = expected_built_strips();
+    assert_eq!(stored.len(), blocks.len());
+    let tp = TestProfile::Houses;
+    let mut faults: Vec<String> = Vec::new();
+    // cases, built parcels carried, free parcels, other parcels of the "kept" cases, parcels
+    // of the free cut kept in an edited case, parcels given up, regions cut, parcels given up
+    // though they share no built land
+    let mut counts = [0u32; 8];
+    for (index, tb) in blocks.iter().enumerate() {
+        assert_eq!(stored[index].0, tb.name);
+        let free = strips(&houses_block(&tb.raw, tb.key), &HOUSES);
+        let cases = built_cases(index, tb, tp, &free);
+        for (c, case) in cases.iter().enumerate() {
+            let label = format!("{} {}", tb.name, BUILT_CASES[c]);
+            let want = stored[index].1[c];
+            let Some(case) = case else {
+                assert_eq!(want, None, "{label}");
+                continue;
+            };
+            let block = houses_block_with(&case.raw, tb.key, &case.built);
+            let (after, stats) = strips_with_stats(&block, &HOUSES);
+            // built parcels come out as they went in, byte for byte
+            let listed = with_built(after.clone(), block.built());
+            let built_out: Vec<&Vec<Point>> =
+                listed[after.len()..].iter().map(|p| &p.polygon).collect();
+            let built_in: Vec<&Vec<Point>> = case.built.iter().map(|b| &b.polygon).collect();
+            assert_eq!(built_out, built_in, "{label}");
+            let got = BuiltExpected {
+                parcels: after.len() as u32,
+                hash: block_hash(&listed),
+                built: case.built.len() as u32,
+            };
+            if Some(got) != want {
+                faults.push(format!("{label}: {got:x?}, the prototype {want:x?}"));
+            }
+            if let Err(fault) = both_checks(&block, &HOUSES, &listed) {
+                faults.push(format!("{label}: {fault}"));
+            }
+            // every parcel that section 9.1 keeps is byte for byte the parcel of the cut with
+            // no built parcel: the kept ones lead the output, in the free cut's order
+            let mut plain = block.clone();
+            plain.built.clear();
+            let before = strips(&plain, &HOUSES);
+            let kept = before.len() - stats.lost as usize;
+            let shares_built = |p: &Parcel| {
+                case.built
+                    .iter()
+                    .any(|b| polygons_overlap(&p.polygon, &b.polygon))
+            };
+            let mut k = 0;
+            for p in &before {
+                if k < kept && after[k] == *p {
+                    k += 1;
+                    if shares_built(p) {
+                        faults.push(format!("{label}: a parcel on built land was kept"));
+                    }
+                } else if !shares_built(p) {
+                    // given up by step 3 of section 9.1: its lost neighbour would leave a
+                    // strip of frontage under `W` beside a built parcel
+                    counts[7] += 1;
+                }
+            }
+            if k != kept {
+                faults.push(format!(
+                    "{label}: {k} of {kept} kept parcels are as they were"
+                ));
+            }
+            counts[0] += 1;
+            counts[1] += case.built.len() as u32;
+            counts[2] += after.len() as u32;
+            counts[4] += if c == 0 { 0 } else { kept as u32 };
+            counts[5] += stats.lost;
+            counts[6] += stats.regions;
+            if c == 0 {
+                // nothing else changed: every other parcel is the polygon it was, and nothing
+                // new appears
+                let others: Vec<&Parcel> = free
+                    .iter()
+                    .filter(|p| !case.built.iter().any(|b| b.polygon == p.polygon))
+                    .collect();
+                counts[3] += others.len() as u32;
+                if others != after.iter().collect::<Vec<_>>() {
+                    faults.push(format!("{label}: the other parcels changed"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
+    assert_eq!(counts, BUILT_COUNTS);
+}
+
+/// Cases, built parcels carried, free parcels, other parcels of the "kept" cases, parcels of
+/// the free cut kept in the edited cases, parcels given up, regions cut and parcels given up
+/// though they share no built land (section 9.1, step 3) over the test blocks, as recorded
+/// with the prototype's results.
+const BUILT_COUNTS: [u32; 8] = [881, 3_251, 6_652, 2_237, 3_801, 3_807, 446, 119];
+
+// Writes the built cases of the test blocks for the prototype. Its `hash` command on the
+// fixtures made from them gives `expected_built_strips.txt`.
+#[test]
+#[ignore = "writes the built cases to the file named by PARCEL_CASES_OUT, for the prototype"]
+fn write_the_built_cases_for_the_prototype() {
+    let path = std::env::var("PARCEL_CASES_OUT").expect("PARCEL_CASES_OUT names the file");
+    let mut text = String::new();
+    for (index, tb) in test_blocks().iter().enumerate() {
+        let free = strips(&houses_block(&tb.raw, tb.key), &HOUSES);
+        let cases = built_cases(index, tb, TestProfile::Houses, &free);
+        for (c, case) in cases.iter().enumerate() {
+            let Some(case) = case else { continue };
+            let head = format_args!("{index} {} houses {}", tb.name, BUILT_CASES[c]);
+            write_case(&mut text, head, &case.raw, &case.built);
+        }
+    }
+    std::fs::write(path, text).expect("the file can be written");
+}
+
+// Section 13, item 7: a block cut by one method, a third of its parcels built, then cut by the
+// other method, as when a block's majority paint changes (`docs/parcels.md` section 2).
+#[test]
+fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
+    let hashed_third = |parcels: &[Parcel], key: u64| -> Vec<BuiltParcel> {
+        parcels
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mix(key ^ *i as u64).is_multiple_of(3))
+            .map(|(_, p)| BuiltParcel {
+                polygon: p.polygon.clone(),
+            })
+            .collect()
+    };
+    // cuts, built parcels, free parcels; then parcels given up and regions (strips only)
+    let mut box_in_strips = [0u32; 5];
+    let mut strips_in_box = [0u32; 3];
+    for tb in test_blocks().iter().step_by(2) {
+        let plain = tb.block().expect("a valid block");
+        // box-split parcels built, the block then cut by the strips
+        for tp in BOX_PROFILES {
+            let built = hashed_third(&box_split(&plain, &tp.profile()), tb.key);
+            let block = houses_block_with(&tb.raw, tb.key, &built);
+            let (free, stats) = strips_with_stats(&block, &HOUSES);
+            let listed = with_built(free.clone(), block.built());
+            assert_eq!(
+                both_checks(&block, &HOUSES, &listed),
+                Ok(()),
+                "{} {} built, strips",
+                tb.name,
+                tp.name()
+            );
+            box_in_strips[0] += 1;
+            box_in_strips[1] += built.len() as u32;
+            box_in_strips[2] += free.len() as u32;
+            box_in_strips[3] += stats.lost;
+            box_in_strips[4] += stats.regions;
+        }
+        // strips parcels built, the block then cut by the box split
+        let built = hashed_third(&strips(&houses_block(&tb.raw, tb.key), &HOUSES), tb.key);
+        let mut block = plain.clone();
+        block.built = built.clone();
+        for tp in BOX_PROFILES {
+            let profile = tp.profile();
+            let free = box_split(&block, &profile);
+            let listed = with_built(free.clone(), block.built());
+            assert_eq!(
+                both_checks(&block, &profile, &listed),
+                Ok(()),
+                "{} strips built, {}",
+                tb.name,
+                tp.name()
+            );
+            strips_in_box[0] += 1;
+            strips_in_box[1] += built.len() as u32;
+            strips_in_box[2] += free.len() as u32;
+        }
+    }
+    assert_eq!((box_in_strips, strips_in_box), MIXED_COUNTS);
+}
+
+/// Every second test block, each box profile: cuts, built parcels, free parcels, parcels given
+/// up and regions with box-split parcels built and the strips cutting; cuts, built parcels and
+/// free parcels the other way round.
+const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 664, 3_298, 2_412, 394], [450, 1_593, 1_231]);
+
+// ---------------------------------------------------------------------------------------------
+// Generated blocks (`docs/parcels.md` section 13, item 3): each case cut free, then with a
+// third of its parcels built and an edit, every result through both checks.
+// ---------------------------------------------------------------------------------------------
+
+/// Counts of a sweep over generated cases.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SweepCounts {
+    cases: u64,
+    // cases the generator gave up on (the outline was not simple)
+    skipped: u64,
+    cuts: u64,
+    parcels: u64,
+    // built parcels carried over an edit
+    built: u64,
+    // cuts in which the kernel's checker found a fault, the rectangle included
+    checker_faults: u64,
+    // cuts in which the separate check found a fault
+    slab_faults: u64,
+    // cuts whose built parcels overlap each other: a fault of the case, not of the split
+    built_pairs: u64,
+    // cuts in which a skeleton failed, cuts with a side flagged as a dead end, parcels at a
+    // dead end, parcels given up round built parcels, regions cut, parcels dropped at the
+    // output, large parcels cut again
+    skeleton_failed: u64,
+    flagged: u64,
+    dead_end_parcels: u64,
+    lost: u64,
+    regions: u64,
+    dropped: u64,
+    recut: u64,
+}
+
+impl SweepCounts {
+    fn add(mut self, o: SweepCounts) -> SweepCounts {
+        self.cases += o.cases;
+        self.skipped += o.skipped;
+        self.cuts += o.cuts;
+        self.parcels += o.parcels;
+        self.built += o.built;
+        self.checker_faults += o.checker_faults;
+        self.slab_faults += o.slab_faults;
+        self.built_pairs += o.built_pairs;
+        self.skeleton_failed += o.skeleton_failed;
+        self.flagged += o.flagged;
+        self.dead_end_parcels += o.dead_end_parcels;
+        self.lost += o.lost;
+        self.regions += o.regions;
+        self.dropped += o.dropped;
+        self.recut += o.recut;
+        self
+    }
+}
+
+// One generated case with every cut put through both checks. The blocks are prepared as the
+// prototype's were (its guessed dead ends), so both flagged and plain sides are cut.
+fn sweep_case(seed: u64, case: u64) -> SweepCounts {
+    let mut t = SweepCounts {
+        cases: 1,
+        ..SweepCounts::default()
+    };
+    let carried = generated_case(seed, case, |raw, built, _| {
+        let block = houses_block_with(raw, generated_key(), built);
+        let (free, stats) = strips_with_stats(&block, &HOUSES);
+        let listed = with_built(free.clone(), block.built());
+        let v = check_parcels(&block, &HOUSES, &listed);
+        // the separate check: the free parcels against the land and each other, then against
+        // the built parcels
+        let s = slab_check::check_block(block.outline(), free.iter().map(|p| &p.polygon[..]));
+        let built_shared = free.iter().any(|p| {
+            block.built().iter().any(|b| {
+                slab_check::shared_area(&p.polygon, &b.polygon) > slab_check::TOLERANCE_MM2
+            })
+        });
+        t.cuts += 1;
+        t.parcels += free.len() as u64;
+        t.checker_faults += (v.total() > 0) as u64;
+        t.slab_faults += (!s.is_clean() || built_shared) as u64;
+        t.built_pairs += (v.built_pairs > 0) as u64;
+        t.skeleton_failed += (stats.skeleton_failed > 0) as u64;
+        t.flagged += block.sides().iter().any(|s| s.dead_end) as u64;
+        t.dead_end_parcels += free
+            .iter()
+            .filter(|p| p.kind == ParcelKind::DeadEnd)
+            .count() as u64;
+        t.lost += stats.lost as u64;
+        t.regions += stats.regions as u64;
+        t.dropped += stats.dropped as u64;
+        t.recut += stats.recut as u64;
+        free
+    });
+    match carried {
+        Some(built) => t.built += built as u64,
+        None => t.skipped = 1,
+    }
+    t
+}
+
+// `cases` generated cases of one seed, on every core.
+fn sweep(seed: u64, cases: u64) -> SweepCounts {
+    (0..cases)
+        .into_par_iter()
+        .map(|case| sweep_case(seed, case))
+        .reduce(SweepCounts::default, SweepCounts::add)
+}
+
+#[test]
+fn generated_blocks_pass_both_checks_free_built_and_edited() {
+    let all = sweep(401, 500);
+    assert_eq!(
+        (all.checker_faults, all.slab_faults, all.built_pairs),
+        (0, 0, 0),
+        "{all:?}"
+    );
+    assert_eq!(all.cases, 500);
+    assert!(
+        all.cuts > 800 && all.parcels > 8_000 && all.built > 1_000,
+        "{all:?}"
+    );
+    // the free cut was kept round built parcels and regions were cut again
+    assert!(all.lost > 500 && all.regions > 100, "{all:?}");
+}
+
+/// The full sweep: 100,000 cases for each of the seeds 411 to 413. Recorded 2026-12-06 in
+/// `docs/parcels.md` section 13.3.
+#[test]
+#[ignore = "long sweep (minutes in release); run by hand when the strips change"]
+fn generated_sweep_full() {
+    let mut all = SweepCounts::default();
+    for seed in 411..414 {
+        let one = sweep(seed, 100_000);
+        eprintln!("seed {seed}: {one:?}");
+        all = all.add(one);
+    }
+    eprintln!("all: {all:?}");
+    assert_eq!(
+        (all.checker_faults, all.slab_faults, all.built_pairs),
+        (0, 0, 0),
+        "{all:?}"
+    );
+    assert_eq!(all, SWEEP_FULL, "{all:?}");
+}
+
+/// The full sweep's counts, as recorded.
+const SWEEP_FULL: SweepCounts = SweepCounts {
+    cases: 300_000,
+    skipped: 2_777,
+    cuts: 573_875,
+    parcels: 9_065_561,
+    built: 1_759_971,
+    checker_faults: 0,
+    slab_faults: 0,
+    built_pairs: 0,
+    skeleton_failed: 0,
+    flagged: 594,
+    dead_end_parcels: 67,
+    lost: 2_046_960,
+    regions: 167_489,
+    dropped: 40_959,
+    recut: 23_300,
+};
+
+// Writes generated cases for the prototype, in the form of `write_case`, and beside them (the
+// same path with ".port") this split's parcel count and hash for each. The comparison with the
+// prototype's `hash` output is recorded in `docs/parcels.md` section 13.3.
+#[test]
+#[ignore = "writes generated cases to the file named by PARCEL_CASES_OUT, for the prototype"]
+fn write_generated_cases_for_the_prototype() {
+    use std::fmt::Write;
+    let path = std::env::var("PARCEL_CASES_OUT").expect("PARCEL_CASES_OUT names the file");
+    let number = |name: &str, default: u64| {
+        std::env::var(name).map_or(default, |v| v.parse().expect("a number"))
+    };
+    let seed = number("PARCEL_CASES_SEED", 71);
+    let count = number("PARCEL_CASES_COUNT", 1_000);
+    let (mut text, mut port) = (String::new(), String::new());
+    for case in 0..count {
+        generated_case(seed, case, |raw, built, letter| {
+            let block = houses_block_with(raw, generated_key(), built);
+            let free = strips(&block, &HOUSES);
+            let head = format_args!("{case} g{seed} houses {letter}");
+            write_case(&mut text, head, raw, built);
+            let hash = block_hash(&with_built(free.clone(), block.built()));
+            let _ = writeln!(
+                port,
+                "{case} g{seed} houses {letter} {} {hash:016x}",
+                free.len()
+            );
+            free
+        });
+    }
+    std::fs::write(format!("{path}.port"), port).expect("the file can be written");
+    std::fs::write(path, text).expect("the file can be written");
 }
