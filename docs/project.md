@@ -647,6 +647,14 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
 
 ## Current Priorities
 
+- **Parcels (`PARCEL-01` to `PARCEL-12`, planned; the user, 2026-12-05):** the zoning system is to
+  be replaced entirely by land painted on the ground and split into parcels: skeleton strips for
+  houses, a box split for industry, shops and city blocks, one validity rule (a building
+  rectangle must fit), built parcels that never move, and larger buildings taking joined plots.
+  The contract, the evidence from a research prototype and the inventory of what today's zoning
+  does are in [`parcels.md`](parcels.md) (drafted on branch `parcel`, for the user's review).
+  Nothing is implemented; both zoning workflows stay live and [`zoning.md`](zoning.md) stays
+  their contract until `PARCEL-12`.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

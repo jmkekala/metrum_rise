@@ -6,6 +6,10 @@ zoning behavior, saves, allocator interaction, or Godot-facing zoning APIs chang
 Sections 1–10 describe the shipped parcel workflow. [Section 11](#11-road-generated-cell-zoning--zone-04)
 owns the additional cell workflow under implementation; it does not retire parcel zoning.
 
+**Planned replacement (2026-12-05):** both workflows described here, and their paint tools, are to
+be replaced by the parcel system ([`parcels.md`](parcels.md), `PARCEL-01` to `PARCEL-12`). Nothing
+of it is implemented; this document stays the contract of the shipped game until `PARCEL-12`.
+
 ---
 
 ## 1. Authority
