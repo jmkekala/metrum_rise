@@ -324,7 +324,8 @@ vertices inside a 512 m window.
    is covered. Where two edges with aprons meet in a turn away from the land, the triangle
    `v, v + r1, v + r2` fills the gap between their aprons. Land edges have no apron. The half
    metre closes land that is exactly twice the reach across (120 m between curbs, a spacing
-   today's road snap produces) without a seam.
+   today's road snap produces: whole cells between facing curbs,
+   [`zoning.md`](zoning.md#geometry-and-identity)) without a seam.
 3. **Region.** The union of the aprons, cut to `Q`, less the road land (the polygons of the
    grounded pieces near `Q`: each piece's thinned chains closed across its mouth rows and wall
    runs), less the rings of the closed blocks. One call of the integer overlay on the
@@ -409,6 +410,9 @@ vertices.
 | Bridges and tunnels | No part: they are not grounded, so the land under a deck and over a bore is one land with its surroundings. | Today's rule: decks and bores take no land ([`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11), rule 3; "land over a bore is free"). |
 | Footpaths | A footpath is a grounded piece: its chains bound blocks as land edges. | Nothing is built on a path; it gives no street edge ([3.8](#38-edge-kinds)). |
 | Built parcels, explicit sites, fields | No part of the outline: they are built land inside a block ([section 9](#9-built-parcels)). | As the split expects. |
+
+**Bound.** The world clip is part of the cell's one overlay; nothing else here is read, so
+nothing else costs.
 
 ### 3.8 Edge kinds
 
