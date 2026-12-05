@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Height handles on the real road tool (`ROAD-112` round I), on flat ground: a straight draft's
-## start grip, grabbed with a press and dragged up 5 m, makes the draft one bridge stroke that
-## previews as any stroke; PageDown lowers the live end 8 m below the ground, so the draft
-## becomes a bridge to the crossing and a tunnel from it (a cut approach and the bore), a batch
+## start grip, grabbed with a press and dragged up 5 m, makes the draft a bridge down to its 1.0 m
+## point and fill below it (`ROAD-143`); PageUp raises the live end 5 m too, so the draft is one
+## bridge stroke that previews as any stroke; PageDown lowers the live end 8 m below the ground,
+## so the draft becomes a bridge to its 1.0 m point, fill to the crossing and a tunnel from it (a
+## cut approach and the bore), a batch
 ## whose ghost shows while it is a new pose and whose exact pieces replace it once the pose
 ## rests; the click builds it as one road (a bridge and a tunnel) and one undo takes all of it
 ## back. The pointer is scripted, as the tool's tests drive it: during the drag the scripted point
@@ -71,14 +73,18 @@ func _run() -> void:
 	frame = _frames(tool, 1)
 	var raised: Array = frame.get("height_handles", [])
 	_expect(raised.size() == 2 and is_equal_approx(float(raised[0]["offset_m"]), 5.0), "the drag steps to 5 m: %s" % [raised])
-	_expect(Array(frame.get("draft_profiles", [])) == [2], "a raised start over flat ground is one bridge, got %s" % [frame.get("draft_profiles")])
+	_expect(Array(frame.get("draft_profiles", [])) == [2, 1], "a raised start over flat ground is a bridge to its 1.0 m point, then fill, got %s" % [frame.get("draft_profiles")])
+	# PageUp 10 times: the live end 5 m up too, one bridge over the flat ground.
+	tool.step_height(10)
+	frame = _frames(tool, 1)
+	_expect(Array(frame.get("draft_profiles", [])) == [2], "both ends raised over flat ground are one bridge, got %s" % [frame.get("draft_profiles")])
 	var bridge: Dictionary = tool._preview
 	_expect(bridge.get("is_valid", false) and bridge.get("has_road_chunks", false), "the bridge previews as a stroke: %s" % bridge.get("invalid_reason", "missing"))
 
-	# PageDown 16 times: the live end 8 m below the ground. A new batch pose draws its ghost.
-	tool.step_height(-16)
+	# PageDown 26 times: the live end 8 m below the ground. A new batch pose draws its ghost.
+	tool.step_height(-26)
 	frame = _frames(tool, 1)
-	_expect(Array(frame.get("draft_profiles", [])) == [2, 3], "a bridge then a tunnel, got %s (%s)" % [frame.get("draft_profiles"), frame.get("draft_reason")])
+	_expect(Array(frame.get("draft_profiles", [])) == [2, 1, 3], "a bridge, fill, then a tunnel, got %s (%s)" % [frame.get("draft_profiles"), frame.get("draft_reason")])
 	_expect(int(_simulation.road_tool_drawn().get("ghost_surfaces", 0)) > 0, "the batch pose draws its ghost")
 	_expect(tool._preview.get("is_pending", false), "the batch pose is pending")
 	# Resting: tier 2 accepts the batch and its exact pieces replace the ghost.
