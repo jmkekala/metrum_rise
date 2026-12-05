@@ -268,10 +268,17 @@ impl SimCore {
                 "a tunnel is widened by drawing it again, which checks the cover across its bore",
             ));
         }
-        let nodes: HashSet<u32> = [current.start_node, current.end_node]
+        let mut nodes: HashSet<u32> = [current.start_node, current.end_node]
             .into_iter()
             .map(|node| graph.get_valid_node(node))
             .collect();
+        // A structure's profile decides whether the joints at its ends pass through, and so what
+        // their neighbours' arms may use (`ROAD-145`): their far nodes lay out again.
+        if current.class != EdgeClass::Standard {
+            nodes.extend(crate::simulation::network::roadbed::nodes_beyond_joints(
+                graph, edge,
+            ));
+        }
         let edges = self.live_edges_at(&nodes, edge);
         // A side given a sidewalk widens there whatever the larger side does (`ROAD-107`).
         let check_corridor = widens

@@ -16,10 +16,11 @@
 //! profile's positive lateral side; at the edge's end both the axis and the sides swap.
 //!
 //! An arm may use its edge up to what the far end needs (`ROAD-118` round JS1,
-//! [`arm_max_station_m`]): a road end needs only its cap's `MIN_MOUTH_STATION_M`, any other node
-//! half the edge. A layout so reads one node beyond its own: whether each arm's far end is a road
-//! end ([`far_end_is_road_end`]), which edits that make or unmake a road end bring into their
-//! affected set ([`road_end_neighbours`]).
+//! [`arm_max_station_m`]): a road end needs only its cap's `MIN_MOUTH_STATION_M`, a structure
+//! joint its reserve (`ROAD-145`, [`joint_reserve_m`]), any other node half the edge. A layout so
+//! reads one node beyond its own: what each arm's far end is ([`far_end_reserve_m`]), which edits
+//! that make or unmake a road end or a structure joint bring into their affected set
+//! ([`road_end_neighbours`], [`nodes_beyond_joints`]).
 //!
 //! Collection is `O(degree * arm points)`. [`NodeArms::collect`] and [`NodeArms::layout`]
 //! allocate the returned buffers; collecting and laying out again in reused arms, layout and
@@ -32,7 +33,9 @@ use super::layout::{
 };
 use super::mesh::{SpanEnd, StripKind};
 use super::profile::{Level, MedianEdges, PocketNarrowing, ProfileBand, RoadProfile};
-use super::span::{PASS_THROUGH_DOT_THRESHOLD, edge_points, incident_direction, is_surface_edge};
+use super::span::{
+    NOSE_CLEARANCE_M, PASS_THROUGH_DOT_THRESHOLD, edge_points, incident_direction, is_surface_edge,
+};
 use super::{BandKind, RoadVec2};
 use crate::simulation::network::graph::{Edge, RegionGraph, RoadParking, SidewalkSides};
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
@@ -232,7 +235,7 @@ impl NodeArms {
             knots,
             centreline: centreline_start..self.centreline.len(),
             sides,
-            max_station_m: arm_max_station_m(station_m, far_end_is_road_end(graph, key)),
+            max_station_m: arm_max_station_m(station_m, far_end_reserve_m(graph, key)),
             crossable,
             attached,
             structure: edge.class != EdgeClass::Standard,
@@ -974,31 +977,138 @@ fn degree_two_crossings(
 }
 
 /// The furthest station an arm of `edge_m` horizontal metres may use (`ROAD-118` round JS1): the
-/// edge less what its far end needs, `MIN_MOUTH_STATION_M` at a road end (its cap's mouth, D2)
-/// and half the edge at any other node. A pass-through far end keeps the half, so a crossing strip
-/// on its span (D8, [`degree_two_crossings`]) still has its room and no layout depends on another
-/// layout. Never below half: budgets only grow. `O(1)`.
-pub(crate) fn arm_max_station_m(edge_m: f64, far_road_end: bool) -> f64 {
+/// edge less what its far end reserves ([`far_end_reserve_m`]: `MIN_MOUTH_STATION_M` at a road
+/// end, its cap's mouth, D2; [`joint_reserve_m`] at a structure joint, `ROAD-145`), and half the
+/// edge at any other node (`None`). Any other pass-through far end keeps the half, so a crossing
+/// strip on its span (D8, [`degree_two_crossings`]) still has its room and no layout depends on
+/// another layout. Never below half: budgets only grow. `O(1)`.
+pub(crate) fn arm_max_station_m(edge_m: f64, far_reserve_m: Option<f64>) -> f64 {
     let half_m = 0.5 * edge_m;
-    if far_road_end {
-        (edge_m - MIN_MOUTH_STATION_M).max(half_m)
-    } else {
-        half_m
+    match far_reserve_m {
+        Some(reserve_m) => (edge_m - reserve_m).max(half_m),
+        None => half_m,
     }
 }
 
-/// Whether arm `key`'s far end is a road end (`ROAD-118`): the node at the other end of a
-/// standard edge, which no other live surface edge meets (a self-loop meets its node twice). The
-/// one input of a layout beyond its own arms ([`arm_max_station_m`]). `O(far degree)`, allocation
-/// free.
-pub(crate) fn far_end_is_road_end(graph: &RegionGraph, key: ArmKey) -> bool {
+/// What a standard edge's far end is to the arm along it (`ROAD-118`, `ROAD-145`), where it
+/// reserves less than half the edge.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum FarEnd {
+    /// A node no other live surface edge meets (a self-loop meets its node twice).
+    RoadEnd,
+    /// A straight joint ([`edges_pass_through`]) of the edge and one bridge or tunnel: the
+    /// structure's span carries on from it, so it has no layout of its own.
+    StructureJoint,
+}
+
+/// What node `node` is to standard edge `edge_idx` ending there ([`FarEnd`]), `None` where it is
+/// anything else (and for an edge of another class); `ignore` is an edge already added and not
+/// yet part of the network (the stroke). `O(degree)`, allocation free.
+pub(crate) fn far_end_kind(
+    graph: &RegionGraph,
+    node: u32,
+    edge_idx: usize,
+    ignore: Option<usize>,
+) -> Option<FarEnd> {
+    if graph.edge(edge_idx).class != EdgeClass::Standard {
+        return None;
+    }
+    if sole_edge(graph, node, ignore) == Some(edge_idx) {
+        return Some(FarEnd::RoadEnd);
+    }
+    structure_joint_of(graph, node, edge_idx, ignore).then_some(FarEnd::StructureJoint)
+}
+
+// Whether valid node `node` is a straight joint of standard edge `edge_idx` and one bridge or
+// tunnel: exactly two live surface edge ends meet there, as `node_incidents` lists them (a
+// self-loop once), `ignore` aside, and they pass through. `O(degree)`, allocation free.
+fn structure_joint_of(
+    graph: &RegionGraph,
+    node: u32,
+    edge_idx: usize,
+    ignore: Option<usize>,
+) -> bool {
+    if node as usize >= graph.node_adjacency_count() || graph.get_valid_node(node) != node {
+        return false;
+    }
+    let mut ends: [Option<(usize, RoadVec2)>; 2] = [None; 2];
+    let mut count = 0;
+    for &other in graph.node_adjacency(node) {
+        let Some(edge) = graph
+            .get_edge(other)
+            .filter(|edge| Some(other) != ignore && is_surface_edge(edge))
+        else {
+            continue;
+        };
+        let end = if graph.get_valid_node(edge.start_node) == node {
+            EdgeEnd::Start
+        } else if graph.get_valid_node(edge.end_node) == node {
+            EdgeEnd::End
+        } else {
+            continue;
+        };
+        let Some(direction) = incident_direction(edge, end) else {
+            continue;
+        };
+        if ends[..count]
+            .iter()
+            .flatten()
+            .any(|&(seen, _)| seen == other)
+        {
+            continue;
+        }
+        if count == 2 {
+            return false;
+        }
+        ends[count] = Some((other, direction));
+        count += 1;
+    }
+    let [Some(a), Some(b)] = ends else {
+        return false;
+    };
+    let (own, structure) = if a.0 == edge_idx { (a, b) } else { (b, a) };
+    own.0 == edge_idx
+        && graph.edge(structure.0).class != EdgeClass::Standard
+        && edges_pass_through(
+            (graph.edge(own.0), own.1),
+            (graph.edge(structure.0), structure.1),
+        )
+}
+
+/// What a structure joint reserves of the standard edge `edge` beside it (`ROAD-145`): the
+/// largest of the cap's `MIN_MOUTH_STATION_M`, a crossing strip's `CROSSWALK_DEPTH_M` where the
+/// edge has a sidewalk on both sides (whether the joint's crossing lies on this arm or not, so a
+/// crossing toggle never moves it, D8), and, for a raised median, its nose's clearance and its
+/// width (the nose's semicircle with the radius to spare, `ROAD-80`). `O(1)`.
+pub(crate) fn joint_reserve_m(edge: &Edge) -> f64 {
+    let crossing_m = if edge_has_sidewalks(edge) {
+        CROSSWALK_DEPTH_M
+    } else {
+        0.0
+    };
+    let nose_m = edge
+        .median
+        .filter(|median| median.is_raised())
+        .map_or(0.0, |median| {
+            f64::from(NOSE_CLEARANCE_M) + f64::from(median.width_m)
+        });
+    MIN_MOUTH_STATION_M.max(crossing_m).max(nose_m)
+}
+
+/// What arm `key`'s far end reserves of its standard edge (`ROAD-118` round JS1, `ROAD-145`):
+/// a road end its cap's `MIN_MOUTH_STATION_M`, a structure joint [`joint_reserve_m`]; `None`
+/// where the far end takes half the edge. The one input of a layout beyond its own arms
+/// ([`arm_max_station_m`]). `O(far degree)`, allocation free.
+pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64> {
     let edge = graph.edge(key.edge);
     let far = match key.end {
         EdgeEnd::Start => edge.end_node,
         EdgeEnd::End => edge.start_node,
     };
-    edge.class == EdgeClass::Standard
-        && sole_edge(graph, graph.get_valid_node(far), None) == Some(key.edge)
+    far_end_kind(graph, graph.get_valid_node(far), key.edge, None).map(|kind| match kind {
+        FarEnd::RoadEnd => MIN_MOUTH_STATION_M,
+        FarEnd::StructureJoint => joint_reserve_m(edge),
+    })
 }
 
 // The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
@@ -1028,50 +1138,97 @@ fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<us
     sole.filter(|_| ends == 1)
 }
 
-/// The road ends among `nodes` (`ROAD-118`), each with its one edge, as an edit that may add
-/// edges there finds them before it does; `ignore` is an edge already added and not yet part of
-/// the network (the stroke). Feed them to [`road_end_neighbours`] after the edit. `O(nodes x
+/// The road ends and structure joints among `nodes` (`ROAD-118`, `ROAD-145`), each with its
+/// standard edge and what the node is to it ([`far_end_kind`]), as an edit that may add edges
+/// there finds them before it does; `ignore` is an edge already added and not yet part of the
+/// network (the stroke). Feed them to [`road_end_neighbours`] after the edit. `O(nodes x
 /// degree)`.
 pub(crate) fn road_ends_among(
     graph: &RegionGraph,
     nodes: impl IntoIterator<Item = u32>,
     ignore: Option<usize>,
-    out: &mut Vec<(u32, usize)>,
+    out: &mut Vec<(u32, usize, FarEnd)>,
 ) {
     for node in nodes {
         let node = graph.get_valid_node(node);
-        if let Some(edge) = sole_edge(graph, node, ignore)
-            .filter(|&edge| graph.edge(edge).class == EdgeClass::Standard)
-        {
-            out.push((node, edge));
+        if node as usize >= graph.node_adjacency_count() {
+            continue;
+        }
+        for &edge in graph.node_adjacency(node) {
+            if Some(edge) == ignore || !graph.get_edge(edge).is_some_and(is_surface_edge) {
+                continue;
+            }
+            if let Some(kind) = far_end_kind(graph, node, edge, ignore) {
+                out.push((node, edge, kind));
+            }
         }
     }
     out.sort_unstable();
     out.dedup();
 }
 
-/// The far nodes whose layouts change with a road end the edit unmade (`ROAD-118`): for each
-/// `(node, edge)` [`road_ends_among`] listed, when `node` no longer ends `edge` alone, the node at
-/// the other end of `edge`, whose arm along it now leaves the far end half the edge
-/// ([`arm_max_station_m`]). One hop, `O(listed x degree)`.
+/// The far nodes whose layouts change with a road end or structure joint the edit unmade or
+/// turned into the other (`ROAD-118`, `ROAD-145`): for each `(node, edge, kind)`
+/// [`road_ends_among`] listed, when `node` is no longer `kind` to `edge`, the node at the other
+/// end of `edge`, whose arm along it now has another budget ([`arm_max_station_m`]). One hop,
+/// `O(listed x degree)`.
 pub(crate) fn road_end_neighbours(
     graph: &RegionGraph,
-    road_ends: &[(u32, usize)],
+    road_ends: &[(u32, usize, FarEnd)],
 ) -> impl Iterator<Item = u32> {
-    road_ends.iter().filter_map(|&(node, edge_idx)| {
+    road_ends.iter().filter_map(|&(node, edge_idx, kind)| {
         let node = graph.get_valid_node(node);
         let edge = graph.get_edge(edge_idx).filter(|edge| is_surface_edge(edge))?;
         let (start, end) = (
             graph.get_valid_node(edge.start_node),
             graph.get_valid_node(edge.end_node),
         );
-        let still = edge.class == EdgeClass::Standard && sole_edge(graph, node, None) == Some(edge_idx);
+        let still = far_end_kind(graph, node, edge_idx, None) == Some(kind);
         match (still, start == node, end == node) {
             (false, true, false) => Some(end),
             (false, false, true) => Some(start),
             _ => None,
         }
     })
+}
+
+/// The nodes whose layouts read the joints at `edge_idx`'s ends (`ROAD-145`): at each end node
+/// where exactly one other live surface edge meets, the node at the far end of the standard one
+/// of the pair, whose arm along it reserves what a structure joint needs
+/// ([`far_end_reserve_m`]) only while the joint is one: the other edge's far node where that
+/// edge is standard, else `edge_idx`'s own far node. An in-place edit of a bridge or tunnel (its
+/// class, its cross-section), or one that makes a road one, lays them out again: whether the
+/// joint passes through and is a structure joint follows the structures' class and profile. A
+/// superset (bends and plain joints included; their layouts come out the same). `O(degree)`.
+pub(crate) fn nodes_beyond_joints(graph: &RegionGraph, edge_idx: usize) -> Vec<u32> {
+    let edge = graph.edge(edge_idx);
+    let far_from = |key: ArmKey| {
+        let edge = graph.edge(key.edge);
+        graph.get_valid_node(match key.end {
+            EdgeEnd::Start => edge.end_node,
+            EdgeEnd::End => edge.start_node,
+        })
+    };
+    let mut beyond = Vec::new();
+    for node in [edge.start_node, edge.end_node] {
+        let node = graph.get_valid_node(node);
+        let Some(incidents) = node_incidents(graph, node) else {
+            continue;
+        };
+        let [(a, _), (b, _)] = incidents[..] else {
+            continue;
+        };
+        let (own, other) = if a.edge == edge_idx { (a, b) } else { (b, a) };
+        if own.edge != edge_idx || other.edge == edge_idx {
+            continue;
+        }
+        beyond.push(if graph.edge(other.edge).class == EdgeClass::Standard {
+            far_from(other)
+        } else {
+            far_from(own)
+        });
+    }
+    beyond
 }
 
 /// What a node is to the road between it and a neighbour (`ROAD-118`): the places a junction
@@ -1171,10 +1328,9 @@ pub(crate) fn arm_edge_needed_m(graph: &RegionGraph, node: u32, key: ArmKey) -> 
             fails = budget_m;
         }
     }
-    Some(if far_end_is_road_end(graph, key) {
-        fits + MIN_MOUTH_STATION_M
-    } else {
-        2.0 * fits
+    Some(match far_end_reserve_m(graph, key) {
+        Some(reserve_m) => fits + reserve_m,
+        None => 2.0 * fits,
     })
 }
 
@@ -1185,7 +1341,10 @@ fn is_road(graph: &RegionGraph, key: ArmKey) -> bool {
 // A crossing needs a sidewalk on both sides of its arm (`ROAD-107`, D5): a one-sided arm has
 // no zebra, toggle or strip, as an arm without sidewalks.
 fn has_sidewalks(graph: &RegionGraph, key: ArmKey) -> bool {
-    let edge = graph.edge(key.edge);
+    edge_has_sidewalks(graph.edge(key.edge))
+}
+
+fn edge_has_sidewalks(edge: &Edge) -> bool {
     edge.primary_type == TransitType::Road
         && edge.allowed_types & TransitFlags::CAR != 0
         && edge.sidewalk_sides().both()

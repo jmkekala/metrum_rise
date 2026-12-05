@@ -1179,9 +1179,10 @@ pub fn process_intersections(
 /// As [`process_intersections`], the edge meeting other roads by `grade` (`ROAD-99`), and also
 /// splitting `edge_id` at `extra`: `(geometry factor, node)` pairs of nodes the caller placed on
 /// the edge, such as a tunnel's portals (`ROAD-61`), applied with the crossings in the same
-/// ordered pass. Returns the nodes one hop beyond the road ends the edge joined (`ROAD-118`,
-/// [`roadbed::road_end_neighbours`]), whose layouts the caller adds to the edit's affected set:
-/// a joined road end no longer leaves its neighbour's arm all but its cap.
+/// ordered pass. Returns the nodes one hop beyond the road ends and structure joints the edge
+/// joined or made (`ROAD-118`, `ROAD-145`, [`roadbed::road_end_neighbours`]), whose layouts the
+/// caller adds to the edit's affected set: a joined road end no longer leaves its neighbour's
+/// arm all but its cap, and a joint's reserve comes or goes.
 /// `O(candidates x degree)` beyond the splits.
 pub(crate) fn process_intersections_splitting_at(
     network: &mut TransitNetwork,
@@ -1196,7 +1197,8 @@ pub(crate) fn process_intersections_splitting_at(
 
     // 1. Scan for candidates
     let candidates = scan_intersection_candidates(graph, edge_id);
-    // The road ends the edge may join, before it does: its own ends and every candidate's.
+    // The road ends and structure joints the edge may join, before it does: its own ends and
+    // every candidate's.
     let mut road_ends = Vec::new();
     let ends = |edge: &Edge| [edge.start_node, edge.end_node];
     roadbed::road_ends_among(

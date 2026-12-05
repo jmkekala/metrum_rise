@@ -777,6 +777,80 @@ fn a_stub_to_a_road_end_takes_all_but_the_cap() {
     assert!((16.99..=17.001).contains(&needed_m), "{needed_m}");
 }
 
+// `ROAD-145` (a): an arm whose far end is a straight joint to a bridge or tunnel may use its edge
+// but the joint's reserve: the 2-lane T's stub with a bridge straight on beyond it lays out at
+// its minimum radius with the reserve more than the road end's 8.5 m, the need is that length,
+// and the blend leaves the whole stub to the junction's pin. A bridge beyond that bends keeps the
+// half rule; so does a standard road straight on (its joint is no structure joint).
+#[test]
+fn a_stub_to_a_structure_joint_takes_all_but_its_reserve() {
+    use crate::simulation::network::roadbed::{
+        ArmKey, EdgeEnd, FarEnd, arm_edge_needed_m, far_end_kind, far_end_reserve_m,
+        joint_reserve_m,
+    };
+    use crate::simulation::network::types::EdgeClass;
+    // The T with a south stub of `stub_m` whose far end continues as a road of `class`, straight
+    // on south or bent east: the stub's arm key and the graph.
+    let t_with_joint = |stub_m: f32, class: EdgeClass, straight: bool| {
+        let mut graph = RegionGraph::new();
+        let centre = graph.add_node(point(0.0, 0.0, false), NodeType::Junction);
+        let west = graph.add_node(point(-60.0, 0.0, false), NodeType::Junction);
+        let east = graph.add_node(point(60.0, 0.0, false), NodeType::Junction);
+        let south = graph.add_node(point(0.0, stub_m, false), NodeType::Junction);
+        let beyond = if straight {
+            point(0.0, stub_m + 60.0, false)
+        } else {
+            point(60.0, stub_m, false)
+        };
+        let beyond = graph.add_node(beyond, NodeType::Junction);
+        for (a, b) in [(west, centre), (centre, east), (south, centre), (beyond, south)] {
+            let edge = connect(&mut graph, a, b, 7.0, false);
+            let edge = graph.edge_mut(edge);
+            edge.fwd_lanes = 1;
+            edge.bkw_lanes = 1;
+        }
+        graph.edge_mut(3).class = class;
+        graph.rebuild_adjacency_list();
+        let stub = ArmKey {
+            edge: 2,
+            end: EdgeEnd::End,
+        };
+        (graph, centre, south, stub)
+    };
+    let (graph, centre, south, stub) = t_with_joint(20.0, EdgeClass::Bridge, true);
+    assert_eq!(
+        far_end_kind(&graph, south, 2, None),
+        Some(FarEnd::StructureJoint)
+    );
+    // Two-lane roads with sidewalks on both sides: the crossing strip's 3 m.
+    let reserve_m = joint_reserve_m(graph.edge(2));
+    assert_eq!(reserve_m, 3.0);
+    assert_eq!(far_end_reserve_m(&graph, stub), Some(reserve_m));
+    let needed_m = arm_edge_needed_m(&graph, centre, stub).expect("a stub length fits");
+    assert!(
+        (needed_m - (8.5 + reserve_m)).abs() < 0.01,
+        "{needed_m}"
+    );
+    for (stub_m, fits) in [(11.6, true), (11.4, false)] {
+        let (graph, centre, _, _) = t_with_joint(stub_m, EdgeClass::Bridge, true);
+        let layout = NodeArms::collect(&graph, centre).unwrap().layout();
+        assert_eq!(layout.is_ok(), fits, "{stub_m} m: {layout:?}");
+    }
+    let (graph, _, south, stub) = t_with_joint(20.0, EdgeClass::Tunnel, true);
+    assert_eq!(
+        far_end_kind(&graph, south, 2, None),
+        Some(FarEnd::StructureJoint)
+    );
+    assert_eq!(far_end_reserve_m(&graph, stub), Some(reserve_m));
+    for (class, straight) in [(EdgeClass::Bridge, false), (EdgeClass::Standard, true)] {
+        let (graph, centre, south, stub) = t_with_joint(20.0, class, straight);
+        assert_eq!(far_end_kind(&graph, south, 2, None), None);
+        assert_eq!(far_end_reserve_m(&graph, stub), None);
+        let needed_m = arm_edge_needed_m(&graph, centre, stub).expect("a length fits");
+        assert!((16.99..=17.001).contains(&needed_m), "{needed_m}");
+    }
+}
+
 // `ROAD-118` round JS2: a straight joint of two roads that read as one is empty, either way each
 // road runs; anything a player authored or another rule owns there makes it occupied: a
 // crossing override, a vehicle turn rule, a different speed or lane split, a bridge on one side,

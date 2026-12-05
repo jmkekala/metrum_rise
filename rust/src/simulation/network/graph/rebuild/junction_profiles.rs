@@ -5,8 +5,9 @@
 use super::super::data::{Edge, RegionGraph};
 use crate::simulation::network::grade::GradeScratch;
 use crate::simulation::network::roadbed::{
-    ArmKey, CURB_STEP_HEIGHT_M, EdgeEnd, RoadVec2, arm_max_station_m, directions_pass_through,
-    edges_pass_through, far_end_is_road_end, incident_direction, terminal_plane,
+    ArmKey, CURB_STEP_HEIGHT_M, EdgeEnd, FarEnd, RoadVec2, arm_max_station_m,
+    directions_pass_through, edges_pass_through, far_end_kind, far_end_reserve_m,
+    incident_direction, terminal_plane,
 };
 use crate::simulation::network::types::{EdgeClass, TransitType};
 use crate::simulation::terrain::TerrainSystem;
@@ -467,7 +468,8 @@ impl RegionGraph {
                 plane,
                 hard_zone_m: self.junction_profile_hard_zone_m(edge_idx, at_start),
                 force_supports,
-                half_edge: self.edge_end_is_shared(edge_idx, !at_start),
+                half_edge: self.edge_end_is_shared(edge_idx, !at_start)
+                    && !self.far_end_is_structure_joint(edge_idx, at_start),
             })
         };
         let pins = [pin(true), pin(false)];
@@ -499,6 +501,19 @@ impl RegionGraph {
             .take(2)
             .count()
             == 2
+    }
+
+    // Whether the far end of `edge_idx` from its pinned end (`at_start`) is a structure joint
+    // (`ROAD-145`, `roadbed::FarEnd::StructureJoint`): the structure's span carries on from it
+    // with no pin of its own, so the pin's blend may use the whole edge. `O(far degree)`.
+    fn far_end_is_structure_joint(&self, edge_idx: usize, at_start: bool) -> bool {
+        let edge = &self.edges[edge_idx];
+        let far = self.get_valid_node(if at_start {
+            edge.end_node
+        } else {
+            edge.start_node
+        });
+        far_end_kind(self, far, edge_idx, None) == Some(FarEnd::StructureJoint)
     }
 
     // The direction of `edge` away from its start or end node, as the node layout takes it; an
@@ -872,7 +887,7 @@ impl RegionGraph {
             end: if at_start { EdgeEnd::Start } else { EdgeEnd::End },
         };
         let budget_m =
-            arm_max_station_m(f64::from(total_length_m), far_end_is_road_end(self, key)) as f32;
+            arm_max_station_m(f64::from(total_length_m), far_end_reserve_m(self, key)) as f32;
         JUNCTION_PROFILE_SOLVE_SAMPLE_M
             .max(self.junction_profile_hard_zone_m(edge_idx, at_start))
             .min(budget_m)

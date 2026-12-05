@@ -26,10 +26,11 @@ mod walkways;
 
 pub use arms::NodeRole;
 pub(crate) use arms::{
-    NodeArms, arm_edge_needed_m, arm_max_station_m, crossing_arm_eligible, directions_pass_through,
-    edges_pass_through, empty_joint, far_end_is_road_end, has_vehicle_turn_rules,
-    is_tunnel_approach, medians_line_up, node_role, painted_median_continues, plain_road_joint,
-    road_end_neighbours, road_ends_among,
+    FarEnd, NodeArms, arm_edge_needed_m, arm_max_station_m, crossing_arm_eligible,
+    directions_pass_through, edges_pass_through, empty_joint, far_end_kind, far_end_reserve_m,
+    has_vehicle_turn_rules, is_tunnel_approach, joint_reserve_m, medians_line_up, node_role,
+    nodes_beyond_joints, painted_median_continues, plain_road_joint, road_end_neighbours,
+    road_ends_among,
 };
 pub(crate) use layout::{CROSSWALK_DEPTH_M, SIDEWALK_CORNER_RADIUS_M};
 pub(crate) use span::NOSE_CLEARANCE_M;

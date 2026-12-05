@@ -1564,7 +1564,20 @@ impl SimCore {
         }
 
         let edge = self.region_graph.edge(edge_idx);
-        let affected_nodes = HashSet::from([edge.start_node, edge.end_node]);
+        let mut affected_nodes = HashSet::from([edge.start_node, edge.end_node]);
+        // A structure made or unmade makes or unmakes the joints at its ends, whose neighbours'
+        // arms reserve only what a joint needs (`ROAD-145`): their far nodes lay out again.
+        let beyond: HashSet<u32> = if edge.class
+            != crate::simulation::network::types::EdgeClass::Standard
+            || class != crate::simulation::network::types::EdgeClass::Standard
+        {
+            crate::simulation::network::roadbed::nodes_beyond_joints(&self.region_graph, edge_idx)
+                .into_iter()
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        affected_nodes.extend(beyond.iter().copied());
         // A class whose pieces would not compile at either end, or would cover plotted land, is
         // refused (`ROAD-68` open question 11 (c), `ZONE-10`); the zoned land it newly covers is
         // taken. The take reads the explicit sites through the site index.
@@ -1582,8 +1595,7 @@ impl SimCore {
         let tried = self
             .road_edit_site()
             .try_graph_edit(&incident, &affected_nodes, &[], |site| {
-                site.graph.edge_mut(edge_idx).class = class;
-                HashSet::new()
+                site.apply_edge_class(edge_idx, class, &beyond)
             });
         let TriedGraphEdit { checkpoint, take } = match tried {
             Ok(tried) => tried,
@@ -1598,7 +1610,9 @@ impl SimCore {
                 return false;
             }
         };
-        self.region_graph.edge_mut(edge_idx).class = class;
+        let changed = self
+            .road_edit_site()
+            .apply_edge_class(edge_idx, class, &beyond);
         let regeneration = self
             .zoning
             .mark_cell_lots_for_roads(&self.region_graph, [edge_idx]);
@@ -1617,6 +1631,20 @@ impl SimCore {
         self.push_network_undo_delta(checkpoint, None, erased);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &affected_nodes);
+        if !beyond.is_empty() {
+            self.transit_network
+                .mark_surface_dirty_from_sets(&changed, &HashSet::new());
+            // The arms of the nodes beyond may have moved their mouths: their lanes, the cars on
+            // them and the entrances fronting them, as an undo restores them. Godot's main
+            // thread runs this edit, and the passes are parallel: shared pool (CODE-17).
+            let edges: HashSet<usize> = beyond
+                .iter()
+                .flat_map(|&node| self.region_graph.node_adjacency(node).iter().copied())
+                .filter(|&edge| !self.region_graph.edge(edge).deleted)
+                .chain(changed.iter().copied())
+                .collect();
+            crate::thread_pools::install(|| self.restore_lanes_locally(&edges, &beyond));
+        }
         // A new render generation, so the renderer fetches the closure's chunks once their pieces
         // publish (`ROAD-121`).
         self.mark_local_network_render_dirty();
@@ -3245,6 +3273,27 @@ impl SimCore {
 }
 
 impl<L> RoadEditSite<'_, L> {
+    // Sets `edge`'s class, and where that makes or unmakes structure joints (`ROAD-145`),
+    // re-lays the nodes `beyond` them out on the graph: their clips and the profile solve that
+    // pins their arms up to them, since an arm to a joint reserves only what the joint needs.
+    // Returns the edges whose profiles changed. Without `beyond` the class alone changes, as
+    // before.
+    fn apply_edge_class(
+        &mut self,
+        edge: usize,
+        class: crate::simulation::network::types::EdgeClass,
+        beyond: &HashSet<u32>,
+    ) -> HashSet<usize> {
+        self.graph.edge_mut(edge).class = class;
+        let mut changed = HashSet::new();
+        if !beyond.is_empty() {
+            self.graph.rebuild_intersection_clips_for_nodes(beyond);
+            self.graph
+                .finalize_junction_endpoint_profiles(beyond, Some(self.terrain), &mut changed);
+        }
+        changed
+    }
+
     // Sets the override and re-lays the node out on the graph: its clips and the profile solve
     // that pins its arms up to them, since a crossing moves the mouths. Returns the edges whose
     // profiles changed.
