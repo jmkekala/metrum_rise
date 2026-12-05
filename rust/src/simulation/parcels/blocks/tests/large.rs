@@ -5,7 +5,7 @@
 
 use super::super::keys::{anchor, fold, large_block_key, line_key};
 use super::*;
-use crate::simulation::network::roadbed::fixtures::converted_ring;
+use crate::simulation::network::roadbed::fixtures::{converted_ring, footpath_fixtures};
 use crate::simulation::network::types::{EdgeClass, TransitFlags};
 
 // A world of 4,096 m from the origin: cell `(i, j)` is the square from `(512 i, 512 j)`, and
@@ -385,6 +385,42 @@ fn the_land_under_a_bridge_is_one_with_the_land_beside_it() {
     // a strip half a metre wide.
     let highest = world_outline(north).iter().map(|p| p[1]).max().unwrap();
     assert!(highest > 144_000 && highest < 145_500, "{highest}");
+}
+
+#[test]
+fn footpaths_attached_at_road_nodes_part_the_chains_without_a_defect() {
+    // The roadbed's footpath fixtures: stars at the origin with a footpath in a T's corner,
+    // beside an arm, at a road end (straight on, to the side, on both sides), across a straight
+    // road, on both sides of a bend, and footpaths that meet only footpaths. A footpath
+    // attached in a sector cuts the sector's chain in two; its own edges are land edges.
+    let world = WorldFrame::new((-2304.0, -2304.0), (4608.0, 4608.0));
+    let mut counts: Vec<(String, usize, usize)> = Vec::new();
+    for (name, graph) in footpath_fixtures(false) {
+        let roadbed = compiled(&graph);
+        let blocks = blocks_from_roads(&graph, &roadbed, &world);
+        check(&blocks);
+        assert_eq!(causes(&blocks), [], "{name}");
+        let sides = blocks.blocks.iter().map(|b| b.input.sides.len()).sum();
+        counts.push((name, blocks.blocks.len(), sides));
+    }
+    // Blocks and street sides of each. A footpath shorter than the reach parts no land: the
+    // block goes round its end, so a T keeps its three blocks; a path beside an arm cuts that
+    // arm's side in two; land with footpaths only has no street edge and no block.
+    let want = [
+        ("t_corner", 3, 5),
+        ("t_beside_arm", 3, 5),
+        ("t_beside_arm_shallow", 3, 6),
+        ("road_end", 2, 2),
+        ("road_end_side", 2, 2),
+        ("road_end_both_sides", 4, 4),
+        ("through_road", 3, 3),
+        ("bend", 3, 4),
+        ("path_end", 0, 0),
+        ("path_bend", 0, 0),
+        ("path_t", 0, 0),
+    ]
+    .map(|(name, blocks, sides)| (format!("{name}/false"), blocks, sides));
+    assert_eq!(counts, want);
 }
 
 #[test]

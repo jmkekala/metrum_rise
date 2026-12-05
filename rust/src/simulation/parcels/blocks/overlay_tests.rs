@@ -167,7 +167,8 @@ fn land_that_touches_itself_at_one_point_is_parted() {
     let square = vec![[0, 0], [20_000, 0], [20_000, 20_000], [0, 20_000]];
     let left = vec![[0, 0], [10_000, 10_000], [0, 20_000]];
     let right = vec![[20_000, 0], [20_000, 20_000], [10_000, 10_000]];
-    let shapes = difference([0, 0], &[square.clone()], &[left, right]).expect("in range");
+    let shapes =
+        difference([0, 0], std::slice::from_ref(&square), &[left, right]).expect("in range");
     assert_eq!(shapes.len(), 2);
     for shape in &shapes {
         assert!(shape.holes.is_empty());

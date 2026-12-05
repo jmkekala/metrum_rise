@@ -98,7 +98,7 @@ const OUTER: [(u32, u32); 11] = [
     (14, 27),
 ];
 
-fn side<'a>(block: &'a RoadBlock, start_key: u64) -> &'a StreetSide {
+fn side(block: &RoadBlock, start_key: u64) -> &StreetSide {
     block
         .input
         .sides
@@ -600,31 +600,59 @@ fn a_curved_street_keeps_the_roads_own_points_thinned_by_the_sag() {
 }
 
 #[test]
-fn a_curb_that_folds_back_is_a_defect() {
-    // On a bend of 100 m radius the roadbed's own inner chain can run backwards for a few
+fn a_step_back_of_the_roadbeds_chain_is_taken_out() {
+    // On a bend of 100 m radius the roadbed's own inner chain runs backwards for a few
     // decimetres: near a junction the height profile adds knots every 2 m, and where one falls
     // a few centimetres beside a knot of the line, the two rows cross on the inside of the bend.
-    // Such an outline crosses itself; it is given no repair and makes no block (section 3.6).
-    // This test holds whether or not the roadbed folds: it reads the chain to know.
+    // The chain then crosses itself. The block maker cuts the two rows' edges at their crossing
+    // (section 3.3), and the block is made.
     let (mut l, edge, _) = curved_north(100.0);
     let blocks = l.blocks();
     let roadbed = compiled(&l.graph);
     let mesh = roadbed.span_piece(edge).unwrap().mesh();
     // the arc runs east and so does its inner chain, the first slot's: a step west is a fold
-    let folds = mesh.outer_chains()[0]
+    let raw: Vec<Point> = mesh.outer_chains()[0]
         .vertices()
-        .windows(2)
-        .filter(|pair| {
-            let at = |v: u32| mesh.positions()[v as usize];
-            at(pair[1]).x < at(pair[0]).x
+        .iter()
+        .map(|&v| {
+            let p = mesh.positions()[v as usize];
+            [super::super::lattice(p.x), super::super::lattice(p.z)]
         })
+        .collect();
+    let folds = raw
+        .windows(2)
+        .filter(|pair| pair[1][0] < pair[0][0])
         .count();
-    if folds > 0 {
-        assert_eq!(causes(&blocks), [DefectCause::OutlineNotSimple]);
-        assert_eq!(closed_blocks(&blocks).len(), 0);
-    } else {
-        assert_eq!(causes(&blocks), []);
-        assert_eq!(closed_blocks(&blocks).len(), 1);
+    // this layout folds four times today; if the roadbed stops folding, the block is made all
+    // the same and only this count needs a new look
+    assert_eq!(folds, 4);
+    assert_eq!(causes(&blocks), []);
+    let closed = closed_blocks(&blocks);
+    assert_eq!(closed.len(), 1);
+    let block = closed[0];
+    let north = side(block, key(14, Role::Start, 0));
+    assert_eq!(north.end_key, key(13, Role::End, 0));
+    // The curb still follows the chain: no chain vertex is more than the rounding on the
+    // land's side of it, or more than the curb sag on the road's side, but for the vertices of
+    // a step, which lie up to 8 mm inside the road themselves.
+    let index = block.input.sides.iter().position(|s| s == north).unwrap() as u32;
+    let n = block.input.outline.len();
+    let mut kept: Vec<Point> = Vec::new();
+    for e in (0..n).filter(|&e| block.input.edge_side[e] == index) {
+        kept.extend([block.input.outline[e], block.input.outline[(e + 1) % n]]);
+    }
+    kept.dedup();
+    for p in &raw {
+        let chord = kept
+            .windows(2)
+            .find(|w| w[1][0] <= p[0] && p[0] <= w[0][0])
+            .unwrap();
+        let off = cross(sub(chord[1], chord[0]), sub(*p, chord[0])) as f64
+            / (len2(sub(chord[1], chord[0])) as f64).sqrt();
+        assert!(
+            (-58.0..=1.5).contains(&off),
+            "{p:?} is {off} mm off {chord:?}"
+        );
     }
 }
 

@@ -203,7 +203,8 @@ pub struct RoadBlocks {
 ///
 /// `roadbed` must be compiled from `graph`. The same graph and roadbed give the same blocks,
 /// bit for bit, whatever the thread count: pieces, loops and cells are worked in parallel and
-/// their results are put in a fixed order.
+/// their results are put in a fixed order. The parallel work runs in the extension's shared
+/// pool, or in the caller's own pool when the caller is a pool's worker.
 ///
 /// `O(V log V)` for the `V` chain vertices of the grounded pieces (the link by corners), the
 /// thinning (`O(k^2)` at worst for a run of `k` vertices in one line), the exact simple-polygon
@@ -228,12 +229,14 @@ fn blocks_of_chains(
 ) -> RoadBlocks {
     let traced = loops::trace(gathered, world, &mut defects);
 
-    let closed: Vec<Result<Option<RoadBlock>, Defect>> = traced
-        .loops
-        .par_iter()
-        .filter(|l| l.class == loops::LoopClass::ClosedBlock)
-        .map(|l| closed::closed_block(l, gathered, world))
-        .collect();
+    let closed: Vec<Result<Option<RoadBlock>, Defect>> = crate::thread_pools::install(|| {
+        traced
+            .loops
+            .par_iter()
+            .filter(|l| l.class == loops::LoopClass::ClosedBlock)
+            .map(|l| closed::closed_block(l, gathered, world))
+            .collect()
+    });
     let mut blocks = Vec::new();
     for result in closed {
         match result {

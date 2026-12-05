@@ -9,7 +9,9 @@
 //! loop with negative area has its land inside (a ring), one with positive area runs round road
 //! land (an island loop).
 
-use super::super::geom::{Place, cross, dot, len2, point_in_polygon, sub, twice_area};
+use super::super::geom::{
+    Place, cross, dot, len2, orient, point_in_polygon, segments_touch, sub, twice_area,
+};
 use super::super::types::{EdgeKind, Point};
 use super::chains::{Chain, Gathered, NO_PASS, Pass};
 use super::{CLOSED_BLOCK_LIMIT_MM, CURB_SAG_MM, Defect, DefectCause, WorldFrame};
@@ -108,11 +110,12 @@ pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<D
         })
         .collect();
     let holed = enclose_islands(&raw, &mut classes, world);
-    let loops: Vec<Result<Loop, Defect>> = raw
-        .par_iter()
-        .zip(classes.par_iter().zip(holed.par_iter()))
-        .map(|(l, (&class, &holed))| thin_loop(l, class, holed, gathered))
-        .collect();
+    let loops: Vec<Result<Loop, Defect>> = crate::thread_pools::install(|| {
+        raw.par_iter()
+            .zip(classes.par_iter().zip(holed.par_iter()))
+            .map(|(l, (&class, &holed))| thin_loop(l, class, holed, gathered))
+            .collect()
+    });
     let mut traced = Traced::default();
     for l in loops {
         match l {
@@ -202,6 +205,7 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
                 }
             }
         }
+        take_out_steps_back(&mut points, &mut sections);
         let twice_area = twice_area(&points);
         if points.len() < 3 || twice_area == 0 {
             defects.push(Defect {
@@ -220,6 +224,129 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
         });
     }
     loops
+}
+
+/// Takes the steps back out of a loop: `points` are its vertices and `sections` the section of
+/// each edge. Returns how many were taken out.
+///
+/// A step back is an edge `b -> c` that runs against the edge before it (`a -> b`) and the edge
+/// after it (`c -> d`), all three of one section. The roadbed makes one where two rows of a
+/// span stand a few centimetres apart on a bend with different lateral axes: on the inside of
+/// the bend the rows cross, and the chain runs to the end of the first row's edge, back to the
+/// start of the second row's, and on. The road's land ends where the two edges meet:
+///
+/// - where `a -> b` and `c -> d` cross, at their crossing `x`: the step is replaced by the
+///   lattice point nearest to `x` that is on or on the land's side (the right) of both edges;
+/// - where they do not cross and `b` is on or right of the line of `c -> d`, at `b`: `c` lies
+///   inside the road and is dropped, and `b -> d` runs on the land's side of `c -> d`;
+/// - where they do not cross and `c` is on or right of the line of `a -> b`, at `c`: `b` is
+///   dropped, and `a -> c` runs on the land's side of `a -> b`.
+///
+/// So the outline does not enter the road. Any other step is left as it is; if the outline
+/// then fails the exact test it is a defect.
+///
+/// `O(n)` for a loop of `n` vertices, plus `O(n)` for each step taken out.
+pub(super) fn take_out_steps_back(points: &mut Vec<Point>, sections: &mut Vec<u32>) -> usize {
+    // What a step becomes.
+    enum Mend {
+        Crossing(Point),
+        DropB,
+        DropC,
+    }
+    let mut taken = 0;
+    loop {
+        let n = points.len();
+        if n < 5 {
+            return taken;
+        }
+        // the first vertex `a` from which the next three edges are a step back that can be mended
+        let found = (0..n).find_map(|i| {
+            let at = |k: usize| (i + k) % n;
+            let (a, b, c, d) = (points[i], points[at(1)], points[at(2)], points[at(3)]);
+            let (before, step, after) = (sub(b, a), sub(c, b), sub(d, c));
+            let one_section = sections[i] == sections[at(1)] && sections[i] == sections[at(2)];
+            if !one_section || dot(step, before) >= 0 || dot(step, after) >= 0 {
+                return None;
+            }
+            if segments_touch(a, b, c, d) {
+                crossing_towards_land(a, b, c, d).map(|x| (i, Mend::Crossing(x)))
+            } else if orient(c, d, b) <= 0 {
+                Some((i, Mend::DropC))
+            } else if orient(a, b, c) <= 0 {
+                Some((i, Mend::DropB))
+            } else {
+                None
+            }
+        });
+        let Some((i, mend)) = found else {
+            return taken;
+        };
+        // Turned to begin at `a`, the loop reads a, b, c, d, and the step's edge is edge 1.
+        // Where a loop begins is of no account.
+        points.rotate_left(i);
+        sections.rotate_left(i);
+        sections.remove(1);
+        match mend {
+            Mend::DropB => {
+                points.remove(1);
+            }
+            Mend::DropC => {
+                points.remove(2);
+            }
+            Mend::Crossing(x) => {
+                points[1] = x;
+                points.remove(2);
+                // the crossing may fall on `a` or on `d`: one vertex then, not two
+                if x == points[0] {
+                    points.remove(1);
+                    sections.remove(0);
+                } else if x == points[2] {
+                    points.remove(1);
+                    sections.remove(1);
+                }
+            }
+        }
+        taken += 1;
+    }
+}
+
+// Where the edges `a -> b` and `c -> d` cross, as the nearest lattice point that is on or right
+// of both (the land's side of a chain); on a tie the smaller point. `None` when they are
+// parallel or no corner of the crossing's lattice cell is such a point.
+fn crossing_towards_land(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
+    let (r, s) = (sub(b, a), sub(d, c));
+    let mut den = cross(r, s);
+    let mut num = cross(sub(c, a), s);
+    if den == 0 {
+        return None;
+    }
+    if den < 0 {
+        (num, den) = (-num, -den);
+    }
+    // the crossing is `a + r * num / den`
+    let exact = [
+        i128::from(a[0]) * den + i128::from(r[0]) * num,
+        i128::from(a[1]) * den + i128::from(r[1]) * num,
+    ];
+    let floor = |v: i128| v.div_euclid(den) as i64;
+    let mut best: Option<(i128, Point)> = None;
+    for dx in 0..2 {
+        for dy in 0..2 {
+            let p = [floor(exact[0]) + dx, floor(exact[1]) + dy];
+            if orient(a, b, p) > 0 || orient(c, d, p) > 0 {
+                continue;
+            }
+            let (ex, ey) = (
+                i128::from(p[0]) * den - exact[0],
+                i128::from(p[1]) * den - exact[1],
+            );
+            let far = ex * ex + ey * ey;
+            if best.is_none_or(|(least, at)| far < least || (far == least && p < at)) {
+                best = Some((far, p));
+            }
+        }
+    }
+    best.map(|(_, p)| p)
 }
 
 /// `[min x, min y, max x, max y]` of `points`.

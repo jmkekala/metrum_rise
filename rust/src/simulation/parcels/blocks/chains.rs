@@ -103,13 +103,15 @@ pub(super) fn gather(
         f64::INFINITY,
     ];
     roadbed.grounded_pieces_in_bounds(all, &mut pieces);
-    let read: Vec<PieceChains> = pieces
-        .par_iter()
-        .map(|&id| match id {
-            PieceId::Span(edge) => span_chains(graph, roadbed, edge),
-            PieceId::Node(node) => node_chains(graph, roadbed, node),
-        })
-        .collect();
+    let read: Vec<PieceChains> = crate::thread_pools::install(|| {
+        pieces
+            .par_iter()
+            .map(|&id| match id {
+                PieceId::Span(edge) => span_chains(graph, roadbed, edge),
+                PieceId::Node(node) => node_chains(graph, roadbed, node),
+            })
+            .collect()
+    });
     let mut gathered = Gathered::default();
     for piece in read {
         let base = gathered.sections.len() as u32;

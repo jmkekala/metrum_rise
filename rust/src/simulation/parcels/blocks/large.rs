@@ -35,6 +35,10 @@ const WINDOW_MARGIN_MM: i64 = 1_000;
 // Side of the cells in which a cell's chain edges are looked up by place.
 const LOOKUP_CELL_MM: i64 = 8_000;
 
+// An apron and a cell it touches: the cell, the loop (an index into the large-land loops) and
+// the loop's edge.
+type Source = ((i32, i32), u32, u32);
+
 /// The blocks of all large land, cell by cell in ascending order of the cells, and the land
 /// that gave none.
 ///
@@ -51,7 +55,7 @@ pub(super) fn large_land(
         .filter(|l| matches!(l.class, LoopClass::Island | LoopClass::LargeRing))
         .collect();
     // every apron with the cells its bounding box shares area with
-    let mut sources: Vec<((i32, i32), u32, u32)> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     let mut shape: Vec<Point> = Vec::new();
     for (index, l) in large.iter().enumerate() {
         for edge in 0..l.edges.len() {
@@ -76,11 +80,13 @@ pub(super) fn large_land(
         }
     }
     sources.sort_unstable();
-    let cells: Vec<&[((i32, i32), u32, u32)]> = sources.chunk_by(|a, b| a.0 == b.0).collect();
-    let made: Vec<(Vec<RoadBlock>, Vec<Defect>)> = cells
-        .par_iter()
-        .map(|sources| cell_blocks(sources[0].0, sources, &large, gathered, world))
-        .collect();
+    let cells: Vec<&[Source]> = sources.chunk_by(|a, b| a.0 == b.0).collect();
+    let made: Vec<(Vec<RoadBlock>, Vec<Defect>)> = crate::thread_pools::install(|| {
+        cells
+            .par_iter()
+            .map(|sources| cell_blocks(sources[0].0, sources, &large, gathered, world))
+            .collect()
+    });
     let mut blocks = Vec::new();
     let mut defects = Vec::new();
     for (b, d) in made {
@@ -233,17 +239,13 @@ fn through_window(
         let stays = |i: usize| {
             !out_of(out[i].0) || !out_of(out[(i + n - 1) % n].0) || !out_of(out[(i + 1) % n].0)
         };
-        for i in 0..n {
+        for (i, &(point, own)) in out.iter().enumerate() {
             if !stays(i) {
                 continue;
             }
             // the edge from a kept vertex is the loop's own when the next vertex is kept too
-            let edge = if stays((i + 1) % n) {
-                out[i].1
-            } else {
-                NO_EDGE
-            };
-            spare.push((out[i].0, edge));
+            let edge = if stays((i + 1) % n) { own } else { NO_EDGE };
+            spare.push((point, edge));
         }
         std::mem::swap(out, spare);
     }
@@ -385,7 +387,7 @@ enum SideEnd {
 /// pieces in their 8 m lookup cell, and `O(n^2)` for each outline's exact test.
 fn cell_blocks(
     cell: (i32, i32),
-    sources: &[((i32, i32), u32, u32)],
+    sources: &[Source],
     large: &[&Loop],
     gathered: &Gathered,
     world: &WorldFrame,
@@ -418,8 +420,7 @@ fn cell_blocks(
             continue;
         }
         let mut contour = Vec::with_capacity(read.len() + 4);
-        for i in 0..read.len() {
-            let (a, edge) = read[i];
+        for (i, &(a, edge)) in read.iter().enumerate() {
             let b = read[(i + 1) % read.len()].0;
             contour.push(a);
             if edge == NO_EDGE {
@@ -516,14 +517,10 @@ fn cell_blocks(
         )
     });
     let mut out = Vec::with_capacity(blocks.len());
-    let mut rank = 0;
-    for i in 0..blocks.len() {
-        rank = if i > 0 && blocks[i - 1].1 == blocks[i].1 {
-            rank + 1
-        } else {
-            0
-        };
-        let (mut block, fold) = blocks[i].clone();
+    let (mut rank, mut before) = (0, None);
+    for (mut block, fold) in blocks {
+        rank = if before == Some(fold) { rank + 1 } else { 0 };
+        before = Some(fold);
         block.input.key = large_block_key(cell, fold, rank);
         out.push(block);
     }

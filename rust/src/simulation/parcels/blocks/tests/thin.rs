@@ -2,7 +2,8 @@
 
 //! The thinning rule on its own (`docs/parcels.md` section 3.3).
 
-use super::super::loops::thin_run;
+use super::super::super::geom::{cross, sub};
+use super::super::loops::{take_out_steps_back, thin_run};
 use super::*;
 
 fn thinned(points: &[Point], sag_mm: i64, gives_left: bool) -> Vec<Point> {
@@ -76,4 +77,63 @@ fn an_arc_is_thinned_only_where_its_chords_give_land() {
         let sag = 95_000.0 - mid[0].hypot(mid[1]);
         assert!((0.0..=50.5).contains(&sag), "a chord sags {sag} mm");
     }
+}
+
+#[test]
+fn a_step_back_is_cut_at_the_crossing_of_its_two_edges() {
+    // Four vertices of a roadbed chain as measured on a bend (millimetres): the chain runs east
+    // with the road on its left, to the end of one row's edge, 0.2 m back to the start of the
+    // next row's, and on. A square of land closes the loop on the right.
+    let (a, b, c, d) = (
+        [94_296, 88_577],
+        [99_582, 86_361],
+        [99_403, 86_445],
+        [104_568, 83_882],
+    );
+    let mut points = vec![a, b, c, d, [104_568, 60_000], [94_296, 60_000]];
+    let mut sections = vec![7, 7, 7, 8, 8, 8];
+    assert_eq!(take_out_steps_back(&mut points, &mut sections), 1);
+    assert_eq!(points.len(), 5);
+    assert_eq!(sections, [7, 7, 8, 8, 8]);
+    assert_eq!((points[0], points[2]), (a, d));
+    // The crossing lies between the two step vertices, and on the lattice it is on or right of
+    // both edges: the land's side.
+    let x = points[1];
+    assert!(x[0] > c[0] && x[0] < b[0], "{x:?}");
+    let right_of = |from: Point, to: Point| cross(sub(to, from), sub(x, from)) <= 0;
+    assert!(right_of(a, b) && right_of(c, d));
+    assert!(is_simple(&points));
+
+    // Two more measured steps whose edges stop just short of crossing. In the first, `b` lies
+    // 0.8 mm on the land's side of the next row's edge: `c`, inside the road, goes. In the
+    // second it is `c` that lies on the land's side of the first row's edge: `b` goes.
+    let (a, b, c, d) = (
+        [95_951, 87_914],
+        [97_801, 87_154],
+        [97_746, 87_180],
+        [99_443, 86_404],
+    );
+    let mut points = vec![a, b, c, d, [99_443, 60_000], [95_951, 60_000]];
+    let mut sections = vec![7; 6];
+    assert_eq!(take_out_steps_back(&mut points, &mut sections), 1);
+    assert_eq!(points[..3], [a, b, d]);
+    let (a, b, c, d) = (
+        [20_557, 86_404],
+        [22_254, 87_180],
+        [22_199, 87_154],
+        [24_049, 87_914],
+    );
+    let mut points = vec![a, b, c, d, [24_049, 60_000], [20_557, 60_000]];
+    let mut sections = vec![7; 6];
+    assert_eq!(take_out_steps_back(&mut points, &mut sections), 1);
+    assert_eq!(points[..3], [a, c, d]);
+
+    // edges of two sections are no step of one span, and a loop without a step is left alone
+    let mut points = vec![a, b, c, d, [104_568, 60_000], [94_296, 60_000]];
+    let mut sections = vec![7, 9, 7, 8, 8, 8];
+    assert_eq!(take_out_steps_back(&mut points, &mut sections), 0);
+    let mut square = vec![[0, 0], [10, 0], [10, 10], [0, 10], [-5, 5]];
+    let mut sections = vec![1; 5];
+    assert_eq!(take_out_steps_back(&mut square, &mut sections), 0);
+    assert_eq!(square.len(), 5);
 }
