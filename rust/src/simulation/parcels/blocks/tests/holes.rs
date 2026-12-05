@@ -757,21 +757,24 @@ fn a_road_inside_a_ring_road_inside_a_block_belongs_to_the_innermost_block() {
     );
 }
 
+// The four streets with two roads standing in the block: road A from [50] (30, 25) to [51]
+// (50, 25), road B from [52] (70, 55) to [53] (90, 55).
+pub(super) fn two_roads_in_a_block(turned: bool) -> Layout {
+    let mut nodes = FOUR_STREETS_NODES.to_vec();
+    nodes.extend([
+        (50, 30.0, 25.0),
+        (51, 50.0, 25.0),
+        (52, 70.0, 55.0),
+        (53, 90.0, 55.0),
+    ]);
+    let mut roads = FOUR_STREETS_ROADS.to_vec();
+    roads.extend([(50, 51), (52, 53)]);
+    layout_of(&nodes, &roads, turned)
+}
+
 #[test]
 fn two_roads_inside_a_block_are_cut_one_after_the_other() {
-    // road A from [50] (30, 25) to [51] (50, 25), road B from [52] (70, 55) to [53] (90, 55)
-    let layout = |turned| {
-        let mut nodes = FOUR_STREETS_NODES.to_vec();
-        nodes.extend([
-            (50, 30.0, 25.0),
-            (51, 50.0, 25.0),
-            (52, 70.0, 55.0),
-            (53, 90.0, 55.0),
-        ]);
-        let mut roads = FOUR_STREETS_ROADS.to_vec();
-        roads.extend([(50, 51), (52, 53)]);
-        layout_of(&nodes, &roads, turned)
-    };
+    let layout = two_roads_in_a_block;
     let blocks = assert_order_free(&mut layout(false), &world(), 0xB3_05);
     assert_eq!(causes(&blocks), []);
     assert_eq!(layout(true).blocks(), blocks);

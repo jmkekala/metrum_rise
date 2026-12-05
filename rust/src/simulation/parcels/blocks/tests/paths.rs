@@ -10,11 +10,9 @@ use super::*;
 use crate::simulation::network::roadbed::fixtures::{FOOTPATH_M, converted_ring};
 use crate::simulation::network::types::{EdgeClass, TransitFlags, TransitType};
 
-#[test]
-fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
-    // A road east from [0] (50, 200) through the joints [1] (200, 200) and [2] (350, 200) to
-    // [3] (480, 200); its last edge is a tunnel. The edge before the tunnel is its approach:
-    // the whole span fronts no ground (section 3.8), so only the first edge is a street.
+// A road east from [0] (50, 200) through the joints [1] (200, 200) and [2] (350, 200) to
+// [3] (480, 200); its last edge is a tunnel.
+pub(super) fn tunnel_approach() -> Layout {
     let mut l = layout_of(
         &[
             (0, 50.0, 200.0),
@@ -26,7 +24,14 @@ fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
         false,
     );
     l.road_with(2, 3, |edge| edge.class = EdgeClass::Tunnel);
-    let blocks = l.blocks_in(&positive_world());
+    l
+}
+
+#[test]
+fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
+    // The edge before the tunnel is its approach: the whole span fronts no ground (section
+    // 3.8), so only the first edge is a street.
+    let blocks = tunnel_approach().blocks_in(&positive_world());
     assert_eq!(causes(&blocks), []);
     assert_eq!(blocks.blocks.len(), 2);
     let (south, north) = (&blocks.blocks[0], &blocks.blocks[1]);
@@ -92,15 +97,18 @@ fn road_sides(west_at_41: u32, east_at_41: u32) -> [(u64, u64, bool); 2] {
     ]
 }
 
-#[test]
-fn a_cap_at_a_border_node_is_land() {
-    // the road into the block ends at a border connection: where the road goes on out of the
-    // map, not a dead end
-    let mut l = dead_end_into_the_block(|l| {
+// The road into the block ends at a border connection: where the road goes on out of the map,
+// not a dead end.
+pub(super) fn border_cap() -> Layout {
+    dead_end_into_the_block(|l| {
         let id = l.graph.add_node(point(60.0, 40.0, false), NodeType::Border);
         assert_eq!(id, 41);
-    });
-    let blocks = l.blocks();
+    })
+}
+
+#[test]
+fn a_cap_at_a_border_node_is_land() {
+    let blocks = border_cap().blocks();
     assert_eq!(causes(&blocks), []);
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 1);
@@ -115,10 +123,9 @@ fn a_cap_at_a_border_node_is_land() {
     }
 }
 
-#[test]
-fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
-    // a footpath goes on from the road's end [41] to [42] (60, 60)
-    let mut l = dead_end_into_the_block(|l| {
+// A footpath goes on from the road's end [41] to [42] (60, 60).
+pub(super) fn footpath_cap() -> Layout {
+    dead_end_into_the_block(|l| {
         l.node(41, 60.0, 40.0);
         l.node(42, 60.0, 60.0);
         l.road_with(41, 42, |edge| {
@@ -129,8 +136,12 @@ fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
             edge.fwd_lanes = 0;
             edge.bkw_lanes = 0;
         });
-    });
-    let blocks = l.blocks();
+    })
+}
+
+#[test]
+fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
+    let blocks = footpath_cap().blocks();
     assert_eq!(causes(&blocks), []);
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 1);
@@ -157,16 +168,22 @@ fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
     assert_eq!(block.input.key, closed_block_key(&mut all));
 }
 
-#[test]
-fn a_roundabout_beside_a_closed_block_bounds_it_with_a_land_edge() {
-    // A ring of 40 m with four arms of 120 m; the ends of the east arm [1] (120, 0) and of the
-    // south arm [2] (0, 120) are joined through a new corner at (120, 120). The block between
-    // them is closed: two arms, two streets, and the ring's outer curb between the arms.
+// A ring of 40 m with four arms of 120 m; the ends of the east arm [1] (120, 0) and of the
+// south arm [2] (0, 120) are joined through a new corner at (120, 120).
+pub(super) fn roundabout_beside_a_block() -> Layout {
     let (mut graph, _) = converted_ring(40.0, &[0.0, 90.0, 180.0, 270.0], (1, 1), false).unwrap();
     let corner = graph.add_node(point(120.0, 120.0, false), NodeType::Junction);
     let mut l = Layout { graph };
     l.road(1, corner);
     l.road(corner, 2);
+    l
+}
+
+#[test]
+fn a_roundabout_beside_a_closed_block_bounds_it_with_a_land_edge() {
+    // The block between the two arms is closed: two arms, two streets, and the ring's outer
+    // curb between the arms.
+    let mut l = roundabout_beside_a_block();
     let blocks = l.blocks();
     assert_eq!(causes(&blocks), []);
     let closed = closed_blocks(&blocks);
