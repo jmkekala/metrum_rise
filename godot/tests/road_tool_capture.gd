@@ -37,6 +37,8 @@
 ## corner (a cap over a road end at 46 degrees) and pass (a stroke 6 m beyond a road end: a T),
 ## each with its piece's outline, and a stroke crossing a road at 20 degrees (refused: alongside,
 ## the overlapped stretch outlined).
+## `METRUM_ROAD_TOOL_CAPTURE_SET=crossings` writes five ROAD-143 stills of a straight road
+## crossing a C twice and of a many-point stroke crossing itself, with their four-way junctions.
 extends SceneTree
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
@@ -94,8 +96,10 @@ func _run() -> void:
 	_tool.active = true
 	_tool.begin_preview_measurement()
 	var capture_set := OS.get_environment("METRUM_ROAD_TOOL_CAPTURE_SET")
-	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins"]:
-		if capture_set == "joins":
+	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins", "crossings"]:
+		if capture_set == "crossings":
+			await _capture_crossings()
+		elif capture_set == "joins":
 			await _capture_joins()
 		elif capture_set == "snapping":
 			await _capture_snapping()
@@ -656,6 +660,79 @@ func _ray(at: Vector3) -> void:
 func _frames(count: int) -> void:
 	for frame in count:
 		await process_frame
+
+func _capture_crossings() -> void:
+	_tool.active = false
+	var curve := PackedVector3Array([Vector3(90.0, 0.0, -60.0)])
+	for step in range(19):
+		var angle := deg_to_rad(90.0 + 10.0 * step)
+		curve.append(Vector3(60.0 * cos(angle), 0.0, -60.0 * sin(angle)))
+	curve.append(Vector3(90.0, 0.0, 60.0))
+	await _commit_crossing_stroke(curve)
+	await _commit_crossing_stroke(PackedVector3Array([
+		Vector3(40.0, 0.0, -110.0), Vector3(40.0, 0.0, 110.0),
+	]))
+	# Another part of the blank city, outside the through-road fixture.
+	await _commit_crossing_stroke(PackedVector3Array([
+		Vector3(310.0, 0.0, 0.0), Vector3(450.0, 0.0, 0.0),
+		Vector3(450.0, 0.0, -40.0), Vector3(400.0, 0.0, -40.0),
+		Vector3(400.0, 0.0, 60.0),
+	]))
+	var nodes := _crossing_nodes()
+	if _failures > 0:
+		return
+	var fixture := ProjectSettings.globalize_path("user://crossings.sqlite")
+	if not _simulation.save_game(fixture) or not _simulation.load_game(fixture):
+		_expect(false, "Crossings must save and reload")
+		return
+	_simulation.set_simulation_speed(0.0)
+	_main.get_node("InputManager")._refresh_after_world_load()
+	_expect(_crossing_nodes() == nodes, "Reload keeps the crossing and degree-two nodes")
+	if _failures > 0:
+		return
+	var views := {
+		"c-whole": [Vector3(18.0, 40.0, 175.0), Vector3(12.0, 0.0, 13.0)],
+		"c-north-junction": [Vector3(64.0, 33.0, -34.0), Vector3(40.0, 0.0, -60.0)],
+		"c-south-junction": [Vector3(64.0, 33.0, 86.0), Vector3(40.0, 0.0, 60.0)],
+		"self-whole": [Vector3(375.0, 40.0, 106.0), Vector3(387.0, 0.0, -14.0)],
+		"self-junction": [Vector3(376.0, 32.0, 27.0), Vector3(400.0, 0.0, 0.0)],
+	}
+	var only := OS.get_environment("METRUM_ROAD_TOOL_CAPTURE_VIEW")
+	if not only.is_empty() and not views.has(only):
+		_expect(false, "Unknown crossing capture view")
+		return
+	for name: String in views:
+		if not only.is_empty() and name != only:
+			continue
+		_camera.position = views[name][0]
+		_camera.look_at(views[name][1])
+		await _capture(name)
+		# Resume outside the render signal before asking the renderer for another view.
+		await process_frame
+
+func _crossing_nodes() -> Array[int]:
+	var nodes: Array[int] = []
+	for sample in [
+		[Vector3(40.0, 0.0, -60.0), 4], [Vector3(40.0, 0.0, 60.0), 4],
+		[Vector3(40.0, 0.0, 0.0), 2], [Vector3(400.0, 0.0, 0.0), 4],
+		[Vector3(450.0, 0.0, -10.0), 2], [Vector3(420.0, 0.0, -40.0), 2],
+	]:
+		var node: int = _simulation.get_closest_node(sample[0], 0.5)
+		_expect(node >= 0 and _simulation.get_node_connection_count(node) == sample[1],
+			"Crossing fixture needs degree %s at %s" % [sample[1], sample[0]])
+		nodes.append(node)
+	return nodes
+
+func _commit_crossing_stroke(points: PackedVector3Array) -> void:
+	var request: int = _simulation.add_road_with_snap(points, 1, 1, true)
+	var deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline:
+		var result: Variant = _simulation.get_road_commit_result(request)
+		if result != null:
+			_expect(result.get("committed", false), "Crossing fixture road must commit: %s" % result)
+			return
+		await process_frame
+	_expect(false, "Crossing fixture road commit timed out")
 
 # Waits for the sent stroke's acknowledgement and the committed chunks.
 func _ack() -> void:

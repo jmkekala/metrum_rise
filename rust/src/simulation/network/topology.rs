@@ -12,7 +12,8 @@ use super::interaction;
 use super::types::*;
 use crate::config;
 use godot::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 mod node_geometry;
 mod stub;
@@ -226,24 +227,21 @@ impl RoadSplitDependentsUndo {
 /// ~100× reduction in comparisons.
 const ISECT_MIN_STEP: f32 = 5.0;
 
-/// Returns a geometry vec downsampled so consecutive points are ≥ `min_step` apart.
+/// Returns the indices of geometry knots downsampled by `min_step`.
 /// Always keeps the first and last point.
-fn downsample(geo: &[Vector3], min_step: f32) -> Vec<Vector3> {
-    if geo.len() < 2 {
-        return geo.to_vec();
-    }
+fn downsample(geo: &[Vector3], min_step: f32) -> Vec<usize> {
     let mut out = Vec::with_capacity(geo.len());
-    out.push(geo[0]);
+    out.push(0);
     let mut acc = 0.0_f32;
-    for w in geo.windows(2) {
+    for (i, w) in geo.windows(2).enumerate() {
         acc += w[0].distance_to(w[1]);
         if acc >= min_step {
-            out.push(w[1]);
+            out.push(i + 1);
             acc = 0.0;
         }
     }
-    if out.last() != geo.last() {
-        out.push(*geo.last().unwrap());
+    if out.last() != Some(&(geo.len() - 1)) {
+        out.push(geo.len() - 1);
     }
     out
 }
@@ -641,13 +639,10 @@ fn collect_crossing_splits(
     grade: StrokeGrade,
     candidates: &[usize],
     all_splits: &mut HashMap<usize, Vec<(f32, u32)>>,
+    self_crossings: &mut HashSet<u32>,
 ) {
     let edge1_geo_full = graph.edge(edge_id).geometry.clone();
     let edge1_geo_ds = downsample(&edge1_geo_full, ISECT_MIN_STEP);
-    // A ground stroke reads no factor; a structure stroke one per crossing, `O(points)`.
-    let ground_at = |p: Vector3| {
-        grade.structure.is_none() || grade.ground_at(find_geo_factor(&edge1_geo_full, p))
-    };
 
     for &other_id in candidates {
         let other = graph.edge(other_id);
@@ -658,18 +653,27 @@ fn collect_crossing_splits(
         let edge2_geo_full = graph.edge(other_id).geometry.clone();
         let edge2_geo_ds = downsample(&edge2_geo_full, ISECT_MIN_STEP);
 
-        for i in 0..edge1_geo_ds.len() - 1 {
-            let d1 = edge1_geo_ds[i + 1] - edge1_geo_ds[i];
+        let self_crossing = edge_id == other_id;
+        // A self-crossing must find each visit in its own run of control segments. A
+        // whole-polyline projection can find the same visit for both sides of the crossing.
+        let visit = |knots: &[usize], segment: usize, pos| {
+            let first = knots[segment];
+            first as f32 + find_geo_factor(&edge1_geo_full[first..=knots[segment + 1]], pos)
+        };
+        for (i, a) in edge1_geo_ds.windows(2).enumerate() {
+            let [a0, a1] = [edge1_geo_full[a[0]], edge1_geo_full[a[1]]];
+            let d1 = a1 - a0;
             if d1.length() < 0.001 {
                 continue;
             }
 
-            for j in 0..edge2_geo_ds.len() - 1 {
-                if edge_id == other_id && (i as i32 - j as i32).abs() < 5 {
+            for (j, b) in edge2_geo_ds.windows(2).enumerate() {
+                if self_crossing && j <= i + 1 {
                     continue;
                 }
 
-                let d2 = edge2_geo_ds[j + 1] - edge2_geo_ds[j];
+                let [b0, b1] = [edge2_geo_full[b[0]], edge2_geo_full[b[1]]];
+                let d2 = b1 - b0;
                 if d2.length() < 0.001 {
                     continue;
                 }
@@ -679,15 +683,17 @@ fn collect_crossing_splits(
                 // (denom ≈ 0). Keeping the guard caused shallow-angle intersections
                 // (< ~11.5°) between *distinct* edges to be silently skipped.
 
-                if let Some((t, u)) = interaction::find_intersection_2d(
-                    edge1_geo_ds[i],
-                    edge1_geo_ds[i + 1],
-                    edge2_geo_ds[j],
-                    edge2_geo_ds[j + 1],
-                ) {
-                    let p1 = edge1_geo_ds[i].lerp(edge1_geo_ds[i + 1], t);
-                    let p2 = edge2_geo_ds[j].lerp(edge2_geo_ds[j + 1], u);
-                    if !ground_at(p1) || (other_id == edge_id && !ground_at(p2)) {
+                if let Some((t, _)) = interaction::find_intersection_2d(a0, a1, b0, b1) {
+                    let p1 = a0.lerp(a1, t);
+                    let (factor_t, factor_u) = if self_crossing {
+                        (visit(&edge1_geo_ds, i, p1), visit(&edge2_geo_ds, j, p1))
+                    } else {
+                        (
+                            find_geo_factor(&edge1_geo_full, p1),
+                            find_geo_factor(&edge2_geo_full, p1),
+                        )
+                    };
+                    if !grade.ground_at(factor_t) || (self_crossing && !grade.ground_at(factor_u)) {
                         continue;
                     }
 
@@ -699,10 +705,10 @@ fn collect_crossing_splits(
                         crossed_road_height_at(graph, other_id, edge_id, p1),
                         p1.z,
                     );
-                    let factor_t = find_geo_factor(&edge1_geo_full, pos);
-                    let factor_u = find_geo_factor(&edge2_geo_full, pos);
-
                     let junction_id = find_or_add_intersection_node(graph, pos);
+                    if self_crossing {
+                        self_crossings.insert(junction_id);
+                    }
                     all_splits
                         .entry(edge_id)
                         .or_default()
@@ -731,11 +737,10 @@ fn collect_endpoint_snap_splits(
     all_splits: &mut HashMap<usize, Vec<(f32, u32)>>,
 ) {
     let edge1_geo_full = graph.edge(edge_id).geometry.clone();
-    let edge1_geo_ds = downsample(&edge1_geo_full, ISECT_MIN_STEP);
     let original_len = edge1_geo_full.len();
 
     let snap_guard = config::INTERSECTION_TOLERANCE + ISECT_MIN_STEP;
-    let endpoints = [edge1_geo_ds[0], *edge1_geo_ds.last().unwrap()];
+    let endpoints = [edge1_geo_full[0], edge1_geo_full[original_len - 1]];
 
     for &other_id in candidates {
         let other = graph.edge(other_id);
@@ -766,8 +771,12 @@ fn collect_endpoint_snap_splits(
 
             let mut best_dist = f32::MAX;
             let mut best_closest = godot::prelude::Vector3::ZERO;
-            for j in 0..edge2_geo_ds.len() - 1 {
-                let closest = closest_point_on_segment_xz(p, edge2_geo_ds[j], edge2_geo_ds[j + 1]);
+            for knots in edge2_geo_ds.windows(2) {
+                let closest = closest_point_on_segment_xz(
+                    p,
+                    edge2_geo_full[knots[0]],
+                    edge2_geo_full[knots[1]],
+                );
                 let dist = Vector2::new(p.x - closest.x, p.z - closest.z).length();
                 if dist < best_dist {
                     best_dist = dist;
@@ -844,15 +853,23 @@ fn apply_splits(
     graph: &mut RegionGraph,
     zoning: &mut crate::simulation::zoning::ZoningSystem,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
-) {
+    self_crossings: Option<(usize, &HashSet<u32>)>,
+) -> Range<usize> {
     // Split-created edge IDs feed later profile authority decisions. Hash-map iteration
     // must not choose those IDs. O(K log K) time and O(K) temporary storage for touched edges.
     let mut ordered_splits: Vec<_> = all_splits.into_iter().collect();
     ordered_splits.sort_unstable_by_key(|(eid, _)| *eid);
+    let mut stroke_halves = 0..0;
     for (eid, mut splits) in ordered_splits {
+        let first_half = graph.edge_count();
         let geo_len = graph.edge(eid).geometry.len();
         splits.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
-        splits.dedup_by(|a, b| a.1 == b.1);
+        splits.dedup_by(|a, b| {
+            a.1 == b.1
+                && (a.0 == b.0
+                    || !self_crossings
+                        .is_some_and(|(stroke, nodes)| eid == stroke && nodes.contains(&a.1)))
+        });
 
         for (factor, junction_id) in splits {
             let seg_idx = factor.floor() as usize;
@@ -908,7 +925,11 @@ fn apply_splits(
                 allocator,
             );
         }
+        if self_crossings.is_some_and(|(stroke, _)| stroke == eid) {
+            stroke_halves = first_half..graph.edge_count();
+        }
     }
+    stroke_halves
 }
 
 /// Migrates zoning occupancy and buildings when an edge is split.
@@ -1176,14 +1197,25 @@ pub fn process_intersections(
     process_intersections_splitting_at(network, graph, edge_id, grade, &[], zoning, allocator);
 }
 
+/// Local consequences of splitting a stroke at its intersections.
+pub(super) struct IntersectionEdit {
+    /// The nodes one hop beyond the road ends the stroke joined.
+    pub(super) joined_road_ends: Vec<u32>,
+    /// Pieces discarded during pair cleanup.
+    pub(super) discarded_edges: Vec<usize>,
+    /// Whether a nonduplicate piece failed the existing split clearance guard.
+    pub(super) has_unsplittable_piece: bool,
+}
+
 /// As [`process_intersections`], the edge meeting other roads by `grade` (`ROAD-99`), and also
 /// splitting `edge_id` at `extra`: `(geometry factor, node)` pairs of nodes the caller placed on
 /// the edge, such as a tunnel's portals (`ROAD-61`), applied with the crossings in the same
 /// ordered pass. Returns the nodes one hop beyond the road ends the edge joined (`ROAD-118`,
 /// [`roadbed::road_end_neighbours`]), whose layouts the caller adds to the edit's affected set:
 /// a joined road end no longer leaves its neighbour's arm all but its cap.
-/// `O(candidates x degree)` beyond the splits.
-pub(crate) fn process_intersections_splitting_at(
+/// Pair cleanup reads the touched nodes' incidence and sorts the resulting local edge IDs.
+/// It compares centrelines only for a conflicting pair and adds at most two cuts per piece.
+pub(super) fn process_intersections_splitting_at(
     network: &mut TransitNetwork,
     graph: &mut RegionGraph,
     edge_id: usize,
@@ -1191,11 +1223,15 @@ pub(crate) fn process_intersections_splitting_at(
     extra: &[(f32, u32)],
     zoning: &mut crate::simulation::zoning::ZoningSystem,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
-) -> Vec<u32> {
+) -> IntersectionEdit {
     let t0 = std::time::Instant::now();
 
     // 1. Scan for candidates
     let candidates = scan_intersection_candidates(graph, edge_id);
+    let edge = graph.edge(edge_id);
+    let direct_connection = graph.node_adjacency(edge.start_node).iter().any(|&id| {
+        id != edge_id && connects(graph.edge(id), edge.start_node, edge.end_node)
+    });
     // The road ends the edge may join, before it does: its own ends and every candidate's.
     let mut road_ends = Vec::new();
     let ends = |edge: &Edge| [edge.start_node, edge.end_node];
@@ -1208,9 +1244,17 @@ pub(crate) fn process_intersections_splitting_at(
         &mut road_ends,
     );
     let mut all_splits: HashMap<usize, Vec<(f32, u32)>> = HashMap::new();
+    let mut self_crossings = HashSet::new();
 
     // 2. Collect all splits: geometric crossings, endpoint snaps, interior-node snaps.
-    collect_crossing_splits(graph, edge_id, grade, &candidates, &mut all_splits);
+    collect_crossing_splits(
+        graph,
+        edge_id,
+        grade,
+        &candidates,
+        &mut all_splits,
+        &mut self_crossings,
+    );
     collect_endpoint_snap_splits(graph, edge_id, grade, &candidates, &mut all_splits);
     collect_interior_node_splits(graph, edge_id, grade, &candidates, &mut all_splits);
     if !extra.is_empty() {
@@ -1250,7 +1294,38 @@ pub(crate) fn process_intersections_splitting_at(
     }
 
     // 4. Apply splits to the graph and dependent systems
-    apply_splits(all_splits, network, graph, zoning, allocator);
+    let mut touched_nodes = ends(graph.edge(edge_id)).to_vec();
+    touched_nodes.extend(all_splits.values().flatten().map(|&(_, node)| node));
+    let stroke_halves = apply_splits(
+        all_splits,
+        network,
+        graph,
+        zoning,
+        allocator,
+        Some((edge_id, &self_crossings)),
+    );
+    // Both halves of a split and every arm moved by a merge are incident to one of these nodes.
+    for node in &mut touched_nodes {
+        *node = graph.get_valid_node(*node);
+    }
+    touched_nodes.sort_unstable();
+    touched_nodes.dedup();
+    let mut pieces: Vec<_> = touched_nodes
+        .into_iter()
+        .flat_map(|node| graph.node_adjacency(node).iter().copied())
+        .collect();
+    pieces.sort_unstable();
+    pieces.dedup();
+    let discard_direct = direct_connection && stroke_halves.is_empty();
+    let (discarded_edges, has_unsplittable_piece) = resolve_conflicting_pieces(
+        network,
+        graph,
+        &pieces,
+        zoning,
+        allocator,
+        Some((edge_id, stroke_halves)),
+        discard_direct,
+    );
     let joined_road_ends = roadbed::road_end_neighbours(graph, &road_ends).collect();
 
     let dt_total_us = t0.elapsed().as_micros();
@@ -1261,11 +1336,170 @@ pub(crate) fn process_intersections_splitting_at(
         candidates.len(),
         dt_total_us
     );
-    joined_road_ends
+    IntersectionEdit {
+        joined_road_ends,
+        discarded_edges,
+        has_unsplittable_piece,
+    }
+}
+
+// Node-sequence routes can address only one edge per pair. Plan the fixes before splitting:
+// several pieces can share the same endpoints, and each retrace must see the original geometry.
+// A resident road's split halves have priority over a redraw, regardless of their appended IDs.
+// The input is the sorted local incidence closure. Each conflicting piece needs at most two
+// splits; finding conflicts reads endpoint incidence, and testing a retrace reads only the two
+// competing polylines.
+fn resolve_conflicting_pieces(
+    network: &mut TransitNetwork,
+    graph: &mut RegionGraph,
+    pieces: &[usize],
+    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
+    stroke: Option<(usize, Range<usize>)>,
+    discard_direct: bool,
+) -> (Vec<usize>, bool) {
+    let priority = |id| {
+        let drawn = stroke
+            .as_ref()
+            .is_some_and(|(root, halves)| id == *root || halves.contains(&id));
+        (drawn, id)
+    };
+    let mut conflicts = Vec::new();
+    for &id in pieces {
+        let edge = graph.edge(id);
+        if edge.deleted {
+            continue;
+        }
+        let (start, end) = (edge.start_node, edge.end_node);
+        if start == end {
+            conflicts.push((id, true, false));
+            continue;
+        }
+        let mut parallel = false;
+        let mut discard = false;
+        for &other in graph
+            .node_adjacency(start)
+            .iter()
+            .filter(|&&other| priority(other) < priority(id))
+        {
+            let other = graph.edge(other);
+            if !connects(other, start, end) {
+                continue;
+            }
+            parallel = true;
+            // Connecting ring neighbours keeps the ring's existing refusal even if one of
+            // its nodes is added by this edit. Direct placements keep their refusal too.
+            if other.roundabout.is_some()
+                || (discard_direct && stroke.as_ref().is_some_and(|(root, _)| *root == id))
+                || retraces(&edge.geometry, &other.geometry)
+            {
+                discard = true;
+                break;
+            }
+        }
+        if parallel {
+            conflicts.push((id, false, discard));
+        }
+    }
+
+    let mut discarded = Vec::new();
+    let mut has_unsplittable = false;
+    for (id, closed, discard) in conflicts {
+        if !discard && separate_piece(network, graph, id, closed, zoning, allocator) {
+            continue;
+        }
+        if !discard {
+            has_unsplittable = true;
+            crate::traffic_log!("[ROAD] piece e{} cannot be split clear of its ends", id);
+        }
+        graph.delete_edge_locally(id);
+        network.roadbed.mark_edge_dirty(id);
+        if network.bulk_load {
+            network.bulk_dirty_edges.insert(id);
+        }
+        discarded.push(id);
+    }
+    (discarded, has_unsplittable)
+}
+
+fn connects(edge: &Edge, a: u32, b: u32) -> bool {
+    !edge.deleted
+        && ((edge.start_node == a && edge.end_node == b)
+            || (edge.start_node == b && edge.end_node == a))
+}
+
+// Compare the centreline in both directions, including each segment's interior. The tolerance
+// is the same one that lets a split merge a nearby control knot. O(a points x b points).
+fn retraces(a: &[Vector3], b: &[Vector3]) -> bool {
+    let tolerance_sq = INTERSECTION_NODE_CAPTURE_EPSILON.powi(2);
+    let along = |samples: &[Vector3], line: &[Vector3]| {
+        let near = |p: Vector3| {
+            line.windows(2).any(|segment| {
+                let delta = segment[1] - segment[0];
+                let t = (delta.dot(p - segment[0]) / delta.length_squared().max(f32::MIN_POSITIVE))
+                    .clamp(0.0, 1.0);
+                p.distance_squared_to(segment[0] + delta * t) <= tolerance_sq
+            })
+        };
+        samples.iter().copied().all(near)
+            && samples
+                .windows(2)
+                .all(|pair| near(pair[0].lerp(pair[1], 0.5)))
+    };
+    a == b || a.iter().eq(b.iter().rev()) || (along(a, b) && along(b, a))
+}
+
+// Make a pair distinct at its midpoint, or a loop into three edges with different node pairs.
+// Cut from the end back so both segment indices address the original control polyline.
+fn separate_piece(
+    network: &mut TransitNetwork,
+    graph: &mut RegionGraph,
+    id: usize,
+    closed: bool,
+    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
+) -> bool {
+    let points = &graph.edge(id).geometry;
+    let length = graph.calculate_length(points);
+    let cut = |fraction| {
+        let mut remaining = length * fraction;
+        for (i, pair) in points.windows(2).enumerate() {
+            let run = pair[0].distance_to(pair[1]);
+            if run > 0.0 && remaining <= run {
+                let t = remaining / run;
+                return Some((i, t, pair[0].lerp(pair[1], t)));
+            }
+            remaining -= run;
+        }
+        None
+    };
+    let Some(near) = cut(if closed { 1.0 / 3.0 } else { 0.5 }) else {
+        return false;
+    };
+    if !split_clear_of_ends(points, near.2) {
+        return false;
+    }
+    let mut far = None;
+    if closed {
+        let Some(cut) = cut(2.0 / 3.0) else {
+            return false;
+        };
+        if !split_clear_of_ends(points, cut.2) || !split_clear_of_ends(&[points[0], cut.2], near.2)
+        {
+            return false;
+        }
+        far = Some(cut);
+    }
+    for (segment, t, point) in far.into_iter().chain([near]) {
+        let node = graph.add_node(point, NodeType::Junction);
+        split_edge(network, graph, id, segment, t, node, zoning, allocator);
+    }
+    true
 }
 
 /// Knots within this distance of a split junction merge into it.
 pub(crate) const SPLIT_KNOT_MERGE_M: f32 = INTERSECTION_NODE_CAPTURE_EPSILON;
+const SPLIT_MIN_END_M: f32 = 0.2;
 
 /// Splits an existing edge at a specific segment and junction node.
 ///
@@ -1362,7 +1596,8 @@ pub(crate) struct SplitHalves {
 /// Whether [`split_edge_graph`] can split a road with control points `geometry` at `at`: the
 /// point lies 0.2 m or more from both ends. O(1).
 pub(crate) fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
-    at.distance_to(geometry[0]) >= 0.2 && at.distance_to(*geometry.last().unwrap()) >= 0.2
+    at.distance_to(geometry[0]) >= SPLIT_MIN_END_M
+        && at.distance_to(*geometry.last().unwrap()) >= SPLIT_MIN_END_M
 }
 
 /// Splits edge `edge_id` at node `junction_node_id`, on its control segment `segment_idx`, on
@@ -1372,7 +1607,8 @@ pub(crate) fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
 /// (`ROAD-103`) move to the second half, and a turn pocket stays with the half that keeps its end
 /// (`ROAD-95`). A ring edge's halves stay on the ring, re-sampled from its circle (`ROAD-62`).
 /// Buildings, occupancy and dirty marks are the caller's ([`split_edge`] migrates them; the pocket
-/// edit does too). `None`, with nothing changed, when the node lies within 0.2 m of either end.
+/// edit does too). `None`, with nothing changed, when the cut lies within 0.2 m of either end.
+/// When the cut revisits that end's node, clearance follows the road around the loop.
 /// O(points + far node rules).
 pub(crate) fn split_edge_graph(
     graph: &mut RegionGraph,
@@ -1384,19 +1620,32 @@ pub(crate) fn split_edge_graph(
     let old_edge = graph.edge(edge_id);
     let geometry = &old_edge.geometry;
     let split_pos = graph.node(junction_node_id).pos;
+    let segment_to = *geometry.get(segment_idx + 1)?;
 
-    if !split_clear_of_ends(geometry, split_pos) {
-        return None;
-    }
     let start_pos = geometry[0];
     let end_pos = *geometry.last().unwrap();
+    // Applying a stroke's self-crossing from the end back brings a later visit to the
+    // edge's end before splitting at the earlier visit to the same node.
+    let clear_start = split_pos.distance_to(start_pos) >= SPLIT_MIN_END_M
+        || (junction_node_id == old_edge.start_node
+            && graph.calculate_length(&geometry[..=segment_idx])
+                + split_pos.distance_to(geometry[segment_idx])
+                >= SPLIT_MIN_END_M);
+    let clear_end = split_pos.distance_to(end_pos) >= SPLIT_MIN_END_M
+        || (junction_node_id == old_edge.end_node
+            && graph.calculate_length(&geometry[segment_idx + 1..])
+                + split_pos.distance_to(segment_to)
+                >= SPLIT_MIN_END_M);
+    if !clear_start || !clear_end {
+        return None;
+    }
 
     let old_end_node = old_edge.end_node;
 
     // A knot this close to the junction on either side would leave a split half a degenerate
     // segment with no usable direction. Resampled roads put f32 knots within about a millimetre
     // of crossings several kilometres from the origin. The end guard keeps a later knot.
-    let tail_start = if geometry[segment_idx + 1].distance_to(split_pos) > SPLIT_KNOT_MERGE_M {
+    let tail_start = if segment_to.distance_to(split_pos) > SPLIT_KNOT_MERGE_M {
         segment_idx + 1
     } else {
         segment_idx + 2
@@ -1468,8 +1717,15 @@ pub(crate) fn split_edge_graph(
 
     graph.add_to_spatial_index(edge_id);
 
-    graph.adjacency[old_end_node as usize].retain(|&i| i != edge_id);
-    graph.adjacency[junction_node_id as usize].push(edge_id);
+    let self_loop = graph.edges[edge_id].start_node == old_end_node;
+    let arms = &mut graph.adjacency[old_end_node as usize];
+    if let Some(arm) = arms.iter().rposition(|&id| id == edge_id) {
+        // A loop's other incidence stays at its start after the cut.
+        arms.remove(arm);
+    }
+    let arms = &mut graph.adjacency[junction_node_id as usize];
+    let at = arms.partition_point(|&id| id < edge_id);
+    arms.insert(at, edge_id);
 
     let mut new_edge = Edge {
         start_node: junction_node_id,
@@ -1521,7 +1777,6 @@ pub(crate) fn split_edge_graph(
     };
     // The far end's arm is now the second half (`ROAD-74`); a self-loop's start keeps its arm on
     // the first half too. Its turn rules move with the arm (`ROAD-103`).
-    let self_loop = graph.edges[edge_id].start_node == old_end_node;
     if !self_loop {
         graph.move_node_rules_to_edge(old_end_node, edge_id, new_edge_id);
     }
@@ -1953,7 +2208,19 @@ mod tests {
         graph.edge_mut(0).deleted = true;
         graph.rebuild_adjacency_list();
 
-        network.cleanup_duplicate_edges(&mut graph);
+        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let mut allocator = BuildingAllocator::new();
+        let (discarded, unsplittable) = resolve_conflicting_pieces(
+            &mut network,
+            &mut graph,
+            &[1, 2],
+            &mut zoning,
+            &mut allocator,
+            None,
+            false,
+        );
+        assert_eq!(discarded, [2]);
+        assert!(!unsplittable);
 
         assert!(graph.edge(0).deleted);
         assert!(
@@ -2000,6 +2267,7 @@ mod tests {
                 &mut graph,
                 &mut zoning,
                 &mut allocator,
+                None,
             );
             assert_eq!(graph.edge_count(), 6);
             for (index, &junction) in junctions.iter().enumerate() {

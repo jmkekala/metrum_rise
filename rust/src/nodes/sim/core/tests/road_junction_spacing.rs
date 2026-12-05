@@ -121,7 +121,7 @@ fn commit(
 }
 
 // Every live node and edge record, bit for bit: positions, aliases, ends, both polylines, clips.
-fn graph_hash(core: &SimCore) -> u64 {
+pub(super) fn graph_hash(core: &SimCore) -> u64 {
     use std::hash::{Hash, Hasher};
     let graph = &core.region_graph;
     let mut hasher = std::hash::DefaultHasher::new();

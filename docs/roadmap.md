@@ -1258,6 +1258,13 @@ Parking preserves the evidence without claiming a geometry fix. Detailed contrac
 | `ROAD-141` | `bug` | `open` | `P3` | [`roads.md`](roads.md) | Found by `TERRAIN-77` round E1 (2026-11-29), also on dev: removing a zebra rejoins the road with its knots bitwise but re-derives the far junction's physical profile, which lands up to 1.5e-8 m off the drawn one for a road off zero height (dev's T at 0.12 m, the branch's flat street at -0.12 m); the round-trip tests compare that profile within a micrometre. | The rejoined road's physical profile equal to the drawn one bitwise at any height, or the tolerance accepted. |
 | `ROAD-142` | `performance` | `open` | `P3` | [`roads.md`](roads.md) | Found by `TERRAIN-79` analysis F2 (2026-11-30): the road tool's tick less the preview on the paused cross rows reads 161,635 and 167,561 cycles p95 on dev `a741509ad` against `ROAD-112`'s 160,000 bar (R2-10's base: 152,954), at equal time to the `TERRAIN-79` branch; sixteen commits touched the road tool since R2-10. | The cross rows within 160,000 cycles p95 again, or the growth attributed: first the rows on R2-10's build and on dev in one session, then a bisect. |
 
+## Completed Road Fixes
+
+**`ROAD-143` — `bug`, `done` (2026-12-05).** A stroke crossing a road twice keeps both routes
+between the junctions, and a stroke crossing itself keeps its loop. Degree-two splits preserve
+unambiguous node-pair routing in the shared preview and commit topology.
+[Road splitting](roads.md#crossing-a-road-twice-or-crossing-the-stroke-itself-road-143).
+
 ## Notes
 
 - The old numbered backlog and bug table are archived in [`archive/project_legacy_2026-04-09.md`](archive/project_legacy_2026-04-09.md).

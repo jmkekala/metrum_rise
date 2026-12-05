@@ -462,7 +462,7 @@ impl TransitNetwork {
 
         let node_count_before = graph.node_count();
         let edges_before = graph.edge_count();
-        let joined_road_ends = topology::process_intersections_splitting_at(
+        let topology = topology::process_intersections_splitting_at(
             self,
             graph,
             edge_id,
@@ -471,7 +471,6 @@ impl TransitNetwork {
             zoning,
             allocator,
         );
-        self.cleanup_duplicate_edges(graph); // Clean edge_id if it's dup
 
         let mut surface_dirty_nodes = road_insert_surface_dirty_nodes(
             graph,
@@ -482,20 +481,20 @@ impl TransitNetwork {
             edges_before,
         );
         // A joined road end's neighbour lays out again (`ROAD-118`).
-        surface_dirty_nodes.extend(joined_road_ends.iter().copied());
+        surface_dirty_nodes.extend(topology.joined_road_ends.iter().copied());
         self.mark_surface_dirty_for_nodes(graph, &surface_dirty_nodes);
 
         if !self.bulk_load {
             // Incremental clip rebuild: only resample edges incident to nodes touched by this
             // road placement instead of doing the full O(E) resample + R-tree rebuild.
             let mut affected_nodes: HashSet<u32> = HashSet::new();
-            let mut affected_edges: HashSet<usize> = HashSet::new();
+            let mut affected_edges: HashSet<usize> = topology.discarded_edges.into_iter().collect();
             if !graph.edge(edge_id).deleted {
                 affected_nodes.insert(graph.get_valid_node(graph.edge(edge_id).start_node));
                 affected_nodes.insert(graph.get_valid_node(graph.edge(edge_id).end_node));
                 affected_edges.insert(edge_id);
             }
-            affected_nodes.extend(joined_road_ends);
+            affected_nodes.extend(topology.joined_road_ends);
             // Junction nodes and split-half edges created during intersection processing.
             for new_nid in node_count_before as u32..graph.node_count() as u32 {
                 affected_nodes.insert(graph.get_valid_node(new_nid));
@@ -757,35 +756,6 @@ impl TransitNetwork {
             affected_nodes.insert(graph.get_valid_node(edge.end_node));
         }
         affected_nodes
-    }
-
-    fn cleanup_duplicate_edges(&mut self, graph: &mut RegionGraph) {
-        let mut seen = std::collections::HashSet::new();
-        let mut to_remove = Vec::new();
-
-        for (i, edge) in graph.edges().iter().enumerate() {
-            if edge.deleted {
-                continue;
-            }
-            let pair = if edge.start_node < edge.end_node {
-                (edge.start_node, edge.end_node)
-            } else {
-                (edge.end_node, edge.start_node)
-            };
-
-            if seen.contains(&pair) || edge.start_node == edge.end_node {
-                to_remove.push(i);
-            } else {
-                seen.insert(pair);
-            }
-        }
-
-        for &index in &to_remove {
-            graph.edges[index].deleted = true;
-        }
-        if !to_remove.is_empty() {
-            graph.rebuild_adjacency_list();
-        }
     }
 }
 

@@ -23,6 +23,7 @@ mod memory;
 #[derive(Clone, Copy, PartialEq)]
 enum Measured {
     Ground,
+    SelfCrossing,
     Dissolve,
     StubGoes,
     EndJoin,
@@ -72,6 +73,18 @@ enum CellScenario {
 #[ignore = "unprofiled scaling measurement; run alone with --release --ignored --nocapture"]
 fn populated_road_plan_scaling() {
     measure_populated_road_plan_scaling(false, false, false, CellScenario::None, Measured::Ground);
+}
+
+#[test]
+#[ignore = "unprofiled crossing locality; run alone with --release --ignored --nocapture"]
+fn populated_self_crossing_road_plan_scaling() {
+    measure_populated_road_plan_scaling(
+        false,
+        false,
+        false,
+        CellScenario::None,
+        Measured::SelfCrossing,
+    );
 }
 
 #[test]
@@ -403,7 +416,7 @@ fn measure_populated_road_plan_scaling(
     let tunnel = measured == Measured::Tunnel;
     let mut memory_phase = 0;
     let mut previous_memory_products = None;
-    let mut previous_pocket_products = None;
+    let mut previous_mesh_products = None;
     if scenario == CellScenario::Memory {
         memory::calibrate(&mut memory_phase);
     }
@@ -595,7 +608,7 @@ fn measure_populated_road_plan_scaling(
         0usize,
         1_000,
         10_000,
-        if measured == Measured::PocketStroke {
+        if matches!(measured, Measured::PocketStroke | Measured::SelfCrossing) {
             30_000
         } else {
             100_000
@@ -634,7 +647,12 @@ fn measure_populated_road_plan_scaling(
             building.edge_idx = background_base + index / 256;
             building.frontage_t = ((index % 256) as f32 * 24.0 + 12.0) / 6144.0;
             // ROAD-128 holds roughly 30k agents at the largest tier, like commit locality.
-            building.occupancy = if measured == Measured::PocketStroke { 1 } else { 6 };
+            building.occupancy =
+                if matches!(measured, Measured::PocketStroke | Measured::SelfCrossing) {
+                    1
+                } else {
+                    6
+                };
             if fields {
                 let p = Vector2::new(building.center_x, building.center_y + 12.0);
                 core.allocator.field_clearance_mut().set(
@@ -801,6 +819,9 @@ fn measure_populated_road_plan_scaling(
             Measured::Passing => {
                 vec![Vector3::new(102.0, 0.0, -80.0), Vector3::new(102.0, 0.0, 60.0)]
             }
+            Measured::SelfCrossing => super::road_stroke_crossings::SELF_CROSSING
+                .map(|p| Vector3::new(p.x, 0.0, p.y - 180.0))
+                .to_vec(),
             Measured::Tunnel => vec![
                 Vector3::new(0.0, 0.0, -320.0),
                 Vector3::new(0.0, 0.0, -80.0),
@@ -845,28 +866,32 @@ fn measure_populated_road_plan_scaling(
                 crate::simulation::network::road_types::RoadAttributes::DEFAULT
             },
         };
-        if measured == Measured::PocketStroke {
+        if matches!(measured, Measured::PocketStroke | Measured::SelfCrossing) {
             let capture = Instant::now();
             let mut context = crate::nodes::sim::core::RoadPreviewContext::capture(snapshot);
             let capture_ms = capture.elapsed().as_secs_f64() * 1000.0;
             for iteration in 0..103 {
                 let start = Instant::now();
-                let pose = context.preview_road_with_hue(
-                    request(),
-                    crate::simulation::network::road_types::RoadTypePockets {
-                        left: false,
-                        right: true,
-                        body_m: 40.0,
-                    },
-                    None,
-                );
+                let pose = if measured == Measured::SelfCrossing {
+                    context.preview_road(request())
+                } else {
+                    context.preview_road_with_hue(
+                        request(),
+                        crate::simulation::network::road_types::RoadTypePockets {
+                            left: false,
+                            right: true,
+                            body_m: 40.0,
+                        },
+                        None,
+                    )
+                };
                 let elapsed = start.elapsed().as_secs_f64() * 1000.0;
                 assert!(
                     pose.validation.is_valid,
                     "{}",
                     pose.validation.invalid_reason
                 );
-                let pieces = pose.pieces.expect("pocket hover pieces");
+                let pieces = pose.pieces.expect("compiled preview pieces");
                 // Store only geometry: background ids differ, local vertex and triangle bits do not.
                 let mut products: Vec<_> = pieces
                     .delta
@@ -876,10 +901,10 @@ fn measure_populated_road_plan_scaling(
                     })
                     .collect();
                 products.sort();
-                if let Some(previous) = &previous_pocket_products {
+                if let Some(previous) = &previous_mesh_products {
                     assert_eq!(&products, previous);
                 } else {
-                    previous_pocket_products = Some(products);
+                    previous_mesh_products = Some(products);
                 }
                 if iteration >= 3 {
                     samples.push(elapsed);
@@ -887,13 +912,19 @@ fn measure_populated_road_plan_scaling(
             }
             samples.sort_by(f64::total_cmp);
             eprintln!(
-                "ROAD_TYPE_POCKET_SCALING {}",
+                "{} {}",
+                if measured == Measured::SelfCrossing {
+                    "ROAD_SELF_CROSSING_SCALING"
+                } else {
+                    "ROAD_TYPE_POCKET_SCALING"
+                },
                 serde_json::json!({
                     "remote_buildings": remote_buildings, "remote_roads": background_roads,
                     "agents": core.agents.len(), "parcels": core.zoning.parcels().len(),
                     "snapshot_ms": snapshot_ms, "capture_ms": capture_ms,
                     "p50_ms": (samples[49] + samples[50]) * 0.5, "p95_ms": samples[94],
                     "samples": samples.len(), "identical_local_products": true,
+                    "rayon_threads": rayon::current_num_threads(),
                 })
             );
             continue;

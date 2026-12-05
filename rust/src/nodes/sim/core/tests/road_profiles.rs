@@ -172,13 +172,27 @@ fn follow_ground_strokes() -> Vec<Vec<Vector3>> {
 fn todays_strokes_keep_the_branch_points_products() {
     let mut follow = Digest::default();
     let mut core = cone_hill_core(100.0, 0.25);
-    for stroke in follow_ground_strokes() {
+    for (index, stroke) in follow_ground_strokes().into_iter().enumerate() {
         follow.plan(&RoadEditPlan::compile(
             &core,
             request(&core, &stroke, RoadProfile::FollowGround),
         ));
         let committed = commit(&mut core, &stroke, RoadProfile::FollowGround);
         follow.word(u32::from(committed));
+        if index == 1 {
+            assert!(committed, "the arc joins both points on the through road");
+            let straight_run: f32 = core
+                .region_graph
+                .edges()
+                .iter()
+                .filter(|edge| !edge.deleted && edge.geometry.iter().all(|p| p.z.abs() < 0.1))
+                .map(|edge| (edge.geometry[0].x - edge.geometry.last().unwrap().x).abs())
+                .sum();
+            assert!(
+                (straight_run - 200.0).abs() < 0.1,
+                "the full through road survives"
+            );
+        }
     }
     follow.graph(&core);
 
@@ -232,9 +246,9 @@ fn todays_strokes_keep_the_branch_points_products() {
 // its carriageway a kerb step below it): against the control (`dev` c4befeac9) every node, control
 // and physical height is the control's less 0.12 m within 1e-5 m and every roadbed vertex the
 // same, but 89 vertex coordinates on the hill's flank within 2e-6 m; the raised and tunnel digests
-// held.
+// held. ROAD-143 keeps the through road and the arc where the arc joins it twice.
 const BRANCH_POINT_DIGESTS: [u64; 3] = [
-    0x7468_0e75_fbfb_faee,
+    0x0026_79df_c1c2_86af,
     0x6d30_1655_d3ee_62e0,
     0x32c0_e185_fa25_f9d8,
 ];
