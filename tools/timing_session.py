@@ -882,8 +882,10 @@ BENCH_JSON = re.compile(r"([A-Z][A-Z0-9_]+) (\{.*\})\s*$")
 
 
 def bench_values(text):
-    """Timings a benchmark prints, by name in output order: `name_us=1.5` pairs, and the median
-    of a JSON report's `samples_ms`. Benchmarks print no common format; this is the summary's."""
+    """Timings a benchmark prints, by name in output order: `name_us=1.5` pairs, the median of a
+    JSON report's `samples_ms`, and in a report without one its numeric `*_us`, `*_ms` and
+    `*_p50` fields (`GRADED_TILES`' `total_ms_p50`, `TERRAIN-90`). Benchmarks print no common
+    format; this is the summary's."""
     values = {}
     for line in text.splitlines():
         for name, value in BENCH_VALUE.findall(line):
@@ -897,6 +899,11 @@ def bench_values(text):
             if isinstance(record.get("samples_ms"), list) and record["samples_ms"]:
                 values.setdefault(f"{match.group(1)}.median_ms", []).append(
                     statistics.median(record["samples_ms"]))
+                continue
+            for key, value in record.items():
+                if key.endswith(("_us", "_ms", "_p50")) and isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    values.setdefault(f"{match.group(1)}.{key}", []).append(float(value))
     return values
 
 

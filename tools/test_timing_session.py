@@ -418,6 +418,11 @@ class BenchTests(unittest.TestCase):
                 'CELL_PREPARATION_BENCH {"residents":10000,"samples_ms":[3.0,1.0,2.0]}\nok\n')
         self.assertEqual(ts.bench_values(text), {"derive_retire_us": [21.071, 21.3],
                                                  "CELL_PREPARATION_BENCH.median_ms": [2.0]})
+        # A report without samples gives its timing fields (`TERRAIN-90`).
+        text = ('GRADED_TILES {"fixture":"t","tiles":16,"total_ms_p50":1.5,"total_ms_p95":2.0,'
+                '"tile_ms_max":0.6,"reach_max_m":1.0}\nGRADED_QUERIES {"base_us":0.05}\n')
+        self.assertEqual(ts.bench_values(text), {"GRADED_TILES.total_ms_p50": [1.5],
+                                                 "GRADED_QUERIES.base_us": [0.05]})
 
 
 class SnapshotTests(unittest.TestCase):
