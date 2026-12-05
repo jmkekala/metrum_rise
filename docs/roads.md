@@ -3765,6 +3765,10 @@ These need a user decision; work that does not depend on them continues.
       layout only when a profile shows identical work and the products are bitwise equal, as
       round 4 showed; hot paths a gate owns are fixed structurally. The 0.23 ms in the legacy
       terrain CDT is accepted as layout; `TERRAIN-07` deletes that code.
+    - **Revisited (`CODE-39`, 2026-12-05, for review): (b) measured, one unit recommended.** After
+      `TERRAIN-90`'s test-only commit cost the graded bake 13%, round `CODE-39` measured (b): the
+      case times level at one unit, runtime level or slightly better, and release builds take
+      about 4x longer ([record](simulation.md#release-codegen-units-code-39)).
 37. **No maximum road grade (`ROAD-68-K13`, from the `TERRAIN-07-A` wall census) — decided
     2026-10-25 (user): a hard maximum of 1:3 (33%), refused with a typed `road_too_steep`, and a
     warning from 16% (`ROAD-54`'s design grade) shown in the road tool but not refused;

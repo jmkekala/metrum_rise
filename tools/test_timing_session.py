@@ -109,6 +109,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([row.get("reuse") for row in ctl_days], [None, None])
         self.assertFalse(any(row.get("reuse") for row in merge if row["kind"] in ("k22", "contract")))
 
+    def test_benchmark_only_session(self):
+        # `--perf07 none` and `--bench-rounds` (`CODE-39`): benchmark rows alone, more rounds.
+        rows = ts.plan_rows("R", benches=[ts.parse_bench("m::bench_a")],
+                            perf07=ts.parse_perf07("none"), bench_rounds=4)
+        self.assertEqual(self.labels(rows), [
+            "bench-bench_a-1-ctl", "bench-bench_a-1-br", "bench-bench_a-2-br", "bench-bench_a-2-ctl",
+            "bench-bench_a-3-ctl", "bench-bench_a-3-br", "bench-bench_a-4-br", "bench-bench_a-4-ctl"])
+
     def test_k22_option(self):
         rows = ts.plan_rows("R", k22=True)
         self.assertEqual([row["tiers"] for row in rows if row["kind"] == "k22"], ["30000"] * 2)

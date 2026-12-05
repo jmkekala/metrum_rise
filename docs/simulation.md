@@ -1653,7 +1653,10 @@ paths are F: `nodes/sim/core/{frame,thread,snapshot,parking,lot_adoption,turnsti
 `simulation/parking`, `simulation/core/{time,scheduler}`, `simulation/buildings`,
 `thread_pools.rs`, `debug`, `lib.rs`, Cargo and toolchain files. Any other source path fails
 closed to F; docs, tools, tests and Godot need no timing. The rule cannot see a codegen change in
-an R path that also runs per frame; R's component comparison is the net for it.
+an R path that also runs per frame; R's component comparison is the net for it. Since `CODE-39`
+release builds are one codegen unit, so code added elsewhere (tests included) no longer moves
+another module's inlining; a release library test build (deps built) takes about 15.5 min
+instead of 4 ([record](#release-codegen-units-code-39)).
 
 **Prepare before the locks.** The runner generates or verifies every snapshot each binary needs
 (baseline, fiscal and K22 commit cities) before the timed phase, then runs the prepares again: a
@@ -1745,6 +1748,7 @@ lock commands wrapped around the prepare and timed phases, and the named CPU set
     --artifacts "$ARTIFACTS"
 ./run.sh --timing --level F ... --dry-run   # print the classification and the rows only
 ./run.sh --timing --level L ...             # a landing; add --merge for a merge
+./run.sh --timing --level R ... --bench NAME --perf07 none --bench-rounds 6   # benchmarks alone, 6 rounds a side
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun p07-3-br   # time one noisy row again
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun k22-1-ctl,contract-1-ctl   # L's skipped control rows
 ```
@@ -1775,6 +1779,64 @@ day 20 s, 30k 1× day 200-206 s, K22 at 30k 11 s, economy contract 113 s a side,
 (from the row walls). The parking landing's session took 42 min and the merge's final timing
 100 min. Prepare runs before the locks, concurrently per tier and fixture: none when the snapshots are cached,
 about 6-8 min for a new fixture key at 10k and 30k.
+
+### Release codegen units (`CODE-39`)
+
+Release builds (the game library, the timing binaries, the players' CI builds) are one codegen
+unit since `CODE-39` (2026-12-05; `rust/Cargo.toml`). With rustc's default of 16, how the crate
+is split decides whether a small generic or cross-module helper is inlined into a hot loop, and
+any added code, a test-only commit included, can move the split: `TERRAIN-90`'s test-only commit
+cost the graded tile bake 13% in the release test binary, after earlier cases
+([roads.md question 36](roads.md#road-68-open-questions), decided (a) on 2026-10-25, each traced
+and fixed by hand with `#[inline]`). In one unit no unrelated code moves another module's
+inlining. Thin LTO keeps the 16 units and their sensitivity; fat LTO, measured together with one
+unit, bought about 2% more on the 30k 32x mean for 1.2-1.6x one unit's build times.
+
+**Measured** (round `CODE-39`, 2026-12-05, fresh, one boot; `dev` `6370d5cb`; the profile set
+through `CARGO_PROFILE_RELEASE_*` on one tree, each candidate in its own target directory; timing
+by `./run.sh --timing`, eight workers on the P-cores; the fat LTO column was built with
+`codegen-units = 1` already in the tree, so it is the combination, not fat LTO alone; builds
+through the build slot with the scope's peak anonymous memory sampled; other sessions built at
+times beside the builds, so build walls carry a few percent of noise).
+
+| | 16 units (was) | one unit | thin LTO | fat LTO and one unit |
+| --- | --- | --- | --- | --- |
+| Clean `cargo build --release` (deps, library, both tools) | 178 s, 9-10 GB | 565 s, 10.6 GB | 286 s, 13.0 GB | 792 s, 12.5 GB |
+| Release build after a one-line edit (library and tools) | 115 s (measured; crate 99 s) | about 443 s (the crate's unit) | about 206 s (crate 111 s, each tool's LTO 95 s) | about 696 s (crate 464 s, each tool's LTO 232 s) |
+| Release library test build, deps built (the timing binary) | 233 s (crate 225 s), 17.8 GB (`00d30009d`'s build) | 945 s (crate 926 s), 19.2 GB | 286 s (crate 255 s), 20.5 GB | 1168 s (crate 1103 s), 17.8 GB |
+| CI's build (no debug info), clean | 157 s (crate 97 s), 7.3 GB | 495 s (crate 408 s), 6.5 GB | | |
+| Graded tiles `GL0`/`GL1`/`GL2`/`GL3`, geometric mean of the seven fixtures' medians | | -3.8 / -2.9 / -2.6 / -0.7% | -0.5 / -0.3 / +0.1 / -3.1% | -5.2 / -6.2 / -2.3 / -0.1% |
+| `benchmark_graded_tiles_locality` stage | | -7.4% | +2.9% | -2.8% |
+| Graded point queries (`ground`, `mask`, `surface`, `normal`, `near4`, `base`) | | -2.6, -3.4, -3.2, +0.1, -1.8, +8.6% (`base` is a 50 ns call) | -1.2, -0.7, -0.4, -0.6, -0.3, +0.1% | -3.6, -5.3, -4.3, -1.6, -2.4, +7.5% |
+| Kuopio graded edits' stage | | -4.4% | -0.4% | -3.9% |
+| 30k 1x C B B C: mean, p99, p99.9 | | -0.9, -1.9, -3.5% (level) | | |
+| 30k 32x C B B C: mean, p99, p99.9 | | -0.7, -1.1, -1.3% (level) | +1.5, +4.5, +37.9% (one noisy run) | -2.8% (better), +0.2, +0.4% |
+| K22 30k click-to-ack (one sample a side) | | 6.57 to 6.40 ms | 6.39 to 6.16 ms | 6.71 to 6.09 ms |
+| Economy contract hour (10k, 30k; one run a side) | | 2.1 to 2.0, 13.8 to 13.4 ms | | |
+| The regression's case: `d5207ca3b` against `00d30009d`, graded `GL0`/`GL1`/`GL2`/`GL3` (6 runs a side) | +13.3 / +5.9 / +2.5 / -1.1% | -0.8 / +0.9 / +1.4 / -0.9% | +13.7 / +7.4 / +2.2 / -0.9% | |
+
+The deltas are against the 16-unit control in the same session; the graded rows 3 runs a side
+alternated (one fixture's runs on one side spread up to 7-9% at `GL0` and up to 22% at `GL3`).
+Products bitwise equal: the graded benchmarks' bake statistics and the 44 Kuopio edit digests on
+every run of every build, and `SIM-02` `compare sim02 --base recorded` 56 of 56 days on the
+one-unit build (Rust never contracts floating point, so no optimisation changes a result). The
+economy contract's two work-count failures (`buyer_sites_built` per rebuild, the fiscal city's
+CCH searches) are the same on both sides of the session; the CCH count differs by one search,
+inside its `PERF-41` spread. At one unit the seven fixtures' `GL0` moves went from +9.6..+16.2%
+to -1.7..+0.2%; what remains (up to about 1.5% on a level's mean) is code placement, which a
+single unit still lays out anew.
+
+**Costs elsewhere.** The debug and test profiles are unchanged (`CODE-27`), so `./run.sh`,
+`./run.sh --test` and clippy build as before. A round's `tools/game.py build --what bins,so,test`
+from warm dependencies takes about 23 instead of 6 min. The crate's codegen runs on one thread,
+so a control and a branch can share the two build slots (about 19 GB each; not timed here).
+CI ([`release.md`](release.md)), estimated, not run: the crate's build is 3.2x longer without
+debug info too (above), and runs on one core of the runners' three or four, so
+each library job takes about 6-9 min more (Linux about 12 instead of 6 min); the macOS job builds
+two targets one after the other, so a release run grows from about 32 to about 40-47 min. The
+one-unit build's peak (6.5 GB without debug info) is below the 16 units' here but close to a
+7 GB macOS runner's memory: try the workflow on a test branch (as `release.md` describes)
+before this reaches `main`.
 
 ### Parking frame and load acceptance (`PARK-02`)
 

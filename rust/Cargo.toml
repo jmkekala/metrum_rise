@@ -45,6 +45,20 @@ rand = "0.8"
 
 [profile.release]
 debug = 1
+# One codegen unit (`CODE-39`, 2026-12-05). With the default 16, how rustc splits the crate
+# decides whether a small generic or cross-module helper is inlined into a hot loop, and any
+# change elsewhere, a test-only one included, can move that split: `TERRAIN-90`'s test-only
+# commit made the graded tile bake 13% slower (`roads.md` question 36 lists earlier cases).
+# In one unit, unrelated code no longer moves another module's inlining: that commit times level
+# (graded `GL0` +13.3% at 16 units, level at one). Runtime is level or slightly better (30k 1x and
+# 32x means -0.9 and -0.7%, graded tiles -1 to -4%, K22 -3%). Floating-point results do not
+# change (Rust never contracts): the `SIM-02` days and the graded digests are bitwise equal.
+# The cost: the crate's own build runs mostly on one thread. A release build after a one-line
+# edit takes about 7.4 instead of 1.9 min, the release library test build (the timing
+# binaries) 15.4 instead of 3.8 min, peaking at 19.2 instead of about 17.8 GB. Thin LTO kept
+# the 16 units' sensitivity; fat LTO on top of one unit bought about 2% more on the 30k 32x mean
+# for 1.2-1.6x these build times (`docs/simulation.md`, release codegen units).
+codegen-units = 1
 
 [profile.test]
 opt-level = 1
