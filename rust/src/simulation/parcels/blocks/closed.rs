@@ -23,7 +23,7 @@ pub(super) struct Draft {
 }
 
 /// Gives a draft its one written form and tests it: the outline from its smallest vertex, the
-/// sides in the order of their first edge, coordinates counted from the corner of the world
+/// sides in the order of their start vertices (the split's normal form), coordinates counted from the corner of the world
 /// cell that holds the smallest vertex; then the split's exact test of a simple polygon and its
 /// own check of the input.
 ///
@@ -53,7 +53,7 @@ pub(super) fn finish(draft: Draft, world: &WorldFrame) -> Result<RoadBlock, Defe
         }
     }
     let mut order: Vec<u32> = (0..draft.sides.len() as u32).collect();
-    order.sort_by_key(|&side| first_edge[side as usize]);
+    order.sort_by_key(|&side| draft.outline[at(first_edge[side as usize])]);
     let mut number = vec![NO_SIDE; draft.sides.len()];
     for (rank, &side) in order.iter().enumerate() {
         number[side as usize] = rank as u32;

@@ -126,8 +126,9 @@ pub struct RoadBlock {
     /// World lattice point that the outline's coordinates are counted from: the corner of the
     /// world cell that holds the outline's smallest vertex.
     pub origin: Point,
-    /// The split's input: the outline counter-clockwise from its smallest vertex, a kind and a
-    /// side per edge, and the sides with their keys in the order of their first edge.
+    /// The split's input, written in the split's normal form: the outline counter-clockwise
+    /// from its smallest vertex, a kind and a side per edge, and the sides with their keys in
+    /// the order of their start vertices.
     pub input: BlockInput,
 }
 
@@ -211,13 +212,23 @@ pub fn blocks_from_roads(
 ) -> RoadBlocks {
     let mut defects = Vec::new();
     let gathered = chains::gather(graph, roadbed, &mut defects);
-    let traced = loops::trace(&gathered, world, &mut defects);
+    blocks_of_chains(&gathered, world, defects)
+}
+
+// Everything after the chains are read: loops, thinning, closed blocks, large land. The result
+// does not depend on the order of `gathered.chains`.
+fn blocks_of_chains(
+    gathered: &chains::Gathered,
+    world: &WorldFrame,
+    mut defects: Vec<Defect>,
+) -> RoadBlocks {
+    let traced = loops::trace(gathered, world, &mut defects);
 
     let closed: Vec<Result<Option<RoadBlock>, Defect>> = traced
         .loops
         .par_iter()
         .filter(|l| l.class == loops::LoopClass::ClosedBlock)
-        .map(|l| closed::closed_block(l, &gathered, world))
+        .map(|l| closed::closed_block(l, gathered, world))
         .collect();
     let mut blocks = Vec::new();
     for result in closed {
@@ -228,7 +239,7 @@ pub fn blocks_from_roads(
         }
     }
 
-    let (large, large_defects) = large::large_land(&traced, &gathered, world);
+    let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
 

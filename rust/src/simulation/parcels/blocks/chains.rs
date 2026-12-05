@@ -21,10 +21,10 @@ use rayon::prelude::*;
 
 /// One pass of an outline through a node: the node and the rank of the pass about it.
 ///
-/// Passes about one node are ranked counter-clockwise from the arm with the smallest edge id
-/// (section 3.9, `visit`): at a node with a piece, by the sector the pass goes through, then by
-/// the chain within the sector (a footpath attached in the sector parts it); at a joint, by the
-/// arm the pass comes in along.
+/// Passes about one node are ranked counter-clockwise, beginning with the pass through the
+/// sector that ends at the arm with the smallest edge id (section 3.9, `visit`): at a node with
+/// a piece, by the sector the pass goes through, then by the chain within the sector (a
+/// footpath attached in the sector parts it); at a joint, by the arm the pass comes in along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Pass {
     pub(super) node: u32,
@@ -233,13 +233,15 @@ fn span_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, edge: usize) -> Pie
         let rank = if walled(node_end) || arms.len() != 2 {
             0
         } else {
-            // the pass that comes in along the smaller arm is the first about the joint
+            // A pass goes through the sector from the arm it comes in along to the other arm.
+            // The first pass is through the sector that ends at the smaller arm: the one that
+            // comes in along the larger.
             let comes_in_along = if arriving {
                 edge
             } else {
                 arms[usize::from(arms[0] == edge)]
             };
-            u32::from(comes_in_along != arms[0])
+            u32::from(comes_in_along == arms[0])
         };
         Pass { node, rank }
     };
@@ -381,7 +383,8 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
         );
         samples.sort_unstable();
         let is_sample = |p: &[u64; 2]| samples.binary_search(p).is_ok();
-        let sector_rank = ((sector + arms - first_arm) % arms.max(1)) as u32;
+        // sector `i` ends at arm `i + 1`: the sector before the first arm ranks 0
+        let sector_rank = ((sector + 1 + arms - first_arm) % arms.max(1)) as u32;
         // whether the walk along the sector's outer path has passed its samples
         let mut after = false;
         for part in 0..=attachments.len() {

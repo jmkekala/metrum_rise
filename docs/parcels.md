@@ -156,12 +156,20 @@ The split works on one block at a time and is given, per block:
 | Built parcels | Their saved polygons. |
 
 In code this is `parcels::BlockInput`: the outline, a kind and a side index per edge, and per
-side a start key, an end key and the dead-end mark; the profile is passed beside it.
+side a start key, an end key and the dead-end mark; the profile is passed beside it. The block
+maker (`parcels::blocks::blocks_from_roads`) gives each block out as a `RoadBlock`: the input
+already in the split's normal form (counter-clockwise from its smallest vertex, sides in the
+order of their start vertices), the world lattice point its coordinates are counted from, and
+whether it is a closed block or a part of large land.
 
 Blocks, street sides, keys and dead ends are made from the road graph and the roadbed's outer
 chains ([`roads.md`](roads.md)) by the rules of sections 3.1 to 3.13. They were designed in
-`PARCEL-06` round B1 (2026-12-05) by reading the game's code; **none of it is built or
-measured**, and the choices made without the user are listed in
+`PARCEL-06` round B1 (2026-12-05) by reading the game's code. Round B2 (2026-12-05) built the
+pure function of sections 3.2 to 3.9 in `rust/src/simulation/parcels/blocks/` and tested it on
+hand-made layouts and one benchmark city ([section 3.15](#315-build-plan)); holes
+([3.6](#36-land-that-is-no-simple-polygon)), the reach rule of
+[3.10](#310-deep-blocks-under-the-box-split), the store and all wiring are **not built**, and
+nothing in the running game calls it. The choices made without the user are listed in
 [section 3.14](#314-decided-for-review-and-open). The prototype took blocks from survey data and
 guessed dead ends from the outline's shape ([section 7.2](#72-preparation)); the game passes
 them in, and the split runs neither guess on a game block.
@@ -197,6 +205,7 @@ Every rule below stands on these facts of today's code. Paths are under `rust/sr
 | A roundabout's ring edges are closed to buildings. The game has no slip lanes; a turn pocket is an edge of its own behind a hidden node of two arms. | `network/roundabouts.rs` `ring_edge`, `validate_ring_edge`; `network/types.rs` `NodeType::LaneTransition` |
 | The world has a 512 m chunk grid from the terrain origin; world sides are whole multiples of 128 m. | `core/config.rs` `WorldConfig::TERRAIN_CHUNK_M`, `terrain_world_origin_m`, `WORLD_SIDE_MULTIPLE_M` |
 | The crate already has an integer polygon overlay. | `rust/Cargo.toml` `i_overlay`; used in `parking/geometry.rs` and `buildings/walk_plan/geometry.rs` |
+| **Found in round B2: a span's chain can run backwards.** Near a junction the height profile adds knots to the edge about every 2 m, and each knot gets a row. Where such a knot falls a few centimetres beside a knot of the line on a bend, the two rows have different lateral axes and cross on the inside of the bend: the inner chain steps back by up to `w tan(turn / 2)` (`w` the chain's offset, 5 m on a two-lane road; 0.24 m on a bend of 100 m radius drawn in 5 m steps) and crosses itself. | `network/roadbed/span/model.rs` `section_sample_distances` (knots outside the protected stations' clearance are kept); `parcels/blocks/tests/closed.rs` `a_curb_that_folds_back_is_a_defect` |
 
 Constants of this section:
 
@@ -229,6 +238,14 @@ direction its chains are written.
   the samples are the layout's own points (`JunctionLayout::samples`), found in the chain by
   their bits.
 
+**As built.** Corners are compared by the bits of `x` and `z`. A walk that does not come back to
+its first chain (a chain end with no successor, or a corner where two chains begin or two end)
+is one defect of all its chains. A loop of fewer than three lattice points or of no area is a
+defect. The hand-made layouts and the benchmark city link without one. A node chain's parts are
+found by the bits of the layout's samples; where a footpath is attached, the layout says which
+point of the outer path each of its edges meets and whether that point lies on a sample or on
+an arm's run (`JunctionLayout::attachments`, whose types the roadbed now exports).
+
 **Reason.** The roadbed already constructs the exact edge of the road's land, the same in
 preview, commit, undo and load. Anything the block maker computed again (offsets, corners) could
 differ from it by a rounding and put a parcel corner on a sidewalk.
@@ -254,8 +271,10 @@ the run is extended to the next vertex `c` while every vertex `b` strictly betwe
   (`cross^2 <= 2 |c - a|^2`).
 
 At the first `c` that fails, the vertex before it is kept and the walk goes on from there. The
-first and last vertex of a run are kept. Integers only; `O(k^2)` for a run of `k` vertices at
-worst, `O(k)` on a curve.
+first and last vertex of a run are kept. A run of land edges or of curb-return edges is one run
+through every piece it passes, as a street side is. A loop that is one run from end to end (a
+closed side) is walked from its smallest vertex, which is so kept. Integers only; `O(k^2)` for a
+run of `k` vertices at worst, `O(k)` on a curve.
 
 So the outline never enters road land by more than the rounding, and gives up at most 5 cm of
 land. What is left:
@@ -265,10 +284,13 @@ land. What is left:
 | Straight, through any number of rows, joints and straight-through junction sides | 2 |
 | Curb return of a right-angle corner (2 m radius at the back of a 1.5 m sidewalk; 0.3 m samples) | about 5: chords of up to 0.9 m |
 | Inside of a street bend (the land's own corner) | The road's flattening: one per 4 m, or per `sqrt(0.4 R)` m below 40 m radius; fewer where 5 cm allows |
-| Outside of a street bend, a round join, a dead-end cap | Every sample: thinning there would cut into the road. A cap of 5 m radius keeps about 32 edges of 0.5 m |
+| Outside of a street bend, a round join, a dead-end cap | Every sample: thinning there would cut into the road. A cap of 5 m radius keeps its 32 edges of 0.5 m (tested). Only samples so fine that a chord of two enters the road by no more than the lattice rounding are joined (1.2 mm for 0.475 m steps on a 95 m arc) |
 
-A four-sided block of straight streets has about 20 vertices (its four curb returns); a curved
-block adds one per 4 m of curved curb.
+A four-sided block of straight streets has 20 vertices (its four curb returns of four chords
+each, tested); a curved block adds one per 4 m of curved curb, fewer where the sag allows (a
+bend of 400 m radius keeps chords of up to 12.6 m). The rounded inside of a bend between two
+streets starts 2 cm off the straight curb; that first sample is kept and the straight curb's
+last vertex before it is thinned into the chord.
 
 **Reason.** The split's result inside a bend depends on the sampling
 ([section 15](#15-open-questions), 5). The roadbed's sampling is a function of the road alone
@@ -393,11 +415,14 @@ whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
 | --- | --- | --- |
 | A dead-end road standing in a block | No rule. The loop runs up one side of the road, round its cap and back, and a road has width, so the outline is simple. The cap is a dead-end side ([3.9](#39-street-sides-dead-ends-and-keys)). | The roadbed's cap is already the outline. |
 | A road loop or a lone road standing in a block, or a part of large land that goes round road land: a **hole** | The land is cut along one straight line through the hole, square to the longer side of the hole's bounding box (x on a tie) at the middle of its extent, rounded down to a millimetre. The cut is the cut of [section 8.4](#84-the-cut-of-a-piece-along-a-line) with the direction `(1, 0)` or `(0, 1)`; if it cannot be made, the other axis is tried; if neither can, the land is a defect. Holes are cut one after another, smallest vertex first, until no piece has one. Cut edges are land edges. | The split takes no hole. A slit to the hole would make an outline that touches itself. One line through the hole always parts it, and each piece keeps its corners whole. |
-| An outline that touches itself | Cannot come from pieces: road land has width, a road alongside another is refused and roads that touch are joined ([`roads.md`](roads.md#roads-alongside-are-refused-round-js5d), [JS4a](roads.md#roads-that-touch-join-round-js4a)). If rounding or thinning still makes one, the exact test finds it and the land is a defect. | No repair: a bent outline would put parcels on a road. |
+| An outline that touches itself | Not expected from pieces: road land has width, a road alongside another is refused and roads that touch are joined ([`roads.md`](roads.md#roads-alongside-are-refused-round-js5d), [JS4a](roads.md#roads-that-touch-join-round-js4a)). Every outline is given the exact test, and one that fails it is a defect. **Round B2 found one way it does come from pieces:** the roadbed's inner chain folds back on a bend near a junction ([3.1](#31-what-the-roads-give), last row), and the outline then crosses itself in a loop a few millimetres wide. Such a block is a defect today ([3.14](#314-decided-for-review-and-open) has the question). | No repair: a bent outline would put parcels on a road. |
 | Very large land | Large land ([3.5](#35-large-land)). No block is wider than a world cell, or than the closed-block limit. | Far under the split's 2 km. |
 
 A **defect** makes no block. It is counted and named by its pieces' owners, in tests and on the
-debug channel, as the roadbed reports a node it cannot lay out. `O(n log n)` per cut for `n`
+debug channel, as the roadbed reports a node it cannot lay out. As built (round B2) a defect
+carries its cause, the smallest vertex of the land at fault and the owners
+(`parcels::blocks::Defect`); the hole cut is not built, so a closed block with road land inside
+it and a part of large land with a hole are counted as defects of their own causes. `O(n log n)` per cut for `n`
 vertices.
 
 ### 3.7 Edges that are not roads
@@ -437,13 +462,16 @@ not of edges; it stays with them (`PARCEL-10`).
 | Sector samples at a node of two road arms (a bend, a change of road type, a turn pocket's hidden node) | Street edge when both arms' sides are streets (the side runs on), else land edge. |
 | Sector samples at a junction, concave sector | Curb return when at least one of the two sides is a street, else land edge. |
 | Sector samples at a junction, straight or convex sector (the far side of a T) | Street edge when both sides are streets (the side runs on), else land edge. |
-| A road end's cap | Street edges of a dead-end side when the cap lies on a closed block, both sides of its road are streets and the node is no border connection (`NodeType::Border`); else land edges. |
+| A road end's cap | Street edges of a dead-end side when the cap lies on a closed block, both sides of its road are streets, the node is no border connection (`NodeType::Border`) and no footpath is attached in the cap (it would part the cap in two); else land edges. |
 | A footpath's runs where it is attached; a wall run across a structure's mouth | Land edge. |
 | Rear, end edge, cell line, world border, hole cut | Land edge. |
 
 Road arms are counted without attached footpaths, as the roadbed's crossing rule counts them.
-Which of a span's two chains is building side 1 follows from the profile's band order; the build
-round pins it with a test.
+A span's first chain (forward along the rows' first slot, the side of negative offsets) is
+building side 1 and its second chain building side -1. In a node piece an arm runs away from
+the node and its left is the side of positive offsets: that is building side -1 where the arm
+is its edge's start, and building side 1 where it is the edge's end. Both are pinned by the
+layouts with a sidewalk on one side only.
 
 **Bound.** `O(1)` per chain part, `O(degree)` once per edge end for the approach test.
 
@@ -469,12 +497,16 @@ road's two ordinary sides. Nothing is guessed from the outline's shape.
 | Key | Is |
 | --- | --- |
 | A side end at a node | `anchor(0x4E0D, node id, role x 2^32 + visit)`. Roles: 0 a side starts here, 1 a side ends here, 2 and 3 the start and end of a cap, 4 a closed side (both its keys; the node is the smallest node id on the outline). The node id is the canonical one (`get_valid_node`). |
-| `visit` | 0 when the outline passes the node once. When it passes it more than once (a dead-end road leaves a junction into the block), the passes are numbered counter-clockwise about the node, from the arm with the smallest edge id. |
+| `visit` | 0 when the outline passes the node once. When it passes it more than once (a dead-end road leaves a junction into the block), the passes are numbered counter-clockwise about the node, beginning with the pass through the sector that ends at the arm with the smallest edge id (the roadbed's sector `i` runs from arm `i` to arm `i + 1`; an arm that is both ends of one edge counts its start first). A footpath attached in a sector parts it into chains, numbered along the sector. A joint has no piece: the two sides of the road through it are its two sectors, numbered the same way. A pass with no side end still counts. |
 | A side end at a cell line | `anchor(0x11E0 + axis, line x 2^32 + cell, role x 2^32 + rank)`: the line's number and the cell's number along it (each as 32 bits, two's complement), and the rank of this end among the block's ends of that role on that cell edge, by position. |
 | A side end at a hole cut | `anchor(0x0C07, the key of the land before the cut, role x 2^32 + rank)`, rank by position along the cut. |
 | A closed block | `mix(0xB10C ^ fold)`, `fold` over the node keys of its sides' ends in ascending order: `f = mix(f ^ key)` from 0. |
 | A block of large land | `mix(anchor(0xCE11, cell x x 2^32 + cell z, fold) ^ tie)`, `fold` over its sides' node and cell-line keys; `tie` is 0, or, for parts of one cell with equal folds, their rank by smallest vertex. |
 | Piece `k` of a hole cut | `mix(K ^ mix(0xD0 + k))`, in the cut's order of pieces, as the split numbers its own hole cuts. |
+
+**Where a side end lies.** At the node whose piece holds the break; where two spans meet at a
+joint (the road stops being a street there, or a structure's mouth closes the outline with a
+wall run), at the joint.
 
 **Why they hold.**
 
@@ -491,7 +523,8 @@ road's two ordinary sides. Nothing is guessed from the outline's shape.
 side: only that end's key is new); a node is replaced by another (a roundabout takes a junction's
 place; two nodes merge and the alias leads to the other id); the corners of a block change (a new
 street into it: the block key is new); the order of two roads' crossings on one cell edge
-changes; in a block that passes one node twice, the arm with the smallest edge id changes.
+changes; in a block that passes one node twice, the arm with the smallest edge id changes (the
+two passes change numbers; the block's key folds the same keys and stays).
 
 Block keys of two closed blocks are equal only when both have exactly the same corner nodes (two
 blocks between three roads that join the same two junctions). The split needs no uniqueness;
@@ -517,8 +550,10 @@ whoever needs it (growth's parcel ids, `PARCEL-08`) adds a world position.
    passes [40] twice. Sides: [10] to [40] (end key: [40], role 1, visit 0), up the road's west
    side from [40] to [41] (keys [40] role 0 visit 0, [41] role 1), the cap (keys [41], roles 2
    and 3, dead end), down its east side from [41] to [40] (keys [41] role 0, [40] role 1
-   visit 1), and [40] to [11] (start key: [40], role 0, visit 1). The visits are counted from
-   [40]'s arm with the smallest edge id; here that puts the west pass first.
+   visit 1), and [40] to [11] (start key: [40], role 0, visit 1). [40]'s arm with the smallest
+   edge id is the west one (the half that kept the street's id), and the sector that ends at it
+   is the one between the dead-end road and the west arm: the west pass is the first. Tested
+   with these node ids; with the east half given the smaller id the two numbers change over.
 5. *A side cut by a cell line.* In example 2 of 3.5 the north side in cell (0, 0) starts at the
    road end and ends on the line `x = 512`, world line 1 of the x axis: end key
    `anchor(0x11E0, 2^32 + 0, 2^32 + 0)`.
@@ -655,6 +690,11 @@ Chosen without the user, most important first. Each can be changed without touch
    step.
 9. **Water plays no part**, as today. A parcel can be cut over a lake and growth refuses it.
 10. **Large land uses the integer polygon overlay the crate already has**; no new crate.
+11. **(Round B2.) A cap with a footpath attached in it is land**, not a dead-end side: the path
+    parts the cap in two, and two dead-end sides at one road end would share their keys.
+12. **(Round B2.) Visit numbers begin with the sector that ends at the arm with the smallest
+    edge id**, which is what the worked example of 3.9 states; the rule's first wording ("from
+    the arm") read the other way.
 
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
@@ -684,6 +724,7 @@ Open:
 
 | Question | What decides it |
 | --- | --- |
+| **The roadbed's inner chain folds back on bends near junctions** ([3.1](#31-what-the-roads-give), last row), and the block beside it is then a defect. On hand-drawn curves this will be common. An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | The user's word on one of two repairs. In the roadbed: no row at a knot that close to another row (changes the roadbed's products). In the block maker: a rule that drops a chain vertex lying behind its predecessor (either of the two vertices of the fold stays on the land's side of the true edge by a few millimetres, so the outline would not enter the road). Until then such blocks are counted defects. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
 | The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. | Measured in round B3. If they do: those arcs are replaced by chords on their land side, which only gives land up. |
 | The numbers of the performance contract. | Round B5. |
