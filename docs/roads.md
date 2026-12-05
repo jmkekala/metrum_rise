@@ -1500,9 +1500,18 @@ See [Walkway width and joints](#walkway-width-and-joints-road-136).
 
 **Fitting.** Each end may use its edge's length less what the far end needs (`ROAD-118` round
 JS1): a road end (a node where only this standard edge meets) needs only its cap's
-`MIN_MOUTH_STATION_M` (1 m), any other node half the edge. A pass-through far end keeps the half,
-so its span's crossing strip keeps its room and no layout depends on another layout; the budget
-is never below half, so no valid network becomes invalid. A 2-lane T so fits beside a road end
+`MIN_MOUTH_STATION_M` (1 m); a structure joint (a straight joint, `edges_pass_through`, of this
+standard edge and one bridge or tunnel, `ROAD-145`) its reserve, the largest of the cap's 1 m,
+the 3 m crossing strip where the edge has sidewalks on both sides (whichever arm the joint's
+crossing lies on, so a crossing toggle never moves it) and, for a raised median, its nose's 1 m
+clearance plus its width (`roadbed::arms::joint_reserve_m`); any other node half the edge. Any
+other pass-through far end keeps the half, so its span's crossing strip keeps its room and no
+layout depends on another layout; the budget is never below half, so no valid network becomes
+invalid. At a structure joint the junction's profile pin may also blend over the whole edge
+(the structure's span carries on from the joint with no pin of its own), not half of it. So a
+fill between a junction and a bridge's abutment needs only the junction's mouth and the
+joint's reserve, and climbs to the bridge from the mouth: the landing rule of
+[the automatic bridges](#heights-and-automatic-bridges-and-tunnels-round-h) sets its length. A 2-lane T so fits beside a road end
 with a 9.5 m stub (at its minimum corner radius), not 17 m. An empty joint takes no room at all
 (round JS2, [below](#empty-joints-dissolve-round-js2)): where a junction an edit makes does not
 fit beside one, the joint dissolves and its two roads join into one, so the arm runs on to the
@@ -1822,10 +1831,19 @@ An edit's dirty closure is:
 
 Node pieces are rebuilt for those nodes and spans for those edges. The far end of an incident edge
 is unaffected unless the edge itself changed, because a layout reads only its own arms and
-whether each arm's far end is a road end (Fitting). An edit that joins a road end therefore
-brings the node one hop beyond it into its affected set (`topology::process_intersections_splitting_at`
-returns them, `roadbed::road_end_neighbours`, `O(candidates x degree)`); a road removal already
-takes the far ends of both its nodes' edges.
+whether each arm's far end is a road end or a structure joint (Fitting). An edit that joins a
+road end or a structure joint, or turns one into the other (a bridge drawn from a road end),
+therefore brings the node one hop beyond it into its affected set
+(`topology::process_intersections_splitting_at` returns them, `roadbed::road_ends_among` and
+`road_end_neighbours`, `O(candidates x degree)`); a road removal already takes the far ends of
+both its nodes' edges. An in-place edit of a bridge or tunnel that can make or unmake a
+structure joint (its class, `set_edge_class_internal`, which a change between ground and
+structure also lays out again there; its cross-section and attributes,
+`set_edge_cross_section_internal`) adds the node beyond each of its degree-two ends
+(`roadbed::nodes_beyond_joints`, `O(degree)`: the far node of the standard edge of the pair, a
+superset whose extra layouts come out the same): a second hop the junction rule did not have
+before `ROAD-145`. Pockets stand only on ground roads, so a pocket edit relays the joint's own
+standard arm, whose nodes it already holds.
 
 Render chunks keep the existing terrain-aligned grid. A changed piece rebuilds the sorted union of
 its old and new chunks. A triangle inside one chunk goes there whole; one crossing chunk lines is
@@ -16031,11 +16049,26 @@ follow-ground ramp inference (`is_terminal_bridge_transition`), also where it st
 end 1 m up. The road tool grades a draft whose locked end stands more than 1.0 m off the terrain
 either way (a buried tunnel end, and since `ROAD-143` an elevated bridge end), so a ramp from a
 bridge's terminal is a bridge down to its 1.0 m point and fill below it, on the straight line
-the follow-ground ramp used; the inference stays for API callers. Known limits: a ramp whose fill
-run to a road's centre is shorter than about twice the junction's mouth is refused
-`junction_corner_does_not_fit` (`ROAD-145`: a junction gets half an arm ending at the bridge's
-joint; on flat ground a two-lane road takes ramps up to 6 %, a road of two to three lanes each way
-with parking up to 3 %), and a draft with a bridge drawn with snapping off is refused
+the follow-ground ramp used; the inference stays for API callers.
+
+**Landing on a road** (`ROAD-145`, 2026-12-05): a bridge whose fill ends at a junction on a road
+ends at the larger of its 1.0 m point and the junction's landing. The junction is level on the
+road it joins and holds its plane up to its mouth on the fill's arm; the fill then climbs to the
+bridge's joint, so with the mouth `m` metres from the draft's end, the mouth's height `y`, the
+draft's end height `h` and the grade line rising `g` per metre away from the end, the joint may
+stand no nearer than `d` with `h + g d - y <= G (d - m)`, `G` the profile build's 33 % less the
+same third of a percentage point it keeps under the 1:3 maximum (32.7 %; at the bound itself a
+2-ulp change of the joint's height decided the commit), and no nearer than `m` plus the joint's
+reserve (Fitting). On level ground that is `d >= m / (1 - g / G)`: a fill 1-3 m high. The mouth
+comes from building the fill's junction once (`road_edit::stroke_end_mouth`, the plan's excerpt
+build without its later checks or retries): a ground stroke along the fill and on along the draft
+for 40 m past the bridge's 1.0 m end, its free far end a road end, so the junction lays out at
+its corner's full radius. Only for a draft whose end knot reads a grounded carriageway with a
+bridge before held ground there, at most once per end; the part of the bridge given up is held
+ground, unless it holds a wet or above-5 m knot (the junction's refusal then stands), and a
+bridge no longer one by rule 3 is ground. Limits: a road the probe's 40 m crosses past the
+bridge's end, or a node it snaps to there, takes the arm's half and can leave the landing short
+(the commit then refuses as before). A draft with a bridge drawn with snapping off is refused
 `bridge_too_low` at the joint after the bridge (`ROAD-144`, by reading also on dev).
 
 **Record** (`ROAD-143` rounds S1-S3, 2026-12-05, branch `road-143`, fresh; release test binary
@@ -16071,6 +16104,61 @@ sessions with every row's digest equal, though its timed code reads only `DraftG
 whose text is dev's; a diagnostic C B B C (fresh, both locks, the same binaries and one with
 `#[inline]` on `height_at`) gave +1.0 to +3.3 % without and -0.1 to +2.0 % with it, row by row
 mixed: code layout, not the hue's work (not landed: the inline does not move it reliably).
+
+**Record** (`ROAD-145` round R1, 2026-12-05, branch `road-143`, fresh; the user's choice of the
+probe round's R1: the junction rule for a structure joint and the landing; plan bar 4 reworded "the
+bridge ends at the larger of its 1 m point and the junction's landing"). Ramps at 1+1 lanes with
+sidewalks from a bridge down onto the middle of a road, flat ground
+(`ramps_onto_roads_land_where_the_junction_fits`), all committing as one batch with the fill within
+1:3 and the bridge's end at most 0.13 m past the landing (`d = m / (1 - g / 0.33)`, never nearer
+than the mouth and the 3 m reserve):
+
+| Road | Grade | Mouth | Landing | 1.0 m point | Bridge ends | Joint up |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1+1 | 6 % | 10.0 m | 13.0 m | 18.7 m | 18.7 m | 1.12 m |
+| 1+1 | 10 % | 10.0 m | 14.35 m | 11.2 m | 14.41 m | 1.44 m |
+| 2+2, parking (19 m) | 10 % | 16.0 m | 22.96 m | 11.2 m | 23.06 m | 2.31 m |
+| 2+2, parking | 2.5 % | 16.0 m | 19.0 m | 44.8 m | 44.8 m | 1.12 m |
+| 3+3, parking | 6 % | 19.5 m | 23.83 m | 18.7 m | 23.89 m | 1.43 m |
+| 3+3, parking | 10 % | 19.5 m | 27.98 m | 11.2 m | 28.10 m | 2.81 m |
+| 4+4 | 6 % | 20.5 m | 25.06 m | 18.7 m | 25.11 m | 1.51 m |
+| 4+4 | 10 % | 20.5 m | 29.41 m | 11.2 m | 29.54 m | 2.95 m |
+
+The landing reads `G` = 32.7 %, not the build's 33 %: at 33 % the 1+1 ramp at 10 % ended at
+14.3478 m, where a joint 2 ulps lower in height was refused `road_too_steep` and one 2 ulps higher
+committed (explicit strokes at 14.3-14.5 m committed). Other tests:
+`a_stub_to_a_structure_joint_takes_all_but_its_reserve` (the 2-lane T beside a bridge or tunnel
+joint needs 8.5 m plus the 3 m reserve, lays out at 11.6 m and not at 11.4 m; a bent bridge or a
+plain joint keeps the half and 17 m), `edits_at_a_structure_joint_lay_the_junction_beyond_out_again`
+(a bridge drawn on from a 12 m stub's road end shrinks the T's corner, 10 to 9 m; on an 18 m stub
+the bridge made a standard road and back and then widened, each leaving the T's stored clip its
+layout's: 9, 10 and 9 m; with the widening's second hop removed the T kept 10 m and the test
+failed), `a_drawn_bridge_then_fill_onto_a_wide_road_meshes` (the probe round's case: on dev and
+before R1 a debug assertion, `ROAD-146`). Moved expectations: the 10 % ramp onto the 19 m road
+ends its bridge 23.06 m out (was 12 m, refused); no other test, round H's branch-point digests and
+the roadbed probe's fixtures unchanged. The debug `cargo test --lib`: 3,683 passed. `SIM-02`:
+56 of 56 day fingerprints equal dev's record. Locality (`benchmark_batch_locality`, its new ramp
+stage: a 10 % ramp segmented onto a branch's middle and committed, a structure joint beside its
+new junction): strokes and the committed local products bitwise equal at backgrounds of 0, 1,000,
+10,000 and 30,000 sites; its segmentation 64.4, 68.2, 56.5 and 60.5 us, its commit 8.40, 8.45,
+8.43 and 9.58 ms; the other stages as before (two drafts' segmentation 83.3-85.4 us). Cost
+(`benchmark_segment_draft`, release, eight workers on the performance cores, 51 runs): the 200 m
+draft with the 19 m section 0.027 ms median and the 2 km one 0.311 ms, as before; a 200 m ramp of
+two lanes each way with parking at 10 % onto the middle of a road of the same section 0.075 ms
+median (0.257 ms max), its bridge ending 23.06 m out, against 0.022 ms for the same ramp ending
+40 m short of the road: the landing probe about 0.05 ms, one excerpt build of the fill plus 40 m,
+`O(its points + local excerpt records)`, only for a draft ending on a road.
+Timing (level R with K22, `./run.sh --timing --level R --k22`, control `dev` `6370d5cbf` built in
+the round, same boot, eight workers on the performance cores; the path rule reads F for the
+junction profile, roadbed, topology and road edit paths, which run per edit or pose, never per
+frame): K22 at 30k, the commit's plan stage 0.500 / 0.405 / 0.508 ms (C) against 0.451 / 0.382 /
+0.376 ms (B), `COMMIT_PRODUCTS` identical; 30k 32x C B B C level (mean -0.2 %, p99 -0.7 %, p99.9
+-0.7 %), every row of both sides over 8 ms (`PERF-38`, `PERF-17`);
+`benchmark_populated_batch_commit` level (bars -0.7 to +1.5 %, the intermediate lots +2.4 to
++5.6 %), `benchmark_populated_batch_preview`'s commits +2.5 and +3.4 % and its first dry run
+1.54 against 1.34 ms over rounds overlapping (1.41-1.57 against 1.28-1.47 ms);
+`benchmark_road_preview_stages` level; `benchmark_hue_rows` +1.7 to +2.2 % with every row's
+digest equal, as `ROAD-143`'s +1.6 to 4 % on the same `height_at` text.
 
 Consecutive held ground runs make one stroke of the draft's own points. A held ground run shorter
 than the shortest stroke the checks accept (2 m, `too_short`) joins a neighbouring structure
