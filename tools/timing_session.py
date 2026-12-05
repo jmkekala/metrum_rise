@@ -420,7 +420,10 @@ def resolve_benches(benches, listing):
 
 def parse_perf07(spec):
     """`TIER:SPEEDS:ORDER`, e.g. `30000:1+32:ctl,br,br,ctl`: each visit of a side runs every
-    speed, as `sim02_gate.py perf07` does. Replaces the level's PERF-07 rows (a custom plan)."""
+    speed, as `sim02_gate.py perf07` does. Replaces the level's PERF-07 rows (a custom plan);
+    `none` plans no PERF-07 row (a benchmark-only session, `CODE-39`)."""
+    if spec == "none":
+        return []
     try:
         tier, speeds, order = spec.split(":")
         rows = [perf07_row(side, int(tier), int(speed)) for side in order.split(",")
@@ -433,11 +436,11 @@ def parse_perf07(spec):
 
 
 def plan_rows(level, merge=False, benches=(), k22=False, contract=False, k22_tiers=None,
-              perf07=None):
+              perf07=None, bench_rounds=BENCH_ROUNDS):
     """The ordered rows of a level (review's amended table). `reuse` rows come from the control
     cache when the calibration allows it; `second` rows run only when their rule asks."""
     rows = []
-    for number in range(1, BENCH_ROUNDS + 1):
+    for number in range(1, bench_rounds + 1):
         order = SIDES if number % 2 else SIDES[::-1]
         for side in order:
             rows += [{"kind": "test", "side": side, "round": number, **bench} for bench in benches]
@@ -1425,7 +1428,8 @@ def build_session(args, settings):
     rows = plan_rows(level, args.merge, benches, k22=args.k22 or edit,
                      contract=args.contract,
                      k22_tiers=args.k22_tiers,
-                     perf07=[row for spec in args.perf07 for row in parse_perf07(spec)] or None)
+                     perf07=[row for spec in args.perf07 for row in parse_perf07(spec)]
+                     if args.perf07 else None, bench_rounds=args.bench_rounds)
     cpus = [int(cpu) for cpu in (args.cpus or settings.get("cpus") or "").split(",") if cpu]
     binaries = {"ctl": str(args.control.resolve()), "br": str(args.branch.resolve())}
     cache_default = main_target() / "timing-cache/snapshots"
@@ -1517,7 +1521,8 @@ def main():
     parser.add_argument("--base", help="classify `git diff --name-only BASE` by the path rule")
     parser.add_argument("--head", help="with --base: classify BASE..HEAD instead of the work tree")
     parser.add_argument("--perf07", action="append", default=[],
-                        help="custom PERF-07 rows TIER:SPEEDS:ORDER, e.g. 30000:1+32:ctl,br,br,ctl")
+                        help="custom PERF-07 rows TIER:SPEEDS:ORDER, e.g. 30000:1+32:ctl,br,br,ctl; "
+                             "`none` for a benchmark-only session")
     parser.add_argument("--control", type=Path, help="control release library test executable")
     parser.add_argument("--branch", type=Path, help="branch release library test executable")
     parser.add_argument("--control-cache", type=Path,
@@ -1530,6 +1535,8 @@ def main():
     parser.add_argument("--artifacts", type=Path, help="session directory (new, or existing for --rerun)")
     parser.add_argument("--bench", action="append", default=[],
                         help="the change's own benchmark: NAME[;KEY=VALUE...][;cpus=one]")
+    parser.add_argument("--bench-rounds", type=int, default=BENCH_ROUNDS,
+                        help="alternated rounds a side of each --bench row")
     parser.add_argument("--k22", action="store_true", help="add the K22 commit rows")
     parser.add_argument("--k22-tiers", help="METRUM_COMMIT_TIERS for the K22 rows")
     parser.add_argument("--contract", action="store_true", help="add the economy contract rows")
