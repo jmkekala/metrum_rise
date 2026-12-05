@@ -722,6 +722,18 @@ entry per cell, with all its blocks). Beside them: for every chain (piece and ch
 entry it belongs to, and per 512 m chunk the entries whose bounds touch it. Each entry keeps its
 outline, its split input, and, when painted, its free parcels.
 
+**Found in round B3, for round B4.** A closed block with road land standing in it is one entry
+that gives several blocks: the pieces of its hole cuts
+([3.6](#36-land-that-is-no-simple-polygon)), which share the land's key as the root of their
+own. The chains of an island loop belong to the entry of the closed block that holds the loop,
+so an edit of a road that stands in a block marks that block. A seed on an island loop must so
+find the ring round it: among the closed-block entries of its chunk, the innermost whose
+polygon holds a vertex of the loop ([3.4](#34-closed-blocks-and-large-land)). The pure
+function finds it by looking through the closed blocks of the loop's world cell. A hole's
+line is placed by the hole's bounding box, so an edit that lengthens the road inside a block
+moves the cut and changes both pieces' outlines, whatever their keys do
+([3.9](#39-street-sides-dead-ends-and-keys)).
+
 **What invalidates.**
 
 | Change | Marks |
