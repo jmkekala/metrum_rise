@@ -360,8 +360,8 @@ fn assert_one_node_per_joint(
 // bridge between its 1.0 m points (`ROAD-143`), held ground on fill up to it, a tunnel and held
 // ground, committed as one batch; no graded ground reaches the deck, the bridge's held approaches
 // stand on fill, each joint is one node, and one undo takes back all of it. (With snapping off
-// the held stroke after the bridge is refused `bridge_too_low` at their shared joint, as on dev:
-// `ROAD-144`.)
+// the held stroke after the bridge is refused `bridge_too_low` at their shared joint, by reading
+// also on dev: `ROAD-144`.)
 #[test]
 fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     let mut core = valley_and_hill_core();

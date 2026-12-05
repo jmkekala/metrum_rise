@@ -15971,8 +15971,10 @@ section 4.
 - `HeldGround`: the same solve with the stroke's own heights (linear along each segment) as the
   targets in place of the ground, the ends pinned at them and met carriageways pinned as before;
   the source band still bounds every unpinned sample; never a bridge.
-- `Bridge`: the authored heights kept whatever the ends' clearance; clearance, the ground
-  transition rule and `bridge_too_low` judge it as an inferred bridge.
+- `Bridge`: the authored heights kept whatever the ends' clearance; the ground transition rule
+  (no prepared point under the ground, less the seat and 5 cm) and `bridge_too_low` judge it
+  (`ROAD-143`: a merged gap or a wet margin may put its middle under 1.0 m, which the mid-point
+  clearance rule of an inferred bridge would refuse).
 - `Tunnel`: the tunnel intent (`ROAD-61`), unchanged.
 
 `RoadCommitRequest.profile` replaces the tunnel flag; the plan (`RoadEditPlan::profile`), the
@@ -15991,17 +15993,56 @@ read on the 4 m tunnel lattice along the draft, crossings interpolated linearly 
 
 | Run | Stroke |
 | --- | --- |
-| `c` within +-1.0 m | held ground |
-| `c` above +1.0 m somewhere: the whole run where `c > 0`, landing to landing | bridge |
+| the section clearing the ground by `m >= 1.0` m throughout (or over water, or the centreline above 5 m), reaching 1.5 m, at least 8 m long: between the 1.0 m points (`ROAD-143`) | bridge |
+| every other part above the ground, up to 5 m at the centreline | held ground, on fill |
 | `c` below -1.0 m somewhere: the whole run where `c < 0`, with a knot of bore cover | tunnel (approaches in a cut, the bore where the section cover reaches the cover rule) |
 | the same run without bore cover, no deeper than 5 m | held ground, in a cut |
 | the same run deeper than 5 m | refused, `cut_too_deep` |
+
+**The 1 m bridge rule** (`ROAD-143`, the user's rule of 2026-12-05: a bridge spans only where it
+clears the ground by 1 m; it replaces round H's row "`c` above +1.0 m somewhere: the whole run where
+`c > 0`, landing to landing", which made a road 1.16 m over a cross-sloped bank, its low edge on the
+ground, one 194 m bridge). Each knot also reads `m`, the least clearance across its level section:
+the wider of the draft's ground and bridge roadbed half widths to either side, perpendicular to
+the chord of its neighbouring knots, in equal steps of at most 2 m with both edges and the centre;
+the section also says whether it meets visible water (`WaterSystem::visible_water_at`) or a
+grounded carriageway (`DraftGround::sample`). A knot spans when `m >= 1.0` m, when it is wet with
+the grade line above the bed (water holds no fill), or when `c > 5` m (held ground keeps no
+further from the source terrain). A maximal run of span knots ends where `m` crosses 1.0 m
+between knots; an end whose outer span knot spans only by water or height stands at the
+neighbouring ground knot (or at the `c = 0` crossing when that knot is below the ground). Two runs
+with a gap under 8 m whose knots all have `m > 0` merge. A run is a bridge when it holds a wet or
+`c > 5` m knot, or reaches `m >= 1.5` m at a knot and is at least 8 m long; every other run is held
+ground on fill (the graded lower bound's 1:2 tie-in slopes, no terrain change), so a road wavering
+between 1.0 and 1.5 m is one fill, not a string of low decks. A bridge does not end over a road:
+an inner end whose two knots around it read a grounded carriageway moves in to the run's nearest
+knot that reads none, the part given up held ground, unless that part holds a wet or `c > 5` m
+knot; a run that is no longer a bridge after the move is ground. A bridge end now stands on the
+existing mouth, an abutment about 1 m high. Below-ground runs and the 2 m short-run rule are
+unchanged. Saved edges keep their class (no save change): a bridge drawn before stays one until it
+is bulldozed and redrawn ([`TERRAIN-90`](terrain.md#bridge-decks-bound-the-ground-from-above-terrain-90)
+keeps the ground under its deck). Cost: `O(draft length / 4 m x (section width / 2 m + 1))`
+ground and water reads, each `O(pieces in the point's query cell)`, no allocation beyond the
+knots.
+
+A segmented bridge is an explicit `Bridge` stroke, judged by the ground transition rule (above),
+not by the inferred bridge's 1.0 m at its middle. A held ground stroke never takes the
+follow-ground ramp inference (`is_terminal_bridge_transition`), also where it starts at a bridge's
+end 1 m up. The road tool grades a draft whose locked end stands more than 1.0 m off the terrain
+either way (a buried tunnel end, and since `ROAD-143` an elevated bridge end), so a ramp from a
+bridge's terminal is a bridge down to its 1.0 m point and fill below it, on the straight line
+the follow-ground ramp used; the inference stays for API callers. Known limits: a ramp whose fill
+run to a road's centre is shorter than about twice the junction's mouth is refused
+`junction_corner_does_not_fit` (`ROAD-145`: a junction gets half an arm ending at the bridge's
+joint; on flat ground a two-lane road takes ramps up to 6 %, a road of two to three lanes each way
+with parking up to 3 %), and a draft with a bridge drawn with snapping off is refused
+`bridge_too_low` at the joint after the bridge (`ROAD-144`, by reading also on dev).
 
 Consecutive held ground runs make one stroke of the draft's own points. A held ground run shorter
 than the shortest stroke the checks accept (2 m, `too_short`) joins a neighbouring structure
 (round I's short-run rule, below). The strokes share their
 joints bit for bit (the ends exactly the draft's end heights) and commit as one batch
-(`draft_batch`, round F): one undo step. A draft whose grade line stays more than 1.0 m above flat
+(`draft_batch`, round F): one undo step. A draft whose grade line stays more than 1.5 m above flat
 ground is one bridge stroke of the draft's own points, the stroke today's tool makes with both
 ends raised. Cover is tested per below-ground run with the draft's section
 (`road_edit::tunnel_run_reaches_cover`, the bore's own `section_cover_m`). Cost per draft:
@@ -18665,8 +18706,9 @@ bridge drawn over a road within 4.5 m split the road and dipped to it; above 4.5
 the clearance. `config::CLEARANCE_THRESHOLD` (5 m) had no reader and is deleted.
 
 Since `ROAD-112` round H a bridge is also chosen explicitly: a draft's grade line cut into strokes
-gives each run above the ground a `RoadProfile::Bridge` stroke, landing to landing, judged by the
-same rules as an inferred bridge ([round H](#heights-and-automatic-bridges-and-tunnels-round-h)).
+gives each span a `RoadProfile::Bridge` stroke, between the points where its section clears the
+ground by 1.0 m (`ROAD-143`), judged by the ground transition rule and the crossing rules below
+([round H](#heights-and-automatic-bridges-and-tunnels-round-h)).
 
 **The rules** (`topology::StrokeGrade`: where a new edge is a structure, which of its ends stand on
 the ground). A structure is a bridge, or a tunnel stroke's bore between its portals; a node is

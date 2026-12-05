@@ -4233,6 +4233,10 @@ save). The rule (the analysis' recommendation, decided under the user's night de
   shading). `SIM-02`: 56 of 56 day fingerprints equal dev's record. A deck lying on the ground
   (a bridge drawn at ground level, as the reference harness' `bridge_t`) now has the hidden
   trench under it a grounded road has; the valley bridge of the mouth tests is unchanged.
+- **Since `ROAD-143`** (2026-12-05) new drafts no longer make ground-hugging bridges: a draft
+  bridges only where its section clears the ground by 1 m ([roads](roads.md#heights-and-automatic-bridges-and-tunnels-round-h)).
+  The deck bound still serves saved bridges, wet margins, merged gaps under 8 m and decks forced
+  above 5 m.
   Locality of a deck's edit (`benchmark_graded_deck_locality`, test profile, unpinned): 4 dirty
   tiles and the same bits at 1, 145, 1,201 and 4,705 edges, 0.44-1.10 ms a stage.
 - **Timing** (level R, `./run.sh --timing`, release, 8 workers on the P-cores, dev `74f90f57`
