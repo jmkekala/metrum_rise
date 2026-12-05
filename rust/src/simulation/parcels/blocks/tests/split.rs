@@ -8,6 +8,7 @@
 
 use super::super::super::box_split;
 use super::super::super::check::check_parcels;
+use super::super::super::geom::{len2, sub};
 use super::super::super::slab_check;
 use super::super::super::types::Profile;
 use super::holes::{
@@ -376,8 +377,9 @@ fn timed(threads: usize, run: impl Fn() -> RoadBlocks + Sync) -> (Duration, Road
 
 // One record: the blocks of a graph from nothing on one worker and on eight, their vertices,
 // and the box split of every block with the three profiles, checked and timed. Prints one
-// `PARCEL06_SPLIT` line, one `PARCEL06_SPLIT_FAULT` line per block with a fault and one
-// `PARCEL06_SPLIT_DEFECT` line per defect; returns the count of faults.
+// `PARCEL06_SPLIT` line, one `PARCEL06_SPLIT_FAULT` line per block with a fault, one
+// `PARCEL06_SPLIT_EMPTY` line per block that gave no parcel and one `PARCEL06_SPLIT_DEFECT`
+// line per defect; returns the count of faults.
 fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
     let (one, blocks) = timed(1, &run);
     let (eight, again) = timed(8, &run);
@@ -426,6 +428,25 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
         let slowest = (0..count.blocks)
             .max_by_key(|&i| count.times[i])
             .unwrap_or(0);
+        for (block, _) in (blocks.blocks.iter().zip(&count.parcels_of)).filter(|(_, p)| **p == 0) {
+            let outline = &block.input.outline;
+            let b = super::super::loops::bounds_of(outline);
+            let n = outline.len();
+            // the summed length of its street edges, in metres
+            let street: f64 = (0..n)
+                .filter(|&e| block.input.edge_kind[e] == EdgeKind::Street)
+                .map(|e| (len2(sub(outline[(e + 1) % n], outline[e])) as f64).sqrt() / 1e3)
+                .sum();
+            eprintln!(
+                "PARCEL06_SPLIT_EMPTY {name} {profile_name} {:?} at {:?}: {n} vertices, \
+                 {:.1} m2, box {:.1} m by {:.1} m, street edges {street:.1} m",
+                block.land,
+                world_outline(block)[0],
+                twice_area(outline) as f64 / 2e6,
+                (b[2] - b[0]) as f64 / 1e3,
+                (b[3] - b[1]) as f64 / 1e3,
+            );
+        }
         profiles.insert(
             profile_name.to_string(),
             serde_json::json!({
