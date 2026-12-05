@@ -655,7 +655,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   lots go from cells to metres, paint is inert under a road, and parks and "keep empty" are
   paint values that zone nothing.
   The contract, the evidence from a research prototype and the inventory of what today's zoning
-  does are in [`parcels.md`](parcels.md) (drafted on branch `parcel`, for the user's review).
+  does are in [`parcels.md`](parcels.md) (accepted by the user 2026-12-05, `PARCEL-01` done).
   Nothing is implemented; both zoning workflows stay live and [`zoning.md`](zoning.md) stays
   their contract until `PARCEL-12`.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done

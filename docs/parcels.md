@@ -4,7 +4,8 @@ This document owns the design and contract of the parcel system: how painted lan
 is split into parcels, which parcels are valid, how built parcels stay fixed, and how a building
 takes the room it needs. Update it when any of that changes.
 
-**Status (2026-12-05): planned. Nothing here is implemented in the game.** The system is to
+**Status (2026-12-05): planned; accepted by the user as the contract for the rounds
+`PARCEL-02` onward. Nothing here is implemented in the game.** The system is to
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
@@ -82,8 +83,9 @@ Painting replaces both of today's zoning tools.
   dead band past the far curb (4 to 6 m, to be tuned), then painting resumes on that side. Block
   fill never crosses a road; the stroke along a road side paints one side by definition.
 - **A parcel is zoned when the centre of its building rectangle is painted** with a land use,
-  and it takes the land use painted there. Paint says where buildings should stand. It does not shape a parcel: a parcel's depth and side
-  lines come from the roads and the profile, and its yard may reach beyond the paint.
+  and it takes the land use painted there. Paint says where buildings should stand. It does not
+  shape a parcel: a parcel's depth and side lines come from the roads and the profile, and its
+  yard may reach beyond the paint.
 - Erasing is painting with "none". A built parcel keeps its building when its paint is erased;
   what happens to the building is growth's matter ([`demand.md`](demand.md)).
 - The tool previews the parcels the paint would zone, from the same split the simulation uses.
@@ -219,10 +221,11 @@ rectangle in metres. This replaces `lot_width_cells` and `lot_depth_cells`: the 
   instead of rounded up to cells. Every shipped asset is re-trimmed.
 - **Later (`PARCEL-13`): the surroundings are generated per parcel**
   ([section 18](#18-the-plot-inside-a-parcel)), and the need shrinks to the building with its
-  gaps. A profile's building rectangle is the smallest need
-among its assets. The building for a parcel is chosen among the assets whose need fits that
-parcel ([section 6](#6-the-building-rectangle), the same test). A building whose need fits no
-single free parcel may take a joined plot.
+  gaps.
+
+A profile's building rectangle is the smallest need among its assets. The building for a parcel
+is chosen among the assets whose need fits that parcel ([section 6](#6-the-building-rectangle),
+the same test). A building whose need fits no single free parcel may take a joined plot.
 
 Values in force:
 
@@ -935,7 +938,7 @@ player: cells and today's tools stay live until `PARCEL-12`.
 
 | Phase | Roadmap | Content |
 | --- | --- | --- |
-| 1 | `PARCEL-01` | This document and the inventory of what today's zoning does ([section 17](#17-what-the-old-system-does-and-where-it-goes)). |
+| 1 | `PARCEL-01` | This document and the inventory of what today's zoning does ([section 17](#17-what-the-old-system-does-and-where-it-goes)). Done 2026-12-05. |
 | 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. |
 | 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. |
 | 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. |
