@@ -16038,6 +16038,40 @@ joint; on flat ground a two-lane road takes ramps up to 6 %, a road of two to th
 with parking up to 3 %), and a draft with a bridge drawn with snapping off is refused
 `bridge_too_low` at the joint after the bridge (`ROAD-144`, by reading also on dev).
 
+**Record** (`ROAD-143` rounds S1-S3, 2026-12-05, branch `road-143`, fresh; release test binary
+`$TEST_BINARY` of the branch, eight workers pinned to the performance cores, `.run.lock` and the
+exclusive `.timing.lock`). Tests: `road_tool::height::tests` (the entrance shape, the 1.0 m points
+of the valley at 22.5 and 77.5 m (were 20 and 80), wavering 0.8-1.4 m fill and 1.1-1.8 m one
+bridge, merges at 6.67 m and none at 10.67 m or over a knot on the ground, a 6.2 m run and a long
+1.4 m run fill, a ridge under one edge fill and above 5 m a bridge, a pond spanned to its last dry
+knots, a bridge's end off a road, determinism); `core/tests/road_profiles.rs` (round H's digests
+unchanged; the valley and hill batch with no graded point above a deck or road, about 1 m of
+fill under the approaches and one node per joint; the entrance shape commits as one standard
+edge; a 0.5 m deck over a pond commits; a 10 % ramp onto a 19 m carriageway ends its bridge 12 m
+out, a 2.5 % one commits joining at a junction; S3's ramp from a terminal 5 m up is a bridge then
+fill on today's line). Moved expectations: the valley bridge's ends, round I's short-run fixtures
+(rows 1 and 2 moved their valley sides so the short runs stay short), the tool's 5 m / -8 m draft
+(bridge, fill, tunnel), the Godot height handle test (a raised start alone is a bridge then fill;
+both ends raised are one bridge), the explicit bridge's recorded clearance. `SIM-02`: 56 of 56 day
+fingerprints equal dev's record. Cost (`benchmark_segment_draft`, rolling ground): a 200 m draft
+with a 19 m section 0.034 ms median (0.039 max) against the plan's 0.10 ms; 2 km with 30 m
+0.418 ms (0.430) against 1.0 ms. Locality (`benchmark_batch_locality`, its new stage: two 390 m
+drafts across the eight branches): strokes bitwise equal at backgrounds of 0, 1,000, 10,000 and
+30,000 sites, 84.7, 84.3, 87.1 and 87.4 us for both. Timing (level R with K22, `./run.sh --timing --level R
+--k22`, control `dev` `6370d5cbf` built in the round, same boot; the path rule reads F for
+`simulation/network/road_edit` and `simulation/water`, whose changes run per draft, never per
+frame): K22 at 30k, the commit's plan stage 0.438 / 0.402 / 0.357 ms (C) against 0.498 / 0.378 /
+0.401 ms (B), at most +0.06 ms against round H's +0.1 ms, `COMMIT_PRODUCTS` identical; 30k 32x C B
+B C level in both sessions (mean -1.5 % and -0.4 %; p99 -5.4 % and +5.9 %, the second outside its
+tolerance on noisy rows), every row of both sides over 8 ms (`PERF-38`, `PERF-17`);
+`benchmark_populated_batch_commit` and `benchmark_populated_batch_preview` level (a second
+round's dry run at 3.1-3.5 ms in two branch rows of the first session, 1.42-1.47 ms in the
+rerun); `benchmark_road_preview_stages` level; `benchmark_hue_rows` 1.6-4 % slower in both
+sessions with every row's digest equal, though its timed code reads only `DraftGround::height_at`,
+whose text is dev's; a diagnostic C B B C (fresh, both locks, the same binaries and one with
+`#[inline]` on `height_at`) gave +1.0 to +3.3 % without and -0.1 to +2.0 % with it, row by row
+mixed: code layout, not the hue's work (not landed: the inline does not move it reliably).
+
 Consecutive held ground runs make one stroke of the draft's own points. A held ground run shorter
 than the shortest stroke the checks accept (2 m, `too_short`) joins a neighbouring structure
 (round I's short-run rule, below). The strokes share their
