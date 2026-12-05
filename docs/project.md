@@ -658,6 +658,8 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   does are in [`parcels.md`](parcels.md) (accepted by the user 2026-12-05, `PARCEL-01` done).
   Nothing is implemented; both zoning workflows stay live and [`zoning.md`](zoning.md) stays
   their contract until `PARCEL-12`.
+  `PARCEL-06` round B1 (2026-12-05, for review): how the game makes blocks from its roads is
+  designed in [`parcels.md` section 3](parcels.md#3-from-roads-to-blocks); none of it is built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
