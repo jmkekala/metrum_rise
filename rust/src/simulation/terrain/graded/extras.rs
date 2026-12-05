@@ -195,9 +195,20 @@ impl Reach<'_> {
                     ];
                     let corner_seams =
                         names.map(|code| (code != NO_SEAM).then(|| named.seam(code)));
-                    // Each named corner's seam's distance at each vertex, once for both bounds.
-                    let at_vertices = corner_seams
-                        .map(|seam| seam.map(|seam| vertices.map(|[x, z]| seam.at(x, z).distance)));
+                    // Each named corner's seam's distance at each vertex, once for both bounds
+                    // (the vertices read by a closure, not `array::map`, whose instance's
+                    // inlining shifts with the codegen partition, `TERRAIN-90`).
+                    let at_vertices = corner_seams.map(|seam| {
+                        seam.map(|seam| {
+                            let at = |[x, z]: [f64; 2]| seam.at(x, z).distance;
+                            [
+                                at(vertices[0]),
+                                at(vertices[1]),
+                                at(vertices[2]),
+                                at(vertices[3]),
+                            ]
+                        })
+                    });
                     // The farthest any point of the square lies from a corner's named seam is at a
                     // vertex (the distance to a segment is convex); the least of those over the
                     // named corners bounds every point's nearest distance, and the band bounds it

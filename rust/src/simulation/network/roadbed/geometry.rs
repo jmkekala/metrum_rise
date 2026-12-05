@@ -336,6 +336,9 @@ impl CoverageTriangle {
     // rounding of an edge's line), so a point inside keeps its height bit for bit; the third
     // weight is the remainder. The three orientations are computed before the one test, which
     // keeps the per-point work free of data-dependent branches but that test (`ROAD-68-K23`).
+    // Inlined, as [`Self::for_each_held_in_row`]: the per-point leaf of the graded coverage
+    // raster, so whether it is inlined does not depend on the codegen partition (`TERRAIN-90`).
+    #[inline]
     fn held_height(&self, x: f64, z: f64) -> Option<f32> {
         let [a, b, c] = &self.vertices;
         let (wa, wb) = (orientation(b, c, x, z), orientation(c, a, x, z));
@@ -356,7 +359,9 @@ impl CoverageTriangle {
     /// sorted. The held points of a row are one run (the triangle is convex and the predicate
     /// exact), so the scan starts at the row's span through the triangle ([`Self::row_span`])
     /// and stops at the first point past the run. `O(log W + H)` for a row of `W` points of
-    /// which `H` lie in the span, allocation-free.
+    /// which `H` lie in the span, allocation-free. Inlined, so each caller's codegen unit holds
+    /// its own instance and the scan's inlining does not depend on the partition (`TERRAIN-90`).
+    #[inline]
     pub(crate) fn for_each_held_in_row(
         &self,
         xs: &[f64],

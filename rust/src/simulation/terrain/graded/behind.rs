@@ -47,7 +47,17 @@ pub(super) fn rises_above_a_seam(
         (1..width - 2).any(|i| {
             let point = (j * width + i) as u32;
             let corners = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
-            let named = corners.map(|(i, j)| payload.texels[j * width + i][2]);
+            // The corners are read through closures of this function rather than `array::map`,
+            // whose instances rustc places in a codegen unit of their own: whether they were
+            // inlined into this per-square loop shifted with unrelated edits to the crate
+            // (`TERRAIN-90`: a test-only commit cost the `GL0` bake 13 %).
+            let texel = |(i, j): (usize, usize)| payload.texels[j * width + i][2];
+            let named = [
+                texel(corners[0]),
+                texel(corners[1]),
+                texel(corners[2]),
+                texel(corners[3]),
+            ];
             let (first, count) = match squares.peek() {
                 Some(&&(at, first)) if at == point => {
                     squares.next();
@@ -61,8 +71,14 @@ pub(super) fn rises_above_a_seam(
             }
             let extras = (1..=count).map(|k| payload.extras[first + k / 4][k % 4]);
             let mut rows = named.into_iter().filter(|&row| row >= 0.0).chain(extras);
-            let vertices =
-                corners.map(|(i, j)| [xs[i] - origin[0], zs[j] - origin[1], height(i, j)]);
+            let vertex =
+                |(i, j): (usize, usize)| [xs[i] - origin[0], zs[j] - origin[1], height(i, j)];
+            let vertices = [
+                vertex(corners[0]),
+                vertex(corners[1]),
+                vertex(corners[2]),
+                vertex(corners[3]),
+            ];
             let triangles = [
                 [vertices[0], vertices[1], vertices[3]],
                 [vertices[0], vertices[3], vertices[2]],
