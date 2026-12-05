@@ -1142,7 +1142,7 @@ fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<us
 /// standard edge and what the node is to it ([`far_end_kind`]), as an edit that may add edges
 /// there finds them before it does; `ignore` is an edge already added and not yet part of the
 /// network (the stroke). Feed them to [`road_end_neighbours`] after the edit. `O(nodes x
-/// degree)`.
+/// degree^2)`: each edge end asks [`far_end_kind`].
 pub(crate) fn road_ends_among(
     graph: &RegionGraph,
     nodes: impl IntoIterator<Item = u32>,

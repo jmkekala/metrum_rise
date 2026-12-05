@@ -1104,7 +1104,11 @@ fn benchmark_segment_draft() {
                 "median_ms": samples[samples.len() / 2], "max_ms": samples[samples.len() - 1]})
         );
     }
+    // As `flat_core` sets a world up for commits.
     core.treasury.balance = 1.0e9;
+    core.benchmark_mode = false;
+    core.transit_network = TransitNetwork::new_with_surface_chunk_span(64.0);
+    core.precompute_road_mesh_data();
     let parking = crate::simulation::network::graph::RoadParking {
         left: true,
         right: true,
