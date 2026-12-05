@@ -4,7 +4,7 @@
 //! finished result (`docs/parcels.md` section 13, item 1).
 //!
 //! It is the first of two independent checks. The second,
-//! [`slab_check`](super::slab_check), shares no code with this file or with `geom`.
+//! `slab_check`, shares no code with this file or with `geom`.
 
 use super::geom::{
     cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,

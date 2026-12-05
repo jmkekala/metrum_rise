@@ -14,7 +14,7 @@
 //! in integers.
 //!
 //! This file must stay free of any code shared with the separate check
-//! ([`slab_check`](super::slab_check)): the two answer the same questions by different means.
+//! (`slab_check`): the two answer the same questions by different means.
 
 use super::types::Point;
 use std::cmp::Ordering;

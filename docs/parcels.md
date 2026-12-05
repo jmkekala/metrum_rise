@@ -5,7 +5,9 @@ is split into parcels, which parcels are valid, how built parcels stay fixed, an
 takes the room it needs. Update it when any of that changes.
 
 **Status (2026-12-05): planned; accepted by the user as the contract for the rounds
-`PARCEL-02` onward. Nothing here is implemented in the game.** The system is to
+`PARCEL-02` onward. Nothing here is called by the running game.** The foundation of `PARCEL-02`
+(the shared types, the exact tests, the two checks, the test blocks) is built in
+`rust/src/simulation/parcels/`; no split method exists yet. The system is to
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
@@ -35,7 +37,16 @@ the rules needs the user's word.
   for bit, on every platform the game is built for ([section 12](#12-determinism)).
 - All parcel geometry is in whole millimetres, relative to an origin per block.
 
-The owning Rust module will be `rust/src/simulation/parcels/`.
+The owning Rust module is `rust/src/simulation/parcels/` (router `simulation/parcels.rs`). Built
+so far (`PARCEL-02`), all of it called by nothing in the game:
+
+| File | Holds |
+| --- | --- |
+| `types.rs` | The split's input (`BlockInput`, normalised by `Block::new`), `Profile`, the output `Parcel` ([section 3](#3-from-roads-to-blocks)). |
+| `geom.rs` | The exact tests of [section 11](#11-exact-geometry). |
+| `check.rs` | The kernel's own checker ([section 13](#13-tests), 1). |
+| `hash.rs` | `mix`, the point key and the geometry hash ([section 13.1](#131-as-built-parcel-02)). |
+| `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audit. |
 
 ### Words
 
@@ -148,7 +159,7 @@ The split works on one block at a time and is given, per block:
 | Kind of each edge | 0 no street, 1 street edge (the curb), 2 curb return. |
 | Street side of each street edge | A label; edges with one label are one unbroken run. A side that is the whole outline is *closed*. |
 | A stable 64-bit key for each end of each street side | Made from the junction or road end the side starts or ends at, and the road. It must not change when other vertices of the block move. The key of a side's start also stands for the side. |
-| Dead ends | Which runs of the outline go round the end of a dead-end road. |
+| Dead ends | Which runs of the outline go round the end of a dead-end road. Such a run is given as street edges with a street side of its own, and that side carries a dead-end flag. |
 | A stable 64-bit key for the block | Must not depend on the outline's coordinates. |
 | The profile | [Section 5](#5-profiles-and-what-a-building-needs). |
 | Built parcels | Their saved polygons. |
@@ -158,6 +169,29 @@ lines ([`roads.md`](roads.md)). The curb is used as sampled; curves must be samp
 step, because the result inside a bend depends on the sampling. This step is not designed in
 detail (`PARCEL-06`): the prototype took blocks from survey data and guessed dead ends from the
 outline's shape ([section 7.2](#72-preparation)).
+
+**As built (`PARCEL-02`).** A block maker fills a `BlockInput`: the block key, the outline, a kind
+and a side number per edge, one record per street side (start key, end key, dead-end flag) and the
+built parcels' polygons. The profile is passed beside the block, not in it, so a block can be cut
+again with another profile. `Block::new` checks the input and puts it into the one form every
+step reads:
+
+1. Refused, and the block gets no parcels: fewer than three vertices; edge lists not as long as
+   the outline; more than 2 km across; a street edge without a side; a side without a street
+   edge; a side whose edges are not one unbroken run. The outline is not tested for being simple
+   here: the block maker owes that.
+2. A clockwise outline is reversed (edge `j` of the reversed outline is edge `n - 2 - j` of the
+   input), and each side's start and end keys change places. An outline of no area is left as
+   written.
+3. The outline is turned to start at its smallest vertex.
+4. A side that is every edge of the outline is *closed* and starts at vertex 0. The sides are
+   numbered in the order of their start vertices (x, then y). An edge that is no street edge has
+   no side, whatever label it was given.
+5. A clockwise built parcel is reversed; nothing else about a built parcel changes.
+
+The test blocks have no roads and so no stable keys: for them a side's start and end keys are
+`mix(mix(x) ^ y)` of its start and end vertex, as the prototype made them
+([section 13.1](#131-as-built-parcel-02)).
 
 A road edit whose road land would cover any part of a built parcel removes that parcel's
 building and releases the parcel, as a road edit removes the buildings it covers today; the
@@ -232,9 +266,16 @@ Values in force:
 | Profile | Building rectangle | Other values | Standing |
 | --- | --- | --- | --- |
 | Houses | 14 x 18 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | Decided 2026-12-05 as the floor for a house placed with generated surroundings (`PARCEL-13`). With authored sites the rectangle is the smallest house site after trimming (`PARCEL-07`; today's cell lots are 20 x 20 and 20 x 30 m); the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
-| City centre, apartment blocks | 24.7 x 15 m | grain about 1,300 m2 | Placeholder: no apartment or office model exists yet. |
+| City centre, apartment blocks | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no apartment or office model exists yet. |
 | Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
+
+Each profile has an id that is mixed into the strips' hashed widths
+([section 7.2](#72-preparation)); the box split does not read it, nor any value but `W`, `D` and
+`Amax`. As recorded with the prototype's results ([section 13.1](#131-as-built-parcel-02)), in
+whole millimetres and square metres: houses id 1, 14,000 x 18,000; city centre and apartment
+blocks id 12, 24,710 x 15,000, grain 1,300; industry id 13, 21,100 x 27,500, grain 2,000; shops
+id 16, 23,350 x 32,500, grain 2,200. The drive width is 5,000 in every profile.
 
 The placeholders come from plot statistics of four Finnish cities. They are replaced when the
 assets of each land use state their needs (`PARCEL-07`). The grain of a land use is the need of
@@ -785,10 +826,10 @@ Every acceptance test is decided in integers and has no tolerance.
 | Point in polygon | Winding count along a horizontal line with the half-open rule (an edge counts when it starts at or below the point's height and ends above it and the point is left of it, or the reverse), after first answering "on the outline" when the point lies on an edge. Midpoints are tested in doubled coordinates. |
 | Segments cross properly | Each segment's ends are strictly on opposite sides of the other. |
 | Segments touch | They cross properly, or an end of one lies on the other. |
-| Simple polygon | No two edges that are not neighbours touch; no two neighbouring edges fold back onto each other (collinear with a negative dot product); no edge of zero length. |
+| Simple polygon | At least three vertices; no two edges that are not neighbours touch; no two neighbouring edges fold back onto each other (collinear with a negative dot product); no edge of zero length. Either direction. |
 | Inside the land | Every vertex is inside or on the outline; no edge crosses an outline edge properly; and for every edge, cut at every outline vertex lying strictly inside it, the middle of each part is inside or on the outline. Without the cut an edge can leave the land between two such vertices unseen. |
-| Two polygons overlap | Two edges cross properly; or two edges run along each other in the same direction over a positive length; or a vertex of one is strictly inside the other; or, for every edge of one, cut at every vertex of the other lying strictly inside it, the middle of a part is strictly inside the other. Without the cut two polygons that meet only at such vertices (a pinwheel) can share area unseen. |
-| Inward rounding | Of the four corners of a point's lattice cell, the nearest one that is on the reference edge's line or left of it; ties to the smaller point. |
+| Two polygons overlap (both counter-clockwise) | Two edges cross properly; or two edges run along each other in the same direction over a positive length; or a vertex of one is strictly inside the other; or, for every edge of one, cut at every vertex of the other lying strictly inside it, the middle of a part is strictly inside the other. Without the cut two polygons that meet only at such vertices (a pinwheel) can share area unseen. |
+| Inward rounding | Of the four corners of a point's lattice cell, the nearest one that is on the reference edge's line or left of it; ties to the smaller point. If all four are right of the line (the point was more than a cell right of it), the cell's lower left corner. |
 | Integer square root | A first guess, then corrected in integers until `r^2 <= v < (r + 1)^2`. |
 
 Number sizes: a block is at most 2 km across and its coordinates are counted from an origin of
@@ -801,6 +842,23 @@ Two of these tests were found faulty during the research and fixed (the cut at v
 "inside the land" and in "overlap"); both faults needed generated cases aimed at exact
 coincidences to show. The cases are part of the tests to carry
 ([section 13](#13-tests)).
+
+**As built (`PARCEL-02`, `geom.rs`).** Every row of the table is one function; the 256-bit
+comparison is there too (`cmp_products`), ahead of the box split that needs it.
+
+- A middle is tested without a fraction: the sum of the two ends against the polygon in doubled
+  coordinates.
+- "Overlap" answers "no" at once when the two bounding boxes share no area; this changes no
+  answer.
+- The cut at vertices is a step of its own in both tests, and takes its cut points in order along
+  the edge without a buffer. Cost for polygons of `n` and `m` vertices: `O(n m)`, plus `O(m k)`
+  for an edge on which `k` vertices of the other polygon lie. "Simple polygon" is `O(n^2)`, point
+  in polygon `O(n)`. No test allocates.
+- The tests form plain 128-bit products, which cannot overflow within the block extent. Test
+  builds trap integer overflow, and one test runs every function on shapes that span the full
+  2 km, 1,000 km from the origin. The sentence above about a checked product
+  concerns distance tests of the prototype's earlier rounds; no test of this section forms one.
+- The audit and its counts are in [section 13.1](#131-as-built-parcel-02).
 
 ---
 
@@ -831,7 +889,8 @@ A port carries these, in this order of importance:
    section 11 (no overlap between parcels or with built parcels, nothing outside the land, simple
    polygons, frontage, the building rectangle), and a separate check that shares no code with the
    kernel (the prototype's used a general geometry library in floating point with a 1 mm2
-   tolerance). During the research the kernel's own overlap test was wrong for three rounds and
+   tolerance; the game's measures areas by slabs, [section 13.1](#131-as-built-parcel-02)).
+   During the research the kernel's own overlap test was wrong for three rounds and
    no count was affected, because the separate check never shared it.
 2. **Real blocks.** A fixed set of block outlines with their street edges, with the count of
    parcels and a geometry hash per block and per list. The prototype's full set was 15,362 blocks
@@ -840,7 +899,7 @@ A port carries these, in this order of importance:
    blocks up to 800 m, with inserted collinear and near-collinear vertices and edges of 1 to
    50 mm, ring sectors and wavy streets sampled every 0.5 to 4 m; every case with a third of its
    parcels built and then an edit (a vertex moved by up to 2 m, or a street edge turned into no
-   street).
+   street, or, one time in three, nothing). The generator makes no dead ends.
 4. **A deliberately broken build** (the built-parcel and final tests removed) must be caught by
    both checks.
 5. **The audit of the exact tests** against an independent answer on small lattice polygons where
@@ -858,7 +917,163 @@ A port carries these, in this order of importance:
    large parcels marked. Numbers did not find the faults a person found on these sheets.
 
 Geometry hash, for reference: per block, FNV-1a (64 bit) over one text line per parcel in output
-order; per list, FNV-1a over the blocks' hashes in list order.
+order; per list, FNV-1a over the blocks' hashes in list order. The line is written out in
+[section 13.1](#131-as-built-parcel-02).
+
+### 13.1 As built (`PARCEL-02`)
+
+All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`. Records are of
+2026-12-05, branch `parcel-02`.
+
+**The geometry hash.** One line per parcel:
+`[ax, ay]|s0|s1|pieces|built|kk|x,y;x,y;...;` and a line feed. `[ax, ay]` is the parcel's anchor
+(with a space after the comma), `s0` and `s1` its frontage interval, `built` the word `true` or
+`false`, `kk` the kind's letter twice, then every polygon vertex. All numbers are decimal.
+
+| Parcel | Letter | Anchor | `s0`, `s1` | Pieces |
+| --- | --- | --- | --- | --- |
+| Strips | `R` | the start vertex of its street side | where its frontage starts and ends, as lengths along the side | pieces of frontage it was joined from |
+| Strips, at a dead end | `Y` | as above | as above | as above |
+| Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex | 0, and its street frontage by geometry | 1 |
+| Built | `P` | `[-9223372036854775808, -9223372036854775808]` | 0, 0 | 0 |
+
+Built parcels, when a result lists them, follow the free ones. A list's hash is FNV-1a over the
+blocks' hashes, each written as 16 lower-case hexadecimal digits with nothing between them. The
+hash of a block without parcels is that of an empty text, `cbf29ce484222325`.
+
+**The test blocks** (`blocks.txt`, 299 blocks, 17,179 vertices, 0.3 MB). Outlines, edge kinds and
+street side labels only; no surveyed plots. The choice, fixed:
+
+- every named block of the research: its two lists of named regression blocks (10 and 13 blocks,
+  one in both), the 43 blocks on which the street-stub rule acts, and the two blocks named for
+  the industry and city profiles, 67 in all. Two of them are made up, not surveyed: a block
+  inside a bend of 60 m radius, and the block on which an edge left the land between two outline
+  vertices;
+- a sample by block kind and city: from each of the prototype's five lists (house, industry,
+  shop, city and inner-city blocks) and each of the four cities, the first blocks in the order
+  of `mix(FNV-1a(file name))` that are not chosen yet: 30 house blocks per city, 8 industry, 8
+  shop and 8 city blocks per city, and 16 inner-city blocks (all of Helsinki).
+
+By city: Tampere 79, Helsinki 77, Espoo 72, Kuopio 69, made up 2. A block's key is the
+prototype's: `mix(mix(district) ^ mix(block ^ mix(FNV-1a(city code))))`. Side keys are made from
+coordinates ([section 3](#3-from-roads-to-blocks)), and no dead end is marked: the prototype
+guessed dead ends from the outline's shape ([section 7.2](#72-preparation)), and that guess
+comes with the strips (`PARCEL-04`). All 299 blocks pass `Block::new` and have simple outlines.
+
+**The prototype's results** (`expected.txt`): per block and per list the parcel count and the
+geometry hash, for the four profiles of [section 5](#5-profiles-and-what-a-building-needs).
+These are the bars of `PARCEL-03` (the three box-split columns) and `PARCEL-04` (the strips):
+the same counts and hashes, block by block. `$PROTOTYPE` is the research prototype's driver,
+kept outside the repository; `$BLOCKS` a list of the 299 blocks' prototype fixtures in the order
+of `blocks.txt`. Profile values are `id,middle,spread,W,greatest,depth,D` in millimetres and the
+greatest area in square metres.
+
+```bash
+$PROTOTYPE hash --list $BLOCKS --v2 --least-depth 18000 --v9-strips
+$PROTOTYPE hash --list $BLOCKS --profile-values 12,31000,6290,24710,53107,39000,15000 --v2 --v8-box --v7-area 1300
+$PROTOTYPE hash --list $BLOCKS --profile-values 13,32100,7950,21100,50100,55000,27500 --v2 --v8-box --v7-area 2000
+$PROTOTYPE hash --list $BLOCKS --profile-values 16,46700,17300,23350,90800,65000,32500 --v2 --v8-box --v7-area 2200
+```
+
+| Profile | Method | Blocks | Parcels | List hash |
+| --- | --- | --- | --- | --- |
+| Houses | strips | 299 | 3,348 | `440f3f8be3bdb5a2` |
+| City centre, apartment blocks | box split | 299 | 1,672 | `22bfc6e063e55eb7` |
+| Industry | box split | 299 | 1,468 | `5939bb87f5105848` |
+| Shops | box split | 299 | 1,216 | `8a8a307f6249be5f` |
+
+The prototype's own checker counted no fault in any of the 1,196 results. The first command with
+the house profile is the prototype's default profile (id 1, middle 23 m, spread 5 m, `W` 14 m,
+greatest 40 m, depth 40 m) with `D` set to 18 m.
+
+**The prototype's parcels** (`outputs.txt`): for 40 of the blocks (the 12 of the group `named4`
+and the first four of every other group, in file order) the strips result and one box-split
+result (`$PROTOTYPE run ... --out $ARTIFACTS`): 80 results, 669 parcels (444 strips, 3 at a dead
+end, 222 box split). A test recomputes each hash from the stored parcels (80 of 80 equal to the
+prototype's, and the four list hashes from the 1,196 block hashes), and puts each result through
+both checks, as stored and again with a hashed third of its parcels marked built: no fault. The
+hash line of a built parcel was compared with the prototype's on 12 results with 35 built
+parcels (surveyed plots, so not stored): equal.
+
+**The kernel's checker** (`check_parcels`). Per parcel: at least three vertices, simple,
+counter-clockwise; inside the land. Per free parcel: street frontage of at least `W`, or the
+drive width at a dead end. As in the prototype a strips parcel's frontage is read as the kernel
+states it (`s1 - s0`) and a box-split parcel's is measured by geometry
+([section 6](#6-the-building-rectangle)). Per pair: no shared area, counted apart for two free
+parcels, a free and a built one, and two built ones (a fault of the input, not of the split).
+The building rectangle joins it with `PARCEL-03`.
+
+**The separate check** (`slab_check.rs`, test support). The plane is cut by a horizontal line at
+every vertex height and at every height where two edges cross. Inside one slab no edge starts,
+ends or crosses, so the land between two neighbouring edges is a trapezoid lying wholly inside
+or outside each polygon; the sums give the area two polygons share, the area of one outside the
+other, and the area a polygon covers beyond its signed area (it crosses itself or runs
+clockwise). 64-bit floating point with addition, subtraction, multiplication and division only;
+tolerance 1 mm2. It shares no code with the exact tests and must not call them. It was chosen
+over a geometry library to add no dependency. It cannot see a fault without area (a polygon that
+touches itself, a spike).
+
+**Faulty results made by hand**, one per class, each caught by the checker, and those with area
+also by the separate check: two parcels that share a metre of land along their side; the pinwheel pair; a parcel reaching
+past the land's edge; the parcel whose edge leaves the land between two outline vertices (a few
+square millimetres); a bow tie, a clockwise polygon, a spike and a two-point polygon; a free
+parcel on a built one; frontage one millimetre short (strips, dead end, box split) and a parcel
+with no street. A deliberately broken split (item 4) needs a split: it is carried by `PARCEL-03`
+and `PARCEL-04`.
+
+**The two historical faults are pinned.** With the cut at vertices taken out of "inside the land"
+in a scratch build, three tests fail: the block on which an edge left the land (the exact test
+alone, and through the checker) and the audit. With it taken out of "overlap", three fail: the
+pinwheel pair (alone, and through the checker) and the audit.
+
+**The audit** (`tests.rs`; seeds 41 and 42). Two families, each answer of the exact tests set
+against the measured area:
+
+- *Lattice pairs:* two polygons of 3 to 7 vertices with coordinates of 0 to 8 units, by four
+  makers (two free polygons; the second built on the first's vertices, edge points and edge
+  lines, in drawn order or ordered round its centre; a pinwheel under a random shear, turn and
+  scale). A unit is a metre, so any area such a pair really shares is far over the tolerance and
+  the comparison is strict.
+- *Polygons on generated blocks:* a generated block of at most 80 vertices as land, and a
+  polygon of 3 to 6 points taken from the land's vertices, points of its edges rounded inward,
+  the same moved by up to 2 mm, middles of two vertices and free points. Coordinates are those
+  of real blocks.
+
+An answer "apart" or "inside" must be measured under 0.01 mm2. An answer "shares area" or "not
+inside" must be measured over 1 mm2; on the second family, where real slivers under 1 mm2
+exist, such an answer with a smaller measured area is *in the band* and is not judged by the
+separate check.
+
+| Family | Cases | Polygons, simple | Pairs of simple polygons | Share area | Inside (either way) | The old tests wrong: overlap, inside | In the band | Disagree |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lattice pairs | 120,000 | 221,851, 180,918 | 79,067 | 72,837 | 12,732 | 10,065, 17 | 0 | **0** |
+| Polygons on generated blocks | 30,000 | 48,452, 48,238 | 24,012 | 23,918 | 7,034 | 0, 2 | 1,284 | **0** |
+
+Each pair gives three answers (overlap, and inside each way), 309,237 in all. The band was then
+closed by other means: the slab method run again in exact fractions (a scratch tool, not in the
+repository) on all 24,012 pairs of the second family agrees with all 72,036 exact answers, the
+1,284 in the band included (their true areas run down to 2.5e-8 mm2). "Simple polygon" is
+audited one way only: a polygon it calls simple has no area defect. A sweep of 6,000 and 1,500
+cases runs in the default suite; the full one is an ignored test with its counts recorded in the
+code:
+
+```bash
+cd rust && cargo test --lib simulation::parcels::tests::audit_sweep_full -- --ignored
+```
+
+**The generator** (`generate.rs`, test support). A port of the prototype's: the same stream
+(splitmix64, per case `mix(seed) ^ mix(case x 0x2545F4914F6CDD1D)`) gives the same blocks, built
+parcels and edits. Compared with the prototype's own dump of seed 71, cases 0 to 2,999: the 28
+skipped cases, all 2,972 blocks, all 2,779 edited blocks and all 17,811 built parcels carried
+over an edit are equal. Sine and cosine are computed in the generator by the four basic
+operations, not taken from the platform's library, so a seed gives the same blocks on every
+platform; a fingerprint of 400 cases is pinned in a test. The prototype drew values for rules it
+later dropped; the port makes those draws and throws them away, to stay in step.
+
+**Run record** (2026-12-05). `cargo test --lib simulation::parcels`, test profile: 46 tests
+pass and the full sweep is ignored, 0.24 s. The full sweep alone, test profile (integer overflow
+trapped): 4.9 s. `cargo test --release --lib simulation::parcels -- --include-ignored`: 47 pass,
+the full sweep with the same counts, 5.3 s.
 
 ---
 
@@ -933,13 +1148,13 @@ answer, because other sections and the roadmap cite rows by number.
 
 ## 16. Phases
 
-Nothing is implemented. The order below keeps every phase before the last invisible to the
-player: cells and today's tools stay live until `PARCEL-12`.
+No split is implemented yet; `PARCEL-02` built the foundation. The order below keeps every phase
+before the last invisible to the player: cells and today's tools stay live until `PARCEL-12`.
 
 | Phase | Roadmap | Content |
 | --- | --- | --- |
 | 1 | `PARCEL-01` | This document and the inventory of what today's zoning does ([section 17](#17-what-the-old-system-does-and-where-it-goes)). Done 2026-12-05. |
-| 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. |
+| 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. Built 2026-12-05 ([section 13.1](#131-as-built-parcel-02)). |
 | 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. |
 | 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. |
 | 5 | `PARCEL-05` | Joined plots in both methods. |
