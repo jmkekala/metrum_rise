@@ -84,7 +84,7 @@ fn d(x: f64, y: f64) -> DVec2 {
 
 // The simple curve of `drawn_curve_reports_its_constructed_radius` (R = 100 m, a 20 m lead): the
 // lead's length, the arc's radius at its middle, outside the curve, the total and the design
-// speed, each its closed form within 1 mm.
+// speed, each its closed form within 1 mm; the design speed chip shows only under the limit.
 #[test]
 fn simple_curve_labels() {
     let tool = scripted_simple_curve((-280.0, 200.0), (-210.0, 200.0), (-180.0, 240.0));
@@ -111,16 +111,16 @@ fn simple_curve_labels() {
     let at = d(f64::from(radius[0].anchor.x), f64::from(radius[0].anchor.z));
     assert!(((at - centre).length() - 100.0).abs() < 1e-3);
     assert!(radius[0].side.dot((at - centre).normalize()) > 0.999);
-    let speed = labels_of(frame, LabelKind::DesignSpeed)[0];
-    assert_eq!(speed.value, design_speed_kmh(100.0));
     // 50 km/h against the road's limit of 13.89 m/s, read as a hair over 50 km/h: the HUD's
-    // warning, as round D defined it.
-    let warned = if frame.hud.design_speed_warning {
-        LabelTone::Warning
+    // warning, as round D defined it, shows the amber chip; no warning, no chip.
+    let speed = labels_of(frame, LabelKind::DesignSpeed);
+    if frame.hud.design_speed_warning {
+        assert_eq!(speed.len(), 1);
+        assert_eq!(speed[0].value, design_speed_kmh(100.0));
+        assert_eq!(speed[0].tone, LabelTone::Warning);
     } else {
-        LabelTone::Normal
-    };
-    assert_eq!(speed.tone, warned);
+        assert!(speed.is_empty(), "no chip at or above the limit");
+    }
     assert_eq!(labels_of(frame, LabelKind::Bearing).len(), 1);
 }
 
@@ -216,6 +216,23 @@ fn freeform_hint_and_buttons() {
         assert_eq!(chip.len(), 1);
         assert_eq!(chip[0].anchor.x, -240.0, "beside the last node");
     }
+}
+
+// A near-straight freeform stroke (the player's 2026-12-05 report): its middle node a few
+// centimetres off the line gives a finite radius of kilometres, whose design speed read
+// thousands of km/h; a curve faster than the limit gets no chip.
+#[test]
+fn near_straight_freeform_has_no_design_speed_chip() {
+    let mut tool = session();
+    tool.handle_event(view(), RoadToolEvent::Action(RoadToolAction::ModeFreeform));
+    click(&mut tool, scripted(-280.0, 100.0));
+    click(&mut tool, scripted(-279.95, 200.0));
+    move_to(&mut tool, scripted(-280.0, 300.0));
+    let frame = tool.frame();
+    let speed = frame.hud.design_speed_kmh.expect("a finite radius");
+    assert!(speed > 1000.0, "{speed}");
+    assert!(!frame.hud.design_speed_warning);
+    assert!(labels_of(frame, LabelKind::DesignSpeed).is_empty());
 }
 
 // The preview's facts: the class-priced cost, a grade from 0.5 % on the middle chip's other

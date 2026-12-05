@@ -18529,8 +18529,9 @@ chips) and what Rust's answer to a sent stroke says (round R2-1). It keeps no st
   middle (outside the curve), the total plan length when there is more than one piece, the angle
   where the stroke meets a road (180° straight on out of a dead end; a road through the point
   reads its acute angle) or bends at a freeform corner, the steepest grade from 0.5 %, and at the
-  end the cost (the preview's, class-priced), the bearing and the design speed (amber under the
-  type's limit). No upkeep (user, 2026-11-14). One notice chip near the end: red with the
+  end the cost (the preview's, class-priced), the bearing and, only when the tightest curve is
+  slower than the type's limit, its design speed in amber (a faster curve's speed tells the
+  player nothing; a near-straight freeform stroke read billions of km/h). No upkeep (user, 2026-11-14). One notice chip near the end: red with the
   refusal, amber for a steep grade, demolitions, a plan being checked or a stroke being sent.
   The road tool's tick reads the camera, projects the anchors and handles and places the chips
   (`labels::place_chips`; round V2, sized in the font the HUD sends once with its placement
