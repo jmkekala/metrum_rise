@@ -498,8 +498,12 @@ fn profile_validation(
             &decks,
         );
     }
+    // An explicit bridge (`ROAD-143`: a draft's span between its 1.0 m points, which a merged
+    // gap or a wet margin may hold under 1.0 m at its middle) and an inferred ramp from the
+    // ground take the ground-transition rule; any other inferred bridge the mid-point clearance.
     if edge_class == EdgeClass::Bridge
-        && bridge_profile_is_ground_transition(prepared_points, terrain)
+        && (prepared_input.explicit_bridge
+            || bridge_profile_is_ground_transition(prepared_points, terrain))
     {
         validation.clearance_m = prepared_points
             .iter()

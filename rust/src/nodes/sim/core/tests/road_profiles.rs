@@ -48,19 +48,23 @@ fn request(core: &SimCore, points: &[Vector3], profile: RoadProfile) -> RoadPrev
     }
 }
 
+fn request_to_commit(points: &[Vector3], profile: RoadProfile) -> RoadCommitRequest {
+    RoadCommitRequest {
+        points: points.to_vec(),
+        fwd_lanes: SECTION.fwd_lanes,
+        bkw_lanes: SECTION.bkw_lanes,
+        snap_to_existing_roads: SECTION.snap_to_existing_roads,
+        profile,
+        median: None,
+        parking: SECTION.parking,
+        attributes: SECTION.attributes,
+        preview: None,
+    }
+}
+
 fn commit(core: &mut SimCore, points: &[Vector3], profile: RoadProfile) -> bool {
     core.commit_road(
-        RoadCommitRequest {
-            points: points.to_vec(),
-            fwd_lanes: SECTION.fwd_lanes,
-            bkw_lanes: SECTION.bkw_lanes,
-            snap_to_existing_roads: SECTION.snap_to_existing_roads,
-            profile,
-            median: None,
-            parking: SECTION.parking,
-            attributes: SECTION.attributes,
-            preview: None,
-        },
+        request_to_commit(points, profile),
         std::time::Instant::now(),
         Default::default(),
     )
@@ -241,7 +245,7 @@ const BRANCH_POINT_DIGESTS: [u64; 3] = [
 ];
 
 // Raised ends: the bridge the follow-ground solve infers, the same points, class, ends and
-// validation through the segmented draft's explicit bridge.
+// validation through the segmented draft's explicit bridge, its required clearance apart.
 #[test]
 fn raised_ends_give_the_inferred_bridge() {
     let core = flat_core();
@@ -257,9 +261,17 @@ fn raised_ends_give_the_inferred_bridge() {
             (&a.points, a.class, a.elevated_ends),
             (&b.points, b.class, b.elevated_ends)
         );
+        // The explicit bridge takes the ground-transition rule (`ROAD-143`), which records its
+        // least clearance and the seat under the ground as required; the inferred bridge of two
+        // points records neither.
+        let mut explicit = plans[0].validation().clone();
+        assert_eq!(explicit.clearance_m, raise);
+        assert!(explicit.required_clearance_m < 0.0);
+        explicit.clearance_m = inferred.validation().clearance_m;
+        explicit.required_clearance_m = inferred.validation().required_clearance_m;
         assert_eq!(
             format!("{:?}", inferred.validation()),
-            format!("{:?}", plans[0].validation())
+            format!("{explicit:?}")
         );
     }
 }
@@ -383,7 +395,11 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     }
     // The bridge ends where the valley's side is 1.0 m under the grade line (6 sin = 1).
     let one_metre = -100.0 + 40.0 / std::f32::consts::PI * (1.0_f32 / 6.0).asin();
-    assert!((strokes[1].points[0].x - one_metre).abs() < 1.0, "{:?}", strokes[1].points[0]);
+    assert!(
+        (strokes[1].points[0].x - one_metre).abs() < 1.0,
+        "{:?}",
+        strokes[1].points[0]
+    );
     let outcome = core.commit_road_batch(
         draft_batch(strokes.clone(), SECTION),
         std::time::Instant::now(),
@@ -392,9 +408,7 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     assert!(
         outcome.outcome.committed,
         "{} ({}) at stroke {:?}",
-        outcome.outcome.rejection,
-        outcome.outcome.rejection_reason,
-        outcome.refused_stroke
+        outcome.outcome.rejection, outcome.outcome.rejection_reason, outcome.refused_stroke
     );
     let live = |class: EdgeClass| {
         core.region_graph
@@ -428,6 +442,137 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     assert!(core.region_graph.edges().iter().all(|edge| edge.deleted));
 }
 
+// `ROAD-143` (plan bar 2, D4, D7): a level draft 0.5 m above a pond 0.3 m deep between x = -18
+// and 18 m, its bed 0.8 m under the deck: the wet knots span, so the bridge runs between the last
+// dry knots (-20 and 20 m), holding every wet knot, and commits; the explicit bridge's middle
+// clears its bed by less than the inferred bridge's 1.0 m, which the ground-transition rule
+// accepts. Its held approaches, 0.5 m up on the shore, are fill.
+#[test]
+fn a_low_deck_over_water_spans_it_and_commits() {
+    let mut core = flat_core();
+    let mut water = crate::simulation::water::WaterSystem::with_chunking(257, 257, 1.0, 129);
+    let mut depth = vec![0.0; 257 * 257];
+    for z in 98..=158 {
+        for x in 110..=146 {
+            core.heightmap.set_height(x, z, -0.3);
+            depth[x + z * 257] = 0.3;
+        }
+    }
+    water.replace_baseline_depth_from_dense(&depth).unwrap();
+    core.watermap = water;
+    core.precompute_road_mesh_data();
+    let path = [Vector3::new(-60.0, 0.0, 0.0), Vector3::new(60.0, 0.0, 0.0)];
+    let strokes = segment_draft(
+        &path,
+        [0.5, 0.5],
+        SECTION,
+        &core.heightmap,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.watermap,
+    )
+    .unwrap();
+    let profiles: Vec<_> = strokes.iter().map(|stroke| stroke.profile).collect();
+    assert_eq!(
+        profiles,
+        [
+            RoadProfile::HeldGround,
+            RoadProfile::Bridge,
+            RoadProfile::HeldGround
+        ]
+    );
+    let bridge = &strokes[1].points;
+    assert!((bridge[0].x + 20.0).abs() < 1e-3, "{bridge:?}");
+    assert!(
+        (bridge[bridge.len() - 1].x - 20.0).abs() < 1e-3,
+        "{bridge:?}"
+    );
+    assert_eq!(
+        commit_draft(&mut core, &path, [0.5, 0.5]),
+        [
+            RoadProfile::HeldGround,
+            RoadProfile::Bridge,
+            RoadProfile::HeldGround
+        ]
+    );
+    assert_eq!(live_edges(&core, EdgeClass::Bridge), 1);
+    assert_one_node_per_joint(&core, &strokes);
+}
+
+// `ROAD-143` (plan bar 4, D6): drafts ramping down onto the middle of a wide road (two lanes each
+// way and parking both sides, its carriageway 9.5 m to either side) on flat ground. At 10 % the
+// 1.0 m point, 10 m before the road's centre, has the carriageway under the knot after it, so the
+// bridge ends at the last knot off the road, 12 m out, before the road's footprint. (That batch is
+// refused `junction_corner_does_not_fit`: the junction gets half the 12 m arm to the bridge's
+// joint and needs about 15 m; a ramp onto this road commits from about 3 % down, as below. Bar
+// 4's miss, for review.) At 2.5 % the bridge ends at its 1.0 m point, 44.8 m out, and the held
+// ground below it joins the road at a junction: the batch commits.
+#[test]
+fn a_ramp_onto_a_wide_road_ends_its_bridge_off_the_road() {
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::network::road_edit::DraftGround;
+    let mut core = flat_core();
+    let wide = RoadCommitRequest {
+        points: vec![
+            Vector3::new(0.0, 0.0, -100.0),
+            Vector3::new(0.0, 0.0, 100.0),
+        ],
+        fwd_lanes: 2,
+        bkw_lanes: 2,
+        parking: RoadParking {
+            left: true,
+            right: true,
+        },
+        ..request_to_commit(&[], RoadProfile::FollowGround)
+    };
+    let committed = core.commit_road(wide, std::time::Instant::now(), Default::default());
+    assert!(committed.committed, "{}", committed.rejection_reason);
+    core.precompute_road_mesh_data();
+    let road_m =
+        DraftGround::new(&core.heightmap, &core.transit_network.roadbed).height_at(0.0, 0.0);
+    let path = [Vector3::new(-120.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
+    let segment = |core: &SimCore, grade: f32| {
+        let heights = [road_m + 120.0 * grade, road_m];
+        let strokes = segment_draft(
+            &path,
+            heights,
+            SECTION,
+            &core.heightmap,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.watermap,
+        )
+        .unwrap();
+        let profiles: Vec<_> = strokes.iter().map(|stroke| stroke.profile).collect();
+        assert_eq!(profiles, [RoadProfile::Bridge, RoadProfile::HeldGround]);
+        (heights, strokes[0].points[strokes[0].points.len() - 1].x)
+    };
+    let (_, deck_end) = segment(&core, 0.1);
+    assert!((deck_end + 12.0).abs() < 1e-3, "{deck_end}");
+    let (heights, deck_end) = segment(&core, 0.025);
+    assert!(
+        (deck_end + 1.0 / 0.025 + 0.12 / 0.025).abs() < 1e-2,
+        "{deck_end}"
+    );
+    assert_eq!(
+        commit_draft(&mut core, &path, heights),
+        [RoadProfile::Bridge, RoadProfile::HeldGround]
+    );
+    // The ramp's end is a junction on the wide road: its node meets the road's two halves and the
+    // ramp.
+    let graph = &core.region_graph;
+    let node = graph
+        .find_node_within(Vector3::new(0.0, road_m, 0.0), 0.5)
+        .expect("a node at the ramp's end");
+    let live = graph
+        .node_adjacency(node)
+        .iter()
+        .filter(|&&edge| !graph.edge(edge).deleted)
+        .count();
+    assert_eq!(live, 3);
+    assert_eq!(live_edges(&core, EdgeClass::Bridge), 1);
+}
+
 // `ROAD-143` (the reported entrance road): a level draft over a bank falling 20 % across it,
 // 1.12 m under the centreline at its middle, its high edge on the ground: no part of the section
 // clears 1 m, so it is one held ground stroke on fill, committed as one standard edge, and no
@@ -453,7 +598,6 @@ fn the_entrance_road_commits_as_one_ground_road() {
     let (above_road, _) = graded_rise(&core, [-100.0, -15.0, 100.0, 15.0]);
     assert!(above_road <= 0.0, "ground {above_road} m above the road");
 }
-
 
 // A draft 6 m under a ridge only 2 m wide across its section: no knot has bore cover (the
 // shell's corners stand under open ground), and 6 m is deeper than a cut may go.
@@ -534,8 +678,8 @@ fn commit_draft(core: &mut SimCore, path: &[Vector3], heights: [f32; 2]) -> Vec<
     );
     assert!(
         outcome.outcome.committed,
-        "{} at stroke {:?}",
-        outcome.outcome.rejection, outcome.refused_stroke
+        "{} ({}) at stroke {:?}",
+        outcome.outcome.rejection, outcome.outcome.rejection_reason, outcome.refused_stroke
     );
     core.precompute_road_mesh_data();
     profiles

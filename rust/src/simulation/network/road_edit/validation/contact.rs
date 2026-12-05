@@ -847,6 +847,7 @@ mod tests {
             class: EdgeClass::Standard,
             endpoint_snap_enabled: false,
             tunnel: false,
+            explicit_bridge: false,
             forced_grade: None,
             elevated_ends: [false; 2],
             joined_spans: [None; 2],

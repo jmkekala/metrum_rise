@@ -108,6 +108,11 @@ pub(crate) struct PreparedRoadInput {
     /// lattice and the validation graph splits the stroke at its portals
     /// ([`super::tunnel`]). False for every stroke drawn without the toggle.
     pub(crate) tunnel: bool,
+    /// The stroke was drawn with [`RoadProfile::Bridge`] (a draft's span, `ROAD-143`): its
+    /// validation is the ground-transition rule over all its points, not the mid-point
+    /// clearance an inferred bridge needs, since a merged gap or a wet margin may hold its middle
+    /// under [`PREVIEW_CLEARANCE_M`]. False for every other stroke.
+    pub(crate) explicit_bridge: bool,
     /// The least maximum grade a standard profile can keep under the stroke's pins and the
     /// source-delta limit, when that exceeds the hard maximum (`ROAD-68` open question 37):
     /// the stroke is refused as `road_too_steep`. `None` when the solve constructed the profile
@@ -278,6 +283,7 @@ fn prepare_snapped_road_input_to_visible_surface(
         class,
         endpoint_snap_enabled: true,
         tunnel: false,
+        explicit_bridge: profile == RoadProfile::Bridge,
         median: None,
         parking: crate::simulation::network::graph::RoadParking::NONE,
         attributes: RoadAttributes::DEFAULT,
@@ -395,6 +401,7 @@ pub(super) fn prepare_road_input_excluding(
         class,
         endpoint_snap_enabled: false,
         tunnel: false,
+        explicit_bridge: profile == RoadProfile::Bridge,
         median: None,
         parking: crate::simulation::network::graph::RoadParking::NONE,
         attributes: RoadAttributes::DEFAULT,

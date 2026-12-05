@@ -95,6 +95,7 @@ pub(super) fn prepare_tunnel_input(
         class: EdgeClass::Tunnel,
         endpoint_snap_enabled: snap_to_existing_roads,
         tunnel: true,
+        explicit_bridge: false,
         median: None,
         parking: crate::simulation::network::graph::RoadParking::NONE,
         attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
