@@ -8,6 +8,7 @@
 //! stand on: the shared types, the exact integer tests, the kernel's checker, a separate check
 //! that shares no code with them, the geometry hash and the test blocks.
 
+pub mod blocks;
 pub mod check;
 #[cfg(test)]
 pub(crate) mod fixtures;

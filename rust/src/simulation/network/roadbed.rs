@@ -42,6 +42,8 @@ pub use layout::{
     CoreVertexSource, Corner, CornerTangent, Crosswalk, EdgeEnd, JunctionLayout, LayoutError,
     NodeKind, SectionLine, SectorBoundary, SectorKind, SectorLayout, Side,
 };
+// The types of `JunctionLayout::attachments`, for readers outside the roadbed (`PARCEL-06`).
+pub use layout::{AttachedEdge, Attachment, BoundaryPoint};
 pub use lining::{
     COLLAR_HEIGHT_M, LiningPart, TUNNEL_COVER_M, TUNNEL_EARTH_COVER_M, TUNNEL_LINING_HEIGHT_M,
     TUNNEL_LINING_THICKNESS_M, VEHICLE_CLEARANCE_M,

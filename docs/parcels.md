@@ -656,11 +656,34 @@ Chosen without the user, most important first. Each can be changed without touch
 9. **Water plays no part**, as today. A parcel can be cut over a lake and growth refuses it.
 10. **Large land uses the integer polygon overlay the crate already has**; no new crate.
 
+**Answered in round B2: the overlay's order test.** The question was whether the integer
+overlay gives the same output for the same integer input whatever the order of its inputs, with
+every vertex on the lattice, and whether it parts land that touches itself at one point. It
+does, with the settings the block maker pins (`parcels/blocks/overlay.rs`):
+
+- 40 generated cases of 12 apron-sized and 8 road-sized quadrilaterals turned any way, each run
+  again 6 times with its contours in another order and started at another vertex, and once from
+  another origin: the results are equal, vertex for vertex, after each contour is turned to its
+  smallest vertex and the contours are sorted.
+- Every result vertex is an input vertex or the crossing of two input edges rounded to the
+  lattice: at most 1 mm on either axis from the exact crossing. The overlay computes in 32-bit
+  integers, so it is given coordinates counted from the cell's corner.
+- Two aprons that meet in one corner stay two contours. Land that touches itself at one point
+  (two triangles tip to tip) comes out as two simple contours. Land that goes round a hole
+  touching its outer edge at one point comes out as an outer contour and a hole, both simple,
+  **only with the crate's OGC extraction** (`ogc: true`); its default extraction gives one
+  contour that touches itself. The block maker uses the OGC extraction.
+- Pinned beside it: collinear vertices are kept on the way in and out (a vertex where a street
+  edge ends in one line with a land edge must survive), the non-zero winding rule, one solver
+  strategy for every input size (the crate's automatic choice changes method with the edge
+  count) and no thread of its own.
+
+The fallback (the apron union on the split's own exact cut and face walk) is not needed.
+
 Open:
 
 | Question | What decides it |
 | --- | --- |
-| Does the overlay give the same output for the same integer input whatever the order of its inputs, with every vertex on the lattice, and does it part land that touches itself at one point? | The first build round tests it (inputs shuffled, hashes equal; two aprons that meet in a corner). If not: the apron union is written on the split's own exact cut and face walk ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
 | The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. | Measured in round B3. If they do: those arcs are replaced by chords on their land side, which only gives land up. |
 | The numbers of the performance contract. | Round B5. |
