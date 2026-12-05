@@ -1229,9 +1229,10 @@ pub(super) fn process_intersections_splitting_at(
     // 1. Scan for candidates
     let candidates = scan_intersection_candidates(graph, edge_id);
     let edge = graph.edge(edge_id);
-    let direct_connection = graph.node_adjacency(edge.start_node).iter().any(|&id| {
-        id != edge_id && connects(graph.edge(id), edge.start_node, edge.end_node)
-    });
+    let direct_connection = graph
+        .node_adjacency(edge.start_node)
+        .iter()
+        .any(|&id| id != edge_id && connects(graph.edge(id), edge.start_node, edge.end_node));
     // The road ends the edge may join, before it does: its own ends and every candidate's.
     let mut road_ends = Vec::new();
     let ends = |edge: &Edge| [edge.start_node, edge.end_node];

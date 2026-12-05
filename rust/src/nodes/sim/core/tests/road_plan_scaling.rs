@@ -811,13 +811,22 @@ fn measure_populated_road_plan_scaling(
                 vec![Vector3::new(66.0, 0.0, -80.0), Vector3::new(66.0, 0.0, 0.0)]
             }
             Measured::Touching => {
-                vec![Vector3::new(30.0, 0.0, -80.0), Vector3::new(30.0, 0.0, -6.0)]
+                vec![
+                    Vector3::new(30.0, 0.0, -80.0),
+                    Vector3::new(30.0, 0.0, -6.0),
+                ]
             }
             Measured::Corner => {
-                vec![Vector3::new(102.0, 0.0, -80.0), Vector3::new(102.0, 0.0, -6.0)]
+                vec![
+                    Vector3::new(102.0, 0.0, -80.0),
+                    Vector3::new(102.0, 0.0, -6.0),
+                ]
             }
             Measured::Passing => {
-                vec![Vector3::new(102.0, 0.0, -80.0), Vector3::new(102.0, 0.0, 60.0)]
+                vec![
+                    Vector3::new(102.0, 0.0, -80.0),
+                    Vector3::new(102.0, 0.0, 60.0),
+                ]
             }
             Measured::SelfCrossing => super::road_stroke_crossings::SELF_CROSSING
                 .map(|p| Vector3::new(p.x, 0.0, p.y - 180.0))

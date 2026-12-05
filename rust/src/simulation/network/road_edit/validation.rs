@@ -2203,7 +2203,11 @@ fn edit_profiles(
             source_of.insert(split.new_edge_id, source);
         }
     }
-    stroke.retain(|&id| validation_graph.get_edge(id).is_some_and(|edge| !edge.deleted));
+    stroke.retain(|&id| {
+        validation_graph
+            .get_edge(id)
+            .is_some_and(|edge| !edge.deleted)
+    });
     let rederived = required_edge_ids
         .iter()
         .filter(|id| !stroke.contains(id))
