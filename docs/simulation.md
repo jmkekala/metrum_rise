@@ -1753,7 +1753,10 @@ The session directory keeps today's layout: `p07-<n>-<side>/` with `perf07-<tier
 `prepare-<tier>.log` and `report.json` (as `sim02_gate.py`'s), `bench-*`, `k22-*` and `contract-*`
 logs, `precheck.txt`, `postcheck.txt`, `binaries.sha256`, `plan.txt`, `session.json` and
 `summary.txt` with the row table, the calibration line ("reused from <session> <time>") and the
-comparison tables. Exit status 1 means a failed or refused row, 2 a branch acceptance miss that
+comparison tables. A `--bench` row's values are its `name_us=` pairs, a JSON report's
+`samples_ms` median, or else the report's numeric `*_us`, `*_ms` and `*_p50` fields
+(`GRADED_TILES`' `total_ms_p50`, `TERRAIN-90`), matched by position: each side's median and the
+ratio, without a verdict. Exit status 1 means a failed or refused row, 2 a branch acceptance miss that
 is not a known exception, 3 a comparison worse beyond tolerance (read the noisy flag first).
 
 **Measured** (`PERF-19`, 2026-11-09, one boot, eight workers pinned to the performance cores, the

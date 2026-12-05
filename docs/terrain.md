@@ -4236,19 +4236,36 @@ save). The rule (the analysis' recommendation, decided under the user's night de
   Locality of a deck's edit (`benchmark_graded_deck_locality`, test profile, unpinned): 4 dirty
   tiles and the same bits at 1, 145, 1,201 and 4,705 edges, 0.44-1.10 ms a stage.
 - **Timing** (level R, `./run.sh --timing`, release, 8 workers on the P-cores, dev `74f90f57`
-  control, same boot; `$ARTIFACTS/timing-R`, the rerun after the deck lookup moved to the query
-  cells' flags): 30k 32x level on every metric (mean +0.8 %, p99.9 -0.0 %; the absolute `PERF-07`
-  misses are both sides', `PERF-38`); K22 30k click-to-ack 6.37 ms (dev) against 6.29 ms (the
-  first session: 6.43 against 6.72, one sample each). **Miss, not met:** the graded tile bake's
-  own benchmark on its deck-free fixtures, a 16-tile batch's median, `GL0` +8 to +15 %, `GL1` +1
-  to +11 %, `GL2`/`GL3` level; `benchmark_graded_tiles_locality` +4 to +11 % (`GL0`). A profile
-  of both builds (perf, same benchmark) puts it outside the deck work, which a deck-free tile
-  skips (one deck-piece lookup a tile; the sampling's specialised form without the deck's reads,
-  the branch's last commit, measured C B B C beside dev: `GL0` still +11 %): `behind.rs`'s
-  per-square closure lost the inlining of its corner maps (6.4 % to 13.4 % of the samples) and
-  `evaluate_four` is outlined from the row sampling (forcing it inline changed nothing). The
-  code there is unchanged; the cause is the compiler's partition of the changed `tile.rs`, not
-  traced further (a follow-up for review).
+  control, same boot). The fix round's sessions (`$ARTIFACTS/timing-R1`, `timing-R`): 30k 32x
+  level on every metric, K22 30k click-to-ack 6.37 ms (dev) against 6.29 ms; **missed**: the
+  graded tile bake's own benchmark on its deck-free fixtures, a 16-tile batch's median, `GL0` +8
+  to +15 %, `GL1` +1 to +11 %, `benchmark_graded_tiles_locality` +4 to +11 %.
+- **The miss traced** (follow-up round, 2026-12-05, fresh): rustc's partition of the crate into
+  codegen units, not the deck work (a deck-free tile does one deck-piece lookup, 0.01 % of a
+  profile). Pinned C B B C against dev, 6 to 8 runs a side: the fix commit alone bakes level
+  (`GL0` +0.6 %); the next commit, test code only (the locality benchmark), costs `GL0` +13.4 %
+  and `GL1` +6.9 %. It moved the partition, and the `array::map` instances in `behind.rs`'s
+  per-square loop (the corners' named rows and vertices), which rustc places in a codegen unit
+  apart from their caller, stopped being inlined: an outlined call per square. Reading the
+  corners through closures of the function fixed that, and moved the coverage raster's
+  `CoverageTriangle::held_height` and `for_each_held_in_row` out of line instead (`GL0` +1 %):
+  both are now `#[inline]`, as `triangle_height_at_xz` already was, and `extras.rs`'s vertex
+  distances drop `array::map` too. The point-query benchmark, whose JSON report the timing
+  runner did not read until this round, showed a real cost: an index-free query preparation
+  walked the roadbed's cells a second time for the window's deck pieces (`mask` +7 to +9 %,
+  `ground`, `normal` and `surface` +2 to +4 % in all three sessions); one walk now fills the
+  grounded and deck lists. Products bitwise unchanged: the save's slot-row census digests at all
+  six levels (135 tiles, its bridge included), the benchmark fixtures' bake statistics, and the
+  44 Kuopio edit digests (equal to dev's).
+- **Timing after the follow-up** (`$ARTIFACTS/timing-R4`, the same rows, commit `a07417fc`):
+  30k 32x level on every metric (mean +0.4 %, p99.9 +3.3 % within 8.0 %; the absolute
+  `PERF-07` misses are both sides', `PERF-38`). Graded tiles, the batch median's geometric mean
+  over the seven fixtures: `GL0` +0.7 %, `GL1` -0.9 %, `GL2` +2.4 %, `GL3` +0.0 % (3 runs a side;
+  the pinned 6-a-side runs of the same code: +0.0, -0.0, +0.7, +0.4 %); locality -0.6 %; Kuopio
+  edits' stage +1.0 %; point queries `ground` -0.7 %, `surface` -0.8 %, `base` -0.3 %, `near4`
+  -1.4 %, `mask` +2.2 % and `normal` +2.4 % (dev's own split runs vary 0.3 %: about 10 ns of
+  each index-free preparation remains). K22 30k click-to-ack 6.46 and 6.44 ms (dev) against
+  10.81 (one preempted sample, 4.1 ms wait) and 6.74 ms (the rerun).
 
 ### The exact seam mask
 
