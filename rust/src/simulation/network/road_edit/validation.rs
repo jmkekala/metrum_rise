@@ -978,6 +978,106 @@ pub(crate) fn built_stroke(
     .stroke(prepared)
 }
 
+/// Where a ground stroke would meet the junction at its end `end` (0 its first point, 1 its last;
+/// `ROAD-145`): the mouth of its arm there in the layout the edit makes, `points` the stroke at
+/// the heights it stands on, its far end free, so a stroke long enough that the far end's cap
+/// leaves the junction its whole corner gives the mouth at the corner's full radius. Built once
+/// on the edit's excerpt, as a plan builds it, without the plan's later checks or retries: no
+/// joint dissolves, stub removals or joins. `None` where the end makes no junction (no layout
+/// there, or one that fails) or the excerpt does not build. `O(stroke points + local excerpt
+/// records)`.
+pub(crate) fn stroke_end_mouth(
+    points: &[Vector3],
+    (fwd_lanes, bkw_lanes, median, parking, attributes): (
+        u8,
+        u8,
+        Option<RoadMedian>,
+        RoadParking,
+        RoadAttributes,
+    ),
+    endpoint_snap_enabled: bool,
+    end: usize,
+    terrain: &TerrainSystem,
+    existing_graph: &RegionGraph,
+) -> Option<StrokeMouth> {
+    let excerpt = build_validation_graph(
+        points,
+        EdgeClass::Standard,
+        StrokeGrade::GROUND,
+        (fwd_lanes, bkw_lanes, median, parking, attributes),
+        (existing_graph, &super::NoFrontages),
+        (endpoint_snap_enabled, [None; 2], [None; 2], false),
+        terrain,
+        None,
+        (&[], &[]),
+    )
+    .ok()?;
+    let graph = &excerpt.graph;
+    let node = graph.get_valid_node(excerpt.stroke_ends[end]);
+    let (stroke, _) = edit_profiles(
+        graph,
+        excerpt.new_edge_idx,
+        &excerpt.splits,
+        &excerpt.required_edge_ids,
+        &excerpt.source_edge_ids,
+    );
+    let (piece, at_start) = stroke.iter().find_map(|&piece| {
+        let edge = graph.edge(piece);
+        [(edge.start_node, true), (edge.end_node, false)]
+            .into_iter()
+            .find(|&(at, _)| graph.get_valid_node(at) == node)
+            .map(|(_, at_start)| (piece, at_start))
+    })?;
+    let edge = graph.edge(piece);
+    let station_m = if at_start {
+        edge.start_clip
+    } else {
+        edge.end_clip
+    };
+    // A zero clip: no layout at the end (a road end, a pass-through) or one that fails.
+    (station_m > 0.0).then(|| StrokeMouth {
+        station_m,
+        height_m: profile_height_from_end(centreline(edge), at_start, station_m),
+        reserve_m: roadbed::joint_reserve_m(edge) as f32,
+    })
+}
+
+/// A stroke's mouth at a junction ([`stroke_end_mouth`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StrokeMouth {
+    /// Horizontal metres from the node along the stroke's centreline.
+    pub(crate) station_m: f32,
+    /// The stroke's profile height there: the junction's plane at its mouth.
+    pub(crate) height_m: f32,
+    /// What a structure joint at the stroke's far end would reserve of it
+    /// (`roadbed::joint_reserve_m`).
+    pub(crate) reserve_m: f32,
+}
+
+// The height of profile `points` `station_m` horizontal metres from its start (`at_start`) or
+// end, linear between points; the far end's beyond the profile. `O(points)`.
+fn profile_height_from_end(points: &[Vector3], at_start: bool, station_m: f32) -> f32 {
+    let mut walked_m = 0.0;
+    let mut walk = |pair: [Vector3; 2]| {
+        let step_m = (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z);
+        if step_m > 0.0 && walked_m + step_m >= station_m {
+            let t = (station_m - walked_m) / step_m;
+            return Some(pair[0].y + (pair[1].y - pair[0].y) * t);
+        }
+        walked_m += step_m;
+        None
+    };
+    let found = if at_start {
+        points.windows(2).find_map(|pair| walk([pair[0], pair[1]]))
+    } else {
+        points.windows(2).rev().find_map(|pair| walk([pair[1], pair[0]]))
+    };
+    found.unwrap_or_else(|| {
+        let far = if at_start { points.last() } else { points.first() };
+        far.map_or(0.0, |point| point.y)
+    })
+}
+
 // What a stroke's ends join (`ROAD-118` rounds JS4a, JS5a), start then end: each end's lead-in
 // and the live node it joins (`None` for a point on a road's centreline), the most of the
 // stroke it may take and whether it already takes all of it. One lead-in per end: a later join

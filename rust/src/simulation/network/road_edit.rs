@@ -29,7 +29,7 @@ pub(crate) use support::{DraftGround, RebuiltPieces, plan_road_edit};
 pub(crate) use tunnel::tunnel_run_reaches_cover;
 pub(crate) use validation::{
     JunctionPlace, MIN_CONTACT_ANGLE_DEG, PREVIEW_MIN_ENDPOINT_SEGMENT_M, RoadPreviewValidation,
-    built_stroke, validate_road_candidate_fast, validate_road_edit,
+    StrokeMouth, built_stroke, stroke_end_mouth, validate_road_candidate_fast, validate_road_edit,
 };
 #[cfg(test)]
 pub(crate) use validation::{EndContact, LeadIn};
@@ -45,11 +45,10 @@ pub(crate) trait RoadFrontages {
     fn fronted(&self, graph: &RegionGraph, edge: usize, stations_m: [f32; 2]) -> bool;
 }
 
-/// Land with no buildings: a plan on a bare graph in tests.
-#[cfg(test)]
+/// Land with no buildings: a plan on a bare graph in tests, and the landing probe
+/// ([`stroke_end_mouth`]), which removes no stubs.
 pub(crate) struct NoFrontages;
 
-#[cfg(test)]
 impl RoadFrontages for NoFrontages {
     fn fronted(&self, _graph: &RegionGraph, _edge: usize, _stations_m: [f32; 2]) -> bool {
         false

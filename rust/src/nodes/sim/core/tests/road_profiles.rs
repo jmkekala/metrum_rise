@@ -499,20 +499,141 @@ fn a_low_deck_over_water_spans_it_and_commits() {
     assert_one_node_per_joint(&core, &strokes);
 }
 
-// `ROAD-143` (plan bar 4, D6): drafts ramping down onto the middle of a wide road (two lanes each
-// way and parking both sides, its carriageway 9.5 m to either side) on flat ground. At 10 % the
-// 1.0 m point, 10 m before the road's centre, has the carriageway under the knot after it, so the
-// bridge ends at the last knot off the road, 12 m out, before the road's footprint. (That batch is
-// refused `junction_corner_does_not_fit`: the junction gets half the 12 m arm to the bridge's
-// joint and needs about 15 m; a ramp onto this road commits from about 3 % down, as below. Bar
-// 4's miss, for review.) At 2.5 % the bridge ends at its 1.0 m point, 44.8 m out, and the held
-// ground below it joins the road at a junction: the batch commits.
+// `ROAD-145` (`ROAD-143` plan bar 4 as reworded: the bridge ends at the larger of its 1 m point and
+// the junction's landing): drafts ramping down onto the middle of a road on flat ground, the
+// ramp two lanes with sidewalks. Each segments into a bridge and held ground and commits as one
+// batch; the held ground joins the road at a junction; the bridge ends at the larger of its
+// 1.0 m point and the landing the committed junction's mouth gives (`d = m / (1 - g / 0.33)` on
+// level ground, no nearer than the mouth and the joint's 3 m reserve), to within a knot; and the
+// fill's profile stays within the 1:3 maximum past the mouth. At 10 % onto two lanes each way
+// with parking (the 19 m road) the bridge ends about 23 m out, 2.3 m up; at 2.5 % (a ramp the
+// branch committed before) it ends at its 1.0 m point, 44.8 m out.
 #[test]
-fn a_ramp_onto_a_wide_road_ends_its_bridge_off_the_road() {
+fn ramps_onto_roads_land_where_the_junction_fits() {
+    use crate::simulation::network::grade::ROAD_GRADE_MAX;
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::network::road_edit::DraftGround;
+    use crate::simulation::network::roadbed::joint_reserve_m;
+    let cases: [(i32, bool, f32); 8] = [
+        (1, false, 0.06),
+        (1, false, 0.10),
+        (2, true, 0.10),
+        (2, true, 0.025),
+        (3, true, 0.06),
+        (3, true, 0.10),
+        (4, false, 0.06),
+        (4, false, 0.10),
+    ];
+    for (lanes, parked, grade) in cases {
+        let name = format!(
+            "{lanes}+{lanes}{} at {grade}",
+            if parked { "p" } else { "" }
+        );
+        let mut core = flat_core();
+        let road = RoadCommitRequest {
+            points: vec![
+                Vector3::new(0.0, 0.0, -100.0),
+                Vector3::new(0.0, 0.0, 100.0),
+            ],
+            fwd_lanes: lanes,
+            bkw_lanes: lanes,
+            parking: RoadParking {
+                left: parked,
+                right: parked,
+            },
+            ..request_to_commit(&[], RoadProfile::FollowGround)
+        };
+        let committed = core.commit_road(road, std::time::Instant::now(), Default::default());
+        assert!(
+            committed.committed,
+            "{name}: {}",
+            committed.rejection_reason
+        );
+        core.precompute_road_mesh_data();
+        let road_m =
+            DraftGround::new(&core.heightmap, &core.transit_network.roadbed).height_at(0.0, 0.0);
+        let path = [Vector3::new(-120.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
+        let heights = [road_m + 120.0 * grade, road_m];
+        let strokes = segment_draft(
+            &path,
+            heights,
+            SECTION,
+            &core.heightmap,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.watermap,
+        )
+        .unwrap();
+        let joint = strokes[0].points[strokes[0].points.len() - 1];
+        assert_eq!(
+            commit_draft(&mut core, &path, heights),
+            [RoadProfile::Bridge, RoadProfile::HeldGround],
+            "{name}"
+        );
+        // The fill's junction on the road: the road's two halves and the fill.
+        let graph = &core.region_graph;
+        let node = graph
+            .find_node_within(Vector3::new(0.0, road_m, 0.0), 0.5)
+            .expect("a node at the ramp's end");
+        let live: Vec<usize> = graph
+            .node_adjacency(node)
+            .iter()
+            .copied()
+            .filter(|&edge| !graph.edge(edge).deleted)
+            .collect();
+        assert_eq!(live.len(), 3, "{name}");
+        let fill = live
+            .iter()
+            .copied()
+            .find(|&edge| graph.edge(edge).geometry.iter().any(|point| point.x < -1.0))
+            .expect("the fill");
+        let fill = graph.edge(fill);
+        assert_eq!(fill.class, EdgeClass::Standard, "{name}");
+        let mouth_m = if graph.get_valid_node(fill.end_node) == node {
+            fill.end_clip
+        } else {
+            fill.start_clip
+        };
+        // On level ground the mouth stands at the road's height.
+        let landing_m =
+            (mouth_m / (1.0 - grade / 0.33)).max(mouth_m + joint_reserve_m(fill) as f32);
+        let one_metre_m = (1.0 - road_m) / grade;
+        let d_m = -joint.x;
+        assert!(d_m >= landing_m - 1e-3, "{name}: {d_m} under {landing_m}");
+        if landing_m > one_metre_m {
+            assert!(d_m - landing_m <= 4.0, "{name}: {d_m} against {landing_m}");
+        } else {
+            assert!(
+                d_m - one_metre_m <= 4.0,
+                "{name}: {d_m} against {one_metre_m}"
+            );
+        }
+        // No step over the 1:3 maximum on the fill, past its mouth and everywhere.
+        for pair in fill.physical_geometry.windows(2) {
+            let run_m = (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z);
+            if run_m > 1e-3 {
+                let step = (pair[1].y - pair[0].y).abs() / run_m;
+                assert!(step <= ROAD_GRADE_MAX + 1e-4, "{name}: {step} at {pair:?}");
+            }
+        }
+        assert_eq!(live_edges(&core, EdgeClass::Bridge), 1, "{name}");
+    }
+}
+
+// `ROAD-145`: the probe round's case for the debug assertion "an asphalt triangle meets two
+// crossings" (`render/road/crosswalks.rs`): a bridge drawn as its own stroke down to 30 m from
+// the centre of a road two lanes each way with parking, then held ground on to the road at 4 %,
+// committed as one batch and its pieces meshed. Before the structure joint's reserve the T kept
+// half the fill (15 m, its corner below the full radius) and a fan triangle of its core spanned
+// the road arms' two crossings (as on dev; the same T beside a plain occupied joint still does,
+// `ROAD-146`); now the T has its full corner and the meshing passes.
+#[test]
+fn a_drawn_bridge_then_fill_onto_a_wide_road_meshes() {
+    use crate::nodes::sim::road_tool::height::DraftStroke;
     use crate::simulation::network::graph::RoadParking;
     use crate::simulation::network::road_edit::DraftGround;
     let mut core = flat_core();
-    let wide = RoadCommitRequest {
+    let road = RoadCommitRequest {
         points: vec![
             Vector3::new(0.0, 0.0, -100.0),
             Vector3::new(0.0, 0.0, 100.0),
@@ -525,52 +646,171 @@ fn a_ramp_onto_a_wide_road_ends_its_bridge_off_the_road() {
         },
         ..request_to_commit(&[], RoadProfile::FollowGround)
     };
-    let committed = core.commit_road(wide, std::time::Instant::now(), Default::default());
-    assert!(committed.committed, "{}", committed.rejection_reason);
+    assert!(
+        core.commit_road(road, std::time::Instant::now(), Default::default())
+            .committed
+    );
     core.precompute_road_mesh_data();
     let road_m =
         DraftGround::new(&core.heightmap, &core.transit_network.roadbed).height_at(0.0, 0.0);
-    let path = [Vector3::new(-120.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
-    let segment = |core: &SimCore, grade: f32| {
-        let heights = [road_m + 120.0 * grade, road_m];
-        let strokes = segment_draft(
-            &path,
-            heights,
-            SECTION,
-            &core.heightmap,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.watermap,
-        )
-        .unwrap();
-        let profiles: Vec<_> = strokes.iter().map(|stroke| stroke.profile).collect();
-        assert_eq!(profiles, [RoadProfile::Bridge, RoadProfile::HeldGround]);
-        (heights, strokes[0].points[strokes[0].points.len() - 1].x)
-    };
-    let (_, deck_end) = segment(&core, 0.1);
-    assert!((deck_end + 12.0).abs() < 1e-3, "{deck_end}");
-    let (heights, deck_end) = segment(&core, 0.025);
+    let y = |x: f32| road_m - 0.04 * x;
+    let strokes = vec![
+        DraftStroke {
+            points: vec![
+                Vector3::new(-120.0, y(-120.0), 0.0),
+                Vector3::new(-30.0, y(-30.0), 0.0),
+            ],
+            profile: RoadProfile::Bridge,
+        },
+        DraftStroke {
+            points: vec![
+                Vector3::new(-30.0, y(-30.0), 0.0),
+                Vector3::new(0.0, road_m, 0.0),
+            ],
+            profile: RoadProfile::HeldGround,
+        },
+    ];
+    let outcome = core.commit_road_batch(
+        draft_batch(strokes, SECTION),
+        std::time::Instant::now(),
+        Default::default(),
+    );
     assert!(
-        (deck_end + 1.0 / 0.025 + 0.12 / 0.025).abs() < 1e-2,
-        "{deck_end}"
+        outcome.outcome.committed,
+        "{}",
+        outcome.outcome.rejection_reason
     );
+    core.precompute_road_mesh_data();
+}
+
+// `ROAD-145` (a), the affected set: a junction whose arm runs to a structure joint reserves only
+// the joint's 3 m, so every edit that makes, unmakes or changes such a joint lays the junction
+// one hop beyond it out again. A T on a two-lane road (its corner's full radius needs a 10 m
+// mouth) with a stub west to a road end. With a 12 m stub, a level bridge drawn on straight from
+// the stub's end makes a joint: the budget falls from 11 to 9 m and the corner shrinks. With an
+// 18 m stub (budget 15 m, the full radius), the bridge made a standard road (a plain joint takes
+// half the stub, 9 m) and a bridge again, then widened to two lanes each way (a bend at the
+// joint, half again). After each edit the stub's stored clip at the T is the T's layout of the
+// graph as it stands (without the widening's second hop the T kept its 10 m clip).
+#[test]
+fn edits_at_a_structure_joint_lay_the_junction_beyond_out_again() {
+    use crate::simulation::network::road_types::RoadAttributes;
+    use crate::simulation::network::roadbed::{FarEnd, NodeArms, far_end_kind};
+    // The core with the T and its stub of `stub_m`, the T's node and the stub's end's.
+    let t_with_stub = |stub_m: f32| {
+        let mut core = flat_core();
+        let road = [
+            Vector3::new(0.0, 0.0, -100.0),
+            Vector3::new(0.0, 0.0, 100.0),
+        ];
+        assert!(commit(&mut core, &road, RoadProfile::FollowGround));
+        let stub = [Vector3::new(-stub_m, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
+        assert!(commit(&mut core, &stub, RoadProfile::FollowGround));
+        core.precompute_road_mesh_data();
+        let node_at = |x: f32| {
+            let graph = &core.region_graph;
+            (0..graph.node_count() as u32)
+                .find(|&node| {
+                    let pos = graph.node(node).pos;
+                    graph.get_valid_node(node) == node
+                        && (pos.x - x).abs() < 0.01
+                        && pos.z.abs() < 0.01
+                        && graph
+                            .node_adjacency(node)
+                            .iter()
+                            .any(|&edge| !graph.edge(edge).deleted)
+                })
+                .expect("a node")
+        };
+        let (t, joint) = (node_at(0.0), node_at(-stub_m));
+        (core, t, joint)
+    };
+    // The stub's stored clip at the T and the T's layout's mouth for it as the graph stands.
+    let clips = |core: &SimCore, t: u32, joint: u32| {
+        let graph = &core.region_graph;
+        let edge_idx = graph
+            .node_adjacency(t)
+            .iter()
+            .copied()
+            .find(|&edge| {
+                let edge = graph.edge(edge);
+                !edge.deleted
+                    && [edge.start_node, edge.end_node]
+                        .iter()
+                        .any(|&end| graph.get_valid_node(end) == joint)
+            })
+            .expect("the stub");
+        let edge = graph.edge(edge_idx);
+        let stored = if graph.get_valid_node(edge.end_node) == t {
+            edge.end_clip
+        } else {
+            edge.start_clip
+        };
+        let layout = NodeArms::collect(graph, t).unwrap().layout().unwrap();
+        let fresh = layout
+            .arms
+            .iter()
+            .find(|arm| arm.key.edge == edge_idx)
+            .map(|arm| arm.mouth_station_m as f32)
+            .unwrap();
+        (edge_idx, stored, fresh)
+    };
+    // A level bridge on straight west from the stub's end, at the end's height.
+    let draw_bridge = |core: &mut SimCore, joint: u32| {
+        let end = core.region_graph.node(joint).pos;
+        let bridge = [end, Vector3::new(end.x - 72.0, end.y, end.z)];
+        assert!(commit(core, &bridge, RoadProfile::Bridge));
+        core.precompute_road_mesh_data();
+    };
+
+    let (mut core, t, joint) = t_with_stub(12.0);
+    let (_, alone, fresh) = clips(&core, t, joint);
     assert_eq!(
-        commit_draft(&mut core, &path, heights),
-        [RoadProfile::Bridge, RoadProfile::HeldGround]
+        (alone, fresh),
+        (10.0, 10.0),
+        "the full radius beside a road end"
     );
-    // The ramp's end is a junction on the wide road: its node meets the road's two halves and the
-    // ramp.
-    let graph = &core.region_graph;
-    let node = graph
-        .find_node_within(Vector3::new(0.0, road_m, 0.0), 0.5)
-        .expect("a node at the ramp's end");
-    let live = graph
-        .node_adjacency(node)
+    draw_bridge(&mut core, joint);
+    let (stub, at_joint, fresh) = clips(&core, t, joint);
+    assert_eq!(
+        far_end_kind(&core.region_graph, joint, stub, None),
+        Some(FarEnd::StructureJoint)
+    );
+    assert_eq!(at_joint, fresh, "the bridge drawn");
+    assert!(at_joint < alone, "{at_joint} against {alone}");
+
+    let (mut core, t, joint) = t_with_stub(18.0);
+    draw_bridge(&mut core, joint);
+    let (_, at_joint, fresh) = clips(&core, t, joint);
+    assert_eq!(
+        (at_joint, fresh),
+        (10.0, 10.0),
+        "the full radius beside a joint"
+    );
+    let bridge = core
+        .region_graph
+        .edges()
         .iter()
-        .filter(|&&edge| !graph.edge(edge).deleted)
-        .count();
-    assert_eq!(live, 3);
-    assert_eq!(live_edges(&core, EdgeClass::Bridge), 1);
+        .position(|edge| !edge.deleted && edge.class == EdgeClass::Bridge)
+        .expect("the bridge");
+    for (class, what, mouth_m) in [(0, "made standard", 9.0), (1, "a bridge again", 10.0)] {
+        assert!(core.set_edge_class_internal(bridge as i32, class), "{what}");
+        core.precompute_road_mesh_data();
+        let (_, stored, fresh) = clips(&core, t, joint);
+        assert_eq!((stored, fresh), (mouth_m, mouth_m), "{what}");
+    }
+    let attributes = RoadAttributes::of_edge(core.region_graph.edge(bridge));
+    assert!(core.set_edge_cross_section_internal(
+        bridge as i32,
+        2,
+        2,
+        None,
+        Default::default(),
+        attributes,
+    ));
+    core.precompute_road_mesh_data();
+    let (_, stored, fresh) = clips(&core, t, joint);
+    assert_eq!((stored, fresh), (9.0, 9.0), "widened");
 }
 
 // `ROAD-143` S3 (plan test 6, D8): a ramp from a bridge's elevated terminal 5 m up down to flat
@@ -731,8 +971,13 @@ fn commit_draft(core: &mut SimCore, path: &[Vector3], heights: [f32; 2]) -> Vec<
     );
     assert!(
         outcome.outcome.committed,
-        "{} ({}) at stroke {:?}",
-        outcome.outcome.rejection, outcome.outcome.rejection_reason, outcome.refused_stroke
+        "{} ({}) at stroke {:?}: {:?}",
+        outcome.outcome.rejection,
+        outcome.outcome.rejection_reason,
+        outcome.refused_stroke,
+        core.last_road_rejection
+            .as_ref()
+            .map(|rejection| &rejection.detail)
     );
     core.precompute_road_mesh_data();
     profiles
@@ -775,7 +1020,10 @@ fn a_lowered_draft_on_flat_ground_ramps_through_a_portal() {
 // draft with a 30 m one, over rolling ground 2.2 km square, its grade line raised 1.2 m at the
 // ends (fill and bridges both); a kerbed grass median widens two- and three-lane roads to the
 // section. `SEGMENT_DRAFT` prints each case's section width, knots, strokes and the median and
-// max of 51 runs, milliseconds.
+// max of 51 runs, milliseconds. `ROAD-145`: then the 200 m draft with the 19 m section as a ramp
+// at 10 % onto the middle of a road of two lanes each way with parking, its landing read from
+// the fill's junction, and the same ramp ending 40 m short of the road (no landing): their
+// difference is the landing probe's cost.
 #[test]
 #[ignore = "release ROAD-143 segmentation cost; builds a 2.2 km world outside timing"]
 fn benchmark_segment_draft() {
@@ -853,6 +1101,84 @@ fn benchmark_segment_draft() {
                 "section_m": 2.0 * half_width(Some(median)),
                 "knots": (length_m / 4.0).ceil() + 1.0,
                 "strokes": strokes.iter().map(|stroke| stroke.profile.code()).collect::<Vec<_>>(),
+                "median_ms": samples[samples.len() / 2], "max_ms": samples[samples.len() - 1]})
+        );
+    }
+    core.treasury.balance = 1.0e9;
+    let parking = crate::simulation::network::graph::RoadParking {
+        left: true,
+        right: true,
+    };
+    let road = RoadCommitRequest {
+        points: vec![
+            Vector3::new(0.0, 0.0, -150.0),
+            Vector3::new(0.0, 0.0, 150.0),
+        ],
+        fwd_lanes: 2,
+        bkw_lanes: 2,
+        parking,
+        ..request_to_commit(&[], RoadProfile::FollowGround)
+    };
+    let committed = core.commit_road(road, std::time::Instant::now(), Default::default());
+    assert!(committed.committed, "{}", committed.rejection_reason);
+    core.precompute_road_mesh_data();
+    let path = [Vector3::new(-200.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)];
+    let section = DraftSection {
+        fwd_lanes: 2,
+        bkw_lanes: 2,
+        parking,
+        ..SECTION
+    };
+    let width_m = 2.0
+        * [EdgeClass::Standard, EdgeClass::Bridge]
+            .map(|class| {
+                preview_candidate_roadbed_half_width_m(
+                    &path,
+                    class,
+                    2,
+                    2,
+                    None,
+                    parking,
+                    SECTION.attributes,
+                )
+            })
+            .into_iter()
+            .fold(0.0, f32::max);
+    let ground = crate::simulation::network::road_edit::DraftGround::new(
+        &core.heightmap,
+        &core.transit_network.roadbed,
+    );
+    for (case, short_m) in [("ramp_onto_road", 0.0_f32), ("ramp_short_of_road", 40.0)] {
+        let path = [path[0], Vector3::new(-short_m, 0.0, 0.0)];
+        let end_m = ground.height_at(path[1].x, path[1].z);
+        let heights = [end_m + 0.1 * (200.0 - short_m), end_m];
+        let segment = || {
+            segment_draft(
+                &path,
+                heights,
+                section,
+                &core.heightmap,
+                &core.region_graph,
+                &core.transit_network.roadbed,
+                &core.watermap,
+            )
+            .unwrap()
+        };
+        let strokes = segment();
+        let mut samples: Vec<f64> = (0..51)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                std::hint::black_box(segment());
+                start.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        samples.sort_by(f64::total_cmp);
+        let joint = strokes[0].points[strokes[0].points.len() - 1];
+        eprintln!(
+            "SEGMENT_DRAFT {}",
+            serde_json::json!({"case": case, "length_m": 200.0 - short_m, "section_m": width_m,
+                "strokes": strokes.iter().map(|stroke| stroke.profile.code()).collect::<Vec<_>>(),
+                "bridge_end_from_end_m": path[1].x - joint.x,
                 "median_ms": samples[samples.len() / 2], "max_ms": samples[samples.len() - 1]})
         );
     }

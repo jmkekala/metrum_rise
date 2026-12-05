@@ -40,7 +40,8 @@ fn segment_across(
     cover: bool,
 ) -> Result<Vec<DraftStroke>, &'static str> {
     let mut out = Vec::new();
-    segment_grade_line(path, heights, HALF_WIDTH_M, ground, |_| cover, &mut out).map(|()| out)
+    segment_grade_line(path, heights, HALF_WIDTH_M, ground, |_| cover, |_, _| None, &mut out)
+        .map(|()| out)
 }
 
 fn profiles(strokes: &[DraftStroke]) -> Vec<RoadProfile> {
@@ -207,6 +208,7 @@ fn a_bridge_then_a_tunnel_join_through_held_ground_at_exact_heights() {
         0.0,
         |x, z| dry(ground(x, z)),
         |_| true,
+        |_, _| None,
         &mut strokes,
     )
     .unwrap();

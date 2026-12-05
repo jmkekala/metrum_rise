@@ -25,7 +25,11 @@
 //! Two span runs less than 8 m apart, with the section above the ground (`m > 0`) between them,
 //! are one. A bridge does not end over a road: an inner end whose knots read a grounded
 //! carriageway moves in to the run's nearest knot that does not, the part given up held ground
-//! ([`bridge_runs`]). Consecutive held ground runs make one stroke of the draft's own points. A
+//! ([`bridge_runs`]). A bridge whose fill ends at a junction on a road ends where the fill can
+//! climb from the junction's mouth to the bridge within the profile build's grade (`ROAD-145`,
+//! [`landing_m`]), at the larger of its 1.0 m point and that landing; the mouth comes from
+//! building the fill's junction once ([`stroke_end_mouth`]), only for a draft ending on a road
+//! with a bridge before the fill. Consecutive held ground runs make one stroke of the draft's own points. A
 //! held ground run shorter than the shortest stroke the checks accept (2 m) joins a neighbouring
 //! structure (round I's short-run rule, [`segment_grade_line`]). The strokes are consecutive,
 //! each starting at the point where the last ends, bit for bit, and commit as one batch (round F,
@@ -34,15 +38,16 @@
 //!
 //! Cost: `O(draft length / 4 m x (section width / 2 m + 1))` ground and water reads (each
 //! `O(pieces in the point's query cell)`), one cover test per below-ground run (`O(its knots x
-//! section lattice x deck points)`), and the knots and returned strokes; it runs per draft
-//! change, never per tick.
+//! section lattice x deck points)`), at most one landing probe per draft end on a road (one
+//! excerpt build of a stroke of at most the fill plus 40 m, `O(its points + local excerpt
+//! records)`), and the knots and returned strokes; it runs per draft change, never per tick.
 
 use crate::nodes::sim::core::{RoadBatchRequest, RoadCommitRequest};
-use crate::simulation::network::grade::ROAD_SOURCE_DELTA_MAX_M;
+use crate::simulation::network::grade::{ROAD_GRADE_BUILT, ROAD_GRADE_MAX, ROAD_SOURCE_DELTA_MAX_M};
 use crate::simulation::network::graph::{RegionGraph, RoadMedian, RoadParking};
 use crate::simulation::network::road_edit::{
-    DraftGround, PREVIEW_CLEARANCE_M, PREVIEW_MIN_ENDPOINT_SEGMENT_M, RoadProfile,
-    tunnel_run_reaches_cover,
+    DraftGround, PREVIEW_CLEARANCE_M, PREVIEW_MIN_ENDPOINT_SEGMENT_M, RoadProfile, StrokeMouth,
+    stroke_end_mouth, tunnel_run_reaches_cover,
 };
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{RoadbedSystem, preview_candidate_roadbed_half_width_m};
@@ -72,6 +77,15 @@ const BRIDGE_ENTER_M: f32 = 1.5;
 // The shortest bridge and the longest ground gap two span runs merge across (`ROAD-143` D3):
 // two lattice steps, the 8 m world unit.
 const MIN_RUN_M: f32 = 8.0;
+// How far past a bridge's end the landing probe's stroke runs on along the draft (`ROAD-145`),
+// so its free far end (a road end, which reserves the cap's 1 m) leaves the junction its whole
+// corner: the reach `roadbed::arm_edge_needed_m` runs an arm on past its end.
+const LANDING_PROBE_REACH_M: f32 = 40.0;
+// The grade a landing's fill climbs at (`ROAD-145`): the profile build's 33 % less the same third
+// of a percentage point it keeps under the 1:3 maximum, so a fill exactly at its landing is not
+// left to the `f32` rounding of a profile built to 33 % (at the bound itself a 2-ulp change of
+// the joint's height decides the commit).
+const LANDING_GRADE: f32 = ROAD_GRADE_BUILT - (ROAD_GRADE_MAX - ROAD_GRADE_BUILT);
 
 /// One stroke of a segmented draft, in drawing order.
 #[derive(Clone, Debug, PartialEq)]
@@ -156,6 +170,23 @@ pub(crate) fn segment_draft(
                 run,
                 section.lanes(),
                 (section.median, section.parking, section.attributes),
+                terrain,
+                graph,
+            )
+        },
+        |probe, end| {
+            let (fwd_lanes, bkw_lanes) = section.lanes();
+            stroke_end_mouth(
+                probe,
+                (
+                    fwd_lanes,
+                    bkw_lanes,
+                    section.median,
+                    section.parking,
+                    section.attributes,
+                ),
+                section.snap_to_existing_roads,
+                end,
                 terrain,
                 graph,
             )
@@ -260,8 +291,10 @@ impl Knot {
 
 /// Cuts the grade line from `heights[0]` at `path`'s first point to `heights[1]` at its last into
 /// strokes (the module's table) into `out` (cleared first): `ground` reads an XZ point of a
-/// knot's section, `half_width_m` to either side of the path, and `reaches_cover` whether a
-/// below-ground run's points reach bore cover. The strokes' points are `path`'s own between the
+/// knot's section, `half_width_m` to either side of the path, `reaches_cover` whether a
+/// below-ground run's points reach bore cover, and `mouth` where a ground stroke of the given
+/// points would meet the junction at its end (0 first point, 1 last; [`stroke_end_mouth`]), for
+/// a bridge's landing ([`land_bridges`]). The strokes' points are `path`'s own between the
 /// run ends, the first and last bit for bit, at the grade line's heights (the ends exactly
 /// `heights`). A path shorter than one point or of zero length is one held ground stroke of
 /// itself.
@@ -271,6 +304,7 @@ pub(crate) fn segment_grade_line(
     half_width_m: f32,
     mut ground: impl FnMut(f32, f32) -> GroundSample,
     mut reaches_cover: impl FnMut(&[Vector3]) -> bool,
+    mut mouth: impl FnMut(&[Vector3], usize) -> Option<StrokeMouth>,
     out: &mut Vec<DraftStroke>,
 ) -> Result<(), &'static str> {
     out.clear();
@@ -291,8 +325,10 @@ pub(crate) fn segment_grade_line(
         }
         _ => runs.push((from_m, to_m, profile)),
     };
+    let mut structures = structure_runs(&knots, line.length_m);
+    land_bridges(&mut structures, &knots, &line, &mut mouth);
     let mut cursor_m = 0.0;
-    for (start_m, end_m, kind, least_m) in structure_runs(&knots, line.length_m) {
+    for (start_m, end_m, kind, least_m) in structures {
         if start_m - cursor_m > RUN_EPSILON_M {
             push(cursor_m, start_m, RoadProfile::HeldGround);
         }
@@ -519,6 +555,100 @@ fn off_roads(knots: &[Knot], mut run: SpanRun) -> SpanRun {
 
 fn gives_up_forced(given_up: &[Knot]) -> bool {
     given_up.iter().any(|knot| knot.forces_span())
+}
+
+// The landing rule (`ROAD-145`) at both ends of the draft: where the structure run nearest an
+// end is a bridge with held ground between it and that end, and the end's knot reads a grounded
+// carriageway (the draft ends on a road, where its fill makes or joins a junction), the bridge
+// ends no nearer the end than its landing ([`landing_m`]), from the mouth of a ground stroke
+// along the fill and on along the draft for `LANDING_PROBE_REACH_M` past the bridge's end. The
+// part given up is held ground, unless it holds a forced knot (the junction's refusal then
+// stands); a bridge that is no longer one by rule 3 is ground. At most two `mouth` queries.
+fn land_bridges(
+    runs: &mut Vec<(f32, f32, RunKind, f32)>,
+    knots: &[Knot],
+    line: &GradeLine,
+    mouth: &mut impl FnMut(&[Vector3], usize) -> Option<StrokeMouth>,
+) {
+    for end in [0, 1] {
+        let index = if end == 0 {
+            0
+        } else {
+            runs.len().wrapping_sub(1)
+        };
+        let Some(&(start_m, end_m, RunKind::Above, _)) = runs.get(index) else {
+            continue;
+        };
+        let on_road = if end == 0 { knots.first() } else { knots.last() };
+        let gap_m = if end == 0 {
+            start_m
+        } else {
+            line.length_m - end_m
+        };
+        if gap_m <= RUN_EPSILON_M || !on_road.is_some_and(|knot| knot.on_road) {
+            continue;
+        }
+        let probe = if end == 0 {
+            line.points(0.0, (start_m + LANDING_PROBE_REACH_M).min(line.length_m))
+        } else {
+            line.points((end_m - LANDING_PROBE_REACH_M).max(0.0), line.length_m)
+        };
+        let Some(landing) = mouth(&probe, end)
+            .and_then(|found| landing_m(line.heights, line.length_m, end, found))
+        else {
+            continue;
+        };
+        if gap_m >= landing {
+            continue;
+        }
+        let (from_m, to_m) = if end == 0 {
+            (landing, end_m)
+        } else {
+            (start_m, line.length_m - landing)
+        };
+        let given_up = |knot: &&Knot| {
+            if end == 0 {
+                knot.s > start_m && knot.s < from_m
+            } else {
+                knot.s > to_m && knot.s < end_m
+            }
+        };
+        if knots.iter().filter(given_up).any(|knot| knot.forces_span()) {
+            continue;
+        }
+        let kept = || knots.iter().filter(|knot| knot.s >= from_m && knot.s <= to_m);
+        let bridge = kept().any(|knot| knot.forces_span())
+            || (to_m - from_m >= MIN_RUN_M && kept().any(|knot| knot.m >= BRIDGE_ENTER_M));
+        if bridge {
+            runs[index].0 = from_m;
+            runs[index].1 = to_m;
+        } else {
+            runs.remove(index);
+        }
+    }
+}
+
+// The least distance along the draft from its end `end` (0 first point, 1 last) at which a
+// bridge may stand above a fill whose junction at that end has `mouth` (`ROAD-145`): the fill
+// climbs from the mouth's height to the grade line within `LANDING_GRADE` (G, 32.7 %), so at
+// distance `d`, with the grade line rising `g` per metre away from the end from height `h`,
+// `h + g d - mouth height <= G (d - mouth station)`; on level ground that is
+// `d >= m / (1 - g / G)`. No nearer than the mouth plus what the bridge's joint reserves of
+// the fill (`roadbed::joint_reserve_m`), so the junction's arm reaches its mouth. `None` where
+// the grade line itself is as steep as G away from the end. `O(1)`.
+fn landing_m(
+    line_heights: [f32; 2],
+    length_m: f32,
+    end: usize,
+    mouth: StrokeMouth,
+) -> Option<f32> {
+    let height_m = line_heights[end];
+    let grade = (line_heights[1 - end] - height_m) / length_m;
+    (grade < LANDING_GRADE).then(|| {
+        let climb_m = (LANDING_GRADE * mouth.station_m + height_m - mouth.height_m)
+            / (LANDING_GRADE - grade);
+        climb_m.max(mouth.station_m + mouth.reserve_m)
+    })
 }
 
 // Where a span run ends between its outermost knot `inner` and the ground knot `outer` beside

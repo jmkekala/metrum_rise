@@ -18,7 +18,9 @@
 //! (`commit_locality`) with a remote background of `METRUM_LOCALITY_TIERS` sites; the batch's
 //! local products must be bitwise equal at every tier and its stages flat, the tail apart. Then
 //! the segmentation (`ROAD-143`) of two drafts across the eight committed branches, 3 m and
-//! 0.5 m above the ground: its strokes bitwise equal at every tier, its time flat.
+//! 0.5 m above the ground, and of a ramp at 10 % onto the middle of one (`ROAD-145`, its landing
+//! read from the fill's junction), then that ramp committed (a structure joint beside its new
+//! junction): its strokes and local products bitwise equal at every tier, its times flat.
 
 use std::time::Instant;
 
@@ -297,12 +299,15 @@ fn benchmark_batch_locality() {
             })
             .collect();
         let (strokes, segment_us) = segmentation(&core, &lines);
-        let products = debug_hash(&(&local, strokes));
+        let ramp = ramp_landing(&mut core, &lines);
+        let products = debug_hash(&(&local, strokes, ramp.strokes, ramp.products));
         eprintln!(
             "BATCH_LOCALITY {}",
             serde_json::json!({"background": background, "edges": edges_before,
                 "local_edges": local.len(), "products": format!("{products:016x}"),
                 "segment_strokes": format!("{strokes:016x}"), "segment_us": segment_us,
+                "ramp_strokes": format!("{:016x}", ramp.strokes), "ramp_us": ramp.segment_us,
+                "ramp_products": format!("{:016x}", ramp.products), "ramp_commit_ms": ramp.commit_ms,
                 "batch": times})
         );
         match reference {
@@ -366,6 +371,115 @@ fn segmentation(core: &SimCore, branches: &[[Vector3; 2]]) -> (u64, f64) {
         .collect();
     samples.sort_by(f64::total_cmp);
     (debug_hash(&strokes), samples[samples.len() / 2])
+}
+
+// What `ramp_landing` reads: the strokes' digest (points' bits and profiles), the median of 21
+// segmentations in microseconds, the committed ramp's local products (its edges' physical
+// profiles and span pieces, the node pieces at their ends, by geometry) and the commit's wall
+// time in milliseconds.
+struct RampLanding {
+    strokes: u64,
+    segment_us: f64,
+    products: u64,
+    commit_ms: f64,
+}
+
+// `ROAD-145`: a draft ramping at 10 % across the committed `branches` onto the middle of the
+// fifth, 60 m along it, from 30 m before it: a bridge and a fill whose landing the segmentation
+// reads from the fill's junction there (`road_edit::stroke_end_mouth`), then committed as one
+// batch, which makes a structure joint beside a new junction (the junction rule and its one-hop
+// affected set).
+fn ramp_landing(core: &mut SimCore, branches: &[[Vector3; 2]]) -> RampLanding {
+    use crate::nodes::sim::road_tool::height::{DraftSection, draft_batch, segment_draft};
+    use crate::simulation::network::road_edit::{DraftGround, RoadProfile};
+    let (before, target) = (branches[3], branches[4]);
+    let along = (target[1] - target[0]).normalized() * 60.0;
+    let across = (target[0] - before[0]).normalized() * 30.0;
+    let end = target[0] + along;
+    let path = [end - across, end];
+    let section = DraftSection {
+        fwd_lanes: 1,
+        bkw_lanes: 1,
+        snap_to_existing_roads: true,
+        median: None,
+        parking: crate::simulation::network::graph::RoadParking::NONE,
+        attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+    };
+    let road_m =
+        DraftGround::new(&core.heightmap, &core.transit_network.roadbed).height_at(end.x, end.z);
+    let segment = |core: &SimCore| {
+        segment_draft(
+            &path,
+            [road_m + 3.0, road_m],
+            section,
+            &core.heightmap,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.watermap,
+        )
+        .unwrap()
+    };
+    let drafted = segment(core);
+    assert_eq!(
+        drafted.iter().map(|stroke| stroke.profile).collect::<Vec<_>>(),
+        [RoadProfile::Bridge, RoadProfile::HeldGround]
+    );
+    let bits = |points: &[Vector3]| -> Vec<[u32; 3]> {
+        points
+            .iter()
+            .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
+            .collect()
+    };
+    let strokes: Vec<_> = drafted
+        .iter()
+        .map(|stroke| (bits(&stroke.points), stroke.profile.code()))
+        .collect();
+    let mut samples: Vec<f64> = (0..21)
+        .map(|_| {
+            let start = Instant::now();
+            std::hint::black_box(segment(core));
+            start.elapsed().as_secs_f64() * 1e6
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    let edges_before = core.region_graph.edge_count();
+    let start = Instant::now();
+    let outcome = core.commit_road_batch(
+        draft_batch(drafted, section),
+        Instant::now(),
+        Default::default(),
+    );
+    let commit_ms = start.elapsed().as_secs_f64() * 1e3;
+    assert!(
+        outcome.outcome.committed,
+        "{}",
+        outcome.outcome.rejection_reason
+    );
+    core.precompute_road_mesh_data();
+    let graph = &core.region_graph;
+    let roadbed = &core.transit_network.roadbed;
+    let mut local: Vec<_> = (edges_before..graph.edge_count())
+        .filter(|&edge| !graph.edge(edge).deleted)
+        .map(|edge| {
+            let record = graph.edge(edge);
+            let nodes = [record.start_node, record.end_node].map(|node| {
+                let node = graph.get_valid_node(node);
+                debug_hash(&roadbed.piece_mesh(PieceId::Node(node)))
+            });
+            (
+                bits(&record.physical_geometry),
+                debug_hash(&roadbed.piece_mesh(PieceId::Span(edge))),
+                nodes,
+            )
+        })
+        .collect();
+    local.sort();
+    RampLanding {
+        strokes: debug_hash(&strokes),
+        segment_us: samples[samples.len() / 2],
+        products: debug_hash(&local),
+        commit_ms,
+    }
 }
 
 // The road tool's view of a prepared city as a context, with the land it takes.
