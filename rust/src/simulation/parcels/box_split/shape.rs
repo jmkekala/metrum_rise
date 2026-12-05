@@ -3,7 +3,7 @@
 //! Shape measures of a piece of the box split (`docs/parcels.md` sections 8.2 and 8.5): its
 //! smallest oriented rectangle, the thin test and the sharp-corner test. Integers only.
 
-use crate::simulation::parcels::geom::{cmp_products, cross, dot, len2, orient, sub};
+use crate::simulation::parcels::geom::{cmp_products, cross, dot, len2, orient, round_len, sub};
 use crate::simulation::parcels::types::Point;
 use std::cmp::Ordering;
 
@@ -175,6 +175,63 @@ pub fn oriented_box(points: &[Point], scratch: &mut ShapeScratch) -> Option<Orie
         }
     }
     Some(o)
+}
+
+/// The cut frame of the strips' re-cut (`docs/parcels.md` section 7.3, step 14): a frame along
+/// the piece's longest run of street frontage.
+///
+/// `street[i]` says whether edge `i` of `points` is street frontage. The direction is the chord
+/// of the longest run of frontage edges (by the summed rounded lengths; of equals the run met
+/// first from the first edge that is no frontage), turned into the first quadrant. The returned
+/// axis is the one along the chord; its extent is the run's own, the other axis' extent is the
+/// whole piece's. `None` when every edge or no edge is frontage, or the chord has no length.
+/// `O(n)`.
+pub fn frontage_box(points: &[Point], street: &[bool]) -> Option<(OrientedBox, usize)> {
+    let m = points.len();
+    let s0 = (0..m).find(|&i| !street[i])?;
+    // (length, first vertex, edges) of the longest run
+    let mut best: Option<(i64, usize, usize)> = None;
+    let mut i = 0;
+    while i < m {
+        let a = (s0 + i) % m;
+        if !street[a] {
+            i += 1;
+            continue;
+        }
+        let (mut len, mut j) = (0i64, i);
+        while j < m && street[(s0 + j) % m] {
+            let e = sub(points[(s0 + j + 1) % m], points[(s0 + j) % m]);
+            len += round_len(len2(e));
+            j += 1;
+        }
+        if best.is_none_or(|b| len > b.0) {
+            best = Some((len, a, j - i));
+        }
+        i = j;
+    }
+    let (_, a, count) = best?;
+    let chord = sub(points[(a + count) % m], points[a]);
+    if len2(chord) == 0 {
+        return None;
+    }
+    let u = first_quadrant(chord);
+    let axis = if cross(u, chord) == 0 { 0 } else { 1 };
+    let mut o = OrientedBox {
+        u,
+        lo: [i128::MAX; 2],
+        hi: [i128::MIN; 2],
+    };
+    for &p in points {
+        let v = axis_value(u, 1 - axis, p);
+        o.lo[1 - axis] = o.lo[1 - axis].min(v);
+        o.hi[1 - axis] = o.hi[1 - axis].max(v);
+    }
+    for k in 0..=count {
+        let v = axis_value(u, axis, points[(a + k) % m]);
+        o.lo[axis] = o.lo[axis].min(v);
+        o.hi[axis] = o.hi[axis].max(v);
+    }
+    Some((o, axis))
 }
 
 /// The thin test: whether more than a fifth of a polygon is thinner than `w` millimetres.

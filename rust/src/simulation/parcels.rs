@@ -12,6 +12,10 @@
 //! ([`box_split`](mod@box_split)): the split method for large-lot land, with built parcels
 //! kept, its split tree as data, and the cut of a piece along a line as a function of its own
 //! ([`box_split::cut`]).
+//!
+//! `PARCEL-04` added the strips ([`strips`](mod@strips)): the split method for house land, a
+//! skeleton grown from the street edges and sliced by side lines, with built parcels kept; and
+//! [`split_block`], which cuts a block by the method of its profile.
 
 pub mod box_split;
 pub mod check;
@@ -22,6 +26,7 @@ pub(crate) mod generate;
 pub mod geom;
 pub mod hash;
 pub mod rect;
+pub mod strips;
 #[cfg(test)]
 mod rect_audit;
 #[cfg(test)]
@@ -34,7 +39,18 @@ pub use box_split::{BoxSplit, BoxStats, TreeNode, box_split, box_split_tree};
 pub use check::{Violations, check_parcels};
 pub use hash::{block_hash, list_hash, mix};
 pub use rect::{FoundRect, RectScratch, rect_any, rect_fit};
+pub use strips::{StripsStats, strips, strips_with_stats};
 pub use types::{
     Block, BlockError, BlockInput, BlockSide, BuiltParcel, DRIVE_WIDTH_MM, EdgeKind,
     MAX_BLOCK_EXTENT_MM, NO_SIDE, Parcel, ParcelKind, Point, Profile, SplitMethod, StreetSide,
 };
+
+/// Cuts one block by the method of its profile (`docs/parcels.md` section 4): the strips for
+/// house land, the box split for large-lot land. Returns the free parcels; the block's built
+/// parcels are kept out of them and the caller passes those through unchanged.
+pub fn split_block(block: &Block, profile: &Profile) -> Vec<Parcel> {
+    match profile.method {
+        SplitMethod::Strips => strips(block, profile),
+        SplitMethod::BoxSplit => box_split(block, profile),
+    }
+}

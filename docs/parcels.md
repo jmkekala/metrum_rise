@@ -890,7 +890,7 @@ counter-clockwise.
 | point snap | 1.5 mm |
 | flat rear | 3 m |
 | bend | a left turn of 45 degrees or more within 1.5 x `W` of curb |
-| dead end | a run of curb returns turning right by 150 degrees or more; or a street stub of at most 1.5 x `W` between two inward corners |
+| dead end | a street side the block maker flags as going round a road end ([section 3.9](#39-street-sides-dead-ends-and-keys)); the split guesses none |
 | re-cut limit | greatest width x depth |
 
 ### 7.2 Preparation
@@ -918,16 +918,24 @@ Integers only.
   each sum below `L / 2`; from the end subtract hashed widths (end key) and keep each value above
   `L / 2`; if the gap between the two runs is at least `2 x (middle - spread)`, add its middle. A
   closed side has one run from its start, and its start is a boundary too.
-- **Dead ends.** For each unbroken run of curb returns between two street edges, follow the
-  directions of the street edge before, the run's edges and the street edge after. The total turn
-  is right by 150 degrees or more when the direction passes clockwise through the opposite of the
-  first direction (counted exactly, each step under 180 degrees), or when it does not and the
-  last direction lies right of the first with `dot < 0` and `4 dot^2 >= 3 |a|^2 |b|^2`. Such a
-  run becomes street frontage of a side of its own, flagged *dead*. A **street stub** is treated
-  the same way: an unbroken run of street edges with one side label, not the whole outline, at
-  most 1.5 x `W` long, where the outline turns right by at least 45 degrees at both its first and
-  last vertex. In the game a dead end is a road end and is passed in, not guessed
-  ([section 3](#3-from-roads-to-blocks)).
+- **Dead ends.** The split reads them from the block: a street side flagged as a dead end
+  ([section 3.9](#39-street-sides-dead-ends-and-keys)) goes round a road end. Its edges are
+  street edges like any other and move in the skeleton; what differs is stated where it applies
+  (steps 4, 6 and 10 below, and the building rectangle anywhere in the parcel). **The split never
+  guesses a dead end from the outline's shape.**
+  The research prototype had no roads and guessed, and its recorded results on the test blocks
+  ([section 13.1](#131-as-built-parcel-02)) hold only with its two guesses applied to those
+  blocks first. They are kept as a preparation of the test blocks, outside the split
+  (`strips/dead_ends.rs`; only tests and the benchmark call it):
+  - For each unbroken run of curb returns between two street edges, follow the directions of the
+    street edge before, the run's edges (those with length) and the street edge after. The total
+    turn is right by 150 degrees or more when the direction passes clockwise through the
+    opposite of the first direction (counted exactly, each step under 180 degrees), or when it
+    does not and the last direction lies right of the first with `dot < 0` and
+    `4 dot^2 >= 3 |a|^2 |b|^2`. Such a run becomes street edges of a side of its own, flagged.
+  - A street stub is flagged as it is: an unbroken run of street edges with one side label, not
+    the whole outline, at most 1.5 x `W` long, where the outline turns right by at least 45
+    degrees at both its first and last vertex (against the nearest edges with length).
 - **Legs.** `reach = floor(3W / 2)`, `look` = the profile depth. For each side (a closed side as
   a ring) and each edge `i`: walk whole edges after `i`, at least the next and further ones while
   the walked length stays at most `look`; if the vector from `i`'s end to the end of the last
@@ -969,31 +977,37 @@ Integers only.
    The faces of one side, with the curb returns it took, become one face: the wall between two of
    them is removed, unless the two edges' directions differ by more than 120 degrees (the rear
    line between two rows of a side that faces itself), or both are street edges on different legs
-   and neither is a bend edge (the wall between two legs of a bend). On a dead-end side every
-   such wall is removed.
+   and neither is a bend edge (the wall between two legs of a bend). On a dead-end side the
+   first exception does not hold: a wall between two of its edges more than 120 degrees apart is
+   removed too.
 5. **Outward corners.** At an outward corner whose two end edges are both live the outranking
    side *owns*. The wall between the two strips is followed from the corner to its far end; the
    foot of that point on the losing side's curb, as a length along it rounded to a whole
    millimetre once, is the cut point, but never further than the profile depth from the corner
    nor past frontage that gave up. If what is left of a losing side between its cuts is under
-   `W`, the owners take all of it (two owners: half each). At the cut point the losing side's own
-   side line is drawn (step 8), and the land on the corner's side of it joins the owner's strip;
-   the wall to a face of an owner's street edge more than 120 degrees from the owner's edge at
-   the corner stays. At an inward corner nobody owns and nobody is cut; each row ends on the
+   `W`, the owners take all of it (two owners: half each; one owner: all of it, unless an edge of
+   the side gave up, in which case the cut stays where it is). At the cut point the losing side's
+   own side line is drawn (step 8), and the land on the corner's side of it joins the owner's
+   strip; the wall to a face of an owner's street edge more than 120 degrees from the owner's
+   edge at the corner stays. If that side line finds no rear, the side is not cut at this corner.
+   If a wall already lies along it (within 1 mm), no line is added. Where the cut point is the
+   end of the losing side's live frontage, the whole face joins the owner's strip without a
+   line. At an inward corner nobody owns and nobody is cut; each row ends on the
    skeleton's bisector, and the curb returns' fan there has gone to the outranking side in
    step 4.
 6. **Free frontage and pieces.** A side's frontage runs from its start or cut point to its end or
    cut point. Given-up edges and built parcels' curb intervals are cut out of it. Each free
-   interval is cut at the side's boundaries inside it; if the interval ends at a built parcel
-   whose corner is off the side's own boundaries, the half next to that end takes hashed widths
-   from the built parcel's corner instead, with the middle split between the two halves. Each
-   part is a *piece*; its width is its length along its side. Then:
+   interval is cut at the side's boundaries inside it; if the interval ends at a built parcel,
+   the half next to that end takes hashed widths from the built parcel's corner instead, and
+   the middle of the gap between the two halves is added when the gap is at least
+   `2 x (middle - spread)`. Each part is a *piece*; its width is its length along its side. Then:
    - every boundary strictly inside a run of bend edges with at most the greatest width of curb
      is dropped, so one piece takes the bend;
    - on each stretch with more than one piece, while a piece is under `W` it joins its narrower
      neighbour (the earlier on a tie), and a joined piece of `2 x (middle - spread)` or more is
-     halved;
-   - a dead-end side has one boundary at half its length when it is 10 m or more.
+     halved (at most 64 times per stretch);
+   - a dead-end side takes neither of these two rules nor any hashed width: it has one boundary
+     at half its length when it has twice the drive width of curb (10 m) or more.
 7. **Built parcels' points.** Each vertex of a built parcel that lies within 1.5 mm of a wall
    becomes a point of that wall, at its own exact position.
 8. **Side lines.** At every boundary between two pieces a side line is drawn from the curb point
@@ -1001,9 +1015,11 @@ Integers only.
    neighbours) to the first wall of its strip that faces it. The end becomes a point of that wall
    for both sides of the wall; an existing wall point within 1.5 mm is taken instead. A curb is a
    rear when the hit point is not within 2 mm of any piece's frontage on that curb's side. If the
-   first wall is further than 1.5 x the profile depth, the line goes to the wall point of the
-   strip nearest in direction, within 45 degrees and within reach, if no wall stands between;
-   else there is no side line there. Beside a built parcel the line starts at the built parcel's
+   first wall is further than 1.5 x the profile depth (or is frontage of a piece), the line goes
+   to the wall point of the strip nearest in direction, at least 1 m away, within 45 degrees and
+   within reach, at which the face opens towards the curb point, if no wall stands between; else
+   there is no side line there. Only walls of the line's own strip that face the curb point are
+   looked at. Beside a built parcel the line starts at the built parcel's
    curb corner and runs along the built parcel's own edge. A closed side has a side line at its
    start vertex.
 9. **Groups.** Pieces whose curbs lie on one face are a *group* (one piece, or several where a
@@ -1026,23 +1042,28 @@ Integers only.
     one, then the narrower) if the joined group passes; the side line is removed. If no join
     passes the group stays as it is and is unbuilt.
 12. **Flat rears.** For a passing group with a side line at both ends: if every wall point of its
-    rear between the two side lines' ends lies beyond the straight line between those ends, by at
-    least 50 mm somewhere and by at most 3 m, the parcel is cut along that straight line and the
-    land beyond is unbuilt, provided the cut parcel still passes.
+    rear between the two side lines' ends lies beyond the straight line between those ends (none
+    more than 0.5 mm short of it), by at least 50 mm somewhere and by at most 3 m, the parcel is
+    cut along that straight line and the land beyond is unbuilt, provided the cut parcel still
+    passes.
 13. **Last resort.** For a group that still fails as a polygon, for the land's edge or against a
-    built parcel: (a) at a strip end that has no side line, a side line square to the street is
-    drawn there and the group is tested again; (b) if it has a straight side line at both ends,
-    it is cut straight across between them at the greatest depth, in whole millimetres between
-    `D + 3 mm` and the shorter side line, at which the polygon passes, found by bisection. After
-    this step every passing group is read again and tested once more.
+    built parcel: (a) at a strip end that is the end of its side (not a closed side) and has no
+    side line, a side line square to the side's end edge is drawn there, unless a wall already
+    lies along it, and the group is tested again; (b) if it has a straight side line at both
+    ends, it is cut straight across between them at the greatest depth, in whole millimetres
+    between `D + 3 mm` and the shorter side line less 3 mm, at which the polygon passes, found by
+    bisection; the two new points must lie 2 mm clear of the ends of the stretch of side line
+    they are put on. After this step every passing group is read again and tested once more.
 14. **Re-cut of large parcels.** A passing parcel not at a dead end with area over the re-cut
     limit is handed to the box split ([section 8](#8-box-split)) as a block of its own: its
     frontage edges are the street; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its
     smallest vertex; the greatest area is the re-cut limit; the rectangle and the box split's
     other tests are the same. The cut line is square to the chord of the piece's longest frontage
     run, at the middle of that run's extent, then at 3/8 and 5/8 after any refusal, then on the
-    turned axis. If two or more pieces come back and each has `W` of frontage and the building
-    rectangle against the block's own street edges, they replace the parcel; otherwise it stays.
+    turned axis; every piece of that split is cut in the same way, a piece without such a run on
+    its own rectangle. The snap of [section 8.3](#83-order-of-work) holds here too. If two or
+    more pieces come back and each has `W` of frontage and the building rectangle against the
+    block's own street edges, they replace the parcel; otherwise it stays.
 15. **Output.** Passing parcels in side and frontage order. A parcel that overlaps an earlier
     parcel of the output (exact test) is dropped; this happens only where rounding moved a point
     across a wall.
@@ -1077,8 +1098,14 @@ A different skeleton would give other parcels, never an unchecked one.
   - *At the growth limit* each remaining loop closes its faces along the wavefront; the inside is
     unbuilt land.
 - A point on a standing outline edge is *held* to that edge by inward rounding, so it cannot
-  leave the land. Any other point is rounded to the nearest lattice point. A point is rounded
-  once, when first read, and every face uses that lattice point.
+  leave the land (if all four corners of its cell are right of the edge's line, the nearest
+  lattice point is taken). Any other point is rounded to the nearest lattice point, halves away
+  from zero. A point is rounded once, when first read, and every face uses that lattice point.
+- The open-end angle enters as one written constant, the tangent of 45 degrees as the research
+  prototype's platform computed it (`0.9999999999999999`, one unit in the last place under 1):
+  a standing wall is put where the two edges run straight on or turn right, or turn left with a
+  positive dot product of their directions and a cross product of at most that constant times
+  the dot product.
 - The faces are kept as a half-edge mesh from the start, linked at the events; no polygon is
   assembled from coordinates.
 - The run fails, and the block gets no parcels, on an edge without length, a fold at an outline

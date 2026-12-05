@@ -65,10 +65,14 @@ impl Rng {
 /// The angle is reduced by whole quarter turns with a two-part value of pi / 2, then both
 /// series are summed for the rest, which is at most pi / 4.
 pub fn sin_cos(angle: f64) -> (f64, f64) {
-    // pi / 2 in two parts: the first holds its leading 33 bits, so `k * PIO2_HEAD` is exact
+    // pi / 2 in two parts: the first holds its leading 33 bits, so `k * PIO2_HEAD` is exact.
+    // The digits are written out as the research prototype's generator has them; they are kept
+    // whole so that the two sources can be compared by eye.
+    #[allow(clippy::excessive_precision)]
     const PIO2_HEAD: f64 = 1.570_796_326_734_125_614_17;
+    #[allow(clippy::excessive_precision)]
     const PIO2_TAIL: f64 = 6.077_100_506_506_192_249_32e-11;
-    #[allow(clippy::approx_constant)]
+    #[allow(clippy::approx_constant, clippy::excessive_precision)]
     const TWO_OVER_PI: f64 = 0.636_619_772_367_581_343_08;
     let k = (angle * TWO_OVER_PI).round();
     let r = (angle - k * PIO2_HEAD) - k * PIO2_TAIL;
