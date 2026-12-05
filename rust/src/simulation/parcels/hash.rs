@@ -20,6 +20,14 @@ pub fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The key of a point: `mix(mix(x) ^ y)`.
+///
+/// The key of a built parcel's curb corner in the strips' hashed widths, and the stand-in for a
+/// side's stable key where a block has none of its own (the test blocks).
+pub fn point_key(p: super::types::Point) -> u64 {
+    mix(mix(p[0] as u64) ^ p[1] as u64)
+}
+
 /// A running 64-bit FNV-1a hash. Text written into it is hashed byte by byte and stored nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fnv1a(u64);

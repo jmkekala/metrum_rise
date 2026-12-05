@@ -8,6 +8,7 @@
 //! step reads: counter-clockwise, starting at its smallest vertex, sides ordered by their start
 //! vertex. The same land therefore gives the same numbers however its outline was written.
 
+use super::geom::twice_area;
 use std::fmt;
 
 /// A point in whole millimetres, `[x, y]`, counted from its block's own origin.
@@ -163,19 +164,6 @@ pub struct Block {
     pub(super) edge_side: Vec<u32>,
     pub(super) sides: Vec<BlockSide>,
     pub(super) built: Vec<BuiltParcel>,
-}
-
-/// Twice the signed area of a polygon: positive when it runs counter-clockwise.
-///
-/// `O(n)`. Each cross product of two points within the block extent stays under `2^43`.
-pub(super) fn twice_area(polygon: &[Point]) -> i128 {
-    let n = polygon.len();
-    let mut sum = 0i128;
-    for i in 0..n {
-        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-        sum += a[0] as i128 * b[1] as i128 - a[1] as i128 * b[0] as i128;
-    }
-    sum
 }
 
 impl Block {
