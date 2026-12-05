@@ -573,6 +573,59 @@ fn a_ramp_onto_a_wide_road_ends_its_bridge_off_the_road() {
     assert_eq!(live_edges(&core, EdgeClass::Bridge), 1);
 }
 
+// `ROAD-143` S3 (plan test 6, D8): a ramp from a bridge's elevated terminal 5 m up down to flat
+// ground. Today's follow-ground stroke infers one bridge on the straight line between its ends;
+// the road tool now grades the draft, which segments into a bridge down to its 1.0 m point and
+// held ground on fill below it, every point on the same line. The batch commits, the ramp's first
+// stroke joining the terminal.
+#[test]
+fn a_ramp_from_an_elevated_terminal_is_a_bridge_then_fill_on_todays_line() {
+    let mut core = flat_core();
+    let deck = [
+        Vector3::new(-100.0, 5.0, 0.0),
+        Vector3::new(-20.0, 5.0, 0.0),
+    ];
+    assert!(commit(&mut core, &deck, RoadProfile::FollowGround));
+    assert_eq!(live_edges(&core, EdgeClass::Bridge), 1);
+    core.precompute_road_mesh_data();
+    let ramp = [Vector3::new(-20.0, 5.0, 0.0), Vector3::new(60.0, 0.0, 0.0)];
+    let today = RoadEditPlan::compile(&core, request(&core, &ramp, RoadProfile::FollowGround));
+    assert_eq!(
+        today.prepared().class,
+        EdgeClass::Bridge,
+        "today's inferred ramp"
+    );
+    let line = |x: f32| 5.0 - 5.0 * (x + 20.0) / 80.0;
+    for point in &today.prepared().points {
+        assert!((point.y - line(point.x)).abs() < 1e-5, "{point:?}");
+    }
+    let path = ramp.map(|point| Vector3::new(point.x, 0.0, point.z));
+    let strokes = segment_draft(
+        &path,
+        [5.0, 0.0],
+        SECTION,
+        &core.heightmap,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.watermap,
+    )
+    .unwrap();
+    let profiles: Vec<_> = strokes.iter().map(|stroke| stroke.profile).collect();
+    assert_eq!(profiles, [RoadProfile::Bridge, RoadProfile::HeldGround]);
+    // The 1.0 m point: 4 / 5 of the way down.
+    let joint = strokes[0].points[strokes[0].points.len() - 1];
+    assert!((joint.x - 44.0).abs() < 1e-3, "{joint:?}");
+    for point in strokes.iter().flat_map(|stroke| &stroke.points) {
+        assert!((point.y - line(point.x)).abs() < 1e-5, "{point:?}");
+    }
+    assert_eq!(
+        commit_draft(&mut core, &path, [5.0, 0.0]),
+        [RoadProfile::Bridge, RoadProfile::HeldGround]
+    );
+    assert_eq!(live_edges(&core, EdgeClass::Bridge), 2);
+    assert_one_node_per_joint(&core, &strokes);
+}
+
 // `ROAD-143` (the reported entrance road): a level draft over a bank falling 20 % across it,
 // 1.12 m under the centreline at its middle, its high edge on the ground: no part of the section
 // clears 1 m, so it is one held ground stroke on fill, committed as one standard edge, and no

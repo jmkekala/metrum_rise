@@ -735,19 +735,19 @@ impl RoadToolSession {
         handles
     }
 
-    // A graded draft (a free end off its support, straight grade, or a locked end buried more
-    // than 1.0 m under the terrain: a tunnel's buried end, from which a follow-ground stroke could
-    // only climb through the ground): the stroke's heights become the grade line between the
-    // handles' heights, and the request carries it. A locked end raised above the ground stays
-    // today's follow-ground stroke, which infers its bridge.
+    // A graded draft (a free end off its support, straight grade, or a locked end more than 1.0 m
+    // off the terrain: a tunnel's buried end, from which a follow-ground stroke could only climb
+    // through the ground, or an elevated bridge end, whose ramp the segmentation makes a bridge
+    // down to its 1.0 m point and fill below it, `ROAD-143`): the stroke's heights become the
+    // grade line between the handles' heights, and the request carries it.
     fn apply_grade(&mut self, view: &RoadToolQuerySnapshot, handles: &[HeightHandle; 2]) {
-        let buried = |handle: &HeightHandle| {
+        let off_ground = |handle: &HeightHandle| {
             let ground = view
                 .terrain
                 .sample_height_world(handle.support.x, handle.support.z);
-            handle.locked && handle.height_m < ground - PREVIEW_CLEARANCE_M
+            handle.locked && (handle.height_m - ground).abs() > PREVIEW_CLEARANCE_M
         };
-        if !self.heights.graded(handles) && !handles.iter().any(buried) {
+        if !self.heights.graded(handles) && !handles.iter().any(off_ground) {
             return;
         }
         let heights = [handles[0].height_m, handles[1].height_m];

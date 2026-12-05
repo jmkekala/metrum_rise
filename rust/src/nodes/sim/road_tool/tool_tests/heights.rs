@@ -292,6 +292,19 @@ fn the_chain_starts_locked_at_the_raised_end() {
     assert!(start.locked);
     assert_eq!(start.height_m, ground(END).y + 5.0);
     assert_eq!(tool.frame().height_handles[1].unwrap().offset_m, 5.0);
+    // `ROAD-143` S3: with the live end back on the ground the draft from the raised start still
+    // takes the grade line, so the segmentation makes the ramp a bridge down to its 1.0 m point
+    // and fill below it.
+    key(&mut tool, RoadToolAction::LowerHandle, 10);
+    move_to(&mut tool, at((-120.0, 300.0)));
+    assert_eq!(tool.frame().height_handles[1].unwrap().offset_m, 0.0);
+    assert_eq!(
+        tool.frame().stroke.grade,
+        Some([ground(END).y + 5.0, ground((-120.0, 300.0)).y])
+    );
+    assert!(tool.update_draft(view()));
+    let profiles: Vec<_> = tool.frame().draft.runs.iter().map(|run| run.profile).collect();
+    assert_eq!(profiles, [RoadProfile::Bridge, RoadProfile::HeldGround]);
 }
 
 // The HUD reads 0.0 m at an end locked on a road on the ground, whose carriageway lies a kerb
