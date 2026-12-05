@@ -368,9 +368,11 @@ the parcel corners a few centimetres apart.
 (box split) on survey outlines ([section 14](#14-evidence-from-the-research-prototype)), and
 several times more per parcel on curbs sampled at 0.5 to 1 m. The game's outlines are sparse on
 straight streets and at the 4 m step on curves, so they are expected at or under those times;
-the dense parts are caps and round joins. This is an expectation from the constants, not a
-measurement: the first build rounds record vertices per block and time per block on the frozen
-benchmark city ([3.15](#315-build-plan)).
+the dense parts are caps and round joins. That was an expectation from the constants. Round B3
+measured the box split ([3.15](#315-build-plan)): 71 to 86 us a block on the benchmark city's
+straight streets (20 vertices a block at the median), inside the research's range, and 263 to
+270 us a block on a town with bends (75 vertices at the median, 181 at most). The strips are
+not measured yet.
 
 Every outline is tested as a simple polygon by the split's exact test
 ([section 11](#11-exact-geometry)) before it is given out.
@@ -871,9 +873,9 @@ Open:
 | Question | What decides it |
 | --- | --- |
 | **The roadbed's rows cross on the inside of bends near junctions** ([3.1](#31-what-the-roads-give), last row): its own mesh overlaps itself there by millimetres, and the block maker mends the chain's step back (decided for review, 13). An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | Whether the roadbed is mended (no row at a knot that close to another row; this changes the roadbed's products and is `ROAD` work, not this module's). The block maker's rule is harmless once it is. |
-| **An apron ends square to its street, so land beside a side's end is in no block, and a curb return's apron stands out past its neighbours.** Seen in round B2's bridge layout: between two streets that end 2 m short of a bridge's deck, the block's edge is the two aprons' end edges and the 14 m band under and beside the deck is in no block; and where a street runs on for only 55 m past a corner, the 0.57 m first chord of that corner's curb return reaches its full 60.5 m and stands 5 m out past the street's end edge as a strip half a metre wide. Both follow from the apron rule as written. | Round B3, with the user: whether land round a side's end is covered (a quarter circle at an end, as at a turn), and whether a curb return's apron is cut to its two streets' aprons. Until then the box split is given such strips as they are. |
+| **An apron ends square to its street, so land beside a side's end is in no block, and a curb return's apron stands out past its neighbours.** Seen in round B2's bridge layout: between two streets that end 2 m short of a bridge's deck, the block's edge is the two aprons' end edges and the 14 m band under and beside the deck is in no block; and where a street runs on for only 55 m past a corner, the 0.57 m first chord of that corner's curb return reaches its full 60.5 m and stands 5 m out past the street's end edge as a strip half a metre wide. Both follow from the apron rule as written. | The user: whether land round a side's end is covered (a quarter circle at an end, as at a turn), and whether a curb return's apron is cut to its two streets' aprons. Round B3 changed nothing here and gave the box split such strips as they are: no check found a fault on any block, and 2 to 13 of the benchmark city's 54 parts of large land give no parcel, by profile ([3.15](#315-build-plan)). |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
-| The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. | Measured in round B3. If they do: those arcs are replaced by chords on their land side, which only gives land up. |
+| The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. **Measured in round B3 for the box split** ([3.15](#315-build-plan)): a block with caps and round joins takes up to 0.86 ms (178 vertices), against 0.19 ms for the slowest block of straight streets; per outline vertex the cost is about the same (3.3 and 4.5 us). The arcs were not replaced by chords. | Whether 0.9 ms for a block of 180 vertices is too much is a bar of the performance contract (round B5) or the user's; the strips' time on the same blocks (`PARCEL-04`) is still to be measured. If it is too much: those arcs are replaced by chords on their land side, which only gives land up. |
 | The numbers of the performance contract. | Round B5. |
 
 ### 3.15 Build plan
@@ -884,7 +886,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | Round | Content | Tests and bars |
 | --- | --- | --- |
 | B2 | **The pure function:** a graph and its roadbed in, blocks out (outline, origin, kinds, sides, keys, dead ends, defects). Loops, the lattice and thinning, closed blocks without islands, edge kinds, sides and keys, large land with the overlay. Reads the roadbed through its public accessors; a read-only accessor may be added there, with the roadbed's product hashes unchanged. Gives out `parcels::BlockInput` with a world origin, and uses the exact tests the split already has (`parcels::geom`: `is_simple`, `polygons_overlap`, `point_in_polygon`, `round_inward`, `isqrt`). No cache, no commit, no frame. | Hand-made layouts: a grid, a T, a dead end, a curve, a roundabout, a bridge, a side without a sidewalk, a lone road in open land, a road across a cell line; for each the count of blocks, their kinds, sides, dead-end marks and keys, and the worked examples of 3.5 and 3.9 by coordinates. Every outline simple, the blocks disjoint and within size by the split's checker. The same graph built in two orders of edits gives the same outlines. The overlay's order test (3.14). One frozen benchmark city: zero outlines that fail the checker; defects and holed land counted and listed; vertices per block (median, 95th, greatest) and time recorded. |
-| B3 | **Holes and deep blocks:** the hole cut (needs the cut of section 8.4 from `PARCEL-03`), islands in closed blocks, the reach rule of 3.10 if the user keeps it. Every block of the benchmark city split by both methods. | Layouts: a ring road alone, a lone road inside a block, a grid town without dead ends inside one cell, a 400 m block. Zero defects on the benchmark city. Both checks of [section 13](#13-tests) clean on every block. Time per block and per parcel recorded: the answer in numbers to [section 15](#15-open-questions), 5. |
+| B3 | **Holes and the split on game blocks:** the hole cut (the cut of section 8.4 from `PARCEL-03`), islands in closed blocks. Every block of the benchmark city, of the layouts and of a town with bends cut by the box split. Built 2026-12-06 (below). The reach rule of 3.10 waits for the user and is not built; the strips were not on the branch. | Layouts: a ring road alone, a lone road inside a block, a grid town without dead ends inside one cell, a 400 m block. Zero defects on the benchmark city. Both checks of [section 13](#13-tests) clean on every block. Time per block and per parcel recorded: the answer in numbers to [section 15](#15-open-questions), 5. |
 | B4 | **The store:** entries, the chain and chunk indices, invalidation from rebuilt pieces and no-build edits, seeds and bounded traces, parallel recomputation. Driven by tests through the roadbed's own edits; still called by nothing. | After each of a list of edits (draw, split, bulldoze, undo, no-build, bridge, roundabout) the store hashes the same as blocks from nothing. Idle counters. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. | Every bar of 3.12 met or reported with its number. |
 | B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
@@ -952,8 +954,111 @@ back) changes nothing for this city of straight streets; its counts were checked
 debug build.
 
 This city is a grid of straight streets: it says nothing about curves, caps in closed blocks or
-footpaths, which only the hand-made layouts cover. Vertices and time per block on a city with
-bends are still to be recorded (round B3).
+footpaths, which only the hand-made layouts cover. Round B3 recorded both on a town with bends
+(below).
+
+**Round B3 as built (2026-12-06, branch `parcel-06`; called by nothing).** The hole cut is
+`blocks/holes.rs` (`cut_holes`): land with holes in, pieces without holes out, each with its
+sides and keys. A closed block is given its island loops by `blocks/loops.rs` (the innermost
+ring that holds each, [3.4](#34-closed-blocks-and-large-land)) and a part of large land its
+holes by the overlay; both go through the same cut
+([3.6](#36-land-that-is-no-simple-polygon)) and the same last step. Blocks that share their
+smallest vertex (two pieces of one cut) are ordered by their outlines. The kernel's cut
+(`box_split::cut::cut_along_line`) served as it is; nothing outside `blocks.rs` and `blocks/`
+changed.
+
+Tests added (`cargo test --lib parcels::blocks`; 49 run in 0.2 s in the test profile, three
+records are ignored):
+
+| Layout | What is pinned |
+| --- | --- |
+| The hole cut alone, on hand-made rings | A rectangle with a hole: the line, both pieces vertex by vertex, every side's keys and the ranks of the cut's ends; two holes cut one after the other, the second cut's keys made of the piece's key; a line that cannot be cut and the other axis; land that neither axis can cut; a piece without a street edge. |
+| A lone road inside the block of four streets | Two blocks on the line `x = 60` through the road's middle: outlines by coordinates, kinds, the two caps as dead-end sides, every side's keys, both block keys. |
+| A ring road alone | The closed block inside it (one closed side), and the land round it in two blocks on the line through the ring's middle, with the keys of the parted closed side. |
+| A grid town without dead ends inside one world cell | Four closed blocks; the land round the town in two blocks, cut on the line of the town's middle street through the far side of two T junctions. |
+| A block of 400 m | Given whole: 20 vertices, four sides, by coordinates. |
+| A ring road in the block of 400 m and a road inside the ring | Four blocks; the road is a hole of the land inside the ring, not of the block; keys of all four. |
+| Two roads inside one block | Three blocks; the second cut's land is the first cut's east piece. |
+| A tunnel's approach | The approach span gives no street edge; the street's sides end at the joint, by coordinates and keys. |
+| A cap at a border node; a cap with a footpath attached | Both caps are land edges; the footpath parts the cap's sector into two passes, numbered along the sector (the keys of the road's two sides at its end). |
+| A roundabout beside a closed block | One street side round three bends from one arm's junction on the ring to the other's; the ring's curb a land edge between two curb returns. |
+| Order of work with holes | For the lone road in a block, the ring road alone, the grid town, the ring road with a road in a block and the two roads in a block: the roads drawn the other way and in the opposite order, the chains shuffled eight times, and one worker against eight give the same blocks, keys included. |
+| The box split | Every block of twelve layouts cut with the three box profiles: no fault in the kernel's checker or the separate check; the counts of blocks and parcels of each are pinned. |
+| A town with bends | 42 blocks (38 closed, 4 of large land), seven caps in closed blocks, the kinds of a block beside a kinked street, the vertex counts. |
+
+**The town with bends** is a layout of this round's own (`blocks/tests/split.rs`
+`bends_town`), built as the other layouts are, by adding nodes and edges to a road graph and
+compiling its roadbed: four ring streets of 110 to 350 m radius drawn as arcs in steps of at
+most 4 m, and twelve radial streets. In the outer band every second radial street has a kink
+of 33 degrees at a node of its own (a bend with a round join on its outside); in the middle
+band every second one swings 8 m to one side and back; four dead-end roads run into the blocks
+of the inner band and one into the middle, where a curved road also stands alone (a hole). Its
+centre lies off the world's cell lines, which cut the land round it into four parts.
+
+**The records (2026-12-06; records, not gates).** Both lands were made from nothing and every
+block was cut with the three box profiles; each result went through the kernel's checker and
+the separate check. **The strips are not on this branch**, so no block was cut by them and the
+second method's time on game blocks is still to be recorded.
+
+| | The benchmark city | The town with bends |
+| --- | --- | --- |
+| Blocks | 630: 576 closed, 54 of large land | 42: 38 closed, 4 of large land |
+| Defects | 0 | 0 |
+| Outlines that fail the split's checks; pairs of blocks that overlap | 0; 0 | 0; 0 |
+| Vertices per block: median, 95th percentile, greatest | 20, 20, 45 | 75, 161, 181 |
+| Vertices in all | 11,957 | 3,422 |
+| Blocks from nothing, one thread | 41.5 ms (66 us a block) | 3.08 ms (73 us a block) |
+| Blocks from nothing, eight threads; the same blocks, compared whole | 15.7 ms | 1.25 ms |
+
+| Profile | Land | Parcels | Blocks without a parcel | Blocks with a fault | Split, all blocks | Per block: mean; median, 95th, greatest | Per parcel | Slowest block |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| city | benchmark city | 12,030 | 2, both of large land | 0 | 53.9 ms | 86 us; 88, 102, 174 us | 4.5 us | 174 us (43 vertices, 18 parcels) |
+| city | town with bends | 261 | 0 | 0 | 11.3 ms | 270 us; 227, 675, 784 us | 43.5 us | 784 us (178 vertices, 6 parcels) |
+| industry | benchmark city | 10,640 | 8, all of large land | 0 | 50.4 ms | 80 us; 85, 107, 189 us | 4.7 us | 189 us (45 vertices, 18 parcels) |
+| industry | town with bends | 215 | 0 | 0 | 11.3 ms | 269 us; 209, 706, 823 us | 52.5 us | 823 us (181 vertices, 16 parcels) |
+| shops | benchmark city | 9,194 | 13, all of large land | 0 | 44.5 ms | 71 us; 75, 96, 193 us | 4.8 us | 193 us (43 vertices, 13 parcels) |
+| shops | town with bends | 166 | 0 | 0 | 11.1 ms | 263 us; 216, 694, 857 us | 66.6 us | 857 us (178 vertices, 5 parcels) |
+
+How the values were taken. A fault is a block for which the kernel's checker counts anything
+(overlap, a parcel outside the land, a bad polygon, frontage, the building rectangle) or the
+separate check finds an overlap, land outside or an invalid polygon; the bar was every block,
+and no block has one. Block times are the best of five runs in a pool of that many workers.
+A split time is that of `box_split` alone on one thread, each block's best of three passes;
+"all blocks" is their sum. `Block::new` and the two checks are not in it.
+
+What the numbers say, and what they do not. Per block the town costs about three times the
+city (270 against 86 us with the city profile), with about four times the vertices per block
+(81 against 19 on average). Per outline vertex the two are close: with the city profile 3.3 us
+in the town and 4.5 us in the city. Per parcel the town costs about ten times more, because its blocks have four
+times the vertices and a third of the parcels (6 a block against 19). Which step of the split
+grows with the vertices was not profiled. The blocks that took longest are the town's middle
+piece (178 vertices: the lone road's cap, a dead-end road's cap, the ring's inner curb) and a
+part of the large land round it (181 vertices): under 0.9 ms each. The 23 results without a
+parcel in the city are all parts of large land; which parts they are (strips of the apron rule
+of [3.14](#314-decided-for-review-and-open), or parts too small for a profile) was counted and
+not examined.
+
+```bash
+cd rust && cargo test --release --lib --no-run
+PIN="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8"
+T=simulation::parcels::blocks::tests
+$PIN $TEST_BINARY $T::split::the_town_with_bends_split_and_timed \
+  --ignored --nocapture --test-threads=1
+$PIN $TEST_BINARY $T::split::the_benchmark_citys_blocks_split_and_timed \
+  --ignored --nocapture --test-threads=1
+$PIN $TEST_BINARY $T::city::the_benchmark_citys_blocks_from_nothing \
+  --ignored --nocapture --test-threads=1
+```
+
+Each of the first two prints one `PARCEL06_SPLIT` line with these values, one
+`PARCEL06_SPLIT_FAULT` line per block with a fault (its key, its smallest vertex and the
+cause) and one `PARCEL06_SPLIT_DEFECT` line per defect. Build identity: branch `parcel-06` at
+the round's last code commit (`c8f05e045`), the release test profile; run on 2026-12-06
+pinned to eight performance cores under the exclusive timing lock, which holds the round
+agents' builds off; what else the machine did was not watched. The third command is round B2's
+record taken again on that commit, as that round's was taken one commit early: 630 blocks, no
+defect, 41.5 ms on one thread and 15.7 ms on eight (round B2: 44.7 and 17.9 ms beside two
+builds).
 
 ---
 
@@ -2137,7 +2242,7 @@ answer, because other sections and the roadmap cite rows by number.
 | 2 | **A road edit that would cut into a built parcel.** The split can only refuse. | **Decided:** as today when a road edit meets a building: the building goes, the parcel is released and the preview shows the count; explicit sites refuse the edit ([section 3](#3-from-roads-to-blocks); `PARCEL-10`). |
 | 3 | **Deep land no street reaches** stays unbuilt until the player adds a street. Dead-end plots soften this. | In force. Rear plots reached by a drive strip are not planned. |
 | 4 | **Blocks 40 to 55 m across** come out as two shallow rows where some real blocks have one row of through plots. | Left as it is; the stroke along one road side lets the player choose one row. |
-| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | **Designed (`PARCEL-06` round B1, for the user's review):** no step of its own. The curb is the roadbed's outer chain, which the road's flattening (steps of at most 4 m, sag of at most 5 cm) and the junction layout (0.5 m and 10 degree samples) fix, thinned by 5 cm on the road side only ([section 3.3](#33-the-lattice-and-the-curb-as-sampled)): two vertices on a straight curb, about five on a curb return, one per 4 m on a curve. Open inside it: the cost, measured on game blocks in round B3 ([section 3.15](#315-build-plan)). |
+| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | **Designed (`PARCEL-06` round B1, for the user's review):** no step of its own. The curb is the roadbed's outer chain, which the road's flattening (steps of at most 4 m, sag of at most 5 cm) and the junction layout (0.5 m and 10 degree samples) fix, thinned by 5 cm on the road side only ([section 3.3](#33-the-lattice-and-the-curb-as-sampled)): two vertices on a straight curb, about five on a curb return, one per 4 m on a curve. **The cost, measured in round B3 for the box split** ([section 3.15](#315-build-plan)): on the benchmark city (straight streets; 20 vertices a block at the median, 45 at most) 71 to 86 us a block and 4.5 to 4.8 us a parcel, by profile; on a town with bends, caps and round joins (75 vertices at the median, 181 at most) 263 to 270 us a block and 43.5 to 66.6 us a parcel, the slowest block 0.86 ms. Per outline vertex the two are close (3.3 and 4.5 us), so the cost follows the vertex count: a block on curved streets has about four times the vertices and costs about three times as much. Both checks are clean on every block of both. Open inside it: the strips' cost on the same blocks (they were not on the branch), and whether the box split's cost on curves needs the chords of [section 3.14](#314-decided-for-review-and-open). |
 | 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | **Decided:** today's growth order is kept. It is measured in `PARCEL-08` and changed only if joining then mixes plot sizes badly. |
 | 7 | **The plot recipe:** how a building, its drive, parking and yard are laid out inside a parcel that is not a rectangle. | Direction decided: lots in metres first, generated plots later ([section 18](#18-the-plot-inside-a-parcel)). Untested (`PARCEL-11`, `PARCEL-13`). |
 | 8 | **Which land uses exist.** Today there are nine profiles: residential, commercial and industrial, each at low, medium and high density, and density is read outside zoning (household cars, demand per use). | **Decided:** the nine stay as the paint values and as what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Open inside it: the values of each profile, and the confirmation that residential medium shares the houses' cut (`PARCEL-07`). |
