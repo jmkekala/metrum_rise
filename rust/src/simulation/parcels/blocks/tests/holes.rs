@@ -30,9 +30,12 @@ fn side(start_key: u64, end_key: u64) -> StreetSide {
     }
 }
 
-// A draft from its smallest vertex: the outline in metres, and its sides in the outline's
-// order, each with its first edge and its count of edges.
-fn written(draft: &Draft) -> (Vec<(i64, i64)>, Vec<(usize, usize, StreetSide)>) {
+// An outline in metres, and its sides in the outline's order, each with its first edge and its
+// count of edges.
+type Written = (Vec<(i64, i64)>, Vec<(usize, usize, StreetSide)>);
+
+// A draft from its smallest vertex.
+fn written(draft: &Draft) -> Written {
     let n = draft.outline.len();
     let start = (0..n).min_by_key(|&i| draft.outline[i]).unwrap();
     let at = |j: usize| (j + start) % n;
@@ -623,9 +626,12 @@ fn a_grid_town_inside_one_cell_has_the_land_round_it_cut_in_two() {
     }
 }
 
+/// The nodes of a layout (id, x, z) and its roads (from, to).
+pub(super) type Plan = (Vec<(u32, f32, f32)>, Vec<(u32, u32)>);
+
 // Four streets round a block of `side` metres with corners [10], [11], [13], [14] and stubs of
 // 60 m, as the block of section 3.9 is drawn.
-pub(super) fn square_block(side: f32) -> (Vec<(u32, f32, f32)>, Vec<(u32, u32)>) {
+pub(super) fn square_block(side: f32) -> Plan {
     let nodes = FOUR_STREETS_NODES
         .iter()
         .map(|&(id, x, z)| {

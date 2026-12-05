@@ -42,6 +42,8 @@ struct SplitCount {
     blocks: usize,
     parcels: usize,
     without_parcel: usize,
+    // the parcels of each block
+    parcels_of: Vec<usize>,
     // faults by cause: a field of the checker's or of the separate check's report
     by_cause: BTreeMap<String, usize>,
     faults: Vec<Fault>,
@@ -60,6 +62,7 @@ fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
         count.times.push(started.elapsed());
         count.blocks += 1;
         count.parcels += parcels.len();
+        count.parcels_of.push(parcels.len());
         count.without_parcel += usize::from(parcels.is_empty());
         let v = check_parcels(&block, profile, &parcels);
         let s = slab_check::check_block(block.outline(), parcels.iter().map(|p| &p.polygon[..]));
@@ -90,9 +93,14 @@ fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
     count
 }
 
+// Per profile (city, industry, shops): parcels, and blocks without a parcel.
+type Parcels = [(usize, usize); 3];
+// A layout's name, its count of blocks, and what the three profiles made of them.
+type Counted = (&'static str, usize, Parcels);
+
 // Every block of `blocks` with the three profiles: no fault in either check. Returns the
 // counts of blocks, and per profile of parcels and of blocks without a parcel.
-fn assert_clean(name: &str, blocks: &RoadBlocks) -> (usize, [(usize, usize); 3]) {
+fn assert_clean(name: &str, blocks: &RoadBlocks) -> (usize, Parcels) {
     assert_eq!(causes(blocks), [], "{name}");
     let mut counts = [(0, 0); 3];
     for (index, (profile_name, profile)) in BOX_PROFILES.iter().enumerate() {
@@ -144,15 +152,14 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
         ),
         ("a town with bends", bends_town().blocks()),
     ]);
-    let got: Vec<(&str, usize, [(usize, usize); 3])> = layouts
+    let got: Vec<Counted> = layouts
         .iter()
         .map(|(name, blocks)| {
             let (count, parcels) = assert_clean(name, blocks);
             (*name, count, parcels)
         })
         .collect();
-    // blocks, then (parcels, blocks without a parcel) for city, industry and shops
-    let want: [(&str, usize, [(usize, usize); 3]); 12] = [
+    let want: [Counted; 12] = [
         ("four streets", 9, [(26, 0), (20, 0), (18, 0)]),
         ("a lone road in a block", 10, [(27, 0), (21, 0), (19, 0)]),
         ("a ring road alone", 3, [(28, 0), (29, 0), (26, 0)]),
@@ -410,11 +417,29 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
             );
         }
         faults += count.faults.len();
+        // which land gave no parcel, and the block that took the longest
+        let empty = |closed: bool| {
+            (blocks.blocks.iter().zip(&count.parcels_of))
+                .filter(|(b, parcels)| **parcels == 0 && (b.land == BlockLand::Closed) == closed)
+                .count()
+        };
+        let slowest = (0..count.blocks)
+            .max_by_key(|&i| count.times[i])
+            .unwrap_or(0);
         profiles.insert(
             profile_name.to_string(),
             serde_json::json!({
                 "parcels": count.parcels,
-                "blocks_without_a_parcel": count.without_parcel,
+                "blocks_without_a_parcel": {
+                    "all": count.without_parcel,
+                    "closed": empty(true),
+                    "large": empty(false),
+                },
+                "slowest_block": {
+                    "us": micros.get(slowest),
+                    "vertices": vertices.get(slowest),
+                    "parcels": count.parcels_of.get(slowest),
+                },
                 "blocks_with_a_fault": count.faults.len(),
                 "faults_by_cause": count.by_cause,
                 "split_ms": total.as_secs_f64() * 1e3,
