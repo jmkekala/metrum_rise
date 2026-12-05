@@ -500,7 +500,8 @@ pub struct Parcel {
     /// start. Box split and built: 0.
     pub front_start: i64,
     /// Strips: where the frontage ends, measured the same way. Box split: the parcel's street
-    /// frontage by geometry. Built: 0.
+    /// frontage as the split counted it, the summed rounded lengths of its edges that are parts
+    /// of street edges of the outline, blocked stretches left out. Built: 0.
     pub front_end: i64,
     /// Strips: how many pieces of frontage the parcel was joined from. Box split: 1. Built: 0.
     pub pieces: u32,

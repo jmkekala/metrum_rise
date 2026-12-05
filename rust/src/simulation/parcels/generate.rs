@@ -21,6 +21,8 @@ use super::hash::mix;
 use super::types::{BuiltParcel, EdgeKind, Parcel, Point};
 
 /// A full turn in radians, the nearest 64-bit value.
+// written out as the prototype's generator has it; the stream is pinned by a fingerprint test
+#[allow(clippy::approx_constant)]
 const TAU: f64 = 6.283_185_307_179_586;
 
 /// The generator's stream of draws: splitmix64.
@@ -66,6 +68,7 @@ pub fn sin_cos(angle: f64) -> (f64, f64) {
     // pi / 2 in two parts: the first holds its leading 33 bits, so `k * PIO2_HEAD` is exact
     const PIO2_HEAD: f64 = 1.570_796_326_734_125_614_17;
     const PIO2_TAIL: f64 = 6.077_100_506_506_192_249_32e-11;
+    #[allow(clippy::approx_constant)]
     const TWO_OVER_PI: f64 = 0.636_619_772_367_581_343_08;
     let k = (angle * TWO_OVER_PI).round();
     let r = (angle - k * PIO2_HEAD) - k * PIO2_TAIL;

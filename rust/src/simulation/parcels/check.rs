@@ -9,6 +9,7 @@
 use super::geom::{
     cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
 };
+use super::rect::{RectScratch, rect_any, rect_fit};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
 
 /// What the checker found wrong in one block's result. All zero for a valid result.
@@ -29,8 +30,8 @@ pub struct Violations {
     /// Free parcels with too little street frontage: under the building rectangle's width, or
     /// under the drive width at a dead end.
     pub frontage: u32,
-    /// Free parcels in which the building rectangle does not fit. Always zero until the
-    /// rectangle test exists (`PARCEL-03`).
+    /// Free parcels in which the building rectangle does not fit: at the parcel's street
+    /// frontage by geometry, or anywhere in the parcel at a dead end.
     pub rectangle: u32,
     /// The first pair that shares area, as indices into the checked list.
     pub first_overlap: Option<(u32, u32)>,
@@ -117,8 +118,9 @@ pub fn frontage_length(polygon: &[Point], flags: &[bool]) -> i64 {
 ///
 /// `parcels` is the split's output for `block` cut with `profile`; it may list the block's
 /// built parcels too (kind [`ParcelKind::Built`]). Per parcel: the polygon is simple and
-/// counter-clockwise, and inside the land. Per free parcel: its street frontage. Per pair:
-/// no shared area.
+/// counter-clockwise, and inside the land. Per free parcel: its street frontage, and the
+/// building rectangle (`docs/parcels.md` section 6) at its frontage by geometry, or anywhere in
+/// it at a dead end. Per pair: no shared area.
 ///
 /// Frontage is read as the kernel states it for a strips parcel (`front_end - front_start`,
 /// the length along its side) and by geometry for a box-split parcel; the least frontage is
@@ -130,6 +132,8 @@ pub fn check_parcels(block: &Block, profile: &Profile, parcels: &[Parcel]) -> Vi
     let mut v = Violations::default();
     let land = block.outline();
     let mut flags = Vec::new();
+    let mut scratch = RectScratch::default();
+    let (w, d) = (profile.rect_width, profile.rect_depth);
     for p in parcels {
         if p.polygon.len() < 3 || !is_simple(&p.polygon) || twice_area(&p.polygon) <= 0 {
             v.bad_polygon += 1;
@@ -149,9 +153,18 @@ pub fn check_parcels(block: &Block, profile: &Profile, parcels: &[Parcel]) -> Vi
         if have < need {
             v.frontage += 1;
         }
-        // The building rectangle (`docs/parcels.md` section 6) is tested here from `PARCEL-03`
-        // on: at the parcel's street frontage, or anywhere in it at a dead end. A parcel in
-        // which it does not fit counts in `v.rectangle`.
+        // the building rectangle, with the frontage found from the outline's street edges alone
+        let fits = if p.kind == ParcelKind::DeadEnd {
+            rect_any(&p.polygon, w, d, &mut scratch).is_some()
+        } else {
+            if p.kind == ParcelKind::Strip {
+                frontage_flags(block, &p.polygon, &mut flags);
+            }
+            rect_fit(&p.polygon, &flags, w, d, &mut scratch).is_some()
+        };
+        if !fits {
+            v.rectangle += 1;
+        }
     }
     for i in 0..parcels.len() {
         for j in i + 1..parcels.len() {

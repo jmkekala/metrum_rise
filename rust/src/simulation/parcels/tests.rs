@@ -537,7 +537,9 @@ fn a_parcel_outside_the_land_is_caught_by_both_checks() {
     let mut far = strip(80_000, 100_500);
     far.front_end = 100_000;
     let v = check_parcels(&block, &Profile::HOUSES, &[strip(0, 20_000), far.clone()]);
-    assert_eq!((v.outside, v.total()), (1, 1));
+    // its curb runs past the street edge's end, so by geometry it is no frontage, and the
+    // building rectangle has no street to stand on
+    assert_eq!((v.outside, v.rectangle, v.total()), (1, 1, 2));
     let s = slab_report(&block, &[strip(0, 20_000), far]);
     assert_eq!((s.overlapping_pairs, s.outside, s.invalid), (0, 1, 0));
     assert!((s.largest_outside - 15_000_000.0).abs() < 1e-3);
@@ -586,14 +588,15 @@ fn a_polygon_that_is_not_simple_is_caught() {
     let mut bow_tie = strip(0, 20_000);
     bow_tie.polygon = vec![[0, 0], [20_000, 0], [0, 30_000], [20_000, 30_000]];
     let v = check_parcels(&block, &Profile::HOUSES, &[bow_tie.clone()]);
-    assert_eq!((v.bad_polygon, v.total()), (1, 1));
+    // (a polygon of no signed area holds no building rectangle either)
+    assert_eq!((v.bad_polygon, v.rectangle, v.total()), (1, 1, 2));
     // the separate check sees a crossing by the area it covers
     assert_eq!(slab_report(&block, &[bow_tie]).invalid, 1);
     // a clockwise polygon
     let mut clockwise = strip(30_000, 50_000);
     clockwise.polygon.reverse();
     let v = check_parcels(&block, &Profile::HOUSES, &[clockwise.clone()]);
-    assert_eq!((v.bad_polygon, v.total()), (1, 1));
+    assert_eq!((v.bad_polygon, v.rectangle, v.total()), (1, 1, 2));
     assert_eq!(slab_report(&block, &[clockwise]).invalid, 1);
     // a spike of no area: exact only, there is nothing for an area check to measure
     let mut spike = strip(60_000, 80_000);
@@ -644,10 +647,20 @@ fn a_parcel_without_frontage_is_caught() {
     let houses = Profile::HOUSES;
     // a strips parcel states its frontage: 13.999 m is under the rectangle's 14 m
     let v = check_parcels(&block, &houses, &[strip(0, 13_999), strip(13_999, 28_000)]);
-    assert_eq!((v.frontage, v.total()), (1, 1));
-    // at a dead end the drive width is enough, and less than it is not
+    // (and a parcel 13.999 m wide holds no rectangle 14 m wide)
+    assert_eq!((v.frontage, v.rectangle, v.total()), (1, 1, 2));
+    // at a dead end the drive width is enough, and less than it is not; the rectangle may
+    // stand anywhere, here in the room behind a 5 m drive
     let mut dead = strip(50_000, 55_000);
     dead.kind = ParcelKind::DeadEnd;
+    dead.polygon = vec![
+        [50_000, 0],
+        [55_000, 0],
+        [55_000, 10_000],
+        [75_000, 10_000],
+        [75_000, 40_000],
+        [50_000, 40_000],
+    ];
     assert_eq!(check_parcels(&block, &houses, &[dead.clone()]).total(), 0);
     dead.front_end -= 1;
     assert_eq!(check_parcels(&block, &houses, &[dead]).frontage, 1);
@@ -659,7 +672,8 @@ fn a_parcel_without_frontage_is_caught() {
         [30_000, 50_000],
     ]);
     let v = check_parcels(&block, &Profile::CITY, &[island]);
-    assert_eq!((v.frontage, v.total()), (1, 1));
+    // (without frontage the rectangle has no street to stand on)
+    assert_eq!((v.frontage, v.rectangle, v.total()), (1, 1, 2));
     // one on the land edge (no street there) has none either
     let rear = box_parcel(vec![
         [30_000, 30_000],

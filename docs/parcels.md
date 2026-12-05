@@ -7,7 +7,8 @@ takes the room it needs. Update it when any of that changes.
 **Status (2026-12-05): planned; accepted by the user as the contract for the rounds
 `PARCEL-02` onward. Nothing here is called by the running game.** The foundation of `PARCEL-02`
 (the shared types, the exact tests, the two checks, the test blocks) is built in
-`rust/src/simulation/parcels/`; no split method exists yet. The system is to
+`rust/src/simulation/parcels/`, and with `PARCEL-03` the building rectangle and the box split;
+the strips are not built yet. The system is to
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
@@ -38,7 +39,7 @@ the rules needs the user's word.
 - All parcel geometry is in whole millimetres, relative to an origin per block.
 
 The owning Rust module is `rust/src/simulation/parcels/` (router `simulation/parcels.rs`). Built
-so far (`PARCEL-02`), all of it called by nothing in the game:
+so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 
 | File | Holds |
 | --- | --- |
@@ -46,7 +47,12 @@ so far (`PARCEL-02`), all of it called by nothing in the game:
 | `geom.rs` | The exact tests of [section 11](#11-exact-geometry). |
 | `check.rs` | The kernel's own checker ([section 13](#13-tests), 1). |
 | `hash.rs` | `mix`, the point key and the geometry hash ([section 13.1](#131-as-built-parcel-02)). |
-| `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audit. |
+| `rect.rs` | The building rectangle ([section 6](#6-the-building-rectangle)): the test at the street, the test at a dead end, the rectangle found. |
+| `box_split.rs` | The box split ([section 8](#8-box-split)): the order of work, the tests of a piece, the split tree ([section 10.1](#101-box-split)). |
+| `box_split/cut.rs` | The cut of a piece along a line ([section 8.4](#84-the-cut-of-a-piece-along-a-line)), a function of its own. |
+| `box_split/shape.rs` | The rectangle of a piece, the thin test, the sharp-corner test ([sections 8.2](#82-definitions) and [8.5](#85-tests-of-a-piece)). |
+| `box_split/regions.rs` | The region step ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
+| `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
 
 ### Words
 
@@ -828,13 +834,28 @@ The test is exact and uses integers only.
 - **At the street.** The polygon's area must be at least `W x D`. For each run of consecutive
   frontage edges: along the run's chord, one search for each distinct `h` of the run's vertices,
   lowest first, over the run's own `t` extent; and along each run edge not parallel to the chord,
-  at `h0 = 0`, and for edges of 5 m or more also at each `h >= 0` of the run's vertices.
+  at `h0 = 0`, and for edges of 5 m or more also at each `h >= 0` of the run's vertices. An edge
+  search runs over the run's own extent too, in that edge's frame. A run edge on the line of the
+  edge searched before it, running the same way, is passed over. A polygon that is frontage all
+  round is one run from its first vertex and has no chord.
 - **At a dead end.** Along each polygon edge of 1 m or more, at `h0 = 0`, over the polygon's
-  extent.
+  extent. An edge on the line of the edge searched before it, running the same way, is passed
+  over.
 - A pass is exact. A fit with less than one frame unit of play can be missed.
 - **Cost.** One search is `O(n log n)` for a polygon of `n` vertices. A run of `f` frontage edges
   takes at most `2f + 1` searches, plus `f` more per edge of 5 m or more. Products stay under
   `2^92`; `i128` holds everything.
+
+**As built (`PARCEL-03`, `rect.rs`).** `rect_fit` is the test at the street and `rect_any` the
+test at a dead end. Both return the rectangle found in the frame it was found in: the frame's
+anchor and direction, and the rectangle's place and size in frame units; its centre is given as
+an exact fraction (the point the paint is read at, [section 2](#2-what-the-player-does)). In one
+search the centre is tested at the first free place of each gap between forbidden intervals;
+all places of a gap are alike as soon as the rectangle is two frame units wide, which a width in
+metres always is. Neither test allocates once its buffers have grown. The kernel's checker
+([section 13](#13-tests)) tests every free parcel with them: at the frontage found by geometry,
+or anywhere in the parcel at a dead end. The audit is in
+[section 13.2](#132-as-built-parcel-03).
 
 **Width of a wide parcel** (strips; a group of several pieces): on the line `D` in from the
 frontage chord (crossings rounded down, chord length rounded), if the parcel's extent there is at
@@ -1129,13 +1150,16 @@ are not read.
 ### 8.3 Order of work
 
 1. **Root.** The outline is the first piece (every edge tagged with its own number), with its key
-   and all built parcels. A root is tested ([section 8.5](#85-tests-of-a-piece)); a root that
+   and all built parcels. A root is tested by tests 1 to 3 of
+   [section 8.5](#85-tests-of-a-piece) (frontage, area, the building rectangle); a root that
    fails is left unbuilt.
 2. **A piece** (recursive):
    1. If it holds exactly one built parcel and its outer ring is that parcel's polygon, nothing
       is free: stop.
    2. If it has no hole and its area is at most `Amax` (or it is 48 levels deep) it is a *leaf*,
-      unless it is longer than 4 x its width: such a piece is cut again if a cut passes.
+      unless it is longer than 4 x its width: such a piece is cut again if a cut passes (48
+      levels deep it is a leaf whatever its length). A piece with a hole is never a leaf by its
+      area: it is cut like any other piece and goes to the hole step only when no cut passes.
    3. Fit its rectangle. For attempt 0 (the cut line across the long axis) and then attempt 1
       (the cut turned by 90 degrees):
       - compute the hashed place `tc`;
@@ -1144,13 +1168,16 @@ are not read.
         a first candidate line through that vertex; the hashed line is the second candidate;
       - **further places:** the lines at 4/8, 3/8 and 5/8 of the extent, in that order, are three
         more candidates, tried only as long as every refusal so far on this axis was for a sharp
-        corner, length, thinness or because the cut could not be made; after any other refusal
-        the axis is given up;
+        corner, length or thinness (tests 4 to 6 of section 8.5), because the cut could not be
+        made, or because the cut ran through a built parcel; after a refusal by test 1, 2 or 3
+        the further places of the axis are given up. The snapped and the hashed line are both
+        always tried. A line equal to one already listed is not listed again;
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
         every built parcel of the parent must share area with exactly one of the pieces; if one
-        shares area with two pieces the cut runs through it, and the candidate is refused.
+        shares area with two pieces the cut runs through it, and the candidate is refused (so
+        too if it shares area with none).
       - The first candidate that passes is taken: the pieces get their keys and are cut in the
         same way, one level deeper.
    4. If no candidate of either attempt passes, the piece stays whole: it is a leaf.
@@ -1161,7 +1188,9 @@ are not read.
    sorted by their vertex lists; each in turn is accepted when it is a simple polygon of positive
    area, inside the land, with `W` of frontage by geometry and the building rectangle
    ([section 6](#6-the-building-rectangle)), and overlapping no built parcel and no parcel
-   accepted before it. A candidate that fails is dropped and counted.
+   accepted before it. A candidate that fails is dropped and counted. The frontage a parcel's
+   record carries is the one the split counted by its tags
+   ([section 13.1](#131-as-built-parcel-02)).
 
 So no parcel is made without street frontage: a cut that would make one is refused, and a root
 without it is unbuilt. Land that cannot be given a street stays in its parent piece and is built
@@ -1189,13 +1218,23 @@ along the line.
 4. **Loops.** Walk every ring edge once: follow the ring; on arriving at a crossing, go along its
    cut segment to the partner (that edge is tagged *cut*) and follow the ring from there.
 5. **Clean-up of a loop.** A repeated point is taken out. A spike (an edge that folds back
-   exactly onto the one before it) is taken out. A loop with fewer than three points or no area
-   is dropped.
+   exactly onto the one before it) is taken out; what is left of the two folded edges carries
+   the longer edge's tag. A loop with fewer than three points or no area is dropped.
 6. **Pieces.** A loop of positive area must be a simple polygon, else the cut cannot be made. A
    loop of negative area must hold no cut segment; it is an untouched hole and goes to the
-   smallest positive loop that holds all its points. Fewer than two positive loops: the cut
-   cannot be made. **Order of the pieces:** negative side first, then by the least other-axis
-   value of the piece's cut end points.
+   smallest positive loop that holds all its points, one of them strictly inside. Fewer than
+   two positive loops: the cut cannot be made. A piece lies on the side of the first vertex of
+   its loop that is not on the line. **Order of the pieces:** negative side first, then by the
+   least other-axis value of the piece's cut end points.
+
+**As built (`PARCEL-03`, `box_split/cut.rs`).** `cut_along_line` takes the rings of a piece with
+their edge tags, the outline edges the tags stand for, a direction `u`, an axis and the axis
+value of the line, and returns the pieces in order, each with its rings, its side and its cut
+end points. Axis 0 measures `dot(u, x)` and axis 1 `cross(u, x)`, so with `u = (1, 0)` axis 0
+is a line `x = c` and axis 1 a line `y = c`: this is what the block maker's hole cut calls
+([section 3.6](#36-land-that-is-no-simple-polygon)). An edge whose tag names no outline edge (a
+cut, a built parcel's edge, blocked frontage) has its crossing made on the edge itself. A cut
+costs `O(n log n)` for `n` vertices plus the simple-polygon test of its pieces, `O(n^2)`.
 
 ### 8.5 Tests of a piece
 
@@ -1204,7 +1243,8 @@ In this order; the first failure refuses the cut that made the piece:
 1. street frontage at least `F`;
 2. area at least `W x D`;
 3. the building rectangle fits at the piece's tagged street frontage
-   ([section 6](#6-the-building-rectangle));
+   ([section 6](#6-the-building-rectangle)); a piece that has no rectangle of its own
+   ([section 8.2](#82-definitions): fewer than three hull points) fails here;
 4. for pieces of area at most `Amax`: the rectangle of the piece is not longer than 4 x its width
    (`long^2 x 10^6 <= 4000^2 x short^2`);
 5. for pieces of area at most `Amax`: not *thin*. In the frame of the piece's rectangle, on 32
@@ -1257,7 +1297,7 @@ parcels.
 1. **Points made common.** A built parcel's vertex that is not a vertex of the ring, lies
    strictly within the extent of a ring edge, on its line or left of it, and within the lattice
    rounding of it (measured against the outline's own edge when the ring edge is tagged with one)
-   is put into that ring edge. In the same way a built parcel's vertex within the rounding of
+   is put into that ring edge (the nearest, if there are several). In the same way a built parcel's vertex within the rounding of
    another built parcel's edge, on that parcel's outer side, is put into that edge. This never
    changes a built parcel.
 2. **Blocked frontage.** For every ring edge that is a street edge and every built parcel: the
@@ -1265,6 +1305,9 @@ parcels.
    reach of its line, are taken; if they span more than a point along the edge, the feet of the
    two outermost on the outline's own edge (exact fraction, rounded once) are put into the edge
    and the stretch between them is tagged *blocked*: it is no street frontage for anyone else.
+   The band is measured against the ring edge. A vertex already within the lattice rounding of
+   the outline's edge is its own foot. A part of the ring edge is blocked when it lies wholly
+   inside the stretch.
    This keeps a free parcel from counting frontage along a sliver left in front of a built
    parcel.
 3. **Edges.** The ring's edges and the built parcels' edges reversed (tag *built*) are directed
@@ -1274,13 +1317,20 @@ parcels.
    leaves it first clockwise from the way back. Whenever the walk returns to a point already on
    its path, the stretch since that point is closed off as a loop of its own. Positive loops are
    regions (they must be simple, else they are left unbuilt); negative loops are holes and go to
-   the smallest region that holds them.
-5. Each region starts at its smallest vertex, gets its key and is a new root.
+   the smallest region that holds them (all their points, one of them strictly inside). A hole
+   that is no simple ring takes every region that holds it out. If a walk does not close, the
+   leaf gets no region.
+5. Each region starts at its smallest vertex, gets its key and is a new root. The regions are
+   taken in the order of their vertex lists; a hole starts at its smallest vertex, and the holes
+   of a region are ordered the same way.
 
 **The hole step.** A region with a hole (built parcels that touch nothing else) is cut along a
 line through the hole: for each hole in turn, on the long axis and then the short axis of the
-region's rectangle, at the middle of the hole's extent on that axis; the first cut that can be
-made is taken and each piece is a new root. If none can be made the region is left unbuilt.
+region's rectangle, at the middle of the hole's extent on that axis (rounded down); the first cut
+that can be made is taken and each piece is a new root with the key of
+[section 8.2](#82-definitions). If none can be made, or the region has no rectangle, it is left
+unbuilt. The pieces are not tested as the pieces of an ordinary cut are; each is tested as a
+root.
 
 ---
 
@@ -1305,6 +1355,14 @@ plot becomes one built parcel like any other.
   rule, as a starting point: among the free nodes with at least 0.8 of the wanted area in which
   the wanted rectangle fits, the one of smallest area; ties by a hash of the node's key and the
   request, then node order. The final rule belongs to growth and the allocator (`PARCEL-08`).
+
+**As built (`PARCEL-03`).** `box_split_tree` returns the parcels with the tree: one node per
+piece, parents before their children, with the parent, the key, the polygon from its smallest
+vertex, the leaf mark, the free mark, the height, and for a free leaf that became a parcel its
+number in the output. A root has no parent: the block, a region of free land, a piece of a hole
+cut. A leaf that went to the region step is listed and is not free; its regions follow as trees
+of their own. `box_split` gives the same parcels without the tree. No rule chooses a node yet
+(`PARCEL-05`). The second bullet is tested as it stands ([section 13.2](#132-as-built-parcel-03)).
 
 ### 10.2 Strips
 
@@ -1447,7 +1505,7 @@ All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`.
 | --- | --- | --- | --- | --- |
 | Strips | `R` | the start vertex of its street side | where its frontage starts and ends, as lengths along the side | pieces of frontage it was joined from |
 | Strips, at a dead end | `Y` | as above | as above | as above |
-| Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex | 0, and its street frontage by geometry | 1 |
+| Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex | 0, and its street frontage as the split counted it: the summed rounded lengths of its edges tagged as parts of street edges, blocked stretches left out | 1 |
 | Built | `P` | `[-9223372036854775808, -9223372036854775808]` | 0, 0 | 0 |
 
 Built parcels, when a result lists them, follow the free ones. A list's hash is FNV-1a over the
@@ -1514,7 +1572,8 @@ drive width at a dead end. As in the prototype a strips parcel's frontage is rea
 states it (`s1 - s0`) and a box-split parcel's is measured by geometry
 ([section 6](#6-the-building-rectangle)). Per pair: no shared area, counted apart for two free
 parcels, a free and a built one, and two built ones (a fault of the input, not of the split).
-The building rectangle joins it with `PARCEL-03`.
+The building rectangle joined it with `PARCEL-03`: per free parcel, at its frontage by geometry,
+or anywhere in it at a dead end.
 
 **The separate check** (`slab_check.rs`, test support). The plane is cut by a horizontal line at
 every vertex height and at every height where two edges cross. Inside one slab no edge starts,
@@ -1531,8 +1590,8 @@ also by the separate check: two parcels that share a metre of land along their s
 past the land's edge; the parcel whose edge leaves the land between two outline vertices (a few
 square millimetres); a bow tie, a clockwise polygon, a spike and a two-point polygon; a free
 parcel on a built one; frontage one millimetre short (strips, dead end, box split) and a parcel
-with no street. A deliberately broken split (item 4) needs a split: it is carried by `PARCEL-03`
-and `PARCEL-04`.
+with no street. A deliberately broken split (item 4) needs a split: the box split's is in
+[section 13.2](#132-as-built-parcel-03), the strips' is carried by `PARCEL-04`.
 
 **The two historical faults are pinned.** With the cut at vertices taken out of "inside the land"
 in a scratch build, three tests fail: the block on which an edge left the land (the exact test
@@ -1587,6 +1646,201 @@ later dropped; the port makes those draws and throws them away, to stay in step.
 pass and the full sweep is ignored, 0.24 s. The full sweep alone, test profile (integer overflow
 trapped): 4.9 s. `cargo test --release --lib simulation::parcels -- --include-ignored`: 47 pass,
 the full sweep with the same counts, 5.3 s.
+
+### 13.2 As built (`PARCEL-03`)
+
+The building rectangle (`rect.rs`), the box split (`box_split.rs`, `box_split/`) and their tests.
+Records are of 2026-12-05, branch `parcel-03`. Nothing in the game calls them.
+
+**The prototype's results reproduced.** For the three box-split profiles every one of the 299
+test blocks gives the parcel count and the geometry hash of `expected.txt`: 897 results, none
+differing, and the three list hashes of [section 13.1](#131-as-built-parcel-02) (city 1,672
+parcels `22bfc6e063e55eb7`, industry 1,468 `5939bb87f5105848`, shops 1,216 `8a8a307f6249be5f`).
+Each result passes both checks, the rectangle included.
+
+**Where the prototype and this document differed.** The port took the prototype's behaviour and
+the wording above was corrected in the same change:
+
+| Section | Was | Is (the prototype's behaviour) |
+| --- | --- | --- |
+| [6](#6-the-building-rectangle) | every run edge not parallel to the chord is searched | an edge on the line of the edge searched before it is passed over; an edge search uses the run's extent; a polygon that is frontage all round is one run without a chord |
+| [8.3](#83-order-of-work), step 1 | a root is tested by section 8.5 | by its tests 1 to 3 only |
+| 8.3, step 2 | the further places stop after any refusal but shape and "cannot be made" | a cut refused for running through a built parcel does not stop them either; equal lines are listed once; a piece with a hole is never a leaf by area; 48 levels deep a long piece is a leaf too |
+| 8.3, step 2 | a built parcel on two pieces refuses the cut | so does a built parcel that shares area with no piece |
+| [8.4](#84-the-cut-of-a-piece-along-a-line) | silent | the tag left by a spike; a hole goes to a loop that holds one of its points strictly; which side a piece is on |
+| [8.5](#85-tests-of-a-piece) | silent | a piece without a rectangle of its own fails test 3 |
+| [9.2](#92-box-split-the-tree-and-the-regions) | silent | the nearest edge takes a common point; how the blocked band and the feet are measured; a hole that is no simple ring; the order of regions and holes; the hole step's rounding and its untested pieces |
+| [13.1](#131-as-built-parcel-02) | a box parcel's `s1` is its frontage by geometry | it is the frontage the split counted by its tags |
+
+**Built parcels** ([section 13](#13-tests), 7). For every test block and box profile three cases
+are made from the block's own free parcels:
+
+- *kept:* a third of the parcels built (the generator's draw, one per parcel in output order),
+  nothing else changed;
+- *moved:* the same built parcels, and the first edit of the generator's stream that moves an
+  outline vertex (by up to 2 m);
+- *unstreeted:* the same, and the first edit that turns a street edge into no street.
+
+After an edit the built parcels it cuts into are dropped, as the game refuses such an edit. That
+is 2,643 cases: 881 per profile, since 16 blocks have no street edge to turn. The prototype cut
+the same cases (each written out as one of its fixtures with the built parcels in it, by the
+ignored test `write_the_built_cases_for_the_prototype`), with the commands of section 13.1 on
+those fixtures and no other flag; its counts and hashes are stored in `expected_built.txt`, and
+its own checker counted no fault.
+
+| Profile | Cases | Free parcels | Built parcels carried |
+| --- | --- | --- | --- |
+| City centre, apartment blocks | 881 | 3,397 | 1,546 |
+| Industry | 881 | 2,997 | 1,346 |
+| Shops | 881 | 2,421 | 1,173 |
+
+In all 2,643 cases the port gives the prototype's count and hash (the hash covers the free
+parcels and then the built ones), the built parcels come out byte for byte, and both checks are
+clean. In the 897 *kept* cases the 2,931 other parcels are the same polygons in the same order,
+and nothing new appears.
+
+**Built by the other method** ([section 13](#13-tests), 7, the half the box split can run). A
+hashed third of the stored strips parcels of 40 blocks is built (149 parcels), and each block is
+then cut by the box split with each of the three profiles, as when a block's majority paint
+changes ([section 2](#a-block-with-more-than-one-land-use)): 120 cuts, 395 free parcels, both
+checks clean. No strips parcel is a piece of the box split's tree, so all of them go through
+the region step (253 regions). The other half, box parcels in a block cut by the strips, is
+`PARCEL-04`'s.
+
+**The split tree** ([section 10.1](#101-box-split)). On every test block the tree's free leaves
+with a parcel number are exactly the output's parcels (4,356 over the three profiles), parents
+come before children, and heights are consistent. Joined plots: on every third test block
+(shops) each free node one cut above two parcels was built in turn, 146 nodes on 73 blocks. Each
+time the next split stops at that piece, every other parcel is the polygon it was, and both
+checks are clean. Hand-made blocks cover a built parcel no cut made (the region step), a built
+parcel that touches nothing (a hole the split's own cuts part) and a hole no cut can part (the
+hole step).
+
+**Generated blocks** ([section 13](#13-tests), 3). Each case is cut free; then a third of its
+parcels is built, the generator's edit is applied, and it is cut again. Every cut goes through
+the kernel's checker, the rectangle included, and through the separate check (the free parcels
+against the land, each other and the built parcels). 750 cases run in the default suite. The
+full sweep is an ignored test, 110,000 cases for each of the three profiles (seeds 311 to 313),
+run once in a release build:
+
+```bash
+cd rust && cargo test --release --lib simulation::parcels::box_split::tests::generated_sweep_full -- --ignored
+```
+
+| Cases | Skipped by the generator | Cuts | Free parcels | Built parcels carried | Cuts with a fault: checker, separate check |
+| --- | --- | --- | --- | --- | --- |
+| 330,000 | 2,927 | 618,297 | 4,658,991 | 895,213 | **0, 0** |
+
+In it 697,398 built parcels were pieces of the tree and ended their branches, 124,645 regions
+were made round the others, 3,222 regions went to the hole step, and the final tests dropped 84
+candidates. About 140 s on all cores.
+
+The port was also set against the prototype on generated cases, which reach the region step and
+the hole step far more often than the test blocks do: seed 71, cases 0 to 2,999 for each
+profile, every cut written out as a prototype fixture (the ignored test
+`write_generated_cases_for_the_prototype`) and hashed by the prototype with the commands of
+section 13.1. 16,950 cuts, 128,966 free parcels: every count and hash equal, and no fault
+counted by the prototype's checker. These are not stored; the commands repeat them.
+
+**A deliberately broken build** ([section 13](#13-tests), 4). In a scratch copy the split ignored
+its built parcels and skipped the final tests (inside the land, built parcels, earlier parcels,
+frontage and rectangle). The same sweep then had a fault in 216,844 of its 618,297 cuts by the
+kernel's checker, and in 216,844 by the separate check (79,079, 71,283 and 66,482 for the three
+profiles, the same number by both checks in each). In the repository three tests spoil one
+parcel of a real result: moved onto its neighbour (caught by both checks), pushed 3 m out of the
+land (both checks), and cut down to a millimetre under the rectangle's depth with its frontage
+whole (the checker alone: no area is at fault).
+
+**The audit of the rectangle test** (`rect_audit.rs`). A reference in the same file answers the
+same question with no code of `rect.rs`: its own frame, square root and list of the searches of
+[section 6](#6-the-building-rectangle); and a search of its own, which tries the start of the
+extent and the first whole place past the right end of every edge part in the band, and asks at
+each whether any polygon edge passes through the open rectangle and whether its centre is
+inside (counting crossings). Two generated families:
+
+- *1 mm lattice:* polygons of 3 to 9 points with coordinates of 0 to 10 mm and rectangles of 2
+  to 6 mm; here the reference also tries every whole place of every search. No edge reaches
+  1 m, so the dead-end test answers "no" throughout this family.
+- *400 mm lattice:* the same up to 8 m, a quarter of the vertices moved by up to 2 mm, rectangles
+  of 0.8 to 4 m; edges under 1 m and of 5 m or more both occur.
+
+Each simple polygon is judged with three rectangles, at the street and at a dead end. Every
+rectangle the kernel returns is also tested in its own frame: the stated size to the frame unit,
+and inside the polygon by the reference's test.
+
+| Run | Polygons drawn, judged | Answers at the street: fits, does not | Answers at a dead end: fits, does not | Disagree | Returned rectangles not sound |
+| --- | --- | --- | --- | --- | --- |
+| Full (seeds 53, 54; ignored test) | 400,000, 303,507 | 327,442, 583,079 | 272,628, 637,893 | **0** | **0** |
+
+12,000 cases run in the default suite. Every one of the 669 parcels of the stored prototype
+outputs holds its profile's rectangle (at a dead end: anywhere), and the reference agrees on
+them with the profile's rectangle and with rectangles 1.5, 2 and 3 times as large.
+
+```bash
+cd rust && cargo test --release --lib simulation::parcels::rect_audit::rectangle_audit_full -- --ignored
+```
+
+**Determinism** ([section 13](#13-tests), 6). For each box profile the 299 blocks are cut twice
+one after another, on four threads (Rayon), on four threads in reverse order, and with every
+outline rotated, reversed and relabelled in three ways: each block gives the hash of
+`expected.txt` every time.
+
+**Integers only** ([section 12](#12-determinism)). `rect.rs`, `box_split.rs` and the three files
+under `box_split/` name no floating-point type and no floating-point literal (a search for
+`f32` and `f64` finds nothing). The one floating-point operation they reach is the first guess
+of `geom::isqrt`, which is corrected in integers.
+
+**Cost and the benchmark.** A block of area `A` cut to pieces of at most `Amax` has about
+`A / Amax` leaves and twice as many pieces. A piece of `n` vertices tries at most ten cut places;
+one costs the cut (`O(n log n)`), the simple-polygon test of its pieces (`O(n^2)`), the building
+rectangle (`O(f n log n)` for `f` frontage edges) and the thin test (`O(n)`). The output tests
+each of `k` candidates against the outline of `N` vertices (`O(n N)`) and against the accepted
+parcels whose boxes meet its own. The buffers of the cut, the rectangle and the shape tests are
+kept for the whole block; the pieces themselves are new lists.
+
+`rust/benches/parcel_split_benchmark.rs` cuts the 299 test blocks on one thread. A plain pass
+prints the time per block, each block's time being the best of five runs of twenty repetitions,
+as the prototype measured it; the block is in normal form before the clock starts. Criterion
+then times one pass over all blocks. Recorded 2026-12-05 on the release bench build, pinned to
+the performance cores, alone under the machine's timing lock:
+
+```bash
+cd rust && cargo bench --bench parcel_split_benchmark --no-run
+taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench
+```
+
+| Profile | Median per block | 95th | Worst | Mean | Per parcel | All 299 blocks (Criterion) |
+| --- | --- | --- | --- | --- | --- | --- |
+| City centre, apartment blocks | 63.6 us | 937 us | 2.97 ms | 208 us | 37.2 us | 70.08 ms |
+| Industry | 61.5 us | 1,036 us | 2.84 ms | 216 us | 44.0 us | 72.21 ms |
+| Shops | 53.2 us | 1,007 us | 3.16 ms | 211 us | 51.9 us | 70.19 ms |
+
+Recording the split tree too costs under 1 % (industry: 72.74 ms against 72.21 ms). The research
+measured medians of 47 to 89 us and a worst under 5 ms on its own lists of city, industry and
+shop blocks ([section 14](#14-evidence-from-the-research-prototype)). On these 299 blocks, in
+the same session and with the same pinning, the prototype's own timing command gave a median of
+68.9 us, a 95th of 932 us and a worst of 2.89 ms for the city profile, and 66.9 us, 1,004 us and
+2.76 ms for industry (its clock also covers its reading of the block). So the port costs what
+the prototype did. The median block is small; the mean is three times the median because the
+test blocks include large house blocks. The worst block in all three profiles has 307 outline
+vertices and gives six to nine parcels. By the bound its time is in the tests that are
+quadratic in the vertex count (the simple-polygon test of each cut, the final test against the
+outline); it was not profiled. A record, not a budget: nothing in the game calls the split.
+
+**Run record** (2026-12-05 and 2026-12-06, on the final sources).
+
+- `cargo test --lib simulation::parcels`, test profile: 75 tests pass and 5 are ignored (the
+  three long sweeps and the two writers of cases for the prototype), 2.1 s.
+- `cargo test --lib`, test profile, the whole library: 3,758 pass, none fail, 292 are ignored.
+- `cargo test --release --lib simulation::parcels`: 75 pass, 1.6 s. In the same release build
+  the generated sweep, the rectangle audit and the audit of the exact tests
+  ([section 13.1](#131-as-built-parcel-02)) pass with the counts recorded in the code, 137 s
+  together.
+- `cargo clippy --all-targets`: no warning in a file of this round. The generator's two
+  written-out constants (a full turn, and two over pi) got an `allow` for the lint that had
+  stopped clippy on the test build since `PARCEL-02`; its stream is unchanged, as its
+  fingerprint test shows.
+- `cargo doc --no-deps`: no item without documentation.
 
 ---
 
@@ -1661,14 +1915,15 @@ answer, because other sections and the roadmap cite rows by number.
 
 ## 16. Phases
 
-No split is implemented yet; `PARCEL-02` built the foundation. The order below keeps every phase
+`PARCEL-02` built the foundation and `PARCEL-03` the building rectangle and the box split; the
+strips are not built yet. The order below keeps every phase
 before the last invisible to the player: cells and today's tools stay live until `PARCEL-12`.
 
 | Phase | Roadmap | Content |
 | --- | --- | --- |
 | 1 | `PARCEL-01` | This document and the inventory of what today's zoning does ([section 17](#17-what-the-old-system-does-and-where-it-goes)). Done 2026-12-05. |
 | 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. Built 2026-12-05 ([section 13.1](#131-as-built-parcel-02)). |
-| 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. |
+| 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. Built 2026-12-05 ([section 13.2](#132-as-built-parcel-03)). |
 | 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. |
 | 5 | `PARCEL-05` | Joined plots in both methods. |
 | 6 | `PARCEL-06` | Blocks, street sides, keys and dead ends from the road graph; which road sides count as street (sidewalk rule, no-build flag, bridges, tunnels); curb sampling; block cache, invalidation and deferred work; the performance contract. Designed 2026-12-05 ([section 3](#3-from-roads-to-blocks)); built in rounds B2 to B6 ([section 3.15](#315-build-plan)). |
