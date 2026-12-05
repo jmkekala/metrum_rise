@@ -7,8 +7,8 @@ takes the room it needs. Update it when any of that changes.
 **Status (2026-12-05): planned; accepted by the user as the contract for the rounds
 `PARCEL-02` onward. Nothing here is called by the running game.** The foundation of `PARCEL-02`
 (the shared types, the exact tests, the two checks, the test blocks) is built in
-`rust/src/simulation/parcels/`, and with `PARCEL-03` the building rectangle and the box split;
-the strips are not built yet. The system is to
+`rust/src/simulation/parcels/`, with `PARCEL-03` the building rectangle and the box split, and
+with `PARCEL-04` the strips (their check on the release platforms is open). The system is to
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
@@ -1091,7 +1091,7 @@ counter-clockwise.
 | point snap | 1.5 mm |
 | flat rear | 3 m |
 | bend | a left turn of 45 degrees or more within 1.5 x `W` of curb |
-| dead end | a run of curb returns turning right by 150 degrees or more; or a street stub of at most 1.5 x `W` between two inward corners |
+| dead end | a street side the block maker flags as going round a road end ([section 3.9](#39-street-sides-dead-ends-and-keys)); the split guesses none |
 | re-cut limit | greatest width x depth |
 
 ### 7.2 Preparation
@@ -1119,16 +1119,24 @@ Integers only.
   each sum below `L / 2`; from the end subtract hashed widths (end key) and keep each value above
   `L / 2`; if the gap between the two runs is at least `2 x (middle - spread)`, add its middle. A
   closed side has one run from its start, and its start is a boundary too.
-- **Dead ends.** For each unbroken run of curb returns between two street edges, follow the
-  directions of the street edge before, the run's edges and the street edge after. The total turn
-  is right by 150 degrees or more when the direction passes clockwise through the opposite of the
-  first direction (counted exactly, each step under 180 degrees), or when it does not and the
-  last direction lies right of the first with `dot < 0` and `4 dot^2 >= 3 |a|^2 |b|^2`. Such a
-  run becomes street frontage of a side of its own, flagged *dead*. A **street stub** is treated
-  the same way: an unbroken run of street edges with one side label, not the whole outline, at
-  most 1.5 x `W` long, where the outline turns right by at least 45 degrees at both its first and
-  last vertex. In the game a dead end is a road end and is passed in, not guessed
-  ([section 3](#3-from-roads-to-blocks)).
+- **Dead ends.** The split reads them from the block: a street side flagged as a dead end
+  ([section 3.9](#39-street-sides-dead-ends-and-keys)) goes round a road end. Its edges are
+  street edges like any other and move in the skeleton; what differs is stated where it applies
+  (steps 4, 6 and 10 below, and the building rectangle anywhere in the parcel). **The split never
+  guesses a dead end from the outline's shape.**
+  The research prototype had no roads and guessed, and its recorded results on the test blocks
+  ([section 13.1](#131-as-built-parcel-02)) hold only with its two guesses applied to those
+  blocks first. They are kept as a preparation of the test blocks, outside the split
+  (`strips/dead_ends.rs`; only tests and the benchmark call it):
+  - For each unbroken run of curb returns between two street edges, follow the directions of the
+    street edge before, the run's edges (those with length) and the street edge after. The total
+    turn is right by 150 degrees or more when the direction passes clockwise through the
+    opposite of the first direction (counted exactly, each step under 180 degrees), or when it
+    does not and the last direction lies right of the first with `dot < 0` and
+    `4 dot^2 >= 3 |a|^2 |b|^2`. Such a run becomes street edges of a side of its own, flagged.
+  - A street stub is flagged as it is: an unbroken run of street edges with one side label, not
+    the whole outline, at most 1.5 x `W` long, where the outline turns right by at least 45
+    degrees at both its first and last vertex (against the nearest edges with length).
 - **Legs.** `reach = floor(3W / 2)`, `look` = the profile depth. For each side (a closed side as
   a ring) and each edge `i`: walk whole edges after `i`, at least the next and further ones while
   the walked length stays at most `look`; if the vector from `i`'s end to the end of the last
@@ -1170,31 +1178,37 @@ Integers only.
    The faces of one side, with the curb returns it took, become one face: the wall between two of
    them is removed, unless the two edges' directions differ by more than 120 degrees (the rear
    line between two rows of a side that faces itself), or both are street edges on different legs
-   and neither is a bend edge (the wall between two legs of a bend). On a dead-end side every
-   such wall is removed.
+   and neither is a bend edge (the wall between two legs of a bend). On a dead-end side the
+   first exception does not hold: a wall between two of its edges more than 120 degrees apart is
+   removed too.
 5. **Outward corners.** At an outward corner whose two end edges are both live the outranking
    side *owns*. The wall between the two strips is followed from the corner to its far end; the
    foot of that point on the losing side's curb, as a length along it rounded to a whole
    millimetre once, is the cut point, but never further than the profile depth from the corner
    nor past frontage that gave up. If what is left of a losing side between its cuts is under
-   `W`, the owners take all of it (two owners: half each). At the cut point the losing side's own
-   side line is drawn (step 8), and the land on the corner's side of it joins the owner's strip;
-   the wall to a face of an owner's street edge more than 120 degrees from the owner's edge at
-   the corner stays. At an inward corner nobody owns and nobody is cut; each row ends on the
+   `W`, the owners take all of it (two owners: half each; one owner: all of it, unless an edge of
+   the side gave up, in which case the cut stays where it is). At the cut point the losing side's
+   own side line is drawn (step 8), and the land on the corner's side of it joins the owner's
+   strip; the wall to a face of an owner's street edge more than 120 degrees from the owner's
+   edge at the corner stays. If that side line finds no rear, the side is not cut at this corner.
+   If a wall already lies along it (within 1 mm), no line is added. Where the cut point is the
+   end of the losing side's live frontage, the whole face joins the owner's strip without a
+   line. At an inward corner nobody owns and nobody is cut; each row ends on the
    skeleton's bisector, and the curb returns' fan there has gone to the outranking side in
    step 4.
 6. **Free frontage and pieces.** A side's frontage runs from its start or cut point to its end or
    cut point. Given-up edges and built parcels' curb intervals are cut out of it. Each free
-   interval is cut at the side's boundaries inside it; if the interval ends at a built parcel
-   whose corner is off the side's own boundaries, the half next to that end takes hashed widths
-   from the built parcel's corner instead, with the middle split between the two halves. Each
-   part is a *piece*; its width is its length along its side. Then:
+   interval is cut at the side's boundaries inside it; if the interval ends at a built parcel,
+   the half next to that end takes hashed widths from the built parcel's corner instead, and
+   the middle of the gap between the two halves is added when the gap is at least
+   `2 x (middle - spread)`. Each part is a *piece*; its width is its length along its side. Then:
    - every boundary strictly inside a run of bend edges with at most the greatest width of curb
      is dropped, so one piece takes the bend;
    - on each stretch with more than one piece, while a piece is under `W` it joins its narrower
      neighbour (the earlier on a tie), and a joined piece of `2 x (middle - spread)` or more is
-     halved;
-   - a dead-end side has one boundary at half its length when it is 10 m or more.
+     halved (at most 64 times per stretch);
+   - a dead-end side takes neither of these two rules nor any hashed width: it has one boundary
+     at half its length when it has twice the drive width of curb (10 m) or more.
 7. **Built parcels' points.** Each vertex of a built parcel that lies within 1.5 mm of a wall
    becomes a point of that wall, at its own exact position.
 8. **Side lines.** At every boundary between two pieces a side line is drawn from the curb point
@@ -1202,9 +1216,11 @@ Integers only.
    neighbours) to the first wall of its strip that faces it. The end becomes a point of that wall
    for both sides of the wall; an existing wall point within 1.5 mm is taken instead. A curb is a
    rear when the hit point is not within 2 mm of any piece's frontage on that curb's side. If the
-   first wall is further than 1.5 x the profile depth, the line goes to the wall point of the
-   strip nearest in direction, within 45 degrees and within reach, if no wall stands between;
-   else there is no side line there. Beside a built parcel the line starts at the built parcel's
+   first wall is further than 1.5 x the profile depth (or is frontage of a piece), the line goes
+   to the wall point of the strip nearest in direction, at least 1 m away, within 45 degrees and
+   within reach, at which the face opens towards the curb point, if no wall stands between; else
+   there is no side line there. Only walls of the line's own strip that face the curb point are
+   looked at. Beside a built parcel the line starts at the built parcel's
    curb corner and runs along the built parcel's own edge. A closed side has a side line at its
    start vertex.
 9. **Groups.** Pieces whose curbs lie on one face are a *group* (one piece, or several where a
@@ -1227,23 +1243,28 @@ Integers only.
     one, then the narrower) if the joined group passes; the side line is removed. If no join
     passes the group stays as it is and is unbuilt.
 12. **Flat rears.** For a passing group with a side line at both ends: if every wall point of its
-    rear between the two side lines' ends lies beyond the straight line between those ends, by at
-    least 50 mm somewhere and by at most 3 m, the parcel is cut along that straight line and the
-    land beyond is unbuilt, provided the cut parcel still passes.
+    rear between the two side lines' ends lies beyond the straight line between those ends (none
+    more than 0.5 mm short of it), by at least 50 mm somewhere and by at most 3 m, the parcel is
+    cut along that straight line and the land beyond is unbuilt, provided the cut parcel still
+    passes.
 13. **Last resort.** For a group that still fails as a polygon, for the land's edge or against a
-    built parcel: (a) at a strip end that has no side line, a side line square to the street is
-    drawn there and the group is tested again; (b) if it has a straight side line at both ends,
-    it is cut straight across between them at the greatest depth, in whole millimetres between
-    `D + 3 mm` and the shorter side line, at which the polygon passes, found by bisection. After
-    this step every passing group is read again and tested once more.
+    built parcel: (a) at a strip end that is the end of its side (not a closed side) and has no
+    side line, a side line square to the side's end edge is drawn there, unless a wall already
+    lies along it, and the group is tested again; (b) if it has a straight side line at both
+    ends, it is cut straight across between them at the greatest depth, in whole millimetres
+    between `D + 3 mm` and the shorter side line less 3 mm, at which the polygon passes, found by
+    bisection; the two new points must lie 2 mm clear of the ends of the stretch of side line
+    they are put on. After this step every passing group is read again and tested once more.
 14. **Re-cut of large parcels.** A passing parcel not at a dead end with area over the re-cut
     limit is handed to the box split ([section 8](#8-box-split)) as a block of its own: its
     frontage edges are the street; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its
     smallest vertex; the greatest area is the re-cut limit; the rectangle and the box split's
     other tests are the same. The cut line is square to the chord of the piece's longest frontage
     run, at the middle of that run's extent, then at 3/8 and 5/8 after any refusal, then on the
-    turned axis. If two or more pieces come back and each has `W` of frontage and the building
-    rectangle against the block's own street edges, they replace the parcel; otherwise it stays.
+    turned axis; every piece of that split is cut in the same way, a piece without such a run on
+    its own rectangle. The snap of [section 8.3](#83-order-of-work) holds here too. If two or
+    more pieces come back and each has `W` of frontage and the building rectangle against the
+    block's own street edges, they replace the parcel; otherwise it stays.
 15. **Output.** Passing parcels in side and frontage order. A parcel that overlaps an earlier
     parcel of the output (exact test) is dropped; this happens only where rounding moved a point
     across a wall.
@@ -1278,8 +1299,14 @@ A different skeleton would give other parcels, never an unchecked one.
   - *At the growth limit* each remaining loop closes its faces along the wavefront; the inside is
     unbuilt land.
 - A point on a standing outline edge is *held* to that edge by inward rounding, so it cannot
-  leave the land. Any other point is rounded to the nearest lattice point. A point is rounded
-  once, when first read, and every face uses that lattice point.
+  leave the land (if all four corners of its cell are right of the edge's line, the nearest
+  lattice point is taken). Any other point is rounded to the nearest lattice point, halves away
+  from zero. A point is rounded once, when first read, and every face uses that lattice point.
+- The open-end angle enters as one written constant, the tangent of 45 degrees as the research
+  prototype's platform computed it (`0.9999999999999999`, one unit in the last place under 1):
+  a standing wall is put where the two edges run straight on or turn right, or turn left with a
+  positive dot product of their directions and a cross product of at most that constant times
+  the dot product.
 - The faces are kept as a half-edge mesh from the start, linked at the events; no polygon is
   assembled from coordinates.
 - The run fails, and the block gets no parcels, on an edge without length, a fold at an outline
@@ -1287,10 +1314,15 @@ A different skeleton would give other parcels, never an unchecked one.
 
 ### 7.5 Known remainders
 
-On the prototype's house blocks nine side lines find no rear (five meet their own strip's
+On the prototype's 2,147 house blocks nine side lines find no rear (five meet their own strip's
 frontage first, four have no wall within reach) and five slices fail as polygons where a wall
 reaches the curb inside the frontage; those stay unbuilt. The inside of a V-shaped block comes
 out as two large parcels. These are listed so that a port does not take them for its own faults.
+
+The port reproduces them: on the prototype's house list it counts the same nine and five, and
+on the 299 test blocks of the repository, like the prototype, no side line without a rear and
+one slice that fails as a polygon (block `049_060_0127`). The remainders are reproduced, not
+removed ([section 13.3](#133-as-built-parcel-04)).
 
 ---
 
@@ -1473,16 +1505,39 @@ Rules that hold for both methods:
 
 ### 9.1 Strips
 
-1. Cut the block with no built parcel.
-2. Every parcel that shares no area with a built parcel is kept byte for byte.
+1. Cut the block with no built parcel (the whole of [section 7.3](#73-order-of-work), the
+   re-cut included).
+2. Every parcel that shares no area with a built parcel is kept byte for byte. If none shares
+   any, stop: the result is the free cut.
 3. A kept parcel is given up too when a lost neighbour would leave more than 2 mm and less than
-   `W` of free frontage beside a built parcel's curb interval.
-4. If nothing was lost, stop.
-5. Otherwise the free land is the block less the built and kept parcels (the region step of
-   [section 9.2](#92-box-split-the-tree-and-the-regions)). Each region that shares area with a
-   lost parcel is cut as a block of its own, with dead-end flags passed on.
-6. The new parcels, sorted, must be inside the block, overlap no built, kept or earlier new
-   parcel, and hold the building rectangle against the block's own street edges.
+   `W` of free frontage beside a built parcel's curb interval. In full: for a lost parcel with
+   frontage `s0..s1` on its side, take the built parcels whose curb intervals on that side
+   overlap `s0..s1`, and the least start `lo` and greatest end `hi` of those intervals. The kept
+   parcel that ends at `s0` is given up when `2 mm < lo - s0 < W`; the kept parcel that starts at
+   `s1` when `2 mm < s1 - hi < W`. A parcel's side is the side that starts at its anchor; one
+   pass, so a parcel given up here gives up no further neighbour.
+4. The free land is the block less the built and kept parcels (the region step of
+   [section 9.2](#92-box-split-the-tree-and-the-regions), blocked frontage included, with the
+   smaller of `W` and `D` as its reach).
+5. Each region that shares area with a lost parcel is cut as a block of its own by
+   [section 7.3](#73-order-of-work), with the block's key:
+   - each edge keeps the kind of the outline edge it is a part of; a built or kept parcel's
+     edge and a blocked stretch are land edges;
+   - a side is one unbroken run of one street side of the block and carries that side's
+     dead-end flag; its start and end keys are `mix(mix(x) ^ y)` of the run's first and last
+     vertex (the region's smallest vertex for a side that is the whole region). So the widths in
+     a region are hashed from where its frontage starts and ends, not from the block's sides;
+   - the region's holes are its built parcels: their curb is cut out of the frontage, side lines
+     run along their edges, their vertices become wall points, and no parcel may overlap them.
+     They do not change the skeleton.
+
+   A region that is no valid block gets no parcels.
+6. The new parcels, sorted (by anchor, frontage start and polygon), must be inside the block,
+   overlap no built, kept or earlier new parcel, and hold the building rectangle against the
+   block's own street edges (anywhere in the parcel at a dead end).
+
+The output is the kept parcels in the free cut's order, then the new parcels. A new parcel's
+anchor and frontage interval are those of its region's side.
 
 ### 9.2 Box split: the tree and the regions
 
@@ -1647,6 +1702,24 @@ comparison is there too (`cmp_products`), ahead of the box split that needs it.
   The result hashes of [section 13](#13-tests) are checked on every platform the game is built
   for. If a difference ever shows, the fallback is a skeleton in exact fractions (edge directions
   rounded once to a fixed fraction, events in wide integers).
+
+  **As built (`PARCEL-04`).** Floating point is used by the skeleton and by the lines drawn
+  after it (side lines, corner cuts, flat rears, the last resort's two points): `strips/mesh.rs`,
+  `skeleton.rs` and `rows.rs`. Beside the five operations they use only comparisons, negation,
+  the constants written in the source and three named conversions, all in `mesh.rs`: integer to
+  floating point (exact: every coordinate and length is far under `2^53`), and floating point to
+  the nearest integer (halves away from zero) and to the floor, each made from the cast that cuts
+  the fraction off and one exact comparison. Absolute value, the greater and the smaller of two
+  numbers are comparisons too. The event queues order times by comparison. Rust does not
+  contract a product and a sum into a fused multiply-add and does not reorder floating-point
+  operations, at any optimisation level or target feature, so the compiled code performs exactly
+  the written operations in the written order; the casts are defined by the language (cut off
+  toward zero). The argument therefore rests on IEEE 754 for five operations and on nothing a
+  platform's mathematics library supplies. Where the prototype called a library (`powi(2)`,
+  `round`, `floor`, `abs`, `max`, `min`, `clamp`, and `tan` of 45 degrees once per block) the
+  port has the equal exact operation or the written constant, and still gives the prototype's
+  hashes on every test block. What was checked here and what is left open is in
+  [section 13.3](#133-as-built-parcel-04).
 - **No random stream.** Widths and cut places are hashes of stable keys and positions.
 - **Order independence.** The result does not depend on where an outline starts, its direction,
   the side labels, the thread count or the order in which blocks are cut.
@@ -1704,9 +1777,9 @@ All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`.
 
 | Parcel | Letter | Anchor | `s0`, `s1` | Pieces |
 | --- | --- | --- | --- | --- |
-| Strips | `R` | the start vertex of its street side | where its frontage starts and ends, as lengths along the side | pieces of frontage it was joined from |
+| Strips | `R` | the start vertex of its street side (for a parcel made in a region round built parcels, [section 9.1](#91-strips): of the region's side) | where its frontage starts and ends, as lengths along that side | pieces of frontage it was joined from |
 | Strips, at a dead end | `Y` | as above | as above | as above |
-| Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex | 0, and its street frontage as the split counted it: the summed rounded lengths of its edges tagged as parts of street edges, blocked stretches left out | 1 |
+| Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex (its smallest) | 0, and its street frontage as the split counted it: the summed rounded lengths of its edges tagged as parts of street edges, blocked stretches left out (for a piece of a re-cut: of its edges on the re-cut parcel's frontage edges) | 1 |
 | Built | `P` | `[-9223372036854775808, -9223372036854775808]` | 0, 0 | 0 |
 
 Built parcels, when a result lists them, follow the free ones. A list's hash is FNV-1a over the
@@ -1730,7 +1803,7 @@ By city: Tampere 79, Helsinki 77, Espoo 72, Kuopio 69, made up 2. A block's key 
 prototype's: `mix(mix(district) ^ mix(block ^ mix(FNV-1a(city code))))`. Side keys are made from
 coordinates ([section 3](#3-from-roads-to-blocks)), and no dead end is marked: the prototype
 guessed dead ends from the outline's shape ([section 7.2](#72-preparation)), and that guess
-comes with the strips (`PARCEL-04`). All 299 blocks pass `Block::new` and have simple outlines.
+is a preparation of the test blocks for the strips ([section 13.3](#133-as-built-parcel-04)). All 299 blocks pass `Block::new` and have simple outlines.
 
 **The prototype's results** (`expected.txt`): per block and per list the parcel count and the
 geometry hash, for the four profiles of [section 5](#5-profiles-and-what-a-building-needs).
@@ -1792,7 +1865,8 @@ past the land's edge; the parcel whose edge leaves the land between two outline 
 square millimetres); a bow tie, a clockwise polygon, a spike and a two-point polygon; a free
 parcel on a built one; frontage one millimetre short (strips, dead end, box split) and a parcel
 with no street. A deliberately broken split (item 4) needs a split: the box split's is in
-[section 13.2](#132-as-built-parcel-03), the strips' is carried by `PARCEL-04`.
+[section 13.2](#132-as-built-parcel-03), the strips' in
+[section 13.3](#133-as-built-parcel-04).
 
 **The two historical faults are pinned.** With the cut at vertices taken out of "inside the land"
 in a scratch build, three tests fail: the block on which an edge left the land (the exact test
@@ -1906,7 +1980,7 @@ then cut by the box split with each of the three profiles, as when a block's maj
 changes ([section 2](#a-block-with-more-than-one-land-use)): 120 cuts, 395 free parcels, both
 checks clean. No strips parcel is a piece of the box split's tree, so all of them go through
 the region step (253 regions). The other half, box parcels in a block cut by the strips, is
-`PARCEL-04`'s.
+in [section 13.3](#133-as-built-parcel-04).
 
 **The split tree** ([section 10.1](#101-box-split)). On every test block the tree's free leaves
 with a parcel number are exactly the output's parcels (4,356 over the three profiles), parents
@@ -2043,6 +2117,237 @@ outline); it was not profiled. A record, not a budget: nothing in the game calls
   fingerprint test shows.
 - `cargo doc --no-deps`: no item without documentation.
 
+### 13.3 As built (`PARCEL-04`)
+
+The strips (`strips.rs`, `strips/`) and their tests. Records are of 2026-12-06, branch
+`parcel-04`. Nothing in the game calls them.
+
+| File | Holds |
+| --- | --- |
+| `strips.rs` | the entry points `strips` and `strips_with_stats`, built parcels ([section 9.1](#91-strips)), the re-cut of large parcels (7.3, step 14) |
+| `strips/prep.rs` | the preparation in integers ([section 7.2](#72-preparation)): lengths along a side, hashed widths and boundaries, rank, legs, the curb intervals of built parcels |
+| `strips/skeleton.rs` | the wavefront ([section 7.4](#74-the-skeleton-as-computed)) |
+| `strips/mesh.rs` | the half-edge mesh every wall point lives in, and the only floating-point operations and conversions the strips use ([section 12](#12-determinism)) |
+| `strips/rows.rs` | one cut of a block: steps 2 to 13 and 15 of [section 7.3](#73-order-of-work) |
+| `strips/dead_ends.rs` | the prototype's two guesses of dead ends, as a preparation of the test blocks; the split does not call it |
+| `box_split.rs`, `box_split/shape.rs` | the re-cut's cut frame along a piece's frontage (`recut`, `frontage_box`) |
+| `parcels.rs` | `split_block`: a block cut by the method of its profile |
+
+**The prototype's results reproduced.** For the houses every one of the 299 test blocks gives
+the parcel count and the geometry hash of `expected.txt`: none differs, and the list hash is
+equal (3,348 parcels, `440f3f8be3bdb5a2`). Each result passes both checks, the rectangle
+included. The test blocks are prepared as the prototype cut them: its keys from coordinates
+([section 13.1](#131-as-built-parcel-02)) and its guessed dead ends
+([section 7.2](#72-preparation)), which flag a side on 50 of the 299 blocks. The prototype's own
+counters on these blocks are equal too, block by block
+(`$PROTOTYPE run --list $BLOCKS --v2 --least-depth 18000 --v9-strips --csv $ARTIFACTS/run.csv`):
+
+| Count over the 299 blocks | Prototype and port |
+| --- | --- |
+| Skeletons that failed | 0 |
+| Blocks grown twice (a shallow stretch gave up) | 20 |
+| Failing groups that joined a neighbour | 152 |
+| Parcels cut back to a flat rear | 259 |
+| Groups the last resort made pass | 1 |
+| Groups left unbuilt | 110 (the prototype: 28 for curb length, 79 for the rectangle, 2 for the land's edge, 1 as a polygon) |
+| Passing parcels dropped at the output for overlapping an earlier one | 5 |
+| Side lines without a rear | 0 |
+
+Of the 3,348 parcels 109 are at a dead end, and 50 are pieces of 25 large parcels cut again.
+
+**Beyond the test blocks.** The repository carries 299 of the prototype's 15,362 blocks. In a
+scratch run outside the repository (2026-12-06) the port cut all 15,362 with the houses'
+profile, prepared in the same way, and the prototype hashed the same list with the first
+command of [section 13.1](#131-as-built-parcel-02): every block's count and hash are equal
+(133,566 parcels, list hash `a9f5ba09acf58cc7`), and the prototype's checker counted no fault.
+No skeleton failed. These blocks reach the rare branches the test blocks do not: 55 side lines
+without a rear and 31 slices that fail as polygons. The built cases were widened in the same
+way: the three cases of each of the prototype's 2,444 house blocks, 7,035 cases with 19,281
+built parcels carried and 38,925 free parcels, every count and hash equal.
+
+**Dead ends.** The split reads them from the block and guesses none. `Block` carries all a dead
+end needs, unchanged: the edges round a road end are street edges of a side of their own with
+`dead_end` set, which is how [section 3.9](#39-street-sides-dead-ends-and-keys) gives a road
+end's cap. The prototype's first guess (a run of curb returns) makes exactly that of the run;
+its second (a street stub) only sets the flag on a side that is there already. The stub has no
+counterpart in section 3.9: in the game a short street side between two inward corners that is
+no road end's cap stays an ordinary side. On the 50 test blocks with a guessed dead end the
+parcels differ from those of the same block without the flag, and without the flag no test
+block has a parcel at a dead end. A hand-made block with a flagged road end gives two parcels
+with the drive width of frontage.
+
+**Where the prototype and this document differed.** The port took the prototype's behaviour and
+the wording above was corrected in the same change:
+
+| Section | Was | Is (the prototype's behaviour) |
+| --- | --- | --- |
+| [7.1](#71-values), [7.2](#72-preparation) | dead ends are found from the outline's shape | the split reads a flag; the two guesses are a preparation of the test blocks, outside the split |
+| [7.3](#73-order-of-work), step 4 | on a dead-end side every wall between its edges is removed | only the 120 degree exception falls away there; the wall between two legs stays |
+| 7.3, step 5 | a losing side with under `W` left gives all of it to its owners | with one owner only when no edge of the side gave up; a cut whose side line finds no rear is undone; a cut along an existing wall adds nothing; a cut at the end of the live frontage takes the whole face |
+| 7.3, step 6 | widths run from a built parcel's corner only when the corner is off the side's own boundaries | always, in the half of the stretch next to that corner; the narrow-piece rule runs at most 64 times; a dead-end side takes no hashed width and neither tidy rule |
+| 7.3, step 8 | silent | the fallback's wall point is at least 1 m away and the face must open towards the curb point; frontage of a piece is no rear and sends the line to the fallback; only walls of the line's own strip that face the curb point count |
+| 7.3, step 12 | every rear point lies beyond the straight line | 0.5 mm of slack |
+| 7.3, step 13 | a square line at any strip end without one | only at the end of the side itself, never on a closed side, square to the side's end edge; the depth is at most the shorter side line less 3 mm; the new points stay 2 mm clear of the side line's ends |
+| 7.3, step 14 | silent | every piece of the re-cut is cut in the same frame; the snap holds |
+| [7.4](#74-the-skeleton-as-computed) | silent | the fallback of a held point; halves round away from zero; the open-end angle as one written constant |
+| [9.1](#91-strips) | silent | step 3 in full; a region's kinds, sides, flags and keys (from coordinates); its holes as built parcels; the sort; the order of the output |
+| [13.1](#131-as-built-parcel-02) | silent | the anchor of a parcel made in a region; the frontage of a piece of a re-cut |
+
+One difference is the port's alone and changes no result: the prototype computed `tan` of 45
+degrees through the platform's library on every block; the port has its value as a written
+constant ([section 12](#12-determinism)).
+
+**Built parcels** ([section 13](#13-tests), 7). For every test block the three cases of
+[section 13.2](#132-as-built-parcel-03) are made from the block's own strips parcels: *kept*,
+*moved* and *unstreeted*. That is 881 cases (16 blocks have no street edge to turn), with 3,251
+built parcels carried and 6,652 free parcels. The prototype cut the same cases (written out by
+the ignored test `write_the_built_cases_for_the_prototype` of `strips/tests.rs`, with the first
+command of section 13.1 on those fixtures); its counts and hashes are stored in
+`expected_built_strips.txt`, and its own checker counted no fault.
+
+In all 881 cases the port gives the prototype's count and hash (the hash covers the free
+parcels and then the built ones), the built parcels come out byte for byte, and both checks are
+clean. Every parcel that section 9.1 keeps is byte for byte the parcel of the cut with no built
+parcel, in the same order, and no kept parcel shares area with a built one. In the 299 *kept*
+cases the 2,237 other parcels are the same polygons in the same order and nothing new appears.
+Over all cases 3,807 parcels of the free cuts were given up (119 of them by step 3, sharing no
+built land), 446 regions were cut again, and in the edited cases 3,801 parcels of the free cut
+were kept.
+
+**Built by the other method** ([section 13](#13-tests), 7). On every second test block (150
+blocks) a hashed third of the box split's parcels is built, for each of the three box profiles,
+and the block is then cut by the strips: 450 cuts, 664 built parcels, 3,298 free parcels, both
+checks clean (2,412 parcels of the free cuts given up, 394 regions). The other way round a
+hashed third of the strips' own parcels is built and the block is cut by each box profile: 450
+cuts, 1,593 built parcels, 1,231 free parcels, both checks clean. The box split's own test on
+the stored prototype parcels ([section 13.2](#132-as-built-parcel-03)) stands as it was.
+
+**Generated blocks** ([section 13](#13-tests), 3). As for the box split: each case is cut free;
+a third of its parcels is built, the generator's edit is applied, and it is cut again; every cut
+goes through the kernel's checker, the rectangle included, and through the separate check. The
+blocks are prepared as the prototype's were, so the few sides its guesses flag are cut as dead
+ends. 500 cases run in the default suite. The full sweep is an ignored test, 100,000 cases for
+each of the seeds 411 to 413, run once in a release build:
+
+```bash
+cd rust && cargo test --release --lib simulation::parcels::strips::tests::generated_sweep_full -- --ignored
+```
+
+| Cases | Skipped by the generator | Cuts | Free parcels | Built parcels carried | Cuts with a fault: checker, separate check |
+| --- | --- | --- | --- | --- | --- |
+| 300,000 | 2,777 | 573,875 | 9,065,561 | 1,759,971 | **0, 0** |
+
+In it no skeleton failed; 2,046,960 parcels of free cuts were given up round built parcels and
+167,489 regions were cut again; 40,959 passing parcels were dropped at the output (they overlap
+an earlier parcel, or a new parcel of a region fails the block's own final tests); 23,300 large
+parcels were cut again; 594 cuts had a flagged side and gave 67 parcels at a dead end. About
+330 s on all cores.
+
+The port was also set against the prototype on generated cases: seed 71, cases 0 to 2,999,
+every cut written out as a prototype fixture (the ignored test
+`write_generated_cases_for_the_prototype` of `strips/tests.rs`) and hashed by the prototype with
+the first command of section 13.1. 5,751 cuts, 91,952 free parcels, 17,811 built parcels
+carried: every count and hash equal, and no fault counted by the prototype's checker. These are
+not stored; the commands repeat them.
+
+**A deliberately broken build** ([section 13](#13-tests), 4). In a scratch copy the strips
+ignored their built parcels (the free cut was returned as it was) and skipped the inside-the-land
+test, the built-parcel test and the output's overlap test. The same sweep then had a fault in
+251,508 of its 574,059 cuts by the kernel's checker and in 251,195 by the separate check (the
+two differ where the shared or outside area is under the separate check's 1 mm2).
+
+**Determinism** ([section 13](#13-tests), 6). The 299 blocks are cut twice one after another,
+on four threads (Rayon), on four threads in reverse order, and with every outline rotated,
+reversed and relabelled in three ways: each block gives the hash of `expected.txt` every time.
+
+**Floating point as section 12 allows** (searched 2026-12-06). In `strips.rs` and the files
+under `strips/`, a search for calls of `sin`, `cos`, `tan`, `atan`, `atan2`, `exp`, `ln`, `log`,
+`powi`, `powf`, `mul_add`, `hypot`, `cbrt`, `abs`, `round`, `floor`, `ceil`, `trunc`, `fract`,
+`max`, `min`, `clamp`, `signum`, `rem_euclid`, `to_radians`, `to_bits`, `from_bits`, `recip` and
+`sqrt` finds one call on a floating-point value: `sqrt`, in `mesh.rs`, the length of a vector.
+Every other hit is on an integer. `f32` does not occur. A cast between integer and floating
+point occurs in three functions of `mesh.rs` and nowhere else. The prototype's calls outside the
+set are listed in [section 12](#12-determinism) with what stands in their place.
+
+**Platforms: open** ([section 13](#13-tests), 8). Not met yet: the release workflow's platforms
+have not built this code. What is in place:
+
+- The hashes are pinned in the default suite: the 299 block hashes and the list hash
+  (`every_test_block_gives_the_prototypes_count_and_hash`) and the 881 built cases
+  (`built_parcels_stay_and_every_built_case_gives_the_prototypes_result`). Any platform's test
+  run executes them.
+- The argument from the operations used ([section 12](#12-determinism)).
+- A local check with other code generation: the module built alone at optimisation levels 0
+  and 3, each for the x86-64 baseline and with `-C target-cpu=native` on a processor with AVX2
+  and fused multiply-add: the same eleven strips tests pass in all four builds, the two above
+  among them. The crate's own test build (level 1, `x86-64-v2`) is a fifth.
+
+Left: the same tests on the release workflow's library builds
+([`release.md`](release.md)): Linux and Windows (cross-built) for x86-64, and macOS for arm64
+and x86-64. The arm64 build is the one that differs in kind: another processor, with fused
+multiply-add in its base instruction set. Nothing could be pushed in this round, so the
+workflow did not run. As it stands the workflow builds the library on each platform and runs no
+library test, so a step must be added that runs the two pinned tests there (on the macOS runner
+for both architectures; the Windows library is cross-built and would run under Wine, as the
+smoke test does). Until that has run, the bar is open.
+
+**The remainders of section 7.5.** On the 299 test blocks: no side line without a rear, and one
+slice that fails as a polygon, on block `049_060_0127`; the prototype counts the same on the same
+block. The nine and five of [section 7.5](#75-known-remainders) are the prototype's counts on its
+house list (2,444 blocks, 2,147 of them with street land); in the scratch run above the port
+counts nine and five on that list too, with its 19,669 parcels. Reproduced, not removed.
+
+**Cost and the benchmark.** For an outline of `n` edges the skeleton has at most `60 n + 600`
+events; a new node lists the lines it can reach and a new standing wall is offered to every live
+node, so one growth is `O(n^2 log n)` at worst and near `O(n log n)` on real blocks, where few
+nodes are alive at once. The mesh then has `H = O(n + events)` half-edges. A side line looks at
+every half-edge of its strip, so the side lines of `k` pieces cost `O(k H)`. A group's test reads
+its face and runs the exact tests: simple (`O(v^2)` for `v` vertices), the building rectangle
+(`O(f v log v)` for `f` frontage edges) and inside the land (`O(v n)`); joining tries at most two
+neighbours per failing group in each of four rounds. One block is therefore
+`O(n log n + k (H + v n + v^2))` on real blocks. With built parcels the block is cut once free,
+and each region that lost a parcel once more. The bounds are stated in the code
+(`strips.rs`, `strips/skeleton.rs`, `strips/rows.rs`). The buffers of the rectangle, the
+frontage flags and the curb chain are kept for a cut; the mesh, the side lines and each group's
+polygon are new lists per block, as in the prototype. No index: a side line and the inside test
+follow the block's size, which is what the worst block shows.
+
+`rust/benches/parcel_split_benchmark.rs` now cuts the 299 test blocks by the strips too, prepared
+as the prototype cut them (its keys and its guessed dead ends; 3,348 parcels). Recorded
+2026-12-06 on the release bench build, pinned to the performance cores, alone under the
+machine's timing lock, with the commands of [section 13.2](#132-as-built-parcel-03):
+
+| Profile | Median per block | 95th | Worst | Mean | Per parcel | All 299 blocks (Criterion) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Houses (strips) | 115.5 us | 2,326 us | 6.25 ms | 451 us | 40.2 us | 143.66 ms |
+| City centre, apartment blocks | 63.9 us | 950 us | 3.00 ms | 211 us | 37.7 us | 70.56 ms |
+| Industry | 62.1 us | 1,047 us | 2.88 ms | 219 us | 44.6 us | 72.87 ms |
+| Shops | 53.4 us | 1,015 us | 3.20 ms | 213 us | 52.4 us | 70.91 ms |
+
+The three box rows are within 1 % of their record of `PARCEL-03`: the re-cut's frame added
+nothing to the box split's own path. For the strips the research measured a median of 128 us and
+a worst of about 11 ms on its 2,147 house blocks
+([section 14](#14-evidence-from-the-research-prototype)). On these 299 blocks, in the same
+session and with the same pinning, the prototype's own timing command gave a median of 125.4 us,
+a 95th of 2,311 us, a worst of 6.15 ms and a mean of 447 us (39.9 us per parcel). So the port
+costs what the prototype did. The worst block for both is the same one: 338 outline vertices and
+24 parcels. The mean is four times the median because a few large blocks carry the time. A
+record, not a budget: nothing in the game calls the split.
+
+**Run record** (2026-12-06, on the final sources).
+
+- `cargo test --lib simulation::parcels`, test profile: 94 tests pass and 8 are ignored (the
+  four long sweeps and the four writers of cases for the prototype), 3.2 s.
+- `cargo test --lib`, test profile, the whole library: 3,777 pass, none fail, 295 are ignored.
+- The full generated sweep, the broken build's sweep and the writers of cases were run in a
+  release build of the module alone (it needs only the standard library and Rayon): the sweep
+  with the counts recorded in the code, about 330 s.
+- `cargo clippy --all-targets`: no warning in a file of this module, and none new elsewhere. The
+  four the module had are cleared: the generator's three written-out constants keep the
+  prototype's digits under an `allow` (its stream is unchanged, as its fingerprint test shows),
+  and one remainder test is written with `is_multiple_of`.
+- `cargo doc --no-deps`: no item without documentation.
+
 ---
 
 ## 14. Evidence from the research prototype
@@ -2116,8 +2421,8 @@ answer, because other sections and the roadmap cite rows by number.
 
 ## 16. Phases
 
-`PARCEL-02` built the foundation and `PARCEL-03` the building rectangle and the box split; the
-strips are not built yet. The order below keeps every phase
+`PARCEL-02` built the foundation, `PARCEL-03` the building rectangle and the box split and
+`PARCEL-04` the strips. The order below keeps every phase
 before the last invisible to the player: cells and today's tools stay live until `PARCEL-12`.
 
 | Phase | Roadmap | Content |
@@ -2125,7 +2430,7 @@ before the last invisible to the player: cells and today's tools stay live until
 | 1 | `PARCEL-01` | This document and the inventory of what today's zoning does ([section 17](#17-what-the-old-system-does-and-where-it-goes)). Done 2026-12-05. |
 | 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. Built 2026-12-05 ([section 13.1](#131-as-built-parcel-02)). |
 | 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. Built 2026-12-05 ([section 13.2](#132-as-built-parcel-03)). |
-| 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. |
+| 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. Built 2026-12-06 ([section 13.3](#133-as-built-parcel-04)); the platform check waits for the release workflow's builds. |
 | 5 | `PARCEL-05` | Joined plots in both methods. |
 | 6 | `PARCEL-06` | Blocks, street sides, keys and dead ends from the road graph; which road sides count as street (sidewalk rule, no-build flag, bridges, tunnels); curb sampling; block cache, invalidation and deferred work; the performance contract. Designed 2026-12-05 ([section 3](#3-from-roads-to-blocks)); built in rounds B2 to B6 ([section 3.15](#315-build-plan)). |
 | 7 | `PARCEL-07` | Profiles; lots in metres: each asset states its need as its authored site's rectangle, the cell lots go, every shipped asset is re-trimmed; the asset editor's side of it. |

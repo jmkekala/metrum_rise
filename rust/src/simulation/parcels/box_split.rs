@@ -24,10 +24,10 @@
 //! blocks that is some tens of microseconds (`docs/parcels.md` section 13.2).
 
 pub mod cut;
-mod regions;
+pub(super) mod regions;
 pub mod shape;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use super::check::{frontage_flags, frontage_length};
 use super::geom::{inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area};
@@ -36,7 +36,9 @@ use super::rect::{RectScratch, rect_fit};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
 use cut::{CutPiece, CutScratch, Ring, TAG_BLOCKED, cut_along_line};
 use regions::{RegionInput, free_regions};
-use shape::{OrientedBox, ShapeScratch, axis_value, is_thin, oriented_box, sharp_corner_at};
+use shape::{
+    OrientedBox, ShapeScratch, axis_value, frontage_box, is_thin, oriented_box, sharp_corner_at,
+};
 
 /// Irregularity in thousandths: at 1,000 the hashed cut lies between 1/4 and 3/4 of the side.
 const IRREGULARITY: i128 = 1_000;
@@ -120,6 +122,22 @@ pub fn box_split_tree(block: &Block, profile: &Profile) -> BoxSplit {
     split.finish()
 }
 
+/// The strips' re-cut of a large parcel (`docs/parcels.md` section 7.3, step 14): the box
+/// split of `block` (the parcel as a block of its own, its frontage edges the street) with
+/// another cut frame. Every piece is cut square to the chord of its longest run of street
+/// frontage ([`shape::frontage_box`]; a piece without such a run keeps its own rectangle), at
+/// the middle of that run's extent, then at 3/8 and 5/8 after any refusal, then on the turned
+/// axis. The snap, the tests of a piece and the output are the box split's own.
+///
+/// The profile's `rect_width`, `rect_depth` and `greatest_area` (for a strips profile the
+/// re-cut limit) are read. The cost is the box split's.
+pub(super) fn recut(block: &Block, profile: &Profile) -> Vec<Parcel> {
+    let mut split = Split::new(block, profile, false);
+    split.along_frontage = true;
+    split.run();
+    split.finish().parcels
+}
+
 // A piece of land in the split: ring 0 is the counter-clockwise outer ring, any others are
 // clockwise holes (only between the region step and the hole step).
 struct Piece {
@@ -159,6 +177,9 @@ struct Split<'a> {
     shape: ShapeScratch,
     rect: RectScratch,
     front: Vec<bool>,
+    // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
+    // hashed, and every further place is tried whatever the refusal
+    along_frontage: bool,
 }
 
 fn bounds(p: &[Point]) -> [i64; 4] {
@@ -216,6 +237,7 @@ impl<'a> Split<'a> {
             shape: ShapeScratch::default(),
             rect: RectScratch::default(),
             front: Vec::new(),
+            along_frontage: false,
         }
     }
 
@@ -373,7 +395,8 @@ impl<'a> Split<'a> {
     ) -> ([i128; 5], usize, usize) {
         let (lo, hi) = (ob.lo[axis], ob.hi[axis]);
         let hv = ((mix(piece.key ^ mix(0x7B0C + attempt)) >> 16) & 0xFFFF) as i128;
-        let num = 65_536_000 + IRREGULARITY * (hv - 32_768);
+        let irregularity = if self.along_frontage { 0 } else { IRREGULARITY };
+        let num = 65_536_000 + irregularity * (hv - 32_768);
         let hashed = lo + ((hi - lo) * num).div_euclid(131_072_000);
         let mut places = [0i128; 5];
         let mut count = 0;
@@ -437,7 +460,19 @@ impl<'a> Split<'a> {
             self.leaf(piece, me);
             return;
         };
-        let long = ob.long_axis();
+        let mut long = ob.long_axis();
+        let mut ob = ob;
+        if self.along_frontage {
+            let ring = &piece.rings[0];
+            self.front.clear();
+            for &t in &ring.tags {
+                let street = self.is_street(t);
+                self.front.push(street);
+            }
+            if let Some(frame) = frontage_box(&ring.points, &self.front) {
+                (ob, long) = frame;
+            }
+        }
         let mut boxes = Vec::new();
         for attempt in 0..2 {
             // attempt 0 cuts across the long side, attempt 1 is turned by a quarter turn
@@ -446,7 +481,7 @@ impl<'a> Split<'a> {
             // set by a refusal that another place on this axis cannot mend
             let mut given_up = false;
             for (ci, &tc) in places[..count].iter().enumerate() {
-                if ci >= first_tries && given_up {
+                if ci >= first_tries && given_up && !self.along_frontage {
                     break;
                 }
                 let Some(kids) = cut_along_line(

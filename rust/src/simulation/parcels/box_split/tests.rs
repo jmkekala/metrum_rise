@@ -32,13 +32,17 @@ fn block_with(raw: &RawBlock, key: u64, built: &[BuiltParcel]) -> Block {
 }
 
 // A result as both checks and the hash read it: the free parcels, then the built ones.
-fn with_built(mut free: Vec<Parcel>, built: &[BuiltParcel]) -> Vec<Parcel> {
+pub(crate) fn with_built(mut free: Vec<Parcel>, built: &[BuiltParcel]) -> Vec<Parcel> {
     free.extend(built.iter().map(Parcel::built));
     free
 }
 
 // Both checks on one result; a fault is described in the returned text.
-fn both_checks(block: &Block, profile: &Profile, parcels: &[Parcel]) -> Result<(), String> {
+pub(crate) fn both_checks(
+    block: &Block,
+    profile: &Profile,
+    parcels: &[Parcel],
+) -> Result<(), String> {
     let v = check_parcels(block, profile, parcels);
     if v.total() != 0 {
         return Err(format!("the checker: {v:?}"));
@@ -103,19 +107,19 @@ fn every_test_block_gives_the_prototypes_count_and_hash() {
 // ---------------------------------------------------------------------------------------------
 
 /// The three built cases of a test block, in the order of the stored columns.
-const BUILT_CASES: [&str; 3] = ["kept", "moved", "unstreeted"];
+pub(crate) const BUILT_CASES: [&str; 3] = ["kept", "moved", "unstreeted"];
 /// Seed of the draw that picks the built third; the profile's column number is added.
-const BUILT_SEED: u64 = 0xB017;
+pub(crate) const BUILT_SEED: u64 = 0xB017;
 /// Seed of the draws that pick the edits; the edit's number is added.
-const EDIT_SEED: u64 = 0xED17;
+pub(crate) const EDIT_SEED: u64 = 0xED17;
 /// How many draws are tried for an edit of the wanted kind before the case is left out.
-const EDIT_DRAWS: u64 = 64;
+pub(crate) const EDIT_DRAWS: u64 = 64;
 
-struct BuiltCase {
+pub(crate) struct BuiltCase {
     // the block's outline, kinds and labels after the edit (or as stored, for "kept")
-    raw: RawBlock,
+    pub raw: RawBlock,
     // the built parcels that are still inside the land
-    built: Vec<BuiltParcel>,
+    pub built: Vec<BuiltParcel>,
 }
 
 // The built cases of test block number `index` for one profile, from its free parcels:
@@ -128,7 +132,7 @@ struct BuiltCase {
 // After an edit the built parcels the edit cuts into are dropped, as the game would refuse
 // such an edit. A case whose edit does not come up in 64 draws is `None` (a block without a
 // street edge has no "unstreeted" case).
-fn built_cases(
+pub(crate) fn built_cases(
     index: usize,
     tb: &TestBlock,
     tp: TestProfile,
@@ -164,10 +168,10 @@ fn built_cases(
 /// The prototype's result on one built case: free parcels, the hash of the free parcels
 /// followed by the built ones, and how many built parcels the case carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BuiltExpected {
-    parcels: u32,
-    hash: u64,
-    built: u32,
+pub(crate) struct BuiltExpected {
+    pub parcels: u32,
+    pub hash: u64,
+    pub built: u32,
 }
 
 // One block's stored results: per box profile, per built case.
@@ -278,7 +282,12 @@ const BUILT_COUNTS: [u32; 4] = [2_643, 4_065, 8_815, 2_931];
 // One case for the prototype, as one line: number, name, profile, case, then "outline" with
 // x y kind label per vertex and one "built" list per built parcel. A scratch tool turns such
 // lines into the prototype's fixtures.
-fn write_case(text: &mut String, head: std::fmt::Arguments, raw: &RawBlock, built: &[BuiltParcel]) {
+pub(crate) fn write_case(
+    text: &mut String,
+    head: std::fmt::Arguments,
+    raw: &RawBlock,
+    built: &[BuiltParcel],
+) {
     use std::fmt::Write;
     let _ = write!(text, "{head} outline");
     for i in 0..raw.outline.len() {
@@ -454,7 +463,7 @@ impl SweepCounts {
 // written, its built parcels and the cut's letter (`a` free, `b` built and edited), and returns
 // the free parcels. Returns the count of built parcels carried over the edit, or `None` when
 // the generator gave the case up.
-fn generated_case(
+pub(crate) fn generated_case(
     seed: u64,
     case: u64,
     mut cut: impl FnMut(&RawBlock, &[BuiltParcel], char) -> Vec<Parcel>,
@@ -583,7 +592,7 @@ const SWEEP_FULL: SweepCounts = SweepCounts {
 // spoiled must be caught by each check that can see the fault.
 // ---------------------------------------------------------------------------------------------
 
-fn slab_report(block: &Block, parcels: &[Parcel]) -> slab_check::SlabReport {
+pub(crate) fn slab_report(block: &Block, parcels: &[Parcel]) -> slab_check::SlabReport {
     slab_check::check_block(block.outline(), parcels.iter().map(|p| &p.polygon[..]))
 }
 
@@ -683,7 +692,7 @@ fn a_parcel_too_small_for_the_rectangle_is_caught_by_the_checker() {
 
 // The same block written from vertex `rot` on, the other way round when `reverse`, with other
 // side labels.
-fn rewritten(raw: &RawBlock, rot: usize, reverse: bool, salt: i32) -> RawBlock {
+pub(crate) fn rewritten(raw: &RawBlock, rot: usize, reverse: bool, salt: i32) -> RawBlock {
     let n = raw.outline.len();
     let mut out = raw.clone();
     for j in 0..n {

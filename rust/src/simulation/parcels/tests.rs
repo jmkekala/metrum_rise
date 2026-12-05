@@ -876,7 +876,7 @@ fn the_stored_prototype_results_pass_both_checks_and_hash_as_recorded() {
         let mut free: Vec<Parcel> = Vec::new();
         let mut built: Vec<Parcel> = Vec::new();
         for (i, p) in r.parcels.iter().enumerate() {
-            if mix(block.key() ^ i as u64) % 3 == 0 {
+            if mix(block.key() ^ i as u64).is_multiple_of(3) {
                 built.push(Parcel::built(&BuiltParcel {
                     polygon: p.polygon.clone(),
                 }));

@@ -13,6 +13,7 @@
 //! hashes hold only with these keys.
 
 use super::hash::point_key;
+use super::strips::dead_ends::guess_dead_ends;
 use super::types::{
     Block, BlockError, BlockInput, EdgeKind, NO_SIDE, Parcel, ParcelKind, Point, Profile,
     StreetSide,
@@ -38,14 +39,22 @@ impl RawBlock {
     /// the counter-clockwise outline.
     ///
     /// No dead end is marked: survey data has none. The prototype guessed them from the
-    /// outline's shape (`docs/parcels.md` section 7.2); that guess belongs to the strips.
+    /// outline's shape (`docs/parcels.md` section 7.2):
+    /// [`RawBlock::to_block_with_guessed_dead_ends`] makes that guess for the strips' tests.
     pub fn to_block(&self, key: u64) -> Result<Block, BlockError> {
+        self.to_block_with_dead_ends(key, &[])
+    }
+
+    /// As [`RawBlock::to_block`], with dead ends marked: a side is a dead end when `dead` (one
+    /// flag per edge, or empty for none) is set on any of its edges.
+    pub fn to_block_with_dead_ends(&self, key: u64, dead: &[bool]) -> Result<Block, BlockError> {
         let n = self.outline.len();
         if self.kinds.len() != n || self.labels.len() != n {
             return Err(BlockError::LengthMismatch);
         }
         // labels to side numbers, in order of first use
         let mut seen: Vec<i32> = Vec::new();
+        let mut sides: Vec<StreetSide> = Vec::new();
         let mut edge_side = vec![NO_SIDE; n];
         for e in 0..n {
             if self.kinds[e] != EdgeKind::Street || self.labels[e] < 0 {
@@ -55,24 +64,23 @@ impl RawBlock {
                 Some(i) => i,
                 None => {
                     seen.push(self.labels[e]);
+                    sides.push(StreetSide {
+                        start_key: 0,
+                        end_key: 0,
+                        dead_end: false,
+                    });
                     seen.len() - 1
                 }
             };
             edge_side[e] = index as u32;
+            sides[index].dead_end |= dead.get(e).copied().unwrap_or(false);
         }
         let input = BlockInput {
             key,
             outline: self.outline.clone(),
             edge_kind: self.kinds.clone(),
             edge_side,
-            sides: vec![
-                StreetSide {
-                    start_key: 0,
-                    end_key: 0,
-                    dead_end: false
-                };
-                seen.len()
-            ],
+            sides,
             built: Vec::new(),
         };
         let mut block = Block::new(&input)?;
@@ -83,6 +91,26 @@ impl RawBlock {
             side.end_key = point_key(block.outline[(first + side.edge_count as usize) % count]);
         }
         Ok(block)
+    }
+}
+
+impl RawBlock {
+    /// The block in normal form with the prototype's keys and the dead ends the prototype
+    /// guessed from its shape ([`guess_dead_ends`]): what the prototype's recorded strips
+    /// results were cut from.
+    pub fn to_block_with_guessed_dead_ends(
+        &self,
+        key: u64,
+        profile: &Profile,
+    ) -> Result<Block, BlockError> {
+        let mut guessed = self.clone();
+        let dead = guess_dead_ends(
+            &self.outline,
+            &mut guessed.kinds,
+            &mut guessed.labels,
+            profile.rect_width * 3 / 2,
+        );
+        guessed.to_block_with_dead_ends(key, &dead)
     }
 }
 

@@ -18,13 +18,13 @@ use std::collections::BTreeMap;
 
 /// One region of free land: a counter-clockwise outer ring that starts at its smallest vertex,
 /// then any clockwise holes (built parcels that touch nothing else), and the region's key.
-pub(super) struct Region {
+pub(in crate::simulation::parcels) struct Region {
     pub rings: Vec<Ring>,
     pub key: u64,
 }
 
 /// What the region step reads of the block.
-pub(super) struct RegionInput<'a> {
+pub(in crate::simulation::parcels) struct RegionInput<'a> {
     /// The outline's edges: what a tag below [`TAG_BLOCKED`] stands for.
     pub outline_edges: &'a [(Point, Point)],
     /// Whether each outline edge is a street edge.
@@ -410,7 +410,7 @@ fn walk_faces(fine: &[(Point, Point, u32)], dead: &[bool]) -> (Vec<Ring>, Vec<Ri
 ///
 /// `O(b n)` to make points common and to find blocked frontage for `b` built vertices and `n`
 /// ring vertices, then `O(E log E + E k)` for `E` directed edges with `k` vertices on one edge.
-pub(super) fn free_regions(
+pub(in crate::simulation::parcels) fn free_regions(
     input: &RegionInput,
     base: &Ring,
     inside: &[u32],
