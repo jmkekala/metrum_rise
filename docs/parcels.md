@@ -8,7 +8,7 @@ takes the room it needs. Update it when any of that changes.
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
-tracked as `PARCEL-01` to `PARCEL-13` in [`roadmap.md`](roadmap.md); the phases are in
+tracked as `PARCEL-01` to `PARCEL-15` in [`roadmap.md`](roadmap.md); the phases are in
 [section 16](#16-phases).
 
 The geometry in sections 6 to 11 was developed and measured in a research prototype outside the
@@ -44,7 +44,7 @@ The owning Rust module will be `rust/src/simulation/parcels/`.
 | Street edge, curb | An edge of a block's outline along a road side. Parcels front on street edges only. |
 | Curb return | The short curved outline edges round a junction, between two streets. |
 | Street side | One unbroken run of street edges belonging to one road along one side of the block. |
-| Land use | What the player paints: houses, shops, industry, city centre and so on. Each land use has one profile. |
+| Land use | What the player paints: residential, commercial or industrial at low, medium or high density, nine values as today ([section 5](#5-profiles-and-what-a-building-needs)). Each land use has one profile. Two more paint values, "keep empty" and "park", are no land uses: they zone nothing. |
 | Profile | The values the split reads for a land use ([section 5](#5-profiles-and-what-a-building-needs)). |
 | Building rectangle | The smallest rectangle of land a building of the profile needs: the building with its gaps. |
 | Parcel | A polygon of land with street frontage in which the building rectangle fits. Free or built. |
@@ -62,8 +62,11 @@ document "parcel" always has the meaning in the table.
 
 Painting replaces both of today's zoning tools.
 
-- **Paint lives on the ground.** A world-fixed raster holds one land-use id per 2 m texel, in
+- **Paint lives on the ground.** A world-fixed raster holds one paint value per 2 m texel, in
   sparse 512 m chunks. It is not attached to roads, so a road edit never moves or copies paint.
+  Paint under a road stays where it is and is inert: no road edit writes paint, no road undo has
+  to restore it, and when the road is removed the paint under it counts again (decision of
+  2026-12-05).
 - **The player chooses a land use and nothing else.** Plot size is not chosen: a building takes
   the room it needs ([section 10](#10-joined-plots)).
 - **Three gestures write the same raster:**
@@ -78,15 +81,58 @@ Painting replaces both of today's zoning tools.
   side of the road take paint. When the cursor crosses a road, nothing is painted for a short
   dead band past the far curb (4 to 6 m, to be tuned), then painting resumes on that side. Block
   fill never crosses a road; the stroke along a road side paints one side by definition.
-- **A parcel is zoned when the centre of its building rectangle is painted** with its land use.
-  Paint says where buildings should stand. It does not shape a parcel: a parcel's depth and side
+- **A parcel is zoned when the centre of its building rectangle is painted** with a land use,
+  and it takes the land use painted there. Paint says where buildings should stand. It does not shape a parcel: a parcel's depth and side
   lines come from the roads and the profile, and its yard may reach beyond the paint.
 - Erasing is painting with "none". A built parcel keeps its building when its paint is erased;
   what happens to the building is growth's matter ([`demand.md`](demand.md)).
 - The tool previews the parcels the paint would zone, from the same split the simulation uses.
 
-Not designed yet (`PARCEL-09`): how a block painted with two land uses is divided between them
-([section 15](#15-open-questions)).
+### A block with more than one land use
+
+A block is cut once, whatever is painted in it (decision of 2026-12-05).
+
+- **The block's profile** is that of the land use with the most painted texels inside the block;
+  a tie goes to the lower land-use id. Unpainted texels, "keep empty" and "park" are not counted.
+- **Each parcel's land use** is the paint at the centre of its building rectangle, as above. It
+  need not be the land use that set the cut.
+- A building of another land use than the block's is tested like any other: its need must fit the
+  parcel ([section 6](#6-the-building-rectangle)), or it takes a joined plot
+  ([section 10](#10-joined-plots)). Every parcel of a joined plot must be zoned with the
+  building's land use.
+- When the majority changes, the free parcels of the block are cut again with the other profile.
+  Built parcels stay ([section 9](#9-built-parcels)). Land uses that share a profile do not
+  disturb each other.
+- A player who wants a clean division between two land uses draws a street between them. A
+  division of one block along its rows is not planned; it is taken up only if play shows the
+  need.
+
+This adds no rule to the split. It needs one test the research did not run: built parcels cut by
+one method standing in a block now cut by the other ([section 13](#13-tests), 7). The count of
+painted texels is taken per block when its paint or outline changes, so its cost follows the
+edited block.
+
+### Paint that zones nothing
+
+Two paint values are written by the same gestures and zone nothing (decision of 2026-12-05). A
+parcel whose building-rectangle centre lies on either is not zoned. Block fill does not
+overwrite them.
+
+| Value | Meaning |
+| --- | --- |
+| Keep empty | Land the player reserves. Nothing grows; it is drawn like any land without a parcel. Replaces today's "Free" parcels. |
+| Park | Green land. A **park region** is one connected area of park paint, less roads and built parcels. It is defined by the paint alone: no parcel is made for it, no block is needed, and it may lie in land that no road encloses. |
+
+A park needs neither street frontage nor room for a building, which is what the split's rules
+guarantee, so a park is never a parcel. A park is cosmetic for now: the game has no system that
+would read a park's effect, and a park has no state beyond the paint. Its first planting is
+ground cover and scattered trees from the existing vegetation (`PARCEL-11`). Paths and
+furniture, and an effect on the simulation (with an entry where the region touches a road side
+that has a sidewalk), are a later track (`PARCEL-14`).
+
+**Land of a painted block that lies in no parcel** (where no building rectangle fits, or deep
+land no street reaches) is drawn green by default, with ground cover and scattered trees. It is
+derived, carries no state and needs no paint. It is never a park.
 
 ---
 
@@ -111,9 +157,11 @@ step, because the result inside a bend depends on the sampling. This step is not
 detail (`PARCEL-06`): the prototype took blocks from survey data and guessed dead ends from the
 outline's shape ([section 7.2](#72-preparation)).
 
-A road edit that would leave a built parcel outside the land (the inside test of
-[section 11](#11-exact-geometry) fails) must be refused or resolved before the split runs
-(`PARCEL-10`, [section 15](#15-open-questions)).
+A road edit whose road land would cover any part of a built parcel removes that parcel's
+building and releases the parcel, as a road edit removes the buildings it covers today; the
+preview shows the count. Explicit sites, fields and extraction areas refuse the edit, as today
+(decision of 2026-12-05; `PARCEL-10`). So the split is never given a built parcel that lies
+outside the land (the inside test of [section 11](#11-exact-geometry)).
 
 ---
 
@@ -121,8 +169,8 @@ A road edit that would leave a built parcel outside the land (the inside test of
 
 | Land use | Method | Why |
 | --- | --- | --- |
-| Houses (and row houses, by joining) | Strips | Houses stand in rows of like depth along streets. |
-| Industry, shops, city centre, apartment blocks | Box split | Large plots of mixed size that fill the block; no rows. |
+| Houses and row houses (residential, low and medium) | Strips | Houses stand in rows of like depth along streets. |
+| Apartment blocks (residential, high), shops and city centre (commercial), industry | Box split | Large plots of mixed size that fill the block; no rows. |
 
 The method is a field of the profile. Both methods share the building-rectangle rule
 ([section 6](#6-the-building-rectangle)), the exact geometry ([section 11](#11-exact-geometry)),
@@ -143,6 +191,24 @@ A profile holds:
 | Depth | how far a strip reaches from its street | yes | |
 | Greatest area `Amax` (the grain) | a piece larger than this is cut again | re-cut limit only | yes |
 | Drive width | least frontage of a parcel at a dead end (5 m) | yes | |
+
+**The land uses are today's nine** (decision of 2026-12-05): residential, commercial and
+industrial, each at low, medium or high density. They stay the paint values, the palette, and
+what an asset declares (`zone_type`, `density`); the systems that read density (household cars,
+demand per use) are untouched. Building kinds are not land uses of their own: each of the nine
+maps to a method and a profile.
+
+| Land use | Method | Profile | Standing |
+| --- | --- | --- | --- |
+| Residential, low | Strips | Houses | Real values from the shipped houses (`PARCEL-07`). |
+| Residential, medium | Strips | Houses: the same profile, so the same cut. Row houses take joined plots ([section 10.2](#102-strips)). | The two shipped medium-density assets are row houses. To be confirmed in `PARCEL-07`. |
+| Residential, high | Box split | Apartment blocks | Placeholder: no model exists. |
+| Commercial, low | Box split | Shops | Real values from the shipped shops (`PARCEL-07`). |
+| Commercial, medium and high | Box split | City centre | Placeholder: no model exists. |
+| Industrial, low, medium and high | Box split | Industry | Low from the shipped factories; medium and high are placeholders. |
+
+The shipped pack holds 27 zoned building assets at low density, two at medium and none at high
+(2026-12-05), so only the low and medium rows need real values now.
 
 **Plot needs come from the building assets.** Each building asset states the plot it needs, as a
 rectangle in metres. This replaces `lot_width_cells` and `lot_depth_cells`: the lots of whole
@@ -170,6 +236,11 @@ Values in force:
 The placeholders come from plot statistics of four Finnish cities. They are replaced when the
 assets of each land use state their needs (`PARCEL-07`). The grain of a land use is the need of
 its smallest building; larger plots come from joining.
+
+**No parcel is cut again for a small building** (decision of 2026-12-05). A building much
+smaller than its land use's grain (a kiosk on shop land) takes a whole parcel, and the land its
+site does not use is its yard. This replaces today's trimming of a larger lot to the declared
+plot (`ZONE-21`).
 
 ---
 
@@ -696,8 +767,9 @@ houses. A group must pass all of:
 
 Parcels are not joined across two rows (street to street).
 
-Row houses appear inside house land by this rule (decision of 2026-12-05); they have no land use
-of their own.
+Row houses appear inside house land by this rule (decision of 2026-12-05); they have no split of
+their own. Residential land of medium density, where today's row houses are legal, reads the
+houses' profile ([section 5](#5-profiles-and-what-a-building-needs)).
 
 ---
 
@@ -774,7 +846,9 @@ A port carries these, in this order of importance:
 6. **Determinism:** each block cut twice, on several threads, in reverse order, and with the
    outline rotated, reversed and relabelled: the same hash.
 7. **Built parcels:** a third of a block's parcels built and every edit of the locality test
-   applied: built parcels byte-identical; with no edit, every other parcel unchanged.
+   applied: built parcels byte-identical; with no edit, every other parcel unchanged. Also, not
+   run in the research: a block cut by one method, a third of its parcels built, then cut by the
+   other method ([section 2](#a-block-with-more-than-one-land-use)).
 8. **Platforms:** the result hashes equal on every build platform.
 9. **For the eye:** picture sheets of a fixed random sample of blocks and of the worst blocks by
    empty land near a street, real plots beside the split's parcels, with thin, long and very
@@ -832,21 +906,25 @@ What the research settled, in short:
 
 ## 15. Open questions
 
+The user decided rows 1, 2, 6 and 8 to 14 on 2026-12-05. A decided row stays here with its
+answer, because other sections and the roadmap cite rows by number.
+
 | # | Question | Standing |
 | --- | --- | --- |
-| 1 | **A block painted with two land uses.** The split takes one profile per block. Paint edges are ragged at 2 m. | Not designed. Likely: the land use of each stretch of street comes from the paint at its building rectangles, and the block is divided along the rows; needs a design and a test (`PARCEL-09`). |
-| 2 | **A road edit that would cut into a built parcel.** The split can only refuse. | Recommended: the game does what it does today when a road edit meets a building (`PARCEL-10`). |
+| 1 | **A block painted with two land uses.** The split takes one profile per block. Paint edges are ragged at 2 m. | **Decided:** one cut per block by the land use with the most paint; each parcel takes the land use painted at its building rectangle's centre ([section 2](#a-block-with-more-than-one-land-use)). Open inside it: the test of built parcels across the two methods (`PARCEL-09`). A division along rows is not planned. |
+| 2 | **A road edit that would cut into a built parcel.** The split can only refuse. | **Decided:** as today when a road edit meets a building: the building goes, the parcel is released and the preview shows the count; explicit sites refuse the edit ([section 3](#3-from-roads-to-blocks); `PARCEL-10`). |
 | 3 | **Deep land no street reaches** stays unbuilt until the player adds a street. Dead-end plots soften this. | In force. Rear plots reached by a drive strip are not planned. |
 | 4 | **Blocks 40 to 55 m across** come out as two shallow rows where some real blocks have one row of through plots. | Left as it is; the stroke along one road side lets the player choose one row. |
-| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | To be fixed with `PARCEL-06`. |
-| 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | Growth's matter (`PARCEL-08`). |
-| 7 | **The plot recipe:** how a building, its drive, parking and yard are laid out inside a parcel that is not a rectangle. | Direction decided, design outlined in [section 18](#18-the-plot-inside-a-parcel); untested (`PARCEL-11`). |
-| 8 | **Which land uses exist.** Today there are nine profiles: residential, commercial and industrial, each at low, medium and high density, and density is read outside zoning (household cars, demand per use). The new design has land uses by building kind (houses, with row houses by joining; apartments and city centre; shops; industry). | The mapping from the nine profiles, and what replaces density where other systems read it, is to be designed (`PARCEL-07`). |
-| 9 | **Buildings much smaller than a land use's grain** (a kiosk on shop land). Today a building keeps exactly its declared plot and a larger lot is trimmed (`ZONE-21`). Joining only goes up the split tree. | Likely the mirror of joining: a small building takes a piece further down, by cutting a leaf again with the same rules and keys until a piece just holds its need. Untested (`PARCEL-08`). |
-| 10 | **Land kept empty.** Today a "Free" parcel reserves roadside land and grows nothing. | Likely a paint value "keep empty" that zones nothing and is not overwritten by block fill. To be decided (`PARCEL-09`). |
-| 11 | **Paint under a road.** Today a road takes the paint it covers and road undo gives it back. | Recommended: paint stays where it is and is inert under a road, so no road edit ever writes paint and no undo has to restore it. To be confirmed (`PARCEL-10`). |
-| 12 | **Corner buildings.** Today corner assets (`corner_side`) grow only on a corner lot of exactly their size, and a corner building records its side street. | A corner parcel has frontage on two streets; how a corner asset's need is tested against it is to be designed (`PARCEL-08`, `PARCEL-11`). |
-| 13 | **Road-tool help for block depth.** Today "Snap to zoning grid" spaces parallel roads by whole cells. | The grid goes; whether the road tool offers a guide at a land use's block depth instead is undecided. |
+| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | Open. To be fixed with `PARCEL-06`. |
+| 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | **Decided:** today's growth order is kept. It is measured in `PARCEL-08` and changed only if joining then mixes plot sizes badly. |
+| 7 | **The plot recipe:** how a building, its drive, parking and yard are laid out inside a parcel that is not a rectangle. | Direction decided: lots in metres first, generated plots later ([section 18](#18-the-plot-inside-a-parcel)). Untested (`PARCEL-11`, `PARCEL-13`). |
+| 8 | **Which land uses exist.** Today there are nine profiles: residential, commercial and industrial, each at low, medium and high density, and density is read outside zoning (household cars, demand per use). | **Decided:** the nine stay as the paint values and as what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Open inside it: the values of each profile, and the confirmation that residential medium shares the houses' cut (`PARCEL-07`). |
+| 9 | **Buildings much smaller than a land use's grain** (a kiosk on shop land). Today a building keeps exactly its declared plot and a larger lot is trimmed (`ZONE-21`). Joining only goes up the split tree. | **Decided:** no parcel is cut again. The grain of a land use is its smallest building's need; a smaller building takes a whole parcel and the rest is its yard ([section 5](#5-profiles-and-what-a-building-needs)). |
+| 10 | **Land kept empty.** Today a "Free" parcel reserves roadside land and grows nothing. | **Decided:** a paint value "keep empty" that zones nothing and is not overwritten by block fill ([section 2](#paint-that-zones-nothing); `PARCEL-09`). |
+| 11 | **Paint under a road.** Today a road takes the paint it covers and road undo gives it back. | **Decided:** paint stays where it is and is inert under a road; no road edit writes paint and no undo restores it ([section 2](#2-what-the-player-does); `PARCEL-10`). |
+| 12 | **Corner buildings.** Today corner assets (`corner_side`) grow only on a corner lot of exactly their size, and a corner building records its side street. | **Deferred.** No shipped asset declares `corner_side` (2026-12-05); three shop models are corner-shaped and are placed like any other asset. Any building may take a corner parcel. The test of a corner asset's need is designed when the first asset asks for it; a parcel already knows its second street, so nothing in the split has to change for it. |
+| 13 | **Road-tool help for block depth.** Today "Snap to zoning grid" spaces parallel roads by whole cells. | **Decided:** the snap goes with the grid (`PARCEL-12`) and nothing replaces it inside the parcel project. A guide at two plot depths of a chosen land use, on the road tool's existing guide lines, is `PARCEL-15`, to be decided after play on real parcels. |
+| 14 | **Parks, and land in no parcel.** A parcel is a building plot. | **Decided:** land of a painted block in no parcel is green by default and carries no state; a park is a paint value and a region defined by the paint, never a parcel, cosmetic for now ([section 2](#paint-that-zones-nothing)). Paths, furniture and an effect on the simulation: `PARCEL-14`. |
 
 ---
 
@@ -864,11 +942,13 @@ player: cells and today's tools stay live until `PARCEL-12`.
 | 5 | `PARCEL-05` | Joined plots in both methods. |
 | 6 | `PARCEL-06` | Blocks, street sides, keys and dead ends from the road graph; which road sides count as street (sidewalk rule, no-build flag, bridges, tunnels); curb sampling; block cache, invalidation and deferred work; the performance contract. |
 | 7 | `PARCEL-07` | Profiles; lots in metres: each asset states its need as its authored site's rectangle, the cell lots go, every shipped asset is re-trimmed; the asset editor's side of it. |
-| 8 | `PARCEL-08` | Allocator and growth on parcels: identity and order of parcels as growth's keys and seeds; how a building finds a parcel, a joined plot or a smaller piece; explicit sites, fields and extraction areas as built land; grace, removal and release; the save of built parcels. |
-| 9 | `PARCEL-09` | The paint raster, the three gestures, the preview; a block with two land uses. |
-| 10 | `PARCEL-10` | Road edits over built and painted land. |
-| 11 | `PARCEL-11` | An asset's authored site placed whole in a parcel (stage 1 of [section 18](#18-the-plot-inside-a-parcel)); ground under a plot; rendering of parcels and paint. |
+| 8 | `PARCEL-08` | Allocator and growth on parcels: identity and order of parcels as growth's keys and seeds; how a building finds a parcel or a joined plot; explicit sites, fields and extraction areas as built land; grace, removal and release; the save of built parcels. |
+| 9 | `PARCEL-09` | The paint raster with the nine land uses, "keep empty" and "park"; the three gestures; the preview; a block with two land uses. |
+| 10 | `PARCEL-10` | Road edits over built and painted land: a covered built parcel loses its building, paint is inert under a road. |
+| 11 | `PARCEL-11` | An asset's authored site placed whole in a parcel (stage 1 of [section 18](#18-the-plot-inside-a-parcel)); ground under a plot; rendering of parcels and paint; green land in no parcel and the first planting of parks. |
 | later | `PARCEL-13` | Generated plots: drive, parking, outbuildings and yard laid out per parcel by recipe (stages 2 to 4 of [section 18](#18-the-plot-inside-a-parcel)). Outside the parcel implementation; may follow `PARCEL-12`. |
+| later | `PARCEL-14` | Parks beyond planting: paths and furniture by recipe, and an effect on the simulation when a system exists to read it. |
+| later | `PARCEL-15` | A road-tool guide at two plot depths of a chosen land use, in place of "Snap to zoning grid". Decided after play on real parcels. |
 | 12 | `PARCEL-12` | Removal of the old zoning: the parcel workflow, the road-generated cells, their tools, saves, tests and documents; new scenario, benchmark and frozen-stock cities and their recorded baselines. |
 
 ---
@@ -890,24 +970,24 @@ system, by the same or new means; "goes" means it is dropped on purpose.
 
 | What today's zoning does | Standing in the parcel system | Phase |
 | --- | --- | --- |
-| **Profiles:** nine built-in profiles (three zone types by three densities), `ZoneType`, `ZoneDensity`, palette colours, greyed "unstocked" profiles | Kept in a new shape: land uses with profiles ([section 5](#5-profiles-and-what-a-building-needs)). The mapping and the readers of density are open ([section 15](#15-open-questions), 8). Stocked-profile greying is kept. | `PARCEL-07` |
+| **Profiles:** nine built-in profiles (three zone types by three densities), `ZoneType`, `ZoneDensity`, palette colours, greyed "unstocked" profiles | Kept: the nine stay as land uses, palette values and what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Stocked-profile greying is kept. | `PARCEL-07` |
 | **Legality:** an asset is legal on a lot when the profile accepts its zone type, density and tags | Kept, plus "its need fits the parcel". | `PARCEL-07`, `PARCEL-08` |
 | **Parcel tool:** single, run and both-sides placement of rectangles, gap and size settings, rezone drag | Goes. The stroke along a road side takes its place for zoning a street. | `PARCEL-09`, `PARCEL-12` |
-| **"Free" parcels** that reserve land and grow nothing | Open ([section 15](#15-open-questions), 10). | `PARCEL-09` |
+| **"Free" parcels** that reserve land and grow nothing | Replaced by the paint value "keep empty" ([section 2](#paint-that-zones-nothing)). | `PARCEL-09` |
 | **Cell generation:** six rows of 10 m squares, shared lattices, curb frames saved per road, curve groups, ownership and support rules, seams | Goes entirely. Blocks and the split replace it. | `PARCEL-06`, `PARCEL-12` |
 | **Paint pins geometry:** painted and claimed cells keep lattice frames alive; a cache must equal what a load would generate (`ZONE-27` to `ZONE-29`) | Goes: paint is not an input of geometry. The contract that stays is "a save continues exactly as the running game": free parcels are a pure function of saved state. | `PARCEL-06` |
 | **Cell tool:** Cell, Marquee, Fill and Brush selectors; paint or erase; preview equals commit; cancel rules; gesture undo | Replaced by brush, block fill and the stroke along a road side on the ground raster. Preview equals commit, the cancel rules and gesture undo are kept. | `PARCEL-09` |
 | **Lots from painted cells:** frontage runs, the exact cut, "lots never move", lot ids rising along a run | Replaced by the split. "Built parcels never move" is kept; an order of free parcels that growth can rely on is kept ([sections 7.3](#73-order-of-work) and [8.3](#83-order-of-work), output order). | `PARCEL-03` to `PARCEL-05`, `PARCEL-08` |
 | **Lot sizes come from the installed assets;** the size list is saved; a pack change retires unsupported empty lots; occupied footprints never move | Kept in a new shape: plot needs come from the assets. Free parcels are derived, so a pack change re-derives them and nothing is saved for it. Built parcels never move. | `PARCEL-07` |
-| **A building keeps exactly its declared plot;** a larger lot is trimmed (`ZONE-21`) | Open ([section 15](#15-open-questions), 9). | `PARCEL-08` |
+| **A building keeps exactly its declared plot;** a larger lot is trimmed (`ZONE-21`) | Goes: a building takes a whole parcel or joined plot, and the land its site does not use is its yard ([section 5](#5-profiles-and-what-a-building-needs)). | `PARCEL-08`, `PARCEL-11` |
 | **Released lots:** a lot whose building leaves returns to free paint and is cut again; a road edit's demolitions keep the lot for the edit to take | Kept: a built parcel whose building leaves stops being saved and its land is free land again. | `PARCEL-08`, `PARCEL-10` |
 | **Parcel id as identity and seed:** asset and colour choice with `build_generation`, the home seed, workforce order, hiring owners, queued project keys, sort tie-breaks; storage order is saved; id 0 means placed by the player | Kept. Built parcels need an id with the same roles, `build_generation`, and a saved order; id 0 keeps its meaning. Free parcels need a stable key and order for growth's candidates. New ids and a new order change every city's growth and every recorded fingerprint. | `PARCEL-08` |
-| **Corner lots and corner assets;** the side street of a corner building; walls that meet a road refuse an asset; hedges at a corner | Kept as behaviour, redesigned ([section 15](#15-open-questions), 12). | `PARCEL-08`, `PARCEL-11` |
+| **Corner lots and corner assets;** the side street of a corner building; walls that meet a road refuse an asset; hedges at a corner | Corner assets are deferred: none is shipped ([section 15](#15-open-questions), 12). Kept as behaviour: any building may take a corner parcel, walls that meet a road refuse an asset, hedges at a corner. | `PARCEL-08`, `PARCEL-11` |
 | **Freight gates:** an asset is refused where its kerb cut reaches into a junction (`ZONE-19`, `ZONE-23`) | Kept; it is a test of the asset on the parcel, not of the split. | `PARCEL-08` |
 | **Reservations between the two workflows** | Goes with the two workflows. | `PARCEL-12` |
 | **Explicit sites, fields and extraction areas** block zoning, take zoned land when placed, and refuse roads; placed buildings need a sidewalk | Kept. In the split they are built land inside a block ([section 9](#9-built-parcels)), with id 0. | `PARCEL-08`, `PARCEL-10` |
-| **Roads take zoned land:** every road edit removes the lots, buildings and paint it newly covers; plotted land refuses the edit; previews show the count | Kept for buildings and built parcels; open for the refusal case ([section 15](#15-open-questions), 2). Paint under a road: open ([section 15](#15-open-questions), 11). | `PARCEL-10` |
-| **Re-lay with inherited paint;** per-edit release scopes; road undo returns paint | Goes if paint stays on the ground and is never written by a road edit. | `PARCEL-10` |
+| **Roads take zoned land:** every road edit removes the lots, buildings and paint it newly covers; plotted land refuses the edit; previews show the count | Kept for buildings and built parcels, and explicit sites still refuse the edit ([section 3](#3-from-roads-to-blocks)). Paint is not removed: it stays and is inert under the road ([section 2](#2-what-the-player-does)). | `PARCEL-10` |
+| **Re-lay with inherited paint;** per-edit release scopes; road undo returns paint | Goes: paint stays on the ground and is never written by a road edit. | `PARCEL-10` |
 | **Split, merge and reversal of a road keep lots and repair their road reference** (`ZONE-18` open) | Kept in a new shape: a built parcel is a polygon and needs no road reference to exist; its frontage is found from the block. Street-side keys must survive splits and merges. | `PARCEL-06`, `PARCEL-10` |
 | **Which road sides zone:** the sidewalk rule, the no-build flag and the road type's zoning flag, bridges and tunnels and their approaches, "land over a bore is free", `sidewalk_under_door` | Kept unchanged. They decide which outline edges are street edges. These rules are documented only in `zoning.md` today and must move with them. | `PARCEL-06` |
 | **Terrain:** zoning never changes terrain; the parcel tool refuses lots the site solver fails; cells read no terrain and a lot no design can build on stays empty without a message (`ZONE-25`) | Kept: the split reads no terrain and changes none; the site solver decides at growth. The refusal reason should be shown. | `PARCEL-08`, `PARCEL-11` |
@@ -915,7 +995,7 @@ system, by the same or new means; "goes" means it is dropped on purpose.
 | **Save:** parcel records, cell frames, reserved cells, curve guides, road alignments, lot coverage, the pending lot queue, the lot size catalog; load validation and quarantine | Replaced: the paint raster and the built parcels with their ids, order and generations. Load validates built parcels against the roads and each other. Saves load only at the current version ([`simulation.md`](simulation.md), `SAVE-14`), so no migration is written. | `PARCEL-08`, `PARCEL-09`, `PARCEL-12` |
 | **Ground mask:** cells, lots and the paint preview tint the ground, per 512 m chunk, as a 2 m index mask and exact rectangles; refresh rules; the 2 km ring; shown with several tools | Kept as a look, redrawn: the paint raster has the mask's own resolution; parcels are polygons, not rectangles. | `PARCEL-11` |
 | **Demolition outlines** on hover | Kept, as polygons. | `PARCEL-10`, `PARCEL-11` |
-| **Road tool:** "Snap to zoning grid"; the tool's own copy of the cell store; land per 512 m chunk for hovers | The snap and the copy go; open whether a guide replaces the snap ([section 15](#15-open-questions), 13). Land for hovers is kept. | `PARCEL-10`, `PARCEL-12` |
+| **Road tool:** "Snap to zoning grid"; the tool's own copy of the cell store; land per 512 m chunk for hovers | The snap and the copy go; a depth guide is a later row (`PARCEL-15`; [section 15](#15-open-questions), 13). Land for hovers is kept. | `PARCEL-10`, `PARCEL-12` |
 | **Deferred lot plans:** a road commit's lot plan runs as a job and is adopted next frame or before any edit, save or growth; the pending queue is saved in service order | Kept as a requirement: growth must read the same parcels in a loaded game as in the running one. | `PARCEL-06` |
 | **Performance contracts** of the cell system: pinned ceilings, heap budgets, overlay budgets, "idle is free", products bitwise equal at 0, 10k and 30k background | Replaced by a contract of the same kind for blocks: cost follows the edited blocks, not the city; idle is free. The numbers are set in `PARCEL-06`. | `PARCEL-06` |
 | **Gesture rules that live in GDScript** (`CODE-34`) | Go; the new tool's decisions are made in Rust from the start. | `PARCEL-09` |
