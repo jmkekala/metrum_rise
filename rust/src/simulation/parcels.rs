@@ -12,7 +12,11 @@
 //! ([`box_split`](mod@box_split)): the split method for large-lot land, with built parcels
 //! kept, its split tree as data, and the cut of a piece along a line as a function of its own
 //! ([`box_split::cut`]).
+//!
+//! `PARCEL-06` adds [`blocks`]: the blocks themselves, made from the road graph and the roadbed
+//! by a pure function that only its tests call so far.
 
+pub mod blocks;
 pub mod box_split;
 pub mod check;
 #[cfg(test)]

@@ -647,7 +647,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
 
 ## Current Priorities
 
-- **Parcels (`PARCEL-01` to `PARCEL-15`, planned; the user, 2026-12-05):** the zoning system is to
+- **Parcels (`PARCEL-01` to `PARCEL-16`, planned; the user, 2026-12-05):** the zoning system is to
   be replaced entirely by land painted on the ground and split into parcels: skeleton strips for
   houses, a box split for industry, shops and city blocks, one validity rule (a building
   rectangle must fit), built parcels that never move, and larger buildings taking joined plots.
@@ -663,7 +663,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   parcels. The strips are not built and the game calls none of it; both zoning workflows stay
   live and [`zoning.md`](zoning.md) stays their contract until `PARCEL-12`.
   `PARCEL-06` round B1 (2026-12-05, for review): how the game makes blocks from its roads is
-  designed in [`parcels.md` section 3](parcels.md#3-from-roads-to-blocks); none of it is built.
+  designed in [`parcels.md` section 3](parcels.md#3-from-roads-to-blocks). Round B2 (2026-12-05,
+  for review): the pure function is built and tested (`parcels::blocks`: closed blocks and
+  large land from the roadbed's outer chains; 630 blocks of the 30,000-resident benchmark city
+  with no defect); nothing calls it, and holes, the store and the wiring are not built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

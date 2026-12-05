@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The roadbed's outer chains on the millimetre lattice, each edge with what it runs along
+//! (`docs/parcels.md` sections 3.2, 3.3 and 3.8).
+//!
+//! A chain is read from one grounded piece. Its edges are grouped into **sections**: stretches
+//! along one thing (a span's side, an arm's side run in a node piece, a sector's samples, a
+//! footpath's run, a wall run). A section carries the edge kind, the node at each of its ends
+//! and the **pass** of the outline through that node, which the keys of section 3.9 are made
+//! from. Nothing here looks at a neighbouring piece.
+
+use super::super::types::{EdgeKind, Point};
+use super::{Defect, DefectCause, lattice};
+use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::{
+    BoundaryPoint, EdgeEnd, JunctionLayout, NodeKind, PieceId, PieceMesh, RoadVec2, RoadbedSystem,
+    SectorKind, Side,
+};
+use crate::simulation::network::types::{NodeType, TransitType};
+use rayon::prelude::*;
+
+/// One pass of an outline through a node: the node and the rank of the pass about it.
+///
+/// Passes about one node are ranked counter-clockwise, beginning with the pass through the
+/// sector that ends at the arm with the smallest edge id (section 3.9, `visit`): at a node with
+/// a piece, by the sector the pass goes through, then by the chain within the sector (a
+/// footpath attached in the sector parts it); at a joint, by the arm the pass comes in along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct Pass {
+    pub(super) node: u32,
+    pub(super) rank: u32,
+}
+
+/// The pass of a section end whose node belongs to the neighbouring piece's section.
+pub(super) const NO_PASS: Pass = Pass {
+    node: u32::MAX,
+    rank: u32::MAX,
+};
+
+/// What a stretch of a chain runs along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Section {
+    /// The kind of its edges. A cap's kind is the one it has on a closed block; on large land a
+    /// cap is a land edge.
+    pub(super) kind: EdgeKind,
+    /// A road end's cap.
+    pub(super) cap: bool,
+    /// The piece the chain belongs to.
+    pub(super) owner: PieceId,
+    /// The node at the section's start and at its end, in the chain's direction.
+    pub(super) nodes: [u32; 2],
+    /// The outline's pass through each of those nodes, or [`NO_PASS`].
+    pub(super) passes: [Pass; 2],
+}
+
+/// One chain or wall run of a grounded piece.
+#[derive(Clone, Debug)]
+pub(super) struct Chain {
+    /// The piece it belongs to.
+    pub(super) owner: PieceId,
+    /// Its vertices on the world lattice, in the chain's order: the road on the left.
+    pub(super) points: Vec<Point>,
+    /// The section of each edge (`points.len() - 1` of them), an index into
+    /// [`Gathered::sections`].
+    pub(super) sections: Vec<u32>,
+    /// The bits of its first and last corner `(x, z)`: what chains are linked by.
+    pub(super) corners: [[u64; 2]; 2],
+}
+
+/// Every chain of a roadbed with its sections.
+#[derive(Default)]
+pub(super) struct Gathered {
+    /// The chains, in ascending order of their pieces, a piece's chains in its own order and
+    /// its wall runs after them.
+    pub(super) chains: Vec<Chain>,
+    /// The sections of all chains.
+    pub(super) sections: Vec<Section>,
+}
+
+// A piece's chains with section numbers of its own, before they are numbered for the whole.
+#[derive(Default)]
+struct PieceChains {
+    chains: Vec<Chain>,
+    sections: Vec<Section>,
+    defect: Option<Defect>,
+}
+
+/// Reads every grounded piece of `roadbed`. A node piece whose chains its layout does not
+/// explain is reported in `defects` and its edges are land edges.
+///
+/// `O(P log P + V)` for `P` pieces and their `V` chain vertices; the pieces are read in
+/// parallel and kept in ascending order.
+pub(super) fn gather(
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    defects: &mut Vec<Defect>,
+) -> Gathered {
+    let mut pieces = Vec::new();
+    let all = [
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+    ];
+    roadbed.grounded_pieces_in_bounds(all, &mut pieces);
+    let read: Vec<PieceChains> = crate::thread_pools::install(|| {
+        pieces
+            .par_iter()
+            .map(|&id| match id {
+                PieceId::Span(edge) => span_chains(graph, roadbed, edge),
+                PieceId::Node(node) => node_chains(graph, roadbed, node),
+            })
+            .collect()
+    });
+    let mut gathered = Gathered::default();
+    for piece in read {
+        let base = gathered.sections.len() as u32;
+        gathered.sections.extend(piece.sections);
+        for mut chain in piece.chains {
+            for section in &mut chain.sections {
+                *section += base;
+            }
+            gathered.chains.push(chain);
+        }
+        defects.extend(piece.defect);
+    }
+    gathered
+}
+
+/// Whether `side` (1 left, -1 right, as buildings count it) of edge `edge` is a street
+/// (section 3.8): the side is walked and the road not closed to buildings, it is a car road and
+/// it fronts the ground. `O(degree)` at each end of the edge, for the tunnel approach.
+pub(super) fn is_street(graph: &RegionGraph, edge: usize, side: i8) -> bool {
+    let e = graph.edge(edge);
+    e.primary_type == TransitType::Road && e.zones_side(side) && graph.fronts_ground(edge)
+}
+
+// The building side (1 left, -1 right) of an arm's side. An arm runs away from its node, and
+// its left is the side of positive offsets; an edge's building side 1 is its side of negative
+// offsets looking along the edge. At the edge's start the two frames are one, at its end they
+// are mirrored.
+fn building_side(end: EdgeEnd, side: Side) -> i8 {
+    if (end == EdgeEnd::Start) == (side == Side::Left) {
+        -1
+    } else {
+        1
+    }
+}
+
+fn bits(x: f64, z: f64) -> [u64; 2] {
+    [x.to_bits(), z.to_bits()]
+}
+
+// A chain's vertices as corner bits and lattice points.
+fn chain_points(mesh: &PieceMesh, vertices: &[u32]) -> (Vec<[u64; 2]>, Vec<Point>) {
+    let positions = mesh.positions();
+    let at = |v: &u32| positions[*v as usize];
+    (
+        vertices.iter().map(|v| bits(at(v).x, at(v).z)).collect(),
+        vertices
+            .iter()
+            .map(|v| [lattice(at(v).x), lattice(at(v).z)])
+            .collect(),
+    )
+}
+
+fn chain_of(owner: PieceId, raw: &[[u64; 2]], points: Vec<Point>, sections: Vec<u32>) -> Chain {
+    Chain {
+        owner,
+        points,
+        sections,
+        corners: [raw[0], raw[raw.len() - 1]],
+    }
+}
+
+// The live arms of a node without a piece, ascending by edge id.
+fn joint_arms(graph: &RegionGraph, node: u32) -> Vec<usize> {
+    if node as usize >= graph.node_adjacency_count() {
+        return Vec::new();
+    }
+    let mut arms: Vec<usize> = graph
+        .node_adjacency(node)
+        .iter()
+        .copied()
+        .filter(|&edge| !graph.edge(edge).deleted)
+        .collect();
+    arms.sort_unstable();
+    arms.dedup();
+    arms
+}
+
+// A span: its two chains and the wall runs across its structure mouths.
+//
+// Chain 0 runs forward along the first slot of the rows, the side of negative offsets, which is
+// building side 1; chain 1 runs back along the last slot, building side -1.
+fn span_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, edge: usize) -> PieceChains {
+    let owner = PieceId::Span(edge);
+    let mut out = PieceChains::default();
+    let Some(mesh) = roadbed.piece_mesh(owner) else {
+        return out;
+    };
+    let e = graph.edge(edge);
+    let ends = [
+        graph.get_valid_node(e.start_node),
+        graph.get_valid_node(e.end_node),
+    ];
+    let positions = mesh.positions();
+    let corner =
+        |v: Option<&u32>| v.map(|&v| bits(positions[v as usize].x, positions[v as usize].z));
+    // Where chain `index` stops, and whether a wall run begins there: the run across the mouth
+    // at the node the chain runs into.
+    let stop = |index: usize| {
+        corner(
+            mesh.outer_chains()
+                .get(index)
+                .and_then(|c| c.vertices().last()),
+        )
+    };
+    let walled = |node_end: usize| {
+        let into = stop(node_end ^ 1);
+        into.is_some()
+            && mesh
+                .wall_runs()
+                .iter()
+                .any(|run| corner(run.vertices().first()) == into)
+    };
+    // The pass through the node at an end of the span, for the chain that comes in along the
+    // span (`arriving`) or leaves along it.
+    let pass = |node_end: usize, arriving: bool| {
+        let node = ends[node_end];
+        if roadbed.node_piece(node).is_some() {
+            return NO_PASS;
+        }
+        let arms = joint_arms(graph, node);
+        let rank = if walled(node_end) || arms.len() != 2 {
+            0
+        } else {
+            // A pass goes through the sector from the arm it comes in along to the other arm.
+            // The first pass is through the sector that ends at the smaller arm: the one that
+            // comes in along the larger.
+            let comes_in_along = if arriving {
+                edge
+            } else {
+                arms[usize::from(arms[0] == edge)]
+            };
+            u32::from(comes_in_along == arms[0])
+        };
+        Pass { node, rank }
+    };
+    for (index, chain) in mesh.outer_chains().iter().enumerate().take(2) {
+        if chain.vertices().len() < 2 {
+            continue;
+        }
+        let side: i8 = if index == 0 { 1 } else { -1 };
+        // chain 0 runs from the start node to the end node, chain 1 back
+        let (from, to) = (index, index ^ 1);
+        let section = out.sections.len() as u32;
+        out.sections.push(Section {
+            kind: if is_street(graph, edge, side) {
+                EdgeKind::Street
+            } else {
+                EdgeKind::Land
+            },
+            cap: false,
+            owner,
+            nodes: [ends[from], ends[to]],
+            passes: [pass(from, false), pass(to, true)],
+        });
+        let (raw, points) = chain_points(mesh, chain.vertices());
+        let count = points.len() - 1;
+        out.chains
+            .push(chain_of(owner, &raw, points, vec![section; count]));
+    }
+    for run in mesh.wall_runs() {
+        if run.vertices().len() < 2 {
+            continue;
+        }
+        // across the mouth at the end node when it begins where chain 0 stops
+        let at_end = corner(run.vertices().first()) == stop(0);
+        let node = ends[usize::from(at_end)];
+        let section = out.sections.len() as u32;
+        out.sections.push(Section {
+            kind: EdgeKind::Land,
+            cap: false,
+            owner,
+            nodes: [node; 2],
+            passes: [Pass { node, rank: 0 }; 2],
+        });
+        let (raw, points) = chain_points(mesh, run.vertices());
+        let count = points.len() - 1;
+        out.chains
+            .push(chain_of(owner, &raw, points, vec![section; count]));
+    }
+    out
+}
+
+// The four things a node chain's edges can run along, as offsets from the chain's first
+// section.
+const FROM_RUN: u32 = 0;
+const SECTOR: u32 = 1;
+const TO_RUN: u32 = 2;
+const FOOTPATH: u32 = 3;
+
+// The kinds of one sector's parts: its from-arm's left run, its samples, its to-arm's right
+// run, and whether the samples are a cap (section 3.8, "Kind of each part of a chain").
+fn sector_kinds(
+    graph: &RegionGraph,
+    layout: &JunctionLayout,
+    sector: usize,
+    node: u32,
+    attached: usize,
+) -> ([EdgeKind; 3], bool) {
+    let s = &layout.sectors[sector];
+    let street = |arm: usize, side: Side| {
+        let key = layout.arms[arm].key;
+        is_street(graph, key.edge, building_side(key.end, side))
+    };
+    let (from, to) = (
+        street(s.from_arm, Side::Left),
+        street(s.to_arm, Side::Right),
+    );
+    let run = |street: bool| {
+        if street {
+            EdgeKind::Street
+        } else {
+            EdgeKind::Land
+        }
+    };
+    let (samples, cap) = match layout.kind {
+        // A cap is a dead-end side when both sides of its road are streets and the node is no
+        // border connection. A footpath attached in the cap parts it; such a cap is land.
+        NodeKind::Terminal => {
+            let border = graph.node(node).node_type == NodeType::Border;
+            (run(from && to && !border && attached == 0), true)
+        }
+        // two road arms: the side runs on through the bend when both are streets
+        NodeKind::Bend => (run(from && to), false),
+        NodeKind::Junction => match s.kind {
+            SectorKind::Concave if from || to => (EdgeKind::CurbReturn, false),
+            SectorKind::Concave => (EdgeKind::Land, false),
+            // the far side of a T, a round join: the side runs on when both are streets
+            SectorKind::Straight | SectorKind::Convex => (run(from && to), false),
+        },
+    };
+    ([run(from), samples, run(to)], cap)
+}
+
+// A node piece: one chain per sector, cut in two by each footpath attached in the sector, and
+// the wall runs across its structure mouths.
+//
+// A chain is read in its parts by the bits of its points: the sector's samples are the layout's
+// own, and where a footpath is attached the layout says which points its edges meet.
+fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> PieceChains {
+    let owner = PieceId::Node(node);
+    let mut out = PieceChains::default();
+    let Some(piece) = roadbed.node_piece(node) else {
+        return out;
+    };
+    let (layout, mesh) = (piece.layout(), piece.mesh());
+    let arms = layout.arms.len();
+    // passes are ranked from the arm with the smallest edge id
+    let first_arm = (0..arms)
+        .min_by_key(|&arm| layout.arms[arm].key)
+        .unwrap_or(0);
+    let expected: usize = layout.sectors.len() + layout.attachments.len();
+    let explained = expected == mesh.outer_chains().len();
+    let mut chain_index = 0;
+    let mut samples: Vec<[u64; 2]> = Vec::new();
+    let mut bad = !explained;
+    for sector in 0..layout.sectors.len() {
+        if !explained {
+            break;
+        }
+        let attachments: Vec<usize> = (0..layout.attachments.len())
+            .filter(|&a| layout.attachments[a].sector == sector)
+            .collect();
+        let (kinds, cap) = sector_kinds(graph, layout, sector, node, attachments.len());
+        let s = &layout.sectors[sector];
+        let outer = &layout.boundaries[s.boundaries.end - 1];
+        samples.clear();
+        samples.extend(
+            layout.samples[outer.samples.clone()]
+                .iter()
+                .map(|p: &RoadVec2| bits(p.x, p.y)),
+        );
+        samples.sort_unstable();
+        let is_sample = |p: &[u64; 2]| samples.binary_search(p).is_ok();
+        // sector `i` ends at arm `i + 1`: the sector before the first arm ranks 0
+        let sector_rank = ((sector + 1 + arms - first_arm) % arms.max(1)) as u32;
+        // whether the walk along the sector's outer path has passed its samples
+        let mut after = false;
+        for part in 0..=attachments.len() {
+            let chain = &mesh.outer_chains()[chain_index];
+            chain_index += 1;
+            if chain.vertices().len() < 2 {
+                continue;
+            }
+            let (raw, points) = chain_points(mesh, chain.vertices());
+            let last = raw.len() - 1;
+            let base = out.sections.len() as u32;
+            let pass = Pass {
+                node,
+                rank: (sector_rank << 8) | part as u32,
+            };
+            for (offset, kind) in [kinds[0], kinds[1], kinds[2], EdgeKind::Land]
+                .into_iter()
+                .enumerate()
+            {
+                out.sections.push(Section {
+                    kind,
+                    cap: cap && offset as u32 == SECTOR,
+                    owner,
+                    nodes: [node; 2],
+                    passes: [pass; 2],
+                });
+            }
+            // The chain begins with the left edge of the footpath before it, from its mouth
+            // back to where it meets the outer path, and ends with the right edge of the
+            // footpath after it, from that point out to its mouth.
+            let mut head = 0;
+            if part > 0 {
+                let met = layout.attachments[attachments[part - 1]].edges[1];
+                let at = bits(met.point.x, met.point.y);
+                match raw.iter().position(|p| *p == at) {
+                    Some(index) => head = index,
+                    None => bad = true,
+                }
+                after = match met.on {
+                    BoundaryPoint::Sample(_) => true,
+                    BoundaryPoint::Run { arm, side, .. } => arm == s.to_arm && side == Side::Right,
+                };
+            }
+            let mut tail = last;
+            if part < attachments.len() {
+                let met = layout.attachments[attachments[part]].edges[0];
+                let at = bits(met.point.x, met.point.y);
+                match raw.iter().rposition(|p| *p == at) {
+                    Some(index) => tail = index,
+                    None => bad = true,
+                }
+            }
+            let mut sections = Vec::with_capacity(last);
+            for edge in 0..last {
+                let offset = if edge < head || edge >= tail {
+                    FOOTPATH
+                } else {
+                    let (a, b) = (is_sample(&raw[edge]), is_sample(&raw[edge + 1]));
+                    after |= a;
+                    if a && b {
+                        SECTOR
+                    } else if after {
+                        TO_RUN
+                    } else {
+                        FROM_RUN
+                    }
+                };
+                sections.push(base + offset);
+            }
+            out.chains.push(chain_of(owner, &raw, points, sections));
+        }
+    }
+    if bad {
+        // nothing is known about these chains: all land, one section each
+        out.chains.clear();
+        out.sections.clear();
+        for chain in mesh.outer_chains() {
+            push_land_chain(&mut out, owner, node, mesh, chain.vertices());
+        }
+        let at = out
+            .chains
+            .iter()
+            .flat_map(|c| c.points.iter().copied())
+            .min()
+            .unwrap_or([0, 0]);
+        out.defect = Some(Defect {
+            cause: DefectCause::ChainsUnlikeLayout,
+            at,
+            owners: vec![owner],
+        });
+    }
+    for run in mesh.wall_runs() {
+        push_land_chain(&mut out, owner, node, mesh, run.vertices());
+    }
+    out
+}
+
+// A chain of a node piece that is land from end to end: a wall run, or a chain nothing is known
+// about.
+fn push_land_chain(
+    out: &mut PieceChains,
+    owner: PieceId,
+    node: u32,
+    mesh: &PieceMesh,
+    vertices: &[u32],
+) {
+    if vertices.len() < 2 {
+        return;
+    }
+    let section = out.sections.len() as u32;
+    out.sections.push(Section {
+        kind: EdgeKind::Land,
+        cap: false,
+        owner,
+        nodes: [node; 2],
+        passes: [NO_PASS; 2],
+    });
+    let (raw, points) = chain_points(mesh, vertices);
+    let count = points.len() - 1;
+    out.chains
+        .push(chain_of(owner, &raw, points, vec![section; count]));
+}
