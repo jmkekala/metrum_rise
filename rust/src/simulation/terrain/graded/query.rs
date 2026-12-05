@@ -104,7 +104,8 @@ pub struct QueryScratch {
     pieces: Vec<PieceId>,
     indexed_road_pieces: Vec<PieceId>,
     indexed_coverage_pieces: Vec<PieceId>,
-    indexed_deck_pieces: Vec<PieceId>,
+    // The bridge deck pieces of the prepared window, from the index or the roadbed's cells.
+    deck_pieces: Vec<PieceId>,
     // The bridge decks that may cap the base at the prepared points (`TERRAIN-90`).
     decks: DeckWindow,
     wall_segments: Vec<WallSegment>,
@@ -872,14 +873,11 @@ impl GradedSurface<'_> {
                 rect,
                 &mut scratch.indexed_road_pieces,
                 &mut scratch.indexed_coverage_pieces,
-                &mut scratch.indexed_deck_pieces,
+                &mut scratch.deck_pieces,
             );
-            scratch.decks.gather(
-                self.roadbed,
-                rect,
-                || base.1,
-                Some(&scratch.indexed_deck_pieces),
-            );
+            scratch
+                .decks
+                .gather(self.roadbed, rect, || base.1, Some(&scratch.deck_pieces));
             if found {
                 scratch.coverage.clear();
                 gather_from_pieces(
@@ -986,7 +984,16 @@ impl GradedSurface<'_> {
         let band = Level::Gl0.band_m(cell_m);
         let base = scratch.base.bilinear_range(rect);
         let unpruned = Self::unpruned(scratch);
-        scratch.decks.gather(self.roadbed, rect, || base.1, None);
+        // The window's grounded pieces (for its walls and portals below) and bridge decks in one
+        // walk of the roadbed's cells (`TERRAIN-90`).
+        self.roadbed.grounded_and_deck_pieces_in_bounds(
+            window,
+            &mut scratch.pieces,
+            &mut scratch.deck_pieces,
+        );
+        scratch
+            .decks
+            .gather(self.roadbed, rect, || base.1, Some(&scratch.deck_pieces));
         let QueryScratch {
             window: listed,
             rest,
@@ -1028,8 +1035,6 @@ impl GradedSurface<'_> {
             },
         );
         listed[roads..].sort_unstable_by_key(Seam::key);
-        self.roadbed
-            .grounded_pieces_in_bounds(window, &mut scratch.pieces);
         self.roadbed
             .wall_seams_in_bounds(window, &scratch.pieces, &mut scratch.wall_segments);
         scratch.portals.gather(self.roadbed, rect, &scratch.pieces);

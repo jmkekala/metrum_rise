@@ -776,7 +776,28 @@ impl RoadbedSystem {
     /// a node piece where only structures meet, whose bounds touch the XZ bounds, sorted and
     /// unique, into `pieces`. `O(P log P)` for the pieces of the query cells met.
     pub fn deck_pieces_in_bounds(&self, bounds: [f64; 4], pieces: &mut Vec<PieceId>) {
-        self.pieces_in_bounds_where(bounds, pieces, |grounded, buried| !grounded && !buried);
+        self.pieces_in_bounds_by(bounds, [pieces], |grounded, buried| {
+            (!grounded && !buried).then_some(0)
+        });
+    }
+
+    /// [`Self::grounded_pieces_in_bounds`] into `grounded` and [`Self::deck_pieces_in_bounds`]
+    /// into `decks` for the same bounds, in one walk of the query cells: a graded query's window
+    /// reads both, so a city without a bridge near pays no second walk (`TERRAIN-90`).
+    /// `O(P log P)` for the pieces of the query cells met.
+    pub(crate) fn grounded_and_deck_pieces_in_bounds(
+        &self,
+        bounds: [f64; 4],
+        grounded: &mut Vec<PieceId>,
+        decks: &mut Vec<PieceId>,
+    ) {
+        self.pieces_in_bounds_by(bounds, [grounded, decks], |grounded, buried| {
+            if grounded {
+                Some(0)
+            } else {
+                (!buried).then_some(1)
+            }
+        });
     }
 
     /// The outer-chain segments of the bridge decks among `pieces` ([`Self::deck_pieces_in_bounds`])
@@ -1091,19 +1112,22 @@ impl RoadbedSystem {
     /// The grounded pieces (standard spans, and node pieces where a standard edge meets) whose
     /// bounds touch the XZ bounds, sorted and unique, into `pieces` (`TERRAIN-07-A`).
     pub fn grounded_pieces_in_bounds(&self, bounds: [f64; 4], pieces: &mut Vec<PieceId>) {
-        self.pieces_in_bounds_where(bounds, pieces, |grounded, _| grounded);
+        self.pieces_in_bounds_by(bounds, [pieces], |grounded, _| grounded.then_some(0));
     }
 
-    // The pieces whose bounds touch the XZ bounds and whose flags `(grounded, buried)` `keep`
-    // accepts, sorted and unique, into `pieces`: the query cells' entries carry the flags, so no
-    // piece is looked up. `O(P log P)` for the entries of the cells met.
-    fn pieces_in_bounds_where(
+    // The pieces whose bounds touch the XZ bounds, each into the list of `lists` that its flags
+    // `(grounded, buried)` choose (`None`: no list), every list sorted and unique: the query
+    // cells' entries carry the flags, so no piece is looked up. `O(P log P)` for the entries of
+    // the cells met.
+    fn pieces_in_bounds_by<const N: usize>(
         &self,
         bounds: [f64; 4],
-        pieces: &mut Vec<PieceId>,
-        keep: impl Fn(bool, bool) -> bool,
+        mut lists: [&mut Vec<PieceId>; N],
+        list: impl Fn(bool, bool) -> Option<usize>,
     ) {
-        pieces.clear();
+        for pieces in &mut lists {
+            pieces.clear();
+        }
         let Some(extent) = self.index.extent_xz() else {
             return;
         };
@@ -1121,26 +1145,31 @@ impl RoadbedSystem {
         let cells = (i64::from(last.0) - i64::from(first.0) + 1)
             * (i64::from(last.1) - i64::from(first.1) + 1);
         if cells as u64 > self.pieces.len() as u64 {
-            pieces.extend(self.pieces.iter().filter_map(|(&id, published)| {
-                (keep(published.grounded(), published.buried())
-                    && bounds_intersect(published.mesh().bounds_xz(), bounds))
-                .then_some(id)
-            }));
+            // In id order: sorted and unique already.
+            for (&id, published) in &self.pieces {
+                if let Some(k) = list(published.grounded(), published.buried())
+                    && bounds_intersect(published.mesh().bounds_xz(), bounds)
+                {
+                    lists[k].push(id);
+                }
+            }
             return;
         }
         for x in first.0..=last.0 {
             for z in first.1..=last.1 {
                 for indexed in self.index.cell((x, z)) {
-                    if keep(indexed.grounded, indexed.buried)
+                    if let Some(k) = list(indexed.grounded, indexed.buried)
                         && bounds_intersect(indexed.mesh.bounds_xz(), bounds)
-                        && !pieces.contains(&indexed.id)
+                        && !lists[k].contains(&indexed.id)
                     {
-                        pieces.push(indexed.id);
+                        lists[k].push(indexed.id);
                     }
                 }
             }
         }
-        pieces.sort_unstable();
+        for pieces in &mut lists {
+            pieces.sort_unstable();
+        }
     }
 
     // Visits pieces whose bounds touch `bounds` until `visit` returns true. Walks the query
