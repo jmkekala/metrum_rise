@@ -27,7 +27,8 @@ const ROAD_PROFILE_SMOOTH_WEIGHT: f32 = 0.22;
 const ROAD_PROFILE_TERRAIN_WEIGHT: f32 = 0.30;
 const ROAD_PROFILE_MAX_GRADE_CHANGE_PER_M: f32 = 0.018;
 /// How far a stroke's end stands above its support before the follow-ground profile makes it a
-/// bridge, and the band around the ground a draft's grade line holds as a ground road
+/// bridge, the least clearance across its section where a draft's grade line spans as a bridge
+/// (`ROAD-143`), and how deep below the ground it must reach to be a tunnel or cut run
 /// (`ROAD-112` round H), metres.
 pub(crate) const PREVIEW_CLEARANCE_M: f32 = 1.0;
 // The solve's design grade, which it relaxes span by span towards the ground's slope, up to the
@@ -50,12 +51,13 @@ pub(crate) enum RoadProfile {
     /// A ground road holding the authored heights: the same solve with the stroke's own heights
     /// (linear along each segment) as its targets in place of the ground, the ends pinned at them
     /// (a joined node's at its graph height) and met carriageways pinned as in `FollowGround`;
-    /// never a bridge. The grade line's runs that stay within [`PREVIEW_CLEARANCE_M`] of the
-    /// ground, and the shallow cuts.
+    /// never a bridge. The grade line's parts above the ground that are no bridge (on fill, up
+    /// to 5 m at the centreline), and the shallow cuts.
     HeldGround,
-    /// A bridge keeping its authored heights whatever its ends' clearance: the grade line's runs
-    /// above the ground, landing to landing. Clearance, the ground-transition rule and
-    /// `bridge_too_low` judge it as they judge an inferred bridge.
+    /// A bridge keeping its authored heights whatever its ends' clearance: the grade line's
+    /// spans, between the points where its section clears the ground by
+    /// [`PREVIEW_CLEARANCE_M`] (`ROAD-143`), over water and above 5 m. Clearance, the
+    /// ground-transition rule and `bridge_too_low` judge it as they judge an inferred bridge.
     Bridge,
     /// The tunnel intent (`ROAD-61`, [`super::tunnel`]): the authored profile on the tunnel
     /// lattice, a bore where the section cover reaches the cover rule, approaches in a cut.
@@ -259,7 +261,11 @@ fn prepare_snapped_road_input_to_visible_surface(
         graph,
         support,
     );
-    if class == EdgeClass::Standard && is_terminal_bridge_transition(&points, terrain, graph)
+    // Only the follow-ground profile infers the ramp: a held ground stroke is never a bridge,
+    // also where it starts at a bridge's end 1 m up (`ROAD-143`).
+    if profile == RoadProfile::FollowGround
+        && class == EdgeClass::Standard
+        && is_terminal_bridge_transition(&points, terrain, graph)
     {
         // The ramp's elevated end is the bridge terminal it joins; its other end is grounded.
         elevated_ends = [points[0], points[points.len() - 1]]

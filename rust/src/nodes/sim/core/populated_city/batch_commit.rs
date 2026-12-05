@@ -16,7 +16,9 @@
 //!
 //! `benchmark_batch_locality`: the same batch on the commit locality's neighbourhood
 //! (`commit_locality`) with a remote background of `METRUM_LOCALITY_TIERS` sites; the batch's
-//! local products must be bitwise equal at every tier and its stages flat, the tail apart.
+//! local products must be bitwise equal at every tier and its stages flat, the tail apart. Then
+//! the segmentation (`ROAD-143`) of two drafts across the eight committed branches, 3 m and
+//! 0.5 m above the ground: its strokes bitwise equal at every tier, its time flat.
 
 use std::time::Instant;
 
@@ -276,6 +278,7 @@ fn benchmark_batch_locality() {
         );
         super::commit_locality::add_background(&mut core, background);
         let edges_before = core.region_graph.edge_count();
+        let lines = branches(&core);
         let times = batch(&mut core);
         // The batch's own edges by geometry (their ids follow the background's) and the pieces
         // they own.
@@ -293,11 +296,13 @@ fn benchmark_batch_locality() {
                 (points, debug_hash(&piece))
             })
             .collect();
-        let products = debug_hash(&local);
+        let (strokes, segment_us) = segmentation(&core, &lines);
+        let products = debug_hash(&(&local, strokes));
         eprintln!(
             "BATCH_LOCALITY {}",
             serde_json::json!({"background": background, "edges": edges_before,
                 "local_edges": local.len(), "products": format!("{products:016x}"),
+                "segment_strokes": format!("{strokes:016x}"), "segment_us": segment_us,
                 "batch": times})
         );
         match reference {
@@ -308,6 +313,59 @@ fn benchmark_batch_locality() {
             ),
         }
     }
+}
+
+// `ROAD-143`: two drafts across the committed `branches`, 60 m along them and 20 m past the
+// outer two, their grade lines 3 m and 0.5 m above the ground at their ends: the strokes' digest
+// (points' bits and profiles) and the median of 21 runs of both segmentations, microseconds.
+fn segmentation(core: &SimCore, branches: &[[Vector3; 2]]) -> (u64, f64) {
+    use crate::nodes::sim::road_tool::height::{DraftSection, segment_draft};
+    let (first, last) = (branches[0], branches[branches.len() - 1]);
+    let along = (first[1] - first[0]).normalized() * 60.0;
+    let across = (last[0] - first[0]).normalized() * 20.0;
+    let path = [first[0] + along - across, last[0] + along + across];
+    let section = DraftSection {
+        fwd_lanes: 1,
+        bkw_lanes: 1,
+        snap_to_existing_roads: true,
+        median: None,
+        parking: crate::simulation::network::graph::RoadParking::NONE,
+        attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+    };
+    let ground = |point: Vector3| core.heightmap.sample_height_world(point.x, point.z);
+    let segment = |raise: f32| {
+        segment_draft(
+            &path,
+            [ground(path[0]) + raise, ground(path[1]) + raise],
+            section,
+            &core.heightmap,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.watermap,
+        )
+        .unwrap()
+    };
+    let strokes: Vec<_> = [3.0, 0.5]
+        .into_iter()
+        .flat_map(segment)
+        .map(|stroke| {
+            let points: Vec<_> = stroke
+                .points
+                .iter()
+                .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()])
+                .collect();
+            (points, stroke.profile.code())
+        })
+        .collect();
+    let mut samples: Vec<f64> = (0..21)
+        .map(|_| {
+            let start = Instant::now();
+            std::hint::black_box((segment(3.0), segment(0.5)));
+            start.elapsed().as_secs_f64() * 1e6
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    (debug_hash(&strokes), samples[samples.len() / 2])
 }
 
 // The road tool's view of a prepared city as a context, with the land it takes.

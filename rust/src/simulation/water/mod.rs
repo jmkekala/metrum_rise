@@ -565,6 +565,12 @@ impl WaterSystem {
         )
     }
 
+    /// Whether visible authored water stands at a world XZ point: the corridor check's test
+    /// ([`Self::road_corridor_overlaps_visible_water`]) at one point. `O(1)`.
+    pub(crate) fn visible_water_at(&self, world_x: f32, world_z: f32) -> bool {
+        self.visible_depth_world(world_x, world_z) > WATER_DEBUG_VISIBLE_EPSILON
+    }
+
     /// The authored visible depth alone, sharing its grid in `O(1)`: what a reader off the
     /// simulation lock samples (`RENDER-32-D`, the vegetation snapshot).
     pub(crate) fn visible_depth(&self) -> VisibleDepth {

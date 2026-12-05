@@ -74,6 +74,7 @@ impl SimulationNode {
                 &view.terrain,
                 &view.region_graph,
                 &view.roadbed,
+                &view.water,
             )
             .map(|strokes| draft_requests(&strokes, section, view.surface_generation))
         };

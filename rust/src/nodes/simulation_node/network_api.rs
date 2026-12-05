@@ -306,6 +306,7 @@ impl SimulationNode {
                 &view.terrain,
                 &view.region_graph,
                 &view.roadbed,
+                &view.water,
             );
             (segmented, view.surface_generation)
         };

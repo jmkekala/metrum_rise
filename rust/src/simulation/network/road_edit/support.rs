@@ -142,6 +142,12 @@ impl<'a> DraftGround<'a> {
     /// The ground height at a world XZ point, metres. `O(pieces in the point's query cell)`, no
     /// allocation.
     pub(crate) fn height_at(&self, x: f32, z: f32) -> f32 {
+        self.sample(x, z).0
+    }
+
+    /// [`Self::height_at`] and whether it read a grounded carriageway (`ROAD-143`: a bridge
+    /// does not end over a road). `O(pieces in the point's query cell)`, no allocation.
+    pub(crate) fn sample(&self, x: f32, z: f32) -> (f32, bool) {
         let mut best: Option<f32> = None;
         self.roadbed
             .for_each_grounded_carriageway_top_at(x, z, |_, height_m| {
@@ -149,9 +155,10 @@ impl<'a> DraftGround<'a> {
                     best = Some(height_m);
                 }
             });
-        best.unwrap_or_else(|| {
-            self.terrain.sample_height_world(x, z)
-        })
+        match best {
+            Some(height_m) => (height_m, true),
+            None => (self.terrain.sample_height_world(x, z), false),
+        }
     }
 }
 

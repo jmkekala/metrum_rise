@@ -125,6 +125,7 @@ fn raised_plans(core: &SimCore, points: &[Vector3]) -> Vec<RoadEditPlan> {
         &core.heightmap,
         &core.region_graph,
         &core.transit_network.roadbed,
+        &core.watermap,
     )
     .unwrap();
     strokes
@@ -281,9 +282,74 @@ fn valley_and_hill_core() -> SimCore {
     core
 }
 
+// `ROAD-143`: the graded ground over `x0..x1` by `z0..z1` on the 0.5 m lattice: the most any
+// point outside a grounded road's footprint rises above the road over it (a deck the ground
+// reaches; `metrum-game query ground`'s `above_road`, read through the queries), and the most the
+// ground stands above the source terrain (fill).
+fn graded_rise(core: &SimCore, [x0, z0, x1, z1]: [f32; 4]) -> (f64, f64) {
+    use crate::simulation::terrain::graded::GroundClass;
+    let (mut above_road, mut fill) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let steps = |from: f32, to: f32| {
+        (0..=((to - from) * 2.0) as i32).map(move |i| f64::from(from) + f64::from(i) * 0.5)
+    };
+    for z in steps(z0, z1) {
+        for x in steps(x0, x1) {
+            let (ground, base, mask) = core.with_graded_surface(|surface, scratch| {
+                (
+                    surface.ground_height_at(x, z, scratch),
+                    surface.base_height_at(x, z, scratch),
+                    surface.mask_at(x, z, scratch),
+                )
+            });
+            fill = fill.max(ground - base);
+            let road = core
+                .transit_network
+                .roadbed
+                .exposed_height_at(x as f32, z as f32);
+            if let Some(road) = road.filter(|_| mask != GroundClass::Road) {
+                above_road = above_road.max(ground - f64::from(road));
+            }
+        }
+    }
+    (above_road, fill)
+}
+
+// `ROAD-143` (plan bar 2): the joints of a committed draft along x, each one node met by its two
+// strokes' edges.
+fn assert_one_node_per_joint(
+    core: &SimCore,
+    strokes: &[crate::nodes::sim::road_tool::height::DraftStroke],
+) {
+    for pair in strokes.windows(2) {
+        let joint = pair[0].points[pair[0].points.len() - 1];
+        let nodes: Vec<_> = (0..core.region_graph.node_count() as u32)
+            .filter(|&node| {
+                let pos = core.region_graph.node(node).pos;
+                (pos.x - joint.x).hypot(pos.z - joint.z) < 0.01
+                    && core
+                        .region_graph
+                        .node_adjacency(node)
+                        .iter()
+                        .any(|&edge| !core.region_graph.edge(edge).deleted)
+            })
+            .collect();
+        assert_eq!(nodes.len(), 1, "joint {joint:?}: {nodes:?}");
+        let live = core
+            .region_graph
+            .node_adjacency(nodes[0])
+            .iter()
+            .filter(|&&edge| !core.region_graph.edge(edge).deleted)
+            .count();
+        assert_eq!(live, 2, "joint {joint:?}");
+    }
+}
+
 // A level draft at the ground's height over the valley and through the hill: held ground, a
-// bridge landing to landing, held ground, a tunnel and held ground, committed as one batch;
-// one undo takes back all of it.
+// bridge between its 1.0 m points (`ROAD-143`), held ground on fill up to it, a tunnel and held
+// ground, committed as one batch; no graded ground reaches the deck, the bridge's held approaches
+// stand on fill, each joint is one node, and one undo takes back all of it. (With snapping off
+// the held stroke after the bridge is refused `bridge_too_low` at their shared joint, as on dev:
+// `ROAD-144`.)
 #[test]
 fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     let mut core = valley_and_hill_core();
@@ -298,6 +364,7 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
         &core.heightmap,
         &core.region_graph,
         &core.transit_network.roadbed,
+        &core.watermap,
     )
     .unwrap();
     let profiles: Vec<_> = strokes.iter().map(|stroke| stroke.profile).collect();
@@ -314,15 +381,20 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
     for pair in strokes.windows(2) {
         assert_eq!(pair[0].points.last(), pair[1].points.first());
     }
+    // The bridge ends where the valley's side is 1.0 m under the grade line (6 sin = 1).
+    let one_metre = -100.0 + 40.0 / std::f32::consts::PI * (1.0_f32 / 6.0).asin();
+    assert!((strokes[1].points[0].x - one_metre).abs() < 1.0, "{:?}", strokes[1].points[0]);
     let outcome = core.commit_road_batch(
-        draft_batch(strokes, SECTION),
+        draft_batch(strokes.clone(), SECTION),
         std::time::Instant::now(),
         Default::default(),
     );
     assert!(
         outcome.outcome.committed,
-        "{} at stroke {:?}",
-        outcome.outcome.rejection, outcome.refused_stroke
+        "{} ({}) at stroke {:?}",
+        outcome.outcome.rejection,
+        outcome.outcome.rejection_reason,
+        outcome.refused_stroke
     );
     let live = |class: EdgeClass| {
         core.region_graph
@@ -344,9 +416,44 @@ fn a_draft_with_a_bridge_then_a_tunnel_commits_as_one_undo_group() {
             assert!(end.y.abs() < 1.0e-3, "{end:?}");
         }
     }
+    assert_one_node_per_joint(&core, &strokes);
+    core.precompute_road_mesh_data();
+    // No graded point stands above the deck or road over it; the ground under the bridge's held
+    // approaches is raised to them (fill up to about 1 m).
+    let (above_road, _) = graded_rise(&core, [-120.0, -15.0, -30.0, 15.0]);
+    assert!(above_road <= 0.0, "ground {above_road} m above a road");
+    let (_, fill) = graded_rise(&core, [-63.0, -15.0, -60.0, 15.0]);
+    assert!(fill > 0.5, "fill {fill} m under the approach");
     assert!(core.undo_action_internal());
     assert!(core.region_graph.edges().iter().all(|edge| edge.deleted));
 }
+
+// `ROAD-143` (the reported entrance road): a level draft over a bank falling 20 % across it,
+// 1.12 m under the centreline at its middle, its high edge on the ground: no part of the section
+// clears 1 m, so it is one held ground stroke on fill, committed as one standard edge, and no
+// graded ground stands above the road.
+#[test]
+fn the_entrance_road_commits_as_one_ground_road() {
+    let mut core = flat_core();
+    for z in 0..257 {
+        for x in 0..257 {
+            let (wx, wz) = (x as f32 - 128.0, z as f32 - 128.0);
+            let dip = 1.12 * (1.0 - wx.abs() / 100.0).max(0.0);
+            core.heightmap.set_height(x, z, -dip + 0.2 * wz);
+        }
+    }
+    core.precompute_road_mesh_data();
+    let path = [Vector3::new(-100.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0)];
+    assert_eq!(
+        commit_draft(&mut core, &path, [0.0, 0.0]),
+        [RoadProfile::HeldGround]
+    );
+    assert_eq!(live_edges(&core, EdgeClass::Standard), 1);
+    assert_eq!(live_edges(&core, EdgeClass::Bridge), 0);
+    let (above_road, _) = graded_rise(&core, [-100.0, -15.0, 100.0, 15.0]);
+    assert!(above_road <= 0.0, "ground {above_road} m above the road");
+}
+
 
 // A draft 6 m under a ridge only 2 m wide across its section: no knot has bore cover (the
 // shell's corners stand under open ground), and 6 m is deeper than a cut may go.
@@ -372,6 +479,7 @@ fn a_deep_cut_without_bore_cover_is_refused() {
         &core.heightmap,
         &core.region_graph,
         &core.transit_network.roadbed,
+        &core.watermap,
     );
     assert_eq!(
         segmented,
@@ -415,6 +523,7 @@ fn commit_draft(core: &mut SimCore, path: &[Vector3], heights: [f32; 2]) -> Vec<
         &core.heightmap,
         &core.region_graph,
         &core.transit_network.roadbed,
+        &core.watermap,
     )
     .unwrap();
     let profiles = strokes.iter().map(|stroke| stroke.profile).collect();
@@ -463,4 +572,91 @@ fn a_lowered_draft_on_flat_ground_ramps_through_a_portal() {
     assert!((rows[1] - 48.0).abs() <= 4.0, "portal at {rows:?}");
     assert!(core.undo_action_internal());
     assert_eq!(live_edges(&core, EdgeClass::Tunnel), 1);
+}
+
+// `ROAD-143` cost (plan bar 7): `segment_draft` on a 200 m draft with a 19 m section and a 2 km
+// draft with a 30 m one, over rolling ground 2.2 km square, its grade line raised 1.2 m at the
+// ends (fill and bridges both); a kerbed grass median widens two- and three-lane roads to the
+// section. `SEGMENT_DRAFT` prints each case's section width, knots, strokes and the median and
+// max of 51 runs, milliseconds.
+#[test]
+#[ignore = "release ROAD-143 segmentation cost; builds a 2.2 km world outside timing"]
+fn benchmark_segment_draft() {
+    use crate::simulation::network::graph::{MedianStyle, RoadMedian};
+    use crate::simulation::network::roadbed::preview_candidate_roadbed_half_width_m;
+    let mut core = test_core();
+    let side = 2177;
+    core.heightmap = TerrainSystem::with_chunking(side, side, 1.0, 129, 0.0);
+    for z in 0..side {
+        for x in 0..side {
+            let (wx, wz) = (x as f32, z as f32);
+            let height =
+                2.0 * (wx * 0.031).sin() + 1.5 * (wz * 0.017).cos() + 0.8 * (wx * 0.11).sin();
+            core.heightmap.set_height(x, z, height);
+        }
+    }
+    for (length_m, width_m, lanes) in [(200.0_f32, 19.0_f32, 2), (2000.0, 30.0, 3)] {
+        let path = [
+            Vector3::new(-length_m * 0.5, 0.0, 3.0),
+            Vector3::new(length_m * 0.5, 0.0, -3.0),
+        ];
+        // As `segment_draft` reads it: the wider of the ground and bridge roadbeds.
+        let half_width = |median| {
+            [EdgeClass::Standard, EdgeClass::Bridge]
+                .map(|class| {
+                    preview_candidate_roadbed_half_width_m(
+                        &path,
+                        class,
+                        lanes,
+                        lanes,
+                        median,
+                        SECTION.parking,
+                        SECTION.attributes,
+                    )
+                })
+                .into_iter()
+                .fold(0.0, f32::max)
+        };
+        let median = RoadMedian {
+            style: MedianStyle::KerbedGrass,
+            width_m: (width_m - 2.0 * half_width(None)).clamp(2.0, 12.0),
+        };
+        let section = DraftSection {
+            fwd_lanes: i32::from(lanes),
+            bkw_lanes: i32::from(lanes),
+            median: Some(median),
+            ..SECTION
+        };
+        let ground = |point: Vector3| core.heightmap.sample_height_world(point.x, point.z);
+        let heights = [ground(path[0]) + 1.2, ground(path[1]) + 1.2];
+        let segment = || {
+            segment_draft(
+                &path,
+                heights,
+                section,
+                &core.heightmap,
+                &core.region_graph,
+                &core.transit_network.roadbed,
+                &core.watermap,
+            )
+            .unwrap()
+        };
+        let strokes = segment();
+        let mut samples: Vec<f64> = (0..51)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                std::hint::black_box(segment());
+                start.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "SEGMENT_DRAFT {}",
+            serde_json::json!({"length_m": length_m,
+                "section_m": 2.0 * half_width(Some(median)),
+                "knots": (length_m / 4.0).ceil() + 1.0,
+                "strokes": strokes.iter().map(|stroke| stroke.profile.code()).collect::<Vec<_>>(),
+                "median_ms": samples[samples.len() / 2], "max_ms": samples[samples.len() - 1]})
+        );
+    }
 }

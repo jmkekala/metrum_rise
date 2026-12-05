@@ -883,6 +883,7 @@ impl RoadToolSession {
             &view.terrain,
             &view.region_graph,
             &view.roadbed,
+            &view.water,
         ) {
             Ok(strokes) => {
                 draft.runs.extend(strokes.iter().map(|part| DraftRun {

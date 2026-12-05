@@ -218,8 +218,9 @@ fn a_locked_end_cannot_move() {
 }
 
 // A raised draft over flat ground is one bridge; a start raised 5 m and an end lowered 8 m make
-// a bridge to the crossing and a tunnel from it (plan section 4's table), reported per run with
-// the grade line's slope; the frame's report stands while the pose does.
+// a bridge to its 1.0 m point, held ground on fill to the crossing (`ROAD-143`) and a tunnel from
+// it (plan section 4's table), reported per run with the grade line's slope; the frame's report
+// stands while the pose does.
 #[test]
 fn a_graded_draft_segments_on_the_frame_with_its_runs_and_slopes() {
     let mut tool = draft();
@@ -244,7 +245,14 @@ fn a_graded_draft_segments_on_the_frame_with_its_runs_and_slopes() {
     assert!(tool.update_draft(view()));
     let frame = tool.frame();
     let profiles: Vec<_> = frame.draft.runs.iter().map(|run| run.profile).collect();
-    assert_eq!(profiles, [RoadProfile::Bridge, RoadProfile::Tunnel]);
+    assert_eq!(
+        profiles,
+        [
+            RoadProfile::Bridge,
+            RoadProfile::HeldGround,
+            RoadProfile::Tunnel
+        ]
+    );
     assert_eq!(frame.hud.end_height_m, Some(-8.0));
     let slope = frame.hud.slope_percent.unwrap();
     assert!((slope + 13.0).abs() < 1e-3, "{slope}");
@@ -255,8 +263,10 @@ fn a_graded_draft_segments_on_the_frame_with_its_runs_and_slopes() {
     for run in &frame.draft.runs {
         assert!((run.slope_percent + 13.0).abs() < 1e-3);
     }
-    // The bridge ends where the grade line crosses the ground: 5 / 13 of the way.
-    assert!((frame.draft.runs[0].length_m - 500.0 / 13.0).abs() < 0.5);
+    // The bridge ends where the grade line stands 1.0 m above the ground, 4 / 13 of the way; the
+    // held ground runs on to where it crosses the ground, 5 / 13 of the way.
+    assert!((frame.draft.runs[0].length_m - 400.0 / 13.0).abs() < 0.5);
+    assert!((frame.draft.runs[1].length_m - 100.0 / 13.0).abs() < 0.5);
 
     // A follow-ground draft is one run of its own.
     let mut plain = draft();

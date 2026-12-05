@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The segmentation table of `ROAD-112` plan section 4, one test per row, on analytic ground.
+//! The segmentation table of `ROAD-112` plan section 4 and `ROAD-143`'s 1 m bridge rule, one test
+//! per row, on analytic ground.
 
 use super::*;
 
@@ -9,15 +10,37 @@ fn straight() -> [Vector3; 2] {
     [Vector3::new(0.0, 0.0, 0.0), Vector3::new(100.0, 0.0, 0.0)]
 }
 
-// The ground of `profile(x)` and a cover test answering `cover`.
+// The half width of the sections the tests read: a 19 m road.
+const HALF_WIDTH_M: f32 = 9.5;
+
+// Dry ground off any road.
+fn dry(height_m: f32) -> GroundSample {
+    GroundSample {
+        height_m,
+        on_road: false,
+        wet: false,
+    }
+}
+
+// The ground of `profile(x)` (level across the draft) and a cover test answering `cover`.
 fn segment(
     path: &[Vector3],
     heights: [f32; 2],
     ground: impl Fn(f32) -> f32,
     cover: bool,
 ) -> Result<Vec<DraftStroke>, &'static str> {
+    segment_across(path, heights, |x, _| dry(ground(x)), cover)
+}
+
+// As `segment`, the ground read at each XZ point of the sections.
+fn segment_across(
+    path: &[Vector3],
+    heights: [f32; 2],
+    ground: impl Fn(f32, f32) -> GroundSample,
+    cover: bool,
+) -> Result<Vec<DraftStroke>, &'static str> {
     let mut out = Vec::new();
-    segment_grade_line(path, heights, |x, _| ground(x), |_| cover, &mut out).map(|()| out)
+    segment_grade_line(path, heights, HALF_WIDTH_M, ground, |_| cover, &mut out).map(|()| out)
 }
 
 fn profiles(strokes: &[DraftStroke]) -> Vec<RoadProfile> {
@@ -69,9 +92,10 @@ fn raised_ends_over_flat_ground_are_one_bridge_of_the_draft_itself() {
 }
 
 #[test]
-fn a_bridge_runs_landing_to_landing_with_crossings_interpolated() {
+fn a_bridge_runs_between_its_one_metre_points_with_crossings_interpolated() {
     // A valley 4 m deep between x = 30 and 70 under a level grade line at 0: the clearance
-    // rises from 0 at x = 20 and falls back to 0 at x = 80, linearly.
+    // rises from 0 at x = 20 and falls back to 0 at x = 80, linearly, so it reaches 1.0 m at
+    // x = 22.5 and 77.5 (`ROAD-143`; the landings at 20 and 80 before it).
     let ground = |x: f32| -((x - 20.0).clamp(0.0, 10.0) - (x - 70.0).clamp(0.0, 10.0)) * 0.4;
     let path = straight();
     let strokes = segment(&path, [0.0, 0.0], ground, false).unwrap();
@@ -84,8 +108,8 @@ fn a_bridge_runs_landing_to_landing_with_crossings_interpolated() {
         ]
     );
     let bridge = &strokes[1].points;
-    assert!((bridge[0].x - 20.0).abs() < 1e-3, "landing {}", bridge[0].x);
-    assert!((bridge[bridge.len() - 1].x - 80.0).abs() < 1e-3);
+    assert!((bridge[0].x - 22.5).abs() < 1e-3, "end {}", bridge[0].x);
+    assert!((bridge[bridge.len() - 1].x - 77.5).abs() < 1e-3);
     assert_chained(&strokes, &path, [0.0, 0.0]);
 }
 
@@ -175,8 +199,17 @@ fn a_bridge_then_a_tunnel_join_through_held_ground_at_exact_heights() {
         let s = station_of(&path, Vector3::new(x, 0.0, z));
         0.1 * s + bump(s * 100.0 / length)
     };
+    // The ground is read on the path only (`station_of`): a section of no width.
     let mut strokes = Vec::new();
-    segment_grade_line(&path, heights, ground, |_| true, &mut strokes).unwrap();
+    segment_grade_line(
+        &path,
+        heights,
+        0.0,
+        |x, z| dry(ground(x, z)),
+        |_| true,
+        &mut strokes,
+    )
+    .unwrap();
     assert_eq!(
         profiles(&strokes),
         [
@@ -197,8 +230,8 @@ fn a_bridge_then_a_tunnel_join_through_held_ground_at_exact_heights() {
     for (stroke, from, to) in [(1, 10.0, 40.0), (3, 60.0, 90.0)] {
         let points = &strokes[stroke].points;
         let at = |point: Vector3| station_of(&path, point) * 100.0 / length;
-        // Within the ripple's half period and a lattice step of the feature: the landing is the
-        // last sign change on the 4 m lattice.
+        // Within the ripple's half period and a lattice step of the feature: the bridge's end
+        // is its 1.0 m point, the tunnel's the last sign change on the 4 m lattice.
         assert!((at(points[0]) - from).abs() <= 8.0, "{}", at(points[0]));
         assert!((at(points[points.len() - 1]) - to).abs() <= 8.0);
     }
@@ -238,14 +271,16 @@ fn dense_path() -> Vec<Vector3> {
 }
 
 // Round I's short-run rule, row 1: a valley (a bridge), then the ground dipping and rising by
-// 0.1 m, then a hill (a tunnel). The held run between them, 1.15 m from crossing to crossing,
-// has its middle below the ground: it joins the tunnel, as more of its approach.
+// 0.1 m, then a hill (a tunnel). The held run between them, 1.73 m from the bridge's 1.0 m point
+// to the tunnel's crossing, has its middle below the ground: it joins the tunnel, as more of its
+// approach. (`ROAD-143` moved the valley's side from 36-40 m to 38-40 m: the bridge ends at its
+// 1.0 m point, 1.29 m before its landing.)
 #[test]
 fn a_short_held_run_below_the_ground_joins_the_tunnel_beside_it() {
     let ground = table(&[
         (8.0, 0.0),
         (12.0, -3.0),
-        (36.0, -3.0),
+        (38.0, -3.0),
         (40.0, 0.1),
         (41.0, -0.1),
         (42.0, 6.0),
@@ -264,23 +299,26 @@ fn a_short_held_run_below_the_ground_joins_the_tunnel_beside_it() {
         ]
     );
     assert_chained(&strokes, &path, [0.0, 0.0]);
-    // The bridge lands at its own crossing (between the 1 m knots at 39 m, +0.675 m, and 40 m,
+    // The bridge ends at its 1.0 m point (between the 1 m knots at 39 m, +1.45 m, and 40 m,
     // -0.1 m); the tunnel starts there.
-    let landing = 39.0 + 0.675 / 0.775;
-    assert!((strokes[1].points.last().unwrap().x - landing).abs() < 1e-3);
+    let end = 39.0 + 0.45 / 1.55;
+    assert!((strokes[1].points.last().unwrap().x - end).abs() < 1e-3);
+    assert_eq!(strokes[2].points[0], *strokes[1].points.last().unwrap());
 }
 
-// Row 2: the same with the rise to +0.3 m, so the short run's middle stands above the ground:
-// it joins the bridge, whose deck holds the grade line through it.
+// Row 2: the valley's side climbing to 0.6 m and 0.3 m under the grade line before the hill, so
+// the short run between the bridge's 1.0 m point and the tunnel's crossing (1.22 m) has its middle
+// above the ground: it joins the bridge, whose deck holds the grade line through it. (`ROAD-143`
+// moved the fixture: the bridge's 1.0 m point leaves the short run here.)
 #[test]
 fn a_short_held_run_above_the_ground_joins_the_bridge_beside_it() {
     let ground = table(&[
         (8.0, 0.0),
         (12.0, -3.0),
-        (36.0, -3.0),
-        (40.0, 0.1),
-        (41.0, -0.3),
-        (42.0, 6.0),
+        (38.0, -3.0),
+        (39.0, -0.6),
+        (40.0, -0.3),
+        (41.0, 6.0),
         (68.0, 6.0),
         (72.0, 0.0),
     ]);
@@ -296,8 +334,8 @@ fn a_short_held_run_above_the_ground_joins_the_bridge_beside_it() {
         ]
     );
     assert_chained(&strokes, &path, [0.0, 0.0]);
-    // The tunnel starts at its own crossing (41 + 0.3 / 6.3 m): the bridge reaches it.
-    let portal_side = 41.0 + 0.3 / 6.3;
+    // The tunnel starts at its own crossing (40 + 0.3 / 6.3 m): the bridge reaches it.
+    let portal_side = 40.0 + 0.3 / 6.3;
     assert!((strokes[2].points[0].x - portal_side).abs() < 1e-3);
     for stroke in &strokes {
         assert!(stroke_length(stroke) >= 2.0, "{stroke:?}");
@@ -380,4 +418,191 @@ fn profile_codes_round_trip() {
     assert_eq!(RoadProfile::from_code(4), None);
     assert_eq!(RoadProfile::from_tunnel(true), RoadProfile::Tunnel);
     assert_eq!(RoadProfile::from_tunnel(false), RoadProfile::FollowGround);
+}
+
+// `ROAD-143`: a level grade line at 0 over ground `-clearance(x)`, the clearance linear between
+// `(x, clearance)` knots placed on the 4 m lattice of `straight()`.
+fn under(clearance: &'static [(f32, f32)]) -> impl Fn(f32) -> f32 {
+    let clearance = table(clearance);
+    move |x| -clearance(x)
+}
+
+// The bridges' `(start x, end x)` of a straight draft's strokes.
+fn bridges(strokes: &[DraftStroke]) -> Vec<(f32, f32)> {
+    strokes
+        .iter()
+        .filter(|stroke| stroke.profile == RoadProfile::Bridge)
+        .map(|stroke| (stroke.points[0].x, stroke.points[stroke.points.len() - 1].x))
+        .collect()
+}
+
+fn assert_ends(bridges: &[(f32, f32)], expected: &[(f32, f32)]) {
+    assert_eq!(bridges.len(), expected.len(), "{bridges:?}");
+    for (&(a0, a1), &(e0, e1)) in bridges.iter().zip(expected) {
+        assert!(
+            (a0 - e0).abs() < 1e-3 && (a1 - e1).abs() < 1e-3,
+            "{bridges:?}"
+        );
+    }
+}
+
+// The reported entrance road: the centreline peaks 1.12 m above the ground, which falls across
+// the section so its high edge stands about level with the road. No part of the section clears
+// 1 m: one held ground stroke of the draft's own points (round H made all of it a bridge).
+#[test]
+fn a_road_whose_section_never_clears_a_metre_is_held_ground_on_fill() {
+    let peak = |x: f32| 1.12 * (1.0 - (x - 50.0).abs() / 50.0);
+    let ground = |x: f32, z: f32| dry(-peak(x) + 1.12 / HALF_WIDTH_M * z);
+    let strokes = segment_across(&straight(), [0.0, 0.0], ground, false).unwrap();
+    assert_eq!(profiles(&strokes), [RoadProfile::HeldGround]);
+    assert_eq!(strokes[0].points, straight());
+}
+
+// A road wavering 0.8 to 1.4 m above the ground is fill (no knot reaches 1.5 m); 1.1 to 1.8 m is
+// one bridge; a long run that peaks at 1.4 m is fill.
+#[test]
+fn low_runs_are_fill_and_a_bridge_needs_one_and_a_half_metres() {
+    let waver = |mean: f32, swing: f32| {
+        move |x: f32| -(mean + swing * (x * std::f32::consts::TAU / 20.0).sin())
+    };
+    let low = segment(&straight(), [0.0, 0.0], waver(1.1, 0.3), false).unwrap();
+    assert_eq!(profiles(&low), [RoadProfile::HeldGround]);
+    let high = segment(&straight(), [0.0, 0.0], waver(1.45, 0.35), false).unwrap();
+    assert_eq!(profiles(&high), [RoadProfile::Bridge]);
+    let plateau = under(&[(0.0, 0.0), (12.0, 1.4), (88.0, 1.4), (100.0, 0.0)]);
+    let flat = segment(&straight(), [0.0, 0.0], plateau, false).unwrap();
+    assert_eq!(profiles(&flat), [RoadProfile::HeldGround]);
+}
+
+// A run 6.2 m long between its 1.0 m points, peaking at 2 m: shorter than the 8 m shortest
+// bridge, so fill.
+#[test]
+fn a_run_shorter_than_eight_metres_is_fill() {
+    let ground = under(&[(40.0, 0.7), (44.0, 2.0), (48.0, 0.7)]);
+    let strokes = segment(&straight(), [0.0, 0.0], ground, false).unwrap();
+    assert_eq!(profiles(&strokes), [RoadProfile::HeldGround]);
+}
+
+// Two decks at 2 m with a dip to 0.5 m between them: a gap of 6.67 m between the 1.0 m points
+// merges them; 10.67 m does not; nor does 6.67 m whose middle knot touches the ground.
+#[test]
+fn bridges_closer_than_eight_metres_merge_over_ground_clear_of_them() {
+    let near = under(&[
+        (4.0, 0.0),
+        (8.0, 2.0),
+        (40.0, 2.0),
+        (44.0, 0.5),
+        (48.0, 0.5),
+        (52.0, 2.0),
+        (88.0, 2.0),
+        (92.0, 0.0),
+    ]);
+    let strokes = segment(&straight(), [0.0, 0.0], near, false).unwrap();
+    assert_ends(&bridges(&strokes), &[(6.0, 90.0)]);
+    assert_chained(&strokes, &straight(), [0.0, 0.0]);
+
+    let far = under(&[
+        (4.0, 0.0),
+        (8.0, 2.0),
+        (40.0, 2.0),
+        (44.0, 0.5),
+        (52.0, 0.5),
+        (56.0, 2.0),
+        (88.0, 2.0),
+        (92.0, 0.0),
+    ]);
+    let strokes = segment(&straight(), [0.0, 0.0], far, false).unwrap();
+    assert_ends(
+        &bridges(&strokes),
+        &[(6.0, 40.0 + 4.0 / 1.5), (52.0 + 4.0 / 3.0, 90.0)],
+    );
+
+    let touching = under(&[
+        (4.0, 0.0),
+        (8.0, 2.0),
+        (40.0, 2.0),
+        (44.0, 0.5),
+        (48.0, 0.0),
+        (52.0, 2.0),
+        (88.0, 2.0),
+        (92.0, 0.0),
+    ]);
+    let strokes = segment(&straight(), [0.0, 0.0], touching, false).unwrap();
+    assert_ends(&bridges(&strokes), &[(6.0, 40.0 + 4.0 / 1.5), (50.0, 90.0)]);
+}
+
+// A ridge 2.5 m high under one edge (z 7.5 to 9.5 m) of a road 3 m above the ground: the section
+// clears it by 0.5 m, so the road is fill. Raised to 6 m over a ridge 5.5 m high, the centreline
+// stands above the 5 m held ground keeps to: a bridge.
+#[test]
+fn the_least_clearance_across_the_section_decides() {
+    let ridge = |height_m: f32| {
+        move |_: f32, z: f32| {
+            dry(if (7.5..=9.5).contains(&z) {
+                height_m
+            } else {
+                0.0
+            })
+        }
+    };
+    let low = segment_across(&straight(), [3.0, 3.0], ridge(2.5), false).unwrap();
+    assert_eq!(profiles(&low), [RoadProfile::HeldGround]);
+    let high = segment_across(&straight(), [6.0, 6.0], ridge(5.5), false).unwrap();
+    assert_eq!(profiles(&high), [RoadProfile::Bridge]);
+}
+
+// A pond between x = 41 and 59 m with its bed 0.5 m under a road level with the shore: the wet
+// knots span (water holds no fill), and the bridge ends at the last dry knots, 40 and 60 m.
+#[test]
+fn water_under_a_low_deck_is_spanned_to_the_last_dry_knots() {
+    let pond = |x: f32| (41.0..=59.0).contains(&x);
+    let ground = |x: f32, _: f32| GroundSample {
+        height_m: if pond(x) { -0.5 } else { 0.0 },
+        on_road: false,
+        wet: pond(x),
+    };
+    let strokes = segment_across(&straight(), [0.0, 0.0], ground, false).unwrap();
+    assert_eq!(
+        profiles(&strokes),
+        [
+            RoadProfile::HeldGround,
+            RoadProfile::Bridge,
+            RoadProfile::HeldGround
+        ]
+    );
+    assert_ends(&bridges(&strokes), &[(40.0, 60.0)]);
+}
+
+// A ramp falling at 15 % to the ground at x = 100 m, over a road from x = 88 m: its 1.0 m point
+// (93.33 m) lies on the road, so the bridge ends at the last knot off it, 84 m, and the rest is
+// held ground down to the road. Off the road it ends at its 1.0 m point.
+#[test]
+fn a_bridge_does_not_end_over_a_road() {
+    let ramp = [15.0, 0.0];
+    let ground = |road_from: f32| {
+        move |x: f32, _: f32| GroundSample {
+            height_m: 0.0,
+            on_road: x >= road_from,
+            wet: false,
+        }
+    };
+    let strokes = segment_across(&straight(), ramp, ground(88.0), false).unwrap();
+    assert_eq!(
+        profiles(&strokes),
+        [RoadProfile::Bridge, RoadProfile::HeldGround]
+    );
+    assert_ends(&bridges(&strokes), &[(0.0, 84.0)]);
+    assert_chained(&strokes, &straight(), ramp);
+    let off_road = segment_across(&straight(), ramp, ground(f32::INFINITY), false).unwrap();
+    assert_ends(&bridges(&off_road), &[(0.0, 100.0 - 1.0 / 0.15)]);
+}
+
+// The rule reads every section point: two runs on ground varying across the draft agree bit for
+// bit.
+#[test]
+fn sectioned_segmentation_is_deterministic() {
+    let ground = |x: f32, z: f32| dry(0.07 * x + 3.0 * (x * 0.13).sin() + 0.1 * z);
+    let a = segment_across(&straight(), [1.5, 4.0], ground, true).unwrap();
+    let b = segment_across(&straight(), [1.5, 4.0], ground, true).unwrap();
+    assert_eq!(a, b);
 }

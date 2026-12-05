@@ -6,28 +6,36 @@
 //! A draft either follows the ground (both ends on it and straight grade off: one stroke of its
 //! own points with [`RoadProfile::FollowGround`], today's solve bit for bit; the session sends
 //! it as it sends any stroke) or takes the grade line between its two end heights over arc
-//! length (a handle moved off the ground or straight grade on, round I). The grade line is cut into strokes by its clearance `c(s)` = grade line minus the ground under
-//! it ([`DraftGround`]: a grounded carriageway, else the terrain), read on the draft's 4 m tunnel
-//! lattice with crossings interpolated linearly between knots:
+//! length (a handle moved off the ground or straight grade on, round I). The grade line is cut
+//! into strokes on the draft's 4 m tunnel lattice. At each knot it reads, over [`DraftGround`]
+//! (a grounded carriageway, else the terrain), the centreline clearance `c` and the least
+//! clearance `m` across the knot's level section (the roadbed's half width to either side, in
+//! steps of at most 2 m), and whether the section meets visible water or a grounded carriageway.
+//! `ROAD-143` (user, 2026-12-05): a bridge spans only where its section clears the ground by
+//! 1 m; its approaches are fill.
 //!
 //! | Run | Stroke ([`RoadProfile`]) |
 //! | --- | --- |
-//! | `c` within +-1.0 m | `HeldGround`, holding the grade line |
-//! | `c` above +1.0 m somewhere: the whole run where `c > 0`, landing to landing | `Bridge` |
+//! | span knots (`m >= 1.0`, or water under a deck above the bed, or `c > 5 m`) reaching `m >= 1.5` at a knot and at least 8 m long, or holding water or `c > 5 m`: between the 1.0 m points | `Bridge` |
+//! | every other part above the ground (up to 5 m at the centreline) | `HeldGround`, on fill |
 //! | `c` below -1.0 m somewhere: the whole run where `c < 0`, reaching bore cover | `Tunnel` |
 //! | the same run reaching no bore cover, no deeper than 5 m | `HeldGround`, in a cut |
 //! | the same run deeper than 5 m | refused, [`CUT_TOO_DEEP_REASON`] |
 //!
-//! Consecutive held ground runs make one stroke of the draft's own points. A held ground run
-//! shorter than the shortest stroke the checks accept (2 m) joins a neighbouring structure
-//! (round I's short-run rule, [`segment_grade_line`]). The strokes are consecutive, each starting at
-//! the point where the last ends, bit for bit, and commit as one batch (round F,
+//! Two span runs less than 8 m apart, with the section above the ground (`m > 0`) between them,
+//! are one. A bridge does not end over a road: an inner end whose knots read a grounded
+//! carriageway moves in to the run's nearest knot that does not, the part given up held ground
+//! ([`bridge_runs`]). Consecutive held ground runs make one stroke of the draft's own points. A
+//! held ground run shorter than the shortest stroke the checks accept (2 m) joins a neighbouring
+//! structure (round I's short-run rule, [`segment_grade_line`]). The strokes are consecutive,
+//! each starting at the point where the last ends, bit for bit, and commit as one batch (round F,
 //! [`draft_batch`]): one undo step. The existing preparation, validation and commit judge each
 //! stroke as they judge a stroke of its profile drawn alone.
 //!
-//! Cost: `O(draft length / 4 m)` ground queries (each `O(pieces in the point's query cell)`), one
-//! cover test per below-ground run (`O(its knots x section lattice x deck points)`), and the
-//! returned strokes; it runs per draft change, never per tick.
+//! Cost: `O(draft length / 4 m x (section width / 2 m + 1))` ground and water reads (each
+//! `O(pieces in the point's query cell)`), one cover test per below-ground run (`O(its knots x
+//! section lattice x deck points)`), and the knots and returned strokes; it runs per draft
+//! change, never per tick.
 
 use crate::nodes::sim::core::{RoadBatchRequest, RoadCommitRequest};
 use crate::simulation::network::grade::ROAD_SOURCE_DELTA_MAX_M;
@@ -37,8 +45,10 @@ use crate::simulation::network::road_edit::{
     tunnel_run_reaches_cover,
 };
 use crate::simulation::network::road_types::RoadAttributes;
-use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::network::roadbed::{RoadbedSystem, preview_candidate_roadbed_half_width_m};
+use crate::simulation::network::types::EdgeClass;
 use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::water::WaterSystem;
 use godot::prelude::Vector3;
 
 pub mod ground_marks;
@@ -53,6 +63,15 @@ pub(crate) const CUT_TOO_DEEP_REASON: &str = "cut_too_deep";
 const GRADE_LATTICE_M: f32 = 4.0;
 // Runs closer than this (metres along the draft) are one point: no stroke between them.
 const RUN_EPSILON_M: f32 = 1e-3;
+// The section's lattice step across a knot (`ROAD-143`): 2.7 cm of least clearance on the
+// reported entrance road against a 0.5 m step.
+const SECTION_STEP_M: f32 = 2.0;
+// A span run reaching this least clearance at a knot can be a bridge (`ROAD-143` D2): a road
+// clearing 1.0 to 1.5 m throughout is fill, not a string of low decks.
+const BRIDGE_ENTER_M: f32 = 1.5;
+// The shortest bridge and the longest ground gap two span runs merge across (`ROAD-143` D3):
+// two lattice steps, the 8 m world unit.
+const MIN_RUN_M: f32 = 8.0;
 
 /// One stroke of a segmented draft, in drawing order.
 #[derive(Clone, Debug, PartialEq)]
@@ -90,8 +109,9 @@ impl DraftSection {
 
 /// The strokes of a draft along `path` (the flattened guide; its `y` is not read) whose grade
 /// line runs from `heights[0]` at its first point to `heights[1]` at its last (world heights),
-/// on one terrain, graph and roadbed generation (the road tool's view): the grade line's runs
-/// ([`segment_grade_line`]) over [`DraftGround`], the tunnel runs' cover tested for the draft's
+/// on one terrain, graph, roadbed and water generation (the road tool's view): the grade line's
+/// runs ([`segment_grade_line`]) over [`DraftGround`] and `water` across the wider of the
+/// section's ground and bridge roadbeds, the tunnel runs' cover tested for the draft's
 /// `section`. `Err` names the refusal.
 pub(crate) fn segment_draft(
     path: &[Vector3],
@@ -100,13 +120,37 @@ pub(crate) fn segment_draft(
     terrain: &TerrainSystem,
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
+    water: &WaterSystem,
 ) -> Result<Vec<DraftStroke>, &'static str> {
     let ground = DraftGround::new(terrain, roadbed);
+    let (fwd_lanes, bkw_lanes) = section.lanes();
+    let half_width_m = [EdgeClass::Standard, EdgeClass::Bridge]
+        .map(|class| {
+            preview_candidate_roadbed_half_width_m(
+                path,
+                class,
+                fwd_lanes,
+                bkw_lanes,
+                section.median,
+                section.parking,
+                section.attributes,
+            )
+        })
+        .into_iter()
+        .fold(0.0, f32::max);
     let mut strokes = Vec::new();
     segment_grade_line(
         path,
         heights,
-        |x, z| ground.height_at(x, z),
+        half_width_m,
+        |x, z| {
+            let (height_m, on_road) = ground.sample(x, z);
+            GroundSample {
+                height_m,
+                on_road,
+                wet: water.visible_water_at(x, z),
+            }
+        },
         |run| {
             tunnel_run_reaches_cover(
                 run,
@@ -176,23 +220,56 @@ enum RunKind {
     Below,
 }
 
-// One knot of the grade line's lattice: arc length and clearance.
+/// What the segmentation reads under one XZ point of a knot's section.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GroundSample {
+    /// The ground's height ([`DraftGround`]), metres.
+    pub(crate) height_m: f32,
+    /// Whether the height is a grounded carriageway's.
+    pub(crate) on_road: bool,
+    /// Whether visible authored water stands there.
+    pub(crate) wet: bool,
+}
+
+// One knot of the grade line's lattice: arc length, plan position, the centreline clearance `c`,
+// the least clearance `m` across the level section, and whether the section meets water or a
+// grounded carriageway.
 #[derive(Clone, Copy, Debug)]
 struct Knot {
     s: f32,
+    x: f32,
+    z: f32,
     c: f32,
+    m: f32,
+    wet: bool,
+    on_road: bool,
+}
+
+impl Knot {
+    // Held ground cannot stand here (`ROAD-143` D4, D5): water under a deck above the bed, which
+    // holds no fill, or a centreline above the 5 m the source band keeps a held grade line to.
+    fn forces_span(self) -> bool {
+        (self.wet && self.c > 0.0) || self.c > ROAD_SOURCE_DELTA_MAX_M
+    }
+
+    // A knot of a span run: its whole section clears the ground by 1.0 m, or it forces one.
+    fn spans(self) -> bool {
+        self.m >= PREVIEW_CLEARANCE_M || self.forces_span()
+    }
 }
 
 /// Cuts the grade line from `heights[0]` at `path`'s first point to `heights[1]` at its last into
-/// strokes (the module's table) into `out` (cleared first): `ground` gives the ground height
-/// under an XZ point and `reaches_cover` whether a below-ground run's points reach bore cover.
-/// The strokes' points are `path`'s own between the run ends, the first and last bit for bit,
-/// at the grade line's heights (the ends exactly `heights`). A path shorter than one point or of
-/// zero length is one held ground stroke of itself.
+/// strokes (the module's table) into `out` (cleared first): `ground` reads an XZ point of a
+/// knot's section, `half_width_m` to either side of the path, and `reaches_cover` whether a
+/// below-ground run's points reach bore cover. The strokes' points are `path`'s own between the
+/// run ends, the first and last bit for bit, at the grade line's heights (the ends exactly
+/// `heights`). A path shorter than one point or of zero length is one held ground stroke of
+/// itself.
 pub(crate) fn segment_grade_line(
     path: &[Vector3],
     heights: [f32; 2],
-    mut ground: impl FnMut(f32, f32) -> f32,
+    half_width_m: f32,
+    mut ground: impl FnMut(f32, f32) -> GroundSample,
     mut reaches_cover: impl FnMut(&[Vector3]) -> bool,
     out: &mut Vec<DraftStroke>,
 ) -> Result<(), &'static str> {
@@ -205,7 +282,7 @@ pub(crate) fn segment_grade_line(
         });
         return Ok(());
     }
-    let knots = line.knots(&mut ground);
+    let knots = line.knots(&mut ground, half_width_m);
     // The runs as arc-length ranges, held ground ones joined, then their points.
     let mut runs: Vec<(f32, f32, RoadProfile)> = Vec::new();
     let mut push = |from_m: f32, to_m: f32, profile: RoadProfile| match runs.last_mut() {
@@ -282,61 +359,189 @@ fn absorb_short_held_runs(
 }
 
 // The ground under the grade line at arc length `s`.
-fn ground_at(line: &GradeLine, ground: &mut impl FnMut(f32, f32) -> f32, s: f32) -> f32 {
+fn ground_at(line: &GradeLine, ground: &mut impl FnMut(f32, f32) -> GroundSample, s: f32) -> f32 {
     let point = line.point_at(s);
-    ground(point.x, point.z)
+    ground(point.x, point.z).height_m
 }
 
-// The structure runs of the knots in order: `(start_m, end_m, kind, least clearance)` for each
-// maximal run of knots with `c > 0` whose clearance exceeds +1.0 m somewhere and each with
-// `c < 0` below -1.0 m somewhere, from the crossing before its first knot (the draft's start
-// for the first knot) to the crossing after its last (its end). Crossings interpolate `c`
-// linearly between the two knots around them.
+// The structure runs of the knots in order, `(start_m, end_m, kind, least clearance)`: the
+// bridges ([`bridge_runs`]) and the below-ground runs ([`below_runs`]), which never overlap (a
+// bridge's knots all stand above the ground, and its end lies before the crossing into the
+// ground: `m <= c` along the section).
 fn structure_runs(knots: &[Knot], length_m: f32) -> Vec<(f32, f32, RunKind, f32)> {
-    let mut runs = Vec::new();
+    let mut runs: Vec<_> = bridge_runs(knots, length_m)
+        .map(|(start_m, end_m)| (start_m, end_m, RunKind::Above, f32::INFINITY))
+        .collect();
+    runs.extend(below_runs(knots, length_m));
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    runs
+}
+
+// Each maximal run of knots with `c < 0` reaching below -1.0 m somewhere, from the crossing
+// before its first knot (the draft's start for the first knot) to the crossing after its last
+// (its end), with its least clearance. Crossings interpolate `c` linearly between the two knots
+// around them.
+fn below_runs(knots: &[Knot], length_m: f32) -> impl Iterator<Item = (f32, f32, RunKind, f32)> {
+    maximal_runs(knots, |knot| knot.c < 0.0).filter_map(move |(first, last)| {
+        let run = &knots[first..=last];
+        if !run.iter().any(|knot| knot.c < -PREVIEW_CLEARANCE_M) {
+            return None;
+        }
+        let start_m = if first == 0 {
+            0.0
+        } else {
+            crossing_m(knots[first - 1], knots[first])
+        };
+        let end_m = if last + 1 == knots.len() {
+            length_m
+        } else {
+            crossing_m(knots[last], knots[last + 1])
+        };
+        let least_m = run.iter().map(|knot| knot.c).fold(f32::INFINITY, f32::min);
+        Some((start_m, end_m, RunKind::Below, least_m))
+    })
+}
+
+// The `(first, last)` knot indices of each maximal run of knots that `inside` holds for.
+fn maximal_runs(
+    knots: &[Knot],
+    inside: impl Fn(&Knot) -> bool,
+) -> impl Iterator<Item = (usize, usize)> {
     let mut first = 0;
-    while first < knots.len() {
-        let sign = knots[first].c.partial_cmp(&0.0);
+    std::iter::from_fn(move || {
+        while first < knots.len() && !inside(&knots[first]) {
+            first += 1;
+        }
+        if first == knots.len() {
+            return None;
+        }
         let mut last = first;
-        while last + 1 < knots.len() && knots[last + 1].c.partial_cmp(&0.0) == sign {
+        while last + 1 < knots.len() && inside(&knots[last + 1]) {
             last += 1;
         }
-        let run = &knots[first..=last];
-        let kind = match sign {
-            Some(std::cmp::Ordering::Greater)
-                if run.iter().any(|knot| knot.c > PREVIEW_CLEARANCE_M) =>
-            {
-                Some(RunKind::Above)
-            }
-            Some(std::cmp::Ordering::Less)
-                if run.iter().any(|knot| knot.c < -PREVIEW_CLEARANCE_M) =>
-            {
-                Some(RunKind::Below)
-            }
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            let start_m = if first == 0 {
-                0.0
-            } else {
-                crossing_m(knots[first - 1], knots[first])
-            };
-            let end_m = if last + 1 == knots.len() {
-                length_m
-            } else {
-                crossing_m(knots[last], knots[last + 1])
-            };
-            let least_m = run.iter().map(|knot| knot.c).fold(f32::INFINITY, f32::min);
-            runs.push((start_m, end_m, kind, least_m));
-        }
+        let run = (first, last);
         first = last + 1;
+        Some(run)
+    })
+}
+
+// A span run: its first and last knots and its ends along the draft.
+#[derive(Clone, Copy, Debug)]
+struct SpanRun {
+    first: usize,
+    last: usize,
+    start_m: f32,
+    end_m: f32,
+}
+
+// The bridges of the knots (`ROAD-143`, the module's table), as `(start_m, end_m)` in order:
+// 1. each maximal run of span knots ([`Knot::spans`]), from where `m` crosses 1.0 m before its
+//    first knot to where it crosses back after its last (linear between knots); an end whose
+//    outermost knot spans only because it is forced ([`Knot::forces_span`]) stands at the
+//    neighbouring ground knot, or where `c` crosses 0 when that knot is below the ground; a run
+//    touching the draft's end ends there;
+// 2. two runs less than 8 m apart merge when every knot between them has `m > 0`;
+// 3. a run is a bridge when it holds a forced knot, or reaches `m >= 1.5 m` at a knot and is at
+//    least 8 m long;
+// 4. a bridge's inner end over a road (its two knots around the end, either reading a grounded
+//    carriageway) moves in to the run's nearest knot that reads none, unless the part given up
+//    holds a forced knot or no knot is off the road; the trimmed run must still be a bridge by
+//    rule 3, else all of it is ground.
+// `O(knots)`; the runs are collected once per draft.
+fn bridge_runs(knots: &[Knot], length_m: f32) -> impl Iterator<Item = (f32, f32)> {
+    let mut runs: Vec<SpanRun> = Vec::new();
+    for (first, last) in maximal_runs(knots, |knot| knot.spans()) {
+        let start_m = if first == 0 {
+            0.0
+        } else {
+            span_end_m(knots[first], knots[first - 1])
+        };
+        let end_m = if last + 1 == knots.len() {
+            length_m
+        } else {
+            span_end_m(knots[last], knots[last + 1])
+        };
+        let run = SpanRun {
+            first,
+            last,
+            start_m,
+            end_m,
+        };
+        match runs.last_mut() {
+            Some(before)
+                if run.start_m - before.end_m < MIN_RUN_M
+                    && knots[before.last + 1..first]
+                        .iter()
+                        .all(|knot| knot.m > 0.0) =>
+            {
+                before.last = last;
+                before.end_m = end_m;
+            }
+            _ => runs.push(run),
+        }
     }
-    runs
+    runs.into_iter().filter_map(move |run| {
+        if !is_bridge(knots, run) {
+            return None;
+        }
+        let trimmed = off_roads(knots, run);
+        is_bridge(knots, trimmed).then_some((trimmed.start_m, trimmed.end_m))
+    })
+}
+
+// Rule 3: a forced knot, or `m >= 1.5 m` at a knot over at least 8 m.
+fn is_bridge(knots: &[Knot], run: SpanRun) -> bool {
+    let span = &knots[run.first..=run.last];
+    span.iter().any(|knot| knot.forces_span())
+        || (run.end_m - run.start_m >= MIN_RUN_M
+            && span.iter().any(|knot| knot.m >= BRIDGE_ENTER_M))
+}
+
+// Rule 4 at both inner ends of `run`.
+fn off_roads(knots: &[Knot], mut run: SpanRun) -> SpanRun {
+    let inside = run.first..=run.last;
+    if run.first > 0 && (knots[run.first - 1].on_road || knots[run.first].on_road) {
+        let kept = inside.clone().find(|&index| !knots[index].on_road);
+        if let Some(kept) = kept.filter(|&kept| !gives_up_forced(&knots[run.first..kept])) {
+            run.first = kept;
+            run.start_m = knots[kept].s;
+        }
+    }
+    if run.last + 1 < knots.len() && (knots[run.last + 1].on_road || knots[run.last].on_road) {
+        let kept = inside.rev().find(|&index| !knots[index].on_road);
+        if let Some(kept) = kept.filter(|&kept| !gives_up_forced(&knots[kept + 1..=run.last])) {
+            run.last = kept;
+            run.end_m = knots[kept].s;
+        }
+    }
+    run
+}
+
+fn gives_up_forced(given_up: &[Knot]) -> bool {
+    given_up.iter().any(|knot| knot.forces_span())
+}
+
+// Where a span run ends between its outermost knot `inner` and the ground knot `outer` beside
+// it: where `m` crosses 1.0 m; for a forced `inner` with `m` under 1.0 m, at `outer`, or where
+// `c` crosses 0 when `outer` is below the ground.
+fn span_end_m(inner: Knot, outer: Knot) -> f32 {
+    if inner.m >= PREVIEW_CLEARANCE_M {
+        crossing_at(outer.s, outer.m, inner.s, inner.m, PREVIEW_CLEARANCE_M)
+    } else if outer.c < 0.0 {
+        crossing_m(outer, inner)
+    } else {
+        outer.s
+    }
 }
 
 // Where `c` crosses zero between two neighbouring knots of different sign (one may be zero).
 fn crossing_m(a: Knot, b: Knot) -> f32 {
-    a.s + (b.s - a.s) * (a.c / (a.c - b.c))
+    crossing_at(a.s, a.c, b.s, b.c, 0.0)
+}
+
+// Where a value linear between `(a_s, a_v)` and `(b_s, b_v)` crosses `level` (between them).
+fn crossing_at(a_s: f32, a_v: f32, b_s: f32, b_v: f32, level: f32) -> f32 {
+    a_s + (b_s - a_s) * ((a_v - level) / (a_v - b_v))
 }
 
 // The grade line along a path: its points' arc lengths and the heights at its ends.
@@ -373,15 +578,26 @@ impl<'a> GradeLine<'a> {
     }
 
     // The lattice: each segment of the path in equal steps of at most 4 m, its end points
-    // included once, with the clearance of the grade line over `ground`.
-    fn knots(&self, ground: &mut impl FnMut(f32, f32) -> f32) -> Vec<Knot> {
+    // included once, each knot read across its section ([`Self::read_section`]).
+    fn knots(
+        &self,
+        ground: &mut impl FnMut(f32, f32) -> GroundSample,
+        half_width_m: f32,
+    ) -> Vec<Knot> {
         let mut knots = Vec::new();
-        let mut knot = |s: f32, x: f32, z: f32| Knot {
-            s,
-            c: self.height_at(s) - ground(x, z),
+        let mut knot = |s: f32, x: f32, z: f32| {
+            knots.push(Knot {
+                s,
+                x,
+                z,
+                c: 0.0,
+                m: 0.0,
+                wet: false,
+                on_road: false,
+            });
         };
         if let Some(first) = self.path.first() {
-            knots.push(knot(0.0, first.x, first.z));
+            knot(0.0, first.x, first.z);
         }
         for index in 1..self.path.len() {
             let (a, b) = (self.path[index - 1], self.path[index]);
@@ -392,15 +608,56 @@ impl<'a> GradeLine<'a> {
             let steps = ((s1 - s0) / GRADE_LATTICE_M).ceil().max(1.0) as usize;
             for step in 1..steps {
                 let t = step as f32 / steps as f32;
-                knots.push(knot(
+                knot(
                     s0 + (s1 - s0) * t,
                     a.x + (b.x - a.x) * t,
                     a.z + (b.z - a.z) * t,
-                ));
+                );
             }
-            knots.push(knot(s1, b.x, b.z));
+            knot(s1, b.x, b.z);
+        }
+        for index in 0..knots.len() {
+            let (before, after) = (
+                knots[index.saturating_sub(1)],
+                knots[(index + 1).min(knots.len() - 1)],
+            );
+            self.read_section(&mut knots[index], (before, after), half_width_m, ground);
         }
         knots
+    }
+
+    // A knot's clearances over `ground` across its level section (`ROAD-143`): perpendicular in
+    // plan to the chord of its neighbours, from `-half_width_m` to `half_width_m` in equal steps
+    // of at most `SECTION_STEP_M`, both edges and the centre (the knot itself, bit for bit)
+    // among them; the centre alone for a zero chord or width. `O(half_width_m / step)` reads, no
+    // allocation.
+    fn read_section(
+        &self,
+        knot: &mut Knot,
+        (before, after): (Knot, Knot),
+        half_width_m: f32,
+        ground: &mut impl FnMut(f32, f32) -> GroundSample,
+    ) {
+        let height_m = self.height_at(knot.s);
+        let (dx, dz) = (after.x - before.x, after.z - before.z);
+        let chord = dx.hypot(dz);
+        let steps = if chord > 0.0 && half_width_m > 0.0 {
+            (half_width_m / SECTION_STEP_M).ceil() as i32
+        } else {
+            0
+        };
+        let centre = ground(knot.x, knot.z);
+        knot.c = height_m - centre.height_m;
+        knot.m = knot.c;
+        knot.wet = centre.wet;
+        knot.on_road = centre.on_road;
+        for step in (-steps..=steps).filter(|&step| step != 0) {
+            let offset = half_width_m * step as f32 / steps as f32;
+            let sample = ground(knot.x - dz / chord * offset, knot.z + dx / chord * offset);
+            knot.m = knot.m.min(height_m - sample.height_m);
+            knot.wet |= sample.wet;
+            knot.on_road |= sample.on_road;
+        }
     }
 
     // The path between arc lengths `from_m` and `to_m`: the point at each end and the path's
