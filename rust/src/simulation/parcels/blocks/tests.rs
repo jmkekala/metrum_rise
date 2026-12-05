@@ -11,7 +11,9 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
 use crate::simulation::network::types::NodeType;
 
+mod city;
 mod closed;
+mod large;
 mod thin;
 
 // A world of 4,096 m about the origin: cell lines at multiples of 512 m.
@@ -60,11 +62,16 @@ impl Layout {
         self.graph.add_edge(edge)
     }
 
-    /// The blocks of the layout as built so far.
+    /// The blocks of the layout as built so far, in [`world`].
     pub(super) fn blocks(&mut self) -> RoadBlocks {
+        self.blocks_in(&world())
+    }
+
+    /// The blocks of the layout as built so far, in `world`.
+    pub(super) fn blocks_in(&mut self, world: &WorldFrame) -> RoadBlocks {
         finalize(&mut self.graph);
         let roadbed = compiled(&self.graph);
-        let blocks = blocks_from_roads(&self.graph, &roadbed, &world());
+        let blocks = blocks_from_roads(&self.graph, &roadbed, world);
         check(&blocks);
         blocks
     }
@@ -119,7 +126,9 @@ pub(super) fn check(blocks: &RoadBlocks) {
             hi[0] - lo[0] <= 512_000 && hi[1] - lo[1] <= 512_000,
             "within size"
         );
-        assert!(lo[0] >= 0 && lo[1] >= 0, "counted from its cell's corner");
+        // counted from the corner of the cell that holds the smallest vertex: a vertex in the
+        // cell below it has a negative y, none is farther than a cell and a block away
+        assert!(lo[0] >= 0 && lo[1] > -512_000 && hi[0] <= 1_024_000 && hi[1] <= 1_024_000);
         assert!(
             input.edge_kind.contains(&EdgeKind::Street),
             "has a street edge"
@@ -142,51 +151,6 @@ pub(super) fn check(blocks: &RoadBlocks) {
             );
         }
     }
-}
-
-/// One line per block and defect, in metres: for reading a result when a test is written.
-pub(super) fn dump(blocks: &RoadBlocks) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
-    for block in &blocks.blocks {
-        let _ = write!(
-            out,
-            "{:?} key {:016x} n {}:",
-            block.land,
-            block.input.key,
-            block.input.outline.len()
-        );
-        let outline = world_outline(block);
-        for (i, p) in outline.iter().enumerate() {
-            let kind = match block.input.edge_kind[i] {
-                EdgeKind::Land => '-',
-                EdgeKind::Street => 's',
-                EdgeKind::CurbReturn => 'c',
-            };
-            let _ = write!(
-                out,
-                " ({:.3},{:.3}){kind}",
-                p[0] as f64 / 1000.0,
-                p[1] as f64 / 1000.0
-            );
-        }
-        for side in &block.input.sides {
-            let _ = write!(
-                out,
-                "\n    side {:016x} -> {:016x} dead {}",
-                side.start_key, side.end_key, side.dead_end
-            );
-        }
-        out.push('\n');
-    }
-    for defect in &blocks.defects {
-        let _ = writeln!(
-            out,
-            "defect {:?} at {:?} owners {:?}",
-            defect.cause, defect.at, defect.owners
-        );
-    }
-    out
 }
 
 /// The kinds of a block's edges as a string: `s` street, `c` curb return, `-` land; runs of one

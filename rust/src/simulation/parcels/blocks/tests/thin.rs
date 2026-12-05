@@ -7,7 +7,7 @@ use super::*;
 
 fn thinned(points: &[Point], sag_mm: i64, gives_left: bool) -> Vec<Point> {
     let mut keep = Vec::new();
-    thin_run(points, sag_mm, gives_left, &mut keep);
+    thin_run(points, sag_mm, gives_left, true, &mut keep);
     keep.iter().map(|&i| points[i as usize]).collect()
 }
 

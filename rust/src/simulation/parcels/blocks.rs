@@ -154,6 +154,9 @@ pub enum DefectCause {
     SideEndUnanchored,
     /// The split's own check of the input refused the block.
     Refused(BlockError),
+    /// An apron or a loop reaches farther from its world cell than the overlay's 32-bit
+    /// coordinates hold (536 km).
+    LandOutOfRange,
 }
 
 impl DefectCause {
@@ -169,6 +172,7 @@ impl DefectCause {
             DefectCause::OutlineNotSimple => 6,
             DefectCause::SideEndUnanchored => 7,
             DefectCause::Refused(_) => 8,
+            DefectCause::LandOutOfRange => 9,
         }
     }
 }

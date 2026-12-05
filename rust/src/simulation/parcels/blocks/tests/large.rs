@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Large land on hand-made layouts: the worked examples of `docs/parcels.md` section 3.5 by
+//! coordinates, and the layouts of the build plan's row B2.
+
+use super::super::keys::{anchor, fold, large_block_key, line_key};
+use super::*;
+use crate::simulation::network::roadbed::fixtures::converted_ring;
+use crate::simulation::network::types::{EdgeClass, TransitFlags};
+
+// A world of 4,096 m from the origin: cell `(i, j)` is the square from `(512 i, 512 j)`, and
+// world line `k` of an axis lies at `512 k`.
+fn positive_world() -> WorldFrame {
+    WorldFrame::new((0.0, 0.0), (4096.0, 4096.0))
+}
+
+// Metres to the lattice.
+fn mm(points: &[(f64, f64)]) -> Vec<Point> {
+    points
+        .iter()
+        .map(|&(x, y)| [(x * 1000.0).round() as i64, (y * 1000.0).round() as i64])
+        .collect()
+}
+
+// The key a block of large land must have: from its cell and its sides' keys, no tie.
+fn large_key(block: &RoadBlock) -> u64 {
+    let BlockLand::Large { cell } = block.land else {
+        panic!("large land");
+    };
+    let mut keys: Vec<u64> = block
+        .input
+        .sides
+        .iter()
+        .flat_map(|s| [s.start_key, s.end_key])
+        .collect();
+    large_block_key(cell, fold(&mut keys), 0)
+}
+
+fn sides(block: &RoadBlock) -> Vec<(u64, u64)> {
+    assert!(block.input.sides.iter().all(|s| !s.dead_end));
+    block
+        .input
+        .sides
+        .iter()
+        .map(|s| (s.start_key, s.end_key))
+        .collect()
+}
+
+fn lone_road(from: (f32, f32), to: &[(f32, f32)]) -> Layout {
+    let mut l = Layout::new();
+    l.node(0, from.0, from.1);
+    for (index, &(x, z)) in to.iter().enumerate() {
+        l.node(index as u32 + 1, x, z);
+        l.road(index as u32, index as u32 + 1);
+    }
+    l
+}
+
+#[test]
+fn a_lone_road_has_a_block_on_each_side_and_none_round_its_ends() {
+    // section 3.5, example 1
+    let blocks = lone_road((100.0, 200.0), &[(400.0, 200.0)]).blocks_in(&positive_world());
+    assert_eq!(causes(&blocks), []);
+    assert_eq!(blocks.blocks.len(), 2);
+    let (south, north) = (&blocks.blocks[0], &blocks.blocks[1]);
+    for block in [south, north] {
+        assert_eq!(block.land, BlockLand::Large { cell: (0, 0) });
+        assert_eq!(block.origin, [0, 0]);
+        assert_eq!(block.input.key, large_key(block));
+    }
+    assert_eq!(
+        north.input.outline,
+        mm(&[
+            (100.0, 205.0),
+            (400.0, 205.0),
+            (400.0, 265.5),
+            (100.0, 265.5)
+        ])
+    );
+    // the curb, an end edge, the rear, an end edge
+    assert_eq!(kinds(north), "s1 -3");
+    assert_eq!(
+        sides(north),
+        [(key(0, Role::Start, 0), key(1, Role::End, 0))]
+    );
+    assert_eq!(
+        south.input.outline,
+        mm(&[
+            (100.0, 134.5),
+            (400.0, 134.5),
+            (400.0, 195.0),
+            (100.0, 195.0)
+        ])
+    );
+    assert_eq!(kinds(south), "-2 s1 -1");
+    assert_eq!(
+        sides(south),
+        [(key(1, Role::Start, 0), key(0, Role::End, 0))]
+    );
+}
+
+#[test]
+fn a_road_across_a_cell_line_is_cut_there_and_both_cells_share_the_vertex() {
+    // section 3.5, example 2, and section 3.9, example 5
+    let world = positive_world();
+    let blocks = lone_road((300.0, 200.0), &[(800.0, 200.0)]).blocks_in(&world);
+    assert_eq!(causes(&blocks), []);
+    assert_eq!(blocks.blocks.len(), 4);
+    let [sw, nw, se, ne] = [0, 1, 2, 3].map(|i| &blocks.blocks[i]);
+    assert_eq!(
+        world_outline(nw),
+        mm(&[
+            (300.0, 205.0),
+            (512.0, 205.0),
+            (512.0, 265.5),
+            (300.0, 265.5)
+        ])
+    );
+    assert_eq!(
+        world_outline(ne),
+        mm(&[
+            (512.0, 205.0),
+            (800.0, 205.0),
+            (800.0, 265.5),
+            (512.0, 265.5)
+        ])
+    );
+    assert_eq!(
+        world_outline(sw),
+        mm(&[
+            (300.0, 134.5),
+            (512.0, 134.5),
+            (512.0, 195.0),
+            (300.0, 195.0)
+        ])
+    );
+    assert_eq!(
+        world_outline(se),
+        mm(&[
+            (512.0, 134.5),
+            (800.0, 134.5),
+            (800.0, 195.0),
+            (512.0, 195.0)
+        ])
+    );
+    assert_eq!((nw.origin, ne.origin), ([0, 0], [512_000, 0]));
+    assert_eq!(nw.land, BlockLand::Large { cell: (0, 0) });
+    assert_eq!(ne.land, BlockLand::Large { cell: (1, 0) });
+    // the edges on x = 512 are land edges
+    assert_eq!((kinds(nw), kinds(ne)), ("s1 -3".into(), "s1 -3".into()));
+    // the north side of cell (0, 0) starts at the road end and ends on world line 1 of the x
+    // axis, in cell 0 along it
+    let on_line_1 = |role| line_key(0, 1, 0, role, 0);
+    assert_eq!(on_line_1(Role::End), anchor(0x11E0, 1 << 32, 1 << 32));
+    assert_eq!(sides(nw), [(key(0, Role::Start, 0), on_line_1(Role::End))]);
+    assert_eq!(sides(ne), [(on_line_1(Role::Start), key(1, Role::End, 0))]);
+    assert_eq!(sides(sw), [(on_line_1(Role::Start), key(0, Role::End, 0))]);
+    assert_eq!(sides(se), [(key(1, Role::Start, 0), on_line_1(Role::End))]);
+    for block in &blocks.blocks {
+        assert_eq!(block.input.key, large_key(block));
+    }
+
+    // the road drawn on to (1100, 200): the blocks of cell (0, 0) are the same bytes, those of
+    // cell (1, 0) now end at x = 1024
+    let longer = lone_road((300.0, 200.0), &[(800.0, 200.0), (1100.0, 200.0)]).blocks_in(&world);
+    assert_eq!(causes(&longer), []);
+    assert_eq!(longer.blocks.len(), 6);
+    assert_eq!((&longer.blocks[0], &longer.blocks[1]), (sw, nw));
+    let ne = &longer.blocks[3];
+    assert_eq!(
+        world_outline(ne),
+        mm(&[
+            (512.0, 205.0),
+            (1024.0, 205.0),
+            (1024.0, 265.5),
+            (512.0, 265.5)
+        ])
+    );
+    assert_eq!(
+        sides(ne),
+        [(on_line_1(Role::Start), line_key(0, 2, 0, Role::End, 0))]
+    );
+}
+
+// Section 3.5, example 3: road A from [0] (100, 100) to [1] (400, 100), road C from [2]
+// (100, 180) to [3] (400, 180), and a link from [0] to [2]. With `closed`, the fourth side.
+fn three_sides(closed: bool, turned: bool) -> Layout {
+    let mut l = Layout::new();
+    l.node(0, 100.0, 100.0);
+    l.node(1, 400.0, 100.0);
+    l.node(2, 100.0, 180.0);
+    l.node(3, 400.0, 180.0);
+    if turned {
+        // the same roads drawn the other way, in the opposite order
+        l.road(2, 0);
+        l.road(3, 2);
+        l.road(1, 0);
+    } else {
+        l.road(0, 1);
+        l.road(2, 3);
+        l.road(0, 2);
+    }
+    if closed {
+        l.road(1, 3);
+    }
+    l
+}
+
+#[test]
+fn three_sides_of_a_square_make_one_block_inside_and_one_that_wraps_them() {
+    let world = positive_world();
+    let blocks = three_sides(false, false).blocks_in(&world);
+    assert_eq!(causes(&blocks), []);
+    assert_eq!(blocks.blocks.len(), 2);
+    let (outside, inside) = (&blocks.blocks[0], &blocks.blocks[1]);
+
+    // Inside, the land is 70 m across: the aprons of the three curbs cover all of it. One
+    // street side runs round both inside bends, and the block is closed at x = 400 by one land
+    // edge, the two aprons' end edges in one line.
+    assert_eq!(inside.input.outline.len(), 10);
+    assert_eq!(kinds(inside), "s4 -1 s5");
+    assert_eq!(inside.input.outline[4], [400_000, 105_000]);
+    assert_eq!(inside.input.outline[5], [400_000, 175_000]);
+    assert_eq!(
+        sides(inside),
+        [(key(3, Role::Start, 0), key(1, Role::End, 0))]
+    );
+
+    // Outside, one block wraps the three roads: its one side runs from the end of road A round
+    // both outside bends to the end of road C, and its end edges stand at x = 400.
+    assert_eq!(
+        sides(outside),
+        [(key(1, Role::Start, 0), key(3, Role::End, 0))]
+    );
+    let outline = world_outline(outside);
+    for end_edge in [
+        [[400_000, 34_500], [400_000, 95_000]],
+        [[400_000, 185_000], [400_000, 245_500]],
+    ] {
+        let at = outline
+            .iter()
+            .position(|&p| p == end_edge[0])
+            .expect("an end edge");
+        assert_eq!(outline[(at + 1) % outline.len()], end_edge[1]);
+        assert_eq!(outside.input.edge_kind[at], EdgeKind::Land);
+    }
+    // the rear goes round the bends 60.5 m out, thinned to chords that sag 25 cm at most
+    assert_eq!(outline[0], [34_500, 180_000]);
+    assert!(outline.len() < 80, "{}", outline.len());
+
+    // the same roads drawn the other way and in another order: the same blocks
+    assert_eq!(three_sides(false, true).blocks_in(&world), blocks);
+
+    // The fourth side turns the inside into a closed block with the same three curbs: every
+    // vertex of the two inside bends is in its outline.
+    let closed = three_sides(true, false).blocks_in(&world);
+    assert_eq!(causes(&closed), []);
+    let ring = closed_blocks(&closed);
+    assert_eq!(ring.len(), 1);
+    let bends: Vec<Point> = world_outline(inside)
+        .into_iter()
+        .filter(|p| p[0] < 110_000)
+        .collect();
+    assert_eq!(bends.len(), 8);
+    let ring = world_outline(ring[0]);
+    assert!(bends.iter().all(|p| ring.contains(p)));
+}
+
+#[test]
+fn a_road_that_takes_no_buildings_bounds_a_block_as_a_land_edge() {
+    // section 3.5, example 4: a street along z = 100 and a road without sidewalks along
+    // z = 140, whose chains run 4.25 m from its centre line
+    let mut l = Layout::new();
+    l.node(0, 100.0, 100.0);
+    l.node(1, 400.0, 100.0);
+    l.node(2, 100.0, 140.0);
+    l.node(3, 400.0, 140.0);
+    l.road(0, 1);
+    l.road_with(2, 3, |edge| {
+        edge.sidewalks = SidewalkSides::NONE;
+        edge.allowed_types = TransitFlags::CAR;
+    });
+    let blocks = l.blocks_in(&positive_world());
+    assert_eq!(causes(&blocks), []);
+    // South of the street, and between the two roads. The street's north apron reaches
+    // z = 165.5 and crosses the other road: the strip north of it has no street edge and is
+    // no block.
+    assert_eq!(blocks.blocks.len(), 2);
+    let between = &blocks.blocks[1];
+    assert_eq!(
+        between.input.outline,
+        mm(&[
+            (100.0, 105.0),
+            (400.0, 105.0),
+            (400.0, 135.75),
+            (100.0, 135.75)
+        ])
+    );
+    // the street's curb is its side; the other road's chain and the two end edges are land
+    assert_eq!(kinds(between), "s1 -3");
+    assert_eq!(
+        sides(between),
+        [(key(0, Role::Start, 0), key(1, Role::End, 0))]
+    );
+    assert_eq!(kinds(&blocks.blocks[0]), "-2 s1 -1");
+}
+
+#[test]
+fn the_land_round_a_roundabout_has_the_rings_curb_as_land_edges() {
+    // four arms of 120 m on a ring of 40 m, the whole of it inside one world cell
+    let (graph, _) = converted_ring(40.0, &[0.0, 90.0, 180.0, 270.0], (1, 1), false).unwrap();
+    let roadbed = compiled(&graph);
+    let world = WorldFrame::new((-2304.0, -2304.0), (4608.0, 4608.0));
+    let blocks = blocks_from_roads(&graph, &roadbed, &world);
+    check(&blocks);
+    assert_eq!(causes(&blocks), []);
+    // one block in each quarter between two arms: an arm's curb, the curb return onto the ring,
+    // the ring's outer curb (a land edge: the ring is closed to buildings), the next curb
+    // return and the next arm's curb, then the end edges and the rear
+    assert_eq!(blocks.blocks.len(), 4);
+    for block in &blocks.blocks {
+        assert_eq!(block.land, BlockLand::Large { cell: (4, 4) });
+        let count = |kind| block.input.edge_kind.iter().filter(|&&k| k == kind).count();
+        assert_eq!(
+            (
+                count(EdgeKind::Street),
+                count(EdgeKind::CurbReturn),
+                count(EdgeKind::Land)
+            ),
+            (2, 6, 10),
+            "{}",
+            kinds(block)
+        );
+        assert_eq!(block.input.sides.len(), 2);
+    }
+    let mut keys: Vec<u64> = blocks.blocks.iter().map(|b| b.input.key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 4);
+}
+
+#[test]
+fn the_land_under_a_bridge_is_one_with_the_land_beside_it() {
+    // the four streets of the closed-block tests with the north one a bridge
+    let mut l = super::closed::four_streets();
+    let north = (0..l.graph.edge_count())
+        .find(|&e| (l.graph.edge(e).start_node, l.graph.edge(e).end_node) == (13, 14))
+        .unwrap();
+    l.graph.edge_mut(north).class = EdgeClass::Bridge;
+    let blocks = l.blocks();
+    assert_eq!(causes(&blocks), []);
+    assert_eq!(closed_blocks(&blocks).len(), 0);
+    // the layout stands on a corner of four world cells; the roads along the cell lines part
+    // the land as they do anyway
+    assert_eq!(blocks.blocks.len(), 9);
+
+    // South of the deck: the land the three streets hold between them. Its three sides are
+    // theirs; the corners beside the bridge are still curb returns (one street is enough).
+    let inside = blocks
+        .blocks
+        .iter()
+        .find(|b| world_outline(b)[0] == [5_000, 7_000])
+        .unwrap();
+    assert_eq!(inside.input.sides.len(), 3);
+    // The west and the east curb end 2 m short of the deck, and an apron ends square to its
+    // street: the block's north edge is their end edges at z = 73, not the bridge. The band
+    // from there to the block north of the bridge (z = 87) is within reach of no apron and in
+    // no block.
+    let outline = world_outline(inside);
+    let at = outline
+        .iter()
+        .position(|&p| p == [111_006, 73_000])
+        .unwrap();
+    assert_eq!(outline[at + 1], [8_996, 73_000]);
+    assert_eq!(inside.input.edge_kind[at], EdgeKind::Land);
+    assert!(outline.iter().all(|p| p[1] <= 75_000));
+    let north = blocks
+        .blocks
+        .iter()
+        .find(|b| world_outline(b)[0] == [5_000, 87_000])
+        .unwrap();
+    // A consequence of the apron rule, kept on record here (section 3.14): the streets north of
+    // the bridge end after 55 m, so their aprons end at z = 140, but the first chord of each
+    // curb return beside the bridge still reaches 60.5 m and stands out past that end edge as
+    // a strip half a metre wide.
+    let highest = world_outline(north).iter().map(|p| p[1]).max().unwrap();
+    assert!(highest > 144_000 && highest < 145_500, "{highest}");
+}
+
+#[test]
+fn the_order_of_the_chains_does_not_matter_for_large_land() {
+    let mut l = three_sides(false, false);
+    finalize(&mut l.graph);
+    let roadbed = compiled(&l.graph);
+    let world = positive_world();
+    let want = blocks_from_roads(&l.graph, &roadbed, &world);
+    let mut defects = Vec::new();
+    let mut gathered = super::super::chains::gather(&l.graph, &roadbed, &mut defects);
+    let mut r = super::super::super::generate::Rng::for_case(0xB2_C5, 0);
+    for _ in 0..8 {
+        for i in (1..gathered.chains.len()).rev() {
+            gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
+        }
+        let got = super::super::blocks_of_chains(&gathered, &world, Vec::new());
+        assert_eq!(got, want);
+    }
+}

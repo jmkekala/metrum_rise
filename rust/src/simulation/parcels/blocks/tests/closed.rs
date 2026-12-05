@@ -14,7 +14,7 @@ use crate::simulation::network::types::EdgeClass;
 /// The block of four streets of section 3.9, example 1: corners at nodes [10] (0, 0),
 /// [11] (120, 0), [13] (0, 80) and [14] (120, 80), every street running 60 m on past its two
 /// corners to a road end (nodes 20 to 27).
-pub(super) fn four_streets() -> Layout {
+pub(in super::super) fn four_streets() -> Layout {
     let mut l = Layout::new();
     l.node(10, 0.0, 0.0);
     l.node(11, 120.0, 0.0);

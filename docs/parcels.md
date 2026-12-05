@@ -341,24 +341,42 @@ vertices inside a 512 m window.
    compute it from the same edge, so they share it.
 2. **Aprons.** With the land on the left of a street edge `a -> b`: the quadrilateral
    `a, b, b + r, a + r`, where `r` is the reach plus 0.5 m along the edge's left normal, each
-   component rounded to the nearest millimetre (the edge's length taken to `2^-16` mm by integer
-   square root). A curb return has an apron as a street edge has, so the land in a street corner
+   component rounded to the nearest millimetre, a half away from zero (the edge's length taken
+   to `2^-16` mm by integer square root). An apron is made of the whole thinned edge, so every
+   cell sees the same one; its curb side runs through the vertices the edge was given on the
+   cell's lines (step 1), so the apron and the road land share that side point for point. A curb return has an apron as a street edge has, so the land in a street corner
    is covered. Where two edges with aprons meet in a turn away from the land, the triangle
    `v, v + r1, v + r2` fills the gap between their aprons. Land edges have no apron. The half
    metre closes land that is exactly twice the reach across (120 m between curbs, a spacing
    today's road snap produces: whole cells between facing curbs,
    [`zoning.md`](zoning.md#geometry-and-identity)) without a seam.
-3. **Region.** The union of the aprons, cut to `Q`, less the road land (the polygons of the
-   grounded pieces near `Q`: each piece's thinned chains closed across its mouth rows and wall
-   runs), less the rings of the closed blocks. One call of the integer overlay on the
-   millimetre lattice.
+3. **Region.** The union of the aprons, cut to `Q`, less the road land, less the closed
+   blocks. As built, two calls of the integer overlay on the millimetre lattice, in coordinates
+   counted from the cell's corner: the aprons' union with `Q`'s rectangle in common, then that
+   less the large-land loops, read by the non-zero winding rule. The loops alone say both
+   things to take away: an island loop runs counter-clockwise round road land and all it
+   encloses (winding 1), a large ring runs clockwise round its land (back to 0), and a closed
+   block's ring is left out, so its inside keeps the winding of the island round it. A loop is
+   read through the cell's window (`Q` grown by 1 m): every edge with a vertex in the window is
+   kept whole, and a stretch that runs wholly beyond one of the window's four lines is replaced
+   by one straight edge beyond that line, which changes no winding inside the window. (Thinning
+   runs through pieces, so a piece has no thinned polygon of its own; the design's "polygons of
+   the grounded pieces" could not be built on thinned chains.)
 4. **Blocks.** Every connected part of the region that has a street edge is a block; a part
    with a hole is cut first ([3.6](#36-land-that-is-no-simple-polygon)).
 5. **Labels.** An outline edge that lies on a chain edge (both ends within the lattice rounding
-   of it, inside its extent, running the same way) takes that edge's kind and side. Every other
+   of it, inside its extent, the outline running against the chain since it has the land on
+   its left) takes that edge's kind and side. An exact fit goes before one within the rounding;
+   between equals the chain edge with the smaller coordinates is taken, so no id decides.
+   Neighbouring outline edges on one piece of a chain edge are that one edge again. Every other
    edge is a land edge: the **rear** (an apron's far side), an **end edge** (an apron's short
    side, square to the street where a side ends), a cell line or the world's border.
-6. **Rear thinning.** Each run of rear edges is thinned by the rule of 3.3 with the rear sag.
+6. **Rear thinning.** Each run of rear and end edges is thinned by the rule of 3.3 with the rear
+   sag, with two differences that round B2 needed: a vertex between need not project inside the
+   chord, and the run is extended to the farthest of the next eight vertices that passes. The
+   reason is in example 3: a thinned curb is not exactly straight, so the far corners of two
+   aprons pass each other by millimetres and leave a step of 3 mm into the land and out again,
+   which the plain rule keeps. Edges on one of the cell's lines are joined to their ends.
 
 **Both methods.** The strips reach 40 m and never meet the rear; the box split fills the land
 up to it. A road in open country so has land on both sides, and a road that ends has it up to its
@@ -374,11 +392,27 @@ does in a closed block.
 
 **Bound.** `O((A + P) log (A + P))` per cell for `A` aprons and `P` edges of road land and
 rings near it (the overlay's sweep), then `O(n c)` to label `n` outline edges against the `c`
-chain edges in their 8 m hash cell.
+chain edges in their 8 m hash cell. **Not met as built in one respect:** before the overlay a
+cell walks every vertex of each large-land loop whose bounding box meets its window, `O(L)`.
+A loop that runs through many cells (a city's outer edge) is so walked once per cell. This is
+no cost for blocks from nothing (measured in [3.15](#315-build-plan)), but the store of round
+B4 works one cell after an edit and must find a loop's edges by place instead; the window
+read then needs the stretches between them closed along the window, not the whole loop.
+
+**Sides and keys of a part.** A street side is a longest run of outline edges on street edges
+of one run of one loop. Its end is a node's ([3.9](#39-street-sides-dead-ends-and-keys)) when
+the outline reaches the end of the loop's run there; otherwise it lies on one of the cell's
+lines and takes the cell-line key (the cell's clipped edge at the world's border counts as the
+line it replaces). An end that is neither is a defect; none has been seen. A part's passes
+through a node, for the visit numbers, are the passes of the chain edges that lie on its
+outline, in whole or in part. A cell is worked when an apron's bounding box shares area with
+it.
 
 **Worked examples.** Metres; `x` east, `y` is world z; a two-lane road with 1.5 m sidewalks,
 whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
-`SIDEWALK_WIDTH`); cell lines at multiples of 512.
+`SIDEWALK_WIDTH`); cell lines at multiples of 512. All four are tests with these coordinates
+(`parcels/blocks/tests/large.rs`; examples 1 and 2 exactly as written, 3 and 4 moved into the
+first cell).
 
 1. *A lone road* from (100, 200) to (400, 200). Its chains are `y = 205` and `y = 195`; rows,
    the road ends' 1 m arm runs and the span are in one line and thin to two vertices each. Two
@@ -398,13 +432,16 @@ whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
    across, less than twice the reach, so the aprons of `y = 105`, `x = 105` and `y = 175` cover
    all of it: one block, bounded by one street side that runs round both inside bends and
    closed at `x = 400` by a land edge from (400, 105) to (400, 175), the two end edges in one
-   line. Outside, the aprons of `y = 95`, `x = 95` and `y = 185` and the triangles at the two
+   line. (As built the block has 10 vertices. The inside of each bend is rounded and its first
+   sample lies 2 cm off the straight curb, so the thinned curb is a chord that leans 2 cm in
+   293 m and its apron's far corner lands 4 mm past the line `x = 400`; the rear thinning of
+   step 6 takes the step out.) Outside, the aprons of `y = 95`, `x = 95` and `y = 185` and the triangles at the two
    outside bends make one block that wraps the three roads, with end edges at `x = 400`.
    Drawing the fourth side at `x = 400` later turns the inside into a closed block with the same
    three curbs.
 4. *A road beside a road that takes no buildings:* a street along `y = 0` and a road without
-   sidewalks along `y = 40`. The street's north apron (from its chain at `y = 5`) reaches
-   `y = 65.5` and crosses the other road. Less the road land it falls in two parts: the land
+   sidewalks along `y = 40`, whose chains run 4.25 m from its centre line. The street's north
+   apron (from its chain at `y = 5`) reaches `y = 65.5` and crosses the other road. Less the road land it falls in two parts: the land
    between the roads, a block with the
    street's curb as its side and the other road's chain as a land edge, and a strip north of the
    other road with no street edge, which is no block.
@@ -432,7 +469,7 @@ vertices.
 | The map's border | Every cell is clipped to the world's rectangle; the clip edges are land edges. A closed block needs no clip: its roads lie in the world. | Land outside the world is no land. |
 | Water | No part. | Today's zoning reads no water (nothing under `zoning/` names it), and growth's site solver refuses what cannot be built ([section 17](#17-what-the-old-system-does-and-where-it-goes), terrain row). |
 | Terrain | No part. | The split reads no terrain (the same row). |
-| Bridges and tunnels | No part: they are not grounded, so the land under a deck and over a bore is one land with its surroundings. | Today's rule: decks and bores take no land ([`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11), rule 3; "land over a bore is free"). |
+| Bridges and tunnels | No part: they are not grounded, so the land under a deck and over a bore is one land with its surroundings. A grounded piece closes its outline across a structure's mouth with a wall run, a land edge; in large land the ground beside a mouth is covered only as far as the aprons of the streets there reach ([3.14](#314-decided-for-review-and-open), open). | Today's rule: decks and bores take no land ([`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11), rule 3; "land over a bore is free"). |
 | Footpaths | A footpath is a grounded piece: its chains bound blocks as land edges. | Nothing is built on a path; it gives no street edge ([3.8](#38-edge-kinds)). |
 | Built parcels, explicit sites, fields | No part of the outline: they are built land inside a block ([section 9](#9-built-parcels)). | As the split expects. |
 
@@ -725,6 +762,7 @@ Open:
 | Question | What decides it |
 | --- | --- |
 | **The roadbed's inner chain folds back on bends near junctions** ([3.1](#31-what-the-roads-give), last row), and the block beside it is then a defect. On hand-drawn curves this will be common. An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | The user's word on one of two repairs. In the roadbed: no row at a knot that close to another row (changes the roadbed's products). In the block maker: a rule that drops a chain vertex lying behind its predecessor (either of the two vertices of the fold stays on the land's side of the true edge by a few millimetres, so the outline would not enter the road). Until then such blocks are counted defects. |
+| **An apron ends square to its street, so land beside a side's end is in no block, and a curb return's apron stands out past its neighbours.** Seen in round B2's bridge layout: between two streets that end 2 m short of a bridge's deck, the block's edge is the two aprons' end edges and the 14 m band under and beside the deck is in no block; and where a street runs on for only 55 m past a corner, the 0.57 m first chord of that corner's curb return reaches its full 60.5 m and stands 5 m out past the street's end edge as a strip half a metre wide. Both follow from the apron rule as written. | Round B3, with the user: whether land round a side's end is covered (a quarter circle at an end, as at a turn), and whether a curb return's apron is cut to its two streets' aprons. Until then the box split is given such strips as they are. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
 | The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. | Measured in round B3. If they do: those arcs are replaced by chords on their land side, which only gives land up. |
 | The numbers of the performance contract. | Round B5. |

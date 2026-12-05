@@ -280,20 +280,36 @@ fn enclose_islands(raw: &[RawLoop], classes: &mut [LoopClass], world: &WorldFram
     holed
 }
 
+/// How many vertices ahead the thinning of a rear run looks for a chord that passes.
+const REAR_LOOKAHEAD: usize = 8;
+
 /// Thins one run of an outline: `points` are its vertices in order, the first and the last are
 /// kept, and the indices of the kept ones are pushed to `keep`.
 ///
 /// Walking forward from the last kept vertex `a`, the run is extended to the next vertex `c`
-/// while every vertex `b` strictly between them projects strictly inside the chord and lies on
-/// the chord, or off it on the giving side by at most `sag_mm`, or off it on the other side
-/// within the lattice rounding (`cross^2 <= 2 |c - a|^2`). The giving side is the left of the
-/// run when `gives_left` (a chain: the road is on its left, so the chord gives land up), else
-/// its right (a counter-clockwise outline's rear edges). At the first `c` that fails, the
-/// vertex before it is kept and the walk goes on from there.
+/// while every vertex `b` strictly between them lies on the chord, or off it on the giving side
+/// by at most `sag_mm`, or off it on the other side within the lattice rounding
+/// (`cross^2 <= 2 |c - a|^2`), and, when `inside_chord`, projects strictly inside the chord.
+/// The giving side is the left of the run when `gives_left` (a chain: the road is on its left,
+/// so the chord gives land up), else its right (a counter-clockwise outline's rear edges). At
+/// the first `c` that fails, the vertex before it is kept and the walk goes on from there.
+///
+/// A chain is thinned with `inside_chord`: a vertex that runs back is no sample of a curve.
+/// The rear of large land is thinned without it, and there the run is extended to the farthest
+/// of the next [`REAR_LOOKAHEAD`] vertices that passes, not only to the next one: the far
+/// corners of two aprons may pass each other by millimetres, which leaves a step of a few
+/// millimetres into the land and out again, and the chord over the whole step still only gives
+/// land up.
 ///
 /// Integers only. `O(k^2)` for a run of `k` vertices at worst (all in one line), `O(k)` on a
 /// curve.
-pub(super) fn thin_run(points: &[Point], sag_mm: i64, gives_left: bool, keep: &mut Vec<u32>) {
+pub(super) fn thin_run(
+    points: &[Point],
+    sag_mm: i64,
+    gives_left: bool,
+    inside_chord: bool,
+    keep: &mut Vec<u32>,
+) {
     let last = points.len() - 1;
     let sag2 = i128::from(sag_mm) * i128::from(sag_mm);
     let passes = |a: Point, c: Point, between: &[Point]| {
@@ -305,19 +321,24 @@ pub(super) fn thin_run(points: &[Point], sag_mm: i64, gives_left: bool, keep: &m
             let side = cross(chord, off);
             let gives = if gives_left { side >= 0 } else { side <= 0 };
             let limit = if gives { sag2 } else { 2 };
-            along > 0 && along < l2 && side * side <= limit * l2
+            (!inside_chord || (along > 0 && along < l2)) && side * side <= limit * l2
         })
     };
     let mut a = 0;
     keep.push(0);
     let mut c = 1.min(last);
+    let lookahead = if inside_chord { 1 } else { REAR_LOOKAHEAD };
     while c < last {
-        if passes(points[a], points[c + 1], &points[a + 1..=c]) {
-            c += 1;
-        } else {
-            keep.push(c as u32);
-            a = c;
-            c += 1;
+        let farthest = (c + 1..=(c + lookahead).min(last))
+            .rev()
+            .find(|&to| passes(points[a], points[to], &points[a + 1..to]));
+        match farthest {
+            Some(to) => c = to,
+            None => {
+                keep.push(c as u32);
+                a = c;
+                c += 1;
+            }
         }
     }
     if last > 0 {
@@ -394,7 +415,7 @@ fn thin_loop(
         run_points.clear();
         run_points.extend((first..=end).map(|i| raw.points[i % n]));
         keep.clear();
-        thin_run(&run_points, CURB_SAG_MM, true, &mut keep);
+        thin_run(&run_points, CURB_SAG_MM, true, true, &mut keep);
         for pair in keep.windows(2) {
             // chain edges `from..to` (counted on from `start`, so `to` may pass `n`)
             let (from, to) = (first + pair[0] as usize, first + pair[1] as usize);

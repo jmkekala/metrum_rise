@@ -64,6 +64,24 @@ pub(super) fn difference(
     subject: &[Vec<Point>],
     clip: &[Vec<Point>],
 ) -> Option<Vec<Shape>> {
+    overlay(origin, subject, clip, OverlayRule::Difference)
+}
+
+/// What `subject` and `clip` share, read and given out as [`difference`] does.
+pub(super) fn intersection(
+    origin: Point,
+    subject: &[Vec<Point>],
+    clip: &[Vec<Point>],
+) -> Option<Vec<Shape>> {
+    overlay(origin, subject, clip, OverlayRule::Intersect)
+}
+
+fn overlay(
+    origin: Point,
+    subject: &[Vec<Point>],
+    clip: &[Vec<Point>],
+    rule: OverlayRule,
+) -> Option<Vec<Shape>> {
     let edges = subject.iter().chain(clip).map(Vec::len).sum();
     let mut overlay = Overlay::new_custom(edges, OPTIONS, SOLVER);
     let mut local: Vec<IntPoint> = Vec::new();
@@ -82,7 +100,7 @@ pub(super) fn difference(
     }
     let world = |p: &IntPoint| [i64::from(p.x) + origin[0], i64::from(p.y) + origin[1]];
     let mut shapes: Vec<Shape> = overlay
-        .overlay(OverlayRule::Difference, FillRule::NonZero)
+        .overlay(rule, FillRule::NonZero)
         .iter()
         .filter_map(|shape| {
             let mut contours = shape
