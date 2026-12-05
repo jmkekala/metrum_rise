@@ -151,11 +151,10 @@ fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
     // none a dead end.
     assert_eq!(block.input.sides.len(), 7);
     assert!(block.input.sides.iter().all(|s| !s.dead_end));
+    // between the road's two sides: the cap's two parts and the path's own edges, 48 land
+    // edges after thinning
     let letters = kinds(block);
-    assert!(
-        letters.starts_with("c4 s1 c4 s1 -") && letters.ends_with(" s1 c4 s1 c4 s1 c4 s1 c4 s1"),
-        "{letters}"
-    );
+    assert_eq!(letters, "c4 s1 c4 s1 -48 s1 c4 s1 c4 s1 c4 s1 c4 s1");
     // The outline passes [41] twice: the cap's sector is parted into two chains, numbered
     // along the sector. The sector runs from the arm's left side (the arm points away from the
     // node, south: its left is the east side) round the cap to its right side, so the east
@@ -205,17 +204,9 @@ fn a_roundabout_beside_a_closed_block_bounds_it_with_a_land_edge() {
             false
         )]
     );
-    let letters: String = kinds(block)
-        .split(' ')
-        .map(|run| &run[..1])
-        .collect::<Vec<_>>()
-        .join("");
-    // from the smallest vertex, which lies on the south arm's curb or on its curb return
-    assert!(
-        ["sc-cs", "c-cs", "sc-c"].contains(&letters.as_str()),
-        "{}",
-        kinds(block)
-    );
+    // from the smallest vertex, where the south arm's curb return begins: the return, the
+    // ring's curb, the east arm's return, and the one side with its three rounded bends
+    assert_eq!(kinds(block), "c3 -18 c3 s13");
     assert_eq!(
         block.input.key,
         closed_block_key(&mut [
