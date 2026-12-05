@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Top-down road tile art, using the builder's glyphs and Rust's per-part widths, with a turn
-## arrow badge in the top-right corner for a type with turn pockets (`ROAD-128`). Geometry is
-## prepared once per type refresh; painting is O(parts), independent of world population.
+## Top-down road tile art, using the builder's glyphs and Rust's per-part widths, with corner
+## badges for what the lanes alone do not show at tile size: a parking sign top-left for kerbside
+## parking (`PARK-05`) and a turn arrow per side top-right for turn pockets (`ROAD-128`). Geometry
+## is prepared once per type refresh; painting is O(parts), independent of world population.
 extends RefCounted
 
 const Glyph = preload("res://scripts/ui/road_builder/road_part_glyph.gd")
@@ -13,6 +14,7 @@ var _widths := PackedFloat32Array()
 var _total := 0.0
 # The type's turn pockets: left, right.
 var _pockets := [false, false]
+var _parking := false
 
 ## Uses a get_road_types entry, including the widths shared with check_road_layout.
 func setup(type: Dictionary) -> void:
@@ -32,6 +34,7 @@ func setup(type: Dictionary) -> void:
 		_total += width
 	var pockets: Dictionary = type.get("pockets", {})
 	_pockets = [bool(pockets.get("left", false)), bool(pockets.get("right", false))]
+	_parking = int(type.get("parking", 0)) & 3 != 0
 
 ## Draws each surface and directional glyph inside the supplied square.
 func paint(canvas: CanvasItem, rect: Rect2) -> void:
@@ -44,21 +47,30 @@ func paint(canvas: CanvasItem, rect: Rect2) -> void:
 		var band := Rect2(x, rect.position.y, _widths[index] * px_per_m, rect.size.y)
 		Glyph.draw_surface(canvas, band, _parts[index])
 		var kind := String(_parts[index].get("kind", ""))
-		if kind == "car_lane" or kind == "sidewalk" or kind == "footpath":
+		if kind in ["car_lane", "sidewalk", "footpath", "parking"]:
 			var side := minf(band.size.x - 2.0, 20.0)
 			if side > 2.0:
 				var box := Rect2(band.get_center() - Vector2.ONE * side * 0.5, Vector2.ONE * side)
 				Glyph.draw_glyph(canvas, box, _parts[index])
 		x = band.end.x
-	if _pockets[0] or _pockets[1]:
-		_paint_pocket_badge(canvas, rect)
-
-# A dark rounded badge at the top-right corner with an accent turn arrow per pocket side.
-func _paint_pocket_badge(canvas: CanvasItem, rect: Rect2) -> void:
 	var side := roundf(rect.size.x * 0.26)
-	var sides := [0, 1].filter(func(i: int): return _pockets[i])
-	var size := Vector2(side * sides.size() + 4.0, side + 4.0)
-	var badge := Rect2(Vector2(rect.end.x - size.x + 3.0, rect.position.y - 3.0), size)
+	if _parking:
+		var badge := _paint_badge(canvas, rect, side, 1, false)
+		var sign := Rect2(badge.position + Vector2.ONE * 2.0, Vector2.ONE * side)
+		Glyph.draw_glyph(canvas, sign.grow(-side * 0.08), {"kind": "parking"})
+	if _pockets[0] or _pockets[1]:
+		var sides := [0, 1].filter(func(i: int): return _pockets[i])
+		var badge := _paint_badge(canvas, rect, side, sides.size(), true)
+		for slot in sides.size():
+			var box := Rect2(badge.position + Vector2(2.0 + slot * side, 2.0), Vector2.ONE * side)
+			paint_turn_arrow(canvas, box.grow(-side * 0.12), sides[slot] == 1)
+
+# A dark rounded badge of `slots` squares of `side` px at the tile's top-right or top-left corner,
+# overhanging the art slightly; returns its rect.
+func _paint_badge(canvas: CanvasItem, rect: Rect2, side: float, slots: int, right: bool) -> Rect2:
+	var size := Vector2(side * slots + 4.0, side + 4.0)
+	var x := rect.end.x - size.x + 3.0 if right else rect.position.x - 3.0
+	var badge := Rect2(Vector2(x, rect.position.y - 3.0), size)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.08, 0.10, 0.92)
 	style.border_color = Color(UIStyle.HUD_ACCENT, 0.8)
@@ -66,9 +78,7 @@ func _paint_pocket_badge(canvas: CanvasItem, rect: Rect2) -> void:
 	style.set_corner_radius_all(int(side * 0.3))
 	style.anti_aliasing = true
 	canvas.draw_style_box(style, badge)
-	for slot in sides.size():
-		var box := Rect2(badge.position + Vector2(2.0 + slot * side, 2.0), Vector2.ONE * side)
-		paint_turn_arrow(canvas, box.grow(-side * 0.12), sides[slot] == 1)
+	return badge
 
 ## An L-shaped turn arrow in `box`, up and then left or right (`right`) with its head, in the
 ## HUD accent; the road type card's pocket chip draws the same.
