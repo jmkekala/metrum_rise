@@ -658,8 +658,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   does are in [`parcels.md`](parcels.md) (accepted by the user 2026-12-05, `PARCEL-01` done).
   `PARCEL-02` built the foundation in `simulation/parcels/` (2026-12-05, for review): exact
   integer geometry, two independent checks, 299 real test blocks with the prototype's recorded
-  results. No split exists yet and the game calls none of it; both zoning workflows stay live
-  and [`zoning.md`](zoning.md) stays their contract until `PARCEL-12`.
+  results. `PARCEL-03` built the building rectangle and the box split on it (2026-12-05, for
+  review): every test block gives the research prototype's parcels, free and with built
+  parcels. The strips are not built and the game calls none of it; both zoning workflows stay
+  live and [`zoning.md`](zoning.md) stays their contract until `PARCEL-12`.
   `PARCEL-06` round B1 (2026-12-05, for review): how the game makes blocks from its roads is
   designed in [`parcels.md` section 3](parcels.md#3-from-roads-to-blocks); none of it is built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
