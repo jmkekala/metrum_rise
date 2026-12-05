@@ -183,10 +183,11 @@ Blocks, street sides, keys and dead ends are made from the road graph and the ro
 chains ([`roads.md`](roads.md)) by the rules of sections 3.1 to 3.13. They were designed in
 `PARCEL-06` round B1 (2026-12-05) by reading the game's code. Round B2 (2026-12-05) built the
 pure function of sections 3.2 to 3.9 in `rust/src/simulation/parcels/blocks/` and tested it on
-hand-made layouts and one benchmark city ([section 3.15](#315-build-plan)); holes
-([3.6](#36-land-that-is-no-simple-polygon)), the reach rule of
-[3.10](#310-deep-blocks-under-the-box-split), the store and all wiring are **not built**, and
-nothing in the running game calls it. The choices made without the user are listed in
+hand-made layouts and one benchmark city ([section 3.15](#315-build-plan)). Round B3
+(2026-12-06) added holes and islands in closed blocks
+([3.6](#36-land-that-is-no-simple-polygon)) and ran the box split on every block. The reach
+rule of [3.10](#310-deep-blocks-under-the-box-split), the store and all wiring are **not
+built**, and nothing in the running game calls it. The choices made without the user are listed in
 [section 3.14](#314-decided-for-review-and-open). The prototype took blocks from survey data and
 guessed dead ends from the outline's shape ([section 7.2](#72-preparation)); the game passes
 them in, and the split runs neither guess on a game block.
@@ -387,6 +388,14 @@ Every outline is tested as a simple polygon by the split's exact test
   ([3.5](#35-large-land)).
 - A block that has no street edge is not made.
 
+**As built (round B3).** An island loop belongs to the innermost closed block that holds it:
+of the rings whose bounding box holds the loop's and whose polygon holds one of its vertices,
+the one of the least area. So a road inside a ring road inside a block is a hole of the land
+inside the ring road, not of the block. A closed block with islands is one piece of land with
+holes; [3.6](#36-land-that-is-no-simple-polygon) cuts it into blocks. On an island loop inside
+a closed block a road end's cap is a dead-end side, as on the ring
+([3.8](#38-edge-kinds)).
+
 **Reason.** The split wants a simple polygon of at most 2 km, and it was measured on whole city
 blocks. A closed block is given as the research gave it. Land without an end has to be bounded
 by something no edit moves and nothing far away decides, or one edit would re-cut the whole
@@ -515,16 +524,20 @@ first cell).
 | Case | Rule | Reason |
 | --- | --- | --- |
 | A dead-end road standing in a block | No rule. The loop runs up one side of the road, round its cap and back, and a road has width, so the outline is simple. The cap is a dead-end side ([3.9](#39-street-sides-dead-ends-and-keys)). | The roadbed's cap is already the outline. |
-| A road loop or a lone road standing in a block, or a part of large land that goes round road land: a **hole** | The land is cut along one straight line through the hole, square to the longer side of the hole's bounding box (x on a tie) at the middle of its extent, rounded down to a millimetre. The cut is the cut of [section 8.4](#84-the-cut-of-a-piece-along-a-line) with the direction `(1, 0)` or `(0, 1)`; if it cannot be made, the other axis is tried; if neither can, the land is a defect. Holes are cut one after another, smallest vertex first, until no piece has one. Cut edges are land edges. | The split takes no hole. A slit to the hole would make an outline that touches itself. One line through the hole always parts it, and each piece keeps its corners whole. |
+| A road loop or a lone road standing in a block, or a part of large land that goes round road land or round land out of reach: a **hole** | The land is cut along one straight line through the hole: the line of constant x through the middle of the hole's bounding box when the box is at least as wide as it is tall, else the line of constant y through its middle (the middle rounded down to a millimetre). The line runs through the whole piece of land, which so falls into two or more pieces. The cut is the cut of [section 8.4](#84-the-cut-of-a-piece-along-a-line) with the direction `(1, 0)`, axis 0 or 1; a cut end on a curb is made on the curb's edge as the land was given it, however often that stretch is cut. If the cut cannot be made, the line of the other axis through the box's middle is tried; if neither can, that piece is a defect and the other pieces stand. Holes are cut one after another: while a piece has a hole, the hole with the smallest vertex is cut. Cut edges are land edges. A piece without a street edge is not made. | The split takes no hole. A slit to the hole would make an outline that touches itself. One line through the hole always parts it, and each piece keeps its corners whole. |
 | An outline that touches itself | Not expected from pieces: road land has width, a road alongside another is refused and roads that touch are joined ([`roads.md`](roads.md#roads-alongside-are-refused-round-js5d), [JS4a](roads.md#roads-that-touch-join-round-js4a)). Every outline is given the exact test, and one that fails it is a defect. **Round B2 found one way it does come from pieces:** the roadbed's inner chain steps back on a bend near a junction ([3.1](#31-what-the-roads-give), last row), and the outline then crosses itself in a loop a few millimetres wide. That one shape is mended before thinning ([3.3](#33-the-lattice-and-the-curb-as-sampled)); any other outline that fails the test is a defect. | No other repair: a bent outline would put parcels on a road. The cut of a step back moves the outline only to where the road's land ends. |
 | Very large land | Large land ([3.5](#35-large-land)). No block is wider than a world cell, or than the closed-block limit. | Far under the split's 2 km. |
 
 A **defect** makes no block. It is counted and named by its pieces' owners, in tests and on the
 debug channel, as the roadbed reports a node it cannot lay out. As built (round B2) a defect
 carries its cause, the smallest vertex of the land at fault and the owners
-(`parcels::blocks::Defect`); the hole cut is not built, so a closed block with road land inside
-it and a part of large land with a hole are counted as defects of their own causes. `O(n log n)` per cut for `n`
-vertices.
+(`parcels::blocks::Defect`). As built (round B3, `blocks/holes.rs`) the hole cut serves closed
+blocks and large land alike. The causes `RoadInsideClosedBlock` and `LargeLandWithHole` remain
+for a piece that no line through the middle of its hole could cut on either axis, and for a
+closed block one of whose island loops gave no loop; no layout and no block of the benchmark
+city has produced either. A cut costs `O(n log n)` for `n` vertices and the exact test of its
+pieces `O(n^2)`; each cut takes its hole out, or leaves it whole in a piece that the same line
+cannot cut again, so land with `h` holes is cut at most `3 h` times.
 
 ### 3.7 Edges that are not roads
 
@@ -600,10 +613,11 @@ road's two ordinary sides. Nothing is guessed from the outline's shape.
 | A side end at a node | `anchor(0x4E0D, node id, role x 2^32 + visit)`. Roles: 0 a side starts here, 1 a side ends here, 2 and 3 the start and end of a cap, 4 a closed side (both its keys; the node is the smallest node id on the outline). The node id is the canonical one (`get_valid_node`). |
 | `visit` | 0 when the outline passes the node once. When it passes it more than once (a dead-end road leaves a junction into the block), the passes are numbered counter-clockwise about the node, beginning with the pass through the sector that ends at the arm with the smallest edge id (the roadbed's sector `i` runs from arm `i` to arm `i + 1`; an arm that is both ends of one edge counts its start first). A footpath attached in a sector parts it into chains, numbered along the sector. A joint has no piece: the two sides of the road through it are its two sectors, numbered the same way. A pass with no side end still counts. |
 | A side end at a cell line | `anchor(0x11E0 + axis, line x 2^32 + cell, role x 2^32 + rank)`: the line's number and the cell's number along it (each as 32 bits, two's complement), and the rank of this end among the block's ends of that role on that cell edge, by position. |
-| A side end at a hole cut | `anchor(0x0C07, the key of the land before the cut, role x 2^32 + rank)`, rank by position along the cut. |
+| A side end at a hole cut | `anchor(0x0C07, the key of the land before the cut, role x 2^32 + rank)`. Roles 0 (a side starts here) and 1 (a side ends here), for a cap's stretch too. `rank` counts this end among the ends of that role which the cut made, in all its pieces, by position along the cut's line (ascending y on a line of constant x, ascending x on a line of constant y). At each end point of a cut segment a side ends in one piece and starts in the other, and the two have one rank. An end that a cut does not make keeps its key: a node's, a cell line's, or an earlier cut's. |
 | A closed block | `mix(0xB10C ^ fold)`, `fold` over the node keys of its sides' ends in ascending order: `f = mix(f ^ key)` from 0. |
 | A block of large land | `mix(anchor(0xCE11, cell x x 2^32 + cell z, fold) ^ tie)`, `fold` over its sides' node and cell-line keys; `tie` is 0, or, for parts of one cell with equal folds, their rank by smallest vertex. |
-| Piece `k` of a hole cut | `mix(K ^ mix(0xD0 + k))`, in the cut's order of pieces, as the split numbers its own hole cuts. |
+| Piece `k` of a hole cut | `mix(K ^ mix(0xD0 + k))` for land with the key `K`, in the cut's order of pieces (the side of smaller coordinates first, then along the line), as the split numbers its own hole cuts. `K` is the key the land has as one block with its holes: a closed block's (folded over the sides of its ring and of its islands) or a part of large land's. A piece that still has a hole is the land before the next cut, with its own key as `K`. A piece that is not made (no street edge) keeps its number. |
+| Land with holes, before the cut | `visit` numbers count the passes of all its rings (the outer ring and every hole), so they do not depend on where a cut falls. A side that is a whole ring (the outer curb of a ring road) is closed: both its keys name the smallest node id on that ring. A part of large land with a hole takes its `tie` rank among the cell's parts before it is cut. |
 
 **Where a side end lies.** At the node whose piece holds the break; where two spans meet at a
 joint (the road stops being a street there, or a structure's mouth closes the outline with a
@@ -625,7 +639,14 @@ side: only that end's key is new); a node is replaced by another (a roundabout t
 place; two nodes merge and the alias leads to the other id); the corners of a block change (a new
 street into it: the block key is new); the order of two roads' crossings on one cell edge
 changes; in a block that passes one node twice, the arm with the smallest edge id changes (the
-two passes change numbers; the block's key folds the same keys and stays).
+two passes change numbers; the block's key folds the same keys and stays). In land with a
+hole: the corners of the land or of the road inside it change (the land's key is new, and with
+it every piece's key and every cut end's); the cut's line comes to cross other sides, or the
+same sides in another order (an edit that moves the middle of the hole's box, or turns its
+longer side); a side's own end comes to lie on the other side of the line. A hole's box is
+made of coordinates, so an edit that lengthens the road inside a block moves the cut and the
+two pieces' outlines; their keys stay as long as the line crosses the same sides in the same
+order.
 
 Block keys of two closed blocks are equal only when both have exactly the same corner nodes (two
 blocks between three roads that join the same two junctions). The split needs no uniqueness;
@@ -805,6 +826,21 @@ Chosen without the user, most important first. Each can be changed without touch
 14. **(Round B2.) Rear edges are thinned with a look-ahead of eight vertices and without the
     inside-the-chord test** ([3.5](#35-large-land), step 6). Other option: the plain rule,
     which leaves steps of a few millimetres in end edges.
+
+15. **(Round B3.) The ends a hole cut makes are ranked over all pieces of the cut**
+    ([3.9](#39-street-sides-dead-ends-and-keys)), so the two stretches of one parted side
+    have different keys in the two pieces. Other option: ranked within each block, as the
+    ends on a cell line are; then the two halves of a ring road's curb carry the same two keys
+    in both pieces.
+16. **(Round B3.) In land with holes the visit numbers and the closed sides are those of the
+    land before the cut** (all its rings), not of each piece. Other option: counted on each
+    piece's outline; a pass's number would then depend on where the cut falls.
+17. **(Round B3.) A piece that no line can cut is a defect alone; the other pieces of the same
+    land are blocks.** Other option: the whole land is a defect.
+18. **(Round B3.) On a square hole the cut is the line of constant x**, which is how round B3
+    read "x on a tie".
+19. **(Round B3.) A part of large land with a hole is ranked among its cell's parts before it
+    is cut** (the `tie` of its key), whether or not the cut succeeds.
 
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with

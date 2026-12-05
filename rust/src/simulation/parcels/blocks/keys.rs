@@ -73,6 +73,19 @@ pub(super) fn large_block_key(cell: (i32, i32), fold: u64, tie: u64) -> u64 {
     mix(anchor(0xCE11, cell, fold) ^ tie)
 }
 
+/// The key of a side end that a hole cut made: `anchor(0x0C07, the key of the land before the
+/// cut, role * 2^32 + rank)`. `rank` counts this end among the ends of that role the cut made,
+/// in all its pieces, by position along the cut's line.
+pub(super) fn hole_cut_key(land: u64, role: Role, rank: u32) -> u64 {
+    anchor(0x0C07, land, ((role as u64) << 32) | u64::from(rank))
+}
+
+/// The key of piece `piece` of a hole cut of the land with key `land`, in the cut's order of
+/// pieces: `mix(K ^ mix(0xD0 + k))`, as the split numbers the pieces of its own hole cuts.
+pub(super) fn hole_piece_key(land: u64, piece: u32) -> u64 {
+    mix(land ^ mix(0xD0 + u64::from(piece)))
+}
+
 /// The number of `pass` among `passes` at its node: `passes` are the outline's passes, sorted
 /// and without repeats. A pass that is not listed (its node's piece is the neighbour's) counts
 /// as the first.
