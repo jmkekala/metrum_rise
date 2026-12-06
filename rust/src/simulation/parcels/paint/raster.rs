@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The paint raster (`docs/parcels.md` section 2): one paint value per 2 m texel, fixed to the
+//! world, held in sparse 512 m chunks.
+//!
+//! Texel `(i, j)` covers the half-open square from `origin + 2000 (i, j)` to
+//! `origin + 2000 (i + 1, j + 1)` in world millimetres, where `origin` is the world's smallest
+//! corner ([`WorldFrame`]). Its centre is `origin + 2000 (i, j) + (1000, 1000)`, a whole
+//! millimetre. A chunk is 256 by 256 texels and lies exactly on a world cell. A chunk holds a
+//! value in four bits per texel (32,768 bytes) and the count of its texels that are not "none";
+//! a chunk whose count falls to zero is given up, so the raster's bytes follow the painted land.
+
+use super::super::blocks::{WORLD_CELL_MM, WorldFrame};
+use super::super::hash::Fnv1a;
+use super::super::types::Point;
+use super::value::Paint;
+use std::collections::BTreeMap;
+
+/// Side of a texel in millimetres.
+pub const TEXEL_MM: i64 = 2_000;
+/// Texels along one side of a chunk: a world cell of 512 m in 2 m texels.
+pub const CHUNK_TEXELS: i32 = (WORLD_CELL_MM / TEXEL_MM) as i32;
+/// Texels in one chunk.
+const CHUNK_AREA: usize = (CHUNK_TEXELS as usize) * (CHUNK_TEXELS as usize);
+/// Bytes of texel values in one chunk: four bits a texel.
+pub const CHUNK_BYTES: usize = CHUNK_AREA / 2;
+
+/// A texel `[i, j]`, counted in texels from the world's smallest corner.
+pub type Texel = [i32; 2];
+/// A chunk `(i, j)`: the world cell it lies on.
+pub type ChunkKey = (i32, i32);
+
+/// The chunk that holds texel `t`.
+pub fn chunk_of(t: Texel) -> ChunkKey {
+    (t[0].div_euclid(CHUNK_TEXELS), t[1].div_euclid(CHUNK_TEXELS))
+}
+
+// The texel's place in its chunk: row-major, rows by `j`.
+fn index_in_chunk(t: Texel) -> usize {
+    let (x, y) = (t[0].rem_euclid(CHUNK_TEXELS), t[1].rem_euclid(CHUNK_TEXELS));
+    y as usize * CHUNK_TEXELS as usize + x as usize
+}
+
+// One chunk: the values in four bits each (an even index in the low half of its byte), and
+// how many are not "none".
+#[derive(Clone, PartialEq, Eq)]
+struct Chunk {
+    nibbles: Box<[u8; CHUNK_BYTES]>,
+    painted: u32,
+}
+
+impl Chunk {
+    fn get(&self, index: usize) -> u8 {
+        (self.nibbles[index >> 1] >> ((index & 1) * 4)) & 0xF
+    }
+
+    fn set(&mut self, index: usize, code: u8) {
+        let shift = (index & 1) * 4;
+        let byte = &mut self.nibbles[index >> 1];
+        *byte = (*byte & !(0xF << shift)) | (code << shift);
+    }
+}
+
+/// The world's paint: a value per 2 m texel in sparse 512 m chunks.
+///
+/// Two rasters with the same values hold the same chunks and have the same
+/// [`hash`](PaintRaster::hash), whatever order the texels were written in. Texels outside the
+/// world read as "none" and are never written.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PaintRaster {
+    world: WorldFrame,
+    // texels across the world on each axis
+    size: [i32; 2],
+    chunks: BTreeMap<ChunkKey, Chunk>,
+}
+
+impl std::fmt::Debug for PaintRaster {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaintRaster")
+            .field("world", &self.world)
+            .field("chunks", &self.chunks.len())
+            .field("hash", &self.hash())
+            .finish()
+    }
+}
+
+impl PaintRaster {
+    /// An unpainted raster over `world`. The world's sides are whole multiples of 128 m in the
+    /// game, so whole texels; a part texel at the far side is no texel.
+    pub fn new(world: WorldFrame) -> PaintRaster {
+        let size = [
+            ((world.far[0] - world.origin[0]) / TEXEL_MM) as i32,
+            ((world.far[1] - world.origin[1]) / TEXEL_MM) as i32,
+        ];
+        PaintRaster {
+            world,
+            size,
+            chunks: BTreeMap::new(),
+        }
+    }
+
+    /// The world the raster lies on.
+    pub fn world(&self) -> &WorldFrame {
+        &self.world
+    }
+
+    /// Texels across the world, `[x, y]`.
+    pub fn size(&self) -> [i32; 2] {
+        self.size
+    }
+
+    /// Whether texel `t` lies in the world.
+    pub fn contains(&self, t: Texel) -> bool {
+        t[0] >= 0 && t[1] >= 0 && t[0] < self.size[0] && t[1] < self.size[1]
+    }
+
+    /// The texel whose half-open square holds the world point `p` (millimetres), or `None`
+    /// outside the world.
+    pub fn texel_at(&self, p: Point) -> Option<Texel> {
+        let t = [
+            (p[0] - self.world.origin[0]).div_euclid(TEXEL_MM),
+            (p[1] - self.world.origin[1]).div_euclid(TEXEL_MM),
+        ];
+        let t = [i32::try_from(t[0]).ok()?, i32::try_from(t[1]).ok()?];
+        self.contains(t).then_some(t)
+    }
+
+    /// The texel that holds the exact point `(num.x / den, num.y / den) + offset`, where
+    /// `offset` is a world lattice point and `den` is positive: the centre of a building
+    /// rectangle ([`FoundRect::centre`](super::super::rect::FoundRect::centre)) in a block
+    /// whose origin is `offset`. Exact: the floor of a fraction in integers.
+    pub fn texel_at_fraction(&self, num: [i128; 2], den: i128, offset: Point) -> Option<Texel> {
+        let axis = |c: usize| -> Option<i32> {
+            let shift = i128::from(offset[c] - self.world.origin[c]);
+            let top = num[c] + shift * den;
+            i32::try_from(top.div_euclid(i128::from(TEXEL_MM) * den)).ok()
+        };
+        let t = [axis(0)?, axis(1)?];
+        self.contains(t).then_some(t)
+    }
+
+    /// The world point at the centre of texel `t`.
+    pub fn centre(&self, t: Texel) -> Point {
+        [
+            self.world.origin[0] + i64::from(t[0]) * TEXEL_MM + TEXEL_MM / 2,
+            self.world.origin[1] + i64::from(t[1]) * TEXEL_MM + TEXEL_MM / 2,
+        ]
+    }
+
+    /// The paint of texel `t`; "none" outside the world. `O(log C)` for `C` held chunks.
+    pub fn get(&self, t: Texel) -> Paint {
+        if !self.contains(t) {
+            return Paint::None;
+        }
+        self.chunks
+            .get(&chunk_of(t))
+            .and_then(|c| Paint::from_code(c.get(index_in_chunk(t))))
+            .unwrap_or(Paint::None)
+    }
+
+    /// Writes `value` at texel `t` and returns the value it replaces, or `None` (nothing
+    /// written) outside the world. A chunk is made at its first painted texel and given up
+    /// when its last one becomes "none". `O(log C)`; a new chunk allocates its 32,768 bytes.
+    pub fn set(&mut self, t: Texel, value: Paint) -> Option<Paint> {
+        if !self.contains(t) {
+            return None;
+        }
+        let key = chunk_of(t);
+        let index = index_in_chunk(t);
+        let code = value.code();
+        let Some(chunk) = self.chunks.get_mut(&key) else {
+            if code != 0 {
+                let mut chunk = Chunk {
+                    nibbles: Box::new([0; CHUNK_BYTES]),
+                    painted: 1,
+                };
+                chunk.set(index, code);
+                self.chunks.insert(key, chunk);
+            }
+            return Some(Paint::None);
+        };
+        let old = chunk.get(index);
+        if old == code {
+            return Paint::from_code(old);
+        }
+        chunk.set(index, code);
+        match (old == 0, code == 0) {
+            (true, false) => chunk.painted += 1,
+            (false, true) => chunk.painted -= 1,
+            _ => {}
+        }
+        if chunk.painted == 0 {
+            self.chunks.remove(&key);
+        }
+        Paint::from_code(old)
+    }
+
+    /// Visits the texels `i0 ..= i1` of row `j` that lie in the world, in ascending `i`, with
+    /// their paint. One chunk lookup per chunk the run passes: `O(run + chunks log C)`.
+    pub fn scan_row(&self, j: i32, i0: i32, i1: i32, mut visit: impl FnMut(Texel, Paint)) {
+        if j < 0 || j >= self.size[1] {
+            return;
+        }
+        let (mut i, last) = (i0.max(0), i1.min(self.size[0] - 1));
+        while i <= last {
+            // the run of this row inside one chunk
+            let end = ((i.div_euclid(CHUNK_TEXELS) + 1) * CHUNK_TEXELS - 1).min(last);
+            match self.chunks.get(&chunk_of([i, j])) {
+                Some(chunk) => {
+                    let base = index_in_chunk([i, j]);
+                    for (k, x) in (i..=end).enumerate() {
+                        let code = chunk.get(base + k);
+                        visit([x, j], Paint::from_code(code).unwrap_or(Paint::None));
+                    }
+                }
+                None => {
+                    for x in i..=end {
+                        visit([x, j], Paint::None);
+                    }
+                }
+            }
+            i = end + 1;
+        }
+    }
+
+    /// Visits the texels of the rectangle `lo ..= hi` that lie in the world, row by row in
+    /// ascending `j`, each row in ascending `i`. `O(texels + rows x chunks log C)`.
+    pub fn scan(&self, lo: Texel, hi: Texel, mut visit: impl FnMut(Texel, Paint)) {
+        for j in lo[1].max(0)..=hi[1].min(self.size[1] - 1) {
+            self.scan_row(j, lo[0], hi[0], &mut visit);
+        }
+    }
+
+    /// The held chunks in ascending order (by `i`, then `j`): the raster's one order.
+    pub fn chunks(&self) -> impl Iterator<Item = ChunkKey> + '_ {
+        self.chunks.keys().copied()
+    }
+
+    /// The count of texels in chunk `key` that are not "none"; 0 for a chunk not held.
+    pub fn painted_in(&self, key: ChunkKey) -> u32 {
+        self.chunks.get(&key).map_or(0, |c| c.painted)
+    }
+
+    /// A hash of every value: FNV-1a over each held chunk in order, its key's two numbers
+    /// (little-endian) and its bytes. Equal values give equal hashes, whatever order they were
+    /// written in, since a chunk of "none" is not held. `O(chunks x 32 KiB)`; for tests.
+    pub fn hash(&self) -> u64 {
+        let mut h = Fnv1a::new();
+        for (key, chunk) in &self.chunks {
+            h.update(&key.0.to_le_bytes());
+            h.update(&key.1.to_le_bytes());
+            h.update(&chunk.nibbles[..]);
+        }
+        h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::value::LandUse;
+    use super::*;
+
+    // A world of 1,100 m by 600 m from (-300 m, 100 m): two whole chunks and a part on x, one
+    // and a part on y.
+    fn world() -> WorldFrame {
+        WorldFrame::new((-300.0, 100.0), (1100.0, 600.0))
+    }
+
+    const HOUSES: Paint = Paint::Land(LandUse::ResidentialLow);
+
+    #[test]
+    fn texels_are_half_open_squares_from_the_worlds_corner() {
+        let r = PaintRaster::new(world());
+        assert_eq!(r.size(), [550, 300]);
+        assert_eq!(r.texel_at([-300_000, 100_000]), Some([0, 0]));
+        assert_eq!(r.texel_at([-298_001, 101_999]), Some([0, 0]));
+        assert_eq!(r.texel_at([-298_000, 102_000]), Some([1, 1]));
+        assert_eq!(r.centre([1, 1]), [-297_000, 103_000]);
+        // the world's edges: the last texel, and nothing past it or before the corner
+        assert_eq!(r.texel_at([799_999, 699_999]), Some([549, 299]));
+        assert_eq!(r.texel_at([800_000, 600_000]), None);
+        assert_eq!(r.texel_at([-300_001, 300_000]), None);
+        // a fraction: 2,999.5 mm east of the corner is texel 1, 1,999.5 mm north is texel 0
+        let o = [-300_000, 100_000];
+        assert_eq!(r.texel_at_fraction([5_999, 3_999], 2, o), Some([1, 0]));
+        assert_eq!(r.texel_at_fraction([-1, 0], 4, o), None);
+    }
+
+    #[test]
+    fn values_at_chunk_borders_and_the_worlds_edge() {
+        let mut r = PaintRaster::new(world());
+        let edge = [
+            [0, 0],
+            [255, 0],
+            [256, 0],
+            [255, 255],
+            [256, 256],
+            [511, 299],
+            [512, 299],
+            [549, 299],
+            [549, 0],
+        ];
+        for (k, &t) in edge.iter().enumerate() {
+            let v = Paint::from_code(1 + (k % 11) as u8).unwrap();
+            assert_eq!(r.set(t, v), Some(Paint::None));
+        }
+        for (k, &t) in edge.iter().enumerate() {
+            assert_eq!(r.get(t), Paint::from_code(1 + (k % 11) as u8).unwrap());
+        }
+        // the neighbours across each border are untouched
+        for t in [
+            [254, 0],
+            [257, 0],
+            [255, 256],
+            [256, 255],
+            [548, 299],
+            [510, 299],
+        ] {
+            assert_eq!(r.get(t), Paint::None, "{t:?}");
+        }
+        // outside the world nothing is written and nothing is read
+        for t in [[-1, 0], [0, -1], [550, 0], [0, 300]] {
+            assert_eq!(r.set(t, HOUSES), None);
+            assert_eq!(r.get(t), Paint::None);
+        }
+        let chunks: Vec<ChunkKey> = r.chunks().collect();
+        assert_eq!(chunks, [(0, 0), (1, 0), (1, 1), (2, 0), (2, 1)]);
+        // a scan over two chunk borders sees every value in row order
+        let mut seen = Vec::new();
+        r.scan([254, 254], [257, 257], |t, v| {
+            if v != Paint::None {
+                seen.push((t, v.code()));
+            }
+        });
+        assert_eq!(seen, [([255, 255], 4), ([256, 256], 5)]);
+        let mut count = 0;
+        r.scan([-5, -5], [600, 400], |_, _| count += 1);
+        assert_eq!(count, 550 * 300);
+    }
+
+    #[test]
+    fn an_empty_chunk_is_given_up() {
+        let mut r = PaintRaster::new(world());
+        let empty = r.hash();
+        r.set([300, 10], HOUSES);
+        r.set([301, 10], Paint::Park);
+        assert_eq!(r.painted_in((1, 0)), 2);
+        assert_eq!(r.set([300, 10], Paint::None), Some(HOUSES));
+        assert_eq!(r.chunks().count(), 1);
+        // writing a value over itself changes no count
+        assert_eq!(r.set([301, 10], Paint::Park), Some(Paint::Park));
+        assert_eq!(r.painted_in((1, 0)), 1);
+        assert_eq!(r.set([301, 10], Paint::None), Some(Paint::Park));
+        assert_eq!(r.chunks().count(), 0);
+        assert_eq!(r.hash(), empty);
+        // erasing where nothing is painted makes no chunk
+        assert_eq!(r.set([5, 5], Paint::None), Some(Paint::None));
+        assert_eq!(r.chunks().count(), 0);
+        assert_eq!(r, PaintRaster::new(world()));
+    }
+
+    #[test]
+    fn the_hash_does_not_depend_on_the_order_of_writing() {
+        // 600 texels over four chunks, a value each, some written twice and some erased
+        let writes: Vec<(Texel, Paint)> = (0..600)
+            .map(|k: i32| {
+                let t = [(k * 37) % 550, (k * 91) % 300];
+                (t, Paint::from_code((k % 12) as u8).unwrap())
+            })
+            .collect();
+        let mut forward = PaintRaster::new(world());
+        for &(t, v) in &writes {
+            forward.set(t, v);
+        }
+        // the same final values written in reverse order of texel, after a detour
+        let mut last = BTreeMap::new();
+        for &(t, v) in &writes {
+            last.insert(t, v);
+        }
+        let mut backward = PaintRaster::new(world());
+        for (&t, _) in last.iter().rev() {
+            backward.set(t, Paint::Park);
+        }
+        for (&t, &v) in last.iter().rev() {
+            backward.set(t, v);
+        }
+        assert_eq!(forward.hash(), backward.hash());
+        assert!(forward == backward);
+        backward.set([0, 0], Paint::KeepEmpty);
+        assert_ne!(forward.hash(), backward.hash());
+    }
+}

@@ -54,6 +54,7 @@ so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 | `box_split/regions.rs` | The region step ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
 | `land_use.rs` | The nine land uses, the profile each is cut with, and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
 | `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs`, `price_list.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
+| `paint.rs`, `paint/` | The paint (`PARCEL-09` part 1): the raster, the three gestures, the session and what paint zones ([section 2](#as-built-parcel-09-part-1)). |
 
 ### Words
 
@@ -155,6 +156,209 @@ that has a sidewalk), are a later track (`PARCEL-14`).
 **Land of a painted block that lies in no parcel** (where no building rectangle fits, or deep
 land no street reaches) is drawn green by default, with ground cover and scattered trees. It is
 derived, carries no state and needs no paint. It is never a park.
+
+### As built (`PARCEL-09` part 1)
+
+Round P9a (2026-12-06) built the paint in Rust in `rust/src/simulation/parcels/paint.rs` and
+`paint/`, with tests only: nothing in the game calls it, nothing draws it and the raster is not
+saved (the wiring round, `PARCEL-09` part 2, adds the bridge, the tool, the drawing and the
+save with its `SAVE_VERSION` step).
+
+| File | Holds |
+| --- | --- |
+| `value.rs` | The nine land uses (ids 1 to 9: residential, commercial, industrial, each low, medium, high), their mapping to today's `ZoneType` and `ZoneDensity`, each one's profile ([section 5](#5-profiles-and-what-a-building-needs)), and the twelve paint values. |
+| `raster.rs` | The raster: exact set and get, a row and a rectangle scan, the chunks in one order, a hash. |
+| `scan.rs` | The row scan of an outline over the texel centres, and the same rule for one point. |
+| `roads.rs` | Road land's edge as the brush reads it, from the roadbed or from a plain list, and the exact test of whether a point is road land. |
+| `brush.rs`, `fill.rs`, `stroke.rs` | The three gestures, each a function of the raster and its inputs to a list of texel changes. |
+| `change.rs` | The change record, and a sparse set of texels a gesture has decided. |
+| `session.rs` | One gesture at a time: begin, move, preview, commit, cancel; undo and redo of whole gestures. |
+| `zone.rs` | A block's count of paint, the majority, each parcel's land use, the cut of a painted block, and which blocks to count again. |
+
+**The raster.** Texel `(i, j)` is the half-open 2 m square from the world's smallest corner
+(`WorldFrame::origin`) plus `2000 (i, j)` mm; its centre is a whole millimetre, 1 m in from its
+corner. A chunk is 256 by 256 texels and lies on a world cell. Values are kept in four bits:
+0 none, 1 to 9 the land uses, 10 keep empty, 11 park. A chunk costs 32,768 bytes of values, a
+four-byte count of its texels that are not none and its entry in an ordered map; it is made at
+its first painted texel and given up when its count falls to zero. A 20 km world painted whole
+holds 40 by 40 chunks, 52 MB. Texels outside the world read as none and are never written.
+Chunks are kept and hashed in ascending order of their cell; the hash is FNV-1a over each held
+chunk's two key numbers and its bytes, so it does not depend on the order texels were written
+in. A texel centre lies 1 m off every world cell line, so large land cut at a cell line never
+shares a centre between two blocks.
+
+**Inside a block** is one rule everywhere (fill, count, the stroke's clip, the click): the
+half-open rule of [section 11](#11-exact-geometry) along a row of centres. An edge crosses the
+row at height `y` when one end is at or below `y` and the other above it; a centre is inside
+when an odd number of crossings lie at or left of it. A centre on a left or lower edge of an
+outline is inside, one on a right or upper edge is not, so two outlines sharing an edge never
+both hold a centre. Land under a road is in no block, so paint there counts nowhere and fill
+and stroke never reach it.
+
+**Rules made exact where the design above was silent** (each decided for review, with the
+reason):
+
+1. **The brush's path.** The cursor's samples are joined by straight segments. The stamps of a
+   segment are the texels whose closed squares it touches, in the order it meets them (by the
+   columns it crosses along its longer axis, then by rows); a stamp equal to the one before it
+   is passed over. The drag is the union of the discs centred on its stamps' texel centres,
+   with the radius held to 5 to 100 m. A centre is in a disc when its squared distance is at
+   most the radius squared. Reason: splitting a segment at a point on it changes no stamp, so
+   a fast drag leaves no gap and a straight drag gives the same texels at any sampling rate;
+   the disc sits up to 1.4 m off the cursor, a fraction of the smallest radius.
+2. **Road land and the cursor's side.** Road land's edge is the roadbed's outer chains (a
+   span's first two, every chain of a node piece) and wall runs of the grounded pieces, put on
+   the millimetre lattice as the block maker puts them ([section 3.2](#32-loops)); the
+   roadbed's own index finds them by place. A stamp paints the texels of its disc that are
+   joined to its centre by steps between neighbouring texel centres (four neighbours) that
+   touch no edge segment: the land on the cursor's side of every road, round a corner where
+   the disc reaches. Reason: the land is not convex at junctions, and a line of sight from
+   the cursor would leave a shadow behind a dead end's cap; the steps cost a test per edge and
+   texel step near the edge, not per texel and edge.
+3. **Whether a point is road land** is read from the nearest point `q` of road land's edge
+   (squared distances compared as exact fractions, among the edges within 64 m). The segment
+   from the point to `q` meets no other edge, so the point lies where road land lies just off
+   `q` towards it: left of the edge when `q` is inside one, in the corner's wedge when `q` is a
+   vertex (left of both edges at a left turn, of either at a right turn). A point on the edge,
+   or nearest to a vertex where not exactly one edge ends and one begins, is road. Reason:
+   exact and local; no loop of the roads need be known.
+4. **Texels under a road.** A stamp whose centre is road land, or on its edge, paints nothing;
+   no step enters road land. So the brush never writes a texel under a road, neither a land use
+   nor none: paint already there stays and is inert, and comes back when the road is removed.
+5. **The dead band.** The last stamp that painted is the last painter. A stamp whose centre is
+   joined to the last painter's by a segment that touches road land's edge has crossed a road,
+   and paints nothing while it is closer than the dead band to road land; the first stamp past
+   the band paints and is the new last painter. A drag that touches a road and comes back on
+   its own side is not held. Reason: one stored texel, no record of which road was crossed.
+6. **Block fill** finds the block whose outline holds the click (the blocks near the click, by
+   the rule above) and writes every texel the outline holds whose value is none or a land use.
+   Keep empty and park stay, also under a fill of none, keep empty or park. Reason: the
+   smallest rule that keeps a reserve through a careless fill; a reserve is removed by the brush
+   or the stroke.
+7. **The stroke along a road side.** The press picks the block that holds it and, in it, the
+   street edge nearest to it (the first edge of the outline on a tie); that edge's street side
+   is the stroke's. The press and the cursor are each put on that side's curb at their nearest
+   point; the stretch is the curb between the two, whichever way the drag went. A texel is in
+   the band when the block holds its centre and the centre lies on the land side of a stretch
+   edge, no farther from the edge's line than the depth, between the perpendiculars at the
+   edge's ends (at the stretch's ends, through the press's and the cursor's places); or within
+   the depth of an inner vertex of the stretch, past the one edge's end and before the next
+   one's start (the gap a curb leaves where it bends away from the land). **The depth is the
+   building rectangle's depth `D` of the land use painted** (18 m houses, 15 m city centre and
+   apartment blocks, 27.5 m industry, 32.5 m shops): a rectangle at the curb is covered whole,
+   and its centre, which zones the parcel, stays painted while the rectangle stands back by up
+   to `D / 2` less a texel's half diagonal. None, keep empty and park take the deepest of the
+   nine. The stroke, like the brush, writes over every value. Reason: dragging back shortens
+   the band as a road tool's stroke does, and the band is a function of the press and the
+   cursor alone, so it does not depend on the frame rate.
+8. **The majority** counts land uses apart, also two that share a profile: residential low 5,
+   medium 4 and commercial low 6 texels give commercial low. Reason: the design's words; a
+   change between two land uses of one profile changes no parcel anyway. Summing by profile
+   is the other choice.
+9. **Each parcel's land use** is read at the centre of the building rectangle of the profile
+   the block was cut with, found as the kernel's checker finds it: at the parcel's frontage by
+   geometry (`rect_fit`), or anywhere in it for a dead-end parcel (`rect_any`). The texel that
+   holds the exact centre (a floor of a fraction) gives the value; a parcel with no rectangle,
+   or whose centre lies on none, keep empty or park, is not zoned. Built parcels are read the
+   same way; what their paint means is growth's ([`demand.md`](demand.md)).
+10. **Which blocks to count again** after a gesture: among the blocks whose bounding boxes
+    touch a chunk the changes touch, those whose outline holds the centre of a changed texel,
+    tested inside the block's box and one texel at a time until one is held; and every block a
+    road edit made new, gave another outline or removed. With nothing changed nothing is looked
+    at.
+
+**The session**, as the bridge round will call it (`paint::PaintSession`, no Godot type):
+
+| Call | Does |
+| --- | --- |
+| `begin(raster, roads, blocks, tool, value, at)` | Cancels a gesture in progress and begins one: `PaintTool::Brush { radius }` stamps the press, `PaintTool::Fill` computes the fill, `PaintTool::Stroke` picks its block and side. `roads` is a `RoadLand` (`RoadbedLand::new(&roadbed)` in the game); `blocks` the blocks near the press. |
+| `move_to(raster, roads, at)` | The brush stamps the way to `at`; the stroke's stretch ends at `at`; a fill stays as clicked. |
+| `preview()` | The changes the commit applies, as `TexelChange { texel, old, new }`, each texel once, none that would not change. |
+| `commit(raster)` | Applies the preview as one undo step (journalling the values it overwrote) and ends the gesture; a gesture that changes nothing makes no step; a step clears redo. |
+| `cancel()` | Ends the gesture without an edit. |
+| `undo(raster)`, `redo(raster)` | Take back or apply again one whole gesture, byte for byte. |
+
+The raster must not change between a gesture's begin and its commit. Which events cancel
+(escape, right-click, a change of tool or setting, a release over the interface) stays the
+bridge's matter, as today ([`zoning.md`](zoning.md#tool-undo-and-visible-chunk-checkpoint)).
+
+**Constants left to be tuned in play:** the dead band, `DEAD_BAND_MM` = 5 m (the middle of the
+4 to 6 m allowed); the brush's radii, 5 to 100 m and 20 m to start (today's); the stroke's
+depth rule (the land use's `D`). `ROAD_REACH_MM` (64 m) is no feel value: no point of road land
+is farther than it from road land's edge.
+
+**Bounds.** Brush, per stamp: `O(E + L + D)` for the `E` road edges near it, the texel steps
+inside those edges' boxes and the `D` texels of the disc, flooded once per gesture for each
+stamp (a disc of 100 m is 7,845 texels). Fill: `O(rows x n + texels)` for a block of `n`
+vertices. Stroke, per move: `O(rows x n + T x s)` for the texels `T` of the block within the
+stretch's box grown by the depth and the stretch's `s` edges. Count: `O(rows x n + texels)`.
+Counting again: `O(c log c)` for `c` changes, plus per touched chunk its blocks' boxes and the
+changed texels inside a box, each `O(n)`. Commit, undo, redo: `O(changes x log chunks)`. After
+the first gesture nothing is allocated per texel: the stamps, the edges, the steps, the flood's
+marks and stack are buffers kept by the brush, and the texel sets keep their 8 KiB chunks for
+the next gesture (a test repeats a brush gesture and finds every buffer at the same address and
+size, and no chunk made anew).
+
+**Tests** (`paint/tests/` and each file's own; 30 tests, `cargo test --lib parcels::paint`
+runs them in 0.5 s):
+
+- The raster by hand: values at chunk borders and at the world's edge, nothing written outside
+  it, a chunk given up when its last texel is erased, the same hash for the same values written
+  in another order.
+- The gestures by coordinates: the disc at 5, 20 and 100 m (21, 317 and 7,845 texels, the
+  lattice points of the disc); the stamps of a segment, in order; three straight drags at every
+  step, every seventh and only their ends, at two radii, give the same texels, which are the
+  union of the discs; a road 10 m wide holds a 20 m brush to the cursor's side, the cursor on
+  the road paints nothing, erasing beside it leaves the paint under it; after crossing it the
+  brush paints nothing until a stamp is 5 m past its far edge, and a drag that touches it and
+  comes back keeps painting by the curb; through the roadbed of a real street the same; block
+  fill on an octagon, a block with a notch and the large land beside a street: every texel the
+  block holds but reserves, nothing outside it, nothing in the notch or on the road, no texel
+  in two blocks; the stroke's band (25 by 9 texels on a straight curb), dragged back, clipped to
+  a block 12 m deep, and the wedge at a curb that bends away from the land.
+- The session: twenty mixed gestures on a grid town of four blocks through its roadbed
+  (brushes of 5 to 100 m, fills, strokes, erasing, keep empty and park): each preview equals
+  the gesture's pure function fed all its samples at once, the commit's journal equals the
+  preview, and after each the raster's hash is restored by undo and again by redo; the
+  seventeen steps are taken back to the empty raster and applied again through the same
+  hashes; cancel, and a new step clearing redo.
+- The two-land-use rule: majority, tie, the values not counted, land uses counted apart; on
+  the closed block of the four streets, paint split at a texel line: a majority of residential
+  low and one of residential medium give the same parcels, each parcel's land use is the side
+  of the line its rectangle's exact centre is on, and a parcel whose centre is kept empty is
+  not zoned. **Section 13, item 7, run for the first time:** 60 test blocks (every fifth) and
+  30 generated blocks, each painted with one land use and cut, a third of its parcels built,
+  painted with a land use of the other method and cut again (houses to shops, shops to row
+  houses, row houses to industry, apartment blocks to houses): both checks clean on every
+  block, built parcels byte for byte; 780 parcels in the first cuts, 264 built, 464 free
+  parcels round them in the second.
+- Real blocks: every block of the town with bends (38 closed blocks, 4 of large land) and of
+  three layouts (the four streets, a grid town of four blocks, the four streets with a road
+  standing in the block), filled with each of the nine land uses by the fill gesture and cut:
+  both checks clean on every block, every free parcel zoned with the land use filled. Zoned
+  parcels (closed blocks; large land) per profile:
+
+  | Layout | Houses (residential low, medium) | City centre (residential high, commercial medium, high) | Shops (commercial low) | Industry (industrial) |
+  | --- | --- | --- | --- | --- |
+  | Town with bends | 364; 97 | 215; 45 | 118; 45 | 158; 53 |
+  | Four streets | 8; 31 | 6; 22 | 3; 14 | 3; 17 |
+  | Grid town | 30; 34 | 21; 13 | 13; 16 | 15; 17 |
+  | Road in the block | 8; 31 | 7; 22 | 4; 14 | 4; 17 |
+
+  The closed blocks' counts are pinned in the tests; large land's are not, since its cut was
+  being changed beside this round.
+- Cost follows the edit: one brush stroke inside one block of a row town of 8 and of 16 blocks
+  counts that block again and no other, with the same changes, stamps, floods, blocks looked at
+  and texels tested in both; nothing changed, nothing looked at; a block the roads changed is
+  counted whatever the paint did.
+
+The record of the round (2026-12-06, branch `parcel-09`, the `test` profile): `cargo test --lib`
+3,889 passed, none failed, 306 ignored; the paint's 30 in 0.52 s (0.7 s with cargo);
+`cargo clippy --all-targets` adds no warning to the branch point's set; `cargo doc --no-deps`
+gives no `missing_docs` warning. No timing was taken: nothing here is on a frame path yet.
+Integers decide every texel and land use: the only floating point in `paint` is the rounding of
+the roadbed's chain points to the lattice and the margin of the roadbed's index query, which
+picks pieces and decides nothing; there is no hash map and no thread.
 
 ---
 
@@ -1218,6 +1422,17 @@ The paint round (`PARCEL-09`) needs these from the block store and nothing else 
 
 With the reach rule of [3.10](#310-deep-blocks-under-the-box-split) the paint count and the fill
 still take the whole block; paint in a deep block's core zones nothing until a street reaches it.
+
+**As built in the paint (`PARCEL-09` part 1, [section 2](#as-built-parcel-09-part-1)).** The
+paint takes blocks as plain `RoadBlock`s (outline, origin, kinds, sides, key) and changes no
+file of the block maker. The store must offer, at wiring:
+
+| Query | Form the paint calls | Used by |
+| --- | --- | --- |
+| The blocks of a chunk | `paint::PaintBlocks::blocks_in_chunk(chunk, out)`: the keys of the blocks whose outlines' bounding boxes touch world cell `chunk`, ascending. The store's chunk index holds rings and curb chains per cell, not blocks; it needs this list per cell of closed entries (a ring's blocks in each cell its box touches) and cell entries. | Fill and stroke (the blocks near the press, `O(entries in the chunk)`); which blocks to count again. |
+| A block by key | `PaintBlocks::block(key)`: its `RoadBlock`. Keys must be unique among the blocks held. | The same. |
+| What an update changed | The keys of the blocks that are new, gone or have another outline since the last update. `BlockStore::last_made` lists the entries made; the keys of their blocks before and after are what the paint needs. | Which blocks to count again, `O(changed entries)`. |
+| Road land's edge near a point | Not from the store: `paint::RoadbedLand` reads the roadbed's grounded pieces by place, their outer chains and wall runs. | The brush. |
 
 ### 3.14 Decided for review and open
 
@@ -4360,7 +4575,7 @@ answer, because other sections and the roadmap cite rows by number.
 
 | # | Question | Standing |
 | --- | --- | --- |
-| 1 | **A block painted with two land uses.** The split takes one profile per block. Paint edges are ragged at 2 m. | **Decided:** one cut per block by the land use with the most paint; each parcel takes the land use painted at its building rectangle's centre ([section 2](#a-block-with-more-than-one-land-use)). Open inside it: the test of built parcels across the two methods (`PARCEL-09`). A division along rows is not planned. |
+| 1 | **A block painted with two land uses.** The split takes one profile per block. Paint edges are ragged at 2 m. | **Decided:** one cut per block by the land use with the most paint; each parcel takes the land use painted at its building rectangle's centre ([section 2](#a-block-with-more-than-one-land-use)). The test of built parcels across the two methods was run in `PARCEL-09` part 1: both checks clean on 90 blocks, built parcels byte for byte ([section 2](#as-built-parcel-09-part-1)). A division along rows is not planned. |
 | 2 | **A road edit that would cut into a built parcel.** The split can only refuse. | **Decided:** as today when a road edit meets a building: the building goes, the parcel is released and the preview shows the count; explicit sites refuse the edit ([section 3](#3-from-roads-to-blocks); `PARCEL-10`). |
 | 3 | **Deep land no street reaches** stays unbuilt until the player adds a street. Dead-end plots soften this. | In force. Rear plots reached by a drive strip are not planned. |
 | 4 | **Blocks 40 to 55 m across** come out as two shallow rows where some real blocks have one row of through plots. | Left as it is; the stroke along one road side lets the player choose one row. |
@@ -4394,7 +4609,7 @@ before the last invisible to the player: cells and today's tools stay live until
 | 6 | `PARCEL-06` | Blocks, street sides, keys and dead ends from the road graph; which road sides count as street (sidewalk rule, no-build flag, bridges, tunnels); curb sampling; block cache, invalidation and deferred work; the performance contract. Designed 2026-12-05 ([section 3](#3-from-roads-to-blocks)); built in rounds B2 to B6 ([section 3.15](#315-build-plan)). |
 | 7 | `PARCEL-07` | Profiles; lots in metres: each asset states its need as its authored site's rectangle, the cell lots go, every shipped asset is re-trimmed; the asset editor's side of it. |
 | 8 | `PARCEL-08` | Allocator and growth on parcels: identity and order of parcels as growth's keys and seeds; how a building finds a parcel or a joined plot; explicit sites, fields and extraction areas as built land; grace, removal and release; the save of built parcels. |
-| 9 | `PARCEL-09` | The paint raster with the nine land uses, "keep empty" and "park"; the three gestures; the preview; a block with two land uses. |
+| 9 | `PARCEL-09` | The paint raster with the nine land uses, "keep empty" and "park"; the three gestures; the preview; a block with two land uses. Part 1, in Rust with tests only, built 2026-12-06 ([section 2](#as-built-parcel-09-part-1)); part 2 wires it (bridge, tool, drawing, save). |
 | 10 | `PARCEL-10` | Road edits over built and painted land: a covered built parcel loses its building, paint is inert under a road. |
 | 11 | `PARCEL-11` | An asset's authored site placed whole in a parcel (stage 1 of [section 18](#18-the-plot-inside-a-parcel)); ground under a plot; rendering of parcels and paint; green land in no parcel and the first planting of parks. |
 | later | `PARCEL-13` | Generated plots: drive, parking, outbuildings and yard laid out per parcel by recipe (stages 2 to 4 of [section 18](#18-the-plot-inside-a-parcel)). Outside the parcel implementation; may follow `PARCEL-12`. |
@@ -4423,11 +4638,11 @@ system, by the same or new means; "goes" means it is dropped on purpose.
 | --- | --- | --- |
 | **Profiles:** nine built-in profiles (three zone types by three densities), `ZoneType`, `ZoneDensity`, palette colours, greyed "unstocked" profiles | Kept: the nine stay as land uses, palette values and what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Stocked-profile greying is kept. | `PARCEL-07` |
 | **Legality:** an asset is legal on a lot when the profile accepts its zone type, density and tags | Kept, plus "its need fits the parcel". | `PARCEL-07`, `PARCEL-08` |
-| **Parcel tool:** single, run and both-sides placement of rectangles, gap and size settings, rezone drag | Goes. The stroke along a road side takes its place for zoning a street. | `PARCEL-09`, `PARCEL-12` |
-| **"Free" parcels** that reserve land and grow nothing | Replaced by the paint value "keep empty" ([section 2](#paint-that-zones-nothing)). | `PARCEL-09` |
+| **Parcel tool:** single, run and both-sides placement of rectangles, gap and size settings, rezone drag | Goes. The stroke along a road side takes its place for zoning a street (built in Rust, [section 2](#as-built-parcel-09-part-1); not wired). | `PARCEL-09`, `PARCEL-12` |
+| **"Free" parcels** that reserve land and grow nothing | Replaced by the paint value "keep empty" ([section 2](#paint-that-zones-nothing)); block fill leaves it as it is (built in Rust, not wired). | `PARCEL-09` |
 | **Cell generation:** six rows of 10 m squares, shared lattices, curb frames saved per road, curve groups, ownership and support rules, seams | Goes entirely. Blocks and the split replace it. The six rows stay as the 60 m reach of large land ([section 3.5](#35-large-land)). | `PARCEL-06`, `PARCEL-12` |
 | **Paint pins geometry:** painted and claimed cells keep lattice frames alive; a cache must equal what a load would generate (`ZONE-27` to `ZONE-29`) | Goes: paint is not an input of geometry. The contract that stays is "a save continues exactly as the running game": free parcels are a pure function of saved state, and the block store keeps no history ([section 3.11](#311-which-blocks-an-edit-touches)). | `PARCEL-06` |
-| **Cell tool:** Cell, Marquee, Fill and Brush selectors; paint or erase; preview equals commit; cancel rules; gesture undo | Replaced by brush, block fill and the stroke along a road side on the ground raster. Preview equals commit, the cancel rules and gesture undo are kept. | `PARCEL-09` |
+| **Cell tool:** Cell, Marquee, Fill and Brush selectors; paint or erase; preview equals commit; cancel rules; gesture undo | Replaced by brush, block fill and the stroke along a road side on the ground raster. Preview equals commit, the cancel rules and gesture undo are kept. Part 1 built the gestures, preview equal to commit and gesture undo in Rust (`paint::PaintSession`); which events cancel is the bridge's, part 2. | `PARCEL-09` |
 | **Lots from painted cells:** frontage runs, the exact cut, "lots never move", lot ids rising along a run | Replaced by the split. "Built parcels never move" is kept; an order of free parcels that growth can rely on is kept ([sections 7.3](#73-order-of-work) and [8.3](#83-order-of-work), output order). | `PARCEL-03` to `PARCEL-05`, `PARCEL-08` |
 | **Lot sizes come from the installed assets;** the size list is saved; a pack change retires unsupported empty lots; occupied footprints never move | Kept in a new shape: plot needs come from the assets. `PARCEL-07` part 1 takes the cell lot as the need, in millimetres ([section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)); tight needs and the re-trim of the shipped assets come with `PARCEL-12` (the user, 2026-12-06). Free parcels are derived, so a pack change re-derives them and nothing is saved for it. Built parcels never move. | `PARCEL-07`, `PARCEL-12` |
 | **An asset that changes its lot under the same id** takes saved buildings of the old lot through the missing-asset path, at load and in the day's cleanup (`BUILD-08`, `placed_building_asset`); a level change keeps the lot | Kept while the need is the cell lot. What a changed need does to a built parcel is decided with the save of built parcels. Found missing from this table by `PARCEL-07` part 1. | `PARCEL-08`, `PARCEL-12` |
@@ -4450,7 +4665,7 @@ system, by the same or new means; "goes" means it is dropped on purpose.
 | **Road tool:** "Snap to zoning grid"; the tool's own copy of the cell store; land per 512 m chunk for hovers | The snap and the copy go; a depth guide is a later row (`PARCEL-15`; [section 15](#15-open-questions), 13). Land for hovers is kept. | `PARCEL-10`, `PARCEL-12` |
 | **Deferred lot plans:** a road commit's lot plan runs as a job and is adopted next frame or before any edit, save or growth; the pending queue is saved in service order | Kept as a requirement: growth must read the same parcels in a loaded game as in the running one. The block work after a road commit runs as a job of the same kind, and no queue is saved: blocks are made again from the roads ([section 3.11](#311-which-blocks-an-edit-touches)). | `PARCEL-06` |
 | **Performance contracts** of the cell system: pinned ceilings, heap budgets, overlay budgets, "idle is free", products bitwise equal at 0, 10k and 30k background | Replaced by a contract of the same kind for blocks: cost follows the edited blocks, not the city; idle is free. The clauses and first ceilings are in [section 3.12](#312-performance-contract); round B5 measures them. | `PARCEL-06` |
-| **Gesture rules that live in GDScript** (`CODE-34`) | Go; the new tool's decisions are made in Rust from the start. | `PARCEL-09` |
+| **Gesture rules that live in GDScript** (`CODE-34`) | Go; the new tool's decisions are made in Rust from the start: every texel a gesture writes is decided in `paint` (part 1). | `PARCEL-09` |
 | **Agent tools:** lot counts and verdicts; street scenes that place a zoned asset on a lot of exactly its size at a road station | Kept: tools need a way to put one building on an exact plot at a station. | `PARCEL-08` |
 | **Fixtures built on cell paint:** the growth scenarios, the populated and frozen-stock cities, the locality fixtures, parking digests, engine fingerprints and renderer goldens | Rebuilt on the new system; every recorded baseline changes once. | `PARCEL-12` |
 | **Open zoning rows** (`ZONE-12`, `ZONE-17`, `ZONE-18`, `ZONE-19`, `ZONE-24`, `ZONE-25`, `ZONE-30`) and rows that exist because of cells (`PERF-16`, `PERF-21`, `CODE-34`, `ROAD-110` and others) | Each is closed, superseded or carried over when its subject is replaced; none is worked on for the cell system unless the shipped game needs it. | `PARCEL-12` |

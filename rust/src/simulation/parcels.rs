@@ -26,6 +26,9 @@
 //!
 //! `PARCEL-07` adds [`land_use`]: the nine land uses, the profile each is cut with, and the
 //! profile values computed from the installed assets' plot needs, which replace nothing yet.
+//!
+//! `PARCEL-09` adds [`paint`]: the ground raster, the three gestures that write it and what the
+//! paint zones, called by its tests only so far.
 
 pub mod blocks;
 pub mod box_split;
@@ -40,6 +43,7 @@ pub mod geom;
 pub mod hash;
 pub mod joined;
 pub mod land_use;
+pub mod paint;
 #[cfg(test)]
 mod price_list;
 pub mod rect;
