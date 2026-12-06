@@ -4997,7 +4997,9 @@ paving and yard fixed in the manifest, and variants exist only because lots diff
 right versions, setback versions). A parcel is a polygon of free width and depth, so a fixed
 authored site no longer fills it. The cell lots go; the site is laid out per parcel.
 
-Nothing in this section is implemented or prototyped. It records the design from the research.
+Nothing in this section is built. Sections 18.1 to 18.8 are the design of `PARCEL-11`, stage 1
+below, written in round D11 (2026-12-06, for review): **designed, not built**. Section 18.9
+records the later stages from the research.
 
 **Scope (the user, 2026-12-05): generated plots are outside the parcel implementation; the cell
 lots go within it.** The order is:
@@ -5022,6 +5024,318 @@ So trimming the authored sites off the 10 m grid is worth most of the difference
 of about 16 to 18 m by 19 to 21 m gives 0.85 to 0.91 of the real plot count where a 2 x 3 cell
 lot gives 0.61. How tight each asset's site can be cut is not known until the assets are
 re-trimmed; these rows are rectangle sizes that were run, not sizes of trimmed assets.
+
+### 18.1 A site in a parcel
+
+Designed, not built. The facts in sections 18.1 to 18.5 were read on 2026-12-06. Paths in
+them leave out `rust/src/simulation/` (`rust/src/` for paths that begin with `nodes/` or
+`assets/`; `godot/` is the repository's). A path that begins with `placement`, `site/`,
+`lifecycle`, `entrance`, `yard` or `geometry` is under `buildings/allocator/`, one that begins
+with `vegetation_api` under `nodes/simulation_node/`.
+
+| Fact | Read from |
+| --- | --- |
+| A zoned building stands on its lot: centre = the lot's front centre + its inward normal x depth / 2, `facing_dir` = -normal. On a larger cell lot the lot is first trimmed to the asset's plot (`ZONE-21`). | `buildings/allocator/placement.rs` `resolve_slot_replacing`, `commit_resolved_slot`; `zoning/system/cell_lots/plot.rs` `building_plot` |
+| Everything a site derives reads only the building's centre, `facing_dir`, `width_cells`, `depth_cells` and asset: the lot rectangle, the level pad (hull of parts, entrance landing and paving, kept 2 m inside the lot), surfaces, walls, Driveways, setback ramps, hedge rows, planting areas. | `buildings/allocator/site/derive.rs` `derive_building_site_client`, `required_flat_support_footprint_local`, `lot_support_inset_m`; `placement.rs` `placement_site_corners`, `placement_walls_meet_roads`, `placement_driveways`; `buildings/allocator/yard.rs` `queue_yard`, `yard_hedge_rows` |
+| Asset axes go to the world by a turn, never a mirror: the frontage axis to `facing_dir`, asset +X to `(facing.z, -facing.x)` for a `+Z` frontage. | `buildings/allocator/entrance.rs` `building_local_xz_basis` |
+| A zoned building's centre and facing are not saved: a load derives them from its cell lot, and an edit that moves a lot moves its building. Only an explicit building that lost its road saves its pose, as floats. | `buildings/allocator/lifecycle.rs` `recompute_derived_transforms`, `follow_parcel_geometries`; `save/world.rs`, `save/schema.rs` `building_detached_poses` |
+| A rigid lot on a curve stands off its road by a verge, measured at the front's two ends and middle, read up to `MAX_FRONT_GAP_M` (4 m; farther reads 0); paving that reaches the lot line runs on across it and the front ramp reaches 0.5 m past it. `MAX_FRONT_GAP_M` is read only in these two files: no placement check reads the verge. | `buildings/allocator/geometry.rs` `lot_front_gaps`, `front_gap_at`; `buildings/allocator/site/ramp.rs` `ROAD_REACH_M` |
+| Checks at placement: walls on a road; a freight or corner Driveway into a junction; each Driveway's road height; the support solve (Driveways, roads within 1:2, neighbours, tie-in rays); overlap with a standing level pad or a field. | `placement.rs` `prepare_site_support`, `placement_driveway_at_junction`, `resolve_site_support_connections`, `finalize_site_support`, `placement_overlaps_existing_flat_support` |
+
+**The rule.**
+
+1. **Which rectangle.** The asset's need fits a parcel when the kernel's test finds it there:
+   `rect_fit(polygon, front, need.width, need.depth)` ([section 6](#6-the-building-rectangle)),
+   `front` being the frontage the plot was picked with: for a strips group the union's edges on
+   its side and leg ([section 10.2](#102-strips), condition 7), for every other parcel or plot
+   frontage by geometry against the block's street edges. This is growth's legality test
+   (`PARCEL-08`); placing reuses its result and searches nothing again. **The rectangle found is
+   where the site stands** (section 6): the first place along the first frontage run that holds
+   it, lowest height first. A dead-end parcel is tested the same way at its frontage on the cap;
+   `rect_any` places nothing, because an authored site's drive must reach the street.
+2. **The pose.** Let the rectangle's frame direction be `u` (integers), `û = u / |u|` and
+   `n = left(û)` the direction into the land. **The need's `along` axis runs against the
+   frame's `t`:** the block outline is counter-clockwise with the land left of its street
+   edges, and `building_local_xz_basis` sends a `+Z`-fronted asset's +X to
+   `(facing.z, -facing.x)`. On a street along +x with the land at +z the facing is -z, so asset
+   +X goes to -x, against `t`: the need's corner at `along = 0` lies at the rectangle's
+   high-`t` end. Mapping `along` onto `t` mirrors every site. The need's centre
+   goes to the rectangle's centre `C` (`FoundRect::centre`, an exact fraction in the block's
+   frame); with the block's origin `O` (`RoadBlock::origin`) the asset's origin stands at
+   `X = O + C + (W / 2 - p) û + (q - D / 2) n`, `[p, q]` the need's `origin`, `W x D` its size.
+   For every cell lot `p = W / 2` and `q = D / 2`, so `X = O + C`. `facing_dir = -n`.
+3. **The one conversion to floats.** `X` (millimetres, from the fraction) and `n` are made `f64`
+   metres and then `f32` once, in one function, for `Building::center_x`, `center_y` and
+   `facing_dir`. Everything before it is integer: the rectangle, its frame, the need. The checks
+   against roads stay today's float checks.
+4. **The whole parcel is the building's.** No trim, no `ZONE-21` plot. `width_cells` and
+   `depth_cells` stay the asset's lot, which equals the need until `PARCEL-12` makes needs tight
+   (then they must carry the need in millimetres; `PARCEL-12`'s). `cell_x` and `cell_y` are 0.
+   The parcel's land outside the rectangle is its yard ([18.4](#184-the-yard-and-land-in-no-parcel)).
+5. **Saved.** `PARCEL-08` saves with each built parcel the rectangle that placed its building:
+   the anchor, the direction, `along` and `across`, six integers in the block's frame, and the
+   block origin. A load makes the pose again by steps 2 and 3, bit for bit. A road edit never
+   moves it; a redevelopment places the new asset by step 1 again.
+
+| Case | What the rule gives |
+| --- | --- |
+| Straight frontage | The rectangle's front on the curb (`h = 0`), at the first place from the run's start. |
+| Curved frontage | The front on the run's chord at the lowest vertex height that fits, or on one run edge's line; the curb bends away from it by a verge, measured and paved across as today. The verge check below. |
+| Dead-end parcel | Placed as any parcel at its frontage on the cap; where the need fits only away from the street, the asset does not take the parcel. |
+| Corner parcel | The first frontage run that holds the need: a strips parcel's polygon begins with its own curb, so it faces its own street; a box-split parcel faces the first run after its smallest vertex. `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
+| Joined plot of two or three parcels | One polygon (a box-split node or a strips union), placed by the same rule with the frontage it was picked with. |
+| Parcel much larger than the need | The rectangle at its first place; the rest is yard. Where the building should stand in the slack is question 5 of [18.8](#188-risks-measurements-and-questions). |
+
+**What holds afterwards and how it is checked.**
+
+- **The site is inside the parcel.** The rectangle is inside the parcel (exact); the need is
+  inside the rectangle (`Wn >= W |u|`, centred); the site is inside its lot (the manifest's
+  validation within 1 mm, `assets/asset/validation.rs` `AssetManifest::validate`; a model within
+  1 cm, `assets/authoring/export_issues.rs` `first_part_off_lot`). Tested on every shipped
+  asset: its lot corners, anchors and surfaces through the `f32` pose lie in the parcel within
+  2 mm by the exact test, and the pose read through `PlotNeed::place` equals the pose read
+  through `building_local_xz_basis` within 1 mm for every anchor (a `_left` house catches a
+  mirror).
+- **No overlap with a neighbour's site.** Parcels never overlap (both checks), so neither do
+  their rectangles; `placement_overlaps_existing_flat_support` stays as the net.
+- **A side with a sidewalk.** A frontage edge is a street edge, a walked side
+  ([section 3.8](#38-edge-kinds)); the road the building is attached to
+  ([18.2](#182-entrances-exits-and-the-street)) must also take buildings on that side
+  (`network/graph/data.rs` `RegionGraph::takes_buildings`).
+- **The drive on the street within the parcel's frontage (new check).** The rectangle lies within
+  its run's extent, so every Driveway is in front of the parcel's frontage. Each Driveway's point
+  on the front line must also stand within `MAX_FRONT_GAP_M` of its connection point on its road
+  (`placement.rs` `claimed_road_side_connection_pos` at the Driveway's station); else the asset is
+  refused on the parcel (`DrivewayOffStreet`, a new rejection). It refuses a wide rectangle on the
+  chord of a sharp curve, which the ramp could not reach, and a Driveway whose station is clamped
+  past its road's end where a side runs on through a bend onto another edge.
+- **Entrances and exits valid.** The entrance cache derives the door and its lanes as for any
+  building (18.2); the build round tests that every placed site's entrance is valid.
+
+**Bounds.** Placing adds `O(1)` to the legality test's own search (`O(n log n)` a search,
+section 6); the verge check `O(Driveways x knots of the road)`.
+
+### 18.2 Entrances, exits and the street
+
+| Fact | Read from |
+| --- | --- |
+| `edge_idx`, `side` and `frontage_t` name the road a building fronts: the Driveway connections, the depart node, the door's projection and the removal of a building with its road read them. A cell lot's come from zoning's frontage; a building keeps them in step with its lot. | `placement.rs` `driveway_connection_candidates`; `lifecycle.rs` `align_building_attachment_to_parcel`; [`entrance_and_exit.md`](entrance_and_exit.md#core-data-model) |
+| The entrance cache is derived, never saved: the door from the pose and the `main` anchor, projected onto `edge_idx`'s centreline, with its lanes; rebuilt whole or appended per placed building. | `entrance.rs` `rebuild_entrance_cache`, `append_entrance_cache_for_building` (called from `lifecycle.rs`); [`entrance_and_exit.md`](entrance_and_exit.md#deterministic-derivation-rules) |
+| An authored parcel whose road no longer fits is attached again to the nearest zoning road side, found by projection through the road-edge R-tree. | `lifecycle.rs` `closest_repair_frontage`, `parcel_attachment_is_plausible`; `network/graph/spatial.rs` `get_edges_near_point` |
+
+**What replaces the lot's frontage cell: an attachment derived from the pose.** The rectangle's
+front centre (`X_c - (D / 2) n`, `X_c` the need's centre) is projected onto the nearest road edge
+that takes buildings on the side the point lies on, by `closest_repair_frontage`'s search (ties
+by edge id): that gives `edge_idx`, `side`, `frontage_t`, `side_offset` and the front verge
+(`lot_front_gaps`). It is a function of the pose and the graph, so a load derives it and
+`PARCEL-08` need not save it. The door, Driveways, bays and walks come from the pose as today.
+
+**The explicit rebuild paths.**
+
+1. **Placement:** `place_building_instance` with the attachment marks what it marks today (the
+   building revision, the indices, `entrances_dirty`, the site's terrain outbox and ramps, the
+   yard); the feasibility cache drops the parcel's poses.
+2. **A road edit:** after `BlockStore::update`, every built parcel of a block it made again
+   (`BlockStore::last_made`) has its attachment derived again; where it changed, the fields are
+   written, `rebuild_building_site_client` and the site change recorded, `entrances_dirty` set
+   and the revision bumped (what `align_building_attachment_to_parcel` does today). Splits,
+   joins and reversals are covered by the same derivation. No road found: the front road is lost
+   and the building goes, `PARCEL-10`'s rule. This replaces `follow_parcel_geometries` and the
+   cell lots' frontage refresh for parcel buildings: no geometry follows a road.
+3. **A load:** `recompute_derived_transforms` makes a parcel building's pose from its saved
+   rectangle and then its attachment; the load's site clients, ramps and entrance cache follow
+   as today.
+4. **Lanes:** as today.
+
+**Bounds.** `O(edges near the point)` a building through the R-tree; per road edit
+`O(built parcels in the blocks it made again)` of those.
+
+### 18.3 The ground under a plot
+
+| Fact | Read from |
+| --- | --- |
+| The pad is the support footprint at one height; its sides grade out at 1:2; in the lot's front strip a ramp runs to the road; a pad meets roads within 64 m within 1:2 (`TERRAIN-82`) and standing pads within 64 m within `0.5 d + 2 m` (`TERRAIN-83`); the rest of the lot is graded ground in the cones. | [`terrain.md`](terrain.md#sites-pads-and-paving); `site/grading.rs` `solve_building_site_support_height`; `site/neighbours.rs` `neighbour_support_band`; `placement.rs` `validate_site_support_tie_in` |
+| A check of a whole lot's interior that reads no asset exists for zoning's lots; it goes with them, and the paint refuses nothing. | `placement/feasibility/zoning.rs` `zoning_site_feasibility`, called only from `nodes/simulation_node/variant_export/zoning.rs` |
+| Verdicts are memoised per asset and pose and listed by the agent tool. | `placement/feasibility.rs` `prepare_site_support_cached`, `prune_site_feasibility`; `placement/lot_verdicts.rs` `lot_verdicts` |
+| Per kind on streets climbing 0 to 25 %, level and 10 % across: the hillside fixture's matrix. | [`terrain.md`](terrain.md), the `TERRAIN-82` record |
+
+**No new ground rule.** The site's ground is solved and graded from its rectangle exactly as
+from a lot today. A polygon changes nothing: the pad lies 2 m inside the rectangle, the ramp in
+its front strip, and no ground rule reads the parcel's outline. The yard outside the rectangle
+is graded ground: the source terrain under the cones of the pads, ramps and roads, never
+levelled. A slope across a deep parcel falls through the yard behind the site as the pad's 1:2
+bank and then natural ground (the fixture's 10 % across builds as level does). The one addition
+is 18.1's verge check.
+
+**Too steep is growth's, not the split's.** The split reads no terrain (section 17). Growth's
+support solve refuses per parcel and asset, as today, and a parcel no legal asset can build on
+stays free. Its reason is shown: the refusal of the first asset in selection order, read from
+the feasibility cache (keyed by pose and asset, pruned when no free parcel stands at that pose),
+on the paint tool's parcel hover ([18.5](#185-drawing-parcels-and-paint)) and in
+`metrum-game query lots`.
+
+**Recomputed when.** The pad height once at placement (saved as today); ramps at publication and
+when a road within 7.05 m changes (today's); verdicts when the terrain, road, building or asset
+epochs move (today's). Nothing per frame.
+
+**Every kind, flat and on a slope** (the needs are section 5.2's; the cut is the one in force;
+the slope column is the hillside matrix, which holds unchanged because the pad, ramp, drive and
+neighbour rules read only the rectangle and its pose):
+
+| Kind (assets) | Need | Flat parcel: what it takes, where it stands | Slope |
+| --- | --- | --- | --- |
+| Houses, 2 x 3 (`house_1` to `_4`, `_level_2`) | 20 x 30 m | One house parcel whose `rect_fit` holds it (any shipped house: 69 % of test-block parcels, 81 % of the city's); front on the curb at the first place, 3.5 m drive; up to 20 m beside and 10 m behind is yard. | `house_1` builds on every street to 25 %; deeper yard is graded bank. |
+| Houses, 2 x 2 (`_left`, `_right`) | 20 x 20 m | One house parcel, as above; 3 m side drive. | Not in the fixture: measured in round 11b. |
+| Row houses | 40 x 30 m | A joined plot of two or three house parcels (889 built at once on the test blocks, 9,387 in the city). | 4 %. |
+| Kiosk | 10 x 10 m | One shop parcel at its first place, at least 650 m2 of yard; no Driveway (kerb delivery), so no verge check. | 25 %. |
+| Barber, hair salon | 20 x 20 m | Every shop parcel in force holds it; forecourt to the curb. | Barber 12 %; salon not in the fixture (11b). |
+| Pharmacy | 30 x 40 m | A shop parcel that holds it, else a joined node (share measured in 11a); 4 m freight gate under the junction rule. | 4 %. |
+| Grocery | 40 x 50 m | Mostly a joined node of the shops' tree (share 11a); 6 m gate; the verge check matters on curves. | 4 %. |
+| Machinery factory | 50 x 40 m | A joined node of the industry tree (12 % of parcels hold a factory alone); 6 m gates. | 4 %. |
+| Food processing factory | 60 x 40 m | A joined node; 6 m gates. | Flat only. |
+
+### 18.4 The yard and land in no parcel
+
+| Fact | Read from |
+| --- | --- |
+| Wild vegetation is the generator's: one candidate per cell of the canopy (16 m) and understory (4 m) grids, accepted at the stand rate (0.78, 0.62) inside a stand and at the open rate (0.06, 0.05) outside, rocks at 0.01. Only its parameters and the player's edits are saved. | `simulation/vegetation.rs` `VegetationGenerator::in_stand`, `canopy_accept`; `nodes/simulation_node/vegetation_api.rs` `generated_candidate` |
+| It keeps off roads, paving, pads, fields and water, trees 3 m off walkways and 4 m off lamps; a lot's lawn outside the pad takes it as any land does. | `vegetation_api.rs` `placement_clear_for`, `check_site`; `vegetation_api/tree_clearance.rs` `clear` |
+| An asset's yard planting is planted once at spawn as saved edits, keyed by parcel and build generation; hedges follow the lot's edges. | `vegetation_api/yard_planting.rs` `plant_area`; `vegetation_api/placement.rs` `publish_yards`; `yard.rs` `YardKey`, `queue_yard` |
+| A patch built on the background pool reads a snapshot of its window; crown coverage reads the same decisions. | `vegetation_api/world.rs` `VegetationPatchInputs::take`; `vegetation_api/land_cover.rs` `Coverage::build` |
+
+**One rule, no state.** Where the paint is not none (a land use, keep empty or park), the
+generator reads "not in a stand": `in_stand(x, z) && paint(x, z) == none`. So a parcel's yard,
+painted land in no parcel, keep-empty land and a park all show the generator's open planting:
+ground cover (the terrain's grass and the understory's bushes and rocks at their open rate) and
+scattered trees, each a hash of its grid cell and the saved seed. Unpainted land keeps its
+stands. Inside the rectangle the asset's own site and yard planting stand as today. A building
+placed later clears its pad and paving by today's test, with no edit, and the plants come back
+when it goes. A park region is not computed for planting; `PARCEL-14` finds regions for paths and
+entries. Nothing new is saved: the raster is saved by `PARCEL-09` part 2. As written the rule
+also opens free parcels' land from the moment it is painted; keeping their stands until built
+is the other option (question 4 of 18.8).
+
+**Cost.** One raster read a candidate (the chunk map's `O(log chunks)` and `O(1)`). A patch
+snapshot copies or shares the raster chunks its window touches (32 KiB each). A paint commit
+bumps the vegetation and crown-coverage patches its changed texels touch (`VegetationEdits::bump_patch`
+as yard planting does): `O(changes)` to collect, nothing when nothing changed. Idle is free.
+
+### 18.5 Drawing parcels and paint
+
+| Fact | Read from |
+| --- | --- |
+| Cells, lots and the paint preview tint the receiving ground: per 512 m chunk a 2 m index mask and rows of exact rectangles, built in Rust, resident on a 2 km ring, uploaded by GDScript through two global samplers, two chunks a frame; base, graded, site and grass ground call it, so it takes the cloud shadow. | [`zoning.md`](zoning.md#ground-mask-rendering); `nodes/sim/render/zoning_mask.rs` `build_mask`, `MaskRectangle`; `nodes/simulation_node/cell_zoning_api.rs`; `nodes/sim/render/stream/layers/zoning.rs` `ZoningRing`; `godot/scripts/shaders/zoning_ground.gdshaderinc` `apply_zoning_ground`; `godot/scripts/renderers/zoning_ground_masks.gd` |
+| Its budgets, measured in round `Z1`: build p50 0.31 ms (300 cells) to 1.18 ms (2,500), a 0.21 to 0.24 ms floor a chunk; polling 120 to 157 us a frame shown, 7 to 12 us hidden; GPU +1.0 to 2.0 % shown at the overview pose; the samplers count against the Compatibility renderer's 16 (`TERRAIN-16`). | [`zoning.md`](zoning.md#ground-mask-rendering) |
+| Demolition previews outline four-corner lots: Rust packs the corners, `highlight_mesh.gd` fans each polygon from its first point, right for convex polygons only. | `nodes/simulation_node/network_api/road_tool/batch.rs` (`demolish_lots`); `godot/scripts/renderers/highlight_mesh.gd` `polygons` |
+| A glowing band around an outline (building inspector, junction hover); a constrained triangulation of rings. | `godot/scripts/renderers/footprint_halo.gd`; `network/roadbed/geometry.rs` `triangulate_constrained_rings_xz` |
+
+**Common to every option.**
+
+- **One mask path.** Parcel layers use the zoning mask's two samplers, chunk table, ring and
+  upload code: no new sampler. While cells exist, the chunk table points at the cell layers or
+  at the parcel layers by the tool in use, never both, so the cell overlay's budgets hold; until
+  `PARCEL-12` the parcel system is drawn only with the paint tool.
+- **Rust decides** every mask, row and line set; GDScript uploads.
+- **Polygons in the mask:** a new row kind, a segment (chunk-local start, direction, length)
+  with the colours of its two sides. A texel lists its fill row and the segments that cross its
+  square, at most four (a texel with more keeps its fill and is counted); the shader takes the
+  side of the nearest segment, so edges are exact at any zoom. `O(T + V + E)` a chunk: its
+  65,536 texels, the vertices and the texels the edges cross.
+- **Whole map:** past the 2 km ring nothing is drawn per parcel. A whole-map view draws the paint
+  at 16 m (the majority of 8 x 8 texels; 1,250 x 1,250 x 4 bits = 0.8 MB for 20 km), each block
+  by its majority land use, and built land by its buildings.
+- Lines drawn over the ground (outlines, the demolition highlight) are unshaded annotations as
+  today, not lit world materials.
+
+| Drawn | Options (none chosen) | Cost per edit; per frame | Pictures the user needs |
+| --- | --- | --- | --- |
+| Paint, while painting and after | (a) the 2 m texels as they are; (b) the same with edges softened over a texel; (c) only the outline of painted areas; (d) any of these only while a paint tool is active | Per commit or preview the chunks it changed, each a 65,536-value pass (the 0.21 ms floor); (b) three more fetches a fragment; (c) `O(border texels)`. Per frame as the mask shown, nothing hidden. | A brush across a block corner and a fill, at 50, 300 and 900 m, day and night. |
+| Free parcels (previews that may shift, [section 15](#15-open-questions), 15) | (a) outline; (b) tint by land use; (c) both; (d) only while the paint tool is active | Per edit the cut of the blocks it touched (70 to 567 us a block on the city and the town with bends, 2.1 ms the slowest; [section 15](#15-open-questions), 5) and the chunks they cross; per frame as the mask. | A painted grid town at 300 and 900 m; one parcel built and its region's free parcels shifting (a short clip). |
+| Built parcels | (a) nothing: building and yard show it; (b) a quiet outline while a zoning or bulldoze tool is active; (c) a quieter tint, as the occupied cell style (15 %) | Changes only when one is built or released; per frame as above. | A street of houses on parcels wider than their sites, each option. |
+| The cut changing with the majority | (a) the preview cuts the touched blocks again on every move (section 2); (b) on release only, the preview shows paint; (c) at most every so many milliseconds | (a) per move the count and cut of the touched blocks plus their chunks, near today's 1.0 to 1.2 ms for a 20 m brush preview; (b) nothing per move | A stroke that turns a block of houses into shops mid-gesture (a clip). |
+| Demolition outlines (section 17: polygons) | The covered built parcel's polygon, triangulated in Rust, drawn by `highlight_mesh.gd` from a triangle list. No choice. | `O(v log v)` a polygon per preview change. | None. |
+| Green land and parks | Their planting is their drawing (18.4); a tint of keep-empty and park paint belongs to the paint row. | | |
+
+### 18.6 Build rounds
+
+Each round is about two to three hours for one agent. Each names what must exist before it, not
+a round of the wiring plan. Paths as in 18.1.
+
+| Round | Content | Owns | Needs to exist | Tests and bars | Timing | User |
+| --- | --- | --- | --- | --- | --- | --- |
+| 11a | The pose: the rectangle, the need and the block origin to the world pose (18.1, steps 2 and 3), pure. | `parcels/place.rs` and its tests; one line in `parcels.rs` | The kernel, `PlotNeed`, the test blocks and city (all exist) | Every shipped need on every free parcel of the test blocks, the town with bends and the city: the two pose readings within 1 mm, inside within 2 mm, no mirror. Records: pairs that fit, dead-end parcels that hold a site, pharmacy and grocery on one parcel against joined. | None (own cost recorded) | No |
+| 11b | Placing on a parcel: a slot from a parcel and its rectangle, no trim, the verge check, the attachment by projection, the yard key. | `buildings/allocator/placement.rs`, a new `placement/parcel_slot.rs`, `yard.rs` | 11a; `PARCEL-08`'s built parcel record (id, generation, saved rectangle) and growth asking for a slot on a parcel | The hillside fixture's kinds, with the 2 x 2 houses and the salon added, on parcels of a fixture street: the same verdicts as on cell lots; a curved street: verge refusals counted; corner parcels attached to their own street. | R | No |
+| 11c | Attachment after road edits and at a load; the entrance cache; the feasibility cache's keys and prune; a free parcel's refusal reason; `query lots` for parcels. | `lifecycle.rs`, `placement/feasibility.rs`, `placement/lot_verdicts.rs`, the `metrum-game` query | 11b; the block store wired; `PARCEL-08`'s save; `PARCEL-10`'s removal rule | Save and load: poses bit for bit; split, join, reverse and widen a road beside built parcels: attachments and entrances equal to a fresh derivation; cost follows the touched blocks (8 and 16 block towns). | R | No |
+| 11d | Planting on painted land (18.4) with its invalidation and snapshot. | `nodes/simulation_node/vegetation_api.rs`, `vegetation_api/world.rs`, `vegetation_api/land_cover.rs` | The paint raster wired and saved (`PARCEL-09` part 2) | Unpainted land: the product golden unchanged; painted stand: open-rate counts; snapshot equals live; a commit bumps only its patches. | F | Pictures (11e) |
+| 11e | Pictures of every visual option of 18.5 and questions 1, 2, 4 and 5 of 18.8, side by side, with `metrum-game`; no production change. | Scenes and their records | 11b, 11d, the paint tool wired | The pictures each row of 18.5 asks for. | None | Yes: the user chooses |
+| 11f | Drawing: the segment rows, the paint and parcel masks, the tool switch, demolition polygons, the hover's refusal reason. | `nodes/sim/render/zoning_mask.rs`, a new `nodes/sim/render/parcel_mask.rs`, `stream/layers/zoning.rs`, `zoning_ground.gdshaderinc`, `zoning_ground_masks.gd`, `highlight_mesh.gd` | 11e's choices; blocks and paint wired; each painted block's cut kept between edits | Mask answers equal the exact polygon test at sampled points; cost follows the edit; within the mask's budgets above. Two rounds if both segment rows and the live re-cut are chosen. | F | Yes: play |
+
+### 18.7 Section 17's rows of `PARCEL-11`
+
+| Row | Where |
+| --- | --- |
+| A building keeps exactly its declared plot (`ZONE-21`) | 18.1, rule 4: no trim; the rest is yard (18.4). |
+| Corner lots and corner assets; walls that meet a road; hedges at a corner | 18.1: corner parcels; `placement_walls_meet_roads` and the corner hedge (`yard_street_edges`) read the pose and keep working; corner assets stay deferred. Hedges on parcel lines: question 2 of 18.8. |
+| Terrain: no terrain change by zoning; a refusal reason shown (`ZONE-25`) | 18.3. |
+| Ground mask | 18.5. |
+| Demolition outlines on hover | 18.5 (with `PARCEL-10`). |
+| Section 16's green land and parks' first planting | 18.4. |
+
+### 18.8 Risks, measurements and questions
+
+**Risks.**
+
+- Mapping the need's `along` onto the frame's `t` mirrors every site; 11a's test with a `_left`
+  house catches it.
+- The pose needs `PARCEL-08` to save the rectangle; without it a load cannot place the building.
+- `width_cells` and `depth_cells` carry the need only while needs are cell lots (`PARCEL-12`).
+- The attachment by nearest road may pick the cross street at a tight corner; 11b counts it.
+- The verge check and the dead-end rule leave some parcels without an authored site until
+  `PARCEL-13`; their number is unknown.
+- A box-split corner parcel faces the first run after its smallest vertex, which is arbitrary in
+  the world.
+- Free parcels may shift (question 15 of section 15), so their drawing moves while the player
+  builds.
+- The raster read is new work in every vegetation patch build (F level).
+
+**To be measured before a choice is safe:** the parcels the verge check refuses, by kind, on the
+test blocks, the town with bends and the city; the dead-end parcels that hold an authored site;
+how many free parcels' sites hug a side line and by how much; corner attachments on the wrong
+street (bar: none); the vegetation patch build with paint (F); segments a texel in the parcel
+mask and the texels over the cap of four.
+
+**Decided for review** (non-visual, taken by this design): the rectangle found is where the
+site stands; the need's centre on the rectangle's centre and `along` against `t`; the attachment
+derived from the pose by projection; the placing rectangle saved as integers, not the pose as
+floats; a dead-end parcel holds an authored site only at its frontage; the verge refusal; the
+paint switches the stand field off; no park region for planting; one sampler set shared with
+the cell overlay, never both drawn.
+
+**Questions for the user**, shortest first. The visual ones are left open for the pictures of
+round 11e; each says what its options cost.
+
+1. *(visual)* Tree density on painted land: the generator's open rate (about two canopy trees a
+   hectare, no new constant) or a town rate (one new constant)?
+2. *(visual)* A yard hedge along the site's own lot edges, as authored (no work), or along the
+   parcel's lines (hedge planning on polygons, `PARCEL-13`'s kind of work)?
+3. *(visual)* The drawing of paint, free parcels and built parcels, and whether the cut is
+   previewed live: the rows of 18.5.
+4. *(visual)* Free parcels' land: open planting from the moment it is painted (the one raster
+   read of 18.4) or the wild stand until built (a test against the block's free parcels for
+   each candidate)?
+5. *(visual)* A small building on a large parcel: at its first place, against one side line
+   (section 6 as written), or centred along the street in its slack (one more pass over the
+   search's intervals, and section 6's sentence changed)? Pictures: a kiosk on a shop parcel, a
+   20 m house on a 35 m parcel.
+6. A Driveway more than 4 m from its road on a curve: refuse the asset there? Recommendation:
+   yes, the smallest rule; no generated drive before `PARCEL-13`.
+7. A dead-end parcel whose need fits only away from the street: leave it empty until generated
+   plots? Recommendation: yes, and count them in round 11a.
+8. A box-split corner building faces the first frontage run after the polygon's smallest
+   vertex: keep until play shows a need? Recommendation: keep; road class predicted nothing in
+   the research ([section 14](#14-evidence-from-the-research-prototype)).
+
+### 18.9 Generated plots (`PARCEL-13`, later)
 
 **A recipe, not a search.** A layout found by search has no cost bound and no guarantee. The plot
 is built by a short fixed list of steps, each placing one thing in a rectangle worked out from
@@ -5360,6 +5674,19 @@ R1 removes buildings through the allocator's existing removal routines and does 
 | Demolition outlines | R1, T2 |
 | Road tool: land for hovers | R1 |
 | Agent tools | G3, X |
+
+**The rounds of [section 18.8](#18-the-plot-inside-a-parcel) in this plan.** Section 18 was
+designed at the same time as this plan and names its build rounds 11a to 11f; they are these
+rounds, not more of them:
+
+| Section 18's round | Here |
+| --- | --- |
+| 11a, the pure pose function (`parcels/place.rs`) | A round of its own before G1; it needs only the kernel, so it runs in lane B while W1 runs. |
+| 11b, placing on a parcel: slot, verge check, street attachment | G1. |
+| 11c, attachment after road edits and at load, caches, the refusal reason | G3 (lifecycle, caches, agent tools), R1 (road edits) and S1 (load). |
+| 11d, planting on painted land | T3. |
+| 11f, drawing | T2, built on the shared basis with the option of each row that is recommended to try first. |
+| 11e, pictures of every visual option | Made for X: the user chooses from them, and what T2 and T3 drew by default is changed to the choice. |
 
 ### 19.10 What `PARCEL-12` needs from these rounds
 
