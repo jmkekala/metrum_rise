@@ -97,9 +97,10 @@ impl BuiltParcels {
 
     /// Puts into `out` (cleared first) the ids of the built parcels whose bounding boxes touch a
     /// world cell that the box `b` (`[least x, least y, greatest x, greatest y]`, world
-    /// millimetres) touches, ascending and each once. `O(c log n + k)` for the `c` cells and
-    /// the `k` parcels found.
-    pub(super) fn in_box(&self, world: &WorldFrame, b: [i64; 4], out: &mut Vec<u64>) {
+    /// millimetres) touches, ascending and each once: the built parcels a block's cut or a
+    /// chunk's drawing (`nodes/sim/render/paint_mask.rs`) reads. `O(c log n + k)` for the `c`
+    /// cells and the `k` parcels found.
+    pub fn in_box(&self, world: &WorldFrame, b: [i64; 4], out: &mut Vec<u64>) {
         out.clear();
         let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
         for i in lo.0..=hi.0 {
@@ -122,4 +123,36 @@ fn cells(world: &WorldFrame, polygon: &[Point]) -> impl Iterator<Item = (i32, i3
     }
     let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
     (lo.0..=hi.0).flat_map(move |i| (lo.1..=hi.1).map(move |j| (i, j)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The read by box finds every built parcel whose box touches a world cell the box touches,
+    // once each and by ascending id, and forgets a removed one.
+    #[test]
+    fn in_box_finds_the_built_parcels_of_the_cells_a_box_touches() {
+        let world = WorldFrame::new((0.0, 0.0), (2048.0, 2048.0));
+        let square = |x: i64, y: i64, side: i64| BuiltRecord {
+            polygon: vec![[x, y], [x + side, y], [x + side, y + side], [x, y + side]],
+            land_use: LandUse::ResidentialLow,
+            build_generation: 0,
+        };
+        let mut built = BuiltParcels::default();
+        let a = built.insert(&world, square(10_000, 10_000, 20_000));
+        // across the line between cells (0, 0) and (1, 0)
+        let b = built.insert(&world, square(500_000, 20_000, 30_000));
+        let c = built.insert(&world, square(1_100_000, 1_100_000, 20_000));
+        let mut out = Vec::new();
+        built.in_box(&world, [0, 0, 511_999, 511_999], &mut out);
+        assert_eq!(out, [a, b]);
+        built.in_box(&world, [512_000, 0, 1_023_999, 511_999], &mut out);
+        assert_eq!(out, [b]);
+        built.in_box(&world, [0, 0, 2_047_999, 2_047_999], &mut out);
+        assert_eq!(out, [a, b, c]);
+        built.remove(&world, b);
+        built.in_box(&world, [0, 0, 1_023_999, 511_999], &mut out);
+        assert_eq!(out, [a]);
+    }
 }

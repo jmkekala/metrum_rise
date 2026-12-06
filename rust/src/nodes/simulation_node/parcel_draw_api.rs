@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The parcel system's drawing bridge (`PARCEL-09` part 2, `PARCEL-11`; `docs/parcels.md`
+//! sections 19.7 and 19.15): the paint per chunk, a gesture's preview over it and the free and
+//! built parcels of a chunk, for `parcel_paint_overlay.gd` and `parcel_outlines.gd`. Rust decides
+//! every byte and line (`nodes/sim/render/paint_mask.rs`); the scripts upload.
+//!
+//! Every `try_` call takes the core without waiting and gives `busy` while another thread holds
+//! it or a road commit's job holds the book (its "try", as the cell chunk calls). The scripts
+//! read [`SimulationNode::try_get_parcel_draw_epochs`] every frame they show and ask for
+//! revisions only when it moved or their ring took new chunks, then for the bytes of chunks
+//! whose revision changed: with nothing changed no chunk is read.
+
+use super::*;
+use crate::nodes::sim::render::paint_mask::{
+    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlineStrips,
+};
+use crate::simulation::parcels::blocks::RoadBlock;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::paint::{
+    PAINT_VALUES, Paint, PaintSession, PaintTool, RoadbedLand,
+};
+
+/// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
+/// the eye as well (5 cm and 0.2 % of the distance).
+const OUTLINE_LIFT_M: f64 = 0.15;
+
+// The colours of the three values that are not land uses, sRGB, as the paint tool's palette
+// (`paint_values`, round T1) gives them.
+const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
+const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
+const PARK_COLOUR: [f32; 3] = [0.3, 0.68, 0.32];
+
+#[godot_api(secondary)]
+impl SimulationNode {
+    /// The book's change gates as five numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
+    /// the paint may have changed, `[0]` and `[2, 5)` when the parcels drawn may have. Empty
+    /// while busy. `O(1)`.
+    #[func]
+    pub fn try_get_parcel_draw_epochs(&self) -> PackedInt64Array {
+        let Some(core) = self.try_lock_core() else {
+            return PackedInt64Array::new();
+        };
+        if core.parcels.in_job() {
+            return PackedInt64Array::new();
+        }
+        let epochs = paint_mask::draw_epochs(&core.parcels, core.terrain_payload_global_generation);
+        epochs.iter().map(|&e| e as i64).collect()
+    }
+
+    /// The paint revision of each chunk of `chunks` (`x, z` pairs, render chunks of 512 m from
+    /// the world's centre): `busy`, `states` (one `int` a chunk: 0 for no paint, else a hash of
+    /// its codes) and `read` (chunks whose texels were read). `O(65,536)` a chunk with paint.
+    #[func]
+    pub fn try_get_parcel_paint_chunk_states(&self, chunks: PackedInt32Array) -> VarDictionary {
+        let mut result = busy();
+        let Some(core) = self.try_lock_core() else {
+            return result;
+        };
+        if core.parcels.in_job() {
+            return result;
+        }
+        let raster = core.parcels.raster();
+        let mut scratch = Box::new([0u8; MASK_BYTES]);
+        let mut read = 0;
+        let mut states = PackedInt64Array::new();
+        for chunk in chunks.as_slice().as_chunks::<2>().0 {
+            let revision = paint_mask::paint_revision(raster, *chunk, &mut scratch);
+            read += i64::from(revision != 0);
+            states.push(revision as i64);
+        }
+        result.set("busy", false);
+        result.set("states", states);
+        result.set("read", read);
+        result
+    }
+
+    /// Chunk `(x, z)`'s paint: `busy`, `revision` (as the states give it), `painted` (texels not
+    /// "none") and `mask` (65,536 bytes, one paint code a 2 m texel, row by row along x, rows
+    /// along z; empty for a chunk with no paint). The mask is made under the core, copied after.
+    /// `O(65,536)`.
+    #[func]
+    pub fn try_get_parcel_paint_chunk(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
+        let mut result = busy();
+        let mut mask = Box::new([0u8; MASK_BYTES]);
+        let painted = {
+            let Some(core) = self.try_lock_core() else {
+                return result;
+            };
+            if core.parcels.in_job() {
+                return result;
+            }
+            paint_mask::paint_mask(core.parcels.raster(), [chunk_x, chunk_z], &mut mask)
+        };
+        result.set("busy", false);
+        result.set("painted", i64::from(painted));
+        if painted == 0 {
+            result.set("revision", 0i64);
+            result.set("mask", PackedByteArray::new());
+        } else {
+            result.set("revision", paint_mask::mask_revision(&mask) as i64);
+            result.set("mask", PackedByteArray::from(&mask[..]));
+        }
+        result
+    }
+
+    /// A gesture's preview over the committed paint, from the arrays `paint_begin` and
+    /// `paint_move` return (`chunks` `[x, z, first, count]` per raster chunk, `texels`,
+    /// `values`; `docs/parcels.md` 19.7): `busy`, `chunks` (`x, z` pairs, the render chunks the
+    /// changes lie in, ascending) and `masks` (one 65,536-byte mask each: the committed codes,
+    /// a changed texel's new code with bit 16 set, which the shader draws in its preview look).
+    /// `O(65,536)` a chunk touched and `O(k log m)` for the changes.
+    #[func]
+    pub fn try_get_parcel_paint_preview(
+        &self,
+        chunks: PackedInt32Array,
+        texels: PackedInt32Array,
+        values: PackedByteArray,
+    ) -> VarDictionary {
+        let mut result = busy();
+        let mut masks = Vec::new();
+        {
+            let Some(core) = self.try_lock_core() else {
+                return result;
+            };
+            if core.parcels.in_job() {
+                return result;
+            }
+            paint_mask::preview_masks(
+                core.parcels.raster(),
+                chunks.as_slice(),
+                texels.as_slice(),
+                values.as_slice(),
+                &mut masks,
+            );
+        }
+        let mut keys = PackedInt32Array::new();
+        let mut arrays = VarArray::new();
+        for (chunk, mask) in &masks {
+            keys.extend(*chunk);
+            arrays.push(&PackedByteArray::from(&mask[..]).to_variant());
+        }
+        result.set("busy", false);
+        result.set("chunks", keys);
+        result.set("masks", arrays);
+        result
+    }
+
+    /// The paint's palette for the shader (`paint_mask::palette`): 32 RGBA8 entries, linear
+    /// light, alpha the tint's opacity; entry `c` is code `c` committed, `16 + c` in a preview.
+    /// A land use's colour is its zoning profile's, as the paint tool's palette shows it. Waits
+    /// for the core. `O(values)`.
+    #[func]
+    pub fn get_parcel_paint_palette(&self) -> PackedByteArray {
+        let core = self.lock_core();
+        let mut colours = [ERASE_COLOUR; PAINT_VALUES];
+        for (code, colour) in colours.iter_mut().enumerate() {
+            *colour = match Paint::from_code(code as u8) {
+                Some(Paint::Land(land_use)) => land_use_colour(&core, land_use),
+                Some(Paint::KeepEmpty) => KEEP_EMPTY_COLOUR,
+                Some(Paint::Park) => PARK_COLOUR,
+                _ => ERASE_COLOUR,
+            };
+        }
+        PackedByteArray::from(&paint_mask::palette(&colours)[..])
+    }
+
+    /// The parcels' revision of each chunk of `chunks` (`x, z` pairs): `busy` and `states` (0 for
+    /// a chunk that draws no parcel, else a hash of what names its parcels). Reads no polygon:
+    /// `O(k log B + p)` a chunk for its `k` blocks and `p` parcels.
+    #[func]
+    pub fn try_get_parcel_chunk_states(&self, chunks: PackedInt32Array) -> VarDictionary {
+        let mut result = busy();
+        let Some(core) = self.try_lock_core() else {
+            return result;
+        };
+        if core.parcels.in_job() {
+            return result;
+        }
+        let mut scratch = ChunkParcels::default();
+        let mut states = PackedInt64Array::new();
+        for chunk in chunks.as_slice().as_chunks::<2>().0 {
+            states.push(paint_mask::parcels_revision(&core.parcels, *chunk, &mut scratch) as i64);
+        }
+        result.set("busy", false);
+        result.set("states", states);
+        result
+    }
+
+    /// The free and built parcels chunk `(x, z)` draws (`docs/parcels.md` 19.7): `busy`,
+    /// `revision` (as the states give it); the polygons, `points` (world `x, z` metres, back to
+    /// back, counter-clockwise), `starts` (each polygon's first point), `land_uses` (1 to 9, 0
+    /// for a free parcel not zoned) and `built` (1 built, 0 free); and their outlines on the
+    /// graded ground as `road_tool_line_depth.gdshader`'s triangle list: `vertices`, `uv`,
+    /// `uv2`, `custom0` (the look: 0 free, 1 free and not zoned, 2 built) and `indices`, with
+    /// `build_ms` (under the core) and `pack_ms` (after it). The polygons and their heights are
+    /// read under the core; the mesh is made after. `O(k log B + P + L / 8 m)` for the chunk's
+    /// `k` blocks, `P` points and outline length `L`, and a graded-ground query a point.
+    #[func]
+    pub fn try_get_parcels_in_chunk(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
+        let mut result = busy();
+        let start = Instant::now();
+        let chunk = [chunk_x, chunk_z];
+        let mut parcels = ChunkParcels::default();
+        let mut strips = OutlineStrips::default();
+        let revision = {
+            let Some(mut core) = self.try_lock_core() else {
+                return result;
+            };
+            if core.parcels.in_job() {
+                return result;
+            }
+            core.prepare_site_queries();
+            let core = &*core;
+            paint_mask::parcels_in_chunk(&core.parcels, chunk, &mut parcels);
+            strips.fill(&parcels);
+            core.with_graded_surface(|surface, scratch| strips.drape(surface, scratch));
+            paint_mask::parcels_revision(&core.parcels, chunk, &mut parcels)
+        };
+        let build_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let mut mesh = OutlineMesh::default();
+        mesh.fill(&strips, OUTLINE_LIFT_M);
+        result.set("busy", false);
+        result.set("revision", revision as i64);
+        result.set(
+            "points",
+            (parcels.points.iter())
+                .map(|p| Vector2::new(p[0] as f32, p[1] as f32))
+                .collect::<PackedVector2Array>(),
+        );
+        result.set(
+            "starts",
+            parcels
+                .starts
+                .iter()
+                .map(|&s| s as i32)
+                .collect::<PackedInt32Array>(),
+        );
+        result.set(
+            "land_uses",
+            PackedByteArray::from(parcels.land_uses.as_slice()),
+        );
+        result.set(
+            "built",
+            (parcels.looks.iter())
+                .map(|&look| u8::from(look == paint_mask::OutlineLook::Built))
+                .collect::<PackedByteArray>(),
+        );
+        let vector3 = |p: &[f32; 3]| Vector3::new(p[0], p[1], p[2]);
+        let vector2 = |p: &[f32; 2]| Vector2::new(p[0], p[1]);
+        result.set(
+            "vertices",
+            mesh.vertices
+                .iter()
+                .map(vector3)
+                .collect::<PackedVector3Array>(),
+        );
+        result.set(
+            "uv",
+            mesh.uv.iter().map(vector2).collect::<PackedVector2Array>(),
+        );
+        result.set(
+            "uv2",
+            mesh.uv2.iter().map(vector2).collect::<PackedVector2Array>(),
+        );
+        result.set("custom0", PackedFloat32Array::from(mesh.custom0.as_slice()));
+        result.set("indices", PackedInt32Array::from(mesh.indices.as_slice()));
+        result.set("build_ms", build_ms);
+        result.set("pack_ms", start.elapsed().as_secs_f64() * 1000.0 - build_ms);
+        result
+    }
+
+    /// Fills the block that holds the world point `at` (`x`, `z` metres) with the paint code
+    /// `value` (0 to 11), as the paint tool's block fill does, through the book (`PaintSession`
+    /// on its raster, then `note_paint`); returns the texels written, 0 for none or an unknown
+    /// value. For tests and the agent tools until the paint tool's bridge (round T1) is in the
+    /// tree: the edit is not on the undo history. Waits for the core and adopts first.
+    #[func]
+    pub fn debug_parcel_paint_fill(&self, at: Vector2, value: i32) -> i64 {
+        let Some(value) = u8::try_from(value).ok().and_then(Paint::from_code) else {
+            return 0;
+        };
+        let press = [
+            (f64::from(at.x) * 1000.0).round() as i64,
+            (f64::from(at.y) * 1000.0).round() as i64,
+        ];
+        let mut core = self.lock_core();
+        core.adopt_pending_cell_lots();
+        let core = &mut *core;
+        let book = &mut core.parcels;
+        let mut session = PaintSession::new();
+        let changes = {
+            let store = book.store();
+            let mut keys = Vec::new();
+            store.blocks_in_chunk(book.world().cell_of(press), &mut keys);
+            let near: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
+            let mut land = RoadbedLand::new(&core.transit_network.roadbed);
+            session.begin(
+                book.raster(),
+                &mut land,
+                &near,
+                PaintTool::Fill,
+                value,
+                press,
+            );
+            session.preview().to_vec()
+        };
+        let written = session.commit(book.raster_mut());
+        book.note_paint(&changes);
+        written as i64
+    }
+}
+
+// A result that says busy until filled.
+fn busy() -> VarDictionary {
+    let mut result = VarDictionary::new();
+    result.set("busy", true);
+    result
+}
+
+// A land use's colour, sRGB: its zoning profile's, or keep empty's when no profile is loaded
+// for it (as `paint_values` falls back).
+fn land_use_colour(core: &crate::nodes::sim::core::SimCore, land_use: LandUse) -> [f32; 3] {
+    let (zone, density) = land_use.zoning();
+    (core
+        .zoning
+        .profiles
+        .runtime_id_for_zone_density(zone, density))
+    .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id))
+    .map_or(KEEP_EMPTY_COLOUR, |profile| {
+        profile.ui_color_rgb.map(|c| f32::from(c) / 255.0)
+    })
+}
