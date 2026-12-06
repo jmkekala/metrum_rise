@@ -15,6 +15,7 @@ use crate::simulation::parcels::paint::{
     CHUNK_TEXELS, ChunkKey, PAINT_VALUES, Paint, PaintTool, TexelChange, chunk_of,
 };
 use crate::simulation::parcels::types::Point;
+use crate::simulation::zoning::profiles::ZoneProfileRuntime;
 
 /// The bridge's paint gesture and the buffers its preview is packed from. Main thread only;
 /// not simulation state, never saved.
@@ -146,12 +147,14 @@ impl SimulationNode {
             let Some(paint) = Paint::from_code(code) else {
                 continue;
             };
-            let (name, color, stocked, icon) = match paint {
-                Paint::None => ("Erase".to_owned(), ERASE_COLOR, true, "erase"),
-                Paint::KeepEmpty => ("Keep empty".to_owned(), KEEP_EMPTY_COLOR, true, "free_lots"),
-                Paint::Park => ("Park".to_owned(), PARK_COLOR, true, "parks"),
+            let (name, stocked, icon) = match paint {
+                Paint::None => ("Erase".to_owned(), true, "erase"),
+                Paint::KeepEmpty => ("Keep empty".to_owned(), true, "free_lots"),
+                Paint::Park => ("Park".to_owned(), true, "parks"),
                 Paint::Land(land_use) => land_use_entry(&core, land_use),
             };
+            let [r, g, b] = paint_colour(&core, paint);
+            let color = Color::from_rgb(r, g, b);
             let mut entry = VarDictionary::new();
             entry.set("code", i64::from(code));
             entry.set("name", GString::from(name.as_str()));
@@ -165,35 +168,48 @@ impl SimulationNode {
     }
 }
 
-// The palette's colours of the three values that zone nothing.
-const ERASE_COLOR: Color = Color::from_rgb(0.92, 0.92, 0.92);
-const KEEP_EMPTY_COLOR: Color = Color::from_rgb(0.55, 0.55, 0.6);
-const PARK_COLOR: Color = Color::from_rgb(0.3, 0.68, 0.32);
+// The colours of the three values that zone nothing, sRGB.
+const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
+const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
+const PARK_COLOUR: [f32; 3] = [0.3, 0.68, 0.32];
 
-// A land use's name, colour, stock and icon: the first three from the zoning profile of its
-// zone type and density, the icon the palette's for that zone type and density.
-fn land_use_entry(core: &SimCore, land_use: LandUse) -> (String, Color, bool, &'static str) {
-    let icon = LAND_USE_ICONS[usize::from(land_use.id() - 1)];
+/// A paint value's colour, sRGB: the one definition that the paint tool's palette
+/// (`paint_values`) and the ground's tint (`get_parcel_paint_palette`, round T2) both read. A land
+/// use's is its zoning profile's, keep empty's when no profile is loaded for it. `O(1)` lookups.
+pub(super) fn paint_colour(core: &SimCore, paint: Paint) -> [f32; 3] {
+    match paint {
+        Paint::None => ERASE_COLOUR,
+        Paint::KeepEmpty => KEEP_EMPTY_COLOUR,
+        Paint::Park => PARK_COLOUR,
+        Paint::Land(land_use) => land_use_profile(core, land_use)
+            .map_or(KEEP_EMPTY_COLOUR, |profile| {
+                profile.ui_color_rgb.map(|c| f32::from(c) / 255.0)
+            }),
+    }
+}
+
+// The zoning profile of a land use's zone type and density, when one is loaded.
+fn land_use_profile(core: &SimCore, land_use: LandUse) -> Option<&ZoneProfileRuntime> {
     let (zone, density) = land_use.zoning();
-    let profile = (core
+    (core
         .zoning
         .profiles
         .runtime_id_for_zone_density(zone, density))
-    .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id));
-    let Some(profile) = profile else {
-        return (format!("{land_use:?}"), KEEP_EMPTY_COLOR, false, icon);
+    .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id))
+}
+
+// A land use's name, stock and icon: the first two from the zoning profile of its zone type and
+// density, the icon the palette's for that zone type and density.
+fn land_use_entry(core: &SimCore, land_use: LandUse) -> (String, bool, &'static str) {
+    let icon = LAND_USE_ICONS[usize::from(land_use.id() - 1)];
+    let Some(profile) = land_use_profile(core, land_use) else {
+        return (format!("{land_use:?}"), false, icon);
     };
-    let [r, g, b] = profile.ui_color_rgb.map(|c| f32::from(c) / 255.0);
     let stocked = core
         .stocked_zone_profiles
         .binary_search(&profile.runtime_id)
         .is_ok();
-    (
-        profile.display_name.clone(),
-        Color::from_rgb(r, g, b),
-        stocked,
-        icon,
-    )
+    (profile.display_name.clone(), stocked, icon)
 }
 
 // The palette's icon of each land use, by id: the zone type's, with its density's silhouette
