@@ -129,6 +129,19 @@ measured median load times of 2.45 s on the control and 2.82 s on the branch, al
 test snapshot loader, which reaches none of the changed code (neither does the game's save
 loader); it reads as a build layout difference, not a cost of the repair.
 
+**Record on `dev`** (2026-12-06, merged onto `dev` `c81bf6621` with `ROAD-143`/`ROAD-145`, fresh,
+release, eight workers on the performance cores, same boot): the debug `cargo test --lib` 3,688
+passed; the gate passed; `SIM-02` 56 of 56 day fingerprints equal dev's record; no golden moved
+on the merge (the follow-ground branch point's and `continuous_chain`'s values above hold beside
+`ROAD-143`'s). Locality (`populated_self_crossing_road_plan_scaling`): local products identical
+at 0, 1,000, 10,000 and 30,000 remote buildings, preview p50 1.08, 0.94, 0.96 and 1.03 ms. The
+30k snapshot load, eight alternated loads (the timing runner's `PERF-07` row cut to one minute):
+median 2.296 s on the control and 2.296 s on the branch (2.28-2.47 and 2.29-2.31 s), so the load
+difference above does not reproduce here. K22 at 30k: the commit's plan stage 0.464 / 0.381 /
+0.347 ms (control) against 0.480 / 0.391 / 0.354 ms, `COMMIT_PRODUCTS` identical;
+`benchmark_road_preview_stages`, `benchmark_populated_batch_preview` and
+`benchmark_populated_batch_commit` level (bars within 2 %).
+
 Splitting an edge at a junction merges any control knot within 5 cm of the junction, the
 intersection node capture distance, into the junction on either side (`ROAD-51`, fixed
 2026-10-04). Before, only the knot before the junction merged, and only within 1 mm. An endpoint
