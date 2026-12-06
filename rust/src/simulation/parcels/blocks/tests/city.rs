@@ -99,4 +99,25 @@ fn the_benchmark_citys_blocks_from_nothing() {
     }
     assert_eq!(failing, 0);
     assert_eq!(overlapping, 0);
+
+    // Round C1, the cell lines (section 3.5, step 3). The city's west edge street runs north
+    // and south with its west curb at x = -2407.5, 24.5 m east of the cell line x = -2432,
+    // through nine cells. Its land reaches the full 60.5 m across the line, to x = -2468.
+    let held = |p: Point| {
+        (blocks.blocks.iter()).find(|b| {
+            b.land != BlockLand::Closed
+                && super::super::super::geom::point_in_polygon(&world_outline(b), p)
+                    == super::super::super::geom::Place::Inside
+        })
+    };
+    for z in [-1_700, -1_300, -800, -300, 200, 700, 1_300, 1_900] {
+        let block = held([-2_465_000, z * 1000]).expect("the west edge street's land");
+        assert!(block.input.edge_kind.contains(&EdgeKind::Street));
+    }
+    // A road runs west from the edge along z = 1160, its south curb 3 m north of the cell
+    // line z = 1152: the part of 512 m by 3 m between them is gone, and the land south of
+    // that street reaches 60.5 m across the line.
+    let south = held([-2_700_000, 1_153_500]).expect("the land south of the road");
+    let lowest = world_outline(south).iter().map(|p| p[1]).min().unwrap();
+    assert_eq!(lowest, 1_094_500);
 }

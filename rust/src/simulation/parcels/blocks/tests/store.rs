@@ -8,6 +8,7 @@
 //! edit the store's blocks must be the pure function's on the edited graph, whole: outlines,
 //! kinds, sides, keys and defects.
 
+use super::super::super::geom::{Place, point_in_polygon};
 use super::super::bench::{CityRoads, CityStreet, city_variant, commit_roads, split, wide_world};
 use super::super::store::{BlockStore, StoreCounters};
 use super::holes::{grid_town, layout_of, positive_world};
@@ -797,6 +798,38 @@ fn the_store_follows_edits_beside_a_cell_line() {
     });
     town.edit(|l| l.graph.delete_edge_locally(through));
     assert_eq!(town.edits, 4);
+
+    // Round C1: a street that runs along the line x = 512, 13 m east of it with its west curb,
+    // north of the town and across the line z = 512 too. Its west land reaches 60.5 m across
+    // the line. It is drawn, drawn on, a second street is drawn 22 m west of the line within
+    // reach of the same land, and the first is bulldozed.
+    let in_a_block = |town: &Town, p: Point| {
+        (town.store.road_blocks().blocks.iter())
+            .any(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
+    };
+    let (mut first, mut second) = (0, 0);
+    town.edit(|l| {
+        let (a, b) = (new_node(l, 530.0, 470.0), new_node(l, 530.0, 560.0));
+        first = l.road(a, b);
+        let c = new_node(l, 530.0, 640.0);
+        second = l.road(b, c);
+    });
+    assert!(in_a_block(&town, [470_000, 500_000]));
+    town.edit(|l| {
+        let end = l.graph.edge(second).end_node;
+        let c = new_node(l, 530.0, 700.0);
+        l.road(end, c);
+    });
+    town.edit(|l| {
+        let (d, e) = (new_node(l, 490.0, 470.0), new_node(l, 490.0, 700.0));
+        l.road(d, e);
+    });
+    assert!(in_a_block(&town, [470_000, 500_000]));
+    town.edit(|l| {
+        l.graph.delete_edge_locally(first);
+        l.graph.delete_edge_locally(second);
+    });
+    assert_eq!(town.edits, 8);
     assert_eq!(town.store.counters().full_rebuilds, 1);
 }
 
