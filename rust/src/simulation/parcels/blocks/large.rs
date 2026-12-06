@@ -4,23 +4,27 @@
 //! holds, made into blocks by reach, one world cell at a time.
 //!
 //! For a cell `Q`: every street edge and curb return of large land's curb lays an **apron** on
-//! its land side, as deep as the reach and half a metre. The cell's region is the union of the
-//! aprons, cut to `Q`, less the road land and the closed blocks. Each connected part with a
+//! its land side, as deep as the reach and half a metre; a street side whose frontage stops at
+//! a land edge lays a quarter circle round its end, and a curb return beside a land edge is cut
+//! to its street's apron. The cell's land is what the aprons of its own curb reach: within `Q`,
+//! and within each cell round it the part that neither that cell's own aprons nor those of a
+//! lesser cell reach; less the road land and the closed blocks. Each connected part with a
 //! street edge is a block. Its edges that lie on a chain take the chain's kind and side; all
-//! others are land edges: the rear, the end edges, the cell's lines. A part that goes round a
+//! others are land edges: the rear, the end edges, the cell lines. A part that goes round a
 //! hole (road land with reach all round it, or land out of reach) is cut along a line through
 //! the hole (`holes`).
 //!
 //! **By place.** A cell reads the curb of its own cell and of the eight cells round it
-//! (`curb`), and the rings of the closed blocks that touch it, and nothing else. Road land and
-//! closed blocks are what the non-zero winding rule gives for large land's loops: an island
-//! loop runs counter-clockwise round road land and everything inside it (winding 1), a large
-//! ring runs clockwise round its land (back to 0), and a closed block's ring is left out, so
-//! its inside keeps the winding of the island round it. A cell has no loop whole, only the
+//! (`curb`), and the rings of the closed blocks that touch those cells, and nothing else. Road
+//! land and closed blocks are what the non-zero winding rule gives for large land's loops: an
+//! island loop runs counter-clockwise round road land and everything inside it (winding 1), a
+//! large ring runs clockwise round its land (back to 0), and a closed block's ring is left out,
+//! so its inside keeps the winding of the island round it. A cell has no loop whole, only the
 //! stretches inside it. Each stretch is closed outside the cell, round it, and the stretches so
 //! closed give the winding of every point of the cell up to one number that is the same all
 //! over the cell. That number is read at one point where the winding is known: beside an edge
-//! of large land's curb, on its land side, it is 0.
+//! of large land's curb, on its land side, it is 0. Each cell the land reaches into is read so
+//! from its own curb.
 
 use super::super::geom::{
     Place, cross, dot, isqrt, len2, point_in_polygon, round_inward, sub, twice_area,

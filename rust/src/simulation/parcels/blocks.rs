@@ -126,9 +126,10 @@ pub(super) fn lattice(metres: f64) -> i64 {
 pub enum BlockLand {
     /// Land that roads enclose within the closed-block limit. Its outline is the roads' own.
     Closed,
-    /// A part of large land in the world cell `(i, j)`: land within the reach of a street edge.
+    /// A part of large land of the world cell `(i, j)`: land within the reach of a street edge.
     Large {
-        /// The world cell the part lies in.
+        /// The world cell whose curb the part's land is of. The land can reach the apron's
+        /// depth into the cells round it (`docs/parcels.md` section 3.5, step 3).
         cell: (i32, i32),
     },
 }
