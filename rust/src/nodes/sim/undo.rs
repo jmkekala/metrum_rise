@@ -7,6 +7,7 @@ use crate::nodes::sim::core::{
     VegetationEditUndo, WaterRuntimeSnapshot,
 };
 use crate::simulation::agriculture::PolygonFootprint;
+use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::zoning::{CellPaintUndo, ZoningParcelRemovalUndo};
@@ -507,12 +508,22 @@ impl SimCore {
             .filter_map(|idx| self.agriculture.site_for_building(idx).cloned())
             .collect();
 
+        let land = self.allocator.buildings[building_idx].parcel_id;
+        // A built parcel of the parcel book: its record and placing rectangle as they stand,
+        // read before the removal releases it (the book is adopted: every editor path adopts
+        // first).
+        let built_parcel = match land.kind() {
+            LandKind::Built(id) => (self.parcels.built().get(id).cloned())
+                .map(|record| (id, record, self.parcels.built().site(id).copied())),
+            _ => None,
+        };
         Some(BuildingRemovalUndo {
-            // Zoning lookup: no building stands on land of the parcel system before round G1b
-            // (`zoning_lot` asserts it); in release it finds no lot and captures none.
-            cell_lot: self.zoning.capture_cell_lot_removal_undo(
-                self.allocator.buildings[building_idx].parcel_id.zoning_lot().raw(),
-            ),
+            // Zoning lookup: a zoning lot's cell lot, none for land of the parcel system or no
+            // land.
+            cell_lot: self
+                .zoning
+                .capture_cell_lot_removal_undo(land.zoning().map_or(0, |lot| lot.raw())),
+            built_parcel,
             treasury_refund: 0.0,
             day_index: self.time.day_index,
             building_idx,
@@ -1304,12 +1315,12 @@ impl SimCore {
             self.agents.remap_building_indices(&inverse);
             self.households.remap_building_indices(&inverse);
             self.logistics.remap_building_indices(&inverse);
-            // Zoning lookup: land of the parcel system remaps no lot (asserted in `zoning_lot`).
-            self.zoning.remap_parcel_occupancy(
-                self.allocator.buildings[last_idx].parcel_id.zoning_lot().raw(),
-                building_idx,
-                last_idx,
-            );
+            // A zoning lot's claim follows the moved building; land of the parcel system has no
+            // claim to remap.
+            if let Some(lot) = self.allocator.buildings[last_idx].parcel_id.zoning() {
+                self.zoning
+                    .remap_parcel_occupancy(lot.raw(), building_idx, last_idx);
+            }
         }
         self.resource_extraction
             .restore_sites_after_building_removal_undo(
@@ -1387,12 +1398,17 @@ impl SimCore {
         if let Some(lot) = undo.cell_lot {
             self.zoning.restore_cell_lot_removal_undo(lot);
         }
-        // Zoning lookup: no removed building stood on land of the parcel system before round
-        // G1b (`zoning_lot` asserts it); in release it restores no claim, as for none.
-        if !removed_parcel_id.is_none() {
-            self.zoning
-                .restore_parcel_occupancy(removed_parcel_id.zoning_lot().raw(), building_idx);
+        // A zoning lot's claim comes back; a built parcel comes back under its id, its block's
+        // release taken back (the book is adopted: undo adopts first, and the removal's
+        // release was told then); the building's land is told again under its new handle.
+        if let Some(lot) = removed_parcel_id.zoning() {
+            self.zoning.restore_parcel_occupancy(lot.raw(), building_idx);
         }
+        if let Some((id, record, site)) = undo.built_parcel {
+            self.parcels.restore_built(id, record, site);
+            self.allocator.parcel_buildings.insert(id, handle);
+        }
+        self.allocator.land_noted.push(handle);
 
         self.allocator.rebuild_zone_index();
         self.allocator.dirty = true;

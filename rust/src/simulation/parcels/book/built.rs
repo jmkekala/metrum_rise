@@ -3,12 +3,16 @@
 //! The book's built parcels (`docs/parcels.md` section 19.2): the land a building took, kept
 //! byte for byte from its placement to its removal, and the counters that name them.
 //!
-//! No placement records one in the game yet (round G1) and nothing saves them (round S1). Round
-//! W2 adds the calls that record and release one, which its tests make with hand-made parcels,
-//! and an index by world cell that finds the built parcels of a block.
+//! Round W2 adds the calls that record and release one and an index by world cell that finds
+//! the built parcels of a block; round G1b records one when the allocator places a building on
+//! a parcel, with the rectangle that placed it ([`SavedSite`]), and keeps the land of every
+//! other building (cell lots, explicit sites, fields, extraction areas) as taken land: built
+//! land with no built id (section 19.5, "id 0"), keyed by its owner. Nothing saves them (round
+//! S1); taken land is derived from the buildings and never saved.
 
 use super::super::blocks::WorldFrame;
 use super::super::land_use::LandUse;
+use super::super::place::SavedSite;
 use super::super::types::Point;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,6 +39,13 @@ pub struct BuiltParcels {
     releases: BTreeMap<u64, u32>,
     // derived: every built parcel by each world cell its bounding box touches
     by_cell: BTreeSet<((i32, i32), u64)>,
+    // the rectangle that placed each built parcel's building (section 18.1, step 5)
+    sites: BTreeMap<u64, SavedSite>,
+    // the land of every building not on a built parcel, by its owner (the allocator's building
+    // handle bits): its polygons in world millimetres, counter-clockwise
+    taken: BTreeMap<u64, Vec<Vec<Point>>>,
+    // derived: every taken land's owner by each world cell one of its boxes touches
+    taken_by_cell: BTreeSet<((i32, i32), u64)>,
 }
 
 impl BuiltParcels {
@@ -87,12 +98,107 @@ impl BuiltParcels {
         for cell in cells(world, &record.polygon) {
             self.by_cell.remove(&(cell, id));
         }
+        self.sites.remove(&id);
         Some(record)
     }
 
     /// Counts one more release of the block `key`. `O(log n)`.
     pub(super) fn release_from(&mut self, key: u64) {
         *self.releases.entry(key).or_insert(0) += 1;
+    }
+
+    /// Takes back one release of the block `key`: an undo that restores a released built
+    /// parcel. `O(log n)`.
+    pub(super) fn unrelease_from(&mut self, key: u64) {
+        if let Some(count) = self.releases.get_mut(&key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.releases.remove(&key);
+            }
+        }
+    }
+
+    /// Records `record` under the id `id` it was released from: an undo that restores it. The
+    /// id must be free and below the next id. `O(c log n)`.
+    pub(super) fn restore(&mut self, world: &WorldFrame, id: u64, record: BuiltRecord) {
+        debug_assert!(id < self.next_id && !self.records.contains_key(&id));
+        for cell in cells(world, &record.polygon) {
+            self.by_cell.insert((cell, id));
+        }
+        self.records.insert(id, record);
+    }
+
+    /// The rectangle that placed the building of the built parcel `id` (section 18.1, step 5):
+    /// what round S1 saves with it. `None` for a built parcel recorded without one (the tests'
+    /// hand-made parcels). `O(log n)`.
+    pub fn site(&self, id: u64) -> Option<&SavedSite> {
+        self.sites.get(&id)
+    }
+
+    /// Keeps `site` as the rectangle that placed the building of the built parcel `id`, or
+    /// forgets it. `O(log n)`.
+    pub(super) fn set_site(&mut self, id: u64, site: Option<SavedSite>) {
+        match site {
+            Some(site) => self.sites.insert(id, site),
+            None => self.sites.remove(&id),
+        };
+    }
+
+    /// The taken land of `owner`: the polygons of a building that stands on no built parcel.
+    /// Empty for an owner without one. `O(log n)`.
+    pub fn taken(&self, owner: u64) -> &[Vec<Point>] {
+        self.taken.get(&owner).map_or(&[], Vec::as_slice)
+    }
+
+    /// How many owners hold taken land.
+    pub fn taken_len(&self) -> usize {
+        self.taken.len()
+    }
+
+    /// Every owner's taken land, by ascending owner.
+    pub fn taken_iter(&self) -> impl Iterator<Item = (u64, &[Vec<Point>])> + '_ {
+        self.taken.iter().map(|(&owner, land)| (owner, land.as_slice()))
+    }
+
+    /// Replaces the taken land of `owner` with `land` (none: the owner holds none) and returns
+    /// what it held. `O((c + c') log n)` for the cells of the old and new polygons' boxes.
+    pub(super) fn set_taken(
+        &mut self,
+        world: &WorldFrame,
+        owner: u64,
+        land: Vec<Vec<Point>>,
+    ) -> Vec<Vec<Point>> {
+        let old = self.taken.remove(&owner).unwrap_or_default();
+        for polygon in &old {
+            for cell in cells(world, polygon) {
+                self.taken_by_cell.remove(&(cell, owner));
+            }
+        }
+        if !land.is_empty() {
+            for polygon in &land {
+                for cell in cells(world, polygon) {
+                    self.taken_by_cell.insert((cell, owner));
+                }
+            }
+            self.taken.insert(owner, land);
+        }
+        old
+    }
+
+    /// Puts into `out` (cleared first) the owners whose taken land's boxes touch a world cell
+    /// that the box `b` touches, ascending and each once. As [`Self::in_box`].
+    pub(super) fn taken_in_box(&self, world: &WorldFrame, b: [i64; 4], out: &mut Vec<u64>) {
+        out.clear();
+        let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
+        for i in lo.0..=hi.0 {
+            for j in lo.1..=hi.1 {
+                let from = ((i, j), 0);
+                let held = self.taken_by_cell.range(from..).take_while(|at| at.0 == (i, j));
+                out.extend(held.map(|at| at.1));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
     }
 
     /// Puts into `out` (cleared first) the ids of the built parcels whose bounding boxes touch a

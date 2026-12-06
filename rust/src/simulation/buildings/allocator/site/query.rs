@@ -1024,6 +1024,8 @@ impl BuildingAllocator {
         let handle = self.building_handles.handle(building_idx);
         if !handle.is_none() {
             self.ramp_pending.push(handle);
+            // the parcel book's tap (round G1b): its land is told at the book's next adoption
+            self.land_noted.push(handle);
         }
         if self.buildings.get(building_idx).is_some_and(|building| {
             building.parcel_id.is_none()

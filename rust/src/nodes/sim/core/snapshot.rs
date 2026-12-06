@@ -672,6 +672,13 @@ pub(crate) struct BuildingRemovalUndo {
     pub(crate) extractor_sites: Vec<ExtractorSite>,
     pub(crate) field_sites: Vec<FieldSite>,
     pub(crate) dirty_bounds: Option<(f32, f32, f32, f32)>,
+    /// The built parcel of the parcel book the deletion released (`docs/parcels.md` section
+    /// 19.3), with its id, record and placing rectangle: undo puts it back under its id.
+    pub(crate) built_parcel: Option<(
+        u64,
+        crate::simulation::parcels::book::BuiltRecord,
+        Option<crate::simulation::parcels::place::SavedSite>,
+    )>,
 }
 
 /// A snapshot of simulation state for undo history.

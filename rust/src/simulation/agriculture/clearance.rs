@@ -396,6 +396,12 @@ impl FieldClearanceIndex {
         window
     }
 
+    /// The polygon building `building_idx` holds here, world metres: the land the parcel book
+    /// keeps as taken (`docs/parcels.md` section 19.5). `O(1)`.
+    pub(crate) fn polygon_of(&self, building_idx: usize) -> Option<&[[f64; 2]]> {
+        self.footprints.get(&building_idx).map(|f| &*f.points)
+    }
+
     /// Whether building `building_idx` holds a field here.
     pub(crate) fn has_field(&self, building_idx: usize) -> bool {
         self.footprints.contains_key(&building_idx)

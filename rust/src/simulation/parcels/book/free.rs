@@ -105,6 +105,10 @@ pub struct FreePlot {
     pub polygon: Vec<Point>,
     /// The free parcels it takes, as their places among the block's parcels, ascending.
     pub parcels: Vec<u32>,
+    /// A strips group's side (its frontage is the union's edges on that side,
+    /// `place::side_frontage`); `None` for a single parcel or a box-split node, whose frontage
+    /// is found by geometry (`check::frontage_flags`).
+    pub side: Option<u32>,
 }
 
 /// What the cache did, counted: the proof that its cost follows the edit (bar W2-2).
@@ -400,9 +404,10 @@ pub(super) fn entry_of(
 }
 
 /// `block` with the built parcels of `built` whose land it shares area with, in its frame, by
-/// ascending id (the order of building). `O(b (v + n))` for the `b` built parcels whose boxes
-/// touch the world cells of the block's box (the built parcels' cell index), each of `v`
-/// vertices tested against the outline of `n`.
+/// ascending id (the order of building), then its taken land ([`taken_in_block`]).
+/// `O(b (v + n))` for the `b` built parcels whose boxes touch the world cells of the block's box
+/// (the built parcels' cell index), each of `v` vertices tested against the outline of `n`,
+/// and the cost of [`taken_in_block`].
 pub(super) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
     let mut block = block.clone();
     let b = world_bounds(&block.input.outline, block.origin);
@@ -420,7 +425,111 @@ pub(super) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldF
             block.input.built.push(BuiltParcel { polygon });
         }
     }
+    let taken = taken_in_block(&block, built, world, b);
+    block.input.built.extend(taken);
     block
+}
+
+/// The land other buildings take in `block` (section 19.5, built land with id 0): the taken
+/// land of `built` whose boxes touch the world cells of the box `b` (the block's, world
+/// millimetres), cut to the block's outline and less the built parcels it already holds
+/// (`block.input.built`): one built parcel for each piece, in the overlay's order (ascending by
+/// polygon). The owners' polygons are joined first, so taken land of two buildings that
+/// overlap gives one piece, and none overlaps a built parcel.
+///
+/// A piece with a hole (a building's land round a built parcel, which the cells' own overlap
+/// test of supports does not refuse when the land is larger than both supports) is left out,
+/// since a built parcel is one simple polygon; the block then offers free parcels across that
+/// land. `O((n + m + k) log (n + m))` for the outline's `n` and the taken and built polygons'
+/// `m` vertices with `k` crossings (two integer overlays), nothing when no taken land touches
+/// the block's cells.
+pub(super) fn taken_in_block(
+    block: &RoadBlock,
+    built: &BuiltParcels,
+    world: &WorldFrame,
+    b: [i64; 4],
+) -> Vec<BuiltParcel> {
+    use super::super::blocks::overlay::{difference, intersection};
+    let mut owners = Vec::new();
+    built.taken_in_box(world, b, &mut owners);
+    let origin = block.origin;
+    let outline = &block.input.outline;
+    let clip: Vec<Vec<Point>> = (owners.iter())
+        .flat_map(|&owner| built.taken(owner))
+        .map(|polygon| (polygon.iter()).map(|p| [p[0] - origin[0], p[1] - origin[1]]).collect())
+        .filter(|polygon: &Vec<Point>| polygons_overlap(outline, polygon))
+        .collect();
+    if clip.is_empty() {
+        return Vec::new();
+    }
+    let Some(shared) = intersection([0, 0], std::slice::from_ref(outline), &clip) else {
+        return Vec::new();
+    };
+    let held: Vec<Vec<Point>> = (block.input.built.iter())
+        .map(|p| p.polygon.clone())
+        .collect();
+    let shapes = if held.is_empty() {
+        shared
+    } else {
+        // each shape's outer ring and its clockwise holes, read by the non-zero rule
+        let subject: Vec<Vec<Point>> = (shared.into_iter())
+            .flat_map(|shape| std::iter::once(shape.outer).chain(shape.holes))
+            .collect();
+        difference([0, 0], &subject, &held).unwrap_or_default()
+    };
+    (shapes.into_iter())
+        .filter(|shape| shape.holes.is_empty())
+        .map(|shape| BuiltParcel {
+            polygon: shape.outer,
+        })
+        .collect()
+}
+
+/// The keys of the painted blocks (those with an entry in `free`) whose land any of the
+/// `polygons` in world millimetres shares area with, ascending and each once, into `out`
+/// (cleared first): the blocks a building's taken land changes. An unpainted block costs its
+/// lookup and no overlap test. `O(p k (log B + v n))` for `p` polygons and the `k` painted
+/// blocks whose boxes touch the world cells of each polygon's box.
+pub(super) fn painted_blocks_under(
+    store: &BlockStore,
+    free: &FreeParcels,
+    world: &WorldFrame,
+    polygons: &[Vec<Point>],
+    out: &mut Vec<u64>,
+) {
+    out.clear();
+    if free.blocks.is_empty() {
+        // nothing painted anywhere: no lookup
+        return;
+    }
+    let mut keys = Vec::new();
+    let mut local = Vec::new();
+    for polygon in polygons {
+        let b = world_bounds(polygon, [0, 0]);
+        let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
+        for i in lo.0..=hi.0 {
+            for j in lo.1..=hi.1 {
+                store.blocks_in_chunk((i, j), &mut keys);
+                for &key in &keys {
+                    if free.block(key).is_none() {
+                        continue;
+                    }
+                    let Some(block) = store.block(key) else {
+                        continue;
+                    };
+                    local.clear();
+                    (local).extend(
+                        (polygon.iter()).map(|p| [p[0] - block.origin[0], p[1] - block.origin[1]]),
+                    );
+                    if polygons_overlap(&block.input.outline, &local) {
+                        out.push(key);
+                    }
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
 }
 
 /// The keys of the blocks of `store` whose land a polygon in world millimetres shares area
@@ -518,6 +627,7 @@ pub fn plot_for(
             key: entry.keys[i as usize],
             polygon: cut.parcels[i as usize].polygon.clone(),
             parcels: vec![i],
+            side: None,
         }),
         StripPlot::Group(g) => {
             let group = &sites.groups[g as usize];
@@ -527,6 +637,7 @@ pub fn plot_for(
                 key: free_parcel_key(key, &group.polygon),
                 polygon: group.polygon.clone(),
                 parcels: members,
+                side: Some(group.side),
             })
         }
     }
@@ -588,6 +699,7 @@ fn box_plot(
                 key: entry.keys[i as usize],
                 polygon: cut.parcels[i as usize].polygon.clone(),
                 parcels: vec![i],
+                side: None,
             });
         }
         let mut parcels = parcels_under(split, pieces[at].1, root.first);
@@ -596,6 +708,7 @@ fn box_plot(
             key: free_parcel_key(key, &node.polygon),
             polygon: node.polygon.clone(),
             parcels,
+            side: None,
         });
     }
 }

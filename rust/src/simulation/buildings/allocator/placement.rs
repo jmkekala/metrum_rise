@@ -4,6 +4,10 @@
 
 mod feasibility;
 mod lot_verdicts;
+// Growth places buildings on parcels from round G2; until then only the tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod parcel_slot;
+pub(crate) use parcel_slot::{ParcelSlot, ParcelSlotRejection};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
