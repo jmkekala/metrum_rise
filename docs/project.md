@@ -732,7 +732,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   `PARCEL-09` round T1 (2026-12-06, for review; [`parcels.md` 19.15](parcels.md#1915-as-built-round-t1)):
   the paint tool runs in the game, started from the debug console (`paint`): brush, block fill and
   the stroke along a road side through the bridge, each gesture one step of the shared undo; not
-  drawn, not saved and not in the palette yet.
+  drawn, not saved and not in the palette yet. Round X0 (2026-12-06, for review;
+  [`parcels.md` 19.18](parcels.md#1918-as-built-round-x0)): the paint tool is in the Zoning
+  palette ("Paint land") and the paint and its parcels are drawn while it runs; not saved, and
+  nothing grows on parcels yet.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).

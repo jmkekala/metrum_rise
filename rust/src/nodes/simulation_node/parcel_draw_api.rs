@@ -11,12 +11,12 @@
 //! revisions only when it moved or their ring took new chunks, then for the bytes of chunks
 //! whose revision changed: with nothing changed no chunk is read.
 
+use super::paint_api::paint_colour;
 use super::*;
 use crate::nodes::sim::render::paint_mask::{
     self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlineStrips,
 };
 use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::{
     PAINT_VALUES, Paint, PaintSession, PaintTool, RoadbedLand,
 };
@@ -24,12 +24,6 @@ use crate::simulation::parcels::paint::{
 /// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
 /// the eye as well (5 cm and 0.2 % of the distance).
 const OUTLINE_LIFT_M: f64 = 0.15;
-
-// The colours of the three values that are not land uses, sRGB, as the paint tool's palette
-// (`paint_values`, round T1) gives them.
-const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
-const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
-const PARK_COLOUR: [f32; 3] = [0.3, 0.68, 0.32];
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -148,19 +142,16 @@ impl SimulationNode {
 
     /// The paint's palette for the shader (`paint_mask::palette`): 32 RGBA8 entries, linear
     /// light, alpha the tint's opacity; entry `c` is code `c` committed, `16 + c` in a preview.
-    /// A land use's colour is its zoning profile's, as the paint tool's palette shows it. Waits
-    /// for the core. `O(values)`.
+    /// The colours are the paint tool's palette's (`paint_api::paint_colour`, their one
+    /// definition). Waits for the core. `O(values)`.
     #[func]
     pub fn get_parcel_paint_palette(&self) -> PackedByteArray {
         let core = self.lock_core();
-        let mut colours = [ERASE_COLOUR; PAINT_VALUES];
+        let mut colours = [[0.0; 3]; PAINT_VALUES];
         for (code, colour) in colours.iter_mut().enumerate() {
-            *colour = match Paint::from_code(code as u8) {
-                Some(Paint::Land(land_use)) => land_use_colour(&core, land_use),
-                Some(Paint::KeepEmpty) => KEEP_EMPTY_COLOUR,
-                Some(Paint::Park) => PARK_COLOUR,
-                _ => ERASE_COLOUR,
-            };
+            if let Some(paint) = Paint::from_code(code as u8) {
+                *colour = paint_colour(&core, paint);
+            }
         }
         PackedByteArray::from(&paint_mask::palette(&colours)[..])
     }
@@ -316,18 +307,4 @@ fn busy() -> VarDictionary {
     let mut result = VarDictionary::new();
     result.set("busy", true);
     result
-}
-
-// A land use's colour, sRGB: its zoning profile's, or keep empty's when no profile is loaded
-// for it (as `paint_values` falls back).
-fn land_use_colour(core: &crate::nodes::sim::core::SimCore, land_use: LandUse) -> [f32; 3] {
-    let (zone, density) = land_use.zoning();
-    (core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone, density))
-    .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id))
-    .map_or(KEEP_EMPTY_COLOUR, |profile| {
-        profile.ui_color_rgb.map(|c| f32::from(c) / 255.0)
-    })
 }
