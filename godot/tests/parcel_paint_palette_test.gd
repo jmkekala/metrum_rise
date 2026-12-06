@@ -7,7 +7,8 @@
 ## block fill and a stroke along a road side write texels through the bridge, each preview fed to
 ## the overlay and cleared at the release; Ctrl+Z takes the stroke back and Ctrl+Shift+Z paints it
 ## again; R in the middle of a drag cancels it, ends the paint tool and hides both drawings; then
-## Zoning's cell tool fills cells as before. Idle frames with the paint tool not chosen, and with it
+## Zoning's cell tool fills cells as before; the debug console's `paint` opens the paint tool and
+## gives Zoning back to the cell tool. Idle frames with the paint tool not chosen, and with it
 ## chosen and nothing changing, ask, fetch and upload nothing. Headless.
 extends SceneTree
 
@@ -81,6 +82,7 @@ func _run() -> void:
 	await _test_paint()
 	await _test_cancel_on_tool_change()
 	await _test_cells_after()
+	_test_console()
 	_finish()
 
 func _finish() -> void:
@@ -340,3 +342,11 @@ func _test_cells_after() -> void:
 	_expect(changed, "the cell fill commits")
 	_expect(await _paint_states() == paint, "the cell fill leaves the paint as it was")
 	_expect(not _overlay.shown, "the paint is still not drawn")
+
+# The debug console's `paint`: a second way in, through the palette.
+func _test_console() -> void:
+	var paint := load("res://scripts/tools/paint_tool.gd")
+	paint.toggle(_main)
+	_expect(_input.is_land_paint() and _tool.active and _overlay.shown and _ui.zoning_combined_hbox.visible, "the console's paint runs the paint tool in the Zoning palette")
+	paint.toggle(_main)
+	_expect(not _input.is_land_paint() and _input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _overlay.shown, "paint again gives Zoning back to the cell tool")
