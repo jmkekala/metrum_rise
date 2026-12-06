@@ -1,0 +1,699 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The yards of buildings on parcels (bar T3-3, `docs/parcels.md` section 18.4): every kind of
+//! the frozen pack, flat and on the slopes it takes, lays its hedge and plants its areas from its
+//! placing rectangle as a lot does, on nothing else's; neighbours share a side; a removal takes
+//! its yard and the open planting comes back; a save and a load give the same yards.
+
+use super::super::placement::YARD_SHARE_M;
+use super::*;
+use crate::assets::asset::{YardPlantKind, YardPlanting};
+use crate::nodes::sim::core::street_scene::{
+    add_street, blank_world, plane, town_entries_with_kiosk,
+};
+use crate::simulation::buildings::allocator::LandKind;
+use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
+use crate::simulation::parcels::joined::PlotRequest;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::vegetation::edits::VegetationLayer;
+use std::collections::{BTreeMap, BTreeSet};
+
+const PACK: &str = "kuopio-test";
+// A level-2 house with a planting area over its whole lot: the frozen pack authors hedges (the
+// level-2 houses) but no planting area.
+const PLANTED: &str = "kuopio-test:building.residential.house_1_planted";
+
+// Every kind of the frozen pack with its land use and the steepest grades it takes along the
+// street and across it (section 18.3's table, round G1c; a level-2 house as its level-1 one).
+const KINDS: [(&str, LandUse, f32, f32); 13] = [
+    ("residential.house_1", LandUse::ResidentialLow, 0.14, 0.30),
+    (
+        "residential.house_1_left",
+        LandUse::ResidentialLow,
+        0.13,
+        0.35,
+    ),
+    (
+        "residential.house_1_right",
+        LandUse::ResidentialLow,
+        0.13,
+        0.35,
+    ),
+    (
+        "residential.house_1_level_2",
+        LandUse::ResidentialLow,
+        0.14,
+        0.30,
+    ),
+    (
+        "residential.house_1_left_level_2",
+        LandUse::ResidentialLow,
+        0.13,
+        0.35,
+    ),
+    (
+        "residential.house_1_right_level_2",
+        LandUse::ResidentialLow,
+        0.13,
+        0.35,
+    ),
+    (
+        "residential.rowhouse_1",
+        LandUse::ResidentialMedium,
+        0.08,
+        0.35,
+    ),
+    ("commercial.kiosk_1", LandUse::CommercialLow, 0.25, 0.40),
+    ("commercial.barber_1", LandUse::CommercialLow, 0.15, 0.35),
+    ("commercial.pharmacy_1", LandUse::CommercialLow, 0.11, 0.30),
+    (
+        "commercial.grocery_store_1",
+        LandUse::CommercialLow,
+        0.18,
+        0.25,
+    ),
+    (
+        "industrial.machinery_factory_1",
+        LandUse::IndustrialLow,
+        0.15,
+        0.30,
+    ),
+    (
+        "industrial.food_processing_factory_1",
+        LandUse::IndustrialLow,
+        0.11,
+        0.30,
+    ),
+];
+
+fn qualified(kind: &str) -> String {
+    format!("{PACK}:building.{kind}")
+}
+
+// The frozen pack's stock with its kiosk, and the planted house.
+fn install(core: &mut SimCore) {
+    core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
+    let entry = (core.allocator.registry)
+        .get(&qualified("residential.house_1_level_2"))
+        .unwrap();
+    let mut manifest = entry.manifest.clone();
+    manifest.asset_id = "building.residential.house_1_planted".to_owned();
+    // a family of its own, so no level of the frozen family is replaced
+    manifest.asset_set = Some("t3_planted".to_owned());
+    let building = manifest.building.as_mut().unwrap();
+    let (w, d) = (
+        f32::from(building.lot_width_cells) * 5.0,
+        f32::from(building.lot_depth_cells) * 5.0,
+    );
+    building.yard_planting = vec![YardPlanting {
+        plants: YardPlantKind::Mixed,
+        name: String::new(),
+        vertices: vec![[-w, -d], [w, -d], [w, d], [-w, d]],
+    }];
+    core.allocator
+        .registry
+        .register(PACK, manifest, String::new());
+}
+
+// Places `asset` on the plot the book picks for its need in the painted block at `(x, z)`,
+// through the allocator's slot and placement as growth does, and publishes the sites and yards.
+fn place(
+    core: &mut SimCore,
+    asset: &str,
+    (x, z): (f32, f32),
+    land_use: LandUse,
+) -> Result<usize, String> {
+    core.adopt_pending_cell_lots();
+    let block = block_at(core, x, z);
+    let need = (core.allocator.registry.get(asset))
+        .and_then(|entry| entry.plot_need())
+        .expect("a zoned asset with a need");
+    let request = PlotRequest::for_rect(need.width, need.depth, 0);
+    let book = &core.parcels;
+    let plot = (book.plot_for(block, &request, land_use))
+        .and_then(|plot| book.plot_to_build(block, &plot, land_use))
+        .ok_or("no plot")?;
+    let road_block = book.store().block(block).expect("a block").clone();
+    let slot = core
+        .allocator
+        .resolve_parcel_slot(
+            asset,
+            &plot,
+            &road_block,
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+        )
+        .map_err(|why| format!("{why:?}"))?;
+    let index = core.allocator.place_on_parcel(
+        &mut core.parcels,
+        slot,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+    Ok(index)
+}
+
+// The `TERRAIN-82` hillside street on a 512 m plane climbing `gradient`, the land north of it
+// painted with `land_use`.
+fn slope_street(gradient: Vector2, land_use: LandUse) -> SimCore {
+    street_to(80.0, gradient, land_use)
+}
+
+// The same street from x = -80 m to `east`.
+fn street_to(east: f32, gradient: Vector2, land_use: LandUse) -> SimCore {
+    let mut core = blank_world(|core| plane(core, gradient));
+    install(&mut core);
+    add_street(
+        &mut core,
+        &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
+    )
+    .unwrap();
+    core.adopt_pending_cell_lots();
+    fill(&mut core, Paint::Land(land_use), 40.0, 30.0);
+    core
+}
+
+// Whether `p` lies in the convex quadrilateral `quad` grown by `margin` metres.
+fn in_quad(quad: &[Vector2; 4], p: Vector2, margin: f32) -> bool {
+    let ccw = (quad[1] - quad[0]).cross(quad[2] - quad[1]) > 0.0;
+    (0..4).all(|i| {
+        let (a, b) = (quad[i], quad[(i + 1) % 4]);
+        let inward = if ccw { 1.0 } else { -1.0 } * (b - a).normalized().cross(p - a);
+        inward >= -margin
+    })
+}
+
+// Distance from `p` to the boundary of `quad`.
+fn to_boundary(quad: &[Vector2; 4], p: Vector2) -> f32 {
+    (0..4)
+        .map(|i| {
+            let (a, b) = (quad[i], quad[(i + 1) % 4]);
+            let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            p.distance_to(a + (b - a) * t)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+// Even-odd point in polygon.
+fn in_polygon(polygon: &[Vector2], p: Vector2) -> bool {
+    let mut inside = false;
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+type Laid = Vec<(VegetationCell, Plant)>;
+
+// How far beyond its lot a hedge module may stand: a row's end joins a hedge standing within
+// `HEDGE_SNAP_M` (1.25 m) of it and runs on by half its width (0.45 m) to fill the corner, as
+// two lots' hedges join (`plan_row`).
+const JOIN_REACH_M: f32 = 1.75;
+
+// What the yard of building `index` laid, hedge and planting, after checking it: a yard exactly
+// where the asset authors one, on a built parcel; every plant still standing; inside its lot (a
+// hedge module up to `JOIN_REACH_M` beyond), within 3 m of the lot line (the front and street
+// rows are inset off the sidewalk); a planted plant inside its area; none on a road, and none
+// inside another building's lot beyond a hedge joint's reach.
+fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
+    let b = &core.allocator.buildings[index];
+    assert!(matches!(b.parcel_id.kind(), LandKind::Built(_)), "{name}");
+    let data = (core.allocator.registry.get(&b.asset_id))
+        .and_then(|entry| entry.manifest.building.clone())
+        .unwrap();
+    let [hedge, planted] = core
+        .vegetation_edits
+        .yard_record((b.parcel_id.raw(), b.build_generation))
+        .map(|laid| laid.cloned().unwrap_or_default());
+    assert_eq!(
+        !hedge.is_empty(),
+        data.yard_hedge.is_some(),
+        "{name}: its hedge"
+    );
+    assert_eq!(
+        !planted.is_empty(),
+        !data.yard_planting.is_empty(),
+        "{name}: its planting"
+    );
+    let lot = core.allocator.building_sites[index].lot_footprint_world;
+    let frontage = (core.allocator.registry.get(&b.asset_id))
+        .unwrap()
+        .manifest
+        .building_frontage_forward();
+    let areas: Vec<Vec<Vector2>> = (data.yard_planting.iter())
+        .map(|area| {
+            (area.vertices.iter())
+                .map(|p| {
+                    crate::simulation::buildings::allocator::building_local_xz_pos(
+                        b,
+                        [p[0], 0.0, p[1]],
+                        frontage,
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    let others: Vec<[Vector2; 4]> = (0..core.allocator.buildings.len())
+        .filter(|&other| other != index)
+        .map(|other| core.allocator.building_sites[other].lot_footprint_world)
+        .collect();
+    for (laid, is_hedge) in [(&hedge, true), (&planted, false)] {
+        for (cell, plant) in laid {
+            let p = Vector2::new(plant.x, plant.z);
+            assert!(
+                core.vegetation_edits.cell(*cell).1.contains(plant),
+                "{name}: standing"
+            );
+            let margin = if is_hedge { JOIN_REACH_M } else { 0.0 };
+            assert!(
+                in_quad(&lot, p, margin),
+                "{name}: {p:?} off its lot {lot:?}"
+            );
+            if is_hedge {
+                assert!(
+                    to_boundary(&lot, p) < 3.0,
+                    "{name}: hedge {p:?} off its lot lines"
+                );
+            } else {
+                assert!(
+                    areas.iter().any(|a| in_polygon(a, p)),
+                    "{name}: {p:?} off its area"
+                );
+            }
+            let roadbed = &core.transit_network.roadbed;
+            assert!(
+                roadbed.exposed_height_at(p.x, p.y).is_none(),
+                "{name}: {p:?} on a road"
+            );
+            assert!(
+                others.iter().all(|other| !in_quad(other, p, -JOIN_REACH_M)),
+                "{name}: {p:?} in another building's lot"
+            );
+        }
+    }
+    (hedge, planted)
+}
+
+/// Bar T3-3: every kind of the frozen pack, and a house with a planting area, on a parcel flat,
+/// on the steepest grade it takes along the street and on the steepest across it, rising and
+/// falling: its hedge and its planting where its site says, on nothing else, and its pad within
+/// the need's rectangle.
+#[test]
+fn every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes() {
+    let mut kinds: Vec<(String, LandUse, f32, f32)> = (KINDS.iter())
+        .map(|&(kind, land_use, along, across)| (qualified(kind), land_use, along, across))
+        .collect();
+    kinds.push((PLANTED.to_owned(), LandUse::ResidentialLow, 0.14, 0.30));
+    let mut laid = 0;
+    for (asset, land_use, along, across) in kinds {
+        for (ground, gradient) in [
+            ("flat", Vector2::ZERO),
+            ("along", Vector2::new(along, 0.0)),
+            ("rising across", Vector2::new(0.0, across)),
+            ("falling across", Vector2::new(0.0, -across)),
+        ] {
+            let mut core = slope_street(gradient, land_use);
+            let name = format!("{asset} {ground}");
+            let index = place(&mut core, &asset, (40.0, 30.0), land_use)
+                .unwrap_or_else(|why| panic!("{name}: {why}"));
+            let (hedge, planted) = checked_yard(&core, index, &name);
+            laid += hedge.len() + planted.len();
+            // the pad within the need's rectangle (section 18.3): every corner of the level
+            // support inside the lot the rectangle gives
+            let site = &core.allocator.building_sites[index];
+            for &p in &site.footprint_world {
+                assert!(
+                    in_quad(&site.lot_footprint_world, p, 0.01),
+                    "{name}: pad {p:?}"
+                );
+            }
+        }
+    }
+    assert!(laid > 0);
+}
+
+// The W2 grid town with the stock and the planted house: the houses' block and the large land
+// west of the grid painted with houses, a block of row houses, of shops and of industry.
+fn grid_town() -> SimCore {
+    let mut core = grid_city();
+    install(&mut core);
+    for (use_, x, z) in [
+        (LandUse::ResidentialLow, -100.0, -100.0),
+        (LandUse::ResidentialMedium, 0.0, -100.0),
+        (LandUse::CommercialLow, 100.0, -100.0),
+        (LandUse::IndustrialLow, -100.0, 0.0),
+        (LandUse::ResidentialLow, -180.0, -100.0),
+    ] {
+        fill(&mut core, Paint::Land(use_), x, z);
+    }
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// What the grid town places, in order: houses with hedges and planting side by side until the
+// block is full, then a kind of each other land use.
+fn fill_grid_town(core: &mut SimCore, skip_last: bool) -> Vec<usize> {
+    let houses = [
+        "residential.house_1_level_2",
+        "residential.house_1_left_level_2",
+        "residential.house_1_right_level_2",
+    ]
+    .map(qualified);
+    let mut list: Vec<(String, (f32, f32), LandUse)> = Vec::new();
+    for i in 0..12 {
+        let asset = if i % 4 == 3 {
+            PLANTED.to_owned()
+        } else {
+            houses[i % 3].clone()
+        };
+        list.push((asset, (-100.0, -100.0), LandUse::ResidentialLow));
+    }
+    list.push((
+        qualified("residential.rowhouse_1"),
+        (0.0, -100.0),
+        LandUse::ResidentialMedium,
+    ));
+    list.push((
+        qualified("commercial.pharmacy_1"),
+        (100.0, -100.0),
+        LandUse::CommercialLow,
+    ));
+    list.push((
+        qualified("industrial.machinery_factory_1"),
+        (-100.0, 0.0),
+        LandUse::IndustrialLow,
+    ));
+    list.push((
+        PLANTED.to_owned(),
+        (-180.0, -100.0),
+        LandUse::ResidentialLow,
+    ));
+    if skip_last {
+        list.pop();
+    }
+    (list.iter())
+        .filter_map(|(asset, at, land_use)| place(core, asset, *at, *land_use).ok())
+        .collect()
+}
+
+// Hedge modules of two yards side by side: parallel, within `YARD_SHARE_M` across and within
+// half a module along. A side hedged twice would have such a pair at every metre; two rows
+// meeting end to end at a joint stand further apart along (the later one's end module flush
+// with the joint).
+fn doubled(a: &Plant, b: &Plant) -> bool {
+    let dir = Vector2::from_angle(-a.yaw);
+    let d = Vector2::new(b.x - a.x, b.z - a.z);
+    (a.yaw - b.yaw).sin().abs() < 0.02
+        && d.dot(dir).abs() < 0.5
+        && d.cross(dir).abs() < YARD_SHARE_M - 0.05
+}
+
+/// Bar T3-3: neighbours on parcels keep their yards off each other's lots and off the roads,
+/// and share a side as two lots do: a later yard lays no module where an earlier one's hedge
+/// runs alongside within `YARD_SHARE_M`.
+#[test]
+fn neighbours_on_parcels_share_a_side_and_keep_off_each_other() {
+    let mut core = grid_town();
+    let placed = fill_grid_town(&mut core, false);
+    assert!(placed.len() >= 10, "{} placed", placed.len());
+    let yards: Vec<(usize, Laid)> = (placed.iter())
+        .map(|&index| {
+            (
+                index,
+                checked_yard(&core, index, &format!("building {index}")).0,
+            )
+        })
+        .collect();
+    let (mut shared, mut near) = (0, 0);
+    for (i, (a, hedge_a)) in yards.iter().enumerate() {
+        for (b, hedge_b) in &yards[i + 1..] {
+            for (_, pa) in hedge_a {
+                for (_, pb) in hedge_b {
+                    assert!(
+                        !doubled(pa, pb),
+                        "buildings {a} and {b}: two hedges at {pa:?}"
+                    );
+                }
+            }
+            // neighbours whose lots lie within the share distance
+            let lot_b = core.allocator.building_sites[*b].lot_footprint_world;
+            let close = hedge_a
+                .iter()
+                .any(|(_, p)| in_quad(&lot_b, Vector2::new(p.x, p.z), YARD_SHARE_M));
+            near += usize::from(close && !hedge_a.is_empty() && !hedge_b.is_empty());
+            shared += usize::from(close);
+        }
+    }
+    assert!(
+        near > 0,
+        "no two hedged neighbours to share a side ({shared} near)"
+    );
+}
+
+/// Bar T3-3: a building on a parcel bulldozed takes its yard's saved edits with it, and the
+/// generated plants over its lot are those of the town where it never stood.
+#[test]
+fn a_removal_takes_the_yard_and_the_open_planting_comes_back() {
+    let mut core = grid_town();
+    let placed = fill_grid_town(&mut core, false);
+    let index = *placed.last().unwrap();
+    let b = &core.allocator.buildings[index];
+    assert_eq!(b.asset_id, PLANTED);
+    let key = (b.parcel_id.raw(), b.build_generation);
+    let lot = core.allocator.building_sites[index].lot_footprint_world;
+    let [hedge, planted] = core
+        .vegetation_edits
+        .yard_record(key)
+        .map(|l| l.cloned().unwrap());
+    assert!(core.bulldoze_building(index));
+    core.publish_pending_building_site_changes();
+    assert_eq!(core.vegetation_edits.yard_record(key), [None, None]);
+    for (cell, plant) in hedge.iter().chain(&planted) {
+        assert!(!core.vegetation_edits.cell(*cell).1.contains(plant));
+    }
+    let mut never = grid_town();
+    fill_grid_town(&mut never, true);
+    prepare_sites(&mut core);
+    prepare_sites(&mut never);
+    let (min, max) = lot.iter().fold(
+        (
+            Vector2::splat(f32::INFINITY),
+            Vector2::splat(f32::NEG_INFINITY),
+        ),
+        |(lo, hi), &p| (lo.coord_min(p), hi.coord_max(p)),
+    );
+    let mut generated = 0;
+    for layer in [VegetationLayer::Canopy, VegetationLayer::Understory] {
+        let (cell_m, salt) = grid(&core, layer);
+        let (first, last) = (cell_at(min, layer, cell_m), cell_at(max, layer, cell_m));
+        for z in first.z..=last.z {
+            for x in first.x..=last.x {
+                let cell = VegetationCell { layer, x, z };
+                let here = evaluate_cell(&core, cell, cell_m, salt);
+                assert_eq!(here, evaluate_cell(&never, cell, cell_m, salt), "{cell:?}");
+                generated += usize::from(here.is_some());
+            }
+        }
+    }
+    assert!(generated > 0, "the open planting over the lot");
+}
+
+// The yards and their buildings as a game holds them: every building's land, asset, generation
+// and pose, every yard record, every edited cell.
+fn yard_hash(core: &SimCore) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for b in &core.allocator.buildings {
+        let pose = [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits);
+        (b.parcel_id.raw(), &b.asset_id, b.build_generation, pose).hash(&mut h);
+    }
+    let edits = &core.vegetation_edits;
+    // By value: the save keeps a hedge's zero yaw without its sign (-0.0 loads as 0.0, the same
+    // turn; a finding of round T3, not of the yards).
+    let plant = |p: &Plant| {
+        let bits = [p.x, p.z, p.yaw, p.scale].map(|v| (v + 0.0).to_bits());
+        (bits, p.species, p.variant)
+    };
+    for (key, laid) in edits.yard_hedges().chain(edits.yard_planting()) {
+        key.hash(&mut h);
+        for (cell, p) in laid {
+            (cell.x, cell.z, plant(p)).hash(&mut h);
+        }
+    }
+    for cell in edits.sorted_cells() {
+        let (removed, added) = edits.cell(cell);
+        (cell.x, cell.z, removed).hash(&mut h);
+        added.iter().for_each(|p| plant(p).hash(&mut h));
+    }
+    h.finish()
+}
+
+/// Bar T3-3: a save and a load give the same yards (every yard record and edited cell), and the
+/// loaded game continues as the running one: frame by frame the same yards, with a house placed
+/// and one bulldozed in both on the way.
+#[test]
+fn a_save_and_a_load_give_the_same_yards_and_continue_alike() {
+    let mut core = grid_town();
+    let placed = fill_grid_town(&mut core, true);
+    let path = std::env::temp_dir().join(format!("metrum-t3-yards-{}.sqlite", std::process::id()));
+    let path = path.to_str().unwrap();
+    core.save_game_settled_at(path, None, 0).unwrap();
+    let mut loaded = grid_town();
+    loaded.load_game_internal(path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let edits = &core.vegetation_edits;
+    assert!(edits.yard_hedges().count() > 0 && edits.yard_planting().count() > 0);
+    assert_eq!(yard_hash(&core), yard_hash(&loaded), "at the load");
+    for frame in 0..600 {
+        for c in [&mut core, &mut loaded] {
+            c.step_frame(1.0 / 30.0);
+            if frame == 200 {
+                place(c, PLANTED, (-180.0, -100.0), LandUse::ResidentialLow).unwrap();
+            }
+            if frame == 400 {
+                assert!(c.bulldoze_building(placed[0]));
+            }
+        }
+        if frame % 50 == 0 || frame == 599 {
+            assert_eq!(yard_hash(&core), yard_hash(&loaded), "frame {frame}");
+        }
+    }
+}
+
+/// Bar T3-6: round G2's painted town grown four days with every house of its stock authoring a
+/// hedge round its lot and a planting area over it: each building on a parcel lays its yard as
+/// it is built, every yard where its site says, and a debug build trips nothing.
+#[test]
+fn a_painted_town_grows_with_yards() {
+    use crate::nodes::sim::core::GrowthScenario;
+    let (mut core, _) = GrowthScenario::painted_town().into_core();
+    let registry = &mut core.allocator.registry;
+    let houses: Vec<String> = (registry.qualified_ids())
+        .filter(|id| id.contains("building.residential.house"))
+        .map(str::to_owned)
+        .collect();
+    assert!(!houses.is_empty());
+    for id in houses {
+        let entry = registry.get(&id).unwrap();
+        let (pack, mut manifest, dir) = (
+            entry.pack_id.clone(),
+            entry.manifest.clone(),
+            entry.asset_dir.clone(),
+        );
+        let building = manifest.building.as_mut().unwrap();
+        let (w, d) = (
+            f32::from(building.lot_width_cells) * 5.0,
+            f32::from(building.lot_depth_cells) * 5.0,
+        );
+        building.yard_hedge = Some(crate::assets::asset::YardHedge {
+            hedge: crate::assets::asset::YardHedgeKind::Low,
+            edges: crate::assets::asset::LotEdge::ALL.to_vec(),
+        });
+        building.yard_planting = vec![YardPlanting {
+            plants: YardPlantKind::Mixed,
+            name: String::new(),
+            vertices: vec![[-w, -d], [w, -d], [w, d], [-w, d]],
+        }];
+        registry.register(&pack, manifest, dir);
+    }
+    let end = core.time.day_index + 4;
+    while core.time.day_index < end {
+        core.step_frame(1.0 / 30.0);
+    }
+    let core = &core;
+    let mut yards = 0;
+    for index in 0..core.allocator.buildings.len() {
+        if matches!(
+            core.allocator.buildings[index].parcel_id.kind(),
+            LandKind::Built(_)
+        ) {
+            let (hedge, planted) = checked_yard(core, index, &format!("building {index}"));
+            yards += usize::from(!hedge.is_empty() && !planted.is_empty());
+        }
+    }
+    assert!(yards >= 10, "{yards} yards laid");
+}
+
+/// Bar T3-4: a placement on a parcel bumps the vegetation of the patches its lot touches and no
+/// other (its yard's plants), changes the terrain payload of patches near its site only and no
+/// world-wide revision; the same counts in a town twice as long.
+#[test]
+fn a_placement_bumps_the_patches_its_site_touches() {
+    let mut counts = Vec::new();
+    for east in [80.0, 240.0] {
+        // a 1,024 m world, whose patches are smaller than the 512 m test world's one
+        let mut core = blank_world(|_| {});
+        core.create_blank_world_internal(1024.0, 1024.0, 8.0, 0.0)
+            .expect("blank world");
+        install(&mut core);
+        add_street(
+            &mut core,
+            &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
+        )
+        .unwrap();
+        core.adopt_pending_cell_lots();
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), 40.0, 30.0);
+        let layout = PatchLayout::new(&core);
+        let vegetation: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();
+        let terrain = core.terrain_payload_patch_generations.clone();
+        let global = core.terrain_payload_global_generation;
+        let index = place(&mut core, PLANTED, (40.0, 30.0), LandUse::ResidentialLow).unwrap();
+        let lot = core.allocator.building_sites[index].lot_footprint_world;
+        let after: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();
+        let bumped: Vec<i64> = (after.iter())
+            .filter(|(k, g)| vegetation.get(k) != Some(g))
+            .map(|(&k, _)| k)
+            .collect();
+        // the patches the lot grown by a hedge joint's reach touches
+        let (lo, hi) = lot.iter().fold(
+            (
+                Vector2::splat(f32::INFINITY),
+                Vector2::splat(f32::NEG_INFINITY),
+            ),
+            |(lo, hi), &p| (lo.coord_min(p), hi.coord_max(p)),
+        );
+        let (lo, hi) = (
+            lo - Vector2::splat(JOIN_REACH_M),
+            hi + Vector2::splat(JOIN_REACH_M),
+        );
+        let touched: BTreeSet<i64> = [lo.x, hi.x]
+            .into_iter()
+            .flat_map(|x| [lo.y, hi.y].map(|z| layout.key(x, z)))
+            .collect();
+        assert!(!bumped.is_empty());
+        assert!(
+            bumped.iter().all(|k| touched.contains(k)),
+            "{bumped:?} beyond {touched:?}"
+        );
+        assert_eq!(core.terrain_payload_global_generation, global);
+        let changed: Vec<(usize, usize)> = (core.terrain_payload_patch_generations.iter())
+            .filter(|(k, g)| terrain.get(k) != Some(g))
+            .map(|(&k, _)| k)
+            .collect();
+        assert!(!changed.is_empty());
+        // each within the graded site's reach of the lot (its pad's banks and ramps, 64 m)
+        for &(x, z) in &changed {
+            let o = layout.origin(Vector2i::new(x as i32, z as i32)).unwrap();
+            let near = o.x < hi.x + 64.0
+                && o.y < hi.y + 64.0
+                && o.x + layout.span > lo.x - 64.0
+                && o.y + layout.span > lo.y - 64.0;
+            assert!(near, "terrain patch {x}, {z} far from the site");
+        }
+        // the counts: the building stands at its block's first place, which the longer street
+        // moves, so the patches are compared by number
+        counts.push((bumped.len(), changed.len(), layout.span));
+    }
+    assert_eq!(
+        counts[0], counts[1],
+        "the same placement in a street twice as long"
+    );
+}

@@ -25,6 +25,7 @@ mod land_cover_jobs;
 // Texels on each side of the square a tree's stand closure averages over; see
 // get_vegetation_stand_cover.
 const STAND_RADIUS_TEXELS: usize = 2;
+mod painted_land;
 mod placement;
 mod tree_clearance;
 mod world;
@@ -34,6 +35,7 @@ pub(crate) mod yard_preview;
 pub(crate) use hedge_runs::hedge_runs;
 #[cfg(test)]
 mod product_parity;
+pub(crate) use painted_land::bump_painted_patches;
 pub(crate) use placement::publish_yards;
 use placement::{
     AddRefusal, PointAdd, add_at, add_pick_at, hedge_end_at, line_at, paint_at, plan_add_pick,
@@ -166,6 +168,8 @@ impl SimulationNode {
             return VarDictionary::new();
         }
         let mut core = self.lock_core();
+        // The generator reads the paint: the book adopted first (`docs/parcels.md` 18.4).
+        core.adopt_pending_cell_lots();
         core.prepare_site_queries();
         let margin = STAND_RADIUS_TEXELS as f32 * land_cover::TEXEL_M;
         land_cover::Coverage::build(&*core, origin - Vector2::splat(margin), span + 2.0 * margin)
@@ -226,6 +230,8 @@ impl SimulationNode {
             return PackedFloat32Array::new();
         }
         let mut core = self.lock_core();
+        // The generator reads the paint: the book adopted first (`docs/parcels.md` 18.4).
+        core.adopt_pending_cell_lots();
         core.prepare_site_queries();
         PackedFloat32Array::from(
             decorative_tree_patch(&*core, origin, span, include_understory).as_slice(),
@@ -290,7 +296,9 @@ impl SimulationNode {
         pick: i64,
         size_step: i64,
     ) -> Variant {
-        let Some(core) = Self::try_lock_shared_core(&self.core) else {
+        // While a road commit's job holds the paint the generator cannot read it: busy.
+        let Some(core) = Self::try_lock_shared_core(&self.core).filter(|c| !c.parcels.in_job())
+        else {
             return false.to_variant();
         };
         let request = match PointAdd::for_pick(&core, pos, option) {
@@ -646,6 +654,13 @@ fn prepare_sites(core: &mut SimCore) {
         .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
 }
 
+// What an edit of the vegetation readies first: the parcel book adopted, since the generator
+// reads the paint (`docs/parcels.md` section 18.4, the book's rule of access), then the sites.
+fn prepare_edit(core: &mut SimCore) {
+    core.adopt_pending_cell_lots();
+    prepare_sites(core);
+}
+
 fn grid(core: &impl VegetationWorld, layer: VegetationLayer) -> (f32, u32) {
     let generator = core.generator();
     let (cell_m, salt) = match layer {
@@ -805,7 +820,7 @@ pub(crate) fn remove_at(core: &mut SimCore, pos: Vector2, radius: f32, stroke: i
     if !valid_disc(core, pos, radius) {
         return 0;
     }
-    prepare_sites(core);
+    prepare_edit(core);
     let layout = PatchLayout::new(core);
     let mut removed = 0;
     let mut undo = VegetationEditUndo::for_stroke(stroke);
@@ -1051,7 +1066,10 @@ fn generated_candidate(
     if !inside_world(core, x, z) {
         return None;
     }
-    let in_stand = generator.in_stand(x, z);
+    // The one rule of painted land (`docs/parcels.md` section 18.4): where the paint is not
+    // none the generator reads "not in a stand", so a yard, green land and a park take the open
+    // planting. The paint is read only inside a stand: at most one raster read a candidate.
+    let in_stand = generator.in_stand(x, z) && !core.painted(x, z);
     let (species, density) = if canopy {
         let species = if hash(cx, cz, salt.wrapping_add(5)).is_multiple_of(2) {
             SPECIES_CONIFER
@@ -1180,6 +1198,8 @@ fn check_site(
     })
 }
 
+#[cfg(test)]
+mod paint_record;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]

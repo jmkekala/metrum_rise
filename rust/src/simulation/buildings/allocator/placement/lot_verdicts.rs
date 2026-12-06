@@ -21,6 +21,10 @@ pub(crate) struct LotVerdict {
     pub(crate) refusal: Option<String>,
     /// The support height the solve chose (metres); 0 without a slot.
     pub(crate) support_m: f32,
+    /// The lot's own verdict, the same on each of its rows: `None` when some candidate of the
+    /// lot is accepted, else the refusal of its first candidate in selection order, the reason a
+    /// free lot or free parcel stays empty (`docs/parcels.md` section 18.3).
+    pub(crate) lot_refusal: Option<String>,
 }
 
 impl BuildingAllocator {
@@ -46,6 +50,7 @@ impl BuildingAllocator {
         if let Some(book) = env.parcels {
             verdicts.extend(self.free_land_verdicts(book, zoning, graph, catalog, env, &by_profile));
         }
+        set_lot_refusals(&mut verdicts);
         verdicts
     }
 
@@ -88,6 +93,7 @@ impl BuildingAllocator {
                             asset,
                             refusal: Some("noplot".into()),
                             support_m: 0.0,
+                            lot_refusal: None,
                         });
                         continue;
                     };
@@ -106,6 +112,7 @@ impl BuildingAllocator {
                         asset,
                         refusal: slot.as_ref().err().map(|e| format!("{e:?}")),
                         support_m: slot.map_or(0.0, |slot| slot.support_height_m()),
+                        lot_refusal: None,
                     });
                 }
             }
@@ -134,6 +141,7 @@ impl BuildingAllocator {
                     asset: candidate.qualified_id.clone(),
                     refusal,
                     support_m,
+                    lot_refusal: None,
                 };
                 let Some(mut resolved) = self.resolve_slot(
                     &candidate.qualified_id,
@@ -160,3 +168,22 @@ impl BuildingAllocator {
             .collect()
     }
 }
+
+// Each row's lot verdict (`LotVerdict::lot_refusal`): a lot's rows are consecutive, in its
+// profile's selection order. O(rows).
+fn set_lot_refusals(rows: &mut [LotVerdict]) {
+    let mut start = 0;
+    while start < rows.len() {
+        let lot = rows[start].parcel;
+        let end = start + rows[start..].iter().take_while(|r| r.parcel == lot).count();
+        let stands = rows[start..end].iter().any(|r| r.refusal.is_none());
+        let reason = (!stands).then(|| rows[start].refusal.clone()).flatten();
+        for row in &mut rows[start..end] {
+            row.lot_refusal = reason.clone();
+        }
+        start = end;
+    }
+}
+
+#[cfg(test)]
+mod tests;

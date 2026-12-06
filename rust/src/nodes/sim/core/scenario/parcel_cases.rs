@@ -41,7 +41,7 @@ pub(super) fn run_hours(
 }
 
 // The city as an hour leaves it: every building's land, asset, pose and seed, the queue, the
-// built parcels, and the households and jobs.
+// built parcels, the yards, and the households and jobs.
 pub(super) fn hour_hash(core: &SimCore) -> u64 {
     let mut h = DefaultHasher::new();
     for b in &core.allocator.buildings {
@@ -75,6 +75,16 @@ pub(super) fn hour_hash(core: &SimCore) -> u64 {
             record.build_generation,
         )
             .hash(&mut h);
+    }
+    // the yards laid and planted, by key, each plant by its value (round T3; a save keeps a
+    // hedge's zero yaw without its sign)
+    let edits = &core.vegetation_edits;
+    for (key, laid) in edits.yard_hedges().chain(edits.yard_planting()) {
+        key.hash(&mut h);
+        for (cell, p) in laid {
+            let bits = [p.x, p.z, p.yaw, p.scale].map(|v| (v + 0.0).to_bits());
+            (cell.x, cell.z, bits, p.species, p.variant).hash(&mut h);
+        }
     }
     let record = GrowthScenario::record_of_core(core);
     (

@@ -332,11 +332,18 @@ fn the_zoning_lookups_give_free_lands_answer() {
         Some(&core.parcels)
     ));
     assert!(!queue(&mut core, true));
-    // 17: the yards of a building on painted land: nothing laid, nothing asserted
+    // 17: the yards of a building on painted land: laid from its rectangle as a lot's (round
+    // T3 replaced G2's "nothing laid"), nothing asserted
     crate::nodes::simulation_node::vegetation_api::publish_yards(&mut core);
     let b = &core.allocator.buildings[index];
     let key = (b.parcel_id.raw(), b.build_generation);
-    assert_eq!(core.vegetation_edits.yard_record(key), [None, None]);
+    let authored = (core.allocator.registry.get(&b.asset_id))
+        .and_then(|entry| entry.manifest.building.as_ref())
+        .is_some_and(|data| data.yard_hedge.is_some() || !data.yard_planting.is_empty());
+    assert_eq!(
+        core.vegetation_edits.yard_record(key) != [None, None],
+        authored
+    );
     let _ = LandId::NONE;
 }
 

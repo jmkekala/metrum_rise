@@ -3,7 +3,7 @@
 //! `query SAVE KIND`: a save loaded with its packs (as the game loads one: the registry first,
 //! then the save), optional operations (`--free-lots`, `--bulldoze`), and one question answered
 //! from the simulation's own state: `summary`, `buildings` (pad, lot, setback ramps), `lots`
-//! (every candidate of every free lot with its site verdict, the allocator's
+//! (every candidate of every free lot with its site verdict and its lot's, the allocator's
 //! [`lot_verdicts`](crate::simulation::buildings::allocator::BuildingAllocator::lot_verdicts)),
 //! `ways` (each building's walked way from its door to its kerb), `yards` (each building
 //! place's yard way to its door, `PARK-40` round W3), `tiles` (the graded terrain's finest
@@ -218,18 +218,25 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
     );
     let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();
     let ok = verdicts.iter().filter(|v| v.refusal.is_none()).count();
+    // a lot no candidate takes, and why: its first candidate's refusal (`docs/parcels.md` 18.3)
+    let refused: std::collections::BTreeSet<u64> = (verdicts.iter())
+        .filter(|v| v.lot_refusal.is_some())
+        .map(|v| v.parcel)
+        .collect();
     let rows = verdicts
         .into_iter()
         .map(|v| {
             let mut row = json!({"lot": v.parcel, "asset": v.asset,
-                "verdict": v.refusal.unwrap_or_else(|| "ok".into()), "support": v.support_m});
+                "verdict": v.refusal.unwrap_or_else(|| "ok".into()), "support": v.support_m,
+                "lot_verdict": v.lot_refusal.unwrap_or_else(|| "ok".into())});
             if bits {
                 row["support_bits"] = v.support_m.to_bits().into();
             }
             row
         })
         .collect::<Vec<_>>();
-    let summary = json!({"free_lots": lots.len(), "candidates": rows.len(), "ok": ok});
+    let summary = json!({"free_lots": lots.len(), "candidates": rows.len(), "ok": ok,
+        "refused_lots": refused.len()});
     (rows, summary)
 }
 
