@@ -763,7 +763,8 @@ from every edge and vertex.
 ### 3.11 Which blocks an edit touches
 
 Built in round B4 as `parcels::blocks::BlockStore` (`blocks/store.rs`); large land by place
-in round B4b. Nothing is wired: its tests are its only callers.
+in round B4b. Nothing is wired: its tests and its benchmark (round B5,
+[3.12](#312-performance-contract)) are its only callers.
 
 **Unit.** The store holds closed blocks (one entry each) and world cells of large land (one
 entry per cell, with all its blocks). Beside them: for every chain (piece and chain number) the
@@ -868,7 +869,10 @@ benchmark city never get there; a bridge whose two mouths meet does (the roadbed
 and the roadbed; its result is adopted on the next frame, or before the next edit, save, growth
 hour or paint preview that reads blocks, whichever comes first. The result is the same bytes as
 making it inside the commit. As built the update changes the store in place; a job needs the
-store's changed entries as a value, or a copy of the store, which round B6 decides.
+store's changed entries as a value, or a copy of the store, which round B6 decides. Round B5
+measured both ([3.12](#312-performance-contract)): an edit makes four entries of a few
+kilobytes, which the store lists (`BlockStore::last_made`); a copy of the whole store
+(`Clone`) takes 1 ms for the benchmark city and grows with the city.
 
 **A load equals the running game.** Blocks are a pure function of the saved graph (ids
 included) and the roadbed, which a load builds bit for bit as the commit did. The store keeps no
@@ -949,19 +953,255 @@ which the store only calls.
 ### 3.12 Performance contract
 
 It replaces the cell system's ([`zoning.md`](zoning.md#9-performance-contract)) and has the same
-form. The ceilings are first values from this design; round B5 measures them, and a miss is
-reported, not relaxed.
+form. The ceilings are first values from this design; round B5 measured them (the last column
+and the record under the table), and a miss is reported, not relaxed.
 
-| Clause | Bar | Proved by |
-| --- | --- | --- |
-| Idle is free | With no road edit, paint or building change, no block is traced, no cell made and no block split: zero calls, zero allocations. | Call counters in a test that steps a populated city for a day. |
-| Cost follows the edit | A street drawn through one block of the populated city: the block work (trace, cells, labels, keys) takes at most 1 ms at the median on one thread, with the same count of traced loops and cells at 0, 10,000 and 30,000 background buildings, and a time ratio of at most 1.1 from the smallest to the largest. | The populated-map locality check: the edited neighbourhood fixed, the background grown; matched unprofiled release runs. |
-| Products are local | The blocks of the edited neighbourhood are the same bytes at every background size, and the store hashes the same as blocks made from nothing. | The same runs; the from-nothing check in test builds. |
-| The frame pays only the adoption | Adopting a finished job swaps the changed entries: `O(changed entries)`, at most 0.1 ms. | A timed adoption in the same benchmark. |
-| A whole city from nothing | Reported, not a gate (a load): blocks and free parcels of the frozen benchmark city on eight workers. | One recorded run. |
-| Memory | The store's bytes per block and per outline vertex are recorded at the same three sizes; setup allocations apart from steady state. | A record-only heap capture. |
+| Clause | Bar | Proved by | Measured (round B5, 2026-12-06) |
+| --- | --- | --- | --- |
+| Idle is free | With no road edit, paint or building change, no block is traced, no cell made and no block split: zero calls, zero allocations. | Call counters in a test that steps a populated city for a day. | **Met for the store; the day is open until wiring.** An update with nothing noted reads no piece, walks no chain and makes no cell (counters, in the default suite) and allocates nothing: 0 calls in 1,000 idle updates. Stepping a populated city for a day needs something that calls the store. |
+| Cost follows the edit | A street drawn through one block of the populated city: the block work (trace, cells, labels, keys) takes at most 1 ms at the median on one thread, with the same count of traced loops and cells at 0, 10,000 and 30,000 background buildings, and a time ratio of at most 1.1 from the smallest to the largest. | The populated-map locality check: the edited neighbourhood fixed, the background grown; matched unprofiled release runs. | **Met**, with roads as the background (below: the block work reads no building). On one worker the median is 0.281, 0.283 and 0.286 ms for a street through a block and 0.652, 0.655 and 0.657 ms for a street out of the city's edge (large land), on the half, the whole and the doubled city: ratios 1.017 and 1.008. The same counters at every background and in every sample. |
+| Products are local | The blocks of the edited neighbourhood are the same bytes at every background size, and the store hashes the same as blocks made from nothing. | The same runs; the from-nothing check in test builds. | **Met.** On each background the store is blocks from nothing, whole, before and after each edit. The blocks the edit made are the same bytes in the half and the whole city. In the doubled city their outlines, kinds and sides are the same bytes and their keys differ, because the fixture gives the street's new nodes other ids there; with the copy added after the edit, so that the ids are the same, they are the same bytes. |
+| The frame pays only the adoption | Adopting a finished job swaps the changed entries: `O(changed entries)`, at most 0.1 ms. | A timed adoption in the same benchmark. | **Open until wiring**: the update changes the store in place and there is no adoption step to time. Measured instead, what an adoption would have to put in place: 4 entries an edit (4 blocks, 2.7 kB; at the city's edge 8 blocks, 4.3 kB). A copy of them takes 0.2 to 0.3 us at the median (worst of 2,000: 4.6 us); a move is three words an entry. |
+| A whole city from nothing | Reported, not a gate (a load): blocks and free parcels of the frozen benchmark city on eight workers. | One recorded run. | **Recorded.** Blocks 37.1 ms on one worker and 9.5 ms on eight; every block cut by one profile 43 to 52 ms on one worker and 5.6 to 6.9 ms on eight. |
+| Memory | The store's bytes per block and per outline vertex are recorded at the same three sizes; setup allocations apart from steady state. | A record-only heap capture. | **Recorded.** 17.1, 20.6 and 20.5 kB a block and 1,108, 1,084 and 1,084 bytes an outline vertex (half, whole, double), which is 67 to 69 bytes a chain vertex. Making the whole city's store takes 67,700 allocation calls; one update after an edit takes 516 (a street through a block) or 992 (a street out of the edge); an idle update none. |
 
 Setup (the one copy of the graph and roadbed a job takes) is timed apart from the block work.
+
+**The record of round B5** (2026-12-06; nothing in the game calls the store, so every time is a
+record of the block work alone and no frame budget).
+
+*How it was measured.* `rust/benches/parcel_blocks_benchmark.rs` drives the store through
+`parcels::blocks::bench`, a fixture the store's tests share: the edits the benchmark times are
+the edits the tests compare with blocks from nothing. The populated city is built once and its
+road graph written to a file (`CityRoads`: every node and edge record with the turn rules and
+crossing overrides, each number by its bits; read back, the records are equal, and the blocks
+of the graph read are round B4b's 630 hashes and list hash). Every timed or profiled run reads
+the file, so no run holds the city's build.
+
+```bash
+cd rust && cargo bench --bench parcel_blocks_benchmark --no-run
+export PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
+$BENCH_BINARY --prepare 30000         # once, under the run lock: builds the city, writes its roads
+PIN="taskset -c 0,2,4,6,8,10,12,14"
+$PIN $BENCH_BINARY --record 1500      # times, counters, products, adoption floor, from nothing
+$BENCH_BINARY --city-record $ARTIFACTS/city.txt laid     # the 630 blocks as the tests record them
+heaptrack --record-only -o $ARTIFACTS/roads-whole $BENCH_BINARY --heap roads whole
+heaptrack --record-only -o $ARTIFACTS/store-whole $BENCH_BINARY --heap store whole
+heaptrack --record-only -o $ARTIFACTS/draw-10 $BENCH_BINARY --passes draw through whole 10
+heaptrack --record-only -o $ARTIFACTS/draw-20 $BENCH_BINARY --passes draw through whole 20
+# the same for the modes hold, cycle and roads, for the street `out`, and `idle` at 10 and 1010
+heaptrack_print -f $ARTIFACTS/draw-20.zst -d $ARTIFACTS/hold-20.zst \
+  -F $ARTIFACTS/stacks.txt --flamegraph-cost-type allocations      # the sites of one update
+perf record --call-graph lbr $BENCH_BINARY --passes cycle out whole 4000
+```
+
+*The workload.* The road graph of `PopulatedCity::build(30_000)`: 643 nodes, 1,218 roads, 630
+blocks. Each background is laid out by the fixture and its roadbed compiled from nothing, as
+in the store's tests.
+
+| Background | Roads | Blocks | Entries: closed, cells | Outline vertices | Chain vertices |
+| --- | --- | --- | --- | --- | --- |
+| Half: every road of the city's far half removed | 585 | 379 | 240, 44 | 5,845 | 94,322 |
+| Whole: the city as it is | 1,218 | 630 | 576, 49 | 11,957 | 194,382 |
+| Double: a copy of the whole city beside it | 2,436 | 1,266 | 1,152, 103 | 23,938 | 388,468 |
+
+**What "background" is here, and why.** The contract's bar names 0, 10,000 and 30,000
+background buildings. The block work reads the road graph and the roadbed and nothing else: no
+building, parcel or agent is an input of `BlockStore::update`. A background of buildings can
+cost it nothing, so the background that was grown is roads, with the edited neighbourhood at
+the same coordinates and under the same node and edge ids. The fixture's 10,000 city was not
+used: it is another grid about the origin, so the same neighbourhood is not in it.
+
+*The two edits*, each at the first road of its list at which the edit is what it should be on
+all three backgrounds (the roads of rounds B4 and B4b: 925 and 0), with the counters of those
+rounds, equal on the three backgrounds:
+
+| | A street through a block inside the city | A street of 80 m out of the city's west edge |
+| --- | --- | --- |
+| Pieces read; of them with other chains than before | 29; 7 | 13; 6 |
+| Walks from a seed; their chain vertices; loops thinned | 4; 1,194; 4 | 5; 1,002; 2 |
+| Closed blocks made; cells whose curb was read again; cells made | 4; 0; 0 | 2; 2; 2 |
+
+*One sample* is one cycle on one background: the street is drawn (the roadbed compiles and
+installs the pieces of the changed records, the store is told the rebuilt owners), the store
+is brought up to date (the block work: only this is timed), the street is undone and the store
+brought up to date again (timed apart). The backgrounds take turns sample by sample. Every
+sample's counters must be the first sample's or the run stops, so no time is of work that did
+not run.
+
+**Cost follows the edit: the times.** Block work of `BlockStore::update` after the edit, in
+milliseconds; 1,500 samples a background after 40 unrecorded ones.
+
+| One worker | Half | Whole | Double | Ratio of the medians, smallest to largest |
+| --- | --- | --- | --- | --- |
+| A street through a block: median | 0.281 | 0.283 | 0.286 | 1.017 |
+| least; 95th percentile; worst | 0.273; 0.297; 0.477 | 0.275; 0.301; 0.485 | 0.278; 0.304; 0.533 | |
+| A street out of the edge: median | 0.652 | 0.655 | 0.657 | 1.008 |
+| least; 95th percentile; worst | 0.635; 0.665; 1.044 | 0.642; 0.667; 1.007 | 0.642; 0.673; 1.027 | |
+| The undo's block work, median: through; out | 0.237; 0.510 | 0.238; 0.511 | 0.241; 0.513 | 1.016; 1.006 |
+
+| Eight workers (for the record) | Half | Whole | Double | Ratio |
+| --- | --- | --- | --- | --- |
+| A street through a block: median; 95th; worst | 0.188; 0.254; 0.367 | 0.194; 0.273; 0.400 | 0.203; 0.266; 0.397 | 1.079 |
+| A street out of the edge: median; 95th; worst | 0.530; 0.639; 0.782 | 0.532; 0.644; 0.978 | 0.536; 0.639; 1.464 | 1.012 |
+
+Both bars are met on one worker: 0.29 and 0.66 ms against 1 ms, 1.017 and 1.008 against 1.1.
+The worst of 1,500 samples of the street out of the edge is just over 1 ms on each
+background; the 95th percentile is 0.67 ms. On eight workers the street through a block read
+1.08 to 1.11 between half and double over the session's four runs (the control build's two
+included): the edit is four loops and 29 pieces, too little to share out, and which worker
+takes a piece moves the median. Why the doubled city reads slower there was not looked into;
+the bar's time is the one-worker time.
+
+*Setup, apart from the block work* (one worker; once per background unless said):
+
+| | Half | Whole | Double |
+| --- | --- | --- | --- |
+| The fixture lays the whole graph out | 6.9 ms | 14.5 ms | 28.7 ms |
+| The roadbed compiled from nothing | 44 ms | 120 ms | 247 ms |
+| The store made from nothing | 30 ms | 45 ms | 91 ms |
+| The street drawn in a copy of the records and laid out | 7.6 ms | 15.2 ms | 29.9 ms |
+| Per sample: the roadbed's half of the edit, median (through; out) | 1.46; 0.61 ms | 1.49; 0.63 ms | 1.70; 0.80 ms |
+| A copy of the graph (the copy alone; with its drop), median of 50 | 0.19; 0.32 ms | 0.22; 0.36 ms | 0.34; 0.55 ms |
+| A copy of the whole store (`Clone`; alone; with its drop) | 0.41; 0.66 ms | 1.03; 1.57 ms | 2.97; 4.4 ms |
+
+The roadbed's half of an edit grows with the background here because the fixture finds the
+changed records by comparing every edge, as the tests do; a commit knows them. A copy of the
+roadbed read 0.7 to 9.7 ms in this fixture, most likely because nothing here ever takes the
+roadbed's lists of changed chunks, bounds and chains, so every copy carries them (that
+routine shows in the profile of the roadbed's install); it is no measure of the game's copy.
+**A copy of the whole store does not follow the edit** (1 ms for this city, 3 ms doubled):
+round B6 should hand a job the changed entries, or let the job own the store, not copy it.
+
+**Products are local.** In the same run, on each background: the store equals
+`blocks_from_roads` whole (blocks and defects) before the edit and after it. The blocks of the
+entries the edit made, in the pure function's order, hashed as the tests' products record
+hashes a block list:
+
+| | Half | Whole | Double | Double, the copy added after the edit |
+| --- | --- | --- | --- | --- |
+| A street through a block: 4 blocks | `93d87dd9ac083562` | the same | `1ab586980634e05e` | every block of the whole city's four found, byte for byte |
+| the same without keys | `f559135f58dd1242` | the same | the same | |
+| A street out of the edge: 8 blocks | `72ec4063c9177422` | the same | `89024bbaf61452d6` | every block of the whole city's eight found, byte for byte |
+| the same without keys | `3bfe003fe59fedde` | the same | the same | |
+
+The keys differ in the doubled city because keys are made of node ids
+([3.9](#39-street-sides-dead-ends-and-keys)) and the fixture's copy takes its ids before the
+street's two new nodes get theirs. The last column makes the doubled city from nothing with
+the copy added after the edit, so the street's nodes have the whole city's ids: then the
+blocks are the same bytes, keys included.
+
+**The frame pays only the adoption: what was measured instead.** The store now lists the
+entries its last update made (`BlockStore::last_made`). A street through a block makes 4
+entries (4 closed blocks: the block's two halves and the two blocks across the split streets,
+which come out as they were), 4 blocks, 2,704 bytes with their lists. A street out of the
+edge makes 4 entries (2 closed blocks, 2 cells), 8 blocks, 4,316 bytes. A copy of those
+blocks takes 0.18 to 0.30 us at the median and at most 4.6 us in 2,000 tries, on every
+background. That is a floor, not the clause: an adoption also has to tell paint and built
+parcels which blocks changed ([3.13](#313-what-paint-reads)), and free parcels are not in the
+store yet. The clause stays open until a job and its adoption exist.
+
+**A whole city from nothing** (the whole city; the least of nine runs, the median within
+0.5 ms of it):
+
+| | One worker | Eight workers |
+| --- | --- | --- |
+| Blocks (`blocks_from_roads`): 630, no defect | 37.1 ms | 9.5 ms |
+| The store's first update | 40.6 ms | 10.3 ms |
+| Every block cut, houses (strips): 20,731 parcels | 51.5 ms | 6.7 ms |
+| Every block cut, city: 12,030 parcels | 52.4 ms | 6.9 ms |
+| Every block cut, industry: 10,640 parcels | 48.9 ms | 6.3 ms |
+| Every block cut, shops: 9,194 parcels | 43.0 ms | 5.6 ms |
+
+A cut is `Block::new` and `split_block` per block, the blocks in parallel; no check runs in
+it. Blocks and the free parcels of one profile are 80 to 90 ms on one worker and 15 to 17 ms
+on eight. The roadbed a load compiles first is not this module's (120 ms on one worker
+above). The parcel counts are those of rounds B3 and B4.
+
+**Memory.** The store's live bytes are the difference of two record-only heap captures, one
+that builds the roads and their roadbed and one that builds the store as well and leaves it
+standing, counted over the allocations made in `parcels/blocks`.
+
+| | Half | Whole | Double |
+| --- | --- | --- | --- |
+| The store's bytes | 6.48 MB | 12.96 MB | 25.94 MB |
+| Per block | 17.1 kB | 20.6 kB | 20.5 kB |
+| Per outline vertex | 1,108 | 1,084 | 1,084 |
+| Per chain vertex | 68.7 | 66.7 | 66.8 |
+| Setup: allocation calls to make it from nothing | 41,631 | 67,700 | 135,995 |
+| Setup: the heap's peak above what stays | 0.57 MB | 0.76 MB | 1.42 MB |
+| Before this round's changes: bytes; calls | 7.56 MB; 49,276 | 15.47 MB; 84,511 | 30.96 MB; 169,626 |
+
+A block of this city has 19 outline vertices and its ring about 300 chain vertices: the store's
+size follows the roadbed's chains, which it keeps twice (per piece, and per loop before
+thinning). Of the whole city's 12.96 MB: the loops before thinning 3.7 MB, the pieces' chains
+4.3 MB, the tables (the maps, the corners, the slots of the sections) 3.2 MB, the thinned
+loops 0.85 MB, the closed blocks 0.68 MB, large land's curbs and cells 0.2 MB.
+
+*Steady state*: allocation calls of one update, from pairs of captures that differ by ten
+passes (the counts repeat exactly), on one worker:
+
+| | A street through a block | A street out of the edge |
+| --- | --- | --- |
+| One update after the edit: before this round; now | 702; 516 | 1,083; 992 |
+| The update after the undo: before; now | 545; 393 | 862; 783 |
+| An update with nothing noted | 0 | 0 |
+
+*What was taken out* (the kernel's kinds of change, [13.5](#135-as-built-the-kernels-cost);
+every product unchanged, [3.15](#315-build-plan)): a chain's corner bits and a sector's
+samples are read into buffers kept from piece to piece; the lists of a piece's chains and
+sections and of a loop's points and sections are made once at their length (they grew by
+doubling, which is also where 2.5 MB of the whole city's store went); the walks of an update
+share one buffer; a loop's chains are no longer copied to mark them; the marks that compare a
+cell's curb are made once.
+
+*What is left*, by routine (calls in one update after the edit: through; out):
+
+| Site | Calls | In a loop over | Why it stays |
+| --- | --- | --- | --- |
+| A piece's chains read again (`chains::piece_chains`) | 230; 98 | Marked pieces, their chains | It is what the read gives out: per chain its points and its sections, per piece two lists. 22 of the 29 pieces read (7 of 13) come out as the store holds them and are dropped after the comparison; no buffer exists that a piece could be read into, and making one changes the form a piece's chains are read in. The largest site left. |
+| A cell of large land (`large::cell_blocks`, `Part::read`) | 0; 315 | Cells made, their curb edges | About 160 a cell: the aprons' polygons edge by edge and the parts' lists. It runs inside a parallel map and has no scratch; not gone through. |
+| The overlay (`blocks::overlay`, and the crate's own lists) | 0; 141 | Cells made | 108 are the crate's, per call; 33 put the polygons in and take them out. |
+| A cell's curb (`curb::cell_curb`) | 0; 121 | Cells whose curb is read again, their stretches | About 60 a cell: each stretch's lists (kept), the mending and the thinning's buffers. |
+| The update's own tables and lists (`BlockStore::adopt`) | 101; 94 | Marked pieces, seeds, loops | Tree nodes of the store's maps, the lists of one update, per changed piece its slots and per corner its chains (kept), per loop its chains, points, sections and owners (kept, each made once). |
+| A closed block (`closed::closed_block`, `finish`) | 76; 80 | Blocks made | The block's input (outline, kinds, sides, keys) and the lists it is made from. |
+| The split's check of a block (`Block::new`) | 40; 80 | Blocks made | 10 a block. The kernel's routine: called, not edited. |
+| Thinning a loop (`loops::thin_loop`, `thin_run`) | 69; 56 | Loops thinned | The kept lists, whose length is not known before the thinning, and three buffers a call; inside a parallel map with no scratch. No allocation per vertex. |
+| Comparing a cell's curb (`store::changed_bounds`) | 0; 7 | Cells whose curb is read again | Two lists of marks a cell. |
+
+None of these is on a frame: the update is meant for a pure job
+([3.11](#311-which-blocks-an-edit-touches)).
+
+**Where the time goes** (a guide, not a timing: `perf` with last-branch call graphs on 4,000
+cycles in the whole city, the build before the allocation changes; shares of the two updates
+of a cycle):
+
+| | A street through a block | A street out of the edge |
+| --- | --- | --- |
+| Thinning (`thin_loop`, and in `cell_curb`): the test of every vertex under a chord | 55 %, of it the test itself 50 % | 32 % |
+| A cell of large land (`cell_blocks`) | none | 45 %, of it the overlay crate 32 % |
+| Reading the marked pieces' chains | 12 % | 3 % |
+| The update's own code (`BlockStore::adopt`, without what it calls) | 8 % | 3 % |
+| Closed blocks (sides, keys, the split's check) | 4 % | 2 % |
+| The rest: making the loops from their chains, comparing pieces, the pool's own work, the allocator | about 20 % | about 15 % |
+
+The thinning's chord test is quadratic on a run of vertices in one line
+([3.3](#33-the-lattice-and-the-curb-as-sampled) states it), and this city is straight
+streets: its worst case, and half of a closed block's update. An exact thinning that is
+linear on a straight run would take most of that; it was not attempted, since the bars are
+met and it is no small change. The allocator is about 2 % of a cycle, the roadbed's half
+included.
+
+*Build identity and session.* Branch `parcel-06` at `00de12e0a` (the allocation changes are
+`edbc3ad55`; the control is `dd0517cd3`, the commit before them), the benchmark profile
+(release, one codegen unit). One session of 1 min 43 s on 2026-12-06 under the exclusive
+timing lock, pinned to eight performance cores: control, branch, branch (the 1,500 samples of
+the tables), control, 400 samples otherwise. The control's one-worker medians are 0.286,
+0.289 and 0.291 ms and 0.658, 0.660 and 0.662 ms in both of its runs: the allocation changes
+are 1.6 to 2.0 % and 0.7 to 0.8 % faster. Heap captures: `heaptrack` 1.5 record-only, read
+with `heaptrack_print`, on the same two executables, one worker. The profile is of the
+control build. The commits after `00de12e0a` change the fixture's file writer, a name in the
+benchmark and documents; the store and the block maker are as timed.
 
 ### 3.13 What paint reads
 
@@ -1083,6 +1323,40 @@ Chosen without the user, most important first. Each can be changed without touch
     boxes alone; thinning carries a change along the run inside a cell, so that would miss
     cells.
 
+30. **(Round B5.) The background of the locality check is roads**: the benchmark city with
+    its far half removed, as it is, and doubled, with the edited neighbourhood at the same
+    coordinates and ids ([3.12](#312-performance-contract)). The contract's bar names 0,
+    10,000 and 30,000 background buildings; no building is an input of the block work. Other
+    options: populated cities of those sizes (their street grids differ, so the neighbourhood
+    is not held fixed); the same roads with buildings on them (the same numbers, by what the
+    update reads).
+31. **(Round B5.) "The same bytes at every background" is read with the same node ids.** In
+    the doubled city the fixture's copy takes its ids before the street's new nodes, so the
+    keys of the blocks beside the street differ there and their outlines, kinds and sides do
+    not; with the copy added after the edit they are the same bytes. Other option: read the
+    clause as missed at the doubled background, since keys are part of a block.
+32. **(Round B5.) The ratio's bar of 1.1 is read on the one-worker medians**, where the bar's
+    time is taken (1.017 and 1.008). On eight workers the street through a block read 1.08 to
+    1.11 over four runs. Other option: hold the ratio on eight workers too, which this small
+    edit does not meet with certainty.
+33. **(Round B5.) The store lists the entries its last update made (`last_made`) and can be
+    copied (`Clone`)**, both added for the measurement and free to go at wiring. The
+    benchmark's fixture (`parcels::blocks::bench`) is public code of the game's library that
+    only the benchmark and the tests call, as the road tool's benchmark fixture is, with a
+    text file of its own for the city's roads. Other option: a benchmark inside the library's
+    test executable, as the routing benchmarks are, which can read the saved city snapshots.
+34. **(Round B5.) Allocations were taken out only where a kept buffer or a list made once at
+    its length serves.** The largest site left, a marked piece's chains read into fresh lists
+    of which most are dropped after the comparison, needs another form of a piece's read and
+    was listed, not changed. The update runs in a job, not on a frame.
+35. **(Round B5.) The thinning's test of every vertex under a chord stays quadratic on a
+    straight run**, half of a closed block's update in a city of straight streets. The bars
+    are met with it. Other option: an exact thinning that is linear there, a round of its
+    own with the products compared.
+36. **(Round B5.) The record on the Kuopio reference save is an ignored test**, like the
+    other records. It runs in a third of a second and finds no defect and no fault; it could
+    stand in the default suite and assert that.
+
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
 every vertex on the lattice, and whether it parts land that touches itself at one point. It
@@ -1118,7 +1392,7 @@ Open:
 | **Closed in round B4b: a side end of large land that is neither at a node nor on a cell line** (`SideEndUnanchored`). Round B4 saw it once, after the bridge of the row above was deleted from the graph's records and the graph laid out again by the test fixture. It cannot be made again. The bridge deleted by the fixture's edit, and by the graph calls of the game's bulldoze in their order (`nodes/sim/editing.rs` `bulldoze_road_edge`: the record flagged, the adjacency rebuilt, the clips of the two ends and their neighbours, the profiles of the two ends), gives the town's own graph, record for record (line, profile, clips), and the town's 42 blocks without a defect. So did, tried once and not kept as tests: five partial deletions (the flag alone; without the clips; without the profiles), the roadbed brought up by the edit's delta instead of compiled from nothing, and the store with an edit before or after the deletion. The game's bulldoze was read, not run. Nothing in large land was changed for it. | Closed. `blocks/tests/store.rs` `a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks` holds the fixture's way and the game's calls. If the defect is seen again, the graph that shows it is what is needed. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
 | The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. **Measured in round B3 for the box split** ([3.15](#315-build-plan)): a block with caps and round joins takes up to 0.87 ms (178 vertices), against 0.2 ms for the slowest block of straight streets; per outline vertex the cost is about the same (3.3 and 4.5 us). The arcs were not replaced by chords. | Whether 0.9 ms for a block of 180 vertices is too much is a bar of the performance contract (round B5) or the user's. **Measured in round B4 for the strips:** the same block of 178 vertices takes them 2.1 ms (19 parcels), the slowest block of the city 0.41 ms (39 vertices, 30 parcels). If it is too much: those arcs are replaced by chords on their land side, which only gives land up. |
-| The numbers of the performance contract. | Round B5. |
+| The numbers of the performance contract. | **Measured in round B5** ([3.12](#312-performance-contract)): the two bars that can be measured without wiring are met on one worker (0.29 and 0.66 ms against 1 ms; ratios 1.017 and 1.008 against 1.1). Open until round B6: the adoption's 0.1 ms (no adoption step exists) and idle over a day of a populated city. |
 
 ### 3.15 Build plan
 
@@ -1131,7 +1405,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | B3 | **Holes and the split on game blocks:** the hole cut (the cut of section 8.4 from `PARCEL-03`), islands in closed blocks. Every block of the benchmark city, of the layouts and of a town with bends cut by the box split. Built 2026-12-06 (below). The reach rule of 3.10 waits for the user and is not built; the strips were not on the branch and ran in round B4 (below). | Layouts: a ring road alone, a lone road inside a block, a grid town without dead ends inside one cell, a 400 m block. Zero defects on the benchmark city. Both checks of [section 13](#13-tests) clean on every block. Time per block and per parcel recorded: the answer in numbers to [section 15](#15-open-questions), 5. |
 | B4 | **The strips on game blocks, then the store:** entries, the chain and chunk indices, invalidation from rebuilt pieces and no-build edits, seeds and traces, parallel recomputation. Driven by tests through the roadbed's own edits; still called by nothing. Built 2026-12-06 (below); large land's cost followed the edit only from round B4b. | The strips clean on every block. After each of a list of edits (draw, split, bulldoze, undo, no-build, bridge, roundabout, a longer dead end, a ring closed, a road across a cell line) on three layouts the store is blocks from nothing. Idle counters. Locality by counters. |
 | B4b | **The two findings of round B4 read, then large land by place** ([3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, stretches of curb per cell in place of whole loops, walks that stop at the window. Built 2026-12-06 (below). | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice and four times as long. |
-| B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. | Every bar of 3.12 met or reported with its number. |
+| B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. Built 2026-12-06 (below). | Every bar of 3.12 met or reported with its number. |
 | B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
@@ -1565,6 +1839,103 @@ once more with the release binary and are the same hashes as before the change. 
 records of the town and the city (no fault, no panic; 261, 215, 166 and 462 parcels on the
 town and 12,030, 10,640, 9,194 and 20,731 on the city, as in rounds B3 and B4) were run in
 the test profile for their checks; their times were not taken.
+
+**Round B5 as built (2026-12-06, branch `parcel-06`; called by nothing).** The performance
+contract was measured clause by clause; the numbers, the commands and the build identity
+stand in [3.12](#312-performance-contract). What was built for it:
+
+- **A benchmark**, `rust/benches/parcel_blocks_benchmark.rs` (Criterion for the block work of
+  both edits on the three backgrounds; a `--record` mode that prints the record of 3.12; modes
+  for heap captures and profiles), and **its fixture**, `parcels/blocks/bench.rs`, public so
+  the benchmark can reach it, as the road tool's benchmark fixture is. The fixture holds what
+  was in the store's tests and is now shared with them, unchanged in what it does: the
+  backgrounds (`city_variant`, `wide_world`), the two edits and the roads they are tried at
+  (`CityStreet`), and the roadbed's half of an edit (`commit_roads`). New in it: the city's
+  roads as a file (`CityRoads`), and `lay_out`, which is the roadbed's test fixture
+  `finalize` (only tests reach that one).
+- **In the store**, for the measurement: `BlockStore::last_made` (the blocks of the entries
+  the last update made) and `Clone`.
+- **Allocations taken out** of the block work (`chains.rs`, `loops.rs`, `store.rs`), listed
+  in 3.12 with what is left.
+- **An ignored record** on a road network drawn on real ground (below).
+
+Nothing outside `parcels/blocks.rs`, `parcels/blocks/`, the benchmark and its entry in
+`rust/Cargo.toml` changed, and nothing in the running game calls the store, the fixture or
+the benchmark.
+
+**Products before and after the allocation changes (bar: equal).** The module's products
+record (`PARCEL06_RECORD` with `PARCEL06_RECORD_FULL`, every result of blocks from nothing in
+the module's tests, one line a list, a block and a block written whole) was taken on the
+round's branch point, after the fixture was shared and after the allocation changes: 22,185
+lines each time, and the three files, sorted, are equal. The benchmark city's 630 blocks and
+their list, written by the benchmark as the tests' record writes them, are round B4b's
+hashes before the changes and after, both for the city's graph as built and laid out again by
+the fixture. The store's tests (equal to blocks from nothing after each of 13 or 14 edits on
+three layouts, batches and workers, the cell line, the edge records) pass unchanged.
+
+**A road network on real ground (a record, not a gate).** The benchmark city is straight
+streets on flat ground. The repository holds one save with roads drawn on real terrain that a
+test loads without the player's profile: the Kuopio reference save of the terrain tests
+(`benchmarks/fixtures/kuopio-terrain`: 70 roads of 8.3 km in all, curved, up to 50 control
+points a road, on ground between 89 and 207 m; no bridge, no tunnel, no roundabout, no
+building). Its blocks were made from nothing and every block cut with the four profiles
+through `split_block`, each result through the kernel's checker and the separate check:
+
+| The Kuopio reference save | |
+| --- | --- |
+| Blocks | 78: 2 closed, 76 parts of large land |
+| Defects; outlines that fail the split's checks; pairs that overlap | 0; 0; 0 |
+| Vertices per block: median, 95th percentile, greatest; in all | 10, 33, 55; 954 |
+| Blocks with a fault, any profile, either check; panics | 0; 0 |
+| Parcels; blocks without a parcel: houses | 530; 4 |
+| city | 297; 4 |
+| industry | 283; 10 |
+| shops | 241; 10 |
+| Blocks from nothing: one thread; eight | 6.2 ms (80 us a block); 1.6 ms |
+| Split, all blocks: houses; city; industry; shops | 2.76; 2.57; 2.50; 2.15 ms |
+| Per block, mean (median, 95th, greatest): houses | 35 us (27, 100, 143) |
+| city | 33 us (25, 99, 160) |
+| industry | 32 us (29, 85, 153) |
+| shops | 28 us (24, 67, 110) |
+| Per parcel: houses; city; industry; shops | 5.2; 8.7; 8.8; 8.9 us |
+| Per outline vertex: houses; city; industry; shops | 2.9; 2.7; 2.6; 2.3 us |
+
+Times as in the other split records: blocks from nothing the best of five runs in a pool of
+that many workers, a split `split_block` alone on one thread, each block's best of three
+passes. No block of this network costs more than 0.16 ms to cut. Per outline vertex the cost
+is below the benchmark city's (3.6 to 4.4 us in this round's cut of every block, 3.12,
+which counts `Block::new` too), on blocks of 12 vertices on average.
+
+The blocks without a parcel are all parts of large land of 3 to 9 vertices and 16 to
+1,500 m2, each with its smallest vertex on a world cell line or within 40 m of one (no
+outline was drawn): by their places, what a cell line cuts off beside a road, the cell-line
+question of [3.14](#314-decided-for-review-and-open) on a network that follows no axis. The save has no
+closed block with a cap and no structure, so it says nothing about dead ends, bridges or
+roundabouts; those are still only in the hand-made layouts. The strips' own counts on it: 28
+failing groups joined a neighbour, 9 were left unbuilt, 25 parcels were cut back to a flat
+rear.
+
+```bash
+cd rust && cargo test --release --lib --no-run
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 $TEST_BINARY \
+  simulation::parcels::blocks::tests::split::the_kuopio_reference_saves_blocks_split_and_timed \
+  --ignored --nocapture --test-threads=1
+```
+
+It prints one `PARCEL06_SPLIT` line as the other split records do, and `PARCEL06_SPLIT_EMPTY`
+lines for the blocks without a parcel. Build identity: branch `parcel-06` at `00de12e0a`, the
+release test profile; run twice on 2026-12-06 pinned to eight performance cores under the
+exclusive timing lock (0.2 s a run), with the same counts and times within 1 %. With the same
+executable the store's two ignored city records were run again under the run lock, since
+they now take their roads and edits from the fixture: the counts of rounds B4 and B4b on the
+half, the whole and the doubled city (road 925: 29 pieces read, 7 changed, 4 loops, 1,194
+chain vertices, 4 closed blocks; road 0: 13, 6, 5 walks, 1,002, 2 closed blocks, 2 curbs, 2
+cells).
+
+Tests (`cargo test --lib parcels::blocks`: 60 run in 1.1 s in the test profile, as before;
+seven records and shows are ignored, one more than before). No test of rounds B2 to B4b
+changed in what it asserts; the two ignored city records of the store now take the city's
+roads, the backgrounds and the edits from the fixture.
 
 ---
 
