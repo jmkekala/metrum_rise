@@ -33,6 +33,7 @@ use rayon::prelude::*;
 mod buyers;
 mod doors;
 mod parcel_owners;
+pub(crate) use parcel_owners::SavedParcelOwners;
 mod replacements;
 mod site_rows;
 mod storage;
@@ -303,6 +304,21 @@ impl ProjectReservations {
         self.customers.copy_reservations_from(&funding.customers);
         self.business.copy_reservations_from(&funding.business);
         self.prepare_pass_rows(funding, allocator, catalog, tuning, fiscal, minute);
+    }
+
+    /// The owner slots of free land as a save keeps them (`parcel_owners.rs`). `O(S)`.
+    pub(super) fn saved_parcel_owners(&self) -> SavedParcelOwners {
+        self.parcel_owners.saved()
+    }
+
+    /// Puts back the owner slots a save kept (`parcel_owners.rs`). `O(S log S)`.
+    pub(super) fn restore_parcel_owners(&mut self, saved: &SavedParcelOwners) {
+        self.parcel_owners = parcel_owners::ParcelOwners::restore(saved);
+    }
+
+    /// Holds the owner slots' syncs during a load's warm preparation (`parcel_owners.rs`).
+    pub(super) fn hold_parcel_owners(&mut self, held: bool) {
+        self.parcel_owners.hold(held);
     }
 
     /// Opens a planning pass on live customer books already moved into this owner, without

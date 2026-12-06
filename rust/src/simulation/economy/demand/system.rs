@@ -840,6 +840,24 @@ impl DemandSystem {
         self.snapshot_sweep.discard_front();
     }
 
+    /// The slots of supply's owners of free land of the parcel system, as a save keeps them
+    /// (`docs/parcels.md` section 19.6). `O(S)` for the `S` slots.
+    pub(crate) fn saved_parcel_owners(&self) -> super::SavedParcelOwners {
+        self.construction_execution.reservations.saved_parcel_owners()
+    }
+
+    /// Puts back the slots a save kept; a load's demand has none before. The caller checked the
+    /// slots (each below the count, each key once). `O(S log S)`.
+    pub(crate) fn restore_parcel_owners(&mut self, saved: &super::SavedParcelOwners) {
+        (self.construction_execution.reservations).restore_parcel_owners(saved);
+    }
+
+    /// Holds the slots' syncs while a load's warm preparation runs, or lets go of the hold
+    /// (`supply/parcel_owners.rs`). `O(1)`.
+    pub(crate) fn hold_parcel_owners(&mut self, held: bool) {
+        (self.construction_execution.reservations).hold_parcel_owners(held);
+    }
+
     /// The snapshot sweep's saved form.
     pub(crate) fn saved_snapshot_sweep(&self) -> SavedDemandSnapshot {
         self.snapshot_sweep.save()

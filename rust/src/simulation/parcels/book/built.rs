@@ -7,8 +7,9 @@
 //! the built parcels of a block; round G1b records one when the allocator places a building on
 //! a parcel, with the rectangle that placed it ([`SavedSite`]), and keeps the land of every
 //! other building (cell lots, explicit sites, fields, extraction areas) as taken land: built
-//! land with no built id (section 19.5, "id 0"), keyed by its owner. Nothing saves them (round
-//! S1); taken land is derived from the buildings and never saved.
+//! land with no built id (section 19.5, "id 0"), keyed by its owner. Round S1 saves the built
+//! parcels with their rectangles, the next id and the release counts (section 19.6); taken land
+//! and the cell index are derived from them and the buildings, and never saved.
 
 use super::super::blocks::WorldFrame;
 use super::super::land_use::LandUse;
@@ -80,6 +81,25 @@ impl BuiltParcels {
         self.releases.get(&key).copied().unwrap_or(0)
     }
 
+    /// Every block key whose release count is above zero, with the count, by ascending key: what
+    /// the save keeps of the releases (section 19.6). A count that went back to zero (an undo)
+    /// is not held.
+    pub fn release_counts(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+        self.releases.iter().map(|(&key, &count)| (key, count))
+    }
+
+    /// No built parcel yet, the next id `next_id` and the release counts `releases`, each above
+    /// zero: a load's start, before its built parcels are put back under their ids
+    /// ([`Self::restore`]). `O(1)` and the map moved.
+    pub(super) fn loaded(next_id: u64, releases: BTreeMap<u64, u32>) -> BuiltParcels {
+        debug_assert!(releases.values().all(|&count| count > 0));
+        BuiltParcels {
+            next_id,
+            releases,
+            ..BuiltParcels::default()
+        }
+    }
+
     /// Records `record` under the next id and returns the id. `O(c log n)` for the `c` world
     /// cells its box touches (one to four for a parcel).
     pub(super) fn insert(&mut self, world: &WorldFrame, record: BuiltRecord) -> u64 {
@@ -118,8 +138,8 @@ impl BuiltParcels {
         }
     }
 
-    /// Records `record` under the id `id` it was released from: an undo that restores it. The
-    /// id must be free and below the next id. `O(c log n)`.
+    /// Records `record` under the id `id` it was released from: an undo that restores it, or a
+    /// load that puts it back. The id must be free and below the next id. `O(c log n)`.
     pub(super) fn restore(&mut self, world: &WorldFrame, id: u64, record: BuiltRecord) {
         debug_assert!(id < self.next_id && !self.records.contains_key(&id));
         for cell in cells(world, &record.polygon) {

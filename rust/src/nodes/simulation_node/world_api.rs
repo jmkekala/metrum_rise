@@ -69,15 +69,6 @@ impl SimulationNode {
         }
     }
 
-    /// Why the city cannot be saved now, for the player, or an empty string: a city with
-    /// buildings on painted land, until the parcel system's save lands (`PARCEL-08`, the
-    /// temporary guard of `docs/parcels.md` section 19.21). `save_game` then returns false and
-    /// writes nothing.
-    #[func]
-    pub fn get_save_refusal(&self) -> GString {
-        GString::from(self.lock_core().parcel_land_save_refusal().unwrap_or(""))
-    }
-
     /// Saves the current blank-world authoring state as a reusable world-definition asset.
     #[func]
     pub fn save_world_definition(&self, path: GString, name: GString) -> bool {

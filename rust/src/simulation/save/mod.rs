@@ -24,6 +24,8 @@ use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::parcels::blocks::WorldFrame;
+use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::pathing::cch::CchGraph;
 use crate::simulation::resources::ResourceDepositSystem;
 use crate::simulation::terrain::TerrainSystem;
@@ -51,6 +53,7 @@ mod demand_queues;
 pub(crate) mod gridlock;
 mod handles;
 pub mod network;
+mod parcels;
 pub(crate) mod refusal;
 mod scheduler;
 pub mod schema;
@@ -86,6 +89,9 @@ pub(crate) struct SaveGameView<'a> {
     pub resource_deposits: &'a ResourceDepositSystem,
     pub graph: &'a RegionGraph,
     pub zoning: &'a ZoningSystem,
+    /// The parcel system's book (`docs/parcels.md` section 19.6): its paint and built parcels;
+    /// no job may hold it.
+    pub parcels: &'a ParcelBook,
     pub pollution: &'a PollutionSystem,
     pub noise: &'a NoiseSystem,
     pub demand: &'a DemandSystem,
@@ -126,6 +132,10 @@ pub(crate) struct LoadedSimulation {
     pub graph: RegionGraph,
     pub transit_network: TransitNetwork,
     pub zoning: ZoningSystem,
+    /// The parcel book: its store made from the loaded roads, the saved paint and built parcels
+    /// back in it. Its free parcels are cut once the buildings' land is told
+    /// (`SimCore::apply_loaded_simulation`).
+    pub parcels: ParcelBook,
     pub pollution: PollutionSystem,
     pub noise: NoiseSystem,
     pub desirability: DesirabilitySystem,
@@ -549,6 +559,7 @@ fn write_snapshot(
         maps,
     )?;
     scheduler::save(tx, &view.scheduler)?;
+    parcels::save(tx, view.parcels, &view.demand.saved_parcel_owners())?;
     handles::save(
         tx,
         handles::HandleKind::Buildings,
@@ -861,6 +872,17 @@ pub(crate) fn load_from_sqlite(
         .lane_system
         .sync_heights_to_visible_surface(&graph, &transit_network.roadbed);
 
+    // The parcel book (`docs/parcels.md` section 19.3, "a load"): its store from nothing on the
+    // loaded roads, the saved paint and built parcels put back and checked against the blocks
+    // and the buildings (`save/parcels.rs`). Its buildings then take their poses from their
+    // saved rectangles, before the derived transforms, which keep them.
+    let world_frame = WorldFrame::of_world(&config);
+    let mut saved_parcels = parcels::load(&conn, &world_frame)?;
+    demand.restore_parcel_owners(&std::mem::take(&mut saved_parcels.owners));
+    let mut parcel_book = ParcelBook::from_roads(world_frame, &graph, &transit_network.roadbed);
+    parcels::restore(&mut parcel_book, saved_parcels, &allocator, registry)?;
+    parcels::attach_buildings(&mut allocator, &parcel_book, registry)?;
+
     allocator.recompute_derived_transforms(&graph, &zoning)?;
     allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, registry);
     let lane_remap = agents::restore_lane_references(
@@ -940,6 +962,7 @@ pub(crate) fn load_from_sqlite(
         graph,
         transit_network,
         zoning,
+        parcels: parcel_book,
         pollution,
         noise,
         desirability,
@@ -1154,6 +1177,15 @@ pub(super) fn db_to_optional_u64(v: i64) -> SaveLoadResult<u64> {
 }
 pub(super) fn usize_to_i64(v: usize) -> SaveLoadResult<i64> {
     i64::try_from(v).map_err(|_| SaveLoadError::custom("usize overflow"))
+}
+// A land id or an applicant seed, written as its bits (`docs/parcels.md` section 19.6): a free
+// parcel key has its top bit set, which a checked conversion would refuse. Read back by
+// [`bits_from_db`]; what the bits name is checked where it is read.
+pub(super) fn bits_to_db(v: u64) -> i64 {
+    v as i64
+}
+pub(super) fn bits_from_db(v: i64) -> u64 {
+    v as u64
 }
 pub(super) fn u64_to_i64(v: u64) -> SaveLoadResult<i64> {
     i64::try_from(v).map_err(|_| SaveLoadError::custom("u64 overflow"))

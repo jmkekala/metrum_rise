@@ -4,6 +4,7 @@
 
 mod cell_zoning;
 
+use crate::simulation::parcels::{blocks::WorldFrame, book::ParcelBook};
 use super::*;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{BuildingData, MeshPart, PlacementMode, ZoneClass};
@@ -1025,6 +1026,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 resource_deposits: &resource_deposits,
                 graph: &graph,
                 zoning: &zoning,
+                parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
                 pollution: &pollution,
                 noise: &noise,
                 demand: &demand,
@@ -1866,6 +1868,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
             resource_deposits: &resource_deposits,
             graph: &graph,
             zoning: &zoning,
+            parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
             pollution: &pollution,
             noise: &noise,
             demand: &demand,

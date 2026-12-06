@@ -241,6 +241,14 @@ impl PaintRaster {
         self.chunks.get(&key).map_or(0, |c| c.painted)
     }
 
+    /// The bytes of chunk `key` as the raster keeps them, `None` for a chunk not held: four bits
+    /// a texel, the texel of an even place in the low half of its byte, places row-major from the
+    /// chunk's smallest corner (rows by `j`). What the save writes (`docs/parcels.md` section
+    /// 19.6). `O(log C)`.
+    pub fn chunk_bytes(&self, key: ChunkKey) -> Option<&[u8; CHUNK_BYTES]> {
+        self.chunks.get(&key).map(|c| &*c.nibbles)
+    }
+
     /// A hash of every value: FNV-1a over each held chunk in order, its key's two numbers
     /// (little-endian) and its bytes. Equal values give equal hashes, whatever order they were
     /// written in, since a chunk of "none" is not held. `O(chunks x 32 KiB)`; for tests.
@@ -388,5 +396,20 @@ mod tests {
         assert!(forward == backward);
         backward.set([0, 0], Paint::KeepEmpty);
         assert_ne!(forward.hash(), backward.hash());
+    }
+
+    // A chunk's bytes name each texel's value at its place: the low half of a byte for an even
+    // place, rows by `j`; a chunk not held has none.
+    #[test]
+    fn a_chunks_bytes_hold_each_texel_at_its_place() {
+        let mut r = PaintRaster::new(world());
+        assert!(r.chunk_bytes((0, 0)).is_none());
+        r.set([256 + 2, 3], HOUSES);
+        r.set([256 + 3, 3], Paint::Park);
+        let bytes = r.chunk_bytes((1, 0)).unwrap();
+        let place = 3 * CHUNK_TEXELS as usize + 2;
+        assert_eq!(bytes[place / 2], HOUSES.code() | (Paint::Park.code() << 4));
+        assert_eq!(bytes.iter().filter(|&&b| b != 0).count(), 1);
+        assert!(r.chunk_bytes((0, 0)).is_none());
     }
 }

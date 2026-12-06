@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 134;
+pub const SAVE_VERSION: i64 = 135;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -827,6 +827,33 @@ CREATE TABLE agent_path_nodes(
     step_index INTEGER NOT NULL,
     node_id INTEGER NOT NULL,
     PRIMARY KEY(agent_id, step_index)
+);
+CREATE TABLE parcel_paint_chunks(
+    cell_x INTEGER NOT NULL,
+    cell_z INTEGER NOT NULL,
+    texels BLOB NOT NULL,
+    PRIMARY KEY(cell_x, cell_z)
+);
+CREATE TABLE parcel_built(
+    parcel_id INTEGER PRIMARY KEY,
+    polygon BLOB NOT NULL,
+    land_use INTEGER NOT NULL,
+    build_generation INTEGER NOT NULL,
+    site BLOB
+);
+CREATE TABLE parcel_blocks(
+    block_key INTEGER PRIMARY KEY,
+    releases INTEGER NOT NULL
+);
+CREATE TABLE parcel_state(
+    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+    next_built_id INTEGER NOT NULL,
+    owner_slots INTEGER NOT NULL
+);
+CREATE TABLE parcel_supply_owners(
+    slot INTEGER PRIMARY KEY,
+    free_key INTEGER NOT NULL,
+    land_use INTEGER NOT NULL
 );
 
 "#;

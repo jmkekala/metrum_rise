@@ -6,9 +6,10 @@
 //! The book holds the block store, the paint raster, the built parcels and the free parcels of
 //! the painted blocks (a cache, [`free`]), and the marks of the road edits the store has not read
 //! yet. Round W1 keeps the store in step with the roads; round W2 keeps the free parcels in step
-//! with the store, the paint and the built parcels. In the game no paint is written yet (round
-//! T1) and no building is placed on a parcel (round G1), so the cache stays empty there;
-//! nothing of the book is saved (round S1). Round G1b places buildings on parcels through the
+//! with the store, the paint and the built parcels. Round S1 saves the paint and the built
+//! parcels with their counters (section 19.6); a load makes the store from nothing, puts them
+//! back ([`ParcelBook::restore_saved`]) and cuts the painted blocks once the buildings' land is
+//! told ([`ParcelBook::cut_loaded`]). Round G1b places buildings on parcels through the
 //! allocator (`BuildingAllocator::place_on_parcel`), which records their built parcels here,
 //! and tells the book the land of every other building ([`ParcelBook::set_taken_land`]) and
 //! every built parcel released, at each adoption (`BuildingAllocator::tell_book`).
@@ -185,6 +186,28 @@ pub struct PlotToBuild {
     pub generation: u32,
     /// The free parcels it takes, as places among the block's parcels.
     pub parcels: Vec<u32>,
+}
+
+/// A built parcel as a save keeps it (section 19.6): its id, its record and the rectangle that
+/// placed its building.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedBuilt {
+    /// The book's id (its counter, from 0).
+    pub id: u64,
+    /// The polygon, land use and generation.
+    pub record: BuiltRecord,
+    /// The rectangle that placed its building; `None` only for a parcel recorded without one.
+    pub site: Option<SavedSite>,
+}
+
+/// Why a saved built parcel is left out at a load (section 19.3, "a load"); the running game
+/// writes neither, and the save's reader refuses the load for either (`save/parcels.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuiltLeftOut {
+    /// It shares area with no block of the loaded roads.
+    NoBlock,
+    /// It shares area with the built parcel of this lower id, already put back.
+    Overlaps(u64),
 }
 
 // A finished job: the contents back, and how long its work took.
@@ -577,9 +600,90 @@ impl ParcelBook {
         polygons.extend_from_slice(contents.built.taken(owner));
         let mut keys = Vec::new();
         free::painted_blocks_under(&contents.store, &contents.free, &world, &polygons, &mut keys);
-        contents.after_built(&keys, &world);
+        // no painted block under it (a load's telling, before any block is cut): nothing to cut
+        if !keys.is_empty() {
+            contents.after_built(&keys, &world);
+        }
         self.land.taken_changed += 1;
         self.land.blocks_cut += keys.len() as u64;
+    }
+
+    /// Puts a save's paint and built parcels into a book just made from the loaded roads
+    /// ([`Self::from_roads`]; section 19.3, "a load"): the raster `raster` (made on this book's
+    /// world), the next built id `next_id`, the release counts `releases` (each above zero) and
+    /// the built parcels `built`, by ascending id, each below `next_id`. A built parcel that
+    /// shares area with no block of the store, or with a built parcel put back before it, is left
+    /// out and returned with its reason; its blocks' release counts are not moved. The free
+    /// parcels are not cut here: [`Self::cut_loaded`] cuts them once the buildings' taken land
+    /// is told, so each painted block is cut once.
+    ///
+    /// `O(n (k (log B + v m) + b v^2))` for the `n` built parcels, the `k` blocks under each
+    /// (`free::blocks_under`) and the `b` built parcels whose boxes touch its cells (the built
+    /// parcels' cell index), each overlap test `O(v^2)` for polygons of `v` vertices. Adopt
+    /// first (a load's book holds no job).
+    pub fn restore_saved(
+        &mut self,
+        raster: PaintRaster,
+        built: Vec<SavedBuilt>,
+        next_id: u64,
+        releases: std::collections::BTreeMap<u64, u32>,
+    ) -> Vec<(u64, BuiltLeftOut)> {
+        debug_assert!(raster.world() == &self.world);
+        let world = self.world;
+        let contents = self.contents_mut();
+        contents.raster = raster;
+        contents.built = BuiltParcels::loaded(next_id, releases);
+        let mut left_out = Vec::new();
+        let (mut keys, mut near) = (Vec::new(), Vec::new());
+        for SavedBuilt { id, record, site } in built {
+            debug_assert!(id < next_id);
+            free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+            if keys.is_empty() {
+                left_out.push((id, BuiltLeftOut::NoBlock));
+                continue;
+            }
+            contents
+                .built
+                .in_box(&world, polygon_box(&record.polygon), &mut near);
+            let overlapping = near.iter().copied().find(|&other| {
+                (contents.built.get(other))
+                    .is_some_and(|o| super::geom::polygons_overlap(&o.polygon, &record.polygon))
+            });
+            if let Some(other) = overlapping {
+                left_out.push((id, BuiltLeftOut::Overlaps(other)));
+                continue;
+            }
+            contents.built.restore(&world, id, record);
+            contents.built.set_site(id, site);
+        }
+        left_out
+    }
+
+    /// Counts and cuts every painted block of a loaded book (section 19.3, "a load"): the blocks
+    /// whose boxes touch a held paint chunk, from nothing, in parallel. Call once after
+    /// [`Self::restore_saved`] and the telling of every building's taken land
+    /// (`BuildingAllocator::tell_book`), which cuts nothing while no block is cut. Test builds
+    /// check the cache against cuts from nothing. `O(C k log B)` for the `C` held chunks and the
+    /// `k` blocks of each, and the cut of each painted block.
+    pub fn cut_loaded(&mut self) {
+        let world = self.world;
+        let contents = self.contents_mut();
+        let (mut keys, mut in_chunk) = (Vec::new(), Vec::new());
+        for chunk in contents.raster.chunks() {
+            contents.store.blocks_in_chunk(chunk, &mut in_chunk);
+            keys.extend_from_slice(&in_chunk);
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        let Contents {
+            store,
+            raster,
+            built,
+            free,
+        } = contents;
+        free.after_load(&keys, store, raster, built, &world);
+        #[cfg(all(test, debug_assertions))]
+        contents.check_free(&contents.store.road_blocks(), &world);
     }
 
     /// What the book was told of buildings' land since it was made.
@@ -777,6 +881,15 @@ impl ParcelBook {
             .as_mut()
             .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
     }
+}
+
+// A polygon's bounding box, `[least x, least y, greatest x, greatest y]`. `O(v)`.
+fn polygon_box(polygon: &[Point]) -> [i64; 4] {
+    let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    for p in polygon {
+        b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+    }
+    b
 }
 
 // Test builds check the store against blocks made from nothing at every update, as today's cells
