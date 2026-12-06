@@ -78,8 +78,8 @@ pub(super) struct ReachCounters {
 /// edge kinds, sides and the built parcels it holds.
 ///
 /// The block itself for the strips, for large land, for a block the early exit passes and for
-/// one the overlay finds wholly within the reach. The cost is stated at [`roots_of`]: nothing
-/// for the strips and large land, `O(n)` for the early exit.
+/// one the overlay finds wholly within the reach. The cost is stated at `reach::roots_of`:
+/// nothing for the strips and large land, `O(n)` for the early exit.
 pub fn split_input(block: &RoadBlock, method: SplitMethod) -> Cow<'_, [RoadBlock]> {
     if method == SplitMethod::Strips || block.land != BlockLand::Closed {
         return Cow::Borrowed(std::slice::from_ref(block));

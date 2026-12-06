@@ -673,14 +673,16 @@ fn the_reach_rule_on_the_deep_blocks_timed() {
     ] {
         let mut layout = layout;
         let blocks = layout.blocks();
-        let block = the_closed_block(&blocks);
-        let us = best_us(|| {
-            std::hint::black_box(roots_of(&block, &mut ReachCounters::default()));
-        });
-        eprintln!(
-            "PARCEL06_REACH_BLOCK {name}: {} vertices, roots of the block {us:.1} us",
-            block.input.outline.len()
-        );
+        // the block with a road in it is two closed blocks, the two pieces of its hole cut
+        for block in closed_blocks(&blocks) {
+            let us = best_us(|| {
+                std::hint::black_box(roots_of(block, &mut ReachCounters::default()));
+            });
+            eprintln!(
+                "PARCEL06_REACH_BLOCK {name}: {} vertices, roots of the block {us:.1} us",
+                block.input.outline.len()
+            );
+        }
         assert_eq!(record_reach(name, &blocks), 0);
     }
 }
