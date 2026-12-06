@@ -693,7 +693,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   road edit takes 0.28 ms (a street through a block) and 0.65 ms (a street out of the city's
   edge) on one worker against a bar of 1 ms, the same within 2 % in half the city and in twice
   the city; the adoption's bar and idle over a day stay open until something calls the store.
-  Nothing calls it; the reach rule and the wiring are not built.
+  Round C1 (2026-12-06, for review): the user's two land rules are built: land round a street
+  side's end is covered by a quarter circle and a curb return no longer stands out past a short
+  street, and a part of large land takes the land across a world cell line that its own streets
+  reach (the city's west edge street has its full depth again). Nothing calls it; the reach
+  rule and the wiring are not built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

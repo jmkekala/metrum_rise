@@ -464,10 +464,80 @@ vertices inside a 512 m window.
    metre closes land that is exactly twice the reach across (120 m between curbs, a spacing
    today's road snap produces: whole cells between facing curbs,
    [`zoning.md`](zoning.md#geometry-and-identity)) without a seam.
-3. **Region.** The union of the aprons, cut to `Q`, less the road land, less the closed
-   blocks. As built, two calls of the integer overlay on the millimetre lattice, in coordinates
-   counted from the cell's corner: the aprons' union with `Q`'s rectangle in common, then that
-   less large land's loops, read by the non-zero winding rule. The loops alone say both
+
+   **The end of a frontage (round C1; the user's decision of 2026-12-06, with the detail
+   decided for review).** A street side's frontage stops where the curb goes on in a land
+   edge that is no road end's cap: directly (a structure's mouth, a footpath, the road
+   stops being a street) or after a curb return (the return leads on to a bridge's mouth, a
+   footpath, a side that is no street). There the side lays a **quarter circle** round the
+   last street vertex `v`: with `r` the apron's reach of the street edge there and `f` the
+   same length along the street, away from the side (`r` turned a right angle), the points
+   `v + r cos t + f sin t` for `t` = 0, 10, ..., 90 degrees, each rounded to the nearest
+   millimetre, with `v` as the fan's centre: nine chords, as the roadbed samples a turn at
+   10 degrees, every vertex on the circle, so the fan lies inside the reach. The sines and
+   cosines are integer constants (`2^30` scale), so no platform's trigonometry enters, and
+   the first and last points are `v + r` and `v + f` exactly. At a side's start the fan runs
+   from `v - f` to `v + r` the same way. It is a function of the street edge and of the kinds
+   of the curb edges past it, so every cell sees the same one.
+
+   - *A street corner lays none.* Where a side ends at a curb return that leads on to
+     another street side, the return's apron covers the corner as before.
+   - *A road end lays none:* a cap in large land is land, where the road is drawn on, and
+     nothing lies round a road end (decision 4 of [3.14](#314-decided-for-review-and-open)).
+     The same for a border connection's cap and a cap with a footpath attached.
+   - *A dead-end side* (in a closed block, [3.9](#39-street-sides-dead-ends-and-keys)) is
+     street edges, and the road's two sides run into it without a land edge between: no
+     side's frontage stops there, and the cap's aprons and the triangles of its turns go
+     round the road end. Closed blocks lay no aprons yet; this is for the reach rule of
+     [3.10](#310-deep-blocks-under-the-box-split).
+   - *A side that a cell line cuts* does not end there: its run goes on in the next cell.
+
+   **A curb return's apron is cut to its two streets' aprons (round C1; the user's
+   decision of 2026-12-06).** Between two street sides nothing is cut: each of the return's
+   aprons and triangles lies in the strip of one of the two street edges beside it,
+   produced through the corner, and so in land those streets reach. Beside a land edge the
+   return's aprons and triangles are cut, by one overlay, to the strip of its one street
+   edge produced through the corner by the apron's depth (that edge's apron with its end at
+   the return moved `r` turned a right angle further, past the corner): the return does not
+   stand out past that street's far end. A return with no street beside it lays nothing.
+
+   **What the aprons do not reach.** The region (step 3) takes road land and closed blocks
+   out, so no block holds either. A quarter circle is not cut at road land: one at a side
+   that stops at a bridge's mouth reaches across the bridge's own road land, and what it
+   reaches beyond is land within the reach of that side's end, which the region keeps.
+3. **Region.** As built through round B5, the union of every apron that touches `Q`, cut to
+   `Q`, less the road land, less the closed blocks; land across a cell line from the street
+   it is within the reach of was then in no block, or a part of the cell it lies in. **Round
+   C1 (the user's decision of 2026-12-06): a cell's land reaches across its lines.** Each
+   street edge and curb return of large land's curb is of one cell: the cell of its curb
+   (step 1; on a line, the cell that begins there). `A(C)` is the union of the shapes of
+   step 2 of the curb edges of cell `C`. A point of large land within the reach of any
+   street belongs to
+
+   - the cell it lies in, when that cell's own aprons `A(C)` cover it;
+   - else the least cell (by `x` index, then `z` index) whose aprons cover it.
+
+   So the land of `Q` is `A(Q)` within `Q`, and within each of the eight cells `N` round `Q`
+   the part of `A(Q)` that neither `A(N)` nor the aprons of a cell less than `Q` cover; less
+   road land and closed blocks, read in each cell from that cell's own curb as below. It
+   lies within the apron's depth of `Q`'s lines. A street's land so reaches its full depth
+   across a line, unless the cell across has a street of its own that reaches the same land:
+   then that cell keeps what lies in it. Nothing depends on an order of work.
+
+   **The seam.** The land in `N` that goes to `Q` is cut along the outline of `A(N)`, which
+   is no axis line, in another overlay than the one that makes `N`'s own land: the two
+   round the crossings of the same edges differently by up to 0.71 mm, and the two blocks
+   could share a sliver. So the shapes of `A(N)` and of the lesser cells are taken out
+   widened by 2 mm (each shape's vertices moved by `(+-2, +-2)` mm and their convex hull
+   taken: every shape of step 2 is convex): along such a seam a strip at most 2.7 mm wide is
+   in no block. A shape whose every edge runs along a world axis (the apron of a street on an
+   axis) is taken out as it is: a crossing with such an edge is exact across it.
+
+   **Road land and closed blocks, in a cell `C`** (`Q` itself and each `N` the land of `Q`
+   reaches into), as built in round B4b: two calls of the integer overlay on the millimetre lattice, in coordinates
+   counted from `Q`'s corner: the land of `Q`'s aprons with `C`'s rectangle in common, then that
+   less large land's loops, read by the non-zero winding rule (in `N`, less the widened
+   shapes as well). The loops alone say both
    things to take away: an island loop runs counter-clockwise round road land and all it
    encloses (winding 1), a large ring runs clockwise round its land (back to 0), and a closed
    block's ring is left out, so its inside keeps the winding of the island round it. A cell
@@ -482,7 +552,8 @@ vertices inside a 512 m window.
    edge inside it has one winding all over: 1 when a closed block's ring, or road land inside
    a closed block, runs through it, or a closed block holds its middle (the cell is a town's
    inside), else 0. As many frames round the cell as the difference asks for are added to
-   the contours, counter-clockwise for one more and clockwise for one less.
+   the contours, counter-clockwise for one more and clockwise for one less. The pieces of
+   `Q`'s land in `Q` and in the cells round it are joined by one more overlay.
 4. **Blocks.** Every connected part of the region that has a street edge is a block; a part
    with a hole is cut first ([3.6](#36-land-that-is-no-simple-polygon)).
 5. **Labels.** An outline edge that lies on a chain edge (both ends within the lattice rounding
@@ -505,8 +576,9 @@ end. Nothing lies beyond a road end: the cap of a road end in large land is a la
 ([3.8](#38-edge-kinds)), because that is where the road goes on.
 
 **Reason.** The union is a set: it has no order, so the same roads give the same blocks whatever
-the order of edits. It reads only what lies within the reach of the cell, so an edit changes the
-cells within 60 m of the changed chains and no other. World lines do not move when a road is
+the order of edits. It reads only what lies within twice the reach of the cell (its land
+reaches the apron's depth past its lines, and the aprons that take land from it as far again),
+so an edit changes the cells within 122 m of the changed chains and no other. World lines do not move when a road is
 split, joined or turned round, which no station along a road can promise. Two streets that face
 each other across less than twice the reach share one block, and the split deals with them as it
 does in a closed block.
@@ -514,8 +586,11 @@ does in a closed block.
 **Bound.** `O(v log c)` for the curb of a cell that `c` chains of `v` vertices touch, besides
 the thinning; then `O((A + P) log (A + P))` per cell for `A` aprons and `P` edges of its curb
 (the overlay's sweep), and `O(n c)` to label `n` outline edges against the `c` curb edges in
-their 8 m hash cell. A cell with no curb of its own reads the rings of the closed blocks that
-touch it once. Met as built since round B4b: no cell walks a loop. Round B2's cell walked
+their 8 m hash cell. Since round C1 a cell whose aprons reach into the cells round it pays the
+two overlays again in each of them, with that cell's curb and the aprons taken out there, and
+one overlay that joins the pieces: at most nine and one more, and as many as before where its
+streets come no nearer a line than the reach. A cell with no curb edge inside it reads the
+rings of the closed blocks that touch it once. Met as built since round B4b: no cell walks a loop. Round B2's cell walked
 every vertex of each large-land loop whose bounding box met its window, once per cell the
 loop ran through.
 
@@ -528,13 +603,18 @@ curb along a line into the next cell's edge and back is one side. An end that is
 one that round B4b could not make again, [3.14](#314-decided-for-review-and-open)). A part's passes
 through a node, for the visit numbers, are the passes of the chain edges that lie on its
 outline, in whole or in part; a curb edge ends at the cell's lines, so a pass beyond a line
-is the next cell's. A cell is worked when an apron's bounding box shares area with it.
+is the next cell's. A cell is worked when it has curb of its own: since round C1 only its own
+aprons give it land. A part's outline can run along a street edge of the curb of a cell round
+it: a street along the cell's line, whose curb edge belongs to the cell that begins there,
+facing land that the part's own streets reach as well, which the cell it lies in keeps. That
+side's ends are found as any other's: at a node, or on one of this cell's lines, with this
+cell's number along the line in the key.
 
 **Worked examples.** Metres; `x` east, `y` is world z; a two-lane road with 1.5 m sidewalks,
 whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
-`SIDEWALK_WIDTH`); cell lines at multiples of 512. All four are tests with these coordinates
-(`parcels/blocks/tests/large.rs`; examples 1 and 2 exactly as written, 3 and 4 moved into the
-first cell).
+`SIDEWALK_WIDTH`); cell lines at multiples of 512. All seven are tests with these coordinates
+(`parcels/blocks/tests/large.rs`; examples 1, 2 and 7 exactly as written, 3 and 4 moved into
+the first cell, 5 and 6 on a corner of four cells).
 
 1. *A lone road* from (100, 200) to (400, 200). Its chains are `y = 205` and `y = 195`; rows,
    the road ends' 1 m arm runs and the span are in one line and thin to two vertices each. Two
@@ -567,6 +647,34 @@ first cell).
    between the roads, a block with the
    street's curb as its side and the other road's chain as a land edge, and a strip north of the
    other road with no street edge, which is no block.
+5. *The band at a bridge's abutment (round C1).* The four streets of 3.9, example 1, corners
+   (0, 0), (120, 0), (0, 80) and (120, 80), each running 60 m on past its corners to a road
+   end, with the north street a bridge. The west street's east curb `x = 5` ends at
+   (5, 73), 2 m short of the deck's edge `y = 75`, where a curb return of 2 m rounds the
+   corner to (7, 75) and leads on to the bridge's own land edges; north of the bridge its
+   curb begins again at (5, 87). Before round C1 an apron ended square to its street, and the
+   14 m band from `y = 73` to `y = 87`, under and beside the deck, was in no block. Now the
+   frontage stops at both places, so the side lays a quarter circle of 60.5 m round (5, 73)
+   from `(65.5, 73)` to `(5, 133.5)`, and round (5, 87) from `(5, 26.5)` to `(65.5, 87)`;
+   the east street the same, mirrored. The band is land, and the land south of the bridge
+   and north of it is one block of five street sides (8 blocks in the layout, 9 before).
+6. *A curb return beside a short street (round C1).* In example 5 the streets north of the
+   bridge end after 55 m, at road ends at `y = 140`, whose caps lay nothing. The first chord
+   of each curb return beside the bridge is 0.57 m long and leans a few degrees from the
+   bridge's line; its apron reached 60.5 m and stood 5 m out past that street's end edge, a
+   strip half a metre wide up to `y = 144.96`. The return lies between the bridge's land edge
+   and one street, so its aprons are cut to that street's strip produced 60.5 m back through
+   the corner: the block now ends at `y = 140`.
+7. *A street beside a cell line (round C1).* A road from (541.5, 100) to (541.5, 400): its
+   west curb `x = 536.5` lies 24.5 m east of the line `x = 512`, as along the benchmark city's
+   west edge. Its west block is `(476, 100) (536.5, 100) (536.5, 400) (476, 400)`, the full
+   60.5 m, a block of cell (1, 0) whose origin is cell (0, 0)'s corner, with one street side
+   from road end [0] to road end [1]. With the road at `x = 520` (curb 3 m from the line) the
+   block reaches `x = 454.5`. A second road from (440, 100) to (440, 400) in cell (0, 0) faces
+   the same land with its east curb `x = 445`, whose aprons reach `x = 505.5`: the land from
+   445 to 505.5 lies in cell (0, 0) within reach of its own street and is cell (0, 0)'s block;
+   the land from there to the first road's curb is cell (1, 0)'s. The two meet on `x = 505.5`
+   exactly: a seam along a world axis needs no widening (step 3).
 
 ### 3.6 Land that is no simple polygon
 
@@ -575,7 +683,7 @@ first cell).
 | A dead-end road standing in a block | No rule. The loop runs up one side of the road, round its cap and back, and a road has width, so the outline is simple. The cap is a dead-end side ([3.9](#39-street-sides-dead-ends-and-keys)). | The roadbed's cap is already the outline. |
 | A road loop or a lone road standing in a block, or a part of large land that goes round road land or round land out of reach: a **hole** | The land is cut along one straight line through the hole: the line of constant x through the middle of the hole's bounding box when the box is at least as wide as it is tall, else the line of constant y through its middle (the middle rounded down to a millimetre). The line runs through the whole piece of land, which so falls into two or more pieces. The cut is the cut of [section 8.4](#84-the-cut-of-a-piece-along-a-line) with the direction `(1, 0)`, axis 0 or 1; a cut end on a curb is made on the curb's edge as the land was given it, however often that stretch is cut. If the cut cannot be made, the line of the other axis through the box's middle is tried; if neither can, that piece is a defect and the other pieces stand. Holes are cut one after another: while a piece has a hole, the hole with the smallest vertex is cut. Cut edges are land edges. A piece without a street edge is not made. | The split takes no hole. A slit to the hole would make an outline that touches itself. One line through the hole always parts it, and each piece keeps its corners whole. |
 | An outline that touches itself | Not expected from pieces: road land has width, a road alongside another is refused and roads that touch are joined ([`roads.md`](roads.md#roads-alongside-are-refused-round-js5d), [JS4a](roads.md#roads-that-touch-join-round-js4a)). Every outline is given the exact test, and one that fails it is a defect. **Round B2 found one way it does come from pieces:** the roadbed's inner chain steps back on a bend near a junction ([3.1](#31-what-the-roads-give), last row), and the outline then crosses itself in a loop a few millimetres wide. That one shape is mended before thinning ([3.3](#33-the-lattice-and-the-curb-as-sampled)); any other outline that fails the test is a defect. | No other repair: a bent outline would put parcels on a road. The cut of a step back moves the outline only to where the road's land ends. |
-| Very large land | Large land ([3.5](#35-large-land)). No block is wider than a world cell, or than the closed-block limit. | Far under the split's 2 km. |
+| Very large land | Large land ([3.5](#35-large-land)). No closed block is wider than the closed-block limit; since round C1 a part of large land reaches at most the apron's depth past its cell's lines, so it is at most 633 m across. | Far under the split's 2 km. |
 
 A **defect** makes no block. It is counted and named by its pieces' owners, in tests and on the
 debug channel, as the roadbed reports a node it cannot lay out. As built (round B2) a defect
@@ -664,7 +772,7 @@ road's two ordinary sides. Nothing is guessed from the outline's shape.
 | A side end at a cell line | `anchor(0x11E0 + axis, line x 2^32 + cell, role x 2^32 + rank)`: the line's number and the cell's number along it (each as 32 bits, two's complement), and the rank of this end among the block's ends of that role on that cell edge, by position. |
 | A side end at a hole cut | `anchor(0x0C07, the key of the land before the cut, role x 2^32 + rank)`. Roles 0 (a side starts here) and 1 (a side ends here), for a cap's stretch too. `rank` counts this end among the ends of that role which the cut made, in all its pieces, by position along the cut's line (ascending y on a line of constant x, ascending x on a line of constant y). At each end point of a cut segment a side ends in one piece and starts in the other, and the two have one rank. An end that a cut does not make keeps its key: a node's, a cell line's, or an earlier cut's. |
 | A closed block | `mix(0xB10C ^ fold)`, `fold` over the node keys of its sides' ends in ascending order: `f = mix(f ^ key)` from 0. |
-| A block of large land | `mix(anchor(0xCE11, cell x x 2^32 + cell z, fold) ^ tie)`, `fold` over its sides' node and cell-line keys; `tie` is 0, or, for parts of one cell with equal folds, their rank by smallest vertex. |
+| A block of large land | `mix(anchor(0xCE11, cell x x 2^32 + cell z, fold) ^ tie)`, `fold` over its sides' node and cell-line keys; `tie` is 0, or, for parts of one cell with equal folds, their rank by smallest vertex. The cell is the one whose curb the part's land is of ([3.5](#35-large-land), step 3, round C1): the part can reach into the cells round it. |
 | Piece `k` of a hole cut | `mix(K ^ mix(0xD0 + k))` for land with the key `K`, in the cut's order of pieces (the side of smaller coordinates first, then along the line), as the split numbers its own hole cuts. `K` is the key the land has as one block with its holes: a closed block's (folded over the sides of its ring and of its islands) or a part of large land's. A piece that still has a hole is the land before the next cut, with its own key as `K`. A piece that is not made (no street edge) keeps its number. |
 | Land with holes, before the cut | `visit` numbers count the passes of all its rings (the outer ring and every hole), so they do not depend on where a cut falls. A side that is a whole ring (the outer curb of a ring road) is closed: both its keys name the smallest node id on that ring. A part of large land with a hole takes its `tie` rank among the cell's parts before it is cut. |
 
@@ -696,6 +804,17 @@ longer side); a side's own end comes to lie on the other side of the line. A hol
 made of coordinates, so an edit that lengthens the road inside a block moves the cut and the
 two pieces' outlines; their keys stay as long as the line crosses the same sides in the same
 order.
+
+**Land across a cell line (round C1).** A part of large land now takes the land across its
+cell's lines that its own streets reach ([3.5](#35-large-land), step 3). That moves land,
+not curb: a side still ends where its curb ends, at a node or where a cell line cuts its run,
+and the keys of 3.9 are made as before, of node ids and world lines. No side that ended on a
+cell line ends elsewhere since round C1, so no key rule was needed for one. A part keeps the
+key of the cell whose curb gives its land, wherever its land lies. Two events move land
+across a line without changing a key: a street drawn in the cell across that comes to reach
+the same land (the land goes to that cell's part, both keys stay), and a street that runs
+along a line, drawn or bulldozed (its sides' keys are those of its own nodes and of the lines
+that cut it).
 
 Block keys of two closed blocks are equal only when both have exactly the same corner nodes (two
 blocks between three roads that join the same two junctions). The split needs no uniqueness;
@@ -850,10 +969,12 @@ cell, so the thread count and the size of a batch of edits change nothing.
    (in parallel), by the pure function's own `cell_curb`, and compared with the curb the
    store held, edge by edge: ends, kind, sections, passes, where its run starts and ends,
    and what its stretch runs on into. The cells within the reach and a metre and a half of an
-   edge that differs are marked.
+   edge that differs are marked (since round C1 within twice the apron's depth and a metre,
+   122 m: a cell's land reaches across its lines).
 10. The marked cells are made (in parallel), by the pure function's own `cell_blocks`, from
     the curb of the cell and of the eight cells round it and the rings the chunk index names
-    for the cell. A cell no apron touches has no entry.
+    for those nine cells. A cell with no curb of its own, or whose aprons reach no land, has no
+    entry.
 
 **Chains that do not link.** Where a chain end has no successor or two, or a loop is
 degenerate, the pure function reports defects whose list depends on the order of all chains
@@ -939,16 +1060,18 @@ built, and where that design was wrong or silent:
   point; the edge still differs, in the nodes its sections name, and its cells are made
   again with the same outlines.
 
-**If a cell had to read a margin past its lines** (the open cell-line question of
-[3.14](#314-decided-for-review-and-open)): in the store the unit of large land is one
-function's business. `BlockStore::cell` makes a cell from the curb of the cell and of the
-eight cells round it; the marking of cells uses one distance (`large::LARGE_REACH_MM`, the
-apron's depth and the metre past the cell's lines within which curb is read for the labels).
-A margin of `m` adds `m` to that distance and to the window in which `cell_blocks` reads the
-neighbours' curb; it stays within the eight cells round a cell while `m` is under 450 m, and
-the entries stay one per cell. The rule itself (the closing of the stretches, the clip to
-the cell, which part owns the land across the line) is the pure function's `cell_blocks`,
-which the store only calls.
+**A cell reads a margin past its lines (round C1).** The land across a cell line was the
+open question of [3.14](#314-decided-for-review-and-open); the user decided on 2026-12-06
+that a part takes it ([3.5](#35-large-land), step 3). In the store the unit of large land
+stayed one function's business, as this section foresaw: `BlockStore::cell` makes a cell from
+the curb of the cell and of the eight cells round it, and now from the rings of all nine
+(each cell's road land is read from its own curb and rings). The margin is the apron's depth:
+a cell's land reaches 60.5 m past its lines, and the aprons that take land from it reach as
+far again, so the one distance by which cells are marked (`large::LARGE_REACH_MM`) is twice
+the apron's depth, the seam and the metre for the labels: 122 m. It stays within the eight
+cells round a cell (under 450 m), and the entries stay one per cell. The rule (the land a
+cell's own aprons reach, the seam, the clip of each cell's piece) is the pure function's
+`cell_blocks`, which the store only calls.
 
 ### 3.12 Performance contract
 
@@ -966,6 +1089,11 @@ and the record under the table), and a miss is reported, not relaxed.
 | Memory | The store's bytes per block and per outline vertex are recorded at the same three sizes; setup allocations apart from steady state. | A record-only heap capture. | **Recorded.** 17.1, 20.6 and 20.5 kB a block and 1,108, 1,084 and 1,084 bytes an outline vertex (half, whole, double), which is 67 to 69 bytes a chain vertex. Making the whole city's store takes 67,700 allocation calls; one update after an edit takes 516 (a street through a block) or 992 (a street out of the edge); an idle update none. |
 
 Setup (the one copy of the graph and roadbed a job takes) is timed apart from the block work.
+
+Round C1 changed what large land is ([3.5](#35-large-land)) and ran the record again
+([3.15](#315-build-plan)): 0.283 to 0.288 ms for a street through a block and 0.796 to
+0.799 ms for a street out of the city's edge on one worker, ratios 1.018 and 1.004; both bars
+still met.
 
 **The record of round B5** (2026-12-06; nothing in the game calls the store, so every time is a
 record of the block work alone and no frame budget).
@@ -1231,7 +1359,8 @@ Chosen without the user, most important first. Each can be changed without touch
 3. **A closed block is at most 512 m across; larger rings and open land are cut at the world's
    512 m lines.** A row of plots is cut where a world line crosses its street. Other options: a
    limit of 1,024 m or the split's 2 km; cuts at junctions or at stations along a road (neither
-   survives a split of the road).
+   survives a split of the road). Round C1 (the user's decision of 2026-12-06): a part of large land
+   takes the land across a line that its own streets reach (decisions 39 and 41).
 4. **A road end in large land gives no plots round its end**; in a closed block it is a dead-end
    side. Reason: an open road end is where the road is drawn on, and plots there would lose
    their buildings to it. Other option: dead-end plots at every road end.
@@ -1357,6 +1486,55 @@ Chosen without the user, most important first. Each can be changed without touch
     other records. It runs in a third of a second and finds no defect and no fault; it could
     stand in the default suite and assert that.
 
+
+**Decided by the user on 2026-12-06** (two rows of the open table below, each as
+recommended), **with the detail round C1 chose for review:**
+
+37. **Land round a street side's end is covered: a quarter circle at a side's end, as at a
+    turn** ([3.5](#35-large-land), step 2). The detail: it is laid where a side's frontage
+    stops, at a land edge, directly or after a curb return; not at a street corner (a curb
+    return between two street sides), not at a road end's cap (decision 4 stands: nothing
+    round a road end in large land), not where a cell line only cuts the side. It is centred
+    on the last street vertex and turned by the street's own last edge, nine chords of 10
+    degrees from integer sines. Turned so, the quarter circle at a side that ends 2 m short of
+    a bridge reaches across the bridge's own road land under the deck: that is what puts the
+    band at the abutment in a block. Other options: at the curb return's far end, turned by
+    its last chord (covers the land beside the return only and leaves the band under the deck
+    out); a half circle round the end (reaches the road's other side); one chord, as a turn's
+    triangle is (leaves a third of the quarter out).
+38. **A curb return's apron is cut to its two streets' aprons** (the same step). The detail:
+    between two street sides nothing is cut, since the return's aprons lie in the strips of
+    the two street edges beside it produced through the corner; beside a land edge they are
+    cut to the strip of the one street edge, produced back through the corner by the apron's
+    depth; with no street beside it a return lays nothing. Other options: cut to the union of
+    the streets' own aprons (loses the land of the corner within 2 m of the return, which no
+    street apron reaches, since a street's apron starts where the return ends); cut in every
+    case (one overlay per curb return in every cell, for no change between two streets).
+39. **A part of large land takes the land across a world cell line that its own streets
+    reach** ([3.5](#35-large-land), step 3). The detail: land within reach belongs to the
+    cell it lies in when that cell's own aprons reach it, else to the least cell (by `x`,
+    then `z`) whose aprons reach it. Other options: the nearest street (its borders are
+    curves, not lattice lines); the land joined to the part across the line it touches
+    (then a street of the other cell whose land touches it takes all of it, even what only
+    the first street reaches); moving the lines.
+40. **Two cells' parts meet at a seam of 2 mm** (the same step). The shapes of another cell
+    are taken out of a cell's land widened by 2 mm, so a strip at most 2.7 mm wide along such
+    a seam is in no block. Other options: no seam (two blocks made by two overlays could
+    share a sliver up to 0.7 mm wide, which the overlap test finds); one overlay for every
+    owner's land in a cell (the crate gives two sets per call, not one arrangement for
+    several).
+41. **A road that crosses a cell line askew parts large land on its aprons' end edge at the
+    crossing**, square to the street, no longer on the line: each cell takes the wedge
+    between the line and that edge that its own apron reaches. A road square to the line
+    parts it on the line, as before; a part still lies within the apron's depth of its cell.
+42. **A part of large land is named by the cell of its curb**, wherever its land lies
+    (`BlockLand::Large { cell }`, the block key's cell), and a cell with no curb of its own
+    has no entry. Other option: the cell of its smallest vertex (the land's place, which an
+    edit across the line could change).
+43. **The store marks the cells within twice the apron's depth of a changed curb edge**
+    (122 m; 61.5 m before), the distance at which a cell's land and the aprons that take
+    land from it reach ([3.11](#311-which-blocks-an-edit-touches)).
+
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
 every vertex on the lattice, and whether it parts land that touches itself at one point. It
@@ -1386,8 +1564,7 @@ Open:
 | Question | What decides it |
 | --- | --- |
 | **The roadbed's rows cross on the inside of bends near junctions** ([3.1](#31-what-the-roads-give), last row): its own mesh overlaps itself there by millimetres, and the block maker mends the chain's step back (decided for review, 13). An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | Whether the roadbed is mended (no row at a knot that close to another row; this changes the roadbed's products and is `ROAD` work, not this module's). The block maker's rule is harmless once it is. |
-| **An apron ends square to its street, so land beside a side's end is in no block, and a curb return's apron stands out past its neighbours.** Seen in round B2's bridge layout: between two streets that end 2 m short of a bridge's deck, the block's edge is the two aprons' end edges and the 14 m band under and beside the deck is in no block; and where a street runs on for only 55 m past a corner, the 0.57 m first chord of that corner's curb return reaches its full 60.5 m and stands 5 m out past the street's end edge as a strip half a metre wide. Both follow from the apron rule as written. | The user: whether land round a side's end is covered (a quarter circle at an end, as at a turn), and whether a curb return's apron is cut to its two streets' aprons. Round B3 changed nothing here and gave the box split such strips as they are: no check found a fault on any block. |
-| **A world cell line that runs along a street, within the reach of its curb, cuts the land beside that street lengthwise** (found in round B3; a consequence of decision 3 above, which spoke only of lines that cross a street). In the benchmark city a line lies 24.5 m from the west edge street's curb through nine cells: the parts there are 24.5 m deep, too shallow for the industry and shop rectangles, and the land beyond the line is in no block, since it has no street edge. Another line lies 3 m from a curb and leaves a part 512 m by 3 m. 13 of that city's 54 parts of large land give no parcel with at least one profile, all of this kind ([3.15](#315-build-plan)). Streets drawn on the world's axes will often lie this near a line. | The user: whether a part of large land takes the land across a cell line that lies within the reach of its own street (a cell then reads a margin beyond its lines), whether the lines are placed otherwise, or whether shallow land on open edges is accepted. Round B3 changed nothing. |
+| **Closed in round C1: an apron that ended square to its street, and a cell line along a street within its reach.** Round B2's bridge layout had a band of 14 m under and beside a deck in no block and a curb return's strip standing 5 m out past a short street's end; round B3's benchmark city had parts 24.5 m and 3 m deep against a cell line and the land beyond the line in no block. The user decided both on 2026-12-06 (decisions 37 to 39 above); round C1 built them ([3.15](#315-build-plan)). | Closed. |
 | **A bridge or tunnel whose two mouths meet gives chains that do not link** (found in round B4 on a bridge 15 degrees beside a street; read to its cause in round B4b). The roadbed's products contradict each other there ([3.1](#31-what-the-roads-give), last row): the structure has no span, yet the node piece at each of its ends carries a wall run across the one mouth row, the one the other's reversed. At both corners of that row two chains begin and two end; the walks through them are defects (`CornerSharedByChains`, seven in the town with bends and seven in the smallest layout) and no block is made of that land. The block maker reads the chains as they are given and was not changed for it; the store falls back to the pure function there (decision 22). **Smallest layout:** two streets 18 m apart joined by a bridge square to both. At 24 m the bridge has a span and the chains link; at 14 m the two junctions do not lay out. **The road tool** (read from its code; the game was not run): it refuses round B4's bridge, whose arm stands under 20 degrees beside another (`network/validate.rs` `ILLEGAL_ARM_ANGLE_DEGREES`, refused in `network/validate/placement.rs`). No rule was found that refuses the short one: a stroke needs 2 m (`network/road_edit/validation.rs` `PREVIEW_MIN_ENDPOINT_SEGMENT_M`), and a junction refuses an arm only where its layout fails (`junction_arm_too_short`), which at 18 m it does not. | A roadbed round (`ROAD` work, not this module's): no wall run where the structure arm's edge has no span (`network/roadbed/node.rs` `build_node_piece`), so that the two node pieces share the row as two grounded pieces do; or the road tool refuses a structure whose mouths meet. `blocks/tests/store.rs` holds both sides: `a_bridge_whose_two_mouths_meet_gives_two_wall_runs_on_one_row` pins the finding, and `a_bridge_whose_two_mouths_meet_links` (ignored) is what must pass afterwards. |
 | **Closed in round B4b: a side end of large land that is neither at a node nor on a cell line** (`SideEndUnanchored`). Round B4 saw it once, after the bridge of the row above was deleted from the graph's records and the graph laid out again by the test fixture. It cannot be made again. The bridge deleted by the fixture's edit, and by the graph calls of the game's bulldoze in their order (`nodes/sim/editing.rs` `bulldoze_road_edge`: the record flagged, the adjacency rebuilt, the clips of the two ends and their neighbours, the profiles of the two ends), gives the town's own graph, record for record (line, profile, clips), and the town's 42 blocks without a defect. So did, tried once and not kept as tests: five partial deletions (the flag alone; without the clips; without the profiles), the roadbed brought up by the edit's delta instead of compiled from nothing, and the store with an edit before or after the deletion. The game's bulldoze was read, not run. Nothing in large land was changed for it. | Closed. `blocks/tests/store.rs` `a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks` holds the fixture's way and the game's calls. If the defect is seen again, the graph that shows it is what is needed. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
@@ -1406,6 +1583,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | B4 | **The strips on game blocks, then the store:** entries, the chain and chunk indices, invalidation from rebuilt pieces and no-build edits, seeds and traces, parallel recomputation. Driven by tests through the roadbed's own edits; still called by nothing. Built 2026-12-06 (below); large land's cost followed the edit only from round B4b. | The strips clean on every block. After each of a list of edits (draw, split, bulldoze, undo, no-build, bridge, roundabout, a longer dead end, a ring closed, a road across a cell line) on three layouts the store is blocks from nothing. Idle counters. Locality by counters. |
 | B4b | **The two findings of round B4 read, then large land by place** ([3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, stretches of curb per cell in place of whole loops, walks that stop at the window. Built 2026-12-06 (below). | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice and four times as long. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. Built 2026-12-06 (below). | Every bar of 3.12 met or reported with its number. |
+| C1 | **Two land rules the user decided on 2026-12-06:** the apron at a side's end and at a curb return, and land across a world cell line (3.5, 3.9, 3.11). Built 2026-12-06 (below). | The worked examples of round B2 (the band at a bridge's abutment, the curb return beside a short street) and the city's cell-line cases by coordinates; no overlap and every check on every layout, the town, the city and the Kuopio save; both split methods clean; the store equal to blocks from nothing after every edit, with edits along a cell line; locality by counters; the store benchmark's record beside round B5's. |
 | B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
@@ -1936,6 +2114,142 @@ Tests (`cargo test --lib parcels::blocks`: 60 run in 1.1 s in the test profile, 
 seven records and shows are ignored, one more than before). No test of rounds B2 to B4b
 changed in what it asserts; the two ignored city records of the store now take the city's
 roads, the backgrounds and the edits from the fixture.
+
+**Round C1 as built (2026-12-06, branch `parcel-06`; called by nothing).** The two rules the
+user decided on 2026-12-06 ([3.14](#314-decided-for-review-and-open), 37 to 39), with the
+detail written into [3.5](#35-large-land) (steps 2 and 3, worked examples 5 to 7),
+[3.9](#39-street-sides-dead-ends-and-keys) and [3.11](#311-which-blocks-an-edit-touches).
+Files, under `rust/src/simulation/parcels/blocks/`: `large.rs` (the quarter circle; the walk
+past a curb return to what the curb does next, across the stretches of the cells round a
+cell; the cut of a curb return beside a land edge; a cell's land in itself and in the cells
+round it; the seam); `curb.rs` (the kind of the curb edge past a stretch's end); `store.rs`
+(the rings of the nine cells, the marking distance). Nothing outside `parcels/blocks.rs`,
+`parcels/blocks/` and `docs/` changed. The store still only calls the pure function's own
+routines (`cell_curb`, `cell_blocks`): it is blocks from nothing after every edit of its tests.
+
+**The one routine for the reach rule of [3.10](#310-deep-blocks-under-the-box-split).**
+`large::street_shapes(a, b, next, starts, ends, out)` gives the shapes one curb edge lays:
+its apron, the triangle of the turn to the next edge, and a quarter circle at each end where
+its street's frontage stops; `Near::shapes` calls it for every edge of a stretch and decides
+`starts` and `ends` by walking past curb returns, and `Near::cut_return` cuts a curb return
+beside a land edge. The union of those shapes (the overlay, non-zero rule) is "the union of
+the aprons of a block's street edges". A closed block's ring is no stretch: the next round
+needs the same walk over the ring's thinned edges (one loop, so `next` and `previous` wrap),
+which `Near` gives for a closed stretch already.
+
+Tests (`cargo test --lib parcels::blocks`: 61 run in about 1.2 s in the test profile, one more
+than before; seven records and shows are ignored, as before):
+
+| Test | What is shown |
+| --- | --- |
+| The land under a bridge | Worked examples 5 and 6 of [3.5](#35-large-land) by coordinates: the band under and beside the deck lies in the block (nine points from `y = 74` to `86`), the land south and north of the bridge is one block of five sides (8 blocks, 9 before), and its highest point is `y = 140`, where the short streets' aprons end (144.96 before). |
+| A street's land across a cell line | Worked example 7: a street 24.5 m and one 3 m from the line `x = 512` have their west land to the full 60.5 m, one block of cell (1, 0) each, by coordinates, kinds, side keys and block key; a second street in cell (0, 0) facing the same land takes what lies in its cell, and the two blocks meet on `x = 505.5` exactly. |
+| A tunnel's approach | The side ends at the joint where the approach begins and lays a quarter circle there: the outline by coordinates, nine chords of 10 degrees. |
+| The store beside a cell line | Round B4b's edits, then a street along the line `x = 512` 13 m from it with its west curb, across the line `z = 512` too: drawn, drawn on, a second street 22 m west of the line within reach of the same land, the first bulldozed. After each the store is blocks from nothing; the land across the line is in a block. |
+| The benchmark city (ignored, release) | Its west edge street's land reaches `x = -2,468` (the full depth across the line `x = -2,432`) at eight places through its nine cells; the land south of the road along `z = 1,160` reaches `z = 1,094.5` across the line `z = 1,152`, where the part of 512 m by 3 m stood. |
+
+Tests changed in what they assert, each by the rules of this round: the roundabout's four blocks
+have 22 land edges each (10 before: the quarter circles of the arms whose frontage stops at the
+ring); paths on both sides of a road end give 2 blocks (4 before: each side's quarter circle
+reaches round its path's end); the box split's parcels on two layouts (the tunnel's approach 4
+with every profile, 6 before; the roundabout beside a block 26, 25 and 20, 26, 23 and 20
+before) and on the town with bends (216 and 170 with industry and shops, 215 and 166 before);
+the town's vertices (3,425 in all, 3,421 before; the greatest 183, 181 before); a block of
+large land may be 633 m across where the check said 512 m.
+
+**Products before and after (2026-12-06).** Every result of blocks from nothing in the
+module's tests (before: the round's branch point; after: the round's last code commit), the
+town with bends, the benchmark city and the Kuopio reference save, recorded whole and compared
+block by block:
+
+| Land | Blocks before: closed, large | After | Closed blocks changed | Parts of large land changed |
+| --- | --- | --- | --- | --- |
+| The module's tests, every layout in every state (the tests that stood before; the new cell-line tests left out) | 7,729 results of 373 distinct closed blocks; 2,795 results of 186 distinct parts | 7,729 of 373; 2,771 of 186 | none | 76 of 186 distinct parts, in 18 tests |
+| The town with bends | 38, 4 | 38, 4 | none | 4 of 4 (all four reach across the lines through its middle) |
+| The benchmark city | 576, 54 | 576, 54 | none | 17 of 54 |
+| The Kuopio reference save | 2, 76 | 2, 76 | none | 44 of 76 |
+
+No defect came or went, and no count of closed blocks changed: the rules touch large land
+only. Both split methods ran on every block of all four with no fault in either check and no
+panic, the strips with the houses' profile and the box split with the other three.
+
+**Parts of large land that give no parcel**, by profile:
+
+| Profile | The city, before (of 54) | After | The Kuopio save, before (of 76) | After |
+| --- | --- | --- | --- | --- |
+| houses | 2 | 1 | 4 | 1 |
+| city | 2 | 1 | 4 | 2 |
+| industry | 8 | 1 | 10 | 5 |
+| shops | 13 | 3 | 10 | 7 |
+
+The parts left, with their cause (measured from their outlines; no picture was drawn): in the
+city three, each a piece at a junction of the west edge street with a road that leaves the city
+westwards, where a cell line crosses one of the two streets within 31 m of the corner and the
+other line lies 24.5 m from the corner: cell (1, 8), 24.5 m by 3 m (the line `z = 1,152` crosses
+the west edge street 3 m south of the junction's curb); cell (1, 4), 24.5 m by 31 m (the line
+`z = -384` 31 m north of it); cell (1, 1), 24.5 m wide for 60.5 m and 60.5 m wide for 14.5 m
+(shops only). In each the land west of the line `x = -2,432` lies within reach of both streets
+and goes to the westward road's cell, where it lies. On the Kuopio save seven distinct parts,
+4 to 12 vertices and 20 to 2,056 m2, each with an edge on a cell line, where the land
+across the line lies within reach of a street of that cell and goes to it. **By the bar's
+reading (a part that is shallow because of a cell line is a miss) these ten are misses**: the
+lines no longer cut a street's land where nothing contests it, but where two streets of two
+cells reach the same land the line still decides, and a corner piece between two lines can be
+small. Within one cell the same two streets would make one block.
+
+**Locality by counters.** Unchanged in the default suite: a street through a block in a town
+of 4, 8 and 16 blocks' length (29 pieces read, 7 changed, 4 loops, 684 chain vertices, 4 closed
+blocks, no cell) and the three edits on a town's edge in towns of 8, 16 and 32 blocks (the
+counts of round B4b, cells made 2, 2 and 1); idle counts nothing; one by one or in a batch, one
+worker or eight, the same store. In the benchmark city (ignored records, release, under the
+run lock) a street through a block costs what it did on the half, the whole and the doubled
+city (29, 7, 4 loops, 1,194 chain vertices, 4 closed blocks, no cell), and a street out of the
+city's west edge costs 13 pieces read, 6 changed, 5 walks, 1,002 chain vertices, 2 closed
+blocks, 2 curbs and **3 cells made (2 before)**, the same on the three backgrounds: a third
+cell lies within the new marking distance (122 m) of a changed curb edge.
+
+**The store benchmark's record, taken again (2026-12-06; a record, not a gate).** The method of
+[3.12](#312-performance-contract): `$BENCH_BINARY --record 1500` on the city's roads file,
+one run of 51 s under the exclusive timing lock, pinned to eight performance cores, on the
+round's code (the commits after it change names, a loop's form and documents). Block work of
+`BlockStore::update` after the edit, median on one worker, in milliseconds, beside round B5's:
+
+| One worker | Half | Whole | Double | Ratio | Round B5: half, whole, double; ratio |
+| --- | --- | --- | --- | --- | --- |
+| A street through a block | 0.283 | 0.286 | 0.288 | 1.018 | 0.281, 0.283, 0.286; 1.017 |
+| A street out of the city's edge | 0.796 | 0.797 | 0.799 | 1.004 | 0.652, 0.655, 0.657; 1.008 |
+| The undo's block work: through; out | 0.237; 0.602 | 0.238; 0.603 | 0.240; 0.604 | | 0.237, 0.238, 0.241; 0.510, 0.511, 0.513 |
+
+Both medians stay under 1 ms and both ratios under 1.1. The street out of the edge costs 22 %
+more: it makes 3 cells of large land where it made 2 (the marking distance is 122 m), and a
+cell whose aprons reach into the cells round it pays two overlays in each of them. Its 95th
+percentile is 0.83 ms and its worst of 1,500 samples 1.29 to 1.45 ms (1.0 ms in round B5). On
+eight workers the medians are 0.180, 0.187 and 0.191 ms (ratio 1.063) and 0.768, 0.766 and
+0.768 ms (ratio 1.004). The counters are the same in every sample and on every background
+(through: 29 pieces read, 7 changed, 4 loops, 1,194 chain vertices, 4 closed blocks, no cell;
+out: 13, 6, 5 walks, 1,002, 2 closed blocks, 2 curbs, 3 cells). The store is blocks from nothing
+before and after each edit on each background; the street out of the edge makes 5 entries and
+10 blocks, 4,828 bytes (4 entries, 8 blocks, 4,316 bytes before). Blocks from nothing: 37.6 ms
+on one worker and 9.6 ms on eight at the median (37.2 and 9.6 in round B5); the city's parcels
+with the four profiles 20,753, 12,043, 10,764 and 9,316 (20,731, 12,030, 10,640 and 9,194).
+
+```bash
+cd rust && cargo test --release --lib --no-run
+T=simulation::parcels::blocks::tests
+PARCEL06_RECORD=$ARTIFACTS/after.txt PARCEL06_RECORD_FULL=1 $TEST_BINARY $T
+for t in split::the_town_with_bends_split_and_timed \
+    split::the_kuopio_reference_saves_blocks_split_and_timed \
+    split::the_benchmark_citys_blocks_split_and_timed city::the_benchmark_citys_blocks_from_nothing \
+    store::a_street_out_of_the_benchmark_citys_edge_is_local \
+    store::a_street_through_a_block_of_the_benchmark_city_is_local; do
+  PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 RAYON_NUM_THREADS=8 \
+    $TEST_BINARY $T::$t --exact --ignored --nocapture --test-threads=1
+done
+```
+
+Build identity: the before side from the round's branch point (`7a1d76a53`), the after side
+from the round's last code commit, both in the release test profile (the module's record in the
+test profile); run on 2026-12-06 under the run lock and the shared timing lock, not timed.
 
 ---
 
