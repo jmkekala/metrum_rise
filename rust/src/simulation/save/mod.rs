@@ -880,7 +880,7 @@ pub(crate) fn load_from_sqlite(
     let mut saved_parcels = parcels::load(&conn, &world_frame)?;
     demand.restore_parcel_owners(&std::mem::take(&mut saved_parcels.owners));
     let mut parcel_book = ParcelBook::from_roads(world_frame, &graph, &transit_network.roadbed);
-    parcels::restore(&mut parcel_book, saved_parcels, &allocator, registry)?;
+    parcels::restore(&mut parcel_book, saved_parcels, &allocator)?;
     parcels::attach_buildings(&mut allocator, &parcel_book, registry)?;
 
     allocator.recompute_derived_transforms(&graph, &zoning)?;

@@ -20,17 +20,22 @@
 //! above the counter, a slot at or above the slot count, a key held by two slots, a building on a
 //! free key or on a built parcel the save does not hold, two buildings on one built parcel, a
 //! built parcel the loaded roads put in no block or that overlaps one put back before it, a
-//! building on a built parcel with no rectangle or whose asset no longer gives the need it was
-//! placed with: each refuses the load with its reason. The running game writes none of these.
-//! None is quarantined as a zoning lot the load cannot restore is
-//! ([`super::world::repair_quarantined_loaded_parcels`]): that repair removes the building
-//! before the parking is loaded, whose places of that building then fail the parking check, so
-//! the load would be refused anyway, with a reason that names the parking. A built parcel no
-//! building stands on is dropped (logged on the save channel): it names nothing.
+//! building on a built parcel with no rectangle: each refuses the load with its reason. The
+//! running game writes none of these. None is quarantined as a zoning lot the load cannot
+//! restore is ([`super::world::repair_quarantined_loaded_parcels`]): that repair removes the
+//! building before the parking is loaded, whose places of that building then fail the parking
+//! check, so the load would be refused anyway, with a reason that names the parking. A built
+//! parcel no building stands on is dropped (logged on the save channel): it names nothing.
+//!
+//! **A pack changed under the save** (`BUILD-08`, `docs/parcels.md` section 19.24): a building
+//! on a built parcel whose asset is gone, or no longer gives the lot it was placed with, is no
+//! bad row. It takes the missing-asset path a cell lot's building takes: it loads broken (the
+//! buildings' reader), stands on its saved rectangle with its saved lot as the need, and the
+//! day's cleanup clears it and releases its parcel, so the load needs nothing of the asset.
 
 use super::{SaveLoadError, SaveLoadResult, i64_to_u32, i64_to_u64, u64_to_i64};
 use crate::assets::AssetRegistry;
-use crate::assets::asset::PlotNeed;
+use crate::assets::asset::{PlotNeed, ZONE_CELL_MM};
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, LandId, LandKind, placed_building_asset,
 };
@@ -314,7 +319,6 @@ pub(super) fn restore(
     book: &mut ParcelBook,
     saved: SavedParcels,
     allocator: &BuildingAllocator,
-    registry: &AssetRegistry,
 ) -> SaveLoadResult<()> {
     let SavedParcels {
         raster,
@@ -355,18 +359,10 @@ pub(super) fn restore(
             orphans += 1;
             continue;
         };
-        let building = &allocator.buildings[index];
         if saved.site.is_none() {
             return Err(SaveLoadError::custom(format!(
                 "built parcel {} of building {index} has no rectangle",
                 saved.id
-            )));
-        }
-        if need_of(building, registry).is_none() {
-            return Err(SaveLoadError::custom(format!(
-                "building {index} on built parcel {}: its asset {} no longer gives the lot it was \
-                 placed with, so its place cannot be made again",
-                saved.id, building.asset_id
             )));
         }
         kept.push(saved);
@@ -403,13 +399,12 @@ pub(super) fn attach_buildings(
         let LandKind::Built(id) = allocator.buildings[index].parcel_id.kind() else {
             continue;
         };
-        let site = book.built().site(id);
-        let need = need_of(&allocator.buildings[index], registry);
-        let (Some(site), Some(need)) = (site, need) else {
+        let Some(site) = book.built().site(id) else {
             return Err(SaveLoadError::custom(format!(
                 "building {index} on built parcel {id} has no rectangle to stand on"
             )));
         };
+        let need = need_of(&allocator.buildings[index], registry);
         let pose = site.pose(&need).to_engine();
         let building = &mut allocator.buildings[index];
         building.center_x = pose.center_x;
@@ -422,8 +417,12 @@ pub(super) fn attach_buildings(
 }
 
 // The need a building on a parcel was placed with: its asset's, when the asset still gives the
-// lot the building was placed with (`BUILD-08` otherwise).
-fn need_of(building: &Building, registry: &AssetRegistry) -> Option<PlotNeed> {
+// lot the building was placed with. Otherwise (`BUILD-08`: the asset is gone or its lot changed,
+// so the building loaded broken and the day's cleanup clears it) the building's own saved lot,
+// `width_cells` along the street and `depth_cells` back, centred: the frame a cell building
+// stands on its lot in (`recompute_derived_transforms`), and the rectangle its yard is laid on.
+// So the load needs nothing of the asset to put the building back where it stood until then.
+fn need_of(building: &Building, registry: &AssetRegistry) -> PlotNeed {
     placed_building_asset(
         registry,
         &building.asset_id,
@@ -431,6 +430,16 @@ fn need_of(building: &Building, registry: &AssetRegistry) -> Option<PlotNeed> {
         building.depth_cells,
     )
     .and_then(|entry| entry.plot_need())
+    .unwrap_or_else(|| {
+        let [width, depth] = [building.width_cells, building.depth_cells]
+            .map(|cells| i64::from(cells) * ZONE_CELL_MM);
+        PlotNeed {
+            width,
+            depth,
+            origin: [width / 2, depth / 2],
+            front: [0, 1],
+        }
+    })
 }
 
 // The polygon as little-endian `i64` pairs, world millimetres.
