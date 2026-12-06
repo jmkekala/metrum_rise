@@ -3,13 +3,13 @@
 //! Demand action contracts consumed by building placement and lifecycle code.
 
 use super::types::DemandUse;
-use crate::simulation::buildings::allocator::Building;
+use crate::simulation::buildings::allocator::{Building, LandId};
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::zoning::ZoneType;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DemandBuildingActionKey {
-    pub(crate) parcel_id: u64,
+    pub(crate) parcel_id: LandId,
     pub(crate) edge_idx: usize,
     pub(crate) side: i8,
     pub(crate) cell_x: usize,
@@ -41,7 +41,7 @@ pub(crate) struct DemandLevelChangeAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DemandSpawnAction {
-    pub(crate) parcel_id: u64,
+    pub(crate) parcel_id: LandId,
     pub(crate) asset_id: String,
 }
 

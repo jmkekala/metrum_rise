@@ -25,7 +25,9 @@ pub struct BuiltRecord {
 
 /// Every built parcel by id, the next id, and per block key the count of its releases.
 ///
-/// Ids are never given out twice; ascending id is the order of building. `O(1)` to make.
+/// Ids are never given out twice; ascending id is the order of building. An id is the book's
+/// counter, from 0; the building's land names it as `LandId::built(id)`, the counter under
+/// `LandId::BUILT_BIT` (section 19.5). `O(1)` to make.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BuiltParcels {
     records: BTreeMap<u64, BuiltRecord>,

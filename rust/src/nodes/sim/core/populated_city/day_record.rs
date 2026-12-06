@@ -68,7 +68,7 @@ pub(crate) fn semantic_fingerprint(
         core.allocator.buildings.len().hash(h);
         for b in &core.allocator.buildings {
             (
-                b.parcel_id,
+                b.parcel_id.raw(),
                 b.build_generation,
                 b.economy_profile_runtime_id,
                 b.level,

@@ -6,6 +6,7 @@ mod cell_zoning;
 
 use super::*;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
+use crate::simulation::buildings::allocator::LandId;
 
 #[derive(serde::Deserialize)]
 struct Fixture {
@@ -238,7 +239,7 @@ fn missing_assets_allow_zoning_and_growth_waits_for_a_compatible_initial_asset()
             candidates(&core)
                 .residential
                 .iter()
-                .any(|c| c.action.parcel_id == 7),
+                .any(|c| c.action.parcel_id == LandId::from_raw(7)),
             can_grow,
             "density={density}, level={level}, width={width}"
         );
@@ -322,7 +323,7 @@ fn hillside_houses() -> SimCore {
         let Some(candidate) = candidates
             .residential
             .iter()
-            .find(|c| c.action.parcel_id == id)
+            .find(|c| c.action.parcel_id == LandId::from_raw(id))
         else {
             refused.push(id);
             continue;
@@ -354,7 +355,7 @@ fn hillside_houses() -> SimCore {
         ] {
             let result = core.allocator.execute_demand_spawn_action(
                 &DemandSpawnAction {
-                    parcel_id: id,
+                    parcel_id: LandId::from_raw(id),
                     asset_id: asset.into(),
                 },
                 &mut core.zoning,
@@ -509,7 +510,7 @@ fn feasibility_invalidates_changed_terrain_and_assets() {
         core.allocator
             .execute_demand_spawn_action(
                 &DemandSpawnAction {
-                    parcel_id: 7,
+                    parcel_id: LandId::from_raw(7),
                     asset_id: "fixture:building.residential.family_single_house".into()
                 },
                 &mut core.zoning,

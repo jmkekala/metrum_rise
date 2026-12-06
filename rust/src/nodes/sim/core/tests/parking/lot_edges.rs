@@ -9,6 +9,7 @@ use crate::simulation::buildings::allocator::edging::{self, EdgeEnd, EdgeStretch
 use crate::simulation::network::graph::SidewalkWidths;
 use crate::simulation::network::road_types::RoadAttributes;
 use godot::prelude::Vector2;
+use crate::simulation::buildings::allocator::LandId;
 
 fn handle(c: &SimCore, index: usize) -> u64 {
     c.allocator.building_handles.handle(index).to_bits()
@@ -595,7 +596,7 @@ fn write_the_edge_still_save() {
         let catalog = load_runtime_economy_catalog().unwrap();
         c.allocator
             .execute_demand_spawn_action(
-                &DemandSpawnAction { parcel_id: parcel.raw(), asset_id: asset.to_owned() },
+                &DemandSpawnAction { parcel_id: LandId::from(parcel), asset_id: asset.to_owned() },
                 &mut c.zoning,
                 &c.region_graph,
                 &c.transit_network.roadbed,

@@ -223,14 +223,14 @@ fn occupied_cell_building_follows_a_road_commit_and_undo_without_moving() {
             .iter()
             .max_by(|a, b| {
                 core.zoning
-                    .parcel_by_raw_id(a.action.parcel_id)
+                    .parcel_by_raw_id(a.action.parcel_id.raw())
                     .unwrap()
                     .front_center()
                     .x
                     .total_cmp(
                         &core
                             .zoning
-                            .parcel_by_raw_id(b.action.parcel_id)
+                            .parcel_by_raw_id(b.action.parcel_id.raw())
                             .unwrap()
                             .front_center()
                             .x,
@@ -253,7 +253,7 @@ fn occupied_cell_building_follows_a_road_commit_and_undo_without_moving() {
         let original_building = core.allocator.buildings[building_index].clone();
         let original_lot = core
             .zoning
-            .parcel_by_raw_id(action.parcel_id)
+            .parcel_by_raw_id(action.parcel_id.raw())
             .unwrap()
             .clone();
         let direction = DVec2::new(angle.cos(), angle.sin());
@@ -288,7 +288,7 @@ fn occupied_cell_building_follows_a_road_commit_and_undo_without_moving() {
                 core.rebuild_network_surface_terrain_internal();
             }
             let building = &core.allocator.buildings[building_index];
-            let lot = core.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+            let lot = core.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
             assert_eq!(
                 (building.center_x, building.center_y, building.facing_dir),
                 (
@@ -369,7 +369,7 @@ fn painted_cells_use_asset_lots_and_the_existing_growth_path() {
         assert!(
             !core
                 .zoning
-                .parcel_by_raw_id(action.parcel_id)
+                .parcel_by_raw_id(action.parcel_id.raw())
                 .unwrap()
                 .is_available()
         );
@@ -517,7 +517,7 @@ fn catalog_refresh_replaces_empty_lots_but_preserves_occupied_coverage() {
         .unwrap();
     let occupied = core
         .zoning
-        .parcel_by_raw_id(action.parcel_id)
+        .parcel_by_raw_id(action.parcel_id.raw())
         .unwrap()
         .clone();
     let paint = core.zoning.cells.saved_cells();
@@ -543,7 +543,7 @@ fn catalog_refresh_replaces_empty_lots_but_preserves_occupied_coverage() {
             .iter()
             .all(|id| core.zoning.parcels.get(*id).unwrap().frontage_m() == 30.0)
     );
-    let after = core.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+    let after = core.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
     assert_eq!(after.corners(), occupied.corners());
     assert_eq!(after.cell_lot(), occupied.cell_lot());
     assert!(!after.is_available());
@@ -670,7 +670,7 @@ fn consecutive_cell_gesture_undo_preserves_buildings_created_after_paint() {
         .map(|c| &c.action)
         .find(|action| {
             core.zoning
-                .parcel_by_raw_id(action.parcel_id)
+                .parcel_by_raw_id(action.parcel_id.raw())
                 .unwrap()
                 .cell_lot()
                 .unwrap()
@@ -709,7 +709,7 @@ fn consecutive_cell_gesture_undo_preserves_buildings_created_after_paint() {
             .collect::<Vec<_>>(),
         paint
     );
-    let parcel = core.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+    let parcel = core.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
     assert_eq!(parcel.occupied_building(), Some(building));
     assert_eq!(parcel.zone_profile_runtime_id(), 0);
     assert!(
@@ -717,7 +717,7 @@ fn consecutive_cell_gesture_undo_preserves_buildings_created_after_paint() {
             .cell_lot()
             .unwrap()
             .cells()
-            .all(|key| core.zoning.cells.lot(key) == Some(action.parcel_id))
+            .all(|key| core.zoning.cells.lot(key) == Some(action.parcel_id.raw()))
     );
     assert_eq!(
         core.allocator.buildings[building].parcel_id,
@@ -739,7 +739,7 @@ fn erased_lot_invalidates_queued_growth_without_scanning_the_pending_queue() {
     let action = candidates.residential[0].action.clone();
     let key = core
         .zoning
-        .parcel_by_raw_id(action.parcel_id)
+        .parcel_by_raw_id(action.parcel_id.raw())
         .unwrap()
         .cell_lot()
         .unwrap()
@@ -754,7 +754,7 @@ fn erased_lot_invalidates_queued_growth_without_scanning_the_pending_queue() {
         .world(f64::from(key.x) + 0.5, f64::from(key.y) + 0.5);
     let preview = core.preview_cell_selection_internal(CellSelectionShape::Cell, &[point]);
     assert!(core.apply_cell_selection_internal(&preview, 0));
-    assert!(core.zoning.parcel_by_raw_id(action.parcel_id).is_none());
+    assert!(core.zoning.parcel_by_raw_id(action.parcel_id.raw()).is_none());
     assert!(
         core.allocator
             .execute_demand_spawn_action(
@@ -800,7 +800,7 @@ fn queued_cell_growth_reloads_and_revalidates_erased_or_disabled_lots() {
                     permit: Default::default(),
                     counted: false,
                 });
-            let parcel = core.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+            let parcel = core.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
             if transition == "erase" {
                 let key = parcel.cell_lot().unwrap().cells().next().unwrap();
                 let point = core
@@ -846,13 +846,13 @@ fn queued_cell_growth_reloads_and_revalidates_erased_or_disabled_lots() {
             if transition == "unchanged" {
                 let building = &loaded.allocator.buildings[0];
                 assert_eq!(building.parcel_id, action.parcel_id);
-                let lot = loaded.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+                let lot = loaded.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
                 assert_eq!(lot.occupied_building(), Some(0));
                 assert!(
                     lot.cell_lot()
                         .unwrap()
                         .cells()
-                        .all(|key| loaded.zoning.cells.lot(key) == Some(action.parcel_id))
+                        .all(|key| loaded.zoning.cells.lot(key) == Some(action.parcel_id.raw()))
                 );
             }
         }

@@ -187,7 +187,7 @@ fn building_lod_state_reset_with_its_slots_publishes_every_batch_again() {
 #[test]
 fn building_lod_level_change_rises_in_real_time_and_settles() {
     let (mut allocator, mut renderer) = setup(0);
-    allocator.buildings[0].parcel_id = 7;
+    allocator.buildings[0].parcel_id = LandId::from_raw(7);
     allocator.level_changes.record((7, 0));
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

@@ -3319,6 +3319,7 @@ impl<L> RoadEditSite<'_, L> {
 
 #[cfg(test)]
 mod tests {
+    use crate::simulation::buildings::allocator::LandId;
     use super::{BulldozeTargetKind, SimCore, TerrainBrushMode};
     use crate::nodes::sim::core::PendingDemandSpawnAction;
 
@@ -3496,7 +3497,7 @@ mod tests {
             building.width_cells = 1;
             building.depth_cells = 1;
             building.edge_idx = edge;
-            building.parcel_id = id.raw();
+            building.parcel_id = LandId::from(id);
             building.zone_profile_runtime_id = profile;
             building.frontage_t = parcel.frontage_center_t();
             building.facing_dir = -parcel.normal();
@@ -3516,7 +3517,7 @@ mod tests {
         assert!(core.region_graph.edge(0).no_building_spawn);
         assert!(core.zoning.parcel_by_raw_id(parcel_ids[0]).is_none());
         assert_eq!(core.allocator.buildings.len(), 1);
-        assert_eq!(core.allocator.buildings[0].parcel_id, parcel_ids[1]);
+        assert_eq!(core.allocator.buildings[0].parcel_id, LandId::from_raw(parcel_ids[1]));
         assert_eq!(
             core.zoning
                 .parcel_by_raw_id(parcel_ids[1])
@@ -3719,7 +3720,7 @@ mod tests {
                 due_minute: 42,
                 zone_type: ZoneType::Residential,
                 action: DemandSpawnAction {
-                    parcel_id: 7,
+                    parcel_id: LandId::from_raw(7),
                     asset_id: "building.residential.test".to_owned(),
                 },
                 planned_day_index: 2,
@@ -3738,7 +3739,7 @@ mod tests {
             .expect("runtime undo must restore delayed demand spawns");
         assert_eq!(pending.due_minute, 42);
         assert_eq!(pending.zone_type, ZoneType::Residential);
-        assert_eq!(pending.action.parcel_id, 7);
+        assert_eq!(pending.action.parcel_id, LandId::from_raw(7));
         assert_eq!(pending.action.asset_id, "building.residential.test");
         assert_eq!(pending.planned_day_index, 2);
         assert_eq!(pending.planned_minute_of_day, 60);
@@ -3785,7 +3786,7 @@ mod tests {
         let mut building = test_building("building.cell_removed", parcel.center().x, 0.0);
         building.center_y = parcel.center().y;
         building.facing_dir = -parcel.normal();
-        building.parcel_id = id.raw();
+        building.parcel_id = LandId::from(id);
         building.edge_idx = edge;
         building.side = -1;
         building.frontage_t = parcel.frontage_center_t();
@@ -3870,7 +3871,7 @@ mod tests {
                 test_building("building.curved_road_removed", parcel.center().x, 0.0);
             building.center_y = parcel.center().y;
             building.facing_dir = -parcel.normal();
-            building.parcel_id = id.raw();
+            building.parcel_id = LandId::from(id);
             building.edge_idx = parcel.edge_idx();
             building.side = parcel.side();
             building.frontage_t = parcel.frontage_center_t();
@@ -3937,7 +3938,7 @@ mod tests {
                 .unwrap();
             let parcel = core.zoning.parcel_by_raw_id(id.raw()).unwrap();
             let building = &mut core.allocator.buildings[idx];
-            building.parcel_id = id.raw();
+            building.parcel_id = LandId::from(id);
             building.edge_idx = edge;
             building.frontage_t = parcel.frontage_center_t();
             building.center_y = parcel.center().y;

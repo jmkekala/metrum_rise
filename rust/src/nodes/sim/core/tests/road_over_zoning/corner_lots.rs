@@ -182,7 +182,7 @@ fn a_corner_asset_grows_on_both_corner_lots_of_a_t_in_its_hand() {
         let mut xs = Vec::new();
         for &index in &grown {
             let b = &core.allocator.buildings[index];
-            let parcel = core.zoning.parcel_by_raw_id(b.parcel_id).unwrap();
+            let parcel = core.zoning.parcel_by_raw_id(b.parcel_id.raw()).unwrap();
             let road = parcel
                 .corner_roads()
                 .on(hand)
@@ -458,7 +458,7 @@ fn corner_side_streets_save_and_load() {
             .map(|b| {
                 let roads = core
                     .zoning
-                    .parcel_by_raw_id(b.parcel_id)
+                    .parcel_by_raw_id(b.parcel_id.raw())
                     .unwrap()
                     .corner_roads();
                 (b.side_road, roads.right, roads.left)

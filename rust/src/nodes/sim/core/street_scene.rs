@@ -24,7 +24,7 @@ pub(crate) use walkers::{
 use super::SimCore;
 use super::road_commit::RoadCommitRequest;
 use crate::assets::AssetManifest;
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{BuildingAllocator, LandId};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -179,7 +179,7 @@ pub(crate) fn place_kind_at(
         core.allocator
             .execute_demand_spawn_action(
                 &DemandSpawnAction {
-                    parcel_id: parcel,
+                    parcel_id: LandId::from_raw(parcel),
                     asset_id: asset.to_owned(),
                 },
                 &mut core.zoning,

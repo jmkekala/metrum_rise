@@ -84,10 +84,10 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
         .find(|building| building.zone_type == ZoneType::Residential)
         .expect("pioneer demand should place a residential building");
     let profile = zoning
-        .parcel_by_raw_id(residential.parcel_id)
+        .parcel_by_raw_id(residential.parcel_id.raw())
         .expect("spawned parcel")
         .zone_profile_runtime_id();
-    (residential.asset_id, profile, residential.parcel_id)
+    (residential.asset_id, profile, residential.parcel_id.raw())
 }
 
 #[test]

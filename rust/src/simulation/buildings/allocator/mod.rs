@@ -12,6 +12,7 @@ mod entrance;
 mod geometry;
 mod index;
 mod lifecycle;
+mod parcel_land;
 mod placement;
 mod production_changes;
 mod reseat;
@@ -32,6 +33,7 @@ pub(crate) use entrance::{
     tested_crossing,
 };
 pub(crate) use index::SavedVacancyOrder;
+pub use parcel_land::{LandId, LandKind};
 #[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
 pub(crate) use lifecycle::{
@@ -167,7 +169,9 @@ pub(crate) enum ExplicitServicePlacementRejection {
 }
 
 /// The applicant seeds of buildings placed outside the demand queue (`SIM-02-I`): this bit
-/// and the city counter. Parcel ids, the seeds of demand-placed buildings, stay below it.
+/// and the city counter. Parcel ids, the seeds of demand-placed buildings, stay below it. It is
+/// also [`LandId::BUILT_BIT`]: a seed taken from a built parcel's land id would collide, one
+/// from a free parcel key would not (`docs/parcels.md` 19.16).
 pub(crate) const CITY_APPLICANT_SEEDS: u64 = 1 << 62;
 
 /// Slots a construction site's completion trails its whole construction hours (`PERF-25`): half
@@ -195,8 +199,10 @@ pub struct Building {
     pub depth_cells: u16,
     /// Authoritative runtime zoning-profile id captured when this building was placed.
     pub zone_profile_runtime_id: u16,
-    /// Stable authored parcel id claimed by this private zoned building; `0` means no parcel.
-    pub parcel_id: u64,
+    /// The building's land ([`LandId`], `docs/parcels.md` section 19.5): the zoning lot this
+    /// private zoned building claimed, or [`LandId::NONE`] for one placed by the player. Saved
+    /// as its raw value.
+    pub parcel_id: LandId,
     /// Seed of the applicant stream offered this building's household places (`SIM-02-I`):
     /// the parcel id of the queued spawn that placed it, the seed its proposal and queue entry
     /// were counted with (`DEM-03`), or the city counter's next value
@@ -805,10 +811,10 @@ impl Building {
     /// one the player demolished. Explicit sites hold no parcel, so they fall back to their
     /// placed centre, which is fixed at placement and round-trips through saves.
     pub fn appearance_key(&self) -> u64 {
-        if self.parcel_id != 0 {
+        if !self.parcel_id.is_none() {
             return placement::stable_parcel_selection_hash(
                 self.zone_profile_runtime_id,
-                self.parcel_id,
+                self.parcel_id.raw(),
                 self.build_generation,
                 "appearance",
             );
@@ -830,7 +836,7 @@ impl Building {
     fn level_change_key(&self) -> u64 {
         placement::stable_parcel_selection_hash(
             self.zone_profile_runtime_id,
-            self.parcel_id,
+            self.parcel_id.raw(),
             self.build_generation,
             "level_change",
         )

@@ -508,9 +508,11 @@ impl SimCore {
             .collect();
 
         Some(BuildingRemovalUndo {
-            cell_lot: self
-                .zoning
-                .capture_cell_lot_removal_undo(self.allocator.buildings[building_idx].parcel_id),
+            // Zoning lookup: no building stands on land of the parcel system before round G1b
+            // (`zoning_lot` asserts it); in release it finds no lot and captures none.
+            cell_lot: self.zoning.capture_cell_lot_removal_undo(
+                self.allocator.buildings[building_idx].parcel_id.zoning_lot().raw(),
+            ),
             treasury_refund: 0.0,
             day_index: self.time.day_index,
             building_idx,
@@ -1187,7 +1189,7 @@ impl SimCore {
             let explicit_site = undo
                 .buildings
                 .iter()
-                .any(|(idx, building)| *idx == undo.building_idx && building.parcel_id == 0);
+                .any(|(idx, building)| *idx == undo.building_idx && building.parcel_id.is_none());
             if self.allocator.field_clearance.overlaps(&footprint, None)
                 || self.allocator.extraction_clearance.overlaps(&footprint, None)
                 || (explicit_site && self.zoning.overlaps_reservation(&footprint))
@@ -1302,8 +1304,9 @@ impl SimCore {
             self.agents.remap_building_indices(&inverse);
             self.households.remap_building_indices(&inverse);
             self.logistics.remap_building_indices(&inverse);
+            // Zoning lookup: land of the parcel system remaps no lot (asserted in `zoning_lot`).
             self.zoning.remap_parcel_occupancy(
-                self.allocator.buildings[last_idx].parcel_id,
+                self.allocator.buildings[last_idx].parcel_id.zoning_lot().raw(),
                 building_idx,
                 last_idx,
             );
@@ -1384,9 +1387,11 @@ impl SimCore {
         if let Some(lot) = undo.cell_lot {
             self.zoning.restore_cell_lot_removal_undo(lot);
         }
-        if removed_parcel_id != 0 {
+        // Zoning lookup: no removed building stood on land of the parcel system before round
+        // G1b (`zoning_lot` asserts it); in release it restores no claim, as for none.
+        if !removed_parcel_id.is_none() {
             self.zoning
-                .restore_parcel_occupancy(removed_parcel_id, building_idx);
+                .restore_parcel_occupancy(removed_parcel_id.zoning_lot().raw(), building_idx);
         }
 
         self.allocator.rebuild_zone_index();

@@ -563,7 +563,7 @@ impl DemandSystem {
     #[cfg(test)]
     pub(crate) fn project_proof_for_test(
         &self,
-        parcel: u64,
+        parcel: crate::simulation::buildings::allocator::LandId,
         zoning: &ZoningSystem,
     ) -> Option<super::supply::ProjectProof> {
         let execution = &self.construction_execution;

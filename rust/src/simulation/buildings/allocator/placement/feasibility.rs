@@ -40,7 +40,7 @@ impl PoseKey {
     fn new(p: &ResolvedPlacement) -> Self {
         Self {
             replaced_building: p.replaced_building,
-            parcel: p.parcel_id,
+            parcel: p.parcel_id.raw(),
             edge: p.edge_idx,
             side: p.side,
             profile: p.zone_profile_runtime_id,

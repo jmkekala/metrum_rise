@@ -261,10 +261,10 @@ fn lot_spans(core: &SimCore, houses: &[usize]) -> Vec<(u64, f32, f32)> {
         .iter()
         .map(|&house| {
             let id = core.allocator.buildings[house].parcel_id;
-            let corners = core.zoning.parcel_by_raw_id(id).unwrap().corners();
+            let corners = core.zoning.parcel_by_raw_id(id.raw()).unwrap().corners();
             let xs = corners.map(|p| p.x);
             (
-                id,
+                id.raw(),
                 xs.into_iter().fold(f32::INFINITY, f32::min),
                 xs.into_iter().fold(f32::NEG_INFINITY, f32::max),
             )

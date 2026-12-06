@@ -22,7 +22,7 @@ pub(crate) fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: 
         width_cells: 3,
         depth_cells: 3,
         zone_profile_runtime_id: 0,
-        parcel_id: idx.max(0) as u64,
+        parcel_id: LandId::from_raw(idx.max(0) as u64),
         applicant_seed: 0,
         zone_type,
         facing_dir: Vector2::new(0.0, 1.0),

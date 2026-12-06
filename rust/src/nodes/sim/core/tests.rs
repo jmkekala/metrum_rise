@@ -71,6 +71,7 @@ use crate::simulation::water::WaterSystem;
 use crate::simulation::zoning::{ZoneType, ZoningSystem};
 use godot::prelude::Vector3;
 use std::collections::HashSet;
+use crate::simulation::buildings::allocator::LandId;
 
 fn temp_save_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -1037,7 +1038,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         width_cells: 2,
         depth_cells: 2,
         zone_profile_runtime_id,
-        parcel_id: 0,
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type,
         facing_dir: godot::prelude::Vector2::ZERO,
@@ -1470,11 +1471,11 @@ fn absolute_operational_minute_is_day_stable() {
 fn immediate_demand_plan_strips_spawns_only() {
     let mut plan = DemandBuildingActionPlan::default();
     plan.residential.spawns.push(DemandSpawnAction {
-        parcel_id: 7,
+        parcel_id: LandId::from_raw(7),
         asset_id: "building.residential.test".to_owned(),
     });
     plan.residential.despawns.push(DemandBuildingActionKey {
-        parcel_id: 8,
+        parcel_id: LandId::from_raw(8),
         edge_idx: 1,
         side: 1,
         cell_x: 2,
@@ -1675,7 +1676,7 @@ fn construction_execution_fixture() -> (SimCore, Vec<DemandSpawnAction>, Vec<Dem
             (&mut factories, &factory)
         };
         actions.push(DemandSpawnAction {
-            parcel_id: parcel.id().raw(),
+            parcel_id: LandId::from(parcel.id()),
             asset_id: asset.clone(),
         });
     }
@@ -1930,7 +1931,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 let removed = homes
                     .iter()
                     .chain(&factories)
-                    .map(|action| action.parcel_id)
+                    .map(|action| action.parcel_id.raw())
                     .collect();
                 assert_eq!(
                     core.zoning.remove_parcels_by_raw_ids(&removed),
@@ -1980,7 +1981,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                         (&mut factories, &factory_asset)
                     };
                     actions.push(DemandSpawnAction {
-                        parcel_id: parcel.id().raw(),
+                        parcel_id: LandId::from(parcel.id()),
                         asset_id: asset.clone(),
                     });
                 }
@@ -2048,7 +2049,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
             } else if edit == "road-split" {
                 let before = core
                     .zoning
-                    .parcel_by_raw_id(factories[1].parcel_id)
+                    .parcel_by_raw_id(factories[1].parcel_id.raw())
                     .unwrap()
                     .edge_idx();
                 road_terrain_plan::commit_ready(
@@ -2066,7 +2067,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 core.rebuild_building_entrances_internal();
                 assert_ne!(
                     core.zoning
-                        .parcel_by_raw_id(factories[1].parcel_id)
+                        .parcel_by_raw_id(factories[1].parcel_id.raw())
                         .unwrap()
                         .edge_idx(),
                     before,
@@ -2270,7 +2271,7 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
     core.prove_construction_permits_for_test(1, 0);
     assert!(core.pending_demand_spawns[2].permit.granted().is_some());
     // The second home's lot is gone by its start.
-    let removed = std::iter::once(homes[1].parcel_id).collect();
+    let removed = std::iter::once(homes[1].parcel_id.raw()).collect();
     assert_eq!(core.zoning.remove_parcels_by_raw_ids(&removed), 1);
     for minute in 1..=2 {
         assert_eq!(core.execute_pending_demand_spawns_for_minute(1, minute), 1);
@@ -2337,14 +2338,14 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
         .into();
     assert_eq!(queued, proposed, "a queued home credits its proposal's families");
     // The second home's lot is gone by its start: the later homes keep their seeds.
-    let removed = std::iter::once(homes[1].parcel_id).collect();
+    let removed = std::iter::once(homes[1].parcel_id.raw()).collect();
     assert_eq!(core.zoning.remove_parcels_by_raw_ids(&removed), 1);
     for minute in 1..=queue.len() as u16 {
         core.execute_pending_demand_spawns_for_minute(1, minute);
     }
     for (position, (seed, workers, members)) in [0, 1, 2, 3].into_iter().zip(proposed) {
         let home = queue[position].1;
-        assert_eq!(seed, home.parcel_id as usize);
+        assert_eq!(seed, home.parcel_id.raw() as usize);
         let Some(placed) = core
             .allocator
             .buildings
@@ -2356,7 +2357,7 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
         };
         assert_eq!(
             core.allocator.buildings[placed].applicant_seed,
-            home.parcel_id
+            home.parcel_id.raw()
         );
         let (places, drawn_members) = applicant_places_and_members(
             core.allocator.flat_size_m2(placed),
@@ -2690,7 +2691,7 @@ fn queued_business_reprices_freight_before_owner_funding() {
     core.transit_network.frontage_delay_revision += 1;
     let edge = core
         .zoning
-        .parcel_by_raw_id(action.parcel_id)
+        .parcel_by_raw_id(action.parcel_id.raw())
         .unwrap()
         .edge_idx();
     core.region_graph.edge_mut(edge).allowed_types = TransitFlags::FOOT;
@@ -3156,7 +3157,7 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                     == ZoneType::Commercial
             })
             .map(|parcel| DemandSpawnAction {
-                parcel_id: parcel.id().raw(),
+                parcel_id: LandId::from(parcel.id()),
                 asset_id: shop.clone(),
             })
             .take(3)

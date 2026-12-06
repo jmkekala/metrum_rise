@@ -65,7 +65,7 @@ fn benchmark_demand_action_lookup() {
             );
             let mut building =
                 indexed_test_building("benchmark.house".to_owned(), ZoneType::Residential, 0);
-            building.parcel_id = parcel.raw();
+            building.parcel_id = LandId::from(parcel);
             building.center_x = center.x;
             building.center_y = center.y;
             building.occupancy = 1;
@@ -90,7 +90,7 @@ fn benchmark_demand_action_lookup() {
                     building.center_x.to_bits(),
                     building.center_y.to_bits(),
                     zoning
-                        .parcel_by_raw_id(building.parcel_id)
+                        .parcel_by_raw_id(building.parcel_id.raw())
                         .unwrap()
                         .occupied_building(),
                 )
@@ -343,7 +343,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
         let mut building = indexed_test_building(asset_id.clone(), ZoneType::Residential, 0);
         building.width_cells = 1;
         building.depth_cells = 1;
-        building.parcel_id = occupied_parcels[parcel_slot];
+        building.parcel_id = LandId::from_raw(occupied_parcels[parcel_slot]);
         building.facing_dir = Vector2::new(0.0, -1.0);
         building.frontage_t = 0.0;
         building.side_offset = 1.0;
@@ -352,7 +352,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
         building.is_deserted = parcel_slot == 2;
         building.operating_budget = 0.0;
         building.profit_tax_budget_baseline = 0.0;
-        assert!(zoning.occupy_parcel(building.parcel_id, allocator.buildings.len()));
+        assert!(zoning.occupy_parcel(building.parcel_id.raw(), allocator.buildings.len()));
         allocator.buildings.push(building);
     }
     allocator
@@ -378,7 +378,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
 
     let mut plan = DemandBuildingActionPlan::default();
     plan.residential.despawns.push(DemandBuildingActionKey {
-        parcel_id: occupied_parcels[2],
+        parcel_id: LandId::from_raw(occupied_parcels[2]),
         edge_idx: 0,
         side: 1,
         cell_x: 0,
@@ -389,7 +389,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     });
     plan.residential.downgrades.push(DemandLevelChangeAction {
         building: DemandBuildingActionKey {
-            parcel_id: occupied_parcels[1],
+            parcel_id: LandId::from_raw(occupied_parcels[1]),
             edge_idx: 0,
             side: 1,
             cell_x: 0,
@@ -402,7 +402,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     });
     plan.residential.upgrades.push(DemandLevelChangeAction {
         building: DemandBuildingActionKey {
-            parcel_id: occupied_parcels[0],
+            parcel_id: LandId::from_raw(occupied_parcels[0]),
             edge_idx: 0,
             side: 1,
             cell_x: 0,
@@ -414,7 +414,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
         target_asset_id: residential_level_2.clone(),
     });
     plan.residential.spawns.push(DemandSpawnAction {
-        parcel_id: spawn_parcel_id,
+        parcel_id: LandId::from_raw(spawn_parcel_id),
         asset_id: residential_level_1.clone(),
     });
 
@@ -461,7 +461,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     let spawned_exists = allocator
         .buildings
         .iter()
-        .any(|building| building.parcel_id == spawn_parcel_id);
+        .any(|building| building.parcel_id == LandId::from_raw(spawn_parcel_id));
     assert!(
         spawned_exists,
         "building_count={} spawn_parcel={} spawned_exists={}",
@@ -473,7 +473,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     assert_eq!(allocator.buildings.len(), 3);
     assert!(
         allocator.buildings.iter().any(|building| {
-            building.parcel_id == occupied_parcels[0]
+            building.parcel_id == LandId::from_raw(occupied_parcels[0])
                 && building.asset_id == residential_level_2
                 && building.level == 2
         }),
@@ -481,7 +481,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     );
     assert!(
         allocator.buildings.iter().any(|building| {
-            building.parcel_id == occupied_parcels[1]
+            building.parcel_id == LandId::from_raw(occupied_parcels[1])
                 && building.asset_id == residential_level_1
                 && building.level == 1
         }),
@@ -491,13 +491,13 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
         allocator
             .buildings
             .iter()
-            .all(|building| building.parcel_id != occupied_parcels[2]),
+            .all(|building| building.parcel_id != LandId::from_raw(occupied_parcels[2])),
         "despawn action should remove the empty third building"
     );
     let spawned = allocator
         .buildings
         .iter()
-        .find(|building| building.parcel_id == spawn_parcel_id)
+        .find(|building| building.parcel_id == LandId::from_raw(spawn_parcel_id))
         .expect("spawn action should place a building on the selected parcel");
     assert!(spawned.operating_budget.abs() <= f32::EPSILON);
     let yard_events = |parcel_id| {
@@ -546,7 +546,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     let building = allocator
         .buildings
         .iter()
-        .find(|b| b.parcel_id == occupied_parcels[0])
+        .find(|b| b.parcel_id == LandId::from_raw(occupied_parcels[0]))
         .unwrap();
     let support_height = building.support_height_m;
     let mut blocked = DemandBuildingActionPlan::default();
@@ -575,7 +575,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
     let building = allocator
         .buildings
         .iter()
-        .find(|b| b.parcel_id == occupied_parcels[0])
+        .find(|b| b.parcel_id == LandId::from_raw(occupied_parcels[0]))
         .unwrap();
     assert_eq!(building.asset_id, residential_level_2);
     assert_eq!(building.support_height_m, support_height);
@@ -633,7 +633,7 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
 
     let mut plan = DemandBuildingActionPlan::default();
     plan.commercial.spawns.push(DemandSpawnAction {
-        parcel_id,
+        parcel_id: LandId::from_raw(parcel_id),
         asset_id: commercial_asset,
     });
 
@@ -657,7 +657,7 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
     let building = allocator
         .buildings
         .iter()
-        .find(|building| building.parcel_id == parcel_id)
+        .find(|building| building.parcel_id == LandId::from_raw(parcel_id))
         .expect("commercial demand spawn should create a building");
     let profile = demand
         .runtime_catalog()

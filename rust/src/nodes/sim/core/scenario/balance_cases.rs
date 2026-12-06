@@ -109,7 +109,7 @@ fn regrow_saved_city_lots() {
             .buildings
             .iter()
             .filter_map(|b| {
-                let lot = core.zoning.parcel_by_raw_id(b.parcel_id)?.cell_lot()?;
+                let lot = core.zoning.parcel_by_raw_id(b.parcel_id.raw())?.cell_lot()?;
                 Some((b, lot))
             })
             .filter(|(b, lot)| {
@@ -195,7 +195,7 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         })
         .unwrap();
     let building = &mut scenario.core.allocator.buildings[failed];
-    let identity = (building.parcel_id, building.build_generation);
+    let identity = (building.parcel_id.raw(), building.build_generation);
     // A one-off uninsured loss makes this firm insolvent. Ordinary settlement, bankruptcy,
     // employment, clearance and private entry must recover the category without player edits.
     building.operating_budget = -1_000_000.0;
@@ -419,7 +419,7 @@ fn queued_spawns(
         (
             pending.due_minute,
             pending.zone_type,
-            pending.action.parcel_id,
+            pending.action.parcel_id.raw(),
             pending.action.asset_id.as_str(),
             pending.planned_day_index,
             pending.planned_minute_of_day,
@@ -1680,7 +1680,7 @@ fn hour_plan(core: &SimCore) -> Vec<PlanRow> {
     let key = |kind: u8, key: &DemandBuildingActionKey, target: &str| {
         (
             kind,
-            key.parcel_id,
+            key.parcel_id.raw(),
             key.side,
             key.cell_x,
             key.width_cells,
@@ -1693,7 +1693,7 @@ fn hour_plan(core: &SimCore) -> Vec<PlanRow> {
     let spawn = |kind: u8, action: &crate::simulation::economy::demand::DemandSpawnAction| {
         (
             kind,
-            action.parcel_id,
+            action.parcel_id.raw(),
             0,
             0,
             0,

@@ -52,6 +52,7 @@ use crate::simulation::zoning::{ZoneType, ZoningSystem};
 use godot::prelude::{Vector2, Vector3};
 use std::collections::VecDeque;
 use std::fs;
+use crate::simulation::buildings::allocator::LandId;
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -250,7 +251,7 @@ fn snapshot_test_building(
         width_cells: 3,
         depth_cells: 3,
         zone_profile_runtime_id: residential_profile,
-        parcel_id: 1,
+        parcel_id: LandId::from_raw(1),
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: Vector2::new(0.0, 1.0),
@@ -564,7 +565,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         .expect("transforms");
     // An explicit site has no parcel/grid station; its fractional frontage owns placement.
     let mut explicit = allocator.buildings[0].clone();
-    explicit.parcel_id = 0;
+    explicit.parcel_id = LandId::NONE;
     explicit.frontage_t = 0.7;
     explicit.side = -1;
     explicit.center_x = 8.0;
@@ -946,7 +947,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         due_minute: 1234,
         zone_type: ZoneType::Residential,
         action: DemandSpawnAction {
-            parcel_id: 42,
+            parcel_id: LandId::from_raw(42),
             asset_id: "building.residential.save_test".to_owned(),
         },
         planned_day_index: 2,
@@ -1462,7 +1463,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let loaded_pending = &loaded.pending_demand_spawns[0];
     assert_eq!(loaded_pending.due_minute, 1234);
     assert_eq!(loaded_pending.zone_type, ZoneType::Residential);
-    assert_eq!(loaded_pending.action.parcel_id, 42);
+    assert_eq!(loaded_pending.action.parcel_id, LandId::from_raw(42));
     assert_eq!(
         loaded_pending.action.asset_id,
         "building.residential.save_test"
@@ -1494,7 +1495,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     );
     assert_eq!(loaded.allocator.buildings.len(), 2);
     let explicit = &loaded.allocator.buildings[1];
-    assert_eq!(explicit.parcel_id, 0);
+    assert_eq!(explicit.parcel_id, LandId::NONE);
     assert_eq!(explicit.frontage_t, 0.7);
     assert_eq!((explicit.center_x, explicit.center_y), (8.0, 20.0));
     assert_eq!(explicit.facing_dir, Vector2::new(0.0, -1.0));
@@ -1754,7 +1755,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
         width_cells: 2,
         depth_cells: 2,
         zone_profile_runtime_id: residential_profile,
-        parcel_id: 1,
+        parcel_id: LandId::from_raw(1),
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: Vector2::new(0.0, 1.0),
@@ -1826,7 +1827,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
         due_minute: 10,
         zone_type: ZoneType::Residential,
         action: DemandSpawnAction {
-            parcel_id: 1,
+            parcel_id: LandId::from_raw(1),
             asset_id: "test:legacy_overlap_residential".to_owned(),
         },
         planned_day_index: 1,
@@ -1839,7 +1840,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
         due_minute: 20,
         zone_type: ZoneType::Residential,
         action: DemandSpawnAction {
-            parcel_id: 3,
+            parcel_id: LandId::from_raw(3),
             asset_id: "test:legacy_overlap_residential".to_owned(),
         },
         planned_day_index: 1,

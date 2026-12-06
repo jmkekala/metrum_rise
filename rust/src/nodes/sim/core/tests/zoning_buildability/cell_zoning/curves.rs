@@ -52,9 +52,9 @@ fn occupied_curved_grid_survives_native_branch_commit_and_undo() {
             .iter()
             .max_by(|a, b| {
                 let front = |id| core.zoning.parcel_by_raw_id(id).unwrap().front_center();
-                front(a.action.parcel_id)
+                front(a.action.parcel_id.raw())
                     .x
-                    .total_cmp(&front(b.action.parcel_id).x)
+                    .total_cmp(&front(b.action.parcel_id.raw()).x)
             })
             .expect("curved paint must support an actual residential site")
             .action;
@@ -73,7 +73,7 @@ fn occupied_curved_grid_survives_native_branch_commit_and_undo() {
         let before = core.allocator.buildings[index].clone();
         let original_lot = core
             .zoning
-            .parcel_by_raw_id(action.parcel_id)
+            .parcel_by_raw_id(action.parcel_id.raw())
             .unwrap()
             .clone();
         if erased {
@@ -104,7 +104,7 @@ fn occupied_curved_grid_survives_native_branch_commit_and_undo() {
                 core.rebuild_network_surface_terrain_internal();
             }
             let building = &core.allocator.buildings[index];
-            let lot = core.zoning.parcel_by_raw_id(before.parcel_id).unwrap();
+            let lot = core.zoning.parcel_by_raw_id(before.parcel_id.raw()).unwrap();
             assert_eq!(
                 (building.center_x, building.center_y, building.facing_dir),
                 (before.center_x, before.center_y, before.facing_dir)

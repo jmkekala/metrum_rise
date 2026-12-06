@@ -5,7 +5,7 @@
 use crate::nodes::sim::core::PendingDemandSpawnAction;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite, validate_field_polygon_world};
 use crate::simulation::buildings::allocator::{
-    Building, BuildingAllocator, SavedVacancyOrder, placed_building_asset,
+    Building, BuildingAllocator, LandId, SavedVacancyOrder, placed_building_asset,
     resolve_building_economy_profile_binding,
 };
 use crate::simulation::core::config::WorldConfig;
@@ -231,7 +231,7 @@ pub(super) fn save_world(
             usize_to_i64(sequence)?,
             u64_to_i64(pending.due_minute)?,
             demand_spawn_zone_to_db(pending.zone_type)?,
-            u64_to_i64(pending.action.parcel_id)?,
+            u64_to_i64(pending.action.parcel_id.raw())?,
             &pending.action.asset_id,
             i64::from(pending.planned_day_index),
             i64::from(pending.planned_minute_of_day),
@@ -359,7 +359,7 @@ pub(super) fn save_world(
             .map(usize_to_i64)
             .transpose()?;
         if saved_eid.is_none() {
-            if b.parcel_id != 0
+            if !b.parcel_id.is_none()
                 || b.zone_type != ZoneType::None
                 || ![
                     b.center_x,
@@ -393,7 +393,7 @@ pub(super) fn save_world(
         }
         bld_stmt.execute(params![
             saved_bid_db,
-            i64::try_from(b.parcel_id)
+            i64::try_from(b.parcel_id.raw())
                 .map_err(|_| SaveLoadError::custom("building parcel id overflow"))?,
             saved_eid.unwrap_or(NONE_REF),
             b.frontage_t,
@@ -1319,7 +1319,7 @@ pub(super) fn load_pending_demand_spawns(
             due_minute: i64_to_u64(due_minute)?,
             zone_type: demand_spawn_zone_from_db(zone_type)?,
             action: DemandSpawnAction {
-                parcel_id: i64_to_u64(parcel_id)?,
+                parcel_id: LandId::from_raw(i64_to_u64(parcel_id)?),
                 asset_id,
             },
             planned_day_index: i64_to_u32(planned_day)?,
@@ -1360,7 +1360,7 @@ fn save_demand_hour_plan(
             sequence,
             kind,
             demand_spawn_zone_to_db(zone)?,
-            u64_to_i64(key.parcel_id)?,
+            u64_to_i64(key.parcel_id.raw())?,
             edge,
             i64::from(key.side),
             usize_to_i64(key.cell_x)?,
@@ -1422,7 +1422,7 @@ pub(super) fn load_demand_hour_plan(
         let kind: i64 = row.get(0)?;
         let zone = demand_spawn_zone_from_db(row.get(1)?)?;
         let key = DemandBuildingActionKey {
-            parcel_id: i64_to_u64(row.get(2)?)?,
+            parcel_id: LandId::from_raw(i64_to_u64(row.get(2)?)?),
             edge_idx: db_to_optional_usize(row.get(3)?)?,
             side: i64_to_i8(row.get(4)?)?,
             cell_x: i64_to_usize(row.get(5)?)?,
@@ -1739,7 +1739,7 @@ pub(super) fn load_buildings(
             width_cells,
             depth_cells,
             zone_profile_runtime_id: profile_runtime_id,
-            parcel_id: i64_to_u64(row.get(1)?)?,
+            parcel_id: LandId::from_raw(i64_to_u64(row.get(1)?)?),
             applicant_seed: i64_to_u64(row.get(44)?)?,
             zone_type,
             facing_dir: Vector2::ZERO,
@@ -1819,7 +1819,7 @@ pub(super) fn load_buildings(
                 row.get(8)?,
             ];
             if b.edge_idx != usize::MAX
-                || b.parcel_id != 0
+                || !b.parcel_id.is_none()
                 || b.zone_type != ZoneType::None
                 || !values.into_iter().all(f32::is_finite)
                 || (values[2] * values[2] + values[3] * values[3] - 1.0).abs() > 0.001
@@ -1849,7 +1849,7 @@ pub(super) fn load_buildings(
         let b = allocator
             .buildings
             .get_mut(i64_to_usize(row.get(0)?)?)
-            .filter(|b| b.parcel_id != 0)
+            .filter(|b| !b.parcel_id.is_none())
             .ok_or_else(|| SaveLoadError::custom("orphan building side road"))?;
         let road = crate::simulation::zoning::SideRoad::new(
             i64_to_usize(row.get(1)?)?,
@@ -2352,10 +2352,16 @@ pub(super) fn repaint_building_occupancy(
 ) -> SaveLoadResult<()> {
     zoning.clear_all_parcel_occupancy();
     for (building_idx, b) in allocator.buildings.iter().enumerate() {
-        if b.parcel_id == 0 {
+        if b.parcel_id.is_none() {
             continue;
         }
-        if !zoning.restore_parcel_occupancy(b.parcel_id, building_idx) {
+        // A save's land is input, not an invariant: land of the parcel system (no save holds
+        // one before round S1) names no zoning lot and is refused as a lot no claim restores.
+        let restored = b
+            .parcel_id
+            .zoning()
+            .is_some_and(|lot| zoning.restore_parcel_occupancy(lot.raw(), building_idx));
+        if !restored {
             return Err(SaveLoadError::custom("building parcel occupancy mismatch"));
         }
     }
@@ -2390,14 +2396,16 @@ pub(super) fn repair_quarantined_loaded_parcels(
 
     let invalid: HashSet<u64> = parcel_ids.iter().copied().collect();
     let pending_before = pending_demand_spawns.len();
-    pending_demand_spawns.retain(|spawn| !invalid.contains(&spawn.action.parcel_id));
+    pending_demand_spawns.retain(|spawn| !invalid.contains(&spawn.action.parcel_id.raw()));
     let dropped_pending_spawns = pending_before - pending_demand_spawns.len();
 
     let mut removed_buildings = 0usize;
     while let Some(building_idx) = allocator
         .buildings
         .iter()
-        .position(|building| building.parcel_id != 0 && invalid.contains(&building.parcel_id))
+        .position(|building| {
+            !building.parcel_id.is_none() && invalid.contains(&building.parcel_id.raw())
+        })
     {
         let last_building_idx_before_remove = allocator.buildings.len().saturating_sub(1);
         if !allocator.remove_building_for_bulldoze(

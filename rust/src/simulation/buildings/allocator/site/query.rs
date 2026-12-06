@@ -1026,7 +1026,7 @@ impl BuildingAllocator {
             self.ramp_pending.push(handle);
         }
         if self.buildings.get(building_idx).is_some_and(|building| {
-            building.parcel_id == 0
+            building.parcel_id.is_none()
                 && building.zone_type == crate::simulation::zoning::ZoneType::None
         }) && let Some(bounds) = bounds
         {

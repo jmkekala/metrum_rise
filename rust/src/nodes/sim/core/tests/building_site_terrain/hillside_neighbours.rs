@@ -13,6 +13,7 @@
 use super::hillside_kinds::{CLIMBS, place_kind_at, plane, register_kinds};
 use super::ramps::street_on;
 use super::*;
+use crate::simulation::buildings::allocator::LandId;
 
 // The rule's wall limit, metres, and the tolerance of the measured distance (a 1 cm walk is at
 // most 5 mm long of the true distance, half of it in height).
@@ -479,7 +480,7 @@ fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
     core.allocator
         .execute_demand_spawn_action(
             &DemandSpawnAction {
-                parcel_id: free[0],
+                parcel_id: LandId::from_raw(free[0]),
                 asset_id: asset.clone(),
             },
             &mut core.zoning,
@@ -579,7 +580,7 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
             )
             .commercial
             .into_iter()
-            .map(|c| (c.action.parcel_id, c.action.asset_id))
+            .map(|c| (c.action.parcel_id.raw(), c.action.asset_id))
             .collect();
         lots.sort();
         lots
@@ -594,7 +595,7 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
     core.allocator
         .execute_demand_spawn_action(
             &DemandSpawnAction {
-                parcel_id: lot_a,
+                parcel_id: LandId::from_raw(lot_a),
                 asset_id: asset.clone(),
             },
             &mut core.zoning,

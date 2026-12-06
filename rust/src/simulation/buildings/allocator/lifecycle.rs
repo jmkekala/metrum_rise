@@ -4,7 +4,7 @@
 
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, DemandSpawnPlacementRejection, SiteChange, baseline_private_zone_slot,
+    BuildingAllocator, DemandSpawnPlacementRejection, LandId, SiteChange, baseline_private_zone_slot,
     placed_building_asset, resolve_building_economy_profile_binding_with_catalog,
     zone_class_to_zone_type,
 };
@@ -135,8 +135,11 @@ pub(crate) enum VacatedLot {
 }
 
 impl VacatedLot {
-    // Clears `parcel_id`'s claim as this says.
-    fn vacate(self, zoning: &mut ZoningSystem, parcel_id: u64) {
+    // Clears the claim of the zoning lot `land` names as this says. Zoning lookup: no building
+    // stands on land of the parcel system before round G1b, which releases its built parcel
+    // here (`zoning_lot` asserts it); in release such land clears no claim, as none does.
+    fn vacate(self, zoning: &mut ZoningSystem, land: LandId) {
+        let parcel_id = land.zoning_lot().raw();
         match self {
             Self::Release => zoning.vacate_parcel(parcel_id),
             Self::Keep => zoning.clear_parcel_occupancy(parcel_id),
@@ -427,7 +430,13 @@ impl BuildingAllocator {
                         Some(asset_building) if asset_building.is_zoned_private() => {
                             match (asset_building.zone_type, asset_building.density_key()) {
                                 (Some(asset_zone_class), Some(asset_density)) => {
-                                    if let Some(parcel) = zoning.parcel_by_raw_id(b.parcel_id) {
+                                    // Zoning lookup: no building stands on land of the
+                                    // parcel system before round G1b (`zoning_lot` asserts
+                                    // it); in release it finds no lot and the building's
+                                    // compatibility is lost, as for a lot that went.
+                                    if let Some(parcel) =
+                                        zoning.parcels.get(b.parcel_id.zoning_lot())
+                                    {
                                         if parcel.edge_idx() != b.edge_idx {
                                             None
                                         } else {
@@ -534,7 +543,12 @@ impl BuildingAllocator {
             agents.remap_building_indices(&mapping);
             households.remap_building_indices(&mapping);
             logistics.remap_building_indices(&mapping);
-            zoning.remap_parcel_occupancy(self.buildings[last_idx].parcel_id, last_idx, i);
+            // Zoning lookup: land of the parcel system remaps no lot (asserted in `zoning_lot`).
+            zoning.remap_parcel_occupancy(
+                self.buildings[last_idx].parcel_id.zoning_lot().raw(),
+                last_idx,
+                i,
+            );
         }
 
         self.remap_field_clearance(i, last_idx);
@@ -1044,7 +1058,7 @@ impl BuildingAllocator {
             // An explicitly placed site can outlive its driveway road. Its saved rigid pose
             // remains authoritative while disconnected; it offers no vehicle parking access.
             if building.edge_idx == usize::MAX
-                && building.parcel_id == 0
+                && building.parcel_id.is_none()
                 && building.zone_type == ZoneType::None
             {
                 continue;
@@ -1067,8 +1081,11 @@ impl BuildingAllocator {
 
             let zone_cell_m = zoning.config.zone_cell_m;
             let depth_cells = building.depth_cells as f32;
-            let (center_2d, normal, side_offset) = if building.parcel_id != 0 {
-                let Some(parcel) = zoning.parcel_by_raw_id(building.parcel_id) else {
+            let (center_2d, normal, side_offset) = if !building.parcel_id.is_none() {
+                // Zoning lookup: no building stands on land of the parcel system before round
+                // G1b (`zoning_lot` asserts it); in release it finds no lot and the rebuild
+                // fails as for a missing lot.
+                let Some(parcel) = zoning.parcels.get(building.parcel_id.zoning_lot()) else {
                     return Err(format!("building parcel {} missing", building.parcel_id));
                 };
                 let depth_m = depth_cells * zone_cell_m;
@@ -1151,7 +1168,7 @@ impl BuildingAllocator {
                 continue;
             }
             let (old_cell_x, old_frontage_t) = (b.cell_x, b.frontage_t);
-            let half = if b.parcel_id != 0 {
+            let half = if !b.parcel_id.is_none() {
                 // A building placed on a parcel has no frontage cell (`cell_x` is 0 wherever it
                 // stands), so its half and its parameter follow where it stands along the road.
                 // By the cell it stayed on the first half with a parameter at that half's
@@ -1233,7 +1250,7 @@ impl BuildingAllocator {
             if !edges.contains(&b.edge_idx) {
                 continue;
             }
-            if b.parcel_id != 0 {
+            if !b.parcel_id.is_none() {
                 let station_m = if b.edge_idx == second {
                     first_length_m + b.frontage_t * second_length_m
                 } else {
@@ -1681,7 +1698,7 @@ impl BuildingAllocator {
         zoning: &mut ZoningSystem,
     ) -> bool {
         let zone_cell_m = zoning.config.zone_cell_m;
-        if self.buildings[building_idx].parcel_id != 0 {
+        if !self.buildings[building_idx].parcel_id.is_none() {
             return self.align_building_attachment_to_parcel(building_idx, graph, zoning);
         }
 
@@ -1730,7 +1747,7 @@ impl BuildingAllocator {
         let building = &self.buildings[building_idx];
         let zone_cell_m = zoning.config.zone_cell_m;
         let frontage_center = building_frontage_center(building, zone_cell_m);
-        if building.parcel_id == 0 {
+        if building.parcel_id.is_none() {
             return !self.frontage_attachment_is_plausible(
                 building,
                 graph,
@@ -1738,7 +1755,9 @@ impl BuildingAllocator {
                 zone_cell_m,
             );
         }
-        let Some(parcel) = zoning.parcel_by_raw_id(building.parcel_id) else {
+        // Zoning lookup: no building stands on land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and needs no repair.
+        let Some(parcel) = zoning.parcels.get(building.parcel_id.zoning_lot()) else {
             return false;
         };
         // A corner building whose side street an edit took away (an undo of its split, say)
@@ -1807,7 +1826,7 @@ impl BuildingAllocator {
                 continue;
             };
             let building = &mut self.buildings[index];
-            if building.parcel_id != id.raw() {
+            if building.parcel_id != LandId::from(id) {
                 continue;
             }
             let depth_m = f32::from(building.depth_cells) * zone_cell_m;
@@ -1856,7 +1875,7 @@ impl BuildingAllocator {
             if self
                 .buildings
                 .get(index)
-                .is_some_and(|building| building.parcel_id == id.raw())
+                .is_some_and(|building| building.parcel_id == LandId::from(id))
                 && self.align_building_attachment_to_parcel(index, graph, zoning)
             {
                 repaired += 1;
@@ -1876,7 +1895,9 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         zoning: &mut ZoningSystem,
     ) -> bool {
-        let parcel_id = self.buildings[building_idx].parcel_id;
+        // Zoning lookup: no building stands on land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and aligns nothing.
+        let parcel_id = self.buildings[building_idx].parcel_id.zoning_lot().raw();
         let Some(parcel) = zoning.parcel_by_raw_id(parcel_id) else {
             return false;
         };
@@ -2219,8 +2240,11 @@ impl BuildingAllocator {
     ) -> Option<usize> {
         // Stable parcel ownership already follows swap-remove and level changes. Reuse it
         // for expected O(1) lookup instead of cloning a city-wide action-key table.
+        // Zoning lookup: no planned action names land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and the action no building.
         let building_idx = zoning
-            .parcel_by_raw_id(action.parcel_id)?
+            .parcels
+            .get(action.parcel_id.zoning_lot())?
             .occupied_building()?;
         action
             .matches_building(self.buildings.get(building_idx)?)
@@ -2378,7 +2402,7 @@ impl BuildingAllocator {
         }
         let building = &self.buildings[building_idx];
         self.level_changes
-            .record((building.parcel_id, building.build_generation));
+            .record((building.parcel_id.raw(), building.build_generation));
         self.record_building_site_change(building_idx, old_site);
         self.record_building_site_change(building_idx, self.site_change(building_idx));
         self.record_building_changes([building_idx]);
@@ -2484,7 +2508,12 @@ impl BuildingAllocator {
                 None => households.remap_building_indices(&mapping),
             }
             logistics.remap_building_indices(&mapping);
-            zoning.remap_parcel_occupancy(moved_building.parcel_id, last_idx, building_idx);
+            // Zoning lookup: land of the parcel system remaps no lot (asserted in `zoning_lot`).
+            zoning.remap_parcel_occupancy(
+                moved_building.parcel_id.zoning_lot().raw(),
+                last_idx,
+                building_idx,
+            );
         }
 
         self.remap_field_clearance(building_idx, last_idx);

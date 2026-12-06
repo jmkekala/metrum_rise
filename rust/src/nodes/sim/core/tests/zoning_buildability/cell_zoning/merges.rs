@@ -38,7 +38,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
                     let front = core.zoning.parcel_by_raw_id(id).unwrap().front_center();
                     DVec2::new(f64::from(front.x), f64::from(front.y)).dot(u)
                 };
-                position(a.action.parcel_id).total_cmp(&position(b.action.parcel_id))
+                position(a.action.parcel_id.raw()).total_cmp(&position(b.action.parcel_id.raw()))
             })
             .expect("remaining painted frontage must support a residential site")
             .action;
@@ -57,7 +57,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
         let before = core.allocator.buildings[index].clone();
         let original_lot = core
             .zoning
-            .parcel_by_raw_id(before.parcel_id)
+            .parcel_by_raw_id(before.parcel_id.raw())
             .unwrap()
             .clone();
         if erased {
@@ -126,7 +126,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
         loaded.prepare_cell_lots_internal();
         assert_eq!(loaded.zoning.cells.saved_cells(), paint);
         let restored = &loaded.allocator.buildings[index];
-        let lot = loaded.zoning.parcel_by_raw_id(before.parcel_id).unwrap();
+        let lot = loaded.zoning.parcel_by_raw_id(before.parcel_id.raw()).unwrap();
         assert_eq!(
             (restored.center_x, restored.center_y, restored.facing_dir),
             (before.center_x, before.center_y, before.facing_dir)
@@ -140,7 +140,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
             restored.edge_idx
         );
         for key in lot.cell_lot().unwrap().cells() {
-            assert_eq!(loaded.zoning.cells.lot(key), Some(before.parcel_id));
+            assert_eq!(loaded.zoning.cells.lot(key), Some(before.parcel_id.raw()));
         }
         // A save keeps node ids and the merge aliases (`SAVE-11`).
         assert!(
@@ -160,7 +160,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
             );
             core.prepare_cell_lots_internal();
             let building = &core.allocator.buildings[index];
-            let lot = core.zoning.parcel_by_raw_id(before.parcel_id).unwrap();
+            let lot = core.zoning.parcel_by_raw_id(before.parcel_id.raw()).unwrap();
             assert_eq!(
                 (building.center_x, building.center_y, building.facing_dir),
                 (before.center_x, before.center_y, before.facing_dir)
@@ -184,7 +184,7 @@ fn occupied_cells_survive_native_node_merge_regeneration_and_undo() {
                 assert_eq!(core.zoning.cells.pick(centre), Some(key));
             }
             for key in lot.cell_lot().unwrap().cells() {
-                assert_eq!(core.zoning.cells.lot(key), Some(before.parcel_id));
+                assert_eq!(core.zoning.cells.lot(key), Some(before.parcel_id.raw()));
             }
             assert_eq!(building.edge_idx, lot.edge_idx());
             assert_eq!(building.frontage_t, lot.frontage_center_t());

@@ -348,7 +348,7 @@ impl WorkforceReservations {
                 self.homes.push(FutureHome {
                     hour,
                     level: project.level,
-                    order: project.parcel_id,
+                    order: project.parcel_id.raw(),
                     seed: project.home_seed,
                     slots: project.household_slots,
                     first_slot: 0,
@@ -422,8 +422,8 @@ impl WorkforceReservations {
         self.homes.push(FutureHome {
             hour,
             level: authored.level,
-            order: action.parcel_id,
-            seed: action.parcel_id as usize,
+            order: action.parcel_id.raw(),
+            seed: action.parcel_id.raw() as usize,
             slots: allocator.registry.household_capacity(&action.asset_id),
             first_slot: 0,
             flat_size_m2: allocator.registry.flat_size_m2(&action.asset_id),

@@ -8,7 +8,7 @@ use metrum_rise::assets::AssetManifest;
 use metrum_rise::assets::asset::{
     Anchor, AnchorType, BuildingData, LodEntry, MeshPart, PlacementMode, ZoneClass,
 };
-use metrum_rise::simulation::buildings::allocator::BuildingAllocator;
+use metrum_rise::simulation::buildings::allocator::{BuildingAllocator, LandId};
 use metrum_rise::simulation::core::config::WorldConfig;
 use metrum_rise::simulation::core::time::TimeSystem;
 use metrum_rise::simulation::economy::agents::data::Agent;
@@ -375,7 +375,7 @@ fn build_access_shared() -> AccessSharedSetup {
             width_cells: 1,
             depth_cells: 1,
             zone_profile_runtime_id: 0,
-            parcel_id: 0,
+            parcel_id: LandId::NONE,
             applicant_seed: 0,
             zone_type: ZoneType::Commercial,
             facing_dir: Vector2::new(0.0, -1.0),

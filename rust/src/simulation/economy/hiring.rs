@@ -1294,7 +1294,7 @@ fn funded_private_operation(
                 .map(|port| sales.share(port.resource_runtime_id).to_bits())
                 .collect();
             trace.import_plan = Some(ImportPlanTrace {
-                owner: building.parcel_id,
+                owner: building.parcel_id.raw(),
                 key: format!(
                     "{:?}",
                     (

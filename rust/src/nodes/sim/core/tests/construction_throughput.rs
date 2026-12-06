@@ -4,6 +4,7 @@
 
 use super::*;
 use std::time::Instant;
+use crate::simulation::buildings::allocator::LandId;
 
 fn fixture(districts: usize) -> (SimCore, Vec<DemandSpawnAction>) {
     let mut core = test_core();
@@ -88,7 +89,7 @@ fn fixture(districts: usize) -> (SimCore, Vec<DemandSpawnAction>) {
             (&mut factories, &factory)
         };
         actions.push(DemandSpawnAction {
-            parcel_id: parcel.id().raw(),
+            parcel_id: LandId::from(parcel.id()),
             asset_id: asset.clone(),
         });
     }

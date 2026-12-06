@@ -13,6 +13,7 @@ use super::plots::{
 };
 use super::*;
 use crate::simulation::zoning::cells::CellLot;
+use crate::simulation::buildings::allocator::LandId;
 
 fn lot_of(core: &SimCore, id: u64) -> CellLot {
     core.zoning
@@ -54,7 +55,7 @@ fn products(core: &SimCore) -> Products {
         .iter()
         .map(|b| {
             (
-                b.parcel_id,
+                b.parcel_id.raw(),
                 b.asset_id.clone(),
                 b.center_x.to_bits(),
                 b.center_y.to_bits(),
@@ -97,7 +98,7 @@ fn a_bulldozed_house_and_the_free_cells_beside_it_take_one_lot_and_its_undo_retu
         .allocator
         .buildings
         .iter()
-        .position(|b| b.parcel_id == id)
+        .position(|b| b.parcel_id == LandId::from_raw(id))
         .unwrap();
     assert_eq!(assert_on_its_plot(&core, house).cells().count(), 1);
     let owners = front_owners(&core, old);

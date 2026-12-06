@@ -5927,7 +5927,10 @@ Three ranges, decided by the two top bits: a zoning `ParcelId` (a counter from 1
 `zoning/parcels/store.rs`), a built parcel id (`1 << 62` plus the book's counter), a free
 parcel key (`1 << 63` plus 63 bits of `mix(block key ^ geometry hash of its polygon)`). In Rust
 it is an enum with one encoding, so no saved column changes meaning and no table gains a column.
-`PARCEL-12` drops the zoning range.
+`PARCEL-12` drops the zoning range. **As built (round G1a, [19.16](#1916-the-audit-of-parcel_id-round-g1a)):**
+`LandId` in `allocator/parcel_land.rs`; the book's built parcel id is its counter from 0, and the
+land id is `LandId::built(id)`, the counter under `1 << 62`; a free parcel key does not fit the
+save's signed columns as they are written today (S1 stores its bits).
 
 - **Free parcel key**: a function of the block key and the polygon, so the same in a loaded game;
   a joined plot's key is that of its polygon. The cache maps keys to blocks; a key already held
@@ -5962,7 +5965,10 @@ One `SAVE_VERSION` step, taken by round S1 alone (`save/schema.rs`, `save/mod.rs
 | `parcel_state(singleton, next_built_id)` | The counter. |
 
 Nothing else changes form: buildings, the demand plan and queue, the planning setup and the
-yards keep their `parcel_id` columns, holding a `LandId`. No free parcel, block, count or job is
+yards keep their `parcel_id` columns, holding a `LandId`. A free parcel key has its top bit set:
+the buildings' and the queue's columns are written through `i64::try_from` and `u64_to_i64`
+today, which refuse it, so S1 writes the bits (`raw() as i64`, read back `as u64`) as the yard
+tables already do (round G1a, [19.16](#1916-the-audit-of-parcel_id-round-g1a)). No free parcel, block, count or job is
 saved. **Two steps** would be needed if the paint were saved before growth on parcels (`PARCEL-09`
 part 2 alone); the plan avoids it by not offering the paint tool to the player before S1
 ([19.8](#198-coexistence-stages)).
@@ -6106,7 +6112,8 @@ and frozen-stock cities are made again.
 
 1. `Building::parcel_id` has 135 readers in 32 files; many take a non-zero id to name a zoning
    parcel (yards skip id 0, `allocator/yard.rs`). G1's audit is a large part of its round; it may
-   need a second.
+   need a second. Done in round G1a ([19.16](#1916-the-audit-of-parcel_id-round-g1a)): 115 class
+   entries in 33 files, 21 of them zoning lookups that G1b gives a parcel answer.
 2. Prepared site rows number their parcel owners by zoning storage order
    (`supply/site_rows.rs`); free parcels need owners of their own with an exact change log, or
    every placement rebuilds every row.
@@ -6332,7 +6339,7 @@ book.
 | When it is cut | After every store update with work, the keys the store reports changed: in the commit's job and in place (`after_roads`). After a gesture, the blocks `blocks_to_count` finds, at once in place (`ParcelBook::note_paint`, `after_paint`). After a built parcel is added or released, the painted blocks it shares land with, at once in place (`ParcelBook::add_built`, `release_built`, `after_built`). Cuts run in parallel in the shared pool and are installed in ascending key order. |
 | Built parcels | `book/built.rs`: `insert`, `remove`, a derived index by world cell, the release count per block key. `ParcelBook::add_built(BuiltRecord)` returns the id; `release_built(id)` advances the count of every block the parcel shared land with. |
 | Reads | `ParcelBook::free_parcels(key)`, `free_block(key)`, `painted_blocks_in_chunk(cell, out)`, `free_parcel(free key)` (block, place, parcel, land use), `plot_for(key, request, land_use)` (one free parcel or a joined plot, `FreePlot { key, polygon, parcels }`), `to_world(key, points)`, `free_counters()`. All take `&self` and panic while a job holds the book, as W1's reads do. |
-| Free parcel key | `free_parcel_key(block key, polygon)`: `FREE_KEY_BIT` (`1 << 63`) and the low 63 bits of `mix(block key ^ h)`, `h` the FNV-1a of the polygon's vertices written `x,y;` in the block's frame, as the geometry hash of section 13 writes them. A joined plot's key is made the same way from its polygon. |
+| Free parcel key | `free_parcel_key(block key, polygon)`: `FREE_KEY_BIT` (`1 << 63`; `LandId::FREE_BIT` since round G1a) and the low 63 bits of `mix(block key ^ h)`, `h` the FNV-1a of the polygon's vertices written `x,y;` in the block's frame, as the geometry hash of section 13 writes them. A joined plot's key is made the same way from its polygon. |
 | Tests | `book/tests.rs`; the paint's tests (`paint/tests/`) call the new `cut_painted` and check each root. |
 
 **Where the plan was wrong or silent, and what was built instead.**
@@ -6599,3 +6606,196 @@ camera's keys. Ctrl+Z takes a gesture back, Ctrl+Shift+Z paints it again.
    back, so a list of new texels alone would not serve). Other option: the brush's new texels only.
 5. The values that zone nothing: "Erase" (light grey, the eraser icon), "Keep empty" (grey, the
    free lots icon), "Park" (green, the parks icon). Visual: changed at X if the user wants.
+
+### 19.16 The audit of `parcel_id` (round G1a)
+
+**Round G1a (`PARCEL-08`, 2026-12-06, branch `parcel-g1a`, for review).** The first half of G1:
+the land a building stands on has a type, and every reader of `Building::parcel_id` and of the
+values copied from it says what it means. No behaviour changes: no building stands on a parcel of
+the new system yet, so every land id in a running game is still a zoning id or 0.
+
+**`LandId`** (`simulation/buildings/allocator/parcel_land.rs`, re-exported by the allocator).
+One `u64`, its kind read from the two top bits, as 19.5 gives it:
+
+| Call | Answer |
+| --- | --- |
+| `LandId::NONE`, `is_none()` | No land: a building placed by the player (today's `parcel_id == 0`). |
+| `LandId::from(ParcelId)`, `zoning()` | A zoning lot; `zoning()` is `None` for no land and for land of the parcel system. |
+| `LandId::built(id)`, `kind()` gives `Built(id)` | `BUILT_BIT` (`1 << 62`) and the book's counter. |
+| `LandId::free(key)`, `kind()` gives `Free(key)` | The free parcel key as the book holds it, `FREE_BIT` (`1 << 63`) set. |
+| `raw()`, `from_raw(u64)`, `u64::from` | The number: for a name, a seed, a hash input, a sort key or a saved column. `Display` prints it, so logs read as before. |
+| `zoning_lot()` | The zoning lot a zoning lookup reads: the id for a zoning lot, `ParcelId::NONE` for no land. Land of the parcel system fails a debug assertion; a release build gives `ParcelId::NONE`, which no lot holds, so the caller takes its own "no lot" branch. One compare made a mask, no branch. |
+
+`Ord` and `Hash` are the raw value's, so every sort, binary search and hash keyed on today's
+number is unchanged. The book shares the bits: `FREE_KEY_BIT` is gone, `free_parcel_key` sets
+`LandId::FREE_BIT`; a built parcel keeps the book's counter as its id (from 0) and its land is
+`LandId::built(id)`, so the book's tests are unchanged.
+
+**What changed type.** `Building::parcel_id`, `DemandSpawnAction::parcel_id` (the plan, the queue,
+the setup's scans), `DemandBuildingActionKey::parcel_id`, the queued construction's
+`QueuedConstruction::parcel_id`, the placement's `ResolvedPlacement::parcel_id` and its sort key,
+the supply's `begin(parcel, ..)`, its queued workers and its kept doors, and
+`demand_site_entrance(_reusing)`. They stay `u64`, taking `raw()`, where a saved column or a key of
+its own demands it: the yard key `(u64, u32)` (the yard tables and the vegetation edits' map), the
+level-change log's key (read by the building renderer each frame), the census input copy's
+encoding, the save's columns, the applicant seed, the hiring trace's owner, the agent tool's and
+diagnostics' rows. The bridge copies no land id out: GDScript sees no value that changed.
+
+**Classes.** I: identity or seed (a name, hash input, seed, key or saved column; takes `raw()`, or
+carries the value on unchanged). Z: zoning lookup (asks `zoning_lot()`; the answer for land that
+is not a zoning lot is stated in a comment at the site). N: "0 means placed by the player" (asks
+`is_none()`). O: order (depends on zoning storage order or on ids along a frontage). Hot: the site
+runs in a per-frame, per-agent, per-building-per-hour or per-candidate loop.
+
+| File (under `rust/src/`) | Routine: class |
+| --- | --- |
+| `simulation/buildings/allocator/mod.rs` | the field; `appearance_key`: N, I (seed), hot (render rebuilds); `level_change_key`: I |
+| `simulation/buildings/allocator/index.rs` | `indexed_building`: N; `index_appended_building`: N |
+| `simulation/buildings/allocator/site/query.rs` | `record_building_site_change`: N |
+| `simulation/buildings/allocator/placement/feasibility.rs` | `PoseKey::new`: I |
+| `simulation/buildings/allocator/entrance.rs` | `demand_site_entrance`: I (carried); `demand_site_entrance_reusing`: Z, hot (supply rows, proofs) |
+| `simulation/buildings/allocator/yard.rs` | `queue_yard`: N, I (yard key); `queue_yard_removal`: N, I |
+| `simulation/buildings/allocator/lifecycle.rs` | `VacatedLot::vacate`: Z; `compatibility_expired`: Z, hot (daily, per building); `remove_incompatible_building`: I (carried), Z (remap); `recompute_derived_transforms`: N, Z; `migrate_split_frontages`: N; `migrate_join_frontages`: N; `repair_road_attachment`: N; `attachment_repair_may_act`: N, Z; `follow_parcel_geometries`: I (compares with a zoning id); `sync_cell_lot_attachments`: I (the same); `align_building_attachment_to_parcel`: Z; `resolve_demand_building_action`: Z, hot (per planned action); `apply_level_change_action`: I; `remove_building_at_index`: I (carried), Z (remap) |
+| `simulation/buildings/allocator/placement.rs` | `collect_demand_spawn_candidates_from_assets`: I (writes a zoning id), hot (per lot per zone slot); `select_deterministic_fresh_spawn_asset`: I (the selection hash takes the zoning lot's id, not the field), hot; `select_demand_spawn_alternative`: Z, I (carried); `resolve_slot_replacing`: I (writes); `commit_resolved_slot`: Z; `execute_seeded_demand_spawn_action`: Z; `resolve_explicit_service_placement`: N (writes `NONE`); `first_explicit_site_lot`: N; `standing_placement`, `place_building_instance`: I (carried); `validate_site_support_tie_in`, `resolve_site_support_connections`: I (logs); `DemandSpawnCandidateSortKey::from_resolved`: O, hot |
+| `simulation/economy/demand/actions.rs` | `matches_building`: I; `demand_building_action_key`: I (carried) |
+| `simulation/economy/demand/queued.rs` | `set_queued_construction_with_entrances`: Z, I (home seed; sort and dedup key), hot (per queued entry per slot); `queued_project`, `retire_queued_construction`: I (search key) |
+| `simulation/economy/demand/building_actions.rs` | `PlanningScans::write_saved`, `read_saved`: I (saved); `reserve_business_level_change`: I (carried); `plan_private_building_actions`: Z (`available`), I (search key, carried), hot (per candidate); `business_spawn_rejection`: I (carried), hot; `collect_existing_actions`: O (tie-break); `compare_level_change_actions`: O (tie-break) |
+| `simulation/economy/demand/supply.rs` | `SiteSupply::new` (supplier and buyer rows): I (carried), hot (per building per rebuild); `reserve_queued`: I; `probe_queued`, `SiteSupply::begin`, `begin_replacement`: I (carried), hot; test only: `project_operation`, `project_proof_for_test`: Z, O |
+| `simulation/economy/demand/supply/buyers.rs` | `project_owner`: Z, O (the owner is the zoning lot's storage index), hot |
+| `simulation/economy/demand/supply/doors.rs` | `SiteDoors::door`: Z, I (the kept doors' key), hot; `warm_site_doors`: I (writes) |
+| `simulation/economy/demand/workforce.rs` | `reset_scanned`: O (a future home's order), I (search key); `add_home`: O, I (seed) |
+| `simulation/economy/demand/spawn_need.rs` | `incoming_household_need`: I (seed) |
+| `simulation/economy/demand/execution.rs` | `construction_permit`, `counts_queued_home`, `finish_queued_spawn`: I (search key); `check_construction_permit`: I (carried) |
+| `simulation/economy/demand/execution/level_change.rs` | `prepare`: I (carried) |
+| `simulation/economy/hiring.rs` | `funded_private_operation`: I (trace owner) |
+| `simulation/economy/hiring/inputs/encoding.rs` | `put_building`, `read_building`: I (saved census copy) |
+| `simulation/economy/hiring/inputs.rs` | `assert_aligned`: I |
+| `simulation/save/world.rs` | `save_world`: N, I (column); `load_pending_demand_spawns`, `save_demand_hour_plan`, `spawn_key`, `load_demand_hour_plan`: I (columns); `load_buildings`: N, I; `repaint_building_occupancy`: N, Z (a save is input: land that is no zoning lot is refused as a lot no claim restores, through `zoning()`, no assertion); `repair_quarantined_loaded_parcels`: N, I (compares with quarantined zoning ids) |
+| `simulation/save/cell_zoning.rs` | `validate_reservations`: N |
+| `simulation/save/mod.rs` | `build_snapshot_maps`: N |
+| `simulation/save/vegetation.rs` | `save`, `load`: I (yard key columns, unchanged code) |
+| `nodes/sim/undo.rs` | `capture_building_removal_undo`: Z; `can_restore_building_removal_undo`: N; `restore_building_removal_undo`: N, Z (remap, restore), I (carried) |
+| `nodes/sim/core/state.rs` | `refresh_demand_construction_queue`: I (carried); `execute_pending_demand_spawn`: I (applicant seed, logs) |
+| `nodes/sim/render/building_lod/spatial.rs` | `update`: I (level-change key), hot (per building per frame) |
+| `nodes/sim/game_cli/query/yard.rs` | `plants`: I (yard key) |
+| `nodes/sim/core/street_scene.rs` | `place_kind_at`: I (writes a zoning id) |
+| `nodes/sim/core/scenario/diagnostics.rs` | `business_identity`: N, I; `sample_business`: I |
+| `nodes/sim/core/populated_city/day_record.rs` | `semantic_fingerprint`: I |
+| `nodes/simulation_node/vegetation_api/placement.rs` | `publish_yards` (the shared lot sides): Z; `replan_street_sides`: Z |
+
+**Counts** (a routine with two classes counts in each). 33 files outside the tests; 115 class
+entries: I 66, Z 21, N 22, O 6, and two test-only helpers of `supply.rs` with Z and O. Most in `lifecycle.rs` (14 routines), `placement.rs` (13) and
+`save/world.rs` (8). Test code (45 test files, one benchmark and the inline tests of 10 source
+files) takes `raw()`, `from_raw`, `from(ParcelId)` and `NONE` on purpose: every land id it builds
+is a zoning id or 0; no expectation changed. One probe
+changed its number: a "no lot holds this id" check in
+`economy/demand/tests/alternatives.rs` asked for `u64::MAX`, which is now a free parcel key, and
+asks for the largest zoning id instead.
+
+The search that shows no other raw read (run from the repository root; it prints only the type's
+own comment, the yard key's two saved casts in `save/vegetation.rs`, one test fixture's
+`as u64` and test lookups of zoning fixtures):
+
+```bash
+grep -rnE 'parcel_id( as |\s*[!=]= 0\b)|parcel_by_raw_id\([^)]*\.parcel_id' rust/src --include=*.rs \
+  | grep -v '^rust/src/simulation/zoning/'
+```
+
+**Hot paths** (G1a-3). Each hot site above changed by its type only, or by `zoning_lot()`'s mask
+where it asks the kind: a replaced `parcel_by_raw_id(id)` is the same `parcels.get(ParcelId)` call.
+No branch, no allocation is added. So no benchmark was run; the F-level session is the landing's.
+
+**The zoning lookups and their answer for land that is not a zoning lot** (round G1b's work order:
+each must give the parcel's answer; today each is unreachable with such land, asserted in debug):
+
+1. `entrance.rs` `demand_site_entrance_reusing`: no door is derived.
+2. `lifecycle.rs` `VacatedLot::vacate`: no claim is cleared (G1b: release the built parcel).
+3. `lifecycle.rs` `compatibility_expired`: the building's compatibility is lost and it is
+   removed, as for a lot that went (G1b: the land use of its built parcel).
+4. `lifecycle.rs` `remove_incompatible_building`, `remove_building_at_index` (two remaps) and
+   `undo.rs` `restore_building_removal_undo` (remap): no lot is remapped.
+5. `lifecycle.rs` `recompute_derived_transforms`: the rebuild fails as for a missing lot.
+6. `lifecycle.rs` `attachment_repair_may_act`: no repair. `align_building_attachment_to_parcel`:
+   nothing aligned.
+7. `lifecycle.rs` `resolve_demand_building_action`: the action finds no building.
+8. `placement.rs` `select_demand_spawn_alternative`: no alternative.
+9. `placement.rs` `commit_resolved_slot`: no lot trimmed or claimed (G1b: record the built
+   parcel).
+10. `placement.rs` `execute_seeded_demand_spawn_action`: refused as `ParcelUnavailable` (G1b:
+    look the free parcel key up, 19.3 step 4).
+11. `queued.rs` `set_queued_construction_with_entrances`: the entry is skipped as stale.
+12. `building_actions.rs` `plan_private_building_actions` (`available`): the home is dropped.
+13. `supply/buyers.rs` `project_owner`: no owner is staged.
+14. `supply/doors.rs` `SiteDoors::door`: nothing is kept; the door is derived (and refused).
+15. `save/world.rs` `repaint_building_occupancy`: the load is refused (S1: built parcels).
+16. `undo.rs` `capture_building_removal_undo`: no lot captured;
+    `restore_building_removal_undo`: no claim restored.
+17. `vegetation_api/placement.rs` `publish_yards`: no shared lot side;
+    `replan_street_sides`: no street side planned again (T3: the parcel's sides).
+
+**Order** (risk 2 and the ties). `project_owner` and the test-only `project_operation` number a
+project's owner by its zoning lot's storage index, as `supply/site_rows.rs` numbers every free
+lot's rows (it reads no land id); free parcels need owners of their own (G2). Three sorts break a
+tie by the land id: growth's candidates (`DemandSpawnCandidateSortKey`), the despawn candidates
+and the level changes. A future home's order (`workforce.rs`) is its land id. With raw order, a
+zoning lot comes before a built parcel and a built parcel before a free one: where both
+systems' candidates meet at one tie this orders them, which is a choice for G2 (below).
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *Built parcel ids* (19.5, W2). The plan's built id is `1 << 62` plus the counter; W2's book
+   gives the counter alone (from 0). Built: the book keeps it; the land id is
+   `LandId::built(id)`. The book's tests are unchanged.
+2. *Free keys in the save's columns* (19.6). The plan says the `parcel_id` columns hold a land id
+   unchanged. A free parcel key has the top bit set and does not fit SQLite's signed integer: the
+   buildings' column (`i64::try_from`) and the queue's and plan's (`u64_to_i64`) refuse it, so a
+   game saved with a queued spawn on a free parcel would fail to save. The yard tables cast with
+   `as i64` and would round-trip. Not changed here (no such id exists yet); S1 must store the bits
+   (`raw() as i64`, read back `as u64`) or keep free keys out of saved rows.
+3. *The applicant seed* (19.5 is silent). A demand-placed building's seed is its queued spawn's
+   land id; the city counter's seeds start at `CITY_APPLICANT_SEEDS`, `1 << 62`, which is
+   `LandId::BUILT_BIT`. A seed taken from a free parcel key (top bit) does not collide; one taken
+   from a built parcel's land id would. G1b must seed with the queued spawn's free key, or move the
+   city counter.
+4. *The yard key and the level-change key* stay `(u64, u32)` raw, as saved columns and a map's
+   key; their two zoning lookups convert at the site.
+5. *135 readers in 32 files* (19.1, 19.11 risk 1): 115 class entries in 33 files outside the tests
+   once the copies are followed; many of the 135 lines were test code and zoning's own.
+
+**The record** (G1a-1). A new ignored test, `land_record`
+(`nodes/sim/core/populated_city/land_record.rs`), builds the 2,000-resident populated city,
+bulldozes every ninth building with an undo entry, takes the last one back, and runs a day; after
+the build, after the demolitions and after each hour's actions slot it hashes the buildings (land
+id, asset, generation, applicant seed, appearance key, frontage), the queue, the hour's plan, the
+three live books' fingerprints, the semantic fingerprint and the bytes of a save. It then saves,
+continues 600 frames and saves again, and loads a given save (one the old build wrote) into a new
+core and continues it the same 600 frames. Run on the branch point with the test added and on the
+branch, in the test profile (debug assertions on):
+
+```bash
+LAND_RECORD_DIR=$ARTIFACTS/before $TEST_BINARY --ignored --exact \
+  nodes::sim::core::populated_city::land_record::land_record
+LAND_RECORD_DIR=$ARTIFACTS/after LAND_RECORD_LOAD=$ARTIFACTS/before/first.sqlite $TEST_BINARY \
+  --ignored --exact nodes::sim::core::populated_city::land_record::land_record
+```
+
+All 26 hourly lines equal (715 buildings built, 636 after the demolitions, 654 after the day; 18
+queued spawns at hour 1); the first saves are byte-equal; the save the old build wrote, loaded by
+the new one and continued, saves the same bytes as both builds' running games
+(`b428f387366d8534`). The engine's own comparisons ran in the whole debug suite: the save byte
+tests (`scenario::save_cases`), the populated grid's save continuation (`save_ids`), the growth
+and demolition determinism tests (`road_over_zoning`), and the test build's check of the live books
+after every planning pass.
+
+**Decided for review.**
+
+1. The home of `LandId`: `allocator/parcel_land.rs` as the plan names it. The parcel book reads
+   `FREE_BIT` from it; `parcels/land_use.rs` already depends on the allocator, so no new direction.
+2. `zoning_lot()`'s release answer for land of the parcel system is `ParcelId::NONE`, one
+   function, asserted in debug, with each site's resulting answer stated in a comment at the site
+   and in the list above. Other option: an `Option` at every site, which changes every site's
+   code shape now and again in G1b.
+3. A save's land is checked with `zoning()` (no assertion), since a save is input.
+4. Values that are only names stay `u64` and take `raw()` at the copy (the yard key, the
+   level-change key, the seeds, the trace owner, rows of the tools); values that reach a zoning
+   lookup changed type.

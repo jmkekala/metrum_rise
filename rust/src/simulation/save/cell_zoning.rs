@@ -268,7 +268,7 @@ pub(super) fn validate_reservations(
             .par_iter()
             .zip(&allocator.building_sites)
             .any(|(building, site)| {
-                building.parcel_id == 0
+                building.parcel_id.is_none()
                     && building.zone_type == ZoneType::None
                     && zoning.cells_overlap_site(&PolygonFootprint::new(&site.lot_footprint_world))
             })

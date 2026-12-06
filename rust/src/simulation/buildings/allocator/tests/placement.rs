@@ -205,7 +205,7 @@ fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
     let placed = allocator.buildings.clone();
     let sites = allocator.building_sites.clone();
     for building in &mut allocator.buildings {
-        assert_eq!(building.parcel_id, 0);
+        assert_eq!(building.parcel_id, LandId::NONE);
         assert_eq!(building.cell_x, 0);
         assert!(building.frontage_t > 0.8);
         // SQL stores the attachment and support plane, but reconstructs these fields.
@@ -385,7 +385,7 @@ fn benchmark_precise_cell_site_locality() {
         let mut allocator = BuildingAllocator::new();
         let asset_id = register_test_power_service_asset(&mut allocator, "test", "power");
         let mut building = indexed_test_building(asset_id, ZoneType::None, 0);
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         building.center_x = 0.0;
         building.center_y = 0.0;
         building.width_cells = 2;

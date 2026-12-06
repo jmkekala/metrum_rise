@@ -766,7 +766,7 @@ fn pocket_removal_joins_a_parcel_building_at_its_original_frontage_station() {
             building.edge_idx,
             building.cell_x,
             building.frontage_t,
-            building.parcel_id,
+            building.parcel_id.raw(),
         )
     };
     let original = row(&core);

@@ -1792,6 +1792,7 @@ mod node_edit_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::buildings::allocator::LandId;
     use crate::assets::AssetManifest;
     use crate::assets::asset::{BuildingData, MeshPart, PlacementMode, ZoneClass};
     use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -2254,7 +2255,7 @@ mod tests {
                 width_cells: 3,
                 depth_cells: 3,
                 zone_profile_runtime_id: 0,
-                parcel_id: 0,
+                parcel_id: LandId::NONE,
                 applicant_seed: 0,
                 zone_type: crate::simulation::zoning::ZoneType::Residential,
                 facing_dir: godot::prelude::Vector2::new(0.0, 1.0),
@@ -2312,7 +2313,7 @@ mod tests {
         // no frontage cell, its `cell_x` is 0 wherever it stands.
         for (parcel_id, frontage_t) in [(7, 0.85), (8, 0.2)] {
             let mut on_parcel = allocator.buildings[0].clone();
-            on_parcel.parcel_id = parcel_id;
+            on_parcel.parcel_id = LandId::from_raw(parcel_id);
             on_parcel.cell_x = 0;
             on_parcel.frontage_t = frontage_t;
             allocator.buildings.push(on_parcel);

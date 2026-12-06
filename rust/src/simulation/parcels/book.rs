@@ -39,9 +39,7 @@ pub mod free;
 mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord};
-pub use free::{
-    FREE_KEY_BIT, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key,
-};
+pub use free::{FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key};
 
 use super::blocks::{BlockStore, WorldFrame};
 use super::joined::PlotRequest;

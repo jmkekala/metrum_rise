@@ -13,7 +13,7 @@
 
 use super::site_rows::{FULL_FIELDS, site_rows_key};
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+    BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId,
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::zoning::ZoningSystem;
@@ -22,8 +22,8 @@ use std::collections::HashMap;
 /// Each free lot's proposed doors with their freight access, under the revisions they follow.
 #[derive(Default)]
 pub(in crate::simulation::economy::demand) struct SiteDoors {
-    // By parcel id, the door of each asset proposed on the free lot.
-    lots: HashMap<u64, Vec<KeptDoor>>,
+    // By the lot's land id, the door of each asset proposed on the free lot.
+    lots: HashMap<LandId, Vec<KeptDoor>>,
     // The site-row revisions the doors were derived under; a change drops them all, which also
     // bounds the table by the free lots of one revision and their profiles' assets.
     key: [u64; FULL_FIELDS],
@@ -44,7 +44,7 @@ impl SiteDoors {
     /// answer is kept, which alone allocates.
     pub(in crate::simulation::economy::demand) fn door(
         &mut self,
-        parcel: u64,
+        parcel: LandId,
         asset: &str,
         allocator: &BuildingAllocator,
         zoning: &ZoningSystem,
@@ -57,8 +57,12 @@ impl SiteDoors {
             self.lots.clear();
             self.key = key;
         }
+        // Zoning lookup: no proof names land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot, keeps nothing and derives the
+        // door, which the allocator then refuses as for a lot that went.
         let free = zoning
-            .parcel_by_raw_id(parcel)
+            .parcels
+            .get(parcel.zoning_lot())
             .is_some_and(|lot| lot.is_available());
         if free
             && let Some(kept) = self
@@ -122,7 +126,7 @@ impl crate::simulation::economy::demand::DemandSystem {
                 continue;
             };
             for asset in candidates.assets() {
-                doors.door(parcel.id().raw(), asset, allocator, zoning, network, graph);
+                doors.door(parcel.id().into(), asset, allocator, zoning, network, graph);
             }
         }
     }
