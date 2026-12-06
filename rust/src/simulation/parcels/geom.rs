@@ -170,6 +170,19 @@ pub fn cross_properly(a: Point, b: Point, c: Point, d: Point) -> bool {
 pub fn segments_touch(a: Point, b: Point, c: Point, d: Point) -> bool {
     let o1 = sgn(orient(a, b, c));
     let o2 = sgn(orient(a, b, d));
+    // An early answer, the one the rest of the function would give. `orient(a, b, p)` is an
+    // exact whole number that changes evenly along a straight line, and it is zero at `a` and
+    // at `b`. With `c` and `d` strictly on one side of the line through `a` and `b` it has
+    // that side's sign at every point of the closed segment from `c` to `d` (also when
+    // `c == d`), so neither `a` nor `b` is a point of that segment. The code below then says
+    // "no" as well: it finds no proper crossing (`o1 * o2` is not negative), `o1` and `o2`
+    // are not zero, and `on_segment(c, d, a)` and `on_segment(c, d, b)` are false, since they
+    // hold only for a point of the closed segment from `c` to `d` (on its line and within
+    // its box, which for `c == d` is that one point). A first segment of zero length never
+    // takes this answer: with `a == b` both values are zero for every `c` and `d`.
+    if o1 * o2 > 0 {
+        return false;
+    }
     let o3 = sgn(orient(c, d, a));
     let o4 = sgn(orient(c, d, b));
     if o1 * o2 < 0 && o3 * o4 < 0 {

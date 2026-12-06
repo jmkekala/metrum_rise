@@ -102,6 +102,158 @@ fn segments_touch_when_they_share_any_point() {
     assert!(!segments_touch([0, 0], [1, 1], [0, 4], [4, 0]));
 }
 
+// `segments_touch` without its early answer, kept here as it was: all four orientations first,
+// then the proper crossing and the four ends.
+fn segments_touch_without_the_early_answer(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let o1 = sgn(orient(a, b, c));
+    let o2 = sgn(orient(a, b, d));
+    let o3 = sgn(orient(c, d, a));
+    let o4 = sgn(orient(c, d, b));
+    if o1 * o2 < 0 && o3 * o4 < 0 {
+        return true;
+    }
+    (o1 == 0 && on_segment(a, b, c))
+        || (o2 == 0 && on_segment(a, b, d))
+        || (o3 == 0 && on_segment(c, d, a))
+        || (o4 == 0 && on_segment(c, d, b))
+}
+
+// What the cases of the early answer's test reached.
+#[derive(Default, Debug)]
+struct TouchCounts {
+    calls: u32,
+    early: u32,
+    touching: u32,
+    on_one_line: u32,
+    zero_length: u32,
+}
+
+// Sets `segments_touch` against the copy without the early answer, for the eight ways to write
+// the same two segments (either end first, either segment first): the early answer reads only
+// the second segment's ends against the first one's line, so the order matters to it.
+fn compare_touch(q: [Point; 4], counts: &mut TouchCounts) {
+    let [a, b, c, d] = q;
+    let orders = [
+        [a, b, c, d],
+        [b, a, c, d],
+        [a, b, d, c],
+        [b, a, d, c],
+        [c, d, a, b],
+        [d, c, a, b],
+        [c, d, b, a],
+        [d, c, b, a],
+    ];
+    for [a, b, c, d] in orders {
+        let with = segments_touch(a, b, c, d);
+        let without = segments_touch_without_the_early_answer(a, b, c, d);
+        assert_eq!(with, without, "{a:?} {b:?} {c:?} {d:?}");
+        let (o1, o2) = (sgn(orient(a, b, c)), sgn(orient(a, b, d)));
+        counts.calls += 1;
+        counts.early += (o1 * o2 > 0) as u32;
+        counts.touching += with as u32;
+        counts.on_one_line += (a != b && c != d && o1 == 0 && o2 == 0) as u32;
+        counts.zero_length += (a == b || c == d) as u32;
+    }
+}
+
+// One generated quadruple `a b c d` for the early answer's test. The first segment is drawn on
+// a lattice of `g + 1` values each way; the second is aimed by `maker`: 0 free, 1 on the first
+// one's line, 2 from a point of the first (an end or a lattice point between), 3 of zero
+// length, 4 the first of zero length, 5 a hair beside the first one's line. Half the cases
+// are then moved far from the origin.
+fn touch_case(r: &mut Rng) -> [Point; 4] {
+    // a small lattice makes shared and collinear points common by chance; the wide one is a
+    // sixth of a block's extent, so that the points along the line (from two steps before the
+    // segment to two beyond it) span a whole block and no more
+    let g: u64 = if r.below(2) == 0 {
+        6
+    } else {
+        (MAX_BLOCK_EXTENT_MM / 6) as u64
+    };
+    let point = |r: &mut Rng| [r.below(g + 1) as i64, r.below(g + 1) as i64];
+    let (a, mut b) = (point(r), point(r));
+    let step = sub(b, a);
+    let along = |r: &mut Rng| {
+        // `a + t (b - a)` for a whole `t` from -2 to 3: before, on and beyond the segment
+        let t = r.below(6) as i64 - 2;
+        [a[0] + t * step[0], a[1] + t * step[1]]
+    };
+    let between = |r: &mut Rng| {
+        // a lattice point of the closed segment: `a + k (b - a) / gcd`
+        let n = gcd(step[0], step[1]).max(1);
+        let k = r.below(n as u64 + 1) as i64;
+        [a[0] + step[0] / n * k, a[1] + step[1] / n * k]
+    };
+    let (c, d) = match r.below(6) {
+        0 => (point(r), point(r)),
+        1 => (along(r), along(r)),
+        2 => (between(r), point(r)),
+        3 => {
+            let c = if r.below(2) == 0 {
+                between(r)
+            } else {
+                point(r)
+            };
+            (c, c)
+        }
+        4 => {
+            b = a;
+            let c = if r.below(2) == 0 { a } else { point(r) };
+            (c, point(r))
+        }
+        _ => {
+            // one millimetre off two points of the line, on the same side or on both
+            let (p, q) = (along(r), along(r));
+            let side = r.below(2) as i64 * 2 - 1;
+            let other = if r.below(2) == 0 { side } else { -side };
+            ([p[0], p[1] + side], [q[0], q[1] + other])
+        }
+    };
+    let far = match r.below(4) {
+        0 => [1_000_000_000, -1_000_000_000],
+        1 => [-(1i64 << 40), 1i64 << 40],
+        _ => [0, 0],
+    };
+    [a, b, c, d].map(|p| [p[0] + far[0], p[1] + far[1]])
+}
+
+#[test]
+fn the_early_answer_of_segments_touch_changes_no_result() {
+    // every quadruple of a lattice of four values each way: each way two short segments can
+    // lie (crossing, touching at an end or inside, on one line apart or over each other, of
+    // zero length) is among them
+    let mut small = TouchCounts::default();
+    let at = |i: u32| [(i % 4) as i64, (i / 4 % 4) as i64];
+    for i in 0..1u32 << 16 {
+        // one order is enough: the other seven are other values of `i`
+        let (a, b, c, d) = (at(i), at(i >> 4), at(i >> 8), at(i >> 12));
+        let with = segments_touch(a, b, c, d);
+        assert_eq!(
+            with,
+            segments_touch_without_the_early_answer(a, b, c, d),
+            "{a:?} {b:?} {c:?} {d:?}"
+        );
+        small.calls += 1;
+        small.early += (sgn(orient(a, b, c)) * sgn(orient(a, b, d)) > 0) as u32;
+        small.touching += with as u32;
+    }
+    assert!(small.early > 10_000 && small.touching > 10_000, "{small:?}");
+
+    let mut counts = TouchCounts::default();
+    for case in 0..20_000 {
+        compare_touch(touch_case(&mut Rng::for_case(61, case)), &mut counts);
+    }
+    // the cases reach what they are aimed at
+    assert_eq!(counts.calls, 160_000);
+    assert!(
+        counts.early > 20_000
+            && counts.touching > 20_000
+            && counts.on_one_line > 10_000
+            && counts.zero_length > 20_000,
+        "{counts:?}"
+    );
+}
+
 #[test]
 fn a_simple_polygon_has_no_touching_edges_no_fold_and_no_empty_edge() {
     assert!(is_simple(&SQUARE));

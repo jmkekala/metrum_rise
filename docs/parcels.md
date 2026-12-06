@@ -3580,7 +3580,8 @@ test could remove; none was touched. Shares are of the row named, before the cle
    copy: every pinned product is equal, the full audit of the exact tests passes, and a pass
    over the 299 blocks is 8 % shorter for each box profile (68.4 to 63.0 ms for the city), 7 %
    for the pieces of a tree, 5 % for the strips' sites and 1 % for the strips. It was not
-   applied: it is none of the kinds of change this round was given.
+   applied: it is none of the kinds of change this round was given. It was applied in the
+   round after ("The early answer" at the end of this section).
 4. *The skeleton's candidate lines* (26 % of a strips cut): `O(n^2)` as above. The first
    nodes, about half of all, are listed twice: when they are made and again when all exist.
    The first listing's answers are overwritten, but its entries stay in the event queue as
@@ -3638,6 +3639,106 @@ cannot reach was found; the compiler and clippy report no unused item in the mod
 - Tools: `heaptrack` 1.5 in record-only mode with `heaptrack_print`; `perf` with last-branch
   call graphs (`--call-graph lbr`), since its frame unwinding gave empty stacks on this
   executable.
+
+**The early answer in `segments_touch`** (2026-12-06, branch `parcel-kernel-exit`; the one
+change of that round, item 3 of the list above). `geom::segments_touch(a, b, c, d)` now answers
+"no" as soon as `c` and `d` are strictly on one side of the line through `a` and `b`, before
+the two orientations against the line through `c` and `d` are computed.
+
+*Why no result changes.* `orient(a, b, p)` is an exact whole number, it changes evenly along a
+straight line and it is zero at `a` and at `b`. When it has one strict sign at `c` and at `d`,
+it has that sign at every point of the closed segment from `c` to `d`, also when `c == d`. So
+neither `a` nor `b` is a point of that segment, and the function as it was answered "no" for
+the same input: it found no proper crossing (the two signs are equal), no end of the second
+segment on the first (neither sign is zero), and `on_segment(c, d, a)` and
+`on_segment(c, d, b)` are true only for a point of the closed segment from `c` to `d` (on its
+line and within its box, which is one point when `c == d`). A first segment of zero length
+never takes the early answer: with `a == b` the value is zero for every `c` and `d`. An
+input that does not take the early answer runs the code that ran before. The argument holds
+for every input whose coordinate differences fit 64 bits; the module's stay under `2^22`
+([section 11](#11-exact-geometry)).
+
+*The test.* `tests::the_early_answer_of_segments_touch_changes_no_result` sets the function
+against a copy without the early answer, kept in the test: on all 65,536 quadruples of a
+lattice of four values each way (26,840 take the early answer, 27,792 touch), and on 20,000
+generated quadruples of seed 61 in all eight ways to write the same two segments (160,000
+calls: 42,112 take the early answer, 89,528 touch, 24,592 are two segments on one line,
+61,880 have a segment of zero length). The generated second segment is free, on the first
+one's line, from a point of the first, of zero length, beside a first of zero length, or one
+millimetre off the line on one side or on both; half the cases are drawn at the size of a
+whole block, and half are moved 1,000 km or `2^40` mm from the origin. It runs in 0.01 s.
+
+*Pinned products and sweeps.* `cargo test --lib simulation::parcels`: 171 tests pass and 17
+are ignored (the block maker's included), 5.0 s; among them the tests named at the head of
+this section, so every pinned product is equal. `cargo test --lib`: 3,854 pass, none fail, 304
+are ignored. In a release build of the module alone: `tests::audit_sweep_full` passes with its
+recorded counts, and the four generated sweeps give the counts of the run record above
+(618,297 cuts and 4,658,991 free parcels; 573,875 and 9,065,561; 739,943 and 7,266,997;
+734,402 and 15,305,811, no other parcel changed), with no fault by the kernel's checker or by
+the separate check. `cargo clippy --all-targets`: the branch point's set of 13 warnings.
+`cargo doc --no-deps`: no item without documentation.
+
+*Times on the 299 test blocks.* The method of this section, one session of six runs: first
+control, control, branch, branch, control, first control. The control is the branch point's
+executable (the cleaned kernel with the block maker merged in), the first control is the
+cost round's control (its branch point's kernel), built in that round. A cell is the mean of
+two runs.
+
+| Row | Median, us: control | branch | 95th, us: control | branch | Worst, ms: control | branch | Mean, us: control | branch | Per parcel, us: control | branch | The control's two runs differ by at most |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| City centre, apartment blocks | 61.3 | 57.5 | 929.8 | 843.9 | 2.97 | 2.55 | 205.1 | 183.8 | 36.7 | 32.9 | 0.2 % |
+| Industry | 59.3 | 55.9 | 1,031.1 | 889.8 | 2.85 | 2.46 | 213.9 | 192.8 | 43.6 | 39.3 | 0.5 % |
+| Shops | 51.4 | 47.4 | 1,004.1 | 899.3 | 3.17 | 2.78 | 208.8 | 187.2 | 51.3 | 46.0 | 0.4 % |
+| Houses (strips) | 93.0 | 92.0 | 2,018.0 | 2,009.3 | 5.60 | 5.54 | 390.4 | 384.5 | 34.9 | 34.4 | 0.1 % |
+| City centre, a third built | 55.8 | 54.4 | 895.3 | 830.9 | 2.96 | 2.55 | 192.1 | 172.9 | 50.0 | 45.1 | 0.1 % |
+| Industry, a third built | 51.5 | 48.7 | 957.3 | 885.3 | 2.84 | 2.46 | 197.2 | 178.4 | 58.0 | 52.6 | 0.2 % |
+| Shops, a third built | 41.4 | 40.1 | 898.9 | 819.4 | 3.17 | 2.78 | 187.1 | 168.4 | 66.9 | 60.2 | 0.5 % |
+| Houses, a third built | 160.0 | 158.4 | 2,582.4 | 2,514.6 | 6.54 | 6.44 | 524.0 | 516.1 | 67.7 | 66.7 | 0.2 % |
+
+| All 299 blocks, one pass (Criterion) | First control, ms | Control, ms | Branch, ms | Branch against control | The control's two runs differ by | Branch against first control |
+| --- | --- | --- | --- | --- | --- | --- |
+| Box split, city | 69.80, 69.82 | 68.53, 68.64 | 62.45, 62.54 | -8.9 % | 0.16 % | -10.5 % |
+| Box split, industry | 71.89, 71.95 | 70.88, 70.90 | 64.93, 64.88 | -8.4 % | 0.03 % | -9.7 % |
+| Box split, shops | 69.93, 69.99 | 68.99, 69.09 | 62.83, 62.83 | -9.0 % | 0.14 % | -10.2 % |
+| Box split with its tree, industry | 72.31, 72.35 | 71.27, 71.31 | 65.25, 65.26 | -8.5 % | 0.06 % | -9.8 % |
+| Strips, houses | 142.09, 142.01 | 125.73, 125.71 | 123.88, 123.81 | -1.5 % | 0.02 % | -12.8 % |
+| Strips: the sites for 40 x 24 m | 43.75, 43.72 | 37.25, 37.31 | 34.61, 34.67 | -7.1 % | 0.17 % | -20.8 % |
+| Box split: the pieces for 30 x 40 m, city | 62.46, 62.51 | 63.06, 62.71 | 58.15, 58.19 | -7.5 % | 0.56 % | -6.9 % |
+| Box split: the pieces for 30 x 40 m, industry | 59.92, 59.92 | 60.49, 60.06 | 55.77, 55.80 | -7.4 % | 0.70 % | -6.9 % |
+| Box split: the pieces for 30 x 40 m, shops | 52.19, 52.19 | 52.61, 52.30 | 48.37, 48.38 | -7.8 % | 0.60 % | -7.3 % |
+| Box split, industry: one pick for 50 x 40 m | 31.63, 31.65 | 32.34, 31.85 | 31.43, 31.46 | -2.0 % | 1.51 % | -0.6 % |
+
+No cell is slower than the control; every cell is faster by more than the control's two runs
+differ. A box cut is 6 to 8 % shorter at the median (3 to 6 % with a third built), 10 % at
+the mean and 12 to 14 % on the worst block (the 307-vertex block: 2.97 to 2.55 ms for the
+city profile, 3.17 to 2.78 ms for the shops); a strips cut 1 to 1.5 %. A pass over all blocks
+gains a little more than the scratch copy read: 8.4 to 9.0 % for the box split (8 % there),
+7.4 to 7.8 % for the pieces of a tree (7 %), 7.1 % for the strips' sites (5 %), 1.5 % for the
+strips (1 %), 2.0 % for a pick. The gain is largest on large blocks, where the simple-polygon
+test of every candidate cut carries the cost.
+
+*The two rows the cost round read slower.* Against the first control the branch is now faster
+on both: the shops' worst block by 12.1 % free (3,162.1 to 2,780.3 us) and 12.2 % with a
+third built (3,166.3 to 2,781.1 us), the pieces of a tree by 6.9 % for the city and the
+industry profile. The early answer covers the earlier reading and does not explain it: this
+round's control, the same kernel without the early answer, still reads slower than the first
+control on those rows. The shops' worst block: +0.28 % free (3,162.1 to 3,170.9 us; the first
+control's two runs differ by 2.3 us and the control's by 10.5 us, so the 8.8 us are within the
+control's own two runs, both of which are above both of the first control's) and +0.08 % with
+a third built (3,166.3 to 3,168.9 us; 2.4 and 2.4 us). The pieces of a tree: +0.64 % city,
++0.59 % industry, +0.52 % shops, where the control's first run read high (its two runs differ
+by 0.6 to 0.7 %); its second run alone is +0.35 %, +0.24 % and +0.21 %. One look with
+`perf stat` (one performance core, 600 cuts of the block, 30 passes of the pieces): on the
+shops' block
+the control runs 0.32 % fewer instructions than the first control, 0.9 % fewer branches, 5 %
+fewer mispredicted branches and 6 % fewer instruction-cache misses, in 0.14 % more cycles
+free and the same cycles with a third built (runs repeat within 0.3 %); on the pieces of a
+tree 0.05 % fewer instructions in 0.11 to 0.15 % more cycles. So the cleaned kernel does no
+more work there: it runs fewer instructions at a slightly lower rate per cycle. The look ties
+the few tenths of a percent to no routine of the kernel, and no code was changed for them. The
+branch runs 13.3 % fewer instructions on the block in 12.2 % fewer cycles; the new test of
+the two signs is mispredicted at times (3.4 % more mispredictions than the first control).
+No call-graph profile was taken: no row of the branch is slower than either control.
 
 ---
 
