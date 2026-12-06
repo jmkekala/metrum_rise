@@ -502,6 +502,12 @@ impl SimCore {
                 }
                 None => routing.start(),
             }
+            // The parcel book's job on the same view (`PARCEL-06` round W1): its block store
+            // follows the edit off the commit, and the next adoption takes it back.
+            if let Some(publication) = &road_snapshot {
+                let roadbed = Arc::clone(&publication.view.roadbed);
+                self.parcels.spawn(Arc::clone(&graph), roadbed);
+            }
         }
         for kept in kept_tiles {
             kept.start();

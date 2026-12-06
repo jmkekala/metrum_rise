@@ -154,6 +154,8 @@ pub(crate) fn run_sim_thread(
     let mut adoption_completion: Option<crate::simulation::core::pure_job::JobCompletion> = None;
     // A commit's deferred cell-lot plan, which the next frame adopts (`ROAD-68-G` part 7).
     let mut lots_completion: Option<crate::simulation::core::pure_job::JobCompletion> = None;
+    // A commit's parcel book job, adopted with the lots (`PARCEL-06` round W1).
+    let mut parcels_completion: Option<crate::simulation::core::pure_job::JobCompletion> = None;
 
     loop {
         let frame_start = Instant::now();
@@ -337,6 +339,7 @@ pub(crate) fn run_sim_thread(
                             edit_metrics,
                         );
                         lots_completion = c.cell_lot_completion();
+                        parcels_completion = c.parcel_book_completion();
                         outcome
                     };
                     if let Some(query_snapshot) = outcome.road_snapshot {
@@ -403,6 +406,7 @@ pub(crate) fn run_sim_thread(
                         );
                         let batch = c.commit_road_batch(request, road_total, edit_metrics);
                         lots_completion = c.cell_lot_completion();
+                        parcels_completion = c.parcel_book_completion();
                         batch
                     };
                     let outcome = batch.outcome;
@@ -464,6 +468,11 @@ pub(crate) fn run_sim_thread(
         }
         // `ROAD-68-G` part 7: so is a commit's deferred lot plan, which the frame adopts first.
         if tick_due && let Some(completion) = lots_completion.take() {
+            completion.wait();
+        }
+        // And the parcel book's job (`PARCEL-06` round W1). It does not move the tick: it is
+        // short beside the lot plan, and the frame waits for it either way.
+        if tick_due && let Some(completion) = parcels_completion.take() {
             completion.wait();
         }
 

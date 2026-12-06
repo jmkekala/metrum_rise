@@ -3,10 +3,12 @@
 //! The parcel system: land between roads split into parcels by an exact geometry kernel
 //! (`docs/parcels.md`).
 //!
-//! Nothing in the running game calls this module yet; today's zoning stays live until the last
-//! phase (`PARCEL-12`). What is here so far (`PARCEL-02`) is the foundation the split methods
-//! stand on: the shared types, the exact integer tests, the kernel's checker, a separate check
-//! that shares no code with them, the geometry hash and the test blocks.
+//! Today's zoning stays live until the last phase (`PARCEL-12`). The running game holds one
+//! [`book::ParcelBook`] beside it (`PARCEL-06` round W1, section 19): the block store kept in
+//! step with the roads, and the empty places of the paint and the built parcels; nothing else
+//! of this module is called by the game yet. `PARCEL-02` built the foundation the split
+//! methods stand on: the shared types, the exact integer tests, the kernel's checker, a separate
+//! check that shares no code with them, the geometry hash and the test blocks.
 //!
 //! `PARCEL-03` added the building rectangle ([`rect`]) and the box split
 //! ([`box_split`](mod@box_split)): the split method for large-lot land, with built parcels
@@ -22,7 +24,8 @@
 //! one.
 //!
 //! `PARCEL-06` adds [`blocks`]: the blocks themselves, made from the road graph and the roadbed
-//! by a pure function that only its tests call so far.
+//! by a pure function, and a store that keeps them between road edits, which the game's
+//! [`book`] holds (round W1).
 //!
 //! `PARCEL-07` adds [`land_use`]: the nine land uses, the profile each is cut with, and the
 //! profile values computed from the installed assets' plot needs, which replace nothing yet.
@@ -34,6 +37,7 @@
 //! pose in integers, the one conversion to the engine's floats and the saved form.
 
 pub mod blocks;
+pub mod book;
 pub mod box_split;
 pub mod check;
 #[cfg(test)]

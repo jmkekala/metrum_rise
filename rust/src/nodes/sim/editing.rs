@@ -1471,6 +1471,10 @@ impl SimCore {
             return;
         }
         self.region_graph.edge_mut(edge_idx).no_building_spawn = enabled;
+        // The flag rebuilds no roadbed piece, yet decides whether the edge's sides are streets:
+        // the block store is told the edge and follows at once (`PARCEL-06` round W1).
+        self.parcels.note_edge(&self.region_graph, edge_idx);
+        (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
         self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, [edge_idx]);
         if enabled {

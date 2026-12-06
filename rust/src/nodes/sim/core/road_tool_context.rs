@@ -126,6 +126,14 @@ impl SimCore {
             assert_replica_matches(graph, &self.region_graph);
         }
         let rebuilt = self.transit_network.roadbed.take_rebuilt_owners();
+        // The parcel book's tap (`PARCEL-06` round W1): the same record, read and left to the
+        // consumers below. A commit's job brings the block store up to date (`commit_tail`);
+        // every other edit does here, as parking reconciles in place on that path.
+        let (graph, roadbed) = (&self.region_graph, &self.transit_network.roadbed);
+        self.parcels.note_rebuilt(graph, &rebuilt, roadbed.generation());
+        if !copy_graph {
+            self.parcels.update_in_place(graph, roadbed);
+        }
         let parking_edges = if rebuilt.all {
             (0..self.region_graph.edge_count()).collect()
         } else {

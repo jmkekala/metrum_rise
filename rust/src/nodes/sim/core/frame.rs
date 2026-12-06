@@ -129,8 +129,11 @@ pub(crate) struct FrameStepReport {
     /// Wall-clock milliseconds the frame waited for a commit's deferred cell-lot plan
     /// (`ROAD-68-G` part 7); zero in every frame that adopted none.
     pub(crate) lots_wait_ms: f64,
-    /// The frame's adoption of a deferred cell-lot plan, if any.
+    /// The frame's adoption of a deferred cell-lot plan, if any, and of the parcel book's job.
     pub(crate) lots: super::lot_adoption::CellLotAdoption,
+    /// Wall-clock milliseconds the frame waited, outside the pools, for the parcel book's job
+    /// (`PARCEL-06` round W1); zero in every frame that adopted none.
+    pub(crate) parcels_wait_ms: f64,
 }
 
 impl SimCore {
@@ -240,6 +243,13 @@ impl SimCore {
         // frame enters the pool, so no pool worker waits for it (`pure_job`).
         // `ROAD-68-G` part 7: the frame after a commit adopts its deferred cell lots first, a
         // late plan waited for here too; the frame is the routing hold's, which advances nothing.
+        // The parcel book's job is waited for the same way and adopted with the lots
+        // (`PARCEL-06` round W1).
+        let parcels_start = Instant::now();
+        if let Some(completion) = self.parcel_book_completion() {
+            completion.wait();
+        }
+        let parcels_wait_ms = parcels_start.elapsed().as_secs_f64() * 1000.0;
         let lots_start = Instant::now();
         if let Some(completion) = self.cell_lot_completion() {
             completion.wait();
@@ -269,6 +279,9 @@ impl SimCore {
         report.congestion_wait_ms = congestion_wait_ms;
         if lots.adopted {
             report.lots_wait_ms = lots_wait_ms;
+        }
+        if lots.parcels.adopted {
+            report.parcels_wait_ms = parcels_wait_ms;
         }
         report.lots = lots;
         report

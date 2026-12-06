@@ -699,13 +699,18 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   reach (the city's west edge street has its full depth again). Round C2 (2026-12-06, for
   review): the reach rule the user decided is built: a deep closed block under the box split is
   cut only within 60.5 m of its streets (a 400 m block's deepest parcel goes from 171 m to
-  60.5 m); the benchmark city's blocks are small and keep every parcel. Nothing calls it; the
-  wiring is not built.
+  60.5 m); the benchmark city's blocks are small and keep every parcel.
   `PARCEL-11` round D11 (2026-12-06, for review): an authored site in a parcel, its street, its
   ground, its yard and the drawing are designed on paper in
   [`parcels.md` section 18](parcels.md#181-a-site-in-a-parcel). Round 11a (2026-12-06, for
   review) built the site's pose in a parcel as a pure integer function with its saved form
   (`parcels::place`); nothing calls it.
+  Round W1 (2026-12-06, for
+  review; [`parcels.md` 19.13](parcels.md#1913-as-built-round-w1)): the block store runs in the
+  game, unseen: a parcel book in the simulation core follows every road edit (a commit's job,
+  adopted with the cell lots; other edits in place), equals blocks from nothing after each and
+  after a load, costs an idle day nothing, and leaves every zoning product as it was. Free
+  parcels and paint in the game are not built.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put

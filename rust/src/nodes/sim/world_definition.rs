@@ -577,6 +577,12 @@ impl SimCore {
         self.parking = Default::default();
         self.transit_network = TransitNetwork::new_for_world(&self.config);
         self.zoning = ZoningSystem::new(&self.config);
+        // The new world's parcel book; the replaced one drops a running job with it.
+        self.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
+            crate::simulation::parcels::blocks::WorldFrame::of_world(&self.config),
+            &self.region_graph,
+            &self.transit_network.roadbed,
+        );
         self.pollution = PollutionSystem::new(&self.config);
         self.noise = NoiseSystem::new(&self.config);
         self.desirability = DesirabilitySystem::new(&self.config);
