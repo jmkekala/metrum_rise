@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+## The paint tool's controls (`PARCEL-09` part 2): the three gestures, the twelve paint values as
+## Rust lists them (`paint_values`: name, colour, icon, stock) and the brush radius, with the last
+## preview's and commit's texel counts. A land use without stock is greyed and says so, as the
+## zoning palette greys such a profile, and stays paintable. Every change goes to the paint tool,
+## which cancels a gesture in progress.
+##
+## Rust methods called: paint_values()
+extends HBoxContainer
+
+const HudIcons = preload("res://scripts/ui/hud_icons.gd")
+const IconChoice = preload("res://scripts/ui/hud_icon_choice.gd")
+const UIStyle = preload("res://scripts/ui/ui_style.gd")
+const NO_STOCK_NOTE := "No buildings for this land use in the enabled packs."
+const NO_STOCK_INK := Color(0.42, 0.42, 0.42)
+
+var paint_tool: Node3D
+var _gestures: IconChoice
+var _values: IconChoice
+var _radius: SpinBox
+var _status: Label
+
+func _ready() -> void:
+	alignment = BoxContainer.ALIGNMENT_CENTER
+	add_theme_constant_override("separation", 6)
+	_gestures = IconChoice.new()
+	_gestures.add_item("brush", "Brush", "Paint a disc under the pointer; roads hold it.")
+	_gestures.add_item("fill", "Block fill", "Paint the whole block under the click.")
+	_gestures.add_item("road", "Along a road", "Paint a band along the curb nearest the press.")
+	_gestures.item_selected.connect(_on_gesture)
+	add_child(_gestures)
+	add_child(VSeparator.new())
+	_values = IconChoice.new()
+	for entry in paint_tool.simulation_node.paint_values():
+		var stocked := bool(entry.get("stocked", true))
+		_values.add_item(str(entry["icon"]), str(entry["name"]), "" if stocked else NO_STOCK_NOTE)
+		HudIcons.tint(_values.button(int(entry["code"])), entry["color"] if stocked else NO_STOCK_INK)
+	_values.item_selected.connect(func(code: int): paint_tool.value = code)
+	add_child(_values)
+	_radius = SpinBox.new()
+	_radius.min_value = 5.0
+	_radius.max_value = 100.0
+	_radius.step = 5.0
+	_radius.suffix = "m"
+	_radius.tooltip_text = "Brush radius"
+	_radius.custom_minimum_size.x = 100
+	UIStyle.set_font_size(_radius, 13)
+	_radius.value_changed.connect(func(metres: float): paint_tool.radius_m = metres)
+	add_child(_radius)
+	_status = Label.new()
+	_status.custom_minimum_size.x = 140
+	UIStyle.set_font_size(_status, 13)
+	add_child(_status)
+	paint_tool.preview_changed.connect(_on_preview)
+	paint_tool.committed.connect(_on_committed)
+	_sync()
+
+func _on_gesture(index: int) -> void:
+	paint_tool.gesture = index
+	_sync()
+
+func _on_preview(preview: Dictionary) -> void:
+	if bool(preview.get("active", false)):
+		_status.text = "%d texels" % int(preview.get("count", 0))
+
+func _on_committed(texels: int) -> void:
+	_status.text = "Refused: the paint changed" if texels < 0 else "Painted %d texels" % texels
+
+func _sync() -> void:
+	_gestures.select(paint_tool.gesture)
+	_values.select(paint_tool.value)
+	_radius.set_value_no_signal(paint_tool.radius_m)
+	_radius.visible = paint_tool.gesture == 0
