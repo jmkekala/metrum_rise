@@ -22,14 +22,23 @@
 //! **Which chunk draws a parcel.** A free parcel is drawn by the chunk that holds its block's
 //! smallest outline vertex, a built parcel by the chunk that holds its own first vertex (its
 //! smallest), so each is drawn once, whole, by one chunk.
+//!
+//! **Outlines off the core** (round T2b, `docs/parcels.md` 19.17). An [`OutlinePlan`] is all
+//! the core is held for: the parcels, their strips, revision and ground box, no height. The
+//! heights are read from the published surface (`SurfaceView`) in parallel, off the core; a
+//! chunk's ground revision ([`ground_revision`]) moves only with a source height change in the
+//! 512 m regions its outlines meet, so a terrain edit lays again only those chunks.
 
+use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::paint::{
     CHUNK_TEXELS, ChunkKey, PAINT_VALUES, PaintRaster, TEXEL_MM, chunk_of,
 };
 use crate::simulation::parcels::types::Point;
+use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
+use rayon::prelude::*;
 use std::hash::{BuildHasher, Hasher};
 
 /// Texels along one side of a chunk's mask.
@@ -473,6 +482,7 @@ impl OutlineStrips {
     }
 
     /// Strip `index`'s points, to set their heights.
+    #[cfg(test)]
     pub(crate) fn strip_mut(&mut self, index: usize) -> &mut [[f64; 3]] {
         let end = self
             .starts
@@ -482,29 +492,144 @@ impl OutlineStrips {
     }
 
     /// Lays every point on the graded ground the terrain renders (a pad's support height in a
-    /// pad): one gather of the surface about each strip, then each point's exact query
-    /// (`GradedSurface::ground_height_near`). The site index must be ready. `O(points)` queries.
-    pub(crate) fn drape(&mut self, surface: &GradedSurface<'_>, scratch: &mut QueryScratch) {
+    /// pad), the strips in parallel on the calling pool (round T2b): `with_surface` runs a query
+    /// on the surface with the calling thread's scratch, from any thread, so it is the published
+    /// surface (`SurfaceView`), read off the core. Each point's height is its own exact query, so
+    /// the result is the same whatever the threads and their order. One buffer of the strips'
+    /// slices a call; `O(points)` queries, each `O(K)` for the seams near it.
+    pub(crate) fn drape<W>(&mut self, with_surface: &W)
+    where
+        W: Fn(&mut dyn FnMut(&GradedSurface<'_>, &mut QueryScratch)) + Sync,
+    {
+        let total = self.points.len();
+        let mut strips = Vec::with_capacity(self.starts.len());
+        let mut rest = self.points.as_mut_slice();
         for index in 0..self.starts.len() {
-            let strip = self.strip_mut(index);
-            let (lo, hi) = strip
-                .iter()
-                .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
-                    (
-                        [lo[0].min(p[0]), lo[1].min(p[2])],
-                        [hi[0].max(p[0]), hi[1].max(p[2])],
-                    )
-                });
-            let centre = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
-            // the slack covers the rounding of the reach; a point outside the gather is still
-            // answered exactly, by its own query
-            let reach = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.5 + 0.01;
-            surface.gather_near(centre[0], centre[1], reach, scratch);
-            for p in strip.iter_mut() {
-                p[1] = surface.ground_height_near(p[0], p[2], scratch);
-            }
+            let end = self.starts.get(index + 1).map_or(total, |&e| e as usize);
+            let (strip, tail) = rest.split_at_mut(end - self.starts[index] as usize);
+            strips.push(strip);
+            rest = tail;
+        }
+        strips.into_par_iter().for_each(|strip| {
+            with_surface(&mut |surface, scratch| drape_strip(strip, surface, scratch));
+        });
+    }
+}
+
+// Lays one strip's points on the graded ground: one gather of the surface about the strip, then
+// each point's exact query (`GradedSurface::ground_height_near`), which answers a point outside
+// the gather by its own preparation, so the value is the same with any gather. `O(points)`
+// queries.
+fn drape_strip(strip: &mut [[f64; 3]], surface: &GradedSurface<'_>, scratch: &mut QueryScratch) {
+    let (lo, hi) = strip
+        .iter()
+        .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+            (
+                [lo[0].min(p[0]), lo[1].min(p[2])],
+                [hi[0].max(p[0]), hi[1].max(p[2])],
+            )
+        });
+    let centre = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
+    // the slack covers the rounding of the reach; a point outside the gather is still
+    // answered exactly, by its own query
+    let reach = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.5 + 0.01;
+    surface.gather_near(centre[0], centre[1], reach, scratch);
+    for p in strip.iter_mut() {
+        p[1] = surface.ground_height_near(p[0], p[2], scratch);
+    }
+}
+
+/// The box holding every outline chunk `chunk` draws, world millimetres
+/// `[min_x, min_z, max_x, max_z]`: its painted blocks' outlines (their free parcels lie inside)
+/// and its built parcels' polygons; `None` when it draws none. Reads the keys
+/// [`parcels_revision`] left in `scratch`, so call it after that. `O(k v + b)` for the outline
+/// vertices of its `k` blocks and the `b` points of its built parcels.
+pub(crate) fn outline_box(book: &ParcelBook, scratch: &ChunkParcels) -> Option<[i64; 4]> {
+    let store = book.store();
+    let blocks = (scratch.keys.iter())
+        .filter_map(|&key| store.block(key))
+        .flat_map(|block| {
+            let origin = block.origin;
+            (block.input.outline.iter()).map(move |p| [p[0] + origin[0], p[1] + origin[1]])
+        });
+    let built = (scratch.found.iter())
+        .filter_map(|&id| book.built().get(id))
+        .flat_map(|record| record.polygon.iter().copied());
+    blocks.chain(built).fold(None, |held, p| {
+        let [x0, z0, x1, z1] = held.unwrap_or([p[0], p[1], p[0], p[1]]);
+        Some([x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1])])
+    })
+}
+
+/// The ground revision of outlines in `bounds` (as [`outline_box`] gives it): the latest source
+/// height change of the 512 m regions it meets (`TerrainSystem::height_revision_for_chunk`, whose
+/// regions are the render chunks and whose edits mark their neighbours within 96 m), so a
+/// terrain edit moves it only where it can move an outline's ground; 0 for none. Read from the
+/// same heightmap the heights are, so the two agree. `O(regions met)`.
+pub(crate) fn ground_revision(terrain: &TerrainSystem, bounds: Option<[i64; 4]>) -> u64 {
+    let Some([x0, z0, x1, z1]) = bounds else {
+        return 0;
+    };
+    let region = |mm: i64| mm.div_euclid(CHUNK_MM) as i32;
+    let mut revision = 0;
+    for rz in region(z0)..=region(z1) {
+        for rx in region(x0)..=region(x1) {
+            revision = revision.max(terrain.height_revision_for_chunk((rx, rz)));
         }
     }
+    revision
+}
+
+/// A chunk's outlines planned under the core (round T2b): its parcels, their strips with no
+/// height yet, their revision and the box their ground is read in. Nothing of it borrows the
+/// core or the book, so the heights are laid after the core is released.
+pub(crate) struct OutlinePlan {
+    /// The parcels the chunk draws.
+    pub(crate) parcels: ChunkParcels,
+    /// Their outlines, heights unset until [`Self::lay`].
+    pub(crate) strips: OutlineStrips,
+    /// The chunk's parcels' revision ([`parcels_revision`]).
+    pub(crate) revision: u64,
+    /// The box of their ground ([`outline_box`]).
+    pub(crate) bounds: Option<[i64; 4]>,
+}
+
+impl OutlinePlan {
+    /// The plan of chunk `chunk` from an adopted book: [`parcels_in_chunk`], the strips,
+    /// [`parcels_revision`] and [`outline_box`]. `O(k (log B + v) + P + L / 8 m)` for the chunk's
+    /// `k` blocks of `v` outline vertices, its `P` points and outline length `L`; no height read.
+    pub(crate) fn of(book: &ParcelBook, chunk: [i32; 2]) -> Self {
+        let mut parcels = ChunkParcels::default();
+        let mut strips = OutlineStrips::default();
+        parcels_in_chunk(book, chunk, &mut parcels);
+        strips.fill(&parcels);
+        let revision = parcels_revision(book, chunk, &mut parcels);
+        let bounds = outline_box(book, &parcels);
+        Self {
+            parcels,
+            strips,
+            revision,
+            bounds,
+        }
+    }
+
+    /// Lays the strips on the published surface of `queries` (which must hold one) in parallel
+    /// on the calling pool ([`OutlineStrips::drape`]) and makes their mesh, `lift` metres up.
+    /// `O(points)` graded queries, off the core.
+    pub(crate) fn lay(&mut self, queries: &FrameQueries, lift: f64) -> OutlineMesh {
+        let surface = (queries.surface.as_deref()).expect("a published surface");
+        self.strips
+            .drape(&|query| surface.with_graded_surface(|ground, scratch| query(ground, scratch)));
+        let mut mesh = OutlineMesh::default();
+        mesh.fill(&self.strips, lift);
+        mesh
+    }
+}
+
+/// [`ground_revision`] on the heightmap of the published surface of `queries`; 0 before the
+/// first publication. `O(regions met)`.
+pub(crate) fn published_ground_revision(queries: &FrameQueries, bounds: Option<[i64; 4]>) -> u64 {
+    (queries.surface.as_deref()).map_or(0, |surface| ground_revision(surface.terrain(), bounds))
 }
 
 /// Outline strips as a triangle list for `road_tool_line_depth.gdshader` (the road tool's lines,

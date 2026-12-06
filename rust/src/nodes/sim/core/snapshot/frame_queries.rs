@@ -95,8 +95,16 @@ impl SurfaceView {
         }
     }
 
-    // Runs `query` on the view's graded surface with this thread's reused scratch.
-    fn with_graded_surface<T>(
+    /// The heightmap this view was published with: its height revisions say where the source
+    /// moved (`TerrainSystem::height_revision_for_chunk`), consistent with every answer the view
+    /// gives. `O(1)`.
+    pub(crate) fn terrain(&self) -> &TerrainSystem {
+        &self.terrain
+    }
+
+    /// Runs `query` on the view's graded surface with this thread's reused scratch: the graded
+    /// query's own bound over the captured roadbed and sites, from any thread, off the core.
+    pub(crate) fn with_graded_surface<T>(
         &self,
         query: impl FnOnce(&GradedSurface<'_>, &mut QueryScratch) -> T,
     ) -> T {

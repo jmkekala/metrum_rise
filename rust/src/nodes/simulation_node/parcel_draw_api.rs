@@ -10,16 +10,26 @@
 //! read [`SimulationNode::try_get_parcel_draw_epochs`] every frame they show and ask for
 //! revisions only when it moved or their ring took new chunks, then for the bytes of chunks
 //! whose revision changed: with nothing changed no chunk is read.
+//!
+//! **Outlines off the core** (round T2b, `docs/parcels.md` 19.17). Under the core a chunk's
+//! outlines are only planned: its parcels, their strips and revision, the box of their ground
+//! (about 0.05 ms). Their heights are read after the core is released, from the published
+//! surface (`FrameQueries`'s `SurfaceView`, which the release of the core brings up to date), on
+//! the background pool: [`SimulationNode::try_start_parcel_outlines`] returns at once with a
+//! [`ParcelOutlineJob`] the renderer polls. A chunk's ground revision (its regions' latest source
+//! height change, read from that surface's heightmap) moves with a terrain edit there, so the
+//! renderer lays those chunks again and no other.
 
 use super::paint_api::paint_colour;
 use super::*;
 use crate::nodes::sim::render::paint_mask::{
-    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlineStrips,
+    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision,
 };
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::paint::{
     PAINT_VALUES, Paint, PaintSession, PaintTool, RoadbedLand,
 };
+use std::sync::PoisonError;
 
 /// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
 /// the eye as well (5 cm and 0.2 % of the distance).
@@ -27,19 +37,25 @@ const OUTLINE_LIFT_M: f64 = 0.15;
 
 #[godot_api(secondary)]
 impl SimulationNode {
-    /// The book's change gates as five numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
-    /// the paint may have changed, `[0]` and `[2, 5)` when the parcels drawn may have. Empty
-    /// while busy. `O(1)`.
+    /// The book's change gates as six numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
+    /// the paint may have changed, `[0]` and `[2, 5)` when the parcels drawn may have, and `[5]`
+    /// (the published surface's heightmap generation) when their ground may have. Empty while
+    /// busy. `O(1)`.
     #[func]
     pub fn try_get_parcel_draw_epochs(&self) -> PackedInt64Array {
-        let Some(core) = self.try_lock_core() else {
-            return PackedInt64Array::new();
+        let epochs = {
+            let Some(core) = self.try_lock_core() else {
+                return PackedInt64Array::new();
+            };
+            if core.parcels.in_job() {
+                return PackedInt64Array::new();
+            }
+            paint_mask::draw_epochs(&core.parcels, core.terrain_payload_global_generation)
         };
-        if core.parcels.in_job() {
-            return PackedInt64Array::new();
-        }
-        let epochs = paint_mask::draw_epochs(&core.parcels, core.terrain_payload_global_generation);
-        epochs.iter().map(|&e| e as i64).collect()
+        // read once the core is released: the release publishes the surface
+        let ground = (self.frame_queries().surface)
+            .map_or(0, |surface| surface.terrain().source_generation());
+        epochs.iter().chain([&ground]).map(|&e| e as i64).collect()
     }
 
     /// The paint revision of each chunk of `chunks` (`x, z` pairs, render chunks of 512 m from
@@ -156,63 +172,70 @@ impl SimulationNode {
         PackedByteArray::from(&paint_mask::palette(&colours)[..])
     }
 
-    /// The parcels' revision of each chunk of `chunks` (`x, z` pairs): `busy` and `states` (0 for
-    /// a chunk that draws no parcel, else a hash of what names its parcels). Reads no polygon:
-    /// `O(k log B + p)` a chunk for its `k` blocks and `p` parcels.
+    /// The parcels' revision of each chunk of `chunks` (`x, z` pairs): `busy`, `states` (0 for
+    /// a chunk that draws no parcel, else a hash of what names its parcels) and `grounds` (the
+    /// ground revision of its outlines on the published surface, `paint_mask::ground_revision`;
+    /// a laid chunk whose ground revision moved is laid again). Reads no parcel polygon:
+    /// `O(k (log B + v) + p)` a chunk for its `k` blocks of `v` outline vertices and `p` parcels.
     #[func]
     pub fn try_get_parcel_chunk_states(&self, chunks: PackedInt32Array) -> VarDictionary {
         let mut result = busy();
-        let Some(core) = self.try_lock_core() else {
-            return result;
-        };
-        if core.parcels.in_job() {
-            return result;
-        }
-        let mut scratch = ChunkParcels::default();
         let mut states = PackedInt64Array::new();
-        for chunk in chunks.as_slice().as_chunks::<2>().0 {
-            states.push(paint_mask::parcels_revision(&core.parcels, *chunk, &mut scratch) as i64);
-        }
-        result.set("busy", false);
-        result.set("states", states);
-        result
-    }
-
-    /// The free and built parcels chunk `(x, z)` draws (`docs/parcels.md` 19.7): `busy`,
-    /// `revision` (as the states give it); the polygons, `points` (world `x, z` metres, back to
-    /// back, counter-clockwise), `starts` (each polygon's first point), `land_uses` (1 to 9, 0
-    /// for a free parcel not zoned) and `built` (1 built, 0 free); and their outlines on the
-    /// graded ground as `road_tool_line_depth.gdshader`'s triangle list: `vertices`, `uv`,
-    /// `uv2`, `custom0` (the look: 0 free, 1 free and not zoned, 2 built) and `indices`, with
-    /// `build_ms` (under the core) and `pack_ms` (after it). The polygons and their heights are
-    /// read under the core; the mesh is made after. `O(k log B + P + L / 8 m)` for the chunk's
-    /// `k` blocks, `P` points and outline length `L`, and a graded-ground query a point.
-    #[func]
-    pub fn try_get_parcels_in_chunk(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
-        let mut result = busy();
-        let start = Instant::now();
-        let chunk = [chunk_x, chunk_z];
-        let mut parcels = ChunkParcels::default();
-        let mut strips = OutlineStrips::default();
-        let revision = {
-            let Some(mut core) = self.try_lock_core() else {
+        let mut boxes = Vec::new();
+        {
+            let Some(core) = self.try_lock_core() else {
                 return result;
             };
             if core.parcels.in_job() {
                 return result;
             }
-            core.prepare_site_queries();
-            let core = &*core;
-            paint_mask::parcels_in_chunk(&core.parcels, chunk, &mut parcels);
-            strips.fill(&parcels);
-            core.with_graded_surface(|surface, scratch| strips.drape(surface, scratch));
-            paint_mask::parcels_revision(&core.parcels, chunk, &mut parcels)
-        };
-        let build_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let mut mesh = OutlineMesh::default();
-        mesh.fill(&strips, OUTLINE_LIFT_M);
+            let mut scratch = ChunkParcels::default();
+            for chunk in chunks.as_slice().as_chunks::<2>().0 {
+                let revision = paint_mask::parcels_revision(&core.parcels, *chunk, &mut scratch);
+                states.push(revision as i64);
+                boxes.push(paint_mask::outline_box(&core.parcels, &scratch));
+            }
+        }
+        let queries = self.frame_queries();
+        let grounds: PackedInt64Array = (boxes.iter())
+            .map(|&bounds| published_ground_revision(&queries, bounds) as i64)
+            .collect();
         result.set("busy", false);
-        result.set("revision", revision as i64);
+        result.set("states", states);
+        result.set("grounds", grounds);
+        result
+    }
+
+    /// The free and built parcels chunk `(x, z)` draws (`docs/parcels.md` 19.7): `busy`,
+    /// `revision` (as the states give it), `ground` (the ground revision it was laid on); the
+    /// polygons, `points` (world `x, z` metres, back to back, counter-clockwise), `starts` (each
+    /// polygon's first point), `land_uses` (1 to 9, 0 for a free parcel not zoned) and `built`
+    /// (1 built, 0 free); and their outlines on the graded ground as
+    /// `road_tool_line_depth.gdshader`'s triangle list: `vertices`, `uv`, `uv2`, `custom0` (the
+    /// look: 0 free, 1 free and not zoned, 2 built) and `indices`, with `build_ms` (under the
+    /// core) and `pack_ms` (after it: the heights and the mesh). Only the plan is made under the
+    /// core; the heights are read from the published surface after it, in parallel on the shared
+    /// pool, while this call waits (the renderer uses [`Self::try_start_parcel_outlines`], which
+    /// does not). `O(k log B + P + L / 8 m)` for the chunk's `k` blocks, `P` points and outline
+    /// length `L`, and a graded-ground query a point off the core.
+    #[func]
+    pub fn try_get_parcels_in_chunk(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
+        let mut result = busy();
+        let start = Instant::now();
+        let Some(mut plan) = self.plan_outlines([chunk_x, chunk_z]) else {
+            return result;
+        };
+        let queries = self.frame_queries();
+        if queries.surface.is_none() {
+            return result;
+        }
+        let build_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let ground = published_ground_revision(&queries, plan.bounds);
+        let mesh = crate::thread_pools::install(|| plan.lay(&queries, OUTLINE_LIFT_M));
+        let parcels = &plan.parcels;
+        result.set("busy", false);
+        result.set("revision", plan.revision as i64);
+        result.set("ground", ground as i64);
         result.set(
             "points",
             (parcels.points.iter())
@@ -237,28 +260,59 @@ impl SimulationNode {
                 .map(|&look| u8::from(look == paint_mask::OutlineLook::Built))
                 .collect::<PackedByteArray>(),
         );
-        let vector3 = |p: &[f32; 3]| Vector3::new(p[0], p[1], p[2]);
-        let vector2 = |p: &[f32; 2]| Vector2::new(p[0], p[1]);
-        result.set(
-            "vertices",
-            mesh.vertices
-                .iter()
-                .map(vector3)
-                .collect::<PackedVector3Array>(),
-        );
-        result.set(
-            "uv",
-            mesh.uv.iter().map(vector2).collect::<PackedVector2Array>(),
-        );
-        result.set(
-            "uv2",
-            mesh.uv2.iter().map(vector2).collect::<PackedVector2Array>(),
-        );
-        result.set("custom0", PackedFloat32Array::from(mesh.custom0.as_slice()));
-        result.set("indices", PackedInt32Array::from(mesh.indices.as_slice()));
+        set_mesh(&mut result, &mesh);
         result.set("build_ms", build_ms);
         result.set("pack_ms", start.elapsed().as_secs_f64() * 1000.0 - build_ms);
         result
+    }
+
+    /// Starts laying chunk `(x, z)`'s outlines on the ground (round T2b): `busy`; `revision` (as
+    /// the states give it), `ground` (the ground revision the heights are read at, as the states
+    /// give it) and `plan_ms` (the time the core was held); and `job`, a [`ParcelOutlineJob`]
+    /// whose [`ParcelOutlineJob::try_take`] gives the mesh once the background pool laid it. The
+    /// core is held only for the plan: the chunk's parcels, their strips and revision and the box
+    /// of their ground, `O(k log B + P + L / 8 m)` with no height read; the heights are read from
+    /// the published surface, which the core's release brings up to date.
+    #[func]
+    pub fn try_start_parcel_outlines(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
+        let mut result = busy();
+        let start = Instant::now();
+        let Some(mut plan) = self.plan_outlines([chunk_x, chunk_z]) else {
+            return result;
+        };
+        let plan_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let queries = self.frame_queries();
+        if queries.surface.is_none() {
+            return result;
+        }
+        let (revision, ground) = (
+            plan.revision,
+            published_ground_revision(&queries, plan.bounds),
+        );
+        let landed = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&landed);
+        crate::thread_pools::spawn(move || {
+            let start = Instant::now();
+            let mesh = plan.lay(&queries, OUTLINE_LIFT_M);
+            let lay_ms = start.elapsed().as_secs_f64() * 1000.0;
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some((mesh, lay_ms));
+        });
+        result.set("busy", false);
+        result.set("revision", revision as i64);
+        result.set("ground", ground as i64);
+        result.set("plan_ms", plan_ms);
+        result.set("job", Gd::from_object(ParcelOutlineJob { landed }));
+        result
+    }
+
+    // Chunk `chunk`'s outline plan, made under the core and released at once; `None` while
+    // busy. Its cost is the plan's (`OutlinePlan::of`).
+    fn plan_outlines(&self, chunk: [i32; 2]) -> Option<OutlinePlan> {
+        let core = self.try_lock_core()?;
+        if core.parcels.in_job() {
+            return None;
+        }
+        Some(OutlinePlan::of(&core.parcels, chunk))
     }
 
     /// Fills the block that holds the world point `at` (`x`, `z` metres) with the paint code
@@ -300,6 +354,64 @@ impl SimulationNode {
         book.note_paint(&changes);
         written as i64
     }
+}
+
+/// One chunk's outlines being laid on the ground off the core (round T2b, `docs/parcels.md`
+/// 19.17), from [`SimulationNode::try_start_parcel_outlines`]: the renderer keeps it and polls
+/// [`Self::try_take`] each frame until the mesh is there. Dropping it drops the mesh when it
+/// lands; the work runs to its end on the background pool either way.
+#[derive(GodotClass)]
+#[class(no_init, base = RefCounted)]
+pub struct ParcelOutlineJob {
+    // The mesh and the milliseconds its laying took, once the pool laid it.
+    landed: Arc<Mutex<Option<(OutlineMesh, f64)>>>,
+}
+
+#[godot_api]
+impl ParcelOutlineJob {
+    /// `ready` false while the pool is still laying; once, the mesh as
+    /// `road_tool_line_depth.gdshader`'s triangle list (`vertices`, `uv`, `uv2`, `custom0`,
+    /// `indices`, as [`SimulationNode::try_get_parcels_in_chunk`] gives them) and `lay_ms` (the
+    /// heights and the mesh, off the core), with `ready` true. A later call gives `ready` false
+    /// again. `O(1)` until then, then a copy of the mesh's arrays.
+    #[func]
+    pub fn try_take(&self) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let taken = self
+            .landed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        result.set("ready", taken.is_some());
+        if let Some((mesh, lay_ms)) = taken {
+            set_mesh(&mut result, &mesh);
+            result.set("lay_ms", lay_ms);
+        }
+        result
+    }
+}
+
+// The outline mesh's arrays into `result`, as `road_tool_line_depth.gdshader` reads them.
+fn set_mesh(result: &mut VarDictionary, mesh: &OutlineMesh) {
+    let vector3 = |p: &[f32; 3]| Vector3::new(p[0], p[1], p[2]);
+    let vector2 = |p: &[f32; 2]| Vector2::new(p[0], p[1]);
+    result.set(
+        "vertices",
+        mesh.vertices
+            .iter()
+            .map(vector3)
+            .collect::<PackedVector3Array>(),
+    );
+    result.set(
+        "uv",
+        mesh.uv.iter().map(vector2).collect::<PackedVector2Array>(),
+    );
+    result.set(
+        "uv2",
+        mesh.uv2.iter().map(vector2).collect::<PackedVector2Array>(),
+    );
+    result.set("custom0", PackedFloat32Array::from(mesh.custom0.as_slice()));
+    result.set("indices", PackedInt32Array::from(mesh.indices.as_slice()));
 }
 
 // A result that says busy until filled.

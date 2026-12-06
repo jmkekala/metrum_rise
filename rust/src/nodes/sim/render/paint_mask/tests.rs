@@ -3,10 +3,12 @@
 //! The drawing of the paint and the parcels (round T2, `docs/parcels.md` 19.15): what is drawn
 //! is what the book holds (bar T2-2), revisions move with the chunks that changed and nothing is
 //! read when nothing changed (T2-1, Rust side), the preview, the outline quads, and the release
-//! record on the benchmark city (T2-3).
+//! record on the benchmark city (T2-3). Round T2b: the outlines laid off the core equal the old
+//! path's heights under it (T2b-2), a terrain edit lays again only the chunks it touches (T2b-3),
+//! and the record's rows of the lock and the work.
 
 use super::*;
-use crate::nodes::sim::core::{CityTreasury, RoadCommitRequest, SimCore};
+use crate::nodes::sim::core::{CityTreasury, FrameQueries, RoadCommitRequest, SimCore};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::RoadProfile;
@@ -15,7 +17,7 @@ use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::{Paint, PaintSession, PaintTool, RoadbedLand, holds};
-use godot::prelude::Vector3;
+use godot::prelude::{Vector2, Vector3};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -26,12 +28,21 @@ use std::time::Instant;
 // cells) with a grid of 3 by 3 blocks of 100 m about the centre, across the four chunks that
 // meet there, committed through the road tool's commit.
 fn grid_town() -> SimCore {
+    town(&[])
+}
+
+// The grid town on ground first raised and lowered by the game's sculpt brush (`(x, z, radius,
+// strength)` each, metres), so its streets follow a slope and cut and fill it.
+fn town(hills: &[(f32, f32, f32, f32)]) -> SimCore {
     let mut core = SimCore {
         treasury: CityTreasury::new(1.0e9),
         ..SimCore::new(WorldConfig::new(1024.0, 1024.0, 40.0, 10.0))
     };
     core.benchmark_mode = false;
     core.precompute_road_mesh_data();
+    for &(x, z, radius, strength) in hills {
+        core.sculpt_terrain_internal(Vector2::new(x, z), radius, strength);
+    }
     let lines = [-150.0, -50.0, 50.0, 150.0];
     for &z in &lines {
         for pair in lines.windows(2) {
@@ -484,13 +495,145 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// T2b: the outlines laid off the core.
+
+// The town on a slope: a broad rise to the south-west and a hollow to the north-east.
+fn sloped_town() -> SimCore {
+    town(&[(-220.0, -160.0, 360.0, 16.0), (170.0, 140.0, 240.0, -10.0)])
+}
+
+// The heights of `strips`' points as round T2 laid them: each strip on the core's own graded
+// surface (its site index readied, through the query index), one gather a strip.
+fn heights_under_the_core(core: &mut SimCore, strips: &OutlineStrips) -> Vec<f64> {
+    core.prepare_site_queries();
+    let mut reference = OutlineStrips {
+        points: strips.points.clone(),
+        starts: strips.starts.clone(),
+        looks: strips.looks.clone(),
+    };
+    for index in 0..reference.starts.len() {
+        let strip = reference.strip_mut(index);
+        core.with_graded_surface(|surface, scratch| drape_strip(strip, surface, scratch));
+    }
+    reference.points.iter().map(|p| p[1]).collect()
+}
+
+// The latest publication, brought up to the core's state as a core guard's release brings it.
+fn published(core: &mut SimCore) -> FrameQueries {
+    core.refresh_frame_queries();
+    core.frame_queries().clone()
+}
+
+// Chunk `chunk`'s outline heights laid off the core on the publication `queries`, as the
+// renderer's job lays them (in parallel on a pool).
+fn laid_heights(
+    core: &SimCore,
+    chunk: [i32; 2],
+    queries: &FrameQueries,
+) -> (OutlinePlan, Vec<f64>) {
+    let mut plan = OutlinePlan::of(&core.parcels, chunk);
+    crate::thread_pools::install_background(|| plan.lay(queries, 0.0));
+    let heights = plan.strips.points.iter().map(|p| p[1]).collect();
+    (plan, heights)
+}
+
+// T2b-2: the heights laid off the core on the published surface are those the old path read
+// under the core, bit for bit, on the flat test town and on a sloped one whose streets cut and
+// fill the ground.
+#[test]
+fn outlines_laid_off_the_core_stand_where_the_old_path_laid_them() {
+    for sloped in [false, true] {
+        let mut core = if sloped { sloped_town() } else { grid_town() };
+        fill(&mut core, LandUse::ResidentialLow, -100.0, -100.0);
+        fill(&mut core, LandUse::IndustrialLow, 0.0, 0.0);
+        fill(&mut core, LandUse::CommercialLow, 100.0, 100.0);
+        fill(&mut core, LandUse::ResidentialMedium, -100.0, 100.0);
+        let queries = published(&mut core);
+        let (mut points, mut differing, mut worst) = (0, 0, 0.0f64);
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        for chunk in TOWN_CHUNKS {
+            let (plan, laid) = laid_heights(&core, chunk, &queries);
+            let reference = heights_under_the_core(&mut core, &plan.strips);
+            for (&h, &r) in laid.iter().zip(&reference) {
+                points += 1;
+                differing += usize::from(h.to_bits() != r.to_bits());
+                worst = worst.max((h - r).abs());
+                (low, high) = (low.min(h), high.max(h));
+            }
+        }
+        assert!(points > 400, "sloped {sloped}: {points} points");
+        assert_eq!(differing, 0, "sloped {sloped}: worst {worst} m");
+        if sloped {
+            assert!(
+                high - low > 3.0,
+                "the town lies on a slope: {low} to {high} m"
+            );
+        }
+    }
+}
+
+// T2b-3: a terrain edit moves the ground revision of the chunks whose outlines meet the 512 m
+// regions it marks, and no other; with nothing changed nothing moves; and a chunk laid again
+// after an edit under its outlines stands on the new ground.
+#[test]
+fn a_terrain_edit_lays_again_only_the_chunks_it_touches() {
+    let mut core = grid_town();
+    fill(&mut core, LandUse::ResidentialLow, -100.0, -100.0);
+    fill(&mut core, LandUse::CommercialLow, 100.0, 100.0);
+    fill(&mut core, LandUse::IndustrialLow, -100.0, 100.0);
+    let grounds = |core: &mut SimCore| -> Vec<u64> {
+        let queries = published(core);
+        let mut scratch = ChunkParcels::default();
+        (TOWN_CHUNKS.iter())
+            .map(|&chunk| {
+                parcels_revision(&core.parcels, chunk, &mut scratch);
+                published_ground_revision(&queries, outline_box(&core.parcels, &scratch))
+            })
+            .collect()
+    };
+    let before = grounds(&mut core);
+    assert_eq!(grounds(&mut core), before, "nothing changed, nothing moves");
+    // far inside region (-1, -1), more than the regions' 96 m margin from its sides: chunk
+    // (-1, -1)'s outlines (the south-west block) lie in that region; (-1, 0)'s and (0, 0)'s do not;
+    // (0, -1) draws none
+    core.sculpt_terrain_internal(Vector2::new(-330.0, -330.0), 20.0, 3.0);
+    let after = grounds(&mut core);
+    let moved: Vec<_> = (0..4)
+        .filter(|&i| after[i] != before[i])
+        .map(|i| TOWN_CHUNKS[i])
+        .collect();
+    assert_eq!(moved, [[-1, -1]]);
+    assert_eq!(after[1], 0, "chunk (0, -1) draws no outline");
+
+    // an edit under the south-west block: laid again, its outlines stand on the new ground
+    let queries = published(&mut core);
+    let (_, old) = laid_heights(&core, [-1, -1], &queries);
+    core.sculpt_terrain_internal(Vector2::new(-100.0, -100.0), 45.0, 4.0);
+    let edited = grounds(&mut core);
+    assert_ne!(edited[0], after[0]);
+    let queries = published(&mut core);
+    let (plan, new) = laid_heights(&core, [-1, -1], &queries);
+    assert_eq!(new, heights_under_the_core(&mut core, &plan.strips));
+    assert_eq!(new.len(), old.len());
+    let raised = new.iter().zip(&old).filter(|(n, o)| *n > *o).count();
+    assert!(
+        raised > 10,
+        "the outlines over the raised ground rose: {raised}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // T2-3: the record on the benchmark city.
 
-// The release record (`docs/parcels.md` 19.15): the benchmark city (`PopulatedCity`, 30,000
-// residents, its own terrain), every block filled with each of two land uses through the fill
-// gesture's changes and noted, then per chunk the paint mask's build, its revision's hash, the
-// parcels' revision, the parcels with their strips, the strips laid on the graded ground and the
-// outline quads, median and worst of 21 passes, and the bytes. Run alone, in release.
+// The release record (`docs/parcels.md` 19.15, 19.17): the benchmark city (`PopulatedCity`,
+// 30,000 residents, its own terrain), every block filled with each of two land uses through the
+// fill gesture's changes and noted, then per chunk the paint mask's build, its revision's hash,
+// the parcels' revision, the parcels with their strips, the outline plan (what the core is held
+// for since round T2b), the ground revision, the strips laid on the published surface on the
+// background pool (the renderer's job) and the outline quads, median and worst of 21 passes, and
+// the bytes; in the first pass also the work of the laying on one thread, and the old path's
+// heights under the core with the count of points whose height differs from them. Run alone, in
+// release.
 #[test]
 #[ignore = "release record: builds the 30k benchmark city"]
 fn drawing_record_on_the_benchmark_city() {
@@ -547,6 +690,10 @@ fn drawing_record_on_the_benchmark_city() {
                 ]
             })
             .collect();
+        let queries = published(&mut core);
+        let one_thread =
+            crate::thread_pools::JoinedPool::build(rayon::ThreadPoolBuilder::new().num_threads(1))
+                .expect("a one-thread pool");
         let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
         let mut mask = Box::new([0u8; MASK_BYTES]);
         let (mut parcels, mut strips, mut mesh) = (
@@ -555,6 +702,7 @@ fn drawing_record_on_the_benchmark_city() {
             OutlineMesh::default(),
         );
         let (mut polygons, mut points, mut vertices, mut painted) = (0, 0, 0, 0u64);
+        let (mut differing, mut worst) = (0usize, 0.0f64);
         let mut timed = |name: &'static str, start: Instant| {
             times
                 .entry(name)
@@ -578,19 +726,45 @@ fn drawing_record_on_the_benchmark_city() {
                 strips.fill(&parcels);
                 timed("parcels and strips", start);
                 let start = Instant::now();
-                core.with_graded_surface(|surface, scratch| strips.drape(surface, scratch));
-                timed("heights on the graded ground", start);
+                let mut plan = OutlinePlan::of(book, chunk);
+                timed("the plan, under the core", start);
                 let start = Instant::now();
-                mesh.fill(&strips, 0.15);
+                std::hint::black_box(published_ground_revision(&queries, plan.bounds));
+                timed("its ground revision, off the core", start);
+                if pass == 0 {
+                    let start = Instant::now();
+                    one_thread.install(|| plan.lay(&queries, 0.15));
+                    timed("heights off the core, one thread (first pass)", start);
+                    let laid: Vec<f64> = plan.strips.points.iter().map(|p| p[1]).collect();
+                    let start = Instant::now();
+                    let reference = heights_under_the_core(&mut core, &plan.strips);
+                    timed("heights under the core, the old path (first pass)", start);
+                    for (&h, &r) in laid.iter().zip(&reference) {
+                        differing += usize::from(h.to_bits() != r.to_bits());
+                        worst = worst.max((h - r).abs());
+                    }
+                }
+                let start = Instant::now();
+                std::hint::black_box(crate::thread_pools::install_background(|| {
+                    plan.lay(&queries, 0.15)
+                }));
+                timed("heights and quads off the core, the pool", start);
+                let start = Instant::now();
+                mesh.fill(&plan.strips, 0.15);
                 timed("outline quads", start);
                 if pass == 0 {
                     painted += u64::from(count);
-                    polygons += parcels.starts.len();
-                    points += strips.points.len();
+                    polygons += plan.parcels.starts.len();
+                    points += plan.strips.points.len();
                     vertices += mesh.vertices.len();
                 }
             }
         }
+        eprintln!(
+            "T2b record {land_use:?}: {points} points laid off the core, {differing} differ from \
+             the old path's heights under the core, worst {worst} m; {} pool threads",
+            crate::thread_pools::install_background(rayon::current_num_threads)
+        );
         // a vertex: 12 bytes of position, 8 of UV, 8 of UV2, 4 of CUSTOM0; 6 indices of 4 bytes
         // a quad of 4 vertices
         let bytes = vertices as f64 * (32.0 + 6.0);
