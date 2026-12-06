@@ -23,7 +23,8 @@ use super::prep::Prep;
 use super::skeleton::skeleton;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::geom::{
-    cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
+    bounds, boxes_apart, cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len,
+    sub, twice_area,
 };
 use crate::simulation::parcels::rect::{RectScratch, rect_any, rect_fit};
 use crate::simulation::parcels::types::{EdgeKind, Parcel, ParcelKind, Point};
@@ -108,21 +109,6 @@ impl Verdict {
     }
 }
 
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
-}
-
 // A fraction held within 0 to 1, by comparisons.
 fn clamp01(t: f64) -> f64 {
     fmin(fmax(t, 0.0), 1.0)
@@ -180,6 +166,10 @@ struct Rows<'a> {
     rect: RectScratch,
     front: Vec<bool>,
     chain: Vec<Point>,
+    // work buffers: a face as it is read from the mesh, and the backward half-edges of a wall
+    // being added
+    face: Vec<Point>,
+    backward: Vec<usize>,
 }
 
 impl Rows<'_> {
@@ -240,7 +230,7 @@ impl Rows<'_> {
     // point snap is taken. A curb is a rear when the hit is on no piece's frontage. If the
     // first wall is further than the longest side line (or is frontage), the line goes to the
     // wall point of the strip nearest in direction, within 45 degrees and within reach, if no
-    // wall stands between; else there is no line.
+    // wall stands between; else there is no line. `O(H)` for the mesh's `H` half-edges.
     fn cast(&mut self, a: usize, org_pid: usize, org: F2, dir: F2) -> Option<(usize, usize)> {
         let l = flen(dir);
         if l == 0.0 {
@@ -322,7 +312,8 @@ impl Rows<'_> {
 
     // The fallback of `cast`: the wall point of the strip nearest in direction to `d`, at
     // least 1 m away, within the longest side line and 45 degrees, at which the face opens
-    // towards the origin, if no wall of the strip stands between.
+    // towards the origin, if no wall of the strip stands between. `O(H)`: two passes over the
+    // mesh's half-edges.
     fn cast_to_wall_point(
         &self,
         strip: usize,
@@ -418,7 +409,8 @@ impl Rows<'_> {
         let (p, q) = (m.to[a], m.to[b]);
         let (an, bn) = (m.next[a], m.next[b]);
         let mut fwd = Vec::with_capacity(vias.len() + 1);
-        let mut bwd = Vec::with_capacity(vias.len() + 1);
+        let bwd = &mut self.backward;
+        bwd.clear();
         let mut from = p;
         for i in 0..=vias.len() {
             let to = if i < vias.len() { vias[i] } else { q };
@@ -445,7 +437,7 @@ impl Rows<'_> {
     }
 
     // Does the face already have a wall along the straight line from the end of `a` to the
-    // end of `b` (one way round the face or the other, within a millimetre)?
+    // end of `b` (one way round the face or the other, within a millimetre)? `O(face)`.
     fn already_wall(&self, a: usize, b: usize) -> bool {
         let m = &self.m;
         let (pg, pf) = (m.p(m.to[a]), m.p(m.to[b]));
@@ -474,6 +466,7 @@ impl Rows<'_> {
     }
 
     // The half-edge of the cycle through `a` that ends at point `q` (first met from `a` on).
+    // `O(face)`.
     fn ending_at(&self, a: usize, q: usize) -> Option<usize> {
         let m = &self.m;
         let rq = m.find(q);
@@ -554,6 +547,15 @@ impl Rows<'_> {
     // every vertex behind its curb that lies within 1 mm in both coordinates of the vertex kept
     // before it or of the first vertex.
     fn test(&mut self, g: &[usize]) -> (Verdict, Vec<Point>) {
+        // the face is read into a buffer of the cut, and the polygon returned is a copy at its
+        // own length
+        let mut face = std::mem::take(&mut self.face);
+        let result = self.test_face(g, &mut face);
+        self.face = face;
+        result
+    }
+
+    fn test_face(&mut self, g: &[usize], poly: &mut Vec<Point>) -> (Verdict, Vec<Point>) {
         let v = self.v;
         let pr = v.prof;
         let (side, p0) = (self.pieces[g[0]].side, self.pieces[g[0]].p0);
@@ -569,8 +571,7 @@ impl Rows<'_> {
         if g.len() > 1 && width > 2 * pr.greatest_width {
             return (Verdict::TooWide, Vec::new());
         }
-        let mut poly = Vec::new();
-        if !self.m.cycle_poly(self.ph[g[0]], v.pts, &mut poly) {
+        if !self.m.cycle_poly(self.ph[g[0]], v.pts, poly) {
             return (Verdict::Polygon, Vec::new());
         }
         let mut keep = 1;
@@ -595,10 +596,10 @@ impl Rows<'_> {
             keep = chain.len();
             self.chain = chain;
             if !whole {
-                return (Verdict::Polygon, poly);
+                return (Verdict::Polygon, poly.to_vec());
             }
         }
-        let verdict = self.judge(g, &poly);
+        let verdict = self.judge(g, poly);
         if matches!(verdict, Verdict::Polygon | Verdict::Outside) {
             let near = |a: Point, b: Point| (a[0] - b[0]).abs() <= 1 && (a[1] - b[1]).abs() <= 1;
             let keep = keep.min(poly.len());
@@ -612,7 +613,7 @@ impl Rows<'_> {
                 return (self.judge(g, &q), q);
             }
         }
-        (verdict, poly)
+        (verdict, poly.to_vec())
     }
 }
 
@@ -620,7 +621,7 @@ impl Rows<'_> {
 type Stretch = (i64, i64, Bd, Bd);
 
 // Cuts the stretches `holes` out of the stretches `free`; the ends beside a hole take the
-// hole's end marks.
+// hole's end marks. `O(stretches x holes)`, one new list per hole: once per side of a cut.
 fn cut_out(mut free: Vec<Stretch>, holes: &[Stretch]) -> Vec<Stretch> {
     for &(a, b, ba, bb) in holes {
         let mut left = Vec::with_capacity(free.len() + 1);
@@ -643,7 +644,8 @@ fn cut_out(mut free: Vec<Stretch>, holes: &[Stretch]) -> Vec<Stretch> {
 }
 
 // Bends and narrow pieces on the boundaries `c` of one free stretch from `x` to `y` of side
-// `si` (section 7.3, step 6).
+// `si` (section 7.3, step 6). `O(e c)` for the side's `e` edges and `c` boundaries, then at
+// most 64 rounds of `O(c)`.
 fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     let sd = &v.sides[si];
     let pr = v.prof;
@@ -750,7 +752,8 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
             }
         }
         let moves: Vec<bool> = strip_of.iter().map(|&s| s != NONE).collect();
-        let mut m = Mesh::default();
+        // on the test blocks a cut makes about 2 points and 5 to 8 half-edges per outline edge
+        let mut m = Mesh::with_room(3 * n + 32, 8 * n + 64);
         let Ok((outline_he, etmax)) = skeleton(&mut m, pts, &moves, to_f64(pr.depth)) else {
             st.skeleton_failed += 1;
             return Vec::new();
@@ -815,6 +818,8 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
         rect: RectScratch::default(),
         front: Vec::new(),
         chain: Vec::new(),
+        face: Vec::new(),
+        backward: Vec::new(),
     };
 
     // Step 4, strips: the faces of one side, with the curb returns it took, become one face.

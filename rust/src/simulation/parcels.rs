@@ -28,6 +28,8 @@ pub mod blocks;
 pub mod box_split;
 pub mod check;
 #[cfg(test)]
+mod cost_record;
+#[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod generate;

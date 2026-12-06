@@ -216,8 +216,8 @@ pub fn is_simple(p: &[Point]) -> bool {
     true
 }
 
-// The axis-aligned box of a polygon: [least x, least y, greatest x, greatest y].
-fn bounds(p: &[Point]) -> [i64; 4] {
+/// The axis-aligned box of a polygon: `[least x, least y, greatest x, greatest y]`. `O(n)`.
+pub fn bounds(p: &[Point]) -> [i64; 4] {
     let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
     for q in p {
         r[0] = r[0].min(q[0]);
@@ -226,6 +226,12 @@ fn bounds(p: &[Point]) -> [i64; 4] {
         r[3] = r[3].max(q[1]);
     }
     r
+}
+
+/// Whether two boxes ([`bounds`]) share no area; boxes that only touch are apart. Polygons whose
+/// boxes are apart cannot overlap, so this is the cheap test before [`polygons_overlap`].
+pub fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
+    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // Calls `part(u, v)` for every part of the edge `a -> b` between two neighbouring cut points,
@@ -392,8 +398,7 @@ fn overlap_by_parts(a: &[Point], b: &[Point]) -> bool {
 /// `O(n m)` for `n` and `m` vertices, plus `O(m k)` for an edge that `k` vertices of the other
 /// polygon lie on; `O(n + m)` when the two bounding boxes share no area.
 pub fn polygons_overlap(a: &[Point], b: &[Point]) -> bool {
-    let (ra, rb) = (bounds(a), bounds(b));
-    if ra[2] <= rb[0] || rb[2] <= ra[0] || ra[3] <= rb[1] || rb[3] <= ra[1] {
+    if boxes_apart(&bounds(a), &bounds(b)) {
         return false;
     }
     overlap_by_whole_edges(a, b) || overlap_by_parts(a, b)

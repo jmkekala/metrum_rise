@@ -5,15 +5,18 @@
 //!
 //! No new point is made except the feet of blocked frontage: a region's vertices are vertices
 //! of the ring and of the built parcels. Integers only. The step runs once per leaf that holds
-//! built parcels which did not fit the split tree, not per parcel, so it keeps its edges in
-//! ordered maps and allocates freely.
+//! built parcels which did not fit the split tree, not per parcel (the strips run it once per
+//! cut, over every built and kept parcel), so the points to put in are kept in ordered maps.
+//! The directed edges, of which there is one per vertex and more, are looked up in sorted
+//! lists.
 
 use super::cut::{Ring, TAG_BLOCKED, TAG_BUILT, clean_ring};
 use crate::simulation::parcels::geom::{
-    Place, cross, dot, is_simple, len2, orient, point_in_polygon, round_inward, sub, twice_area,
+    Place, bounds, boxes_apart, cross, dot, is_simple, len2, orient, point_in_polygon,
+    round_inward, sub, twice_area,
 };
 use crate::simulation::parcels::hash::mix;
-use crate::simulation::parcels::types::{BuiltParcel, Point};
+use crate::simulation::parcels::types::Point;
 use std::collections::BTreeMap;
 
 /// One region of free land: a counter-clockwise outer ring that starts at its smallest vertex,
@@ -31,23 +34,9 @@ pub(in crate::simulation::parcels) struct RegionInput<'a> {
     pub street: &'a [bool],
     /// The blocked frontage reach in millimetres: the smaller of `W` and `D`.
     pub blocked_reach: i64,
-    /// All built parcels of the block; a piece names its own by index.
-    pub built: &'a [BuiltParcel],
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
+    /// The polygons of all built parcels of the block, read where they stand; a piece names
+    /// its own by index.
+    pub built: &'a [&'a [Point]],
 }
 
 // Order of the directions `d1` and `d2` clockwise from the reference direction `r`, for the
@@ -84,12 +73,12 @@ type Inserts = Vec<BTreeMap<usize, Vec<(i128, Point)>>>;
 // distance is measured to the outline's own edge, as the checker measures frontage.
 fn common_points(
     input: &RegionInput,
-    rings: &[(Vec<Point>, Vec<u32>)],
+    rings: &[(&[Point], &[u32])],
     boxes: &[[i64; 4]],
     inserts: &mut Inserts,
 ) {
     for ri in 1..rings.len() {
-        for &p in &rings[ri].0 {
+        for &p in rings[ri].0 {
             for hj in 0..rings.len() {
                 let b = &boxes[hj];
                 if hj == ri
@@ -100,7 +89,7 @@ fn common_points(
                 {
                     continue;
                 }
-                let h = &rings[hj].0;
+                let h = rings[hj].0;
                 let m = h.len();
                 if h.contains(&p) {
                     continue;
@@ -147,14 +136,14 @@ fn common_points(
 // stretch between them is returned as blocked: per edge, (start, end) along it.
 fn blocked_frontage(
     input: &RegionInput,
-    rings: &[(Vec<Point>, Vec<u32>)],
+    rings: &[(&[Point], &[u32])],
     boxes: &[[i64; 4]],
     inserts: &mut Inserts,
 ) -> BTreeMap<usize, Vec<(i128, i128)>> {
     let mut blocked: BTreeMap<usize, Vec<(i128, i128)>> = BTreeMap::new();
     let reach = input.blocked_reach;
     let g2 = reach as i128 * reach as i128;
-    let h = &rings[0].0;
+    let h = rings[0].0;
     let m = h.len();
     for e in 0..m {
         let tag = rings[0].1[e];
@@ -179,7 +168,7 @@ fn blocked_frontage(
             }
             // the outermost vertices of this built parcel in the band behind the edge
             let mut ends: Option<((i128, Point), (i128, Point))> = None;
-            for &p in &rings[ri].0 {
+            for &p in rings[ri].0 {
                 let t = dot(sub(p, a), d);
                 let c = cross(d, sub(p, a));
                 if t < 0 || t > l2 || c < 0 || c * c > g2 * l2 {
@@ -226,15 +215,16 @@ fn blocked_frontage(
 // at every vertex of any ring that lies exactly on it, and an edge and its exact reverse cancel.
 // Returns the edges and which of them cancelled.
 fn directed_edges(
-    rings: &[(Vec<Point>, Vec<u32>)],
+    rings: &[(&[Point], &[u32])],
     inserts: &Inserts,
     blocked: &BTreeMap<usize, Vec<(i128, i128)>>,
 ) -> (Vec<(Point, Point, u32)>, Vec<bool>) {
     let mut edges: Vec<(Point, Point, u32)> = Vec::new();
     let mut nodes: Vec<Point> = Vec::new();
-    for (ri, (pts, tags)) in rings.iter().enumerate() {
+    let mut chain: Vec<(Point, u32)> = Vec::new();
+    for (ri, &(pts, tags)) in rings.iter().enumerate() {
         let m = pts.len();
-        let mut chain: Vec<(Point, u32)> = Vec::new();
+        chain.clear();
         for e in 0..m {
             chain.push((pts[e], tags[e]));
             if let Some(ins) = inserts[ri].get(&e) {
@@ -311,18 +301,28 @@ fn directed_edges(
         }
         fine.push((prev, b, t));
     }
-    let mut by: BTreeMap<(Point, Point), Vec<usize>> = BTreeMap::new();
-    for (i, e) in fine.iter().enumerate() {
-        by.entry((e.0, e.1)).or_default().push(i);
-    }
+    // the edges by their two ends and then by their number: the edges from one point to
+    // another stand together, in the order in which they were made
+    let mut by: Vec<(Point, Point, usize)> = fine
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.0, e.1, i))
+        .collect();
+    by.sort_unstable();
     let mut dead = vec![false; fine.len()];
     for (i, e) in fine.iter().enumerate() {
         if dead[i] {
             continue;
         }
-        if let Some(v) = by.get(&(e.1, e.0))
-            && let Some(&j) = v.iter().find(|&&j| !dead[j])
-        {
+        // the first edge still there that runs the other way between the same two points
+        let back = (e.1, e.0);
+        let from = by.partition_point(|x| (x.0, x.1) < back);
+        let reverse = by[from..]
+            .iter()
+            .take_while(|x| (x.0, x.1) == back)
+            .map(|x| x.2)
+            .find(|&j| !dead[j]);
+        if let Some(j) = reverse {
             dead[i] = true;
             dead[j] = true;
         }
@@ -335,12 +335,15 @@ fn directed_edges(
 // already on its path, the stretch since that point is closed off as a loop of its own.
 // Returns the positive loops, the negative loops, and whether every walk closed.
 fn walk_faces(fine: &[(Point, Point, u32)], dead: &[bool]) -> (Vec<Ring>, Vec<Ring>, bool) {
-    let mut leaving: BTreeMap<Point, Vec<usize>> = BTreeMap::new();
-    for (i, e) in fine.iter().enumerate() {
-        if !dead[i] {
-            leaving.entry(e.0).or_default().push(i);
-        }
-    }
+    // the edges that are left by their start point and then by their number: the edges that
+    // leave one point stand together, in the order in which they were made
+    let mut leaving: Vec<(Point, usize)> = fine
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| !dead[i])
+        .map(|(i, e)| (e.0, i))
+        .collect();
+    leaving.sort_unstable();
     let mut used = dead.to_vec();
     let mut outers: Vec<Ring> = Vec::new();
     let mut holes: Vec<Ring> = Vec::new();
@@ -374,15 +377,14 @@ fn walk_faces(fine: &[(Point, Point, u32)], dead: &[bool]) -> (Vec<Ring>, Vec<Ri
             }
             let back = sub(a, b);
             let mut next: Option<usize> = None;
-            if let Some(v) = leaving.get(&b) {
-                for &j in v {
-                    if used[j] {
-                        continue;
-                    }
-                    let d = sub(fine[j].1, b);
-                    if next.is_none_or(|x| clockwise_before(back, d, sub(fine[x].1, b))) {
-                        next = Some(j);
-                    }
+            let from = leaving.partition_point(|x| x.0 < b);
+            for &(_, j) in leaving[from..].iter().take_while(|x| x.0 == b) {
+                if used[j] {
+                    continue;
+                }
+                let d = sub(fine[j].1, b);
+                if next.is_none_or(|x| clockwise_before(back, d, sub(fine[x].1, b))) {
+                    next = Some(j);
                 }
             }
             steps += 1;
@@ -416,12 +418,20 @@ pub(in crate::simulation::parcels) fn free_regions(
     inside: &[u32],
     key: u64,
 ) -> Vec<Region> {
-    let mut rings: Vec<(Vec<Point>, Vec<u32>)> = vec![(base.points.clone(), base.tags.clone())];
+    // the rings are read where they stand; every edge of a built parcel carries the one tag
+    let longest = inside
+        .iter()
+        .map(|&pi| input.built[pi as usize].len())
+        .max()
+        .unwrap_or(0);
+    let built_tags = vec![TAG_BUILT; longest];
+    let mut rings: Vec<(&[Point], &[u32])> = Vec::with_capacity(inside.len() + 1);
+    rings.push((&base.points, &base.tags));
     for &pi in inside {
-        let p = &input.built[pi as usize].polygon;
-        rings.push((p.clone(), vec![TAG_BUILT; p.len()]));
+        let p = input.built[pi as usize];
+        rings.push((p, &built_tags[..p.len()]));
     }
-    let boxes: Vec<[i64; 4]> = rings.iter().map(|r| bounds(&r.0)).collect();
+    let boxes: Vec<[i64; 4]> = rings.iter().map(|r| bounds(r.0)).collect();
     let mut inserts: Inserts = vec![BTreeMap::new(); rings.len()];
     common_points(input, &rings, &boxes, &mut inserts);
     let blocked = blocked_frontage(input, &rings, &boxes, &mut inserts);

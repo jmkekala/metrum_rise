@@ -16,10 +16,13 @@
 //! [`BlockSide::dead_end`](super::types::BlockSide), given by the block maker. Nothing here
 //! guesses a dead end from the outline's shape.
 //!
-//! **Cost.** One cut is the skeleton (`O(n log n)` on real blocks, `O(n^2 log n)` at worst for
-//! `n` outline edges) and the rows (`O(k (H + v n + v^2))` for `k` pieces, `H` half-edges and
-//! `v` vertices per parcel); see `skeleton` and `rows`. With built parcels the block is cut
-//! once as if nothing were built, and each region of free land that lost a parcel once more.
+//! **Cost.** One cut is the skeleton (`O(n^2)` for `n` outline edges, `O(n^2 log n)` at
+//! worst) and the rows (`O(k (H + v n + v^2))` for `k` pieces, `H` half-edges and `v`
+//! vertices per parcel); see `skeleton` and `rows`. With built parcels the block is cut once
+//! as if nothing were built, and each region of free land that lost a parcel once more; on
+//! top of that come the built parcels' curb intervals (`O(b e)` per side of `e` edges for
+//! `b` built vertices, found once per side), their points on the walls (`O(b H)`) and the
+//! region step over every built and kept parcel. Measured in `docs/parcels.md` section 13.5.
 
 pub mod dead_ends;
 mod mesh;
@@ -33,7 +36,7 @@ use super::box_split;
 use super::box_split::cut::{Ring, TAG_BLOCKED};
 use super::box_split::regions::{RegionInput, free_regions};
 use super::check::{frontage_flags, frontage_length};
-use super::geom::{inside_land, polygons_overlap, twice_area};
+use super::geom::{bounds, boxes_apart, inside_land, polygons_overlap, twice_area};
 use super::hash::{mix, point_key};
 use super::rect::{RectScratch, rect_any, rect_fit};
 use super::types::{
@@ -112,21 +115,6 @@ struct Scratch {
     front: Vec<bool>,
 }
 
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
-}
-
 // One cut of a block working round `built`, large parcels cut again.
 fn cut(
     block: &Block,
@@ -145,7 +133,9 @@ fn cut(
 // frontage edges (by geometry, against `block`'s street edges) are the street, one side per
 // run; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its smallest vertex. If two
 // or more pieces come back and each has `W` of frontage and the building rectangle against
-// the block's own street edges, they replace the parcel; otherwise it stays.
+// the block's own street edges, they replace the parcel; otherwise it stays. The cost is one
+// box split of the parcel and two frontage tests of each piece against the block; a block
+// without a large parcel pays one pass over its parcels' areas.
 fn recut_large(
     block: &Block,
     profile: &Profile,
@@ -300,6 +290,13 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
 }
 
 // Section 9.1, steps 2 to 6: `free` is the block's cut with no built parcel.
+//
+// Cost for `k` parcels, `b` built parcels and an outline of `n` edges: every pair of a parcel
+// and a built parcel whose boxes meet is tested for shared area; the curb intervals of the
+// built parcels are found once per side that lost a parcel (`O(built vertices x edges of the
+// side)`); the region step runs once over every built and kept parcel; each region that lost
+// a parcel is cut as a block of its own; and each new parcel passes the block's exact tests
+// (`O(v n)` inside the land, the overlap with every parcel whose box meets its own).
 fn keep_round_built(
     block: &Block,
     profile: &Profile,
@@ -326,6 +323,9 @@ fn keep_round_built(
     {
         let prep = Prep::new(block, profile, built);
         let mut more = Vec::new();
+        // the built parcels' curb intervals of a side are found once, for its first parcel that
+        // is not kept, and read by every later one
+        let mut ranges: Vec<Option<Vec<prep::BuiltRange>>> = vec![None; prep.sides.len()];
         for (i, p) in free.iter().enumerate() {
             if !gone[i] {
                 continue;
@@ -334,7 +334,7 @@ fn keep_round_built(
                 continue;
             };
             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-            for r in prep.built_ranges(si) {
+            for r in ranges[si].get_or_insert_with(|| prep.built_ranges(si)) {
                 if r.1 > p.front_start && r.0 < p.front_end {
                     lo = lo.min(r.0);
                     hi = hi.max(r.1);
@@ -364,20 +364,22 @@ fn keep_round_built(
     }
     // step 5: the free land is the block less the built and kept parcels
     let mut out: Vec<Parcel> = Vec::with_capacity(free.len());
-    let mut taken: Vec<BuiltParcel> = built.to_vec();
     let mut lost: Vec<(Vec<Point>, [i64; 4])> = Vec::new();
     for (p, gone) in free.into_iter().zip(gone) {
         if gone {
             let bb = bounds(&p.polygon);
             lost.push((p.polygon, bb));
         } else {
-            taken.push(BuiltParcel {
-                polygon: p.polygon.clone(),
-            });
             out.push(p);
         }
     }
     st.lost += lost.len() as u32;
+    // the land that is taken: the built parcels, then the kept ones, read where they stand
+    let taken: Vec<&[Point]> = built
+        .iter()
+        .map(|b| &b.polygon[..])
+        .chain(out.iter().map(|p| &p.polygon[..]))
+        .collect();
     let n = block.outline().len();
     let outline_edges: Vec<(Point, Point)> = (0..n).map(|e| block.edge(e)).collect();
     let street: Vec<bool> = block

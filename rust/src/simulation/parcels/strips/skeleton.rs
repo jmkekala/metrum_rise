@@ -19,8 +19,15 @@
 //! **Cost.** For an outline of `n` edges there are at most `60 n + 600` events. A new node
 //! lists the lines it can reach (`O(E)` for `E` edges and standing walls, sorted); a split
 //! event looks through the segments of one edge; a new standing wall is offered to every live
-//! node. So one growth is `O(n^2 log n)` at worst and near `O(n log n)` on real blocks, where
-//! few nodes are alive at once.
+//! node. So one growth is `O(n^2 log n)` at worst, and `O(n^2)` on every block, real ones
+//! included: a growth makes about two nodes per outline edge (at most 2.7 on the test
+//! blocks), and each of them is set against every edge line, however few nodes are alive at
+//! once. Measured in `docs/parcels.md` section 13.5.
+//!
+//! The lists of the nodes are made once for about three nodes per outline edge. The loop
+//! being looked at, the lines a new node reaches and a ridge's points are read into buffers
+//! kept for the whole growth; what is still allocated per node is its own list of lines (at
+//! its final length), and per edge its list of segments.
 
 use super::mesh::{
     F2, K_CURB, Mesh, NONE, Time, fabs, fadd, fcmp, fcross, fdot, flen, fmax, fmin, fmul, fp, fsub,
@@ -98,6 +105,14 @@ struct Wavefront<'a> {
     heap_s: BinaryHeap<Reverse<(Time, usize, u32)>>,
     stamp_e: Vec<u32>,
     stamp_s: Vec<u32>,
+    // work buffers kept for the whole growth: the lines a new node reaches before they are
+    // sorted, and the nodes of the loop being looked at
+    cand_buf: Vec<(f64, usize)>,
+    loop_ids: Vec<usize>,
+    // of a ridge being closed: each node's end point, its position and its next node
+    ridge_ends: Vec<usize>,
+    ridge_at: Vec<F2>,
+    ridge_next: Vec<usize>,
     t: f64,
     tmax: f64,
 }
@@ -266,8 +281,10 @@ impl Wavefront<'_> {
     }
 
     // The edge lines node `k` reaches before the growth stops, in time order (ties by edge).
+    // They are gathered and sorted in the growth's own buffer, so the node's list is made at
+    // its final length: one allocation, and none for a node that reaches no line.
     fn fill_cands(&mut self, k: usize) {
-        let mut c = std::mem::take(&mut self.cands[k]);
+        let mut c = std::mem::take(&mut self.cand_buf);
         c.clear();
         for e in 0..self.ed.len() {
             if self.segcnt[e] == 0 {
@@ -280,7 +297,9 @@ impl Wavefront<'_> {
             }
         }
         c.sort_by(|a, b| fcmp(a.0, b.0).then(a.1.cmp(&b.1)));
-        self.cands[k] = c;
+        self.cands[k].clear();
+        self.cands[k].extend_from_slice(&c);
+        self.cand_buf = c;
         self.ci[k] = 0;
         self.set_split(k);
     }
@@ -329,8 +348,10 @@ impl Wavefront<'_> {
         pid
     }
 
-    fn loop_of(&self, k: usize) -> Res<Vec<usize>> {
-        let mut out = vec![k];
+    // The nodes of the loop through `k`, from `k` on, into `out`.
+    fn loop_into(&self, k: usize, out: &mut Vec<usize>) -> Res<()> {
+        out.clear();
+        out.push(k);
         let mut j = self.nxt[k];
         while j != k {
             if j == NONE || out.len() > self.alive.len() {
@@ -339,7 +360,17 @@ impl Wavefront<'_> {
             out.push(j);
             j = self.nxt[j];
         }
-        Ok(out)
+        Ok(())
+    }
+
+    // The loop through `j` has nothing left of it: it is closed along its line. Returns `NONE`,
+    // the answer of `resolve` when no loop is left.
+    fn close_loop_of(&mut self, j: usize) -> Res<usize> {
+        let mut ids = std::mem::take(&mut self.loop_ids);
+        self.loop_into(j, &mut ids)?;
+        self.finish_ridge(&ids);
+        self.loop_ids = ids;
+        Ok(NONE)
     }
 
     // A loop has collapsed onto a line when its area is at most
@@ -359,15 +390,24 @@ impl Wavefront<'_> {
     // A loop that has no area left: its segments lie on one line. Each face is closed along
     // the line, through every loop point that lies between its two ends.
     fn finish_ridge(&mut self, ids: &[usize]) {
-        let ends: Vec<usize> = ids.iter().map(|&k| self.end_pid(k)).collect();
-        let q: Vec<F2> = ends.iter().map(|&p| self.m.p(p)).collect();
+        let mut ends = std::mem::take(&mut self.ridge_ends);
+        let mut q = std::mem::take(&mut self.ridge_at);
+        let mut nx = std::mem::take(&mut self.ridge_next);
+        ends.clear();
+        for &k in ids {
+            let end = self.end_pid(k);
+            ends.push(end);
+        }
+        q.clear();
+        q.extend(ends.iter().map(|&p| self.m.p(p)));
         let dist = |i: usize| flen(fsub(q[i], q[0]));
         // the point farthest from the first; of equals the earliest
         let far = (0..ids.len())
             .max_by(|&i, &j| fcmp(dist(i), dist(j)).then(j.cmp(&i)))
             .unwrap_or(0);
         let l = dist(far);
-        let nx: Vec<usize> = ids.iter().map(|&k| self.nxt[k]).collect();
+        nx.clear();
+        nx.extend(ids.iter().map(|&k| self.nxt[k]));
         let at = |k: usize| ids.iter().position(|&x| x == k).unwrap_or(0);
         if l < 1e-6 {
             for i in 1..ids.len() {
@@ -440,6 +480,9 @@ impl Wavefront<'_> {
         for &k in ids {
             self.kill(k);
         }
+        self.ridge_ends = ends;
+        self.ridge_at = q;
+        self.ridge_next = nx;
     }
 
     // A loop that still has area when the growth stops: each face is closed along the
@@ -480,9 +523,7 @@ impl Wavefront<'_> {
             let pp = self.prv[p];
             if pp == nx || pp == j {
                 // three nodes and a fold: nothing is left of the loop
-                let ids = self.loop_of(j)?;
-                self.finish_ridge(&ids);
-                return Ok(NONE);
+                return self.close_loop_of(j);
             }
             let ep = self.end_pid(p);
             let (a, b) = (self.ein[p], self.eout[j]);
@@ -514,9 +555,7 @@ impl Wavefront<'_> {
             let nn = self.nxt[nx];
             if nn == p || nn == j {
                 // three nodes and a fold: nothing is left of the loop
-                let ids = self.loop_of(j)?;
-                self.finish_ridge(&ids);
-                return Ok(NONE);
+                return self.close_loop_of(j);
             }
             let en = self.end_pid(nx);
             let (a, b) = (self.ein[j], self.eout[nx]);
@@ -554,12 +593,18 @@ impl Wavefront<'_> {
             if !self.alive[k] {
                 return Ok(());
             }
-            let ids = self.loop_of(k)?;
+            // the loop's nodes are listed in the growth's buffer, handed back before a fold is
+            // resolved (which lists a loop itself)
+            let mut ids = std::mem::take(&mut self.loop_ids);
+            self.loop_into(k, &mut ids)?;
             if ids.len() <= 2 || self.flat(&ids) {
                 self.finish_ridge(&ids);
+                self.loop_ids = ids;
                 return Ok(());
             }
-            let Some(&j) = ids.iter().find(|&&j| self.fold[j]) else {
+            let fold = ids.iter().copied().find(|&j| self.fold[j]);
+            self.loop_ids = ids;
+            let Some(j) = fold else {
                 return Ok(());
             };
             k = self.resolve(j)?;
@@ -745,9 +790,10 @@ impl Wavefront<'_> {
             }
         }
         self.t = self.tmax;
+        let mut ids = std::mem::take(&mut self.loop_ids);
         for k in 0..self.alive.len() {
             if self.alive[k] {
-                let ids = self.loop_of(k)?;
+                self.loop_into(k, &mut ids)?;
                 if ids.len() <= 2 || self.flat(&ids) {
                     self.finish_ridge(&ids);
                 } else {
@@ -755,6 +801,7 @@ impl Wavefront<'_> {
                 }
             }
         }
+        self.loop_ids = ids;
         Ok(())
     }
 }
@@ -775,6 +822,10 @@ pub(super) fn skeleton(
     for &p in pts {
         m.pt(fp(p), NONE, Some(p));
     }
+    // Room for the growth's nodes, made once: on the test blocks a growth makes about two
+    // nodes per outline edge and never more than 2.7. A growth that makes more lets the lists
+    // grow as any list does.
+    let nodes = 3 * n + 8;
     let mut sk = Wavefront {
         m: &mut *m,
         n,
@@ -784,28 +835,33 @@ pub(super) fn skeleton(
         ew: Vec::with_capacity(n),
         segcnt: vec![0; n],
         etmax: vec![0.0; n],
-        p0: Vec::new(),
-        t0: Vec::new(),
-        vel: Vec::new(),
-        ein: Vec::new(),
-        eout: Vec::new(),
-        prv: Vec::new(),
-        nxt: Vec::new(),
-        alive: Vec::new(),
-        fold: Vec::new(),
-        pb: Vec::new(),
-        hu: Vec::new(),
-        hd: Vec::new(),
-        tc: Vec::new(),
-        ts: Vec::new(),
-        es: Vec::new(),
-        cands: Vec::new(),
-        ci: Vec::new(),
+        p0: Vec::with_capacity(nodes),
+        t0: Vec::with_capacity(nodes),
+        vel: Vec::with_capacity(nodes),
+        ein: Vec::with_capacity(nodes),
+        eout: Vec::with_capacity(nodes),
+        prv: Vec::with_capacity(nodes),
+        nxt: Vec::with_capacity(nodes),
+        alive: Vec::with_capacity(nodes),
+        fold: Vec::with_capacity(nodes),
+        pb: Vec::with_capacity(nodes),
+        hu: Vec::with_capacity(nodes),
+        hd: Vec::with_capacity(nodes),
+        tc: Vec::with_capacity(nodes),
+        ts: Vec::with_capacity(nodes),
+        es: Vec::with_capacity(nodes),
+        cands: Vec::with_capacity(nodes),
+        ci: Vec::with_capacity(nodes),
         segs: vec![Vec::new(); n],
-        heap_e: BinaryHeap::new(),
-        heap_s: BinaryHeap::new(),
-        stamp_e: Vec::new(),
-        stamp_s: Vec::new(),
+        heap_e: BinaryHeap::with_capacity(nodes),
+        heap_s: BinaryHeap::with_capacity(nodes),
+        stamp_e: Vec::with_capacity(nodes),
+        stamp_s: Vec::with_capacity(nodes),
+        cand_buf: Vec::new(),
+        loop_ids: Vec::new(),
+        ridge_ends: Vec::new(),
+        ridge_at: Vec::new(),
+        ridge_next: Vec::new(),
         t: 0.0,
         tmax,
     };
@@ -870,6 +926,11 @@ pub(super) fn skeleton(
 // A standing wall has no width: the land on its two sides meets along it. Every point on
 // either side becomes a point of both sides, and the two sides' half-edges become each other's
 // twins. Points nearer than a nanometre along the wall are one point.
+//
+// `O(H)` to find the half-edges along the walls, then per wall `O(p log p + p^2)` for the `p`
+// points on it (each stretch looks its two ends up in the wall's list). Its lists are made per
+// wall; a growth on the test blocks has no wall at the median and at most 0.44 per outline
+// edge.
 fn weld_walls(m: &mut Mesh, n: usize, walls: &[(F2, F2)]) {
     if walls.is_empty() {
         return;

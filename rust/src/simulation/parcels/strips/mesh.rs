@@ -164,6 +164,27 @@ pub(super) struct Mesh {
 }
 
 impl Mesh {
+    /// An empty mesh with room for `points` points and `half_edges` half-edges, so that the
+    /// lists of a cut are made once. A cut that needs more lets them grow.
+    pub fn with_room(points: usize, half_edges: usize) -> Mesh {
+        Mesh {
+            pos: Vec::with_capacity(points),
+            lat: Vec::with_capacity(points),
+            con: Vec::with_capacity(points),
+            rep: Vec::with_capacity(points),
+            from: Vec::with_capacity(half_edges),
+            to: Vec::with_capacity(half_edges),
+            next: Vec::with_capacity(half_edges),
+            prev: Vec::with_capacity(half_edges),
+            twin: Vec::with_capacity(half_edges),
+            face: Vec::with_capacity(half_edges),
+            strip: Vec::with_capacity(half_edges),
+            hcon: Vec::with_capacity(half_edges),
+            kind: Vec::with_capacity(half_edges),
+            dead: Vec::with_capacity(half_edges),
+        }
+    }
+
     /// A new point at `pos`, held to outline edge `con`, with the lattice point `lat` if it is
     /// known exactly.
     pub fn pt(&mut self, pos: F2, con: usize, lat: Option<Point>) -> usize {
@@ -174,7 +195,9 @@ impl Mesh {
         self.pos.len() - 1
     }
 
-    /// The point that stands for `p`.
+    /// The point that stands for `p`. The chain of joins is followed as it is, never
+    /// shortened: `O(1)` for a point that was never joined, and at worst the number of joins
+    /// that led to its stand-in.
     pub fn find(&self, mut p: usize) -> usize {
         while self.rep[p] != p {
             p = self.rep[p];

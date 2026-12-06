@@ -30,7 +30,9 @@ pub mod shape;
 pub(crate) mod tests;
 
 use super::check::{frontage_flags, frontage_length};
-use super::geom::{inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area};
+use super::geom::{
+    bounds, boxes_apart, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
+};
 use super::hash::mix;
 use super::rect::{RectScratch, rect_fit};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
@@ -167,6 +169,8 @@ struct Split<'a> {
     outline_edges: Vec<(Point, Point)>,
     street: Vec<bool>,
     built_box: Vec<[i64; 4]>,
+    // the built parcels' polygons, as the region step reads them
+    built_rings: Vec<&'a [Point]>,
     // parcel candidates: outer ring, its tags, the tree node
     candidates: Vec<(Vec<Point>, Vec<u32>, u32)>,
     tree: Option<Vec<TreeNode>>,
@@ -180,21 +184,6 @@ struct Split<'a> {
     // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
     // hashed, and every further place is tried whatever the refusal
     along_frontage: bool,
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // Twice the area of a piece: its outer ring less its holes (which run clockwise).
@@ -229,6 +218,7 @@ impl<'a> Split<'a> {
                 .map(|&k| k == EdgeKind::Street)
                 .collect(),
             built_box: block.built().iter().map(|b| bounds(&b.polygon)).collect(),
+            built_rings: block.built().iter().map(|b| &b.polygon[..]).collect(),
             candidates: Vec::new(),
             tree: want_tree.then(Vec::new),
             parent: None,
@@ -286,11 +276,7 @@ impl<'a> Split<'a> {
 
     // The tests of the pieces of one candidate cut (section 8.5), in order; the first failure
     // refuses the cut. On success `boxes` holds each piece's rectangle.
-    fn judge(
-        &mut self,
-        kids: &[CutPiece],
-        boxes: &mut Vec<Option<OrientedBox>>,
-    ) -> Option<Refusal> {
+    fn judge(&mut self, kids: &[CutPiece], boxes: &mut Vec<OrientedBox>) -> Option<Refusal> {
         boxes.clear();
         for kid in kids {
             let outer = &kid.rings[0];
@@ -318,7 +304,7 @@ impl<'a> Split<'a> {
                     return Some(Refusal::Shape);
                 }
             }
-            boxes.push(Some(ob));
+            boxes.push(ob);
             let q = &outer.points;
             for i in 0..q.len() {
                 if kid.cut_ends.contains(&q[i]) && sharp_corner_at(q, i) {
@@ -432,8 +418,9 @@ impl<'a> Split<'a> {
         (places, count, first_tries)
     }
 
-    // Step 2 of section 8.3: one piece, cut again or made a leaf.
-    fn split_piece(&mut self, piece: Piece, ob: Option<OrientedBox>, depth: u32) {
+    // Step 2 of section 8.3: one piece, cut again or made a leaf. `ob` is the piece's rectangle,
+    // which the test that let the piece in has already found.
+    fn split_piece(&mut self, piece: Piece, ob: OrientedBox, depth: u32) {
         let me = self.record(&piece);
         // a built parcel that is this very piece: nothing is free here
         if piece.built.len() == 1
@@ -448,18 +435,13 @@ impl<'a> Split<'a> {
         }
         let area = piece_area(&piece.rings);
         let holes = piece.rings.len() > 1;
-        let ob = ob.or_else(|| oriented_box(&piece.rings[0].points, &mut self.shape));
         // a piece under the greatest area that is longer than four times its width is cut once
         // more if a cut passes
-        let long_piece = ob.is_some_and(|o| o.longer_than(LENGTH_LIMIT));
+        let long_piece = ob.longer_than(LENGTH_LIMIT);
         if !holes && ((area <= 2 * self.amax && !long_piece) || depth >= MAX_DEPTH) {
             self.leaf(piece, me);
             return;
         }
-        let Some(ob) = ob else {
-            self.leaf(piece, me);
-            return;
-        };
         let mut long = ob.long_axis();
         let mut ob = ob;
         if self.along_frontage {
@@ -534,7 +516,7 @@ impl<'a> Split<'a> {
                 outline_edges: &self.outline_edges,
                 street: &self.street,
                 blocked_reach: self.w.min(self.d),
-                built: self.block.built(),
+                built: &self.built_rings,
             };
             let regions = free_regions(&input, &piece.rings[0], &piece.built, piece.key);
             self.stats.regions += regions.len() as u32;
@@ -564,15 +546,18 @@ impl<'a> Split<'a> {
     // unbuilt.
     fn start(&mut self, piece: Piece) {
         let outer = &piece.rings[0];
-        let ok = self.frontage(&outer.points, &outer.tags) >= self.w
-            && piece_area(&piece.rings) >= 2 * self.least_area()
-            && oriented_box(&outer.points, &mut self.shape).is_some()
-            && self.fits(&piece.rings[0]);
-        if !ok {
-            self.stats.unbuilt_roots += 1;
-            return;
+        let enough = self.frontage(&outer.points, &outer.tags) >= self.w
+            && piece_area(&piece.rings) >= 2 * self.least_area();
+        // the root's rectangle is found once, here, and goes with it into its first cut
+        let ob = if enough {
+            oriented_box(&outer.points, &mut self.shape)
+        } else {
+            None
+        };
+        match ob {
+            Some(ob) if self.fits(&piece.rings[0]) => self.split_piece(piece, ob, 0),
+            _ => self.stats.unbuilt_roots += 1,
         }
-        self.split_piece(piece, None, 0);
     }
 
     // The hole step (section 9.2): a region with a hole is cut along a line through the hole:

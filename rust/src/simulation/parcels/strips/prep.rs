@@ -81,12 +81,16 @@ fn within45(d: Point, ahead: Point) -> bool {
 /// not within 45 degrees of `j`'s direction. Every edge strictly between is a bend edge. The
 /// other edges are numbered into legs, apart on either side of each run of bend edges.
 ///
+/// `lens[e]` is the rounded length of edge `e`, made once by the caller: the walks below read
+/// each length many times.
+///
 /// Returns the leg number of each edge (-1 for a bend edge and for an edge without a side) and
 /// the bend flags. `O(n k)` for `n` edges with `k` edges inside `reach` and `look`.
 fn legs(
     pts: &[Point],
     kinds: &[EdgeKind],
     side_of: &[usize],
+    lens: &[i64],
     side_count: usize,
     reach: i64,
     look: i64,
@@ -102,7 +106,7 @@ fn legs(
     let mut leg: Vec<i32> = (0..n).map(label).collect();
     let mut bend = vec![false; n];
     let dir = |e: usize| sub(pts[(e + 1) % n], pts[e]);
-    let elen = |e: usize| round_len(len2(dir(e)));
+    let elen = |e: usize| lens[e];
     let street = |e: usize| kinds[e] == EdgeKind::Street && side_of[e] != NONE;
     let mut next = side_count as i32;
     let whole = (0..n).all(|e| street(e) && side_of[e] == side_of[0]);
@@ -206,6 +210,10 @@ impl<'a> Prep<'a> {
     pub fn new(block: &'a Block, prof: &'a Profile, built: &'a [BuiltParcel]) -> Prep<'a> {
         let pts = block.outline();
         let n = pts.len();
+        // every edge's length rounded to the millimetre, once for the sides and the legs
+        let lens: Vec<i64> = (0..n)
+            .map(|e| round_len(len2(sub(pts[(e + 1) % n], pts[e]))))
+            .collect();
         let sides: Vec<Side> = block
             .sides()
             .iter()
@@ -218,7 +226,7 @@ impl<'a> Prep<'a> {
                 arc.push(0i64);
                 let mut len = 0;
                 for &e in &edges {
-                    len += round_len(len2(sub(pts[(e + 1) % n], pts[e])));
+                    len += lens[e];
                     arc.push(len);
                 }
                 Side {
@@ -242,6 +250,7 @@ impl<'a> Prep<'a> {
             pts,
             block.edge_kinds(),
             &side_of,
+            &lens,
             sides.len(),
             prof.rect_width * 3 / 2,
             prof.depth,
