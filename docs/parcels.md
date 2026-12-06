@@ -5746,8 +5746,8 @@ mix of plot sizes from joining in today's order (G2, open question 6).
 
 Shortest first, each with a recommendation.
 
-1. **Where the stages land.** Recommended: each round merges into `parcel`; `parcel` into `dev`
-   at stage 1 (nothing visible) and at stage 3 on your word.
+1. **Where the stages land.** Answered (the user, 2026-12-06): each round merges into `parcel`,
+   and `parcel` stays away from `dev` until the user is sure it works; no merge at stage 1.
 2. **How paint is drawn** (a visual choice, not decided): the palette's colours as a tint on the
    ground, shown with the paint tool and the zoning view. Recommended to try first; shown side by
    side at X.
