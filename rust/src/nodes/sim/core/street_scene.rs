@@ -284,3 +284,70 @@ pub(crate) fn kind_lot(
         .map(|parcel| Some(parcel.raw()))
         .map_err(|e| format!("lot: {e:?}"))
 }
+
+/// The free parcel of a painted block that holds the world point `point` (metres), by its key
+/// (`PARCEL-08` round G3: the agent tools name an exact plot by a point in it). `O(k (log B +
+/// p v))` for the `k` painted blocks of the point's world cell, their `p` free parcels of `v`
+/// vertices. Adopts the book first.
+pub(crate) fn free_parcel_at(core: &mut SimCore, point: Vector2) -> Option<u64> {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    let at = [
+        (f64::from(point.x) * 1000.0).round() as i64,
+        (f64::from(point.y) * 1000.0).round() as i64,
+    ];
+    let mut keys = Vec::new();
+    book.painted_blocks_in_chunk(book.world().cell_of(at), &mut keys);
+    keys.into_iter().find_map(|block| {
+        let free = book.free_block(block)?;
+        (free.free_parcels().iter().zip(&free.keys)).find_map(|(parcel, &key)| {
+            let world = book.to_world(block, &parcel.polygon)?;
+            (point_in_polygon(&world, at) != Place::Outside).then_some(key)
+        })
+    })
+}
+
+/// Places `asset` on the free parcel `key` exactly (`PARCEL-08` round G3), through the
+/// placement growth uses: the plot of that one parcel with the land use painted at it, the slot
+/// with every check of `resolve_parcel_slot`, then `place_on_parcel`, the applicant seed the
+/// parcel's key; built, so its lot has its bays. The building, or the refusal: no such free
+/// parcel, not zoned, or the slot's reason. The book's `free_parcel_to_build` and the slot's
+/// bounds.
+pub(crate) fn place_on_free_parcel(
+    core: &mut SimCore,
+    asset: &str,
+    key: u64,
+) -> Result<usize, String> {
+    core.adopt_pending_cell_lots();
+    let plot = (core.parcels.free_parcel_to_build(key))
+        .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?;
+    let block = (core.parcels.store().block(plot.block))
+        .ok_or("the parcel's block is gone")?
+        .clone();
+    let slot = core
+        .allocator
+        .resolve_parcel_slot(
+            asset,
+            &plot,
+            &block,
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let idx = core.allocator.place_on_parcel(
+        &mut core.parcels,
+        slot,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.rebuild_building_entrances_internal();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.complete_construction_site(idx);
+    core.adopt_pending_cell_lots();
+    Ok(idx)
+}

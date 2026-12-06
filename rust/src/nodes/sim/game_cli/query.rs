@@ -13,11 +13,14 @@
 //! `agents`, `trips` and `day` (its `SIM-02` day records), after `--at` runs the save's clock on;
 //! `plants` and `edges` (`BUILD-06` F3: each building's yard hedge and planted plants, and its
 //! paving's kerb and flush stretches, with what stands inside its parts' boxes); `ground` (each
-//! `GL0` lattice point of a box as baked and as queried, with the road over it, `TERRAIN-90`).
+//! `GL0` lattice point of a box as baked and as queried, with the road over it, `TERRAIN-90`);
+//! `parcels` (the parcel book: every free parcel of the painted blocks and every built parcel,
+//! `PARCEL-08` round G3).
 
 mod agents;
 mod day;
 mod ground;
+mod parcels;
 mod trips;
 mod yard;
 
@@ -35,9 +38,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 14] = [
+pub(super) const QUERIES: [&str; 15] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day", "plants", "edges", "ground",
+    "trips", "day", "plants", "edges", "ground", "parcels",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -121,6 +124,7 @@ pub(super) fn run(
             Some(area) => ground::ground(core, area),
             None => Err("ground needs --box X0,Z0,X1,Z1".to_string().into()),
         },
+        "parcels" => Ok(parcels::parcels(core, area)),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -405,7 +409,7 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     let save = resolve(&cwd, args.positional(1, "save")?);
     let kind = args.positional(
         2,
-        "query (summary, buildings, lots, ways, yards, tiles[_gl1|_gl2], agents, trips, day)",
+        "query (summary, buildings, lots, ways, yards, tiles[_gl1|_gl2], agents, trips, day, parcels)",
     )?;
     if !QUERIES.contains(&kind) {
         return Err(Failure::missing_query(kind));
@@ -440,6 +444,6 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     let mut summary = summary;
     summary["query"] = kind.into();
     summary["rows"] = rows.len().into();
-    Ok((answer(args, &rows, &summary, &["building", "lot", "tile", "agent", "day", "asset", "verdict", "state"])?, 0))
+    Ok((answer(args, &rows, &summary, &["building", "lot", "tile", "agent", "day", "asset", "verdict", "state", "kind", "parcel", "built"])?, 0))
 }
 
