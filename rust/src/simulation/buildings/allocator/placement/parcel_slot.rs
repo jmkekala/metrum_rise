@@ -252,7 +252,7 @@ impl BuildingAllocator {
 // The block's own street edges (`RoadBlock::frontage`) are not the candidates: a straight
 // outline edge the thinning made through a corner names the road of its first chain edge, the
 // cross street's arm, so a block's frontage can leave out a street it fronts (found in round
-// G1b on the grid town; `docs/parcels.md` section 19.17).
+// G1b on the grid town; `docs/parcels.md` section 19.19).
 fn street_attachment(
     block: &RoadBlock,
     rect: &crate::simulation::parcels::rect::FoundRect,

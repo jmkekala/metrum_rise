@@ -33,9 +33,8 @@ func _ready() -> void:
 	add_child(VSeparator.new())
 	_values = IconChoice.new()
 	for entry in paint_tool.simulation_node.paint_values():
-		var stocked := bool(entry.get("stocked", true))
-		_values.add_item(str(entry["icon"]), str(entry["name"]), "" if stocked else NO_STOCK_NOTE)
-		HudIcons.tint(_values.button(int(entry["code"])), entry["color"] if stocked else NO_STOCK_INK)
+		_values.add_item(str(entry["icon"]), str(entry["name"]), "")
+		_show_value(entry)
 	_values.item_selected.connect(func(code: int): paint_tool.value = code)
 	add_child(_values)
 	_radius = SpinBox.new()
@@ -55,6 +54,21 @@ func _ready() -> void:
 	paint_tool.preview_changed.connect(_on_preview)
 	paint_tool.committed.connect(_on_committed)
 	_sync()
+
+## Reads the values' names, icons, colours and stock again: the enabled packs may have changed
+## since the controls were made. One bridge call; the palette makes it when it starts the tool.
+func refresh_values() -> void:
+	for entry in paint_tool.simulation_node.paint_values():
+		_show_value(entry)
+
+# One value's tile as Rust lists it; a land use without stock greyed, with the note.
+func _show_value(entry: Dictionary) -> void:
+	var tile := _values.button(int(entry["code"]))
+	var stocked := bool(entry.get("stocked", true))
+	tile.text = str(entry["name"])
+	tile.tooltip_text = "" if stocked else NO_STOCK_NOTE
+	HudIcons.set_icon(tile, str(entry["icon"]))
+	HudIcons.tint(tile, entry["color"] if stocked else NO_STOCK_INK)
 
 func _on_gesture(index: int) -> void:
 	paint_tool.gesture = index

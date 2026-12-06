@@ -150,7 +150,7 @@ expired compatibility in the `building removals` queue release it to free paint
 service; a road edit's demolitions keep it for the edit's own take.
 
 A building on a built parcel of the parcel book (`PARCEL-08` round G1b,
-[`parcels.md` 19.17](parcels.md#1917-as-built-round-g1b)) gives up its land in the same place
+[`parcels.md` 19.19](parcels.md#1919-as-built-round-g1b)) gives up its land in the same place
 (`vacate_land`): its built parcel goes into the allocator's release outbox whatever
 `VacatedLot` says, and the core releases it in the book at the book's next adoption
 (`BuildingAllocator::tell_book`), with the land of every building whose site changed (the

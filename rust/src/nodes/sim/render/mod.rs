@@ -21,6 +21,8 @@ pub(crate) mod junctions;
 pub mod lane_pose;
 /// Morning-mist presence and water level over the world.
 pub(crate) mod mist;
+/// The parcel system's paint and parcels as the ground draws them (`PARCEL-09` part 2).
+pub(crate) mod paint_mask;
 /// Road-network rendering (mesh data, connection helpers).
 pub mod network;
 /// Authored resource overlay rendering.

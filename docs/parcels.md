@@ -5468,14 +5468,14 @@ calls reads it yet.
   1 mm); the town with bends of the 11a row is not run (the record below runs the test blocks and
   the city).
 
-**As built: the placement in the allocator (round G1b, [19.17](#1917-as-built-round-g1b)).**
+**As built: the placement in the allocator (round G1b, [19.19](#1919-as-built-round-g1b)).**
 Step 1's search is `ParcelBook::plot_for` and `place_site` on the plot it picks, with the
 frontage it was picked with (`ParcelBook::plot_to_build`); step 4 as written (the whole plot,
 no trim, `cell_x` 0); step 5's rectangle is kept beside the built parcel (`BuiltParcels::site`)
 for S1. The checks of this section run in `resolve_parcel_slot` in this order: legal on the
 land use, the need fits, the attachment (18.2), a sidewalk, no standing support or field
 overlapped, `DrivewayOffStreet`, then today's support solve. Every shipped kind is placed flat
-and on a slope and refused steeper (19.17's table).
+and on a slope and refused steeper (19.19's table).
 
 ### 18.2 Entrances, exits and the street
 
@@ -5512,15 +5512,15 @@ by edge id): that gives `edge_idx`, `side`, `frontage_t`, `side_offset` and the 
 **Bounds.** `O(edges near the point)` a building through the R-tree; per road edit
 `O(built parcels in the blocks it made again)` of those.
 
-**As built (round G1b, [19.17](#1917-as-built-round-g1b)).** The attachment is the projection of
+**As built (round G1b, [19.19](#1919-as-built-round-g1b)).** The attachment is the projection of
 the rectangle's front centre onto the ground roads within 40 m (the road-edge R-tree), the
 nearest by its road-side connection point (`claimed_road_side_connection_pos`), ties by edge
 id; the side is the one the point lies on and must take buildings. Not `closest_repair_frontage`
 itself, which skips a side without a sidewalk and would attach to a farther road. The block's
-`frontage` is not read: it can leave out a street the block fronts (19.17, item 1). Rebuild
+`frontage` is not read: it can leave out a street the block fronts (19.19, item 1). Rebuild
 path 1 is built (`place_building_instance`, the feasibility cache untouched: no pose of a free
 parcel is cached yet); path 2 is round R1's (until then `recompute_derived_transforms` keeps a
-parcel building's pose and the attachment repair leaves it, 19.17); path 3 is S1's.
+parcel building's pose and the attachment repair leaves it, 19.19); path 3 is S1's.
 
 ### 18.3 The ground under a plot
 
@@ -5551,7 +5551,7 @@ when a road within 7.05 m changes (today's); verdicts when the terrain, road, bu
 epochs move (today's). Nothing per frame.
 
 **Every kind, flat and on a slope** (as designed; measured on parcels in round G1b, with other
-grades for the row houses and the factories: [19.17](#1917-as-built-round-g1b)) (the needs are section 5.2's; the cut is the one in force;
+grades for the row houses and the factories: [19.19](#1919-as-built-round-g1b)) (the needs are section 5.2's; the cut is the one in force;
 the slope column is the hillside matrix, which holds unchanged because the pad, ramp, drive and
 neighbour rules read only the rectangle and its pose):
 
@@ -5628,6 +5628,13 @@ as yard planting does): `O(changes)` to collect, nothing when nothing changed. I
 | The cut changing with the majority | (a) the preview cuts the touched blocks again on every move (section 2); (b) on release only, the preview shows paint; (c) at most every so many milliseconds | (a) per move the count and cut of the touched blocks plus their chunks, near today's 1.0 to 1.2 ms for a 20 m brush preview; (b) nothing per move | A stroke that turns a block of houses into shops mid-gesture (a clip). |
 | Demolition outlines (section 17: polygons) | The covered built parcel's polygon, triangulated in Rust, drawn by `highlight_mesh.gd` from a triangle list. No choice. | `O(v log v)` a polygon per preview change. | None. |
 | Green land and parks | Their planting is their drawing (18.4); a tint of keep-empty and park paint belongs to the paint row. | | |
+
+**As built (round T2, [19.17](#1917-as-built-round-t2)).** The paint as (a), live while painting;
+free parcels as (a), outlines; built parcels as (b), quiet outlines; both only while the tool
+shows them. The paint has its own texture array with its own chunk table and palette, one new
+sampler as 19.7 says, sharing the include, its gate, the chunk bounds and the ring with the
+cells; outlines are the road tool's line quads on the graded ground, not segment rows in the
+mask. The re-cut while the pointer rests is not built.
 
 ### 18.6 Build rounds
 
@@ -5970,7 +5977,7 @@ save's signed columns as they are written today (S1 stores its bits).
   stage 1 of [section 18](#18-the-plot-inside-a-parcel), built in G1 because growth needs it.
 - **Built land of a block**: built parcels, and every building not on a built parcel (explicit
   sites, fields, extraction areas, and while cells live their buildings) as built land with id 0,
-  its site's lot cut to the block. **As built (round G1b, [19.17](#1917-as-built-round-g1b)):**
+  its site's lot cut to the block. **As built (round G1b, [19.19](#1919-as-built-round-g1b)):**
   taken land, kept by the building's handle with no built id (built ids start at 0), its lot's
   rectangle and its field or extraction area's polygon, cut to each painted block less its built
   parcels at every cut.
@@ -6012,11 +6019,20 @@ As built in round T1: the calls' arguments and return in [19.15](#1915-as-built-
 | `try_get_parcel_paint_chunk_states(chunks)`, `try_get_parcel_paint_chunk(x, z)` | A chunk's revision; its 256 by 256 values as one byte each. Nothing while the book is in a job (the "try" of today's cell chunk calls). |
 | `try_get_parcels_in_chunk(x, z)` | The free and built parcels of the blocks in the chunk: packed polygons, land use, built or free. |
 
+**As built (round T2, [19.17](#1917-as-built-round-t2)):** chunks are the ground mask's render
+chunks; beside these, `try_get_parcel_draw_epochs` (the book's change gates),
+`try_get_parcel_paint_preview` (a gesture's preview over the committed paint),
+`get_parcel_paint_palette`, `try_get_parcel_chunk_states` (the parcels' revisions), and
+`debug_parcel_paint_fill` for tests; `try_get_parcels_in_chunk` also gives the outlines as line
+quads on the graded ground.
+
 GDScript, new: `tools/paint_tool.gd`, `ui/paint_controls.gd` (T1),
 `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd` (T2). Edited: the ground
 include `shaders/zoning_ground.gdshaderinc` gains a second texture array for the paint (T2);
 the palette and the input routing (`ui/zoning_panel.gd`, `ui/main_ui.gd`,
-`core/input_manager.gd`) only in round X. Today's cell and parcel tools, their overlays and their
+`core/input_manager.gd`) only in round X. As built in round X0
+([19.18](#1918-as-built-round-x0)): the paint is a mode of the Zoning tool with a tile of its own
+in the Zoning palette; the scene's nodes are made by the input manager. Today's cell and parcel tools, their overlays and their
 calls are left as they are and keep working beside the paint.
 
 ### 19.8 Coexistence stages
@@ -6106,7 +6122,8 @@ yet and the paint is not saved: until S1 a save and load gives the city back wit
 X0 owns what X owns of the palette, the input and the scene; X then adds what is left (growth
 shown, the agent tools' parcel queries) and the pictures of section 18's visual options. What
 the user says of the tool's feel at X0 (the brush at roads, the dead band, block fill, the
-stroke's depth, how a block's cut shows) is taken up in lane B beside lane A's rounds.
+stroke's depth, how a block's cut shows) is taken up in lane B beside lane A's rounds. Built in
+round X0, [19.18](#1918-as-built-round-x0).
 
 **The rounds of [section 18.8](#18-the-plot-inside-a-parcel) in this plan.** Section 18 was
 designed at the same time as this plan and names its build rounds 11a to 11f; they are these
@@ -6149,7 +6166,7 @@ and frozen-stock cities are made again.
    bridge of 24 m between two of the city's two-lane streets is enough, 18 m and 12 m are not.
 5. The store's memory (about 20 kB a block) is held in every city from W1 on.
 6. Coexistence: cell lots may still be cut over a parcel building's yard; only supports are kept
-   apart. Confirmed in round G1b ([19.17](#1917-as-built-round-g1b)): cell paint and lots do not
+   apart. Confirmed in round G1b ([19.19](#1919-as-built-round-g1b)): cell paint and lots do not
    avoid a parcel building's parcel; a cell building whose pad would overlap its pad is refused.
 7. Block outlines across platforms ([3.14](#314-decided-for-review-and-open), open): a save moved
    between platforms could cut other free parcels; built parcels are saved and do not move.
@@ -6731,7 +6748,7 @@ No branch, no allocation is added. So no benchmark was run; the F-level session 
 
 **The zoning lookups and their answer for land that is not a zoning lot** (round G1b's work order:
 each must give the parcel's answer; today each is unreachable with such land, asserted in debug;
-as answered in round G1b: [19.17](#1917-as-built-round-g1b)):
+as answered in round G1b: [19.19](#1919-as-built-round-g1b)):
 
 1. `entrance.rs` `demand_site_entrance_reusing`: no door is derived.
 2. `lifecycle.rs` `VacatedLot::vacate`: no claim is cleared (G1b: release the built parcel).
@@ -6825,7 +6842,314 @@ after every planning pass.
    level-change key, the seeds, the trace owner, rows of the tools); values that reach a zoning
    lookup changed type.
 
-### 19.17 As built: round G1b
+### 19.17 As built: round T2
+
+**Round T2 (`PARCEL-09` part 2, `PARCEL-11`, 2026-12-06, branch `parcel-t2`, for review).** The
+paint and the parcels can be drawn: a ground tint per 512 m chunk and outlines on the ground.
+Nothing in the scene creates the two renderers yet; round X0 does (below). Built on the shared
+basis of [18.5](#185-drawing-parcels-and-paint) with the option of each row that 18.5 and
+question 2 and 3 of [19.12](#1912-questions-for-the-user) name to try first (11f of 18.6, first
+part).
+
+| Thing | Where |
+| --- | --- |
+| The paint of a chunk, its revision, a gesture's preview over it, the palette | `nodes/sim/render/paint_mask.rs`: `paint_mask`, `paint_revision`, `mask_revision`, `preview_masks`, `palette` |
+| The parcels a chunk draws, their revision, their outlines on the ground | the same file: `parcels_in_chunk`, `parcels_revision`, `OutlineStrips` (`fill`, `drape`), `OutlineMesh` |
+| The change gates | `draw_epochs`: the world generation, the book's paint notes, the cache's cuts, re-reads and drops, the next built id, the built count |
+| The bridge | `nodes/simulation_node/parcel_draw_api.rs`: `try_get_parcel_draw_epochs`, `try_get_parcel_paint_chunk_states`, `try_get_parcel_paint_chunk`, `try_get_parcel_paint_preview`, `get_parcel_paint_palette`, `try_get_parcel_chunk_states`, `try_get_parcels_in_chunk`, `debug_parcel_paint_fill` |
+| The tint's upload | `godot/scripts/renderers/parcel_paint_overlay.gd` |
+| The outlines' upload | `godot/scripts/renderers/parcel_outlines.gd` |
+| The shader | `godot/scripts/shaders/zoning_ground.gdshaderinc`: `parcel_paint_ground`, the globals `parcel_paint_enabled` and `parcel_paint_masks` (declared in `project.godot`) |
+| The built parcels by box | `BuiltParcels::in_box` made public (`book/built.rs`), with its test |
+| Tests | `nodes/sim/render/paint_mask/tests.rs`; `godot/tests/parcel_draw_test.gd` |
+
+**What is drawn by default, and where each visual choice lives.**
+
+| Drawn | Default | The choice lives in |
+| --- | --- | --- |
+| Paint | Each 2 m texel as it is (18.5, paint (a)), in its value's colour (a land use's zoning profile colour, keep empty grey, park green, as the paint tool's palette shows them) at 30 % over the ground, the cells' painted fill; emissive at night as the cells' tint | `paint_mask.rs` `PAINT_ALPHA` and `palette`; the colours in `parcel_draw_api.rs` (`ERASE_COLOUR`, `KEEP_EMPTY_COLOUR`, `PARK_COLOUR`, `land_use_colour`); the mix in `apply_zoning_ground` |
+| A gesture's preview | Live at every move: the changed texels in their new value's colour at 50 % (the cells' preview), an erase as light grey at 40 % | `paint_mask.rs` `PREVIEW_ALPHA`, `ERASE_PREVIEW`; `parcel_paint_overlay.gd` `set_preview` |
+| Free parcels | Outlines (18.5, free (a)): white at 85 %, 2 px; a free parcel not zoned (its rectangle's centre on keep empty or park) at 40 %, 1.5 px | `parcel_outlines.gd` `LOOKS`; the look of each parcel in `paint_mask.rs` `OutlineLook` |
+| Built parcels | Quiet outlines (18.5, built (b)): near-black at 30 %, 1.5 px | the same |
+| When | Only while the overlay and the outlines are shown (`shown`, set by the tool that shows them) | the two scripts' `shown` |
+| Cells or paint | While the paint overlay is shown the ground draws the paint and no cell; hidden, the cells as before | `zoning_ground` in the include (`parcel_paint_enabled`) |
+
+The parcels of the land being painted shown once the pointer rests (question 3) are **not
+built**: the cut of a gesture's blocks on the previewed paint is not in this round (below, left
+undone). No new setting selects cells or paint: the overlay's `shown` does, which the paint tool
+sets in X0; the cells' overlay keeps its own request.
+
+**How it works.**
+
+- *Chunks* are the zoning ground mask's render chunks (512 m from the world's centre), so the
+  paint shares the shader's chunk bounds (`zoning_mask_bounds`) and the streaming core's zoning
+  ring (2 km, `ZoningRing`). Mask texel `(u, v)` is the raster texel under its centre; on the
+  game's worlds (corner a multiple of 512 m) a chunk is one world cell of the raster and its mask
+  is that cell's values byte for byte. The editor sandbox's corner (-256 m) is off the lattice:
+  a chunk then reads four raster chunks, still exactly the texel under each centre (tested).
+- *The texture array.* `parcel_paint_masks`: layers of 64 by 256 RGBA8, four codes a pixel, so a
+  layer is a mask's 65,536 bytes as Rust made them. Layer 0 holds the chunk table (the layer of
+  the chunk at bounds index `i` in pixel `i`, red and green; 16,320 chunks, a world of up to
+  64 km by 64 km at 512 m) and in its last row the palette (32 entries: a code committed and
+  previewed). The shader reads a texel in three fetches (table, mask, palette). The array starts
+  at eight layers (512 KiB) and doubles; a doubling uploads every resident layer again, as the
+  cells' pool does.
+- *Revisions without state.* No field of the node or the core is T2's, so nothing is kept between
+  calls. The scripts read the change gates each shown frame (`O(1)`); only when they moved, or
+  the ring took chunks, they ask every ring chunk's revision: the paint's is a hash of its 65,536
+  codes (0 for none), the parcels' a hash of what names them (block keys and origins, free parcel
+  keys and land uses, built ids, land uses and generations; no polygon is read). Then they fetch
+  the chunks whose revision changed, two a frame (the cells' `UPLOADS_PER_FRAME`). With nothing
+  changed, nothing is read, built or uploaded.
+- *Which chunk draws a parcel.* A free parcel is drawn by the chunk holding its block's smallest
+  outline vertex, a built parcel by the chunk holding its own first vertex, so each is drawn
+  once, whole. A built parcel is drawn whatever its land's paint (it stands until released).
+- *Outlines.* The road tool's line quads (`road_tool_line_depth.gdshader`, a constant width on
+  screen, depth-tested, pulled 5 cm and 0.2 % of the distance towards the eye), four vertices and
+  two triangles a piece, one mesh a chunk: a triangle list, so a concave parcel needs nothing
+  more (18.5's fan is not used). Edges are cut at most 8 m long and each point laid on the
+  graded ground the terrain renders (`GradedSurface::ground_height_near` after one gather a
+  parcel), 15 cm up. They are unshaded annotations, as 18.5 says lines over the ground are; the
+  tint is mixed into the ground's own lit materials and takes the cloud shadow with them.
+- *A gesture's preview* is the arrays `paint_begin` and `paint_move` return (19.7, round T1):
+  `set_preview` gives them to Rust, which writes each touched chunk's committed codes with the
+  changed texels' new codes marked (bit 16); the script uploads those layers in place of the
+  committed ones. `clear_preview` reads the touched chunks again at once, so after a commit the
+  new paint replaces the preview without a frame of the old.
+- *Busy.* Every `try_` call gives nothing while another thread holds the core or a road commit's
+  job holds the book; the scripts try again the next frame.
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *One mask path* (18.5, "the zoning mask's two samplers, chunk table ... no new sampler")
+   against 19.7 ("a second texture array"). Built as 19.7 says: one new sampler. The chunk table
+   is the array's own layer 0, not the cells' (row layer 0 of `zoning_rows`), which
+   `zoning_ground_masks.gd` writes (not T2's file) and which exists only while cell layers are
+   resident. Shared with the cells: the include, its gate, the chunk bounds, the ring and the
+   upload pattern (two a frame, a doubling pool).
+2. *The shader globals* (19.7, silent). A global uniform must be declared in `project.godot`
+   before any shader that names it compiles, so two entries were added there
+   (`parcel_paint_enabled`, `parcel_paint_masks`); the file is not in row T2's list (decided for
+   review).
+3. *The gate in the callers.* Every ground shader calls the include only when
+   `zoning_mask_enabled` is set, which the cells' overlay writes every frame. The paint overlay
+   runs after it (`process_priority` 10) and sets it while shown; hidden, it clears it once,
+   and the cells' overlay sets it again the next frame when cells are shown.
+4. *A revision that moves only when the chunk's texels change* (19.7). Built as a 64-bit hash
+   of the chunk's codes behind the change gates, since no state may be kept: a collision would
+   leave a chunk's old picture until its next change (decided for review).
+5. *Chunks* (19.7, silent): render chunks, not the raster's world cells; the preview's input is
+   by world cell (T1's shape) and Rust maps each texel.
+6. *Outlines* (18.5, "polygons in the mask: a new row kind, a segment"; 11f). The segment rows
+   in the mask are not built; the outlines are meshes of the road tool's lines, as the brief
+   asks ("outlines as the road tool's outlines are drawn"). Their heights are not revised by a
+   terrain edit: a brush that lifts or lowers painted land leaves the outlines at the old
+   height until the chunk's parcels change (left undone).
+7. *The depth-pulled line shader under an orthographic camera.* Its pull towards the eye keeps
+   the screen place only in perspective; under an orthographic camera a line along the screen's
+   vertical twists (the test's first camera found it). The game's camera is perspective; the
+   test uses one. Not fixed (`road_tool_line.gdshaderinc` is not T2's file).
+8. *A test fill.* The paint tool's bridge is not on this branch; `debug_parcel_paint_fill` fills a
+   block through the book (a `PaintSession` on the raster, then `note_paint`), off the undo
+   history, for the Godot test and the agent tools (decided for review).
+
+**Decided for review.**
+
+1. The defaults above: paint at 30 % and preview at 50 % (the cells' fills); free outlines
+   white, unzoned fainter, built quiet near-black. Other options: those of 18.5's table, made
+   for X as pictures.
+2. The paint's colours copied from the paint tool's palette (19.7, round T1) into
+   `parcel_draw_api.rs`; once both branches are merged one place should hold them.
+3. Revisions as content hashes behind the book's counters (above, 4). Other option: a revision
+   counter per raster chunk kept by the raster (`parcels/paint/`, not T2's), or a cache object
+   held by the overlay.
+4. `project.godot` gains the two globals (above, 2).
+5. A built parcel is drawn by the chunk of its first vertex, a free parcel by the chunk of its
+   block's smallest vertex (above). Other option: clip every polygon to each chunk it crosses.
+6. The test fill on the bridge (above, 8). Other option: remove it in X0 and paint through
+   `paint_begin` and `paint_commit` in the test.
+7. The outlines' buffers are made per fetch (no node state); a fetch is at most two a frame and
+   only on change.
+
+**The record of round T2** (2026-12-06; branch `parcel-t2`).
+
+*The bars.*
+
+| Bar | Result |
+| --- | --- |
+| T2-1, uploads follow the edit | Met. Rust: `revisions_move_only_for_the_chunks_that_changed` on a grid town across four chunks, through the game's road commit and the paint session: with nothing changed the gates stand; a brush in one block of chunk (0, 0) moves that chunk's paint revision alone; a fill and a street through a painted block move a chunk's parcels revision exactly where its drawn parcels changed, and the street moves no paint revision. Godot (`parcel_draw_test`): blocks painted in chunks (0, 0) and (1, 0): 2 mask uploads, 2 fetches, 2 outline meshes; 30 idle frames ask, fetch and upload nothing (counters `[2, 2, 1, 1, 2, 2, 1]` before and after); a fill in chunk (0, 0): one mask upload and one outline mesh, both of (0, 0); a street through the block in (1, 0): no paint asked or uploaded, one outline mesh, of (1, 0). |
+| T2-2, what is drawn is what the book holds | Met. `what_is_drawn_is_what_the_book_holds`: in a town with houses, industry, shops, keep empty, park and a built parcel, every chunk's mask equals its raster chunk texel by texel; the parcels all chunks draw are, together, every painted block's free parcels with their land uses (some not zoned) and the built parcel, each once; no chunk outside the town draws one. `a_mask_off_the_lattice_reads_the_texels_under_its_centres` for a world corner off the 512 m lattice. Pixel probes (rendered): the shop tint inside a shop parcel (dominant channel the palette's), an outline on its edge (0.99, 0.99, 0.99), unpainted block B clear (0, 0, 0), a park preview there (0.21, 0.50, 0.22) and clear again after `clear_preview`. |
+| T2-3, within the ground mask's budgets | Paint met, parcels **not met**. One chunk's paint mask: 0.106 ms at the median, 0.173 ms at worst, under the cells' 0.21 to 0.24 ms floor; 65,536 bytes uploaded a chunk (and the 65,536-byte table layer when a chunk enters or leaves). One chunk's parcels: their polygons and strips 0.026 and 0.020 ms at the median (0.145 and 0.055 at worst), the quads 0.041 and 0.031 ms, but laying the points on the graded ground 9.5 ms (houses) and 12.8 ms (industry) at the median, 31.8 and 30.1 ms at worst, against the cells' 0.31 to 1.18 ms: a miss by about ten times at the median, and the heights are read under the core. 474 kB (houses) and 367 kB (industry) of outline mesh a chunk. Samplers: one more, the array 19.7 names (below). Table below. |
+| T2-4, nothing else moved | Rust met: `cargo test --lib` in the test profile 3,933 passed, 0 failed, 312 ignored (W2's 3,926 and 311 with this round's 7 and 1); no expectation changed; the ground include's cell path is unchanged when `parcel_paint_enabled` is false. Godot: the zoning overlays' Godot tests were not run here (the brief allows only this round's test); the gate runs them. |
+| T2-5, GDScript is thin | Met. The two scripts read gates, ask revisions, fetch, and upload Rust's bytes and arrays; slot and table bookkeeping only. SPDX lines and `##` headers; no `print`; no `.tscn` changed. |
+| T2-6, scope | Met with three registrations outside row T2's list, each one or two lines: `mod parcel_draw_api;` in `simulation_node.rs`, `pub(crate) mod paint_mask;` with its doc line in `nodes/sim/render/mod.rs`, and the two globals in `project.godot` (above, 2). In `parcels/book/`, `BuiltParcels::in_box` made public with a test. No `unsafe`, no dependency. |
+| T2-7, the gate | Clippy's warnings are the branch point's set (13 lines, compared as sets); `cargo doc --no-deps` gives no `missing_docs` warning; the module's 7 tests in 0.43 s. The Godot test ran alone, rendered in gamescope's headless backend at 256 by 256, in a throwaway profile and project copy (`tools/godot_isolated.py run`) under the run lock, after one isolated headless import; no `SCRIPT ERROR`. |
+
+*Within the ground mask's budgets* (bar T2-3), on the benchmark city (`PopulatedCity::build(30_000)`,
+its own terrain), every block filled through the fill gesture's changes with one land use and
+noted; per painted chunk, 21 passes, release, on the performance cores under the exclusive
+timing lock:
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 \
+  $TEST_BINARY nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+Built in the run (42 s); 630 blocks; the paint lies in 113 chunks (5,258,890 texels: large land
+is filled whole); 21 passes over every painted chunk, 2,373 samples a row; ms:
+
+| Row | Houses: median; worst | Industry: median; worst |
+| --- | --- | --- |
+| The paint mask | 0.106; 0.173 | 0.106; 0.155 |
+| Its revision's hash (64 KiB) | 0.001; 0.022 | 0.001; 0.025 |
+| The parcels' revision | 0.016; 0.050 | 0.017; 0.048 |
+| The parcels and their strips | 0.026; 0.145 | 0.020; 0.055 |
+| The strips on the graded ground (one gather a parcel, a query a point) | 9.548; 31.758 | 12.839; 30.133 |
+| The outline quads | 0.041; 0.120 | 0.031; 0.092 |
+
+| Counts | Houses | Industry |
+| --- | --- | --- |
+| Parcels drawn | 20,753 | 10,764 |
+| Outline points (8 m pieces) | 372,809 | 283,253 |
+| Quad vertices | 1,408,224 | 1,089,956 |
+| Outline mesh a chunk (32 bytes a vertex, 6 indices a quad) | 474 kB | 367 kB |
+
+The miss is the heights: about 3 us a point. Ways to meet the budget, not built: read the heights
+from the published surface off the core (`SurfaceView`, as the road tool's view does) and on a
+worker; one gather a chunk instead of one a parcel; the heightmap's own sample (`O(1)` a point,
+off by the graded pads and the roads' grading, which the line's pull may not cover); fewer points
+(16 m pieces). The paint and the polygons are well inside the budget.
+
+*Samplers* (`TERRAIN-16`): the include adds one global `sampler2DArray` to every ground material
+that includes it; counted as declarations over the include tree with every branch of the
+preprocessor counted (an upper bound, not `TERRAIN-16`'s count after the preprocessor): terrain,
+graded terrain, its behind pass and the backdrop 31 → 32, grass 20 → 21, site ground, lot
+paving and road 12 → 13. Each stays over the Compatibility renderer's 16 where it already was;
+site ground, lot paving and the road stay under it.
+
+**What round X0 does to show it** (done, [19.18](#1918-as-built-round-x0)).
+
+- Make the two renderers beside the cells' overlay (in `ZoningOverlay`'s `_ready`, or the main
+  scene), each with `simulation_node` and `stream_node` (the scene's `StreamNode`); call their
+  `full_refresh()` where the cells' overlay's is called (a load, a new world).
+- Set both `shown` true while the paint tool is active (and in a zoning view of the paint
+  palette, if X0 makes one), false otherwise. While shown the cells are not drawn.
+- Feed the preview: after each `paint_begin` and `paint_move`, `overlay.set_preview(result)`
+  with the Dictionary as returned; after `paint_commit` and `paint_cancel` (and every event the
+  tool sends as a cancel), `overlay.clear_preview()`.
+- Remove or keep `debug_parcel_paint_fill` (decided for review, 6); add `parcel_draw_test` to
+  `run.sh`'s rendered list (640 by 480 group, Forward+), which T2 did not edit.
+
+**Left undone.** The parcels of the land being painted while the pointer rests (a cut of the
+touched blocks on the previewed paint, which needs a read of the book's `with_built` or a cut
+on a copy of the raster); the segment rows in the mask (18.5); outline heights after terrain
+edits (above, 6); demolition outlines (round R1); the whole-map view, which this extends by
+drawing past the ring a 16 m majority of the same codes in one more layer set of the same
+array (1,250 by 1,250 codes, 1.6 MB at a byte a code for 20 km) and no outline.
+
+### 19.18 As built: round X0
+
+**Round X0 (`PARCEL-09` part 2, 2026-12-06, branch `parcel-x0`, for review).** The early look of
+[19.9](#199-build-plan): the paint tool is in the Zoning palette beside the cell and parcel tools,
+and the paint and its parcels are drawn in the game scene while it runs. Nothing grows on parcels
+yet and the paint is not saved (S1): a save and a load give the city back without its paint.
+
+| Thing | Where |
+| --- | --- |
+| The paint tile and the controls' place in the palette row | `godot/scripts/ui/zoning_panel.gd` (`paint_row`, `paint_button`, `paint_controls`) |
+| The tile's handler; the controls in place of the cell controls while the tool runs; the console's way in | `godot/scripts/ui/main_ui.gd` (`_on_land_paint_changed`, `toggle_land_paint`) |
+| The tool and the two drawings made beside the other tools; the tool run as the Zoning tool; the preview fed; refresh at a load or new world | `godot/scripts/core/input_manager.gd` (`_make_land_paint`, `set_land_paint`, `is_land_paint`, `land_paint_changed`) |
+| The values' names, icons, colours and stock read again each time the tool starts | `godot/scripts/ui/paint_controls.gd` (`refresh_values`) |
+| The console's `paint` through the palette | `godot/scripts/tools/paint_tool.gd` (`toggle`) |
+| The paint's colours, one definition | `nodes/simulation_node/paint_api.rs` (`paint_colour`), read by `paint_values` and by `get_parcel_paint_palette` in `parcel_draw_api.rs` |
+| The Godot test | `godot/tests/parcel_paint_palette_test.gd`; with `paint_tool_test` and `parcel_draw_test` in `run.sh`'s lists |
+
+**How it works.**
+
+- *The scene.* The input manager makes three nodes beside the other tools it makes at start
+  (`PaintTool`, `ParcelPaintOverlay`, `ParcelOutlines`, children of the main scene); no `.tscn`
+  file changed. The drawings get the simulation node and the scene's `StreamNode`; both are
+  refreshed where the cells' overlay is (`_refresh_after_world_load`, a load and a new world).
+  The tool's `preview_changed` is connected to the overlay's `set_preview`: each `paint_begin` and
+  `paint_move` result is drawn as Rust returned it, and the empty preview the tool publishes at
+  a commit and at every cancel clears it (`set_preview` with no texels calls `clear_preview`).
+- *The palette.* A "Paint land" tile (the brush icon) stands in its own shell right of the cell
+  controls. Its click runs the paint tool; the paint controls (the three gestures, the twelve
+  values, the radius) then take the cell controls' place in the row, the zone profiles fold away,
+  and the values' names, icons and stock are read again (a land use without stock greyed with
+  its note, as the zone tiles are). A click on the marked tile gives Zoning back to the cell tool.
+- *One tool at a time.* The paint runs as the Zoning tool (`Tool.ZONING`) with a flag, not as a
+  tool of its own: the cell tool and the cells' overlay are off while it runs, and the paint tool
+  and both drawings are off otherwise, so cells and paint are never drawn together. Every way
+  out of Zoning ends it as it ends the cell tool: another tool (keys or tiles), Esc, right-click,
+  Z or the Zoning dock button, a load. Choosing a zone type or profile (its tile, or 1 to 3) gives
+  Zoning back to the cell tool. The gesture is cancelled by the tool's own events as round T1
+  built them, and by any of the above through the tool's deactivation.
+- *Shortcuts.* Ctrl+Z cancels a gesture in progress and takes back the last edit of any kind
+  (the shared undo); Ctrl+Shift+Z paints an undone gesture again (the terrain strokes' redo).
+  No new key: the paint has no shortcut of its own, and the number keys keep today's slots.
+- *Idle.* Neither the tool nor the controls do frame work; hidden, the two drawings return at
+  the top of their frame without a bridge call (T2's gate), shown they ask the book's change
+  gates once a frame.
+- *The colours.* `paint_colour(core, paint)` holds the three values that zone nothing and reads a
+  land use's from its zoning profile (keep empty's when none is loaded); the palette's
+  `paint_values` and the ground's `get_parcel_paint_palette` both call it.
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *A tool of its own* (19.7, row X, "the same tool exclusivity"). The tool list is a contract
+   that existing tests assert (`road_walkway_preset_test` checks `InputManager.Tool`'s names, and
+   the dock's buttons), and X0-2 forbids changing their expectations; the paint is therefore a
+   mode of the Zoning tool, which gives it Zoning's exclusivity, cancels and dock mark for free.
+2. *The nodes in the main scene* (19.9, row X, "the main scene"). Made at start by the input
+   manager, as it makes the select, bulldoze, zebra and roundabout tools and the gridlock and
+   junction drawings, rather than added to `Main.tscn`: no scene file changes.
+3. *The paint controls' place.* They replace the cell controls in the row while the tool runs
+   (19.9 is silent); beside them the row would be about 1,300 pixels wide.
+4. *The stock* (19.7: greyed "as today"). The zone tiles read stock each time their menu opens;
+   the paint controls were made once, before the packs load, so they read it again each time
+   the tool starts (`refresh_values`).
+5. *The gate's list* (the brief names T1's and T2's tests). This round's test joins them, headless
+   beside the zoning tests; `parcel_draw_test` runs in the rendered 640 by 480 list (Forward+, its
+   own 256 by 256 viewport), as 19.17 says.
+6. *The headless window* is 64 by 64 pixels: the test sets the root window to the game's 1,920
+   by 1,080 so the palette and the town are on it and pointer events reach them.
+
+**Decided for review.**
+
+1. The paint as a mode of the Zoning tool (above, 1). Other option: a tool of its own in
+   `InputManager.Tool`, which changes the tool list existing tests assert.
+2. The tile's place and look: its own shell right of the cell controls, the brush icon, "Paint
+   land". Other options: a third workflow beside "Cells" and "Parcels" in the cell controls; a
+   dock button of its own (the dock's buttons are asserted too).
+3. The paint controls replace the cell controls while the tool runs (above, 3).
+4. A click on the marked tile, and the console's `paint` when the tool runs, give Zoning back to
+   the cell tool rather than ending Zoning. Esc ends it.
+5. No shortcut for the paint, and the number keys unchanged while it runs (1 to 3 pick a zone
+   type and so the cell tool; the cell tools' keys do nothing while their tiles are hidden).
+6. The console's `paint` stays as a second way in: it opens the Zoning palette with the paint tool.
+7. `debug_parcel_paint_fill` is kept: `parcel_draw_test` and the agent tools fill a block with it
+   off the undo history.
+8. This round's test is added to `run.sh`'s headless list (above, 5).
+9. While the cell tool fades out (a fifth of a second after the paint starts) the cells' overlay
+   still runs; the ground draws the paint meanwhile, as T2's gate says.
+
+**The record of round X0** (2026-12-06; branch `parcel-x0`; fresh runs; every Godot run in a
+throwaway profile and project copy made by `tools/godot_isolated.py`, as `run.sh --test` makes
+them, under the run lock, the rendered one in gamescope's headless backend; no `SCRIPT ERROR` in
+any log).
+
+| Bar | Result |
+| --- | --- |
+| X0-1, the path by hand | Met. `parcel_paint_palette_test`, headless, by pointer and key events through `Input` on a town of four blocks in the game scene: Z opens Zoning with the cell tool; a click on the paint tile runs the paint tool in its place with both drawings shown and its controls in place of the cell controls; clicks on the controls' tiles pick the gestures and values; a brush drag previews (fed to the overlay) and its release commits exactly the last preview, which clears; a block fill and a stroke write texels; the paint's chunk revisions follow; Ctrl+Z gives back the revisions before the stroke and Ctrl+Shift+Z those after it; R in the middle of a drag ends the paint tool, cancels the gesture, clears the preview, hides both drawings, and its release writes nothing. Two planted faults (the preview not fed; the outlines left shown) made it fail with four errors. |
+| X0-2, nothing else moved | Met. Z, 1, the cell controls' Fill tile and a click fill cells as before after the paint (the cell revisions move, the paint's do not). Existing Godot tests run fresh on this branch, all passed with no expectation changed: `zoning_cells_tool_test`, `zoning_road_tool_test`, `zoning_stock_test`, `zoning_reference_test`, `debug_console_test`, `road_walkway_preset_test` (the tool list and the dock), `inspect_lifecycle_test` (Esc), `road_types_test` (number keys), `selection_gesture_test`, `simulation_speed_input_test`, `network_tool_chunk_renderer_test` (the palette built without a scene), `camera_motion_test`, `wayland_input_test`, `core_busy_input_test`, `agent_inspector_test`. No `.tscn` changed. |
+| X0-3, the colours | Met. One definition (`paint_colour`). The colours `paint_values` gives and the palette bytes `get_parcel_paint_palette` gives, printed by the test, are byte for byte the same with the branch point's library and this round's. `paint_tool_test` passes headless and `parcel_draw_test` rendered with its probes unchanged: tint (0.086, 0.275, 0.565), outline (0.99, 0.99, 0.99), unpainted (0, 0, 0), park preview (0.21, 0.50, 0.22). |
+| X0-4, thin scripts | Met. The scripts pass events, tiles and Rust's arrays; no texel, block or land-use decision. Every edited or new `.gd` keeps its SPDX line and `##` header; no `print` added to a game script. |
+| X0-5, idle | Met. With the paint tool not chosen, 30 frames, and 30 more with the cell tool running, ask, fetch and upload nothing (all seven counters of both drawings 0); with the tool chosen and nothing changing, 30 frames leave them as they were; hidden again after R, 30 frames leave them as they were. The paint tool does no frame work. |
+| X0-6, scope | Met. The palette, input and console files above, `paint_tool.gd`, `paint_controls.gd`, the two API files, `run.sh`'s two lists, the new test and `docs/`. The two renderer scripts are unchanged. No `unsafe`, no dependency, no save change. |
+| X0-7, the gate | Met. `cargo test --lib` in debug: 3,940 passed, 0 failed, 314 ignored; the bridge module's tests (`nodes::simulation_node`) 117 in 3.2 s. Clippy's warnings are the branch point's set (15 lines, compared as sets); `cargo doc --no-deps` gives no `missing_docs` warning. Godot: this round's test headless (8 s), `paint_tool_test` headless, `parcel_draw_test` rendered at 640 by 480, and the fifteen tests of X0-2, each alone. |
+
+### 19.19 As built: round G1b
 
 **Round G1b (`PARCEL-08`, section 18's round 11b, 2026-12-06, branch `parcel-g1b`, for review).**
 The second half of G1: a building is placed on a free parcel or a joined plot of the book and
