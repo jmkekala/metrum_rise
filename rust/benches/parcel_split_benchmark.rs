@@ -4,6 +4,10 @@
 //! test blocks of `tests/data/parcels/blocks.txt`, one thread: the three box-split profiles and
 //! the houses.
 //!
+//! `PARCEL-05` added the joined plots on the same blocks, each block's cut made before the
+//! clock starts: the strips' sites for a row house of 40 x 24 m, the pieces of the box
+//! split's tree a 30 x 40 m building may take, and one pick per block for a 50 x 40 m factory.
+//!
 //! Two measures. Criterion times one pass over all blocks per profile (divide by 299 for the
 //! mean per block), and for the box split one pass that also records the split tree. Before
 //! that a plain timing pass prints the median and the worst time per block, each block's time
@@ -14,11 +18,18 @@
 //! a block of area `A` and `N` outline vertices cut into `k` parcels of `n` vertices with `f`
 //! frontage edges. Strips (`strips.rs`): the skeleton, `O(N log N)` on real blocks and
 //! `O(N^2 log N)` at worst, then `O(k (H + n N + n^2))` for `k` pieces and a mesh of `H`
-//! half-edges. The numbers are a record, not a frame budget: nothing in the game calls the
-//! split.
+//! half-edges. Joined plots (`joined/sites.rs`, `joined/tree.rs`): the strips' sites are
+//! `O(k (v s + f v log v + v^2))` for `k` parcels of `v` vertices near `s` street edges; the
+//! pieces of a tree are one building-rectangle test per tree node, `O(t (n s + f n log n))`
+//! for `t` nodes, and the output's exact tests on the nodes above leaf height in which the
+//! rectangle fits. The numbers are a record, not a frame budget: nothing in the game calls
+//! the split.
 
 use criterion::{Criterion, black_box, criterion_group};
 use metrum_rise::simulation::parcels::hash::point_key;
+use metrum_rise::simulation::parcels::joined::{
+    PlotRequest, TreeScratch, free_pieces, pick_node, strip_sites,
+};
 use metrum_rise::simulation::parcels::strips::dead_ends::guess_dead_ends;
 use metrum_rise::simulation::parcels::{
     Block, BlockInput, EdgeKind, NO_SIDE, Parcel, Point, Profile, StreetSide, box_split,
@@ -221,7 +232,82 @@ fn strips_benchmark(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, box_split_benchmark, strips_benchmark);
+// Joined plots (`docs/parcels.md` section 10): what it costs to find them on a block that is
+// already cut.
+fn joined_benchmark(c: &mut Criterion) {
+    let mut group = c.benchmark_group("parcel_joined");
+    // the strips' groups for a row house of 40 x 24 m
+    let cut: Vec<(Block, Vec<Parcel>)> = test_blocks(true)
+        .into_iter()
+        .map(|(_, block)| {
+            let parcels = strips(&block, &Profile::HOUSES);
+            (block, parcels)
+        })
+        .collect();
+    group.bench_function("strip_sites_all_blocks/houses_40x24", |bencher| {
+        bencher.iter(|| {
+            cut.iter()
+                .map(|(block, parcels)| {
+                    strip_sites(black_box(block), &Profile::HOUSES, parcels, 40_000, 24_000)
+                        .groups
+                        .len()
+                })
+                .sum::<usize>()
+        })
+    });
+    // the pieces of the box split's tree a building of 30 x 40 m may take
+    let blocks = test_blocks(false);
+    let mut scratch = TreeScratch::default();
+    let mut pieces = Vec::new();
+    for (name, profile) in PROFILES {
+        let trees: Vec<_> = blocks
+            .iter()
+            .map(|(_, block)| box_split_tree(block, &profile))
+            .collect();
+        group.bench_function(format!("free_pieces_all_blocks/{name}_30x40"), |bencher| {
+            bencher.iter(|| {
+                let mut found = 0;
+                for ((_, block), split) in blocks.iter().zip(&trees) {
+                    free_pieces(
+                        black_box(block),
+                        split,
+                        30_000,
+                        40_000,
+                        &mut scratch,
+                        &mut pieces,
+                    );
+                    found += pieces.len();
+                }
+                found
+            })
+        });
+        if name != "industry" {
+            continue;
+        }
+        // one pick per block: a factory of 50 x 40 m
+        let request = PlotRequest::for_rect(50_000, 40_000, 1);
+        group.bench_function("pick_all_blocks/industry_50x40", |bencher| {
+            bencher.iter(|| {
+                blocks
+                    .iter()
+                    .zip(&trees)
+                    .filter(|((_, block), split)| {
+                        pick_node(black_box(block), split, &request, &mut scratch, &mut pieces)
+                            .is_some()
+                    })
+                    .count()
+            })
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    box_split_benchmark,
+    strips_benchmark,
+    joined_benchmark
+);
 
 fn main() {
     // the plain record is skipped when the harness only lists or smoke-tests the benchmarks

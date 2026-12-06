@@ -17,6 +17,10 @@
 //! skeleton grown from the street edges and sliced by side lines, with built parcels kept; and
 //! [`split_block`], which cuts a block by the method of its profile.
 //!
+//! `PARCEL-05` added the joined plots ([`joined`]): the pieces of the box split's tree and the
+//! groups of neighbouring strips parcels a larger building may take, and the rule that picks
+//! one.
+//!
 //! `PARCEL-06` adds [`blocks`]: the blocks themselves, made from the road graph and the roadbed
 //! by a pure function that only its tests call so far.
 
@@ -29,6 +33,7 @@ pub(crate) mod fixtures;
 pub(crate) mod generate;
 pub mod geom;
 pub mod hash;
+pub mod joined;
 pub mod rect;
 pub mod strips;
 #[cfg(test)]
@@ -42,6 +47,10 @@ pub mod types;
 pub use box_split::{BoxSplit, BoxStats, TreeNode, box_split, box_split_tree};
 pub use check::{Violations, check_parcels};
 pub use hash::{block_hash, list_hash, mix};
+pub use joined::{
+    PlotRequest, StripPlot, StripSite, StripSites, pick_node, pick_plot, pick_strip_plot,
+    strip_sites,
+};
 pub use rect::{FoundRect, RectScratch, rect_any, rect_fit};
 pub use strips::{StripsStats, strips, strips_with_stats};
 pub use types::{
