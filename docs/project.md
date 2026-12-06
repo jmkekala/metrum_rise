@@ -671,8 +671,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   with no defect). Round B3 (2026-12-06, for review): land that goes round a road is cut
   through its holes, and the box split runs on every block of that city, of the test layouts
   and of a town with bends with both checks clean (70 to 86 us a block on the city, 265 to
-  271 us on curved streets). Nothing calls it; the reach rule, the store and the wiring are not
-  built.
+  271 us on curved streets). Round B4 (2026-12-06, for review): the strips run on every block
+  too, with no fault and no panic (90 us a block on the city, 567 us on curved streets), and a
+  block store keeps the blocks between road edits and equals blocks made from nothing after
+  every edit of its tests; in closed blocks its work follows the edit, in large land not yet.
+  Nothing calls it; the reach rule and the wiring are not built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
