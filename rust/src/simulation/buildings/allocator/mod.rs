@@ -34,6 +34,7 @@ pub(crate) use entrance::{
 };
 pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
+pub(crate) use parcel_land::AreaWrites;
 #[allow(unused_imports)]
 pub(crate) use placement::{ParcelSlot, ParcelSlotRejection};
 #[cfg(test)]
@@ -608,8 +609,8 @@ pub struct BuildingAllocator {
     /// The parcel book's outbox: built parcels whose buildings were removed, released at the
     /// book's next adoption.
     pub(crate) released_parcels: Vec<u64>,
-    /// Set when a field or extraction area was written, or the store cleared: the next telling
-    /// reads every building's land again (`Self::tell_book`).
+    /// Set when the store is cleared (a new world): the next telling reads every building's
+    /// land again and clears the owners no building holds (`Self::tell_book`).
     pub(crate) land_reset: bool,
     /// Set to `true` when the building list changes, signalling renderers to refresh.
     pub dirty: bool,
@@ -1087,18 +1088,25 @@ impl Default for BuildingAllocator {
 
 impl BuildingAllocator {
     /// The field reservations for writing: copied first while the road tool's view still
-    /// shares them (`O(fields)`, once per publication), in place otherwise.
-    pub(crate) fn field_clearance_mut(&mut self) -> &mut FieldClearanceIndex {
-        // the parcel book reads fields as taken land (round G1b)
-        self.land_reset = true;
-        std::sync::Arc::make_mut(&mut self.field_clearance)
+    /// shares them (`O(fields)`, once per publication), in place otherwise. The parcel book
+    /// reads fields as taken land: the writer notes the building of every polygon it writes
+    /// (`parcel_land::AreaWrites`), told at the book's next adoption.
+    pub(crate) fn field_clearance_mut(&mut self) -> parcel_land::AreaWrites<'_> {
+        parcel_land::AreaWrites::new(
+            std::sync::Arc::make_mut(&mut self.field_clearance),
+            &self.building_handles,
+            &mut self.land_noted,
+        )
     }
 
     /// The extraction-area polygons for writing, copied first while shared, as
     /// [`Self::field_clearance_mut`].
-    pub(crate) fn extraction_clearance_mut(&mut self) -> &mut FieldClearanceIndex {
-        self.land_reset = true;
-        std::sync::Arc::make_mut(&mut self.extraction_clearance)
+    pub(crate) fn extraction_clearance_mut(&mut self) -> parcel_land::AreaWrites<'_> {
+        parcel_land::AreaWrites::new(
+            std::sync::Arc::make_mut(&mut self.extraction_clearance),
+            &self.building_handles,
+            &mut self.land_noted,
+        )
     }
 
     // A swap removal's field and extraction-area update: drops the removed building's polygon

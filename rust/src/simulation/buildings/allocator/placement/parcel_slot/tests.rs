@@ -926,6 +926,276 @@ fn parcel_placement_record_on_the_benchmark_city() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The tap tells what an edit touches (round G1c, finding 3).
+
+// Places `asset` on a zoning lot made at `(x, z)`, as today's growth places it.
+fn spawn_on_lot(core: &mut SimCore, asset: &str, x: f32, z: f32) -> Result<usize, String> {
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::zoning::{ZoneDensity, ZoneType};
+    let profile = (core.zoning.profiles)
+        .runtime_id_for_zone_density(ZoneType::Residential, ZoneDensity::Low)
+        .unwrap();
+    let lot = (core.zoning)
+        .place_or_rezone_default_parcel_at(x, z, profile, &core.region_graph)
+        .map_err(|e| format!("{e:?}"))?;
+    let placed = core.allocator.execute_demand_spawn_action(
+        &DemandSpawnAction {
+            parcel_id: lot.into(),
+            asset_id: asset.into(),
+        },
+        &mut core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.publish_pending_building_site_changes();
+    placed.map_err(|e| format!("{e:?}"))
+}
+
+// A square of `side` metres north of `back` (its south-west corner at `x`): a field polygon.
+fn square(x: f32, back: f32, side: f32) -> Vec<godot::prelude::Vector2> {
+    use godot::prelude::Vector2;
+    let origin = Vector2::new(x, back + 1.0);
+    vec![
+        origin,
+        origin + Vector2::new(side, 0.0),
+        origin + Vector2::new(side, side),
+        origin + Vector2::new(0.0, side),
+    ]
+}
+
+// The farthest a building's lot reaches north.
+fn back_of(core: &SimCore, index: usize) -> f32 {
+    (core.allocator.building_sites[index]
+        .lot_footprint_world
+        .iter())
+    .map(|point| point.y)
+    .fold(f32::NEG_INFINITY, f32::max)
+}
+
+// A flat world, one street along x of `length` metres, an explicit farm north of its middle with
+// a field of 4 ha behind it, and houses on zoning lots every 25 m along its south side; nothing
+// painted. The core, the farm and the houses, adopted.
+fn tap_town(length: f32) -> (SimCore, usize, Vec<usize>) {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|_| {});
+    install_stock(&mut core);
+    let half = length * 0.5;
+    add_street(
+        &mut core,
+        &[Vector2::new(-half, 0.0), Vector2::new(half, 0.0)],
+    )
+    .expect("the street");
+    core.adopt_pending_cell_lots();
+    let farm = "kuopio-test:building.agricultural.grain_farm_1";
+    let farm = (core.place_industry_building_internal(farm, 0.0, 8.0))
+        .unwrap_or_else(|e| panic!("{farm}: {e:?}"));
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-100.0, back, 200.0))).expect("a field");
+    let mut houses = Vec::new();
+    let mut x = -half + 15.0;
+    while x <= half - 15.0 {
+        houses.push(spawn_on_lot(&mut core, HOUSE_LEFT, x, -15.0).expect("a house on a lot"));
+        x += 25.0;
+    }
+    core.adopt_pending_cell_lots();
+    (core, farm, houses)
+}
+
+// What the book was told since `before`: owners told, of them changed, blocks cut.
+fn told_since(
+    core: &SimCore,
+    before: crate::simulation::parcels::book::LandCounters,
+) -> (u64, u64, u64) {
+    let now = core.parcels.land_counters();
+    (
+        now.taken_told - before.taken_told,
+        now.taken_changed - before.taken_changed,
+        now.blocks_cut - before.blocks_cut,
+    )
+}
+
+// Bar G1c-3: a house's demolition, its undo and a field written far from any paint tell the
+// book only the buildings they touch, the same counts in a town twice as long (twice the
+// houses); after a load every building is told once.
+#[test]
+fn the_tap_tells_what_an_edit_touches_in_a_town_of_any_size() {
+    let mut counts = Vec::new();
+    for length in [200.0, 400.0] {
+        let (mut core, farm, houses) = tap_town(length);
+        let house = houses[houses.len() / 2];
+        let mut row = vec![core.allocator.buildings.len() as u64];
+        let before = core.parcels.land_counters();
+        assert!(core.bulldoze_building(house));
+        core.adopt_pending_cell_lots();
+        let removal = told_since(&core, before);
+        let before = core.parcels.land_counters();
+        assert!(core.undo_action_internal());
+        core.adopt_pending_cell_lots();
+        let undo = told_since(&core, before);
+        let before = core.parcels.land_counters();
+        let back = back_of(&core, farm);
+        (core.commit_field_polygon_internal(farm, square(-110.0, back, 210.0)))
+            .expect("the field written again");
+        core.adopt_pending_cell_lots();
+        let field = told_since(&core, before);
+        eprintln!(
+            "RECORD tap, street {length} m, {} buildings: removal {removal:?}, undo {undo:?}, field {field:?} (told, changed, blocks cut)",
+            row[0]
+        );
+        for (told, changed, cut) in [removal, undo, field] {
+            assert_eq!(
+                (told, changed, cut),
+                (1, 1, 0),
+                "one building told, nothing painted"
+            );
+        }
+        // after a load every building is told once
+        let path = std::env::temp_dir().join(format!(
+            "metrum_parcel_tap_{}_{length}.sqlite",
+            std::process::id()
+        ));
+        let path_text = path.to_str().expect("a path").to_owned();
+        core.save_game_settled_at(&path_text, None, 0)
+            .expect("saved");
+        core.load_game_internal(&path_text).expect("loaded");
+        let _ = std::fs::remove_file(&path);
+        core.adopt_pending_cell_lots();
+        let loaded = core.parcels.land_counters();
+        assert_eq!(loaded.taken_told, core.allocator.buildings.len() as u64);
+        row.extend([removal.0, undo.0, field.0, loaded.taken_told]);
+        counts.push(row);
+    }
+    assert!(
+        counts[1][0] > 2 * counts[0][0] - 2,
+        "{counts:?}: twice the town"
+    );
+    assert_eq!(
+        counts[0][1..4],
+        counts[1][1..4],
+        "the same counts in either town"
+    );
+}
+
+// The book's taken land and free parcels as they stand.
+fn book_land(core: &SimCore) -> (Vec<(u64, Vec<Vec<Point>>)>, BTreeMap<u64, Vec<Vec<Point>>>) {
+    let taken = (core.parcels.built().taken_iter())
+        .map(|(owner, land)| (owner, land.to_vec()))
+        .collect();
+    (taken, free_parcels(core))
+}
+
+// Asserts that telling every building again changes nothing of the book: what the tap told
+// since the last telling of everything is what telling everything gives.
+fn told_as_everything(core: &mut SimCore, name: &str) {
+    core.adopt_pending_cell_lots();
+    let told = book_land(core);
+    let before = core.parcels.land_counters();
+    core.allocator.land_reset = true;
+    core.adopt_pending_cell_lots();
+    let (all, changed, cut) = told_since(core, before);
+    assert_eq!(
+        all,
+        core.allocator.buildings.len() as u64,
+        "{name}: everything told"
+    );
+    assert_eq!(
+        (changed, cut),
+        (0, 0),
+        "{name}: telling everything changed nothing"
+    );
+    assert_eq!(book_land(core), told, "{name}: the same book");
+    check(core, name);
+}
+
+// Bar G1c-3: after every step of a mixed list of placements on parcels and lots, removals,
+// undos and writes of a field and an extraction area beside painted land, the book is what
+// telling every building gives.
+#[test]
+fn the_tapped_book_equals_telling_everything() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|_| {});
+    install_stock(&mut core);
+    for (a, b) in [
+        ((-200.0, 0.0), (200.0, 0.0)),
+        ((-200.0, -140.0), (200.0, -140.0)),
+    ] {
+        add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
+        core.adopt_pending_cell_lots();
+    }
+    told_as_everything(&mut core, "the streets");
+    for x in [-150.0, 150.0] {
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, 30.0);
+    }
+    let farm = (core.place_industry_building_internal(
+        "kuopio-test:building.agricultural.grain_farm_1",
+        0.0,
+        8.0,
+    ))
+    .expect("a farm");
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-100.0, back, 200.0))).expect("a field");
+    told_as_everything(&mut core, "a field");
+    let mine = (core.place_industry_building_internal(
+        "kuopio-test:building.industrial.coal_mine_1",
+        0.0,
+        -8.0,
+    ))
+    .expect("a mine");
+    let front = (core.allocator.building_sites[mine]
+        .lot_footprint_world
+        .iter())
+    .map(|point| point.y)
+    .fold(f32::INFINITY, f32::min);
+    assert!(core.paint_world_coal_deposit_internal(Vector2::new(0.0, -70.0), 60.0, 100.0));
+    let area = vec![
+        Vector2::new(-60.0, front - 1.0),
+        Vector2::new(-60.0, -125.0),
+        Vector2::new(60.0, -125.0),
+        Vector2::new(60.0, front - 1.0),
+    ];
+    (core.commit_extractor_polygon_internal(mine, area)).expect("an extraction area");
+    told_as_everything(&mut core, "an extraction area");
+    let mut parcel_houses = Vec::new();
+    for (k, x) in [-150.0, 150.0].into_iter().enumerate() {
+        parcel_houses
+            .push(place_at(&mut core, HOUSE, (x, 30.0), k as u64).expect("a parcel house"));
+        told_as_everything(&mut core, "a parcel house");
+    }
+    let lot_house = spawn_on_lot(&mut core, HOUSE_LEFT, -150.0, -20.0).expect("a lot house");
+    told_as_everything(&mut core, "a lot house");
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-130.0, back, 220.0)))
+        .expect("the field written again over the painted land");
+    told_as_everything(&mut core, "the field written again");
+    for (name, index) in [
+        ("a parcel house", parcel_houses[0]),
+        ("a lot house", lot_house),
+        ("the farm", farm),
+        ("the mine", mine),
+    ] {
+        assert!(core.bulldoze_building(index), "{name}");
+        told_as_everything(&mut core, &format!("{name} removed"));
+        assert!(core.undo_action_internal(), "{name}");
+        told_as_everything(&mut core, &format!("{name} removed and undone"));
+    }
+    assert!(core.bulldoze_building(farm));
+    told_as_everything(&mut core, "the farm removed for good");
+    let (taken, free) = book_land(&core);
+    eprintln!(
+        "RECORD the tapped book: {} buildings, {} owners of taken land, {} free parcels in {} painted blocks",
+        core.allocator.buildings.len(),
+        taken.len(),
+        free.values().map(Vec::len).sum::<usize>(),
+        free.len()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Section 19.16's zoning lookups with parcel land (bar G1b-6).
 
 // The building standing on the built parcel `id`.

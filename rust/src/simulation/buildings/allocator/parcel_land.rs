@@ -20,10 +20,13 @@
 //! **The parcel book told** ([`BuildingAllocator::tell_book`], round G1b). The allocator owns
 //! no part of the book; it keeps two outboxes, as the roadbed keeps its record of rebuilt
 //! owners for the book (round W1): the buildings whose land may have changed (every recorded
-//! site change: a placement, a move, a removal) and the built parcels whose buildings were
-//! removed. The core empties them into the book at each adoption of the book.
+//! site change: a placement, a move, a removal; every field or extraction-area polygon written,
+//! through [`AreaWrites`], round G1c) and the built parcels whose buildings were removed. The
+//! core empties them into the book at each adoption of the book.
 
-use super::BuildingAllocator;
+use super::{Building, BuildingAllocator};
+use crate::simulation::agriculture::FieldClearanceIndex;
+use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::zoning::ParcelId;
@@ -142,13 +145,78 @@ impl From<LandId> for u64 {
     }
 }
 
+/// A writer of the field or the extraction-area index (`BuildingAllocator::field_clearance_mut`,
+/// `extraction_clearance_mut`): the index's own writes, each noting for the parcel book's tap
+/// the building of every owner whose polygon it adds, replaces or drops (`docs/parcels.md`
+/// section 19.20). Those buildings' land is told again at the book's next adoption, and no
+/// other's: the write's own list of touched owners, so an area written costs the tap what it
+/// touched, not every building. An owner's index is read as a handle at the write, which a
+/// later swap removal does not move.
+pub(crate) struct AreaWrites<'a> {
+    index: &'a mut FieldClearanceIndex,
+    handles: &'a HandleTable<Building>,
+    noted: &'a mut Vec<Handle<Building>>,
+}
+
+impl<'a> AreaWrites<'a> {
+    pub(super) fn new(
+        index: &'a mut FieldClearanceIndex,
+        handles: &'a HandleTable<Building>,
+        noted: &'a mut Vec<Handle<Building>>,
+    ) -> Self {
+        Self {
+            index,
+            handles,
+            noted,
+        }
+    }
+
+    // Notes the building at `building_idx`; an index no building holds (a test's bare index, a
+    // cleared store) notes nothing: a building placed there later is noted by its placement.
+    fn note(&mut self, building_idx: usize) {
+        let handle = self.handles.handle(building_idx);
+        if !handle.is_none() {
+            self.noted.push(handle);
+        }
+    }
+
+    /// Replaces building `building_idx`'s polygon ([`FieldClearanceIndex::set`]), noting the
+    /// building when it held one or is given one; a write of nothing over nothing notes none.
+    /// `O(1)` beyond the index's write.
+    pub(crate) fn set(&mut self, building_idx: usize, points: &[godot::prelude::Vector2]) {
+        if self.index.has_field(building_idx) || points.len() >= 3 {
+            self.note(building_idx);
+        }
+        self.index.set(building_idx, points);
+    }
+
+    /// Drops every polygon ([`FieldClearanceIndex::clear`]), noting each owner it held: `O(n)`
+    /// for its `n` owners (the load's rebuild, which tells every building anyway).
+    pub(crate) fn clear(&mut self) {
+        for building_idx in self.index.owners() {
+            let handle = self.handles.handle(building_idx);
+            if !handle.is_none() {
+                self.noted.push(handle);
+            }
+        }
+        self.index.clear();
+    }
+
+    /// A swap removal's update ([`FieldClearanceIndex::remove_and_remap`]), noting nothing: the
+    /// removed building is noted by its own site change, and the moved one keeps its polygon.
+    pub(crate) fn remove_and_remap(&mut self, removed: usize, last: usize) {
+        self.index.remove_and_remap(removed, last);
+    }
+}
+
 impl BuildingAllocator {
     /// Tells `book` what changed of the buildings' land since the last telling (`docs/parcels.md`
     /// section 19.5): the built parcels whose buildings were removed are released, and each
     /// noted building's land is set as taken land (`ParcelBook::set_taken_land`): a building on
     /// no built parcel takes its site's lot and its field or extraction area, one on a built
-    /// parcel or one removed takes none. After a load, a new world, a cleared store or a field
-    /// or area written, every building is told again and an owner no building holds is cleared.
+    /// parcel or one removed takes none. After a load or a new world (a fresh book, a cleared
+    /// store) every building is told again and an owner no building holds is cleared; an undo's
+    /// restore and a field or area written note only the buildings they touch (round G1c).
     /// The core calls it at each adoption of the book, which every reader of the book makes
     /// first. `zone_cell_m` sizes the lots.
     ///
