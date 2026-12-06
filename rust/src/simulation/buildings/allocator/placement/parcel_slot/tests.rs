@@ -349,12 +349,14 @@ fn a_building_on_a_parcel_is_a_whole_building() {
 // ---------------------------------------------------------------------------------------------
 // Every kind, flat and sloped (bar G1b-3).
 
-// A blank world of 512 m climbing `grade` along x, one straight street along x through it, the
-// land north of it painted with the land use of `asset`.
-fn slope_street(grade: f32, asset: &str) -> SimCore {
+// A blank world of 512 m on a plane climbing `gradient` (along x, the street; along z, across
+// it), one straight street along x from -80 to 80 m through it (the `TERRAIN-82` hillside
+// fixture's street, `hillside_street`), the land north of it painted with the land use of
+// `asset`.
+fn slope_street(gradient: godot::prelude::Vector2, asset: &str) -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use godot::prelude::Vector2;
-    let mut core = blank_world(|core| plane(core, Vector2::new(grade, 0.0)));
+    let mut core = blank_world(|core| plane(core, gradient));
     install_stock(&mut core);
     add_street(
         &mut core,
@@ -364,12 +366,6 @@ fn slope_street(grade: f32, asset: &str) -> SimCore {
     core.adopt_pending_cell_lots();
     fill(&mut core, Paint::Land(land_use_of(asset)), 40.0, 30.0);
     core
-}
-
-// The outcome of `asset` on the street climbing `grade`.
-fn on_slope(asset: &str, grade: f32) -> Result<usize, Option<ParcelSlotRejection>> {
-    let mut core = slope_street(grade, asset);
-    place_at(&mut core, asset, (40.0, 30.0), 0)
 }
 
 const KINDS: [&str; 10] = [
@@ -385,52 +381,145 @@ const KINDS: [&str; 10] = [
     FOOD,
 ];
 
-// Every kind of the frozen pack on a flat parcel and on the steepest street it builds on, and
-// refused with its reason on the next grade of the record (`every_kind_on_every_grade_record`,
-// section 18.3's table as measured in round G1b).
+// The outcome of `asset` on the street's ground climbing `gradient`: on the parcel the book
+// picks, and on a zoning lot where the hillside matrices place one (the street's middle, the
+// lot's front 10 m from the centreline, `place_kind_at`), each as its refusal's name.
+fn on_ground(
+    asset: &str,
+    gradient: godot::prelude::Vector2,
+) -> (Result<(), String>, Result<(), String>) {
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    let mut core = slope_street(gradient, asset);
+    let parcel = match place_at(&mut core, asset, (40.0, 30.0), 0) {
+        Ok(_) => Ok(()),
+        Err(Some(ParcelSlotRejection::Site(why))) => Err(format!("{why:?}")),
+        Err(other) => Err(format!("{other:?}")),
+    };
+    let mut core = slope_street(gradient, asset);
+    // the side of edge 0 whose outward points north, where the parcel stands
+    let tangent =
+        super::super::super::BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5);
+    let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
+    let lot = place_kind_at(&mut core, asset, 0, 0.0, side, None).map(|_| ());
+    (parcel, lot)
+}
+
+// Every kind of the frozen pack on a flat parcel, on the steepest ground it builds on and
+// refused with its reason on the next grade of the record
+// (`lots_and_parcels_on_the_same_ground_record`), with the street climbing along it and with the
+// ground rising and falling across it; on each sloped grade the lot where the hillside matrices
+// place one gives the same verdict (round G1c, finding 2: no ground rule of a lot is missing on
+// a parcel; section 18.3's table).
 #[test]
 fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
-    use super::super::super::DemandSpawnPlacementRejection::{
-        SetbackRampTooSteep, SiteSupportTieInInvalid,
-    };
-    let site = |why| Err(Some(ParcelSlotRejection::Site(why)));
+    use godot::prelude::Vector2;
+    const RAMP: &str = "SetbackRampTooSteep";
+    const TIE_IN: &str = "SiteSupportTieInInvalid";
+    // along the street: steepest, next, its refusal; across it: the same
     let table = [
-        (HOUSE, 0.14, 0.15, SetbackRampTooSteep),
-        (HOUSE_LEFT, 0.11, 0.14, SetbackRampTooSteep),
-        (HOUSE_RIGHT, 0.11, 0.14, SetbackRampTooSteep),
-        (ROW, 0.08, 0.11, SiteSupportTieInInvalid),
-        (KIOSK, 0.25, 0.30, SiteSupportTieInInvalid),
-        (BARBER, 0.15, 0.18, SiteSupportTieInInvalid),
-        (PHARMACY, 0.11, 0.14, SetbackRampTooSteep),
-        (GROCERY, 0.18, 0.25, SetbackRampTooSteep),
-        (MACHINERY, 0.15, 0.18, SetbackRampTooSteep),
-        (FOOD, 0.11, 0.14, SetbackRampTooSteep),
+        (HOUSE, (0.14, 0.15, RAMP), (0.30, 0.35, RAMP)),
+        (HOUSE_LEFT, (0.13, 0.14, RAMP), (0.35, 0.40, RAMP)),
+        (HOUSE_RIGHT, (0.13, 0.14, RAMP), (0.35, 0.40, RAMP)),
+        (ROW, (0.08, 0.11, TIE_IN), (0.35, 0.40, TIE_IN)),
+        (KIOSK, (0.25, 0.30, TIE_IN), (0.40, 0.45, TIE_IN)),
+        (BARBER, (0.15, 0.16, RAMP), (0.35, 0.40, TIE_IN)),
+        (PHARMACY, (0.11, 0.12, RAMP), (0.30, 0.35, TIE_IN)),
+        (GROCERY, (0.18, 0.20, RAMP), (0.25, 0.30, RAMP)),
+        (MACHINERY, (0.15, 0.16, RAMP), (0.30, 0.35, TIE_IN)),
+        (FOOD, (0.11, 0.12, RAMP), (0.30, 0.35, TIE_IN)),
     ];
     assert_eq!(table.len(), KINDS.len());
-    for (asset, slope, steeper, why) in table {
-        assert!(on_slope(asset, 0.0).is_ok(), "{asset} flat");
-        assert!(on_slope(asset, slope).is_ok(), "{asset} on {slope}");
-        assert_eq!(
-            on_slope(asset, steeper).map(|_| ()),
-            site(why),
-            "{asset} on {steeper}"
-        );
+    for (asset, along, across) in table {
+        assert_eq!(on_ground(asset, Vector2::ZERO).0, Ok(()), "{asset} flat");
+        let directions = [
+            ("along", Vector2::new(1.0, 0.0), along),
+            ("rising across", Vector2::new(0.0, 1.0), across),
+            ("falling across", Vector2::new(0.0, -1.0), across),
+        ];
+        for (name, direction, (steepest, next, why)) in directions {
+            for (grade, want) in [(steepest, Ok(())), (next, Err(why.to_owned()))] {
+                let (parcel, lot) = on_ground(asset, direction * grade);
+                assert_eq!(parcel, want, "{asset} on a parcel, {name} {grade}");
+                assert_eq!(lot, parcel, "{asset} on a lot, {name} {grade}");
+            }
+        }
     }
 }
 
-// Every kind on streets climbing 0 to 30 %, printed: the record of section 18.3's table.
+// The lot's and the parcel's placement of every kind on the same ground (round G1c, finding 2):
+// per grade along the street and across it, (a) the lot where the hillside matrices place it
+// (the street's middle, its front 10 m from the centreline, `place_kind_at`), (b) the parcel,
+// (c) a lot at the parcel's own pose (the parcel's centre on the flat, which no terrain moves:
+// the split and the rectangle read none). Each line: the verdict, the centre, the support.
 #[test]
 #[ignore = "a record: run by hand"]
-fn every_kind_on_every_grade_record() {
+fn lots_and_parcels_on_the_same_ground_record() {
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use godot::prelude::Vector2;
+    let show = |core: &SimCore, placed: Result<usize, String>| match placed {
+        Ok(i) => {
+            let b = &core.allocator.buildings[i];
+            format!(
+                "ok ({:.2}, {:.2}) h {:.2}",
+                b.center_x, b.center_y, b.support_height_m
+            )
+        }
+        Err(why) => why,
+    };
+    let along = [
+        0.0, 0.04, 0.07, 0.08, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.2, 0.25, 0.3,
+    ];
+    // rising behind the site (north of the street, up the slope), then falling behind it
+    let across = [
+        0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, -0.1, -0.2, -0.25, -0.3, -0.35, -0.4,
+        -0.45, -0.5, -0.6,
+    ];
     for asset in KINDS {
-        let row: Vec<String> = [0.0, 0.04, 0.08, 0.11, 0.14, 0.15, 0.18, 0.25, 0.3]
-            .into_iter()
-            .map(|grade| match on_slope(asset, grade) {
-                Ok(_) => "ok".to_owned(),
-                Err(why) => format!("{why:?}"),
-            })
-            .collect();
-        eprintln!("KINDS {asset}: {}", row.join(" | "));
+        let flat = {
+            let mut core = slope_street(Vector2::ZERO, asset);
+            let i = place_at(&mut core, asset, (40.0, 30.0), 0).expect("flat");
+            let b = &core.allocator.buildings[i];
+            Vector2::new(b.center_x, b.center_y)
+        };
+        for (direction, grade) in
+            (along.iter().map(|&g| ("along", g))).chain(across.iter().map(|&g| ("across", g)))
+        {
+            let gradient = match direction {
+                "along" => Vector2::new(grade, 0.0),
+                _ => Vector2::new(0.0, grade),
+            };
+            let parcel = {
+                let mut core = slope_street(gradient, asset);
+                let placed = place_at(&mut core, asset, (40.0, 30.0), 0);
+                show(&core, placed.map_err(|e| format!("{e:?}")))
+            };
+            // the edge's side whose outward points north (+z)
+            let lot = |along: f32, out: Option<f32>| {
+                let mut core = slope_street(gradient, asset);
+                let tangent = core
+                    .region_graph
+                    .get_edge(0)
+                    .map(|_| BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5));
+                let side = if tangent.is_some_and(|t| t.x > 0.0) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                let along = if tangent.is_some_and(|t| t.x > 0.0) {
+                    along
+                } else {
+                    -along
+                };
+                let placed = place_kind_at(&mut core, asset, 0, along, side, out);
+                show(&core, placed)
+            };
+            let matrix = lot(0.0, None);
+            let same_pose = lot(flat.x, Some(flat.y));
+            eprintln!(
+                "SAME_GROUND {asset} {direction} {grade}: lot {matrix} | parcel {parcel} | lot at the parcel's pose {same_pose}"
+            );
+        }
     }
 }
 
