@@ -11,17 +11,26 @@
 //! parcel's frontage found by geometry, or `rect_any` at a dead end, as the kernel's checker tests
 //! a parcel ([`check_parcels`](super::check::check_parcels)). The row houses' lots are also tried
 //! as joined plots of the houses' cut ([`strip_sites`]).
+//!
+//! `PARCEL-11` round 11a adds a second record, `the_shipped_assets_sites_alone_and_joined`: each
+//! shipped need placed by the pose function ([`place_site`]) on the cut in force, on single
+//! parcels, on dead-end parcels and on the joined plots of both methods (`docs/parcels.md`
+//! sections 10 and 18.1), every pose checked.
 
 use super::blocks::bench::{CityRoads, lay_out};
-use super::blocks::{blocks_from_roads, split_input};
+use super::blocks::{RoadBlock, blocks_from_roads, split_input, split_road_block};
+use super::box_split::box_split_tree;
 use super::check::frontage_flags;
 use super::fixtures::test_blocks;
-use super::joined::strip_sites;
+use super::joined::{TreeScratch, free_pieces, joined_nodes, strip_sites};
 use super::land_use::{LandUse, ProfileName, profiles_from_assets};
+use super::place::tests::{SiteCheck, centred, check_site};
+use super::place::{Plot, place_site, side_frontage};
 use super::rect::{RectScratch, rect_any, rect_fit};
 use super::split_block;
-use super::types::{Block, Parcel, ParcelKind, Profile, SplitMethod};
+use super::types::{Block, Parcel, ParcelKind, Point, Profile, SplitMethod};
 use crate::assets::AssetRegistry;
+use crate::assets::asset::PlotNeed;
 use crate::assets::scanner::{scan_pack, scan_pack_dir};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use rayon::prelude::*;
@@ -203,7 +212,26 @@ fn the_shipped_assets_price_list() {
         print("test_blocks", set, name, &profile, &t);
     }
 
-    // the benchmark city's blocks from nothing, as the block store's benchmark makes them
+    let city = city_blocks("PARCEL07_CITY");
+    for &(set, name, profile) in &sets {
+        // each block as the split is given it: a deep closed block's roots under the box split
+        // (`docs/parcels.md` section 3.10); the count of blocks stays the count of blocks
+        let given: Vec<Block> = (city.iter())
+            .flat_map(|b| split_input(b, profile.method).into_owned())
+            .map(|b| Block::new(&b.input).expect("a valid game block"))
+            .collect();
+        let mut t = given
+            .par_iter()
+            .map(|block| tally(block, name, &profile, &needs))
+            .reduce(Tally::default, Tally::add);
+        t.blocks = city.len() as u64;
+        print("city", set, name, &profile, &t);
+    }
+}
+
+// The benchmark city's blocks (`PARCEL_BLOCKS_CITY`) from nothing, as the block store's
+// benchmark makes them; their count and defects printed under `tag`.
+fn city_blocks(tag: &str) -> Vec<RoadBlock> {
     let city = std::env::var_os("PARCEL_BLOCKS_CITY").expect("PARCEL_BLOCKS_CITY names a file");
     let city = CityRoads::read(Path::new(&city)).expect("the file of city roads");
     let mut graph = city.graph.clone();
@@ -212,22 +240,333 @@ fn the_shipped_assets_price_list() {
     roadbed.compile_dirty(&graph);
     let made = blocks_from_roads(&graph, &roadbed, &city.world);
     eprintln!(
-        "PARCEL07_CITY blocks {} defects {}",
+        "{tag} blocks {} defects {}",
         made.blocks.len(),
         made.defects.len()
     );
-    for &(set, name, profile) in &sets {
-        // each block as the split is given it: a deep closed block's roots under the box split
-        // (`docs/parcels.md` section 3.10); the count of blocks stays the count of blocks
-        let given: Vec<Block> = (made.blocks.iter())
-            .flat_map(|b| split_input(b, profile.method).into_owned())
-            .map(|b| Block::new(&b.input).expect("a valid game block"))
-            .collect();
-        let mut t = given
-            .par_iter()
-            .map(|block| tally(block, name, &profile, &needs))
-            .reduce(Tally::default, Tally::add);
-        t.blocks = made.blocks.len() as u64;
-        print("city", set, name, &profile, &t);
+    made.blocks
+}
+
+// ---------------------------------------------------------------------------------------------
+// `PARCEL-11` round 11a: the shipped needs placed on parcels and joined plots.
+// ---------------------------------------------------------------------------------------------
+
+// One need's counts on one list of blocks, on the cut in force of its land use's profile.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sites {
+    // free parcels of the cut, and those a pose is found on alone
+    parcels: u64,
+    alone: u64,
+    // dead-end parcels: all, placed at their cap, and those the need fits only away from the
+    // street (`rect_any` finds it, the frontage does not)
+    dead_ends: u64,
+    dead_taken: u64,
+    dead_away: u64,
+    // valid joined plots (strips groups, box-split nodes above leaf height), those a pose is
+    // found on (all of them, by condition 7 and section 10.1), and a set of them that share no
+    // parcel: the strips' chosen groups, the box split's lowest joined nodes
+    joined: u64,
+    joined_posed: u64,
+    joined_at_once: u64,
+    // plots built at once, alone or joined: the parcels placed alone, plus the plots of a
+    // greatest set of joined plots that hold no such parcel (strips: the chosen groups without
+    // one; box split: the lowest free pieces, leaves included)
+    at_once: u64,
+    // poses checked by `check_site`, failures, and the greatest distances it measured
+    checked: u64,
+    failed: u64,
+    worst: [f64; 3],
+}
+
+impl Sites {
+    fn add(mut self, o: Sites) -> Sites {
+        self.parcels += o.parcels;
+        self.alone += o.alone;
+        self.dead_ends += o.dead_ends;
+        self.dead_taken += o.dead_taken;
+        self.dead_away += o.dead_away;
+        self.joined += o.joined;
+        self.joined_posed += o.joined_posed;
+        self.joined_at_once += o.joined_at_once;
+        self.at_once += o.at_once;
+        self.checked += o.checked;
+        self.failed += o.failed;
+        for (a, b) in self.worst.iter_mut().zip(o.worst) {
+            *a = a.max(b);
+        }
+        self
     }
+
+    // Places `need` in `plot`, checks the pose and counts it; whether a pose was found.
+    fn place(&mut self, plot: &Plot<'_>, need: &PlotNeed, scratch: &mut RectScratch) -> bool {
+        let Some(site) = place_site(plot, need, scratch) else {
+            return false;
+        };
+        self.checked += 1;
+        match check_site(plot, need, &site, &[]) {
+            Ok(SiteCheck {
+                reading_mm,
+                origin_mm,
+                outside_mm,
+            }) => {
+                for (a, b) in self
+                    .worst
+                    .iter_mut()
+                    .zip([reading_mm, origin_mm, outside_mm])
+                {
+                    *a = a.max(b);
+                }
+            }
+            Err(why) => {
+                self.failed += 1;
+                eprintln!("PARCEL11A_FAILED {why}");
+            }
+        }
+        true
+    }
+}
+
+// The needs of the cut of one profile: the land uses it cuts and each of their sizes.
+fn sizes_of(needs: &Needs, name: ProfileName) -> Vec<(i64, i64)> {
+    let mut sizes: Vec<(i64, i64)> = (needs.iter())
+        .filter(|(u, _)| u.profile() == name)
+        .flat_map(|(_, s)| s.iter().copied())
+        .collect();
+    sizes.sort_unstable();
+    sizes.dedup();
+    sizes
+}
+
+// The free parcels of one cut, alone: per size, in `sizes` order. Returns, per size, which
+// parcels (by index) took it.
+fn sites_alone(
+    block: &Block,
+    origin: Point,
+    parcels: &[Parcel],
+    sizes: &[(i64, i64)],
+    out: &mut [Sites],
+) -> Vec<Vec<bool>> {
+    let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
+    let mut taken = vec![vec![false; parcels.len()]; sizes.len()];
+    for (i, p) in parcels.iter().enumerate() {
+        if p.kind == ParcelKind::Built {
+            continue;
+        }
+        frontage_flags(block, &p.polygon, &mut flags);
+        let plot = Plot {
+            origin,
+            polygon: &p.polygon,
+            front: &flags,
+        };
+        for (k, &(w, d)) in sizes.iter().enumerate() {
+            let s = &mut out[k];
+            s.parcels += 1;
+            let dead = p.kind == ParcelKind::DeadEnd;
+            s.dead_ends += u64::from(dead);
+            if s.place(&plot, &centred(w, d), &mut scratch) {
+                taken[k][i] = true;
+                s.alone += 1;
+                s.dead_taken += u64::from(dead);
+            } else if dead && rect_any(&p.polygon, w, d, &mut scratch).is_some() {
+                s.dead_away += 1;
+            }
+        }
+    }
+    taken
+}
+
+// One block cut by the strips: alone, and the groups of two or three parcels.
+fn strips_sites(
+    block: &Block,
+    origin: Point,
+    profile: &Profile,
+    sizes: &[(i64, i64)],
+) -> Vec<Sites> {
+    let parcels = split_block(block, profile);
+    let mut out = vec![Sites::default(); sizes.len()];
+    let taken = sites_alone(block, origin, &parcels, sizes, &mut out);
+    let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
+    for (k, &(w, d)) in sizes.iter().enumerate() {
+        let s = &mut out[k];
+        let sites = strip_sites(block, profile, &parcels, w, d);
+        s.joined += sites.groups.len() as u64;
+        s.joined_at_once += sites.chosen.len() as u64;
+        for g in &sites.groups {
+            side_frontage(block, &g.polygon, g.side, &mut flags);
+            let plot = Plot {
+                origin,
+                polygon: &g.polygon,
+                front: &flags,
+            };
+            s.joined_posed += u64::from(s.place(&plot, &centred(w, d), &mut scratch));
+        }
+        let free_of_alone = (sites.chosen.iter())
+            .filter(|&&c| {
+                let g = &sites.groups[c as usize];
+                g.members().iter().all(|&m| !taken[k][m as usize])
+            })
+            .count();
+        s.at_once += s.alone + free_of_alone as u64;
+    }
+    out
+}
+
+// One block (or root) cut by the box split: alone, and the joined nodes of its tree.
+fn box_sites(block: &Block, origin: Point, profile: &Profile, sizes: &[(i64, i64)]) -> Vec<Sites> {
+    let split = box_split_tree(block, profile);
+    let mut out = vec![Sites::default(); sizes.len()];
+    sites_alone(block, origin, &split.parcels, sizes, &mut out);
+    let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
+    let mut tree_scratch = TreeScratch::default();
+    let (mut nodes, mut below) = (Vec::new(), Vec::new());
+    // the lowest of a list of nodes: those with no listed node under them. In a tree, nodes
+    // that are not one over the other share no land, so these are a greatest set built at once.
+    let lowest = |nodes: &[u32], below: &mut Vec<bool>| {
+        below.clear();
+        below.resize(split.tree.len(), false);
+        for &i in nodes {
+            let mut at = split.tree[i as usize].parent;
+            while let Some(p) = at {
+                if below[p as usize] {
+                    break;
+                }
+                below[p as usize] = true;
+                at = split.tree[p as usize].parent;
+            }
+        }
+        nodes.iter().filter(|&&i| !below[i as usize]).count() as u64
+    };
+    for (k, &(w, d)) in sizes.iter().enumerate() {
+        let s = &mut out[k];
+        joined_nodes(block, &split, w, d, &mut tree_scratch, &mut nodes);
+        s.joined += nodes.len() as u64;
+        s.joined_at_once += lowest(&nodes, &mut below);
+        for &i in &nodes {
+            let node = &split.tree[i as usize];
+            frontage_flags(block, &node.polygon, &mut flags);
+            let plot = Plot {
+                origin,
+                polygon: &node.polygon,
+                front: &flags,
+            };
+            s.joined_posed += u64::from(s.place(&plot, &centred(w, d), &mut scratch));
+        }
+        free_pieces(block, &split, w, d, &mut tree_scratch, &mut nodes);
+        let leaves = nodes
+            .iter()
+            .filter(|&&i| split.tree[i as usize].height == 0)
+            .count() as u64;
+        assert_eq!(
+            leaves, s.alone,
+            "the tree's leaves that hold it are the parcels"
+        );
+        s.at_once += lowest(&nodes, &mut below);
+    }
+    out
+}
+
+fn add_all(a: Vec<Sites>, b: Vec<Sites>) -> Vec<Sites> {
+    if a.is_empty() {
+        return b;
+    }
+    if b.is_empty() {
+        return a;
+    }
+    a.into_iter().zip(b).map(|(x, y)| x.add(y)).collect()
+}
+
+fn print_sites(list: &str, name: ProfileName, sizes: &[(i64, i64)], sites: &[Sites]) {
+    for (&(w, d), s) in sizes.iter().zip(sites) {
+        eprintln!(
+            "PARCEL11A {list} {} {w}x{d}: free {} alone {} dead_ends {} dead_taken {} dead_away {} \
+             joined {} joined_posed {} joined_at_once {} at_once {} checked {} failed {} \
+             worst reading {:.4} origin {:.4} outside {:.4} mm",
+            name.name().replace(' ', "_"),
+            s.parcels,
+            s.alone,
+            s.dead_ends,
+            s.dead_taken,
+            s.dead_away,
+            s.joined,
+            s.joined_posed,
+            s.joined_at_once,
+            s.at_once,
+            s.checked,
+            s.failed,
+            s.worst[0],
+            s.worst[1],
+            s.worst[2],
+        );
+    }
+}
+
+// The sites of one block (or a root of one) cut by `profile`.
+fn sites_of(block: &Block, origin: Point, profile: &Profile, sizes: &[(i64, i64)]) -> Vec<Sites> {
+    match profile.method {
+        SplitMethod::Strips => strips_sites(block, origin, profile, sizes),
+        SplitMethod::BoxSplit => box_sites(block, origin, profile, sizes),
+    }
+}
+
+#[test]
+#[ignore = "a record on a copy of the shipped pack (PARCEL07_PACK) and the benchmark city's roads \
+            (PARCEL_BLOCKS_CITY); run once in release"]
+fn the_shipped_assets_sites_alone_and_joined() {
+    let pack = std::env::var_os("PARCEL07_PACK").expect("PARCEL07_PACK names a pack copy");
+    let needs = needs_of(&registry_of(Path::new(&pack)));
+    let city = city_blocks("PARCEL11A_CITY");
+    let mut failed = 0;
+    for name in [
+        ProfileName::Houses,
+        ProfileName::Shops,
+        ProfileName::Industry,
+    ] {
+        let profile = name.in_force();
+        let sizes = sizes_of(&needs, name);
+        // the test blocks, cut as their recorded results were (the strips with the guessed
+        // dead ends); their coordinates are their own, origin 0
+        let t = test_blocks()
+            .par_iter()
+            .map(|tb| {
+                let block = if profile.method == SplitMethod::Strips {
+                    tb.raw.to_block_with_guessed_dead_ends(tb.key, &profile)
+                } else {
+                    tb.block()
+                };
+                sites_of(
+                    &block.expect("a valid test block"),
+                    [0, 0],
+                    &profile,
+                    &sizes,
+                )
+            })
+            .reduce(Vec::new, add_all);
+        print_sites("test_blocks", name, &sizes, &t);
+        // the city's blocks as `split_road_block` cuts them: each root in the block's frame
+        let c = city
+            .par_iter()
+            .map(|road_block| {
+                let mut sites = Vec::new();
+                let mut parcels = Vec::new();
+                for input in split_input(road_block, profile.method).iter() {
+                    let Ok(block) = Block::new(&input.input) else {
+                        continue;
+                    };
+                    parcels.extend(split_block(&block, &profile));
+                    let root = sites_of(&block, road_block.origin, &profile, &sizes);
+                    sites = add_all(sites, root);
+                }
+                assert_eq!(parcels, split_road_block(road_block, &profile));
+                sites
+            })
+            .reduce(Vec::new, add_all);
+        print_sites("city", name, &sizes, &c);
+        for s in t.iter().chain(&c) {
+            failed += s.failed + (s.joined - s.joined_posed);
+        }
+    }
+    assert_eq!(
+        failed, 0,
+        "every pose holds and every joined plot is placed"
+    );
 }
