@@ -66,7 +66,7 @@ const PAINTED_LO: Vector2 = Vector2::new(-256.0, -256.0);
 const PAINTED_HI: Vector2 = Vector2::new(0.0, 256.0);
 
 fn in_painted_half(x: f32, z: f32) -> bool {
-    x >= PAINTED_LO.x && x < PAINTED_HI.x && z >= PAINTED_LO.y && z < PAINTED_HI.y
+    (PAINTED_LO.x..PAINTED_HI.x).contains(&x) && (PAINTED_LO.y..PAINTED_HI.y).contains(&z)
 }
 
 /// Bar T3-2: every candidate of both layers in the square is decided by its own cell's hashes
