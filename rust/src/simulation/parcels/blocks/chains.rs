@@ -68,7 +68,7 @@ pub(super) struct Chain {
 }
 
 /// Every chain of a roadbed with its sections.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Gathered {
     /// The chains, in ascending order of their pieces, a piece's chains in its own order and
     /// its wall runs after them.

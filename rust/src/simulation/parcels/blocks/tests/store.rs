@@ -8,17 +8,16 @@
 //! edit the store's blocks must be the pure function's on the edited graph, whole: outlines,
 //! kinds, sides, keys and defects.
 
+use super::super::bench::{CityRoads, CityStreet, city_variant, commit_roads, split, wide_world};
 use super::super::store::{BlockStore, StoreCounters};
 use super::holes::{grid_town, layout_of, positive_world};
 use super::split::{bends_town, town_point};
 use super::*;
-use crate::nodes::sim::core::PopulatedCity;
 use crate::simulation::network::roadbed::{PieceId, RoadbedRestore};
 use crate::simulation::network::roundabouts::{
     RoundaboutLayout, RoundaboutRequest, RoundaboutSite, default_diameter_m,
 };
-use crate::simulation::network::topology::split_edge_graph;
-use crate::simulation::network::types::{EdgeClass, TransitType};
+use crate::simulation::network::types::EdgeClass;
 
 // A road graph with its roadbed and its store, edited as the game edits roads.
 struct Town {
@@ -59,38 +58,13 @@ impl Town {
 
     // One road edit: `change` edits the graph's records; the graph is laid out, every edge
     // whose record changed and its end nodes are marked, and the roadbed compiles and installs
-    // their pieces as a commit does. The store is told what the roadbed rebuilt.
+    // their pieces as a commit does (`bench::commit_roads`, which the benchmark shares). The
+    // store is told what the roadbed rebuilt.
     fn edit(&mut self, change: impl FnOnce(&mut Layout)) {
         let before = self.l.graph.clone();
         change(&mut self.l);
         finalize(&mut self.l.graph);
-        let graph = &self.l.graph;
-        for edge in 0..graph.edge_count() {
-            let now = graph.edge(edge);
-            let was = before.get_edge(edge);
-            let same = was.is_some_and(|was| {
-                was.deleted == now.deleted
-                    && was.start_node == now.start_node
-                    && was.end_node == now.end_node
-                    && was.class == now.class
-                    && was.geometry == now.geometry
-                    && was.physical_geometry == now.physical_geometry
-                    && was.start_clip == now.start_clip
-                    && was.end_clip == now.end_clip
-            });
-            if same {
-                continue;
-            }
-            self.roadbed.mark_edge_dirty(edge);
-            for record in [Some(now), was].into_iter().flatten() {
-                for node in [record.start_node, record.end_node] {
-                    self.roadbed.mark_node_dirty(graph.get_valid_node(node));
-                    self.roadbed.mark_node_dirty(node);
-                }
-            }
-        }
-        let delta = self.roadbed.compile_delta(&self.l.graph);
-        let (_, restore) = self.roadbed.install(&delta);
+        let restore = commit_roads(&before, &self.l.graph, &mut self.roadbed);
         self.undone.push((before, restore));
         self.tell();
     }
@@ -183,21 +157,11 @@ fn new_node(l: &mut Layout, x: f64, z: f64) -> u32 {
     (l.graph).add_node(point(x as f32, z as f32, false), NodeType::Junction)
 }
 
-// Splits `edge` in the middle of its control segment `segment`, at a new node. The first half
-// keeps the edge's id (`split_edge_graph`).
-fn split(l: &mut Layout, edge: usize, segment: usize) -> u32 {
-    let geometry = &l.graph.edge(edge).geometry;
-    let at = (geometry[segment] + geometry[segment + 1]) / 2.0;
-    let node = l.graph.add_node(at, NodeType::Junction);
-    split_edge_graph(&mut l.graph, edge, segment, node, None).expect("a split clear of the ends");
-    node
-}
-
 // Splits the road between `a` and `b` at the middle of its line.
 fn split_between(l: &mut Layout, a: u32, b: u32) -> u32 {
     let edge = edge_between(l, a, b);
     let segment = (l.graph.edge(edge).geometry.len() - 1) / 2;
-    split(l, edge, segment)
+    split(&mut l.graph, edge, segment)
 }
 
 // A roundabout in place of the junction `node`, of the default diameter, as the edit installs
@@ -774,111 +738,6 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
     assert_eq!(counts(32), want);
 }
 
-// The benchmark city's road graph with its far half removed (`scale` 0), as it is (1) or
-// doubled (2): the copy stands `shift` metres east of the city.
-fn city_variant(city: &RegionGraph, scale: u32, shift: f32) -> RegionGraph {
-    let mut graph = city.clone();
-    let live = |graph: &RegionGraph, edge: usize| graph.get_edge(edge).is_some_and(|e| !e.deleted);
-    let xs: Vec<f32> = (0..city.edge_count())
-        .filter(|&edge| live(city, edge))
-        .map(|edge| city.edge(edge).geometry[0].x)
-        .collect();
-    let (least, greatest) = xs
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
-    match scale {
-        0 => {
-            let middle = (least + greatest) / 2.0;
-            for edge in 0..city.edge_count() {
-                let far = |p: &godot::prelude::Vector3| p.x > middle;
-                if live(city, edge) && city.edge(edge).geometry.iter().all(far) {
-                    graph.delete_edge_locally(edge);
-                }
-            }
-        }
-        2 => {
-            let count = city.node_count() as u32;
-            for node in 0..count {
-                let n = city.node(node);
-                let mut pos = n.pos;
-                pos.x += shift;
-                graph.add_node(pos, n.node_type);
-            }
-            for edge in 0..city.edge_count() {
-                if !live(city, edge) {
-                    continue;
-                }
-                let mut copy = city.edge(edge).clone();
-                copy.start_node = city.get_valid_node(copy.start_node) + count;
-                copy.end_node = city.get_valid_node(copy.end_node) + count;
-                for p in copy
-                    .geometry
-                    .iter_mut()
-                    .chain(copy.physical_geometry.iter_mut())
-                {
-                    p.x += shift;
-                }
-                graph.add_edge(copy);
-            }
-        }
-        _ => {}
-    }
-    graph
-}
-
-// A street from the middle of `edge` square across the land on its left to the next road:
-// both roads split, the new street between the two new nodes. `None` when no road lies between
-// 30 m and 300 m away, or the crossing is too near that road's end.
-fn street_across(l: &mut Layout, edge: usize) -> Option<()> {
-    let graph = &l.graph;
-    let geometry = &graph.edge(edge).geometry;
-    let segment = (geometry.len() - 1) / 2;
-    let (a, b) = (geometry[segment], geometry[segment + 1]);
-    let from = (a + b) / 2.0;
-    let (dx, dz) = (f64::from(b.x - a.x), f64::from(b.z - a.z));
-    let length = dx.hypot(dz);
-    let (nx, nz) = (-dz / length, dx / length);
-    // the nearest crossing of the ray with another road: its distance, edge, segment, point
-    let mut hit: Option<(f64, usize, usize)> = None;
-    for other in 0..graph.edge_count() {
-        let e = graph.edge(other);
-        if other == edge || e.deleted || e.primary_type != TransitType::Road {
-            continue;
-        }
-        for (index, pair) in e.geometry.windows(2).enumerate() {
-            let (px, pz) = (f64::from(pair[0].x - from.x), f64::from(pair[0].z - from.z));
-            let (ex, ez) = (
-                f64::from(pair[1].x - pair[0].x),
-                f64::from(pair[1].z - pair[0].z),
-            );
-            let den = nx * ez - nz * ex;
-            if den.abs() < 1e-9 {
-                continue;
-            }
-            let t = (px * ez - pz * ex) / den;
-            let u = (px * nz - pz * nx) / den;
-            if (30.0..=300.0).contains(&t)
-                && (0.25..=0.75).contains(&u)
-                && hit.is_none_or(|h| t < h.0)
-            {
-                hit = Some((t, other, index));
-            }
-        }
-    }
-    let (_, other, index) = hit?;
-    let near = split(l, edge, segment);
-    let far = split(l, other, index);
-    let (pa, pb) = (l.graph.node(near).pos, l.graph.node(far).pos);
-    let mut street = l.graph.edge(edge).clone();
-    street.start_node = near;
-    street.end_node = far;
-    street.geometry = vec![pa, pb];
-    street.physical_geometry = vec![pa, pb];
-    street.pocket = None;
-    l.graph.add_edge(street);
-    Some(())
-}
-
 // The store's counts for one street drawn from `edge` across a block of `city`, in the graph
 // with its far half removed (`scale` 0), as it is (1) or doubled (2), with the count of blocks
 // before the edit. `None` where the edge is gone, the street cannot be drawn, or the block does
@@ -897,7 +756,7 @@ fn street_counts(
     let mut town = Town::of(Layout { graph }, world, false);
     let (blocks, closed) = (town.store.road_blocks().blocks.len(), town.closed());
     let mut drawn = None;
-    town.edit(|l| drawn = street_across(l, edge));
+    town.edit(|l| drawn = CityStreet::Through.draw(&mut l.graph, edge));
     drawn?;
     let did = town.check();
     let inside = town.closed() == closed + 1 && did.cells_made == 0;
@@ -957,31 +816,6 @@ fn t_edge(town: &Town, from: u32) -> usize {
         .expect("the street through the block")
 }
 
-// A street of 80 m out of the town's west edge into open land, from the middle of `edge`: the
-// road is split and the new street runs west from the new node. `None` when the road does not
-// run north and south.
-fn street_out(l: &mut Layout, edge: usize) -> Option<()> {
-    let geometry = &l.graph.edge(edge).geometry;
-    let segment = (geometry.len() - 1) / 2;
-    let (a, b) = (geometry[segment], geometry[segment + 1]);
-    if (a.x - b.x).abs() > 0.1 * (a.z - b.z).abs() {
-        return None;
-    }
-    let near = split(l, edge, segment);
-    let pa = l.graph.node(near).pos;
-    let mut pb = pa;
-    pb.x -= 80.0;
-    let far = l.graph.add_node(pb, NodeType::Junction);
-    let mut street = l.graph.edge(edge).clone();
-    street.start_node = near;
-    street.end_node = far;
-    street.geometry = vec![pa, pb];
-    street.physical_geometry = vec![pa, pb];
-    street.pocket = None;
-    l.graph.add_edge(street);
-    Some(())
-}
-
 // The store's counts for a street drawn out of `city` from `edge` on its west edge, in the
 // graph with its far half removed (`scale` 0), as it is (1) or doubled (2). `None` where the
 // street cannot be drawn or makes no cell of large land again (it is not on the edge).
@@ -998,7 +832,7 @@ fn edge_counts(
     }
     let mut town = Town::of(Layout { graph }, world, false);
     let mut drawn = None;
-    town.edit(|l| drawn = street_out(l, edge));
+    town.edit(|l| drawn = CityStreet::Out.draw(&mut l.graph, edge));
     drawn?;
     let did = town.check();
     (did.cells_made > 0 && did.full_rebuilds == 0).then_some(did)
@@ -1029,36 +863,13 @@ fn a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town() {
 #[test]
 #[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
 fn a_street_through_a_block_of_the_benchmark_city_is_local() {
-    let (core, _) = PopulatedCity::build(30_000).into_core();
-    let city = &core.region_graph;
-    let frame = WorldFrame::of_world(&core.config);
+    let roads = CityRoads::build(30_000);
+    let city = &roads.graph;
     // a world wide enough for the copy, on the same cell lines
-    let width = frame.far[0] - frame.origin[0];
-    let shift = ((width / 512_000 + 2) * 512) as f32;
-    let world = WorldFrame {
-        origin: frame.origin,
-        far: [frame.far[0] + (shift as i64) * 1000, frame.far[1]],
-    };
+    let (world, shift) = wide_world(roads.world);
     // The roads nearest the middle of the half of the city that every size keeps, nearest
     // first: the first whose street lies inside the city in every size.
-    let live = |edge: &usize| city.get_edge(*edge).is_some_and(|e| !e.deleted);
-    let first = |edge: usize| city.edge(edge).geometry[0];
-    let edges: Vec<usize> = (0..city.edge_count()).filter(live).collect();
-    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-    for &edge in &edges {
-        let p = first(edge);
-        lo = [lo[0].min(p.x), lo[1].min(p.z)];
-        hi = [hi[0].max(p.x), hi[1].max(p.z)];
-    }
-    let middle = [lo[0] + (hi[0] - lo[0]) / 4.0, (lo[1] + hi[1]) / 2.0];
-    let mut nearest = edges.clone();
-    nearest.sort_by(|&a, &b| {
-        let far = |edge: usize| {
-            let p = first(edge);
-            (p.x - middle[0]).hypot(p.z - middle[1])
-        };
-        far(a).total_cmp(&far(b)).then(a.cmp(&b))
-    });
+    let nearest = CityStreet::Through.candidates(city);
     let found = nearest.into_iter().take(24).find_map(|edge| {
         let whole = street_counts(city, world, edge, 1, shift)?;
         let half = street_counts(city, world, edge, 0, shift)?;
@@ -1078,25 +889,13 @@ fn a_street_through_a_block_of_the_benchmark_city_is_local() {
 #[test]
 #[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
 fn a_street_out_of_the_benchmark_citys_edge_is_local() {
-    let (core, _) = PopulatedCity::build(30_000).into_core();
-    let city = &core.region_graph;
-    let frame = WorldFrame::of_world(&core.config);
+    let roads = CityRoads::build(30_000);
+    let city = &roads.graph;
     // a world wide enough for the copy, on the same cell lines
-    let width = frame.far[0] - frame.origin[0];
-    let shift = ((width / 512_000 + 2) * 512) as f32;
-    let world = WorldFrame {
-        origin: frame.origin,
-        far: [frame.far[0] + (shift as i64) * 1000, frame.far[1]],
-    };
+    let (world, shift) = wide_world(roads.world);
     // the city's roads from the west, the westmost first: the first that runs north and
     // south on the city's edge
-    let live = |edge: &usize| city.get_edge(*edge).is_some_and(|e| !e.deleted);
-    let west = |edge: usize| {
-        let geometry = &city.edge(edge).geometry;
-        geometry.iter().map(|p| p.x).fold(f32::MIN, f32::max)
-    };
-    let mut edges: Vec<usize> = (0..city.edge_count()).filter(live).collect();
-    edges.sort_by(|&a, &b| west(a).total_cmp(&west(b)).then(a.cmp(&b)));
+    let edges = CityStreet::Out.candidates(city);
     let found = edges.into_iter().take(48).find_map(|edge| {
         let whole = edge_counts(city, world, edge, 1, shift)?;
         let half = edge_counts(city, world, edge, 0, shift)?;

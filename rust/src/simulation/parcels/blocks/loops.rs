@@ -89,6 +89,7 @@ pub(super) struct Traced {
 }
 
 /// A loop before thinning: its lattice points without repeats, the section of each edge.
+#[derive(Clone)]
 pub(super) struct RawLoop {
     /// The vertices, from the first vertex of the loop's first chain.
     pub(super) points: Vec<Point>,

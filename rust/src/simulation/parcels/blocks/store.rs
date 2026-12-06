@@ -31,7 +31,7 @@
 //! on what a block was before.
 //!
 //! Nothing in the running game calls the store: no commit, job, frame or save. Only its tests
-//! do.
+//! and its benchmark do.
 //!
 //! **The bound.** An update costs the chain vertices of the walks from the edit's chains, each
 //! within a 512 m window; the closed blocks those walks bound; the chains of large land that
@@ -117,6 +117,7 @@ impl StoreCounters {
 }
 
 // A piece's chains as the store holds them: their sections are slots of the store's table.
+#[derive(Clone)]
 struct StoredPiece {
     chains: Vec<Chain>,
     // each chain's loop
@@ -130,6 +131,7 @@ struct StoredPiece {
 }
 
 // One loop of chains.
+#[derive(Clone)]
 struct StoredLoop {
     // its chains in the loop's order, from the smallest
     chains: Vec<ChainId>,
@@ -159,7 +161,7 @@ enum Walk {
 }
 
 // The blocks and defects of one entry.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Made {
     blocks: Vec<RoadBlock>,
     defects: Vec<Defect>,
@@ -172,7 +174,9 @@ struct Irregular(&'static str);
 /// The blocks of a road graph, kept between edits.
 ///
 /// Memory is `O(V)` for the `V` chain vertices of the grounded pieces: the chains, each loop's
-/// vertices before and after thinning, and the blocks.
+/// vertices before and after thinning, and the blocks. A copy ([`Clone`]) is the whole store,
+/// `O(V)`: it does not follow an edit (section 3.12 records what it costs).
+#[derive(Clone)]
 pub struct BlockStore {
     world: WorldFrame,
     // every owner counts as rebuilt: the next update makes everything from nothing
@@ -200,6 +204,9 @@ pub struct BlockStore {
     // the pure function's result while the chains do not link, and what was found
     irregular: Option<(RoadBlocks, &'static str)>,
     counters: StoreCounters,
+    // the entries the last update that found something to do made, in the order made
+    made_closed: Vec<LoopId>,
+    made_cells: Vec<Cell>,
 }
 
 // The bounding box of the curb edges that differ between two curbs of one cell, the one the
@@ -305,6 +312,8 @@ impl BlockStore {
             cells: BTreeMap::new(),
             irregular: None,
             counters: StoreCounters::default(),
+            made_closed: Vec::new(),
+            made_cells: Vec::new(),
         }
     }
 
@@ -379,6 +388,8 @@ impl BlockStore {
             return StoreCounters::default();
         }
         self.counters.updates += 1;
+        self.made_closed.clear();
+        self.made_cells.clear();
         let done = if self.all || self.irregular.is_some() {
             self.make_all(graph, roadbed)
         } else {
@@ -944,6 +955,7 @@ impl BlockStore {
         for (id, made) in rings.into_iter().zip(made) {
             self.closed
                 .insert(id, made.ok_or(Irregular("a loop missing from the tables"))?);
+            self.made_closed.push(id);
         }
 
         // 9. The curb of every cell that a chain of large land came into or went out of, read
@@ -978,6 +990,7 @@ impl BlockStore {
                 Some(made) => {
                     self.counters.cells_made += 1;
                     self.cells.insert(cell, made);
+                    self.made_cells.push(cell);
                 }
                 None => {
                     self.cells.remove(&cell);
@@ -1026,6 +1039,19 @@ impl BlockStore {
     /// ring, whatever number of blocks its hole cuts give) and of world cells of large land.
     pub fn entries(&self) -> (usize, usize) {
         (self.closed.len(), self.cells.len())
+    }
+
+    /// The blocks of each entry that the last update with something to do made, entry by
+    /// entry: the closed blocks whose ring was new or whose islands changed, then the cells of
+    /// large land made again. An entry that came out as it was is listed all the same; one
+    /// the update only dropped is not. It is what an adoption of that update has to put in
+    /// place at least (section 3.12), kept for the benchmark that measures it. Empty while the
+    /// store holds the pure function's result whole. `O(1)` to start, `O(log entries)` per
+    /// entry read.
+    pub fn last_made(&self) -> impl Iterator<Item = &[RoadBlock]> {
+        let closed = (self.made_closed.iter()).filter_map(|id| self.closed.get(id));
+        let cells = (self.made_cells.iter()).filter_map(|cell| self.cells.get(cell));
+        closed.chain(cells).map(|made| &made.blocks[..])
     }
 }
 
