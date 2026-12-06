@@ -180,6 +180,10 @@ struct Rows<'a> {
     rect: RectScratch,
     front: Vec<bool>,
     chain: Vec<Point>,
+    // work buffers: a face as it is read from the mesh, and the backward half-edges of a wall
+    // being added
+    face: Vec<Point>,
+    backward: Vec<usize>,
 }
 
 impl Rows<'_> {
@@ -418,7 +422,8 @@ impl Rows<'_> {
         let (p, q) = (m.to[a], m.to[b]);
         let (an, bn) = (m.next[a], m.next[b]);
         let mut fwd = Vec::with_capacity(vias.len() + 1);
-        let mut bwd = Vec::with_capacity(vias.len() + 1);
+        let bwd = &mut self.backward;
+        bwd.clear();
         let mut from = p;
         for i in 0..=vias.len() {
             let to = if i < vias.len() { vias[i] } else { q };
@@ -554,6 +559,15 @@ impl Rows<'_> {
     // every vertex behind its curb that lies within 1 mm in both coordinates of the vertex kept
     // before it or of the first vertex.
     fn test(&mut self, g: &[usize]) -> (Verdict, Vec<Point>) {
+        // the face is read into a buffer of the cut, and the polygon returned is a copy at its
+        // own length
+        let mut face = std::mem::take(&mut self.face);
+        let result = self.test_face(g, &mut face);
+        self.face = face;
+        result
+    }
+
+    fn test_face(&mut self, g: &[usize], poly: &mut Vec<Point>) -> (Verdict, Vec<Point>) {
         let v = self.v;
         let pr = v.prof;
         let (side, p0) = (self.pieces[g[0]].side, self.pieces[g[0]].p0);
@@ -569,8 +583,7 @@ impl Rows<'_> {
         if g.len() > 1 && width > 2 * pr.greatest_width {
             return (Verdict::TooWide, Vec::new());
         }
-        let mut poly = Vec::new();
-        if !self.m.cycle_poly(self.ph[g[0]], v.pts, &mut poly) {
+        if !self.m.cycle_poly(self.ph[g[0]], v.pts, poly) {
             return (Verdict::Polygon, Vec::new());
         }
         let mut keep = 1;
@@ -595,10 +608,10 @@ impl Rows<'_> {
             keep = chain.len();
             self.chain = chain;
             if !whole {
-                return (Verdict::Polygon, poly);
+                return (Verdict::Polygon, poly.to_vec());
             }
         }
-        let verdict = self.judge(g, &poly);
+        let verdict = self.judge(g, poly);
         if matches!(verdict, Verdict::Polygon | Verdict::Outside) {
             let near = |a: Point, b: Point| (a[0] - b[0]).abs() <= 1 && (a[1] - b[1]).abs() <= 1;
             let keep = keep.min(poly.len());
@@ -612,7 +625,7 @@ impl Rows<'_> {
                 return (self.judge(g, &q), q);
             }
         }
-        (verdict, poly)
+        (verdict, poly.to_vec())
     }
 }
 
@@ -750,7 +763,8 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
             }
         }
         let moves: Vec<bool> = strip_of.iter().map(|&s| s != NONE).collect();
-        let mut m = Mesh::default();
+        // on the test blocks a cut makes about 2 points and 5 to 8 half-edges per outline edge
+        let mut m = Mesh::with_room(3 * n + 32, 8 * n + 64);
         let Ok((outline_he, etmax)) = skeleton(&mut m, pts, &moves, to_f64(pr.depth)) else {
             st.skeleton_failed += 1;
             return Vec::new();
@@ -815,6 +829,8 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
         rect: RectScratch::default(),
         front: Vec::new(),
         chain: Vec::new(),
+        face: Vec::new(),
+        backward: Vec::new(),
     };
 
     // Step 4, strips: the faces of one side, with the curb returns it took, become one face.
