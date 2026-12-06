@@ -68,7 +68,7 @@ pub(super) struct Chain {
 }
 
 /// Every chain of a roadbed with its sections.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Gathered {
     /// The chains, in ascending order of their pieces, a piece's chains in its own order and
     /// its wall runs after them.
@@ -89,18 +89,30 @@ pub(super) struct PieceChains {
     pub(super) defect: Option<Defect>,
 }
 
+/// Buffers of [`piece_chains`], kept by its caller from piece to piece: a chain's corner bits
+/// and a sector's samples are read into them and dropped with the chain.
+#[derive(Default)]
+pub(super) struct ChainScratch {
+    // the bits of the chain being read, vertex by vertex
+    raw: Vec<[u64; 2]>,
+    // the bits of the samples of the sector being read, sorted
+    samples: Vec<[u64; 2]>,
+}
+
 /// The chains of the grounded piece `id` as the roadbed has them now: what [`gather`] reads of
 /// it. Nothing here looks at another piece's mesh, so a piece is read again only when it was
 /// rebuilt or an edge at its node changed what it is (section 3.11). `O(v)` for the piece's
-/// `v` chain vertices.
+/// `v` chain vertices. What it allocates is what it gives out: the list of chains and of
+/// sections, each made once, and each chain's points and sections.
 pub(super) fn piece_chains(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     id: PieceId,
+    scratch: &mut ChainScratch,
 ) -> PieceChains {
     match id {
-        PieceId::Span(edge) => span_chains(graph, roadbed, edge),
-        PieceId::Node(node) => node_chains(graph, roadbed, node),
+        PieceId::Span(edge) => span_chains(graph, roadbed, edge, &mut scratch.raw),
+        PieceId::Node(node) => node_chains(graph, roadbed, node, scratch),
     }
 }
 
@@ -125,7 +137,9 @@ pub(super) fn gather(
     let read: Vec<PieceChains> = crate::thread_pools::install(|| {
         pieces
             .par_iter()
-            .map(|&id| piece_chains(graph, roadbed, id))
+            .map_init(ChainScratch::default, |scratch, &id| {
+                piece_chains(graph, roadbed, id, scratch)
+            })
             .collect()
     });
     let mut gathered = Gathered::default();
@@ -167,17 +181,16 @@ fn bits(x: f64, z: f64) -> [u64; 2] {
     [x.to_bits(), z.to_bits()]
 }
 
-// A chain's vertices as corner bits and lattice points.
-fn chain_points(mesh: &PieceMesh, vertices: &[u32]) -> (Vec<[u64; 2]>, Vec<Point>) {
+// A chain's vertices as lattice points, and as corner bits in the buffer `raw`.
+fn chain_points(mesh: &PieceMesh, vertices: &[u32], raw: &mut Vec<[u64; 2]>) -> Vec<Point> {
     let positions = mesh.positions();
     let at = |v: &u32| positions[*v as usize];
-    (
-        vertices.iter().map(|v| bits(at(v).x, at(v).z)).collect(),
-        vertices
-            .iter()
-            .map(|v| [lattice(at(v).x), lattice(at(v).z)])
-            .collect(),
-    )
+    raw.clear();
+    raw.extend(vertices.iter().map(|v| bits(at(v).x, at(v).z)));
+    vertices
+        .iter()
+        .map(|v| [lattice(at(v).x), lattice(at(v).z)])
+        .collect()
 }
 
 fn chain_of(owner: PieceId, raw: &[[u64; 2]], points: Vec<Point>, sections: Vec<u32>) -> Chain {
@@ -209,12 +222,21 @@ fn joint_arms(graph: &RegionGraph, node: u32) -> Vec<usize> {
 //
 // Chain 0 runs forward along the first slot of the rows, the side of negative offsets, which is
 // building side 1; chain 1 runs back along the last slot, building side -1.
-fn span_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, edge: usize) -> PieceChains {
+fn span_chains(
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    edge: usize,
+    raw: &mut Vec<[u64; 2]>,
+) -> PieceChains {
     let owner = PieceId::Span(edge);
     let mut out = PieceChains::default();
     let Some(mesh) = roadbed.piece_mesh(owner) else {
         return out;
     };
+    // one section a chain: the two lists are made once, at the length they can reach
+    let most = mesh.outer_chains().len().min(2) + mesh.wall_runs().len();
+    out.chains = Vec::with_capacity(most);
+    out.sections = Vec::with_capacity(most);
     let e = graph.edge(edge);
     let ends = [
         graph.get_valid_node(e.start_node),
@@ -282,10 +304,10 @@ fn span_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, edge: usize) -> Pie
             nodes: [ends[from], ends[to]],
             passes: [pass(from, false), pass(to, true)],
         });
-        let (raw, points) = chain_points(mesh, chain.vertices());
+        let points = chain_points(mesh, chain.vertices(), raw);
         let count = points.len() - 1;
         out.chains
-            .push(chain_of(owner, &raw, points, vec![section; count]));
+            .push(chain_of(owner, raw, points, vec![section; count]));
     }
     for run in mesh.wall_runs() {
         if run.vertices().len() < 2 {
@@ -302,10 +324,10 @@ fn span_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, edge: usize) -> Pie
             nodes: [node; 2],
             passes: [Pass { node, rank: 0 }; 2],
         });
-        let (raw, points) = chain_points(mesh, run.vertices());
+        let points = chain_points(mesh, run.vertices(), raw);
         let count = points.len() - 1;
         out.chains
-            .push(chain_of(owner, &raw, points, vec![section; count]));
+            .push(chain_of(owner, raw, points, vec![section; count]));
     }
     out
 }
@@ -366,13 +388,24 @@ fn sector_kinds(
 //
 // A chain is read in its parts by the bits of its points: the sector's samples are the layout's
 // own, and where a footpath is attached the layout says which points its edges meet.
-fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> PieceChains {
+fn node_chains(
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    node: u32,
+    scratch: &mut ChainScratch,
+) -> PieceChains {
     let owner = PieceId::Node(node);
     let mut out = PieceChains::default();
     let Some(piece) = roadbed.node_piece(node) else {
         return out;
     };
     let (layout, mesh) = (piece.layout(), piece.mesh());
+    let ChainScratch { raw, samples } = scratch;
+    // four sections a chain of the outer path, one a wall run: the two lists are made once,
+    // at the length they can reach
+    let (outer, runs) = (mesh.outer_chains().len(), mesh.wall_runs().len());
+    out.chains = Vec::with_capacity(outer + runs);
+    out.sections = Vec::with_capacity(4 * outer + runs);
     let arms = layout.arms.len();
     // passes are ranked from the arm with the smallest edge id
     let first_arm = (0..arms)
@@ -381,7 +414,6 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
     let expected: usize = layout.sectors.len() + layout.attachments.len();
     let explained = expected == mesh.outer_chains().len();
     let mut chain_index = 0;
-    let mut samples: Vec<[u64; 2]> = Vec::new();
     let mut bad = !explained;
     for sector in 0..layout.sectors.len() {
         if !explained {
@@ -411,7 +443,7 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
             if chain.vertices().len() < 2 {
                 continue;
             }
-            let (raw, points) = chain_points(mesh, chain.vertices());
+            let points = chain_points(mesh, chain.vertices(), raw);
             let last = raw.len() - 1;
             let base = out.sections.len() as u32;
             let pass = Pass {
@@ -472,7 +504,7 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
                 };
                 sections.push(base + offset);
             }
-            out.chains.push(chain_of(owner, &raw, points, sections));
+            out.chains.push(chain_of(owner, raw, points, sections));
         }
     }
     if bad {
@@ -480,7 +512,7 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
         out.chains.clear();
         out.sections.clear();
         for chain in mesh.outer_chains() {
-            push_land_chain(&mut out, owner, node, mesh, chain.vertices());
+            push_land_chain(&mut out, owner, node, mesh, chain.vertices(), raw);
         }
         let at = out
             .chains
@@ -495,7 +527,7 @@ fn node_chains(graph: &RegionGraph, roadbed: &RoadbedSystem, node: u32) -> Piece
         });
     }
     for run in mesh.wall_runs() {
-        push_land_chain(&mut out, owner, node, mesh, run.vertices());
+        push_land_chain(&mut out, owner, node, mesh, run.vertices(), raw);
     }
     out
 }
@@ -508,6 +540,7 @@ fn push_land_chain(
     node: u32,
     mesh: &PieceMesh,
     vertices: &[u32],
+    raw: &mut Vec<[u64; 2]>,
 ) {
     if vertices.len() < 2 {
         return;
@@ -520,8 +553,8 @@ fn push_land_chain(
         nodes: [node; 2],
         passes: [NO_PASS; 2],
     });
-    let (raw, points) = chain_points(mesh, vertices);
+    let points = chain_points(mesh, vertices, raw);
     let count = points.len() - 1;
     out.chains
-        .push(chain_of(owner, &raw, points, vec![section; count]));
+        .push(chain_of(owner, raw, points, vec![section; count]));
 }

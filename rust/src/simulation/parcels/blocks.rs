@@ -22,10 +22,14 @@
 //!    3.6), for closed blocks and large land alike.
 //!
 //! 6. `store`: the blocks kept between edits and brought up to date by working only the land
-//!    an edit touches (section 3.11). Called by its tests only.
+//!    an edit touches (section 3.11). Called by its tests and its benchmark only.
+//!
+//! [`mod@bench`] is the fixture of that benchmark (`benches/parcel_blocks_benchmark.rs`, section
+//! 3.12): the benchmark city's roads, the backgrounds and the edits of the locality check.
 //!
 //! Not built: the reach rule of section 3.10 (a deep closed block is given whole).
 
+pub mod bench;
 mod chains;
 mod closed;
 mod curb;

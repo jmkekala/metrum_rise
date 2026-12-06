@@ -31,7 +31,7 @@
 //! on what a block was before.
 //!
 //! Nothing in the running game calls the store: no commit, job, frame or save. Only its tests
-//! do.
+//! and its benchmark do.
 //!
 //! **The bound.** An update costs the chain vertices of the walks from the edit's chains, each
 //! within a 512 m window; the closed blocks those walks bound; the chains of large land that
@@ -40,7 +40,7 @@
 
 use super::super::geom::{Place, point_in_polygon};
 use super::super::types::{EdgeKind, Point};
-use super::chains::{Chain, Gathered, Pass, PieceChains, Section, piece_chains};
+use super::chains::{Chain, ChainScratch, Gathered, Pass, PieceChains, Section, piece_chains};
 use super::closed::closed_block;
 use super::curb::{Curb, cell_curb, cells_of, chain_cells};
 use super::large::{LARGE_REACH_MM, cell_blocks, neighbourhood};
@@ -117,6 +117,7 @@ impl StoreCounters {
 }
 
 // A piece's chains as the store holds them: their sections are slots of the store's table.
+#[derive(Clone)]
 struct StoredPiece {
     chains: Vec<Chain>,
     // each chain's loop
@@ -130,6 +131,7 @@ struct StoredPiece {
 }
 
 // One loop of chains.
+#[derive(Clone)]
 struct StoredLoop {
     // its chains in the loop's order, from the smallest
     chains: Vec<ChainId>,
@@ -159,7 +161,7 @@ enum Walk {
 }
 
 // The blocks and defects of one entry.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Made {
     blocks: Vec<RoadBlock>,
     defects: Vec<Defect>,
@@ -172,7 +174,9 @@ struct Irregular(&'static str);
 /// The blocks of a road graph, kept between edits.
 ///
 /// Memory is `O(V)` for the `V` chain vertices of the grounded pieces: the chains, each loop's
-/// vertices before and after thinning, and the blocks.
+/// vertices before and after thinning, and the blocks. A copy ([`Clone`]) is the whole store,
+/// `O(V)`: it does not follow an edit (section 3.12 records what it costs).
+#[derive(Clone)]
 pub struct BlockStore {
     world: WorldFrame,
     // every owner counts as rebuilt: the next update makes everything from nothing
@@ -200,6 +204,9 @@ pub struct BlockStore {
     // the pure function's result while the chains do not link, and what was found
     irregular: Option<(RoadBlocks, &'static str)>,
     counters: StoreCounters,
+    // the entries the last update that found something to do made, in the order made
+    made_closed: Vec<LoopId>,
+    made_cells: Vec<Cell>,
 }
 
 // The bounding box of the curb edges that differ between two curbs of one cell, the one the
@@ -221,7 +228,8 @@ fn changed_bounds(held: &Curb, now: &Curb) -> Option<[i64; 4]> {
         beyond: [Option<Section>; 2],
     }
     fn marks(curb: &Curb) -> Vec<Mark<'_>> {
-        let mut marks = Vec::new();
+        let edges = curb.stretches.iter().map(|s| s.edges.len()).sum();
+        let mut marks = Vec::with_capacity(edges);
         for s in &curb.stretches {
             for (index, edge) in s.edges.iter().enumerate() {
                 let [lo, hi] = edge.passes;
@@ -305,6 +313,8 @@ impl BlockStore {
             cells: BTreeMap::new(),
             irregular: None,
             counters: StoreCounters::default(),
+            made_closed: Vec::new(),
+            made_cells: Vec::new(),
         }
     }
 
@@ -379,6 +389,8 @@ impl BlockStore {
             return StoreCounters::default();
         }
         self.counters.updates += 1;
+        self.made_closed.clear();
+        self.made_cells.clear();
         let done = if self.all || self.irregular.is_some() {
             self.make_all(graph, roadbed)
         } else {
@@ -627,9 +639,9 @@ impl BlockStore {
         let ids: Vec<PieceId> = marked.iter().copied().collect();
         let read: Vec<PieceChains> = crate::thread_pools::install(|| {
             ids.par_iter()
-                .map_init(Vec::new, |near, &id| {
+                .map_init(<(Vec<PieceId>, ChainScratch)>::default, |(near, scratch), &id| {
                     if grounded(roadbed, id, near) {
-                        piece_chains(graph, roadbed, id)
+                        piece_chains(graph, roadbed, id, scratch)
                     } else {
                         PieceChains::default()
                     }
@@ -715,11 +727,14 @@ impl BlockStore {
         let mut walked: BTreeSet<ChainId> = BTreeSet::new();
         let mut large: BTreeSet<ChainId> = BTreeSet::new();
         let mut paths: Vec<Vec<ChainId>> = Vec::new();
+        // the chains of the walk at hand: one buffer for every walk of the update
+        let mut path: Vec<ChainId> = Vec::new();
         for &seed in &seeds {
             if walked.contains(&seed) {
                 continue;
             }
-            let mut path = vec![seed];
+            path.clear();
+            path.push(seed);
             walked.insert(seed);
             let ends = |chain: ChainId| {
                 let points = &self.chain(chain).points;
@@ -763,12 +778,13 @@ impl BlockStore {
                 .map(|&chain| self.chain(chain).points.len() as u64)
                 .sum::<u64>();
             match found {
-                Walk::Large => large.extend(path),
+                Walk::Large => large.extend(path.iter().copied()),
                 Walk::Loop => {
-                    // from its smallest chain, as the pure function starts it
+                    // from its smallest chain, as the pure function starts it; the loop keeps
+                    // a list of its own, made at its length
                     let first = (0..path.len()).min_by_key(|&i| path[i]).unwrap_or(0);
                     path.rotate_left(first);
-                    paths.push(path);
+                    paths.push(path.clone());
                 }
             }
         }
@@ -890,7 +906,9 @@ impl BlockStore {
                 continue;
             };
             let on = l.class == LoopClass::Island;
-            for chain in l.chains.clone() {
+            // chain by chain through the loop's own list: `set_curb` changes other tables
+            for index in 0..l.chains.len() {
+                let chain = self.loops[&id].chains[index];
                 self.set_curb(chain, on, &mut touched);
             }
         }
@@ -944,6 +962,7 @@ impl BlockStore {
         for (id, made) in rings.into_iter().zip(made) {
             self.closed
                 .insert(id, made.ok_or(Irregular("a loop missing from the tables"))?);
+            self.made_closed.push(id);
         }
 
         // 9. The curb of every cell that a chain of large land came into or went out of, read
@@ -978,6 +997,7 @@ impl BlockStore {
                 Some(made) => {
                     self.counters.cells_made += 1;
                     self.cells.insert(cell, made);
+                    self.made_cells.push(cell);
                 }
                 None => {
                     self.cells.remove(&cell);
@@ -1027,6 +1047,19 @@ impl BlockStore {
     pub fn entries(&self) -> (usize, usize) {
         (self.closed.len(), self.cells.len())
     }
+
+    /// The blocks of each entry that the last update with something to do made, entry by
+    /// entry: the closed blocks whose ring was new or whose islands changed, then the cells of
+    /// large land made again. An entry that came out as it was is listed all the same; one
+    /// the update only dropped is not. It is what an adoption of that update has to put in
+    /// place at least (section 3.12), kept for the benchmark that measures it. Empty while the
+    /// store holds the pure function's result whole. `O(1)` to start, `O(log entries)` per
+    /// entry read.
+    pub fn last_made(&self) -> impl Iterator<Item = &[RoadBlock]> {
+        let closed = (self.made_closed.iter()).filter_map(|id| self.closed.get(id));
+        let cells = (self.made_cells.iter()).filter_map(|cell| self.cells.get(cell));
+        closed.chain(cells).map(|made| &made.blocks[..])
+    }
 }
 
 #[cfg(test)]
@@ -1050,7 +1083,10 @@ impl BlockStore {
         let mut stale: Vec<PieceId> = pieces
             .iter()
             .copied()
-            .filter(|&id| !self.holds(id, &piece_chains(graph, roadbed, id)))
+            .filter(|&id| {
+                let read = piece_chains(graph, roadbed, id, &mut ChainScratch::default());
+                !self.holds(id, &read)
+            })
             .collect();
         stale.extend(
             self.pieces

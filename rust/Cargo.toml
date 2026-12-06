@@ -119,3 +119,7 @@ harness = false
 [[bench]]
 name = "parcel_split_benchmark"
 harness = false
+
+[[bench]]
+name = "parcel_blocks_benchmark"
+harness = false
