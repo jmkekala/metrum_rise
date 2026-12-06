@@ -23,6 +23,9 @@
 //!
 //! `PARCEL-06` adds [`blocks`]: the blocks themselves, made from the road graph and the roadbed
 //! by a pure function that only its tests call so far.
+//!
+//! `PARCEL-07` adds [`land_use`]: the nine land uses, the profile each is cut with, and the
+//! profile values computed from the installed assets' plot needs, which replace nothing yet.
 
 pub mod blocks;
 pub mod box_split;
@@ -36,6 +39,7 @@ pub(crate) mod generate;
 pub mod geom;
 pub mod hash;
 pub mod joined;
+pub mod land_use;
 pub mod rect;
 pub mod strips;
 #[cfg(test)]
