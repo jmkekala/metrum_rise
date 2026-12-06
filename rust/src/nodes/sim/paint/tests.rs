@@ -349,9 +349,10 @@ fn a_cancelled_gesture_changes_nothing() {
 }
 
 // A gesture whose raster changed under it (an undo while the pointer was down) commits nothing;
-// a load drops the paint (not saved before round S1) and the history, as it drops every edit's.
+// a load keeps the saved paint (round S1, `docs/parcels.md` section 19.6) and drops the history,
+// as it drops every edit's.
 #[test]
-fn a_stale_gesture_is_refused_and_a_load_drops_the_paint() {
+fn a_stale_gesture_is_refused_and_a_load_keeps_the_paint() {
     let mut core = town();
     let mut gesture = PaintGesture::default();
     let first = fill(land(LandUse::ResidentialLow), (-60.3, -50.3));
@@ -384,11 +385,7 @@ fn a_stale_gesture_is_refused_and_a_load_drops_the_paint() {
         .expect("saved");
     core.load_game_internal(&path_text).expect("loaded");
     let _ = std::fs::remove_file(&path);
-    assert_eq!(
-        raster(&mut core).chunks().count(),
-        0,
-        "the paint is not saved"
-    );
+    assert_eq!(raster(&mut core).hash(), painted, "the paint is saved");
     assert!(core.undo_stack.is_empty() && core.terrain_redo.is_empty());
     assert!(!core.undo_action_internal());
 }
