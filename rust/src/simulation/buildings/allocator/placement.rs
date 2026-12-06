@@ -4,10 +4,8 @@
 
 mod feasibility;
 mod lot_verdicts;
-// Growth places buildings on parcels from round G2; until then only the tests call it.
-#[cfg_attr(not(test), allow(dead_code))]
 mod parcel_slot;
-pub(crate) use parcel_slot::{ParcelSlot, ParcelSlotRejection};
+pub(crate) use parcel_slot::{ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
@@ -15,7 +13,7 @@ use crate::debug_log;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, DemandSpawnPlacementRejection, ExplicitServicePlacementRejection,
-    LandId, baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
+    LandId, LandKind, baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
     zone_class_to_zone_type, zone_type_to_zone_class,
 };
 use crate::simulation::economy::definitions::{
@@ -226,7 +224,27 @@ impl BuildingAllocator {
                 )
         });
 
-        let mut candidates = candidates.finish();
+        // Growth on painted land beside the lots (`PARCEL-08` round G2), sorted with them.
+        let mut candidates = match environment.parcels {
+            Some(book) => {
+                let mut candidates = candidates;
+                let parcels = self.collect_parcel_spawn_candidates(
+                    book,
+                    zoning,
+                    graph,
+                    catalog,
+                    commercial_spawn_resource_priorities,
+                    environment,
+                    asset_candidates_by_profile,
+                    only,
+                );
+                self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, zoning);
+                candidates.extend(parcels);
+                candidates
+            }
+            None => candidates,
+        }
+        .finish();
         for (profile_id, assets) in asset_candidates_by_profile {
             if let Some(index) = zoning
                 .profiles
@@ -372,9 +390,24 @@ impl BuildingAllocator {
         environment: BuildingSiteEnvironment<'_>,
         mut accepts: impl FnMut(&str) -> bool,
     ) -> Option<DemandSpawnAction> {
-        // Zoning lookup: no planned spawn names land of the parcel system before round G1b
-        // (`zoning_lot` asserts it); in release it finds no lot and offers no alternative.
-        let parcel = zoning.parcels.get(preferred.parcel_id.zoning_lot())?;
+        // Free land of the parcel system: its other assets on the plots their needs take now
+        // (round G2); without the book none.
+        if let LandKind::Free(key) = preferred.parcel_id.kind() {
+            return self.parcel_spawn_alternative(
+                preferred,
+                key,
+                environment.parcels?,
+                assets,
+                zoning,
+                graph,
+                catalog,
+                resource_priorities,
+                environment,
+                accepts,
+            );
+        }
+        // A zoning lot; a built parcel or no land finds none and offers no alternative.
+        let parcel = zoning.parcels.get(preferred.parcel_id.zoning()?)?;
         let profile = zoning
             .profiles
             .profile_by_runtime_id(parcel.zone_profile_runtime_id())?;
@@ -437,26 +470,12 @@ impl BuildingAllocator {
                 {
                     continue;
                 }
-                // A corner asset resolves only on a lot with its side street (`ZONE-15`),
-                // so on a corner lot it comes before the ordinary assets of equal need.
-                let selection_key = (
+                let selection_key = spawn_selection_key(
                     priority,
-                    candidate.store_rank,
-                    candidate.params.corner_side.is_none(),
-                    stable_parcel_selection_hash(
-                        profile_runtime_id,
-                        parcel.id().raw(),
-                        build_generation,
-                        &candidate.family_key,
-                    ),
-                    candidate.family_key.as_str(),
-                    stable_parcel_selection_hash(
-                        profile_runtime_id,
-                        parcel.id().raw(),
-                        build_generation,
-                        &candidate.qualified_id,
-                    ),
-                    candidate.qualified_id.as_str(),
+                    candidate,
+                    profile_runtime_id,
+                    parcel.id().raw(),
+                    build_generation,
                 );
                 if best
                     .as_ref()
@@ -681,6 +700,7 @@ impl BuildingAllocator {
         self.execute_seeded_demand_spawn_action(
             action,
             None,
+            None,
             zoning,
             graph,
             road_surface,
@@ -692,12 +712,15 @@ impl BuildingAllocator {
 
     /// [`Self::execute_demand_spawn_action`] seeding the building's applicant stream with
     /// `applicant_seed` (a queued spawn's parcel id), or the city counter's next value without
-    /// one.
+    /// one. A spawn on free land of the parcel system is placed through `parcels`, the book,
+    /// adopted ([`Self::execute_parcel_spawn`], round G2); without it, it is refused as
+    /// `ParcelUnavailable`, as a retired lot's is.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_seeded_demand_spawn_action(
         &mut self,
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
+        parcels: Option<&mut crate::simulation::parcels::book::ParcelBook>,
         zoning: &mut ZoningSystem,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
@@ -708,10 +731,25 @@ impl BuildingAllocator {
         let Some(params) = self.asset_placement_params(&action.asset_id, catalog) else {
             return Err(DemandSpawnPlacementRejection::AssetUnavailable);
         };
-        // Zoning lookup: no queued spawn names land of the parcel system before round G1b
-        // (`zoning_lot` asserts it); in release it finds no lot and the spawn is refused as
-        // `ParcelUnavailable`, as a retired lot's is.
-        let Some(parcel) = zoning.parcels.get(action.parcel_id.zoning_lot()) else {
+        if let LandKind::Free(_) = action.parcel_id.kind() {
+            let Some(book) = parcels else {
+                return Err(DemandSpawnPlacementRejection::ParcelUnavailable);
+            };
+            return self.execute_parcel_spawn(
+                book,
+                action,
+                applicant_seed,
+                zoning,
+                graph,
+                road_surface,
+                terrain,
+                catalog,
+                tuning,
+            );
+        }
+        // A zoning lot; a built parcel or no land finds none and is refused as a retired lot.
+        let Some(parcel) = action.parcel_id.zoning().and_then(|lot| zoning.parcels.get(lot))
+        else {
             return Err(DemandSpawnPlacementRejection::ParcelUnavailable);
         };
         let Some(mut resolved) =
@@ -2705,6 +2743,9 @@ struct DemandSpawnCandidateSortKey {
     // 0 for a free lot touching a building on its front row, else 1: within a road side, growth
     // continues beside the buildings already there (`ZONE-20` rule G).
     beside_order: u8,
+    // A parcel's place along its edge (its attachment's `frontage_t`, non-negative, as bits);
+    // 0 for every cell lot, whose order along a side is its id's (round G2).
+    place: u32,
     cell_x: usize,
     width_cells: usize,
     depth_cells: usize,
@@ -2718,6 +2759,7 @@ impl DemandSpawnCandidateSortKey {
             edge_idx: placement.edge_idx,
             side_order: spawn_side_order(placement.side),
             beside_order: u8::from(!beside_building),
+            place: 0,
             cell_x: placement.cell_x,
             width_cells: placement.width_cells,
             depth_cells: placement.depth_cells,
@@ -2725,11 +2767,23 @@ impl DemandSpawnCandidateSortKey {
             parcel_id: placement.parcel_id,
         }
     }
+
+    // A candidate on a parcel (round G2): its attachment's edge and side, its place along the
+    // edge, and no rule of growth beside buildings (`beside_order` 1).
+    fn of_parcel(placement: &ResolvedPlacement) -> Self {
+        Self {
+            place: placement.frontage_t.max(0.0).to_bits(),
+            ..Self::from_resolved(placement, false)
+        }
+    }
 }
 
 #[derive(Default)]
 struct DemandSpawnCandidateSortBuckets {
     availability: [SpawnSiteAvailability; 3],
+    // The free land the parcel scan read (round G2): the keys its site solves may be cached
+    // under, for the prune.
+    parcel_lands: Vec<u64>,
     residential: Vec<(DemandSpawnCandidateSortKey, DemandSpawnCandidate)>,
     commercial: Vec<(DemandSpawnCandidateSortKey, DemandSpawnCandidate)>,
     industrial: Vec<(DemandSpawnCandidateSortKey, DemandSpawnCandidate)>,
@@ -2757,6 +2811,7 @@ impl DemandSpawnCandidateSortBuckets {
         self.residential.extend(other.residential);
         self.commercial.extend(other.commercial);
         self.industrial.extend(other.industrial);
+        self.parcel_lands.extend(other.parcel_lands);
     }
 
     fn finish(mut self) -> DemandSpawnCandidatesByUse {
@@ -2785,6 +2840,28 @@ fn sort_demand_spawn_candidates(
     candidates: &mut [(DemandSpawnCandidateSortKey, DemandSpawnCandidate)],
 ) {
     candidates.sort_unstable_by_key(|left| left.0);
+}
+
+// The tuple an asset is preferred by on a lot or a parcel, least first (round G2 shares it): the
+// commercial priority, the store rank, an ordinary asset after a corner asset of equal need (a
+// corner asset resolves only on a lot with its side street, `ZONE-15`), then the stable hashes of
+// the land, its generation and the asset's family and id. `O(1)`, no allocation.
+fn spawn_selection_key(
+    priority: usize,
+    candidate: &SpawnAssetCandidate,
+    profile: u16,
+    land: u64,
+    generation: u32,
+) -> (usize, u32, bool, u64, &str, u64, &str) {
+    (
+        priority,
+        candidate.store_rank,
+        candidate.params.corner_side.is_none(),
+        stable_parcel_selection_hash(profile, land, generation, &candidate.family_key),
+        candidate.family_key.as_str(),
+        stable_parcel_selection_hash(profile, land, generation, &candidate.qualified_id),
+        candidate.qualified_id.as_str(),
+    )
 }
 
 fn spawn_side_order(side: i8) -> u8 {
@@ -3082,6 +3159,7 @@ mod tests {
                     edge_idx: 3,
                     side_order: 0,
                     beside_order: 1,
+                    place: 0,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -3095,6 +3173,7 @@ mod tests {
                     edge_idx: 2,
                     side_order: 1,
                     beside_order: 1,
+                    place: 0,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -3108,6 +3187,7 @@ mod tests {
                     edge_idx: 2,
                     side_order: 0,
                     beside_order: 1,
+                    place: 0,
                     cell_x: 1,
                     width_cells: 2,
                     depth_cells: 2,
@@ -3121,6 +3201,7 @@ mod tests {
                     edge_idx: 2,
                     side_order: 0,
                     beside_order: 1,
+                    place: 0,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,
@@ -3150,6 +3231,7 @@ mod tests {
                     edge_idx,
                     side_order,
                     beside_order,
+                    place: 0,
                     cell_x: 0,
                     width_cells: 2,
                     depth_cells: 2,

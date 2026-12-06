@@ -110,6 +110,7 @@ pub(in crate::nodes::sim::core::tests) fn grow(
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let mut grown = Vec::new();

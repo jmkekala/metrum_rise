@@ -1,0 +1,721 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Growth on painted land (`PARCEL-08` round G2, `docs/parcels.md` section 19.3 "a growth
+//! hour"): the hourly scan of the painted blocks' free parcels beside the cell lots, a queued
+//! spawn's re-read of its land at its minute, a rejected project's alternative on the same land
+//! and the proposed site's pose that its door is derived from.
+//!
+//! **Land of a candidate.** A candidate on one free parcel names that parcel's free key
+//! (`LandId::free`). A candidate on a joined plot (an asset whose need fits no single free
+//! parcel of its land use in the block, section 10) names the free key of the plot's first
+//! parcel, its least place among the block's parcels: one number that the book indexes
+//! (`ParcelBook::free_parcel`), so the plot is found again from the land and the asset alone,
+//! in the running game and in a loaded one. Where a single parcel's candidate and a joined
+//! plot's would name the same land, the single parcel's stands (one parcel is taken when one
+//! will do).
+//!
+//! **The plot of a land at a later read** ([`free_land_plot`]): the parcel, when the asset's
+//! need fits it; else the plot the picking rule gives the need in the parcel's block now, when
+//! that plot's first parcel is still this one. Anything else is gone: the spawn is refused as
+//! `ParcelUnavailable`, as a retired lot's is (section 15, row 15: free parcels are previews).
+
+use super::super::super::geometry::frontage_side_offset_m;
+use super::{ParcelPose, ParcelSlotRejection, parcel_pose, plot_of};
+use crate::assets::asset::PlotNeed;
+use crate::simulation::buildings::allocator::placement::{
+    BuildingSiteEnvironment, DemandSpawnCandidateSortBuckets, DemandSpawnCandidateSortKey,
+    ResolvedPlacement, SpawnProfileAssetCandidates, spawn_selection_key,
+};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, DemandSpawnPlacementRejection, LandId, LandKind,
+};
+use crate::simulation::economy::definitions::{
+    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+};
+use crate::simulation::economy::demand::{
+    DemandSpawnAction, DemandSpawnCandidate, private_zone_index,
+};
+use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
+use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::joined::PlotRequest;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::place::{Plot, place_site};
+use crate::simulation::parcels::rect::RectScratch;
+use crate::simulation::parcels::types::Block;
+use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use godot::prelude::Vector2;
+use rayon::prelude::*;
+use std::collections::BTreeMap;
+
+/// Whether the land `land` is free for a planned or queued spawn: a zoning lot that is
+/// available, or a free parcel key the book holds once (section 19.5). A built parcel, no land,
+/// or a free key without a book is not. `O(1)` for a lot, `O(log P)` for a key.
+pub(crate) fn free_land_available(
+    land: LandId,
+    zoning: &ZoningSystem,
+    parcels: Option<&ParcelBook>,
+) -> bool {
+    match land.kind() {
+        LandKind::Free(key) => parcels.is_some_and(|book| book.free_parcel(key).is_some()),
+        LandKind::Zoning(_) => (land.zoning())
+            .and_then(|lot| zoning.parcels.get(lot))
+            .is_some_and(|parcel| parcel.is_available()),
+        LandKind::Built(_) | LandKind::None => false,
+    }
+}
+
+/// The plot a building with `need` on the free land `key` stands on now (module documentation):
+/// the free parcel `key` when the need fits it at its frontage, else the joined plot the
+/// picking rule gives the need in its block, when that plot's first parcel is `key`. `None`
+/// when the key names no single free parcel, is not zoned, or the plot is another now. Adopt
+/// first. One `rect_fit`; for a joined plot, `ParcelBook::plot_for`'s cost.
+pub(crate) fn free_land_plot(
+    book: &ParcelBook,
+    key: u64,
+    need: &PlotNeed,
+    scratch: &mut RectScratch,
+) -> Option<PlotToBuild> {
+    let found = book.free_parcel(key)?;
+    let land_use = found.land_use?;
+    let single = book.free_parcel_to_build(key)?;
+    if place_site(&plot_of(&single), need, scratch).is_some() {
+        return Some(single);
+    }
+    let plot = book.plot_for(found.block, &joined_request(need, found.block), land_use)?;
+    (plot.parcels.first() == Some(&found.index)).then_some(())?;
+    book.plot_to_build(found.block, &plot, land_use)
+}
+
+// The request growth asks a block's joined plot with: the need's rectangle, keyed by the
+// block's key, so the scan and a later read of the same land ask the same thing.
+fn joined_request(need: &PlotNeed, block: u64) -> PlotRequest {
+    PlotRequest::for_rect(need.width, need.depth, block)
+}
+
+// One land use's assets as the scan reads them: its zoning profile, its zone, and the legal
+// assets with a need, each with its place in the profile's candidates, its need and its
+// commercial priority.
+struct UseAssets {
+    profile: u16,
+    zone_type: ZoneType,
+    zone_index: usize,
+    assets: Vec<(usize, PlotNeed, usize)>,
+    // where this land use's assets start in a block's `fits` flags
+    offset: usize,
+}
+
+// What one worker reuses across the blocks it scans: nothing here is allocated per parcel once
+// the buffers have grown.
+#[derive(Default)]
+struct Scratch {
+    rect: RectScratch,
+    front: Vec<bool>,
+    // the poses of the distinct needs tried on one parcel
+    poses: Vec<(PlotNeed, Result<ParcelPose, ParcelSlotRejection>)>,
+    // per asset of the block's land uses: whether its need fits a single free parcel
+    fits: Vec<bool>,
+    // per free parcel of the block: 0 not offered, 1 offered and unresolved, 2 resolved (a
+    // candidate of its own, a member of a joined plot's, or no asset to try)
+    state: Vec<u8>,
+    // the asset id of the placement being tried
+    asset: String,
+}
+
+// The best asset found for a land so far: its place among the profile's candidates, its
+// commercial priority (with the candidate, the land and the generation they give its selection
+// key, compared again without a copy) and its sort key.
+type Best = (usize, usize, DemandSpawnCandidateSortKey);
+
+impl BuildingAllocator {
+    /// The candidates of growth on painted land for one zone slot (section 19.3, "a growth
+    /// hour", steps 1 and 2): for every painted block, in parallel, each free parcel zoned with a
+    /// land use of the zone (`only`, or every zone) offers its preferred asset among the legal
+    /// assets whose need fits it, by today's selection tuple with the parcel's land and the
+    /// block's generation; an asset whose need fits no single free parcel of its land use in
+    /// the block is offered the joined plot the picking rule gives it. Each candidate carries the
+    /// road edge, side and place along it of its attachment, so it sorts with the cell lots'.
+    /// Writes nothing: the site solves go to the shared feasibility cache, as the lots' do.
+    ///
+    /// Bound: `O(F x N + J)` placements for the `F` free parcels of the painted blocks, the `N`
+    /// distinct needs of their land uses' assets and the `J` joined requests (at most one per
+    /// block and distinct need), each one `rect_fit`, the attachment and a cached site solve;
+    /// `O(B / p)` over the `B` painted blocks. With nothing painted: `O(1)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::simulation::buildings::allocator::placement) fn collect_parcel_spawn_candidates(
+        &self,
+        book: &ParcelBook,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        priorities: &[(ResourceRuntimeId, f32)],
+        environment: BuildingSiteEnvironment<'_>,
+        assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        only: Option<ZoneType>,
+    ) -> DemandSpawnCandidateSortBuckets {
+        if book.painted_block_count() == 0 {
+            return DemandSpawnCandidateSortBuckets::default();
+        }
+        let table = self.use_assets(zoning, catalog, priorities, assets_by_profile, only);
+        let total = table
+            .iter()
+            .flatten()
+            .map(|u| u.assets.len())
+            .sum::<usize>();
+        let keys: Vec<u64> = (book.painted_blocks())
+            .filter(|(_, entry)| {
+                let free = &entry.cut.zoned[..entry.cut.free as usize];
+                free.iter()
+                    .flatten()
+                    .any(|u| table[u.id() as usize].is_some())
+            })
+            .map(|(key, _)| key)
+            .collect();
+        let scan = |(mut out, mut scratch): (DemandSpawnCandidateSortBuckets, Scratch),
+                    &key: &u64| {
+            self.scan_block(
+                key,
+                book,
+                &table,
+                total,
+                zoning.config.zone_cell_m,
+                graph,
+                environment,
+                assets_by_profile,
+                &mut scratch,
+                &mut out,
+            );
+            (out, scratch)
+        };
+        crate::thread_pools::install(|| {
+            keys.par_iter()
+                .fold(
+                    || {
+                        (
+                            DemandSpawnCandidateSortBuckets::default(),
+                            Scratch::default(),
+                        )
+                    },
+                    scan,
+                )
+                .map(|(out, _)| out)
+                .reduce(
+                    DemandSpawnCandidateSortBuckets::default,
+                    |mut left, right| {
+                        left.extend(right);
+                        left
+                    },
+                )
+        })
+    }
+
+    // The scan's table of land uses, by land use id: `None` for a land use of another zone.
+    // `O(9 A)` for the `A` assets of a profile.
+    fn use_assets(
+        &self,
+        zoning: &ZoningSystem,
+        catalog: &RuntimeEconomyCatalog,
+        priorities: &[(ResourceRuntimeId, f32)],
+        assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        only: Option<ZoneType>,
+    ) -> [Option<UseAssets>; 10] {
+        let mut table: [Option<UseAssets>; 10] = Default::default();
+        let mut offset = 0;
+        for use_ in LandUse::ALL {
+            let (zone_type, density) = use_.zoning();
+            if only.is_some_and(|only| only != zone_type) {
+                continue;
+            }
+            let (Some(zone_index), Some(profile)) = (
+                private_zone_index(zone_type),
+                zoning
+                    .profiles
+                    .runtime_id_for_zone_density(zone_type, density),
+            ) else {
+                continue;
+            };
+            let candidates = assets_by_profile.get(&profile);
+            let assets: Vec<(usize, PlotNeed, usize)> = (candidates.into_iter())
+                .flat_map(|c| c.candidates.iter().enumerate())
+                .filter(|(_, c)| c.params.corner_side.is_none())
+                .filter_map(|(i, c)| {
+                    let need = self.registry.get(&c.qualified_id)?.plot_need()?;
+                    let priority = if zone_type == ZoneType::Commercial {
+                        self.commercial_priority(catalog, priorities, &c.qualified_id)
+                    } else {
+                        0
+                    };
+                    Some((i, need, priority))
+                })
+                .collect();
+            let n = assets.len();
+            table[use_.id() as usize] = Some(UseAssets {
+                profile,
+                zone_type,
+                zone_index,
+                assets,
+                offset,
+            });
+            offset += n;
+        }
+        table
+    }
+
+    // One painted block's candidates (see `collect_parcel_spawn_candidates`).
+    #[allow(clippy::too_many_arguments)]
+    fn scan_block(
+        &self,
+        key: u64,
+        book: &ParcelBook,
+        table: &[Option<UseAssets>; 10],
+        total: usize,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+        assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        s: &mut Scratch,
+        out: &mut DemandSpawnCandidateSortBuckets,
+    ) {
+        let (Some(entry), Some(road_block)) = (book.free_block(key), book.store().block(key))
+        else {
+            return;
+        };
+        let Ok(whole) = Block::new(&road_block.input) else {
+            return;
+        };
+        let cut = &entry.cut;
+        let free = cut.free as usize;
+        let generation = book.built().releases(key);
+        s.state.clear();
+        s.state.resize(free, 0);
+        s.fits.clear();
+        s.fits.resize(total, false);
+        let mut uses = [false; 10];
+        // Single parcels, in the cut's order.
+        for i in 0..free {
+            let Some(use_) = cut.zoned[i] else {
+                continue;
+            };
+            let Some(ua) = table[use_.id() as usize].as_ref() else {
+                continue;
+            };
+            let land = entry.keys[i];
+            // a key held twice is not offered (section 19.5)
+            if book.free_parcel(land).is_none() {
+                continue;
+            }
+            out.availability[ua.zone_index].free_lots += 1;
+            out.parcel_lands.push(land);
+            uses[use_.id() as usize] = true;
+            s.state[i] = 1;
+            let Some(candidates) =
+                (assets_by_profile.get(&ua.profile)).filter(|_| !ua.assets.is_empty())
+            else {
+                out.availability[ua.zone_index].missing_asset_lots += 1;
+                s.state[i] = 2;
+                continue;
+            };
+            let polygon = &cut.parcels[i].polygon;
+            frontage_flags(&whole, polygon, &mut s.front);
+            let plot = Plot {
+                origin: road_block.origin,
+                polygon,
+                front: &s.front,
+            };
+            s.poses.clear();
+            let mut best: Option<Best> = None;
+            for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
+                let pose = match s.poses.iter().find(|(n, _)| *n == need) {
+                    Some((_, pose)) => *pose,
+                    None => {
+                        let pose = parcel_pose(&need, &plot, road_block, graph, &mut s.rect);
+                        s.poses.push((need, pose));
+                        pose
+                    }
+                };
+                if !matches!(pose, Err(ParcelSlotRejection::NoFit)) {
+                    s.fits[ua.offset + k] = true;
+                }
+                let Ok(pose) = pose else {
+                    continue;
+                };
+                let tried = Tried {
+                    candidates,
+                    profile: ua.profile,
+                    land,
+                    generation,
+                    zone_cell_m,
+                };
+                self.try_parcel_asset(
+                    &tried,
+                    ci,
+                    priority,
+                    &pose,
+                    graph,
+                    environment,
+                    &mut s.asset,
+                    &mut best,
+                );
+            }
+            if let Some((ci, _, sort_key)) = best {
+                let asset_id = candidates.candidates[ci].qualified_id.clone();
+                out.push_zone_type(ua.zone_type, sort_key, candidate_of(land, asset_id));
+                s.state[i] = 2;
+            }
+        }
+        // Joined plots, for the assets whose need fits no single free parcel of their land use.
+        for use_ in LandUse::ALL {
+            if !uses[use_.id() as usize] {
+                continue;
+            }
+            let Some(ua) = table[use_.id() as usize].as_ref() else {
+                continue;
+            };
+            let Some(candidates) = assets_by_profile.get(&ua.profile) else {
+                continue;
+            };
+            // by land: the best asset and the plot's parcels; each distinct need asks once
+            let mut joined: Vec<(u64, Best, Vec<u32>)> = Vec::new();
+            let mut asked: Vec<(PlotNeed, Option<(PlotToBuild, ParcelPose)>)> = Vec::new();
+            for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
+                if s.fits[ua.offset + k] {
+                    continue;
+                }
+                let at = match asked.iter().position(|(n, _)| *n == need) {
+                    Some(at) => at,
+                    None => {
+                        let plot = (book.plot_for(key, &joined_request(&need, key), use_))
+                            .and_then(|plot| book.plot_to_build(key, &plot, use_))
+                            .and_then(|plot| {
+                                let at = plot_of(&plot);
+                                let pose = parcel_pose(&need, &at, road_block, graph, &mut s.rect);
+                                Some((plot, pose.ok()?))
+                            });
+                        asked.push((need, plot));
+                        asked.len() - 1
+                    }
+                };
+                let Some((plot, pose)) = &asked[at].1 else {
+                    continue;
+                };
+                let Some(&first) = plot.parcels.first() else {
+                    continue;
+                };
+                // one parcel is taken when one will do: a single parcel's candidate stands
+                if s.state.get(first as usize) != Some(&1) {
+                    continue;
+                }
+                let land = entry.keys[first as usize];
+                let tried = Tried {
+                    candidates,
+                    profile: ua.profile,
+                    land,
+                    generation: plot.generation,
+                    zone_cell_m,
+                };
+                let at = joined.iter().position(|j| j.0 == land);
+                let mut best = at.map(|at| joined[at].1);
+                self.try_parcel_asset(
+                    &tried,
+                    ci,
+                    priority,
+                    pose,
+                    graph,
+                    environment,
+                    &mut s.asset,
+                    &mut best,
+                );
+                match (at, best) {
+                    (Some(at), Some(best)) => joined[at].1 = best,
+                    (None, Some(best)) => joined.push((land, best, plot.parcels.clone())),
+                    _ => {}
+                }
+            }
+            joined.sort_unstable_by_key(|j| j.0);
+            for (land, (ci, _, sort_key), members) in joined {
+                let asset_id = candidates.candidates[ci].qualified_id.clone();
+                out.push_zone_type(ua.zone_type, sort_key, candidate_of(land, asset_id));
+                for m in members {
+                    if let Some(state) = s.state.get_mut(m as usize) {
+                        *state = 2;
+                    }
+                }
+            }
+        }
+        for (i, &state) in s.state.iter().enumerate() {
+            if state == 1
+                && let Some(ua) = cut.zoned[i].and_then(|u| table[u.id() as usize].as_ref())
+            {
+                out.availability[ua.zone_index].unusable_lots += 1;
+            }
+        }
+    }
+
+    // Tries the candidate `ci` of `tried` at `pose`: the placement's checks and the cached site
+    // solve, and keeps it in `best` when its selection key is the least so far. The asset id is
+    // written into `asset`, which is reused: nothing is allocated here once it has grown.
+    #[allow(clippy::too_many_arguments)]
+    fn try_parcel_asset(
+        &self,
+        tried: &Tried<'_>,
+        ci: usize,
+        priority: usize,
+        pose: &ParcelPose,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+        asset: &mut String,
+        best: &mut Option<Best>,
+    ) {
+        let candidate = &tried.candidates.candidates[ci];
+        let key = |ci: usize, priority: usize| {
+            let candidate = &tried.candidates.candidates[ci];
+            spawn_selection_key(
+                priority,
+                candidate,
+                tried.profile,
+                tried.land,
+                tried.generation,
+            )
+        };
+        if best.is_some_and(|(b, p, _)| key(b, p) <= key(ci, priority)) {
+            return;
+        }
+        asset.clear();
+        asset.push_str(&candidate.qualified_id);
+        let mut placement = parcel_placement(std::mem::take(asset), tried, candidate, pose, graph);
+        let fits = self.check_parcel_placement(&placement, graph).is_ok()
+            && self
+                .prepare_site_support_cached(&mut placement, graph, environment)
+                .is_ok();
+        let sort_key = DemandSpawnCandidateSortKey::of_parcel(&placement);
+        *asset = placement.asset_id;
+        if fits {
+            *best = Some((ci, priority, sort_key));
+        }
+    }
+
+    // The commercial priority of `asset`: the first resource of `priorities` with unmet demand
+    // it outputs, as the lots' selection ranks it. `O(R)`.
+    fn commercial_priority(
+        &self,
+        catalog: &RuntimeEconomyCatalog,
+        priorities: &[(ResourceRuntimeId, f32)],
+        asset: &str,
+    ) -> usize {
+        priorities
+            .iter()
+            .position(|&(resource, unmet)| {
+                unmet > 0.0 && self.asset_outputs_resource(catalog, asset, resource)
+            })
+            .unwrap_or(priorities.len())
+    }
+
+    /// Places the queued spawn `action` on its free land at its minute (section 19.3, step 4):
+    /// the land's plot read now ([`free_land_plot`]; gone: `ParcelUnavailable`), resolved with
+    /// every check of a placement on a parcel, the built parcel recorded in `book` and the
+    /// building placed on it, its applicant stream seeded with `applicant_seed` (the queued
+    /// spawn's free key) or the plot's key. Adopt first. The cost of `free_land_plot`,
+    /// `resolve_parcel_slot` and `place_on_parcel`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn execute_parcel_spawn(
+        &mut self,
+        book: &mut ParcelBook,
+        action: &DemandSpawnAction,
+        applicant_seed: Option<u64>,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        road_surface: &RoadbedSystem,
+        terrain: &TerrainSystem,
+        catalog: &RuntimeEconomyCatalog,
+        tuning: &RuntimeEconomyTuning,
+    ) -> Result<usize, DemandSpawnPlacementRejection> {
+        let LandKind::Free(key) = action.parcel_id.kind() else {
+            return Err(DemandSpawnPlacementRejection::ParcelUnavailable);
+        };
+        let need = (self.registry.get(&action.asset_id))
+            .and_then(|entry| entry.plot_need())
+            .ok_or(DemandSpawnPlacementRejection::AssetUnavailable)?;
+        let plot = free_land_plot(book, key, &need, &mut RectScratch::default())
+            .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
+        let block = (book.store().block(plot.block))
+            .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
+        let mut slot = self
+            .resolve_parcel_slot(
+                &action.asset_id,
+                &plot,
+                block,
+                zoning,
+                graph,
+                road_surface,
+                terrain,
+                catalog,
+            )
+            .map_err(placement_rejection)?;
+        if let Some(seed) = applicant_seed {
+            slot.key = seed;
+        }
+        Ok(self.place_on_parcel(book, slot, catalog, tuning))
+    }
+
+    /// A legal alternative to a rejected project on the same free land (19.16 site 8): the
+    /// least selection tuple among the land's other accepted assets, each on the plot its own
+    /// need takes from the land now ([`free_land_plot`]). `None` when the land is gone or no
+    /// other asset resolves. `O(A)` plots and placements for the `A` assets of its profile.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::simulation::buildings::allocator::placement) fn parcel_spawn_alternative(
+        &self,
+        preferred: &DemandSpawnAction,
+        key: u64,
+        book: &ParcelBook,
+        assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        priorities: &[(ResourceRuntimeId, f32)],
+        environment: BuildingSiteEnvironment<'_>,
+        mut accepts: impl FnMut(&str) -> bool,
+    ) -> Option<DemandSpawnAction> {
+        let found = book.free_parcel(key)?;
+        let (zone_type, density) = found.land_use?.zoning();
+        let profile = zoning
+            .profiles
+            .runtime_id_for_zone_density(zone_type, density)?;
+        let candidates = assets_by_profile.get(&profile)?;
+        let generation = book.built().releases(found.block);
+        let block = book.store().block(found.block)?;
+        let mut scratch = RectScratch::default();
+        let mut asset = String::new();
+        let mut best = None;
+        for (ci, candidate) in candidates.candidates.iter().enumerate() {
+            let id = candidate.qualified_id.as_str();
+            if candidate.params.corner_side.is_some() || id == preferred.asset_id || !accepts(id) {
+                continue;
+            }
+            let Some(need) = self.registry.get(id).and_then(|entry| entry.plot_need()) else {
+                continue;
+            };
+            let Some(plot) = free_land_plot(book, key, &need, &mut scratch) else {
+                continue;
+            };
+            let Ok(pose) = parcel_pose(&need, &plot_of(&plot), block, graph, &mut scratch) else {
+                continue;
+            };
+            let priority = if zone_type == ZoneType::Commercial {
+                self.commercial_priority(catalog, priorities, id)
+            } else {
+                0
+            };
+            let tried = Tried {
+                candidates,
+                profile,
+                land: key,
+                generation,
+                zone_cell_m: zoning.config.zone_cell_m,
+            };
+            self.try_parcel_asset(
+                &tried,
+                ci,
+                priority,
+                &pose,
+                graph,
+                environment,
+                &mut asset,
+                &mut best,
+            );
+        }
+        let (ci, ..) = best?;
+        Some(DemandSpawnAction {
+            parcel_id: preferred.parcel_id,
+            asset_id: candidates.candidates[ci].qualified_id.clone(),
+        })
+    }
+
+    /// The pose and street of `asset_id` proposed on the free land `key` (module
+    /// documentation): its centre, the direction to its street, and its road edge and side, as
+    /// the placement at its minute would stand it if nothing changes. What a proposed site's
+    /// door is derived from (19.16 site 1). `None` when the land is gone or the asset does not
+    /// stand on its plot. The cost of [`free_land_plot`] and one pose.
+    pub(crate) fn free_land_pose(
+        &self,
+        book: &ParcelBook,
+        key: u64,
+        asset_id: &str,
+        graph: &RegionGraph,
+    ) -> Option<(Vector2, Vector2, (usize, i8))> {
+        let need = self.registry.get(asset_id)?.plot_need()?;
+        let mut scratch = RectScratch::default();
+        let plot = free_land_plot(book, key, &need, &mut scratch)?;
+        let block = book.store().block(plot.block)?;
+        let pose = parcel_pose(&need, &plot_of(&plot), block, graph, &mut scratch).ok()?;
+        Some((pose.center, pose.facing, (pose.edge_idx, pose.side)))
+    }
+}
+
+// What a scan tries assets on: the profile's candidates, the land and its generation.
+struct Tried<'a> {
+    candidates: &'a SpawnProfileAssetCandidates,
+    profile: u16,
+    land: u64,
+    generation: u32,
+    zone_cell_m: f32,
+}
+
+// A placement of `candidate` on `tried`'s land at `pose`, as `resolve_parcel_slot` resolves one.
+fn parcel_placement(
+    asset_id: String,
+    tried: &Tried<'_>,
+    candidate: &super::super::SpawnAssetCandidate,
+    pose: &ParcelPose,
+    graph: &RegionGraph,
+) -> ResolvedPlacement {
+    let params = &candidate.params;
+    ResolvedPlacement {
+        replaced_building: None,
+        asset_id,
+        build_generation: tried.generation,
+        zone_profile_runtime_id: tried.profile,
+        zone_type: params.zone_type,
+        initial_level: params.initial_level,
+        parcel_id: LandId::free(tried.land),
+        edge_idx: pose.edge_idx,
+        side: pose.side,
+        cell_x: 0,
+        width_cells: params.width_cells,
+        depth_cells: params.depth_cells,
+        zone_cell_m: tried.zone_cell_m,
+        center_2d: pose.center,
+        support_height_m: 0.0,
+        facing_dir: pose.facing,
+        frontage_t: pose.frontage_t,
+        side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
+        front_gap_m: [0.0; 3],
+        side_road: None,
+        plot: None,
+    }
+}
+
+// A slot's refusal as a queued spawn's: the site solve's own reason, else the plot no longer
+// takes the asset.
+fn placement_rejection(rejection: ParcelSlotRejection) -> DemandSpawnPlacementRejection {
+    match rejection {
+        ParcelSlotRejection::AssetUnavailable => DemandSpawnPlacementRejection::AssetUnavailable,
+        ParcelSlotRejection::Site(reason) => reason,
+        ParcelSlotRejection::NotLegal
+        | ParcelSlotRejection::NoFit
+        | ParcelSlotRejection::NoStreet
+        | ParcelSlotRejection::NoSidewalk
+        | ParcelSlotRejection::Overlaps
+        | ParcelSlotRejection::DrivewayOffStreet => DemandSpawnPlacementRejection::SlotUnavailable,
+    }
+}
+
+fn candidate_of(land: u64, asset_id: String) -> DemandSpawnCandidate {
+    DemandSpawnCandidate {
+        action: DemandSpawnAction {
+            parcel_id: LandId::free(land),
+            asset_id,
+        },
+    }
+}

@@ -159,6 +159,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
         zone,
         &action,
         None,
+        None,
         &mut core.zoning,
         &core.region_graph,
         &core.transit_network.lane_system,

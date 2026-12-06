@@ -149,6 +149,7 @@ fn environment(core: &SimCore) -> BuildingSiteEnvironment<'_> {
     BuildingSiteEnvironment {
         road_surface: &core.transit_network.roadbed,
         terrain: &core.heightmap,
+        parcels: None,
     }
 }
 

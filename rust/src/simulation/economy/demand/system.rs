@@ -249,6 +249,7 @@ impl DemandSystem {
             BuildingSiteEnvironment {
                 road_surface: &road_surface,
                 terrain: &terrain,
+                parcels: None,
             },
             420,
         );
@@ -474,6 +475,7 @@ impl DemandSystem {
                         &mut reservations,
                         allocator,
                         zoning,
+                        environment.parcels,
                         network,
                         graph,
                         logistics,
@@ -580,6 +582,7 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         fiscal_policy: &CityFiscalPolicy,
         network: &TransitNetwork,
         logistics: &mut ShipmentSystem,
@@ -623,6 +626,7 @@ impl DemandSystem {
                 &mut reservations,
                 allocator,
                 zoning,
+                parcels,
                 network,
                 graph,
                 logistics,

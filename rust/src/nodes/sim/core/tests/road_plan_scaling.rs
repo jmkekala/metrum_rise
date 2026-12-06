@@ -746,6 +746,7 @@ fn measure_populated_road_plan_scaling(
                     crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                         road_surface: &core.transit_network.roadbed,
                         terrain: &core.heightmap,
+                        parcels: None,
                     },
                 )
             };

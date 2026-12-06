@@ -812,6 +812,7 @@ impl BuildingAllocator {
                         super::BuildingSiteEnvironment {
                             road_surface,
                             terrain,
+                            parcels: None,
                         },
                     )
                     .is_some();
@@ -936,6 +937,7 @@ impl BuildingAllocator {
                     super::BuildingSiteEnvironment {
                         road_surface: &network.roadbed,
                         terrain,
+                        parcels: None,
                     },
                 );
                 level_changes.finish(permit, fits, self);
@@ -1023,6 +1025,7 @@ impl BuildingAllocator {
         zone_type: ZoneType,
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
+        parcels: Option<&mut crate::simulation::parcels::book::ParcelBook>,
         zoning: &mut ZoningSystem,
         graph: &RegionGraph,
         lanes: &LaneSystem,
@@ -1040,6 +1043,7 @@ impl BuildingAllocator {
         match self.execute_seeded_demand_spawn_action(
             action,
             applicant_seed,
+            parcels,
             zoning,
             graph,
             road_surface,

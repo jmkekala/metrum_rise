@@ -213,6 +213,7 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: (!core.parcels.in_job()).then_some(&core.parcels),
         },
     );
     let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();

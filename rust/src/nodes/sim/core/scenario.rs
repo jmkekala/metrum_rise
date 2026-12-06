@@ -28,6 +28,8 @@ mod freight_yard_cases;
 #[cfg(test)]
 mod graded_cases;
 #[cfg(test)]
+mod parcel_cases;
+#[cfg(test)]
 mod query_cases;
 #[cfg(test)]
 pub(super) mod save_cases;
@@ -133,6 +135,62 @@ impl GrowthScenario {
     #[cfg(test)]
     pub(crate) fn starter_town_with_kiosk() -> Self {
         Self::starter_town_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
+    }
+
+    /// The starter town's roads, border and frozen stock with the parcel system's paint in
+    /// place of cell paint (`PARCEL-08` round G2, `docs/parcels.md` section 19.21): the brush of
+    /// 32 m drawn 35 m off each street's centreline on both sides (a brush pressed on a road
+    /// paints nothing), along the cell paint's strokes: residential low on the west cross street
+    /// and the centre street's south half, residential medium on its north half (the row
+    /// houses' land), industrial low on the east cross street and commercial low on the main
+    /// street. No cell is painted, so growth reads parcels alone.
+    #[cfg(test)]
+    pub(crate) fn painted_town() -> Self {
+        use crate::simulation::parcels::book::tests::gesture;
+        use crate::simulation::parcels::land_use::LandUse;
+        use crate::simulation::parcels::paint::{Paint, PaintTool};
+        let mut core = SimCore::new(WorldConfig::new(WORLD_SIZE_M, WORLD_SIZE_M, 40.0, 10.0));
+        core.precompute_road_mesh_data();
+        install_town_assets(&mut core);
+        let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
+        commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
+        for x in CROSS_STREET_X_M {
+            commit_road(
+                &mut core,
+                (x, -CROSS_STREET_HALF_LENGTH_M),
+                (x, CROSS_STREET_HALF_LENGTH_M),
+            );
+        }
+        let border_y = core.heightmap.sample_height_world(border_x, 0.0);
+        let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
+        assert!(border >= 0, "the trunk must end at the world edge");
+        core.set_border_connection_internal(border as i32);
+        let brush = PaintTool::Brush { radius: 32_000 };
+        let reach = CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
+        let clear = JUNCTION_CLEARANCE_M as f32;
+        let [west, centre, east] = CROSS_STREET_X_M;
+        let mut strokes = Vec::new();
+        for off in [-35.0, 35.0] {
+            strokes.extend([
+                (LandUse::ResidentialLow, (west + off, -reach), (west + off, -clear)),
+                (LandUse::ResidentialLow, (west + off, clear), (west + off, reach)),
+                (LandUse::ResidentialLow, (centre + off, -reach), (centre + off, -clear)),
+                (LandUse::ResidentialMedium, (centre + off, clear), (centre + off, reach)),
+                (LandUse::IndustrialLow, (east + off, -reach), (east + off, -clear)),
+                (LandUse::IndustrialLow, (east + off, clear), (east + off, reach)),
+                (LandUse::CommercialLow, (-170.0, off), (-30.0, off)),
+                (LandUse::CommercialLow, (30.0, off), (170.0, off)),
+            ]);
+        }
+        for (land_use, from, to) in strokes {
+            gesture(&mut core, brush, Paint::Land(land_use), from, &[to]);
+        }
+        core.adopt_pending_cell_lots();
+        core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
+        Self {
+            core,
+            departures: 0,
+        }
     }
 
     // The starter town with its stock registered by `stock`.

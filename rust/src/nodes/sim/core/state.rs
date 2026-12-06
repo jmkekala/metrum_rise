@@ -836,9 +836,11 @@ impl SimCore {
     /// Rebuilds derived queue promises after planning or loading persisted pending actions.
     pub(crate) fn refresh_demand_construction_queue(&mut self, day_index: u32, minute_of_day: u16) {
         let now = absolute_operational_minute(day_index, minute_of_day);
+        let parcels = (!self.parcels.in_job()).then_some(&self.parcels);
         self.demand.set_queued_construction_with_entrances(
             &self.allocator,
             &self.zoning,
+            parcels,
             now,
             self.pending_demand_spawns.iter().map(|pending| {
                 (
@@ -853,6 +855,7 @@ impl SimCore {
                     action.parcel_id,
                     &action.asset_id,
                     &self.zoning,
+                    parcels,
                     &self.region_graph,
                     &self.transit_network.lane_system,
                 )
@@ -893,6 +896,7 @@ impl SimCore {
                 &self.allocator,
                 &mut self.households,
                 &self.zoning,
+                (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.region_graph,
                 &self.transit_network,
                 &mut self.logistics,
@@ -1300,6 +1304,7 @@ impl SimCore {
             pending.permit,
             &self.allocator,
             &self.zoning,
+            (!self.parcels.in_job()).then_some(&self.parcels),
             &self.region_graph,
             &self.transit_network,
         ) {
@@ -1335,10 +1340,14 @@ impl SimCore {
             .compile_dirty(&self.region_graph);
         let compile_ms = compile_start.elapsed().as_secs_f64() * 1000.0;
         let execute_start = Instant::now();
+        // A spawn on free land of the parcel system reads its plot again now (round G2,
+        // `docs/parcels.md` section 19.3): the book as the frame adopted it.
+        let parcels = (!self.parcels.in_job()).then_some(&mut self.parcels);
         let execution = self.allocator.execute_single_demand_spawn_action(
             pending.zone_type,
             &pending.action,
             Some(pending.action.parcel_id.raw()),
+            parcels,
             &mut self.zoning,
             &self.region_graph,
             &self.transit_network.lane_system,
@@ -1519,6 +1528,7 @@ impl SimCore {
             &self.allocator,
             &self.region_graph,
             &self.zoning,
+            (!self.parcels.in_job()).then_some(&self.parcels),
             &self.fiscal_policy,
             &self.transit_network,
             &mut self.logistics,
@@ -1538,6 +1548,7 @@ impl SimCore {
                 &self.allocator,
                 &self.region_graph,
                 &self.zoning,
+                (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.fiscal_policy,
                 &self.transit_network,
                 &mut self.logistics,
@@ -1552,6 +1563,7 @@ impl SimCore {
                 &self.allocator,
                 &self.region_graph,
                 &self.zoning,
+                (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.fiscal_policy,
                 &self.transit_network,
                 &mut self.logistics,
@@ -1583,6 +1595,7 @@ impl SimCore {
             crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                 road_surface: &self.transit_network.roadbed,
                 terrain: &self.heightmap,
+                parcels: None,
             },
         );
         self.demand.warm_site_doors(
@@ -1617,6 +1630,7 @@ impl SimCore {
             &self.allocator,
             &self.region_graph,
             &self.zoning,
+            (!self.parcels.in_job()).then_some(&self.parcels),
             &self.fiscal_policy,
             &self.transit_network,
             &mut self.logistics,
@@ -1717,6 +1731,8 @@ impl SimCore {
             crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                 road_surface: &self.transit_network.roadbed,
                 terrain: &self.heightmap,
+                // The book as the frame adopted it; none while a road commit's job holds it.
+                parcels: (!self.parcels.in_job()).then_some(&self.parcels),
             },
             minute_of_day,
         );
@@ -1767,6 +1783,8 @@ impl SimCore {
             crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                 road_surface: &self.transit_network.roadbed,
                 terrain: &self.heightmap,
+                // The book as the frame adopted it; none while a road commit's job holds it.
+                parcels: (!self.parcels.in_job()).then_some(&self.parcels),
             },
             minute_of_day,
         );

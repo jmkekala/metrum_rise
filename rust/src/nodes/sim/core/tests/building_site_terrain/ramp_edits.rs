@@ -528,6 +528,7 @@ fn a_corner_asset_ramps_down_to_its_side_street() {
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let mut grown = Vec::new();

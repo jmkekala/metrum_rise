@@ -815,8 +815,14 @@ func _finish_save_game_selection(path: String) -> void:
 	if simulation_node.save_game(path):
 		_current_save_path = path
 		print("Saved game to: ", path)
-	else:
-		push_error("Save failed: " + path)
+		return
+	push_error("Save failed: " + path)
+	# A save the city refuses (buildings on painted land, until the parcel save lands): the
+	# browser opens again saying why, as a refused load does.
+	var refusal: String = simulation_node.get_save_refusal()
+	if not refusal.is_empty():
+		SaveBrowser.open(_browser_parent(), SaveBrowser.MODE_SAVE, SAVES_DIR,
+			_finish_save_game_selection, _default_save_name()).show_refusal(refusal)
 
 func _finish_load_game_selection(path: String) -> void:
 	if not await player_load(LoadKind.SAVE, path):

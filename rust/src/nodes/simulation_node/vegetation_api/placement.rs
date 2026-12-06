@@ -447,21 +447,25 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 mut rows,
                 planting,
             } => {
+                // A building on land of the parcel system gets no hedge and no planting yet:
+                // its yard is the parcel less its site, whose sides the yard round lays out
+                // (round G2's safe answer, `docs/parcels.md` section 19.21; T3 replaces it).
+                if LandId::from_raw(key.0).zoning().is_none() {
+                    continue;
+                }
                 if let Some(preset) =
                     hedge.and_then(|hedge| preset(HEDGE_LOW_PRESET + hedge.index() as i64))
                 {
                     replan_street_sides(core, key, &mut rows);
                     // On a curve the hedge between two lots stands on the wedge's centre line.
-                    // Zoning lookup: no yard stands on land of the parcel system before round
-                    // G1b (`zoning_lot` asserts it); in release it finds no lot and no shared
-                    // side, so the rows stay on their lot lines.
-                    yard::fit_rows_to_shared_sides(
-                        &mut rows,
-                        &yard::shared_lot_sides(
-                            &core.zoning,
-                            LandId::from_raw(key.0).zoning_lot().raw(),
-                        ),
-                    );
+                    // Land of the parcel system shares no lot side (never reached: such a yard
+                    // is skipped above).
+                    if let Some(lot) = LandId::from_raw(key.0).zoning() {
+                        yard::fit_rows_to_shared_sides(
+                            &mut rows,
+                            &yard::shared_lot_sides(&core.zoning, lot.raw()),
+                        );
+                    }
                     let mut laid = Vec::new();
                     // Row by row, so each row sees the ones before it and the corners join.
                     for row in rows {
@@ -519,12 +523,11 @@ fn replan_street_sides(
     key: yard::YardKey,
     rows: &mut Vec<yard::YardHedgeRowWorld>,
 ) {
-    // Zoning lookup: no yard stands on land of the parcel system before round G1b
-    // (`zoning_lot` asserts it); in release it finds no lot and plans no street side again.
-    let Some(index) = core
-        .zoning
-        .parcels
-        .get(LandId::from_raw(key.0).zoning_lot())
+    // A yard on land of the parcel system plans no street side again (round G2's safe answer;
+    // the parcel's sides are the yard round's, T3).
+    let Some(index) = LandId::from_raw(key.0)
+        .zoning()
+        .and_then(|lot| core.zoning.parcels.get(lot))
         .and_then(|parcel| parcel.occupied_building())
         .filter(|&index| {
             core.allocator

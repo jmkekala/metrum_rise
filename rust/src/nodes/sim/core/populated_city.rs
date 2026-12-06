@@ -846,6 +846,7 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         );
         let mut plan = DemandBuildingActionPlan::default();

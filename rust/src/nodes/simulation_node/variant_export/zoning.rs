@@ -25,6 +25,7 @@ pub(in crate::nodes::simulation_node) fn zoning_geometry_feasibility(
         crate::simulation::buildings::allocator::BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     )
 }

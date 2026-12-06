@@ -1,0 +1,523 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Growth on painted land (`PARCEL-08` round G2, `docs/parcels.md` section 19.21): a queued
+//! spawn reads its land again at its minute (bar G2-4), and the zoning lookups of section 19.16
+//! (sites 1, 8, 10 to 14 and 17) give free land's answer (bar G2-7).
+
+use super::tests::{HOUSE, KIOSK, painted_town};
+use crate::nodes::sim::core::SimCore;
+use crate::simulation::buildings::allocator::{
+    BuildingSiteEnvironment, DemandSpawnPlacementRejection, LandId, LandKind, free_land_available,
+    free_land_plot,
+};
+use crate::simulation::economy::demand::{DemandSpawnAction, DemandSpawnCandidatesByUse};
+use crate::simulation::parcels::book::tests::gesture;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::paint::{Paint, PaintTool};
+use crate::simulation::parcels::rect::RectScratch;
+use crate::simulation::zoning::ZoneType;
+
+// The hour's scan of the town, as a zone slot's setup makes it (every zone at once).
+fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
+    core.adopt_pending_cell_lots();
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    let catalog = core.demand.shared_runtime_catalog();
+    core.allocator.collect_demand_spawn_candidates_by_use(
+        &core.zoning,
+        &core.region_graph,
+        &catalog,
+        &[],
+        BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+            parcels: Some(&core.parcels),
+        },
+    )
+}
+
+fn key_of(action: &DemandSpawnAction) -> u64 {
+    match action.parcel_id.kind() {
+        LandKind::Free(key) => key,
+        land => panic!("a candidate on painted land names a free key, not {land:?}"),
+    }
+}
+
+// The land's plot as a placement would read it now.
+fn plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>> {
+    let need = (core.allocator.registry.get(&action.asset_id))
+        .and_then(|entry| entry.plot_need())
+        .unwrap();
+    let plot = free_land_plot(
+        &core.parcels,
+        key_of(action),
+        &need,
+        &mut RectScratch::default(),
+    )?;
+    let origin = plot.origin;
+    Some(
+        plot.polygon
+            .iter()
+            .map(|p| [p[0] + origin[0], p[1] + origin[1]])
+            .collect(),
+    )
+}
+
+// A queued spawn at its minute, as the game executes it (`execute_seeded_demand_spawn_action`
+// through the book), its applicant stream seeded with its land.
+fn execute(
+    core: &mut SimCore,
+    action: &DemandSpawnAction,
+) -> Result<usize, DemandSpawnPlacementRejection> {
+    core.adopt_pending_cell_lots();
+    let result = core.allocator.execute_parcel_spawn(
+        &mut core.parcels,
+        action,
+        Some(action.parcel_id.raw()),
+        &core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+    core.adopt_pending_cell_lots();
+    result
+}
+
+// What a placement left: its built parcel's polygon.
+fn built_polygon(core: &SimCore, index: usize) -> Vec<[i64; 2]> {
+    let LandKind::Built(id) = core.allocator.buildings[index].parcel_id.kind() else {
+        panic!("a building placed on painted land stands on a built parcel");
+    };
+    core.parcels.built().get(id).unwrap().polygon.clone()
+}
+
+// Executes `candidates` in order, each checked against its land read just before: a land that
+// is gone is refused as `ParcelUnavailable`, and a placement stands on the plot read now, never
+// on the scan's. Returns (placed, refused as gone).
+fn execute_all(core: &mut SimCore, candidates: &[DemandSpawnAction]) -> (usize, usize) {
+    let (mut placed, mut gone) = (0, 0);
+    for action in candidates {
+        core.adopt_pending_cell_lots();
+        let now = plot_now(core, action);
+        match (now, execute(core, action)) {
+            (None, Err(reason)) => {
+                assert_eq!(reason, DemandSpawnPlacementRejection::ParcelUnavailable);
+                gone += 1;
+            }
+            (None, Ok(_)) => panic!("{}: placed on land that is gone", action.asset_id),
+            (Some(plot), Ok(index)) => {
+                assert_eq!(built_polygon(core, index), plot, "{}", action.asset_id);
+                assert_eq!(
+                    core.allocator.buildings[index].applicant_seed,
+                    action.parcel_id.raw()
+                );
+                placed += 1;
+            }
+            (Some(_), Err(_)) => {}
+        }
+    }
+    (placed, gone)
+}
+
+fn all(found: &DemandSpawnCandidatesByUse) -> Vec<DemandSpawnAction> {
+    (found.residential.iter())
+        .chain(&found.commercial)
+        .chain(&found.industrial)
+        .map(|c| c.action.clone())
+        .collect()
+}
+
+/// Bar G2-4, a neighbour built: the scan's candidates executed in turn on the painted grid
+/// town, each reading its land again; the same spawn twice finds its land gone.
+#[test]
+fn a_queued_spawn_reads_its_land_again_after_a_neighbour_builds() {
+    let mut core = painted_town();
+    let found = scan(&mut core);
+    let candidates = all(&found);
+    assert!(!found.residential.is_empty() && !found.commercial.is_empty());
+    assert!(!found.industrial.is_empty());
+    let (placed, _) = execute_all(&mut core, &candidates);
+    assert!(placed > 0);
+    // every candidate again: each land was built, so each is gone or reads a new plot
+    let (_, gone) = execute_all(&mut core, &candidates);
+    assert!(gone > 0, "the lands built are gone");
+}
+
+/// Bar G2-4, a road edit: a street through the house block remakes its blocks; the scan's
+/// candidates there are refused as gone or placed on their land as it is now.
+#[test]
+fn a_queued_spawn_reads_its_land_again_after_a_road_edit() {
+    let mut core = painted_town();
+    let found = scan(&mut core);
+    let houses: Vec<DemandSpawnAction> = (found.residential.iter())
+        .map(|c| c.action.clone())
+        .filter(|a| {
+            core.parcels.free_parcel(key_of(a)).is_some_and(|f| {
+                f.block == crate::simulation::parcels::book::tests::block_at(&core, -100.0, -100.0)
+            })
+        })
+        .collect();
+    assert!(!houses.is_empty());
+    crate::simulation::parcels::book::tests::commit(&mut core, (-150.0, -100.0), (-50.0, -100.0));
+    core.adopt_pending_cell_lots();
+    let (_, gone) = execute_all(&mut core, &houses);
+    assert!(gone > 0, "the block's keys changed with its outline");
+}
+
+/// Bar G2-4, a repaint: a house parcel painted for shops or kept empty before its minute is
+/// not built with a house.
+#[test]
+fn a_queued_spawn_reads_its_land_again_after_a_repaint() {
+    for paint in [Paint::Land(LandUse::CommercialLow), Paint::KeepEmpty] {
+        let mut core = painted_town();
+        let found = scan(&mut core);
+        let action = (found.residential.iter())
+            .map(|c| c.action.clone())
+            .find(|a| a.asset_id.starts_with(HOUSE))
+            .expect("a house candidate");
+        let (centre, ..) = core
+            .allocator
+            .free_land_pose(
+                &core.parcels,
+                key_of(&action),
+                &action.asset_id,
+                &core.region_graph,
+            )
+            .unwrap();
+        let at = (centre.x, centre.y);
+        let brush = PaintTool::Brush { radius: 8_000 };
+        gesture(&mut core, brush, paint, at, &[at]);
+        let result = execute(&mut core, &action);
+        assert!(result.is_err(), "{paint:?}: {result:?}");
+        assert!(core.allocator.buildings.is_empty());
+    }
+}
+
+/// Bar G2-7: the zoning lookups of 19.16 on free land. Site 1 (a proposed door), 8 (another
+/// asset on the same land), 10 (the seeded spawn without the book), 11 (the queue's entries),
+/// 12 (availability) and 17 (the yards).
+#[test]
+fn the_zoning_lookups_give_free_lands_answer() {
+    let mut core = painted_town();
+    let found = scan(&mut core);
+    let house = (found.residential.iter())
+        .map(|c| c.action.clone())
+        .find(|a| a.asset_id.starts_with(HOUSE))
+        .unwrap();
+    let shop = (found.commercial.iter())
+        .map(|c| c.action.clone())
+        .find(|a| a.asset_id == KIOSK || a.asset_id.contains("commercial"))
+        .unwrap();
+    // 12: available while the book holds the key, not without the book
+    assert!(free_land_available(
+        house.parcel_id,
+        &core.zoning,
+        Some(&core.parcels)
+    ));
+    assert!(!free_land_available(house.parcel_id, &core.zoning, None));
+    // 1: a proposed shop's door from its pose and attachment; none without the book
+    let lanes = &core.transit_network.lane_system;
+    let door = core.allocator.demand_site_entrance(
+        shop.parcel_id,
+        &shop.asset_id,
+        &core.zoning,
+        Some(&core.parcels),
+        &core.region_graph,
+        lanes,
+    );
+    let (_, _, road) = core
+        .allocator
+        .free_land_pose(
+            &core.parcels,
+            key_of(&shop),
+            &shop.asset_id,
+            &core.region_graph,
+        )
+        .unwrap();
+    let door = door.expect("a door on free land");
+    assert_eq!((door.edge_idx, door.side), road);
+    let none = core.allocator.demand_site_entrance(
+        shop.parcel_id,
+        &shop.asset_id,
+        &core.zoning,
+        None,
+        &core.region_graph,
+        lanes,
+    );
+    assert!(none.is_none());
+    // 8: another legal asset on the same land
+    let catalog = core.demand.shared_runtime_catalog();
+    let assets = core
+        .allocator
+        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+    let environment = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: Some(&core.parcels),
+    };
+    let other = core.allocator.select_demand_spawn_alternative(
+        &house,
+        &assets,
+        &core.zoning,
+        &core.region_graph,
+        &catalog,
+        &[],
+        environment,
+        |_| true,
+    );
+    let other = other.expect("another house on the same land");
+    assert_eq!(other.parcel_id, house.parcel_id);
+    assert_ne!(other.asset_id, house.asset_id);
+    let without = BuildingSiteEnvironment {
+        parcels: None,
+        ..environment
+    };
+    assert!(
+        core.allocator
+            .select_demand_spawn_alternative(
+                &house,
+                &assets,
+                &core.zoning,
+                &core.region_graph,
+                &catalog,
+                &[],
+                without,
+                |_| true
+            )
+            .is_none()
+    );
+    // 11: the queue keeps an entry on held land and skips one on land that is gone
+    let now = 600;
+    let queue = |core: &mut SimCore, book: bool| {
+        let parcels = book.then_some(&core.parcels);
+        core.demand.set_queued_construction_with_entrances(
+            &core.allocator,
+            &core.zoning,
+            parcels,
+            now,
+            [(7, now + 5, ZoneType::Residential, &house)],
+            |_| None,
+        );
+        core.demand
+            .queued_home_estimate_for_test(7, house.parcel_id)
+            .is_some()
+    };
+    assert!(queue(&mut core, true));
+    assert!(!queue(&mut core, false));
+    // 10: without the book the seeded spawn is refused as a retired lot's
+    let tuning = core.demand.runtime_tuning().clone();
+    let refused = core.allocator.execute_demand_spawn_action(
+        &house,
+        &mut core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        &catalog,
+        &tuning,
+    );
+    assert_eq!(
+        refused,
+        Err(DemandSpawnPlacementRejection::ParcelUnavailable)
+    );
+    // 10 with the book: placed; then 11 and 12 find the land gone
+    let index = execute(&mut core, &house).unwrap();
+    assert!(!free_land_available(
+        house.parcel_id,
+        &core.zoning,
+        Some(&core.parcels)
+    ));
+    assert!(!queue(&mut core, true));
+    // 17: the yards of a building on painted land: nothing laid, nothing asserted
+    crate::nodes::simulation_node::vegetation_api::publish_yards(&mut core);
+    let b = &core.allocator.buildings[index];
+    let key = (b.parcel_id.raw(), b.build_generation);
+    assert_eq!(core.vegetation_edits.yard_record(key), [None, None]);
+    let _ = LandId::NONE;
+}
+
+/// Bar G2-5 by counters: the scan cuts no block (the book's cache is current), reads the free
+/// parcels of the painted blocks only (every free parcel of the slot's zone is counted once),
+/// and with nothing painted offers nothing and reads nothing of the book.
+#[test]
+fn the_scan_reads_painted_blocks_only_and_cuts_nothing() {
+    let mut core = painted_town();
+    let before = core.parcels.free_counters();
+    let found = scan(&mut core);
+    assert_eq!(
+        core.parcels.free_counters(),
+        before,
+        "the scan cut no block"
+    );
+    let mut zoned = [0; 3];
+    for (_, entry) in core.parcels.painted_blocks() {
+        for use_ in entry.cut.zoned[..entry.cut.free as usize].iter().flatten() {
+            let index = match use_.zoning().0 {
+                ZoneType::Residential => 0,
+                ZoneType::Commercial => 1,
+                _ => 2,
+            };
+            zoned[index] += 1;
+        }
+    }
+    let read = found.availability.map(|a| a.free_lots);
+    assert_eq!(read, zoned, "each zoned free parcel read once");
+    // nothing painted: no candidate, no lot
+    let mut bare = crate::simulation::parcels::book::tests::grid_city();
+    super::tests::install_stock(&mut bare);
+    let found = scan(&mut bare);
+    assert!(found.residential.is_empty() && found.commercial.is_empty());
+    assert!(found.availability.iter().all(|a| a.free_lots == 0));
+    assert_eq!(bare.parcels.painted_block_count(), 0);
+}
+
+/// Step 5, diagnostics: the agent tool's `query lots` (`lot_verdicts`) gives every zoned free
+/// parcel's assets with the placement's verdict by name, beside the lots'.
+#[test]
+fn the_lot_query_gives_free_parcels_and_their_refusals() {
+    let mut core = painted_town();
+    core.adopt_pending_cell_lots();
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    let catalog = core.demand.shared_runtime_catalog();
+    let env = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: Some(&core.parcels),
+    };
+    let rows = core
+        .allocator
+        .lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+    let free: Vec<_> = rows
+        .iter()
+        .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
+        .collect();
+    assert!(
+        free.iter().any(|r| r.refusal.is_none()),
+        "some assets stand"
+    );
+    assert!(
+        free.iter().any(|r| r.refusal.is_some()),
+        "some are refused by name"
+    );
+    let without = core.allocator.lot_verdicts(
+        &core.zoning,
+        &core.region_graph,
+        &catalog,
+        BuildingSiteEnvironment {
+            parcels: None,
+            ..env
+        },
+    );
+    assert_eq!(without.len() + free.len(), rows.len());
+}
+
+/// Bar G2-5's record: the zone slot's scan on the 30k benchmark city, every block painted with
+/// houses, against the cell scan alone on the same city and with the book holding no paint;
+/// interleaved samples, medians. Release, run by hand:
+/// `PARCEL_SCAN_SAMPLES=15 $TEST_BINARY ...parcel_scan_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "release record of PARCEL-08 round G2 on the 30k benchmark city"]
+fn parcel_scan_record_on_the_benchmark_city() {
+    use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::parcels::book::ParcelBook;
+    use crate::simulation::parcels::book::tests::{fill, inside_point};
+    use std::time::Instant;
+    let samples: usize = std::env::var("PARCEL_SCAN_SAMPLES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(15);
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    let world = *core.parcels.world();
+    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    core.adopt_pending_cell_lots();
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    let catalog = core.demand.shared_runtime_catalog();
+    let assets = core
+        .allocator
+        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+    let bare = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    // every block of the city painted with houses
+    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+        .filter_map(inside_point)
+        .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
+        .collect();
+    let t = Instant::now();
+    for &(x, z) in &points {
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, z);
+    }
+    eprintln!(
+        "RECORD painted {} blocks of {} in {:.1} ms",
+        core.parcels.painted_block_count(),
+        points.len(),
+        t.elapsed().as_secs_f64() * 1000.0
+    );
+    let free: usize = (core.parcels.painted_blocks())
+        .map(|(_, e)| e.cut.free as usize)
+        .sum();
+    let scan = |book: Option<&ParcelBook>, zone: ZoneType| {
+        let t = Instant::now();
+        let found = core.allocator.collect_demand_spawn_candidates_from_assets(
+            &core.zoning,
+            &core.region_graph,
+            &catalog,
+            &[],
+            BuildingSiteEnvironment {
+                road_surface: &core.transit_network.roadbed,
+                terrain: &core.heightmap,
+                parcels: book,
+            },
+            &assets,
+            Some(zone),
+        );
+        (t.elapsed().as_secs_f64() * 1000.0, found)
+    };
+    let cuts = core.parcels.free_counters().cuts;
+    for zone in [
+        ZoneType::Residential,
+        ZoneType::Commercial,
+        ZoneType::Industrial,
+    ] {
+        let (cold_cells, _) = scan(None, zone);
+        let (cold_paint, found) = scan(Some(&core.parcels), zone);
+        let parcels = found
+            .availability
+            .iter()
+            .map(|a| a.free_lots)
+            .sum::<usize>();
+        let (mut cells, mut empty, mut painted) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..samples {
+            cells.push(scan(None, zone).0);
+            empty.push(scan(Some(&bare), zone).0);
+            painted.push(scan(Some(&core.parcels), zone).0);
+        }
+        let median = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            (v[v.len() / 2], v[0], v[v.len() - 1])
+        };
+        eprintln!(
+            "RECORD {zone:?}: free parcels {free}, lots and parcels read {parcels}, candidates r {} c {} i {}; \
+             cold cells {cold_cells:.2} ms, cold painted {cold_paint:.2} ms; median (min, max) ms: \
+             cells {:?}, book without paint {:?}, painted {:?}",
+            found.residential.len(),
+            found.commercial.len(),
+            found.industrial.len(),
+            median(&mut cells),
+            median(&mut empty),
+            median(&mut painted)
+        );
+    }
+    assert_eq!(
+        core.parcels.free_counters().cuts,
+        cuts,
+        "the scans cut no block"
+    );
+}

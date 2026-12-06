@@ -128,6 +128,7 @@ fn paint_and_grow(core: &mut SimCore, path: &[DVec2], radius_m: f64) -> Vec<usiz
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let mut grown = Vec::new();

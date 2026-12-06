@@ -17,6 +17,10 @@ pub(crate) struct BuildingSiteEnvironment<'a> {
     pub(crate) road_surface: &'a RoadbedSystem,
     /// Current source and engineered visual terrain.
     pub(crate) terrain: &'a TerrainSystem,
+    /// The parcel book, adopted, when growth reads painted land (`PARCEL-08` round G2,
+    /// `docs/parcels.md` section 19.3 "a growth hour"); `None` reads cell lots alone, as every
+    /// fixture without paint and every path that places no new building does.
+    pub(crate) parcels: Option<&'a crate::simulation::parcels::book::ParcelBook>,
 }
 
 type Bounds = (f32, f32, f32, f32);
@@ -214,6 +218,9 @@ pub(crate) struct SiteFeasibilityCache {
     entries: [Mutex<HashMap<String, HashMap<PoseKey, CachedSite>>>; SITE_CACHE_SHARDS],
     previews: Mutex<HashMap<String, HashMap<PoseKey, CachedSite>>>,
     zoning: zoning::ZoningSiteCache,
+    // Whether a solve of free land of the parcel system may be cached (round G2): the parcel
+    // scan's prune walks the cache only then, so a city with nothing painted pays nothing.
+    free_land: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     solves: std::sync::atomic::AtomicU64,
 }
@@ -298,6 +305,9 @@ impl BuildingAllocator {
             .prepare_site_support(p, &[], graph, env.road_surface, env.terrain, &mut read)
             .map(|()| p.support_height_m);
         let dependencies = Arc::new(Dependencies::capture(self, p, env, read));
+        if let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() {
+            (self.site_feasibility.free_land).store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let mut cache = self.site_feasibility.poses(key).lock().unwrap();
         let poses = cache.entry(p.asset_id.clone()).or_default();
         // Cursor previews have no persistent identity. Bound their memoization separately.
@@ -331,6 +341,10 @@ impl BuildingAllocator {
                     return false;
                 };
                 poses.retain(|key, _| {
+                    // A free parcel's poses are the parcel scan's to prune (round G2).
+                    if let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() {
+                        return true;
+                    }
                     if key.width != building.lot_width_cells as usize
                         || key.depth != building.lot_depth_cells as usize
                     {
@@ -367,6 +381,47 @@ impl BuildingAllocator {
             .lock()
             .unwrap()
             .retain(|asset, _| self.registry.get(asset).is_some());
+    }
+
+    /// Drops the cached solves of free land of the parcel system (round G2) that the parcel
+    /// scan of the zone `only` (every zone for `None`) no longer read: `lands`, the free keys it
+    /// read. The cache stays exact without it (every verdict is checked against what it read);
+    /// this bounds it by the free parcels of the painted blocks. `O(L log L + cached poses)`
+    /// while any solve of free land may be cached; `O(1)` otherwise (nothing ever painted, or
+    /// every such solve pruned).
+    pub(crate) fn prune_parcel_site_feasibility(
+        &self,
+        lands: &[u64],
+        only: Option<crate::simulation::zoning::ZoneType>,
+        zoning: &ZoningSystem,
+    ) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if !self.site_feasibility.free_land.load(Relaxed) {
+            return;
+        }
+        let mut lands = lands.to_vec();
+        lands.sort_unstable();
+        let read = |key: &PoseKey| {
+            let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() else {
+                return true;
+            };
+            let zone = zoning
+                .profiles
+                .profile_by_runtime_id(key.profile)
+                .map(|profile| profile.zone_type);
+            only.is_some_and(|only| zone != Some(only))
+                || lands.binary_search(&LandId::from_raw(key.parcel).raw()).is_ok()
+        };
+        let mut left = false;
+        for shard in &self.site_feasibility.entries {
+            shard.lock().unwrap().retain(|_, poses| {
+                poses.retain(|key, _| read(key));
+                left |= (poses.keys())
+                    .any(|key| matches!(LandId::from_raw(key.parcel).kind(), LandKind::Free(_)));
+                !poses.is_empty()
+            });
+        }
+        self.site_feasibility.free_land.store(left, Relaxed);
     }
 
     #[cfg(test)]
@@ -448,6 +503,7 @@ mod tests {
                         BuildingSiteEnvironment {
                             road_surface,
                             terrain: &terrain,
+                            parcels: None,
                         },
                     )
                 };

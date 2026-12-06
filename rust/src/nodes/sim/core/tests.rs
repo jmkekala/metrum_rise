@@ -2032,6 +2032,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                     factories[1].parcel_id,
                     &factories[1].asset_id,
                     &core.zoning,
+                    None,
                     &core.region_graph,
                     &core.transit_network.lane_system,
                 );
@@ -2042,6 +2043,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                         factories[1].parcel_id,
                         &factories[1].asset_id,
                         &core.zoning,
+                        None,
                         &core.region_graph,
                         &core.transit_network.lane_system
                     )
@@ -2085,6 +2087,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                             action.parcel_id,
                             &action.asset_id,
                             &core.zoning,
+                            None,
                             &core.region_graph,
                             &core.transit_network.lane_system,
                         );
@@ -2532,6 +2535,7 @@ fn queued_permit_check(
         crate::simulation::economy::demand::SpawnPermit::Granted(permits[index]),
         &core.allocator,
         &core.zoning,
+        None,
         &core.region_graph,
         &core.transit_network,
     )
@@ -2710,6 +2714,7 @@ fn queued_business_reprices_freight_before_owner_funding() {
             action.parcel_id,
             &action.asset_id,
             &core.zoning,
+            None,
             &core.region_graph,
             &core.transit_network.lane_system,
         )

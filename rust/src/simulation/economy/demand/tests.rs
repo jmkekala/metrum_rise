@@ -792,6 +792,7 @@ fn commercial_spawn_candidate_prefers_asset_for_unmet_consumer_resource() {
         crate::simulation::buildings::allocator::BuildingSiteEnvironment {
             road_surface: &road_surface,
             terrain: &terrain,
+            parcels: None,
         },
     );
 
@@ -1302,6 +1303,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
+        None,
         0,
         [
             (0, 61, ZoneType::Industrial, &action),
@@ -1312,6 +1314,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
             )
@@ -1345,6 +1348,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
+        None,
         0,
         [(0, 61, ZoneType::Industrial, &action)]
             .into_iter()
@@ -1361,6 +1365,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
             )

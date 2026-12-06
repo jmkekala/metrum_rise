@@ -401,7 +401,8 @@ fn buildings_and_zoning_reject_a_reserved_field_even_after_cached_preview() {
                     &core.region_graph,
                     BuildingSiteEnvironment {
                         road_surface: &core.transit_network.roadbed,
-                        terrain: &core.heightmap
+                        terrain: &core.heightmap,
+                        parcels: None,
                     }
                 )
                 .unwrap_err(),

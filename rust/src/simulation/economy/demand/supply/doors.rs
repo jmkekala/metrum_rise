@@ -13,9 +13,11 @@
 
 use super::site_rows::{FULL_FIELDS, site_rows_key};
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId,
+    BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId, LandKind,
+    free_land_available,
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
+use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::zoning::ZoningSystem;
 use std::collections::HashMap;
 
@@ -27,6 +29,11 @@ pub(in crate::simulation::economy::demand) struct SiteDoors {
     // The site-row revisions the doors were derived under; a change drops them all, which also
     // bounds the table by the free lots of one revision and their profiles' assets.
     key: [u64; FULL_FIELDS],
+    // Free land of the parcel system (round G2): its doors, kept as the lots' are, and also
+    // dropped whenever the book's free parcels change (a neighbour built, a repaint), since a
+    // free parcel's plot is a preview of the book as it stands.
+    free_land: HashMap<LandId, Vec<KeptDoor>>,
+    free_land_read: Option<u64>,
 }
 
 struct KeptDoor {
@@ -42,44 +49,51 @@ impl SiteDoors {
     /// or none, is returned without deriving or projecting: O(assets on the lot) after one
     /// parcel lookup. Otherwise the door is derived and its lanes projected, and a free lot's
     /// answer is kept, which alone allocates.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::simulation::economy::demand) fn door(
         &mut self,
         parcel: LandId,
         asset: &str,
         allocator: &BuildingAllocator,
         zoning: &ZoningSystem,
+        parcels: Option<&ParcelBook>,
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<(BuildingEntrance, FreightEntranceAccess)> {
-        let key = site_rows_key(allocator, zoning, network);
+        let key = site_rows_key(allocator, zoning, network, 0);
         let key: [u64; FULL_FIELDS] = key[..FULL_FIELDS].try_into().unwrap();
         if key != self.key {
             self.lots.clear();
+            self.free_land.clear();
             self.key = key;
         }
-        // Zoning lookup: no proof names land of the parcel system before round G1b
-        // (`zoning_lot` asserts it); in release it finds no lot, keeps nothing and derives the
-        // door, which the allocator then refuses as for a lot that went.
-        let free = zoning
-            .parcels
-            .get(parcel.zoning_lot())
-            .is_some_and(|lot| lot.is_available());
+        let read = parcels.map(ParcelBook::free_revision);
+        if read != self.free_land_read {
+            self.free_land.clear();
+            self.free_land_read = read;
+        }
+        // A free lot, or free land of the parcel system the book holds (round G2); a built
+        // parcel's or a lot's that went is derived each time.
+        let free = free_land_available(parcel, zoning, parcels);
+        let table = match parcel.kind() {
+            LandKind::Free(_) => &mut self.free_land,
+            _ => &mut self.lots,
+        };
         if free
-            && let Some(kept) = self
-                .lots
+            && let Some(kept) = table
                 .get(&parcel)
                 .and_then(|doors| doors.iter().find(|door| door.asset == asset))
         {
             return kept.door.clone();
         }
         let door = allocator
-            .demand_site_entrance(parcel, asset, zoning, graph, &network.lane_system)
+            .demand_site_entrance(parcel, asset, zoning, parcels, graph, &network.lane_system)
             .map(|entrance| {
                 let access = FreightEntranceAccess::new(&entrance, network, graph);
                 (entrance, access)
             });
         if free {
-            self.lots.entry(parcel).or_default().push(KeptDoor {
+            table.entry(parcel).or_default().push(KeptDoor {
                 asset: asset.to_owned(),
                 door: door.clone(),
             });
@@ -126,7 +140,7 @@ impl crate::simulation::economy::demand::DemandSystem {
                 continue;
             };
             for asset in candidates.assets() {
-                doors.door(parcel.id().into(), asset, allocator, zoning, network, graph);
+                doors.door(parcel.id().into(), asset, allocator, zoning, None, network, graph);
             }
         }
     }

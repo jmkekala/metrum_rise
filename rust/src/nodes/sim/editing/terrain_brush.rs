@@ -881,6 +881,7 @@ impl SimCore {
         let environment = crate::simulation::buildings::allocator::BuildingSiteEnvironment {
             road_surface: &self.transit_network.roadbed,
             terrain: &self.heightmap,
+            parcels: None,
         };
         let old = self.allocator.reseat_support_heights(
             &candidates,

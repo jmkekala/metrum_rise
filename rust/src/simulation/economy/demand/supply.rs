@@ -26,11 +26,13 @@ use crate::simulation::economy::operation::{
     OperationPrices, export_freight,
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
+use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::zoning::ZoningSystem;
 use rayon::prelude::*;
 
 mod buyers;
 mod doors;
+mod parcel_owners;
 mod replacements;
 mod site_rows;
 mod storage;
@@ -162,6 +164,11 @@ pub(super) struct ProjectReservations {
     replacement_proof: ReplacementProof,
     // Free lots' proposed doors kept between passes (`PERF-38`).
     pub(super) doors: doors::SiteDoors,
+    // The owners of free land of the parcel system, after the zoning lots' (round G2).
+    parcel_owners: parcel_owners::ParcelOwners,
+    // The first free parcel's owner: the live building count and the zoning lots at the
+    // preparation, fixed for the epoch as `owner_base` is.
+    free_land_base: usize,
     // The owner slots of free lots for the storage estimates, under the parcel revisions it
     // was counted at (`SIM-02-K`).
     free_lot_estimate: Option<([u64; 3], usize)>,
@@ -563,6 +570,8 @@ pub(super) struct SiteSupply<'a> {
     replacement: Option<usize>,
     allocator: &'a BuildingAllocator,
     zoning: &'a ZoningSystem,
+    // The parcel book, adopted, when the pass reads painted land (round G2).
+    parcels: Option<&'a ParcelBook>,
     network: &'a TransitNetwork,
     graph: &'a RegionGraph,
     logistics: &'a mut ShipmentSystem,
@@ -588,6 +597,7 @@ impl<'a> SiteSupply<'a> {
         reservations: &'a mut ProjectReservations,
         allocator: &'a BuildingAllocator,
         zoning: &'a ZoningSystem,
+        parcels: Option<&'a ParcelBook>,
         network: &'a TransitNetwork,
         graph: &'a RegionGraph,
         logistics: &'a mut ShipmentSystem,
@@ -598,6 +608,9 @@ impl<'a> SiteSupply<'a> {
         vat: f32,
     ) -> Self {
         if !reservations.prepared {
+            // Free land of the parcel system takes its owners after the zoning lots' (round G2).
+            reservations.parcel_owners.sync(parcels);
+            let slots = reservations.parcel_owners.len();
             let mut phase = crate::debug::Channel::EconomyPhases
                 .enabled()
                 .then(std::time::Instant::now);
@@ -610,20 +623,20 @@ impl<'a> SiteSupply<'a> {
             };
             // A pass can replay a queue and select at most one new project per parcel.
             // Existing construction and replacements retain their live building owner.
-            let owners = allocator.buildings.len() + 2 * zoning.parcels().len();
+            let owners = allocator.buildings.len() + 2 * (zoning.parcels().len() + slots);
             // New projects open only on free lots, so the warm-start storage estimates count
             // their owner slots alone (`SIM-02-K`); the census book already holds the live
             // buildings' rows, and a replacement grows through the exact preflight
             // (`supply/storage.rs`). Estimates never change a result, so the count is kept
             // while the parcels' layout and occupancy revisions hold. O(parcels / p) after a
             // change, O(1) otherwise.
-            let parcels = [
+            let lot_revisions = [
                 zoning.parcel_layout_revision(),
                 zoning.overlay_occupancy_revision(),
                 zoning.parcels().len() as u64,
             ];
             let project_owners = match reservations.free_lot_estimate {
-                Some((key, count)) if key == parcels => count,
+                Some((key, count)) if key == lot_revisions => count,
                 _ => {
                     let count = crate::thread_pools::install(|| {
                         2 * zoning
@@ -632,10 +645,10 @@ impl<'a> SiteSupply<'a> {
                             .filter(|parcel| parcel.is_available())
                             .count()
                     });
-                    reservations.free_lot_estimate = Some((parcels, count));
+                    reservations.free_lot_estimate = Some((lot_revisions, count));
                     count
                 }
-            };
+            } + 2 * slots;
             crate::debug::work::add(crate::debug::work::Work::OwnerSlotsPrepared, owners as u64);
             let outputs = catalog
                 .all_profiles()
@@ -649,10 +662,14 @@ impl<'a> SiteSupply<'a> {
                 .map(|profile| profile.inputs.len())
                 .max()
                 .unwrap_or(0);
-            let key = site_rows::site_rows_key(allocator, zoning, network);
+            let owners_table = &reservations.parcel_owners;
+            let key =
+                site_rows::site_rows_key(allocator, zoning, network, owners_table.revision());
             let mut changes = site_rows::SiteRowChanges::default();
             let base = allocator.buildings.len();
-            let parcel_count = zoning.parcels().len();
+            let lots = zoning.parcels().len();
+            // the zoning lots, then the free parcels' slots (round G2)
+            let parcel_count = lots + slots;
             let entrance = |parcel: LandId,
                             asset: &str,
                             previous: Option<(
@@ -663,6 +680,7 @@ impl<'a> SiteSupply<'a> {
                     parcel,
                     asset,
                     zoning,
+                    parcels,
                     graph,
                     &network.lane_system,
                     network.cch_graph.build_generation,
@@ -694,7 +712,8 @@ impl<'a> SiteSupply<'a> {
                 }));
             };
             let factory = |previous: Vec<ProjectedSupplySource>, previous_key: Option<&[u64]>| {
-                let incremental = changes.collect(previous_key, &key, allocator, zoning);
+                let incremental =
+                    changes.collect(previous_key, &key, allocator, zoning, owners_table);
                 let rows = if incremental {
                     changes.merge(
                         previous,
@@ -749,13 +768,52 @@ impl<'a> SiteSupply<'a> {
                      previous: &[PreparedBusinessSite],
                      old_owner: usize,
                      out: &mut Vec<PreparedBusinessSite>| {
+                        let assets = assets.get_or_init(|| {
+                            allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog)
+                        });
+                        // A free parcel's slot (round G2): every legal asset of its land use's
+                        // profile; its door says whether the asset stands on the plot.
+                        if index >= lots {
+                            let Some((land, land_use)) = owners_table.key(index - lots) else {
+                                return;
+                            };
+                            let (zone_type, density) = land_use.zoning();
+                            let profile = zoning
+                                .profiles
+                                .runtime_id_for_zone_density(zone_type, density);
+                            out.extend(
+                                (profile.and_then(|profile| assets.get(&profile)).into_iter())
+                                    .flat_map(|assets| assets.assets())
+                                    .filter_map(|asset| {
+                                        let profile =
+                                            candidate_economy_profile(allocator, catalog, asset)?;
+                                        if profile.inputs.is_empty() {
+                                            return None;
+                                        }
+                                        let (key, entrance) = entrance(
+                                            LandId::free(land),
+                                            asset,
+                                            PreparedBusinessSite::retained_entrance(
+                                                previous, old_owner, asset,
+                                            ),
+                                        )?;
+                                        Some(
+                                            PreparedBusinessSite::new(
+                                                base + index,
+                                                asset,
+                                                profile.runtime_id,
+                                                entrance,
+                                            )
+                                            .with_entrance_key(key),
+                                        )
+                                    }),
+                            );
+                            return;
+                        }
                         let parcel = &zoning.parcels()[index];
                         if !parcel.is_available() {
                             return;
                         }
-                        let assets = assets.get_or_init(|| {
-                            allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog)
-                        });
                         out.extend(
                             assets
                                 .get(&parcel.zone_profile_runtime_id())
@@ -818,7 +876,8 @@ impl<'a> SiteSupply<'a> {
                     components,
                     graph,
                     |previous, previous_key| {
-                        let incremental = changes.collect(previous_key, &key, allocator, zoning);
+                        let incremental =
+                            changes.collect(previous_key, &key, allocator, zoning, owners_table);
                         let rows = if incremental {
                             let old_base = previous_key.map_or(base, |key| key[7] as usize);
                             changes.merge(
@@ -886,6 +945,7 @@ impl<'a> SiteSupply<'a> {
                 .reserve(owners - allocator.buildings.len());
             reservations.replacement_proof.prepare(owners);
             reservations.owner_base = allocator.buildings.len();
+            reservations.free_land_base = allocator.buildings.len() + lots;
             reservations.prepared = !suppliers_only;
             let owner_storage_ms = lap();
             crate::debug_log!(
@@ -911,6 +971,7 @@ impl<'a> SiteSupply<'a> {
             replacement: None,
             allocator,
             zoning,
+            parcels,
             network,
             graph,
             logistics,
@@ -1539,6 +1600,7 @@ impl ProjectSupply for SiteSupply<'_> {
                 asset,
                 self.allocator,
                 self.zoning,
+                self.parcels,
                 self.network,
                 self.graph,
             )
@@ -1552,6 +1614,7 @@ impl ProjectSupply for SiteSupply<'_> {
                 parcel,
                 asset,
                 self.zoning,
+                self.parcels,
                 self.graph,
                 &self.network.lane_system,
             );

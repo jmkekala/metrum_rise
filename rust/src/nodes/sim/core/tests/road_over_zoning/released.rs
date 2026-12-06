@@ -221,6 +221,7 @@ fn growth_with_demolitions_is_deterministic_and_a_save_continues_alike() {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         );
         for candidate in &candidates.residential {
