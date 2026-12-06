@@ -2,6 +2,7 @@
 
 //! Mixed parcel/cell save round trips, grace claims, and malformed cell authority validation.
 
+use crate::simulation::parcels::{blocks::WorldFrame, book::ParcelBook};
 use super::*;
 use crate::simulation::zoning::cells::{
     CellBounds, CellFrontage, CellLot, CellSelection, CellSelectionShape,
@@ -102,6 +103,7 @@ fn write_snapshot(
             config,
             graph,
             zoning,
+            parcels: &ParcelBook::new(WorldFrame::of_world(config)),
             allocator,
             vegetation: &VegetationConfig::default(),
             vegetation_edits: &VegetationEdits::default(),

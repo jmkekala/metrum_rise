@@ -164,7 +164,33 @@ impl FreeParcels {
         built: &BuiltParcels,
         world: &WorldFrame,
     ) {
-        let keys = store.changed_keys();
+        self.recount(store.changed_keys(), store, raster, built, world);
+    }
+
+    /// Counts and cuts every block among `keys` from nothing: a load's free parcels, after its
+    /// paint, built parcels and taken land are in place (section 19.3, "a load"), `keys` the
+    /// blocks whose boxes touch a painted chunk. As [`Self::after_roads`] for those keys.
+    pub(super) fn after_load(
+        &mut self,
+        keys: &[u64],
+        store: &BlockStore,
+        raster: &PaintRaster,
+        built: &BuiltParcels,
+        world: &WorldFrame,
+    ) {
+        self.recount(keys, store, raster, built, world);
+    }
+
+    // Counts every block of `keys` and cuts the painted ones; a key the store no longer offers
+    // drops its entry. In parallel; installed in ascending key order.
+    fn recount(
+        &mut self,
+        keys: &[u64],
+        store: &BlockStore,
+        raster: &PaintRaster,
+        built: &BuiltParcels,
+        world: &WorldFrame,
+    ) {
         if keys.is_empty() {
             return;
         }

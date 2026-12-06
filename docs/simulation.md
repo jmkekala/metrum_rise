@@ -533,6 +533,22 @@ border keeps walking and its household forms inside the home.
 Since `SAVE-14` (2026-11-30) no older format loads: the "loads as" notes above, and the tests named
 for an older format, are history ([release.md](release.md#versions)).
 
+Save format 135 (`PARCEL-08` round S1, 2026-12-06, branch `parcel-s1`) adds the parcel system's
+five tables (`parcel_paint_chunks`, `parcel_built`, `parcel_blocks`, `parcel_state`,
+`parcel_supply_owners`; [`parcels.md` 19.6](parcels.md#196-the-save)) and writes the land id
+columns (`buildings.parcel_id`, `pending_demand_spawns.parcel_id`, `demand_hour_plan.parcel_id`)
+and `buildings.applicant_seed` as their bits, so a free parcel key (top bit set) fits them. A city
+with no paint writes the rows of format 134 in every old table; `parcel_state` holds one row
+`(1, 0, 0)` and the other new tables none. No older save loads. The Kuopio reference save is
+re-saved at format 135 without a replay: the five new tables and the `parcel_state` row are put
+into the format-134 file, `record_kuopio_reference_save` with `KUOPIO_RESAVE` set loads it and
+saves it as the game saves (its camera and header time), and a second run writes the same bytes;
+against the format-134 file only `save_meta` differs. `placements.json` is re-pinned with
+`tools/road_terrain_replay.py --pin-reference`. The replay itself no longer reproduces the pinned
+city (its `network_edges`, `network_nodes` and `network_edge_geometry` differ), so a step that
+changes a table's rows needs the replay's drift understood first. The benchmark and economy
+cities are re-keyed by the format and made again by the timing runner's prepare.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

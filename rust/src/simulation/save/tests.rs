@@ -4,6 +4,7 @@
 
 mod cell_zoning;
 
+use crate::simulation::parcels::{blocks::WorldFrame, book::ParcelBook};
 use super::*;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{BuildingData, MeshPart, PlacementMode, ZoneClass};
@@ -1025,6 +1026,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 resource_deposits: &resource_deposits,
                 graph: &graph,
                 zoning: &zoning,
+                parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
                 pollution: &pollution,
                 noise: &noise,
                 demand: &demand,
@@ -1866,6 +1868,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
             resource_deposits: &resource_deposits,
             graph: &graph,
             zoning: &zoning,
+            parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
             pollution: &pollution,
             noise: &noise,
             demand: &demand,
@@ -2761,7 +2764,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 134);
+    assert_eq!(SAVE_VERSION, 135);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

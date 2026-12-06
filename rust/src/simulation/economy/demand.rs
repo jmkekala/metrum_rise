@@ -43,6 +43,7 @@ pub(crate) use snapshot::SavedDemandSnapshot;
 pub(crate) use spawn_need::{StoreSizes, retain_setup_store_spawns};
 #[cfg(test)]
 pub(crate) use supply::ProjectProof;
+pub(crate) use supply::SavedParcelOwners;
 pub use system::DemandSystem;
 pub(crate) use system::PlanningPreparation;
 #[cfg(test)]

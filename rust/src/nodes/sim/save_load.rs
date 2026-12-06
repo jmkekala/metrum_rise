@@ -61,46 +61,20 @@ impl SimCore {
         self.save_game_at(path, camera, Utc::now().timestamp())
     }
 
-    /// Why this city cannot be saved yet, or `None`: the save of built parcels and of the paint
-    /// is round S1's (`PARCEL-08`, `docs/parcels.md` section 19.21), and until it lands a save of
-    /// a city that holds a building on land of the parcel system would not load (the load
-    /// refuses a building on land that is no zoning lot, 19.16 site 15), and a queued or planned
-    /// building on a free parcel cannot be written to today's columns (19.16, 2). So such a save
-    /// is refused before anything is written. **Temporary**: S1 removes this guard. A city with
-    /// paint and none of these saves as today, without its paint. `O(B + Q + plan)`.
-    pub(crate) fn parcel_land_save_refusal(&self) -> Option<&'static str> {
-        use crate::simulation::buildings::allocator::LandKind;
-        let parcel_land = |land: crate::simulation::buildings::allocator::LandId| {
-            matches!(land.kind(), LandKind::Built(_) | LandKind::Free(_))
-        };
-        if self.allocator.buildings.iter().any(|b| parcel_land(b.parcel_id)) {
-            return Some(
-                "This city has buildings on painted land. Saving them comes with a later version; \
-                 the city cannot be saved yet.",
-            );
-        }
-        let plan = &self.demand.building_actions;
-        let planned = (self.pending_demand_spawns.iter().map(|p| &p.action))
-            .chain(plan.residential.spawns.iter())
-            .chain(plan.commercial.spawns.iter())
-            .chain(plan.industrial.spawns.iter())
-            .chain(self.demand.optional_homes.iter())
-            .any(|action| parcel_land(action.parcel_id));
-        planned.then_some(
-            "Buildings are about to be built on painted land. Saving them comes with a later \
-             version; the city cannot be saved until they are built or the paint is removed.",
-        )
-    }
-
     fn save_game_at(
         &self,
         path: &str,
         camera: Option<SavedCameraState>,
         saved_at_unix: i64,
     ) -> Result<(), String> {
-        // The temporary guard of round G2: nothing is written (section 19.21).
-        if let Some(reason) = self.parcel_land_save_refusal() {
-            return Err(reason.to_owned());
+        // The parcel book is saved state (`docs/parcels.md` section 19.6): a road commit's job
+        // must have given it back, and the removals the allocator noted must have released their
+        // built parcels; `save_game_settled` adopts both first. A gesture in progress is no
+        // state: its preview is not in the raster until it commits.
+        if self.parcels.in_job() || !self.allocator.released_parcels.is_empty() {
+            return Err(
+                "the parcel book is not adopted: a save adopts it first (save_game_settled)".into(),
+            );
         }
         debug_assert!(
             !self.transit_network.cch_result_pending(),
@@ -131,6 +105,7 @@ impl SimCore {
                 resource_deposits: &self.resource_deposits,
                 graph: &self.region_graph,
                 zoning: &self.zoning,
+                parcels: &self.parcels,
                 pollution: &self.pollution,
                 noise: &self.noise,
                 demand: &self.demand,
@@ -232,13 +207,10 @@ impl SimCore {
         self.transit_network = loaded.transit_network;
         self.zoning = loaded.zoning;
         // The parcel book of the loaded world, its block store made from nothing on the loaded
-        // roads (`docs/parcels.md` section 19.3); the replaced book drops a running job with it.
-        // Nothing of the book is saved before round S1.
-        self.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
-            crate::simulation::parcels::blocks::WorldFrame::of_world(&self.config),
-            &self.region_graph,
-            &self.transit_network.roadbed,
-        );
+        // roads with the saved paint and built parcels in it (`docs/parcels.md` section 19.3);
+        // the replaced book drops a running job with it. Its free parcels are cut below, once
+        // the buildings' land is told.
+        self.parcels = loaded.parcels;
         self.pollution = loaded.pollution;
         self.noise = loaded.noise;
         self.desirability = loaded.desirability;
@@ -257,6 +229,12 @@ impl SimCore {
         // Transforms and entrances were restored before agent lane references.
         self.allocator
             .rebuild_building_site_clients(self.zoning.config.zone_cell_m);
+        // Every building's land told to the loaded book (taken land; none is cut while no block
+        // is), then every painted block cut once, before anything reads the free parcels
+        // (`docs/parcels.md` section 19.3, "a load"): an explicit rebuild, not the next
+        // adoption's.
+        (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        self.parcels.cut_loaded();
         self.households = loaded.households;
         self.logistics = loaded.logistics;
         self.logistics.hour_ticks = loaded.scheduler.logistics_hour_ticks;
@@ -335,8 +313,12 @@ impl SimCore {
         self.warm_loaded_cells();
         // So are the flow fields and the movement scratch the first frame would build.
         self.prepare_loaded_pathing();
-        // And what the first planning slot would prepare on the live books (`SIM-02-K`).
+        // And what the first planning slot would prepare on the live books (`SIM-02-K`). The
+        // saved owner slots of free land are not synced here: the running game syncs them at its
+        // next planning preparation, not at the save (`supply/parcel_owners.rs`).
+        self.demand.hold_parcel_owners(true);
         self.warm_loaded_planning();
+        self.demand.hold_parcel_owners(false);
         // And the first agent tick's scrub and lane buckets.
         self.agents.parking_retries.reserve(self.agents.len());
         self.prepare_loaded_parking_routes();

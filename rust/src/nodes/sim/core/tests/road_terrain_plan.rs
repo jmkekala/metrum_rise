@@ -1683,6 +1683,11 @@ fn replay_kuopio_accepted_strokes_in_one_world(
 // at the camera and the header time the current save holds, so a re-record of the same city
 // writes the same bytes (`ROAD-68-K16`). An interim reference until the user's new save replaces
 // it; either save is then pinned by the steps roads.md lists under question 38.
+//
+// With `KUOPIO_RESAVE` set, nothing is replayed: the reference itself is loaded and saved again
+// as the game saves, for a save format step that only adds tables (`docs/simulation.md`, format
+// 135): the step's new tables are put into the reference first, then this writes it as the new
+// build writes that city.
 #[test]
 #[ignore = "manual fixture recorder: rewrites benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"]
 fn record_kuopio_reference_save() {
@@ -1712,16 +1717,20 @@ fn record_kuopio_reference_save() {
             .ok()
     };
     drop(connection);
-    let mut replayed = replay_kuopio_accepted_strokes_in_one_world(|_, _| {});
-    // Saved once and loaded, so the load builds the lanes and their connections the replay's bulk
-    // commits defer, then saved as the game saves.
-    let path = temp_save_path("kuopio_reference");
-    replayed
-        .save_game_settled_at(path.to_str().unwrap(), None, saved_at_unix)
-        .unwrap();
     let mut core = test_core();
-    core.load_game_internal(path.to_str().unwrap()).unwrap();
-    let _ = std::fs::remove_file(&path);
+    if std::env::var_os("KUOPIO_RESAVE").is_some() {
+        core.load_game_internal(KUOPIO_REFERENCE_SAVE).unwrap();
+    } else {
+        let mut replayed = replay_kuopio_accepted_strokes_in_one_world(|_, _| {});
+        // Saved once and loaded, so the load builds the lanes and their connections the
+        // replay's bulk commits defer, then saved as the game saves.
+        let path = temp_save_path("kuopio_reference");
+        replayed
+            .save_game_settled_at(path.to_str().unwrap(), None, saved_at_unix)
+            .unwrap();
+        core.load_game_internal(path.to_str().unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
     core.precompute_road_mesh_data();
     core.save_game_settled_at(KUOPIO_REFERENCE_SAVE, camera, saved_at_unix)
         .unwrap();

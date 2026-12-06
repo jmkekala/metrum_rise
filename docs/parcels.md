@@ -5205,7 +5205,7 @@ answer, because other sections and the roadmap cite rows by number.
 | 12 | **Corner buildings.** Today corner assets (`corner_side`) grow only on a corner lot of exactly their size, and a corner building records its side street. | **Deferred.** No shipped asset declares `corner_side` (2026-12-05); three shop models are corner-shaped and are placed like any other asset. Any building may take a corner parcel. The test of a corner asset's need is designed when the first asset asks for it; a parcel already knows its second street, so nothing in the split has to change for it. |
 | 13 | **Road-tool help for block depth.** Today "Snap to zoning grid" spaces parallel roads by whole cells. | **Decided:** the snap goes with the grid (`PARCEL-12`) and nothing replaces it inside the parcel project. A guide at two plot depths of a chosen land use, on the road tool's existing guide lines, is `PARCEL-15`, to be decided after play on real parcels. |
 | 14 | **Parks, and land in no parcel.** A parcel is a building plot. | **Decided:** land of a painted block in no parcel is green by default and carries no state; a park is a paint value and a region defined by the paint, never a parcel, cosmetic for now ([section 2](#paint-that-zones-nothing)). Paths, furniture and an effect on the simulation: `PARCEL-14`. |
-| 15 | **Free parcels of a region change when one of them is built.** After a road edit beside built parcels a method cuts the free land round them as regions ([section 9](#9-built-parcels)). A region's parcels are cut from the region's own shape, so building one of them makes another region and may move the others. Found by `PARCEL-05`; both methods and the research prototype behave so. | **Accepted (the user, 2026-12-06).** Free parcels are previews until built: whatever builds on parcels (`PARCEL-08`) reads a block's free parcels again after each building it places and keeps no list of them across a build. Measured on generated blocks ([section 13.4](#134-as-built-parcel-05)): another free parcel changed in about half of such cases with the box split and in more than a third with the strips; no check failed, and no built parcel ever moves. To be judged again in play once the old system is removed (`PARCEL-12`): if shifting outlines bother, a region's cut is kept once made (the kernel then tells the built parcels that define a region from those taken from its cut; about two to three rounds, both methods, no prototype to copy). So that this needs no new saved field, `PARCEL-08` saves the order in which a block's parcels were built. |
+| 15 | **Free parcels of a region change when one of them is built.** After a road edit beside built parcels a method cuts the free land round them as regions ([section 9](#9-built-parcels)). A region's parcels are cut from the region's own shape, so building one of them makes another region and may move the others. Found by `PARCEL-05`; both methods and the research prototype behave so. | **Accepted (the user, 2026-12-06).** Free parcels are previews until built: whatever builds on parcels (`PARCEL-08`) reads a block's free parcels again after each building it places and keeps no list of them across a build. Measured on generated blocks ([section 13.4](#134-as-built-parcel-05)): another free parcel changed in about half of such cases with the box split and in more than a third with the strips; no check failed, and no built parcel ever moves. To be judged again in play once the old system is removed (`PARCEL-12`): if shifting outlines bother, a region's cut is kept once made (the kernel then tells the built parcels that define a region from those taken from its cut; about two to three rounds, both methods, no prototype to copy). So that this needs no new saved field, `PARCEL-08` saves the order in which a block's parcels were built. **Saved in round S1** ([19.22](#1922-as-built-round-s1)): `parcel_built` by id, the book's counter from 0, never reused, so ascending id is the order of building; with the release counts of `parcel_blocks`. Tested from a loaded game alone (`a_painted_town_saved_at_any_moment_continues_as_the_running_game`). |
 
 ---
 
@@ -5937,6 +5937,21 @@ cut, in parallel; the built parcels are checked: each inside one block's land an
 other, else quarantined as today's zoning load quarantines lots (`save/world.rs`). Load time is
 reported, not a bar.
 
+**As built (round S1, [19.22](#1922-as-built-round-s1)).** In `load_from_sqlite`, once the
+roadbed is built from the loaded graph: the tables read and checked (`save/parcels.rs`); the
+store made from nothing (`ParcelBook::from_roads`); the built parcels put back under their ids
+(`ParcelBook::restore_saved`), each checked to lie in a block of the store and to overlap none
+put back before it; every building on a built parcel given the pose of its saved rectangle and
+indexed by its built id (`attach_buildings`), before the derived transforms. In
+`apply_loaded_simulation`, once the live asset registry is in the allocator: every building's
+land told (`BuildingAllocator::tell_book`, which cuts nothing while no block is cut), then every
+painted block counted and cut once (`ParcelBook::cut_loaded`), in parallel, before the warm
+planning reads the free parcels. A bad built parcel **refuses the load** with its reason rather
+than being quarantined: the running game writes none, and today's quarantine removes the
+building before the parking is loaded, whose places of that building then fail the parking check
+(a finding about the zoning lots' quarantine too). A built parcel no building stands on is
+dropped.
+
 **An idle tick.** Nothing is noted, no job, no cut, no allocation: the store's own clause
 ([3.12](#312-performance-contract)) and the same counters on the book over a populated day.
 
@@ -6025,6 +6040,23 @@ tables already do (round G1a, [19.16](#1916-the-audit-of-parcel_id-round-g1a)). 
 saved. **Two steps** would be needed if the paint were saved before growth on parcels (`PARCEL-09`
 part 2 alone); the plan avoids it by not offering the paint tool to the player before S1
 ([19.8](#198-coexistence-stages)).
+
+**As built (round S1, [19.22](#1922-as-built-round-s1)): format 135**, one step from 134, in
+`save/parcels.rs`. Five tables, written by ascending key:
+
+| Table | Rows |
+| --- | --- |
+| `parcel_paint_chunks(cell_x, cell_z, texels BLOB)` | As planned: one per held chunk, its 32,768 bytes (`PaintRaster::chunk_bytes`). |
+| `parcel_built(parcel_id PRIMARY KEY, polygon BLOB, land_use, build_generation, site BLOB)` | As planned, and the **placing rectangle** (`SavedSite`: the block's origin, anchor, direction, `along`, `across`; eight little-endian `i64`, 64 bytes; `NULL` for a parcel recorded without one), which the plan's table missed. The polygon is written as the record holds it, vertex for vertex; a load refuses one of fewer than three vertices, not counter-clockwise or off the world. Ids are the book's counter from 0, never reused: ascending `parcel_id` is the order of building (section 15, row 15). |
+| `parcel_blocks(block_key PRIMARY KEY, releases)` | As planned; the key as its bits. |
+| `parcel_state(singleton, next_built_id, owner_slots)` | The counter, and supply's slot count (below). One row in every save. |
+| `parcel_supply_owners(slot PRIMARY KEY, free_key, land_use)` | **New**: supply's owner slots of free land (round G2, `supply/parcel_owners.rs`), each held slot with its free key (as its bits) and land use. A slot depends on the order keys came and went, which a load cannot read from the book, and supply's prepared rows are sorted by owner. |
+
+The land id columns (`buildings.parcel_id`, `pending_demand_spawns.parcel_id`,
+`demand_hour_plan.parcel_id`) and `buildings.applicant_seed` (a parcel building's seed is the free
+key it was placed from, top bit set) are written as their bits (`bits_to_db`, read back by
+`bits_from_db`); the planning setup's blob and the yard tables already held raw `u64`s. No other
+column changed.
 
 ### 19.7 The bridge and the tools
 
@@ -7773,7 +7805,7 @@ moves, since a free parcel's plot is a preview; the lots' kept doors are not.
 No release path removes, refuses or ignores a parcel building as a missing zoning lot: the
 remaining zoning lookups of land ask `zoning()` (no assertion) and give the parcel's answer above.
 
-**The save guard (temporary; round S1 removes it).** `SimCore::parcel_land_save_refusal` is asked
+**The save guard (temporary; removed in round S1, [19.22](#1922-as-built-round-s1)).** `SimCore::parcel_land_save_refusal` was asked
 at the one entry every save takes (`save_game_at`, under `save_game_settled` and
 `save_game_internal`; the game's save, the debug console's and the tests'; the game has no
 autosave): a building on a built parcel, or a queued, planned or optional spawn on free land,
@@ -7893,3 +7925,177 @@ exact plot. The save round (S1): saving built parcels, paint and free keys in th
 setup; removing this round's guard; owners and kept doors made at load. The yard round (T3): a
 parcel building's hedges and planting. Cell paint and lots avoiding a parcel building's yard
 (risk 6) stays open: only pads are kept apart.
+
+### 19.22 As built: round S1
+
+**Round S1 (`PARCEL-08`, `PARCEL-09` part 2, 2026-12-06, branch `parcel-s1`, for review).** The
+paint, the built parcels and every land id are saved: a game with buildings on painted land saves
+and loads, and the loaded game continues as the running one. Save format 135, one step from 134;
+older saves are refused with the existing message, with no migration. The temporary save guard of
+round G2 is gone.
+
+| Thing | Where |
+| --- | --- |
+| The five tables (19.6 as built), their writer and reader with every check | `simulation/save/parcels.rs`, `save/schema.rs` (`SAVE_VERSION` 135) |
+| Land ids and seeds written as bits (`bits_to_db`, `bits_from_db`) | `save/mod.rs`; `save/world.rs` (buildings, queue, plan) |
+| Site 15 answered: a building on a built parcel claims no zoning lot; a free key on a building is refused | `save/world.rs` `repaint_building_occupancy` |
+| The book at a load: `ParcelBook::restore_saved`, `ParcelBook::cut_loaded`; `BuiltParcels::release_counts`, `BuiltParcels::loaded`; `FreeParcels::after_load` | `parcels/book.rs`, `book/built.rs`, `book/free.rs` |
+| The raster's bytes for the writer (`PaintRaster::chunk_bytes`, read only) | `parcels/paint/raster.rs` |
+| Supply's owner slots saved and put back, the warm preparation's hold | `economy/demand/supply/parcel_owners.rs` (`SavedParcelOwners`, `restore`, `hold`), `supply.rs`, `system.rs` |
+| The load's order and the guard's removal | `save/mod.rs` `load_from_sqlite`, `nodes/sim/save_load.rs`; `simulation_node/world_api.rs` and `godot/scripts/core/input_manager.gd` back to before round G2 |
+| Tests | `save/parcels/tests.rs`, `nodes/sim/core/scenario/parcel_save_cases.rs`, the owners' test in `parcel_owners.rs`, the raster's in `raster.rs` |
+
+**The save.** `save_game_at` refuses (writes nothing) while a road commit's job holds the book or
+the allocator still holds a removal's built parcel to release; `save_game_settled` adopts both
+first, as the game's save does. A paint gesture in progress is no state: its preview is not in the
+raster until it commits, so the save holds the paint before the gesture, the gesture goes on after
+the save and commits as it would have. Every table is written by ascending key, so one state saves
+one set of bytes. The writer's bound: `O(C + n v + R + S)` for the `C` held chunks (32 KiB each),
+the `n` built parcels of `v` vertices, the `R` blocks with releases and the `S` held owner slots;
+nothing in it grows with the city's buildings, roads or agents.
+
+**The load, step by step** (19.3 as built). (1) The tables are read and checked. (2) Once the
+roadbed is built from the loaded graph, the store is made from nothing. (3) The built parcels are
+checked against the buildings (each building on a built parcel the save holds, one building a
+parcel, no building on a free key; a parcel no building stands on dropped) and put back under
+their ids, each in a block of the store and overlapping none before it; the counter and the
+release counts as saved. (4) Each building on a built parcel takes the pose its saved rectangle
+makes with its asset's need (`SavedSite::pose`, then one conversion to floats, as the placement
+made it), and is indexed by its built id (`parcel_buildings`), before the derived transforms,
+which keep the pose; its attachment (edge, side, place) is the saved columns', and its entrances,
+site and ramps are rebuilt by the load's existing paths. (5) Supply's owner slots are put back in
+the loaded demand. (6) Once the live registry is in the allocator, every building's land is told
+to the book (taken land; nothing is cut while no block is), then every painted block is counted
+and cut once, in parallel, before the warm planning reads the free parcels. (7) The warm planning
+runs with the owner slots held (no sync). Queued, planned and set-up spawns keep their free keys
+and read them again at their minute, as the running game does; nothing is looked up at the load.
+The paint's undo history is dropped with every edit's (`clear_world_transient_state`).
+
+**Supply's owners and doors.** The kept doors of free land are a cache that test builds check
+against a fresh derivation and that is dropped whenever the book's free parcels change: rebuilt,
+not saved. The owner slots are saved: a slot is given in the order keys came and went, which the
+book does not hold, and the prepared rows are sorted by owner, so a fresh numbering could order
+two equal suppliers otherwise. The slots' revision and change log are not saved: the first
+preparation after a load makes the rows whole. Without the `blocks` the running table compares
+against, a put-back table's first sync lets go every slot whose key and land use the book no
+longer holds, which is what the running table's next sync does (tested: the same slots after
+paint erased and painted between the save and the sync). The load's warm preparation does not
+sync: the running game syncs at its next planning preparation, not at the save, and a sync at the
+load's moment as well could give a key that came and went between the two a slot the running game
+never gave. A record: with the slots not restored, both test towns still ran 24 hours alike; the
+fixtures show no case where the numbering changed an outcome, so the slots are saved for exactness,
+not because a difference was seen.
+
+**What a load refuses** (bar S1-4; none panics, each tested): a paint chunk of the wrong length,
+with a value above 11, painting outside the world, holding no paint, or off the world; a built
+parcel's polygon of fewer than three vertices, not counter-clockwise or off the world, its land
+use unknown, its rectangle out of the bounds its pose's integer steps need, its id at or above the
+counter; a release count of zero; a supply slot at or above the count, a key without the free bit
+or held twice, a count out of range; a building on a built parcel the save does not hold or on a
+free key, two buildings on one built parcel; a built parcel in no block of the loaded roads or
+overlapping one put back before it; a building on a built parcel with no rectangle, or whose asset
+no longer gives the lot it was placed with. 19.3 planned a quarantine for the built parcels:
+today's quarantine of zoning lots removes the building before the parking is loaded, and the
+parking's places of that building then fail its source check, so such a load is refused anyway,
+naming the parking; a refusal with its own reason is the honest outcome (decided for review).
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *19.6's four tables* missed the placing rectangle (round G1b kept it for this round, 18.1
+   step 5) and supply's owner slots of free land (round G2 said "unsaved"); both are saved, in
+   `parcel_built.site` and `parcel_supply_owners` with the count in `parcel_state`.
+2. *The applicant seed* (19.6 named the land columns only): a parcel building's seed is the free
+   key it was placed from, top bit set, which the checked writer refused; written as bits too.
+3. *19.3's quarantine*: a refusal, above.
+4. *19.21's "unsaved, the first preparation makes the rows whole"* for the owners: the slots are
+   saved (above); the rows are still made whole.
+5. *19.3 silent on the order*: taken land is told before the cut, so each painted block is cut
+   once at a load; a telling with no painted block under it cuts nothing (`set_taken_land` no
+   longer calls the cut with no block).
+6. *`SavedSite`'s note* (`parcels/place.rs`: "an asset whose lot changed is cleared at load,
+   `BUILD-08`"): for a building on a parcel the load refuses instead (decided for review); the
+   lifecycle round's missing-asset path (G3) decides what replaces the refusal.
+7. *The save's byte check right after a road commit or a building's removal* finds one column
+   that differs between a running game's save and its loaded game's, with or without paint:
+   `scheduler_state.freight_route_validity` (0 running, 2 loaded; a saved 0 restores nothing and
+   the loaded cache's default revisions then match). Not of this round; the starter town without
+   paint shows it after a road commit; recorded as a finding, the saves at the end of the run
+   compare equal.
+
+**The record of round S1** (2026-12-06; branch `parcel-s1` from `2f5f3880f`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| S1-1, a game saved continues as the running one | Met. `a_painted_town_saved_at_any_moment_continues_as_the_running_game`: round G2's painted town, grown a day, then saved at four moments, each loaded into a fresh starter town and run on four hours beside the game that never stopped, the same city hour by hour (round G2's hour hash: every building's land, asset, generation, seed, pose, attachment, households and workers; the queue; the built parcels; the city's counts) and the same book (the paint's hash, the built parcels with their rectangles, the release counts and the counter, every painted block's free parcels with their keys and land uses, supply's owner slots), the save bytes equal at the end: (1) with a spawn on free land waiting in the queue (44 buildings, all on built parcels, 99 owner slots of which 47 held); (2) right after a street through the shops' block; (3) right after a block filled with houses; (4) right after a building on a parcel was bulldozed (a release counted). `a_town_of_cells_and_paint_saved_continues_as_the_running_game`: round G2's town of cells and paint, grown three days (76 buildings, 12 of them on built parcels), six hours alike. Right after the save, each loaded game's poses of its buildings on parcels equal the running game's bit for bit, every land id and seed is equal, and the book is equal. |
+| S1-2, the same state gives the same bytes | Met. Two saves of one state are byte-equal and a save, a load and a save again are byte-equal: at every moment above but (2) and (4), whose one differing column is the freight finding (item 7 above), not of this round; the existing comparisons (`save_cases`, the save continuations of `balance_cases`, `census_cases`) pass in the debug suite. |
+| S1-3, round trip by hand cases | Met. `paint_round_trips_at_the_worlds_edge_and_an_emptied_chunk_is_not_saved` (a world whose last chunks are part chunks: texels at its last corner and at chunk borders, every code, a chunk painted and emptied again, which is not saved); `built_parcels_releases_counter_and_slots_round_trip` (on round W2's grid town: built id 0 with its rectangle, a released one's block count, the counter, a block key and a free key of every bit set below the top (`u64::MAX`), written, read and put back into a book made from the same roads, equal); the pose bit for bit on the painted town (S1-1); joined plots are among the saved built parcels there (row houses and factories, round G2). |
+| S1-4, bad input refused | Met as refusals (above; `bad_parcel_rows_are_refused`, `a_damaged_parcel_save_is_refused_or_quarantined`: 12 damaged saves of the grown painted town and 9 bad rows by hand, each refused with its reason; a save with a built parcel no building stands on loads without it). No case quarantines (decided for review). |
+| S1-5, cells unchanged | Met. Round G1a's land record (`land_record`, test profile, debug assertions on) on the branch point and on the branch: all 26 hourly lines equal but the save hash; the first save, the running game's and the resumed game's: every one of the 84 old tables' rows equal, only `save_meta` differs, the new tables empty and `parcel_state` `(1, 0, 0)`; on the branch the resumed game saves the running game's bytes (`6983a1266e0f5b6f`). Every existing save test passes with two changed expectations: the format pinned at 135 (`footpath_widths_round_trip_in_the_current_format`), and round T1's test that a load drops the paint now asserts it keeps it (`a_stale_gesture_is_refused_and_a_load_keeps_the_paint`). An older save is refused with the existing message (`an_older_save_is_refused_with_its_format_named`). |
+| S1-6, the order of building | Met: `parcel_built` by id, the counter from 0, never reused; from the loaded game alone the standing buildings' built ids sorted ascending are the order in which they first stood in the running game (S1-1's test). |
+| S1-7, cost | A record (below), on the branch only: no control binary was built for the unpainted city, so its comparison is by parts. The parcel writer's bound is `O(C + n v + R + S)` (the paint, the built parcels, the blocks with releases, the owner slots). |
+| S1-8, scope | Beyond the row's files: `economy/demand/supply/parcel_owners.rs`, `supply.rs`, `system.rs` and `demand.rs` (the slots saved and put back, the hold); `parcels/book.rs`, `book/built.rs`, `book/free.rs` (the load's rebuild); `parcels/paint/raster.rs` (a read accessor with its test); the save tests that build a save view by hand (`save/tests.rs`, `save/tests/cell_zoning.rs`, a `parcels` field); round T1's paint test; round G2's guard test removed from `scenario/parcel_cases.rs`; the Kuopio recorder's `KUOPIO_RESAVE` mode (`core/tests/road_terrain_plan.rs`). Nothing in `simulation/zoning/`, the drawing, `parcels/blocks*`, growth's scan or the allocator; no `unsafe`, no dependency. |
+| S1-9, the gate | Clippy's warnings are the branch point's set; no `missing_docs` (rustdoc's 85 warnings, none of this round's); debug `cargo test --lib`: 3,971 passed, 0 failed, 318 ignored (4 min 40 s wall; the first run, before the two expectations above were changed: 3,969 passed and those two failed); the parcel module 234 passed, 23 ignored in 5.7 s; this round's tests 10 in 4.3 s. |
+
+*S1-7: the benchmark city's save and load* (`parcel_save_record_on_the_benchmark_city`;
+`PopulatedCity::build(30_000)`, 10,462 buildings, its book made from its roads as a load makes
+it; release, eight workers on the performance cores, under the exclusive timing lock, five
+samples a row, medians; one run; the binary of `5e7dc6a6f` less a test's `mut`):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SAVE_SAMPLES=5 \
+  $TEST_BINARY --exact --ignored --nocapture \
+  simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city
+```
+
+| | Unpainted | Every block painted with houses (630 blocks, 113 chunks) |
+| --- | --- | --- |
+| Save, whole (ms) | 523.0 | 458.6 |
+| Of it, the parcel writer (ms) | 0.011 | 0.545 |
+| File (bytes) | 84,115,456 | 87,879,680 |
+| Of it, the parcel tables' payload (bytes) | 0 | 3,702,784 (4.2 %) |
+| Load, whole (ms, three samples) | 2,142 | 2,233 |
+| Of it: the tables read and checked (ms) | 0.40 | 82.35 |
+| the store from nothing | 11.24 | 11.82 |
+| the built parcels put back | 0.001 | 0.001 |
+| every building's land told | 3.60 | 3.54 |
+| the painted blocks cut | 0.00 | 26.27 |
+
+The save's time is the disk's (its `fsync`s): the two runs' difference is noise, not the paint.
+The paint's reading costs 0.73 ms a chunk, every texel of a chunk read and each painted one
+written through `PaintRaster::set` (the paint module offers no bulk writer, which this round was
+not to add); a fully painted 18 km world (1,296 chunks) would take about 0.9 s at a load. The
+store from nothing and the telling of every building were already a load's (round W1 made the
+store in `apply_loaded_simulation`, round G1b told the land at the first adoption); this round
+moved them into the load's own order. No built parcel stands in the benchmark city (none grows in
+the run); the painted town's 49 are a few kilobytes.
+
+**Decided for review.**
+
+1. A bad built parcel (in no block, overlapping another, without its rectangle, its asset no
+   longer giving its lot) refuses the load with its reason rather than being quarantined; today's
+   quarantine of zoning lots would fail the load at the parking check anyway. A load on a world
+   where a pack was removed is then refused while a building on a parcel uses its asset; the
+   lifecycle round's missing-asset path (G3) may replace the refusal. Other options: save the
+   need's size in the rectangle so the pose needs no asset (a building kept broken), or quarantine
+   with the parking's places of the removed building retired too.
+2. A built parcel no building stands on is dropped at a load (logged), not refused.
+3. Supply's owner slots are saved, with the count, and the load's warm preparation holds their
+   sync. Other option: number them afresh at a load (the fixtures ran alike for 24 hours without
+   them, but the rows are sorted by owner).
+4. The `parcel_state` row is written in every save, so a city with no paint saves one more row
+   than format 134 beside the empty tables.
+5. `save_game_at` refuses while the book is in a road commit's job or a removal's built parcel
+   waits to be released, rather than adopting (it holds the core by reference); every game path
+   saves through `save_game_settled`, which adopts.
+6. The Kuopio reference save is re-saved, not replayed: the replay no longer gives the pinned city.
+
+**What the user would notice.** On this branch a city painted with the paint tool, with buildings
+grown on its parcels, saves and loads with its paint, its parcels and its buildings as they were;
+the save browser no longer refuses such a city. Saves of format 134 and older are refused with the
+existing message, and saves made on this branch are refused by builds of other branches (format
+135). A save whose parcel data are damaged, or whose parcel buildings' assets were removed or
+changed size, is refused with a reason.
+
+**Left to later rounds.** The freight finding (item 7 of the list above) is not of this round. The
+lifecycle round (G3): the missing-asset path for buildings on parcels. A control timing of the
+unpainted city's save and load against the branch point was not run.

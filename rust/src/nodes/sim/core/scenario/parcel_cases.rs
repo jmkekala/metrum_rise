@@ -2,7 +2,8 @@
 
 //! Growth on painted land (`PARCEL-08` round G2, `docs/parcels.md` section 19.21): the starter
 //! town painted with the parcel system's paint grows through simulated demand alone, the same
-//! way twice, and a city with buildings on painted land is not saved.
+//! way twice; round S1's saves of such towns continue as the running game
+//! (`parcel_save_cases.rs`).
 
 use super::*;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
@@ -17,7 +18,7 @@ const ROW_2: &str = "kuopio-test:building.residential.rowhouse_2";
 
 // Steps the town frame by frame through `hours` hour boundaries, calling `frame` after every
 // frame and `each` after every hour boundary.
-fn run_hours(
+pub(super) fn run_hours(
     scenario: &mut GrowthScenario,
     hours: u32,
     mut frame: impl FnMut(&mut SimCore),
@@ -41,7 +42,7 @@ fn run_hours(
 
 // The city as an hour leaves it: every building's land, asset, pose and seed, the queue, the
 // built parcels, and the households and jobs.
-fn hour_hash(core: &SimCore) -> u64 {
+pub(super) fn hour_hash(core: &SimCore) -> u64 {
     let mut h = DefaultHasher::new();
     for b in &core.allocator.buildings {
         (
@@ -310,51 +311,6 @@ fn a_painted_town_grows_the_same_way_twice() {
             .collect();
         std::fs::write(path, lines.join("\n") + "\n").unwrap();
     }
-}
-
-/// Bar G2-6: a city with a building on a parcel cannot be saved (the guard of section 19.21),
-/// no file is touched and the reason is given; a painted city with no such building or planned
-/// one saves as today.
-#[test]
-fn a_city_with_buildings_on_painted_land_is_not_saved() {
-    let dir = std::env::temp_dir().join(format!("metrum_parcel_save_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    // painted, nothing planned yet: saves as today
-    let mut fresh = GrowthScenario::painted_town();
-    assert!(fresh.core.parcels.painted_block_count() > 0);
-    assert_eq!(fresh.core.parcel_land_save_refusal(), None);
-    let path = dir.join("painted.sqlite");
-    fresh
-        .core
-        .save_game_settled(path.to_str().unwrap(), None)
-        .unwrap();
-    assert!(path.exists());
-    // grown: refused, nothing written
-    let mut grown = GrowthScenario::painted_town();
-    run_hours(&mut grown, 24 * 3, |_| {}, |_, _| {});
-    assert!(
-        (grown.core.allocator.buildings.iter())
-            .any(|b| matches!(b.parcel_id.kind(), LandKind::Built(_)))
-    );
-    let refused = dir.join("grown.sqlite");
-    let error = grown
-        .core
-        .save_game_settled(refused.to_str().unwrap(), None)
-        .unwrap_err();
-    assert_eq!(Some(error.as_str()), grown.core.parcel_land_save_refusal());
-    assert!(error.contains("painted land"), "{error}");
-    assert!(!refused.exists(), "a refused save touches no file");
-    // an existing file at the path is left as it was
-    std::fs::copy(&path, &refused).unwrap();
-    let before = std::fs::read(&refused).unwrap();
-    assert!(
-        grown
-            .core
-            .save_game_settled(refused.to_str().unwrap(), None)
-            .is_err()
-    );
-    assert_eq!(std::fs::read(&refused).unwrap(), before);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // A building's flat support (its pad) in world metres.
