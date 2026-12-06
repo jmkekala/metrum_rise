@@ -692,7 +692,15 @@ fn street_counts(
     town.edit(|l| drawn = street_across(l, edge));
     drawn?;
     let did = town.check();
-    (town.closed() == closed + 1 && did.cells_made == 0).then_some((did, blocks))
+    let inside = town.closed() == closed + 1 && did.cells_made == 0;
+    if !inside {
+        // a record's candidate that is not inside the town: said, and the next one is tried
+        let now = town.closed();
+        eprintln!(
+            "PARCEL06_STORE_LOCAL_SKIP edge {edge} scale {scale}: {closed} -> {now}, {did:?}"
+        );
+    }
+    inside.then_some((did, blocks))
 }
 
 // B4-4 with the helpers of the city's record, on a grid of 8 by 5 blocks: the same street
@@ -730,8 +738,27 @@ fn a_street_through_a_block_of_the_benchmark_city_is_local() {
         origin: frame.origin,
         far: [frame.far[0] + (shift as i64) * 1000, frame.far[1]],
     };
-    // the first road, in the order of ids, whose street lies inside the city in every size
-    let found = (0..city.edge_count()).find_map(|edge| {
+    // The roads nearest the middle of the half of the city that every size keeps, nearest
+    // first: the first whose street lies inside the city in every size.
+    let live = |edge: &usize| city.get_edge(*edge).is_some_and(|e| !e.deleted);
+    let first = |edge: usize| city.edge(edge).geometry[0];
+    let edges: Vec<usize> = (0..city.edge_count()).filter(live).collect();
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for &edge in &edges {
+        let p = first(edge);
+        lo = [lo[0].min(p.x), lo[1].min(p.z)];
+        hi = [hi[0].max(p.x), hi[1].max(p.z)];
+    }
+    let middle = [lo[0] + (hi[0] - lo[0]) / 4.0, (lo[1] + hi[1]) / 2.0];
+    let mut nearest = edges.clone();
+    nearest.sort_by(|&a, &b| {
+        let far = |edge: usize| {
+            let p = first(edge);
+            (p.x - middle[0]).hypot(p.z - middle[1])
+        };
+        far(a).total_cmp(&far(b)).then(a.cmp(&b))
+    });
+    let found = nearest.into_iter().take(24).find_map(|edge| {
         let whole = street_counts(city, world, edge, 1, shift)?;
         let half = street_counts(city, world, edge, 0, shift)?;
         let double = street_counts(city, world, edge, 2, shift)?;
