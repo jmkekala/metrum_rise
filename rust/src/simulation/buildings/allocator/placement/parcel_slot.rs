@@ -249,10 +249,10 @@ impl BuildingAllocator {
 // point lies on and the place along the edge. The side's sidewalk is the caller's check.
 // `None` when no road is near. `O(r x knots)` for the `r` roads found.
 //
-// The block's own street edges (`RoadBlock::frontage`) are not the candidates: a straight
-// outline edge the thinning made through a corner names the road of its first chain edge, the
-// cross street's arm, so a block's frontage can leave out a street it fronts (found in round
-// G1b on the grid town; `docs/parcels.md` section 19.19).
+// A block names no road per street edge (round W2's labels were removed in round G1c,
+// `docs/parcels.md` section 19.20): a label of graph ids made the store remake the blocks
+// along a split road, and a straight outline edge thinned through a corner named the cross
+// street's road. The projection needs no label.
 fn street_attachment(
     block: &RoadBlock,
     rect: &crate::simulation::parcels::rect::FoundRect,

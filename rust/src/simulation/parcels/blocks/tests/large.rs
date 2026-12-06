@@ -321,7 +321,7 @@ fn three_sides_of_a_square_make_one_block_inside_and_one_that_wraps_them() {
     assert!(outline.len() < 80, "{}", outline.len());
 
     // the same roads drawn the other way and in another order: the same blocks
-    assert_eq!(as_land(&three_sides(false, true).blocks_in(&world)), as_land(&blocks));
+    assert_eq!(three_sides(false, true).blocks_in(&world), blocks);
 
     // The fourth side turns the inside into a closed block with the same three curbs: every
     // vertex of the two inside bends is in its outline.

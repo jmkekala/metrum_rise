@@ -383,7 +383,6 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
             let m = ring.points.len();
             let mut kinds = Vec::with_capacity(m);
             let mut edge_side = Vec::with_capacity(m);
-            let mut roads = Vec::with_capacity(m);
             for &along in &ring.along {
                 let (kind, side) = match on_outline(along, n) {
                     Some(i) if input.edge_kind[i] == EdgeKind::Street => {
@@ -392,9 +391,6 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
                     Some(i) => (input.edge_kind[i], usize::MAX),
                     None => (EdgeKind::Land, usize::MAX),
                 };
-                // a street edge of a root runs along the road of the outline edge it lies on
-                let road = on_outline(along, n).and_then(|i| block.frontage.get(i).copied());
-                roads.push(road.flatten());
                 kinds.push(kind);
                 edge_side.push(match side {
                     usize::MAX => NO_SIDE,
@@ -411,7 +407,6 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
                 points: ring.points.iter().map(|&p| world(p)).collect(),
                 kinds,
                 edge_side,
-                roads,
             });
         }
         let least_key = sides.iter().map(|s| s.start_key).min().unwrap_or(u64::MAX);
