@@ -698,6 +698,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   street, and a part of large land takes the land across a world cell line that its own streets
   reach (the city's west edge street has its full depth again). Nothing calls it; the reach
   rule and the wiring are not built.
+  `PARCEL-11` round D11 (2026-12-06, for review): an authored site in a parcel, its street, its
+  ground, its yard and the drawing are designed on paper in
+  [`parcels.md` section 18](parcels.md#181-a-site-in-a-parcel); nothing built.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put
