@@ -8,8 +8,9 @@
 ## the script keeps only the last preview Rust returned (packed by chunk, see
 ## `SimulationNode.paint_begin`) and hands it on through `preview_changed` for drawing.
 ##
-## Until the palette offers it (round X0) the debug console's `paint` command starts and stops it
-## with its controls (`toggle`).
+## The Zoning palette's paint tile runs it (round X0, `docs/parcels.md` 19.18): the input manager
+## makes it, with the paint overlay and the parcel outlines fed from `preview_changed`, and runs it
+## as the Zoning tool. The debug console's `paint` command is a second way in (`toggle`).
 ##
 ## Rust methods called: paint_begin(), paint_move(), paint_commit(), paint_cancel(),
 ## hover_world_surface(), intersect_world_surface()
@@ -125,27 +126,12 @@ func _mouse_world_pos(click := false) -> Variant:
 		return hit
 	return Vector2(hit.x, hit.z)
 
-## Starts the tool with its controls under `scene` (beside its SimulationNode), or stops it when
-## it runs; returns what it did. The debug console's `paint` command calls it until the palette
-## offers the tool (round X0).
+## The debug console's `paint`: opens Zoning with the paint tool in `scene`'s palette, or gives
+## Zoning back to its cell tool when the paint tool runs; returns what it did.
 static func toggle(scene: Node) -> String:
-	if scene == null or scene.get_node_or_null("SimulationNode") == null:
+	var ui: Node = scene.get_node_or_null("MainUI") if scene != null else null
+	if ui == null or not ui.has_method("toggle_land_paint"):
 		return "Paint needs a running game."
-	var running := scene.get_node_or_null("PaintTool")
-	if running != null:
-		running.active = false
-		running.queue_free()
-		return "Paint tool off."
-	var tool: Node3D = load("res://scripts/tools/paint_tool.gd").new()
-	tool.name = "PaintTool"
-	tool.simulation_node = scene.get_node("SimulationNode")
-	scene.add_child(tool)
-	var layer := CanvasLayer.new()
-	tool.add_child(layer)
-	var controls: Control = load("res://scripts/ui/paint_controls.gd").new()
-	controls.paint_tool = tool
-	var shell := preload("res://scripts/ui/hud_icons.gd").shell(controls)
-	shell.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 72)
-	layer.add_child(shell)
-	tool.active = true
+	if not ui.toggle_land_paint():
+		return "Paint tool off: Zoning's cell tool again."
 	return "Paint tool on: press and drag on the ground. Escape or right-click cancels; Ctrl+Z undoes."

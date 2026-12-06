@@ -312,6 +312,13 @@ func _build_ui():
 		_apply_number_badges())
 	# Right of the zone types, so the number keys (zones 1-3, then the tools) read left to right.
 	zoning_view.row.add_child(HudIcons.shell(cell_controls))
+	# The parcel paint (round X0) right of the cell tools: its tile, and its controls while it runs.
+	if input_manager.paint_tool != null:
+		zoning_view.paint_controls.paint_tool = input_manager.paint_tool
+		zoning_view.paint_button.pressed.connect(func(): input_manager.set_land_paint(not input_manager.is_land_paint()))
+		zoning_view.row.add_child(HudIcons.shell(zoning_view.paint_row))
+	else:
+		zoning_view.paint_row.free()
 	vbox.add_child(zoning_view)
 	zoning_view.hide()
 	for entry in ZONING_MAIN_TYPES:
@@ -452,6 +459,7 @@ func _create_bottom_group_shell(content: Control) -> PanelContainer:
 
 func _connect_signals():
 	input_manager.tool_changed.connect(_refresh_hud_marks)
+	input_manager.land_paint_changed.connect(_on_land_paint_changed)
 	input_manager.tool_changed.connect(_follow_tool)
 	for panel in [road_combined_hbox, zoning_combined_hbox, services_combined_hbox, industry_combined_hbox, terrain_sub_menu]:
 		panel.visibility_changed.connect(_refresh_hud_marks)
@@ -560,6 +568,26 @@ func _on_zoning_main_pressed():
 	else:
 		_collapse_zoning_profiles()
 	input_manager._toggle_zoning_overlay()
+
+# The paint tool runs in place of the cell tools: its controls replace theirs in the row, and
+# the zone profiles fold away (choosing one gives Zoning back to the cells).
+func _on_land_paint_changed(active: bool) -> void:
+	var view: ZoningPanel = zoning_combined_hbox
+	HudIcons.mark(view.paint_button, active)
+	view.paint_controls.visible = active
+	view.cell_controls.get_parent().visible = not active
+	if active:
+		_collapse_zoning_profiles()
+		view.paint_controls.refresh_values()
+
+## The debug console's `paint`: opens the Zoning palette with the paint tool, or gives Zoning back
+## to its cell tool when the paint tool runs. True when the paint tool runs after the call.
+func toggle_land_paint() -> bool:
+	var paint: bool = not input_manager.is_land_paint()
+	if paint and not zoning_combined_hbox.visible:
+		_show_only_panel(zoning_combined_hbox)
+	input_manager.set_land_paint(paint)
+	return input_manager.is_land_paint()
 
 func _on_services_main_pressed():
 	road_combined_hbox.visible = false
