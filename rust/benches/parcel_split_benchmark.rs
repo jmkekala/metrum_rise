@@ -24,6 +24,20 @@
 //! for `t` nodes, and the output's exact tests on the nodes above leaf height in which the
 //! rectangle fits. The numbers are a record, not a frame budget: nothing in the game calls
 //! the split.
+//!
+//! The kernel's cost (`docs/parcels.md` section 13.5) added the same cuts with a third of each block's parcels built
+//! (the parcels whose `mix(block key ^ mix(number))` is a multiple of three, taken from the
+//! block's own free cut), and two modes for the tools that look inside a cut. Both leave
+//! Criterion out:
+//!
+//! - `--per-block` prints one line per block and row (outline vertices, built parcels, parcels,
+//!   best time), for the growth of time with a block's size;
+//! - `--passes ROW N [BLOCK]` loads the blocks, runs `N` passes of one row over all of them
+//!   (or over the one named block) and exits. Under `heaptrack --record-only` two runs with
+//!   different `N` give the allocations of one pass by their difference, the loading apart;
+//!   under `perf record` a large `N` shows the routines of the cut. Rows: `houses`, `city`,
+//!   `industry`, `shops`, each also with `_built`; `strip_sites`; `free_pieces_city`,
+//!   `free_pieces_industry`, `free_pieces_shops`; `pick`.
 
 use criterion::{Criterion, black_box, criterion_group};
 use metrum_rise::simulation::parcels::hash::point_key;
@@ -32,8 +46,8 @@ use metrum_rise::simulation::parcels::joined::{
 };
 use metrum_rise::simulation::parcels::strips::dead_ends::guess_dead_ends;
 use metrum_rise::simulation::parcels::{
-    Block, BlockInput, EdgeKind, NO_SIDE, Parcel, Point, Profile, StreetSide, box_split,
-    box_split_tree, strips,
+    Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, StreetSide,
+    box_split, box_split_tree, mix, strips,
 };
 use std::time::Instant;
 
@@ -50,7 +64,7 @@ const PROFILES: [(&str, Profile); 3] = [
 // For the strips the blocks are prepared as the research prototype cut them: its dead ends
 // guessed from the outline's shape, and each side's keys made from the coordinates of its two
 // ends (a closed side: of the outline's smallest vertex).
-fn test_blocks(for_strips: bool) -> Vec<(String, Block)> {
+fn test_inputs(for_strips: bool) -> Vec<(String, BlockInput)> {
     let text = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/parcels/blocks.txt"
@@ -112,8 +126,47 @@ fn test_blocks(for_strips: bool) -> Vec<(String, Block)> {
             if for_strips {
                 side_keys_from_coordinates(&mut input);
             }
-            let block = Block::new(&input).expect("a valid test block");
-            (name, block)
+            (name, input)
+        })
+        .collect()
+}
+
+fn blocks_of(inputs: &[(String, BlockInput)]) -> Vec<(String, Block)> {
+    inputs
+        .iter()
+        .map(|(name, input)| {
+            let block = Block::new(input).expect("a valid test block");
+            (name.clone(), block)
+        })
+        .collect()
+}
+
+fn test_blocks(for_strips: bool) -> Vec<(String, Block)> {
+    blocks_of(&test_inputs(for_strips))
+}
+
+// The same blocks with a third of their parcels built: each block is cut free by `cut`, and
+// the parcels whose `mix(block key ^ mix(number in output order))` is a multiple of three go
+// into the block as built parcels. No edit is made, so every built parcel is a parcel of the
+// block's own cut.
+fn blocks_with_a_third_built(
+    inputs: &[(String, BlockInput)],
+    profile: &Profile,
+    cut: fn(&Block, &Profile) -> Vec<Parcel>,
+) -> Vec<(String, Block)> {
+    inputs
+        .iter()
+        .map(|(name, input)| {
+            let free = cut(&Block::new(input).expect("a valid test block"), profile);
+            let mut with_built = input.clone();
+            with_built.built = free
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| mix(input.key ^ mix(*i as u64)).is_multiple_of(3))
+                .map(|(_, p)| BuiltParcel { polygon: p.polygon })
+                .collect();
+            let block = Block::new(&with_built).expect("a valid test block");
+            (name.clone(), block)
         })
         .collect()
 }
@@ -148,6 +201,7 @@ fn per_block_line(
     blocks: &[(String, Block)],
     profile: &Profile,
     cut: fn(&Block, &Profile) -> Vec<Parcel>,
+    every_block: bool,
 ) {
     const RUNS: usize = 5;
     const REPEATS: u32 = 20;
@@ -165,6 +219,13 @@ fn per_block_line(
         }
         parcels += count;
         times.push((best, block_name, count));
+        if every_block {
+            println!(
+                "    block {name} | {block_name} | {} vertices | {} built | {count} parcels | {best:.1} us",
+                block.outline().len(),
+                block.built().len()
+            );
+        }
     }
     times.sort_by(|a, b| a.0.total_cmp(&b.0));
     let median = times[times.len() / 2].0;
@@ -179,15 +240,122 @@ fn per_block_line(
     );
 }
 
-fn per_block_record(blocks: &[(String, Block)], strips_blocks: &[(String, Block)]) {
+// The plain record: every profile on the free blocks, then with a third of the parcels built.
+fn per_block_record(every_block: bool) {
+    let (inputs, strips_inputs) = (test_inputs(false), test_inputs(true));
+    let (blocks, strips_blocks) = (blocks_of(&inputs), blocks_of(&strips_inputs));
     println!(
         "time per block on {} test blocks (one thread, best of 5 x 20):",
         blocks.len()
     );
     for (name, profile) in PROFILES {
-        per_block_line(name, blocks, &profile, box_split);
+        per_block_line(name, &blocks, &profile, box_split, every_block);
     }
-    per_block_line("houses (strips)", strips_blocks, &Profile::HOUSES, strips);
+    let houses = Profile::HOUSES;
+    per_block_line(
+        "houses (strips)",
+        &strips_blocks,
+        &houses,
+        strips,
+        every_block,
+    );
+    println!("the same with a third of each block's parcels built:");
+    for (name, profile) in PROFILES {
+        let built = blocks_with_a_third_built(&inputs, &profile, box_split);
+        per_block_line(
+            &format!("{name}, built"),
+            &built,
+            &profile,
+            box_split,
+            every_block,
+        );
+    }
+    let built = blocks_with_a_third_built(&strips_inputs, &houses, strips);
+    per_block_line(
+        "houses (strips), built",
+        &built,
+        &houses,
+        strips,
+        every_block,
+    );
+}
+
+// `--passes ROW N [BLOCK]`: `passes` passes of one row over the test blocks (over the one named
+// block when `only` is set), with nothing timed and nothing else run. `None` for a row that
+// does not exist.
+fn run_passes(row: &str, passes: usize, only: Option<&str>) -> Option<usize> {
+    let kept = |blocks: Vec<(String, Block)>| -> Vec<(String, Block)> {
+        blocks
+            .into_iter()
+            .filter(|(name, _)| only.is_none_or(|o| o == name))
+            .collect()
+    };
+    let mut done = 0;
+    if let Some(name) = row
+        .strip_prefix("free_pieces_")
+        .or((row == "pick").then_some("industry"))
+    {
+        let profile = PROFILES.iter().find(|p| p.0 == name)?.1;
+        let blocks = kept(test_blocks(false));
+        let trees: Vec<_> = blocks
+            .iter()
+            .map(|(_, block)| box_split_tree(block, &profile))
+            .collect();
+        let mut scratch = TreeScratch::default();
+        let mut pieces = Vec::new();
+        let request = PlotRequest::for_rect(50_000, 40_000, 1);
+        for _ in 0..passes {
+            for ((_, block), split) in blocks.iter().zip(&trees) {
+                if row == "pick" {
+                    let picked = pick_node(block, split, &request, &mut scratch, &mut pieces);
+                    done += picked.is_some() as usize;
+                } else {
+                    free_pieces(block, split, 30_000, 40_000, &mut scratch, &mut pieces);
+                    done += pieces.len();
+                }
+            }
+        }
+        return Some(done);
+    }
+    if row == "strip_sites" {
+        let houses = Profile::HOUSES;
+        let cut: Vec<(Block, Vec<Parcel>)> = kept(test_blocks(true))
+            .into_iter()
+            .map(|(_, block)| {
+                let parcels = strips(&block, &houses);
+                (block, parcels)
+            })
+            .collect();
+        for _ in 0..passes {
+            for (block, parcels) in &cut {
+                done += strip_sites(black_box(block), &houses, parcels, 40_000, 24_000)
+                    .groups
+                    .len();
+            }
+        }
+        return Some(done);
+    }
+    let (name, built) = match row.strip_suffix("_built") {
+        Some(name) => (name, true),
+        None => (row, false),
+    };
+    let (profile, cut): (Profile, fn(&Block, &Profile) -> Vec<Parcel>) = if name == "houses" {
+        (Profile::HOUSES, strips)
+    } else {
+        (PROFILES.iter().find(|p| p.0 == name)?.1, box_split)
+    };
+    let inputs = test_inputs(name == "houses");
+    let blocks = kept(if built {
+        blocks_with_a_third_built(&inputs, &profile, cut)
+    } else {
+        blocks_of(&inputs)
+    });
+    for _ in 0..passes {
+        for (_, block) in &blocks {
+            done += black_box(cut(black_box(block), &profile)).len();
+        }
+    }
+    Some(done)
 }
 
 fn box_split_benchmark(c: &mut Criterion) {
@@ -310,9 +478,27 @@ criterion_group!(
 );
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == "--passes") {
+        let row = args.get(at + 1).expect("--passes ROW N [BLOCK]");
+        let passes: usize = args
+            .get(at + 2)
+            .and_then(|n| n.parse().ok())
+            .expect("--passes ROW N [BLOCK]");
+        let only = args.get(at + 3).map(String::as_str);
+        match run_passes(row, passes, only) {
+            Some(done) => println!("{row}: {passes} passes, {done} parcels or pieces"),
+            None => println!("no row {row}"),
+        }
+        return;
+    }
+    if args.iter().any(|a| a == "--per-block") {
+        per_block_record(true);
+        return;
+    }
     // the plain record is skipped when the harness only lists or smoke-tests the benchmarks
-    if !std::env::args().any(|a| a == "--list" || a == "--test") {
-        per_block_record(&test_blocks(false), &test_blocks(true));
+    if !args.iter().any(|a| a == "--list" || a == "--test") {
+        per_block_record(false);
     }
     benches();
     Criterion::default().configure_from_args().final_summary();
