@@ -696,8 +696,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round C1 (2026-12-06, for review): the user's two land rules are built: land round a street
   side's end is covered by a quarter circle and a curb return no longer stands out past a short
   street, and a part of large land takes the land across a world cell line that its own streets
-  reach (the city's west edge street has its full depth again). Nothing calls it; the reach
-  rule and the wiring are not built.
+  reach (the city's west edge street has its full depth again). Round C2 (2026-12-06, for
+  review): the reach rule the user decided is built: a deep closed block under the box split is
+  cut only within 60.5 m of its streets (a 400 m block's deepest parcel goes from 171 m to
+  60.5 m); the benchmark city's blocks are small and keep every parcel. Nothing calls it; the
+  wiring is not built.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put

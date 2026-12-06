@@ -396,9 +396,9 @@ from the road graph, and built the block store of
 [3.11](#311-which-blocks-an-edit-touches), which only its tests call
 ([3.15](#315-build-plan)). Round B4b (2026-12-06) made large land a function of the chains
 near each world cell, in the pure function and the store alike, so that an edit on a town's
-edge no longer walks the loop round the town. The reach
-rule of [3.10](#310-deep-blocks-under-the-box-split) and all wiring are **not
-built**, and nothing in the running game calls it. The choices made without the user are listed in
+edge no longer walks the loop round the town. Round C2 (2026-12-06) built the reach rule of
+[3.10](#310-deep-blocks-under-the-box-split): what the box split is given of a deep closed
+block. All wiring is **not built**, and nothing in the running game calls it. The choices made without the user are listed in
 [section 3.14](#314-decided-for-review-and-open). The prototype took blocks from survey data and
 guessed dead ends from the outline's shape ([section 7.2](#72-preparation)); the game passes
 them in, and the split runs neither guess on a game block.
@@ -693,8 +693,9 @@ vertices inside a 512 m window.
    - *A dead-end side* (in a closed block, [3.9](#39-street-sides-dead-ends-and-keys)) is
      street edges, and the road's two sides run into it without a land edge between: no
      side's frontage stops there, and the cap's aprons and the triangles of its turns go
-     round the road end. Closed blocks lay no aprons yet; this is for the reach rule of
-     [3.10](#310-deep-blocks-under-the-box-split).
+     round the road end. The reach rule of [3.10](#310-deep-blocks-under-the-box-split) lays
+     them so (round C2); a closed block does not say which of its land edges is a cap, so
+     there every land edge stops a frontage.
    - *A side that a cell line cuts* does not end there: its run goes on in the next cell.
 
    **A curb return's apron is cut to its two streets' aprons (round C1; the user's
@@ -773,7 +774,11 @@ vertices inside a 512 m window.
    chord, and the run is extended to the farthest of the next eight vertices that passes. The
    reason is in example 3: a thinned curb is not exactly straight, so the far corners of two
    aprons pass each other by millimetres and leave a step of 3 mm into the land and out again,
-   which the plain rule keeps. Edges on one of the cell's lines are joined to their ends.
+   which the plain rule keeps. Edges on one of the cell's lines are joined to their ends. A
+   ring that is all rear (a hole round land out of reach) is thinned from its smallest vertex,
+   and a chord back to that vertex, of no length, holds nothing (round C2: before, the
+   look-ahead reached the ring's own start from its first vertex and a hole of at most eight
+   vertices fell to one point).
 
 **Both methods.** The strips reach 40 m and never meet the rear; the box split fills the land
 up to it. A road in open country so has land on both sides, and a road that ends has it up to its
@@ -1063,26 +1068,98 @@ deep as half the block: by the rules of section 8, a block of 400 x 400 m ends i
 about 25 x 180 m. Real blocks are seldom that deep; a player's loop of main roads usually is,
 and a building on such a parcel would stand in the way of every street drawn later.
 
-**Rule (decided for review).** When a closed block is cut by the box split, the split is given
-the block's land within the reach of its street edges: the union of the aprons of
-[3.5](#35-large-land) on every street edge and curb return of the block, its dead-end sides
-included, cut to the block. Where that is the whole block (every block up to 120 m across) the
-block is passed unchanged, with its own vertices. Otherwise each connected part with a street
-edge is one root, holes cut as in
+**Rule (the user's decision of 2026-12-06; built in round C2).** When a closed block is cut by
+the box split, the split is given the block's land within the reach of its street edges: the
+union of the shapes of [3.5](#35-large-land), step 2, on every street edge and curb return of
+the block, its dead-end sides included, cut to the block. Where that is the whole block (every
+block up to 121 m across) the block is passed unchanged, with its own vertices. Otherwise each
+connected part with a street edge is one **root**, holes cut as in
 [3.6](#36-land-that-is-no-simple-polygon); root `k` has the key `mix(K ^ mix(0x7E1 + k))`, the
 roots ordered by their smallest side key, then smallest vertex. The strips are always given the
-whole block: they stop at their own depth.
+whole block: they stop at their own depth. Large land is given as it is: its parts are made by
+reach already.
 
-So box-split land reaches 60 m from a street in every block, closed or not, and closing a loop
-of roads changes no parcel. The block stays the unit for paint, keys and the cache. The split is
-not changed: this chooses its input. Blocks up to 120 m across, the sizes the research measured
-for this land, are cut exactly as before.
+So box-split land reaches 60 m from a street in every block, closed or not. Closing a loop of
+roads leaves the depth of the land's parcels where it was; it does not leave the parcels
+themselves: the land's key changes (a part of large land's becomes a closed block's root key)
+and so does its shape where the new street reaches ([3.15](#315-build-plan), round C2). The
+block stays the unit for paint, keys and the cache. The split is not changed: this chooses its
+input. Blocks up to 121 m across, the sizes the research measured for this land, are cut
+exactly as before.
 
-**Bound.** One overlay per deep block, `O((A + n) log (A + n))`; none for a block whose
-bounding box is at most 100 m on one axis, whose every edge is a street edge or a curb return
-and none of whose vertices turns away from the land by more than 36 degrees. Every point of such
-a block is within 50 m of its outline, and the aprons and triangles then cover at least 57 m
-from every edge and vertex.
+**As built (round C2, `blocks/reach.rs`).**
+
+- **The entry.** `parcels::blocks::split_input(block, method)` gives the blocks the split is
+  given for one `RoadBlock`: the block itself (borrowed) for the strips, for large land, for a
+  block the early exit passes and for one the reach covers whole; else its roots. The roots are
+  `RoadBlock`s in the block's own frame (the block's `origin`), each with its outline, kinds,
+  sides, key and the built parcels it holds. `parcels::blocks::split_road_block(block, profile)`
+  cuts what `split_input` gives and returns the free parcels in the block's frame, the roots'
+  in their order; the caller keeps the built parcels as `split_block` has it. It is what the
+  tests, the price list's city record and later the store's free parcels call. The paint's cut
+  (`paint/zone.rs`, `cut_painted`) still calls `split_block` on the block; its one line
+  `split_block(block, &profile)` becomes `split_road_block(road_block, &profile)` when it is
+  given the `RoadBlock` it now takes apart (at the merge or in round B6).
+- **The shapes of a ring.** The shapes of section 3.5, step 2, are made by large land's own
+  routines (`large::street_shapes`, `large::cut_return_to_streets`). Outline edge `i` runs
+  with the land on its left; as the chain runs it is the edge from vertex `i + 1` to vertex
+  `i`, and the chain's next edge is the outline's edge before it. The walks past curb returns
+  wrap round the ring. **A closed block does not say which of its land edges is a road end's
+  cap** (a cap is land in a closed block only with a footpath in it, at a border node, or where
+  one side of its road is no street), so in a closed block every land edge stops a frontage and
+  lays its quarter circle (decided for review, [3.14](#314-decided-for-review-and-open)).
+- **The early exit.** No overlay for a block whose bounding box is at most 100 m on one of its
+  axes, that has a street edge, whose every edge is a street edge or a curb return, and none of
+  whose vertices turns away from its land by more than 36 degrees: at a vertex where the
+  counter-clockwise outline turns right, with `c` and `d` the cross and dot products of the
+  edges in and out, `d > 0` and `c^2 x 10^6 <= 527,864 d^2` (`tan^2 36 deg = 5 - 2 sqrt 5 =
+  0.5278640...`, rounded down). Every point of such a block lies within 50 m of its outline
+  (along the narrow axis the nearer side of the box is at most 50 m away, and the way there
+  leaves the block). Where the nearest point of the outline is inside an edge, that edge's
+  apron covers the point (60.5 m deep); where it is a vertex, that vertex turns away from the
+  land (no point of the land has a vertex that turns towards it as its nearest), and the
+  triangle of the turn covers the land within `60.5 m x cos 18 deg = 57.5 m` of it. No curb
+  return lies beside a land edge, so none is cut, and no frontage stops. The design's numbers
+  hold; it left out "has a street edge" (a ring of curb returns alone lays nothing).
+- **The cut.** One overlay: the block's outline and the union of the shapes, read by the
+  non-zero rule, intersected, on coordinates counted from the block's first vertex. Each part
+  is read as large land's parts are ([3.5](#35-large-land), steps 5 and 6, by the same code):
+  an edge that lies on an outline edge (within the lattice rounding, running the same way)
+  takes that edge's kind and side, and neighbouring edges on one outline edge are that edge
+  again; every other edge is a land edge, the **rear** where the reach ends, thinned by the
+  rear sag. No parcel fronts on a rear: the box split counts frontage on street edges only.
+  The result is the whole block when it is one part without a hole whose every edge lies on
+  the outline: the overlay's rounding of crossings on the outline's edges (at most 0.71 mm)
+  is taken up by the labels, and the block is passed with its own vertices.
+- **Roots.** Each part with a street edge. A street edge lies wholly in its own apron, so each
+  side of the block is one run of one root, with the block's keys. The roots are ordered by
+  their smallest side start key, then their smallest vertex, and take the keys above. A root
+  that goes round land out of reach is cut by [`holes::cut_holes`](#36-land-that-is-no-simple-polygon)
+  with its own key as `K`: its pieces have the keys of 3.9's hole cut, and a side that the cut
+  parts ends at the cut with the cut's keys (a closed side at both of its new ends). A root
+  whose outline fails the exact test or whose hole no line cuts would give the block whole
+  (counted; never seen).
+- **Built parcels** ([section 9](#9-built-parcels)). A root's land is the reach or the built
+  parcels' land. A built parcel one of whose vertices, or the middle of one of whose edges,
+  lies strictly inside the block and outside the reach (built under the strips and the block
+  then cut by the box split, or built before a street was removed) joins the union, widened by
+  the seam of 3.5 (the parcel and the seam's hull of each of its edges: every point within
+  2 mm of it on each axis), and the overlay is made again; the root's edges along the widened
+  parcel are labelled to its hull's edges and so joined, not thinned. The overlay's rounding
+  cannot then cut into the parcel. A built parcel within the reach changes nothing: the roots
+  are the same as without it. Each built parcel is given to every root it shares area with;
+  one whose land touches no street's reach is in no root (its part has no street edge) and is
+  kept as saved by the caller. **Open:** a root's hole cut runs through the whole root and can
+  part a built parcel, which then goes to both pieces; so can the hole cut of a closed block
+  with a road in it since round B3. Neither cut looks at built parcels.
+
+**Bound.** `O(n)` for the early exit, for `n` outline vertices. Otherwise one overlay for the
+union, `O((A + n) log (A + n))` for its `A` shapes; one more for each curb return edge beside a
+land edge (its cut, as in large land), and one more where a built parcel lies beyond the reach;
+`O(m)` to label the `m` edges of the result through the 8 m lookup cells, the rear thinning,
+`O(r^2)` for the exact test of each root of `r` vertices, and the hole cut's cost
+([3.6](#36-land-that-is-no-simple-polygon)) for a root with a hole; `O(b (m + v))` for `b`
+built parcels of `v` vertices. Stated on `reach::roots_of`.
 
 ### 3.11 Which blocks an edit touches
 
@@ -1550,6 +1627,10 @@ The paint round (`PARCEL-09`) needs these from the block store and nothing else 
 
 With the reach rule of [3.10](#310-deep-blocks-under-the-box-split) the paint count and the fill
 still take the whole block; paint in a deep block's core zones nothing until a street reaches it.
+As built (round C2) the paint's cut (`paint/zone.rs`, `cut_painted`) still calls `split_block`
+on the whole block; that one line becomes `split_road_block(road_block, &profile)` (the roots'
+parcels, in the block's frame, so the rest of the cut reads them as before) once the cut is
+given the `RoadBlock` whose `origin` and `Block` it takes today.
 
 **As built in the paint (`PARCEL-09` part 1, [section 2](#as-built-parcel-09-part-1)).** The
 paint takes blocks as plain `RoadBlock`s (outline, origin, kinds, sides, key) and changes no
@@ -1569,7 +1650,8 @@ Chosen without the user, most important first. Each can be changed without touch
 1. **Box-split land reaches 60 m from a street in every block**
    ([3.10](#310-deep-blocks-under-the-box-split)). Other option: closed blocks are always given
    whole, as the research cut them; then a deep block ends in very deep parcels and closing a
-   loop of roads re-cuts its land from 60 m plots to full depth.
+   loop of roads re-cuts its land from 60 m plots to full depth. **Decided by the user on
+   2026-12-06: built as designed (round C2), with the detail below (44 to 50).**
 2. **The reach is 60 m**, one value for all land uses. Other options: another depth; a depth per
    profile (the block would then depend on its paint).
 3. **A closed block is at most 512 m across; larger rings and open land are cut at the world's
@@ -1751,6 +1833,40 @@ recommended), **with the detail round C1 chose for review:**
     (122 m; 61.5 m before), the distance at which a cell's land and the aprons that take
     land from it reach ([3.11](#311-which-blocks-an-edit-touches)).
 
+**The reach rule as built (round C2), with the detail chosen for review**
+([3.10](#310-deep-blocks-under-the-box-split)):
+
+44. **In a closed block every land edge stops a frontage**, a road end's cap that is land
+    included: the block does not say which land edges are caps. Such a cap occurs in a closed
+    block only with a footpath in it, at a border node, or where one side of its road is no
+    street; its side then lays a quarter circle round its end, land within the reach of the
+    street's last point. Other options: a mark of cap edges on `RoadBlock` (a field more:
+    every block's bytes and the store's entries change); no quarter circle in closed blocks.
+45. **A built parcel beyond the reach joins its root's land**, widened by the 2 mm seam so
+    that the overlay's rounding cannot cut into it, and the root's edges along it are not
+    thinned; each built parcel goes to every root it shares area with; one in land that no
+    street reaches is in no root and the caller keeps it. Other options: give the block whole
+    while a built parcel lies beyond the reach (its free land then has deep parcels again);
+    give the root the parcel without its land (a built parcel outside its land, against the
+    split's input).
+46. **A built parcel lies beyond the reach when one of its vertices, or the middle of one of
+    its edges, lies strictly inside the block and outside the reach**, not by an exact
+    containment test: points on or past the block's outline say nothing, since a parcel made by
+    the split may stand a rounding past a street edge. Other option: an overlay per built
+    parcel.
+47. **Roots are written in their block's frame** (its `origin`), so their parcels need no
+    moving. Other option: each root from the corner of its own smallest vertex's cell, as
+    every block is.
+48. **A root that cannot be made gives the block whole** (counted; never seen on the layouts,
+    the town, the city or the Kuopio save). Other options: the roots that can be made, and the
+    rest a defect.
+49. **A root's rear is read and thinned as large land's** (labels to the outline's edges, the
+    rear sag, the look-ahead of eight), by the same code. Other option: the overlay's output
+    unthinned, with its millimetre steps.
+50. **The price list's city record cuts each block as the split is given it** (its counts change
+    when it is run again; its count of blocks stays the count of blocks). Other option: the
+    price list on whole blocks, as before.
+
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
 every vertex on the lattice, and whether it parts land that touches itself at one point. It
@@ -1781,6 +1897,7 @@ Open:
 | --- | --- |
 | **The roadbed's rows cross on the inside of bends near junctions** ([3.1](#31-what-the-roads-give), last row): its own mesh overlaps itself there by millimetres, and the block maker mends the chain's step back (decided for review, 13). An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | Whether the roadbed is mended (no row at a knot that close to another row; this changes the roadbed's products and is `ROAD` work, not this module's). The block maker's rule is harmless once it is. |
 | **Closed in round C1: an apron that ended square to its street, and a cell line along a street within its reach.** Round B2's bridge layout had a band of 14 m under and beside a deck in no block and a curb return's strip standing 5 m out past a short street's end; round B3's benchmark city had parts 24.5 m and 3 m deep against a cell line and the land beyond the line in no block. The user decided both on 2026-12-06 (decisions 37 to 39 above); round C1 built them ([3.15](#315-build-plan)). | Closed. |
+| **A root's hole cut can part a built parcel** (round C2). The cut of [3.6](#36-land-that-is-no-simple-polygon) runs along one line through the whole land and does not look at built parcels: a built parcel across the line of a root's cut (the line through the middle of a deep block's core) goes to both pieces, and lies partly outside each. The same holds since round B3 for the hole cut of a closed block with a road standing in it. Built parcels are passed to nothing yet. | A rule for the cut where built parcels are known (another line of the same axis that misses them, or the cut moved to the region step's own hole step of [section 9.2](#92-box-split-the-tree-and-the-regions)), before free parcels are kept in the store (`PARCEL-08`). |
 | **A bridge or tunnel whose two mouths meet gives chains that do not link** (found in round B4 on a bridge 15 degrees beside a street; read to its cause in round B4b). The roadbed's products contradict each other there ([3.1](#31-what-the-roads-give), last row): the structure has no span, yet the node piece at each of its ends carries a wall run across the one mouth row, the one the other's reversed. At both corners of that row two chains begin and two end; the walks through them are defects (`CornerSharedByChains`, seven in the town with bends and seven in the smallest layout) and no block is made of that land. The block maker reads the chains as they are given and was not changed for it; the store falls back to the pure function there (decision 22). **Smallest layout:** two streets 18 m apart joined by a bridge square to both. At 24 m the bridge has a span and the chains link; at 14 m the two junctions do not lay out. **The road tool** (read from its code; the game was not run): it refuses round B4's bridge, whose arm stands under 20 degrees beside another (`network/validate.rs` `ILLEGAL_ARM_ANGLE_DEGREES`, refused in `network/validate/placement.rs`). No rule was found that refuses the short one: a stroke needs 2 m (`network/road_edit/validation.rs` `PREVIEW_MIN_ENDPOINT_SEGMENT_M`), and a junction refuses an arm only where its layout fails (`junction_arm_too_short`), which at 18 m it does not. | A roadbed round (`ROAD` work, not this module's): no wall run where the structure arm's edge has no span (`network/roadbed/node.rs` `build_node_piece`), so that the two node pieces share the row as two grounded pieces do; or the road tool refuses a structure whose mouths meet. `blocks/tests/store.rs` holds both sides: `a_bridge_whose_two_mouths_meet_gives_two_wall_runs_on_one_row` pins the finding, and `a_bridge_whose_two_mouths_meet_links` (ignored) is what must pass afterwards. |
 | **Closed in round B4b: a side end of large land that is neither at a node nor on a cell line** (`SideEndUnanchored`). Round B4 saw it once, after the bridge of the row above was deleted from the graph's records and the graph laid out again by the test fixture. It cannot be made again. The bridge deleted by the fixture's edit, and by the graph calls of the game's bulldoze in their order (`nodes/sim/editing.rs` `bulldoze_road_edge`: the record flagged, the adjacency rebuilt, the clips of the two ends and their neighbours, the profiles of the two ends), gives the town's own graph, record for record (line, profile, clips), and the town's 42 blocks without a defect. So did, tried once and not kept as tests: five partial deletions (the flag alone; without the clips; without the profiles), the roadbed brought up by the edit's delta instead of compiled from nothing, and the store with an edit before or after the deletion. The game's bulldoze was read, not run. Nothing in large land was changed for it. | Closed. `blocks/tests/store.rs` `a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks` holds the fixture's way and the game's calls. If the defect is seen again, the graph that shows it is what is needed. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
@@ -1800,6 +1917,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | B4b | **The two findings of round B4 read, then large land by place** ([3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, stretches of curb per cell in place of whole loops, walks that stop at the window. Built 2026-12-06 (below). | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice and four times as long. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. Built 2026-12-06 (below). | Every bar of 3.12 met or reported with its number. |
 | C1 | **Two land rules the user decided on 2026-12-06:** the apron at a side's end and at a curb return, and land across a world cell line (3.5, 3.9, 3.11). Built 2026-12-06 (below). | The worked examples of round B2 (the band at a bridge's abutment, the curb return beside a short street) and the city's cell-line cases by coordinates; no overlap and every check on every layout, the town, the city and the Kuopio save; both split methods clean; the store equal to blocks from nothing after every edit, with edits along a cell line; locality by counters; the store benchmark's record beside round B5's. |
+| C2 | **The reach rule the user decided on 2026-12-06** (3.10): the roots of a deep closed block under the box split, the one entry the split's callers use, built parcels and roots. Built 2026-12-06 (below). | A block of 400 m reaches 60.5 m from every street and no parcel lies deeper; a block of 100 m is passed unchanged without an overlay; a dead-end road and a side that is no street; every block of the layouts, the town, the city and the Kuopio save through the entry with both checks clean, blocks passed whole with the same parcels; roots disjoint, valid and with stable keys under the order of work; the strips' cut and the store unchanged. |
 | B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
@@ -2466,6 +2584,104 @@ done
 Build identity: the before side from the round's branch point (`7a1d76a53`), the after side
 from the round's last code commit, both in the release test profile (the module's record in the
 test profile); run on 2026-12-06 under the run lock and the shared timing lock, not timed.
+
+**Round C2 as built (2026-12-06, branch `parcel-06`; called by nothing).** The reach rule the
+user decided on 2026-12-06, as [3.10](#310-deep-blocks-under-the-box-split) states it, with
+the detail written there, in [3.5](#35-large-land) (step 2, step 6), [3.13](#313-what-paint-reads),
+[3.14](#314-decided-for-review-and-open) (1, and 44 to 50, one open row) and
+[section 9](#9-built-parcels). Files, under `rust/src/simulation/parcels/`: `blocks/reach.rs`
+(new: the early exit, the shapes of a ring, the roots, built parcels; `split_input` and
+`split_road_block`, exported from `blocks.rs`); `blocks/keys.rs` (the root key);
+`blocks/large.rs` and `blocks/closed.rs` (large land's curb return cut, seam hull, labels and a
+block's last step opened to it, no behaviour change); `blocks/loops.rs` (the fix below); the
+price list's city record (`price_list.rs`) through `split_input`. The blocks themselves, the
+store and its tests did not change.
+
+**Found and fixed: a ring of rear edges alone fell to one vertex.** The rear thinning's
+look-ahead of eight reached a ring's own start from its first vertex: a chord of no length,
+which every vertex passed. A hole of land out of reach with at most eight vertices (the core of
+a deep square block) so became one point and its cut parted nothing. A chord of no length now
+holds nothing. No block of the layouts, the town, the city or the Kuopio save changed with it
+(below): their holes of land out of reach have more vertices or none.
+
+Tests (`cargo test --lib parcels::blocks`: 69 run in about 1.3 s in the test profile, eight
+more than before; eight records and shows are ignored, one more):
+
+| Test | What is shown |
+| --- | --- |
+| A block of 100 m | 90 m between its curbs: the early exit, no overlay (the counter), the block itself given, its parcels with each box profile the same hash as `split_block`'s. |
+| A block of 400 m | One overlay, one part round a core out of reach, cut through the core's middle on `x = 200` into two roots of three sides each; `(150, 65.4)` in a root and `(150, 65.6)` not, the core out; every root vertex within 60.501 m of a street edge or curb return. Parcels of the block (city, industry, shops): 34, 41 and 31 before, the deepest 171 m from a street; 32, 38 and 33 after, the deepest 60.5 m. |
+| A dead-end road into a block of 400 m | The reach goes round the road and its cap (a dead-end side, in a root): `(201, 210)` in, `(201, 225)` out; no parcel deeper than the reach. |
+| A side that is no street (the north road takes no buildings) | No reach from that side: `(200, 380)` and `(200, 330)` out, `(30, 380)` in; the two corners are curb returns beside a land edge, each chord cut by an overlay of its own (9 overlays). |
+| Every block of the twelve layouts | The roots' checks (normal form, simple, inside their block, disjoint, distinct keys, every side end of the block on one root), both checks on every root with the three box profiles, a block given whole with its parcels hash for hash, the strips given every block as it is with the same parcels. Counts below. |
+| The order of work | The roots of a block of 400 m and of one with a road standing in it: chains shuffled eight times, roads drawn the other way and in the other order, one worker and eight: the same roots. |
+| Built parcels | One within the reach changes no root (outline and key); one 100 m deep from the south curb is in one root whole (`inside_land`) and the free parcels keep off it; one in the core is in no root; every check clean. |
+| Stability | A side street across the road (3.9, example 2) leaves the deep block, its roots and its parcels the same, hash for hash. Three streets of a square, then the fourth: 86 parcels before (the part of large land) and 103 after, none the same: the key changes and the land's shape changes where the new street reaches; no parcel deeper than the reach in either. |
+
+Every block of the layouts, by layout: blocks the early exit gave whole, the overlay found whole,
+trimmed, and roots; parcels with city, industry and shops before and after (large land
+included):
+
+| Layout | Early exit, whole, trimmed, roots | Parcels before | After |
+| --- | --- | --- | --- |
+| four streets | 1, 0, 0, 0 | 26, 20, 18 | 26, 20, 18 |
+| a lone road in a block | 0, 2, 0, 0 | 27, 21, 19 | the same |
+| a ring road alone | 0, 0, 1, 2 | 28, 29, 26 | 28, 31, 25 |
+| a grid town | 4, 0, 0, 0 | 34, 32, 29 | the same |
+| a block of 400 m | 0, 0, 1, 2 | 78, 90, 73 | 76, 87, 75 |
+| a ring road and a road in a block | 0, 4, 0, 0 | 114, 125, 104 | the same |
+| two roads in a block | 0, 3, 0, 0 | 27, 20, 18 | the same |
+| a tunnel's approach (large land only) | 0, 0, 0, 0 | 4, 4, 4 | the same |
+| a cap at a border node; a cap with a footpath; a roundabout beside a block | 0, 1, 0, 0 each | 26, 20, 17; 26, 20, 18; 26, 25, 20 | the same |
+| a town with bends | 20, 17, 1, 1 | 261, 216, 170 | 263, 219, 173 |
+
+**Records (release, 2026-12-06; the town, the city and the Kuopio save as ignored tests under
+the run lock and the shared timing lock, not timed; the 400 m block once under the exclusive
+lock, pinned).**
+
+| Land | Closed blocks | Early exit | Whole by the overlay | Trimmed (roots) | Parcels before, after (city, industry, shops) | Roots of every closed block, one thread |
+| --- | --- | --- | --- | --- | --- | --- |
+| The benchmark city | 576 | 480 | 96 | 0 | 12,043, 10,764, 9,316; the same | 4.17 ms |
+| The Kuopio reference save | 2 | 0 | 2 | 0 | 292, 287, 246; the same | 0.30 ms |
+| The town with bends | 38 | 20 | 17 | 1 (1) | 261, 216, 170; 263, 219, 173 | 9.61 ms, of which 1.14 ms the trimmed block of 140 vertices |
+| A block of 400 m (20 vertices) | 1 | 0 | 0 | 1 (2) | 78, 90, 73; 76, 87, 75 | 68 us |
+
+The city's closed blocks are small: no block of it is trimmed, and every one of its 630 blocks
+gives with every box profile the parcels it gave before. The 96 whole by the overlay are the
+blocks of 100 to 121 m, or with a land edge, that the early exit does not pass; they cost the
+city's whole 4.2 ms (an overlay each, about 43 us). Both checks are clean on every block the
+split is given in all four; the deepest parcel of a closed block is 60.5005 m from a street
+edge or curb return after the rule (the town's trimmed block; the apron's rounding), 171 m
+before on the 400 m block.
+
+**Products before and after.** Every result of blocks from nothing in the module's tests, the
+town, the city and the Kuopio save, recorded whole and compared as distinct blocks: the module's
+589 before are all among the 606 after (the 17 more are the new tests' layouts), the town's 42,
+the Kuopio save's 78 and the city's 630 are the same bytes, and the 13 distinct defects of the
+module's tests are the same. The store's tests and their expected counts did not change, and
+they pass. Round C1's parts of large land that give no parcel (ten misses) are as they were:
+3 in the city with the shops' profile, 2, 5 and 7 on the Kuopio save; the rule does not touch
+large land.
+
+```bash
+cd rust && cargo test --release --lib --no-run
+T=simulation::parcels::blocks::tests
+PARCEL06_RECORD=$ARTIFACTS/after-module.txt PARCEL06_RECORD_FULL=1 $TEST_BINARY $T
+for t in split::the_town_with_bends_split_and_timed \
+    split::the_kuopio_reference_saves_blocks_split_and_timed \
+    split::the_benchmark_citys_blocks_split_and_timed; do
+  PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 RAYON_NUM_THREADS=8 \
+    $TEST_BINARY $T::$t --exact --ignored --nocapture --test-threads=1
+done
+taskset -c 0,2,4,6,8,10,12,14 $TEST_BINARY $T::reach::the_reach_rule_on_the_deep_blocks_timed \
+  --exact --ignored --nocapture --test-threads=1
+```
+
+Build identity: the before side is round C1's release test build (its last code before a style
+commit and the merge of the land uses, which change no block); the after side the release test
+build of this round's code commit `a4d780a29`. The 400 m block's record ran from that build,
+before its test was made to time each closed block of a layout (the block with a road in it is
+two); the corrected test was run once in the test profile only.
 
 ---
 
@@ -3252,6 +3468,12 @@ Rules that hold for both methods:
 - After a road edit beside built parcels the free parcels of the block may change (measured:
   about half of them in the strips). This is accepted (decision of 2026-12-05): free parcels are
   previews until built.
+- **A deep closed block under the box split** is given as its roots
+  ([section 3.10](#310-deep-blocks-under-the-box-split)): a root's land is the reach or the
+  built parcels' land, so a built parcel that lies partly or wholly outside the reach (built
+  under the strips, or before a street was removed) is in its root whole and never moves. A
+  built parcel within the reach changes no root. One in land that no street reaches is in no
+  root and is kept as saved (round C2).
 
 ### 9.1 Strips
 
