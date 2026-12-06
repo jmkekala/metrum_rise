@@ -31,8 +31,7 @@ pub(crate) mod tests;
 
 use super::check::{frontage_flags, frontage_length};
 use super::geom::{
-    bounds, boxes_apart, inside_land, is_simple, len2, polygons_overlap, round_len, sub,
-    twice_area,
+    bounds, boxes_apart, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
 };
 use super::hash::mix;
 use super::rect::{RectScratch, rect_fit};
