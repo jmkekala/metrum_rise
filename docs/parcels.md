@@ -5757,6 +5757,6 @@ Shortest first, each with a recommendation.
    every city until `PARCEL-12` ([19.8](#198-coexistence-stages)). The cells that roads generate
    are unzoned until painted with the cell tool, so they claim no land from parcels. Whether the
    cell tools are left out of the palette on the branch from round X is decided at X.
-5. **Paint and the one undo.** Recommended: Ctrl+Z takes back the last edit of any kind, a paint
-   gesture included, as cell paint does today.
+5. **Paint and the one undo.** Answered (the user, 2026-12-06): Ctrl+Z takes back the last edit
+   of any kind, a paint gesture included, as cell paint does today.
 
