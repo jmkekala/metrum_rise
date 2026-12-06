@@ -859,8 +859,18 @@ fn meets(b: &[i64; 4], r: [i64; 4]) -> bool {
 
 // The convex shape `shape` widened by `SEAM_MM` on every side: the convex hull of its vertices
 // each moved by `(+-SEAM_MM, +-SEAM_MM)`, counter-clockwise. Every point within `SEAM_MM` of the
-// shape is inside. `O(n log n)` for `n` vertices (Andrew's monotone chain, in integers).
+// shape is inside. A shape whose every edge runs along a world axis (the apron of a street on
+// an axis) is given as it is: a crossing with such an edge is exact across it, so no seam is
+// needed there. `O(n log n)` for `n` vertices (Andrew's monotone chain, in integers).
 fn widened(shape: &[Point]) -> Vec<Point> {
+    let n = shape.len();
+    let on_axes = (0..n).all(|i| {
+        let (a, b) = (shape[i], shape[(i + 1) % n]);
+        a[0] == b[0] || a[1] == b[1]
+    });
+    if on_axes {
+        return shape.to_vec();
+    }
     let mut points: Vec<Point> = Vec::with_capacity(4 * shape.len());
     for p in shape {
         for (dx, dy) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
@@ -870,18 +880,16 @@ fn widened(shape: &[Point]) -> Vec<Point> {
     points.sort_unstable();
     points.dedup();
     let mut hull: Vec<Point> = Vec::with_capacity(points.len() + 1);
+    // the lower chain from the least point, then the upper chain back from the greatest
     for pass in 0..2 {
         let start = hull.len();
-        let ordered: Box<dyn Iterator<Item = &Point>> = if pass == 0 {
-            Box::new(points.iter())
-        } else {
-            Box::new(points.iter().rev())
-        };
-        for &p in ordered {
-            while hull.len() >= start + 2
-                && cross(sub(hull[hull.len() - 1], hull[hull.len() - 2]), sub(p, hull[hull.len() - 1]))
-                    <= 0
-            {
+        for i in 0..points.len() {
+            let p = points[if pass == 0 { i } else { points.len() - 1 - i }];
+            while hull.len() >= start + 2 {
+                let (o, a) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+                if cross(sub(a, o), sub(p, a)) > 0 {
+                    break;
+                }
                 hull.pop();
             }
             hull.push(p);

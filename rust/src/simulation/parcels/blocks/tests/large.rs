@@ -253,7 +253,7 @@ fn a_streets_land_reaches_its_full_depth_across_a_cell_line() {
 
     // A second road in cell (0, 0), 75 m west of the first, its east curb facing the same
     // land. Where both streets reach, the land is the cell's it lies in; west of the line the
-    // first street keeps what the second does not reach, less a seam of 2 mm.
+    // first street keeps what the second does not reach.
     let mut l = lone_road((520.0, 100.0), &[(520.0, 400.0)]);
     l.node(2, 440.0, 100.0);
     l.node(3, 440.0, 400.0);
@@ -273,9 +273,9 @@ fn a_streets_land_reaches_its_full_depth_across_a_cell_line() {
         holding((1, 0), [510_000, 250_000]),
     );
     let xs = |b: &RoadBlock| world_outline(b).iter().map(|p| p[0]).collect::<Vec<i64>>();
+    // the seam runs along an axis: the two blocks meet on it exactly
     assert_eq!(xs(west).iter().max(), Some(&505_500));
-    let least = *xs(east).iter().min().unwrap();
-    assert!((505_501..=505_503).contains(&least), "{least}");
+    assert_eq!(xs(east).iter().min(), Some(&505_500));
 }
 
 #[test]
