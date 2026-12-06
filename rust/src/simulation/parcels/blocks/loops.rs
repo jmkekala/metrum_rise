@@ -597,6 +597,8 @@ pub(super) fn thin_run(
             let limit = if gives { sag2 } else { 2 };
             (!inside_chord || (along > 0 && along < l2)) && side * side <= limit * l2
         })
+            // a chord of no length (a ring of one run, back at its start) holds nothing
+            && l2 > 0
     };
     let mut a = 0;
     keep.push(0);

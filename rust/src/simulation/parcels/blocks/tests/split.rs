@@ -46,7 +46,7 @@ struct Fault {
 
 // What a split made of a list of blocks with one profile.
 #[derive(Debug, Default)]
-struct SplitCount {
+pub(super) struct SplitCount {
     blocks: usize,
     parcels: usize,
     without_parcel: usize,
@@ -84,7 +84,7 @@ fn add_stats(sum: &mut StripsStats, s: &StripsStats) {
 // Cuts every block with `profile` through `split_block` and puts each result through the
 // kernel's checker and the separate check. A split that panics is a fault of its block, and
 // the other blocks are still cut.
-fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
+pub(super) fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
     let mut count = SplitCount::default();
     for road_block in &blocks.blocks {
         let block = Block::new(&road_block.input).expect("the split accepts the block");
@@ -177,7 +177,7 @@ fn assert_clean(name: &str, blocks: &RoadBlocks) -> (usize, Parcels) {
 }
 
 // The twelve layouts both methods are run on, each with its blocks.
-fn split_layouts() -> Vec<(&'static str, RoadBlocks)> {
+pub(super) fn split_layouts() -> Vec<(&'static str, RoadBlocks)> {
     let (deep, deep_roads) = square_block(400.0);
     let mut layouts: Vec<(&str, RoadBlocks)> = vec![
         ("four streets", super::closed::four_streets().blocks()),
@@ -649,6 +649,8 @@ fn the_town_with_bends_split_and_timed() {
         blocks_from_roads(&l.graph, &roadbed, &world)
     });
     assert_eq!(faults, 0);
+    let blocks = blocks_from_roads(&l.graph, &roadbed, &world);
+    assert_eq!(super::reach::record_reach("town_with_bends", &blocks), 0);
 }
 
 #[test]
@@ -661,6 +663,8 @@ fn the_benchmark_citys_blocks_split_and_timed() {
         blocks_from_roads(graph, roadbed, &world)
     });
     assert_eq!(faults, 0);
+    let blocks = blocks_from_roads(graph, roadbed, &world);
+    assert_eq!(super::reach::record_reach("benchmark_city", &blocks), 0);
 }
 
 // Round B5: a road network drawn on real ground. The repository's Kuopio reference save
@@ -685,4 +689,7 @@ fn the_kuopio_reference_saves_blocks_split_and_timed() {
         blocks_from_roads(graph, roadbed, &world)
     });
     eprintln!("PARCEL06_KUOPIO blocks with a fault, all profiles: {faults}");
+    let blocks = blocks_from_roads(graph, roadbed, &world);
+    let faults = super::reach::record_reach("kuopio_reference_save", &blocks);
+    eprintln!("PARCEL06_KUOPIO blocks with a fault under the reach rule: {faults}");
 }

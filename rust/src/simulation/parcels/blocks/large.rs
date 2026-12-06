@@ -379,12 +379,8 @@ impl<'a> Near<'a> {
     }
 
     /// Cuts the shapes `out[from..]` of the curb return edge `e` of stretch `s` to its two
-    /// streets' aprons (section 3.5, step 2). Between two street sides nothing is cut: the
-    /// return's aprons lie in the strips of the two street edges beside it produced through
-    /// the corner. Beside a land edge they are cut to the strip of the one street edge beside
-    /// them, produced through the corner by the apron's depth, so that they stand out past
-    /// neither that street's end nor its line; with no street beside them they are dropped.
-    /// One overlay, on coordinates counted from the edge's start, so every cell cuts alike.
+    /// streets' aprons (section 3.5, step 2), as [`cut_return_to_streets`] says, with the street
+    /// edges the curb reaches past the return each way.
     pub(super) fn cut_return(&self, s: u32, e: usize, from: usize, out: &mut Vec<Vec<Point>>) {
         let beside = |forward: bool| {
             let mut at = (s, e);
@@ -392,43 +388,62 @@ impl<'a> Near<'a> {
                 at = self.step(at, forward)?;
                 match self.kind(at) {
                     EdgeKind::CurbReturn => {}
-                    EdgeKind::Street => return Some(at),
+                    EdgeKind::Street => {
+                        let st = self.stretches[at.0 as usize];
+                        return Some((st.points[at.1], st.end(at.1)));
+                    }
                     EdgeKind::Land => return None,
                 }
             }
             None
         };
-        let strip = match (beside(false), beside(true)) {
-            (Some(_), Some(_)) => return,
-            (None, None) => {
-                out.truncate(from);
-                return;
-            }
-            // the street before the return, produced forwards past its end
-            (Some((t, n)), None) => {
-                let st = self.stretches[t as usize];
-                let (a, b) = (st.points[n], st.end(n));
-                let r = apron_reach(a, b);
-                let f = [-r[1], r[0]];
-                let b = [b[0] + f[0], b[1] + f[1]];
-                vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
-            }
-            // the street after the return, produced backwards past its start
-            (None, Some((t, n))) => {
-                let st = self.stretches[t as usize];
-                let (a, b) = (st.points[n], st.end(n));
-                let r = apron_reach(a, b);
-                let a = [a[0] + r[1], a[1] - r[0]];
-                vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
-            }
-        };
         let origin = self.stretches[s as usize].points[e];
-        let cut = intersection(origin, &out[from..], &[strip]).unwrap_or_default();
-        out.truncate(from);
-        for shape in cut {
-            out.push(shape.outer);
-            out.extend(shape.holes);
+        cut_return_to_streets(beside(false), beside(true), origin, from, out);
+    }
+}
+
+/// Cuts the shapes `out[from..]` of a curb return to its two streets' aprons (section 3.5,
+/// step 2). `before` and `after` are the street edges (as chain edges, from `a` to `b`) that
+/// the curb reaches before the return and after it, past any other curb return, or `None` where
+/// it reaches a land edge first. Between two street sides nothing is cut: the return's aprons
+/// lie in the strips of the two street edges beside it produced through the corner. Beside a
+/// land edge they are cut to the strip of the one street edge beside them, produced through
+/// the corner by the apron's depth, so that they stand out past neither that street's end nor
+/// its line; with no street beside them they are dropped. One overlay, on coordinates counted
+/// from `origin`, the return edge's start, so every caller cuts alike. `O(shapes)`, besides the
+/// overlay.
+pub(super) fn cut_return_to_streets(
+    before: Option<(Point, Point)>,
+    after: Option<(Point, Point)>,
+    origin: Point,
+    from: usize,
+    out: &mut Vec<Vec<Point>>,
+) {
+    let strip = match (before, after) {
+        (Some(_), Some(_)) => return,
+        (None, None) => {
+            out.truncate(from);
+            return;
         }
+        // the street before the return, produced forwards past its end
+        (Some((a, b)), None) => {
+            let r = apron_reach(a, b);
+            let f = [-r[1], r[0]];
+            let b = [b[0] + f[0], b[1] + f[1]];
+            vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
+        }
+        // the street after the return, produced backwards past its start
+        (None, Some((a, b))) => {
+            let r = apron_reach(a, b);
+            let a = [a[0] + r[1], a[1] - r[0]];
+            vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
+        }
+    };
+    let cut = intersection(origin, &out[from..], &[strip]).unwrap_or_default();
+    out.truncate(from);
+    for shape in cut {
+        out.push(shape.outer);
+        out.extend(shape.holes);
     }
 }
 
@@ -484,15 +499,15 @@ pub(super) fn line_splits(a: Point, b: Point, q: [i64; 4], out: &mut Vec<Point>)
 // An edge of the curb near the cell: from `a` to `b` in the chain's direction, edge `edge` of
 // stretch `s` (an index into the cell's list of stretches, its own first).
 #[derive(Clone, Copy)]
-struct Piece {
-    a: Point,
-    b: Point,
-    s: u32,
-    edge: u32,
+pub(super) struct Piece {
+    pub(super) a: Point,
+    pub(super) b: Point,
+    pub(super) s: u32,
+    pub(super) edge: u32,
 }
 
 // The cells' chain pieces by the lookup cells they pass, sorted.
-struct Lookup {
+pub(super) struct Lookup {
     origin: Point,
     entries: Vec<(u64, u32)>,
 }
@@ -511,7 +526,7 @@ impl Lookup {
 
     // Every lookup cell within 3 mm of a piece gets it: column by column, the rows the piece
     // passes there. `O(pieces + cells passed)`, then the sort.
-    fn new(origin: Point, pieces: &[Piece]) -> Lookup {
+    pub(super) fn new(origin: Point, pieces: &[Piece]) -> Lookup {
         let mut lookup = Lookup {
             origin,
             entries: Vec::new(),
@@ -589,7 +604,7 @@ fn lies_on(p: Point, q: Point, piece: &Piece) -> Option<bool> {
 
 // What an outline edge runs along.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Along {
+pub(super) enum Along {
     // a chain piece, by its index
     Chain(u32),
     // one of the cell's four lines
@@ -875,6 +890,13 @@ fn widened(shape: &[Point]) -> Vec<Point> {
     if on_axes {
         return shape.to_vec();
     }
+    seam_hull(shape)
+}
+
+/// The convex hull of the points of `points`, each moved by `(+-SEAM_MM, +-SEAM_MM)`,
+/// counter-clockwise from its least point: every point within `SEAM_MM` (on each axis) of the
+/// hull of `points`. `O(n log n)` for `n` points (Andrew's monotone chain, in integers).
+pub(super) fn seam_hull(shape: &[Point]) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::with_capacity(4 * shape.len());
     for p in shape {
         for (dx, dy) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
@@ -1137,9 +1159,9 @@ impl Read<'_> {
 // One ring of a part of a cell's region with what each edge runs along, chain pieces joined
 // again and land runs thinned. The land is on the left: the outer ring runs counter-clockwise,
 // a hole clockwise.
-struct PartRing {
-    points: Vec<Point>,
-    along: Vec<Along>,
+pub(super) struct PartRing {
+    pub(super) points: Vec<Point>,
+    pub(super) along: Vec<Along>,
 }
 
 // One connected part of a cell's region: its outer ring and its holes.
@@ -1151,7 +1173,12 @@ struct Part {
 impl PartRing {
     // Labels the ring's edges, joins neighbouring edges on one chain piece, and thins the runs
     // of rear edges by the rear sag and the runs on a cell line to their ends.
-    fn read(outline: &[Point], pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> PartRing {
+    pub(super) fn read(
+        outline: &[Point],
+        pieces: &[Piece],
+        lookup: &Lookup,
+        q: [i64; 4],
+    ) -> PartRing {
         let n = outline.len();
         let mut along: Vec<Along> = Vec::with_capacity(n);
         for i in 0..n {
