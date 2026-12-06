@@ -20,6 +20,9 @@
 //! 5. `holes`: land that goes round road land, cut along a line through each hole (section
 //!    3.6), for closed blocks and large land alike.
 //!
+//! 6. `store`: the blocks kept between edits and brought up to date by working only the land
+//!    an edit touches (section 3.11). Called by its tests only.
+//!
 //! Not built: the reach rule of section 3.10 (a deep closed block is given whole).
 
 mod chains;
@@ -31,6 +34,7 @@ mod loops;
 mod overlay;
 #[cfg(test)]
 mod overlay_tests;
+mod store;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +43,8 @@ use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use rayon::prelude::*;
+
+pub use store::{BlockStore, StoreCounters};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.
 pub const WORLD_CELL_MM: i64 = 512_000;
@@ -242,7 +248,12 @@ fn blocks_of_chains(
             .loops
             .par_iter()
             .filter(|l| l.class == loops::LoopClass::ClosedBlock)
-            .map(|l| closed::closed_block(l, &traced, gathered, world))
+            .map(|l| {
+                let islands: Vec<&loops::Loop> = (l.islands.iter())
+                    .map(|&island| &traced.loops[island as usize])
+                    .collect();
+                closed::closed_block(l, &islands, l.island_lost, gathered, world)
+            })
             .collect()
     });
     let mut blocks = Vec::new();
@@ -254,7 +265,11 @@ fn blocks_of_chains(
     let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
+    in_order(blocks, defects)
+}
 
+// The blocks and defects in the one order they are given out in (see `RoadBlocks`).
+fn in_order(mut blocks: Vec<RoadBlock>, mut defects: Vec<Defect>) -> RoadBlocks {
     let place = |block: &RoadBlock| {
         let first = block.input.outline.first().copied().unwrap_or([0, 0]);
         (

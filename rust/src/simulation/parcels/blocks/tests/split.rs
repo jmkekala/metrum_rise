@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The box split on the blocks the roads give (`docs/parcels.md` section 3.15, row B3): every
-//! block of the hand-made layouts and of a town with bends cut with the three box profiles and
-//! put through both checks, and the records of the benchmark city and the town.
+//! Both split methods on the blocks the roads give (`docs/parcels.md` section 3.15, rows B3
+//! and B4): every block of the hand-made layouts and of a town with bends cut with the three
+//! box profiles and with the houses' strips and put through both checks, and the records of the
+//! benchmark city and the town.
 //!
-//! The strips are not on this branch; only the box split runs here.
+//! On these blocks nothing is guessed: the dead-end sides and the edge kinds are the road
+//! graph's (section 3.9), and the strips read them as the block gives them.
 
-use super::super::super::box_split;
 use super::super::super::check::check_parcels;
 use super::super::super::geom::{len2, sub};
 use super::super::super::slab_check;
-use super::super::super::types::Profile;
+use super::super::super::strips::strips_with_stats;
+use super::super::super::types::{ParcelKind, Profile, SplitMethod};
+use super::super::super::{StripsStats, split_block};
 use super::holes::{
     grid_town, layout_of, lone_road_in_a_block, positive_world, ring_and_road_in_a_block,
     ring_road, square_block, two_roads_in_a_block,
@@ -28,21 +31,29 @@ pub(super) const BOX_PROFILES: [(&str, Profile); 3] = [
     ("shops", Profile::SHOPS),
 ];
 
-// A block on which a check found a fault: its key, its smallest vertex in the world, and what
-// the check said.
+/// The houses' profile: the one the strips serve.
+const HOUSES: (&str, Profile) = ("houses", Profile::HOUSES);
+
+// A block on which a check found a fault or the split panicked: its key, its smallest vertex in
+// the world, its count of vertices, and what the check said.
 #[derive(Debug)]
 struct Fault {
     key: u64,
     at: Point,
+    vertices: usize,
     cause: String,
 }
 
-// What the box split made of a list of blocks with one profile.
+// What a split made of a list of blocks with one profile.
 #[derive(Debug, Default)]
 struct SplitCount {
     blocks: usize,
     parcels: usize,
     without_parcel: usize,
+    // parcels at the end of a dead-end road (the strips only)
+    dead_end_parcels: usize,
+    // blocks in which the split panicked
+    panics: usize,
     // the parcels of each block
     parcels_of: Vec<usize>,
     // faults by cause: a field of the checker's or of the separate check's report
@@ -50,21 +61,69 @@ struct SplitCount {
     faults: Vec<Fault>,
     // time of the split alone, block by block
     times: Vec<Duration>,
+    // the strips' own counts, summed over the blocks (zero for the box split)
+    strips: StripsStats,
 }
 
-// Cuts every block with `profile` and puts each result through the kernel's checker and the
-// separate check.
+// Adds one block's strips counts to the sum.
+fn add_stats(sum: &mut StripsStats, s: &StripsStats) {
+    sum.skeleton_failed += s.skeleton_failed;
+    sum.grown_twice += s.grown_twice;
+    sum.no_rear += s.no_rear;
+    sum.joins += s.joins;
+    sum.flat_rears += s.flat_rears;
+    sum.last_resorts += s.last_resorts;
+    sum.unbuilt += s.unbuilt;
+    sum.not_polygon += s.not_polygon;
+    sum.dropped += s.dropped;
+    sum.recut += s.recut;
+    sum.lost += s.lost;
+    sum.regions += s.regions;
+}
+
+// Cuts every block with `profile` through `split_block` and puts each result through the
+// kernel's checker and the separate check. A split that panics is a fault of its block, and
+// the other blocks are still cut.
 fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
     let mut count = SplitCount::default();
     for road_block in &blocks.blocks {
         let block = Block::new(&road_block.input).expect("the split accepts the block");
         let started = Instant::now();
-        let parcels = box_split(&block, profile);
+        let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            split_block(&block, profile)
+        }));
         count.times.push(started.elapsed());
         count.blocks += 1;
+        let parcels = match cut {
+            Ok(parcels) => parcels,
+            Err(panic) => {
+                let said = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                count.panics += 1;
+                count.parcels_of.push(0);
+                *count.by_cause.entry("panic".to_string()).or_default() += 1;
+                count.faults.push(Fault {
+                    key: road_block.input.key,
+                    at: world_outline(road_block)[0],
+                    vertices: road_block.input.outline.len(),
+                    cause: format!("panic: {said}"),
+                });
+                continue;
+            }
+        };
+        if profile.method == SplitMethod::Strips {
+            // the counts of the same cut, taken apart from the timed one
+            add_stats(&mut count.strips, &strips_with_stats(&block, profile).1);
+        }
         count.parcels += parcels.len();
         count.parcels_of.push(parcels.len());
         count.without_parcel += usize::from(parcels.is_empty());
+        count.dead_end_parcels += (parcels.iter())
+            .filter(|p| p.kind == ParcelKind::DeadEnd)
+            .count();
         let v = check_parcels(&block, profile, &parcels);
         let s = slab_check::check_block(block.outline(), parcels.iter().map(|p| &p.polygon[..]));
         let mut causes: Vec<(&str, u32)> = vec![
@@ -88,6 +147,7 @@ fn split_all(blocks: &RoadBlocks, profile: &Profile) -> SplitCount {
         count.faults.push(Fault {
             key: road_block.input.key,
             at: world_outline(road_block)[0],
+            vertices: road_block.input.outline.len(),
             cause: format!("{causes:?}"),
         });
     }
@@ -116,8 +176,8 @@ fn assert_clean(name: &str, blocks: &RoadBlocks) -> (usize, Parcels) {
     (blocks.blocks.len(), counts)
 }
 
-#[test]
-fn the_box_split_is_clean_on_every_block_of_the_layouts() {
+// The twelve layouts both methods are run on, each with its blocks.
+fn split_layouts() -> Vec<(&'static str, RoadBlocks)> {
     let (deep, deep_roads) = square_block(400.0);
     let mut layouts: Vec<(&str, RoadBlocks)> = vec![
         ("four streets", super::closed::four_streets().blocks()),
@@ -153,6 +213,12 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
         ),
         ("a town with bends", bends_town().blocks()),
     ]);
+    layouts
+}
+
+#[test]
+fn the_box_split_is_clean_on_every_block_of_the_layouts() {
+    let layouts = split_layouts();
     let got: Vec<Counted> = layouts
         .iter()
         .map(|(name, blocks)| {
@@ -181,6 +247,47 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
             [(26, 0), (23, 0), (20, 0)],
         ),
         ("a town with bends", 42, [(261, 0), (215, 0), (166, 0)]),
+    ];
+    assert_eq!(got, want);
+}
+
+// A layout's name and what the strips made of it: blocks, parcels, blocks without a parcel,
+// and parcels at a dead end.
+type Housed = (&'static str, [usize; 4]);
+
+// The strips on game blocks for the first time (round B4): every block of the twelve layouts
+// cut with the houses' profile through `split_block`, no panic and no fault in either check.
+// The dead ends are the road graph's caps; nothing is guessed from an outline's shape.
+#[test]
+fn the_strips_are_clean_on_every_block_of_the_layouts() {
+    let got: Vec<Housed> = split_layouts()
+        .iter()
+        .map(|(name, blocks)| {
+            assert_eq!(causes(blocks), [], "{name}");
+            let count = split_all(blocks, &HOUSES.1);
+            assert!(count.faults.is_empty(), "{name}: {:?}", count.faults);
+            let counted = [
+                count.blocks,
+                count.parcels,
+                count.without_parcel,
+                count.dead_end_parcels,
+            ];
+            (*name, counted)
+        })
+        .collect();
+    let want: [Housed; 12] = [
+        ("four streets", [9, 39, 0, 0]),
+        ("a lone road in a block", [10, 39, 0, 0]),
+        ("a ring road alone", [3, 55, 0, 0]),
+        ("a grid town", [6, 64, 0, 0]),
+        ("a block of 400 m", [9, 141, 0, 0]),
+        ("a ring road and a road in a block", [12, 211, 0, 4]),
+        ("two roads in a block", [11, 33, 1, 0]),
+        ("a tunnel's approach", [2, 14, 0, 0]),
+        ("a cap at a border node", [9, 40, 0, 0]),
+        ("a cap with a footpath", [9, 40, 0, 0]),
+        ("a roundabout beside a block", [5, 48, 0, 0]),
+        ("a town with bends", [42, 462, 0, 5]),
     ];
     assert_eq!(got, want);
 }
@@ -230,7 +337,7 @@ const TOWN_RADIALS: u32 = 12;
 const TOWN_CENTRE: [f64; 2] = [37.0, -23.0];
 
 // The point at `radius` metres and `degrees` from the town's centre.
-fn town_point(radius: f64, degrees: f64) -> (f64, f64) {
+pub(super) fn town_point(radius: f64, degrees: f64) -> (f64, f64) {
     let (sin, cos) = degrees.to_radians().sin_cos();
     (TOWN_CENTRE[0] + radius * cos, TOWN_CENTRE[1] + radius * sin)
 }
@@ -376,7 +483,8 @@ fn timed(threads: usize, run: impl Fn() -> RoadBlocks + Sync) -> (Duration, Road
 }
 
 // One record: the blocks of a graph from nothing on one worker and on eight, their vertices,
-// and the box split of every block with the three profiles, checked and timed. Prints one
+// and the split of every block with the three box profiles and the houses' strips, checked and
+// timed. Prints one
 // `PARCEL06_SPLIT` line, one `PARCEL06_SPLIT_FAULT` line per block with a fault, one
 // `PARCEL06_SPLIT_EMPTY` line per block that gave no parcel and one `PARCEL06_SPLIT_DEFECT`
 // line per defect; returns the count of faults.
@@ -401,7 +509,7 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
     }
     let mut faults = 0;
     let mut profiles = serde_json::Map::new();
-    for (profile_name, profile) in &BOX_PROFILES {
+    for (profile_name, profile) in BOX_PROFILES.iter().chain([&HOUSES]) {
         // the best of three passes for the times; the counts of the last
         let mut count = split_all(&blocks, profile);
         for _ in 0..2 {
@@ -414,8 +522,8 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
         let micros: Vec<u64> = count.times.iter().map(|t| t.as_micros() as u64).collect();
         for fault in &count.faults {
             eprintln!(
-                "PARCEL06_SPLIT_FAULT {name} {profile_name} key {:016x} at {:?}: {}",
-                fault.key, fault.at, fault.cause
+                "PARCEL06_SPLIT_FAULT {name} {profile_name} key {:016x} at {:?}, {} vertices: {}",
+                fault.key, fault.at, fault.vertices, fault.cause
             );
         }
         faults += count.faults.len();
@@ -461,6 +569,11 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
                     "vertices": vertices.get(slowest),
                     "parcels": count.parcels_of.get(slowest),
                 },
+                "dead_end_parcels": count.dead_end_parcels,
+                "blocks_with_a_dead_end_side": blocks.blocks.iter()
+                    .filter(|b| b.input.sides.iter().any(|s| s.dead_end)).count(),
+                "strips": format!("{:?}", count.strips),
+                "panics": count.panics,
                 "blocks_with_a_fault": count.faults.len(),
                 "faults_by_cause": count.by_cause,
                 "split_ms": total.as_secs_f64() * 1e3,
@@ -469,6 +582,8 @@ fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
                     "median_p95_greatest": spread(&micros),
                 },
                 "us_per_parcel": total.as_secs_f64() * 1e6 / count.parcels.max(1) as f64,
+                "us_per_vertex": total.as_secs_f64() * 1e6
+                    / vertices.iter().sum::<usize>().max(1) as f64,
             }),
         );
     }

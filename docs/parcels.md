@@ -185,8 +185,12 @@ chains ([`roads.md`](roads.md)) by the rules of sections 3.1 to 3.13. They were 
 pure function of sections 3.2 to 3.9 in `rust/src/simulation/parcels/blocks/` and tested it on
 hand-made layouts and one benchmark city ([section 3.15](#315-build-plan)). Round B3
 (2026-12-06) added holes and islands in closed blocks
-([3.6](#36-land-that-is-no-simple-polygon)) and ran the box split on every block. The reach
-rule of [3.10](#310-deep-blocks-under-the-box-split), the store and all wiring are **not
+([3.6](#36-land-that-is-no-simple-polygon)) and ran the box split on every block. Round B4
+(2026-12-06) ran the strips on every block, the first time they read dead ends and edge kinds
+from the road graph, and built the block store of
+[3.11](#311-which-blocks-an-edit-touches), which only its tests call
+([3.15](#315-build-plan)). The reach
+rule of [3.10](#310-deep-blocks-under-the-box-split) and all wiring are **not
 built**, and nothing in the running game calls it. The choices made without the user are listed in
 [section 3.14](#314-decided-for-review-and-open). The prototype took blocks from survey data and
 guessed dead ends from the outline's shape ([section 7.2](#72-preparation)); the game passes
@@ -287,8 +291,9 @@ found by the bits of the layout's samples; where a footpath is attached, the lay
 point of the outer path each of its edges meets and whether that point lies on a sample or on
 an arm's run (`JunctionLayout::attachments`, whose types the roadbed now exports). Blocks from
 nothing follow every loop to its end, since large land needs its loops whole, and link the
-chains by one sort of their corners (`O(C log C)` for `C` chains); the early stop of the bound
-below belongs to the store's traces from a seed (round B4).
+chains by one sort of their corners (`O(C log C)` for `C` chains). The store of round B4 traces
+from seed chains; it also follows a large-land loop to its end, so the early stop of the bound
+below is not built ([3.11](#311-which-blocks-an-edit-touches) says why).
 
 **Reason.** The roadbed already constructs the exact edge of the road's land, the same in
 preview, commit, undo and load. Anything the block maker computed again (offsets, corners) could
@@ -371,8 +376,9 @@ straight streets and at the 4 m step on curves, so they are expected at or under
 the dense parts are caps and round joins. That was an expectation from the constants. Round B3
 measured the box split ([3.15](#315-build-plan)): 70 to 86 us a block on the benchmark city's
 straight streets (20 vertices a block at the median), inside the research's range, and 265 to
-271 us a block on a town with bends (75 vertices at the median, 181 at most). The strips are
-not measured yet.
+271 us a block on a town with bends (75 vertices at the median, 181 at most). Round B4
+measured the strips on the same blocks: 90 us a block on the city and 567 us a block on the
+town, where they cost about twice the box split per outline vertex (7.0 against 3.3 us).
 
 Every outline is tested as a simple polygon by the split's exact test
 ([section 11](#11-exact-geometry)) before it is given out.
@@ -470,9 +476,10 @@ rings near it (the overlay's sweep), then `O(n c)` to label `n` outline edges ag
 chain edges in their 8 m hash cell. **Not met as built in one respect:** before the overlay a
 cell walks every vertex of each large-land loop whose bounding box meets its window, `O(L)`.
 A loop that runs through many cells (a city's outer edge) is so walked once per cell. This is
-no cost for blocks from nothing (measured in [3.15](#315-build-plan)), but the store of round
-B4 works one cell after an edit and must find a loop's edges by place instead; the window
-read then needs the stretches between them closed along the window, not the whole loop.
+no cost for blocks from nothing (measured in [3.15](#315-build-plan)). **Round B4 did not
+close it:** its store calls this same function for each cell it makes again, so that its
+blocks are the pure function's bit for bit, and a read by place has to change the read in
+both ([3.11](#311-which-blocks-an-edit-touches), "The bound").
 
 **Sides and keys of a part.** A street side is a longest run of outline edges on street edges
 of one run of one loop. Its end is a node's ([3.9](#39-street-sides-dead-ends-and-keys)) when
@@ -715,55 +722,158 @@ from every edge and vertex.
 
 ### 3.11 Which blocks an edit touches
 
-Design only; nothing here is wired.
+Built in round B4 as `parcels::blocks::BlockStore` (`blocks/store.rs`). Nothing is wired: its
+tests are its only callers.
 
 **Unit.** The store holds closed blocks (one entry each) and world cells of large land (one
 entry per cell, with all its blocks). Beside them: for every chain (piece and chain number) the
-entry it belongs to, and per 512 m chunk the entries whose bounds touch it. Each entry keeps its
-outline, its split input, and, when painted, its free parcels.
+loop it is on, and per 512 m world cell the rings, the small island loops and the large-land
+loops near it. Each entry keeps its blocks: outline, split input, keys. Free parcels are not in
+the store yet (`PARCEL-08`, `PARCEL-09`).
 
-**Found in round B3, for round B4.** A closed block with road land standing in it is one entry
-that gives several blocks: the pieces of its hole cuts
-([3.6](#36-land-that-is-no-simple-polygon)), which share the land's key as the root of their
-own. The chains of an island loop belong to the entry of the closed block that holds the loop,
-so an edit of a road that stands in a block marks that block. A seed on an island loop must so
-find the ring round it: among the closed-block entries of its chunk, the innermost whose
-polygon holds a vertex of the loop ([3.4](#34-closed-blocks-and-large-land)). The pure
-function finds it by looking through the closed blocks of the loop's world cell. A hole's
-line is placed by the hole's bounding box, so an edit that lengthens the road inside a block
-moves the cut and changes both pieces' outlines, whatever their keys do
-([3.9](#39-street-sides-dead-ends-and-keys)).
+**As built: what the store holds.**
 
-**What invalidates.**
+| Thing | Is | Named by |
+| --- | --- | --- |
+| Piece | The chains of one grounded piece on the lattice, with their sections. | The roadbed's piece id. |
+| Chain | One chain or wall run. | Its piece and its number in the piece: the order in which the pure function gathers chains. |
+| Loop | The chains that follow each other from corner to corner; its vertices before and after thinning; its class (ring of a closed block, larger ring, island loop in large land, island loop in a closed block). | Its smallest chain, which is the chain the pure function starts the loop at. So a loop's vertices, runs and passes have the same numbers in both. |
+| Closed entry | A ring of at most 512 m with the island loops inside it, and the blocks its hole cuts give. | Its ring. |
+| Cell entry | The blocks of large land in one world cell. | The cell. |
+| Chain index | Each chain's loop. Corners: per corner the chains that begin there and how many end there. | |
+| Chunk index | Per world cell: the rings and the small island loops whose bounding box touches it (at most four cells each), and the large-land loops whose bounding box comes within the reach and a metre and a half of it. | |
 
-| Change | Marks |
-| --- | --- |
-| The roadbed rebuilt a piece (every road commit, bulldoze, undo, in-place edit) | The entries of that piece's old chains, and the new chains as seeds. Read from the rebuilt owners and changed chain segments the roadbed already records (3.1); the block store needs a tap of its own beside the terrain's. |
-| A road side starts or stops being a street without a new piece (the no-build flag) | The entries of that edge's chains. |
-| A ring becomes a closed block or stops being one | The cells its bounding box touches, grown by the reach: at most nine. |
-| A built parcel is added or released; paint changes | That block's free parcels only; no outline. |
+**A closed block with road land standing in it** is one entry that gives several blocks: the
+pieces of its hole cuts ([3.6](#36-land-that-is-no-simple-polygon)), which share the land's key
+as the root of their own. The chains of an island loop belong to the island loop, and the
+island loop to the entry of the closed block that holds it, so an edit of a road that stands in
+a block makes that block again. An island loop finds the ring round it among the rings of the
+world cell of its first vertex: the innermost whose polygon holds that vertex
+([3.4](#34-closed-blocks-and-large-land)). A hole's line is placed by the hole's bounding box,
+so an edit that lengthens the road inside a block moves the cut and changes both pieces'
+outlines, whatever their keys do ([3.9](#39-street-sides-dead-ends-and-keys)).
 
-**What is recomputed.** Each seed chain is traced (bounded, 3.2). A new closed block replaces
-the entries of its chains. A cell is recomputed when a changed chain segment's bounds, grown by
-the reach, touch it. Dirty entries are independent of each other and are made in parallel
-(Rayon), in sorted order of their seeds. A block with no land-use paint is never split.
+**What invalidates.** The store is told, and computes nothing until it is asked to bring
+itself up to date (`BlockStore::update`).
 
-**Where it runs.** Like today's lot plan after a road commit
+| Change | The store is told | Marks |
+| --- | --- | --- |
+| The roadbed rebuilt, swapped or dropped a piece (every road commit, bulldoze, undo, in-place edit) | `note_rebuilt` with the roadbed's own record of rebuilt owners (`RoadbedSystem::take_rebuilt_owners`, 3.1). The store needs its own tap on that record at wiring; today the road tool takes it. | Each rebuilt node's piece; each rebuilt edge's span **and the node pieces at its two ends**. |
+| A road side starts or stops being a street without a new piece (the no-build flag) | `note_edge` | That edge's span and the node pieces at its two ends. |
+| The whole roadbed was rebuilt (first compile, load, terrain sync) | `note_rebuilt` with `all` | Everything: the next update makes every block from nothing. |
+| A built parcel is added or released; paint changes | Not in the store yet. | That block's free parcels only; no outline. |
+
+Why the node pieces at a rebuilt edge's ends (decided for review): whether a sector of a node
+piece is a street edge, a curb return or land is read from the node's arms
+([3.8](#38-edge-kinds)), and an arm can change that while the node keeps its piece. A tunnel
+drawn from an edge's far end makes the whole edge an approach; the roadbed rebuilds the edge's
+span, but not the node at its near end. A node whose own arms change is rebuilt by the roadbed
+and needs no such rule.
+
+**What an update does**, for the marked pieces, in this order. Parallel steps run in the
+extension's shared pool and their results are installed in ascending order of piece, loop or
+cell, so the thread count and the size of a batch of edits change nothing.
+
+1. Each marked piece's chains are read again (in parallel). A piece that is gone or stands on
+   no ground has none. Whether a piece is grounded is asked of the roadbed's own index, where
+   the pure function's list of pieces comes from.
+2. **A piece whose chains and sections are what the store holds is left alone** (compared
+   point for point, corner for corner, section for section). The roadbed rebuilds every span
+   round an edited node whether or not its mouth moved, and the rule above reads nodes that
+   seldom change; those cost the read alone. Of every other marked piece the old chains leave
+   the links and the new ones enter them.
+3. Every loop that had a chain taken out is dropped. Its chains that still stand, and every new
+   chain, are seeds. A dropped ring's islands look for another closed block; a dropped island's
+   ring is made again; a dropped loop of large land marks the cells within reach of its
+   bounding box.
+4. Each seed is followed from corner to corner until it comes back, and the loop is written
+   from its smallest chain (in parallel: the points, the steps back of
+   [3.3](#33-the-lattice-and-the-curb-as-sampled)).
+5. A new loop gets the class of its shape. A new ring puts every small island loop inside its
+   bounding box in question, and so does each new small island loop itself.
+6. Each island loop in question finds its ring, or none. One that changes hands marks both
+   rings; one that enters or leaves large land marks the cells within reach of it.
+7. New loops, and loops whose class changed, are thinned (in parallel); a loop of large land
+   gets the list of cells its aprons touch.
+8. The closed blocks whose ring is new or whose islands changed are made (in parallel), by the
+   pure function's own `closed_block`.
+9. The marked cells are made (in parallel), by the pure function's own `cell_blocks`, from
+   the large-land loops the chunk index names for the cell, in ascending order. A cell no apron
+   touches has no entry.
+
+**Chains that do not link.** Where a chain end has no successor or two, or a loop is
+degenerate, the pure function reports defects whose list depends on the order of all chains
+([3.2](#32-loops)). The store does not follow such land by its parts (decided for review): it
+drops everything, holds the pure function's result whole, and makes everything again at each
+edit until the chains link. `BlockStore::irregular` says what was found. The layouts and the
+benchmark city never get there; one layout of round B4's tests does (a bridge beside a street,
+[3.14](#314-decided-for-review-and-open), open).
+
+**Where it runs** (design, not built). Like today's lot plan after a road commit
 ([`zoning.md`](zoning.md#automatic-lot-derivation-and-demand-integration-checkpoint),
 [`simulation.md`](simulation.md#pure-jobs)): the commit starts a pure job on copies of the graph
 and the roadbed; its result is adopted on the next frame, or before the next edit, save, growth
 hour or paint preview that reads blocks, whichever comes first. The result is the same bytes as
-making it inside the commit.
+making it inside the commit. As built the update changes the store in place; a job needs the
+store's changed entries as a value, or a copy of the store, which round B6 decides.
 
 **A load equals the running game.** Blocks are a pure function of the saved graph (ids
 included) and the roadbed, which a load builds bit for bit as the commit did. The store keeps no
-history: no key, order or outline depends on what the block was before. Test builds check after
-every edit that the store's blocks hash the same as blocks made from nothing, as today's cells
-are checked against a load's (`ZONE-29`).
+history: no key, order or outline depends on what the block was before. Its tests compare the
+store with blocks made from nothing after every edit, block for block, and its chains with the
+roadbed's; test builds of the game will do the same once it is wired, as today's cells are
+checked against a load's (`ZONE-29`).
 
-**Bound.** For an edit that rebuilds `p` pieces: `O(V)` for the chain vertices of the loops
-through them inside 512 m windows, plus the cells within the reach of the changed segments,
-each at the bound of [3.5](#35-large-land). Nothing reads the city.
+**The bound, and where it is not met.** For an edit that marks `p` pieces of which `c` have
+other chains than before:
+
+| Step | Cost | Follows the edit? |
+| --- | --- | --- |
+| Read the marked pieces, compare, take chains out and in | `O(v + p log P)` for their `v` chain vertices among `P` pieces | Yes. |
+| Trace and thin the loops through the `c` pieces: rings of closed blocks and small island loops | `O(V)` for their chain vertices, each loop within a 512 m window | Yes. |
+| Find the ring of an island loop in question | `O(rings of one world cell x their vertices)` each | Yes. |
+| Make the closed blocks whose ring is new or whose islands changed | `closed_block`'s cost each | Yes. Shown by counters: the same street through the same block costs the same pieces, loops, vertices and closed blocks in a town of 4, 8 or 16 blocks' length, with the far half of a town removed and with the town doubled, and makes no cell ([3.15](#315-build-plan)). |
+| Trace and thin a large-land loop that lost or gained a chain | `O(L)` for the loop's `L` vertices | **No.** The loop round a town is walked whole when a street on the town's edge is edited. |
+| Make the cells of large land | Every cell within reach of the bounding box of such a loop that an apron touches, each at `cell_blocks`' cost, which reads the loop whole | **No.** An edit on a town's edge makes every cell along that edge again. |
+| While the chains do not link | Everything from nothing at each edit | **No**, in that state only. |
+
+Why large land does not follow the edit yet. Two things in the pure function are not local,
+and the store may not differ from it by a millimetre:
+
+- **The window read.** `cell_blocks` gives the overlay each loop "through the cell's window"
+  ([3.5](#35-large-land), step 3). Beyond the window that read keeps the vertices where the
+  loop crosses the window's four lines, anywhere along those lines, and joins them by straight
+  edges. So the contour a cell gives the overlay changes when the loop changes far from the
+  cell. The winding inside the cell stays the same, but the overlay splits a long curb edge
+  where one of those far edges crosses it, and the split point is rounded; whether a crossing
+  inside the cell can so move by a millimetre was not excluded. The store therefore makes a
+  cell again whenever a loop it reads changed at all.
+- **Thinning and loop numbers.** A loop that is one run is thinned from its smallest vertex
+  ([3.3](#33-the-lattice-and-the-curb-as-sampled)), and a loop's runs and passes are numbered
+  from its first chain. Both need the loop whole.
+
+What closes it (a design for the next round; not built, nothing measured). The cell's read is
+made a function of the chains near the cell, in the pure function and the store alike: (1)
+the edges of large-land loops that meet the window are found through the chunk index and
+joined into stretches; each stretch is closed outside the window, round it, on its road side;
+(2) the one number the stretches cannot give, the winding at one point of the window, is read
+on a scan line through the window from the nearest chain of any loop: road land on its left,
+and on its right the land of that chain's loop, which is large land or a closed block; a
+window no chain meets is large land, since no closed block is as wide as a window. (3) The
+unit of large land's curb then is the run, not the loop: a run is found by walking the chains
+both ways from a seed until the kind changes, a trace stops at the 512 m window as
+[3.2](#32-loops) says, and a run's number is replaced by its first chain. This changes the
+contours the pure function gives the overlay outside the window, so the blocks of every
+layout and of the benchmark city must be compared before and after.
+
+**If a cell had to read a margin past its lines** (the open cell-line question of
+[3.14](#314-decided-for-review-and-open)): in the store the unit of large land is one
+function's business. `BlockStore::cell` makes a cell from the loops the chunk index names;
+the index and the marking of cells both use one distance (`LARGE_REACH_MM`, today the apron's
+depth and the window's metre). A margin of `m` adds `m` to that distance, and to the cells an
+apron counts as touching (`large::loop_sources`); the entries stay one per cell. The rule
+itself (the window, the clip to the cell, which part owns the land across the line) is the
+pure function's `cell_blocks`, which the store only calls.
 
 ### 3.12 Performance contract
 
@@ -856,6 +966,24 @@ Chosen without the user, most important first. Each can be changed without touch
 19. **(Round B3.) A part of large land with a hole is ranked among its cell's parts before it
     is cut** (the `tie` of its key), whether or not the cut succeeds.
 
+20. **(Round B4.) A rebuilt edge marks the node pieces at its two ends in the store**
+    ([3.11](#311-which-blocks-an-edit-touches)), because a node's sectors are read from its
+    arms. Other option: the roadbed's record names every node whose arm changed kind; that
+    is roadbed work.
+21. **(Round B4.) A piece read again whose chains and sections are bit for bit what the store
+    holds invalidates nothing.** Other option: every rebuilt piece drops its loops; then every
+    block that touches a piece read again is made again, and in a small town a street inside
+    it reaches the loop round the town (seen before the rule was added; not counted).
+22. **(Round B4.) While the chains do not link, the store is the pure function's result,
+    whole, and every edit makes everything again.** Other option: follow defects by their
+    parts; the pure function's list of defects depends on the order of all chains, so that
+    would need a rule of its own.
+23. **(Round B4.) The store calls the pure function's own `closed_block` and `cell_blocks`
+    and makes a cell again whenever a loop it reads changed**, which keeps it equal to blocks
+    from nothing bit for bit and leaves large land's cost not following the edit
+    ([3.11](#311-which-blocks-an-edit-touches), "The bound"). Other option: a read by place
+    in both, the design written there.
+
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
 every vertex on the lattice, and whether it parts land that touches itself at one point. It
@@ -887,8 +1015,10 @@ Open:
 | **The roadbed's rows cross on the inside of bends near junctions** ([3.1](#31-what-the-roads-give), last row): its own mesh overlaps itself there by millimetres, and the block maker mends the chain's step back (decided for review, 13). An estimate from the spacings, not a measurement: on a 100 m bend drawn in 5 m steps a profile knot (every 2 m) falls within the 0.13 m that folds the chain beside about one line knot in eight; the test layout folds four times on one street. | Whether the roadbed is mended (no row at a knot that close to another row; this changes the roadbed's products and is `ROAD` work, not this module's). The block maker's rule is harmless once it is. |
 | **An apron ends square to its street, so land beside a side's end is in no block, and a curb return's apron stands out past its neighbours.** Seen in round B2's bridge layout: between two streets that end 2 m short of a bridge's deck, the block's edge is the two aprons' end edges and the 14 m band under and beside the deck is in no block; and where a street runs on for only 55 m past a corner, the 0.57 m first chord of that corner's curb return reaches its full 60.5 m and stands 5 m out past the street's end edge as a strip half a metre wide. Both follow from the apron rule as written. | The user: whether land round a side's end is covered (a quarter circle at an end, as at a turn), and whether a curb return's apron is cut to its two streets' aprons. Round B3 changed nothing here and gave the box split such strips as they are: no check found a fault on any block. |
 | **A world cell line that runs along a street, within the reach of its curb, cuts the land beside that street lengthwise** (found in round B3; a consequence of decision 3 above, which spoke only of lines that cross a street). In the benchmark city a line lies 24.5 m from the west edge street's curb through nine cells: the parts there are 24.5 m deep, too shallow for the industry and shop rectangles, and the land beyond the line is in no block, since it has no street edge. Another line lies 3 m from a curb and leaves a part 512 m by 3 m. 13 of that city's 54 parts of large land give no parcel with at least one profile, all of this kind ([3.15](#315-build-plan)). Streets drawn on the world's axes will often lie this near a line. | The user: whether a part of large land takes the land across a cell line that lies within the reach of its own street (a cell then reads a margin beyond its lines), whether the lines are placed otherwise, or whether shallow land on open edges is accepted. Round B3 changed nothing. |
+| **A bridge that leaves a junction 15 degrees beside a street gives chains that do not link** (found in round B4). In the town with bends, a bridge drawn as a chord between two junctions of the outer ring (15 degrees beside the ring's street at both) leaves seven walks that end at a corner two chains share (`CornerSharedByChains`); no block is made of that land. A bridge that meets a junction square, or joins two road ends, links (tested). Whether the roadbed's wall runs across the bridge's mouth or the block maker's reading of them is at fault was not looked into. The store falls back to the pure function there. | A reading of the chains and wall runs of those two node pieces (`blocks/tests/store.rs` `a_bridge_beside_a_street_at_a_junction_links`, ignored: it shows the defect). Whether the road tool lets such a bridge be drawn at all was not checked. |
+| **A side end of large land that is neither at a node nor on a cell line** (`SideEndUnanchored`; "none has been seen" in [3.5](#35-large-land) no longer holds). Seen once in round B4, on a graph the game may never make: the bridge of the row above deleted from the graph's records and the graph laid out again by the test fixture's `finalize`, with a roadbed compiled from nothing. Undoing the bridge instead gives the town's blocks without a defect. Not looked into. | Whether a real bulldoze of that bridge leaves the same graph; then a reading of that part of large land. |
 | Are block outlines the same bits on every platform? The layout samples its curves with `f64::atan2` and `sin_cos` (`layout.rs`), which the platform's library computes. | The platform hash check of `PARCEL-04` run on the benchmark city's outlines too. |
-| The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. **Measured in round B3 for the box split** ([3.15](#315-build-plan)): a block with caps and round joins takes up to 0.87 ms (178 vertices), against 0.2 ms for the slowest block of straight streets; per outline vertex the cost is about the same (3.3 and 4.5 us). The arcs were not replaced by chords. | Whether 0.9 ms for a block of 180 vertices is too much is a bar of the performance contract (round B5) or the user's; the strips' time on the same blocks (`PARCEL-04`) is still to be measured. If it is too much: those arcs are replaced by chords on their land side, which only gives land up. |
+| The split's time on game blocks, and whether caps and round joins (0.5 m samples) cost too much. **Measured in round B3 for the box split** ([3.15](#315-build-plan)): a block with caps and round joins takes up to 0.87 ms (178 vertices), against 0.2 ms for the slowest block of straight streets; per outline vertex the cost is about the same (3.3 and 4.5 us). The arcs were not replaced by chords. | Whether 0.9 ms for a block of 180 vertices is too much is a bar of the performance contract (round B5) or the user's. **Measured in round B4 for the strips:** the same block of 178 vertices takes them 2.1 ms (19 parcels), the slowest block of the city 0.41 ms (39 vertices, 30 parcels). If it is too much: those arcs are replaced by chords on their land side, which only gives land up. |
 | The numbers of the performance contract. | Round B5. |
 
 ### 3.15 Build plan
@@ -899,8 +1029,9 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | Round | Content | Tests and bars |
 | --- | --- | --- |
 | B2 | **The pure function:** a graph and its roadbed in, blocks out (outline, origin, kinds, sides, keys, dead ends, defects). Loops, the lattice and thinning, closed blocks without islands, edge kinds, sides and keys, large land with the overlay. Reads the roadbed through its public accessors; a read-only accessor may be added there, with the roadbed's product hashes unchanged. Gives out `parcels::BlockInput` with a world origin, and uses the exact tests the split already has (`parcels::geom`: `is_simple`, `polygons_overlap`, `point_in_polygon`, `round_inward`, `isqrt`). No cache, no commit, no frame. | Hand-made layouts: a grid, a T, a dead end, a curve, a roundabout, a bridge, a side without a sidewalk, a lone road in open land, a road across a cell line; for each the count of blocks, their kinds, sides, dead-end marks and keys, and the worked examples of 3.5 and 3.9 by coordinates. Every outline simple, the blocks disjoint and within size by the split's checker. The same graph built in two orders of edits gives the same outlines. The overlay's order test (3.14). One frozen benchmark city: zero outlines that fail the checker; defects and holed land counted and listed; vertices per block (median, 95th, greatest) and time recorded. |
-| B3 | **Holes and the split on game blocks:** the hole cut (the cut of section 8.4 from `PARCEL-03`), islands in closed blocks. Every block of the benchmark city, of the layouts and of a town with bends cut by the box split. Built 2026-12-06 (below). The reach rule of 3.10 waits for the user and is not built; the strips were not on the branch. | Layouts: a ring road alone, a lone road inside a block, a grid town without dead ends inside one cell, a 400 m block. Zero defects on the benchmark city. Both checks of [section 13](#13-tests) clean on every block. Time per block and per parcel recorded: the answer in numbers to [section 15](#15-open-questions), 5. |
-| B4 | **The store:** entries, the chain and chunk indices, invalidation from rebuilt pieces and no-build edits, seeds and bounded traces, parallel recomputation. Driven by tests through the roadbed's own edits; still called by nothing. | After each of a list of edits (draw, split, bulldoze, undo, no-build, bridge, roundabout) the store hashes the same as blocks from nothing. Idle counters. |
+| B3 | **Holes and the split on game blocks:** the hole cut (the cut of section 8.4 from `PARCEL-03`), islands in closed blocks. Every block of the benchmark city, of the layouts and of a town with bends cut by the box split. Built 2026-12-06 (below). The reach rule of 3.10 waits for the user and is not built; the strips were not on the branch and ran in round B4 (below). | Layouts: a ring road alone, a lone road inside a block, a grid town without dead ends inside one cell, a 400 m block. Zero defects on the benchmark city. Both checks of [section 13](#13-tests) clean on every block. Time per block and per parcel recorded: the answer in numbers to [section 15](#15-open-questions), 5. |
+| B4 | **The strips on game blocks, then the store:** entries, the chain and chunk indices, invalidation from rebuilt pieces and no-build edits, seeds and traces, parallel recomputation. Driven by tests through the roadbed's own edits; still called by nothing. Built 2026-12-06 (below); large land's cost does not follow the edit yet. | The strips clean on every block. After each of a list of edits (draw, split, bulldoze, undo, no-build, bridge, roundabout, a longer dead end, a ring closed, a road across a cell line) on three layouts the store is blocks from nothing. Idle counters. Locality by counters. |
+| B4b | **Large land by place** (the design in [3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, runs in place of whole loops, traces that stop at the window. | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice as long. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. | Every bar of 3.12 met or reported with its number. |
 | B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
 
@@ -1047,6 +1178,133 @@ times the vertices and a third of the parcels (6 a block against 19). Which step
 grows with the vertices was not profiled. The blocks that took longest are the town's middle
 piece (178 vertices: the lone road's cap, a dead-end road's cap, the ring's inner curb) and a
 part of the large land round it (181 vertices): under 0.9 ms each.
+
+**Round B4, step 1: the strips on game blocks (2026-12-06; records, not gates).** The strips
+had only run on survey blocks, with dead ends guessed from the outline's shape. Here they
+read what the block maker gives: a road end's cap in a closed block as a dead-end side, the
+edge kinds and the keys of [3.9](#39-street-sides-dead-ends-and-keys). Every block was cut
+with `Profile::HOUSES` through `parcels::split_block`, and each result went through the
+kernel's checker and the separate check. A panic of the split is caught per block and counted
+as that block's fault. **No block has a fault and none panicked:** the 630 blocks of the
+benchmark city, the 42 of the town with bends and the blocks of the twelve layouts. Nothing in
+the block maker or the kernel was changed for it.
+
+| The strips (houses) | The benchmark city | The town with bends |
+| --- | --- | --- |
+| Blocks; with a fault; panics | 630; 0; 0 | 42; 0; 0 |
+| Parcels | 20,731 | 462 |
+| Blocks without a parcel | 2, both of large land | 0 |
+| Blocks with a dead-end side; parcels at a dead end | 0; 0 | 6 (seven caps); 5 |
+| Split, all blocks | 56.9 ms | 23.8 ms |
+| Per block: mean; median, 95th, greatest | 90 us; 91, 102, 406 us | 567 us; 462, 1,163, 2,118 us |
+| Per parcel; per outline vertex | 2.7 us; 4.8 us | 51.6 us; 7.0 us |
+| Slowest block | 406 us (39 vertices, 30 parcels) | 2,118 us (178 vertices, 19 parcels) |
+| Skeletons that failed; blocks grown twice | 0; 0 | 0; 4 |
+| Failing groups that joined a neighbour; groups left unbuilt | 4; 25 | 4; 20 |
+| Parcels cut back to a flat rear; side lines without a rear | 2; 1 | 157; 0 |
+| Passing parcels dropped at the output; large parcels cut again | 0; 0 | 0; 0 |
+
+The box split's figures were taken again in the same runs and are round B3's (the city: 53.9,
+50.3 and 44.4 ms for all blocks with the three profiles; the town: 11.3, 11.3 and 11.1 ms).
+
+What the numbers say. On the city's straight streets the strips cost what the box split
+costs per block (90 against 70 to 86 us) and give more parcels (33 a block against 15 to 19),
+so 2.7 us a parcel. On the town they cost about twice the box split per block (567 against
+265 to 271 us) and per outline vertex (7.0 against 3.3 us): the skeleton moves every street
+edge, and a curved curb has many. The slowest block is the town's middle piece with two caps
+(178 vertices): 2.1 ms, against 0.8 ms for the box split. Which step of the strips grows with
+the vertices was not profiled. The town's seven caps give five parcels at a dead end; which
+caps give none was not looked at (in the layouts the lone road in a block, with two caps, gives
+none either). The
+two blocks of the city without a parcel are the strip of 512 m by 3 m between a curb and a
+cell line and a scrap of 24.5 m by 3 m beside it, as for the box split.
+
+The twelve layouts are pinned in a test of the default suite
+(`the_strips_are_clean_on_every_block_of_the_layouts`): blocks, parcels, blocks without a
+parcel and parcels at a dead end of each. One block of "two roads in a block" gives no
+parcel with the houses' profile; the ring road with a road inside it gives four parcels at
+dead ends.
+
+The commands are the first two of the three below; each now prints the houses' profile
+beside the three box profiles, with `dead_end_parcels`, `panics` and the strips' own counts,
+and a `PARCEL06_SPLIT_FAULT` line names a block by its key, its smallest vertex and its
+count of vertices. Build identity: branch `parcel-06` at `c43ab5e98`, the release test
+profile; run on 2026-12-06 pinned to eight performance cores under the run lock and the
+exclusive timing lock. Times are each block's best of three passes of `split_block` alone on
+one thread.
+
+**Round B4, step 2: the store as built (2026-12-06, branch `parcel-06`; called by
+nothing).** `parcels::blocks::BlockStore` in `blocks/store.rs`
+([3.11](#311-which-blocks-an-edit-touches) states what it holds and does). It reads the
+roadbed through the accessors the pure function uses and `take_rebuilt_owners`; nothing under
+`network/roadbed/` changed. To share code with it, the pure function's steps were cut along
+the store's units, with every existing test unchanged: one piece's chains
+(`chains::piece_chains`), one loop from its chains (`loops::raw_loop`, `base_class`,
+`thin_loop`), a closed block from its ring and its islands as arguments
+(`closed::closed_block`), one loop's aprons by cell (`large::loop_sources`), and the last
+ordering of blocks and defects (`blocks::in_order`).
+
+Tests added (`cargo test --lib parcels::blocks`: 55 run in 1.0 s in the test profile; five
+records and shows are ignored). A `Town` in `blocks/tests/store.rs` holds a graph, its
+roadbed and a store. An edit changes the graph's records and lays the graph out; the roadbed
+compiles the pieces of the changed records and installs them as a commit does
+(`compile_delta`, `install`); an undo swaps them back (`restore`); the store is told the
+roadbed's rebuilt owners. After each edit the store is compared with `blocks_from_roads` on
+the edited graph, block for block and defect for defect, its chains with the roadbed's piece
+by piece, and the blocks again with a roadbed compiled from nothing.
+
+| Test | What is shown |
+| --- | --- |
+| The store after every edit | On the block of four streets, the grid town and the town with bends, this list, each edit checked: a street split (a joint); a street drawn through a block; that undone and drawn again; the no-build flag set and cleared; a street bulldozed; a dead-end road into a block, then lengthened; a ring closed that turns large land into a closed block; a bridge between two road ends; a road drawn on across a cell line; a roundabout in place of a junction. 13 or 14 edits a layout. Then an update with nothing noted: every counter stays. |
+| Batches and workers | The same lists adopted edit by edit or in one batch, on one worker or eight: the same blocks and the same tables (pieces, loops, classes, islands, indices, entries). |
+| Chains that do not link | The bridge beside a street ([3.14](#314-decided-for-review-and-open), open): the store is the pure function's result with its defects, through one more edit; both undone, it follows edits by their parts again. |
+| A street through a block, by counters (twice) | Below. |
+
+**Locality by counters.** One street drawn through one block inside a grid of blocks of 100 m
+by 80 m, both of its ends on streets inside the grid:
+
+| | |
+| --- | --- |
+| Pieces read; of them with other chains than before | 29; 7 (the street's span, its two junctions, the four halves of the two split streets) |
+| Loops traced; their chain vertices | 4; 684 (the two halves of the block, and the two blocks across the split streets, which have a new junction on their curb and come out the same) |
+| Closed blocks made; cells of large land made | 4; 0 |
+
+The counts are the same in a grid 4, 8 and 16 blocks long, and, in a grid of 8 by 5 blocks,
+with its far half removed and with the grid doubled. The same street through a block on the
+grid's edge is not local: it makes cells again, more of them in the longer grid, and walks
+more vertices there (asserted, not pinned).
+
+**The benchmark city (2026-12-06; a record, not a gate).** One street drawn from the middle
+of a road square across a closed block to the next road, both roads split, in the city's road
+graph as it is (630 blocks), with every road of its far half removed (379 blocks) and with a
+copy of the whole city standing beside it (1,266 blocks). The road is the one nearest the
+middle of the kept half whose street lies inside the city in all three (edge 925, the first
+candidate). The counts are equal in all three:
+
+| | Half, whole, double |
+| --- | --- |
+| Pieces read; of them with other chains than before | 29; 7 |
+| Loops traced; their chain vertices; loops thinned | 4; 1,194; 4 |
+| Island loops in question | 0 |
+| Closed blocks made; cells of large land made | 4; 0 |
+| Everything made from nothing | no |
+
+After the edit the store is `blocks_from_roads` on the edited graph in all three, block for
+block. Times were not taken: they are round B5's.
+
+```bash
+cd rust && cargo test --release --lib --no-run
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 $TEST_BINARY \
+  simulation::parcels::blocks::tests::store::a_street_through_a_block_of_the_benchmark_city_is_local \
+  --ignored --nocapture --test-threads=1
+```
+
+It prints one `PARCEL06_STORE_LOCAL` line per size with the store's counters, and a
+`PARCEL06_STORE_LOCAL_SKIP` line for a candidate road whose street is not inside the city.
+Build identity: branch `parcel-06` at `a35e63e79`, the release test profile; run on 2026-12-06
+under the run lock (51 s, most of it the city's build). The roads of the three graphs are laid
+out again by the test fixture's `finalize` and compiled from nothing before the edit, so the
+record says nothing about the city's own build of its roadbed.
 
 **Blocks without a parcel: a cell line beside a street.** The record lists them
 (`PARCEL06_SPLIT_EMPTY`: land, smallest vertex, vertices, area, box, length of street edges).
@@ -2908,7 +3166,7 @@ answer, because other sections and the roadmap cite rows by number.
 | 2 | **A road edit that would cut into a built parcel.** The split can only refuse. | **Decided:** as today when a road edit meets a building: the building goes, the parcel is released and the preview shows the count; explicit sites refuse the edit ([section 3](#3-from-roads-to-blocks); `PARCEL-10`). |
 | 3 | **Deep land no street reaches** stays unbuilt until the player adds a street. Dead-end plots soften this. | In force. Rear plots reached by a drive strip are not planned. |
 | 4 | **Blocks 40 to 55 m across** come out as two shallow rows where some real blocks have one row of through plots. | Left as it is; the stroke along one road side lets the player choose one row. |
-| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | **Designed (`PARCEL-06` round B1, for the user's review):** no step of its own. The curb is the roadbed's outer chain, which the road's flattening (steps of at most 4 m, sag of at most 5 cm) and the junction layout (0.5 m and 10 degree samples) fix, thinned by 5 cm on the road side only ([section 3.3](#33-the-lattice-and-the-curb-as-sampled)): two vertices on a straight curb, about five on a curb return, one per 4 m on a curve. **The cost, measured in round B3 for the box split** ([section 3.15](#315-build-plan)): on the benchmark city (straight streets; 20 vertices a block at the median, 45 at most) 70 to 86 us a block and 4.5 to 4.8 us a parcel, by profile; on a town with bends, caps and round joins (75 vertices at the median, 181 at most) 265 to 271 us a block and 43.5 to 67.0 us a parcel, the slowest block 0.87 ms. Per outline vertex the two are close (3.3 and 4.5 us), so the cost follows the vertex count: a block on curved streets has about four times the vertices and costs about three times as much. Both checks are clean on every block of both. Open inside it: the strips' cost on the same blocks (they were not on the branch), and whether the box split's cost on curves needs the chords of [section 3.14](#314-decided-for-review-and-open). |
+| 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | **Designed (`PARCEL-06` round B1, for the user's review):** no step of its own. The curb is the roadbed's outer chain, which the road's flattening (steps of at most 4 m, sag of at most 5 cm) and the junction layout (0.5 m and 10 degree samples) fix, thinned by 5 cm on the road side only ([section 3.3](#33-the-lattice-and-the-curb-as-sampled)): two vertices on a straight curb, about five on a curb return, one per 4 m on a curve. **The cost, measured in round B3 for the box split** ([section 3.15](#315-build-plan)): on the benchmark city (straight streets; 20 vertices a block at the median, 45 at most) 70 to 86 us a block and 4.5 to 4.8 us a parcel, by profile; on a town with bends, caps and round joins (75 vertices at the median, 181 at most) 265 to 271 us a block and 43.5 to 67.0 us a parcel, the slowest block 0.87 ms. Per outline vertex the two are close (3.3 and 4.5 us), so the cost follows the vertex count: a block on curved streets has about four times the vertices and costs about three times as much. Both checks are clean on every block of both. **The strips, measured in round B4** on the same blocks with no fault and no panic: 90 us a block and 2.7 us a parcel on the city, 567 us a block and 51.6 us a parcel on the town, the slowest block 2.1 ms; per outline vertex 4.8 and 7.0 us, about twice the box split on curves. Open inside it: whether either method's cost on curves needs the chords of [section 3.14](#314-decided-for-review-and-open). |
 | 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | **Decided:** today's growth order is kept. It is measured in `PARCEL-08` and changed only if joining then mixes plot sizes badly. |
 | 7 | **The plot recipe:** how a building, its drive, parking and yard are laid out inside a parcel that is not a rectangle. | Direction decided: lots in metres first, generated plots later ([section 18](#18-the-plot-inside-a-parcel)). Untested (`PARCEL-11`, `PARCEL-13`). |
 | 8 | **Which land uses exist.** Today there are nine profiles: residential, commercial and industrial, each at low, medium and high density, and density is read outside zoning (household cars, demand per use). | **Decided:** the nine stay as the paint values and as what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Open inside it: the values of each profile, and the confirmation that residential medium shares the houses' cut (`PARCEL-07`). |

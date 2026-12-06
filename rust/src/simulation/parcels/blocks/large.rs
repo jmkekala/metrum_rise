@@ -38,9 +38,36 @@ const WINDOW_MARGIN_MM: i64 = 1_000;
 // Side of the cells in which a cell's chain edges are looked up by place.
 const LOOKUP_CELL_MM: i64 = 8_000;
 
-// An apron and a cell it touches: the cell, the loop (an index into the large-land loops) and
-// the loop's edge.
-type Source = ((i32, i32), u32, u32);
+/// An apron and a cell it touches: the cell, the loop (an index into the large-land loops) and
+/// the loop's edge.
+pub(super) type Source = ((i32, i32), u32, u32);
+
+/// Every apron of the large-land loop `l` with the cells its bounding box shares area with,
+/// as `(cell, edge)`, appended to `out` in the order of the edges. `O(n + cells touched)` for
+/// the loop's `n` edges.
+pub(super) fn loop_sources(l: &Loop, world: &WorldFrame, out: &mut Vec<((i32, i32), u32)>) {
+    let mut shape: Vec<Point> = Vec::new();
+    for edge in 0..l.edges.len() {
+        if !has_apron(l, edge) {
+            continue;
+        }
+        shape.clear();
+        apron(l, edge, &[], &mut shape);
+        corner_triangle(l, edge, &mut shape);
+        let b = bounds_of(&shape);
+        let lo = [b[0].max(world.origin[0]), b[1].max(world.origin[1])];
+        let hi = [b[2].min(world.far[0]) - 1, b[3].min(world.far[1]) - 1];
+        if lo[0] > hi[0] || lo[1] > hi[1] {
+            continue;
+        }
+        let (first, last) = (world.cell_of(lo), world.cell_of(hi));
+        for i in first.0..=last.0 {
+            for j in first.1..=last.1 {
+                out.push(((i, j), edge as u32));
+            }
+        }
+    }
+}
 
 /// The blocks of all large land, cell by cell in ascending order of the cells, and the land
 /// that gave none.
@@ -59,28 +86,15 @@ pub(super) fn large_land(
         .collect();
     // every apron with the cells its bounding box shares area with
     let mut sources: Vec<Source> = Vec::new();
-    let mut shape: Vec<Point> = Vec::new();
+    let mut of_loop: Vec<((i32, i32), u32)> = Vec::new();
     for (index, l) in large.iter().enumerate() {
-        for edge in 0..l.edges.len() {
-            if !has_apron(l, edge) {
-                continue;
-            }
-            shape.clear();
-            apron(l, edge, &[], &mut shape);
-            corner_triangle(l, edge, &mut shape);
-            let b = bounds_of(&shape);
-            let lo = [b[0].max(world.origin[0]), b[1].max(world.origin[1])];
-            let hi = [b[2].min(world.far[0]) - 1, b[3].min(world.far[1]) - 1];
-            if lo[0] > hi[0] || lo[1] > hi[1] {
-                continue;
-            }
-            let (first, last) = (world.cell_of(lo), world.cell_of(hi));
-            for i in first.0..=last.0 {
-                for j in first.1..=last.1 {
-                    sources.push(((i, j), index as u32, edge as u32));
-                }
-            }
-        }
+        of_loop.clear();
+        loop_sources(l, world, &mut of_loop);
+        sources.extend(
+            of_loop
+                .iter()
+                .map(|&(cell, edge)| (cell, index as u32, edge)),
+        );
     }
     sources.sort_unstable();
     let cells: Vec<&[Source]> = sources.chunk_by(|a, b| a.0 == b.0).collect();
@@ -389,7 +403,11 @@ enum SideEnd {
 /// `P` loop edges near the cell, `O(n c)` to label `n` outline edges against the `c` chain
 /// pieces in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A part with a
 /// hole costs what [`cut_holes`] states besides.
-fn cell_blocks(
+///
+/// `large` may be any list of large-land loops that holds every loop whose bounding box meets
+/// the cell's window and every loop of `sources`, in the order the whole list has them: no
+/// other loop is read, and only the order of the loops decides between equals.
+pub(super) fn cell_blocks(
     cell: (i32, i32),
     sources: &[Source],
     large: &[&Loop],

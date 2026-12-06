@@ -17,6 +17,7 @@ mod holes;
 mod large;
 mod paths;
 mod split;
+mod store;
 mod thin;
 
 // A world of 4,096 m about the origin: cell lines at multiples of 512 m.

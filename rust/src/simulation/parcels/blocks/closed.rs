@@ -8,7 +8,7 @@ use super::super::types::{Block, BlockInput, EdgeKind, NO_SIDE, Point, StreetSid
 use super::chains::{Gathered, NO_PASS, Pass};
 use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, closed_block_key, node_key, visit};
-use super::loops::{Loop, Traced};
+use super::loops::Loop;
 use super::{BlockLand, Defect, DefectCause, RoadBlock, WorldFrame};
 use crate::simulation::network::roadbed::PieceId;
 
@@ -189,8 +189,9 @@ fn ring_against(l: &Loop, side_of_edge: &[u32]) -> LandRing {
 
 /// The blocks of the closed block of ring `l`, and the land of it that gave none.
 ///
-/// The block's land is the ring's inside less the island loops that stand in it
-/// (`l.islands`). Without one the block is the ring: its outline holds every thinned vertex.
+/// The block's land is the ring's inside less the island loops that stand in it (`islands`,
+/// in ascending order of their first chains; `island_lost` says that one of them gave no
+/// loop). Without one the block is the ring: its outline holds every thinned vertex.
 /// With islands the land goes round road land and is cut along a line through each such hole
 /// (section 3.6): every piece with a street edge is a block. Nothing is made of land without
 /// a street edge on the ring or on an island.
@@ -201,13 +202,12 @@ fn ring_against(l: &Loop, side_of_edge: &[u32]) -> LandRing {
 /// stated at [`cut_holes`].
 pub(super) fn closed_block(
     l: &Loop,
-    traced: &Traced,
+    islands: &[&Loop],
+    island_lost: bool,
     gathered: &Gathered,
     world: &WorldFrame,
 ) -> (Vec<RoadBlock>, Vec<Defect>) {
-    let loops: Vec<&Loop> = std::iter::once(l)
-        .chain(l.islands.iter().map(|&i| &traced.loops[i as usize]))
-        .collect();
+    let loops: Vec<&Loop> = std::iter::once(l).chain(islands.iter().copied()).collect();
     let street = |l: &&Loop| l.edges.iter().any(|e| e.kind == EdgeKind::Street);
     if !loops.iter().any(street) {
         return (Vec::new(), Vec::new());
@@ -223,7 +223,7 @@ pub(super) fn closed_block(
         at,
         owners: owners(),
     };
-    if l.island_lost {
+    if island_lost {
         return (
             Vec::new(),
             vec![defect(DefectCause::RoadInsideClosedBlock, l.at)],
