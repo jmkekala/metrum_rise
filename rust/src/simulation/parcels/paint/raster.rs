@@ -249,6 +249,29 @@ impl PaintRaster {
         self.chunks.get(&key).map(|c| &*c.nibbles)
     }
 
+    /// A copy of the chunks that hold a texel of the rectangle `lo ..= hi`, on the same world:
+    /// every texel of those chunks reads as here, every other texel as "none". What a vegetation
+    /// patch's snapshot takes off the core (`docs/parcels.md` section 18.4). One range of the
+    /// chunk map a chunk column the rectangle crosses, `O(columns log C)`, and 32 KiB copied a
+    /// chunk held; nothing allocated where no chunk is held.
+    pub fn window(&self, lo: Texel, hi: Texel) -> PaintRaster {
+        let mut window = PaintRaster {
+            world: self.world,
+            size: self.size,
+            chunks: BTreeMap::new(),
+        };
+        if self.chunks.is_empty() || lo[0] > hi[0] || lo[1] > hi[1] {
+            return window;
+        }
+        let (first, last) = (chunk_of(lo), chunk_of(hi));
+        for i in first.0..=last.0 {
+            for (&key, chunk) in self.chunks.range((i, first.1)..=(i, last.1)) {
+                window.chunks.insert(key, chunk.clone());
+            }
+        }
+        window
+    }
+
     /// A hash of every value: FNV-1a over each held chunk in order, its key's two numbers
     /// (little-endian) and its bytes. Equal values give equal hashes, whatever order they were
     /// written in, since a chunk of "none" is not held. `O(chunks x 32 KiB)`; for tests.
@@ -411,5 +434,29 @@ mod tests {
         assert_eq!(bytes[place / 2], HOUSES.code() | (Paint::Park.code() << 4));
         assert_eq!(bytes.iter().filter(|&&b| b != 0).count(), 1);
         assert!(r.chunk_bytes((0, 0)).is_none());
+    }
+
+    // A window holds exactly the chunks its rectangle meets, each whole, and reads "none"
+    // everywhere else; an unpainted raster's window holds nothing.
+    #[test]
+    fn a_window_holds_the_chunks_it_meets() {
+        let mut r = PaintRaster::new(world());
+        assert_eq!(r.window([0, 0], [549, 299]).chunks().count(), 0);
+        for t in [[10, 10], [300, 10], [300, 280], [520, 280], [520, 10]] {
+            r.set(t, HOUSES);
+        }
+        // texels 250 to 260 by 0 to 20: chunks (0, 0) and (1, 0)
+        let w = r.window([250, 0], [260, 20]);
+        assert_eq!(w.chunks().collect::<Vec<_>>(), [(0, 0), (1, 0)]);
+        assert_eq!((w.get([10, 10]), w.get([300, 10])), (HOUSES, HOUSES));
+        assert_eq!(
+            (w.get([300, 280]), w.get([520, 10])),
+            (Paint::None, Paint::None)
+        );
+        assert_eq!(w.world(), r.world());
+        // the whole world: equal to the raster
+        assert!(r.window([-5, -5], [600, 400]) == r);
+        // an empty rectangle holds nothing
+        assert_eq!(r.window([5, 5], [4, 5]).chunks().count(), 0);
     }
 }

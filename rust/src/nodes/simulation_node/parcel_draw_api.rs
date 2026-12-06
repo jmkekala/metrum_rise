@@ -352,6 +352,7 @@ impl SimulationNode {
         };
         let written = session.commit(book.raster_mut());
         book.note_paint(&changes);
+        super::vegetation_api::bump_painted_patches(core, &changes);
         written as i64
     }
 }

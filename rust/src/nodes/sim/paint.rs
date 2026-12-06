@@ -173,10 +173,12 @@ impl SimCore {
         }
     }
 
-    // The one place the game tells the book of written paint: a commit, an undo, a redo. Test
+    // The one place the game tells the book of written paint: a commit, an undo, a redo; and
+    // the vegetation, whose generator reads the paint (`docs/parcels.md` section 18.4). Test
     // builds keep the lists told, so the tests can hold them against the raster.
     fn tell_book_of_paint(&mut self, changes: &[TexelChange]) {
         self.parcels.note_paint(changes);
+        crate::nodes::simulation_node::vegetation_api::bump_painted_patches(self, changes);
         #[cfg(test)]
         (tests::TOLD
             .lock()
