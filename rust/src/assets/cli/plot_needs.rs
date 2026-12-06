@@ -37,12 +37,12 @@ pub(super) fn report(path: &Path) -> Result<Value, String> {
     }
     let mut assets = Vec::new();
     for use_ in LandUse::ALL {
-        for id in registry.buildings_for_zone_density(use_.zone(), use_.density()) {
+        for id in registry.buildings_for_zone_density(use_.zone(), use_.density().as_str()) {
             let Some(entry) = registry.get(id) else { continue };
             let Some(building) = entry.manifest.building.as_ref() else { continue };
             assets.push(json!({
                 "asset": id,
-                "land_use": format!("{:?} {}", use_.zone(), use_.density()).to_lowercase(),
+                "land_use": format!("{:?} {}", use_.zone(), use_.density().as_str()).to_lowercase(),
                 "lot_cells": [building.lot_width_cells, building.lot_depth_cells],
                 "need": entry.plot_need().map(need_json),
                 "profile": use_.profile().name(),
@@ -77,7 +77,7 @@ fn profile_json(p: &AssetProfile) -> Value {
         "profile": p.name.name(),
         "method": format!("{:?}", p.profile.method).to_lowercase(),
         "land_uses": p.name.land_uses()
-            .map(|u| format!("{:?} {}", u.zone(), u.density()).to_lowercase())
+            .map(|u| format!("{:?} {}", u.zone(), u.density().as_str()).to_lowercase())
             .collect::<Vec<_>>(),
         "assets": p.assets,
         "smallest": p.smallest.as_ref().map(|s| s.asset.clone()),

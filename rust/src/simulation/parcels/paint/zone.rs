@@ -8,13 +8,14 @@
 
 use super::super::blocks::RoadBlock;
 use super::super::check::frontage_flags;
+use super::super::land_use::LandUse;
 use super::super::rect::{RectScratch, rect_any, rect_fit};
 use super::super::split_block;
 use super::super::types::{Block, Parcel, ParcelKind, Point};
 use super::change::TexelChange;
 use super::raster::{ChunkKey, PaintRaster, Texel, chunk_of};
 use super::scan::{ScanScratch, holds, outline_spans};
-use super::value::{LandUse, PAINT_VALUES, Paint};
+use super::value::{PAINT_VALUES, Paint};
 
 /// The painted texels of one block, by value: the texels whose centres its outline holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -135,7 +136,7 @@ pub fn cut_painted(
     counts: &PaintCounts,
 ) -> Option<PaintedCut> {
     let land_use = counts.majority()?;
-    let profile = land_use.profile();
+    let profile = land_use.profile_in_force();
     let mut parcels = split_block(block, &profile);
     parcels.extend(block.built().iter().map(Parcel::built));
     let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());

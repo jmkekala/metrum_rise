@@ -25,12 +25,13 @@
 
 use super::super::blocks::RoadBlock;
 use super::super::geom::{cmp_products, cross, dot, len2, sub};
+use super::super::land_use::LandUse;
 use super::super::types::{Block, EdgeKind, Point};
 use super::change::TexelChange;
 use super::fill::block_at;
 use super::raster::{PaintRaster, TEXEL_MM};
 use super::scan::{ScanScratch, outline_spans};
-use super::value::{LandUse, Paint};
+use super::value::Paint;
 use std::cmp::Ordering;
 
 /// How deep a stroke of `value` paints from the curb, in millimetres: the building rectangle's
@@ -38,9 +39,9 @@ use std::cmp::Ordering;
 /// nine.
 pub fn stroke_depth(value: Paint) -> i64 {
     match value.land_use() {
-        Some(u) => u.profile().rect_depth,
+        Some(u) => u.profile_in_force().rect_depth,
         None => (LandUse::ALL.iter())
-            .map(|u| u.profile().rect_depth)
+            .map(|u| u.profile_in_force().rect_depth)
             .max()
             .unwrap_or(0),
     }

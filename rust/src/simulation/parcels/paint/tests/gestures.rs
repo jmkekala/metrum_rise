@@ -3,10 +3,11 @@
 //! The gestures by coordinates (bar P9a-2): the disc, the drag, roads holding the brush and
 //! the dead band, block fill and the stroke along a road side.
 
+use super::super::super::land_use::LandUse;
 use super::super::super::types::Point;
 use super::super::{
-    Brush, LandUse, Paint, PaintRaster, RoadEdge, RoadbedLand, ScanScratch, TEXEL_MM, Texel,
-    brush_changes, fill_changes, holds, stroke_changes, stroke_depth, trace,
+    Brush, Paint, PaintRaster, RoadEdge, RoadbedLand, ScanScratch, TEXEL_MM, Texel, brush_changes,
+    fill_changes, holds, stroke_changes, stroke_depth, trace,
 };
 use super::{hand_block, inside, layout_of, mm, texel_set, texels_of, world};
 use std::collections::BTreeSet;

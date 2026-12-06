@@ -3,8 +3,8 @@
 //! Paint (`PARCEL-09`, `docs/parcels.md` section 2): the ground raster the player paints land
 //! uses on, the three gestures that write it, and what the paint zones.
 //!
-//! - `value`: the paint values, none, the nine land uses, "keep empty" and "park", and each land
-//!   use's profile (section 5).
+//! - `value`: the paint values, none, the nine land uses
+//!   ([`LandUse`](super::land_use::LandUse)), "keep empty" and "park", and their codes.
 //! - `raster`: one value per 2 m texel, fixed to the world, in sparse 512 m chunks.
 //! - `scan`: the row scan of a block's outline over the texel centres, exact.
 //! - `roads`: road land's edge as the brush reads it, and whether a point is road land.
@@ -41,7 +41,7 @@ pub use roads::{Dist2, Near, ROAD_REACH_MM, RoadEdge, RoadLand, RoadbedLand, nea
 pub use scan::{ScanScratch, holds, outline_spans};
 pub use session::{PaintSession, PaintTool};
 pub use stroke::{Stroke, stroke_changes, stroke_depth};
-pub use value::{LandUse, PAINT_VALUES, Paint};
+pub use value::{PAINT_VALUES, Paint};
 pub use zone::{
     PaintBlocks, PaintCounters, PaintCounts, PaintedCut, blocks_to_count, count_block, cut_painted,
     rect_centre_texel,
