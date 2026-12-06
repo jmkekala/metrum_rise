@@ -1499,6 +1499,13 @@ Rules that hold for both methods:
 - No free parcel overlaps a built parcel (exact test).
 - **Building on a parcel leaves every other parcel as it was.** When a free parcel becomes built
   and nothing else changes, the other free parcels of the block are the same polygons afterwards.
+  This holds for the parcels of a block's own cut: a piece of the box split's tree, a parcel of
+  the strips' cut with no built parcel. It does not hold for a parcel that was made in a region
+  round built parcels (after an edit: [section 9.1](#91-strips), step 5, and the region step of
+  [section 9.2](#92-box-split-the-tree-and-the-regions)). Once such a parcel is built, the
+  region's free land is another shape and is cut afresh, and its other free parcels may change;
+  no check fails. Measured with `PARCEL-05` ([section 13.4](#134-as-built-parcel-05)); what to
+  do about it is open ([section 15](#15-open-questions)).
 - After a road edit beside built parcels the free parcels of the block may change (measured:
   about half of them in the strips). This is accepted (decision of 2026-12-05): free parcels are
   previews until built.
@@ -1608,17 +1615,51 @@ plot becomes one built parcel like any other.
   per land use, plots of the sizes buildings ask for come from joining; the player does not pick
   a plot size.
 - **Which node a building takes** is decided by a stable hash, not by chance. The prototype's
-  rule, as a starting point: among the free nodes with at least 0.8 of the wanted area in which
+  rule, as a starting point: among the free pieces with at least 0.8 of the wanted area in which
   the wanted rectangle fits, the one of smallest area; ties by a hash of the node's key and the
   request, then node order. The final rule belongs to growth and the allocator (`PARCEL-08`).
+  In full, as built:
+  - A *request* is the wanted rectangle `W x D`, a wanted area `A` and a 64-bit key of the
+    caller's (a building's or an arrival's). A request for a rectangle alone has `A = W x D`.
+  - A *free piece* is a free node that is above leaf height or is a leaf that became a parcel.
+    So one parcel is taken when one will do, and a joined plot only when none does. A leaf that
+    the output's tests dropped is no piece.
+  - The rectangle fits in a node by the test of [section 6](#6-the-building-rectangle), with
+    the node's frontage found by geometry against the block's street edges, as for a parcel.
+  - A node above leaf height must also pass the output's exact tests before it is taken: a
+    simple polygon of positive area, inside the land, sharing area with no built parcel. A
+    parcel passed them at the output; a piece higher up was only ever tested as a piece of a
+    cut.
+  - Large enough means `5 x (twice the piece's area) >= 8 x A`, in whole square millimetres.
+  - Among the pieces left the smallest area wins. Equal areas are parted by
+    `mix(node key ^ mix(request key))`, smallest first, then by node number.
 
 **As built (`PARCEL-03`).** `box_split_tree` returns the parcels with the tree: one node per
 piece, parents before their children, with the parent, the key, the polygon from its smallest
 vertex, the leaf mark, the free mark, the height, and for a free leaf that became a parcel its
 number in the output. A root has no parent: the block, a region of free land, a piece of a hole
 cut. A leaf that went to the region step is listed and is not free; its regions follow as trees
-of their own. `box_split` gives the same parcels without the tree. No rule chooses a node yet
-(`PARCEL-05`). The second bullet is tested as it stands ([section 13.2](#132-as-built-parcel-03)).
+of their own. `box_split` gives the same parcels without the tree. The second bullet is tested
+as it stands ([section 13.2](#132-as-built-parcel-03)).
+
+**As built (`PARCEL-05`, `joined.rs`, `joined/tree.rs`).** The tree read is the tree of the block
+as it stands, built parcels included. In it a taken node is a leaf that is not free, every piece
+over it is not free, and nothing lies under it. So "free, with no taken node under it or over
+it" is the node's own free mark, and no state is kept between cuts. `free_pieces` lists the
+pieces a rectangle may take and `joined_nodes` those of them above leaf height. `pick_node`
+applies the rule and returns one node, a parcel or a joined plot; the caller builds its polygon
+and cuts the block again. The rule itself is one function, `pick_plot`, over a list of areas and
+keys; it serves the strips too ([section 10.2](#102-strips)) and is what `PARCEL-08` replaces.
+Nothing here saves a plot or decides which building asks for what. Tests and records are in
+[section 13.4](#134-as-built-parcel-05).
+
+A piece of a region made round built parcels (after an edit,
+[section 9.2](#92-box-split-the-tree-and-the-regions)) is in the tree as any other and may be
+taken. The promise that every other parcel stays holds
+for pieces of the block's own tree. Inside a region it does not, for a joined plot or for a
+single parcel: once a parcel of a region is built, the region's free land is another shape and
+is cut afresh ([section 9](#9-built-parcels); measured in
+[section 13.4](#134-as-built-parcel-05)).
 
 ### 10.2 Strips
 
@@ -1626,17 +1667,56 @@ Two or three neighbouring parcels along one street may be joined, for buildings 
 houses. A group must pass all of:
 
 1. none of its parcels is at a dead end;
-2. same street side: each parcel begins exactly where the one before ends;
-3. same leg: every frontage edge of each parcel on that side lies on one leg (a parcel at a bend
-   is out; a corner parcel may join along its own side);
-4. it is least: the wanted rectangle fits in no smaller part of the group;
+2. same street side: every parcel's side is the same, and each parcel begins exactly where the
+   one before ends. A parcel's side is the side that starts at its anchor, and its place on it
+   is its frontage interval, as the strips state them
+   ([section 13.1](#131-as-built-parcel-02));
+3. same leg: every frontage edge of each parcel on that side lies on one leg, and each parcel
+   has such an edge (a corner parcel may join along its own side). A frontage edge is found by
+   the geometry of [section 6](#6-the-building-rectangle); where an edge passes that test for
+   more than one street edge, the first in outline order counts. The bend edges of a side
+   ([section 7.2](#72-preparation)) count as one leg of their own: a parcel that fronts on a
+   leg and on a bend edge is out, and a parcel that fronts on bend edges only joins nothing
+   but another such parcel;
+4. it is least: the wanted rectangle fits in no smaller part of the group. No parcel of it
+   carries the rectangle alone with only its edges on that side and leg as frontage; and a
+   group of three holds no pair that passes conditions 6 and 7, whatever that pair's frontage;
 5. summed frontage at most the wanted width plus the profile's greatest width;
 6. the union is one simple polygon: edges are cut at every vertex lying exactly on them, an edge
-   and its exact reverse cancel, and the rest is one closed walk that visits no point twice;
+   and its exact reverse cancel, and the rest is one closed walk that visits no point twice,
+   with positive area. It starts at its smallest vertex, and no vertex is dropped from it;
 7. the wanted rectangle fits in the union with only the union's edges on that side and leg as
    frontage.
 
 Parcels are not joined across two rows (street to street).
+
+Two kinds of parcel have an anchor that is no side's start: a piece of a re-cut parcel
+([section 7.3](#73-order-of-work), step 14) and a parcel made in a region round built parcels
+([section 9.1](#91-strips)). They join nothing, unless that point happens to be the start of a
+street side; then the parcel is read as any other, by condition 2.
+
+Groups overlap: a parcel may be in several. Along one run of neighbours (one side and leg, each
+beginning where the one before ends) the groups are listed by the parcel they end at, the pair
+before the three. A greatest set of groups that share no parcel is found on the way: the group
+that ends first, then the next that starts after it. Those can all be built at once.
+
+**As built (`PARCEL-05`, `joined/sites.rs`, `joined/union.rs`).** `strip_sites` returns, for one
+cut of a block and one wanted rectangle, every valid group with its union, that greatest set,
+the parcels that carry the rectangle alone at their own side and leg, and the count of windows
+that fail the frontage cap only. `union_of` is condition 6. Integers only. The legs come from
+the strips' preparation. Built as one parcel, a group is kept by
+[section 9.1](#91-strips) as any built parcel is: the parcels it was made of are the ones that
+share area with it, and every other parcel stays.
+
+**Which plot a building takes** on house land is the same rule as in
+[section 10.1](#101-box-split) (`pick_strip_plot`, the one function `pick_plot` under it): among
+the free parcels in which the wanted rectangle fits by section 6 (at a dead end: anywhere) and
+every valid group, with at least 0.8 of the wanted area, the smallest area wins. The key that
+parts equal areas is `mix(block key ^ mix(side key ^ mix(start ^ mix(end))))`, of the start key
+of the parcel's side and the frontage interval of the parcel or group; where no side starts at
+the anchor, the key of the anchor point stands in for the side's. The research had no such
+rule for the strips; this one is a starting point, as the box split's is. Tests and records are
+in [section 13.4](#134-as-built-parcel-05).
 
 Row houses appear inside house land by this rule (decision of 2026-12-05); they have no split of
 their own. Residential land of medium density, where today's row houses are legal, reads the
@@ -2348,6 +2428,262 @@ record, not a budget: nothing in the game calls the split.
   and one remainder test is written with `is_multiple_of`.
 - `cargo doc --no-deps`: no item without documentation.
 
+### 13.4 As built (`PARCEL-05`)
+
+Joined plots (`joined.rs`, `joined/`) and their tests. Records are of 2026-12-06, branch
+`parcel-05`. Nothing in the game calls them.
+
+| File | Holds |
+| --- | --- |
+| `joined.rs` | what a building asks of a plot (`PlotRequest`) and the picking rule, `pick_plot` |
+| `joined/tree.rs` | box split ([section 10.1](#101-box-split)): the pieces of the tree a rectangle may take, the exact tests of a piece above leaf height, `pick_node` |
+| `joined/sites.rs` | strips ([section 10.2](#102-strips)): the groups with their conditions, the greatest set that shares no parcel, the parcels in which a rectangle fits, the key of a parcel or group, `pick_strip_plot` |
+| `joined/union.rs` | the exact union of polygons that share boundary (10.2, condition 6) |
+| `strips.rs` | `legs`: the leg of each outline edge, from the strips' preparation |
+
+**The prototype's results reproduced.** The wanted rectangles are the research's own: for the
+strips its two row-house needs, 40 x 24 m and 45 x 24 m; for the box split the twelve of its
+tree runs (21.1 x 27.5, 24.7 x 37.5, 48.45 x 55, 23.35 x 32.5, 33.3 x 32.5 and 24.71 x 15 m, the
+profile rectangles of its rounds, then 10 x 10, 20 x 20, 30 x 40, 40 x 50, 50 x 40 and 60 x 40 m,
+the lots of the shipped shop and industry assets). The prototype ran on the 299 test blocks
+with the flags of [section 13.1](#131-as-built-parcel-02):
+
+```bash
+SPLIT_RECTS=40000:24000 $PROTOTYPE join9 --list $BLOCKS --v2 --least-depth 18000 --v9-strips --out $ARTIFACTS/sj_40000
+SPLIT_RECTS=45000:24000 $PROTOTYPE join9 --list $BLOCKS --v2 --least-depth 18000 --v9-strips --out $ARTIFACTS/sj_45000
+SPLIT_RECTS=40000:24000,45000:24000 $PROTOTYPE fit9 --list $BLOCKS --v2 --least-depth 18000 --v9-strips --csv $ARTIFACTS/fit9.csv
+SPLIT_RECTS=21100:27500,24700:37500,48450:55000,23350:32500,33300:32500,24710:15000,10000:10000,20000:20000,30000:40000,40000:50000,50000:40000,60000:40000 \
+  $PROTOTYPE tree --list $BLOCKS --profile-values 12,31000,6290,24710,53107,39000,15000 --v2 --v8-box --v7-area 1300 --out $ARTIFACTS/tree_city
+```
+
+and `tree` again with the industry and shop flags. `join9` writes a block's chosen groups only,
+so these commands ran from a scratch copy of the prototype whose driver also writes every valid
+group, the count over the cap and each parcel's frontage interval; no line of the kernel was
+changed, and the printed sums are those below. A scratch tool turned the dumps into the two
+stored files.
+
+*Strips* (`expected_joined_strips.txt`). Per block and rectangle the port finds the prototype's
+chosen groups, its valid groups, its single parcels, its count over the cap and, from `fit9`,
+the parcels in which the rectangle fits by section 6: the five counts and one hash are equal on
+every one of the 299 blocks, for both rectangles. The hashed text is: the word `chosen`, one
+line `count|frontage|x,y;x,y;...;` per chosen group, the word `all`, the same for every valid
+group (each list in the order of the groups' polygons, so the listing order plays no part),
+then `single`, `capped` and `fit` with the parcel numbers or the count.
+
+| Wanted rectangle | Blocks with a group | Chosen groups (of three parcels) | Every valid group | Over the cap | Parcels that carry it alone at their side and leg | Parcels in which it fits (section 6) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 40 x 24 m | 250 | 1,086 (75) | 1,849 | 28 | 0 | 17 |
+| 45 x 24 m | 247 | 917 (259) | 1,607 | 27 | 0 | 8 |
+
+The chosen groups hold 67.6 % and 63.3 % of the parcels' frontage on these blocks (the
+prototype's print). Of the 17 and 8 parcels that hold the rectangle by section 6, 10 and 7 are
+at a dead end, where it may stand anywhere; none of them carries it alone at its own side and
+leg.
+
+*Box split* (`expected_joined_box.txt`). Per block and profile the port's tree is the
+prototype's, piece by piece in the same order: parent, key, leaf mark, free mark, whether the
+piece is a parcel, the polygon, and the answer of the building-rectangle test for each of the
+twelve rectangles. The count of pieces and one hash of all of that are equal on every block for
+the three profiles (897 trees), and so are the counts, per rectangle, of the free leaves that
+are parcels and of the free pieces above leaf height in which it fits. The hashed text is one
+line per piece, `parent|key|leaf|free|parcel|answers|x,y;x,y;...;`.
+
+| Profile | Pieces | Free pieces above leaf height | Answers "fits" over the twelve rectangles: in parcels, in pieces above leaf height |
+| --- | --- | --- | --- |
+| City centre, apartment blocks | 3,051 | 1,379 | 10,141, 14,014 |
+| Industry | 2,653 | 1,185 | 10,008, 12,686 |
+| Shops | 2,159 | 943 | 9,475, 10,522 |
+
+The output's exact tests ([section 10.1](#101-box-split)) refuse none of the 3,507 pieces above
+leaf height on these blocks.
+
+**Where the prototype and this document differed.** The port took the prototype's behaviour and
+the wording of section 10 was corrected in the same change:
+
+| Section | Was | Is (the prototype's behaviour) |
+| --- | --- | --- |
+| [10.1](#101-box-split) | the rule picks among "the free nodes" | among the free pieces: a free node above leaf height, or a leaf that became a parcel; one parcel is taken when one will do |
+| 10.1 | silent | the rectangle in a node is tested with frontage by geometry; "0.8 of the wanted area" in whole numbers; the tie hash written out |
+| [10.2](#102-strips), 2 | "same street side" | a parcel's side is the side starting at its anchor and its place its stated interval; so a piece of a re-cut and a parcel made in a region join only where their anchor is a side's start |
+| 10.2, 3 | "a parcel at a bend is out" | the bend edges count as a leg of their own: out is a parcel that fronts on a leg and a bend edge; each parcel must have a frontage edge on its side; the first street edge in outline order counts for an edge |
+| 10.2, 4 | "fits in no smaller part" | a parcel alone is tested at its own side and leg only; a pair inside three counts when it passes conditions 6 and 7, also over the cap |
+| 10.2, 6 | silent | positive area; the start vertex; no vertex is dropped |
+| 10.2 | silent | the order of the groups and the greatest set that shares no parcel |
+
+Two things are the port's own, with no behaviour of the prototype behind them. The output's
+exact tests on a piece above leaf height before it is taken (10.1): the prototype's test
+script took any piece in which the rectangle fits. And the picking rule over the strips
+(10.2): the research picked box-split pieces in a test script and never picked among the
+strips' groups. Both are marked for review.
+
+**Each condition alone** ([section 13](#13-tests); `joined/tests.rs`, `joined/union.rs`). For
+the box split a hand-made block of 120 x 80 m: a piece is listed when it is free, above leaf
+height and holds the rectangle, and is not listed when one of these fails alone (the leaf
+height, a leaf the output dropped, a rectangle that fits only higher up, the free mark, a
+corner pushed out of the land). With one parcel under a piece built, that piece and every piece
+over it are no joined plots and all others stay; with the piece itself built, the tree stops
+there and nothing under it is left. For the strips hand-made rows of parcels on a block with two
+streets: two neighbours join; then one test per condition in which a group fails that condition
+alone, beside the group that passes (a dead end; a start one millimetre off, an anchor that is
+no side's start; a parcel round a cut-off corner, against the same polygons where the corner is
+no street; three parcels with a pair that carries the rectangle, a parcel that carries it alone;
+the cap to the millimetre and by the profile's value; a shared side line one millimetre apart,
+two parcels that meet again at a point; a rectangle that would stand at the other street
+only). The union on hand cases: a shared edge cut at a vertex of the neighbour, an edge and its
+exact reverse cancelling, and six unions refused (apart, meeting at a point, a hole enclosed,
+touching itself, a millimetre apart, the same part twice).
+
+**Joined plots built** ([section 9](#9-built-parcels)).
+
+*Box split.* On every test block and for each profile, every joined plot for the profile's own
+rectangle is built in turn and the block cut again: 3,507 cuts.
+
+| Profile | Blocks with a joined plot | Joined plots, each built in turn | Parcels outside them, summed over those cuts | Of them changed |
+| --- | --- | --- | --- | --- |
+| City centre, apartment blocks | 259 | 1,379 | 8,372 | **0** |
+| Industry | 247 | 1,185 | 7,106 | **0** |
+| Shops | 221 | 943 | 4,965 | **0** |
+
+Each time every parcel outside the piece is the parcel it was, in the same order, and nothing
+new appears; the tree meets the piece as a leaf that is not free with nothing under it, and no
+region is made; both checks are clean.
+
+*Strips.* The cases are the prototype's own test (`join9` builds the chosen groups of a block
+all at once) and every valid group built alone: 3,953 cases with 5,459 built plots. The
+prototype cut the same cases (written out by the ignored test
+`write_the_joined_cases_for_the_prototype`, hashed with the first command of section 13.1); its
+counts and hashes are stored in `expected_joined_built.txt`, and its checker counted no fault.
+In all 3,953 cases the port gives the prototype's count and hash, the built plots come out
+byte for byte, and both checks are clean.
+
+| Wanted rectangle | Case | Cases | Plots built | Other parcels of the free cut | Of them unchanged: port | Prototype (`join9`) | New parcels |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 40 x 24 m | the chosen groups at once | 250 | 1,086 | 910 | 910 | 910 | 0 |
+| 40 x 24 m | every valid group alone | 1,849 | 1,849 | 31,545 | 31,545 | equal cuts | 0 |
+| 45 x 24 m | the chosen groups at once | 247 | 917 | 1,045 | 1,045 | 1,045 | 0 |
+| 45 x 24 m | every valid group alone | 1,607 | 1,607 | 27,466 | 27,466 | equal cuts | 0 |
+
+[Section 9.1](#91-strips) allows a neighbour to be given up beside a built parcel; on these
+cases it gives up none, in the port as in the prototype: a group's parcels are exactly the
+parcels that share area with it, and its curb interval is theirs.
+
+**The picking rule** ([section 10.1](#101-box-split)). `pick_plot` alone: the 0.8 limit to the
+square millimetre, the smallest piece wherever it stands in the list, equal areas by the hash
+(each of three equal pieces is taken by some of 64 request keys, and the pick equals the hash
+computed beside it), equal keys by order. Through a tree made by hand of two equal halves: both
+halves are taken by some of 64 request keys and the joined plot by none; a rectangle too wide
+for a half takes the joined plot whatever the key; a wanted area passes over pieces under 0.8
+of it. On the 299 test blocks, three requests per block and profile (a rectangle of the twelve,
+one to three times its area, a key, all hashed from the block's key) and three for the strips
+(rectangles of 14 x 18 to 45 x 24 m): the picks, as node or parcel numbers and as polygons, are
+the same when the blocks are taken one after another again, on four threads, on four threads in
+reverse order, and with every outline rotated, reversed and relabelled in three ways.
+
+**Generated blocks** ([section 13](#13-tests), 3). A generated block is cut; then twelve requests
+arrive one after another (a rectangle of the lists above, one to three times its area, a hashed
+key). Each plot picked is built and the block is cut again, until no free parcel is left or the
+twelve are spent. Every cut goes through the kernel's checker with the built plots listed (two
+built plots that share area count as a fault here) and through the separate check, built plots
+included. 72 and 16 cases run in the default suite. The full sweep is an ignored test, 40,000
+cases for each box profile (seeds 521 to 523) and 100,000 for the strips (seed 531), run once in
+a release build:
+
+```bash
+cd rust && cargo test --release --lib simulation::parcels::joined::tests::generated_sweep_full -- --ignored
+```
+
+| Method | Cases | Skipped by the generator | Requests | Took one parcel | Took a joined plot | Found nothing | Cuts | Free parcels | Cuts with a fault: checker, separate check | Other parcels that changed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Box split, three profiles | 120,000 | 1,089 | 761,628 | 535,724 | 85,308 | 140,596 | 739,943 | 7,266,997 | **0, 0** | **0** |
+| Strips | 100,000 | 871 | 948,209 | 339,731 | 295,542 | 312,936 | 734,402 | 15,305,811 | **0, 0** | **0** |
+
+A wanted rectangle found a plot in 81.5 % of the box split's requests (city 75.3 %, industry
+83.2 %, shops 88.0 %) and in 67.0 % of the strips'. Of the box split's joined plots 18,576 were
+more than one cut above the leaves; of the strips' 26,303 joined three parcels. 83,357 and
+32,377 cases ended with no free parcel left. After each of the 621,032 and 635,273 plots built,
+every parcel outside the plot was still there, byte for byte. Over every tree of the box
+split's sweep the output's exact tests were put to all 4,211,299 pieces above leaf height in
+which the profile's own rectangle fits, and refused none. About 305 s (box split) and 500 s
+(strips) on all cores.
+
+**Pieces of a region.** Every case above starts from a block with nothing built off its cut,
+so no region is made. To see what a region does, the generated cases of sections 13.2 and 13.3
+were taken after their edit, where built parcels no longer fit the cut, and every free piece
+was built in turn, alone (a scratch test on seed 71, not in the repository; box split with the
+industry profile on cases 0 to 2,999, strips on cases 0 to 1,499):
+
+| Method | Piece built | Cases | Of them: another free parcel changed | Check faults |
+| --- | --- | --- | --- | --- |
+| Box split | a piece of the block's own tree, parcel or joined plot | 20,901 | **0** | 0 |
+| Box split | a parcel made in a region | 1,192 | 661 | 0 |
+| Box split | a joined plot made in a region | 577 | 330 | 0 |
+| Strips | a parcel of the cut with no built parcel | 16,402 | **0** | 0 |
+| Strips | a parcel made in a region | 1,653 | 624 | 0 |
+
+Regions were made in 496 of the box split's cuts and 616 of the strips'. So the promise of
+[section 9](#9-built-parcels) holds for a block's own cut and not inside a region, where a
+single parcel moves its neighbours as often as a joined plot does. This is the kernel's and
+the prototype's behaviour, found here and changed by nothing in this round;
+[open question 15](#15-open-questions) carries it. A piece of a region may therefore be taken
+as any other piece ([section 10.1](#101-box-split)).
+
+**Integers only** ([section 12](#12-determinism); searched 2026-12-06). `joined.rs`,
+`joined/tree.rs`, `joined/sites.rs` and `joined/union.rs` name no floating-point type, hold no
+floating-point literal and make no cast to one (a search for `f32`, `f64`, `as f`, a digit, a
+point and a digit, `sqrt`, `powi`, `round(` and `floor(` finds only "0.8" in three comments).
+They call the building rectangle and the exact tests, whose one floating-point operation is the
+first guess of `geom::isqrt`. The 0.8 of the picking rule is the comparison `5 a >= 8 A`.
+
+**Cost and the benchmark.** The bounds are stated in the code. The pieces of a tree
+(`free_pieces`): one building-rectangle test per tree node, `O(t (n s + f n log n))` for `t`
+nodes of `n` vertices near `s` street edges with `f` frontage edges, plus the output's exact
+tests (`O(n^2 + n N)` against an outline of `N` vertices) on each piece above leaf height in
+which the rectangle fits. `pick_node` runs those exact tests on the picked piece only. The
+strips' sites (`strip_sites`): the legs once; per parcel its edges against the street edges and
+one rectangle test; per window of two or three neighbours (at most two end at each parcel) one
+union, `O(V log V + V^2)` for its `V` vertices, and the same two tests on it: for `k` parcels
+`O(k (V s + f V log V + V^2))`. The union's and the rectangle's buffers are kept for a call;
+each group found is one new polygon.
+
+`rust/benches/parcel_split_benchmark.rs` now also finds the joined plots of the 299 test blocks,
+each block cut before the clock starts. Recorded 2026-12-06 on the release bench build, pinned
+to the performance cores, alone under the machine's timing lock, with the commands of
+[section 13.2](#132-as-built-parcel-03); Criterion, one pass over all blocks:
+
+| Measure | All 299 blocks | Mean per block | Beside the cut of the same blocks |
+| --- | --- | --- | --- |
+| Strips: the sites for 40 x 24 m (`strip_sites`; 1,849 groups from 3,348 parcels) | 43.84 ms | 147 us | 142.36 ms (0.31) |
+| Box split, city: the pieces a 30 x 40 m building may take (`free_pieces`) | 62.90 ms | 210 us | 70.42 ms (0.89) |
+| Box split, industry: the same | 60.18 ms | 201 us | 72.78 ms (0.83) |
+| Box split, shops: the same | 52.45 ms | 175 us | 70.70 ms (0.74) |
+| Box split, industry: one pick for 50 x 40 m (`pick_node`) | 31.67 ms | 106 us | 72.78 ms (0.44) |
+
+The rows of the earlier records are within 1 % of [section 13.3](#133-as-built-parcel-04) in the
+same run (houses 142.36 ms, city 70.42 ms, industry 72.78 ms, shops 70.70 ms; the tree
+73.05 ms). Listing the pieces of a tree costs nearly as much as cutting the block: the
+building-rectangle test is put to every piece, the whole block included, and the exact tests
+to every piece above leaf height in which the rectangle fits. The pick measured costs about
+half of the listing; the two differ in the rectangle, and in that a pick puts the exact tests
+to the picked piece only. Neither was profiled, so the share of each is not known. A caller that
+asks many times of one tree would keep the answers per piece; that belongs to the allocator
+(`PARCEL-08`). A record, not a budget: nothing in the game calls this.
+
+**Run record** (2026-12-06, on the final sources).
+
+- `cargo test --lib simulation::parcels`, test profile: 145 tests pass and 12 are ignored,
+  5.6 s. The joined plots add 21 tests and 3 ignored ones (the two long sweeps and the writer of
+  cases for the prototype); the others are the earlier rounds' and the block maker's.
+- `cargo test --lib`, test profile, the whole library: 3,828 pass, none fail, 299 are ignored.
+- Nothing else moved: the tests of sections 13.2 and 13.3 pass unchanged, so the four list
+  hashes of the free cuts and every row of `expected_built.txt` and `expected_built_strips.txt`
+  hold.
+- The two full sweeps, the writer of cases and the scratch test of the regions were run in a
+  release build of the module alone (it needs only the standard library and Rayon), the sweeps
+  with the counts recorded in the code.
+- `cargo clippy --all-targets`: no warning in a file of this module; the set of warnings is the
+  one the branch started from.
+- `cargo doc --no-deps`: no item without documentation.
+
 ---
 
 ## 14. Evidence from the research prototype
@@ -2416,13 +2752,14 @@ answer, because other sections and the roadmap cite rows by number.
 | 12 | **Corner buildings.** Today corner assets (`corner_side`) grow only on a corner lot of exactly their size, and a corner building records its side street. | **Deferred.** No shipped asset declares `corner_side` (2026-12-05); three shop models are corner-shaped and are placed like any other asset. Any building may take a corner parcel. The test of a corner asset's need is designed when the first asset asks for it; a parcel already knows its second street, so nothing in the split has to change for it. |
 | 13 | **Road-tool help for block depth.** Today "Snap to zoning grid" spaces parallel roads by whole cells. | **Decided:** the snap goes with the grid (`PARCEL-12`) and nothing replaces it inside the parcel project. A guide at two plot depths of a chosen land use, on the road tool's existing guide lines, is `PARCEL-15`, to be decided after play on real parcels. |
 | 14 | **Parks, and land in no parcel.** A parcel is a building plot. | **Decided:** land of a painted block in no parcel is green by default and carries no state; a park is a paint value and a region defined by the paint, never a parcel, cosmetic for now ([section 2](#paint-that-zones-nothing)). Paths, furniture and an effect on the simulation: `PARCEL-14`. |
+| 15 | **Free parcels of a region change when one of them is built.** After a road edit beside built parcels a method cuts the free land round them as regions ([section 9](#9-built-parcels)). A region's parcels are cut from the region's own shape, so building one of them makes another region and may move the others. Found by `PARCEL-05`; both methods and the research prototype behave so. | Open (`PARCEL-08`). Measured on generated blocks ([section 13.4](#134-as-built-parcel-05)): another free parcel changed in about half of such cases with the box split and in more than a third with the strips; no check failed, and no built parcel ever moves. It stays as it is until decided: free parcels are previews until built. Whether to close it, and how, belongs to the round that builds on parcels. |
 
 ---
 
 ## 16. Phases
 
-`PARCEL-02` built the foundation, `PARCEL-03` the building rectangle and the box split and
-`PARCEL-04` the strips. The order below keeps every phase
+`PARCEL-02` built the foundation, `PARCEL-03` the building rectangle and the box split,
+`PARCEL-04` the strips and `PARCEL-05` the joined plots. The order below keeps every phase
 before the last invisible to the player: cells and today's tools stay live until `PARCEL-12`.
 
 | Phase | Roadmap | Content |
@@ -2431,7 +2768,7 @@ before the last invisible to the player: cells and today's tools stay live until
 | 2 | `PARCEL-02` | Exact geometry, both checks, the test blocks and the generated blocks. Built 2026-12-05 ([section 13.1](#131-as-built-parcel-02)). |
 | 3 | `PARCEL-03` | The building rectangle and the box split, with built parcels and the split tree. Built 2026-12-05 ([section 13.2](#132-as-built-parcel-03)). |
 | 4 | `PARCEL-04` | The strips, with the restricted floating point and the platform check. Built 2026-12-06 ([section 13.3](#133-as-built-parcel-04)); the platform check waits for the release workflow's builds. |
-| 5 | `PARCEL-05` | Joined plots in both methods. |
+| 5 | `PARCEL-05` | Joined plots in both methods, and a first rule that picks one. Built 2026-12-06 ([section 13.4](#134-as-built-parcel-05)). |
 | 6 | `PARCEL-06` | Blocks, street sides, keys and dead ends from the road graph; which road sides count as street (sidewalk rule, no-build flag, bridges, tunnels); curb sampling; block cache, invalidation and deferred work; the performance contract. Designed 2026-12-05 ([section 3](#3-from-roads-to-blocks)); built in rounds B2 to B6 ([section 3.15](#315-build-plan)). |
 | 7 | `PARCEL-07` | Profiles; lots in metres: each asset states its need as its authored site's rectangle, the cell lots go, every shipped asset is re-trimmed; the asset editor's side of it. |
 | 8 | `PARCEL-08` | Allocator and growth on parcels: identity and order of parcels as growth's keys and seeds; how a building finds a parcel or a joined plot; explicit sites, fields and extraction areas as built land; grace, removal and release; the save of built parcels. |

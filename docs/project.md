@@ -662,7 +662,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   review): every test block gives the research prototype's parcels, free and with built
   parcels. `PARCEL-04` built the strips (2026-12-06, for review): every test block gives the
   prototype's house parcels, free and with built parcels; its check on the release platforms is
-  open. The game calls none of it; both zoning workflows stay
+  open. `PARCEL-05` built the joined plots (2026-12-06, for review): a larger building takes a
+  piece higher up the box split's tree or two to three neighbouring house parcels, picked by a
+  stable hash; the prototype's sites are reproduced on every test block. The game calls none
+  of it; both zoning workflows stay
   live and [`zoning.md`](zoning.md) stays their contract until `PARCEL-12`.
   `PARCEL-06` round B1 (2026-12-05, for review): how the game makes blocks from its roads is
   designed in [`parcels.md` section 3](parcels.md#3-from-roads-to-blocks). Round B2 (2026-12-05,
