@@ -14,6 +14,8 @@ use crate::simulation::network::road_edit::{
     plan_road_edit,
 };
 use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
+use crate::simulation::parcels::book::ParcelBook;
+use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::{
     RoadContact, ZoningSystem,
@@ -156,6 +158,15 @@ pub(crate) trait RoadLandSource {
     fn building_asset(&self, _index: usize) -> Option<&str> {
         None
     }
+    /// Visits the built parcels of the parcel book (`docs/parcels.md` section 19.2, `PARCEL-10`)
+    /// whose bounding boxes meet `min`..`max`, each once, ascending by id, with its id, polygon
+    /// (world millimetres, counter-clockwise) and the building standing on it.
+    fn visit_built_parcels(
+        &self,
+        min: Vector2,
+        max: Vector2,
+        visit: impl FnMut(u64, &[Point], Option<Self::Building>),
+    );
 }
 
 /// The live core as a [`RoadLandSource`]: the commit's land, read with the site query index
@@ -165,27 +176,61 @@ pub(crate) trait RoadLandSource {
 pub(crate) struct CoreLand<'a> {
     allocator: &'a BuildingAllocator,
     zoning: &'a ZoningSystem,
+    // The parcel book, read for its built parcels (`PARCEL-10`); adopted, as every editor path
+    // adopts it first.
+    book: &'a ParcelBook,
     zone_cell_m: f32,
 }
 
 impl<'a> CoreLand<'a> {
     /// The land of `core`.
     pub(crate) fn of(core: &'a SimCore) -> Self {
-        Self::from_parts(&core.allocator, &core.zoning, core.config.zone_cell_m)
+        Self::from_parts(
+            &core.allocator,
+            &core.zoning,
+            &core.parcels,
+            core.config.zone_cell_m,
+        )
     }
 
     /// The land of a core borrowed in parts.
     pub(crate) fn from_parts(
         allocator: &'a BuildingAllocator,
         zoning: &'a ZoningSystem,
+        book: &'a ParcelBook,
         zone_cell_m: f32,
     ) -> Self {
         Self {
             allocator,
             zoning,
+            book,
             zone_cell_m,
         }
     }
+}
+
+// Test builds count, on the calling thread, the built parcels the live core's take read from
+// the book's cell index and those whose box met a cover's and were tested (bar R1-6).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TAKE_READS: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+/// The world-millimetre box `[least x, least z, greatest x, greatest z]` that holds the f32
+/// box `min`..`max`. O(1).
+pub(crate) fn box_mm(min: Vector2, max: Vector2) -> [i64; 4] {
+    let down = |m: f32| (f64::from(m) * 1000.0).floor() as i64;
+    let up = |m: f32| (f64::from(m) * 1000.0).ceil() as i64;
+    [down(min.x), down(min.y), up(max.x), up(max.y)]
+}
+
+/// Whether the bounding box of `polygon` (world millimetres) meets the box `b`. O(vertices).
+pub(crate) fn polygon_box_meets(polygon: &[Point], b: [i64; 4]) -> bool {
+    let mut p = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    for v in polygon {
+        p = [p[0].min(v[0]), p[1].min(v[1]), p[2].max(v[0]), p[3].max(v[1])];
+    }
+    p[0] <= b[2] && b[0] <= p[2] && p[1] <= b[3] && b[1] <= p[3]
 }
 
 impl RoadLandSource for CoreLand<'_> {
@@ -264,6 +309,36 @@ impl RoadLandSource for CoreLand<'_> {
             .get(index)
             .map(|building| building.asset_id.as_str())
     }
+
+    // The book's cell index of built parcels (`BuiltParcels::in_box`): `O(c log n + k)` for the
+    // `c` world cells the box touches and the `k` parcels found. Nothing without a built parcel.
+    fn visit_built_parcels(
+        &self,
+        min: Vector2,
+        max: Vector2,
+        mut visit: impl FnMut(u64, &[Point], Option<usize>),
+    ) {
+        let built = self.book.built();
+        if built.is_empty() {
+            return;
+        }
+        let b = box_mm(min, max);
+        let mut ids = Vec::new();
+        built.in_box(self.book.world(), b, &mut ids);
+        #[cfg(test)]
+        TAKE_READS.with(|reads| reads.set([reads.get()[0] + ids.len() as u64, reads.get()[1]]));
+        for id in ids {
+            if let Some(record) = built.get(id)
+                && polygon_box_meets(&record.polygon, b)
+            {
+                #[cfg(test)]
+                TAKE_READS.with(|reads| reads.set([reads.get()[0], reads.get()[1] + 1]));
+                let occupant = (self.allocator.parcel_buildings.get(&id))
+                    .and_then(|&handle| self.allocator.building_handles.resolve(handle));
+                visit(id, &record.polygon, occupant);
+            }
+        }
+    }
 }
 
 /// What a road edit's new pieces take of the land under them (`ZONE-09`; the in-place edits,
@@ -293,8 +368,14 @@ pub(crate) struct RoadLandTake<B = usize> {
     /// A point inside each of `lots`, in the same order: the road tool's view finds a parcel by
     /// its chunk.
     pub(crate) lot_points: Vec<DVec2>,
-    /// The buildings standing on those parcels, descending, the order in which their
-    /// swap-removes leave the indices still to remove valid.
+    /// The built parcels of the parcel book the edit newly covers, ids ascending
+    /// (`PARCEL-10`): each goes with its building, and its land is released.
+    pub(crate) built: Vec<u64>,
+    /// The first vertex of each of `built`, world metres, in the same order: the road tool's
+    /// view finds a built parcel by the world cell that holds it.
+    pub(crate) built_points: Vec<DVec2>,
+    /// The buildings standing on those parcels and built parcels, descending, the order in which
+    /// their swap-removes leave the indices still to remove valid.
     pub(crate) buildings: Vec<B>,
 }
 
@@ -305,15 +386,17 @@ impl<B> Default for RoadLandTake<B> {
             cells: Vec::new(),
             lots: Vec::new(),
             lot_points: Vec::new(),
+            built: Vec::new(),
+            built_points: Vec::new(),
             buildings: Vec::new(),
         }
     }
 }
 
 impl<B> RoadLandTake<B> {
-    /// Whether the edit takes no zoned land: no cell, lot or parcel.
+    /// Whether the edit takes no zoned land: no cell, lot, parcel or built parcel.
     pub(crate) fn is_empty(&self) -> bool {
-        self.cells.is_empty() && self.lots.is_empty()
+        self.cells.is_empty() && self.lots.is_empty() && self.built.is_empty()
     }
 }
 
@@ -382,6 +465,19 @@ impl Cover<'_> {
             Self::Piece(mesh) => index.overlaps_road_piece(mesh),
             Self::Footprint(footprint) => index.overlaps(footprint, owner),
         }
+    }
+
+    // Whether it newly covers the polygon `interior` (a built parcel's contact interior,
+    // [`built_parcel_contact_interior`]): it overlaps it with positive area and no piece in
+    // `before` does. O(top triangles of the pieces in the polygon's bounds) or the overlay of
+    // the footprint's and the polygon's vertices.
+    fn newly_covers_polygon(self, before: &[&PieceMesh], interior: &[[f64; 2]]) -> bool {
+        let polygon = PolygonFootprint::from_precise_slice(interior);
+        let covers = match self {
+            Self::Piece(mesh) => piece_covers(mesh, &polygon),
+            Self::Footprint(footprint) => footprint.overlaps(&polygon),
+        };
+        covers && !before.iter().any(|old| piece_covers(old, &polygon))
     }
 
     // The f32 query box that contains these bounds.
@@ -489,10 +585,13 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         lots.sort_by_key(|&(id, _)| id);
         lots.dedup_by_key(|&mut (id, _)| id);
         Self::take_lots_whose_walls_meet(land, pieces, before, cut_only, &mut lots);
+        let built = Self::built_parcels_covered(land, covers(), before);
         let mut buildings: Vec<B> = lots
             .iter()
             .filter_map(|&(id, at)| land.occupant(id, at))
+            .chain(built.iter().filter_map(|&(_, occupant, _)| occupant))
             .collect();
+        let (built, built_points) = built.into_iter().map(|(id, _, at)| (id, at)).unzip();
         buildings.sort_unstable_by(|a, b| b.cmp(a));
         buildings.dedup();
         let (lots, lot_points) = lots.into_iter().unzip();
@@ -501,8 +600,38 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             cells,
             lots,
             lot_points,
+            built,
+            built_points,
             buildings,
         }
+    }
+
+    // The built parcels of the parcel book the covers newly cover (`PARCEL-10`, the user's
+    // decision of 2026-12-05: as a road edit meets a lot's building today), ids ascending with
+    // their buildings: a
+    // cover that overlaps a built parcel's contact interior with positive area where no piece
+    // in `before` does. Found by the book's cell index of built parcels in each cover's bounds,
+    // never by a scan of the city. O(covers * (cells in their bounds * log n + parcels found *
+    // the cover's triangles in the parcel's bounds)).
+    fn built_parcels_covered<'a, S: RoadLandSource<Building = B>>(
+        land: &S,
+        covers: impl Iterator<Item = Cover<'a>>,
+        before: &[&PieceMesh],
+    ) -> Vec<(u64, Option<B>, DVec2)> {
+        let mut built = Vec::new();
+        for cover in covers {
+            let (min, max) = cover.query_box();
+            land.visit_built_parcels(min, max, |id, polygon, occupant| {
+                let interior = built_parcel_contact_interior(polygon);
+                if cover.newly_covers_polygon(before, &interior) {
+                    let at = DVec2::new(polygon[0][0] as f64, polygon[0][1] as f64) / 1000.0;
+                    built.push((id, occupant, at));
+                }
+            });
+        }
+        built.sort_unstable_by_key(|&(id, ..)| id);
+        built.dedup_by_key(|&mut (id, ..)| id);
+        built
     }
 
     // Rule 2 of `ZONE-16`: of the cells a piece meets only inside their corner cuts, the lots
@@ -601,6 +730,71 @@ pub(crate) fn first_plotted_overlap<S: RoadLandSource>(
         before,
         None,
     )
+}
+
+// Whether a piece's top triangles overlap `polygon` with positive area; only a piece on the
+// ground covers land (`ZONE-09`, decision D2), as the zoning take's own test of a piece reads it.
+fn piece_covers(mesh: &PieceMesh, polygon: &PolygonFootprint) -> bool {
+    if !mesh.grounded() {
+        return false;
+    }
+    let bounds = [polygon.min.x, polygon.min.y, polygon.max.x, polygon.max.y].map(f64::from);
+    mesh.any_top_triangle_in_bounds(bounds, |triangle| {
+        let points = mesh
+            .triangle_points(triangle)
+            .map(|point| [point.x, point.z]);
+        polygon.overlaps_precise_points(&points)
+    })
+}
+
+/// How far a built parcel's contact interior lies inside its polygon, metres: a road that
+/// enters the parcel by less takes nothing. A built parcel's street edges lie on the roadbed's
+/// curb chain, rounded to the millimetre (`docs/parcels.md` section 3.3), and the pieces' top
+/// triangles are `f32`; this keeps both roundings, a few millimetres at the world's far edge,
+/// from reading as a cover (as `road_contact_interior` keeps a cell's).
+pub(crate) const BUILT_PARCEL_CONTACT_INSET_M: f64 = 0.02;
+
+/// A built parcel's contact interior: its polygon (world millimetres, counter-clockwise) moved
+/// inward by [`BUILT_PARCEL_CONTACT_INSET_M`], each vertex along its corner's mitre, a mitre
+/// capped at ten times the inset (a spike's tip is pulled back along its bisector), in world
+/// metres. Repeated vertices are skipped. A concave polygon keeps its notches. O(vertices).
+pub(crate) fn built_parcel_contact_interior(polygon: &[Point]) -> Vec<[f64; 2]> {
+    let mut points: Vec<[f64; 2]> = Vec::with_capacity(polygon.len());
+    for p in polygon {
+        let q = [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0];
+        if points.last() != Some(&q) {
+            points.push(q);
+        }
+    }
+    while points.len() > 1 && points.first() == points.last() {
+        points.pop();
+    }
+    let n = points.len();
+    if n < 3 {
+        return points;
+    }
+    let d = BUILT_PARCEL_CONTACT_INSET_M;
+    let unit_left = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let len = dx.hypot(dz);
+        [-dz / len, dx / len]
+    };
+    (0..n)
+        .map(|i| {
+            let (prev, at, next) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            // the left of a counter-clockwise ring is its inside
+            let (n1, n2) = (unit_left(prev, at), unit_left(at, next));
+            let sum = [n1[0] + n2[0], n1[1] + n2[1]];
+            let cos = n1[0] * n2[0] + n1[1] * n2[1];
+            // the mitre `d (n1 + n2) / (1 + n1 . n2)`, of length `d / cos(half the turn)`
+            let scale = if 1.0 + cos > 0.02 {
+                (d / (1.0 + cos)).min(10.0 * d / sum[0].hypot(sum[1]).max(f64::EPSILON))
+            } else {
+                10.0 * d / sum[0].hypot(sum[1]).max(f64::EPSILON)
+            };
+            [at[0] + sum[0] * scale, at[1] + sum[1] * scale]
+        })
+        .collect()
 }
 
 // The mean of a quad's corners: a point inside a convex lot or cell.

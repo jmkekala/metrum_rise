@@ -256,6 +256,8 @@ impl SimCore {
         }
         let lots_wait_ms = lots_start.elapsed().as_secs_f64() * 1000.0;
         let lots = self.adopt_pending_cell_lots();
+        // A road edit's taken buildings are sealed as the edit left the city (`PARCEL-10`).
+        self.close_road_take();
         // `TRAFFIC-17`: a congestion customization this frame's slots adopt is finished here,
         // outside the pools, from a copy of the clock advanced as the frame will advance it.
         let congestion_start = Instant::now();

@@ -840,6 +840,7 @@ impl SimCore {
             ),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
         self.schedule_cch_rebuild_of_live_graph();
         self.zoning
@@ -921,6 +922,7 @@ impl SimCore {
             ),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 

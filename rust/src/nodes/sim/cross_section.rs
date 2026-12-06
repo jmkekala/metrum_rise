@@ -43,10 +43,9 @@ pub(crate) struct CrossSectionVerdict {
     /// demolishes (as the "No buildings" checkbox does), and those on the lots a widening newly
     /// covers (`ZONE-10`), each counted once.
     pub(crate) buildings_removed: usize,
-    /// Whether that demolition is permanent (any `buildings_removed`): an undo restores the
-    /// road, its parcels, empty, and the erased paint, but no undo path restores a road's
-    /// demolished buildings (the bulldoze journal restores one building per entry), so the
-    /// confirmation says so.
+    /// Whether that demolition is permanent: an undo restores the road, its parcels, empty,
+    /// and the erased paint, and the buildings on built parcels the widening covers
+    /// (`PARCEL-10`), but no other building, so the confirmation says so when any other goes.
     pub(crate) demolition_permanent: bool,
     /// What Apply charges: the new road type's build cost over the road's length less the
     /// current one's, floored at 0 (a cheaper type refunds nothing; `DESIGN-RB3` D10).
@@ -130,7 +129,10 @@ impl SimCore {
         // The land the wider pieces cover, before the lanes rebuild (its buildings' agents leave
         // by the lanes they hold) and before the zoning-off parcels are captured, so that undo
         // never restores a lot the take removed onto its erased paint (`ZONE-10`).
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let crate::nodes::sim::editing::TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &nodes);
@@ -159,6 +161,7 @@ impl SimCore {
             self.allocator.dirty = true;
         }
         self.push_network_undo_delta(checkpoint, parcels, erased);
+        self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost_delta > 0.0 {
             self.charge_undoable_build_cost(verdict.cost_delta);
@@ -382,9 +385,18 @@ impl SimCore {
             * BUILD_COST_PER_M
             * f64::from(current.physical_length))
         .max(0.0);
+        // The buildings on built parcels the take covers come back with the undo (`PARCEL-10`).
+        let restored = (take.buildings.iter())
+            .filter(|&&building| {
+                matches!(
+                    self.allocator.buildings[building].parcel_id.kind(),
+                    crate::simulation::buildings::allocator::LandKind::Built(_)
+                )
+            })
+            .count();
         CrossSectionVerdict {
             buildings_removed,
-            demolition_permanent: buildings_removed > 0,
+            demolition_permanent: buildings_removed > restored,
             cost_delta,
             take: take.clone(),
         }

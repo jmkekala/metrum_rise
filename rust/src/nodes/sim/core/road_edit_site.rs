@@ -63,7 +63,12 @@ impl SimCore {
             roadbed: &self.transit_network.roadbed,
             terrain: &self.heightmap,
             water: &self.watermap,
-            land: CoreLand::from_parts(&self.allocator, &self.zoning, self.config.zone_cell_m),
+            land: CoreLand::from_parts(
+                &self.allocator,
+                &self.zoning,
+                &self.parcels,
+                self.config.zone_cell_m,
+            ),
             scratch: None,
         }
     }

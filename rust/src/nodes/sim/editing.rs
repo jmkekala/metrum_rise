@@ -114,6 +114,16 @@ fn vector_pair_bounds((min, max): (Vector2, Vector2)) -> CellBounds {
     CellBounds::from_points([min, max].map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))))
 }
 
+/// What a road edit's land take wrote, for its undo record (`ZONE-09`, `PARCEL-10`).
+#[derive(Default)]
+pub(crate) struct TakenLand {
+    /// The cell paint it erased, which undo restores.
+    pub(crate) cells: Option<CellPaintUndo>,
+    /// The buildings on built parcels it removed, each with its removal's journal, in the order
+    /// removed ([`crate::nodes::sim::core::TakenBuildings`]): the edit's undo restores them.
+    pub(crate) buildings: Vec<crate::nodes::sim::core::BuildingRemovalUndo>,
+}
+
 /// Result of a road placement attempt after synchronous input validation.
 #[derive(Clone, Debug)]
 pub(crate) struct RoadAddOutcome {
@@ -246,7 +256,10 @@ impl SimCore {
         }
         // Nothing below refuses the edit.
         let land_start = Instant::now();
-        let erased_paint = self.take_land_for_edit(take, Some(regeneration));
+        let TakenLand {
+            cells: erased_paint,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(regeneration));
         metrics.surface_land_ms = land_start.elapsed().as_secs_f64() * 1000.0;
         let graded_start = Instant::now();
         let graded = if stage_graded {
@@ -267,6 +280,9 @@ impl SimCore {
             record.graded = graded;
             record.cells = erased_paint;
         }
+        if self.transit_network.road_edit_is_staged() {
+            self.keep_taken_buildings(taken);
+        }
         self.accept_staged_road_edit();
         true
     }
@@ -286,28 +302,64 @@ impl SimCore {
     // (`demolish_for_road`). Runs in the shared pool: the in-place edits (cross-section,
     // pocket, roundabout, class, crossing) call it on Godot's main thread, and the
     // demolition's remaps are parallel (CODE-17); a caller already in the pool runs it inline.
+    //
+    // The buildings on built parcels the edit covers (`PARCEL-10`) are removed after the batch,
+    // each as the bulldoze removes one, its journal kept for the edit's undo record
+    // (`TakenLand::buildings`; [`Self::keep_taken_buildings`]), their parcels released through
+    // the one release path (`vacate_land`) at once, on the blocks of the roads before the edit's
+    // store follows it, which the journal keeps (`remove_building_journaled`).
     pub(super) fn take_land_for_edit(
         &mut self,
         take: RoadLandTake,
         regeneration: Option<&[CellBounds]>,
-    ) -> Option<CellPaintUndo> {
+    ) -> TakenLand {
+        self.take_land(take, regeneration, true)
+    }
+
+    // [`Self::take_land_for_edit`]; without `journals`, a placement's take (which has no undo),
+    // the buildings on built parcels go with the batch.
+    fn take_land(
+        &mut self,
+        take: RoadLandTake,
+        regeneration: Option<&[CellBounds]>,
+        journals: bool,
+    ) -> TakenLand {
         debug_assert!(take.plotted.is_none());
         self.last_land_release_ms = 0.0;
         if take.is_empty()
             && (regeneration.is_none_or(<[_]>::is_empty) || !self.zoning.cells.has_paint())
         {
-            return None;
+            return TakenLand::default();
         }
-        crate::thread_pools::install(|| self.take_land_for_edit_in_pool(take, regeneration))
+        crate::thread_pools::install(|| self.take_land_for_edit_in_pool(take, regeneration, journals))
     }
 
     fn take_land_for_edit_in_pool(
         &mut self,
         take: RoadLandTake,
         regeneration: Option<&[CellBounds]>,
-    ) -> Option<CellPaintUndo> {
+        journals: bool,
+    ) -> TakenLand {
         let start = Instant::now();
-        let [removals_ms, sites_ms] = self.demolish_for_road(&take.buildings);
+        // The buildings on built parcels, by handle: the batch's swap-removes renumber them.
+        let (on_parcels, batch): (Vec<usize>, Vec<usize>) =
+            take.buildings.iter().partition(|&&index| {
+                journals
+                    && matches!(
+                        self.allocator.buildings[index].parcel_id.kind(),
+                        crate::simulation::buildings::allocator::LandKind::Built(_)
+                    )
+            });
+        let on_parcels: Vec<_> = (on_parcels.iter())
+            .map(|&index| self.allocator.building_handles.handle(index))
+            .collect();
+        let [removals_ms, sites_ms] = self.demolish_for_road(&batch);
+        let journals: Vec<_> = (on_parcels.into_iter())
+            .filter_map(|handle| {
+                let index = self.allocator.building_handles.resolve(handle)?;
+                self.remove_building_journaled(index)
+            })
+            .collect();
         // A removed authored parcel's halo is regenerated (`remove_parcels_under_road`), so it
         // is released with the edit's own envelopes (round RL1's deviation 5: a road edit's
         // envelopes contain it; a placement's lot or polygon marks need not).
@@ -347,8 +399,9 @@ impl SimCore {
             .flatten();
         debug_log!(
             "road",
-            "road_commit_land buildings={} lots={} cells={} released_lots={} painted={} removals_ms={:.3} sites_ms={:.3} lots_ms={:.3} release_ms={:.3} erase_ms={:.3} total_ms={:.3}",
+            "road_commit_land buildings={} built={} lots={} cells={} released_lots={} painted={} removals_ms={:.3} sites_ms={:.3} lots_ms={:.3} release_ms={:.3} erase_ms={:.3} total_ms={:.3}",
             take.buildings.len(),
+            take.built.len(),
             take.lots.len(),
             take.cells.len(),
             released_lots.len(),
@@ -360,7 +413,10 @@ impl SimCore {
             erase_start.elapsed().as_secs_f64() * 1000.0,
             start.elapsed().as_secs_f64() * 1000.0
         );
-        erased
+        TakenLand {
+            cells: erased,
+            buildings: journals,
+        }
     }
 
     // Demolishes `buildings` (descending indices) through the building lifecycle, as the
@@ -793,6 +849,14 @@ impl SimCore {
             self.prepare_cell_lots_internal();
             self.allocator
                 .repair_road_attachments_after_topology_edit(&self.region_graph, &mut self.zoning);
+            // The buildings on built parcels take the road their rectangle projects onto
+            // (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`).
+            self.allocator.rederive_parcel_attachments(
+                &self.parcels,
+                &self.region_graph,
+                None,
+                self.config.zone_cell_m,
+            );
             self.allocator
                 .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
         });
@@ -1091,6 +1155,64 @@ impl SimCore {
             return false;
         }
         let _ = self.allocator.take_pending_site_dirty_bounds();
+        let Some(refund) = self.remove_captured_building(building_idx, dirty_bounds, field_bounds)
+        else {
+            if record_undo {
+                self.undo_stack.pop_back();
+            }
+            return false;
+        };
+        if record_undo {
+            self.seal_building_removal_undo(refund);
+        }
+        self.transit_network.flow_fields.mark_all_dirty();
+        self.terrain_dirty = true;
+        true
+    }
+
+    // Removes building `building_idx` as the bulldoze does and returns its journal, sealed as
+    // the bulldoze seals one, without putting it on the undo stack: a road edit's take of a
+    // building on a built parcel (`PARCEL-10`), whose journal joins the edit's record. `None`
+    // when it cannot be captured or removed (nothing changed). The bulldoze's cost.
+    fn remove_building_journaled(
+        &mut self,
+        building_idx: usize,
+    ) -> Option<crate::nodes::sim::core::BuildingRemovalUndo> {
+        let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
+        let field_bounds = self
+            .agriculture
+            .site_for_building(building_idx)
+            .and_then(|site| polygon_world_bounds(&site.polygon_world));
+        self.allocator
+            .accumulate_pending_site_dirty_bounds(dirty_bounds);
+        let mut journal = self.capture_building_removal_undo(building_idx)?;
+        let _ = self.allocator.take_pending_site_dirty_bounds();
+        let refund = self.remove_captured_building(building_idx, dirty_bounds, field_bounds)?;
+        // Its built parcel is released now, on the blocks of the roads before the edit's store
+        // follows it (the removal's entrance rebuild adopted the book already): the undo takes
+        // those blocks' counts back, whatever blocks the edit leaves there.
+        self.adopt_parcel_book();
+        journal.released_from = (journal.built_parcel.as_ref())
+            .map(|(_, record, _)| self.parcels.blocks_of_built(&record.polygon));
+        journal.expected_post_building_ref_revision = self.allocator.building_ref_revision;
+        if let Some(lot) = &mut journal.cell_lot {
+            self.zoning.seal_cell_lot_removal_undo(lot);
+        }
+        journal.treasury_refund = refund;
+        self.transit_network.flow_fields.mark_all_dirty();
+        self.terrain_dirty = true;
+        Some(journal)
+    }
+
+    // The bulldoze's removal once its journal is captured: occupants evacuated, the building
+    // removed through the lifecycle, its sites published and its ground marked, the entrances
+    // rebuilt. The treasury's change, the journal's refund; `None` when the allocator refused.
+    fn remove_captured_building(
+        &mut self,
+        building_idx: usize,
+        dirty_bounds: Option<(f32, f32, f32, f32)>,
+        field_bounds: Option<(Vector2, Vector2)>,
+    ) -> Option<f64> {
         self.agents.evacuate_building_for_removal(
             building_idx,
             &mut self.households,
@@ -1108,10 +1230,7 @@ impl SimCore {
             &mut self.treasury.balance,
         );
         if !removed {
-            if record_undo {
-                self.undo_stack.pop_back();
-            }
-            return false;
+            return None;
         }
         self.publish_pending_building_site_changes();
         if let Some(bounds) = field_bounds {
@@ -1121,12 +1240,7 @@ impl SimCore {
             self.mark_building_site_terrain_dirty_bounds(bounds);
         }
         self.rebuild_building_entrances_internal();
-        if record_undo {
-            self.seal_building_removal_undo(self.treasury.balance - treasury_before);
-        }
-        self.transit_network.flow_fields.mark_all_dirty();
-        self.terrain_dirty = true;
-        true
+        Some(self.treasury.balance - treasury_before)
     }
 
     /// Test driver: bulldozes road edge `edge_idx` as the bulldoze tool does.
@@ -1230,10 +1344,14 @@ impl SimCore {
         // The zoned land the re-laid ends newly cover (`ZONE-10`), before the removed road's
         // parcels are captured, so its undo never restores a taken lot onto erased paint, and
         // while the lanes the evacuation reads are valid.
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         let parcels = self.zoning.capture_parcel_removal_undo(edge_idx);
         self.push_network_undo_delta(checkpoint, (!parcels.is_empty()).then_some(parcels), erased);
+        self.keep_taken_buildings(taken);
         self.zoning.remove_parcels_attached_to_edge(edge_idx);
         self.transit_network
             .mark_surface_dirty_from_sets(&affected_edges, &affected_nodes);
@@ -1629,10 +1747,14 @@ impl SimCore {
         } else {
             Vec::new()
         };
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         // The checkpoint holds the whole records the change touches: its undo record (R3-k).
         self.push_network_undo_delta(checkpoint, None, erased);
+        self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &affected_nodes);
         if !beyond.is_empty() {
@@ -2257,7 +2379,7 @@ impl SimCore {
         region: &[CellBounds],
     ) -> Option<CellPaintUndo> {
         let release = (!take.is_empty()).then_some(region);
-        self.take_land_for_edit(take, release)
+        self.take_land(take, release, false).cells
     }
 
     // An explicit building's tail: its cost, the lot plan (the entrance rebuild's first step,
@@ -2919,9 +3041,13 @@ impl SimCore {
             .apply_crosswalk_toggle(node, edge_id, enabled);
         // The zoned land the moved mouths newly cover (`ZONE-10`), before the lanes rebuild. A
         // toggle moves no frontage and marks nothing: it releases only around covered cells.
-        let erased = self.take_land_for_edit(take, Some(&[]));
+        let TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&[]));
         let erased_paint = erased.is_some();
         self.push_network_undo_delta(checkpoint, None, erased);
+        self.keep_taken_buildings(taken);
         let nodes = HashSet::from([node]);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &nodes);

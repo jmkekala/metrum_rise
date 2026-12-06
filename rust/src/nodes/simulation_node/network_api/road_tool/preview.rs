@@ -450,6 +450,7 @@ impl SimulationNode {
             graded_epoch,
             road_mesh_generation,
             demolish_lots,
+            (demolish_parcels, demolish_parcel_lines),
         ) = {
             let mut context = self
                 .road_tool
@@ -494,6 +495,10 @@ impl SimulationNode {
                 .as_ref()
                 .map(|pieces| Self::demolish_lot_outlines(&context, &pieces.take))
                 .unwrap_or_default();
+            // The built parcels it takes, as polygons (`PARCEL-10`, `docs/parcels.md` 18.5).
+            let demolish_parcels = (preview.pieces.as_ref())
+                .map(|pieces| view_parcel_highlight(&context, &pieces.take))
+                .unwrap_or_default();
             let roadbed = &context.view.roadbed;
             let (origin_x, origin_z) = roadbed.chunk_origin_m();
             (
@@ -503,6 +508,7 @@ impl SimulationNode {
                 context.graded.epoch(),
                 context.view.road_mesh_surface_generation,
                 demolish_lots,
+                demolish_parcels,
             )
         };
         let prepared = preview.plan.prepared();
@@ -598,6 +604,10 @@ impl SimulationNode {
         // the lots it removes, four corners each.
         dict.set("demolish_count", demolish_count);
         dict.set("demolish_lots", demolish_lots);
+        // The built parcels the stroke takes (`PARCEL-10`): a triangle list of their fill and
+        // their outlines as line pairs, for `highlight_mesh.gd` `triangles`.
+        dict.set("demolish_parcels", demolish_parcels);
+        dict.set("demolish_parcel_lines", demolish_parcel_lines);
         dict
     }
 
@@ -1156,6 +1166,70 @@ pub(crate) fn view_lot_outlines<B>(
     })
 }
 
+/// The highlight of a built parcel (`PARCEL-10`, `docs/parcels.md` section 18.5): its polygon
+/// (world millimetres, counter-clockwise, concave or not) triangulated in Rust by the roadbed's
+/// constrained triangulation of rings, each vertex at `height`, as a triangle list, and its
+/// outline as line pairs. Nothing for a polygon that does not triangulate. `O(v log v)` for its
+/// `v` vertices.
+pub(crate) fn parcel_highlight(
+    polygon: &[crate::simulation::parcels::types::Point],
+    mut height: impl FnMut(f64, f64) -> f64,
+    fill: &mut Vec<Vector3>,
+    lines: &mut Vec<Vector3>,
+) {
+    let ring: Vec<crate::simulation::network::roadbed::RoadVec3> = (polygon.iter())
+        .map(|p| {
+            let (x, z) = (p[0] as f64 / 1000.0, p[1] as f64 / 1000.0);
+            crate::simulation::network::roadbed::RoadVec3::new(x, height(x, z), z)
+        })
+        .collect();
+    let Some(triangles) =
+        crate::simulation::network::roadbed::triangulate_constrained_rings_xz(&[
+            ring.as_slice(),
+        ])
+    else {
+        return;
+    };
+    let at = |p: crate::simulation::network::roadbed::RoadVec3| {
+        Vector3::new(p.x as f32, p.y as f32, p.z as f32)
+    };
+    fill.extend(triangles.iter().flat_map(|triangle| triangle.map(at)));
+    for (i, &p) in ring.iter().enumerate() {
+        lines.push(at(p));
+        lines.push(at(ring[(i + 1) % ring.len()]));
+    }
+}
+
+/// [`parcel_highlight`] of every built parcel a take removes, on the road tool's context: the
+/// view's graded ground a little above it, as the lots' outlines lie, and the published land's
+/// built parcels. A built parcel the land does not hold (published a frame apart) has none.
+/// O(parcels * (v log v + ground queries)).
+pub(crate) fn view_parcel_highlight<B>(
+    context: &crate::nodes::sim::core::RoadPreviewContext,
+    take: &crate::nodes::sim::core::RoadLandTake<B>,
+) -> (PackedVector3Array, PackedVector3Array) {
+    if take.built.is_empty() {
+        return Default::default();
+    }
+    context.view.with_graded_surface(|surface, scratch| {
+        let (mut fill, mut lines) = (Vec::new(), Vec::new());
+        for (&id, &at) in take.built.iter().zip(&take.built_points) {
+            let Some(parcel) = context.land.built_parcel(id, at) else {
+                continue;
+            };
+            let height = |x: f64, z: f64| {
+                surface.ground_height_at(x, z, scratch)
+                    + f64::from(crate::nodes::sim::editing::BULLDOZE_HIGHLIGHT_Y_OFFSET_M)
+            };
+            parcel_highlight(&parcel.polygon, height, &mut fill, &mut lines);
+        }
+        (
+            PackedVector3Array::from(fill.as_slice()),
+            PackedVector3Array::from(lines.as_slice()),
+        )
+    })
+}
+
 /// [`lot_outlines`] on the live core, before the take: its graded ground and its parcels.
 pub(crate) fn core_lot_outlines(
     core: &SimCore,
@@ -1280,5 +1354,49 @@ impl SimulationNode {
             return Err(reason);
         }
         Ok(self.add_road_with_section(points, lanes, snap, stroke, pockets))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bar R1-7, the mesh check: a concave (L-shaped) built parcel's highlight is its polygon.
+    // The triangles cover its area exactly, none reaches into the notch (where the fan
+    // `highlight_mesh.gd` drew from the first point covered it), and its outline is its ring.
+    #[test]
+    fn a_concave_built_parcel_is_highlighted_as_its_polygon() {
+        let metres = [(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)];
+        let polygon: Vec<[i64; 2]> = (metres.iter())
+            .map(|&(x, z)| [x * 1000 + 100_000, z * 1000 - 40_000])
+            .collect();
+        let (mut fill, mut lines) = (Vec::new(), Vec::new());
+        parcel_highlight(&polygon, |x, z| 0.01 * x + 0.02 * z, &mut fill, &mut lines);
+        assert_eq!(fill.len() % 3, 0);
+        let area: f64 = (fill.chunks(3))
+            .map(|t| {
+                let (a, b, c) = (t[0], t[1], t[2]);
+                f64::from((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)).abs() / 2.0
+            })
+            .sum();
+        assert!((area - 300.0).abs() < 1e-3, "the triangles cover the L's 300 m2: {area}");
+        // the notch's centre, and the fan's would-be reach from the first vertex
+        let inside = |t: &[Vector3], (x, z): (f32, f32)| {
+            let d = |p: Vector3, q: Vector3| (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+            let (d1, d2, d3) = (d(t[0], t[1]), d(t[1], t[2]), d(t[2], t[0]));
+            (d1 > 0.0 && d2 > 0.0 && d3 > 0.0) || (d1 < 0.0 && d2 < 0.0 && d3 < 0.0)
+        };
+        for notch in [(115.0, -25.0), (111.0, -21.0), (119.0, -29.0)] {
+            assert!(
+                !fill.chunks(3).any(|t| inside(t, notch)),
+                "no triangle reaches into the notch at {notch:?}"
+            );
+        }
+        assert!(fill.chunks(3).any(|t| inside(t, (103.0, -36.5))), "the L is filled");
+        // each vertex at its height
+        for p in &fill {
+            assert!((p.y - (0.01 * p.x + 0.02 * p.z)).abs() < 1e-4);
+        }
+        assert_eq!(lines.len(), 2 * metres.len(), "the outline is the ring");
     }
 }

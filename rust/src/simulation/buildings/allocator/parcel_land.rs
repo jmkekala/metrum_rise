@@ -308,6 +308,36 @@ impl BuildingAllocator {
     }
 }
 
+/// The need a building on a parcel was placed with: its asset's, when the asset still gives the
+/// lot the building was placed with. Otherwise (`BUILD-08`: the asset is gone or its lot
+/// changed, so the building loaded broken and the day's cleanup clears it) the building's own
+/// saved lot, `width_cells` along the street and `depth_cells` back, centred: the frame a cell
+/// building stands on its lot in (`recompute_derived_transforms`), and the rectangle its yard is
+/// laid on. So a load, and the attachment a road edit derives again (`PARCEL-10`), need nothing
+/// of the asset to find the building where it stands. O(1).
+pub(crate) fn placed_need(
+    building: &Building,
+    registry: &crate::assets::AssetRegistry,
+) -> PlotNeed {
+    super::placed_building_asset(
+        registry,
+        &building.asset_id,
+        building.width_cells,
+        building.depth_cells,
+    )
+    .and_then(|entry| entry.plot_need())
+    .unwrap_or_else(|| {
+        let [width, depth] = [building.width_cells, building.depth_cells]
+            .map(|cells| i64::from(cells) * crate::assets::asset::ZONE_CELL_MM);
+        PlotNeed {
+            width,
+            depth,
+            origin: [width / 2, depth / 2],
+            front: [0, 1],
+        }
+    })
+}
+
 impl std::fmt::Display for LandId {
     // The raw number, as logs and the bridge printed `parcel_id` before it had a type.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -5252,7 +5252,8 @@ some 5,000 lines of `zoning.md` describe it.
 
 The table is the checklist for the replacement. "Kept" means the behaviour must hold in the new
 system, by the same or new means; "goes" means it is dropped on purpose. Where each row marked
-`PARCEL-08` stands, with its test or the reason it is left: [19.24](#1924-as-built-round-g3).
+`PARCEL-08` stands, with its test or the reason it is left: [19.24](#1924-as-built-round-g3); each
+row marked `PARCEL-10`: [19.25](#1925-as-built-round-r1).
 
 | What today's zoning does | Standing in the parcel system | Phase |
 | --- | --- | --- |
@@ -5527,6 +5528,12 @@ round G1c removed it ([19.20](#1920-as-built-round-g1c)). Rebuild
 path 1 is built (`place_building_instance`, the feasibility cache untouched: no pose of a free
 parcel is cached yet); path 2 is round R1's (until then `recompute_derived_transforms` keeps a
 parcel building's pose and the attachment repair leaves it, 19.19); path 3 is S1's.
+**Path 2 as built (round R1, [19.25](#1925-as-built-round-r1)):** the repair's candidates near the
+edit's lane closure (not the store's remade blocks), each building on a built parcel among them
+given the projection of its saved rectangle's front centre again
+(`rederive_parcel_attachments`), in the commit's, the deferred plan's, the undo's and the
+whole-city repair; with no road found, or a side without buildings, it stays as it stood, and goes
+with a removed road as a lot's building does. A load keeps the saved attachment.
 
 ### 18.3 The ground under a plot
 
@@ -5671,6 +5678,10 @@ sampler as 19.7 says, sharing the include, its gate, the chunk bounds and the ri
 cells; outlines are the road tool's line quads on the graded ground, not segment rows in the
 mask. The re-cut while the pointer rests is not built. Since round T2b the core is held only
 for an outline's plan; its heights are read from the published surface off the core.
+**Demolition outlines as built (round R1, [19.25](#1925-as-built-round-r1)):** the stroke's hover
+gives each taken built parcel as a triangle list (the roadbed's constrained triangulation of
+rings) and its outline as line pairs (`demolish_parcels`, `demolish_parcel_lines`), drawn by
+`highlight_mesh.gd` `triangles`; the tools' scripts do not draw them yet.
 
 ### 18.6 Build rounds
 
@@ -5949,7 +5960,8 @@ a parcel's place along its edge, which is 0 for every lot.
 **A building removed** (clearance, demolition, expired compatibility, a road's take): the
 removal's `VacatedLot` path calls `ParcelBook::release(id)` for a built parcel: the record goes,
 the block's release count advances, the block is stale. A road's take removes the building and
-releases its parcel in the same edit (`PARCEL-10`). **As built (round W2):**
+releases its parcel in the same edit (`PARCEL-10`; as built in round R1, [19.25](#1925-as-built-round-r1):
+released at once, its blocks kept for the undo). **As built (round W2):**
 `ParcelBook::add_built(record)` and `ParcelBook::release_built(id)` cut the painted blocks the
 parcel shares land with again at once, in place; a release advances the count of each of those
 blocks ([19.14](#1914-as-built-round-w2)).
@@ -6157,7 +6169,7 @@ Timing levels by `simulation.md`'s path rule: `simulation/parcels` is unlisted a
 | G2 (`PARCEL-08`) | Growth reads parcels: candidates, joined plots, sort, queued spawns and their re-read, site rows' owners, diagnostics; the order of requests measured (open question 6). | `economy/demand/building_actions.rs`, `demand/queued.rs`, `demand/supply/site_rows.rs`, `allocator/placement.rs` | G1 | A painted test city grows; the engine's determinism tests pass; a pass's book fingerprints unchanged; cells' growth unchanged where nothing is painted. | F | no |
 | T3 (`PARCEL-11`) | Yard on a parcel (hedges on its edges, planting), green land in no parcel, the first planting of parks, the pad within the need's rectangle; a refused site's reason shown. | `allocator/yard.rs`, `allocator/site/derive.rs`, `simulation_node/vegetation_api/` | G1 | Every building kind on slopes (yards, pads); green land is derived and unsaved. Built 2026-12-06, for review ([19.23](#1923-as-built-round-t3)). | F | visual, at X |
 | G3 (`PARCEL-08`) | Lifecycle: grace after a repaint, level changes on the same parcel, the redevelopment reroll, the missing-asset path (`BUILD-08`), freight gates, walls that meet a road, corner parcels; agent tools put one building on an exact plot. | `allocator/lifecycle.rs`, `economy/demand/viability.rs`, `core/street_scene.rs`, `sim/game_cli/` | G2 | Each inventory row of `PARCEL-08` with a test. Built 2026-12-07, for review ([19.24](#1924-as-built-round-g3)). | F | no |
-| R1 (`PARCEL-10`) | Road edits over built parcels: the take, the preview's count, the hover's land, bulldoze, undo restoring built parcels; paint untouched. | `core/road_edit_plan.rs`, `core/road_tool_land.rs`, `core/snapshot.rs`, `sim/undo.rs`, `sim/editing.rs` | G1, T1 | The road-over-zoning rows of the inventory with tests; locality check of road edits (K22). | F (K22 rows) | no |
+| R1 (`PARCEL-10`) | Road edits over built parcels: the take, the preview's count, the hover's land, bulldoze, undo restoring built parcels; paint untouched. | `core/road_edit_plan.rs`, `core/road_tool_land.rs`, `core/snapshot.rs`, `sim/undo.rs`, `sim/editing.rs` | G1, T1 | The road-over-zoning rows of the inventory with tests; locality check of road edits (K22). Built 2026-12-07, for review ([19.25](#1925-as-built-round-r1)); the K22 timing and the tools' drawing of the outlines left. | F (K22 rows) | no |
 | S1 (`PARCEL-08`, `PARCEL-09` part 2) | The save of 19.6 and the load of 19.3. | `save/schema.rs`, `save/mod.rs`, `save/parcels.rs`, `sim/save_load.rs` | G3, R1 | A game saved after road edits, paint and growth continues with the same free parcels and the same growth as the running one; refused saves of other formats. | F | no |
 | X (`PARCEL-09` part 2) | The paint in the palette beside cells, the overlays in the scene, the agent tools' parcel queries. | `ui/zoning_panel.gd`, `ui/main_ui.gd`, `core/input_manager.gd`, the main scene, `sim/game_cli/` | S1, T2, T3 | Godot tests; the user plays. | F | **yes** |
 
@@ -8492,3 +8504,155 @@ level in place as on lots. Nothing changes where nothing is painted.
 **Left.** Corner assets on parcels (section 15 row 12, when one ships). A road's take of a built
 parcel and its undo are round R1's (`PARCEL-10`). `PARCEL-19` (S1's quarantine and the parking)
 does not arise for assets any more; the other bad built parcels are refused, not quarantined.
+
+### 19.25 As built: round R1
+
+**Round R1 (`PARCEL-10`, 2026-12-07, branch `parcel-r1`, for review).** Road edits over built
+parcels and painted land. A road edit takes the buildings on the built parcels its new road land
+covers, as it takes a lot's building; the preview's count is the commit's; the parcels are
+released through the one release path; the edit's undo gives the buildings and their parcels back
+whole; every building on a built parcel along an edited road takes the road its rectangle
+projects onto; no road edit and no undo writes paint. Cells, lots and their buildings take,
+demolish and undo as before. No save schema, table, column or format change; nothing in
+`simulation/zoning/`, `parcels/blocks*` or the road graph's and roadbed's geometry.
+
+| Thing | Where |
+| --- | --- |
+| The take: `RoadLandTake::built` (ids ascending) and `built_points`; `RoadLandSource::visit_built_parcels` (the book's cell index on the core, the road tool's land in the hover); the contact interior `built_parcel_contact_interior` (the polygon inset by `BUILT_PARCEL_CONTACT_INSET_M`, 2 cm) | `nodes/sim/core/road_edit_plan.rs` |
+| The road tool's land per world cell of the book (`LandBuilt`, published when `ParcelBook::built_revision` moves, only the cells whose `built_cell_revisions` moved) | `nodes/sim/core/road_tool_land.rs`, `parcels/book.rs` |
+| The commit: `TakenLand` (cells and the taken buildings' journals); a building on a built parcel removed as the bulldoze removes one (`remove_building_journaled`), after the lots' batch | `nodes/sim/editing.rs` |
+| The undo record: `SimulationSnapshot::taken` (`TakenBuildings`: the journals and an open flag), `keep_taken_buildings`, `seal_road_take`, `close_road_take`, the chained check `can_restore_taken_buildings` | `nodes/sim/core/snapshot.rs`, `nodes/sim/undo.rs`, `core/lot_adoption.rs`, `core/frame.rs` |
+| The release counts taken back where they were moved: `BuildingRemovalUndo::released_from`, `ParcelBook::blocks_of_built`, `ParcelBook::restore_built(.., released)` | `core/snapshot.rs`, `parcels/book.rs` |
+| The attachment after a road edit (18.2, path 2): `BuildingAllocator::rederive_parcel_attachments`, called by the commit's, the deferred plan's and the undo's repair (`repair_commit_entrances`) and the whole-city repair (`rebuild_building_entrances_internal`); `placed_need` moved from the save to the allocator | `allocator/placement/parcel_slot.rs`, `allocator/parcel_land.rs` |
+| The hover's outlines: `parcel_highlight`, `view_parcel_highlight`; the preview dictionary's `demolish_parcels` (triangle list) and `demolish_parcel_lines`; `highlight_mesh.gd` `triangles` | `nodes/simulation_node/network_api/road_tool/preview.rs`, `godot/scripts/renderers/highlight_mesh.gd` |
+| Road Properties' verdict: a widening's demolition is undoable when only buildings on built parcels go | `nodes/sim/cross_section.rs` |
+| Tests | `nodes/sim/core/scenario/parcel_road_cases.rs`; the outline's in `road_tool/preview.rs` |
+
+**The take.** `RoadLandTake::of` keeps its rules for cells, lots and plotted land, and adds the
+built parcels: for each cover (a piece the edit installs, or an extra footprint such as a
+roundabout's island) the built parcels whose bounding boxes meet the cover's box are found by the
+book's cell index (`BuiltParcels::in_box`, the 512 m world cells) and taken when the cover overlaps
+the parcel's contact interior with positive area and no replaced piece does (only ground pieces
+cover land, as for lots: a bridge's deck and a tunnel take nothing, their approaches and mouths
+do). The contact interior is the polygon moved 2 cm inward along each corner's mitre (capped at
+ten times the inset): a built parcel's street edges lie on the curb chain rounded to the
+millimetre, and the pieces are `f32`. The buildings standing on the taken parcels join the take's
+buildings; a plotted reservation still refuses first, so explicit sites, fields and extraction
+areas refuse the edit with today's reasons and nothing is taken. Bound: per cover `O(c log n + k
+x the cover's triangles in each parcel's box)` for the `c` world cells its box touches and the `k`
+parcels whose boxes meet it; no scan of the city. An explicit building's or a field's placement
+takes built parcels by the same rules (it shares the take), without journals: placements have no
+undo.
+
+**What each kind of road edit takes, and what it does to the other buildings on parcels.** Every
+kind that changes road land goes through the same take and the same removal:
+
+| Edit | Takes | The others |
+| --- | --- | --- |
+| A new stroke (`commit_road`, a batch's strokes, a stroke's pockets) | The built parcels its pieces newly cover (tested) | Along the roads it split or joined: attached again by projection (tested) |
+| An in-place edit: width and type (Road Properties), a pocket, a roundabout and its island, a crossing toggle, a class change | The built parcels the rebuilt pieces or the island newly cover (the widening tested) | As above (the widening tested) |
+| A bulldoze of a road, of a ring | The built parcels the re-laid ends newly cover | Attached again by projection to another road within 40 m; with none, the building goes with its road as a lot's does (`SAVE-07`) and its undo does not bring it back (tested: all six houses of the test street found another road) |
+| A bridge or a tunnel and its approaches | Nothing under a deck or a bore; the approaches' and mouths' ground pieces as a stroke's | As a stroke |
+| The no-build flag | Nothing (it changes no road land) | Those on the flagged side go with the editing path's maintenance as a lot's building does (round G3), their parcels released (tested); the others are attached again |
+
+**The removal and the undo record.** The commit removes the take's lot buildings in one batch as
+before (`demolish_for_road`, no journal), then each building on a built parcel as the bulldoze
+removes one (`remove_building_journaled`: the bulldoze's capture, evacuation, removal, site
+publication and entrance rebuild, sealed as the bulldoze seals its journal), in the order of the
+take, found by handle across the batch's swap-removes. Its built parcel is released at once
+through `vacate_land` and the book's adoption that the entrance rebuild makes, on the blocks of
+the roads before the edit's store follows the edit; the journal keeps those blocks
+(`released_from`). The journals go on the edit's own undo record (`TakenBuildings`), in removal
+order; a stroke's pockets' journals fold into the stroke's record after its own.
+
+The newest journal is sealed again (the building revision it expects) at every adoption of the
+book and the cell lots, which every editor path, the undo and every frame make first, so the
+edit's own attachment repair and its deferred lot plan are inside the seal; the frame closes the
+record before its slots run. Should the buildings have been placed or removed after the take
+within the edit, the journals no longer name the stores' indices and are dropped (logged): the
+undo then gives the road back as for a lot's building. The undo checks the newest journal with
+the bulldoze's checks (same day, the stores' counts, the revision, the land) and the older ones as
+a chain (each the next one's counts plus its own removal), before anything is restored: a group
+restores whole or not at all. It restores them newest first, before the edit's graph, on the
+roads they were removed from; the built parcel comes back under its id with its record and
+rectangle, the release counts taken back on `released_from`; the graph's restore then attaches
+them again by projection with the buildings along the restored roads. Redo is the stroke
+committed again, which takes the same built parcels. Bounds: the bulldoze's per building (its
+capture's parallel agent scan, `O(A / P)`, and its entrance rebuild with the whole city's
+attachment repair, `O(B)`, as a bulldoze pays); `O(1)` a seal. Two known limits, for review: a
+batch commit (`ROAD-112` round F) whose strokes take buildings on parcels in more than one stroke
+keeps a journal list per stroke, and the group's checks read every list against the city as it
+stands, so that batch's undo is refused (one stroke's take, or none, undoes as above); and the
+journals hold the day, as a bulldoze's do, so the undo of a road edit that took buildings on
+parcels is refused after midnight (the bulldoze's rule: closed utility bills are not reopened).
+
+**The attachment after a road edit (18.2, path 2).** `rederive_parcel_attachments` gives each
+building on a built parcel among the repair's candidates (the buildings in the 512 m chunks the
+edit's lane rebuild closure reaches; every building on a built parcel in the whole-city repair) the
+projection its placement made: the front centre of the rectangle `SavedSite::rect` makes for its
+need (`placed_need`) onto the ground roads within 40 m, nearest by road-side connection point,
+ties by edge id, on a side that takes buildings. Where the edge, side, place, side offset or front
+verges differ they are written, a changed verge rebuilding the site client; the entrances follow
+in the repair's own entrance update. A projection that finds no road, or a side that takes no
+buildings, leaves the building as it stands, and one whose road was removed then goes with it.
+Bound: `O(log n + log E + r x knots)` a building. So a split, a merge, a road drawn the other way
+or one replaced leaves the building where it stood, attached as a placement on the edited roads
+would attach it; the save keeps the attachment, so a load gives the same.
+
+**The hover.** The road tool's land holds the book's built parcels per world cell with their
+occupants' handles, published when the book's revision of built parcels moved, only the cells it
+moved in (idle: nothing). The stroke's hover takes them with the commit's rules, so the preview's
+count (`demolish_count`) is the commit's. The built parcels taken are drawn as their polygons:
+`demolish_parcels`, a triangle list made in Rust by the roadbed's constrained triangulation of
+rings, so a concave parcel is drawn as it is, on the view's graded ground 8 cm above it, and
+`demolish_parcel_lines`, its outline as line pairs; `highlight_mesh.gd` gains `triangles(fill,
+lines)`. `O(v log v)` a polygon per preview change.
+
+**Section 17's rows of `PARCEL-10`** (bar R1-1 to R1-7):
+
+| Row | Standing | Test |
+| --- | --- | --- |
+| Released lots (a road's take) | Built: the take's parcels released through `vacate_land`, the release count moved, the land free | `a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back`, `a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back` |
+| Explicit sites, fields and extraction areas refuse roads | Kept unchanged: the plotted check precedes the take | the road-over-zoning tests of `ZONE-09`, `ZONE-10` and `ZONE-11` (unchanged, passing) |
+| Roads take zoned land: buildings and built parcels, the preview's count | Built for built parcels, by every kind of road edit; paint stays | the stroke and widening tests above; `the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots` |
+| Re-lay with inherited paint; release scopes; road undo returns paint | Goes for the paint system (no road edit or undo writes the raster); kept for cells | `paint_under_a_road_stays_and_counts_again_when_the_road_goes`; the hashes in every test above |
+| Split, merge and reversal of a road keep their buildings | Built: the attachment by projection (`ZONE-18`'s lot repair untouched) | `buildings_on_parcels_follow_their_road_through_split_merge_and_reversal` |
+| Which road sides zone: `sidewalk_under_door` | Kept as a rule of road edits: a building on a parcel stands on a side that takes buildings after every edit, its door on that road | `assert_attached` in the tests above |
+| Demolition outlines on hover | Built in Rust (`demolish_parcels`, `demolish_parcel_lines`) and in `highlight_mesh.gd`; the tools' scripts do not draw them yet | `a_concave_built_parcel_is_highlighted_as_its_polygon` |
+| Road tool: land for hovers | Built: the built parcels per world cell | the stroke test (the preview's take off the core) |
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *`zoning.md`, roads over zoning, rule 6* ("Undo of a road edit gives the road and the paint
+   back, never the buildings"): still true of lots' buildings; buildings on built parcels come
+   back (the user's frame for this round: Ctrl+Z takes back the last edit of any kind). The two
+   systems now differ on one edit's undo; noted there.
+2. *18.2, path 2* ("every built parcel of a block the store made again"): the repair's candidates
+   are the buildings near the edit's lane closure, which the commit already finds; a block the
+   store remade lies within them. The store's changed blocks are not read.
+3. *19.3, "a building removed"*: a road's take releases its parcel at once, not at the next
+   adoption, so the undo can take the release counts back on the blocks they were moved on; the
+   blocks are kept with the journal (`released_from`), since an edit changes the blocks under it.
+4. *Silent: how close a road must come.* A road must enter a built parcel by more than 2 cm to
+   take it (the contact interior), as a cell's interior keeps the roundings out.
+5. *Silent: the undo of a road removal renumbers lanes.* The test street's removal and its undo
+   give every attachment back bit for bit, but the entrances name the rebuilt lanes' new ids
+   (today's road undo): the city is compared by its attachments there, not whole.
+6. *Silent: the lot's demolition in Road Properties.* `demolition_permanent` now counts only the
+   buildings an undo does not restore.
+
+**The record of round R1** (2026-12-07; branch `parcel-r1` from `033cbc3d2`; fresh runs, the
+test profile with debug assertions on).
+
+| Bar | Result |
+| --- | --- |
+| R1-1, each kind | Met for a new stroke and an in-place widening on the grid town with six houses on parcels beside a cell lot's house: the hover's take, off the core, names the built parcels and buildings the commit takes (5 of 6 for the stroke through the house block, 2 of 6 for the south street widened to two lanes each way); after the commit no built parcel lies under a road (a scan of every built parcel against the published roadbed's ground pieces); the cache equals cuts from nothing and both kernel checks are clean; the lot's house stands. Split, merge, removal, a road drawn the other way and the no-build flag take none (tested). Not tested one by one: pockets, roundabouts, bridges and tunnels, crossing and class changes, a bulldoze whose re-laid ends cover a parcel (the same take and removal as the two tested). |
+| R1-2, undo and redo | Met for the stroke and the widening: undo gives back round G3's comparison (the semantic fingerprint but clock, record and treasury; the building index; entrances; sites; built parcels, taken land and free parcels), the yards, the book's hash (built ids, polygons, rectangles, generations, release counts, the counter, supply's owner slots by key) and the raster's hash; residents and jobs are restored by the journals; the same edit committed again takes the same. Interleaved on one stack with a paint gesture and a cell edit (`road_undo_interleaves_with_paint_and_cell_edits_on_one_stack`): each undo a step back, the paint's redo, the stroke again taking the same. |
+| R1-3, refusals | Met by the unchanged plotted check and its tests (the take's rules for plotted land are unchanged; the road-over-zoning suite passes with no expectation changed). No new test on a painted town. |
+| R1-4, attachments | Met for a split (one of six houses renamed to the new half), a merge (the side street bulldozed), the street removed (all six attached to the cross streets) and drawn again the other way, and the widening: every building on a built parcel names a live edge on a side that takes buildings, its entrance is on that road with a foot lane, a car route reaches its road, deriving every attachment again changes none, and the entrance cache equals one rebuilt whole; each undo gives every attachment back bit for bit. |
+| R1-5, paint | Met: the raster's hash is unchanged by every road edit and road undo of the tests; a road drawn into painted large land and removed: the cache equals cuts from nothing after each, and with the road gone the free parcels are those of before. |
+| R1-6, locality | Met by counters on the grid town: the stroke's take reads, per new piece, the built parcels of the world cells its box touches (102) and tests those whose box meets it (21), equal to a scan; with 4 and 8 houses added beside the town the take is the same and the counts grow only by those the pieces' cells and boxes reach (170 and 238 read, 27 and 32 tested). **Not met:** the K22 commit breakdown at 30k (C B B C) and the record on the benchmark city painted near the stroke were not run (no release build in the round's time). The cost the round adds with nothing painted: one empty check of the book's built parcels per cover in the take, one per publication of the road tool's land, a map lookup per repair candidate. |
+| R1-7, outlines | Met in Rust: a concave (L-shaped) parcel's triangles cover its area exactly and none reaches into the notch; the land's built parcels publish only the world cells whose revision moved, and nothing when idle. Not met in the game: the road tool's and the other tools' scripts still draw only `demolish_lots`; the hookup is a line in each (`HighlightMesh.triangles(preview.demolish_parcels, preview.demolish_parcel_lines)`), left for the round that may edit them. |
+| R1-8, cells unchanged | Met. Round G1a's land record (`land_record`, test profile) on the branch point and on the branch: all 27 lines equal, the first save byte-equal, and the branch point's save loaded and continued on the branch to the same bytes (`6983a1266e0f5b6f`). The road-over-zoning tests pass with no expectation changed (one test reads the take's paint through `TakenLand::cells`). `cargo test --lib` in debug: 3,999 passed, 0 failed, 322 ignored (the branch point's 3,991 and 322 with this round's eight). |
+| R1-9, scope | Beyond the row's files: `core/road_edit_site.rs` (the core land's book), `core/lot_adoption.rs` and `core/frame.rs` (the seal), `cross_section.rs`, `road_pockets.rs`, `roundabouts.rs`, `zebra.rs`, `editing/terrain_brush.rs` (each edit's journals kept; the record's new field), `allocator/placement/parcel_slot.rs` and `allocator/parcel_land.rs` (the attachment, `placed_need`), `save/parcels.rs` (`placed_need` moved out, nothing else), `network/roadbed.rs` (the triangulation made visible outside tests), `road_tool/preview.rs`, `highlight_mesh.gd`. No save change, no `unsafe`, no dependency. |
+| R1-10, the gate | Clippy's warnings are the branch point's set (15 lines, compared as sets); `cargo doc`: no `missing_docs`, the same 86 warnings; the debug suite as above, 287 s wall; the parcel module 235 passed, 23 ignored in 6.0 s; this round's tests 8 in 4.0 s. No Godot test was run: no tool script draws the new keys, and `highlight_mesh.gd`'s existing functions are unchanged. |

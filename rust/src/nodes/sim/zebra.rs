@@ -510,12 +510,16 @@ impl SimCore {
             self.zoning
                 .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied())
         });
-        let erased = self.take_land_for_edit(take, Some(regeneration.as_deref().unwrap_or(&[])));
+        let crate::nodes::sim::editing::TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(regeneration.as_deref().unwrap_or(&[])));
         let erased_paint = erased.is_some();
         let dependents = topology.map(|edit| {
             migrate_pocket_dependents(&self.region_graph, &edit, &self.zoning, &mut self.allocator)
         });
         self.push_zebra_undo(checkpoint, alignments, erased, dependents);
+        self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
         crate::thread_pools::install(|| {

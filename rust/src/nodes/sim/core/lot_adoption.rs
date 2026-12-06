@@ -165,6 +165,8 @@ impl SimCore {
         // calls this (`docs/parcels.md` section 19.2, the rule of access).
         let parcels = self.adopt_parcel_book();
         let Some(pending) = self.pending_cell_lots.take() else {
+            // A road edit's taken buildings, as it has left the city so far (`PARCEL-10`).
+            self.seal_road_take();
             return CellLotAdoption {
                 parcels,
                 ..CellLotAdoption::default()
@@ -192,6 +194,9 @@ impl SimCore {
         });
         let repair_ms = lap.elapsed().as_secs_f64() * 1000.0;
         let install_ms = start.elapsed().as_secs_f64() * 1000.0;
+        // The commit's deferred plan, its last step, is inside its taken buildings' seal
+        // (`PARCEL-10`).
+        self.seal_road_take();
         let start = std::time::Instant::now();
         self.adopted_road_tool_view = self.publish_road_tool_view();
         CellLotAdoption {
@@ -285,6 +290,19 @@ impl SimCore {
             candidates.as_deref(),
             |building| building.fronts_any(&closure),
         );
+        // The buildings on built parcels among them take the road their rectangle projects
+        // onto (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`).
+        let rederived = self.allocator.rederive_parcel_attachments(
+            &self.parcels,
+            &self.region_graph,
+            candidates.as_deref(),
+            self.config.zone_cell_m,
+        );
+        if !rederived.is_empty() {
+            changed.extend(rederived);
+            changed.sort_unstable();
+            changed.dedup();
+        }
         // The visited buildings hold every one of an edge the edit removed (the closure holds
         // the edit's edges), with an undo's `fronting` those of edges it took away; those the
         // repair left on it go now (`SAVE-07`), and their removal rebuilt every entrance.
