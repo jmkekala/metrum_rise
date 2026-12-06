@@ -98,7 +98,7 @@ pub(super) fn hour_hash(core: &SimCore) -> u64 {
 }
 
 impl GrowthScenario {
-    fn record_of_core(core: &SimCore) -> GrowthDayRecord {
+    pub(super) fn record_of_core(core: &SimCore) -> GrowthDayRecord {
         let city = core.daily_city_flow_diagnostics();
         GrowthDayRecord {
             day: core.time.day_index,

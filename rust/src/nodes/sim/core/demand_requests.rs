@@ -233,6 +233,7 @@ impl SimCore {
                         0,
                         &self.zoning,
                         &self.region_graph,
+                        (!self.parcels.in_job()).then_some(&self.parcels),
                     );
                     if expired {
                         self.allocator.remove_incompatible_building(

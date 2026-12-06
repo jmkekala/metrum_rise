@@ -1231,7 +1231,7 @@ fn assert_same_demand_queues(source: &SimCore, loaded: &SimCore, when: &str) {
 
 // Registers a level-2 twin of every residential asset of the starter town's packs, so its homes
 // have an upgrade (`SIM-02-J` tests): the same lot, capacity and door one level up.
-fn register_home_upgrades(core: &mut SimCore) {
+pub(super) fn register_home_upgrades(core: &mut SimCore) {
     let registry = &mut core.allocator.registry;
     let twins: Vec<_> = registry
         .qualified_ids()
@@ -1264,7 +1264,7 @@ fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Opt
 }
 
 // `queue_fitting_level_change` past the buildings in `skip`.
-fn queue_fitting_level_change_skipping(
+pub(super) fn queue_fitting_level_change_skipping(
     core: &mut SimCore,
     zone: Option<ZoneType>,
     skip: &[usize],
@@ -1853,7 +1853,7 @@ fn the_hours_plan_continues_identically_after_a_save_between_its_slots() {
 }
 
 // Steps `core` in short frames until absolute slot `slot` has run.
-fn step_to_slot(core: &mut SimCore, slot: u64) {
+pub(super) fn step_to_slot(core: &mut SimCore, slot: u64) {
     while core.time.absolute_slot() < slot {
         core.step_frame(FRAME_DT_S / 16.0);
     }

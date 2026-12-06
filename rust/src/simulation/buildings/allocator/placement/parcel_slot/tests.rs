@@ -260,7 +260,7 @@ fn placing_the_same_list_twice_gives_the_same_city() {
 // its placement and after its removal: the semantic fingerprint's parts but the treasury (a
 // demolition pays), the 512 m building index, the entrances, the sites, the book's built
 // parcels, taken land and free parcels.
-fn left_behind(core: &mut SimCore) -> impl PartialEq + std::fmt::Debug + use<> {
+pub(crate) fn left_behind(core: &mut SimCore) -> impl PartialEq + std::fmt::Debug + use<> {
     core.adopt_pending_cell_lots();
     core.allocator.rebuild_zone_index();
     let record = crate::nodes::sim::core::PopulatedCity::record_of(core, 0);
@@ -1222,7 +1222,13 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let (a, b) = (id_of(&core, first), id_of(&core, second));
     // the compatibility check keeps a building on a parcel (19.16, item 3)
     for i in [first, second] {
-        assert!(!(core.allocator).compatibility_expired(i, 1, &core.zoning, &core.region_graph));
+        assert!(!(core.allocator).compatibility_expired(
+            i,
+            1,
+            &core.zoning,
+            &core.region_graph,
+            Some(&core.parcels)
+        ));
     }
     // a planned action finds its building by its land (item 7)
     let key = demand_building_action_key(&core.allocator.buildings[second]);

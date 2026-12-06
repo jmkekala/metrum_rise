@@ -385,3 +385,68 @@ fn drive_follows_each_truck_through_its_joins() {
         assert!(rows.iter().any(|r| r["on_lane"] == true) && rows.iter().any(|r| r["on_lane"] == false));
     }
 }
+
+// `PARCEL-08` round G3 (bar G3-7): a scene paints the land beside its street with the game's
+// paint gesture, puts one building on a named free parcel (by a point in it, then another by
+// its key), and reads the parcels back from its save: the built parcels with their buildings,
+// the free parcels left with their keys and land uses.
+#[test]
+fn a_scene_paints_a_block_and_builds_on_a_named_plot() {
+    let dir = scratch("parcels");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "paint", "value": "residential_low", "tool": "brush", "radius": 32,
+                 "at": [-100, 35], "to": [[100, 35]]},
+                {"op": "place_parcel", "asset": "kuopio-test:building.residential.house_1", "at": [-60, 25]},
+                {"op": "place_parcel", "asset": "kuopio-test:building.commercial.kiosk_1", "at": [60, 25]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let stage = &built.stage;
+    assert_eq!(stage[0]["op"], "paint");
+    assert!(stage[0]["texels"].as_u64() > Some(0), "{}", stage[0]);
+    assert_eq!(stage[1]["verdict"], "built", "{}", stage[1]);
+    let house_key = stage[1]["parcel"].as_u64().unwrap();
+    // a kiosk on land painted for houses is not legal there
+    assert_eq!(stage[2]["verdict"], "refused", "{}", stage[2]);
+    assert_eq!(stage[2]["reason"], "NotLegal", "{}", stage[2]);
+
+    // the free parcels left, read before the save: a second house on one named by its key
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "parcels", false, None).unwrap();
+    assert_eq!(summary["built_parcels"], 1, "{summary}");
+    assert!(summary["zoned"].as_u64() > Some(1), "{summary}");
+    let free = rows
+        .iter()
+        .find(|r| r["kind"] == "free" && r["land_use"] == "residential_low")
+        .expect("a zoned free parcel");
+    assert_ne!(free["parcel"].as_u64(), Some(house_key), "the built parcel is no longer free");
+    let key = free["parcel"].as_u64().unwrap();
+    let mut report = Vec::new();
+    let op = json!({"op": "place_parcel", "asset": "kuopio-test:building.residential.house_1", "parcel": key});
+    stage::Stage { core: &mut built.core, lots: &[], clock: &mut built.clock, report: &mut report }
+        .apply(&[op])
+        .unwrap();
+    assert_eq!(report[0]["verdict"], "built", "{}", report[0]);
+    assert_eq!(report[0]["parcel"].as_u64(), Some(key));
+
+    // read back from the save: two built parcels, each with its building, on its land
+    let save = dir.join("parcels.sqlite");
+    scene::save(&mut built.core, &save).unwrap();
+    let mut core = query::load_save(&save, &entries).unwrap();
+    let (rows, summary) = query::run(&mut core, &Default::default(), "parcels", false, None).unwrap();
+    assert_eq!(summary["built_parcels"], 2, "{summary}");
+    let built_rows: Vec<&serde_json::Value> = rows.iter().filter(|r| r["kind"] == "built").collect();
+    for (row, placed) in built_rows.iter().zip([&stage[1], &report[0]]) {
+        assert_eq!(row["built"], placed["built"], "{row}");
+        assert_eq!(row["building"], placed["building"], "{row}");
+        assert_eq!(row["land_use"], "residential_low");
+        let building = &core.allocator.buildings[row["building"].as_u64().unwrap() as usize];
+        assert_eq!(building.asset_id, "kuopio-test:building.residential.house_1");
+    }
+    assert!(rows.iter().filter(|r| r["kind"] == "free").all(|r| r["parcel"].as_u64() != Some(key)));
+    // `--box` keeps the parcels meeting it
+    let area = Some([-70.0, 0.0, -50.0, 40.0]);
+    let (boxed, _) = query::run(&mut core, &Default::default(), "parcels", false, area).unwrap();
+    assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
+}

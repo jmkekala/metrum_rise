@@ -360,7 +360,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         parcel_id: LandId::from(free),
         asset_id: allocator.buildings[0].asset_id.clone(),
     };
-    assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph));
+    assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph, None));
     // The lots stand on the left of a road running +x, at -z.
     graph.edge_mut(0).set_sidewalks(SidewalkSides::RIGHT);
     let network = TransitNetwork::new();
@@ -378,7 +378,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         ),
         Err(DemandSpawnPlacementRejection::SlotUnavailable)
     ));
-    assert!(allocator.compatibility_expired(0, 1, &zoning, &graph));
+    assert!(allocator.compatibility_expired(0, 1, &zoning, &graph, None));
 }
 
 #[test]

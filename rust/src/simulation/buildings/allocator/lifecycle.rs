@@ -20,6 +20,7 @@ use crate::simulation::economy::households::{
 };
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::network::TransitNetwork;
+use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -33,6 +34,7 @@ use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
 use super::geometry::frontage_side_offset_m;
+use super::parcel_land::painted_land_use;
 
 /// One building's attachment before a road edit moved it, for the edit's undo: index, edge,
 /// leading cell, frontage parameter and side street (`ZONE-15`).
@@ -392,7 +394,9 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
     ) -> bool {
-        if !self.compatibility_expired(i, elapsed_days, zoning, graph) {
+        // Editing paths hold no book: a building on a built parcel keeps its grace state there,
+        // and its building's daily phase reads the paint under it.
+        if !self.compatibility_expired(i, elapsed_days, zoning, graph, None) {
             return false;
         }
         // Editing paths' maintenance (the no-build and zoning-off road edits) take the land
@@ -414,12 +418,22 @@ impl BuildingAllocator {
     /// gone or its grace has run out. A building's daily phase calls it with one day and queues
     /// the removal (`SIM-02-J`); the removal queue calls it again with none, so a building that
     /// recovered in between stays. O(1).
+    ///
+    /// A building on a built parcel of the parcel book is compatible while the paint at the
+    /// centre of its building rectangle is a land use whose zoning profile accepts its asset
+    /// (`docs/parcels.md` section 2: a repaint keeps the building, and growth's rule decides;
+    /// section 19.24): erased, kept empty, park or another land use starts today's grace, and a
+    /// compatible land use painted again ends it. `parcels` is the book as the frame adopted it;
+    /// `None` (an editing path's maintenance, or a road commit's job holding the book) leaves
+    /// such a building's grace as it stands, so only its road is checked. One raster read,
+    /// `O(log C)` for `C` painted chunks.
     pub(crate) fn compatibility_expired(
         &mut self,
         i: usize,
         elapsed_days: u8,
         zoning: &ZoningSystem,
         graph: &RegionGraph,
+        parcels: Option<&ParcelBook>,
     ) -> bool {
         let compatibility = {
             let b = &self.buildings[i];
@@ -441,14 +455,33 @@ impl BuildingAllocator {
                     Some(entry) => match entry.manifest.building.as_ref() {
                         Some(asset_building) if asset_building.is_zoned_private() => {
                             match (asset_building.zone_type, asset_building.density_key()) {
-                                // A building on a built parcel of the parcel book keeps its
-                                // compatibility while its road stands (above): its parcel
-                                // never moves under it, and a repaint's land use is growth's
-                                // to report (`docs/parcels.md` section 19.3, round G3).
-                                (Some(_), Some(_))
-                                    if matches!(b.parcel_id.kind(), LandKind::Built(_)) =>
+                                // A building on a built parcel: its parcel never moves under
+                                // it, so the land use painted at its rectangle's centre is the
+                                // lot's profile (method documentation).
+                                (Some(asset_zone_class), Some(asset_density))
+                                    if let LandKind::Built(id) = b.parcel_id.kind() =>
                                 {
-                                    Some(true)
+                                    let Some(book) = parcels else {
+                                        return false;
+                                    };
+                                    let painted = (book.built().site(id))
+                                        .zip(entry.plot_need())
+                                        .and_then(|(site, need)| {
+                                            painted_land_use(book, site, &need)
+                                        });
+                                    Some(painted.is_some_and(|land_use| {
+                                        let (zone_type, density) = land_use.zoning();
+                                        (zoning.profiles)
+                                            .runtime_id_for_zone_density(zone_type, density)
+                                            .is_some_and(|profile| {
+                                                zoning.profiles.asset_is_legal(
+                                                    profile,
+                                                    zone_class_to_zone_type(asset_zone_class),
+                                                    asset_density,
+                                                    &entry.manifest.tags,
+                                                )
+                                            })
+                                    }))
                                 }
                                 (Some(asset_zone_class), Some(asset_density)) => {
                                     // Zoning lookup: a zoning lot, or none (a building of a
@@ -2309,8 +2342,8 @@ impl BuildingAllocator {
     }
 
     /// Whether `target_asset_id` can replace building `building_idx` in place now: the same lot
-    /// and zone, room for its occupants and workers, a valid economy profile for a business and
-    /// a valid site. O(site check).
+    /// and zone (on a built parcel, the same plot need), room for its occupants and workers, a
+    /// valid economy profile for a business and a valid site. O(site check).
     pub(crate) fn level_change_fits(
         &self,
         building_idx: usize,
@@ -2354,6 +2387,16 @@ impl BuildingAllocator {
         if target_building.lot_width_cells != building.width_cells
             || target_building.lot_depth_cells != building.depth_cells
             || self.registry.household_capacity(target_asset_id) < building.occupancy
+        {
+            return None;
+        }
+        // On a built parcel the building keeps its rectangle and pose (`docs/parcels.md`
+        // section 19.24): the target must need the plot the standing asset needs, as on a lot
+        // it must take the lot. Equal cells give an equal need but for a frontage on the other
+        // axis, which would turn the rectangle.
+        if matches!(building.parcel_id.kind(), LandKind::Built(_))
+            && (self.registry.get(&building.asset_id)).and_then(|entry| entry.plot_need())
+                != target_entry.plot_need()
         {
             return None;
         }

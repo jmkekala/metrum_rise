@@ -94,9 +94,9 @@ impl SitePose {
 /// that placed it, six integers in the block's frame, and the block's origin.
 ///
 /// The rectangle's size in frame units is not saved: it is the need's size times `|dir|`,
-/// rounded up ([`SavedSite::rect`]). The need is the asset's, read from its manifest; an asset
-/// whose lot changed is cleared at load (`BUILD-08`), so a saved site always meets the need it
-/// was placed with.
+/// rounded up ([`SavedSite::rect`]). The need is the asset's, read from its manifest; a
+/// building whose asset is gone or changed its lot loads broken on the rectangle with its saved
+/// lot as the need, and the day's cleanup clears it (`BUILD-08`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SavedSite {
     /// The block's origin in world millimetres.

@@ -6,6 +6,9 @@ mod feasibility;
 mod lot_verdicts;
 mod parcel_slot;
 pub(crate) use parcel_slot::{ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot};
+// Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
+#[cfg(test)]
+pub(crate) use parcel_slot::tests as parcel_slot_tests;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;

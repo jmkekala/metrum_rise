@@ -5251,7 +5251,8 @@ of Rust in `simulation/zoning/` (a third of them tests), 1,300 lines of GDScript
 some 5,000 lines of `zoning.md` describe it.
 
 The table is the checklist for the replacement. "Kept" means the behaviour must hold in the new
-system, by the same or new means; "goes" means it is dropped on purpose.
+system, by the same or new means; "goes" means it is dropped on purpose. Where each row marked
+`PARCEL-08` stands, with its test or the reason it is left: [19.24](#1924-as-built-round-g3).
 
 | What today's zoning does | Standing in the parcel system | Phase |
 | --- | --- | --- |
@@ -6155,7 +6156,7 @@ Timing levels by `simulation.md`'s path rule: `simulation/parcels` is unlisted a
 | T2 (`PARCEL-09` part 2, `PARCEL-11`) | Drawing: the paint per chunk, its preview, free and built parcels. | `sim/render/paint_mask.rs`, `simulation_node/parcel_draw_api.rs`, `simulation_node.rs`, `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd`, `shaders/zoning_ground.gdshaderinc` | T1, W2 | Uploads follow changed chunks only; idle uploads nothing; within the ground mask's budgets (`zoning.md` section 9). | F | visual, at X |
 | G2 (`PARCEL-08`) | Growth reads parcels: candidates, joined plots, sort, queued spawns and their re-read, site rows' owners, diagnostics; the order of requests measured (open question 6). | `economy/demand/building_actions.rs`, `demand/queued.rs`, `demand/supply/site_rows.rs`, `allocator/placement.rs` | G1 | A painted test city grows; the engine's determinism tests pass; a pass's book fingerprints unchanged; cells' growth unchanged where nothing is painted. | F | no |
 | T3 (`PARCEL-11`) | Yard on a parcel (hedges on its edges, planting), green land in no parcel, the first planting of parks, the pad within the need's rectangle; a refused site's reason shown. | `allocator/yard.rs`, `allocator/site/derive.rs`, `simulation_node/vegetation_api/` | G1 | Every building kind on slopes (yards, pads); green land is derived and unsaved. Built 2026-12-06, for review ([19.23](#1923-as-built-round-t3)). | F | visual, at X |
-| G3 (`PARCEL-08`) | Lifecycle: grace after a repaint, level changes on the same parcel, the redevelopment reroll, the missing-asset path (`BUILD-08`), freight gates, walls that meet a road, corner parcels; agent tools put one building on an exact plot. | `allocator/lifecycle.rs`, `economy/demand/viability.rs`, `core/street_scene.rs`, `sim/game_cli/` | G2 | Each inventory row of `PARCEL-08` with a test. | F | no |
+| G3 (`PARCEL-08`) | Lifecycle: grace after a repaint, level changes on the same parcel, the redevelopment reroll, the missing-asset path (`BUILD-08`), freight gates, walls that meet a road, corner parcels; agent tools put one building on an exact plot. | `allocator/lifecycle.rs`, `economy/demand/viability.rs`, `core/street_scene.rs`, `sim/game_cli/` | G2 | Each inventory row of `PARCEL-08` with a test. Built 2026-12-07, for review ([19.24](#1924-as-built-round-g3)). | F | no |
 | R1 (`PARCEL-10`) | Road edits over built parcels: the take, the preview's count, the hover's land, bulldoze, undo restoring built parcels; paint untouched. | `core/road_edit_plan.rs`, `core/road_tool_land.rs`, `core/snapshot.rs`, `sim/undo.rs`, `sim/editing.rs` | G1, T1 | The road-over-zoning rows of the inventory with tests; locality check of road edits (K22). | F (K22 rows) | no |
 | S1 (`PARCEL-08`, `PARCEL-09` part 2) | The save of 19.6 and the load of 19.3. | `save/schema.rs`, `save/mod.rs`, `save/parcels.rs`, `sim/save_load.rs` | G3, R1 | A game saved after road edits, paint and growth continues with the same free parcels and the same growth as the running one; refused saves of other formats. | F | no |
 | X (`PARCEL-09` part 2) | The paint in the palette beside cells, the overlays in the scene, the agent tools' parcel queries. | `ui/zoning_panel.gd`, `ui/main_ui.gd`, `core/input_manager.gd`, the main scene, `sim/game_cli/` | S1, T2, T3 | Godot tests; the user plays. | F | **yes** |
@@ -8020,7 +8021,8 @@ counter; a release count of zero; a supply slot at or above the count, a key wit
 or held twice, a count out of range; a building on a built parcel the save does not hold or on a
 free key, two buildings on one built parcel; a built parcel in no block of the loaded roads or
 overlapping one put back before it; a building on a built parcel with no rectangle, or whose asset
-no longer gives the lot it was placed with. 19.3 planned a quarantine for the built parcels:
+no longer gives the lot it was placed with (**replaced in round G3**: such a building loads broken
+and the day's cleanup clears it, [19.24](#1924-as-built-round-g3)). 19.3 planned a quarantine for the built parcels:
 today's quarantine of zoning lots removes the building before the parking is loaded, and the
 parking's places of that building then fail its source check, so such a load is refused anyway,
 naming the parking; a refusal with its own reason is the honest outcome (decided for review).
@@ -8101,7 +8103,8 @@ the run); the painted town's 49 are a few kilobytes.
    longer giving its lot) refuses the load with its reason rather than being quarantined; today's
    quarantine of zoning lots would fail the load at the parking check anyway. A load on a world
    where a pack was removed is then refused while a building on a parcel uses its asset; the
-   lifecycle round's missing-asset path (G3) may replace the refusal. Other options: save the
+   lifecycle round's missing-asset path (G3) may replace the refusal (it does:
+   [19.24](#1924-as-built-round-g3)). Other options: save the
    need's size in the rectangle so the pose needs no asset (a building kept broken), or quarantine
    with the parking's places of the removed building retired too.
 2. A built parcel no building stands on is dropped at a load (logged), not refused.
@@ -8303,3 +8306,189 @@ empty.
 **Left to later rounds.** The pictures of the visual choices (11e) and the drawing, with the
 paint tool's hover showing a refusal (11f); park paths and furniture (`PARCEL-14`); generated
 surroundings (`PARCEL-13`); the lifecycle paths (G3); the published surface's query index.
+
+### 19.24 As built: round G3
+
+**Round G3 (`PARCEL-08`, 2026-12-07, branch `parcel-g3`, for review).** The life of a building on
+a parcel: a pack changed under a saved city, a repaint under a building, level changes, the
+redevelopment reroll, removal by every cause, freight gates and walls, the agent tools' exact
+plot. Every path is the one a cell lot's building takes, given the parcel's answer where the lot
+had one. No save schema, table, column or format change; nothing in `simulation/zoning/`.
+
+| Thing | Where |
+| --- | --- |
+| A missing or changed asset at a load: the building loads broken, posed on its saved rectangle | `save/parcels.rs` (`restore`, `attach_buildings`, `need_of`) |
+| The land use under a building on a parcel: `painted_land_use(book, site, need)` | `allocator/parcel_land.rs` |
+| The compatibility check reads it (the grace) | `allocator/lifecycle.rs` `compatibility_expired`, its callers `nodes/sim/core/entity_days.rs` and `demand_requests.rs` |
+| A level change on a built parcel keeps its need | `allocator/lifecycle.rs` `level_change_target` |
+| The exact plot: `free_parcel_at(core, point)`, `place_on_free_parcel(core, asset, key)` | `nodes/sim/core/street_scene.rs` |
+| The tools' `paint` and `place_parcel` operations, the `parcels` query | `nodes/sim/game_cli/stage/parcels.rs`, `game_cli/query/parcels.rs` |
+| Tests | `nodes/sim/core/scenario/parcel_life_cases.rs`; the tools' in `game_cli/tests.rs` |
+
+**1. A pack changed under a saved city** (`BUILD-08`; round S1's refusal replaced). A building on
+a built parcel whose asset is gone, or no longer gives the lot it was placed with, is what it is
+on a lot: the buildings' reader loads it broken (`placed_building_asset`), and the day's cleanup
+clears it (`compatibility_expired` finds no asset, the removal queue removes it,
+`remove_incompatible_building`, `vacate_land` puts its built parcel in the outbox, the next
+adoption releases it and cuts its blocks again). Until then it stands where it stood: its pose is
+its saved rectangle's with the building's own saved lot as the need (`width_cells` along the
+street, `depth_cells` back, centred), the frame a cell building stands on its lot in
+(`recompute_derived_transforms`) and the rectangle its yard is laid on; for every shipped asset
+(frontage along Z) that is the need it was placed with. So the load needs nothing of the asset,
+removes nothing, and round S1's parking trap (`PARCEL-19`: a building removed before the parking
+is read) does not arise. With the pack unchanged the load is S1's, line for line: `need_of` gives
+the asset's need as before.
+
+What a load does with each kind of bad built parcel now:
+
+| Built parcel | At a load |
+| --- | --- |
+| Its building's asset gone, or its lot changed | Loads broken on its rectangle; the day's cleanup clears it and releases the parcel (above) |
+| Its asset changed its zone, density or tags (lot unchanged) | Loads whole; at its daily phase the paint under it no longer accepts it: today's grace, then cleared (2 below) |
+| In no block of the loaded roads, overlapping one put back before it, without a rectangle | Refused, round S1's reasons. Not an asset matter and not written by the running game; the missing-asset path cannot rescue them cleanly (a broken building on a built id the book did not restore, or two buildings' land overlapping), so S1's refusal stays |
+| No building stands on it | Dropped (logged), as in S1 |
+
+**2. A repaint under a building** (section 2). The paint under a built parcel erased, kept empty,
+made park or painted with another land use leaves the building and its parcel. The building's
+compatibility, at its daily phase and when the removal queue checks it again, is the cell lot's
+rule with the parcel's profile: the land use painted at the centre of its building rectangle
+(`SavedSite::rect(need).centre()`, an exact fraction, the texel holding it, as a free parcel's land
+use is read) must be a land use whose zoning profile accepts the asset (`asset_is_legal`, the test
+`resolve_parcel_slot` makes). None, keep empty, park or a land use that does not accept it starts
+today's three days of grace (`REZONE_GRACE_DAYS`); painting an accepting land use back ends it at
+the next check; when the grace runs out the removal queue clears the building and only then is
+its parcel released. No need-fits test: the parcel never moves under its building. An editing
+path's maintenance (the no-build and zoning-off road edits, `maintain`) holds no book and leaves a
+parcel building's grace as it stands; it still removes one whose road went. A cell lot's grace
+also starts at its building's daily phase after a repaint (the cell commit runs no
+maintenance), so the two systems start and end it on the same days. One raster read per parcel
+building and phase, `O(log C)`; nothing for any other building.
+
+**3. Level changes** (a level is wealth, not density). Today's path is land-blind: the target
+takes the same lot and zone, the standing placement (`standing_placement`, the building's own
+pose) is solved again, the building keeps its land, generation, seed and yard key. On a built
+parcel one comparison is added: the target must need the plot the standing asset needs
+(`plot_need` equal), so its rectangle and pose are unchanged (equal cells give an equal need but
+for a frontage on the other axis). The path passes no book and needs none.
+
+**4. The redevelopment reroll** (`RENDER-08`). A building's draw is keyed by its land and
+generation. A released built parcel moves each of its blocks' release count, which is the
+generation of the block's free parcels; the parcel's land comes back as a free parcel, usually
+under the same key, so the next building there draws with the next generation. A cell lot today
+(`ZONE-22`) returns to free paint and is cut again: the next building stands on a new lot (a new
+land id, its generation 0). Either way the next draw is under a land and generation pair not
+drawn before. Measured on the mixed town: the parcel's land rebuilt under the same free key with
+generation 0 then 1; the lot's land rebuilt as lot 121 with generation 0 (it was lot 1).
+
+**5. Removal by every cause.** Every removal of a building on a parcel goes through
+`vacate_land`, whatever the cause: the bulldoze tool (`remove_building_for_bulldoze`), growth's
+clearance (`remove_cleared_building`), an expired compatibility and a missing asset
+(`remove_incompatible_building`), a road's take (round R1's). Tested for the first four beside a
+cell lot's house: nothing is left behind (record below).
+
+**6. The inventory's other rows.** Freight gates and walls that meet a road are tests of the asset
+in the support solve lots and parcels share (`prepare_site_support`, round G1b's step 4), and
+refuse an asset on a parcel as on a lot (`Site(DrivewayAtJunction)`, `Site(WallsOnRoad)`).
+Corner assets stay refused on parcels (round G1b, section 15 row 12): no shipped asset declares
+`corner_side`, so in the price list's terms the refusal costs nothing today (no free parcel of
+the test blocks or the city loses a candidate); a corner parcel takes an ordinary asset facing
+the first frontage run that holds it. Explicit sites, fields and extraction areas are taken land
+(round G1b).
+
+**7. The agent tools.** `metrum-game` scenes paint with the game's paint gesture (`{"op":
+"paint"}`) and put one building on an exact free parcel by its key or a point in it
+(`{"op":"place_parcel"}`), and `query SAVE parcels` lists the book's free and built parcels
+([`agent_tools.md`](agent_tools.md#metrum-game)). For example: a street from -120 to 120 m, `{"op":
+"paint","value":"residential_low","tool":"brush","radius":32,"at":[-100,35],"to":[[100,35]]}`,
+then `{"op":"place_parcel","asset":"kuopio-test:building.residential.house_1","at":[-60,25]}`
+builds the house on the free parcel holding that point; a kiosk there is refused `NotLegal`.
+
+**Section 17's rows of `PARCEL-08`** (bar G3-6):
+
+| Row | Standing | Test |
+| --- | --- | --- |
+| Legality | Built: the asset legal on the plot's land use at placement (G1b, G2) and while it stands (2 above) | `the_zoning_lookups_give_a_parcel_buildings_answer`, `a_repaint_under_a_building_starts_the_grace_of_a_lot` |
+| Lots from painted cells (the order of free parcels) | Built (W2, G2) | `a_painted_town_grows_the_same_way_twice` |
+| An asset that changes its lot | Built (1 above) | `a_pack_changed_under_a_saved_city_takes_its_buildings_through_the_missing_asset_path`, `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot` |
+| A building keeps exactly its plot | Built (G1b whole parcel, T3 yard) | `buildings_are_placed_and_removed_on_parcels_in_any_order`, `every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes` |
+| Released lots | Built for every cause but a road's take (5 above); the take is `PARCEL-10` (R1) | `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot` |
+| Parcel id as identity and seed | Built (G1b, G2, S1; the generation, 4 above) | `placing_the_same_list_twice_gives_the_same_city`, `a_parcel_cleared_and_built_again_draws_with_the_next_generation` |
+| Corner lots; walls that meet a road; hedges at a corner | Walls built (6 above); hedges at a corner built (T3); corner assets left refused until one ships (section 15 row 12) | `freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel`, T3's yard tests |
+| Freight gates | Built (6 above) | `freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel` |
+| Explicit sites, fields and extraction areas | Built as taken land (G1b); refusing roads is `PARCEL-10` (R1) | `explicit_sites_fields_and_extraction_areas_are_taken_land` |
+| Terrain | Built (G1b, G1c, the site solver; T3 the reason shown) | `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper` |
+| Allocator and demand | Built: candidates and their order, queued spawns that revalidate, memoised refusals (G2); slot checks, claim and release (G1b); grace, immediate removal causes, the reroll, level changes (G3) | G2's tests, `a_repaint_under_a_building_starts_the_grace_of_a_lot`, `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot`, `a_level_change_keeps_the_parcel_as_a_lot`, `a_parcel_cleared_and_built_again_draws_with_the_next_generation` |
+| Save; load validation and quarantine | Built (S1; a changed pack, 1 above); a quarantine of other bad built parcels left refused | `a_painted_town_saved_at_any_moment_continues_as_the_running_game`, `a_damaged_parcel_save_is_refused_or_quarantined` |
+| Agent tools | Built: paint, one building on an exact plot, the book read back (7 above); the drawing's queries are round X's | `a_scene_paints_a_block_and_builds_on_a_named_plot` |
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *The brief's "the building is cleared at load (and in the day's cleanup, as `BUILD-08`
+   does)"*: `BUILD-08` clears nothing at a load; the building loads broken and the day's cleanup
+   clears it. Built so for parcels (decided for review).
+2. *`zoning.md`'s "a still compatible lot retains its id and advances its redevelopment
+   generation"* (the cell slice before `ZONE-22`): since `ZONE-22` a cleared cell lot returns to
+   free paint and is cut again, a new lot with generation 0. The reroll on lots comes from the
+   new land; on parcels from the generation (4 above).
+3. *19.19's decided item 6 and the compatibility check's comment* ("a repaint's land use is
+   growth's to report, G3"): replaced by 2 above.
+4. *Supply's owner slots "equal" before and after a building* (the brief's G3-3): the slot a key
+   holds follows the order keys came and went (round S1), so after a parcel was built and released
+   the same keys hold other slots; compared as the keys held and their land uses.
+5. *Silent: the book in an editing path's maintenance*: none; such a path leaves a parcel
+   building's grace as it stands (2 above).
+6. *Silent: an asset that keeps its lot but changes its zone, density or tags*: on a lot, the lot's
+   profile check; on a parcel, the paint's (table above).
+
+**The record of round G3** (2026-12-07; branch `parcel-g3` from `f71398e51`; fresh runs, the
+test profile with debug assertions on; the ignored tests run by hand: `$TEST_BINARY --ignored
+--exact --nocapture nodes::sim::core::scenario::parcel_life_cases::a_painted_town_lives_for_weeks`,
+with `PARCEL_LIFE_RECORD` and `RAYON_NUM_THREADS` set, and `...::a_pack_changed_under_a_saved_city_continues_alike_and_grows_again`).
+
+| Bar | Result |
+| --- | --- |
+| G3-1, a pack changed under a saved city | Met. `a_pack_changed_under_a_saved_city_takes_its_buildings_through_the_missing_asset_path`: round G2's mixed town (cells and paint) grown three days and saved; its most built house (`house_1`, on 5 parcels and 11 lots) removed from the pack, and in a second load given a lot one cell deeper: both loads succeed, the 16 houses load broken and every other building's land, asset, pose bits, generation and seed equal the unchanged pack's load; a day and an hour of the day's slots clear all 16, release their parcels (none left in `parcel_buildings` or the book) and free their lots, and a free parcel lies over each cleared parcel's land. `a_pack_changed_under_a_saved_city_continues_alike_and_grows_again` (ignored; the game's frames, four days, two loads of each pack side by side): for each pack, the two loads' 96 hour hashes equal (round G2's hash: buildings with land, asset, generation, seed, pose and attachment, households and workers, the queue, the built parcels, the yards), the 16 cleared by the 25th hour, and in four days one of the five cleared parcels' land built again, in both packs (12 s). The grid town's missing-asset case of G3-3 compares the whole town with one where the houses never stood. With the pack unchanged the load is round S1's: `need_of` gives the asset's need, and S1's save tests pass unchanged. |
+| G3-2, each path through the game's entry, beside a cell lot | Met. Removal: `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot` (the bulldoze tool; the hour's plan's clearances queued by `queue_hour_clearances` and served by the removal window; a repaint, the daily phases and the removal queue; a load and the day's cleanup). Grace: `a_repaint_under_a_building_starts_the_grace_of_a_lot` (the mixed town: five parcel houses repainted none, keep empty, park, shops, none then houses again; two lot houses erased, one painted back; all seven in grace at their next daily phase with three days; at the next the two painted back are out of it and the other five have two; a phase later one; at the one after the five are cleared, parcels and lot alike, and only then are the four parcels released). Level: `a_level_change_keeps_the_parcel_as_a_lot` (a parcel house and a lot house changed a level through the level-change queue at its slots; land, generation, seed, pose bits, lot cells, the built parcel's record, rectangle and handle unchanged). Reroll: `a_parcel_cleared_and_built_again_draws_with_the_next_generation` (4 above). |
+| G3-3, nothing left behind | Met for the four causes, each on a parcel house and a lot house of round G1b's grid town, against the same town with the same land edits where they never stood: round G1b's comparison (the semantic fingerprint but clock, record and treasury; the 512 m building index; the entrances; the sites; the built parcels, taken land and every painted block's free parcels), the yards laid, supply's owner slots of free land (the keys and land uses held; the slot numbers follow history, item 4 above), and neither building named by a parking place or a dock; the built parcel released, its block's release count one more, a free parcel over its land, the lot free. |
+| G3-4, the painted town lives | Met. `a_painted_town_lives_for_weeks` (ignored, run by hand, test profile): round G2's painted town with level-2 homes registered, 21 days; day 5 the industry street kept empty, day 7 every third house bulldozed, day 10 the industry street painted again, day 11 saved, loaded and run six hours beside the running game (round S1's `continue_alike`: the city and the book hour by hour, the save bytes at the end); the book's cache against cuts from nothing and both kernel checks every sixth hour; 79 buildings placed, 23 removed, 41 level changes, 56 standing at the end, no assertion. The 504 hour hashes are equal in three runs, two on eight workers and one on one (`RAYON_NUM_THREADS`, files compared). 7 s a run. |
+| G3-5, cells unchanged | Met. Round G1a's land record (`land_record`, test profile) on the branch point and on the branch: every line equal, the branch point's save loaded and continued to the same bytes (`6983a1266e0f5b6f`). `cargo test --lib` in debug: 3,991 passed, 0 failed, 322 ignored (394 s wall), the branch point's 3,983 and 320 with this round's eight and two; no existing expectation changed (round G1b's zoning lookups test passes the book to the check it calls). |
+| G3-6, section 17 settled | Met: the table above. |
+| G3-7, the agent tools | Met. `a_scene_paints_a_block_and_builds_on_a_named_plot`: a scene paints houses beside its street with the game's gesture, builds a house on the free parcel holding a point, refuses a kiosk there (`NotLegal`), builds a second house on a free parcel named by its key from `query parcels`, and reads both back from the save with their buildings, land uses and the free parcels left; `--box` narrows the rows. The tools' other tests pass. |
+| G3-8, cost | Met by bounds and counters, no benchmark: the day's cleanup adds one raster read, `O(log C)`, per building on a parcel at its phase and its removal's check, and nothing for another building; `the_days_cleanup_reads_the_paint_for_parcel_buildings_alone`: a day of the mixed town read the paint 12 times for its 12 parcel buildings, the cell town of the same streets none (so the benchmark city, which has no parcel building, none). The hourly pass is unchanged; the daily phase and the removal queue changed by one argument and a branch taken only for a built parcel, so the economy contract's bench was not run. The load's broken pose is `O(1)` per such building; a level change's need comparison `O(1)`. |
+| G3-9, scope | Beyond the files named: `nodes/sim/core/entity_days.rs` and `demand_requests.rs` (the book passed to the check), `allocator/mod.rs` and `placement.rs` (test re-exports), `parcels/place.rs` (one doc comment), the scenario test files (helpers made visible), `docs/building_allocator.md` and `docs/buildings.md` (a sentence each). Nothing in `simulation/zoning/`, the drawing, the paint tool's scripts or `parcels/blocks*`; `economy/demand/viability.rs` unchanged (the grace lives in the allocator's check); no save schema, table, column or version; no `unsafe`, no dependency. |
+| G3-10, the gate | Clippy's warnings are the branch point's set; `cargo doc`: no `missing_docs`, the same 86 warnings; the debug suite as above; the parcel module 235 passed, 23 ignored in 6.7 s; this round's tests 8 in 8.2 s. No GDScript or Godot-covered tool changed, so no Godot test was run. |
+
+**Decided for review.**
+
+1. A building on a parcel whose asset is gone or changed its lot loads broken and is cleared by the
+   day's cleanup, as on a lot; it is not removed during the load. Other option: clear it at the
+   end of the load, after the parking is read (`PARCEL-19`'s order), which would make a changed
+   pack's load differ from a cell lot's.
+2. Such a building stands on its saved rectangle with its saved lot as the need (the cells' frame:
+   `width_cells` along the street, centred). Other option: the current asset's need when the id
+   still exists (a lot one cell deeper would move the broken building's centre by half a cell).
+3. Built parcels in no block, overlapping, or without a rectangle keep round S1's refusal.
+4. A parcel building's compatibility is the legality of its asset under the land use painted at
+   its rectangle's centre, nothing more; with no book (an editing path's maintenance) its grace
+   is left as it stands.
+5. A level change on a built parcel needs the standing asset's plot need, exactly.
+6. Corner assets stay refused on parcels until one ships.
+7. The tools' `place_parcel` puts a building on one free parcel only (no joined plot); an asset
+   whose need does not fit it is refused with the slot's reason.
+8. `PARCEL-08` is set done, for review, with the corner assets left (section 15 row 12), the road's
+   take `PARCEL-10`'s and the drawing's queries round X's.
+9. Test helpers of earlier rounds made visible to these tests (`balance_cases`,
+   `parcel_save_cases`, `parcel_cases`, round G1b's `parcel_slot::tests`, re-exported for tests by
+   the allocator).
+
+**What the user would notice.** On this branch a city whose saved buildings on painted land use an
+asset that was removed from its pack, or whose lot changed, loads (it was refused): those
+buildings stand broken until their daily phase, are cleared within a day, and their land grows
+again. Painting a built parcel's land with something else (erasing it, keeping it empty, a park,
+another land use) no longer leaves its building standing for good: after three days of grace it
+is cleared, unless a land use that accepts it is painted back. Buildings on painted land change
+level in place as on lots. Nothing changes where nothing is painted.
+
+**Left.** Corner assets on parcels (section 15 row 12, when one ships). A road's take of a built
+parcel and its undo are round R1's (`PARCEL-10`). `PARCEL-19` (S1's quarantine and the parking)
+does not arise for assets any more; the other bad built parcels are refused, not quarantined.

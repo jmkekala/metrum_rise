@@ -757,6 +757,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   save format 135 saves the paint and the built parcels; a game with buildings on painted land
   saves, loads and continues as the running one, and the save guard is gone; older saves are
   refused.
+  `PARCEL-08` round G3 (2026-12-07, for review; [`parcels.md` 19.24](parcels.md#1924-as-built-round-g3)):
+  a building on a parcel lives as one on a lot: a changed pack's missing asset is cleared after
+  the load instead of refusing it, a repaint starts the grace, levels change in place, every
+  removal leaves nothing behind; the agent tools paint and build on an exact parcel. `PARCEL-08`
+  done, for review (corner assets stay refused).
   `PARCEL-11` round T3 (2026-12-06, for review; [`parcels.md` 19.23](parcels.md#1923-as-built-round-t3)):
   painted land, keep-empty land and parks take the generator's open planting instead of its
   stands, and a building on a parcel gets its hedges and yard planting as on a lot; where
