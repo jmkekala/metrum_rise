@@ -193,8 +193,10 @@ pub(super) fn mend_chain(chain: &Chain, points: &mut Vec<Point>, sections: &mut 
 /// begin it at its smallest chain. `O(v)` for the chains' `v` vertices, and what
 /// [`take_out_steps_back`] states.
 pub(super) fn raw_loop<'a>(chains: impl Iterator<Item = &'a Chain> + Clone) -> Option<RawLoop> {
-    let mut points = Vec::new();
-    let mut sections = Vec::new();
+    // the two lists are made once, at the count of the chains' edges, which they do not pass
+    let edges: usize = chains.clone().map(|chain| chain.sections.len()).sum();
+    let mut points = Vec::with_capacity(edges);
+    let mut sections = Vec::with_capacity(edges);
     for chain in chains.clone() {
         for (edge, pair) in chain.points.windows(2).enumerate() {
             if pair[0] != pair[1] {

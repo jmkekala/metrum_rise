@@ -40,7 +40,7 @@
 
 use super::super::geom::{Place, point_in_polygon};
 use super::super::types::{EdgeKind, Point};
-use super::chains::{Chain, Gathered, Pass, PieceChains, Section, piece_chains};
+use super::chains::{Chain, ChainScratch, Gathered, Pass, PieceChains, Section, piece_chains};
 use super::closed::closed_block;
 use super::curb::{Curb, cell_curb, cells_of, chain_cells};
 use super::large::{LARGE_REACH_MM, cell_blocks, neighbourhood};
@@ -228,7 +228,8 @@ fn changed_bounds(held: &Curb, now: &Curb) -> Option<[i64; 4]> {
         beyond: [Option<Section>; 2],
     }
     fn marks(curb: &Curb) -> Vec<Mark<'_>> {
-        let mut marks = Vec::new();
+        let edges = curb.stretches.iter().map(|s| s.edges.len()).sum();
+        let mut marks = Vec::with_capacity(edges);
         for s in &curb.stretches {
             for (index, edge) in s.edges.iter().enumerate() {
                 let [lo, hi] = edge.passes;
@@ -638,9 +639,9 @@ impl BlockStore {
         let ids: Vec<PieceId> = marked.iter().copied().collect();
         let read: Vec<PieceChains> = crate::thread_pools::install(|| {
             ids.par_iter()
-                .map_init(Vec::new, |near, &id| {
+                .map_init(<(Vec<PieceId>, ChainScratch)>::default, |(near, scratch), &id| {
                     if grounded(roadbed, id, near) {
-                        piece_chains(graph, roadbed, id)
+                        piece_chains(graph, roadbed, id, scratch)
                     } else {
                         PieceChains::default()
                     }
@@ -726,11 +727,14 @@ impl BlockStore {
         let mut walked: BTreeSet<ChainId> = BTreeSet::new();
         let mut large: BTreeSet<ChainId> = BTreeSet::new();
         let mut paths: Vec<Vec<ChainId>> = Vec::new();
+        // the chains of the walk at hand: one buffer for every walk of the update
+        let mut path: Vec<ChainId> = Vec::new();
         for &seed in &seeds {
             if walked.contains(&seed) {
                 continue;
             }
-            let mut path = vec![seed];
+            path.clear();
+            path.push(seed);
             walked.insert(seed);
             let ends = |chain: ChainId| {
                 let points = &self.chain(chain).points;
@@ -774,12 +778,13 @@ impl BlockStore {
                 .map(|&chain| self.chain(chain).points.len() as u64)
                 .sum::<u64>();
             match found {
-                Walk::Large => large.extend(path),
+                Walk::Large => large.extend(path.iter().copied()),
                 Walk::Loop => {
-                    // from its smallest chain, as the pure function starts it
+                    // from its smallest chain, as the pure function starts it; the loop keeps
+                    // a list of its own, made at its length
                     let first = (0..path.len()).min_by_key(|&i| path[i]).unwrap_or(0);
                     path.rotate_left(first);
-                    paths.push(path);
+                    paths.push(path.clone());
                 }
             }
         }
@@ -901,7 +906,9 @@ impl BlockStore {
                 continue;
             };
             let on = l.class == LoopClass::Island;
-            for chain in l.chains.clone() {
+            // chain by chain through the loop's own list: `set_curb` changes other tables
+            for index in 0..l.chains.len() {
+                let chain = self.loops[&id].chains[index];
                 self.set_curb(chain, on, &mut touched);
             }
         }
@@ -1076,7 +1083,10 @@ impl BlockStore {
         let mut stale: Vec<PieceId> = pieces
             .iter()
             .copied()
-            .filter(|&id| !self.holds(id, &piece_chains(graph, roadbed, id)))
+            .filter(|&id| {
+                let read = piece_chains(graph, roadbed, id, &mut ChainScratch::default());
+                !self.holds(id, &read)
+            })
             .collect();
         stale.extend(
             self.pieces
