@@ -5675,6 +5675,15 @@ R1 removes buildings through the allocator's existing removal routines and does 
 | Road tool: land for hovers | R1 |
 | Agent tools | G3, X |
 
+**An early look before growth (the user, 2026-12-06).** The user sees the paint first and the
+whole of it later: after W1, W2, T1 and T2 a round X0 puts the paint tool in the palette and the
+overlays in the scene, so that land can be painted and its parcels seen. Nothing grows on parcels
+yet and the paint is not saved: until S1 a save and load gives the city back without its paint.
+X0 owns what X owns of the palette, the input and the scene; X then adds what is left (growth
+shown, the agent tools' parcel queries) and the pictures of section 18's visual options. What
+the user says of the tool's feel at X0 (the brush at roads, the dead band, block fill, the
+stroke's depth, how a block's cut shows) is taken up in lane B beside lane A's rounds.
+
 **The rounds of [section 18.8](#18-the-plot-inside-a-parcel) in this plan.** Section 18 was
 designed at the same time as this plan and names its build rounds 11a to 11f; they are these
 rounds, not more of them:
