@@ -126,8 +126,7 @@ impl CityRoads {
             for (edge, on) in crossings {
                 let _ = write!(out, " {edge} {}", u8::from(on));
             }
-            let mut rules: Vec<(&(usize, i8), &Vec<(usize, i8)>)> =
-                node.lane_connections.iter().collect();
+            let mut rules: Vec<_> = node.lane_connections.iter().collect();
             rules.sort_unstable();
             let _ = write!(out, " {}", rules.len());
             for ((edge, lane), targets) in rules {

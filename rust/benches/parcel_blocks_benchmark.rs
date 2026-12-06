@@ -248,7 +248,7 @@ impl Cycle {
         self.store.update(graph, &self.roadbed)
     }
 
-    fn from_nothing(&self) -> RoadBlocks {
+    fn blocks_from_nothing(&self) -> RoadBlocks {
         blocks_from_roads(self.graph(), &self.roadbed, &self.world)
     }
 
@@ -431,13 +431,13 @@ fn record(samples: usize) {
         let mut lines = Vec::new();
         for at in [1, 0, 2] {
             let cycle = &mut found[at];
-            let back = cycle.store.road_blocks() == cycle.from_nothing();
+            let back = cycle.store.road_blocks() == cycle.blocks_from_nothing();
             cycle.draw();
             cycle.tell();
             let did = cycle.update();
             assert_eq!(did, counters);
             let stored = cycle.store.road_blocks();
-            let equal = stored == cycle.from_nothing();
+            let equal = stored == cycle.blocks_from_nothing();
             // the blocks of the entries made, in the pure function's order: the entries
             // themselves come in the order of their rings, which follows node ids
             let mut made: Vec<RoadBlock> = (cycle.store.last_made()).flatten().cloned().collect();
