@@ -39,6 +39,27 @@ static func polygons(points: PackedVector3Array, corners: int) -> Mesh:
 	im.surface_end()
 	return im
 
+## Filled, outlined polygons given whole: `fill` a triangle list (three points a triangle) and
+## `lines` the outlines as point pairs, as Rust packs a built parcel's polygon (`PARCEL-10`:
+## triangulated in Rust, so a concave parcel is drawn as it is, where `polygons` fans from the
+## first point); null when there is no triangle.
+static func triangles(fill: PackedVector3Array, lines: PackedVector3Array) -> Mesh:
+	if fill.size() < 3:
+		return null
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	im.surface_set_color(FILL)
+	for i in fill.size() / 3 * 3:
+		im.surface_add_vertex(fill[i])
+	im.surface_end()
+	if lines.size() >= 2:
+		im.surface_begin(Mesh.PRIMITIVE_LINES)
+		im.surface_set_color(LINE)
+		for i in lines.size() / 2 * 2:
+			im.surface_add_vertex(lines[i])
+		im.surface_end()
+	return im
+
 ## The highlight's material: unshaded (it marks, it is not lit), vertex-coloured, see-through,
 ## drawn after the ground.
 static func material() -> StandardMaterial3D:

@@ -209,6 +209,13 @@ impl<'a> CoreLand<'a> {
     }
 }
 
+// Test builds count, on the calling thread, the built parcels the live core's take read from
+// the book's cell index and those whose box met a cover's and were tested (bar R1-6).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TAKE_READS: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
 /// The world-millimetre box `[least x, least z, greatest x, greatest z]` that holds the f32
 /// box `min`..`max`. O(1).
 pub(crate) fn box_mm(min: Vector2, max: Vector2) -> [i64; 4] {
@@ -318,10 +325,14 @@ impl RoadLandSource for CoreLand<'_> {
         let b = box_mm(min, max);
         let mut ids = Vec::new();
         built.in_box(self.book.world(), b, &mut ids);
+        #[cfg(test)]
+        TAKE_READS.with(|reads| reads.set([reads.get()[0] + ids.len() as u64, reads.get()[1]]));
         for id in ids {
             if let Some(record) = built.get(id)
                 && polygon_box_meets(&record.polygon, b)
             {
+                #[cfg(test)]
+                TAKE_READS.with(|reads| reads.set([reads.get()[0], reads.get()[1] + 1]));
                 let occupant = (self.allocator.parcel_buildings.get(&id))
                     .and_then(|&handle| self.allocator.building_handles.resolve(handle));
                 visit(id, &record.polygon, occupant);
@@ -360,6 +371,9 @@ pub(crate) struct RoadLandTake<B = usize> {
     /// The built parcels of the parcel book the edit newly covers, ids ascending
     /// (`PARCEL-10`): each goes with its building, and its land is released.
     pub(crate) built: Vec<u64>,
+    /// The first vertex of each of `built`, world metres, in the same order: the road tool's
+    /// view finds a built parcel by the world cell that holds it.
+    pub(crate) built_points: Vec<DVec2>,
     /// The buildings standing on those parcels and built parcels, descending, the order in which
     /// their swap-removes leave the indices still to remove valid.
     pub(crate) buildings: Vec<B>,
@@ -373,6 +387,7 @@ impl<B> Default for RoadLandTake<B> {
             lots: Vec::new(),
             lot_points: Vec::new(),
             built: Vec::new(),
+            built_points: Vec::new(),
             buildings: Vec::new(),
         }
     }
@@ -574,9 +589,9 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         let mut buildings: Vec<B> = lots
             .iter()
             .filter_map(|&(id, at)| land.occupant(id, at))
-            .chain(built.iter().filter_map(|&(_, occupant)| occupant))
+            .chain(built.iter().filter_map(|&(_, occupant, _)| occupant))
             .collect();
-        let built = built.into_iter().map(|(id, _)| id).collect();
+        let (built, built_points) = built.into_iter().map(|(id, _, at)| (id, at)).unzip();
         buildings.sort_unstable_by(|a, b| b.cmp(a));
         buildings.dedup();
         let (lots, lot_points) = lots.into_iter().unzip();
@@ -586,6 +601,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             lots,
             lot_points,
             built,
+            built_points,
             buildings,
         }
     }
@@ -601,19 +617,20 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         land: &S,
         covers: impl Iterator<Item = Cover<'a>>,
         before: &[&PieceMesh],
-    ) -> Vec<(u64, Option<B>)> {
+    ) -> Vec<(u64, Option<B>, DVec2)> {
         let mut built = Vec::new();
         for cover in covers {
             let (min, max) = cover.query_box();
             land.visit_built_parcels(min, max, |id, polygon, occupant| {
                 let interior = built_parcel_contact_interior(polygon);
                 if cover.newly_covers_polygon(before, &interior) {
-                    built.push((id, occupant));
+                    let at = DVec2::new(polygon[0][0] as f64, polygon[0][1] as f64) / 1000.0;
+                    built.push((id, occupant, at));
                 }
             });
         }
-        built.sort_unstable_by_key(|&(id, _)| id);
-        built.dedup_by_key(|&mut (id, _)| id);
+        built.sort_unstable_by_key(|&(id, ..)| id);
+        built.dedup_by_key(|&mut (id, ..)| id);
         built
     }
 

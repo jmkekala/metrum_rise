@@ -153,7 +153,8 @@ impl RoadToolLand {
         found.into_iter().for_each(&mut visit);
     }
 
-    /// The built parcel `id`, found by a point `at` (world metres) of its polygon's box.
+    /// The built parcel `id`, found by a point `at` (world metres) of its polygon's box: the
+    /// demolition outline of a take's built parcel (`RoadLandTake::built_points`). `O(log k)`.
     pub(crate) fn built_parcel(&self, id: u64, at: DVec2) -> Option<&LandBuilt> {
         let world = self.world.as_ref()?;
         let at = [(at.x * 1000.0).round() as i64, (at.y * 1000.0).round() as i64];

@@ -818,3 +818,90 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     crate::simulation::parcels::book::tests::check(&mut core, "the stroke undone");
     assert_same(&city(&mut core), &free_before, "the stroke undone");
 }
+
+/// Bar R1-6 by counters: the stroke's take on the live core reads, for each of its new pieces,
+/// the built parcels the book's cell index holds in the world cells the piece's box touches, and
+/// tests only those whose box meets the piece's; a scan of every built parcel against the pieces'
+/// boxes gives the same two counts. With houses on parcels added on the painted large land west
+/// of the grid (none, a few, twice as many) the take is the same, and the counts grow only by
+/// the parcels the pieces' boxes and cells reach: the plan's cost follows the stroke.
+#[test]
+fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
+    use crate::nodes::sim::core::RoadEditPlan;
+    use crate::nodes::sim::core::road_edit_plan::{TAKE_READS, box_mm, polygon_box_meets};
+    let mut rows = Vec::new();
+    for extra in [0, 4, 8] {
+        let (mut core, _, built) = town(10);
+        assert!(built.len() >= 6);
+        let mut placed = 0;
+        for key in 0..extra {
+            if place_at(&mut core, HOUSE, (-180.0, -100.0), 100 + key).is_ok() {
+                placed += 1;
+            }
+        }
+        core.adopt_pending_cell_lots();
+        let points = stroke(&core, &THROUGH);
+        let mut context = tool_context(&mut core);
+        let plan = RoadEditPlan::compile_from(
+            &context.view.terrain,
+            &context.replica,
+            &context.view.roadbed,
+            &*context.land.clone(),
+            request(context.view.surface_generation, &points),
+        );
+        TAKE_READS.with(|reads| reads.set([0; 2]));
+        let (take, scan) = context
+            .with_plan_pieces(&plan, |(installed, replaced)| {
+                // the scan: every built parcel against each piece's box and world cells
+                let book = &core.parcels;
+                let world = book.world();
+                let mut scan = [0u64; 2];
+                for mesh in installed {
+                    let [x0, z0, x1, z1] = mesh.bounds_xz();
+                    let lo = Vector2::new(x0 as f32, z0 as f32);
+                    let hi = Vector2::new(x1 as f32, z1 as f32);
+                    let (min, max) = (
+                        Vector2::new(lo.x.next_down(), lo.y.next_down()),
+                        Vector2::new(hi.x.next_up(), hi.y.next_up()),
+                    );
+                    let b = box_mm(min, max);
+                    let (c0, c1) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
+                    for (_, record) in book.built().iter() {
+                        let mut p = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+                        for v in &record.polygon {
+                            p = [
+                                p[0].min(v[0]),
+                                p[1].min(v[1]),
+                                p[2].max(v[0]),
+                                p[3].max(v[1]),
+                            ];
+                        }
+                        let (p0, p1) = (world.cell_of([p[0], p[1]]), world.cell_of([p[2], p[3]]));
+                        let cells = p0.0 <= c1.0 && c0.0 <= p1.0 && p0.1 <= c1.1 && c0.1 <= p1.1;
+                        scan[0] += u64::from(cells);
+                        scan[1] += u64::from(polygon_box_meets(&record.polygon, b));
+                    }
+                }
+                (RoadLandTake::in_core(&core, installed, replaced), scan)
+            })
+            .expect("the stroke compiles");
+        let counted = TAKE_READS.with(|reads| reads.get());
+        assert_eq!(
+            counted, scan,
+            "the take reads what the pieces' cells and boxes reach"
+        );
+        rows.push((
+            placed,
+            core.parcels.built().len(),
+            counted,
+            take.built.clone(),
+        ));
+    }
+    eprintln!(
+        "PARCEL_ROAD locality (extra houses, built parcels, [read, tested], taken): {rows:?}"
+    );
+    for (placed, _, _, take) in &rows {
+        assert_eq!(take, &rows[0].3, "the take is the same ({placed} more)");
+    }
+    assert!(rows[2].0 > 0, "houses were added beside the town");
+}
