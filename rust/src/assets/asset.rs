@@ -12,6 +12,7 @@ mod character;
 pub(crate) mod geometry;
 mod model;
 pub(crate) mod passage;
+mod plot_need;
 pub(crate) mod validation;
 mod vehicle;
 pub(crate) mod walls;
@@ -27,6 +28,7 @@ pub use model::{
     Anchor, AnchorStreet, AnchorType, AssetClass, AssetManifest, BayStand, LodEntry, MeshPart, PASSAGE_EAVES_MARGIN_M,
     Passage, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SnapMode, TerrainBehavior,
 };
+pub use plot_need::{PlotNeed, ZONE_CELL_MM};
 pub use vehicle::{
     BodyClass, DoorRow, DoorSide, LampColour, LampGroup, LampPosition, MAX_PAINTS, MAX_WHEELS,
     Side, VEHICLE_TIERS, VehicleClass, VehicleData, VehicleDoor, VehicleFamily, VehicleLamp,

@@ -16,6 +16,7 @@ mod front;
 mod ops;
 mod pack_version;
 mod plan;
+mod plot_needs;
 mod raster;
 #[cfg(test)]
 mod tests;
@@ -78,6 +79,10 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
 
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
                                           pack.toml's version shown, set, or one part bumped
+metrum-asset plot-needs <pack folder | folder of packs> [--json]
+                                          read only: each zoned building's land use, cell lot and
+                                          plot need, then each parcel profile's building
+                                          rectangle and grain from the assets beside those in force
 
 Names are matched exactly; #N picks the N-th entry (0-based). Vertex and waypoint indices are
 0-based. Exit status: 0 done (check: ready to export), 1 check blocked or round-trip differs,
@@ -226,6 +231,19 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             format!("{id}: version {before}\n")
         } else {
             format!("{id}: version {before} -> {after}{}\n", if written { "" } else { " (not written)" })
+        };
+        return Ok((text, 0));
+    }
+    if command == "plot-needs" {
+        args.known(&[])?;
+        let [_, path] = args.positional.as_slice() else {
+            return Err("Usage: plot-needs <pack folder | folder of packs>".into());
+        };
+        let report = plot_needs::report(std::path::Path::new(path))?;
+        let text = if args.switch("--json") {
+            format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
+        } else {
+            plot_needs::text(&report)
         };
         return Ok((text, 0));
     }
