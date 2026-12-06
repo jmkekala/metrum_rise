@@ -581,6 +581,10 @@ fn the_cache_costs_what_the_edit_touches_in_any_length_of_town() {
         assert_eq!(book.free_counters(), before, "idle is free");
         records.push((fill.0, reread.0, road.0, road.1.len()));
     }
+    // (blocks counted, texels counted, blocks cut, blocks read again) of the fill, the spot and
+    // the street, and the blocks the street cut: its block's two halves
+    let want = ([1, 1573, 1, 0], [1, 1573, 0, 1], [2, 1396, 2, 0], 2);
+    assert_eq!(records[0], want);
     assert_eq!(records[1], records[0], "twice as long");
     assert_eq!(records[2], records[0], "four times as long");
 }
