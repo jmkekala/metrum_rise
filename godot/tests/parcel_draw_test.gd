@@ -2,7 +2,8 @@
 
 ## The parcel system's drawing (`PARCEL-09` part 2, round T2, `docs/parcels.md` 19.15): a test
 ## town painted through the book; the paint overlay and the outlines upload the chunks that
-## changed and no other, nothing while idle; pixel probes find the tint, an outline and a
+## changed and no other, nothing while idle, and a terrain edit lays again the outlines of the
+## chunk it touches alone (round T2b, outlines laid off the core); pixel probes find the tint, an outline and a
 ## gesture's preview where the book says, and unpainted ground clear. Needs a rendering display
 ## (gamescope's headless backend).
 extends SceneTree
@@ -180,6 +181,17 @@ func _test_uploads() -> void:
 	await _settle()
 	_expect([_overlay.uploads, _overlay.fetches, _overlay.state_queries] == paint_before, "a road edit asks and uploads no paint: %s then %s" % [paint_before, [_overlay.uploads, _overlay.fetches, _overlay.state_queries]])
 	_expect(_outlines.uploads == outlines_before + 1 and _outlines._revisions[Vector2i(0, 0)] == outline_revisions[Vector2i(0, 0)] and _outlines._revisions[Vector2i(1, 0)] != outline_revisions[Vector2i(1, 0)], "a street through block C uploads the outlines of chunk (1, 0) alone: %d" % (_outlines.uploads - outlines_before))
+
+	# T2b-3: a terrain edit inside the 512 m region of chunk (1, 0), more than the regions' 96 m
+	# margin from its sides, lays that chunk's outlines again and no other; no paint moves
+	paint_before = [_overlay.uploads, _overlay.fetches]
+	outlines_before = _outlines.uploads
+	outline_revisions = _outlines._revisions.duplicate()
+	var grounds: Dictionary = _outlines._grounds.duplicate()
+	simulation.sculpt_terrain(Vector2(800, 300), 20.0, 2.0)
+	await _settle()
+	_expect([_overlay.uploads, _overlay.fetches] == paint_before, "a terrain edit uploads no paint")
+	_expect(_outlines.uploads == outlines_before + 1 and _outlines._revisions == outline_revisions and _outlines._grounds[Vector2i(0, 0)] == grounds[Vector2i(0, 0)] and _outlines._grounds[Vector2i(1, 0)] != grounds[Vector2i(1, 0)], "a terrain edit in chunk (1, 0) lays its outlines again alone: %d, grounds %s then %s" % [_outlines.uploads - outlines_before, grounds, _outlines._grounds])
 
 # T2-2, the pixel probes: the tint and an outline where the book says, clear ground elsewhere,
 # and a preview drawn and taken back.

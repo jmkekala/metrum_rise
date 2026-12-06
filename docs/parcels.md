@@ -5646,7 +5646,8 @@ free parcels as (a), outlines; built parcels as (b), quiet outlines; both only w
 shows them. The paint has its own texture array with its own chunk table and palette, one new
 sampler as 19.7 says, sharing the include, its gate, the chunk bounds and the ring with the
 cells; outlines are the road tool's line quads on the graded ground, not segment rows in the
-mask. The re-cut while the pointer rests is not built.
+mask. The re-cut while the pointer rests is not built. Since round T2b the core is held only
+for an outline's plan; its heights are read from the published surface off the core.
 
 ### 18.6 Build rounds
 
@@ -6046,7 +6047,8 @@ chunks; beside these, `try_get_parcel_draw_epochs` (the book's change gates),
 `try_get_parcel_paint_preview` (a gesture's preview over the committed paint),
 `get_parcel_paint_palette`, `try_get_parcel_chunk_states` (the parcels' revisions), and
 `debug_parcel_paint_fill` for tests; `try_get_parcels_in_chunk` also gives the outlines as line
-quads on the graded ground.
+quads on the graded ground. Round T2b adds `try_start_parcel_outlines` (the plan under the core,
+the heights in a `ParcelOutlineJob` laid off it) and a ground revision to the parcels' states.
 
 GDScript, new: `tools/paint_tool.gd`, `ui/paint_controls.gd` (T1),
 `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd` (T2). Edited: the ground
@@ -6936,7 +6938,8 @@ sets in X0; the cells' overlay keeps its own request.
   two triangles a piece, one mesh a chunk: a triangle list, so a concave parcel needs nothing
   more (18.5's fan is not used). Edges are cut at most 8 m long and each point laid on the
   graded ground the terrain renders (`GradedSurface::ground_height_near` after one gather a
-  parcel), 15 cm up. They are unshaded annotations, as 18.5 says lines over the ground are; the
+  parcel), 15 cm up; since round T2b read off the core, from the published surface, on the
+  background pool (below). They are unshaded annotations, as 18.5 says lines over the ground are; the
   tint is mixed into the ground's own lit materials and takes the cloud shadow with them.
 - *A gesture's preview* is the arrays `paint_begin` and `paint_move` return (19.7, round T1):
   `set_preview` gives them to Rust, which writes each touched chunk's committed codes with the
@@ -6971,7 +6974,7 @@ sets in X0; the cells' overlay keeps its own request.
    in the mask are not built; the outlines are meshes of the road tool's lines, as the brief
    asks ("outlines as the road tool's outlines are drawn"). Their heights are not revised by a
    terrain edit: a brush that lifts or lowers painted land leaves the outlines at the old
-   height until the chunk's parcels change (left undone).
+   height until the chunk's parcels change (left undone; done in round T2b, below).
 7. *The depth-pulled line shader under an orthographic camera.* Its pull towards the eye keeps
    the screen place only in perspective; under an orthographic camera a line along the screen's
    vertical twists (the test's first camera found it). The game's camera is perspective; the
@@ -7006,7 +7009,7 @@ sets in X0; the cells' overlay keeps its own request.
 | --- | --- |
 | T2-1, uploads follow the edit | Met. Rust: `revisions_move_only_for_the_chunks_that_changed` on a grid town across four chunks, through the game's road commit and the paint session: with nothing changed the gates stand; a brush in one block of chunk (0, 0) moves that chunk's paint revision alone; a fill and a street through a painted block move a chunk's parcels revision exactly where its drawn parcels changed, and the street moves no paint revision. Godot (`parcel_draw_test`): blocks painted in chunks (0, 0) and (1, 0): 2 mask uploads, 2 fetches, 2 outline meshes; 30 idle frames ask, fetch and upload nothing (counters `[2, 2, 1, 1, 2, 2, 1]` before and after); a fill in chunk (0, 0): one mask upload and one outline mesh, both of (0, 0); a street through the block in (1, 0): no paint asked or uploaded, one outline mesh, of (1, 0). |
 | T2-2, what is drawn is what the book holds | Met. `what_is_drawn_is_what_the_book_holds`: in a town with houses, industry, shops, keep empty, park and a built parcel, every chunk's mask equals its raster chunk texel by texel; the parcels all chunks draw are, together, every painted block's free parcels with their land uses (some not zoned) and the built parcel, each once; no chunk outside the town draws one. `a_mask_off_the_lattice_reads_the_texels_under_its_centres` for a world corner off the 512 m lattice. Pixel probes (rendered): the shop tint inside a shop parcel (dominant channel the palette's), an outline on its edge (0.99, 0.99, 0.99), unpainted block B clear (0, 0, 0), a park preview there (0.21, 0.50, 0.22) and clear again after `clear_preview`. |
-| T2-3, within the ground mask's budgets | Paint met, parcels **not met**. One chunk's paint mask: 0.106 ms at the median, 0.173 ms at worst, under the cells' 0.21 to 0.24 ms floor; 65,536 bytes uploaded a chunk (and the 65,536-byte table layer when a chunk enters or leaves). One chunk's parcels: their polygons and strips 0.026 and 0.020 ms at the median (0.145 and 0.055 at worst), the quads 0.041 and 0.031 ms, but laying the points on the graded ground 9.5 ms (houses) and 12.8 ms (industry) at the median, 31.8 and 30.1 ms at worst, against the cells' 0.31 to 1.18 ms: a miss by about ten times at the median, and the heights are read under the core. 474 kB (houses) and 367 kB (industry) of outline mesh a chunk. Samplers: one more, the array 19.7 names (below). Table below. |
+| T2-3, within the ground mask's budgets | Paint met, parcels **not met** (the core's part met by round T2b, below). One chunk's paint mask: 0.106 ms at the median, 0.173 ms at worst, under the cells' 0.21 to 0.24 ms floor; 65,536 bytes uploaded a chunk (and the 65,536-byte table layer when a chunk enters or leaves). One chunk's parcels: their polygons and strips 0.026 and 0.020 ms at the median (0.145 and 0.055 at worst), the quads 0.041 and 0.031 ms, but laying the points on the graded ground 9.5 ms (houses) and 12.8 ms (industry) at the median, 31.8 and 30.1 ms at worst, against the cells' 0.31 to 1.18 ms: a miss by about ten times at the median, and the heights are read under the core. 474 kB (houses) and 367 kB (industry) of outline mesh a chunk. Samplers: one more, the array 19.7 names (below). Table below. |
 | T2-4, nothing else moved | Rust met: `cargo test --lib` in the test profile 3,933 passed, 0 failed, 312 ignored (W2's 3,926 and 311 with this round's 7 and 1); no expectation changed; the ground include's cell path is unchanged when `parcel_paint_enabled` is false. Godot: the zoning overlays' Godot tests were not run here (the brief allows only this round's test); the gate runs them. |
 | T2-5, GDScript is thin | Met. The two scripts read gates, ask revisions, fetch, and upload Rust's bytes and arrays; slot and table bookkeeping only. SPDX lines and `##` headers; no `print`; no `.tscn` changed. |
 | T2-6, scope | Met with three registrations outside row T2's list, each one or two lines: `mod parcel_draw_api;` in `simulation_node.rs`, `pub(crate) mod paint_mask;` with its doc line in `nodes/sim/render/mod.rs`, and the two globals in `project.godot` (above, 2). In `parcels/book/`, `BuiltParcels::in_box` made public with a test. No `unsafe`, no dependency. |
@@ -7070,9 +7073,118 @@ site ground, lot paving and the road stay under it.
 **Left undone.** The parcels of the land being painted while the pointer rests (a cut of the
 touched blocks on the previewed paint, which needs a read of the book's `with_built` or a cut
 on a copy of the raster); the segment rows in the mask (18.5); outline heights after terrain
-edits (above, 6); demolition outlines (round R1); the whole-map view, which this extends by
+edits (above, 6; done in round T2b); demolition outlines (round R1); the whole-map view, which this extends by
 drawing past the ring a 16 m majority of the same codes in one more layer set of the same
 array (1,250 by 1,250 codes, 1.6 MB at a byte a code for 20 km) and no outline.
+
+**Round T2b** (`PARCEL-11`, 2026-12-06, branch `parcel-t2b`, for review): bar T2-3's miss for
+the outlines. The core is held only for an outline's plan; the heights are read off it.
+
+*Where the time went* (`perf record --call-graph lbr` on the branch point's release record,
+`--no-inline` report, the performance cores' event). Of the heights' samples, 91 % are the
+points' own queries: `ground_height_near`, `ground_prepared`, and per point three lattice
+vertices' `delta` (87 %) and `evaluate` (69 %) over the seams the parcel's gather lists; the
+gathers (`gather_near`, `prepare`) are the other 9 %. One gather a parcel (184 parcels a chunk
+for houses, 95 for industry), 3,300 and 2,500 points a chunk at 8 m, about 2.9 us a point. Today's bound
+under the core: `O(P x 3 K)` for the chunk's `P` points and the `K` seams a parcel-wide window
+lists within the 64 m cap.
+
+*Why nothing under the core meets it.* The bar is 1.18 ms for about 3,300 points: 0.36 us a
+point, less than one exact read (three lattice values over `K` seams). A smaller gather for each
+point or piece lists fewer seams but prepares once a point, and a preparation alone costs about
+5 us (9 % of 9.6 ms over 184 gathers a chunk); the heightmap alone misses the graded pads and
+the roads' cuts and fills by metres, far wider than the tolerance; 16 m pieces change what is
+drawn. So the brief's first way cannot meet the bar, and the second was built.
+
+*What was built.*
+
+| Part | Where |
+| --- | --- |
+| The plan, all the core is held for: the chunk's parcels, their strips (no height), their revision and the box of their ground. `O(k (log B + v) + P + L / 8 m)`, no height read | `paint_mask.rs` `OutlinePlan::of`, `outline_box` |
+| The heights, off the core: the published surface (`FrameQueries`'s `SurfaceView`, which the release of the core brings up to the core's state), the strips in parallel on the calling pool, each point its own exact query, so the same bits whatever the threads; the mesh after. `O(P x 3 K')` | `OutlinePlan::lay`, `OutlineStrips::drape` |
+| The renderer's call: the plan under the core, then a job on the background pool (`thread_pools::spawn`), returned at once with the plan's revision and ground revision; polled each frame; the chunk's old mesh stays drawn until the new one lands, two started a frame | `parcel_draw_api.rs` `try_start_parcel_outlines`, `ParcelOutlineJob::try_take`; `parcel_outlines.gd` |
+| The ground revision: the latest source height change of the 512 m regions the chunk's outlines meet (`TerrainSystem::height_revision_for_chunk`, whose edits mark the regions within 96 m), read from the published surface's heightmap, the one the heights come from; a gate (`try_get_parcel_draw_epochs` `[5]`, that heightmap's source generation) and a `grounds` array beside the parcels' states | `paint_mask.rs` `ground_revision`, `published_ground_revision`; `try_get_parcel_chunk_states` |
+| Two read-only accessors on the published surface: its heightmap, and its graded queries from any thread | `nodes/sim/core/snapshot/frame_queries.rs` `SurfaceView::terrain`, `with_graded_surface` |
+| `try_get_parcels_in_chunk` keeps its whole answer (tests and tools): the plan under the core, then the heights on the shared pool while it waits | `parcel_draw_api.rs` |
+
+*The bars.*
+
+| Bar | Result |
+| --- | --- |
+| T2b-1, the core held within 1.18 ms at the median | **Met.** The plan under the core: 0.030 ms at the median, 0.103 at worst (houses); 0.024 and 0.099 (industry); against 9.81 and 13.11 ms at the median (parcels and strips, then heights) on the control in the same session. The whole of a chunk's outline work is in the table below. |
+| T2b-2, what is drawn is the same | **Met**, tolerance 0: every outline height laid off the core equals the old path's under the core bit for bit. Benchmark city: 372,809 points (houses) and 283,253 (industry), 0 differ, worst 0 m. `outlines_laid_off_the_core_stand_where_the_old_path_laid_them`: the flat test town and a sloped one (the sculpt brush's rise and hollow, more than 3 m of relief, its streets cutting and filling), 0 differ. T2's Rust tests unchanged and passing; its Godot test passes with the same probe values and the same first outline vertex as round T2's log (tint (0.0863, 0.2745, 0.5647), outline (0.9882, 0.9922, 0.9922), unpainted (0, 0, 0), park preview (0.2118, 0.498, 0.2235); first vertex (355.02, 0.149251, 106.715)). |
+| T2b-3, uploads follow the edit; a terrain edit lays again the chunks it touches only | **Met.** T2's counters unchanged in what they assert (Rust `revisions_move_only_for_the_chunks_that_changed`; Godot: settled `[2, 2, 1, 1, 2, 2, 1]`, idle the same, a gesture and a street one chunk each). `a_terrain_edit_lays_again_only_the_chunks_it_touches`: with nothing changed nothing moves; a sculpt far inside region (-1, -1) moves chunk (-1, -1)'s ground revision alone; after a sculpt under the south-west block, the chunk laid again stands on the new ground (equal to the core's heights there, points risen). Godot (`parcel_draw_test`, appended): a sculpt inside chunk (1, 0)'s region uploads that chunk's outlines alone, its ground revision moved, (0, 0)'s not, no paint. |
+| T2b-4, no allocation a vertex or a parcel; pools; order | Met: see *allocations* below. The parallel laying runs on the project's pools (the background pool for the renderer's job, the shared pool for the waiting call), over the strips in their order, each strip writing only its own points; each value is its own exact query, so neither the split nor the thread count changes a bit (the city's 656,062 points at 8 threads equal the old single-thread path). |
+| T2b-5, scope | Met with three things outside the list, each for review: the two accessors in `frame_queries.rs` (above), and a terrain edit appended to `godot/tests/parcel_draw_test.gd` for T2b-3's Godot side. The scripts' public members are as they were. No `unsafe`, no dependency, no save change. |
+| T2b-6, the gate | Rust: `cargo clippy --all-targets` gives 15 warnings, none in a file this round touched (the branch point's set); `cargo doc --no-deps` no `missing_docs` warning and no new link warning; debug `cargo test --lib` 3,951 passed, 0 failed, 316 ignored, the module's 8 tests and 1 ignored record in 0.96 s. Godot: `parcel_draw_test` alone through `tools/godot_isolated.py run` in a throwaway profile and project copy, after one isolated headless import, rendered in gamescope's headless backend at 640 by 480 (its own viewport 256 by 256) under the run lock: status 0, `PASS`, no `SCRIPT ERROR`. |
+
+*The record* (2026-12-06, release, `--exact --ignored`, `taskset -c 0,2,4,6,8,10,12,14`,
+`RAYON_NUM_THREADS=8`, exclusive timing lock; control the branch point `0124ff61c` and the
+branch `40a42a35c` in one session, one run each; the same 113 painted chunks by 21 passes; an
+earlier session on the branch's first commit read the same within noise: the plan 0.027 and
+0.023 ms at the median):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 \
+  $TEST_BINARY nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| Row, ms per chunk (median; worst) | Control houses | Branch houses | Control industry | Branch industry |
+| --- | --- | --- | --- | --- |
+| **The core held for the outlines** | 0.026 + 9.784; 0.077 + 32.112 (parcels and strips, then heights) | **0.030; 0.103** (the plan) | 0.020 + 13.091; 0.062 + 30.885 | **0.024; 0.099** |
+| Parcels and strips (inside the plan on the branch) | 0.026; 0.077 | 0.026; 0.108 | 0.020; 0.062 | 0.019; 0.128 |
+| Heights under the core: the old path | 9.784; 32.112 | 12.811; 35.663 (first pass, 113 samples) | 13.091; 30.885 | 13.184; 30.264 (first pass) |
+| Ground revision, off the core | | 0.000; 0.001 | | 0.000; 0.002 |
+| Heights off the core, one thread: the work (first pass, 113 samples) | | 62.730; 174.818 | | 58.115; 140.185 |
+| Heights and quads off the core on the 8-thread pool: the wait for the mesh | | 9.143; 30.034 | | 8.623; 22.094 |
+| Outline quads | 0.042; 0.131 | 0.043; 0.184 | 0.031; 0.110 | 0.033; 0.131 |
+| Parcels' revision (each ring chunk, when a gate moved) | 0.020; 0.050 | 0.022; 0.065 | 0.020; 0.063 | 0.019; 0.084 |
+| Paint mask | 0.109; 0.227 | 0.102; 0.214 | 0.107; 0.150 | 0.100; 0.235 |
+
+Counts as round T2's (20,753 and 10,764 parcels; 474 and 367 kB of outline mesh a chunk).
+
+*A finding: five times the work off the core.* The published surface carries no query index
+(`SurfaceView` queries the index-free gather), so a chunk's heights cost 63 and 58 ms of one
+thread at the median (175 and 140 at worst), against 12.8 and 13.2 ms for the indexed queries
+under the core in the same run. The branch's profile of the laying: lattice evaluation 45 %, the pad-wall marks the
+index would keep (`gl0_walled_marks`, found again for each scratch's tiles) 20 %, coverage 6 %,
+preparation 5 %. On the background pool the mesh lands 9 ms after the call at the median and
+22 to 30 ms at worst, so the outlines of a changed chunk follow the edit by a frame or a few; nothing
+waits for it. The cure is outside this round's scope: publish the core's query index with the
+surface (one field, cloned in `O(1)`, as the road tool's view already carries it), which would
+send the publication's other readers through the index too.
+
+*Allocations* (T2b-4), counted with `heaptrack --record-only` on the branch's release record and
+`heaptrack_print`'s allocation stacks, by the frame they come from: 239,967 under the 4,746 plans
+(51 a chunk: the growth of the parcels', strips' and keys' buffers, made per call as in T2, its
+decided-for-review 7) and 307,143 under the 4,972 layings (62 a chunk: 60 the growth of the
+mesh's five arrays, one the array of the strips' slices, and the graded scratches' first warming
+on each pool thread, about 1,500 in all). A chunk draws 95 to 184 parcels and 2,500 to 3,300
+points, so nothing allocates a parcel or a point; the growth is logarithmic in a chunk's size.
+
+**Decided for review (T2b).**
+
+1. Off the core on the published surface (`SurfaceView`), not the road tool's view. The road
+   tool's view has the query index (the old path's cost) but follows the core a publication
+   later: an outline laid right after a road commit could stand on the ground before it, with
+   nothing to lay it again. The published surface is brought to the core's state by the core's
+   own release, before the plan's call returns.
+2. A handle (`ParcelOutlineJob`, a `RefCounted`) carries the job to the script, so the node
+   keeps no state of T2's; other option: a jobs field in `SimulationNode` (`simulation_node.rs`,
+   not T2b's file).
+3. The chunk's old mesh stays drawn until the new one lands; other option: the plan drawn at once
+   on the heightmap's own heights, then replaced (two uploads an edit, and T2's counters would
+   change).
+4. The ground revision follows terrain edits only (the heightmap's height regions). A road edit
+   or a building pad that regrades ground under another chunk's outlines does not lay them again
+   (as in T2); the terrain payload's patch generations would, but they move with every road edit
+   near a chunk and would lay chunks whose parcels did not change (T2's "that chunk alone").
+5. `try_get_parcels_in_chunk` kept whole for tests and tools, waiting on the shared pool.
+6. The Godot test's terrain edit appended (T2b-3), outside T2b-5's list.
+
+**Left undone (T2b).** The query index on the published surface (above); road edits' and
+building pads' regrading under another chunk's outlines (4 above); while a brush stroke runs the
+outlines follow the stroke's published copy of the heightmap, as the terrain's own readers do.
 
 ### 19.18 As built: round X0
 

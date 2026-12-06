@@ -717,6 +717,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round T2 (2026-12-06, for review; [`parcels.md` 19.17](parcels.md#1917-as-built-round-t2)):
   the paint can be drawn as a tint in the ground and the parcels as outlines on it, uploading only
   the chunks that changed; the scene shows them from round X0.
+  Round T2b (2026-12-06, for review): the outlines' heights are read off the core, from the
+  published surface on the background pool (the core held 0.02 to 0.03 ms a changed chunk,
+  within the ground mask's budget), and a terrain edit lays again only the chunks it touches.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put
