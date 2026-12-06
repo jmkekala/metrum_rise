@@ -1940,7 +1940,9 @@ Partial erase/repaint removes an incompatible **empty** lot with local index upd
 neighboring paint. An **occupied** lot keeps all claims and becomes incompatible through profile
 `0`; the allocator's existing grace countdown handles demolition. Restoring a uniform compatible
 profile cancels that countdown. Releasing the building removes invalid coverage, while a still
-compatible lot retains its id and advances its redevelopment generation. Gesture inverse records
+compatible lot retains its id and advances its redevelopment generation (superseded by
+[`ZONE-22`](#released-lots-zone-22): a released cell lot returns to free paint and is cut again,
+a new lot). Gesture inverse records
 restore affected lot identities/generations as well as paint. The existing building-demolition
 undo journal now also captures/restores a released cell lot, including erased grace claims.
 Known-id removal uses dense swap removal plus affected parcel chunks; ids remain stable.

@@ -741,7 +741,10 @@ use them.
   current candidates. A lot differs when its width or depth in cells differs from the building's
   saved lot. No save version or migration is involved; a building whose asset kept its lot is
   untouched. The check is one comparison against the registry entry the load and the cleanup
-  already read (`placed_building_asset`), O(1) per building. Checks (fresh, 2026-12-02): the test
+  already read (`placed_building_asset`), O(1) per building. A building on a parcel of the
+  parcel system takes the same path (`PARCEL-08` round G3,
+  [`parcels.md` 19.24](parcels.md#1924-as-built-round-g3)): it loads broken on its saved
+  rectangle, its saved lot as the need, and the cleanup releases its parcel. Checks (fresh, 2026-12-02): the test
   `a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup` (fails on dev at the
   load); round A3's save of two coal mines and the power plant on the old lots, loaded with a copy of
   the current Kuopio pack (`metrum-game query ... buildings --at +26`): 3 buildings at load, none
