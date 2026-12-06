@@ -13,7 +13,7 @@ use super::holes::{grid_town, layout_of, positive_world};
 use super::split::{bends_town, town_point};
 use super::*;
 use crate::nodes::sim::core::PopulatedCity;
-use crate::simulation::network::roadbed::RoadbedRestore;
+use crate::simulation::network::roadbed::{PieceId, RoadbedRestore};
 use crate::simulation::network::roundabouts::{
     RoundaboutLayout, RoundaboutRequest, RoundaboutSite, default_diameter_m,
 };
@@ -493,16 +493,151 @@ fn the_store_is_the_pure_function_while_the_chains_do_not_link() {
     assert_eq!(town.store.counters().full_rebuilds, rebuilds);
 }
 
-// The defect of the test above, alone: with the bridge the chains must still link. They do
-// not (round B4): seven walks end at a corner two chains share.
+// The cause of that defect at its smallest (round B4b): two streets 18 m apart, joined by a
+// bridge square to both. A junction's mouth on an arm may take half of the arm's edge, and
+// here both take it: the two mouths are one row, and the bridge has no span (the roadbed's
+// `build_span_piece` gives none where the mouths leave no length between them). Yet each
+// junction's piece closes its outline across its bridge mouth with a wall run. The two runs
+// are that one row walked both ways, so at each end of the row two chains begin and two end.
+// Returns the layout and the bridge's edge.
+fn short_bridge(length: f32) -> (Layout, usize) {
+    let mut l = Layout::new();
+    l.node(0, 0.0, 0.0);
+    l.node(1, length, 0.0);
+    for (id, x, z) in [
+        (2, 0.0, -80.0),
+        (3, 0.0, 80.0),
+        (4, length, -80.0),
+        (5, length, 80.0),
+    ] {
+        l.node(id, x, z);
+    }
+    for (a, b) in [(0, 2), (0, 3), (1, 4), (1, 5)] {
+        l.road(a, b);
+    }
+    let bridge = l.road_with(0, 1, |edge| edge.class = EdgeClass::Bridge);
+    (l, bridge)
+}
+
+// Whether the two mouths of `bridge` meet: it has no span, and the node pieces at its two ends
+// each carry one wall run, the one the other's reversed, corner for corner by their bits.
+fn mouths_meet(l: &mut Layout, bridge: usize) -> bool {
+    finalize(&mut l.graph);
+    let roadbed = compiled(&l.graph);
+    let runs = |node: u32| -> Vec<[[u64; 2]; 2]> {
+        let mesh = roadbed.node_piece(node).expect("a node piece").mesh();
+        let corner = |vertex: u32| {
+            let p = mesh.positions()[vertex as usize];
+            [p.x.to_bits(), p.z.to_bits()]
+        };
+        (mesh.wall_runs().iter())
+            .map(|run| [0, run.vertices().len() - 1].map(|i| corner(run.vertices()[i])))
+            .collect()
+    };
+    let edge = l.graph.edge(bridge);
+    let (a, b) = (runs(edge.start_node), runs(edge.end_node));
+    roadbed.piece_mesh(PieceId::Span(bridge)).is_none()
+        && a.len() == 1
+        && b.len() == 1
+        && a[0] == [b[0][1], b[0][0]]
+}
+
+// The finding as it stands, pinned: the roadbed's two wall runs on one row, and what the block
+// maker makes of them. The bridge of round B4 (15 degrees beside the outer ring's street at
+// both of its junctions, so each mouth is pushed out to the bridge's middle) is the same case.
+// When the roadbed is mended this test changes and the ignored one below passes.
 #[test]
-#[ignore = "shows an open defect: a bridge 15 degrees beside a street at a junction"]
-fn a_bridge_beside_a_street_at_a_junction_links() {
-    let mut l = bends_town();
-    l.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
+fn a_bridge_whose_two_mouths_meet_gives_two_wall_runs_on_one_row() {
+    let (mut l, bridge) = short_bridge(18.0);
+    assert!(mouths_meet(&mut l, bridge));
+    let blocks = l.blocks();
+    assert_eq!(blocks.blocks.len(), 0);
+    assert!(!blocks.defects.is_empty());
+    assert!(
+        causes(&blocks)
+            .iter()
+            .all(|cause| *cause == DefectCause::CornerSharedByChains)
+    );
+
+    let mut town = bends_town();
+    let bridge = town.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
         edge.class = EdgeClass::Bridge
     });
+    assert!(mouths_meet(&mut town, bridge));
+
+    // six metres longer the bridge has a span, each wall run meets it, and the chains link
+    let (mut l, bridge) = short_bridge(24.0);
+    assert!(!mouths_meet(&mut l, bridge));
+    let blocks = l.blocks();
+    assert_eq!((blocks.blocks.len(), causes(&blocks)), (6, vec![]));
+}
+
+// What is wanted of the same layout: chains that link. They do not until the roadbed leaves
+// out the wall runs of a structure that has no span (section 3.14, open).
+#[test]
+#[ignore = "shows an open defect of the roadbed: a bridge whose two mouths meet"]
+fn a_bridge_whose_two_mouths_meet_links() {
+    let (mut l, _) = short_bridge(18.0);
     assert_eq!(causes(&l.blocks()), []);
+}
+
+// Round B4 saw a street side that ends neither at a node nor on a cell line once, after that
+// bridge was deleted from the graph's records. It cannot be made again (round B4b): deleted by
+// the fixture's edit (the record flagged, every node laid out again) or by the calls the game's
+// bulldoze makes on the graph, in its order and on its sets of nodes, the graph is the town's
+// own, record for record, and so are its blocks.
+#[test]
+fn a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks() {
+    use std::collections::HashSet;
+    let mut town = bends_town();
+    let want = town.blocks();
+    assert_eq!((want.blocks.len(), causes(&want)), (42, vec![]));
+    let mut with_bridge = bends_town();
+    let bridge = with_bridge.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
+        edge.class = EdgeClass::Bridge
+    });
+    finalize(&mut with_bridge.graph);
+
+    let mut fixture = with_bridge.graph.clone();
+    fixture.delete_edge_locally(bridge);
+    finalize(&mut fixture);
+
+    // `SimulationCore::bulldoze_road_edge`: the record flagged, the adjacency rebuilt, the
+    // clips of the two ends and their neighbours, the profiles of the two ends
+    let mut game = with_bridge.graph.clone();
+    let record = game.edge(bridge).clone();
+    let ends: HashSet<u32> = [record.start_node, record.end_node].into_iter().collect();
+    let mut affected = ends.clone();
+    for &node in &ends {
+        for &arm in game.node_adjacency(node) {
+            let arm = game.edge(arm);
+            affected.extend([arm.start_node, arm.end_node].map(|n| game.get_valid_node(n)));
+        }
+    }
+    game.remove_from_spatial_index(bridge);
+    game.edge_mut(bridge).deleted = true;
+    game.rebuild_adjacency_list();
+    game.reset_stale_lane_transitions(ends.iter().copied());
+    game.rebuild_intersection_clips_for_nodes(&affected);
+    game.finalize_junction_endpoint_profiles(&ends, None, &mut HashSet::new());
+
+    for graph in [fixture, game] {
+        for edge in 0..town.graph.edge_count() {
+            let (was, now) = (town.graph.edge(edge), graph.edge(edge));
+            assert!(
+                was.deleted == now.deleted
+                    && was.geometry == now.geometry
+                    && was.physical_geometry == now.physical_geometry
+                    && was.start_clip == now.start_clip
+                    && was.end_clip == now.end_clip,
+                "edge {edge}"
+            );
+        }
+        assert!(graph.edge(bridge).deleted);
+        let roadbed = compiled(&graph);
+        let got = blocks_from_roads(&graph, &roadbed, &world());
+        assert!(got == want);
+    }
 }
 
 // A grid of `columns` by `rows` blocks of 100 m by 80 m, its south-west corner at (150, 150).

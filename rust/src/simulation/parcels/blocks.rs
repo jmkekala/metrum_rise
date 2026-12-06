@@ -265,7 +265,10 @@ fn blocks_of_chains(
     let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
-    in_order(blocks, defects)
+    let made = in_order(blocks, defects);
+    #[cfg(test)]
+    tests::record_products(&made);
+    made
 }
 
 // The blocks and defects in the one order they are given out in (see `RoadBlocks`).
