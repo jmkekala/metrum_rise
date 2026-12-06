@@ -661,8 +661,7 @@ fn grid(columns: u32, rows: u32) -> Layout {
 
 // B4-4 on a grid: one street through a block inside the town costs the same loops, vertices,
 // closed blocks and cells whether the town is 4, 8 or 16 blocks long; no cell of large land is
-// made. A street through a block on the town's edge is not local yet: it changes the loop
-// round the whole town.
+// made.
 #[test]
 fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
     let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
@@ -695,10 +694,84 @@ fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
     assert_eq!(inside, want);
     assert_eq!(through(8, 1), inside);
     assert_eq!(through(16, 1), inside);
-    // on the edge the loop round the town is traced whole, and its cells are made again
-    let (edge, longer) = (through(4, 0), through(16, 0));
-    assert!(edge.cells_made > 0 && longer.vertices_traced > edge.vertices_traced);
-    assert!(longer.cells_made > edge.cells_made);
+}
+
+// B4b-4: large land follows the edit. Three edits on the south edge of a grid town, where the
+// loop round the whole town runs: a street through a block of the edge, a street out of the
+// town into open land, and that street lengthened. Each costs the same pieces, walks, chain
+// vertices, curbs and cells whether the town is 8, 16 or 32 blocks long (800, 1,600 and
+// 3,200 m): a walk along the town's edge stops where it has spanned 512 m, and only the cells
+// within reach of a curb edge that changed are made again.
+#[test]
+fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
+    let counts = |columns: u32| {
+        let mut town = Town::of(grid(columns, 3), world, false);
+        let node = |column: u32, row: u32| column + (columns + 1) * row;
+        let mut south = 0;
+        town.edit(|l| {
+            south = split_between(l, node(1, 0), node(2, 0));
+            let north = split_between(l, node(1, 1), node(2, 1));
+            l.road(south, north);
+        });
+        let through = town.check();
+        let mut end = 0;
+        town.edit(|l| {
+            end = new_node(l, 300.0, 90.0);
+            l.road(south, end);
+        });
+        let out = town.check();
+        town.edit(|l| {
+            let longer = new_node(l, 300.0, 40.0);
+            l.road(end, longer);
+        });
+        let longer = town.check();
+        [through, out, longer]
+    };
+    // The street through the block: its two halves' rings and the two blocks across the
+    // split inner street, and one walk along the town's edge that stops after 512 m. The
+    // edge's curb comes out as it was but for the nodes its sections name, so the cell and
+    // the cell east of it, within reach of that edge, are made again. The street out of the
+    // town changes the curb of the one cell it stands in.
+    let want = [
+        StoreCounters {
+            updates: 1,
+            pieces_read: 25,
+            pieces_changed: 8,
+            loops_traced: 5,
+            vertices_traced: 909,
+            loops_thinned: 4,
+            closed_made: 4,
+            curbs_made: 1,
+            cells_made: 2,
+            ..StoreCounters::default()
+        },
+        StoreCounters {
+            updates: 1,
+            pieces_read: 19,
+            pieces_changed: 5,
+            loops_traced: 3,
+            vertices_traced: 625,
+            loops_thinned: 2,
+            closed_made: 2,
+            curbs_made: 1,
+            cells_made: 2,
+            ..StoreCounters::default()
+        },
+        StoreCounters {
+            updates: 1,
+            pieces_read: 5,
+            pieces_changed: 4,
+            loops_traced: 1,
+            vertices_traced: 308,
+            curbs_made: 1,
+            cells_made: 1,
+            ..StoreCounters::default()
+        },
+    ];
+    assert_eq!(counts(8), want);
+    assert_eq!(counts(16), want);
+    assert_eq!(counts(32), want);
 }
 
 // The benchmark city's road graph with its far half removed (`scale` 0), as it is (1) or
@@ -838,6 +911,53 @@ fn street_counts(
     inside.then_some((did, blocks))
 }
 
+// A street of 80 m out of the town's west edge into open land, from the middle of `edge`: the
+// road is split and the new street runs west from the new node. `None` when the road does not
+// run north and south.
+fn street_out(l: &mut Layout, edge: usize) -> Option<()> {
+    let geometry = &l.graph.edge(edge).geometry;
+    let segment = (geometry.len() - 1) / 2;
+    let (a, b) = (geometry[segment], geometry[segment + 1]);
+    if (a.x - b.x).abs() > 0.1 * (a.z - b.z).abs() {
+        return None;
+    }
+    let near = split(l, edge, segment);
+    let pa = l.graph.node(near).pos;
+    let mut pb = pa;
+    pb.x -= 80.0;
+    let far = l.graph.add_node(pb, NodeType::Junction);
+    let mut street = l.graph.edge(edge).clone();
+    street.start_node = near;
+    street.end_node = far;
+    street.geometry = vec![pa, pb];
+    street.physical_geometry = vec![pa, pb];
+    street.pocket = None;
+    l.graph.add_edge(street);
+    Some(())
+}
+
+// The store's counts for a street drawn out of `city` from `edge` on its west edge, in the
+// graph with its far half removed (`scale` 0), as it is (1) or doubled (2). `None` where the
+// street cannot be drawn or makes no cell of large land again (it is not on the edge).
+fn edge_counts(
+    city: &RegionGraph,
+    world: WorldFrame,
+    edge: usize,
+    scale: u32,
+    shift: f32,
+) -> Option<StoreCounters> {
+    let graph = city_variant(city, scale, shift);
+    if graph.get_edge(edge).is_none_or(|e| e.deleted) {
+        return None;
+    }
+    let mut town = Town::of(Layout { graph }, world, false);
+    let mut drawn = None;
+    town.edit(|l| drawn = street_out(l, edge));
+    drawn?;
+    let did = town.check();
+    (did.cells_made > 0 && did.full_rebuilds == 0).then_some(did)
+}
+
 // B4-4 with the helpers of the city's record, on a grid of 8 by 5 blocks: the same street
 // costs the same counts with the far half of the grid removed and with the grid doubled.
 #[test]
@@ -905,4 +1025,42 @@ fn a_street_through_a_block_of_the_benchmark_city_is_local() {
     }
     assert_eq!(half.0, whole.0);
     assert_eq!(double.0, whole.0);
+}
+
+// B4b-4 on the benchmark city: one street out of the city's west edge into open land, with the
+// city's far half removed, as it is, and doubled.
+#[test]
+#[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
+fn a_street_out_of_the_benchmark_citys_edge_is_local() {
+    let (core, _) = PopulatedCity::build(30_000).into_core();
+    let city = &core.region_graph;
+    let frame = WorldFrame::of_world(&core.config);
+    // a world wide enough for the copy, on the same cell lines
+    let width = frame.far[0] - frame.origin[0];
+    let shift = ((width / 512_000 + 2) * 512) as f32;
+    let world = WorldFrame {
+        origin: frame.origin,
+        far: [frame.far[0] + (shift as i64) * 1000, frame.far[1]],
+    };
+    // the city's roads from the west, the westmost first: the first that runs north and
+    // south on the city's edge
+    let live = |edge: &usize| city.get_edge(*edge).is_some_and(|e| !e.deleted);
+    let west = |edge: usize| {
+        let geometry = &city.edge(edge).geometry;
+        geometry.iter().map(|p| p.x).fold(f32::MIN, f32::max)
+    };
+    let mut edges: Vec<usize> = (0..city.edge_count()).filter(live).collect();
+    edges.sort_by(|&a, &b| west(a).total_cmp(&west(b)).then(a.cmp(&b)));
+    let found = edges.into_iter().take(48).find_map(|edge| {
+        let whole = edge_counts(city, world, edge, 1, shift)?;
+        let half = edge_counts(city, world, edge, 0, shift)?;
+        let double = edge_counts(city, world, edge, 2, shift)?;
+        Some((edge, half, whole, double))
+    });
+    let (edge, half, whole, double) = found.expect("a road on the city's west edge");
+    for (name, did) in [("half", half), ("whole", whole), ("double", double)] {
+        eprintln!("PARCEL06_STORE_EDGE {name}: edge {edge}, {did:?}");
+    }
+    assert_eq!(half, whole);
+    assert_eq!(double, whole);
 }

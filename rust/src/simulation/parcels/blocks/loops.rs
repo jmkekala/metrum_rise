@@ -78,8 +78,14 @@ pub(super) struct Loop {
 /// The loops of a roadbed.
 #[derive(Default)]
 pub(super) struct Traced {
-    /// The loops, in the order of their first chain.
+    /// The loops no larger than the closed-block limit, thinned, in the order of their first
+    /// chain: the rings of closed blocks and the small island loops.
     pub(super) loops: Vec<Loop>,
+    /// The chains of large land's curb, as indices into [`Gathered::chains`], ascending: the
+    /// chains of every larger ring, of every larger island loop, and of the small island
+    /// loops that stand in no closed block. Large land reads them by place (`curb`), never as
+    /// whole loops.
+    pub(super) large_chains: Vec<u32>,
 }
 
 /// A loop before thinning: its lattice points without repeats, the section of each edge.
@@ -96,16 +102,85 @@ pub(super) struct RawLoop {
     pub(super) twice_area: i128,
 }
 
+impl RawLoop {
+    /// Whether the loop's bounding box is within the closed-block limit on both axes. A loop
+    /// that is not is large land's curb whatever it bounds, and is never held whole.
+    pub(super) fn small(&self) -> bool {
+        let [x0, y0, x1, y1] = self.bounds;
+        x1 - x0 <= CLOSED_BLOCK_LIMIT_MM && y1 - y0 <= CLOSED_BLOCK_LIMIT_MM
+    }
+}
+
 /// What a loop bounds by its shape alone: an island loop, a closed block's ring or a larger
 /// ring. Whether an island loop stands inside a closed block is found afterwards.
 pub(super) fn base_class(l: &RawLoop) -> LoopClass {
-    let [x0, y0, x1, y1] = l.bounds;
     if l.twice_area > 0 {
         LoopClass::Island
-    } else if x1 - x0 <= CLOSED_BLOCK_LIMIT_MM && y1 - y0 <= CLOSED_BLOCK_LIMIT_MM {
+    } else if l.small() {
         LoopClass::ClosedBlock
     } else {
         LoopClass::LargeRing
+    }
+}
+
+/// One chain as large land reads it: its lattice points without repeats (`points`, one more
+/// than its edges) and the section of each edge, with the steps back taken out as
+/// [`take_out_steps_back`] takes them out of a loop. A step back lies within one section, so
+/// within one chain, and a chain's first and last point are never moved: mended chains still
+/// meet at their corners. Empty when the chain has no edge of any length. `O(v)` for the
+/// chain's `v` vertices, and `O(v)` again for each step.
+pub(super) fn mend_chain(chain: &Chain, points: &mut Vec<Point>, sections: &mut Vec<u32>) {
+    points.clear();
+    sections.clear();
+    for (edge, pair) in chain.points.windows(2).enumerate() {
+        if pair[0] != pair[1] {
+            points.push(pair[0]);
+            sections.push(chain.sections[edge]);
+        }
+    }
+    if sections.is_empty() {
+        return;
+    }
+    points.push(chain.points[chain.points.len() - 1]);
+    // The first step from the chain's start, then the next from where the last one was taken
+    // out, and round to the start: the order in which a loop's steps are found.
+    let mut from = 0;
+    loop {
+        let edges = sections.len();
+        if edges < 3 {
+            return;
+        }
+        let last = edges - 3;
+        let from_now = from.min(last + 1);
+        let found = (from_now..=last).chain(0..from_now).find_map(|i| {
+            let one_section = sections[i] == sections[i + 1] && sections[i] == sections[i + 2];
+            let mend = step_back(points[i], points[i + 1], points[i + 2], points[i + 3]);
+            mend.filter(|_| one_section).map(|mend| (i, mend))
+        });
+        let Some((i, mend)) = found else {
+            return;
+        };
+        sections.remove(i + 1);
+        match mend {
+            Mend::DropB => {
+                points.remove(i + 1);
+            }
+            Mend::DropC => {
+                points.remove(i + 2);
+            }
+            Mend::Crossing(x) => {
+                points[i + 1] = x;
+                points.remove(i + 2);
+                if x == points[i] {
+                    points.remove(i + 1);
+                    sections.remove(i);
+                } else if x == points[i + 2] {
+                    points.remove(i + 1);
+                    sections.remove(i + 1);
+                }
+            }
+        }
+        from = i;
     }
 }
 
@@ -148,13 +223,15 @@ pub(super) fn raw_loop<'a>(chains: impl Iterator<Item = &'a Chain> + Clone) -> O
 /// against each closed block of its world cell whose bounding box holds it. Loops are thinned in parallel and
 /// kept in the order of their first chain.
 pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<Defect>) -> Traced {
-    let raw = raw_loops(gathered, defects);
+    let (raw, paths) = raw_loops(gathered, defects);
     let mut classes: Vec<LoopClass> = raw.iter().map(base_class).collect();
     let ring_of = enclose_islands(&raw, &mut classes, world);
-    let loops: Vec<Result<Loop, Defect>> = crate::thread_pools::install(|| {
+    // A loop larger than the closed-block limit is not thinned whole: large land thins its
+    // chains cell by cell (`curb`).
+    let loops: Vec<Option<Result<Loop, Defect>>> = crate::thread_pools::install(|| {
         raw.par_iter()
             .zip(classes.par_iter())
-            .map(|(l, &class)| thin_loop(l, class, gathered))
+            .map(|(l, &class)| l.small().then(|| thin_loop(l, class, gathered)))
             .collect()
     });
     // where each raw loop stands among the thinned ones
@@ -162,14 +239,24 @@ pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<D
     let mut index_of = vec![LOST; raw.len()];
     let mut traced = Traced::default();
     for (index, l) in loops.into_iter().enumerate() {
+        let large = matches!(classes[index], LoopClass::Island | LoopClass::LargeRing);
         match l {
-            Ok(l) => {
+            Some(Ok(l)) => {
                 index_of[index] = traced.loops.len() as u32;
                 traced.loops.push(l);
             }
-            Err(defect) => defects.push(defect),
+            // a small loop that thins away bounds nothing
+            Some(Err(defect)) => {
+                defects.push(defect);
+                continue;
+            }
+            None => {}
+        }
+        if large {
+            traced.large_chains.extend(&paths[index]);
         }
     }
+    traced.large_chains.sort_unstable();
     // each closed block is told its islands; raw loops ascend, so each list ascends
     for (island, &ring) in ring_of.iter().enumerate() {
         if ring == NO_RING || index_of[ring as usize] == LOST {
@@ -193,7 +280,8 @@ fn owners_of<'a>(chains: impl Iterator<Item = &'a Chain>) -> Vec<PieceId> {
 
 // Follows the chains from corner to corner. A walk that does not come back to its first chain
 // is a defect of all its chains.
-fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
+// Returns each loop with its chains, as indices into the gathered chains in the loop's order.
+fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> (Vec<RawLoop>, Vec<Vec<u32>>) {
     let chains = &gathered.chains;
     let mut starts: Vec<([u64; 2], u32)> = (0..chains.len())
         .map(|c| (chains[c].corners[0], c as u32))
@@ -217,6 +305,7 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
     const UNSEEN: u32 = u32::MAX;
     let mut walk_of = vec![UNSEEN; chains.len()];
     let mut loops = Vec::new();
+    let mut paths = Vec::new();
     let mut path: Vec<usize> = Vec::new();
     for first in 0..chains.len() {
         if walk_of[first] != UNSEEN {
@@ -247,6 +336,7 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
             None => match raw_loop(on_path.clone()) {
                 Some(l) => {
                     loops.push(l);
+                    paths.push(path.iter().map(|&c| c as u32).collect());
                     continue;
                 }
                 None => DefectCause::DegenerateLoop,
@@ -258,7 +348,7 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
             owners: owners_of(on_path),
         });
     }
-    loops
+    (loops, paths)
 }
 
 /// Takes the steps back out of a loop: `points` are its vertices and `sections` the section of
@@ -282,12 +372,6 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
 ///
 /// `O(n)` for a loop of `n` vertices, plus `O(n)` for each step taken out.
 pub(super) fn take_out_steps_back(points: &mut Vec<Point>, sections: &mut Vec<u32>) -> usize {
-    // What a step becomes.
-    enum Mend {
-        Crossing(Point),
-        DropB,
-        DropC,
-    }
     let mut taken = 0;
     loop {
         let n = points.len();
@@ -297,21 +381,9 @@ pub(super) fn take_out_steps_back(points: &mut Vec<Point>, sections: &mut Vec<u3
         // the first vertex `a` from which the next three edges are a step back that can be mended
         let found = (0..n).find_map(|i| {
             let at = |k: usize| (i + k) % n;
-            let (a, b, c, d) = (points[i], points[at(1)], points[at(2)], points[at(3)]);
-            let (before, step, after) = (sub(b, a), sub(c, b), sub(d, c));
             let one_section = sections[i] == sections[at(1)] && sections[i] == sections[at(2)];
-            if !one_section || dot(step, before) >= 0 || dot(step, after) >= 0 {
-                return None;
-            }
-            if segments_touch(a, b, c, d) {
-                crossing_towards_land(a, b, c, d).map(|x| (i, Mend::Crossing(x)))
-            } else if orient(c, d, b) <= 0 {
-                Some((i, Mend::DropC))
-            } else if orient(a, b, c) <= 0 {
-                Some((i, Mend::DropB))
-            } else {
-                None
-            }
+            let mend = step_back(points[i], points[at(1)], points[at(2)], points[at(3)]);
+            mend.filter(|_| one_section).map(|mend| (i, mend))
         });
         let Some((i, mend)) = found else {
             return taken;
@@ -342,6 +414,31 @@ pub(super) fn take_out_steps_back(points: &mut Vec<Point>, sections: &mut Vec<u3
             }
         }
         taken += 1;
+    }
+}
+
+// What a step back becomes.
+enum Mend {
+    Crossing(Point),
+    DropB,
+    DropC,
+}
+
+// Whether `b -> c` is a step back between `a -> b` and `c -> d` that can be mended, and how
+// (see `take_out_steps_back`); the caller tests that the three edges are of one section.
+fn step_back(a: Point, b: Point, c: Point, d: Point) -> Option<Mend> {
+    let (before, step, after) = (sub(b, a), sub(c, b), sub(d, c));
+    if dot(step, before) >= 0 || dot(step, after) >= 0 {
+        return None;
+    }
+    if segments_touch(a, b, c, d) {
+        crossing_towards_land(a, b, c, d).map(Mend::Crossing)
+    } else if orient(c, d, b) <= 0 {
+        Some(Mend::DropC)
+    } else if orient(a, b, c) <= 0 {
+        Some(Mend::DropB)
+    } else {
+        None
     }
 }
 

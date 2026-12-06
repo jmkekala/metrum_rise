@@ -188,7 +188,9 @@ pub(super) fn kinds(block: &RoadBlock) -> String {
 /// from nothing in a test run is appended to that file, one line a list (`L`: the counts and
 /// one hash of everything), one a block (`B`: its hash, land and smallest world vertex) and one
 /// a defect (`D`). Each line begins with the test's name; a result made on a pool's worker
-/// says `worker`. Two runs gave the same products when their files, sorted, are equal: that
+/// says `worker`. With `PARCEL06_RECORD_FULL` set as well, each block is also written whole
+/// (`F`: land, smallest vertex, key, outline on the world lattice, kinds, sides), for
+/// measuring a difference. Two runs gave the same products when their files, sorted, are equal: that
 /// is how a change that must move no outline, kind, side or key is shown to move none.
 pub(super) fn record_products(blocks: &RoadBlocks) {
     use std::hash::{Hash, Hasher};
@@ -209,6 +211,7 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
         text.hash(&mut hasher);
         hasher.finish()
     };
+    let full = std::env::var_os("PARCEL06_RECORD_FULL").is_some();
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("worker");
     let mut lines = format!(
@@ -222,6 +225,18 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
         let at = [block.origin[0] + first[0], block.origin[1] + first[1]];
         let hashed = hash(&format!("{block:?}"));
         lines.push_str(&format!("B {name} {hashed:016x} {:?} {at:?}\n", block.land));
+        if full {
+            let input = &block.input;
+            let kinds: Vec<u8> = input.edge_kind.iter().map(|&kind| kind as u8).collect();
+            lines.push_str(&format!(
+                "F {name} | {:?} | {at:?} | {:016x} | {:?} | {kinds:?} | {:?} | {:?}\n",
+                block.land,
+                input.key,
+                world_outline(block),
+                input.edge_side,
+                input.sides
+            ));
+        }
     }
     for defect in &blocks.defects {
         lines.push_str(&format!("D {name} {defect:?}\n"));

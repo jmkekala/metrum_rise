@@ -1,45 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The block store (`PARCEL-06` round B4, `docs/parcels.md` section 3.11): the blocks of a road
-//! graph kept between edits, and brought up to date by working only the land an edit touches.
+//! The block store (`PARCEL-06` rounds B4 and B4b, `docs/parcels.md` section 3.11): the
+//! blocks of a road graph kept between edits, and brought up to date by working only the land
+//! an edit touches.
 //!
 //! The store holds what [`blocks_from_roads`] computes, in the units an edit changes:
 //!
 //! - per grounded **piece** its chains on the lattice, linked by their corners;
-//! - per **loop** of chains its vertices and, thinned, its edges; a loop is named by the
-//!   smallest of its chains, which is the chain the pure function starts it at;
+//! - per **loop** no larger than the closed-block limit (a closed block's ring, a small island
+//!   loop) its vertices and, thinned, its edges; a loop is named by the smallest of its
+//!   chains, which is the chain the pure function starts it at;
+//! - of every larger loop only that its chains are **large land's curb**: such a loop is never
+//!   walked whole;
 //! - one **entry** per closed block (its ring and the island loops inside it) and one per world
-//!   cell of large land, each with the blocks and defects it gives;
-//! - the **chain index** (each chain's loop) and the **chunk index** (per 512 m world cell the
-//!   rings, the small island loops and the large-land loops near it).
+//!   cell of large land, each with the blocks and defects it gives, and per world cell the
+//!   **curb** of large land in it (`curb`);
+//! - the **chain index** (each chain's loop, or that it is large land's) and the **chunk
+//!   index** (per 512 m world cell the rings, the small island loops and the chains of large
+//!   land's curb that touch it).
 //!
 //! An edit is told to the store as the roadbed tells it: the owners whose pieces were rebuilt
 //! ([`BlockStore::note_rebuilt`]), and an edge whose sides start or stop being streets without
 //! a new piece ([`BlockStore::note_edge`]). [`BlockStore::update`] then reads those pieces
-//! again, drops the loops their old chains were on, traces the new loops from the new chains
-//! and from the chains the dropped loops leave behind, and makes again the closed blocks and
-//! the cells those loops bound. Every step calls the functions the pure function calls, on the
-//! same inputs in the same order, so the result is the pure function's bit for bit; the store
-//! keeps no history, and no key, order or outline depends on what a block was before.
+//! again, drops the loops their old chains were on, follows the new chains and the chains the
+//! dropped loops leave behind, each until it comes back or leaves a 512 m window, and makes
+//! again the closed blocks those loops bound, the curb of the cells the changed chains touch
+//! and the cells within reach of a curb edge that changed. Every step calls the functions the
+//! pure function calls, on the same inputs in the same order, so the result is the pure
+//! function's bit for bit; the store keeps no history, and no key, order or outline depends
+//! on what a block was before.
 //!
 //! Nothing in the running game calls the store: no commit, job, frame or save. Only its tests
 //! do.
 //!
-//! **The bound, and where it is not met.** For closed blocks an update costs the chain vertices
-//! of the loops through the edit's pieces, each within a 512 m window, and the closed blocks
-//! those loops bound. For large land it does not follow the edit yet: a large-land loop that
-//! lost or gained a chain is traced and thinned whole (a loop that is one run is thinned from
-//! its smallest vertex, and the window read of a cell walks the loop), and every cell its
-//! bounding box reaches is made again. Section 3.11 states what closes this.
+//! **The bound.** An update costs the chain vertices of the walks from the edit's chains, each
+//! within a 512 m window; the closed blocks those walks bound; the chains of large land that
+//! touch the cells the edit's chains touch; and the cells within reach of a curb edge that came
+//! out otherwise. It does not grow with the length of the loop round a town.
 
 use super::super::geom::{Place, point_in_polygon};
-use super::chains::{Chain, Gathered, PieceChains, Section, piece_chains};
+use super::super::types::{EdgeKind, Point};
+use super::chains::{Chain, Gathered, Pass, PieceChains, Section, piece_chains};
 use super::closed::closed_block;
-use super::large::{Source, cell_blocks, loop_sources};
-use super::loops::{Loop, LoopClass, RawLoop, base_class, raw_loop, thin_loop};
+use super::curb::{Curb, cell_curb, cells_of, chain_cells};
+use super::large::{LARGE_REACH_MM, cell_blocks, neighbourhood};
+use super::loops::{Loop, LoopClass, RawLoop, base_class, bounds_of, raw_loop, thin_loop};
 use super::{
-    APRON_DEPTH_MM, CLOSED_BLOCK_LIMIT_MM, Defect, RoadBlock, RoadBlocks, WorldFrame,
-    blocks_from_roads, in_order,
+    CLOSED_BLOCK_LIMIT_MM, Defect, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads, in_order,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RebuiltOwners, RoadbedSystem};
@@ -56,10 +63,9 @@ type Cell = (i32, i32);
 
 // The loop of a chain that is on none yet.
 const NO_LOOP: LoopId = (PieceId::Span(usize::MAX), u32::MAX);
-
-// How far round a large-land loop's bounding box a cell can read it: an apron reaches the
-// reach and half a metre from its edge, and a cell's window a metre past the cell.
-const LARGE_REACH_MM: i64 = APRON_DEPTH_MM + 1_000;
+// The loop of a chain whose loop is larger than the closed-block limit: large land's curb,
+// which no table holds whole.
+const LARGE_LOOP: LoopId = (PieceId::Span(usize::MAX), u32::MAX - 1);
 
 /// What the store did, counted: the proof that an update's work follows the edit (`docs/
 /// parcels.md` section 3.12, "idle is free" and "cost follows the edit").
@@ -74,9 +80,10 @@ pub struct StoreCounters {
     pub pieces_read: u64,
     /// Of those, the pieces whose chains or sections were not what the store held.
     pub pieces_changed: u64,
-    /// Loops traced from a seed chain.
+    /// Walks from a seed chain: each follows the chains from corner to corner until it comes
+    /// back (a loop) or leaves a 512 m window (large land's curb).
     pub loops_traced: u64,
-    /// Chain vertices walked by those traces.
+    /// Chain vertices walked by those walks.
     pub vertices_traced: u64,
     /// Loops thinned.
     pub loops_thinned: u64,
@@ -84,6 +91,8 @@ pub struct StoreCounters {
     pub islands_resolved: u64,
     /// Closed blocks made: one per ring, whatever number of blocks its hole cuts give.
     pub closed_made: u64,
+    /// World cells whose curb of large land was read again from their chains.
+    pub curbs_made: u64,
     /// World cells of large land made.
     pub cells_made: u64,
 }
@@ -101,6 +110,7 @@ impl StoreCounters {
             loops_thinned: self.loops_thinned - before.loops_thinned,
             islands_resolved: self.islands_resolved - before.islands_resolved,
             closed_made: self.closed_made - before.closed_made,
+            curbs_made: self.curbs_made - before.curbs_made,
             cells_made: self.cells_made - before.cells_made,
         }
     }
@@ -111,6 +121,8 @@ struct StoredPiece {
     chains: Vec<Chain>,
     // each chain's loop
     loop_of: Vec<LoopId>,
+    // whether each chain is in the chunk index of large land's curb
+    curb: Vec<bool>,
     // the slots of the piece's sections
     slots: Vec<u32>,
     // a node piece whose chains its layout does not explain
@@ -129,28 +141,22 @@ struct StoredLoop {
     islands: BTreeSet<LoopId>,
     // the loop thinned as its class has it; `None` between a change of class and the thinning
     thinned: Option<Loop>,
-    // a large-land loop: each apron's cell and edge, sorted
-    sources: Vec<(Cell, u32)>,
 }
 
 impl StoredLoop {
-    fn small(&self) -> bool {
-        let [x0, y0, x1, y1] = self.raw.bounds;
-        x1 - x0 <= CLOSED_BLOCK_LIMIT_MM && y1 - y0 <= CLOSED_BLOCK_LIMIT_MM
-    }
-
-    // an island loop that a closed block can hold
-    fn small_island(&self) -> bool {
-        self.raw.twice_area > 0 && self.small()
-    }
-
-    fn large_land(&self) -> bool {
-        matches!(self.class, LoopClass::Island | LoopClass::LargeRing)
+    // an island loop: one that a closed block can hold, since every stored loop is small
+    fn island(&self) -> bool {
+        self.raw.twice_area > 0
     }
 }
 
-// A loop thinned, with the cell and edge of each of its aprons when it is large land.
-type Thinned = (Loop, Vec<(Cell, u32)>);
+// What a walk from a seed chain found.
+enum Walk {
+    // the chains come back to the seed
+    Loop,
+    // the chains leave a 512 m window, or run into chains that do: large land's curb
+    Large,
+}
 
 // The blocks and defects of one entry.
 #[derive(Default)]
@@ -182,10 +188,12 @@ pub struct BlockStore {
     stops: BTreeMap<[u64; 2], u32>,
     loops: BTreeMap<LoopId, StoredLoop>,
     // The chunk index. Rings and small island loops by every cell their bounding box touches
-    // (at most four each); large-land loops by every cell within reach of their bounding box.
+    // (at most four each); the chains of large land's curb by every cell they touch.
     rings_by_cell: BTreeMap<Cell, BTreeSet<LoopId>>,
     islands_by_cell: BTreeMap<Cell, BTreeSet<LoopId>>,
-    large_by_cell: BTreeMap<Cell, BTreeSet<LoopId>>,
+    curb_by_cell: BTreeMap<Cell, BTreeSet<ChainId>>,
+    // large land's curb per cell, as its chains give it; a cell without any has no entry
+    curbs: BTreeMap<Cell, Curb>,
     // the entries: closed blocks by their ring, large land by its cell
     closed: BTreeMap<LoopId, Made>,
     cells: BTreeMap<Cell, Made>,
@@ -194,11 +202,75 @@ pub struct BlockStore {
     counters: StoreCounters,
 }
 
-// The cells the box `bounds` grown by `grow` touches.
-fn cells_of(world: &WorldFrame, bounds: [i64; 4], grow: i64) -> impl Iterator<Item = Cell> {
-    let lo = world.cell_of([bounds[0] - grow, bounds[1] - grow]);
-    let hi = world.cell_of([bounds[2] + grow, bounds[3] + grow]);
-    (lo.0..=hi.0).flat_map(move |i| (lo.1..=hi.1).map(move |j| (i, j)))
+// The bounding box of the curb edges that differ between two curbs of one cell, the one the
+// store held and the one its chains give now, or `None` when the two are equal. An edge is
+// the same when everything a cell reads of it is: its ends, kind, sections and passes, where
+// its run starts and ends, and what its stretch is and runs on into. `O(n log n)` for the
+// curbs' `n` edges.
+fn changed_bounds(held: &Curb, now: &Curb) -> Option<[i64; 4]> {
+    if held == now {
+        return None;
+    }
+    #[derive(PartialEq)]
+    struct Mark<'a> {
+        ends: [Point; 2],
+        edge: (EdgeKind, [Section; 2]),
+        passes: &'a [Pass],
+        run: [bool; 2],
+        closed: Option<u32>,
+        beyond: [Option<Section>; 2],
+    }
+    fn marks(curb: &Curb) -> Vec<Mark<'_>> {
+        let mut marks = Vec::new();
+        for s in &curb.stretches {
+            for (index, edge) in s.edges.iter().enumerate() {
+                let [lo, hi] = edge.passes;
+                marks.push(Mark {
+                    ends: [s.points[index], s.end(index)],
+                    edge: (edge.kind, edge.sections),
+                    passes: &s.passes[lo as usize..hi as usize],
+                    run: [s.run_starts_at(index), s.run_ends_after(index)],
+                    closed: s.closed.then_some(s.smallest_node),
+                    beyond: [
+                        s.before.filter(|_| index == 0),
+                        s.after.filter(|_| index + 1 == s.edges.len()),
+                    ],
+                });
+            }
+        }
+        marks.sort_by_key(|mark| mark.ends);
+        marks
+    }
+    let (held, now) = (marks(held), marks(now));
+    let mut bounds = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    let mut differs = false;
+    let mut note = |of: &[Mark], other: &[Mark]| {
+        for mark in of {
+            let from = other.partition_point(|m| m.ends < mark.ends);
+            let same = other[from..]
+                .iter()
+                .take_while(|m| m.ends == mark.ends)
+                .any(|m| m == mark);
+            if !same {
+                differs = true;
+                let b = bounds_of(&mark.ends);
+                bounds = [
+                    bounds[0].min(b[0]),
+                    bounds[1].min(b[1]),
+                    bounds[2].max(b[2]),
+                    bounds[3].max(b[3]),
+                ];
+            }
+        }
+    };
+    note(&held, &now);
+    note(&now, &held);
+    if !differs {
+        // the same edges in another order of stretches: the cell itself
+        let all: Vec<Point> = (now.iter().chain(&held)).flat_map(|m| m.ends).collect();
+        bounds = bounds_of(&all);
+    }
+    Some(bounds)
 }
 
 // Whether the roadbed has a grounded piece `id`: asked of the roadbed's own index by the
@@ -227,7 +299,8 @@ impl BlockStore {
             loops: BTreeMap::new(),
             rings_by_cell: BTreeMap::new(),
             islands_by_cell: BTreeMap::new(),
-            large_by_cell: BTreeMap::new(),
+            curb_by_cell: BTreeMap::new(),
+            curbs: BTreeMap::new(),
             closed: BTreeMap::new(),
             cells: BTreeMap::new(),
             irregular: None,
@@ -295,11 +368,11 @@ impl BlockStore {
     /// pool's worker) and installed in ascending order.
     ///
     /// For `p` marked pieces: `O(p log P)` to take their chains out and in; `O(V)` for the
-    /// chain vertices of the loops through them, old and new (closed blocks: within a 512 m
-    /// window each; large-land loops: the whole loop, the bound not met); the cost of
-    /// `closed::closed_block` for each closed block those loops bound; and the cost of
-    /// `large::cell_blocks` for each cell within reach of the bounding box of a large-land
-    /// loop among them (the bound not met: a long loop reaches cells the edit does not touch).
+    /// chain vertices of the walks from their chains and from the chains of the loops they
+    /// were on, each walk within a 512 m window; the cost of `closed::closed_block` for each
+    /// closed block those walks bound; the cost of `curb::cell_curb` for each cell a changed
+    /// chain of large land touches; and the cost of `large::cell_blocks` for each cell within
+    /// reach of a curb edge that came out otherwise.
     pub fn update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) -> StoreCounters {
         let before = self.counters;
         if self.is_current() {
@@ -401,9 +474,35 @@ impl BlockStore {
             })
     }
 
+    // Puts chain `id` into the chunk index of large land's curb, or takes it out. The cells
+    // it touches are added to `touched`: their curb is read again.
+    fn set_curb(&mut self, id: ChainId, on: bool, touched: &mut BTreeSet<Cell>) {
+        let Some(piece) = self.pieces.get_mut(&id.0) else {
+            return;
+        };
+        if piece.curb[id.1 as usize] == on {
+            return;
+        }
+        piece.curb[id.1 as usize] = on;
+        for cell in chain_cells(&self.world, &piece.chains[id.1 as usize]) {
+            touched.insert(cell);
+            if on {
+                self.curb_by_cell.entry(cell).or_default().insert(id);
+            } else if let Some(set) = self.curb_by_cell.get_mut(&cell) {
+                set.remove(&id);
+                if set.is_empty() {
+                    self.curb_by_cell.remove(&cell);
+                }
+            }
+        }
+    }
+
     // Takes a piece's chains out of the links and gives its section slots back. The loops its
-    // chains were on are added to `dead`.
-    fn take_out(&mut self, id: PieceId, dead: &mut BTreeSet<LoopId>) {
+    // chains were on are added to `dead`, and the cells whose curb they were in to `touched`.
+    fn take_out(&mut self, id: PieceId, dead: &mut BTreeSet<LoopId>, touched: &mut BTreeSet<Cell>) {
+        for index in 0..self.pieces.get(&id).map_or(0, |piece| piece.chains.len()) {
+            self.set_curb((id, index as u32), false, touched);
+        }
         let Some(piece) = self.pieces.remove(&id) else {
             return;
         };
@@ -460,6 +559,7 @@ impl BlockStore {
             id,
             StoredPiece {
                 loop_of: vec![NO_LOOP; chains.len()],
+                curb: vec![false; chains.len()],
                 chains,
                 slots,
                 defect: read.defect,
@@ -483,11 +583,8 @@ impl BlockStore {
         if l.class == LoopClass::ClosedBlock {
             out(&mut self.rings_by_cell, 0);
         }
-        if l.small_island() {
+        if l.island() {
             out(&mut self.islands_by_cell, 0);
-        }
-        if l.large_land() {
-            out(&mut self.large_by_cell, LARGE_REACH_MM);
         }
     }
 
@@ -545,29 +642,32 @@ impl BlockStore {
         // roadbed rebuilds the spans round an edited node whether or not their mouths moved,
         // and a node is read again for an edge that may have changed what its sectors are.
         // Of every other marked piece the old chains go, and the loops they were on with
-        // them, and the new chains come in as seeds.
+        // them, and the new chains come in as seeds. A chain of large land's curb that goes
+        // takes no loop with it: it leaves the curb of the cells it touched.
         let mut changed: BTreeSet<PieceId> = BTreeSet::new();
         let mut dead: BTreeSet<LoopId> = BTreeSet::new();
         let mut seeds: BTreeSet<ChainId> = BTreeSet::new();
+        // the cells whose curb of large land is read again
+        let mut touched: BTreeSet<Cell> = BTreeSet::new();
         for (&id, piece) in ids.iter().zip(read) {
             if self.holds(id, &piece) {
                 continue;
             }
             self.counters.pieces_changed += 1;
             changed.insert(id);
-            self.take_out(id, &mut dead);
+            self.take_out(id, &mut dead, &mut touched);
             seeds.extend((0..piece.chains.len()).map(|index| (id, index as u32)));
             self.put_in(id, piece);
         }
         let marked = &changed;
         dead.remove(&NO_LOOP);
+        dead.remove(&LARGE_LOOP);
 
-        // 3. The dead loops leave the tables. Their chains that still stand are seeds. A dead
-        // ring's islands look for another closed block; a dead island's ring is made again;
-        // dead large land makes its cells again.
+        // 3. The dead loops leave the tables. Their chains that still stand are seeds, on no
+        // loop and in no curb until a walk says what they are. A dead ring's islands look for
+        // another closed block; a dead island's ring is made again.
         let mut resolve: BTreeSet<LoopId> = BTreeSet::new();
         let mut dirty_rings: BTreeSet<LoopId> = BTreeSet::new();
-        let mut dirty_cells: BTreeSet<Cell> = BTreeSet::new();
         let mut gone: Vec<StoredLoop> = Vec::with_capacity(dead.len());
         for &id in &dead {
             let Some(l) = self.loops.remove(&id) else {
@@ -577,12 +677,13 @@ impl BlockStore {
             gone.push(l);
         }
         for (&id, l) in dead.iter().zip(&gone) {
-            seeds.extend(
-                l.chains
-                    .iter()
-                    .copied()
-                    .filter(|chain| !marked.contains(&chain.0)),
-            );
+            for &chain in l.chains.iter().filter(|chain| !marked.contains(&chain.0)) {
+                if let Some(piece) = self.pieces.get_mut(&chain.0) {
+                    piece.loop_of[chain.1 as usize] = NO_LOOP;
+                }
+                self.set_curb(chain, false, &mut touched);
+                seeds.insert(chain);
+            }
             match l.class {
                 LoopClass::ClosedBlock => {
                     self.closed.remove(&id);
@@ -594,9 +695,7 @@ impl BlockStore {
                         dirty_rings.extend(l.ring);
                     }
                 }
-                LoopClass::Island | LoopClass::LargeRing => {
-                    dirty_cells.extend(cells_of(&world, l.raw.bounds, LARGE_REACH_MM));
-                }
+                LoopClass::Island | LoopClass::LargeRing => {}
             }
         }
         for island in &resolve {
@@ -606,9 +705,15 @@ impl BlockStore {
         }
         drop(gone);
 
-        // 4. Every seed is followed from corner to corner until it comes back. A walk that
-        // does not, or that runs into a loop that stands, is land the store cannot follow.
+        // 4. Every seed is followed from corner to corner until it comes back, or until the
+        // corners it has passed span more than the closed-block limit: no loop that wide is a
+        // closed block or an island a closed block could hold (a chain's corners are points of
+        // its loop), so its chains are large land's curb and the walk stops there. A walk that
+        // reaches chains another walk of this update found to be large land's is large land's
+        // too. One that ends nowhere, or runs into a loop that stands, is land the store
+        // cannot follow.
         let mut walked: BTreeSet<ChainId> = BTreeSet::new();
+        let mut large: BTreeSet<ChainId> = BTreeSet::new();
         let mut paths: Vec<Vec<ChainId>> = Vec::new();
         for &seed in &seeds {
             if walked.contains(&seed) {
@@ -616,11 +721,24 @@ impl BlockStore {
             }
             let mut path = vec![seed];
             walked.insert(seed);
+            let ends = |chain: ChainId| {
+                let points = &self.chain(chain).points;
+                [points[0], points[points.len() - 1]]
+            };
+            let mut window = bounds_of(&ends(seed));
             let mut at = seed;
-            loop {
+            let found = loop {
+                let wide = window[2] - window[0] > CLOSED_BLOCK_LIMIT_MM
+                    || window[3] - window[1] > CLOSED_BLOCK_LIMIT_MM;
+                if wide {
+                    break Walk::Large;
+                }
                 let next = self.next(at)?;
                 if next == seed {
-                    break;
+                    break Walk::Loop;
+                }
+                if large.contains(&next) {
+                    break Walk::Large;
                 }
                 let stands = self
                     .loops
@@ -629,12 +747,30 @@ impl BlockStore {
                     return Err(Irregular("a walk that runs into another loop"));
                 }
                 path.push(next);
+                for p in ends(next) {
+                    window = [
+                        window[0].min(p[0]),
+                        window[1].min(p[1]),
+                        window[2].max(p[0]),
+                        window[3].max(p[1]),
+                    ];
+                }
                 at = next;
+            };
+            self.counters.loops_traced += 1;
+            self.counters.vertices_traced += path
+                .iter()
+                .map(|&chain| self.chain(chain).points.len() as u64)
+                .sum::<u64>();
+            match found {
+                Walk::Large => large.extend(path),
+                Walk::Loop => {
+                    // from its smallest chain, as the pure function starts it
+                    let first = (0..path.len()).min_by_key(|&i| path[i]).unwrap_or(0);
+                    path.rotate_left(first);
+                    paths.push(path);
+                }
             }
-            // from its smallest chain, as the pure function starts it
-            let first = (0..path.len()).min_by_key(|&i| path[i]).unwrap_or(0);
-            path.rotate_left(first);
-            paths.push(path);
         }
         paths.sort_unstable_by_key(|path| path[0]);
         let raws: Vec<Option<RawLoop>> = crate::thread_pools::install(|| {
@@ -643,19 +779,20 @@ impl BlockStore {
                 .map(|path| raw_loop(path.iter().map(|&chain| self.chain(chain))))
                 .collect()
         });
-        self.counters.loops_traced += paths.len() as u64;
 
-        // 5. The new loops enter the tables with the class their shape gives them.
+        // 5. The new loops enter the tables with the class their shape gives them. A loop
+        // that came back but is wider than the limit after all (its curb bulges past its
+        // corners) is large land's curb like the others.
         let mut born: Vec<LoopId> = Vec::with_capacity(paths.len());
         for (path, raw) in paths.into_iter().zip(raws) {
             let Some(raw) = raw else {
                 return Err(Irregular("a loop of no area"));
             };
+            if !raw.small() {
+                large.extend(path);
+                continue;
+            }
             let id = path[0];
-            self.counters.vertices_traced += path
-                .iter()
-                .map(|&chain| self.chain(chain).points.len() as u64)
-                .sum::<u64>();
             for &chain in &path {
                 if let Some(piece) = self.pieces.get_mut(&chain.0) {
                     piece.loop_of[chain.1 as usize] = id;
@@ -668,7 +805,6 @@ impl BlockStore {
                 ring: None,
                 islands: BTreeSet::new(),
                 thinned: None,
-                sources: Vec::new(),
             };
             let index = |index: &mut BTreeMap<Cell, BTreeSet<LoopId>>| {
                 for cell in cells_of(&world, l.raw.bounds, 0) {
@@ -679,12 +815,18 @@ impl BlockStore {
                 index(&mut self.rings_by_cell);
                 dirty_rings.insert(id);
             }
-            if l.small_island() {
+            if l.island() {
                 index(&mut self.islands_by_cell);
                 resolve.insert(id);
             }
             self.loops.insert(id, l);
             born.push(id);
+        }
+        for &chain in &large {
+            if let Some(piece) = self.pieces.get_mut(&chain.0) {
+                piece.loop_of[chain.1 as usize] = LARGE_LOOP;
+            }
+            self.set_curb(chain, true, &mut touched);
         }
         // a new ring may hold island loops that stood before it
         for &id in &born {
@@ -705,34 +847,16 @@ impl BlockStore {
         }
 
         // 6. Each island loop in question finds the closed block that holds it, or none. One
-        // that changes hands marks both rings; one that enters or leaves large land marks the
-        // cells round it.
+        // that changes hands marks both rings.
         let mut to_thin: BTreeSet<LoopId> = born.iter().copied().collect();
         self.counters.islands_resolved += resolve.len() as u64;
         for &id in &resolve {
-            let (before, was_large, bounds) = {
-                let l = &self.loops[&id];
-                (l.ring, l.thinned.is_some() && l.large_land(), l.raw.bounds)
-            };
+            let before = self.loops[&id].ring;
             let ring = self.ring_round(&self.loops[&id]);
             let class = match ring {
                 Some(_) => LoopClass::EnclosedIsland,
                 None => LoopClass::Island,
             };
-            if was_large && class == LoopClass::EnclosedIsland {
-                // it leaves large land
-                let l = self
-                    .loops
-                    .remove(&id)
-                    .ok_or(Irregular("a loop missing from the tables"))?;
-                self.unindex(id, &l);
-                // the small-island index keeps it
-                for cell in cells_of(&world, bounds, 0) {
-                    self.islands_by_cell.entry(cell).or_default().insert(id);
-                }
-                self.loops.insert(id, l);
-                dirty_cells.extend(cells_of(&world, bounds, LARGE_REACH_MM));
-            }
             for old in before.into_iter().filter(|old| Some(*old) != ring) {
                 if let Some(l) = self.loops.get_mut(&old) {
                     l.islands.remove(&id);
@@ -754,44 +878,40 @@ impl BlockStore {
             if l.class != class || l.thinned.is_none() {
                 l.class = class;
                 l.thinned = None;
-                l.sources.clear();
                 to_thin.insert(id);
             }
             l.ring = ring;
         }
+        // An island loop in no closed block is large land's curb; a ring, and an island loop
+        // inside a closed block, are not, whatever their chains were before.
+        let settled: BTreeSet<LoopId> = born.iter().chain(&resolve).copied().collect();
+        for id in settled {
+            let Some(l) = self.loops.get(&id) else {
+                continue;
+            };
+            let on = l.class == LoopClass::Island;
+            for chain in l.chains.clone() {
+                self.set_curb(chain, on, &mut touched);
+            }
+        }
 
-        // 7. The loops that are new, or that changed class, are thinned; large land gets its
-        // aprons' cells.
+        // 7. The loops that are new, or that changed class, are thinned.
         let thin: Vec<LoopId> = to_thin.into_iter().collect();
-        let thinned: Vec<Result<Thinned, Defect>> = crate::thread_pools::install(|| {
+        let thinned: Vec<Result<Loop, Defect>> = crate::thread_pools::install(|| {
             thin.par_iter()
                 .map(|id| {
                     let l = &self.loops[id];
-                    let thinned = thin_loop(&l.raw, l.class, &self.gathered)?;
-                    let mut sources = Vec::new();
-                    if l.large_land() {
-                        loop_sources(&thinned, &world, &mut sources);
-                        sources.sort_unstable();
-                    }
-                    Ok((thinned, sources))
+                    thin_loop(&l.raw, l.class, &self.gathered)
                 })
                 .collect()
         });
         self.counters.loops_thinned += thin.len() as u64;
         for (&id, result) in thin.iter().zip(thinned) {
-            let (thinned, sources) = result.map_err(|_| Irregular("a loop that thins away"))?;
-            let l = self
-                .loops
+            let thinned = result.map_err(|_| Irregular("a loop that thins away"))?;
+            self.loops
                 .get_mut(&id)
-                .ok_or(Irregular("a loop missing from the tables"))?;
-            l.thinned = Some(thinned);
-            l.sources = sources;
-            if l.large_land() {
-                for cell in cells_of(&world, l.raw.bounds, LARGE_REACH_MM) {
-                    self.large_by_cell.entry(cell).or_default().insert(id);
-                    dirty_cells.insert(cell);
-                }
-            }
+                .ok_or(Irregular("a loop missing from the tables"))?
+                .thinned = Some(thinned);
         }
 
         // 8. The closed blocks whose ring is new or whose islands changed.
@@ -826,8 +946,29 @@ impl BlockStore {
                 .insert(id, made.ok_or(Irregular("a loop missing from the tables"))?);
         }
 
-        // 9. The cells of large land within reach of a loop that came or went. A cell that no
-        // apron touches has no entry.
+        // 9. The curb of every cell that a chain of large land came into or went out of, read
+        // again from the cell's chains. Where an edge of it comes out otherwise than the store
+        // held it, the cells within reach of that edge are marked.
+        let cells: Vec<Cell> = touched.into_iter().collect();
+        let curbs: Vec<Curb> = crate::thread_pools::install(|| {
+            cells.par_iter().map(|&cell| self.curb(cell)).collect()
+        });
+        self.counters.curbs_made += cells.len() as u64;
+        let mut dirty_cells: BTreeSet<Cell> = BTreeSet::new();
+        let none = Curb::default();
+        for (cell, curb) in cells.into_iter().zip(curbs) {
+            let held = self.curbs.get(&cell).unwrap_or(&none);
+            if let Some(bounds) = changed_bounds(held, &curb) {
+                dirty_cells.extend(cells_of(&world, bounds, LARGE_REACH_MM));
+            }
+            if curb.stretches.is_empty() {
+                self.curbs.remove(&cell);
+            } else {
+                self.curbs.insert(cell, curb);
+            }
+        }
+
+        // 10. The marked cells of large land. A cell that no apron touches has no entry.
         let cells: Vec<Cell> = dirty_cells.into_iter().collect();
         let made: Vec<Option<Made>> = crate::thread_pools::install(|| {
             cells.par_iter().map(|&cell| self.cell(cell)).collect()
@@ -846,30 +987,38 @@ impl BlockStore {
         Ok(())
     }
 
-    // The blocks of large land in `cell` from the large-land loops near it, or `None` when no
-    // apron touches the cell. The loops are given in ascending order, which is the order the
-    // pure function has them in; a loop that neither reaches the cell's window nor lays an
-    // apron on the cell is not read by `cell_blocks`, so leaving the far ones out changes
-    // nothing.
+    // Large land's curb in `cell`, from the chains the chunk index names for it, in ascending
+    // order: the pure function's own `cell_curb` on the chains it would give it.
+    fn curb(&self, cell: Cell) -> Curb {
+        let chains: Vec<&Chain> = (self.curb_by_cell.get(&cell).into_iter().flatten())
+            .map(|&chain| self.chain(chain))
+            .collect();
+        cell_curb(cell, &chains, &self.gathered.sections, &self.world)
+    }
+
+    // The blocks of large land in `cell`, or `None` when no apron touches the cell: the pure
+    // function's own `cell_blocks`, on the curb of the cell and of the cells round it and on
+    // the rings of the closed blocks that touch it. The unit of large land is this function's
+    // business alone: what a cell reads beyond its lines is the neighbourhood named here and
+    // the one distance by which cells are marked (`LARGE_REACH_MM`).
     fn cell(&self, cell: Cell) -> Option<Made> {
-        let ids = self.large_by_cell.get(&cell)?;
-        let mut loops: Vec<&Loop> = Vec::with_capacity(ids.len());
-        let mut sources: Vec<Source> = Vec::new();
-        for (index, id) in ids.iter().enumerate() {
-            let l = &self.loops[id];
-            loops.push(l.thinned.as_ref()?);
-            let from = l.sources.partition_point(|source| source.0 < cell);
-            sources.extend(
-                l.sources[from..]
-                    .iter()
-                    .take_while(|source| source.0 == cell)
-                    .map(|&(_, edge)| (cell, index as u32, edge)),
-            );
+        let round: Vec<&Curb> = neighbourhood(cell)
+            .filter_map(|c| self.curbs.get(&c).filter(|_| c != cell))
+            .collect();
+        let mut rings: Vec<&Loop> = Vec::new();
+        for (index, class) in [
+            (&self.rings_by_cell, LoopClass::ClosedBlock),
+            (&self.islands_by_cell, LoopClass::EnclosedIsland),
+        ] {
+            for id in index.get(&cell).into_iter().flatten() {
+                let l = &self.loops[id];
+                if l.class == class {
+                    rings.extend(l.thinned.as_ref());
+                }
+            }
         }
-        if sources.is_empty() {
-            return None;
-        }
-        let (blocks, defects) = cell_blocks(cell, &sources, &loops, &self.gathered, &self.world);
+        let (blocks, defects) =
+            cell_blocks(cell, self.curbs.get(&cell), &round, &rings, &self.world)?;
         Some(Made { blocks, defects })
     }
 
@@ -920,27 +1069,31 @@ impl BlockStore {
         let mut out = String::new();
         for (id, piece) in &self.pieces {
             let corners: Vec<_> = piece.chains.iter().map(|c| c.corners).collect();
-            let _ = writeln!(out, "{id:?} {:?} {corners:?}", piece.loop_of);
+            let _ = writeln!(
+                out,
+                "{id:?} {:?} {:?} {corners:?}",
+                piece.loop_of, piece.curb
+            );
         }
         for (id, l) in &self.loops {
             let _ = writeln!(
                 out,
-                "{id:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                "{id:?} {:?} {:?} {:?} {:?} {:?} {:?}",
                 l.class,
                 l.chains,
                 l.ring,
                 l.islands,
                 l.raw.points,
                 l.thinned.as_ref().map(|t| &t.points),
-                l.sources,
             );
         }
         let _ = writeln!(
             out,
-            "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?} {:?} {:?}",
+            "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?} {:?} {:?}",
             self.rings_by_cell,
             self.islands_by_cell,
-            self.large_by_cell,
+            self.curb_by_cell,
+            self.curbs,
             self.closed.keys(),
             self.cells.keys(),
             self.starts,
