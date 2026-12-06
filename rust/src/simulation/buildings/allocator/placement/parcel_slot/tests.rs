@@ -1080,8 +1080,11 @@ fn the_tap_tells_what_an_edit_touches_in_a_town_of_any_size() {
     );
 }
 
+// The book's land as it stands: the taken land by owner, the free parcels by painted block.
+type BookLand = (Vec<(u64, Vec<Vec<Point>>)>, BTreeMap<u64, Vec<Vec<Point>>>);
+
 // The book's taken land and free parcels as they stand.
-fn book_land(core: &SimCore) -> (Vec<(u64, Vec<Vec<Point>>)>, BTreeMap<u64, Vec<Vec<Point>>>) {
+fn book_land(core: &SimCore) -> BookLand {
     let taken = (core.parcels.built().taken_iter())
         .map(|(owner, land)| (owner, land.to_vec()))
         .collect();

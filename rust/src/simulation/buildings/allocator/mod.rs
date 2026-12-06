@@ -34,7 +34,6 @@ pub(crate) use entrance::{
 };
 pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
-pub(crate) use parcel_land::AreaWrites;
 #[allow(unused_imports)]
 pub(crate) use placement::{ParcelSlot, ParcelSlotRejection};
 #[cfg(test)]
