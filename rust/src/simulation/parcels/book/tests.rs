@@ -21,7 +21,7 @@ use crate::simulation::parcels::blocks::{RoadBlock, blocks_from_roads};
 use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::paint::{
-    Paint, PaintSession, PaintTool, RoadbedLand, ScanScratch, fill_changes,
+    Paint, PaintCounts, PaintSession, PaintTool, RoadbedLand, ScanScratch, fill_changes,
 };
 use crate::simulation::parcels::slab_check;
 use crate::simulation::parcels::types::Block;
@@ -744,6 +744,40 @@ fn free_parcels_record_on_the_benchmark_city() {
             book = Some(b);
         }
         let mut book = book.unwrap();
+        if only.is_none() {
+            // the cut alone: every block's entry from its counts, without the search and count
+            let contents = painted.contents();
+            let counted: Vec<(&RoadBlock, PaintCounts)> = (blocks.iter())
+                .map(|b| {
+                    (
+                        b,
+                        book.free_block(b.input.key)
+                            .map_or_else(Default::default, |e| e.counts),
+                    )
+                })
+                .collect();
+            for threads in [1, 8, 1, 8] {
+                let started = Instant::now();
+                let made: usize = pool(threads).install(|| {
+                    use rayon::prelude::*;
+                    (counted.par_iter())
+                        .filter_map(|(b, c)| {
+                            super::free::entry_of(
+                                &contents.raster,
+                                b,
+                                *c,
+                                &contents.built,
+                                painted.world(),
+                            )
+                        })
+                        .count()
+                });
+                eprintln!(
+                    "W2 record: {name}: the cut alone of {made} blocks on {threads} workers {:.1} ms",
+                    ms(started.elapsed())
+                );
+            }
+        }
         let entries = book.contents().free.blocks();
         let parcels: usize = entries.values().map(|e| e.cut.free as usize).sum();
         let bytes: usize = entries.values().map(entry_bytes).sum();
@@ -766,12 +800,16 @@ fn free_parcels_record_on_the_benchmark_city() {
             continue;
         }
         // the commit's job after one street through a painted block, and its adoption
-        let edge = CityStreet::Through.candidates(&graph)[0];
-        let mut after = graph.clone();
-        CityStreet::Through
-            .draw(&mut after, edge)
+        // the first road the street can be drawn from, as the store's benchmark tries them
+        let after = (CityStreet::Through.candidates(&graph).into_iter())
+            .take(24)
+            .find_map(|edge| {
+                let mut after = graph.clone();
+                CityStreet::Through.draw(&mut after, edge)?;
+                lay_out(&mut after);
+                Some(after)
+            })
             .expect("a street through a block");
-        lay_out(&mut after);
         let mut live = roadbed.clone();
         let (mut jobs, mut adopts, mut cuts) = (Vec::new(), Vec::new(), Vec::new());
         for sample in 0..20 {

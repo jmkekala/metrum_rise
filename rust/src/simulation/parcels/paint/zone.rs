@@ -161,7 +161,7 @@ pub struct PaintedCut {
 /// split, whose parcels are in the block's frame. Its parcels are those of
 /// [`split_road_block`](crate::simulation::parcels::blocks::split_road_block); under the box
 /// split each root's tree is kept beside them ([`box_split_tree`], whose parcels are
-/// [`box_split`](crate::simulation::parcels::box_split)'s). A parcel's frontage is found by
+/// [`box_split`](fn@crate::simulation::parcels::box_split)'s). A parcel's frontage is found by
 /// geometry against the whole block's street edges, which hold every root's.
 ///
 /// The split's cost (with the tree: one copy of each piece's outer ring), then
