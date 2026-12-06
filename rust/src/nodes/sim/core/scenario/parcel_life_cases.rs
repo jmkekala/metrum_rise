@@ -160,7 +160,9 @@ fn left_behind_g3(core: &mut SimCore) -> Vec<String> {
 fn assert_same_parts(a: &[String], b: &[String], what: &str) {
     for (x, y) in a.iter().zip(b) {
         if x != y {
-            let at = (x.bytes().zip(y.bytes())).position(|(p, q)| p != q).unwrap_or(0);
+            let at = (x.bytes().zip(y.bytes()))
+                .position(|(p, q)| p != q)
+                .unwrap_or(0);
             let from = at.saturating_sub(300);
             panic!(
                 "{what}: differs at {at}\n left: ...{}\nright: ...{}",
@@ -240,6 +242,8 @@ fn reload_with(
     let result = loaded.load_game_internal(path.to_str().unwrap());
     std::fs::remove_file(path).unwrap();
     result.map(|_| {
+        // the loaded game runs at the saved game's speed, as round S1's comparisons set it
+        loaded.time.speed_multiplier = core.time.speed_multiplier;
         loaded.adopt_pending_cell_lots();
         loaded
     })
@@ -352,11 +356,18 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         run_days(&mut built, 1);
         run_days(&mut control, 1);
         for bits in handles.unwrap() {
-            assert_eq!(index_of(&built, bits), None, "{cause:?}: the building is gone");
+            assert_eq!(
+                index_of(&built, bits),
+                None,
+                "{cause:?}: the building is gone"
+            );
             assert_eq!(built.parking.building_place_count(bits), 0, "{cause:?}");
             assert!(!built.parking.dock_buildings().contains(&bits), "{cause:?}");
         }
-        assert!(built.parcels.built().get(id).is_none(), "{cause:?}: released");
+        assert!(
+            built.parcels.built().get(id).is_none(),
+            "{cause:?}: released"
+        );
         assert!(!built.allocator.parcel_buildings.contains_key(&id));
         let after: u32 = built.parcels.built().release_counts().map(|(_, n)| n).sum();
         assert_eq!(after, releases + 1, "{cause:?}: one release counted");
@@ -376,8 +387,6 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         eprintln!("PARCEL_LIFE removal {cause:?}: nothing left behind");
     }
 }
-
-
 
 // ---------------------------------------------------------------------------------------------
 // The mixed town: cells and paint (round G2's), grown.
@@ -451,7 +460,10 @@ fn a_repaint_under_a_building_starts_the_grace_of_a_lot() {
     let mut town = mixed_town(3);
     let core = &mut town.core;
     let (parcels, lots) = homes(core);
-    assert!(parcels.len() >= 5 && lots.len() >= 2, "{parcels:?} {lots:?}");
+    assert!(
+        parcels.len() >= 5 && lots.len() >= 2,
+        "{parcels:?} {lots:?}"
+    );
     let paints = [
         Paint::None,
         Paint::KeepEmpty,
@@ -479,10 +491,17 @@ fn a_repaint_under_a_building_starts_the_grace_of_a_lot() {
     };
     run_days(core, 1);
     for &h in parcel_handles.iter().chain(&lot_handles) {
-        assert_eq!(state(core, h), Some((true, 3)), "in grace after its daily phase");
+        assert_eq!(
+            state(core, h),
+            Some((true, 3)),
+            "in grace after its daily phase"
+        );
     }
     for &id in &ids {
-        assert!(core.parcels.built().get(id).is_some(), "its parcel kept in grace");
+        assert!(
+            core.parcels.built().get(id).is_some(),
+            "its parcel kept in grace"
+        );
     }
     // painted for houses again: the grace ends at the next daily phase
     paint_with_tool(
@@ -558,7 +577,10 @@ fn pack_change(frames: bool) {
         .max_by_key(|(_, (p, l))| p.min(l))
         .map(|(asset, _)| asset.to_string())
         .expect("a house on both kinds of land");
-    eprintln!("PARCEL_LIFE pack change: {asset} {:?}", count[asset.as_str()]);
+    eprintln!(
+        "PARCEL_LIFE pack change: {asset} {:?}",
+        count[asset.as_str()]
+    );
     let unchanged = reload_with(core, changed_pack(core, "", false), "unchanged").unwrap();
     // what a building is, but its brokenness
     let kept = |core: &SimCore| -> Vec<(u64, String, [u32; 3], u32, u64)> {
@@ -587,7 +609,9 @@ fn pack_change(frames: bool) {
         }
         let polygons: Vec<_> = (gone.iter())
             .filter_map(|(_, land)| match land.kind() {
-                LandKind::Built(id) => Some(loaded.parcels.built().get(id).unwrap().polygon.clone()),
+                LandKind::Built(id) => {
+                    Some(loaded.parcels.built().get(id).unwrap().polygon.clone())
+                }
                 _ => None,
             })
             .collect();
@@ -628,9 +652,7 @@ fn pack_change(frames: bool) {
         // the day's cleanup, then three more days: hour by hour the two loads alike
         let mut again = reload_with(core, pack, "changed-again").unwrap();
         let mut hours = 0;
-        let hour_of = |core: &SimCore| {
-            core.time.absolute_slot() / SLOTS_PER_HOUR
-        };
+        let hour_of = |core: &SimCore| core.time.absolute_slot() / SLOTS_PER_HOUR;
         let end = loaded.time.absolute_slot() + 4 * SLOTS_PER_DAY;
         let mut hour = hour_of(&loaded);
         while loaded.time.absolute_slot() < end {
@@ -697,7 +719,12 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
         let record = match b.parcel_id.kind() {
             LandKind::Built(id) => {
                 let r = core.parcels.built().get(id).unwrap();
-                format!("{:?} {:?} {:?}", r, core.parcels.built().site(id), core.allocator.parcel_buildings.get(&id))
+                format!(
+                    "{:?} {:?} {:?}",
+                    r,
+                    core.parcels.built().site(id),
+                    core.allocator.parcel_buildings.get(&id)
+                )
             }
             _ => String::new(),
         };
@@ -722,7 +749,10 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
     core.adopt_pending_cell_lots();
     for (k, &h) in changed.iter().enumerate() {
         let i = index_of(core, h).expect("standing");
-        assert_ne!(core.allocator.buildings[i].level, levels[k], "{k}: changed a level");
+        assert_ne!(
+            core.allocator.buildings[i].level, levels[k],
+            "{k}: changed a level"
+        );
         assert_eq!(what(core, h), before[k], "in place, on the same land");
     }
 }
@@ -764,9 +794,10 @@ fn a_parcel_cleared_and_built_again_draws_with_the_next_generation() {
         if parcel_after.is_none() {
             parcel_after = (core.allocator.buildings.iter())
                 .find(|b| match b.parcel_id.kind() {
-                    LandKind::Built(other) => {
-                        polygons_overlap(&core.parcels.built().get(other).unwrap().polygon, &polygon)
-                    }
+                    LandKind::Built(other) => polygons_overlap(
+                        &core.parcels.built().get(other).unwrap().polygon,
+                        &polygon,
+                    ),
                     _ => false,
                 })
                 .map(|b| (b.applicant_seed, b.build_generation));
@@ -774,7 +805,12 @@ fn a_parcel_cleared_and_built_again_draws_with_the_next_generation() {
         if lot_after.is_none() {
             lot_after = (core.zoning.parcel_at(lot_centre))
                 .and_then(|lot| lot.occupied_building())
-                .map(|i| (core.allocator.buildings[i].parcel_id, core.allocator.buildings[i].build_generation));
+                .map(|i| {
+                    (
+                        core.allocator.buildings[i].parcel_id,
+                        core.allocator.buildings[i].build_generation,
+                    )
+                });
         }
     }
     eprintln!(
@@ -782,9 +818,15 @@ fn a_parcel_cleared_and_built_again_draws_with_the_next_generation() {
          lot {old_lot:?} -> {lot_after:?}, releases {releases}"
     );
     let lot_after = lot_after.expect("the lot's land built again");
-    assert_ne!(lot_after, old_lot, "the lot's land drawn again under another land or generation");
+    assert_ne!(
+        lot_after, old_lot,
+        "the lot's land drawn again under another land or generation"
+    );
     let (_, parcel_after) = parcel_after.expect("the parcel's land built again");
-    assert!(parcel_after > generation, "the next generation on the parcel's land");
+    assert!(
+        parcel_after > generation,
+        "the next generation on the parcel's land"
+    );
 }
 
 /// Bar G3-8, the day's cleanup: its parcel part reads the paint once for each building on a
@@ -808,19 +850,28 @@ fn the_days_cleanup_reads_the_paint_for_parcel_buildings_alone() {
     let reads = PAINT_READS.with(|r| r.get());
     // every built parcel the day added stood at some time of it
     let ever = at_start + (core.parcels.built().next_id() - next_id);
-    eprintln!("PARCEL_LIFE cleanup reads: {reads} for {at_start} parcel buildings ({ever} at most)");
-    assert!(at_start > 0 && reads >= at_start && reads <= 2 * ever, "{reads} {at_start} {ever}");
+    eprintln!(
+        "PARCEL_LIFE cleanup reads: {reads} for {at_start} parcel buildings ({ever} at most)"
+    );
+    assert!(
+        at_start > 0 && reads >= at_start && reads <= 2 * ever,
+        "{reads} {at_start} {ever}"
+    );
     let mut cells = GrowthScenario::starter_town();
     run_hours(&mut cells, 24, |_| {}, |_, _| {});
     PAINT_READS.with(|r| r.set(0));
     run_days(&mut cells.core, 1);
-    assert_eq!(PAINT_READS.with(|r| r.get()), 0, "no paint read for a cell building");
+    assert_eq!(
+        PAINT_READS.with(|r| r.get()),
+        0,
+        "no paint read for a cell building"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
 // The painted town lives (bar G3-4).
 
-const LIVING_DAYS: u32 = 14;
+const LIVING_DAYS: u32 = 21;
 
 // Round G2's painted town with level-2 homes registered, run `LIVING_DAYS` days while demand
 // rises and falls: day 5 the industry street is kept empty (its factories' grace runs out, the
@@ -867,27 +918,33 @@ fn living_town() -> (Vec<u64>, String) {
             }
             _ => {}
         }
-        run_hours(&mut town, 24, |_| {}, |core, hour| {
-            core.adopt_pending_cell_lots();
-            if hour % 6 == 0 {
-                check(core, &format!("day {day} hour {hour}"));
-                check_cuts(&core.parcels);
-            }
-            // what came, went and changed level since the last hour
-            let now: std::collections::BTreeMap<u64, (String, u8)> = (0..core.allocator.buildings.len())
-                .map(|i| {
-                    let b = &core.allocator.buildings[i];
-                    (bits(core, i), (b.asset_id.clone(), b.level))
-                })
-                .collect();
-            placed += now.keys().filter(|k| !seen.contains_key(k)).count();
-            removed += seen.keys().filter(|k| !now.contains_key(k)).count();
-            levels += (now.iter())
-                .filter(|(k, (_, level))| seen.get(k).is_some_and(|(_, was)| was != level))
-                .count();
-            seen = now;
-            hashes.push(hour_hash(core));
-        });
+        run_hours(
+            &mut town,
+            24,
+            |_| {},
+            |core, hour| {
+                core.adopt_pending_cell_lots();
+                if hour % 6 == 0 {
+                    check(core, &format!("day {day} hour {hour}"));
+                    check_cuts(&core.parcels);
+                }
+                // what came, went and changed level since the last hour
+                let now: std::collections::BTreeMap<u64, (String, u8)> =
+                    (0..core.allocator.buildings.len())
+                        .map(|i| {
+                            let b = &core.allocator.buildings[i];
+                            (bits(core, i), (b.asset_id.clone(), b.level))
+                        })
+                        .collect();
+                placed += now.keys().filter(|k| !seen.contains_key(k)).count();
+                removed += seen.keys().filter(|k| !now.contains_key(k)).count();
+                levels += (now.iter())
+                    .filter(|(k, (_, level))| seen.get(k).is_some_and(|(_, was)| was != level))
+                    .count();
+                seen = now;
+                hashes.push(hour_hash(core));
+            },
+        );
     }
     let core = &town.core;
     let on_parcels = (core.allocator.buildings.iter())
@@ -902,12 +959,12 @@ fn living_town() -> (Vec<u64>, String) {
     (hashes, summary)
 }
 
-/// Bar G3-4: the painted town lives for two weeks with demand that rises and falls; with
+/// Bar G3-4: the painted town lives for three weeks with demand that rises and falls; with
 /// `PARCEL_LIFE_RECORD` set the hour hashes are written there, so runs on one worker and on
 /// eight (`RAYON_NUM_THREADS`), and two runs, can be compared. Debug assertions on (test
 /// profile); tens of minutes.
 #[test]
-#[ignore = "two weeks of the painted town; run by hand"]
+#[ignore = "three weeks of the painted town; run by hand"]
 fn a_painted_town_lives_for_weeks() {
     let (hashes, summary) = living_town();
     eprintln!("PARCEL_LIFE living town: {summary}");
@@ -1003,7 +1060,9 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             toml::from_str(&gated_house(name, gate_x)).unwrap();
         manifest.validate().unwrap();
         manifest.mesh_parts[0].imported_bounds = Some(walls);
-        core.allocator.registry.register("fixture", manifest, String::new());
+        core.allocator
+            .registry
+            .register("fixture", manifest, String::new());
     }
     core.adopt_pending_cell_lots();
     let block = crate::simulation::parcels::book::tests::block_at(&core, -100.0, -100.0);
@@ -1031,7 +1090,10 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             outcomes.entry(name).or_default().push(outcome);
         }
     }
-    eprintln!("PARCEL_LIFE gates and walls on {} parcels: {outcomes:?}", keys.len());
+    eprintln!(
+        "PARCEL_LIFE gates and walls on {} parcels: {outcomes:?}",
+        keys.len()
+    );
     let at_junction = |name: &str| {
         (outcomes[name].iter().enumerate())
             .filter(|(_, o)| o.contains("DrivewayAtJunction"))
@@ -1039,7 +1101,10 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             .collect::<Vec<_>>()
     };
     let (west, east) = (at_junction("gate_west"), at_junction("gate_east"));
-    assert!(!west.is_empty() || !east.is_empty(), "a gate reaches a junction: {outcomes:?}");
+    assert!(
+        !west.is_empty() || !east.is_empty(),
+        "a gate reaches a junction: {outcomes:?}"
+    );
     // where one end's gate reaches the junction, the other end's builds
     for &i in &west {
         assert_eq!(outcomes["gate_east"][i], "built", "{outcomes:?}");
@@ -1051,5 +1116,10 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
         outcomes["walls_over"].iter().all(|o| o != "built"),
         "walls over the street never build: {outcomes:?}"
     );
-    assert!(outcomes["walls_over"].iter().any(|o| o.contains("WallsOnRoad")), "{outcomes:?}");
+    assert!(
+        outcomes["walls_over"]
+            .iter()
+            .any(|o| o.contains("WallsOnRoad")),
+        "{outcomes:?}"
+    );
 }

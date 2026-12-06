@@ -59,8 +59,13 @@ pub(in crate::nodes::sim::game_cli) fn land_use_name(use_: LandUse) -> String {
 
 // A point `[x, z]` field of an operation, metres.
 fn point(op: &Value, key: &str) -> Outcome<Option<[f32; 2]>> {
-    let Some(v) = op.get(key) else { return Ok(None) };
-    match v.as_array().map(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>()) {
+    let Some(v) = op.get(key) else {
+        return Ok(None);
+    };
+    match v
+        .as_array()
+        .map(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>())
+    {
         Some(Some(p)) if p.len() == 2 => Ok(Some([p[0] as f32, p[1] as f32])),
         _ => Err(format!("op {}: {key} is a point [x, z]", op["op"]).into()),
     }
@@ -70,7 +75,10 @@ fn point(op: &Value, key: &str) -> Outcome<Option<[f32; 2]>> {
 /// "radius":R}`: the brush's radius in metres (default 20, the game's; held to 5 to 100 m).
 pub(super) fn parse_paint(op: &Value) -> Outcome<Gesture> {
     known(op, &["value", "tool", "at", "to", "radius"])?;
-    let name = op.get("value").and_then(Value::as_str).ok_or("op paint: `value` names the paint")?;
+    let name = op
+        .get("value")
+        .and_then(Value::as_str)
+        .ok_or("op paint: `value` names the paint")?;
     let value = paint_value(name).ok_or_else(|| {
         format!("op paint: unknown value '{name}' (a land use such as residential_low, keep_empty, park, none)")
     })?;
@@ -79,7 +87,9 @@ pub(super) fn parse_paint(op: &Value) -> Outcome<Gesture> {
         "brush" => PaintTool::Brush { radius },
         "fill" => PaintTool::Fill,
         "stroke" => PaintTool::Stroke,
-        other => return Err(format!("op paint: unknown tool '{other}' (brush, fill, stroke)").into()),
+        other => {
+            return Err(format!("op paint: unknown tool '{other}' (brush, fill, stroke)").into());
+        }
     };
     let at = point(op, "at")?.ok_or("op paint: `at` is the press [x, z]")?;
     let to = match op.get("to") {
@@ -91,24 +101,41 @@ pub(super) fn parse_paint(op: &Value) -> Outcome<Gesture> {
             .map(|p| point(&json!({"op": "paint", "p": p}), "p").map(Option::unwrap))
             .collect::<Outcome<_>>()?,
     };
-    Ok(Gesture { tool, value, at, to })
+    Ok(Gesture {
+        tool,
+        value,
+        at,
+        to,
+    })
 }
 
 /// `{"op":"place_parcel","asset":ID,"parcel":KEY}` or `...,"at":[x,z]}`.
 pub(super) fn parse_place(op: &Value) -> Outcome<(String, Plot)> {
     known(op, &["asset", "parcel", "at"])?;
-    let asset = op.get("asset").and_then(Value::as_str).ok_or("op place_parcel: `asset` names the asset")?;
-    let plot = match (op.get("parcel").and_then(Value::as_u64), point(op, "at")?) {
-        (Some(key), None) => Plot::Key(key),
-        (None, Some(at)) => Plot::At(at),
-        _ => return Err("op place_parcel: name one `parcel` (a free parcel's key) or `at` (a point in it)".into()),
-    };
+    let asset = op
+        .get("asset")
+        .and_then(Value::as_str)
+        .ok_or("op place_parcel: `asset` names the asset")?;
+    let plot =
+        match (op.get("parcel").and_then(Value::as_u64), point(op, "at")?) {
+            (Some(key), None) => Plot::Key(key),
+            (None, Some(at)) => Plot::At(at),
+            _ => return Err(
+                "op place_parcel: name one `parcel` (a free parcel's key) or `at` (a point in it)"
+                    .into(),
+            ),
+        };
     Ok((asset.to_owned(), plot))
 }
 
 /// Paints `gesture` through the game's paint gesture; the row: the texels written.
 pub(super) fn paint(core: &mut SimCore, gesture: &Gesture) -> Value {
-    let mm = |p: [f32; 2]| [(f64::from(p[0]) * 1000.0).round() as i64, (f64::from(p[1]) * 1000.0).round() as i64];
+    let mm = |p: [f32; 2]| {
+        [
+            (f64::from(p[0]) * 1000.0).round() as i64,
+            (f64::from(p[1]) * 1000.0).round() as i64,
+        ]
+    };
     let mut session = PaintGesture::default();
     session.begin(core, gesture.tool, gesture.value, mm(gesture.at));
     for &p in &gesture.to {

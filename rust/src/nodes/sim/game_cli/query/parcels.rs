@@ -19,9 +19,16 @@ fn outline(polygon: &[Point], area: Option<[f32; 4]>) -> (Value, bool) {
         .map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0])
         .collect();
     let meets = area.is_none_or(|[x0, z0, x1, z1]| {
-        let (lo_x, hi_x) = metres.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
-        let (lo_z, hi_z) = metres.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
-        lo_x <= f64::from(x1) && hi_x >= f64::from(x0) && lo_z <= f64::from(z1) && hi_z >= f64::from(z0)
+        let (lo_x, hi_x) = metres
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+        let (lo_z, hi_z) = metres
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+        lo_x <= f64::from(x1)
+            && hi_x >= f64::from(x0)
+            && lo_z <= f64::from(z1)
+            && hi_z >= f64::from(z0)
     });
     (json!(metres), meets)
 }
@@ -41,7 +48,9 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
             let land_use = entry.cut.zoned.get(i).copied().flatten();
             free += 1;
             zoned += usize::from(land_use.is_some());
-            let Some(world) = book.to_world(block, &parcel.polygon) else { continue };
+            let Some(world) = book.to_world(block, &parcel.polygon) else {
+                continue;
+            };
             let (polygon, meets) = outline(&world, area);
             if meets {
                 rows.push(json!({"kind": "free", "block": block, "parcel": key,
@@ -56,9 +65,11 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
         if meets {
             let building = (core.allocator.parcel_buildings.get(&id))
                 .and_then(|&h| core.allocator.building_handles.resolve(h));
-            rows.push(json!({"kind": "built", "built": id, "land_use": land_use_name(record.land_use),
+            rows.push(
+                json!({"kind": "built", "built": id, "land_use": land_use_name(record.land_use),
                 "generation": record.build_generation, "building": building, "polygon": polygon,
-                "area": area_m2(&record.polygon)}));
+                "area": area_m2(&record.polygon)}),
+            );
         }
     }
     let summary = json!({"painted_blocks": book.painted_block_count(), "free_parcels": free,
