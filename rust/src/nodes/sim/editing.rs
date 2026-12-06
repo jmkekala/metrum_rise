@@ -306,7 +306,8 @@ impl SimCore {
     // The buildings on built parcels the edit covers (`PARCEL-10`) are removed after the batch,
     // each as the bulldoze removes one, its journal kept for the edit's undo record
     // (`TakenLand::buildings`; [`Self::keep_taken_buildings`]), their parcels released through
-    // the one release path (`vacate_land`, told to the book at its next adoption).
+    // the one release path (`vacate_land`) at once, on the blocks of the roads before the edit's
+    // store follows it, which the journal keeps (`remove_building_journaled`).
     pub(super) fn take_land_for_edit(
         &mut self,
         take: RoadLandTake,

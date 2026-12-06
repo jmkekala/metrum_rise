@@ -1364,7 +1364,10 @@ the night delegation, for review):
    overlaps most. An occupied lot stays pinned with its cells; paint left without a road column
    (behind a new lot, along a removed road) is gone. Details under "Paint inheritance" below.
 6. Undo of a road edit gives the road and the paint back, never the buildings. Explicit placements
-   have no undo, so the paint they erase or release is final (D-undo (a); `ZONE-12`).
+   have no undo, so the paint they erase or release is final (D-undo (a); `ZONE-12`). The parcel
+   system's buildings differ (`PARCEL-10`, [`parcels.md` 19.25](parcels.md#1925-as-built-round-r1)):
+   the buildings on built parcels a road edit takes come back with its undo, with their parcels;
+   the lots' buildings of the same edit do not.
 
 **One take** (`RoadLandTake`, `nodes/sim/core/road_edit_plan.rs`). `RoadLandTake::of(land,
 pieces, before, extra, owner)` over a `RoadLandSource` serves the commit and the preview with one

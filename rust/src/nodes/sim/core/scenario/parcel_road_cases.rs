@@ -385,6 +385,7 @@ fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     crate::simulation::parcels::book::tests::check(&mut core, "after the stroke");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the stroke wrote no paint");
+    assert_attached(&mut core, "after the stroke");
 
     // Undo: the city of before.
     assert!(undo(&mut core), "the stroke's undo");
@@ -665,6 +666,11 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
     assert_attached(&mut core, "after the street's removal");
     let reversed = stroke(&core, &[(-50.0, -150.0), (-150.0, -150.0)]);
     assert_eq!(commit(&mut core, &reversed), "");
+    assert_eq!(
+        parcel_buildings(&core).len(),
+        kept,
+        "the street drawn again takes none"
+    );
     assert_attached(&mut core, "after the street drawn the other way");
     assert_eq!(raster_hash(&core), paint);
     assert!(undo(&mut core), "the reversed street's undo");
@@ -904,4 +910,56 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
         assert_eq!(take, &rows[0].3, "the take is the same ({placed} more)");
     }
     assert!(rows[2].0 > 0, "houses were added beside the town");
+}
+
+/// Step 2's no-build flag (`PARCEL-06` round W1's tap): set on the house block's south street,
+/// it takes no land, so no built parcel by cover; the houses on parcels that front it lose the
+/// side they stood on and go as a lot's house on that side goes (the editing path's
+/// maintenance, round G3), their parcels released; the others stand attached by projection.
+/// No paint is written; the book's cache equals cuts from nothing.
+#[test]
+fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
+    let (mut core, _, built) = town(10);
+    let paint = raster_hash(&core);
+    let south = crate::simulation::parcels::book::tests::edge_between(
+        &core,
+        (-150.0, -150.0),
+        (-50.0, -150.0),
+    );
+    let fronting: BTreeSet<u64> = (core.allocator.parcel_buildings.iter())
+        .filter(|&(_, &handle)| {
+            let index = core.allocator.building_handles.resolve(handle).unwrap();
+            core.allocator.buildings[index].edge_idx == south
+        })
+        .map(|(&id, _)| id)
+        .collect();
+    core.set_no_building_spawn_internal(south as i32, true);
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    let standing = parcel_buildings(&core);
+    let gone: BTreeSet<u64> = built
+        .iter()
+        .copied()
+        .filter(|id| !standing.contains(id))
+        .collect();
+    assert!(!fronting.is_empty(), "a house fronts the street");
+    assert_eq!(
+        gone, fronting,
+        "the houses on the flagged side go, and only they"
+    );
+    assert_eq!(raster_hash(&core), paint, "the flag wrote no paint");
+    crate::simulation::parcels::book::tests::check(&mut core, "the flag");
+    check_cuts(&core.parcels);
+    for id in &gone {
+        assert!(
+            core.parcels.built().get(*id).is_none(),
+            "{id} released with its building"
+        );
+    }
+    assert_attached(&mut core, "after the flag");
+    eprintln!(
+        "PARCEL_ROAD no-build: {} fronting the street, {} gone ({gone:?} of {fronting:?})",
+        fronting.len(),
+        gone.len()
+    );
 }
