@@ -29,6 +29,7 @@ use crate::simulation::parcels::paint::{
     CHUNK_TEXELS, ChunkKey, PAINT_VALUES, PaintRaster, TEXEL_MM, chunk_of,
 };
 use crate::simulation::parcels::types::Point;
+use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
 use std::hash::{BuildHasher, Hasher};
 
 /// Texels along one side of a chunk's mask.
@@ -478,6 +479,31 @@ impl OutlineStrips {
             .get(index + 1)
             .map_or(self.points.len(), |&e| e as usize);
         &mut self.points[self.starts[index] as usize..end]
+    }
+
+    /// Lays every point on the graded ground the terrain renders (a pad's support height in a
+    /// pad): one gather of the surface about each strip, then each point's exact query
+    /// (`GradedSurface::ground_height_near`). The site index must be ready. `O(points)` queries.
+    pub(crate) fn drape(&mut self, surface: &GradedSurface<'_>, scratch: &mut QueryScratch) {
+        for index in 0..self.starts.len() {
+            let strip = self.strip_mut(index);
+            let (lo, hi) = strip
+                .iter()
+                .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+                    (
+                        [lo[0].min(p[0]), lo[1].min(p[2])],
+                        [hi[0].max(p[0]), hi[1].max(p[2])],
+                    )
+                });
+            let centre = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
+            // the slack covers the rounding of the reach; a point outside the gather is still
+            // answered exactly, by its own query
+            let reach = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.5 + 0.01;
+            surface.gather_near(centre[0], centre[1], reach, scratch);
+            for p in strip.iter_mut() {
+                p[1] = surface.ground_height_near(p[0], p[2], scratch);
+            }
+        }
     }
 }
 

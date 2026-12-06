@@ -486,39 +486,35 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
 // ---------------------------------------------------------------------------------------------
 // T2-3: the record on the benchmark city.
 
-// The release record (`docs/parcels.md` 19.15): every block of the benchmark city filled with
-// each of two land uses, then per chunk the paint mask's build, its revision, the parcels'
-// revision and the parcels with their outline quads (flat ground: the heights are the game's
-// graded-ground queries, timed in the game), median and worst of 21 passes, and the bytes.
+// The release record (`docs/parcels.md` 19.15): the benchmark city (`PopulatedCity`, 30,000
+// residents, its own terrain), every block filled with each of two land uses through the fill
+// gesture's changes and noted, then per chunk the paint mask's build, its revision's hash, the
+// parcels' revision, the parcels with their strips, the strips laid on the graded ground and the
+// outline quads, median and worst of 21 passes, and the bytes. Run alone, in release.
 #[test]
-#[ignore = "release record: PARCEL_CITY_ROADS names the benchmark city's roads"]
+#[ignore = "release record: builds the 30k benchmark city"]
 fn drawing_record_on_the_benchmark_city() {
-    use crate::simulation::network::roadbed::RoadbedSystem;
-    use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-    use crate::simulation::parcels::book::ParcelBook;
+    use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::paint::{ScanScratch, fill_changes};
-    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
-    let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
-    let mut graph = city.graph;
-    lay_out(&mut graph);
-    let mut roadbed = RoadbedSystem::new(512.0);
-    roadbed.compile_dirty(&graph);
-    let _ = roadbed.take_rebuilt_owners();
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    core.prepare_site_queries();
+    let blocks: Vec<RoadBlock> = core.parcels.store().road_blocks().blocks;
+    let base = core.parcels.raster().clone();
     for land_use in [LandUse::ResidentialLow, LandUse::IndustrialLow] {
-        let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
-        let blocks: Vec<RoadBlock> = book.store().road_blocks().blocks;
+        // every block filled; the changes written, then noted at once
+        *core.parcels.raster_mut() = base.clone();
         let refs: Vec<&RoadBlock> = blocks.iter().collect();
         let (mut scan, mut out, mut all) = (ScanScratch::default(), Vec::new(), Vec::new());
         for block in &blocks {
             let outline = &block.input.outline;
-            // a texel centre inside the block: the first one its row scan holds
-            let Some(at) =
-                inside(outline).map(|p| [p[0] + block.origin[0], p[1] + block.origin[1]])
-            else {
+            let Some(local) = inside(outline) else {
                 continue;
             };
+            let at = [local[0] + block.origin[0], local[1] + block.origin[1]];
+            let raster = core.parcels.raster();
             fill_changes(
-                book.raster(),
+                raster,
                 &refs,
                 at,
                 Paint::Land(land_use),
@@ -526,23 +522,23 @@ fn drawing_record_on_the_benchmark_city() {
                 &mut out,
             );
             for c in &out {
-                book.raster_mut().set(c.texel, c.new);
+                core.parcels.raster_mut().set(c.texel, c.new);
             }
             all.extend_from_slice(&out);
         }
-        book.note_paint(&all);
+        core.parcels.note_paint(&all);
         // the render chunks the paint lies in
-        let world = *book.world();
-        let mut chunks: Vec<[i32; 2]> = Vec::new();
-        for cell in book.raster().chunks() {
-            let corner = world.cell_corner(cell);
-            chunks.push([
-                (corner[0].div_euclid(512_000)) as i32,
-                (corner[1].div_euclid(512_000)) as i32,
-            ]);
-        }
+        let world = *core.parcels.world();
+        let chunks: Vec<[i32; 2]> = (core.parcels.raster().chunks())
+            .map(|cell| {
+                let corner = world.cell_corner(cell);
+                [
+                    corner[0].div_euclid(512_000) as i32,
+                    corner[1].div_euclid(512_000) as i32,
+                ]
+            })
+            .collect();
         let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
-        let mut record = |name: &'static str, ms: f64| times.entry(name).or_default().push(ms);
         let mut mask = Box::new([0u8; MASK_BYTES]);
         let (mut parcels, mut strips, mut mesh) = (
             ChunkParcels::default(),
@@ -550,42 +546,52 @@ fn drawing_record_on_the_benchmark_city() {
             OutlineMesh::default(),
         );
         let (mut polygons, mut points, mut vertices, mut painted) = (0, 0, 0, 0u64);
+        let mut timed = |name: &'static str, start: Instant| {
+            times
+                .entry(name)
+                .or_default()
+                .push(start.elapsed().as_secs_f64() * 1000.0);
+        };
         for pass in 0..21 {
             for &chunk in &chunks {
+                let book = &core.parcels;
                 let start = Instant::now();
-                painted += u64::from(paint_mask(book.raster(), chunk, &mut mask));
-                record("paint mask", start.elapsed().as_secs_f64() * 1000.0);
+                let count = paint_mask(book.raster(), chunk, &mut mask);
+                timed("paint mask", start);
                 let start = Instant::now();
                 std::hint::black_box(mask_revision(&mask));
-                record(
-                    "paint revision (hash only)",
-                    start.elapsed().as_secs_f64() * 1000.0,
-                );
+                timed("paint revision's hash", start);
                 let start = Instant::now();
-                std::hint::black_box(parcels_revision(&book, chunk, &mut parcels));
-                record("parcels revision", start.elapsed().as_secs_f64() * 1000.0);
+                std::hint::black_box(parcels_revision(book, chunk, &mut parcels));
+                timed("parcels revision", start);
                 let start = Instant::now();
-                parcels_in_chunk(&book, chunk, &mut parcels);
+                parcels_in_chunk(book, chunk, &mut parcels);
                 strips.fill(&parcels);
-                record("parcels and strips", start.elapsed().as_secs_f64() * 1000.0);
+                timed("parcels and strips", start);
+                let start = Instant::now();
+                core.with_graded_surface(|surface, scratch| strips.drape(surface, scratch));
+                timed("heights on the graded ground", start);
                 let start = Instant::now();
                 mesh.fill(&strips, 0.15);
-                record("outline quads", start.elapsed().as_secs_f64() * 1000.0);
+                timed("outline quads", start);
                 if pass == 0 {
+                    painted += u64::from(count);
                     polygons += parcels.starts.len();
                     points += strips.points.len();
                     vertices += mesh.vertices.len();
                 }
             }
         }
+        // a vertex: 12 bytes of position, 8 of UV, 8 of UV2, 4 of CUSTOM0; 6 indices of 4 bytes
+        // a quad of 4 vertices
+        let bytes = vertices as f64 * (32.0 + 6.0);
         eprintln!(
-            "T2 record {land_use:?}: {} blocks, {} chunks, {} texels painted, {polygons} parcels, \
-             {points} outline points, {vertices} quad vertices ({:.0} kB a chunk: 32 bytes a \
-             vertex and 6 indices a quad)",
+            "T2 record {land_use:?}: {} blocks, {} chunks, {painted} texels painted, {polygons} \
+             parcels, {points} outline points, {vertices} quad vertices, {:.0} kB of outlines a \
+             chunk, 65.5 kB of paint a chunk",
             blocks.len(),
             chunks.len(),
-            painted / 21,
-            (vertices as f64 * 32.0 + vertices as f64 * 1.5 * 4.0) / chunks.len() as f64 / 1000.0
+            bytes / chunks.len() as f64 / 1000.0
         );
         for (name, mut ms) in times {
             ms.sort_by(f64::total_cmp);
