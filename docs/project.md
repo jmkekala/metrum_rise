@@ -746,6 +746,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the block's unread frontage labels removed (the store's counts are round B5's again), parcels
   and lots shown to take every kind on the same slopes, and a field, area or undo tells the parcel
   book only the buildings it touches.
+  `PARCEL-08` round G2 (2026-12-06, for review; [`parcels.md` 19.21](parcels.md#1921-as-built-round-g2)):
+  growth reads parcels: buildings grow on painted land of every land use beside the cell lots,
+  a queued spawn reads its land again at its minute, and a city with buildings on painted land
+  cannot be saved until the parcel save (S1) lands; with nothing painted growth is unchanged.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

@@ -5196,7 +5196,7 @@ answer, because other sections and the roadmap cite rows by number.
 | 3 | **Deep land no street reaches** stays unbuilt until the player adds a street. Dead-end plots soften this. | In force. Rear plots reached by a drive strip are not planned. |
 | 4 | **Blocks 40 to 55 m across** come out as two shallow rows where some real blocks have one row of through plots. | Left as it is; the stroke along one road side lets the player choose one row. |
 | 5 | **Curb sampling step** on curves, and the cost it sets (finely sampled curbs cost several times more per parcel). | **Designed (`PARCEL-06` round B1, for the user's review):** no step of its own. The curb is the roadbed's outer chain, which the road's flattening (steps of at most 4 m, sag of at most 5 cm) and the junction layout (0.5 m and 10 degree samples) fix, thinned by 5 cm on the road side only ([section 3.3](#33-the-lattice-and-the-curb-as-sampled)): two vertices on a straight curb, about five on a curb return, one per 4 m on a curve. **The cost, measured in round B3 for the box split** ([section 3.15](#315-build-plan)): on the benchmark city (straight streets; 20 vertices a block at the median, 45 at most) 70 to 86 us a block and 4.5 to 4.8 us a parcel, by profile; on a town with bends, caps and round joins (75 vertices at the median, 181 at most) 265 to 271 us a block and 43.5 to 67.0 us a parcel, the slowest block 0.87 ms. Per outline vertex the two are close (3.3 and 4.5 us), so the cost follows the vertex count: a block on curved streets has about four times the vertices and costs about three times as much. Both checks are clean on every block of both. **The strips, measured in round B4** on the same blocks with no fault and no panic: 90 us a block and 2.7 us a parcel on the city, 567 us a block and 51.6 us a parcel on the town, the slowest block 2.1 ms; per outline vertex 4.8 and 7.0 us, about twice the box split on curves. Open inside it: whether either method's cost on curves needs the chords of [section 3.14](#314-decided-for-review-and-open). |
-| 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | **Decided:** today's growth order is kept. It is measured in `PARCEL-08` and changed only if joining then mixes plot sizes badly. |
+| 6 | **The order in which buildings ask for plots**, which decides how well joining mixes sizes. | **Decided:** today's growth order is kept. It is measured in `PARCEL-08` and changed only if joining then mixes plot sizes badly. **Measured in round G2** ([19.21](#1921-as-built-round-g2)) on the painted starter town over eight days: 50 lands queued, 49 built, one refused as gone; every house on one parcel (area 1.5 to 6.1 times its need, median about 2.3), row houses on one parcel where a block's majority cut it for industry (2, 2.5 and 3.0 times) or on a joined plot of two house parcels (1, 3.1 times), factories on one industry parcel (2, 1.5 to 1.7 times) or on joined plots of two or three (7, 1.0 to 2.2 times), the pharmacy on two shop parcels (1.3 times). Joining in today's order did not mix sizes badly there; the order is kept. A city-sized record waits for play at round X. |
 | 7 | **The plot recipe:** how a building, its drive, parking and yard are laid out inside a parcel that is not a rectangle. | Direction decided: lots in metres first, generated plots later ([section 18](#18-the-plot-inside-a-parcel)). Untested (`PARCEL-11`, `PARCEL-13`). |
 | 8 | **Which land uses exist.** Today there are nine profiles: residential, commercial and industrial, each at low, medium and high density, and density is read outside zoning (household cars, demand per use). | **Decided:** the nine stay as the paint values and as what other systems read; each maps to a method and a profile ([section 5](#5-profiles-and-what-a-building-needs)). Open inside it: the values of each profile, and the confirmation that residential medium shares the houses' cut (`PARCEL-07`). |
 | 9 | **Buildings much smaller than a land use's grain** (a kiosk on shop land). Today a building keeps exactly its declared plot and a larger lot is trimmed (`ZONE-21`). Joining only goes up the split tree. | **Decided:** no parcel is cut again. The grain of a land use is its smallest building's need; a smaller building takes a whole parcel and the rest is its yard ([section 5](#5-profiles-and-what-a-building-needs)). |
@@ -5916,6 +5916,12 @@ reconciles in place on that path. A no-build change also calls `BlockStore::note
    ([19.5](#195-ids-keys-and-seeds)): the built parcel is recorded, the block made stale. So the
    block's free parcels are read again after each building (open question 15).
 
+**As built (round G2, [19.21](#1921-as-built-round-g2)):** steps 1 to 4 as written, but: a
+candidate's edge, side and place are its attachment's by projection (18.2), not the block's
+street edge; a joined plot's candidate names the free key of the plot's first parcel, and at its
+minute the plot is found again by the asset's need; no block is ever stale (W2); the order gained
+a parcel's place along its edge, which is 0 for every lot.
+
 **A building removed** (clearance, demolition, expired compatibility, a road's take): the
 removal's `VacatedLot` path calls `ParcelBook::release(id)` for a built parcel: the record goes,
 the block's release count advances, the block is stale. A road's take removes the building and
@@ -5972,7 +5978,9 @@ land id is `LandId::built(id)`, the counter under `1 << 62`; a free parcel key d
 save's signed columns as they are written today (S1 stores its bits).
 
 - **Free parcel key**: a function of the block key and the polygon, so the same in a loaded game;
-  a joined plot's key is that of its polygon. The cache maps keys to blocks; a key already held
+  a joined plot's key is that of its polygon. **As built (round G2, [19.21](#1921-as-built-round-g2)):**
+  the land a growth candidate names on a joined plot is its first parcel's key, which the book
+  indexes; the plot's own key stays the built parcel's record's. The cache maps keys to blocks; a key already held
   by another free parcel (a hash collision, as block keys can collide, 3.13) is not offered, so
   the rule stays exact.
 - **Generation** of a free parcel: its block's release count, so a building cleared from a block
@@ -6170,7 +6178,8 @@ and frozen-stock cities are made again.
    entries in 33 files, 21 of them zoning lookups that G1b gives a parcel answer.
 2. Prepared site rows number their parcel owners by zoning storage order
    (`supply/site_rows.rs`); free parcels need owners of their own with an exact change log, or
-   every placement rebuilds every row.
+   every placement rebuilds every row. Answered in round G2 ([19.21](#1921-as-built-round-g2)):
+   a slot per free key, kept while the key stands, with a log of the slots that changed.
 3. An explicit site, field or extraction area across a 512 m cell line of large land lies in two
    blocks and must be cut to each; the cut must keep the built land inside the land.
 4. A bridge whose mouths meet (`PARCEL-17`) makes the store rebuild everything at every edit
@@ -7266,9 +7275,9 @@ which `PARCEL-12` makes moot.
 | 7 `resolve_demand_building_action` | The building by its built id (`parcel_buildings`) | the zoning lookups test |
 | 9 `commit_resolved_slot` | Unreachable with parcel land: a parcel placement goes through `place_on_parcel` | none |
 | 16 undo's capture and restore | The built parcel captured and restored under its id | the undo test |
-| 8, 10 to 14 (alternatives, a queued spawn's re-read, queued construction, planning's `available`, project owners, kept doors) | Left to G2: they name free keys of growth's candidates; each keeps its stated answer | none |
+| 8, 10 to 14 (alternatives, a queued spawn's re-read, queued construction, planning's `available`, project owners, kept doors) | Left to G2: they name free keys of growth's candidates; each keeps its stated answer. Answered in round G2 ([19.21](#1921-as-built-round-g2)) | none |
 | 15 `repaint_building_occupancy` | Left to S1 (the load) | none |
-| 17 `publish_yards`, `replan_street_sides` | Left to T3 (the parcel's sides); a parcel building's yard key is its built land id, and in debug builds these two still assert, so a parcel building's yard reaching them in the game is T3's | none |
+| 17 `publish_yards`, `replan_street_sides` | Left to T3 (the parcel's sides); a parcel building's yard key is its built land id, and in debug builds these two still assert, so a parcel building's yard reaching them in the game is T3's. Round G2: no hedge and no planting yet, no assertion ([19.21](#1921-as-built-round-g2)) | none |
 
 **Where the documents were wrong or silent, and what was built instead.**
 
@@ -7553,3 +7562,222 @@ a release build) was not run again: its undo line would now tell one building wh
 10,463; the counters of the towns of 8 and 16 buildings are this round's evidence. Cell paint
 and cell lots avoiding a parcel building's yard (19.11, risk 6), growth on parcels, the save and
 anything drawn are later rounds'.
+
+### 19.21 As built: round G2
+
+**Round G2 (`PARCEL-08`, 2026-12-06, branch `parcel-g2`, for review).** Growth reads parcels:
+in the running game, buildings grow on painted land beside the cell lots, through today's
+planning, admission and queue. Where nothing is painted with the paint tool, growth is today's
+bit for bit. The save of built parcels and of the paint is round S1's; until it lands, a save of
+a city with buildings on painted land is refused (below).
+
+| Thing | Where |
+| --- | --- |
+| The scan of the painted blocks' free parcels, beside the cell scan in each zone slot's setup | `allocator/placement/parcel_slot/growth.rs` (`collect_parcel_spawn_candidates`), called by `collect_demand_spawn_candidates_from_assets` (`placement.rs`) |
+| The book in planning: `BuildingSiteEnvironment::parcels` (the book as the frame adopted it; `None` while a road commit's job holds it, and in fixtures without paint) | `allocator/placement/feasibility.rs`; set in `nodes/sim/core/state.rs` |
+| A land's plot read again (`free_land_plot`), the proposed site's pose and door (`free_land_pose`), a queued spawn's placement (`execute_parcel_spawn`), the alternative on the same land (`parcel_spawn_alternative`), availability (`free_land_available`) | `growth.rs` |
+| The owners of supply's rows for free land (risk 2) | `economy/demand/supply/parcel_owners.rs`, read by `supply.rs`, `supply/site_rows.rs`, `supply/buyers.rs` |
+| The save guard | `SimCore::parcel_land_save_refusal`, `nodes/sim/save_load.rs`; shown by `get_save_refusal` (`nodes/simulation_node/world_api.rs`) through the save browser's refusal line (`godot/scripts/core/input_manager.gd`) |
+| Tests | `parcel_slot/growth_tests.rs`, `nodes/sim/core/scenario/parcel_cases.rs`, `supply/parcel_owners.rs` |
+
+**A growth hour, as built** (19.3, "a growth hour").
+
+1. *The scan.* At each zone slot's setup, beside the cell lots, every painted block with a free
+   parcel zoned for the slot's zone is read, in parallel by block on the extension's pools; the
+   candidates are sorted with the lots' after, so the result does not depend on the workers.
+   For each zoned free parcel (a key held twice is not offered, 19.5) the legal assets of its
+   land use's one profile, corner assets left out, are tried: the need's pose by
+   `place_site` (`rect_fit` at the frontage flags `plot_to_build` gives, a dead end's cap
+   included), the attachment by projection (18.2), the sidewalk, the overlap with standing pads
+   and fields, `DrivewayOffStreet`, and today's site solve through the shared feasibility cache,
+   as the lots' are solved. The preferred asset is the least of today's selection tuple
+   (`spawn_selection_key`, which the cell scan now shares) with the parcel's free key as the
+   land and its block's release count as the generation. An asset whose need fits no single free
+   parcel of its land use in the block asks the block once per distinct need for the plot the
+   picking rule gives (`ParcelBook::plot_for`, keyed by the block's key), and the plot's best
+   asset is offered there.
+2. *The land of a candidate.* One parcel: its free key. A joined plot: the free key of its first
+   parcel (its least place among the block's parcels), so the book finds the land again from the
+   key alone, in a running game and a loaded one; where a single parcel's candidate names the
+   same land, it stands (one parcel is taken when one will do).
+3. *The order.* `DemandSpawnCandidateSortKey` gained `place`: a parcel's `frontage_t` along its
+   attachment's edge, after the side and the "beside a building" rule; every cell lot has 0
+   there, so the lots' order is unchanged. A parcel candidate sorts by its attachment's edge and
+   side, then by its place along the edge, then by need and profile, then by the raw land id
+   (a zoning lot before a built parcel before a free key, decided in G1b). The rule of growth
+   beside standing buildings (`ZONE-20` rule G) is not applied to parcels (decided for review).
+4. *Planning, admission and the queue* are today's. Nothing of the pass writes the book; supply's
+   owner table and the kept doors are derived tables of the supply (below), not books of the
+   pass, so no `journal_*` hook was added and the books' fingerprints are unchanged.
+5. *At its minute* a queued spawn on free land reads its land again (`free_land_plot`): the free
+   parcel, when the asset's need fits it; else the plot the picking rule gives the need in the
+   parcel's block now, when that plot's first parcel is still the land's. Anything else is gone:
+   `ParcelUnavailable`, as a retired lot's. A found plot is resolved with every check of
+   `resolve_parcel_slot` and placed by `place_on_parcel`, the applicant stream seeded with the
+   queued land's key (19.16, 3). So a block's free parcels are read again after each building.
+
+**Bound of the scan.** `O(F x N + J)` placements for the `F` zoned free parcels of the painted
+blocks, the `N` distinct needs of their land uses' assets (a pose and attachment once per need
+on a parcel) and the `J` joined requests (one per block and distinct need), each one `rect_fit`,
+the attachment and a cached site solve; `O(B / p)` blocks a worker. With nothing painted it is
+one count: `O(1)` a slot. Per worker the rectangle scratch, the frontage flags, the poses of a
+parcel, the asset id of the placement tried and the block's flags are reused, so nothing is
+allocated per parcel or per asset tried; what is allocated: one `Block` per block read (its
+normal form), the plots of joined requests, and one asset id per candidate offered (as the cell
+scan's). The site solves on a cache miss allocate as the lots' do, and the placement's checks
+shared with the lots (the pad's polygon of the overlap test) allocate what they allocate for a
+lot. The parcel scan's cached solves of free land are pruned by the scan of their zone
+(`prune_parcel_site_feasibility`): a key it no longer read goes; the cell scan's own prune
+leaves them. That prune walks the cache once a scan, as the lots' prune does, while any solve of
+free land is cached; never in a city where nothing was painted.
+
+**Owners of supply's rows** (19.11, risk 2). A free parcel key the book holds once takes a slot
+(`ParcelOwners`), kept while the key stands; a key that goes lets its slot go; new keys, in
+ascending order, take the least slot let go, then the next. Its owner is the live building count
+plus the zoning lots plus its slot, fixed for the epoch as the lots' are. A slot whose key or
+land use changed is logged (`IndexChangeLog`) under the slots' revision, which is the ninth field
+of `site_rows_key`, so the prepared rows regenerate those owners alone (the lots' own merge, the
+slots following the lots in its parcel block), as a lot whose occupancy changed; a free parcel's
+rows are those of the legal assets of its land use whose door stands on its plot. The table is
+read again only when the book's free revision moved: `O(1)` otherwise, else `O(B + P)` compares
+of keys for `B` painted blocks and `P` free parcels and `O(log P)` a key that came or went; with
+nothing painted `O(1)`. Unsaved: after a load the first preparation makes the rows whole, as
+today. The kept doors of free land (`SiteDoors`) are dropped whenever the book's free revision
+moves, since a free parcel's plot is a preview; the lots' kept doors are not.
+
+**19.16's sites, as answered** (numbers as in 19.16):
+
+| Site | Answer for free land of the parcel system | Test |
+| --- | --- | --- |
+| 1 `demand_site_entrance(_reusing)` | The door of the site the land's plot gives the asset now (`free_land_pose`); none without the book | the zoning lookups test |
+| 8 `select_demand_spawn_alternative` | The least selection tuple among the land's other accepted assets, each on the plot its own need takes from the land; none without the book | the zoning lookups test |
+| 10 `execute_seeded_demand_spawn_action` | Placed through the book (`execute_parcel_spawn`); without the book `ParcelUnavailable` | the zoning lookups test, the three previews tests |
+| 11 `set_queued_construction_with_entrances` | An entry on land the book holds is kept, one on land gone is skipped as stale | the zoning lookups test |
+| 12 `plan_private_building_actions` (`available`) | `free_land_available`: the book holds the key | the zoning lookups test |
+| 13 `supply/buyers.rs` `project_owner` | The key's slot after the lots; a key with no slot (new since the preparation) stages no owner | the owners test, the painted town (shops and factories funded) |
+| 14 `supply/doors.rs` `SiteDoors::door` | Kept as a lot's, dropped when the book's free parcels change; test builds check the kept door equals a fresh derivation | the painted town |
+| 17 `publish_yards`, `replan_street_sides` | A building on land of the parcel system gets no hedge and no planting yet (the yard round's, T3); no street side planned again; no assertion | the zoning lookups test |
+
+No release path removes, refuses or ignores a parcel building as a missing zoning lot: the
+remaining zoning lookups of land ask `zoning()` (no assertion) and give the parcel's answer above.
+
+**The save guard (temporary; round S1 removes it).** `SimCore::parcel_land_save_refusal` is asked
+at the one entry every save takes (`save_game_at`, under `save_game_settled` and
+`save_game_internal`; the game's save, the debug console's and the tests'; the game has no
+autosave): a building on a built parcel, or a queued, planned or optional spawn on free land,
+refuses the save before anything is written, with a reason the save browser shows on its status
+line, as it shows a refused load. A building on a parcel would not load (19.16, site 15), and a
+free key does not fit the queue's and plan's signed columns (19.16, 2), whose writer already
+refused it without a reason. A city with paint and none of these saves as today, without its
+paint (unchanged from round T1).
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *The frontage from the block* (19.3, step 2; 19.5). Round G1c removed the block's frontage;
+   a candidate's edge, side and place are its attachment's, by projection (18.2).
+2. *A joined plot's key* (19.5: "a joined plot's key is that of its polygon"). The book indexes
+   single free parcels only, so a queued spawn could not find a joined plot by its polygon's key.
+   The plot's built parcel and record keep their polygon; the candidate's land is the plot's
+   first parcel's key, and the plot is found again by the need (above).
+3. *Staleness and "the block cut first if stale"* (19.3, step 4; 19.4). No block is stale since
+   W2: every read is of a current cut.
+4. *"No journal hook"* (19.3, step 3) holds; silent on supply's owners and doors, which are new
+   derived tables of the supply (above).
+5. *The applicant seed* (19.16, 3): the queued land's key, for a joined plot its first parcel's,
+   which planning seeded its proposal with; the plot's own key (G1b's `place_on_parcel`
+   default) is used only when no seed is given.
+6. *The save guard* (the brief named buildings): it also refuses queued and planned spawns on
+   free land, whose save failed already, now with a reason.
+7. *Availability counts* (silent): free parcels count as free lots of their zone, a parcel
+   neither offered alone nor in a joined plot as unusable, a land use with no stocked asset as
+   missing assets; the display reads them.
+
+**The record of round G2** (2026-12-06; branch `parcel-g2` from `2a8b56370`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| G2-1, a painted town grows | Met. `a_painted_town_grows_on_parcels_of_every_land_use` (`GrowthScenario::painted_town`: the starter town's roads, border and frozen stock, painted with the paint tool's brush for houses, row houses' land, shops and industry, no cell painted), eight days: 49 buildings, every one on a built parcel (residential low 34, residential medium 3, commercial low 3, industrial low 9); one row house and seven factories on joined plots (two row houses and two factories on single parcels of blocks cut by industry's profile or holding them alone); no two built parcels share area; every building's entrance on its own road and side, a side with a sidewalk, with walking lanes; 44 households, 78 residents, 62 employed, 79 jobs, homes occupied and workplaces staffed. The book's cache equals cutting from nothing and both kernel checks are clean every sixth hour in the test and inside every book update (test builds); the books' fingerprints hold after every planning pass (test builds). |
+| G2-2, determinism | Met. `a_painted_town_grows_the_same_way_twice`: 192 hourly hashes (buildings with land, asset, generation, seed, pose, attachment, households and workers; the queue; the built parcels; the city's counts) equal in two runs, and equal with `RAYON_NUM_THREADS=1` and `8` (two processes, the files compared). The engine's determinism and save tests pass in the debug suite. |
+| G2-3, cells unchanged | Met for nothing painted: round G1a's land record on the branch point and on the branch, all 27 lines equal, the first save byte-equal, the branch point's save loaded and continued to the same bytes (`b428f387366d8534`). With both: `cells_and_paint_on_the_same_land_keep_their_buildings_apart` (the starter town's cells with its west street painted again for houses, six days): 64 cell buildings and 12 parcel buildings, no pad of one overlapping a pad of the other. Not covered: that the cell half grows as it would alone (the two systems share one demand, so a parcel building takes demand a lot would have had; not equal by design), and cell lots cut over a parcel building's yard (risk 6). |
+| G2-4, previews | Met. `a_queued_spawn_reads_its_land_again_after_a_neighbour_builds`, `..._after_a_road_edit`, `..._after_a_repaint` (the painted grid town of round G1b): every candidate executed in turn reads its land just before; a land that is gone is refused `ParcelUnavailable`, a placement's built parcel is the plot read then, never the scan's; the same candidates again find their lands gone; a street through the house block leaves its candidates gone; a house parcel painted for shops or kept empty is not built with a house. |
+| G2-5, cost | Met with nothing painted; with paint reported (below). By counters (`the_scan_reads_painted_blocks_only_and_cuts_nothing`): the scan cuts no block and reads each zoned free parcel of the painted blocks once; with nothing painted it offers and reads nothing. No allocation per parcel or per asset tried in the scan's own loops: checked by reading (the buffers named above); the shared placement checks allocate as on a lot. Timed in release on the P-cores, eight workers: the economy contract's bench C B B C with nothing painted, every row level and the records equal; the zone slot's scan on the benchmark city painted with houses, 8.7 ms warm for 4,891 free parcels against 1.6 ms for the cell scan's 1,647 free lots. |
+| G2-6, the save guard | Met. `a_city_with_buildings_on_painted_land_is_not_saved`: the painted town before any growth saves (its paint not saved, round T1); after three days its save is refused with the guard's reason, no file is made, and a file already at the path keeps its bytes. |
+| G2-7, the zoning lookups | Met: the table above, each with its test; site 17 lays nothing and asserts nothing. |
+| G2-8, scope | Beyond the row's files: the book's reads (`book.rs`, `book/free.rs`), `BuildingSiteEnvironment` (`placement/feasibility.rs`, with the prune of free land's solves) and a `parcels: None` line where 30 fixtures and editor paths build one, `placement/lot_verdicts.rs` and `game_cli/query.rs` (the lot query), `allocator/entrance.rs` (site 1), `allocator/lifecycle.rs` (the book passed through `execute_single_demand_spawn_action`), the demand's planning, permit and supply signatures (`system.rs`, `execution.rs`, `execution/level_change.rs`, `supply.rs` and its files), `nodes/sim/core/state.rs` (the book given to the slots), `nodes/sim/save_load.rs` and `simulation_node/world_api.rs` (the guard), `godot/scripts/core/input_manager.gd` (the guard's message in the save browser's refusal line, the path a refused load uses), the two vegetation functions, `nodes/sim/core/scenario.rs` (the painted town, test only). No save schema, table, column or version; nothing under `nodes/sim/render/`, the drawing API, `parcels/blocks*` or the paint; no `unsafe`, no dependency. |
+| G2-9, the gate | Clippy's warnings are the branch point's set; no `missing_docs` and the same `rustdoc` warnings; `cargo test --lib` in debug: 3,962 passed, 0 failed, 317 ignored (5 min 36 s wall); the parcel module 233 passed, 23 ignored in 5.8 s; this round's 12 tests in 6.9 s. |
+
+*G2-5, timed* (2026-12-06, release, `taskset -c 0,2,4,6,8,10,12,14`, `RAYON_NUM_THREADS=8`,
+`METRUM_DEBUG=0`, each run under the exclusive timing lock and under five minutes; control: the
+branch point `2a8b56370`; branch: `e11c27dbd`).
+
+The economy contract's bench (`economy_tick_benchmark -- /10k`, the 10k populated city, nothing
+painted), in the order control, branch, branch, control (Criterion's estimate of the mean):
+
+| Row | C1 | B1 | B2 | C2 |
+| --- | --- | --- | --- | --- |
+| `operational_hour`, ms (the hour's fixed slots and its four planning slots with their setups) | 2.117 | 2.232 | 2.079 | 2.178 |
+| `daily_settlement`, us | 1.144 | 1.153 | 1.058 | 1.137 |
+
+The control's spread is 0.061 ms an hour; the branch's runs lie within it of the control's (B1
+0.054 ms over C2, B2 below C1), the means 2.156 against 2.147 ms. The day-15 records are equal in
+all four runs. The contract's 40 ms an hour and 10 ms a day are met.
+
+The zone slot's scan (`collect_demand_spawn_candidates_from_assets`, the setup's spawn-site
+part) on the 30,000-resident benchmark city, every one of its 630 blocks filled with houses
+(4,891 free parcels left beside its cell buildings, which are taken land; 2,899 house candidates
+offered), `parcel_scan_record_on_the_benchmark_city`, 15 samples a row in the order a game meets
+them, medians (least, greatest), ms:
+
+| Zone slot | Cell scan alone | Book with no paint | Painted, first scan | Painted, warm |
+| --- | --- | --- | --- | --- |
+| Residential | 0.105 (0.082, 0.343) | 0.087 (0.079, 0.140) | 47.32 | 8.66 (7.82, 11.12) |
+| Commercial (1,647 free lots) | 1.556 (1.487, 2.031) | 1.605 (1.504, 4.254) | 1.64 | 1.68 (1.53, 4.52) |
+| Industrial | 0.115 (0.099, 0.534) | 0.100 (0.086, 0.114) | 0.17 | 0.119 (0.100, 0.150) |
+
+With paint the residential setup pays 8.6 ms more on eight workers, about 1.8 us a free parcel
+against the cell scan's 0.9 us a free lot (commercial, same city): each parcel places its two
+distinct needs and attaches them before the cached solves, which a lot does not. The first scan
+after the city was painted solves every pose (47 ms, once). A first run interleaving the books
+showed that a scan of another book prunes the painted book's cached solves, so every painted
+sample was cold (43.9 ms); the record above runs them as a game does. No F-level session was run
+(the orchestrator's).
+
+**Decided for review.**
+
+1. A joined plot's candidate names its first parcel's free key, and the plot is found again from
+   the land and the asset's need. Other options: index joined plot keys in the book (a write
+   from the scan, which the pass must not make), or carry the block's key in the queued action
+   (a field the saved queue does not hold).
+2. A single parcel's candidate stands over a joined plot's on the same land; joined plots are
+   asked only for an asset whose need fits no single free parcel of its land use in the block,
+   once per distinct need, keyed by the block's key (`PlotRequest::for_rect`).
+3. Growth beside standing buildings (`ZONE-20` rule G) is not applied to parcel candidates
+   (`beside_order` 1 for all); their order along an edge is their place on it.
+4. The save guard also refuses queued, planned and optional spawns on free land (their write
+   failed already), so a painted city in which growth has planned on paint cannot be saved
+   until those spawns are built or refused. Other option: leave them out of the save (a change
+   of the save's writer, S1's).
+5. A parcel building's yard lays no hedge and plants nothing until T3, rather than hedges on the
+   rows its cell lot would give.
+6. Free land's kept doors are dropped whenever the book's free parcels change anywhere; the
+   lots' kept doors are not touched.
+7. A key that comes after the epoch's preparation has no owner until the next one: its project
+   is refused that hour, as a lot that went.
+8. The test fixture paints with the brush 35 m off each street's centreline, since a brush
+   pressed on a road paints nothing (the brush's rule, round T1); the cell town's strokes run on
+   the centreline.
+
+**What the user would notice.** In a debug or release build of the branch, land painted with the
+paint tool now grows buildings of its land use, by demand, beside the cells; row houses and
+factories take joined plots where no parcel holds them. A city with such a building, or with
+growth about to build on paint, cannot be saved: the save browser shows why. Painted buildings
+get no hedges or yard planting yet, and growth beside standing buildings does not lead on painted
+land. Nothing changes in a city where nothing is painted.
+
+**Left to later rounds.** The lifecycle round (G3): grace after a repaint, level changes on a
+built parcel (the level-change path passes no book), the redevelopment reroll, the missing-asset
+path, freight gates and walls that meet a road on parcels, corner parcels, the agent tools'
+exact plot. The save round (S1): saving built parcels, paint and free keys in the queue, plan and
+setup; removing this round's guard; owners and kept doors made at load. The yard round (T3): a
+parcel building's hedges and planting. Cell paint and lots avoiding a parcel building's yard
+(risk 6) stays open: only pads are kept apart.

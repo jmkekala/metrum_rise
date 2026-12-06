@@ -782,6 +782,13 @@ feasibility cache: loading derives both, so the first setup and plan after a loa
 - **Ordering:** candidates use deterministic attachment order with stable parcel and building ID
   tie-breaks. Parallel reductions merge in input order, and the applicant stream depends only on
   simulation time.
+- **Painted land** (`PARCEL-08` round G2, [`parcels.md` 19.21](parcels.md#1921-as-built-round-g2)):
+  a zone slot's setup also scans the free parcels of the painted blocks; their candidates sort
+  with the lots' by their attachment's edge, side and place along the edge (0 for every lot), so
+  the lots' own order is unchanged. A queued spawn on painted land reads its land again at its
+  minute. Free parcels take supply owners after the lots' (a slot per free parcel key, with a
+  change log), and their proposed doors are kept until the book's free parcels change. With
+  nothing painted the scan costs one count a slot.
 - **Costs:**
   - snapshots and candidate collection are O(B) parallel passes (the actions slot collects every
     zone's downgrade candidates in one O(B/p) pass, `SIM-02-K` part 5);

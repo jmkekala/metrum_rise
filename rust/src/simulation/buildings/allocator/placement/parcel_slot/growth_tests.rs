@@ -486,27 +486,32 @@ fn parcel_scan_record_on_the_benchmark_city() {
         ZoneType::Commercial,
         ZoneType::Industrial,
     ] {
-        let (cold_cells, _) = scan(None, zone);
-        let (cold_paint, found) = scan(Some(&core.parcels), zone);
-        let parcels = found
-            .availability
-            .iter()
-            .map(|a| a.free_lots)
-            .sum::<usize>();
+        // in the order a game meets them: the cell scan alone, the book with no paint (no
+        // solve of free land cached yet), then the painted book, its first scan cold and the
+        // rest warm, one after another as the hours run (a scan of another book in between
+        // prunes the painted book's cached solves, so it comes last)
         let (mut cells, mut empty, mut painted) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..samples {
             cells.push(scan(None, zone).0);
+        }
+        for _ in 0..samples {
             empty.push(scan(Some(&bare), zone).0);
+        }
+        let (cold, found) = scan(Some(&core.parcels), zone);
+        for _ in 0..samples {
             painted.push(scan(Some(&core.parcels), zone).0);
         }
+        let read = (found.availability.iter())
+            .map(|a| a.free_lots)
+            .sum::<usize>();
         let median = |v: &mut Vec<f64>| {
             v.sort_by(f64::total_cmp);
             (v[v.len() / 2], v[0], v[v.len() - 1])
         };
         eprintln!(
-            "RECORD {zone:?}: free parcels {free}, lots and parcels read {parcels}, candidates r {} c {} i {}; \
-             cold cells {cold_cells:.2} ms, cold painted {cold_paint:.2} ms; median (min, max) ms: \
-             cells {:?}, book without paint {:?}, painted {:?}",
+            "RECORD {zone:?}: free parcels {free}, lots and parcels read {read}, candidates r {} c {} i {}; \
+             median (min, max) ms: cells {:?}, book without paint {:?}, painted cold {cold:.2}, \
+             painted warm {:?}",
             found.residential.len(),
             found.commercial.len(),
             found.industrial.len(),
@@ -514,6 +519,8 @@ fn parcel_scan_record_on_the_benchmark_city() {
             median(&mut empty),
             median(&mut painted)
         );
+        // the bare book prunes the painted book's solves, so the next zone starts as this did
+        let _ = scan(Some(&bare), zone);
     }
     assert_eq!(
         core.parcels.free_counters().cuts,
