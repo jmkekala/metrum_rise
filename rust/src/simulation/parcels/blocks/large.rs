@@ -605,7 +605,7 @@ enum SideEnd {
 /// The blocks of large land of world cell `cell`, or `None` when the cell has no curb of its
 /// own or its streets reach no land.
 ///
-/// `near` is the curb of the cell and of the cells round it that have any, in ascending order
+/// `curbs` is the curb of the cell and of the cells round it that have any, in ascending order
 /// of the cells, and `rings`, for the same cells, every ring of a closed block and every island
 /// loop inside a closed block whose bounding box touches the cell. Nothing else is read: the
 /// blocks of a cell are a function of the chains within [`LARGE_REACH_MM`] of it.
@@ -622,7 +622,7 @@ enum SideEnd {
 /// it reads the `R` vertices of its rings once, `O(R)`.
 pub(super) fn cell_blocks(
     cell: Cell,
-    near: &[(Cell, &Curb)],
+    curbs: &[(Cell, &Curb)],
     rings: &[(Cell, &[&Loop])],
     world: &WorldFrame,
 ) -> Option<(Vec<RoadBlock>, Vec<Defect>)> {
@@ -630,7 +630,7 @@ pub(super) fn cell_blocks(
     if q[0] >= q[2] || q[1] >= q[3] {
         return None;
     }
-    let own_curb = near.iter().find(|(c, _)| *c == cell)?.1;
+    let own_curb = curbs.iter().find(|(c, _)| *c == cell)?.1;
     // the land reaches the apron's depth past the cell's lines; the labels read a metre more
     let reach_mm = APRON_DEPTH_MM + SEAM_MM + WINDOW_MARGIN_MM;
     let window = [
@@ -645,7 +645,7 @@ pub(super) fn cell_blocks(
     let mut stretches: Vec<&Stretch> = Vec::new();
     let mut cell_of: Vec<Cell> = Vec::new();
     for (c, curb) in std::iter::once((cell, own_curb))
-        .chain(near.iter().filter(|(c, _)| *c != cell).copied())
+        .chain(curbs.iter().filter(|(c, _)| *c != cell).copied())
     {
         stretches.extend(&curb.stretches);
         cell_of.extend(curb.stretches.iter().map(|_| c));
@@ -665,7 +665,8 @@ pub(super) fn cell_blocks(
             own.append(&mut shapes);
         } else {
             let c = cell_of[index];
-            others.extend((shapes.drain(..)).filter(|s| meets(&bounds_of(s), window)).map(|s| (c, s)));
+            let near_land = shapes.drain(..).filter(|s| meets(&bounds_of(s), window));
+            others.extend(near_land.map(|s| (c, s)));
         }
     }
     if own.is_empty() {
@@ -714,9 +715,9 @@ pub(super) fn cell_blocks(
         let mut clip = road_clip(&c_stretches, c_rings, r);
         if c != cell {
             // what the cell's own aprons, or those of a lesser cell, reach there is not ours
-            for (_, shape) in (others.iter()).filter(|(o, s)| (*o == c || *o < cell) && meets(&bounds_of(s), r)) {
-                clip.push(widened(shape));
-            }
+            let taken = (others.iter())
+                .filter(|(o, s)| (*o == c || *o < cell) && meets(&bounds_of(s), r));
+            clip.extend(taken.map(|(_, shape)| widened(shape)));
         }
         let Some(piece) = difference(origin, &reach, &clip) else {
             return out_of_range();
@@ -744,11 +745,11 @@ pub(super) fn cell_blocks(
     for (index, s) in stretches.iter().enumerate() {
         for edge in 0..s.edges.len() {
             let (a, b) = (s.points[edge], s.end(edge));
-            let near = a[0].max(b[0]) >= window[0]
+            let close = a[0].max(b[0]) >= window[0]
                 && a[0].min(b[0]) <= window[2]
                 && a[1].max(b[1]) >= window[1]
                 && a[1].min(b[1]) <= window[3];
-            if index < own_count || near {
+            if index < own_count || close {
                 pieces.push(Piece {
                     a,
                     b,
