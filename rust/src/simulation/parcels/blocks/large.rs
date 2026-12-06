@@ -663,12 +663,11 @@ pub(super) fn cell_blocks(
     let mut own: Vec<Vec<Point>> = Vec::new();
     let mut others: Vec<(Cell, Vec<Point>)> = Vec::new();
     let mut shapes: Vec<Vec<Point>> = Vec::new();
-    for index in 0..stretches.len() {
+    for (index, &c) in cell_of.iter().enumerate() {
         near.shapes(index as u32, &mut shapes);
         if index < own_count {
             own.append(&mut shapes);
         } else {
-            let c = cell_of[index];
             let near_land = shapes.drain(..).filter(|s| meets(&bounds_of(s), window));
             others.extend(near_land.map(|s| (c, s)));
         }
