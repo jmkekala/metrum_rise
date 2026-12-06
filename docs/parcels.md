@@ -1087,8 +1087,8 @@ from every edge and vertex.
 ### 3.11 Which blocks an edit touches
 
 Built in round B4 as `parcels::blocks::BlockStore` (`blocks/store.rs`); large land by place
-in round B4b. Nothing is wired: its tests and its benchmark (round B5,
-[3.12](#312-performance-contract)) are its only callers.
+in round B4b; wired into the running game in round W1 ([19.13](#1913-as-built-round-w1)),
+where the parcel book holds one store and keeps it in step with the roads.
 
 **Unit.** The store holds closed blocks (one entry each) and world cells of large land (one
 entry per cell, with all its blocks). Beside them: for every chain (piece and chain number) the
@@ -1189,7 +1189,8 @@ edit until the chains link. `BlockStore::irregular` says what was found. The lay
 benchmark city never get there; a bridge whose two mouths meet does (the roadbed's finding of
 [3.14](#314-decided-for-review-and-open), open; one test keeps the store there).
 
-**Where it runs** (design, not built). Like today's lot plan after a road commit
+**Where it runs** (the design; built in round W1, [19.13](#1913-as-built-round-w1): the job owns
+the store, as decision 1 of 19.11 says). Like today's lot plan after a road commit
 ([`zoning.md`](zoning.md#automatic-lot-derivation-and-demand-integration-checkpoint),
 [`simulation.md`](simulation.md#pure-jobs)): the commit starts a pure job on copies of the graph
 and the roadbed; its result is adopted on the next frame, or before the next edit, save, growth
@@ -1286,10 +1287,10 @@ and the record under the table), and a miss is reported, not relaxed.
 
 | Clause | Bar | Proved by | Measured (round B5, 2026-12-06) |
 | --- | --- | --- | --- |
-| Idle is free | With no road edit, paint or building change, no block is traced, no cell made and no block split: zero calls, zero allocations. | Call counters in a test that steps a populated city for a day. | **Met for the store; the day is open until wiring.** An update with nothing noted reads no piece, walks no chain and makes no cell (counters, in the default suite) and allocates nothing: 0 calls in 1,000 idle updates. Stepping a populated city for a day needs something that calls the store. |
+| Idle is free | With no road edit, paint or building change, no block is traced, no cell made and no block split: zero calls, zero allocations. | Call counters in a test that steps a populated city for a day. | **Met for the store; the day is open until wiring.** An update with nothing noted reads no piece, walks no chain and makes no cell (counters, in the default suite) and allocates nothing: 0 calls in 1,000 idle updates. Stepping a populated city for a day needs something that calls the store. **Round W1: met for the day** ([19.13](#1913-as-built-round-w1)): the benchmark city stepped for a simulated day (2,700 frames) with no road edit calls nothing of the book (zero notes, updates, jobs and adoptions) and the store's counters do not move. |
 | Cost follows the edit | A street drawn through one block of the populated city: the block work (trace, cells, labels, keys) takes at most 1 ms at the median on one thread, with the same count of traced loops and cells at 0, 10,000 and 30,000 background buildings, and a time ratio of at most 1.1 from the smallest to the largest. | The populated-map locality check: the edited neighbourhood fixed, the background grown; matched unprofiled release runs. | **Met**, with roads as the background (below: the block work reads no building). On one worker the median is 0.281, 0.283 and 0.286 ms for a street through a block and 0.652, 0.655 and 0.657 ms for a street out of the city's edge (large land), on the half, the whole and the doubled city: ratios 1.017 and 1.008. The same counters at every background and in every sample. |
 | Products are local | The blocks of the edited neighbourhood are the same bytes at every background size, and the store hashes the same as blocks made from nothing. | The same runs; the from-nothing check in test builds. | **Met.** On each background the store is blocks from nothing, whole, before and after each edit. The blocks the edit made are the same bytes in the half and the whole city. In the doubled city their outlines, kinds and sides are the same bytes and their keys differ, because the fixture gives the street's new nodes other ids there; with the copy added after the edit, so that the ids are the same, they are the same bytes. |
-| The frame pays only the adoption | Adopting a finished job swaps the changed entries: `O(changed entries)`, at most 0.1 ms. | A timed adoption in the same benchmark. | **Open until wiring**: the update changes the store in place and there is no adoption step to time. Measured instead, what an adoption would have to put in place: 4 entries an edit (4 blocks, 2.7 kB; at the city's edge 8 blocks, 4.3 kB). A copy of them takes 0.2 to 0.3 us at the median (worst of 2,000: 4.6 us); a move is three words an entry. |
+| The frame pays only the adoption | Adopting a finished job swaps the changed entries: `O(changed entries)`, at most 0.1 ms. | A timed adoption in the same benchmark. | **Round W1: met** ([19.13](#1913-as-built-round-w1)): the job owns the store and the adoption moves it back, `O(1)`: 0.1 us at the median and at most 0.3 us in 40 adoptions on the benchmark city, after a street through a block and a street out of its edge; the job itself 1.5 and 2.0 ms at the median on eight workers beside the lot plan. Round B5: **Open until wiring**: the update changes the store in place and there is no adoption step to time. Measured instead, what an adoption would have to put in place: 4 entries an edit (4 blocks, 2.7 kB; at the city's edge 8 blocks, 4.3 kB). A copy of them takes 0.2 to 0.3 us at the median (worst of 2,000: 4.6 us); a move is three words an entry. |
 | A whole city from nothing | Reported, not a gate (a load): blocks and free parcels of the frozen benchmark city on eight workers. | One recorded run. | **Recorded.** Blocks 37.1 ms on one worker and 9.5 ms on eight; every block cut by one profile 43 to 52 ms on one worker and 5.6 to 6.9 ms on eight. |
 | Memory | The store's bytes per block and per outline vertex are recorded at the same three sizes; setup allocations apart from steady state. | A record-only heap capture. | **Recorded.** 17.1, 20.6 and 20.5 kB a block and 1,108, 1,084 and 1,084 bytes an outline vertex (half, whole, double), which is 67 to 69 bytes a chain vertex. Making the whole city's store takes 67,700 allocation calls; one update after an edit takes 516 (a street through a block) or 992 (a street out of the edge); an idle update none. |
 
@@ -1432,7 +1433,8 @@ edge makes 4 entries (2 closed blocks, 2 cells), 8 blocks, 4,316 bytes. A copy o
 blocks takes 0.18 to 0.30 us at the median and at most 4.6 us in 2,000 tries, on every
 background. That is a floor, not the clause: an adoption also has to tell paint and built
 parcels which blocks changed ([3.13](#313-what-paint-reads)), and free parcels are not in the
-store yet. The clause stays open until a job and its adoption exist.
+store yet. The clause stays open until a job and its adoption exist. Round W1 closed it
+([19.13](#1913-as-built-round-w1)): the job owns the store and the frame moves it back.
 
 **A whole city from nothing** (the whole city; the least of nine runs, the median within
 0.5 ms of it):
@@ -1561,6 +1563,20 @@ file of the block maker. The store must offer, at wiring:
 | A block by key | `PaintBlocks::block(key)`: its `RoadBlock`. Keys must be unique among the blocks held. | The same. |
 | What an update changed | The keys of the blocks that are new, gone or have another outline since the last update. `BlockStore::last_made` lists the entries made; the keys of their blocks before and after are what the paint needs. | Which blocks to count again, `O(changed entries)`. |
 | Road land's edge near a point | Not from the store: `paint::RoadbedLand` reads the roadbed's grounded pieces by place, their outer chains and wall runs. | The brush. |
+
+**As built in the store (round W1).** `BlockStore` implements `PaintBlocks`. Beside its entries
+it keeps two ordered sets: every block by its key, and by every world cell its outline's bounding
+box touches, each naming the block by its entry and its number there; they change with the
+entries an update makes or drops (`O(blocks x log B)` an entry). `blocks_in_chunk(cell, out)` is
+`O(k log B)` for the `k` blocks of the cell. A key that two blocks hold (two closed blocks with
+the same corner nodes, 3.9) is left out of both queries, so the paint counts neither
+([19.13](#1913-as-built-round-w1), decided for review). `changed_keys()` lists, ascending, the
+keys whose blocks the last update with something to do made, dropped or changed in anything the
+split reads (outline, origin, kinds, sides, side keys): the blocks of the entries it took out
+are compared, key by key, with those of the entries it made, so a block made again the same is
+not listed; after a full rebuild every key that differs from before, after the first update
+every key. While the chains do not link, a key whose block came out the same may be listed
+(the entries made before the update gave up are compared too); never one left out.
 
 ### 3.14 Decided for review and open
 
@@ -1800,7 +1816,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | B4b | **The two findings of round B4 read, then large land by place** ([3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, stretches of curb per cell in place of whole loops, walks that stop at the window. Built 2026-12-06 (below). | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice and four times as long. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. Built 2026-12-06 (below). | Every bar of 3.12 met or reported with its number. |
 | C1 | **Two land rules the user decided on 2026-12-06:** the apron at a side's end and at a curb return, and land across a world cell line (3.5, 3.9, 3.11). Built 2026-12-06 (below). | The worked examples of round B2 (the band at a bridge's abutment, the curb return beside a short street) and the city's cell-line cases by coordinates; no overlap and every check on every layout, the town, the city and the Kuopio save; both split methods clean; the store equal to blocks from nothing after every edit, with edits along a cell line; locality by counters; the store benchmark's record beside round B5's. |
-| B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. Planned as rounds W1 and W2 of the wiring plan ([section 19](#19-wiring-plan)). | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
+| B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. Planned as rounds W1 and W2 of the wiring plan ([section 19](#19-wiring-plan)). Round W1 built 2026-12-06 ([19.13](#1913-as-built-round-w1)): the store in the running game, its job, adoption, load and the queries of 3.13; W2 adds free parcels. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. W1: the store equals blocks from nothing after every kind of road edit and after a load; the two open clauses of 3.12 measured. |
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
 is `parcels::blocks::blocks_from_roads(graph, roadbed, world)`. Files, all under
@@ -5383,6 +5399,9 @@ and frozen-stock cities are made again.
    blocks and must be cut to each; the cut must keep the built land inside the land.
 4. A bridge whose mouths meet (`PARCEL-17`) makes the store rebuild everything at every edit
    ([3.11](#311-which-blocks-an-edit-touches)): in a real city that is a cost cliff, from W1 on.
+   Measured in round W1 on the benchmark city ([19.13](#1913-as-built-round-w1)): 16.1 to
+   17.1 ms an edit on eight workers, in the commit's job, against 0.4 to 0.6 ms without it; a
+   bridge of 24 m between two of the city's two-lane streets is enough, 18 m and 12 m are not.
 5. The store's memory (about 20 kB a block) is held in every city from W1 on.
 6. Coexistence: cell lots may still be cut over a parcel building's yard; only supports are kept
    apart.
@@ -5390,7 +5409,7 @@ and frozen-stock cities are made again.
    between platforms could cut other free parcels; built parcels are saved and do not move.
 8. Not read in this round: how vegetation is kept off lots and yards today (T3 reads it first);
    whether `set_no_building_spawn_internal` rebuilds any roadbed piece (W1 reads it; the store's
-   `note_edge` covers it either way).
+   `note_edge` covers it either way). Read in W1: it rebuilds none; `note_edge` is called.
 
 **To measure before the choice is safe**: the paint move's wait for the core lock under a loaded
 frame (T1; a published view as the road tool's if it shows); the cut of a fill over many blocks
@@ -5432,3 +5451,151 @@ Shortest first, each with a recommendation.
 5. **Paint and the one undo.** Recommended: Ctrl+Z takes back the last edit of any kind, a paint
    gesture included, as cell paint does today.
 
+### 19.13 As built: round W1
+
+**Round W1 (`PARCEL-06` B6, 2026-12-06, branch `parcel-w1`, for review).** The book is in the
+running game; nobody sees it (stage 1 of [19.8](#198-coexistence-stages)).
+
+| Thing | Where |
+| --- | --- |
+| `ParcelBook`: the store, an empty `PaintRaster`, empty `BuiltParcels` (`book/built.rs`: records by id, the next id, releases per block key), the marks noted since the store last read them, counters | `simulation/parcels/book.rs`, `book/built.rs`; the field `SimCore::parcels` (`core/state.rs`) |
+| The tap | `publish_road_tool_view_with` (`core/road_tool_context.rs`): the rebuilt owners it takes are handed to `ParcelBook::note_rebuilt` before parking reads them; on every path but a commit's (`copy_graph` false) `ParcelBook::update_in_place` follows at once |
+| The job | `commit_tail` (`core/road_commit.rs`), after the cell-lot job's spawn: `ParcelBook::spawn` with the publication's graph and roadbed |
+| Adoption | `SimCore::adopt_pending_cell_lots` calls `adopt_parcel_book` first, before its early return (`core/lot_adoption.rs`); the frame waits for the job outside the pools (`parcel_book_completion`, `frame.rs`), so does the sim thread outside the core lock before a tick (`thread.rs`) |
+| Load, new world | `ParcelBook::from_roads` in `apply_loaded_simulation` (`sim/save_load.rs`) and `reset_to_blank_world_runtime` (`sim/world_definition.rs`): the store from nothing; the replaced book drops a running job |
+| No-build flag | `set_no_building_spawn_internal` (`sim/editing.rs`): `note_edge`, then the update in place |
+| Store | `blocks/store.rs`: `blocks_in_chunk`, `block`, `changed_keys`, and `PaintBlocks` for the store |
+| Tests | `core/lot_adoption/tests.rs` |
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *The marks* (19.3, step 2). The plan merges the rebuilt owners into "pending marks"; the
+   store's own mark type is private to `parcels/blocks/` and `blocks.rs` was not this round's
+   file. The book keeps the roadbed's own record (`RebuiltOwners`), with the nodes at each
+   noted edge's two ends added when the edge is noted, in the graph of that edit: the store
+   marks the node pieces at a rebuilt edge's ends (3.11), and it may read the marks later, in a
+   graph a later edit has changed. Marking more pieces than an edit changed costs their read
+   and changes nothing.
+2. *One completion* (19.3, step 5, "whose completion W1 makes cover this job too"). Built as a
+   second completion beside the lot plan's (`SimCore::parcel_book_completion`): `pure_job.rs`
+   has no joined completion and is not this round's file. The frame and the sim thread wait for
+   both. The book's job does not push the next tick back as a lot plan does (`ROAD-68-G` part
+   8): it is a fraction of a millisecond.
+3. *A load* (19.3). The store is made from nothing during the load, on the loaded graph and
+   roadbed. The roadbed's record of that load says "every owner", and the first publication
+   after the load would make the store from nothing again; the book skips that one record when
+   the roadbed's generation is the one the store was made from (`made_at`), which nothing but a
+   compile changes.
+4. *In place only on a compiled roadbed.* An update in place runs only while the roadbed is
+   compiled from the graph; otherwise the marks wait for the next publication, which comes only
+   when it is. Marks noted while a job holds the store (a publication that did not adopt first:
+   `refresh_snapshot_from_core`, the cell tool's apply) wait for the adoption, as the plan says.
+5. *Redo.* The game has no road redo (only terrain strokes are redone); the test's list commits
+   the undone stroke again.
+6. *Risk 8 read.* `set_no_building_spawn_internal` rebuilds no roadbed piece: it sets the flag,
+   marks the cell lots, removes the edge's lots and rebuilds entrances. The store is told the
+   edge (`note_edge`), as 3.11 says.
+7. *The scheduler.* No scheduled system reads or writes the book in W1: the adoption runs in
+   `step_frame_observed` before the frame's slots, outside the schedule. No declaration
+   changed; `state::ZONING` names the book from the round whose system first reads it (G2).
+8. *Keys held twice* (3.13, "keys must be unique"). Two closed blocks with the same corner nodes
+   share a key (3.9). `block(key)` and `blocks_in_chunk` leave such a key out, so the paint
+   counts neither block (decided for review, below).
+9. *Changed keys* (3.13, "another outline"). A key is changed when the blocks that hold it differ
+   in anything the split reads (outline, origin, kinds, sides, side keys), not the outline
+   alone: free parcels depend on all of it.
+10. *The check in test builds* (`ZONE-29`'s form). In debug test builds the store is compared
+    with blocks from nothing, whole, with the block indices, after every update in place and at
+    the end of every job on the job's own graph and roadbed (`book::check_store`). Release test
+    builds hold no check, so the timed runs time none. The tests compare it again on the live
+    roads after every adoption.
+
+**Decided for review.**
+
+1. Keys held by two blocks are not offered to the paint (above, 8). Other option: offer the first
+   in the store's order; not exact (which block a click fills would depend on entry order).
+2. The book's job does not move the next tick (above, 2). Other option: postpone it as the lot
+   plan does; the job is short beside a frame.
+3. The load's skip by roadbed generation (above, 3). Other option: make the store twice at a load
+   (about 10 ms more on eight workers for the benchmark city).
+
+**The record of round W1** (2026-12-06; branch `parcel-w1`, the release test binaries of the
+branch point `f4df35f7e` as the control and of the branch; eight workers on the eight
+performance cores, under the exclusive timing lock).
+
+*The bars.*
+
+| Bar | Result |
+| --- | --- |
+| W1-1, the store is blocks from nothing | Met. `the_book_follows_every_road_edit_of_the_game` drives the zoned test city (the cell tests' 800 m grid, every lot built) through the game's own paths: a T split, its undo, the stroke again, a street through a block, its bulldoze, the no-build flag set and cleared, a street made a bridge and a street again, a roundabout and its undo, a road across a world cell line; after each the store equals blocks from nothing, whole, with the block indices of 3.13, and the keys it reports changed are the keys whose blocks changed (exactly where one update read the edit). After a save and a load the store is the running one's, block for block, and follows the next edit. Debug test builds also check after every update in place and every job, in every test of the crate. Three planted faults each failed it: no update in place at the tap, no `note_edge` at the no-build flag, half the changed keys dropped. |
+| W1-2, nothing else moved | Met. `nothing_else_moves_with_the_book` runs the same edits on two cities, the book on and off (a test switch): after every edit and four frames the cell claims and generated cells, the cell store's whole state, the lots, the lot queue, the curb alignments, every building's attachment, every entrance, the undo history, the graph's counts, the roadbed's generation, the treasury and the building count are equal. The K22 commit breakdown's `COMMIT_PRODUCTS` (its products two runs must share bitwise) are the same bytes on the control and the branch, all four runs. `cargo test --lib` in debug: 3,905 passed, 0 failed, 308 ignored (the branch point's tests and five new ones, one new ignored); no expectation changed. |
+| W1-3, idle is free | Met. The benchmark city (`PopulatedCity::build(30_000)`) stepped for a simulated day with no road edit, 2,700 frames: the book's counters read zero calls before and after (no note, no update, no job, no adoption), and the store's counters did not move, so no code of the store ran and it allocated nothing. In the default suite, 60 frames of the test city likewise. |
+| W1-4, the frame pays only the adoption | Met: at most 0.3 us against 0.1 ms. On the benchmark city, 20 commits of each street, each followed by its job's end and the adoption alone: the adoption's median 0.1 us, worst 0.2 us (a street through a block) and 0.3 us (a street out of the city's edge); no mark waited for it, so no update ran in place. The job's own time, off the frame, and its wait are reported apart (below). |
+| W1-5, the commit path | Met on the K22 rows the timing runner compares (click to acknowledgement, commit): neither slower, both within the control's spread. Of the records beside them, the click to the routing's adoption reads 0.51 ms later against a spread of 0.44 ms (table below). |
+| W1-6, order and threads | Met. `the_book_does_not_depend_on_adoptions_or_workers`: the edits of W1-1 with every job adopted at once on one worker, adopted late (each job sleeps 40 ms and the next edit's own adoption takes it) on eight, and piled up (the marks of all twelve edits read by one update at the end) on eight give the same store, every block and everything `BlockStore::state` lists. `a_load_drops_a_running_job`: a load while a commit's job sleeps drops it; the loaded book is the saved city's, and the job's end changes nothing. |
+| W1-7, scope | Met. Only the files of row W1 changed, with the test module `core/lot_adoption/tests.rs` beside `lot_adoption.rs`, and the documents. No `unsafe`, no dependency; the job is a `PureJob` on the background pool. No scheduler declaration changed (above, 7). |
+| W1-8, the common gate and `PARCEL-17` | The gate: clippy's warnings are the branch point's set, no new `missing_docs`, the debug suite as above (312 s wall beside a release build), the module's tests 6.0 s. `PARCEL-17` measured, not fixed (below and 19.11, risk 4): while a bridge whose mouths meet stands, one edit costs 16.1 to 17.1 ms on eight workers against 0.4 to 0.6 ms for the same edit without it. |
+
+*W1-5: the K22 commit breakdown at 30,000 residents* (`benchmark_populated_commit_breakdown`,
+`METRUM_COMMIT_TIERS=30000`, each binary loading its own commit city, prepared before the session;
+one session at 11:03, C B B C, 6 s a run; three commits a run, the median of each run):
+
+```bash
+$TEST_BINARY nodes::sim::core::populated_city::routing_benchmark::benchmark_populated_commit_prepare --exact --ignored --nocapture
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 METRUM_COMMIT_TIERS=30000 \
+  $TEST_BINARY nodes::sim::core::populated_city::routing_benchmark::benchmark_populated_commit_breakdown --exact --ignored --nocapture
+```
+
+| Row, ms | C | B | B | C | Control mean | Branch mean | Control spread |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Click to acknowledgement | 6.227 | 6.238 | 6.163 | 6.367 | 6.297 | 6.201 | 0.140 |
+| Commit | 6.195 | 6.204 | 6.108 | 6.337 | 6.266 | 6.156 | 0.142 |
+| The first frame after the commit (it adopts the lots and the book) | 11.239 | 10.609 | 11.766 | 10.986 | 11.113 | 11.188 | 0.253 |
+| From the click to the routing's adoption | 28.842 | 28.722 | 29.537 | 28.402 | 28.622 | 29.130 | 0.440 |
+| The load of the commit city, s | 2.363 | 2.219 | 2.205 | 2.176 | 2.270 | 2.212 | 0.187 |
+
+The runner's K22 rows are the first two; the branch is 0.10 and 0.11 ms faster there, within the
+spread. The first frame is 0.08 ms slower in the mean, within the spread. The routing's adoption
+reads 0.51 ms later against a spread of 0.44 ms. The book's job runs on the background pool
+beside the lot plan and ends before it; the routing rebuild starts when the lot plan ends, so the
+job can move that start by at most the workers it took from the plan for its 0.6 to 3.2 ms.
+With three commits a run this is not told from noise; it is reported as a miss of this row, not
+explained away (the runner's own K22 rows are the two above). The book's job in the K22 runs (its span in the breakdown's job list): 3.1 to
+3.2 ms for the first commit after the load (a T split of the border trunk), 0.6 to 1.6 ms for the
+others, each over before the lot plan ended, so the frame's wait for it was hidden in the lot
+plan's (5.4 to 6.6 ms).
+
+*W1-4 and the load* (`parcel_book_record_on_the_benchmark_city`, the city built in the run):
+
+Built in the run (42 s), eight workers. Per sample the street is committed through the game's
+commit, the test waits for the job outside the pools (the wait below: the job's time left after
+the commit returned, which the frame, coming a frame later, mostly does not see), adopts it, then
+undoes the street.
+
+| 20 samples a street, ms | Job (median; least; 95th; worst) | Wait right after the commit (median; worst) | Adoption (median; worst) |
+| --- | --- | --- | --- |
+| A street through a block: 61 pieces read, 10 closed blocks made, no cell, 3 keys changed | 1.52; 0.80; 10.3; 11.2 | 0.40; 9.8 | 0.0001; 0.0002 |
+| A street of 80 m out of the city's west edge: 23 pieces, 2 closed blocks, 3 cells, 5 keys | 1.99; 0.85; 4.8; 5.5 | 0.94; 4.3 | 0.0001; 0.0003 |
+
+The job runs on the background pool beside the commit's lot plan, both started at the end of
+the commit, so its time is not round B5's store alone on one worker (0.28 and 0.80 ms for its
+own two streets, drawn by the fixture, which the game's commit draws otherwise: a split with
+the game's snapping and clips reads 61 pieces here against 29). The worst samples (10 to 11 ms)
+are the job waiting for a worker of the busy pool, not its work: the store's counters are the
+same in every sample.
+
+*The store from nothing as a load makes it* (`ParcelBook::from_roads` on the city's roads, 630
+blocks): 11.2, 11.7 and 12.0 ms on eight workers. Round B5's 10.3 ms on eight workers for the
+store's first update is the same work.
+
+*`PARCEL-17`, risk 4 of 19.11:* a bridge between the middles of two new streets of 60 m in open
+land west of the city, drawn into a copy of the city's records with the city's westmost
+north-south road as the template (two lanes, kerbside parking), as the store's own test draws
+one. At 18 m and 12 m the two mouths do not meet on this road (each node's piece keeps a span
+between them); at 24 m they do and the chains stop linking ("a corner where not exactly one
+chain ends and one begins"). The store then holds the pure function's result whole and makes
+everything again at every edit: three streets through blocks cost 17.1, 16.1 and 16.1 ms each
+on eight workers (a full rebuild each), against 0.42 and 0.60 ms for the same streets in a store
+without the bridge (the first, 12.6 ms, read every record the fixture's whole re-layout marked,
+in both stores). So one such bridge anywhere in a city of this size makes every later road edit
+cost the store about 16 ms in the commit's job, off the frame; the adoption stays a move.

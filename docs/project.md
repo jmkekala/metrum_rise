@@ -696,8 +696,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round C1 (2026-12-06, for review): the user's two land rules are built: land round a street
   side's end is covered by a quarter circle and a curb return no longer stands out past a short
   street, and a part of large land takes the land across a world cell line that its own streets
-  reach (the city's west edge street has its full depth again). Nothing calls it; the reach
-  rule and the wiring are not built.
+  reach (the city's west edge street has its full depth again). Round W1 (2026-12-06, for
+  review; [`parcels.md` 19.13](parcels.md#1913-as-built-round-w1)): the block store runs in the
+  game, unseen: a parcel book in the simulation core follows every road edit (a commit's job,
+  adopted with the cell lots; other edits in place), equals blocks from nothing after each and
+  after a load, costs an idle day nothing, and leaves every zoning product as it was. The reach
+  rule, free parcels and paint in the game are not built.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put
