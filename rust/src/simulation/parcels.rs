@@ -23,6 +23,9 @@
 //!
 //! `PARCEL-06` adds [`blocks`]: the blocks themselves, made from the road graph and the roadbed
 //! by a pure function that only its tests call so far.
+//!
+//! `PARCEL-09` adds [`paint`]: the ground raster, the three gestures that write it and what the
+//! paint zones, called by its tests only so far.
 
 pub mod blocks;
 pub mod box_split;
@@ -36,6 +39,7 @@ pub(crate) mod generate;
 pub mod geom;
 pub mod hash;
 pub mod joined;
+pub mod paint;
 pub mod rect;
 pub mod strips;
 #[cfg(test)]
