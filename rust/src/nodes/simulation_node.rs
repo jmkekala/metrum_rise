@@ -154,6 +154,7 @@ pub(crate) mod graded_tiles_api;
 mod gridlock_api;
 mod junction_debug_api;
 mod network_api;
+mod parcel_draw_api;
 mod parking_api;
 mod road_hydration_api;
 mod system_api;
