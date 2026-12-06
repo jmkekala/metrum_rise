@@ -668,7 +668,9 @@ fn ms(d: Duration) -> f64 {
 // eight, both checks of the kernel on every cached cut (each root against its root), the
 // bytes the cache holds, and for houses and industry the commit's job after one street
 // through a painted block and its adoption. `PARCEL_HEAP_ONLY=houses` (or `industry`) runs
-// that land use alone on eight workers, for a record-only heap capture.
+// that land use alone on eight workers and leaks the painted book with its cache, for a
+// record-only heap capture; `bare-houses` leaks it without noting the paint, so the difference
+// of the two captures' leaked bytes is the cache.
 #[test]
 #[ignore = "release record on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
 fn free_parcels_record_on_the_benchmark_city() {
@@ -676,7 +678,9 @@ fn free_parcels_record_on_the_benchmark_city() {
     use std::sync::Arc;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
     let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
-    let only = std::env::var("PARCEL_HEAP_ONLY").ok();
+    let heap = std::env::var("PARCEL_HEAP_ONLY").ok();
+    let bare = heap.as_deref().is_some_and(|h| h.starts_with("bare-"));
+    let only = heap.map(|h| h.trim_start_matches("bare-").to_owned());
     let mut graph = city.graph;
     lay_out(&mut graph);
     let mut roadbed = RoadbedSystem::new(512.0);
@@ -727,6 +731,10 @@ fn free_parcels_record_on_the_benchmark_city() {
         let mut book = None;
         for &threads in workers {
             let mut b = painted.clone_for_test();
+            if bare {
+                std::mem::forget(b);
+                return;
+            }
             let started = Instant::now();
             pool(threads).install(|| b.note_paint(&all));
             eprintln!(
@@ -746,6 +754,8 @@ fn free_parcels_record_on_the_benchmark_city() {
             bytes as f64 / parcels.max(1) as f64
         );
         if only.is_some() {
+            // the cache stays allocated to the end of the capture
+            std::mem::forget(book);
             continue;
         }
         let [free, roots, rooted, outside] = check_cuts(&book);
