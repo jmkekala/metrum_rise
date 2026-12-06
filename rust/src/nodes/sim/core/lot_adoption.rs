@@ -18,6 +18,10 @@
 //! attachments and entrances equal what planning at the commit would have left, bitwise, and
 //! nothing simulated ever reads the state between. Readers that only show the lots (the render
 //! snapshot, the cell overlay) show them one frame later.
+//!
+//! The parcel book's job (`PARCEL-06` round W1, `docs/parcels.md` section 19.3) is adopted at the
+//! same points: [`SimCore::adopt_pending_cell_lots`] takes it back first, before it looks for a
+//! lot plan, so every caller of it adopts the book too and no call site is added.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,6 +30,7 @@ use super::road_tool_context::RoadToolPublication;
 use super::state::SimCore;
 use crate::nodes::sim::zoning::footprint_blocked;
 use crate::simulation::core::pure_job::{JobCompletion, JobStart, PureJob};
+use crate::simulation::parcels::book::BookAdoption;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::zoning::cells::{CellBounds, CellStore, SharedMaps};
@@ -78,6 +83,8 @@ pub(crate) struct CellLotAdoption {
     pub(crate) repair_ms: f64,
     /// Publishing the road tool's view of the adopted lots, in ms.
     pub(crate) publish_ms: f64,
+    /// The parcel book's adoption, which comes first.
+    pub(crate) parcels: BookAdoption,
 }
 
 impl SimCore {
@@ -154,8 +161,14 @@ impl SimCore {
     /// the extension's pools, or after [`Self::cell_lot_completion`] finished it. O(1) without
     /// a pending plan; otherwise the plan's install and the commit's repair.
     pub(crate) fn adopt_pending_cell_lots(&mut self) -> CellLotAdoption {
+        // The parcel book first, before the early return: every reader and writer of the book
+        // calls this (`docs/parcels.md` section 19.2, the rule of access).
+        let parcels = self.adopt_parcel_book();
         let Some(pending) = self.pending_cell_lots.take() else {
-            return CellLotAdoption::default();
+            return CellLotAdoption {
+                parcels,
+                ..CellLotAdoption::default()
+            };
         };
         let start = std::time::Instant::now();
         let planned = pending.job.take();
@@ -188,7 +201,21 @@ impl SimCore {
             reattach_ms,
             repair_ms,
             publish_ms: start.elapsed().as_secs_f64() * 1000.0,
+            parcels,
         }
+    }
+
+    /// Takes the parcel book's contents back from a road commit's job, waiting for a late one
+    /// (outside the extension's pools, or after [`Self::parcel_book_completion`] finished it),
+    /// and applies the edits noted while the job held them. `O(1)` without a job or such edits.
+    pub(crate) fn adopt_parcel_book(&mut self) -> BookAdoption {
+        (self.parcels).adopt(&self.region_graph, &self.transit_network.roadbed)
+    }
+
+    /// The parcel book's running job's completion, so a caller can finish it outside the
+    /// extension's pools (and the sim thread without the core lock) before adopting it. O(1).
+    pub(crate) fn parcel_book_completion(&self) -> Option<JobCompletion> {
+        self.parcels.completion()
     }
 
     /// The pending plan's completion, so a caller can finish it outside the extension's pools
@@ -286,3 +313,6 @@ impl SimCore {
             .rebuild_entrances_of(&changed, &self.region_graph, lanes);
     }
 }
+
+#[cfg(test)]
+mod tests;

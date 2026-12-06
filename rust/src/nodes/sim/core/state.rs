@@ -200,6 +200,11 @@ pub struct SimCore {
     pub transit_network: TransitNetwork,
     /// Road-aligned parcel zoning.
     pub zoning: ZoningSystem,
+    /// The parcel system's state beside the zoning (`PARCEL-06` round W1, `docs/parcels.md`
+    /// section 19.2): the block store, the paint and the built parcels. A road commit's job
+    /// holds its contents until the next adoption (`adopt_pending_cell_lots`); derived
+    /// and unsaved in W1.
+    pub parcels: crate::simulation::parcels::book::ParcelBook,
     /// Pollution diffusion grid.
     pub pollution: PollutionSystem,
     /// Traffic noise grid.
@@ -455,6 +460,9 @@ impl SimCore {
             region_graph: crate::simulation::network::graph::RegionGraph::new(),
             transit_network: TransitNetwork::new_for_world(&config),
             zoning: ZoningSystem::new(&config),
+            parcels: crate::simulation::parcels::book::ParcelBook::new(
+                crate::simulation::parcels::blocks::WorldFrame::of_world(&config),
+            ),
             pollution: PollutionSystem::new(&config),
             noise: NoiseSystem::new(&config),
             desirability: DesirabilitySystem::new(&config),

@@ -196,6 +196,14 @@ impl SimCore {
         self.parking = loaded.parking;
         self.transit_network = loaded.transit_network;
         self.zoning = loaded.zoning;
+        // The parcel book of the loaded world, its block store made from nothing on the loaded
+        // roads (`docs/parcels.md` section 19.3); the replaced book drops a running job with it.
+        // Nothing of the book is saved before round S1.
+        self.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
+            crate::simulation::parcels::blocks::WorldFrame::of_world(&self.config),
+            &self.region_graph,
+            &self.transit_network.roadbed,
+        );
         self.pollution = loaded.pollution;
         self.noise = loaded.noise;
         self.desirability = loaded.desirability;
