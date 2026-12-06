@@ -29,6 +29,9 @@
 //!
 //! `PARCEL-09` adds [`paint`]: the ground raster, the three gestures that write it and what the
 //! paint zones, called by its tests only so far.
+//!
+//! `PARCEL-11` round 11a adds [`place`]: where an asset's authored site stands in a plot, its
+//! pose in integers, the one conversion to the engine's floats and the saved form.
 
 pub mod blocks;
 pub mod box_split;
@@ -44,6 +47,7 @@ pub mod hash;
 pub mod joined;
 pub mod land_use;
 pub mod paint;
+pub mod place;
 #[cfg(test)]
 mod price_list;
 pub mod rect;
@@ -62,6 +66,9 @@ pub use hash::{block_hash, list_hash, mix};
 pub use joined::{
     PlotRequest, StripPlot, StripSite, StripSites, pick_node, pick_plot, pick_strip_plot,
     strip_sites,
+};
+pub use place::{
+    EnginePose, PlacedSite, Plot, SavedSite, SitePose, place_site, side_frontage,
 };
 pub use rect::{FoundRect, RectScratch, rect_any, rect_fit};
 pub use strips::{StripsStats, strips, strips_with_stats};

@@ -703,7 +703,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   wiring is not built.
   `PARCEL-11` round D11 (2026-12-06, for review): an authored site in a parcel, its street, its
   ground, its yard and the drawing are designed on paper in
-  [`parcels.md` section 18](parcels.md#181-a-site-in-a-parcel); nothing built.
+  [`parcels.md` section 18](parcels.md#181-a-site-in-a-parcel). Round 11a (2026-12-06, for
+  review) built the site's pose in a parcel as a pure integer function with its saved form
+  (`parcels::place`); nothing calls it.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put
