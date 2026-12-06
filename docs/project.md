@@ -6,6 +6,10 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+The road tool keeps both routes when a stroke crosses a road twice and keeps the loop when a
+stroke crosses itself. The shared topology adds degree-two nodes to keep both routes addressable
+by their node pairs. [Road crossings (`ROAD-143`)](roads.md#crossing-a-road-twice-or-crossing-the-stroke-itself-road-143).
+
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road
 types' turn pockets (`ROAD-128`), posted speed limits with signs (`ROAD-129`) and build-menu icons (`TOOLS-30`),
 landed on `dev` from the merge branch `icon-ui-merge`, ported to `dev`'s road tool: gated, and timed at level L in

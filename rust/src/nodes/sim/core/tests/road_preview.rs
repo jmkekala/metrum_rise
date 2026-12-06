@@ -94,7 +94,7 @@ fn preview_with(
     })
 }
 
-fn commit(
+pub(super) fn commit(
     core: &mut SimCore,
     points: &[Vector3],
     preview: Option<Arc<RoadPreview>>,
