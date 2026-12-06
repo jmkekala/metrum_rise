@@ -25,9 +25,13 @@
 //! core empties them into the book at each adoption of the book.
 
 use super::{Building, BuildingAllocator};
+use crate::assets::asset::PlotNeed;
 use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::parcels::book::ParcelBook;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::paint::Paint;
+use crate::simulation::parcels::place::SavedSite;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::zoning::ParcelId;
 
@@ -308,6 +312,24 @@ impl std::fmt::Display for LandId {
     // The raw number, as logs and the bridge printed `parcel_id` before it had a type.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+/// The land use painted at the centre of the building rectangle `site` makes for `need`: the
+/// texel a free parcel's land use is read at (`docs/parcels.md` section 2), so a built parcel's
+/// building is judged by the paint as its parcel was zoned by it. `None` for unpainted land,
+/// keep empty, park and a centre off the world. The rectangle's centre is an exact fraction;
+/// one raster read, `O(log C)` for `C` painted chunks. Adopt the book first.
+pub(crate) fn painted_land_use(
+    book: &ParcelBook,
+    site: &SavedSite,
+    need: &PlotNeed,
+) -> Option<LandUse> {
+    let raster = book.raster();
+    let (num, den) = site.rect(need).centre();
+    match raster.get(raster.texel_at_fraction(num, den, site.block_origin)?) {
+        Paint::Land(land_use) => Some(land_use),
+        Paint::None | Paint::KeepEmpty | Paint::Park => None,
     }
 }
 

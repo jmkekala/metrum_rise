@@ -44,6 +44,7 @@ impl SimCore {
                     1,
                     &self.zoning,
                     &self.region_graph,
+                    (!self.parcels.in_job()).then_some(&self.parcels),
                 ) {
                     self.allocator
                         .removal_requests
