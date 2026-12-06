@@ -37,7 +37,7 @@
 ## corner (a cap over a road end at 46 degrees) and pass (a stroke 6 m beyond a road end: a T),
 ## each with its piece's outline, and a stroke crossing a road at 20 degrees (refused: alongside,
 ## the overlapped stretch outlined).
-## `METRUM_ROAD_TOOL_CAPTURE_SET=crossings` writes five ROAD-143 stills of a straight road
+## `METRUM_ROAD_TOOL_CAPTURE_SET=crossings` writes five ROAD-147 stills of a straight road
 ## crossing a C twice and of a many-point stroke crossing itself, with their four-way junctions.
 extends SceneTree
 

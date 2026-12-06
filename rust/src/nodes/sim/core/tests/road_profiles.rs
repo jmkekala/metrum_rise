@@ -251,7 +251,7 @@ fn todays_strokes_keep_the_branch_points_products() {
 // its carriageway a kerb step below it): against the control (`dev` c4befeac9) every node, control
 // and physical height is the control's less 0.12 m within 1e-5 m and every roadbed vertex the
 // same, but 89 vertex coordinates on the hill's flank within 2e-6 m; the raised and tunnel digests
-// held. ROAD-143 keeps the through road and the arc where the arc joins it twice.
+// held. ROAD-147 keeps the through road and the arc where the arc joins it twice.
 const BRANCH_POINT_DIGESTS: [u64; 3] = [
     0x0026_79df_c1c2_86af,
     0x6d30_1655_d3ee_62e0,

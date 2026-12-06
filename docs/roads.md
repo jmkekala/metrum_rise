@@ -84,7 +84,7 @@ The native orthogonal zoning-block fixture caught the earlier sideways drift at 
 that drift changed the road's tangent and produced incompatible zoning frames. Verification is
 recorded with the [zoning references](zoning.md#native-road-transactions-and-rendered-references).
 
-#### Crossing a road twice or crossing the stroke itself (`ROAD-143`)
+#### Crossing a road twice or crossing the stroke itself (`ROAD-147`)
 
 Routes name nodes, so each unordered pair of nodes can have one live edge and an edge must
 connect two different nodes. When a stroke crosses a C-shaped road twice, both paths between
@@ -106,7 +106,7 @@ existing refusal. Each conflicting piece gets at most two cuts. The lookup uses 
 edited nodes and a geometric comparison only between pieces with the same endpoints. Save loading
 restores the stored pieces and rebuilds derived state from them.
 
-Release locality on an Apple M2 Pro with eight Rayon workers, at the `ROAD-143` change on
+Release locality on an Apple M2 Pro with eight Rayon workers, at the `ROAD-147` change on
 `da291e5cd`: `$TEST_BINARY populated_self_crossing_road_plan_scaling --ignored --nocapture --test-threads=1`.
 With 0, 1,000, 10,000 and 30,000 remote buildings and parcels on 0, 4, 40 and 118 remote roads,
 the local preview meshes matched at each tier. Across 100 measured previews per tier, median
