@@ -6007,7 +6007,9 @@ GDScript, new: `tools/paint_tool.gd`, `ui/paint_controls.gd` (T1),
 `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd` (T2). Edited: the ground
 include `shaders/zoning_ground.gdshaderinc` gains a second texture array for the paint (T2);
 the palette and the input routing (`ui/zoning_panel.gd`, `ui/main_ui.gd`,
-`core/input_manager.gd`) only in round X. Today's cell and parcel tools, their overlays and their
+`core/input_manager.gd`) only in round X. As built in round X0
+([19.18](#1918-as-built-round-x0)): the paint is a mode of the Zoning tool with a tile of its own
+in the Zoning palette; the scene's nodes are made by the input manager. Today's cell and parcel tools, their overlays and their
 calls are left as they are and keep working beside the paint.
 
 ### 19.8 Coexistence stages
@@ -6097,7 +6099,8 @@ yet and the paint is not saved: until S1 a save and load gives the city back wit
 X0 owns what X owns of the palette, the input and the scene; X then adds what is left (growth
 shown, the agent tools' parcel queries) and the pictures of section 18's visual options. What
 the user says of the tool's feel at X0 (the brush at roads, the dead band, block fill, the
-stroke's depth, how a block's cut shows) is taken up in lane B beside lane A's rounds.
+stroke's depth, how a block's cut shows) is taken up in lane B beside lane A's rounds. Built in
+round X0, [19.18](#1918-as-built-round-x0).
 
 **The rounds of [section 18.8](#18-the-plot-inside-a-parcel) in this plan.** Section 18 was
 designed at the same time as this plan and names its build rounds 11a to 11f; they are these
@@ -6999,7 +7002,7 @@ graded terrain, its behind pass and the backdrop 31 → 32, grass 20 → 21, sit
 paving and road 12 → 13. Each stays over the Compatibility renderer's 16 where it already was;
 site ground, lot paving and the road stay under it.
 
-**What round X0 does to show it.**
+**What round X0 does to show it** (done, [19.18](#1918-as-built-round-x0)).
 
 - Make the two renderers beside the cells' overlay (in `ZoningOverlay`'s `_ready`, or the main
   scene), each with `simulation_node` and `stream_node` (the scene's `StreamNode`); call their
@@ -7018,3 +7021,105 @@ on a copy of the raster); the segment rows in the mask (18.5); outline heights a
 edits (above, 6); demolition outlines (round R1); the whole-map view, which this extends by
 drawing past the ring a 16 m majority of the same codes in one more layer set of the same
 array (1,250 by 1,250 codes, 1.6 MB at a byte a code for 20 km) and no outline.
+
+### 19.18 As built: round X0
+
+**Round X0 (`PARCEL-09` part 2, 2026-12-06, branch `parcel-x0`, for review).** The early look of
+[19.9](#199-build-plan): the paint tool is in the Zoning palette beside the cell and parcel tools,
+and the paint and its parcels are drawn in the game scene while it runs. Nothing grows on parcels
+yet and the paint is not saved (S1): a save and a load give the city back without its paint.
+
+| Thing | Where |
+| --- | --- |
+| The paint tile and the controls' place in the palette row | `godot/scripts/ui/zoning_panel.gd` (`paint_row`, `paint_button`, `paint_controls`) |
+| The tile's handler; the controls in place of the cell controls while the tool runs; the console's way in | `godot/scripts/ui/main_ui.gd` (`_on_land_paint_changed`, `toggle_land_paint`) |
+| The tool and the two drawings made beside the other tools; the tool run as the Zoning tool; the preview fed; refresh at a load or new world | `godot/scripts/core/input_manager.gd` (`_make_land_paint`, `set_land_paint`, `is_land_paint`, `land_paint_changed`) |
+| The values' names, icons, colours and stock read again each time the tool starts | `godot/scripts/ui/paint_controls.gd` (`refresh_values`) |
+| The console's `paint` through the palette | `godot/scripts/tools/paint_tool.gd` (`toggle`) |
+| The paint's colours, one definition | `nodes/simulation_node/paint_api.rs` (`paint_colour`), read by `paint_values` and by `get_parcel_paint_palette` in `parcel_draw_api.rs` |
+| The Godot test | `godot/tests/parcel_paint_palette_test.gd`; with `paint_tool_test` and `parcel_draw_test` in `run.sh`'s lists |
+
+**How it works.**
+
+- *The scene.* The input manager makes three nodes beside the other tools it makes at start
+  (`PaintTool`, `ParcelPaintOverlay`, `ParcelOutlines`, children of the main scene); no `.tscn`
+  file changed. The drawings get the simulation node and the scene's `StreamNode`; both are
+  refreshed where the cells' overlay is (`_refresh_after_world_load`, a load and a new world).
+  The tool's `preview_changed` is connected to the overlay's `set_preview`: each `paint_begin` and
+  `paint_move` result is drawn as Rust returned it, and the empty preview the tool publishes at
+  a commit and at every cancel clears it (`set_preview` with no texels calls `clear_preview`).
+- *The palette.* A "Paint land" tile (the brush icon) stands in its own shell right of the cell
+  controls. Its click runs the paint tool; the paint controls (the three gestures, the twelve
+  values, the radius) then take the cell controls' place in the row, the zone profiles fold away,
+  and the values' names, icons and stock are read again (a land use without stock greyed with
+  its note, as the zone tiles are). A click on the marked tile gives Zoning back to the cell tool.
+- *One tool at a time.* The paint runs as the Zoning tool (`Tool.ZONING`) with a flag, not as a
+  tool of its own: the cell tool and the cells' overlay are off while it runs, and the paint tool
+  and both drawings are off otherwise, so cells and paint are never drawn together. Every way
+  out of Zoning ends it as it ends the cell tool: another tool (keys or tiles), Esc, right-click,
+  Z or the Zoning dock button, a load. Choosing a zone type or profile (its tile, or 1 to 3) gives
+  Zoning back to the cell tool. The gesture is cancelled by the tool's own events as round T1
+  built them, and by any of the above through the tool's deactivation.
+- *Shortcuts.* Ctrl+Z cancels a gesture in progress and takes back the last edit of any kind
+  (the shared undo); Ctrl+Shift+Z paints an undone gesture again (the terrain strokes' redo).
+  No new key: the paint has no shortcut of its own, and the number keys keep today's slots.
+- *Idle.* Neither the tool nor the controls do frame work; hidden, the two drawings return at
+  the top of their frame without a bridge call (T2's gate), shown they ask the book's change
+  gates once a frame.
+- *The colours.* `paint_colour(core, paint)` holds the three values that zone nothing and reads a
+  land use's from its zoning profile (keep empty's when none is loaded); the palette's
+  `paint_values` and the ground's `get_parcel_paint_palette` both call it.
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *A tool of its own* (19.7, row X, "the same tool exclusivity"). The tool list is a contract
+   that existing tests assert (`road_walkway_preset_test` checks `InputManager.Tool`'s names, and
+   the dock's buttons), and X0-2 forbids changing their expectations; the paint is therefore a
+   mode of the Zoning tool, which gives it Zoning's exclusivity, cancels and dock mark for free.
+2. *The nodes in the main scene* (19.9, row X, "the main scene"). Made at start by the input
+   manager, as it makes the select, bulldoze, zebra and roundabout tools and the gridlock and
+   junction drawings, rather than added to `Main.tscn`: no scene file changes.
+3. *The paint controls' place.* They replace the cell controls in the row while the tool runs
+   (19.9 is silent); beside them the row would be about 1,300 pixels wide.
+4. *The stock* (19.7: greyed "as today"). The zone tiles read stock each time their menu opens;
+   the paint controls were made once, before the packs load, so they read it again each time
+   the tool starts (`refresh_values`).
+5. *The gate's list* (the brief names T1's and T2's tests). This round's test joins them, headless
+   beside the zoning tests; `parcel_draw_test` runs in the rendered 640 by 480 list (Forward+, its
+   own 256 by 256 viewport), as 19.17 says.
+6. *The headless window* is 64 by 64 pixels: the test sets the root window to the game's 1,920
+   by 1,080 so the palette and the town are on it and pointer events reach them.
+
+**Decided for review.**
+
+1. The paint as a mode of the Zoning tool (above, 1). Other option: a tool of its own in
+   `InputManager.Tool`, which changes the tool list existing tests assert.
+2. The tile's place and look: its own shell right of the cell controls, the brush icon, "Paint
+   land". Other options: a third workflow beside "Cells" and "Parcels" in the cell controls; a
+   dock button of its own (the dock's buttons are asserted too).
+3. The paint controls replace the cell controls while the tool runs (above, 3).
+4. A click on the marked tile, and the console's `paint` when the tool runs, give Zoning back to
+   the cell tool rather than ending Zoning. Esc ends it.
+5. No shortcut for the paint, and the number keys unchanged while it runs (1 to 3 pick a zone
+   type and so the cell tool; the cell tools' keys do nothing while their tiles are hidden).
+6. The console's `paint` stays as a second way in: it opens the Zoning palette with the paint tool.
+7. `debug_parcel_paint_fill` is kept: `parcel_draw_test` and the agent tools fill a block with it
+   off the undo history.
+8. This round's test is added to `run.sh`'s headless list (above, 5).
+9. While the cell tool fades out (a fifth of a second after the paint starts) the cells' overlay
+   still runs; the ground draws the paint meanwhile, as T2's gate says.
+
+**The record of round X0** (2026-12-06; branch `parcel-x0`; fresh runs; every Godot run in a
+throwaway profile and project copy made by `tools/godot_isolated.py`, as `run.sh --test` makes
+them, under the run lock, the rendered one in gamescope's headless backend; no `SCRIPT ERROR` in
+any log).
+
+| Bar | Result |
+| --- | --- |
+| X0-1, the path by hand | Met. `parcel_paint_palette_test`, headless, by pointer and key events through `Input` on a town of four blocks in the game scene: Z opens Zoning with the cell tool; a click on the paint tile runs the paint tool in its place with both drawings shown and its controls in place of the cell controls; clicks on the controls' tiles pick the gestures and values; a brush drag previews (fed to the overlay) and its release commits exactly the last preview, which clears; a block fill and a stroke write texels; the paint's chunk revisions follow; Ctrl+Z gives back the revisions before the stroke and Ctrl+Shift+Z those after it; R in the middle of a drag ends the paint tool, cancels the gesture, clears the preview, hides both drawings, and its release writes nothing. Two planted faults (the preview not fed; the outlines left shown) made it fail with four errors. |
+| X0-2, nothing else moved | Met. Z, 1, the cell controls' Fill tile and a click fill cells as before after the paint (the cell revisions move, the paint's do not). Existing Godot tests run fresh on this branch, all passed with no expectation changed: `zoning_cells_tool_test`, `zoning_road_tool_test`, `zoning_stock_test`, `zoning_reference_test`, `debug_console_test`, `road_walkway_preset_test` (the tool list and the dock), `inspect_lifecycle_test` (Esc), `road_types_test` (number keys), `selection_gesture_test`, `simulation_speed_input_test`, `network_tool_chunk_renderer_test` (the palette built without a scene), `camera_motion_test`, `wayland_input_test`, `core_busy_input_test`, `agent_inspector_test`. No `.tscn` changed. |
+| X0-3, the colours | Met. One definition (`paint_colour`). The colours `paint_values` gives and the palette bytes `get_parcel_paint_palette` gives, printed by the test, are byte for byte the same with the branch point's library and this round's. `paint_tool_test` passes headless and `parcel_draw_test` rendered with its probes unchanged: tint (0.086, 0.275, 0.565), outline (0.99, 0.99, 0.99), unpainted (0, 0, 0), park preview (0.21, 0.50, 0.22). |
+| X0-4, thin scripts | Met. The scripts pass events, tiles and Rust's arrays; no texel, block or land-use decision. Every edited or new `.gd` keeps its SPDX line and `##` header; no `print` added to a game script. |
+| X0-5, idle | Met. With the paint tool not chosen, 30 frames, and 30 more with the cell tool running, ask, fetch and upload nothing (all seven counters of both drawings 0); with the tool chosen and nothing changing, 30 frames leave them as they were; hidden again after R, 30 frames leave them as they were. The paint tool does no frame work. |
+| X0-6, scope | Met. The palette, input and console files above, `paint_tool.gd`, `paint_controls.gd`, the two API files, `run.sh`'s two lists, the new test and `docs/`. The two renderer scripts are unchanged. No `unsafe`, no dependency, no save change. |
+| X0-7, the gate | Met. `cargo test --lib` in debug: 3,940 passed, 0 failed, 314 ignored; the bridge module's tests (`nodes::simulation_node`) 117 in 3.2 s. Clippy's warnings are the branch point's set (15 lines, compared as sets); `cargo doc --no-deps` gives no `missing_docs` warning. Godot: this round's test headless (8 s), `paint_tool_test` headless, `parcel_draw_test` rendered at 640 by 480, and the fifteen tests of X0-2, each alone. |
