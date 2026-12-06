@@ -213,6 +213,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `yard-hedge` | `yard-hedge $A medium back left` | the Yard hedge field (`low`, `medium`, `tall`, `none`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
+| `plot-needs` | `plot-needs $COPY/kuopio --json` | read only, a pack folder or a folder of packs (`PARCEL-07` part 1, [parcels](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)): each zoned building's land use, cell lot and plot need (millimetres, the origin's place and the frontage), then each parcel profile's building rectangle and grain computed from the assets beside the values in force; models are not read |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
 (`clamp_driveway_to_street_edge`). Where the editor's field clamps an access point back into the
