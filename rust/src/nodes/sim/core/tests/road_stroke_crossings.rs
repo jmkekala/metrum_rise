@@ -192,3 +192,77 @@ fn retracing_a_centreline_keeps_only_the_original_road() {
     );
     assert_eq!(graph_hash(&core), before);
 }
+
+// `ROAD-147` beside a structure joint (`ROAD-145`): the C's top end runs on straight into a level
+// bridge, so the arm from the stroke's north crossing to that end reserves only the joint's
+// share of its 15 m (a plain joint would leave the crossing half). The stroke's middle piece takes
+// the pair cleanup's degree-two node. Preview equals commit, undo is exact, the joint stays one,
+// and every junction's stored clips are its layout's as the graph stands.
+#[test]
+fn a_stroke_through_a_c_beside_a_structure_joint() {
+    use crate::nodes::sim::core::road_commit::RoadCommitRequest;
+    use crate::simulation::network::road_edit::RoadProfile;
+    use crate::simulation::network::roadbed::{FarEnd, NodeArms, far_end_kind};
+    use crate::simulation::network::types::EdgeClass;
+    let mut core = blank_core();
+    let c = on_ground(&core, &c_shape());
+    commit(&mut core, &c, None);
+    let bridge = RoadCommitRequest {
+        points: vec![c[0], Vector3::new(c[0].x + 72.0, c[0].y, c[0].z)],
+        fwd_lanes: 1,
+        bkw_lanes: 1,
+        snap_to_existing_roads: true,
+        profile: RoadProfile::Bridge,
+        median: None,
+        parking: Default::default(),
+        attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+        preview: None,
+    };
+    let outcome = core.commit_road(bridge, std::time::Instant::now(), Default::default());
+    assert!(outcome.committed, "{}", outcome.rejection);
+    let points = on_ground(
+        &core,
+        &[Vector2::new(75.0, -110.0), Vector2::new(75.0, 110.0)],
+    );
+    commit_preview_and_cold(&mut core, &points, "through a C beside a joint");
+
+    let joint = node_at(&core, 90.0, -60.0, 2);
+    let north = node_at(&core, 75.0, -60.0, 4);
+    node_at(&core, 75.0, 60.0, 4);
+    node_at(&core, 75.0, 0.0, 2);
+    assert_unique_pairs(&core, 8);
+    let graph = &core.region_graph;
+    let arm = graph.get_edge_between_nodes(north, joint).expect("the arm");
+    assert_eq!(graph.edge(arm).class, EdgeClass::Standard);
+    assert_eq!(
+        far_end_kind(graph, joint, arm, None),
+        Some(FarEnd::StructureJoint)
+    );
+    let mut reserved = None;
+    for node in 0..graph.node_count() as u32 {
+        if graph.get_valid_node(node) != node || graph.live_node_connection_count(node) < 3 {
+            continue;
+        }
+        let layout = NodeArms::collect(graph, node)
+            .and_then(|mut arms| arms.layout().ok())
+            .expect("a junction lays out");
+        for arm_layout in &layout.arms {
+            let edge = graph.edge(arm_layout.key.edge);
+            let stored = if graph.get_valid_node(edge.start_node) == node {
+                edge.start_clip
+            } else {
+                edge.end_clip
+            };
+            assert_eq!(
+                stored, arm_layout.mouth_station_m as f32,
+                "the stored clip of e{} at N{node}",
+                arm_layout.key.edge
+            );
+            if node == north && arm_layout.key.edge == arm {
+                reserved = Some(arm_layout.mouth_station_m);
+            }
+        }
+    }
+    let reserved = reserved.expect("the north crossing's arm to the joint");
+    assert!(reserved > 7.5, "{reserved} m: more than half the 15 m arm");
+}

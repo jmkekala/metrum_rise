@@ -106,6 +106,15 @@ existing refusal. Each conflicting piece gets at most two cuts. The lookup uses 
 edited nodes and a geometric comparison only between pieces with the same endpoints. Save loading
 restores the stored pieces and rebuilds derived state from them.
 
+Beside road ends and structure joints (`ROAD-145`): a cut's degree-two node joins two halves of
+one class, so it is never a road end or a structure joint, and a pair's end nodes meet three or
+more edges while both pieces stand, so neither is a joint either; both halves of a cut go on the
+edit's bulk ledger, which lays out the ends of each again, and the road ends and joints recorded
+before the edit still name their nodes one hop beyond. Automatic bridges are cut from the draft
+before topology (round H, `ROAD-143`): the cleanup only splits a bridge stroke whose two ends
+snapped onto one road, leaving a deck joint, and moves no bridge end nor shortens its run
+(`a_stroke_through_a_c_beside_a_structure_joint`).
+
 Release locality on an Apple M2 Pro with eight Rayon workers, at the `ROAD-147` change on
 `da291e5cd`: `$TEST_BINARY populated_self_crossing_road_plan_scaling --ignored --nocapture --test-threads=1`.
 With 0, 1,000, 10,000 and 30,000 remote buildings and parcels on 0, 4, 40 and 118 remote roads,
