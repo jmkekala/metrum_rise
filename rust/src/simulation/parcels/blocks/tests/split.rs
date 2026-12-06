@@ -337,7 +337,7 @@ const TOWN_RADIALS: u32 = 12;
 const TOWN_CENTRE: [f64; 2] = [37.0, -23.0];
 
 // The point at `radius` metres and `degrees` from the town's centre.
-fn town_point(radius: f64, degrees: f64) -> (f64, f64) {
+pub(super) fn town_point(radius: f64, degrees: f64) -> (f64, f64) {
     let (sin, cos) = degrees.to_radians().sin_cos();
     (TOWN_CENTRE[0] + radius * cos, TOWN_CENTRE[1] + radius * sin)
 }

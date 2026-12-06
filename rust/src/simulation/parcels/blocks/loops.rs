@@ -82,13 +82,63 @@ pub(super) struct Traced {
     pub(super) loops: Vec<Loop>,
 }
 
-// A loop before thinning: its lattice points without repeats, the section of each edge.
-struct RawLoop {
-    points: Vec<Point>,
-    sections: Vec<u32>,
-    owners: Vec<PieceId>,
-    bounds: [i64; 4],
-    twice_area: i128,
+/// A loop before thinning: its lattice points without repeats, the section of each edge.
+pub(super) struct RawLoop {
+    /// The vertices, from the first vertex of the loop's first chain.
+    pub(super) points: Vec<Point>,
+    /// The section of each edge.
+    pub(super) sections: Vec<u32>,
+    /// The owners of its chains, ascending and without repeats.
+    pub(super) owners: Vec<PieceId>,
+    /// `[min x, min y, max x, max y]` of the vertices.
+    pub(super) bounds: [i64; 4],
+    /// Twice the signed area: negative for a ring, positive for an island loop.
+    pub(super) twice_area: i128,
+}
+
+/// What a loop bounds by its shape alone: an island loop, a closed block's ring or a larger
+/// ring. Whether an island loop stands inside a closed block is found afterwards.
+pub(super) fn base_class(l: &RawLoop) -> LoopClass {
+    let [x0, y0, x1, y1] = l.bounds;
+    if l.twice_area > 0 {
+        LoopClass::Island
+    } else if x1 - x0 <= CLOSED_BLOCK_LIMIT_MM && y1 - y0 <= CLOSED_BLOCK_LIMIT_MM {
+        LoopClass::ClosedBlock
+    } else {
+        LoopClass::LargeRing
+    }
+}
+
+/// The loop of `chains`, which follow each other from corner to corner and close: one list of
+/// points (each edge's start, edges of no length left out; chains share their corners, so the
+/// end of one edge is the start of the next), with the steps back taken out. `None` for a
+/// loop of fewer than three lattice points or of no area. The loop begins at its first chain,
+/// and where it begins decides the numbers of its runs: the pure function and the store both
+/// begin it at its smallest chain. `O(v)` for the chains' `v` vertices, and what
+/// [`take_out_steps_back`] states.
+pub(super) fn raw_loop<'a>(chains: impl Iterator<Item = &'a Chain> + Clone) -> Option<RawLoop> {
+    let mut points = Vec::new();
+    let mut sections = Vec::new();
+    for chain in chains.clone() {
+        for (edge, pair) in chain.points.windows(2).enumerate() {
+            if pair[0] != pair[1] {
+                points.push(pair[0]);
+                sections.push(chain.sections[edge]);
+            }
+        }
+    }
+    take_out_steps_back(&mut points, &mut sections);
+    let twice_area = twice_area(&points);
+    if points.len() < 3 || twice_area == 0 {
+        return None;
+    }
+    Some(RawLoop {
+        bounds: bounds_of(&points),
+        points,
+        sections,
+        owners: owners_of(chains),
+        twice_area,
+    })
 }
 
 /// Links the chains, follows them into loops, tells the loops apart and thins them.
@@ -99,19 +149,7 @@ struct RawLoop {
 /// kept in the order of their first chain.
 pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<Defect>) -> Traced {
     let raw = raw_loops(gathered, defects);
-    let mut classes: Vec<LoopClass> = raw
-        .iter()
-        .map(|l| {
-            let [x0, y0, x1, y1] = l.bounds;
-            if l.twice_area > 0 {
-                LoopClass::Island
-            } else if x1 - x0 <= CLOSED_BLOCK_LIMIT_MM && y1 - y0 <= CLOSED_BLOCK_LIMIT_MM {
-                LoopClass::ClosedBlock
-            } else {
-                LoopClass::LargeRing
-            }
-        })
-        .collect();
+    let mut classes: Vec<LoopClass> = raw.iter().map(base_class).collect();
     let ring_of = enclose_islands(&raw, &mut classes, world);
     let loops: Vec<Result<Loop, Defect>> = crate::thread_pools::install(|| {
         raw.par_iter()
@@ -198,49 +236,26 @@ fn raw_loops(gathered: &Gathered, defects: &mut Vec<Defect>) -> Vec<RawLoop> {
                 Ok(n) => at = n,
             }
         };
-        let owners = owners_of(path.iter().map(|&c| &chains[c]));
-        let smallest = path
-            .iter()
-            .flat_map(|&c| chains[c].points.iter().copied())
+        let on_path = path.iter().map(|&c| &chains[c]);
+        let smallest = on_path
+            .clone()
+            .flat_map(|chain| chain.points.iter().copied())
             .min()
             .unwrap_or([0, 0]);
-        if let Some(cause) = fault {
-            defects.push(Defect {
-                cause,
-                at: smallest,
-                owners,
-            });
-            continue;
-        }
-        // One list of points: each edge's start, edges of no length left out. Chains share
-        // their corners, so the end of one edge is the start of the next.
-        let mut points = Vec::new();
-        let mut sections = Vec::new();
-        for &c in &path {
-            let chain = &chains[c];
-            for (edge, pair) in chain.points.windows(2).enumerate() {
-                if pair[0] != pair[1] {
-                    points.push(pair[0]);
-                    sections.push(chain.sections[edge]);
+        let cause = match fault {
+            Some(cause) => cause,
+            None => match raw_loop(on_path.clone()) {
+                Some(l) => {
+                    loops.push(l);
+                    continue;
                 }
-            }
-        }
-        take_out_steps_back(&mut points, &mut sections);
-        let twice_area = twice_area(&points);
-        if points.len() < 3 || twice_area == 0 {
-            defects.push(Defect {
-                cause: DefectCause::DegenerateLoop,
-                at: smallest,
-                owners,
-            });
-            continue;
-        }
-        loops.push(RawLoop {
-            bounds: bounds_of(&points),
-            points,
-            sections,
-            owners,
-            twice_area,
+                None => DefectCause::DegenerateLoop,
+            },
+        };
+        defects.push(Defect {
+            cause,
+            at: smallest,
+            owners: owners_of(on_path),
         });
     }
     loops
@@ -515,8 +530,14 @@ fn run_key(gathered: &Gathered, section: u32, closed: bool) -> (EdgeKind, bool) 
     }
 }
 
-// Thins a loop run by run and lists its passes.
-fn thin_loop(raw: &RawLoop, class: LoopClass, gathered: &Gathered) -> Result<Loop, Defect> {
+/// Thins a loop run by run and lists its passes. A loop that thins to fewer than three
+/// vertices is a defect. `O(n)` for the loop's `n` vertices besides the thinning of each run
+/// ([`thin_run`]).
+pub(super) fn thin_loop(
+    raw: &RawLoop,
+    class: LoopClass,
+    gathered: &Gathered,
+) -> Result<Loop, Defect> {
     let n = raw.points.len();
     // caps are dead-end sides where the land beside them is a closed block's
     let closed = matches!(class, LoopClass::ClosedBlock | LoopClass::EnclosedIsland);

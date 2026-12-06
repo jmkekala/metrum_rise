@@ -77,12 +77,31 @@ pub(super) struct Gathered {
     pub(super) sections: Vec<Section>,
 }
 
-// A piece's chains with section numbers of its own, before they are numbered for the whole.
+/// A piece's chains with section numbers of its own, before they are numbered for the whole.
 #[derive(Default)]
-struct PieceChains {
-    chains: Vec<Chain>,
-    sections: Vec<Section>,
-    defect: Option<Defect>,
+pub(super) struct PieceChains {
+    /// The chains, in the piece's own order, its wall runs after them. Each edge's section is
+    /// an index into `sections`.
+    pub(super) chains: Vec<Chain>,
+    /// The sections of the piece's chains.
+    pub(super) sections: Vec<Section>,
+    /// A node piece whose chains its layout does not explain: its edges are land edges.
+    pub(super) defect: Option<Defect>,
+}
+
+/// The chains of the grounded piece `id` as the roadbed has them now: what [`gather`] reads of
+/// it. Nothing here looks at another piece's mesh, so a piece is read again only when it was
+/// rebuilt or an edge at its node changed what it is (section 3.11). `O(v)` for the piece's
+/// `v` chain vertices.
+pub(super) fn piece_chains(
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    id: PieceId,
+) -> PieceChains {
+    match id {
+        PieceId::Span(edge) => span_chains(graph, roadbed, edge),
+        PieceId::Node(node) => node_chains(graph, roadbed, node),
+    }
 }
 
 /// Reads every grounded piece of `roadbed`. A node piece whose chains its layout does not
@@ -106,10 +125,7 @@ pub(super) fn gather(
     let read: Vec<PieceChains> = crate::thread_pools::install(|| {
         pieces
             .par_iter()
-            .map(|&id| match id {
-                PieceId::Span(edge) => span_chains(graph, roadbed, edge),
-                PieceId::Node(node) => node_chains(graph, roadbed, node),
-            })
+            .map(|&id| piece_chains(graph, roadbed, id))
             .collect()
     });
     let mut gathered = Gathered::default();
