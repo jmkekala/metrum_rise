@@ -356,6 +356,17 @@ impl ParcelBook {
         &self.contents().raster
     }
 
+    /// The paint raster to write: a paint gesture's commit, its undo and redo (round T1), which
+    /// then call [`Self::note_paint`] with the changes. Adopt first: panics while a job holds
+    /// it.
+    pub fn raster_mut(&mut self) -> &mut PaintRaster {
+        &mut self
+            .contents
+            .as_mut()
+            .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
+            .raster
+    }
+
     /// The built parcels: none until round G1. Adopt first.
     pub fn built(&self) -> &BuiltParcels {
         &self.contents().built

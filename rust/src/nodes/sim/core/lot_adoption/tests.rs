@@ -79,8 +79,17 @@ fn point(core: &SimCore, x: f32, z: f32) -> Vector3 {
 
 // A 1 + 1 stroke through the game's commit, as the road tool submits it.
 fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
+    let outcome = try_commit(core, from, to);
+    assert!(outcome.committed, "{}", outcome.rejection);
+}
+
+fn try_commit(
+    core: &mut SimCore,
+    from: (f32, f32),
+    to: (f32, f32),
+) -> super::super::road_commit::RoadCommitOutcome {
     let points = vec![point(core, from.0, from.1), point(core, to.0, to.1)];
-    let outcome = core.commit_road(
+    core.commit_road(
         RoadCommitRequest {
             points,
             fwd_lanes: 1,
@@ -94,8 +103,7 @@ fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
         },
         Instant::now(),
         Default::default(),
-    );
-    assert!(outcome.committed, "{}", outcome.rejection);
+    )
 }
 
 // The world line x = 384 m of the test city's world (its origin is a whole number of 512 m
@@ -574,12 +582,28 @@ fn parcel_book_record_on_the_benchmark_city() {
         } else {
             CityStreet::Out
         };
-        let stroke = (street.candidates(&core.region_graph).into_iter())
-            .find_map(|edge| city_stroke(&core.region_graph, edge, through))
-            .expect("a road for the street");
+        // the first road whose street the commit takes (a placed building's lot refuses it)
+        let mut stroke = None;
+        for edge in street.candidates(&core.region_graph) {
+            let Some(tried) = city_stroke(&core.region_graph, edge, through) else {
+                continue;
+            };
+            if try_commit(&mut core, tried[0], tried[1]).committed {
+                core.adopt_pending_cell_lots();
+                assert!(core.undo_action_internal());
+                core.finalize_network_render_products();
+                stroke = Some(tried);
+                break;
+            }
+        }
+        let stroke = stroke.expect("a road for the street");
+        eprintln!(
+            "W1_STREET {}",
+            serde_json::json!({"street": name, "stroke": format!("{stroke:?}")})
+        );
         for sample in 0..samples {
-            commit(&mut core, stroke[0], stroke[1]);
             let counters = core.parcels.store().counters();
+            commit(&mut core, stroke[0], stroke[1]);
             let waited = Instant::now();
             if let Some(completion) = core.parcel_book_completion() {
                 completion.wait();
