@@ -349,12 +349,14 @@ fn a_building_on_a_parcel_is_a_whole_building() {
 // ---------------------------------------------------------------------------------------------
 // Every kind, flat and sloped (bar G1b-3).
 
-// A blank world of 512 m climbing `grade` along x, one straight street along x through it, the
-// land north of it painted with the land use of `asset`.
-fn slope_street(grade: f32, asset: &str) -> SimCore {
+// A blank world of 512 m on a plane climbing `gradient` (along x, the street; along z, across
+// it), one straight street along x from -80 to 80 m through it (the `TERRAIN-82` hillside
+// fixture's street, `hillside_street`), the land north of it painted with the land use of
+// `asset`.
+fn slope_street(gradient: godot::prelude::Vector2, asset: &str) -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use godot::prelude::Vector2;
-    let mut core = blank_world(|core| plane(core, Vector2::new(grade, 0.0)));
+    let mut core = blank_world(|core| plane(core, gradient));
     install_stock(&mut core);
     add_street(
         &mut core,
@@ -364,12 +366,6 @@ fn slope_street(grade: f32, asset: &str) -> SimCore {
     core.adopt_pending_cell_lots();
     fill(&mut core, Paint::Land(land_use_of(asset)), 40.0, 30.0);
     core
-}
-
-// The outcome of `asset` on the street climbing `grade`.
-fn on_slope(asset: &str, grade: f32) -> Result<usize, Option<ParcelSlotRejection>> {
-    let mut core = slope_street(grade, asset);
-    place_at(&mut core, asset, (40.0, 30.0), 0)
 }
 
 const KINDS: [&str; 10] = [
@@ -385,52 +381,145 @@ const KINDS: [&str; 10] = [
     FOOD,
 ];
 
-// Every kind of the frozen pack on a flat parcel and on the steepest street it builds on, and
-// refused with its reason on the next grade of the record (`every_kind_on_every_grade_record`,
-// section 18.3's table as measured in round G1b).
+// The outcome of `asset` on the street's ground climbing `gradient`: on the parcel the book
+// picks, and on a zoning lot where the hillside matrices place one (the street's middle, the
+// lot's front 10 m from the centreline, `place_kind_at`), each as its refusal's name.
+fn on_ground(
+    asset: &str,
+    gradient: godot::prelude::Vector2,
+) -> (Result<(), String>, Result<(), String>) {
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    let mut core = slope_street(gradient, asset);
+    let parcel = match place_at(&mut core, asset, (40.0, 30.0), 0) {
+        Ok(_) => Ok(()),
+        Err(Some(ParcelSlotRejection::Site(why))) => Err(format!("{why:?}")),
+        Err(other) => Err(format!("{other:?}")),
+    };
+    let mut core = slope_street(gradient, asset);
+    // the side of edge 0 whose outward points north, where the parcel stands
+    let tangent =
+        super::super::super::BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5);
+    let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
+    let lot = place_kind_at(&mut core, asset, 0, 0.0, side, None).map(|_| ());
+    (parcel, lot)
+}
+
+// Every kind of the frozen pack on a flat parcel, on the steepest ground it builds on and
+// refused with its reason on the next grade of the record
+// (`lots_and_parcels_on_the_same_ground_record`), with the street climbing along it and with the
+// ground rising and falling across it; on each sloped grade the lot where the hillside matrices
+// place one gives the same verdict (round G1c, finding 2: no ground rule of a lot is missing on
+// a parcel; section 18.3's table).
 #[test]
 fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
-    use super::super::super::DemandSpawnPlacementRejection::{
-        SetbackRampTooSteep, SiteSupportTieInInvalid,
-    };
-    let site = |why| Err(Some(ParcelSlotRejection::Site(why)));
+    use godot::prelude::Vector2;
+    const RAMP: &str = "SetbackRampTooSteep";
+    const TIE_IN: &str = "SiteSupportTieInInvalid";
+    // along the street: steepest, next, its refusal; across it: the same
     let table = [
-        (HOUSE, 0.14, 0.15, SetbackRampTooSteep),
-        (HOUSE_LEFT, 0.11, 0.14, SetbackRampTooSteep),
-        (HOUSE_RIGHT, 0.11, 0.14, SetbackRampTooSteep),
-        (ROW, 0.08, 0.11, SiteSupportTieInInvalid),
-        (KIOSK, 0.25, 0.30, SiteSupportTieInInvalid),
-        (BARBER, 0.15, 0.18, SiteSupportTieInInvalid),
-        (PHARMACY, 0.11, 0.14, SetbackRampTooSteep),
-        (GROCERY, 0.18, 0.25, SetbackRampTooSteep),
-        (MACHINERY, 0.15, 0.18, SetbackRampTooSteep),
-        (FOOD, 0.11, 0.14, SetbackRampTooSteep),
+        (HOUSE, (0.14, 0.15, RAMP), (0.30, 0.35, RAMP)),
+        (HOUSE_LEFT, (0.13, 0.14, RAMP), (0.35, 0.40, RAMP)),
+        (HOUSE_RIGHT, (0.13, 0.14, RAMP), (0.35, 0.40, RAMP)),
+        (ROW, (0.08, 0.11, TIE_IN), (0.35, 0.40, TIE_IN)),
+        (KIOSK, (0.25, 0.30, TIE_IN), (0.40, 0.45, TIE_IN)),
+        (BARBER, (0.15, 0.16, RAMP), (0.35, 0.40, TIE_IN)),
+        (PHARMACY, (0.11, 0.12, RAMP), (0.30, 0.35, TIE_IN)),
+        (GROCERY, (0.18, 0.20, RAMP), (0.25, 0.30, RAMP)),
+        (MACHINERY, (0.15, 0.16, RAMP), (0.30, 0.35, TIE_IN)),
+        (FOOD, (0.11, 0.12, RAMP), (0.30, 0.35, TIE_IN)),
     ];
     assert_eq!(table.len(), KINDS.len());
-    for (asset, slope, steeper, why) in table {
-        assert!(on_slope(asset, 0.0).is_ok(), "{asset} flat");
-        assert!(on_slope(asset, slope).is_ok(), "{asset} on {slope}");
-        assert_eq!(
-            on_slope(asset, steeper).map(|_| ()),
-            site(why),
-            "{asset} on {steeper}"
-        );
+    for (asset, along, across) in table {
+        assert_eq!(on_ground(asset, Vector2::ZERO).0, Ok(()), "{asset} flat");
+        let directions = [
+            ("along", Vector2::new(1.0, 0.0), along),
+            ("rising across", Vector2::new(0.0, 1.0), across),
+            ("falling across", Vector2::new(0.0, -1.0), across),
+        ];
+        for (name, direction, (steepest, next, why)) in directions {
+            for (grade, want) in [(steepest, Ok(())), (next, Err(why.to_owned()))] {
+                let (parcel, lot) = on_ground(asset, direction * grade);
+                assert_eq!(parcel, want, "{asset} on a parcel, {name} {grade}");
+                assert_eq!(lot, parcel, "{asset} on a lot, {name} {grade}");
+            }
+        }
     }
 }
 
-// Every kind on streets climbing 0 to 30 %, printed: the record of section 18.3's table.
+// The lot's and the parcel's placement of every kind on the same ground (round G1c, finding 2):
+// per grade along the street and across it, (a) the lot where the hillside matrices place it
+// (the street's middle, its front 10 m from the centreline, `place_kind_at`), (b) the parcel,
+// (c) a lot at the parcel's own pose (the parcel's centre on the flat, which no terrain moves:
+// the split and the rectangle read none). Each line: the verdict, the centre, the support.
 #[test]
 #[ignore = "a record: run by hand"]
-fn every_kind_on_every_grade_record() {
+fn lots_and_parcels_on_the_same_ground_record() {
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use godot::prelude::Vector2;
+    let show = |core: &SimCore, placed: Result<usize, String>| match placed {
+        Ok(i) => {
+            let b = &core.allocator.buildings[i];
+            format!(
+                "ok ({:.2}, {:.2}) h {:.2}",
+                b.center_x, b.center_y, b.support_height_m
+            )
+        }
+        Err(why) => why,
+    };
+    let along = [
+        0.0, 0.04, 0.07, 0.08, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.2, 0.25, 0.3,
+    ];
+    // rising behind the site (north of the street, up the slope), then falling behind it
+    let across = [
+        0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, -0.1, -0.2, -0.25, -0.3, -0.35, -0.4,
+        -0.45, -0.5, -0.6,
+    ];
     for asset in KINDS {
-        let row: Vec<String> = [0.0, 0.04, 0.08, 0.11, 0.14, 0.15, 0.18, 0.25, 0.3]
-            .into_iter()
-            .map(|grade| match on_slope(asset, grade) {
-                Ok(_) => "ok".to_owned(),
-                Err(why) => format!("{why:?}"),
-            })
-            .collect();
-        eprintln!("KINDS {asset}: {}", row.join(" | "));
+        let flat = {
+            let mut core = slope_street(Vector2::ZERO, asset);
+            let i = place_at(&mut core, asset, (40.0, 30.0), 0).expect("flat");
+            let b = &core.allocator.buildings[i];
+            Vector2::new(b.center_x, b.center_y)
+        };
+        for (direction, grade) in
+            (along.iter().map(|&g| ("along", g))).chain(across.iter().map(|&g| ("across", g)))
+        {
+            let gradient = match direction {
+                "along" => Vector2::new(grade, 0.0),
+                _ => Vector2::new(0.0, grade),
+            };
+            let parcel = {
+                let mut core = slope_street(gradient, asset);
+                let placed = place_at(&mut core, asset, (40.0, 30.0), 0);
+                show(&core, placed.map_err(|e| format!("{e:?}")))
+            };
+            // the edge's side whose outward points north (+z)
+            let lot = |along: f32, out: Option<f32>| {
+                let mut core = slope_street(gradient, asset);
+                let tangent = core
+                    .region_graph
+                    .get_edge(0)
+                    .map(|_| BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5));
+                let side = if tangent.is_some_and(|t| t.x > 0.0) {
+                    -1.0
+                } else {
+                    1.0
+                };
+                let along = if tangent.is_some_and(|t| t.x > 0.0) {
+                    along
+                } else {
+                    -along
+                };
+                let placed = place_kind_at(&mut core, asset, 0, along, side, out);
+                show(&core, placed)
+            };
+            let matrix = lot(0.0, None);
+            let same_pose = lot(flat.x, Some(flat.y));
+            eprintln!(
+                "SAME_GROUND {asset} {direction} {grade}: lot {matrix} | parcel {parcel} | lot at the parcel's pose {same_pose}"
+            );
+        }
     }
 }
 
@@ -833,6 +922,279 @@ fn parcel_placement_record_on_the_benchmark_city() {
         after.taken_told - before.taken_told,
         after.taken_changed - before.taken_changed,
         after.blocks_cut - before.blocks_cut
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tap tells what an edit touches (round G1c, finding 3).
+
+// Places `asset` on a zoning lot made at `(x, z)`, as today's growth places it.
+fn spawn_on_lot(core: &mut SimCore, asset: &str, x: f32, z: f32) -> Result<usize, String> {
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::zoning::{ZoneDensity, ZoneType};
+    let profile = (core.zoning.profiles)
+        .runtime_id_for_zone_density(ZoneType::Residential, ZoneDensity::Low)
+        .unwrap();
+    let lot = (core.zoning)
+        .place_or_rezone_default_parcel_at(x, z, profile, &core.region_graph)
+        .map_err(|e| format!("{e:?}"))?;
+    let placed = core.allocator.execute_demand_spawn_action(
+        &DemandSpawnAction {
+            parcel_id: lot.into(),
+            asset_id: asset.into(),
+        },
+        &mut core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.publish_pending_building_site_changes();
+    placed.map_err(|e| format!("{e:?}"))
+}
+
+// A square of `side` metres north of `back` (its south-west corner at `x`): a field polygon.
+fn square(x: f32, back: f32, side: f32) -> Vec<godot::prelude::Vector2> {
+    use godot::prelude::Vector2;
+    let origin = Vector2::new(x, back + 1.0);
+    vec![
+        origin,
+        origin + Vector2::new(side, 0.0),
+        origin + Vector2::new(side, side),
+        origin + Vector2::new(0.0, side),
+    ]
+}
+
+// The farthest a building's lot reaches north.
+fn back_of(core: &SimCore, index: usize) -> f32 {
+    (core.allocator.building_sites[index]
+        .lot_footprint_world
+        .iter())
+    .map(|point| point.y)
+    .fold(f32::NEG_INFINITY, f32::max)
+}
+
+// A flat world, one street along x of `length` metres, an explicit farm north of its middle with
+// a field of 4 ha behind it, and houses on zoning lots every 25 m along its south side; nothing
+// painted. The core, the farm and the houses, adopted.
+fn tap_town(length: f32) -> (SimCore, usize, Vec<usize>) {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|_| {});
+    install_stock(&mut core);
+    let half = length * 0.5;
+    add_street(
+        &mut core,
+        &[Vector2::new(-half, 0.0), Vector2::new(half, 0.0)],
+    )
+    .expect("the street");
+    core.adopt_pending_cell_lots();
+    let farm = "kuopio-test:building.agricultural.grain_farm_1";
+    let farm = (core.place_industry_building_internal(farm, 0.0, 8.0))
+        .unwrap_or_else(|e| panic!("{farm}: {e:?}"));
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-100.0, back, 200.0))).expect("a field");
+    let mut houses = Vec::new();
+    let mut x = -half + 15.0;
+    while x <= half - 15.0 {
+        houses.push(spawn_on_lot(&mut core, HOUSE_LEFT, x, -15.0).expect("a house on a lot"));
+        x += 25.0;
+    }
+    core.adopt_pending_cell_lots();
+    (core, farm, houses)
+}
+
+// What the book was told since `before`: owners told, of them changed, blocks cut.
+fn told_since(
+    core: &SimCore,
+    before: crate::simulation::parcels::book::LandCounters,
+) -> (u64, u64, u64) {
+    let now = core.parcels.land_counters();
+    (
+        now.taken_told - before.taken_told,
+        now.taken_changed - before.taken_changed,
+        now.blocks_cut - before.blocks_cut,
+    )
+}
+
+// Bar G1c-3: a house's demolition, its undo and a field written far from any paint tell the
+// book only the buildings they touch, the same counts in a town twice as long (twice the
+// houses); after a load every building is told once.
+#[test]
+fn the_tap_tells_what_an_edit_touches_in_a_town_of_any_size() {
+    let mut counts = Vec::new();
+    for length in [200.0, 400.0] {
+        let (mut core, farm, houses) = tap_town(length);
+        let house = houses[houses.len() / 2];
+        let mut row = vec![core.allocator.buildings.len() as u64];
+        let before = core.parcels.land_counters();
+        assert!(core.bulldoze_building(house));
+        core.adopt_pending_cell_lots();
+        let removal = told_since(&core, before);
+        let before = core.parcels.land_counters();
+        assert!(core.undo_action_internal());
+        core.adopt_pending_cell_lots();
+        let undo = told_since(&core, before);
+        let before = core.parcels.land_counters();
+        let back = back_of(&core, farm);
+        (core.commit_field_polygon_internal(farm, square(-110.0, back, 210.0)))
+            .expect("the field written again");
+        core.adopt_pending_cell_lots();
+        let field = told_since(&core, before);
+        eprintln!(
+            "RECORD tap, street {length} m, {} buildings: removal {removal:?}, undo {undo:?}, field {field:?} (told, changed, blocks cut)",
+            row[0]
+        );
+        for (told, changed, cut) in [removal, undo, field] {
+            assert_eq!(
+                (told, changed, cut),
+                (1, 1, 0),
+                "one building told, nothing painted"
+            );
+        }
+        // after a load every building is told once
+        let path = std::env::temp_dir().join(format!(
+            "metrum_parcel_tap_{}_{length}.sqlite",
+            std::process::id()
+        ));
+        let path_text = path.to_str().expect("a path").to_owned();
+        core.save_game_settled_at(&path_text, None, 0)
+            .expect("saved");
+        core.load_game_internal(&path_text).expect("loaded");
+        let _ = std::fs::remove_file(&path);
+        core.adopt_pending_cell_lots();
+        let loaded = core.parcels.land_counters();
+        assert_eq!(loaded.taken_told, core.allocator.buildings.len() as u64);
+        row.extend([removal.0, undo.0, field.0, loaded.taken_told]);
+        counts.push(row);
+    }
+    assert!(
+        counts[1][0] > 2 * counts[0][0] - 2,
+        "{counts:?}: twice the town"
+    );
+    assert_eq!(
+        counts[0][1..4],
+        counts[1][1..4],
+        "the same counts in either town"
+    );
+}
+
+// The book's land as it stands: the taken land by owner, the free parcels by painted block.
+type BookLand = (Vec<(u64, Vec<Vec<Point>>)>, BTreeMap<u64, Vec<Vec<Point>>>);
+
+// The book's taken land and free parcels as they stand.
+fn book_land(core: &SimCore) -> BookLand {
+    let taken = (core.parcels.built().taken_iter())
+        .map(|(owner, land)| (owner, land.to_vec()))
+        .collect();
+    (taken, free_parcels(core))
+}
+
+// Asserts that telling every building again changes nothing of the book: what the tap told
+// since the last telling of everything is what telling everything gives.
+fn told_as_everything(core: &mut SimCore, name: &str) {
+    core.adopt_pending_cell_lots();
+    let told = book_land(core);
+    let before = core.parcels.land_counters();
+    core.allocator.land_reset = true;
+    core.adopt_pending_cell_lots();
+    let (all, changed, cut) = told_since(core, before);
+    assert_eq!(
+        all,
+        core.allocator.buildings.len() as u64,
+        "{name}: everything told"
+    );
+    assert_eq!(
+        (changed, cut),
+        (0, 0),
+        "{name}: telling everything changed nothing"
+    );
+    assert_eq!(book_land(core), told, "{name}: the same book");
+    check(core, name);
+}
+
+// Bar G1c-3: after every step of a mixed list of placements on parcels and lots, removals,
+// undos and writes of a field and an extraction area beside painted land, the book is what
+// telling every building gives.
+#[test]
+fn the_tapped_book_equals_telling_everything() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|_| {});
+    install_stock(&mut core);
+    for (a, b) in [
+        ((-200.0, 0.0), (200.0, 0.0)),
+        ((-200.0, -140.0), (200.0, -140.0)),
+    ] {
+        add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
+        core.adopt_pending_cell_lots();
+    }
+    told_as_everything(&mut core, "the streets");
+    for x in [-150.0, 150.0] {
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, 30.0);
+    }
+    let farm = (core.place_industry_building_internal(
+        "kuopio-test:building.agricultural.grain_farm_1",
+        0.0,
+        8.0,
+    ))
+    .expect("a farm");
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-100.0, back, 200.0))).expect("a field");
+    told_as_everything(&mut core, "a field");
+    let mine = (core.place_industry_building_internal(
+        "kuopio-test:building.industrial.coal_mine_1",
+        0.0,
+        -8.0,
+    ))
+    .expect("a mine");
+    let front = (core.allocator.building_sites[mine]
+        .lot_footprint_world
+        .iter())
+    .map(|point| point.y)
+    .fold(f32::INFINITY, f32::min);
+    assert!(core.paint_world_coal_deposit_internal(Vector2::new(0.0, -70.0), 60.0, 100.0));
+    let area = vec![
+        Vector2::new(-60.0, front - 1.0),
+        Vector2::new(-60.0, -125.0),
+        Vector2::new(60.0, -125.0),
+        Vector2::new(60.0, front - 1.0),
+    ];
+    (core.commit_extractor_polygon_internal(mine, area)).expect("an extraction area");
+    told_as_everything(&mut core, "an extraction area");
+    let mut parcel_houses = Vec::new();
+    for (k, x) in [-150.0, 150.0].into_iter().enumerate() {
+        parcel_houses
+            .push(place_at(&mut core, HOUSE, (x, 30.0), k as u64).expect("a parcel house"));
+        told_as_everything(&mut core, "a parcel house");
+    }
+    let lot_house = spawn_on_lot(&mut core, HOUSE_LEFT, -150.0, -20.0).expect("a lot house");
+    told_as_everything(&mut core, "a lot house");
+    let back = back_of(&core, farm);
+    (core.commit_field_polygon_internal(farm, square(-130.0, back, 220.0)))
+        .expect("the field written again over the painted land");
+    told_as_everything(&mut core, "the field written again");
+    for (name, index) in [
+        ("a parcel house", parcel_houses[0]),
+        ("a lot house", lot_house),
+        ("the farm", farm),
+        ("the mine", mine),
+    ] {
+        assert!(core.bulldoze_building(index), "{name}");
+        told_as_everything(&mut core, &format!("{name} removed"));
+        assert!(core.undo_action_internal(), "{name}");
+        told_as_everything(&mut core, &format!("{name} removed and undone"));
+    }
+    assert!(core.bulldoze_building(farm));
+    told_as_everything(&mut core, "the farm removed for good");
+    let (taken, free) = book_land(&core);
+    eprintln!(
+        "RECORD the tapped book: {} buildings, {} owners of taken land, {} free parcels in {} painted blocks",
+        core.allocator.buildings.len(),
+        taken.len(),
+        free.values().map(Vec::len).sum::<usize>(),
+        free.len()
     );
 }
 

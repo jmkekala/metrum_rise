@@ -3,9 +3,7 @@
 //! Tests of the paint (`docs/parcels.md` section 2, `PARCEL-09` bars P9a-1 to P9a-7): the
 //! gestures by coordinates, the session, the two-land-use rule and the paint on real blocks.
 
-use super::super::blocks::{
-    BlockLand, Frontage, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads,
-};
+use super::super::blocks::{BlockLand, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads};
 use super::super::types::{Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Point, StreetSide};
 use super::{
     ChunkKey, PaintBlocks, PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange, outline_spans,
@@ -234,24 +232,11 @@ pub(super) fn hand_block(
         Block::new(&input).map(|b| b.outline().to_vec()),
         Ok(outline.to_vec())
     );
-    let frontage = own_roads(&input.edge_kind);
     RoadBlock {
         land: BlockLand::Closed,
         origin,
         input,
-        frontage,
     }
-}
-
-// Each street edge on a road of its own: the edge's index, side 1.
-fn own_roads(kinds: &[EdgeKind]) -> Vec<Option<Frontage>> {
-    let road = |(e, &kind): (usize, &EdgeKind)| {
-        (kind == EdgeKind::Street).then_some(Frontage {
-            edge: e as u32,
-            side: 1,
-        })
-    };
-    kinds.iter().enumerate().map(road).collect()
 }
 
 /// A block of the kernel's tests as a block on the roads at `origin`, with `built` parcels. It
@@ -275,7 +260,6 @@ pub(super) fn road_block_of(block: &Block, origin: Point, built: Vec<BuiltParcel
                 .collect(),
             built,
         },
-        frontage: own_roads(block.edge_kinds()),
     }
 }
 

@@ -10,7 +10,7 @@
 //! from. Nothing here looks at a neighbouring piece.
 
 use super::super::types::{EdgeKind, Point};
-use super::{Defect, DefectCause, Frontage, lattice};
+use super::{Defect, DefectCause, lattice};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{
     BoundaryPoint, EdgeEnd, JunctionLayout, NodeKind, PieceId, PieceMesh, RoadVec2, RoadbedSystem,
@@ -51,12 +51,6 @@ pub(super) struct Section {
     pub(super) nodes: [u32; 2],
     /// The outline's pass through each of those nodes, or [`NO_PASS`].
     pub(super) passes: [Pass; 2],
-    /// For a street section, the road edge and building side it runs along (section 19.5):
-    /// a span's own edge and side; in a node piece the arm whose side run it is, and for a
-    /// sector's samples (a side that runs on round a bend, a straight or a convex join, a
-    /// dead end's cap) the arm it comes from in the chain's direction. `None` for every other
-    /// kind.
-    pub(super) road: Option<Frontage>,
 }
 
 /// One chain or wall run of a grounded piece.
@@ -299,9 +293,8 @@ fn span_chains(
         // chain 0 runs from the start node to the end node, chain 1 back
         let (from, to) = (index, index ^ 1);
         let section = out.sections.len() as u32;
-        let street = is_street(graph, edge, side);
         out.sections.push(Section {
-            kind: if street {
+            kind: if is_street(graph, edge, side) {
                 EdgeKind::Street
             } else {
                 EdgeKind::Land
@@ -310,10 +303,6 @@ fn span_chains(
             owner,
             nodes: [ends[from], ends[to]],
             passes: [pass(from, false), pass(to, true)],
-            road: street.then_some(Frontage {
-                edge: edge as u32,
-                side,
-            }),
         });
         let points = chain_points(mesh, chain.vertices(), raw);
         let count = points.len() - 1;
@@ -334,7 +323,6 @@ fn span_chains(
             owner,
             nodes: [node; 2],
             passes: [Pass { node, rank: 0 }; 2],
-            road: None,
         });
         let points = chain_points(mesh, run.vertices(), raw);
         let count = points.len() - 1;
@@ -352,26 +340,23 @@ const TO_RUN: u32 = 2;
 const FOOTPATH: u32 = 3;
 
 // The kinds of one sector's parts: its from-arm's left run, its samples, its to-arm's right
-// run, and whether the samples are a cap (section 3.8, "Kind of each part of a chain"); and the
-// road of each part that is a street (its samples': the from-arm's).
+// run, and whether the samples are a cap (section 3.8, "Kind of each part of a chain").
 fn sector_kinds(
     graph: &RegionGraph,
     layout: &JunctionLayout,
     sector: usize,
     node: u32,
     attached: usize,
-) -> ([EdgeKind; 3], bool, [Option<Frontage>; 3]) {
+) -> ([EdgeKind; 3], bool) {
     let s = &layout.sectors[sector];
-    let road = |arm: usize, side: Side| {
+    let street = |arm: usize, side: Side| {
         let key = layout.arms[arm].key;
-        Frontage {
-            edge: key.edge as u32,
-            side: building_side(key.end, side),
-        }
+        is_street(graph, key.edge, building_side(key.end, side))
     };
-    let (from_road, to_road) = (road(s.from_arm, Side::Left), road(s.to_arm, Side::Right));
-    let street = |road: Frontage| is_street(graph, road.edge as usize, road.side);
-    let (from, to) = (street(from_road), street(to_road));
+    let (from, to) = (
+        street(s.from_arm, Side::Left),
+        street(s.to_arm, Side::Right),
+    );
     let run = |street: bool| {
         if street {
             EdgeKind::Street
@@ -395,11 +380,7 @@ fn sector_kinds(
             SectorKind::Straight | SectorKind::Convex => (run(from && to), false),
         },
     };
-    let kinds = [run(from), samples, run(to)];
-    let roads = [from_road, from_road, to_road];
-    let roads =
-        std::array::from_fn(|part| (kinds[part] == EdgeKind::Street).then_some(roads[part]));
-    (kinds, cap, roads)
+    ([run(from), samples, run(to)], cap)
 }
 
 // A node piece: one chain per sector, cut in two by each footpath attached in the sector, and
@@ -441,7 +422,7 @@ fn node_chains(
         let attachments: Vec<usize> = (0..layout.attachments.len())
             .filter(|&a| layout.attachments[a].sector == sector)
             .collect();
-        let (kinds, cap, roads) = sector_kinds(graph, layout, sector, node, attachments.len());
+        let (kinds, cap) = sector_kinds(graph, layout, sector, node, attachments.len());
         let s = &layout.sectors[sector];
         let outer = &layout.boundaries[s.boundaries.end - 1];
         samples.clear();
@@ -479,7 +460,6 @@ fn node_chains(
                     owner,
                     nodes: [node; 2],
                     passes: [pass; 2],
-                    road: roads.get(offset).copied().flatten(),
                 });
             }
             // The chain begins with the left edge of the footpath before it, from its mouth
@@ -572,7 +552,6 @@ fn push_land_chain(
         owner,
         nodes: [node; 2],
         passes: [NO_PASS; 2],
-        road: None,
     });
     let points = chain_points(mesh, vertices, raw);
     let count = points.len() - 1;

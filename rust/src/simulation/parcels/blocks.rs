@@ -137,16 +137,6 @@ pub enum BlockLand {
     },
 }
 
-/// The road a street edge of a block's outline runs along (`docs/parcels.md` section 19.5):
-/// what a building placed at that edge takes as its road edge and side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Frontage {
-    /// The road edge's id in the graph (`Building::edge_idx`).
-    pub edge: u32,
-    /// Its building side: 1 left, -1 right, looking along the edge (`Building::side`).
-    pub side: i8,
-}
-
 /// One block as the roads give it: the split's input and where it lies in the world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadBlock {
@@ -159,11 +149,6 @@ pub struct RoadBlock {
     /// from its smallest vertex, a kind and a side per edge, and the sides with their keys in
     /// the order of their start vertices.
     pub input: BlockInput,
-    /// For each outline edge, the road it runs along: `Some` for every street edge, `None` for
-    /// every other edge. An outline edge that the thinning made of chain edges along two roads
-    /// (a straight side through a node without a piece) takes the road of the first of those
-    /// chain edges in the chain's direction, the road on its left (section 19.5).
-    pub frontage: Vec<Option<Frontage>>,
 }
 
 /// Why a piece of land gave no block.

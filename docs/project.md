@@ -745,6 +745,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   `PARCEL-08` round G1b (2026-12-06, for review; [`parcels.md` 19.19](parcels.md#1919-as-built-round-g1b)):
   buildings are placed on parcels and removed through the allocator, and every other building is
   taken land for the parcels; tested only, growth places none until G2.
+  `PARCEL-08` round G1c (2026-12-06, for review; [`parcels.md` 19.20](parcels.md#1920-as-built-round-g1c)):
+  the block's unread frontage labels removed (the store's counts are round B5's again), parcels
+  and lots shown to take every kind on the same slopes, and a field, area or undo tells the parcel
+  book only the buildings it touches.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
