@@ -5753,9 +5753,10 @@ Shortest first, each with a recommendation.
    side at X.
 3. **The parcel preview while painting** (a visual choice, not decided): live at every pointer
    move, or once the pointer rests. Recommended to try: paint live, parcels when it rests.
-4. **A switch between the two systems.** Recommended: none; both run in every city until
-   `PARCEL-12` ([19.8](#198-coexistence-stages)). Other: a land system chosen per world at a new
-   game, a flag that `PARCEL-12` removes.
+4. **A switch between the two systems.** Answered (the user, 2026-12-06): none; both run in
+   every city until `PARCEL-12` ([19.8](#198-coexistence-stages)). The cells that roads generate
+   are unzoned until painted with the cell tool, so they claim no land from parcels. Whether the
+   cell tools are left out of the palette on the branch from round X is decided at X.
 5. **Paint and the one undo.** Recommended: Ctrl+Z takes back the last edit of any kind, a paint
    gesture included, as cell paint does today.
 
