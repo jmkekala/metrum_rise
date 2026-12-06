@@ -12,7 +12,7 @@ with `PARCEL-04` the strips (their check on the release platforms is open). The 
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
 Until the last phase lands, `zoning.md` stays the live contract of the shipped game. Work is
-tracked as `PARCEL-01` to `PARCEL-16` in [`roadmap.md`](roadmap.md); the phases are in
+tracked as `PARCEL-01` to `PARCEL-17` in [`roadmap.md`](roadmap.md); the phases are in
 [section 16](#16-phases).
 
 The geometry in sections 6 to 11 was developed and measured in a research prototype outside the

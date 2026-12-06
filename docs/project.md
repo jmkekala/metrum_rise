@@ -647,7 +647,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
 
 ## Current Priorities
 
-- **Parcels (`PARCEL-01` to `PARCEL-16`, planned; the user, 2026-12-05):** the zoning system is to
+- **Parcels (`PARCEL-01` to `PARCEL-17`, planned; the user, 2026-12-05):** the zoning system is to
   be replaced entirely by land painted on the ground and split into parcels: skeleton strips for
   houses, a box split for industry, shops and city blocks, one validity rule (a building
   rectangle must fit), built parcels that never move, and larger buildings taking joined plots.
