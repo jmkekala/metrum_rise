@@ -911,6 +911,52 @@ fn street_counts(
     inside.then_some((did, blocks))
 }
 
+// Round B4b: the curb beside a world cell line. A grid town 800 m long lies across the line
+// `x = 512`. A street through a block of its south edge 12 m from the line, a street out of
+// the town that crosses the line askew, that street lengthened, and the first street
+// bulldozed: after each the store is blocks from nothing, with the curb of both cells cut at
+// the line.
+#[test]
+fn the_store_follows_edits_beside_a_cell_line() {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
+    let mut town = Town::of(grid(8, 3), world, true);
+    let node = |column: u32, row: u32| column + 9 * row;
+    let (mut south, mut end) = (0, 0);
+    town.edit(|l| {
+        south = split_between(l, node(3, 0), node(4, 0));
+        let north = split_between(l, node(3, 1), node(4, 1));
+        l.road(south, north);
+    });
+    let through = t_edge(&town, south);
+    town.edit(|l| {
+        end = new_node(l, 560.0, 70.0);
+        l.road(south, end);
+    });
+    town.edit(|l| {
+        let longer = new_node(l, 590.0, 30.0);
+        l.road(end, longer);
+    });
+    town.edit(|l| l.graph.delete_edge_locally(through));
+    assert_eq!(town.edits, 4);
+    assert_eq!(town.store.counters().full_rebuilds, 1);
+}
+
+// The road that leaves node `from` northwards (towards greater z).
+fn t_edge(town: &Town, from: u32) -> usize {
+    let graph = &town.l.graph;
+    (graph.node_adjacency(from).iter().copied())
+        .find(|&edge| {
+            let e = graph.edge(edge);
+            let other = if e.start_node == from {
+                e.end_node
+            } else {
+                e.start_node
+            };
+            !e.deleted && graph.node(other).pos.z > graph.node(from).pos.z + 1.0
+        })
+        .expect("the street through the block")
+}
+
 // A street of 80 m out of the town's west edge into open land, from the middle of `edge`: the
 // road is split and the new street runs west from the new node. `None` when the road does not
 // run north and south.
