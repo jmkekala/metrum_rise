@@ -1800,7 +1800,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 | B4b | **The two findings of round B4 read, then large land by place** ([3.11](#311-which-blocks-an-edit-touches)): the cell's read made a function of the chains near it in the pure function and the store, stretches of curb per cell in place of whole loops, walks that stop at the window. Built 2026-12-06 (below). | Every layout's and the benchmark city's blocks compared before and after; a street on a town's edge costs the same counts in a town twice and four times as long. |
 | B5 | **The contract measured:** the populated-map locality benchmark and the heap record of 3.12, reusing the existing fixtures. Built 2026-12-06 (below). | Every bar of 3.12 met or reported with its number. |
 | C1 | **Two land rules the user decided on 2026-12-06:** the apron at a side's end and at a curb return, and land across a world cell line (3.5, 3.9, 3.11). Built 2026-12-06 (below). | The worked examples of round B2 (the band at a bridge's abutment, the curb return beside a short street) and the city's cell-line cases by coordinates; no overlap and every check on every layout, the town, the city and the Kuopio save; both split methods clean; the store equal to blocks from nothing after every edit, with edits along a cell line; locality by counters; the store benchmark's record beside round B5's. |
-| B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
+| B6 | **Wiring** (when the phases allow game code to call the module): the tap on the roadbed's changes, the pure job at a road commit and its adoption points, blocks at load; the queries of 3.13 with `PARCEL-09`. Planned as rounds W1 and W2 of the wiring plan ([section 19](#19-wiring-plan)). | A game saved after road edits continues with the same free parcels as the running one; the engine's gate. |
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
 is `parcels::blocks::blocks_from_roads(graph, roadbed, world)`. Files, all under
@@ -4913,6 +4913,8 @@ answer, because other sections and the roadmap cite rows by number.
 `PARCEL-02` built the foundation, `PARCEL-03` the building rectangle and the box split,
 `PARCEL-04` the strips and `PARCEL-05` the joined plots. The order below keeps every phase
 before the last invisible to the player: cells and today's tools stay live until `PARCEL-12`.
+How phases 6 to 11 enter the running game, in which rounds and lanes, is the wiring plan of
+[section 19](#19-wiring-plan).
 
 | Phase | Roadmap | Content |
 | --- | --- | --- |
@@ -5063,4 +5065,370 @@ gate.
 piece, so parcels can ship before recipes (`PARCEL-11`); then, in `PARCEL-13`: (2) the building splits from its drive and parking and
 the recipe generates those, houses first; (3) shops with generated parking rows; (4) industry
 round an authored yard.
+
+---
+
+## 19. Wiring plan
+
+**Status (round W0, 2026-12-06): a plan, nothing built.** It says how blocks, paint, free
+parcels and growth enter the running game: where each thing lives, who owns it, the order of
+the rounds and which of them run side by side. It is read with sections 2, 3.11 to 3.13, 9, 10
+and 17. Every statement about today's code names the file and routine it was read from (paths
+under `rust/src/` unless they start with `godot/`). Choices made without the user are in
+[19.11](#1911-risks-open-and-decided-for-review); the user's questions in
+[19.12](#1912-questions-for-the-user).
+
+### 19.1 What the wiring meets in today's code
+
+| Thing | Where it is today |
+| --- | --- |
+| The simulation's state | `SimCore` (`nodes/sim/core/state.rs`): `zoning`, `allocator`, `pending_cell_lots` and the rest, one struct behind the core lock. |
+| The roadbed's record of rebuilt owners | Taken in one place: `publish_road_tool_view_with` (`nodes/sim/core/road_tool_context.rs`) calls `RoadbedSystem::take_rebuilt_owners`. Every edit reaches it: a commit through `commit_tail` (`road_commit.rs`, `publish_committed_road_tool_view`, `copy_graph` true), every other edit through `finalize_network_render_products` (`nodes/sim/core/thread.rs`). It already hands the record to parking, deferring the work for a commit (`defer_parking_frontages`) and doing it at once otherwise (`reconcile_parking_frontages`). |
+| The commit's deferred work | `commit_tail` (`road_commit.rs`) spawns the cell-lot plan as a `PureJob` (`simulation/core/pure_job.rs`) on the published view's graph and roadbed (`spawn_commit_cell_lots`, `nodes/sim/core/lot_adoption.rs`). |
+| Its adoption | `SimCore::adopt_pending_cell_lots` (`lot_adoption.rs`), called first by every editor path that reads lots (46 call sites in `nodes/sim/` outside the tests: `editing.rs`, `undo.rs` `undo_action_internal`, `zoning.rs`, `road_pockets.rs`, `roundabouts.rs`, `cross_section.rs`, `zebra.rs`, `world_definition.rs`, `save_load.rs` `save_game_settled_at`, `road_commit.rs` `commit_road_with_pockets`), and by the frame: `step_frame_observed` (`frame.rs`) waits for the job, then adopts; `run_sim_thread` (`thread.rs`) waits for it outside the core lock first. A load drops it (`apply_loaded_simulation`, `nodes/sim/save_load.rs`), so does a new world (`world_definition.rs`). |
+| Growth's lots | Each zone slot's setup (`scan_with`, `simulation/economy/demand/building_actions.rs`) calls `collect_demand_spawn_candidates_from_assets` (`simulation/buildings/allocator/placement.rs`): a parallel pass over every zoning parcel, one preferred asset per lot by the tuple of `select_deterministic_fresh_spawn_asset`, whose hash is `stable_parcel_selection_hash(profile, parcel id, build_generation, key)`. A candidate is `DemandSpawnAction { parcel_id, asset_id }`; candidates sort by `DemandSpawnCandidateSortKey::from_resolved` (the frontage's edge, side and place). |
+| Placing and removing | `execute_seeded_demand_spawn_action` → `resolve_slot` → `commit_resolved_slot` (`placement.rs`), which calls `ZoningSystem::occupy_parcel`; removal calls `VacatedLot::vacate` (`allocator/lifecycle.rs`): `vacate_parcel` or `clear_parcel_occupancy`. A building names its lot by `Building::parcel_id`, 0 for none (`allocator/mod.rs`); 135 lines in 32 files outside `simulation/zoning/` and the tests read `.parcel_id`. A building with `parcel_id == 0` and no zone type is an explicit site (`allocator/index.rs`, `indexed_building`). |
+| Overlap of buildings | `placement_overlaps_existing_flat_support` (`placement.rs`): a new site's flat support against the fields and every building site near it. |
+| The demand pass's books | The pass plans on the customer, business and input books under per-book journals; supply's prepared site rows are owned by buildings and by available zoning parcels, keyed by zoning revisions (`site_rows_key`, `simulation/economy/demand/supply/site_rows.rs`). |
+| Road edits over land | `RoadLandSource` and `RoadLandTake::of` (`nodes/sim/core/road_edit_plan.rs`); the hover's copy of that land per 512 m chunk (`road_tool_land.rs`). |
+| Undo records | `SimulationSnapshot` (`nodes/sim/core/snapshot.rs`): one optional field per kind of state an edit restores (`cells` for the cell paint a road took). |
+| The save | One SQLite file; `SAVE_VERSION` = 134 and `SCHEMA` (`simulation/save/schema.rs`); `SaveGameView` and `write_snapshot`, `load_from_sqlite` (`simulation/save/mod.rs`); zoning in `save/world.rs` and `save/cell_zoning.rs`. Lots are named by `parcel_id` in `buildings`, `pending_demand_spawns`, `demand_hour_plan` and the yard tables (`yard_hedge_modules`, `yard_planting_plants`, with `build_generation`). |
+| Today's tools | Cells: `godot/scripts/tools/zoning_cells_tool.gd` sends the pointer's path to `get_zoning_cells_preview_packed` and the release to `apply_zoning_cells_preview` (`nodes/simulation_node/cell_zoning_api.rs`), both under the core lock. Parcels: `godot/scripts/tools/zoning_tool.gd`. The road tool's session reads only its published view, never the core (`nodes/sim/road_tool/session.rs`). |
+| The ground mask | 256 by 256 texels of 2 m per 512 m chunk (`TEXEL_M`, `nodes/sim/render/zoning_mask.rs`), uploaded by `godot/scripts/renderers/zoning_ground_masks.gd` as the global `zoning_masks` and sampled in `godot/scripts/shaders/zoning_ground.gdshaderinc`. |
+| The schedule | The `cell lots` queue is declared with `state::ZONING` in `nodes/sim/core/schedule.rs`. |
+
+### 19.2 State and ownership
+
+One new field of `SimCore`, `parcels: ParcelBook`, owned by a new module
+`simulation/parcels/book.rs` with `book/`. Nothing of it is a field of `ZoningSystem`, and no
+file of `simulation/zoning/` changes before `PARCEL-12`.
+
+| Thing | Owner | Saved or derived | Made again by |
+| --- | --- | --- | --- |
+| Paint raster (`PaintRaster`) | `book.rs` | **Saved** (its held chunks). | Only by paint gestures, their undo and redo. |
+| Built parcels: id, polygon in world millimetres, land use, `build_generation` | `book/built.rs` | **Saved**. Ids are never reused; ascending id is the order of building. | Only by a placement, a removal or a road edit's take ([19.3](#193-the-flows)). |
+| The book's counters: the next built id; per block key, its release count | `book/built.rs` | **Saved**. | The same events. |
+| Block store (`BlockStore`) | `blocks/store.rs`, held by the book | Derived. | At load (from nothing); after every road edit (the rebuilt owners, [3.11](#311-which-blocks-an-edit-touches)). |
+| Paint counts per block | `book/free.rs` | Derived. | After a gesture (`blocks_to_count`, `count_block`); for blocks a road edit made. |
+| Free parcels of painted blocks, each with its land use, key and the box split's tree | `book/free.rs` | Derived: a cache ([19.4](#194-free-parcels-as-a-cache)). | When stale, by the event's job or by the first reader. |
+| The paint session (`PaintSession`) | `nodes/sim/paint.rs` (new), held by `SimCore` | Not state: a gesture in progress. | |
+| The building's land | `Building::parcel_id`, read through `LandId` ([19.5](#195-ids-keys-and-seeds)) | Saved, as today's column. | Placement and removal. |
+
+**Rule of access.** Every routine that reads or writes the book first calls
+`adopt_pending_cell_lots`, which adopts the book's pending job too (W1 puts that call at the top
+of the function, before its early return), so no call site is added. The scheduler's
+declarations name the book as `state::ZONING` until `PARCEL-12` renames the bit.
+
+### 19.3 The flows
+
+**A road commit.**
+
+1. `commit_road_in_pool` installs the roadbed (today's code).
+2. `publish_road_tool_view_with` takes the rebuilt owners (today's code) and hands them to
+   `ParcelBook::note_rebuilt`, which merges them into the book's pending marks. `O(owners)`.
+3. `commit_tail`, beside the cell-lot job: `SimCore::spawn_book_work` moves the book's contents
+   (store, raster, built parcels, cache) into a `PureJob` (`O(1)`) with the published view's
+   graph and roadbed, as the cell-lot job takes them; the book keeps only its pending marks.
+   No other writer exists while it runs: every editor path, the bridge's paint calls, a save and
+   the frame adopt first; a load or new world drops the job with the book it replaces.
+4. The job: `BlockStore::note_rebuilt` with the marks, `BlockStore::update` (`O(edit)`,
+   [3.12](#312-performance-contract)); the changed keys (new, gone, other outline) from
+   `last_made`; for each, the paint counted again; the painted ones among them cut again
+   ([19.4](#194-free-parcels-as-a-cache)), in parallel; gone blocks' entries dropped. Bound: the
+   update plus the cut of the changed painted blocks.
+5. Adoption: the frame after the commit, or the first adoption point before it, takes the result
+   (a wait outside the pools, as `thread.rs` and `frame.rs` wait for the cell lots, whose
+   completion W1 makes cover this job too) and moves the contents back: `O(1)`. Marks noted
+   while they were away are applied in place then.
+6. Paint is never written: paint under new road land stays and counts nowhere, since that land is
+   in no block (section 2).
+
+**Any other road edit** (undo, bulldoze, no-build flag, class, in-place edits). Step 2 runs; the
+update and the cut of step 4 run in place at once, since `copy_graph` is false there, as parking
+reconciles in place on that path. A no-build change also calls `BlockStore::note_edge` from
+`set_no_building_spawn_internal` (`nodes/sim/editing.rs`), which sets the flag. `O(edit)`.
+
+**A paint gesture** (bridge calls of [19.7](#197-the-bridge-and-the-tools)).
+
+1. `begin`, `move_to`: `PaintSession` on the live raster, the roadbed's land
+   (`RoadbedLand::new`) and the blocks near the press (`PaintBlocks` on the store), under the core
+   lock, as today's cell tool. Each move returns the preview's changes. Bounds of section 2.
+2. `commit`: `PaintSession::commit(raster)`; the changes go on the shared undo stack (a `paint`
+   field of `SimulationSnapshot`); `ParcelBook::note_paint(changes)`: `blocks_to_count`, then
+   `count_block` for each. A block whose majority is unchanged has each parcel's land use read
+   again (`rect_centre_texel`, `O(parcels)`); a block whose majority changed, or that became
+   painted, is stale and is cut by a job started here (step 3 of the commit, the same adoption).
+3. A built parcel whose land use is now another, or none, is reported to growth (the grace of
+   today's incompatible repaint, `G3`).
+4. Undo and redo: the record's changes applied backwards or forwards, then step 2's
+   `note_paint`. The session's own history is not used in the game.
+
+**A growth hour.**
+
+1. Setup, at each zone slot (`scan_with`): beside the cell scan, `collect_parcel_spawn_candidates`
+   (allocator, new) runs over the painted blocks' free parcels zoned with the slot's zone type, in
+   parallel by block, stale blocks cut first. Per free parcel, the legal assets whose need fits
+   (`rect_fit` at the frontage, `rect_any` at a dead end) and one preferred by today's tuple with
+   the parcel's land id and generation. An asset whose need fits no single free parcel of the
+   block is offered the one plot `pick_plot` gives (`pick_node`, `pick_strip_plot`). `O(free
+   parcels + joined requests)`, as the cell scan is `O(lots)`.
+2. Candidates sort with the cells' by `from_resolved`: each carries the edge, side and place of
+   its frontage, read from the block's street edge ([19.5](#195-ids-keys-and-seeds)).
+3. Planning, admission and the queue are today's. The pass reads the book and writes nothing in
+   it, so no `journal_*` hook is added and the books' fingerprints are unchanged.
+4. A queued spawn at its minute: its land id is read again. A free parcel key is looked up in its
+   block's free parcels now (the block cut first if stale); a key no longer there rejects the spawn
+   as `ParcelUnavailable`, as a retired lot does today. A found one is placed
+   ([19.5](#195-ids-keys-and-seeds)): the built parcel is recorded, the block made stale. So the
+   block's free parcels are read again after each building (open question 15).
+
+**A building removed** (clearance, demolition, expired compatibility, a road's take): the
+removal's `VacatedLot` path calls `ParcelBook::release(id)` for a built parcel: the record goes,
+the block's release count advances, the block is stale. A road's take removes the building and
+releases its parcel in the same edit (`PARCEL-10`).
+
+**A load.** The raster and the built parcels are read; the store is made from nothing (round B5:
+40 ms on one worker, 10 ms on eight for the benchmark city); every painted block is counted and
+cut, in parallel; the built parcels are checked: each inside one block's land and overlapping no
+other, else quarantined as today's zoning load quarantines lots (`save/world.rs`). Load time is
+reported, not a bar.
+
+**An idle tick.** Nothing is noted, no job, no cut, no allocation: the store's own clause
+([3.12](#312-performance-contract)) and the same counters on the book over a populated day.
+
+### 19.4 Free parcels as a cache
+
+- **Keyed** by block key. An entry holds the block's paint counts, its cut (`PaintedCut`: land
+  use, parcels, each parcel's land use), each parcel's key, and for the box split the tree that
+  joined plots read (`box_split_tree`).
+- **Invalidated** by: the store reporting the block new, gone or changed; a gesture changing the
+  block's majority; a built parcel of the block added or released. A gesture that leaves the
+  majority re-reads the parcels' land uses only.
+- **Cut** by `cut_painted` on the block's split input: the block for the strips, its roots for
+  the box split (the reach rule of [3.10](#310-deep-blocks-under-the-box-split), round C2's one
+  function, which `paint/zone.rs` calls once that round merges). Where: in the road commit's job,
+  in a paint commit's job, or by the first reader of a stale block (a queued spawn's re-read, the
+  setup). Nothing is cut for an unpainted block.
+- **Memory**: the parcels' polygons and the tree, about 30 parcels a block on the benchmark city
+  (20,731 house parcels in 630 blocks); measured by W2 with a record-only heap capture.
+- **By place**: the store's list of blocks per 512 m world cell (`PaintBlocks::blocks_in_chunk`,
+  which W1 adds to the store's chunk index, [3.13](#313-what-paint-reads)), the outline's inside
+  test, then the block's parcels. No new spatial index.
+
+### 19.5 Ids, keys and seeds
+
+**`LandId`**: one `u64` names a building's land in every place today's `parcel_id` stands (the
+building, the demand plan and queue, the applicant seed, the yard tables, the selection hash).
+Three ranges, decided by the two top bits: a zoning `ParcelId` (a counter from 1,
+`zoning/parcels/store.rs`), a built parcel id (`1 << 62` plus the book's counter), a free
+parcel key (`1 << 63` plus 63 bits of `mix(block key ^ geometry hash of its polygon)`). In Rust
+it is an enum with one encoding, so no saved column changes meaning and no table gains a column.
+`PARCEL-12` drops the zoning range.
+
+- **Free parcel key**: a function of the block key and the polygon, so the same in a loaded game;
+  a joined plot's key is that of its polygon. The cache maps keys to blocks; a key already held
+  by another free parcel (a hash collision, as block keys can collide, 3.13) is not offered, so
+  the rule stays exact.
+- **Generation** of a free parcel: its block's release count, so a building cleared from a block
+  lets its land draw another asset (today's `build_generation`, `RENDER-08`). A built parcel keeps
+  the generation it was built under.
+- **Frontage**: the street edge of the block outline that the need's rectangle stands at gives the
+  building's `edge_idx`, side and place along the edge. The block maker knows it (a section's owner
+  and its arm, `blocks/chains.rs`) and does not give it out yet: W2 adds it to `RoadBlock`.
+- **Pose**: the need's rectangle where `rect_fit` found it, the asset placed in it by
+  `PlotNeed::place` (`assets/asset/plot_need.rs`); the rest of the parcel is its yard. This is
+  stage 1 of [section 18](#18-the-plot-inside-a-parcel), built in G1 because growth needs it.
+- **Built land of a block**: built parcels, and every building not on a built parcel (explicit
+  sites, fields, extraction areas, and while cells live their buildings) as built land with id 0,
+  its site's lot cut to the block.
+
+### 19.6 The save
+
+One `SAVE_VERSION` step, taken by round S1 alone (`save/schema.rs`, `save/mod.rs`, a new
+`save/parcels.rs`, `nodes/sim/save_load.rs`):
+
+| Table | Rows |
+| --- | --- |
+| `parcel_paint_chunks(cell_x, cell_z, texels BLOB)` | One per held chunk, ascending: its 32,768 bytes as the raster keeps them (four bits a texel). Load refuses a wrong length or a value above 11 and recounts the chunk. |
+| `parcel_built(parcel_id PRIMARY KEY, polygon BLOB, land_use, build_generation)` | One per built parcel, by id: the polygon as little-endian `i64` pairs in world millimetres, counter-clockwise from its smallest vertex. |
+| `parcel_blocks(block_key PRIMARY KEY, releases)` | Blocks with a release count above zero. |
+| `parcel_state(singleton, next_built_id)` | The counter. |
+
+Nothing else changes form: buildings, the demand plan and queue, the planning setup and the
+yards keep their `parcel_id` columns, holding a `LandId`. No free parcel, block, count or job is
+saved. **Two steps** would be needed if the paint were saved before growth on parcels (`PARCEL-09`
+part 2 alone); the plan avoids it by not offering the paint tool to the player before S1
+([19.8](#198-coexistence-stages)).
+
+### 19.7 The bridge and the tools
+
+| Call (`nodes/simulation_node/paint_api.rs`, new; core side `nodes/sim/paint.rs`) | Does |
+| --- | --- |
+| `paint_begin(tool, value, radius_m, at) -> Dictionary` | Adopts first; `PaintSession::begin`. Returns the preview's changes as packed texels and values, by chunk. |
+| `paint_move(at) -> Dictionary` | `move_to`; the same return. |
+| `paint_commit() -> bool`, `paint_cancel()` | Commit as in [19.3](#193-the-flows); cancel. Which events cancel stays the bridge's matter (section 2): the tool script sends escape, right-click, a change of tool or setting and a release over the interface as `paint_cancel`, as today's cell tool does. |
+| `paint_values() -> Array` | The twelve values with their names and colours; a land use without stock greyed as today (`stocked_zone_profiles`). |
+
+| Call (`nodes/simulation_node/parcel_draw_api.rs`, new; `nodes/sim/render/paint_mask.rs`, new) | Does |
+| --- | --- |
+| `try_get_parcel_paint_chunk_states(chunks)`, `try_get_parcel_paint_chunk(x, z)` | A chunk's revision; its 256 by 256 values as one byte each. Nothing while the book is in a job (the "try" of today's cell chunk calls). |
+| `try_get_parcels_in_chunk(x, z)` | The free and built parcels of the blocks in the chunk: packed polygons, land use, built or free. |
+
+GDScript, new: `tools/paint_tool.gd`, `ui/paint_controls.gd` (T1),
+`renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd` (T2). Edited: the ground
+include `shaders/zoning_ground.gdshaderinc` gains a second texture array for the paint (T2);
+the palette and the input routing (`ui/zoning_panel.gd`, `ui/main_ui.gd`,
+`core/input_manager.gd`) only in round X. Today's cell and parcel tools, their overlays and their
+calls are left as they are and keep working beside the paint.
+
+### 19.8 Coexistence stages
+
+**No switch** (decided for review; the user's question 4 in 19.12). Both systems run in every
+city. Each sees the other's buildings as taken land: the parcels by the rule of built land with
+id 0 ([19.5](#195-ids-keys-and-seeds)); the cells by today's overlap test of flat supports,
+unchanged. Where both are painted, the building placed first wins and the other system's offer
+there is refused at placement. The alternative, a per-world choice of land system made at a new
+game and saved, is a feature flag: it would be read by growth's setup, the palette and the
+overlays, and removed by `PARCEL-12`.
+
+| Stage | After | The player, with parcels | Cells |
+| --- | --- | --- | --- |
+| 0 | today | nothing | everything |
+| 1 | W1, W2 | nothing: blocks and free parcels are kept in the running game, unseen | everything |
+| 2 | G1 to G3, T1 to T3, R1 | nothing in the palette; tests paint and grow, the agent tools put a building on an exact plot | everything |
+| 3 | S1, X | paints (brush, fill, stroke, keep empty, park), sees paint and parcels; buildings grow on painted parcels; saved | both palettes live |
+| 4 | `PARCEL-12` | everything | removed |
+
+### 19.9 Build plan
+
+Rounds of two to three hours for one agent. Two lanes; the rounds of one row run side by side.
+Timing levels by `simulation.md`'s path rule: `simulation/parcels` is unlisted and so F.
+
+| Step | Lane A | Lane B |
+| --- | --- | --- |
+| 1 | W1 | (round C2, the reach rule, ends) |
+| 2 | W2 | T1 |
+| 3 | G1 | T2 |
+| 4 | G2 | T3 |
+| 5 | G3 | R1 |
+| 6 | S1 | |
+| 7 | X (with the user) | |
+
+| Round | Content | Owns | Depends on | Tests and bars | Level | User |
+| --- | --- | --- | --- | --- | --- | --- |
+| W1 (`PARCEL-06` B6) | `ParcelBook` in `SimCore` with the store, an empty raster and empty built parcels, and the calls the later rounds make (`note_paint`, the free and built parcels' reads), with the least bodies; the tap; the job and its adoption; load and new world; `blocks_in_chunk` and the changed keys in the store. | `core/state.rs` (the field), `core/road_tool_context.rs`, `core/road_commit.rs`, `core/lot_adoption.rs`, `core/thread.rs`, `core/frame.rs`, `sim/save_load.rs`, `sim/world_definition.rs`, `sim/editing.rs` (no-build tap), `parcels.rs`, `parcels/book.rs`, `book/`, `blocks/store.rs` | C2 merged | Test builds compare the store with blocks from nothing at every adoption; idle over a populated day (0 calls); the adoption timed (the open clause of 3.12); the commit's products bitwise equal with the job and in the commit. | F | no |
+| W2 (`PARCEL-06`, `PARCEL-09`) | The free-parcel cache: counts, cut, land use per parcel, keys, tree, staleness, the jobs of a paint commit; the frontage's edge and side in `RoadBlock`. | `book/free.rs`, `blocks.rs`, `blocks/` but `store.rs`, `paint/zone.rs` | W1 | After any mixed list of road edits, gestures and builds, the cache equals cutting from nothing; cost follows the edit (counters at three backgrounds); memory per block. | F | no |
+| T1 (`PARCEL-09` part 2) | The paint tool: session in the core, commit, undo record, `note_paint`; bridge; tool script; a Godot test of the cancel events. | `sim/paint.rs`, `core/snapshot.rs`, `sim/undo.rs`, `simulation_node.rs`, `simulation_node/paint_api.rs`, `godot/scripts/tools/paint_tool.gd`, `ui/paint_controls.gd`, its Godot test | W1 | Preview equals commit through the bridge; undo and redo restore the raster's hash; a gesture recounts only its blocks; the lock wait of a pointer move measured. | F | no |
+| G1 (`PARCEL-08`) | `LandId`; placing an asset on a free parcel or joined plot (pose, frontage); built parcels recorded and released; built land with id 0; the audit of every `.parcel_id` reader. | `allocator/placement.rs`, `allocator/lifecycle.rs`, `allocator/mod.rs`, `allocator/index.rs`, `allocator/parcel_land.rs` (new), `book.rs`, `book/built.rs`, and every other reader of `.parcel_id` the audit changes (none of T2's files) | W2 | Place and remove in any order: both checks clean, built parcels byte for byte, other free parcels as section 9 says; a cell building is built land. | F | no |
+| T2 (`PARCEL-09` part 2, `PARCEL-11`) | Drawing: the paint per chunk, its preview, free and built parcels. | `sim/render/paint_mask.rs`, `simulation_node/parcel_draw_api.rs`, `simulation_node.rs`, `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd`, `shaders/zoning_ground.gdshaderinc` | T1, W2 | Uploads follow changed chunks only; idle uploads nothing; within the ground mask's budgets (`zoning.md` section 9). | F | visual, at X |
+| G2 (`PARCEL-08`) | Growth reads parcels: candidates, joined plots, sort, queued spawns and their re-read, site rows' owners, diagnostics; the order of requests measured (open question 6). | `economy/demand/building_actions.rs`, `demand/queued.rs`, `demand/supply/site_rows.rs`, `allocator/placement.rs` | G1 | A painted test city grows; the engine's determinism tests pass; a pass's book fingerprints unchanged; cells' growth unchanged where nothing is painted. | F | no |
+| T3 (`PARCEL-11`) | Yard on a parcel (hedges on its edges, planting), green land in no parcel, the first planting of parks, the pad within the need's rectangle; a refused site's reason shown. | `allocator/yard.rs`, `allocator/site/derive.rs`, `simulation_node/vegetation_api/` | G1 | Every building kind on slopes (yards, pads); green land is derived and unsaved. | F | visual, at X |
+| G3 (`PARCEL-08`) | Lifecycle: grace after a repaint, level changes on the same parcel, the redevelopment reroll, the missing-asset path (`BUILD-08`), freight gates, walls that meet a road, corner parcels; agent tools put one building on an exact plot. | `allocator/lifecycle.rs`, `economy/demand/viability.rs`, `core/street_scene.rs`, `sim/game_cli/` | G2 | Each inventory row of `PARCEL-08` with a test. | F | no |
+| R1 (`PARCEL-10`) | Road edits over built parcels: the take, the preview's count, the hover's land, bulldoze, undo restoring built parcels; paint untouched. | `core/road_edit_plan.rs`, `core/road_tool_land.rs`, `core/snapshot.rs`, `sim/undo.rs`, `sim/editing.rs` | G1, T1 | The road-over-zoning rows of the inventory with tests; locality check of road edits (K22). | F (K22 rows) | no |
+| S1 (`PARCEL-08`, `PARCEL-09` part 2) | The save of 19.6 and the load of 19.3. | `save/schema.rs`, `save/mod.rs`, `save/parcels.rs`, `sim/save_load.rs` | G3, R1 | A game saved after road edits, paint and growth continues with the same free parcels and the same growth as the running one; refused saves of other formats. | F | no |
+| X (`PARCEL-09` part 2) | The paint in the palette beside cells, the overlays in the scene, the agent tools' parcel queries. | `ui/zoning_panel.gd`, `ui/main_ui.gd`, `core/input_manager.gd`, the main scene, `sim/game_cli/` | S1, T2, T3 | Godot tests; the user plays. | F | **yes** |
+
+**Shared files, in order** (no two rounds of one step touch the same file): `core/state.rs`:
+W1 only. `parcels.rs`, `book.rs`: W1, then W2, G1. `simulation_node.rs`: T1, T2. `core/snapshot.rs`
+and `sim/undo.rs`: T1, then R1. `sim/editing.rs`: W1, then R1. `allocator/placement.rs`: G1, then
+G2. `allocator/lifecycle.rs`: G1, then G3. `sim/game_cli/`: G3, then X. The save's files: S1 only.
+R1 removes buildings through the allocator's existing removal routines and does not edit
+`lifecycle.rs`.
+
+**The inventory of section 17, row by row** (rows of other phases only are left out):
+
+| Row | Round |
+| --- | --- |
+| Legality | G2 |
+| Parcel tool; "Free" parcels; cell tool; gesture rules in GDScript | T1 (stroke, keep empty, gestures and cancel in Rust), X |
+| Cell generation; paint pins geometry; deferred lot plans; performance contracts | W1, W2 |
+| Lots from painted cells (the order of free parcels) | W2 (cut order), G2 |
+| An asset that changes its lot | G3 |
+| A building keeps exactly its plot | G1 (whole parcel), T3 (yard) |
+| Released lots | G1, R1 |
+| Parcel id as identity and seed | G1, G2 ([19.5](#195-ids-keys-and-seeds)) |
+| Corner lots, walls that meet a road, hedges | G3, T3 |
+| Freight gates | G3 |
+| Explicit sites, fields, extraction areas | G1 (built land), R1 |
+| Roads take zoned land; re-lay with inherited paint | R1 |
+| Split, merge and reversal of a road | W1 (keys), R1 (the building's edge kept by today's attachment repair) |
+| Which road sides zone | W1 (no-build tap), R1 (`sidewalk_under_door`) |
+| Terrain | G2 (the site solver decides), T3 (the reason shown) |
+| Allocator and demand | G2, G3 |
+| Save | S1 |
+| Ground mask | T2 |
+| Demolition outlines | R1, T2 |
+| Road tool: land for hovers | R1 |
+| Agent tools | G3, X |
+
+### 19.10 What `PARCEL-12` needs from these rounds
+
+The removal then deletes rather than rewrites: `LandId`'s zoning range and its readers; the cell
+scan in `scan_with` beside the parcels'; the cell tool and overlays beside the paint's; the
+zoning half of `adopt_pending_cell_lots` (then renamed). The rule of built land with id 0 and the
+book need no change. G2 leaves a fixture that paints and grows a city, from which the benchmark
+and frozen-stock cities are made again.
+
+### 19.11 Risks, open and decided for review
+
+**Risks.**
+
+1. `Building::parcel_id` has 135 readers in 32 files; many take a non-zero id to name a zoning
+   parcel (yards skip id 0, `allocator/yard.rs`). G1's audit is a large part of its round; it may
+   need a second.
+2. Prepared site rows number their parcel owners by zoning storage order
+   (`supply/site_rows.rs`); free parcels need owners of their own with an exact change log, or
+   every placement rebuilds every row.
+3. An explicit site, field or extraction area across a 512 m cell line of large land lies in two
+   blocks and must be cut to each; the cut must keep the built land inside the land.
+4. A bridge whose mouths meet (`PARCEL-17`) makes the store rebuild everything at every edit
+   ([3.11](#311-which-blocks-an-edit-touches)): in a real city that is a cost cliff, from W1 on.
+5. The store's memory (about 20 kB a block) is held in every city from W1 on.
+6. Coexistence: cell lots may still be cut over a parcel building's yard; only supports are kept
+   apart.
+7. Block outlines across platforms ([3.14](#314-decided-for-review-and-open), open): a save moved
+   between platforms could cut other free parcels; built parcels are saved and do not move.
+8. Not read in this round: how vegetation is kept off lots and yards today (T3 reads it first);
+   whether `set_no_building_spawn_internal` rebuilds any roadbed piece (W1 reads it; the store's
+   `note_edge` covers it either way).
+
+**To measure before the choice is safe**: the paint move's wait for the core lock under a loaded
+frame (T1; a published view as the road tool's if it shows); the cut of a fill over many blocks
+(W2: job or in place); growth's setup with a whole city painted against the cell scan (G2); the
+mix of plot sizes from joining in today's order (G2, open question 6).
+
+**Decided for review** (each can change without touching the split):
+
+1. The job owns the book's contents while it runs; every reader and writer adopts first. Other
+   options: hand the job the changed entries as a value (3.11), or copy the store (1 to 3 ms,
+   does not follow the edit, 3.12).
+2. One `u64` with three ranges for zoning lots, built parcels and free parcels, so the save
+   steps once and no table gains a column. Other option: a land kind column in four tables.
+3. A free parcel's generation is its block's release count, saved per block key. Other options:
+   one city-wide counter (any release anywhere rerolls every free parcel's asset); none (a
+   cleared building's land draws the same asset again).
+4. The paint session runs under the core lock, as today's cell tool. Other option: the road
+   tool's published view, which needs a copy of the raster.
+5. Paint undo is a record on the shared undo stack (see the user's question 5).
+6. The site's placement in a parcel (stage 1 of section 18) is built in G1, before the rest of
+   `PARCEL-11`, because growth needs a pose.
+7. Free parcels are cut in the event's job or by the first reader, never on the frame's
+   adoption.
+
+### 19.12 Questions for the user
+
+Shortest first, each with a recommendation.
+
+1. **Where the stages land.** Recommended: each round merges into `parcel`; `parcel` into `dev`
+   at stage 1 (nothing visible) and at stage 3 on your word.
+2. **How paint is drawn** (a visual choice, not decided): the palette's colours as a tint on the
+   ground, shown with the paint tool and the zoning view. Recommended to try first; shown side by
+   side at X.
+3. **The parcel preview while painting** (a visual choice, not decided): live at every pointer
+   move, or once the pointer rests. Recommended to try: paint live, parcels when it rests.
+4. **A switch between the two systems.** Recommended: none; both run in every city until
+   `PARCEL-12` ([19.8](#198-coexistence-stages)). Other: a land system chosen per world at a new
+   game, a flag that `PARCEL-12` removes.
+5. **Paint and the one undo.** Recommended: Ctrl+Z takes back the last edit of any kind, a paint
+   gesture included, as cell paint does today.
 
