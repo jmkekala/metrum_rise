@@ -33,6 +33,8 @@ mod frame_budget;
 #[cfg(test)]
 mod kiosk_mix;
 #[cfg(test)]
+mod land_record;
+#[cfg(test)]
 mod load_check;
 #[cfg(test)]
 mod parking_supply;
