@@ -75,6 +75,14 @@ zoning_rows={
 "type": "sampler2DArray",
 "value": ""
 }
+parcel_paint_enabled={
+"type": "bool",
+"value": false
+}
+parcel_paint_masks={
+"type": "sampler2DArray",
+"value": ""
+}
 
 vegetation_brush_enabled={
 "type": "bool",
