@@ -38,7 +38,7 @@ mod holes;
 mod keys;
 mod large;
 mod loops;
-mod overlay;
+pub(super) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
 mod reach;

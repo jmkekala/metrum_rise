@@ -8,7 +8,10 @@
 //! yet. Round W1 keeps the store in step with the roads; round W2 keeps the free parcels in step
 //! with the store, the paint and the built parcels. In the game no paint is written yet (round
 //! T1) and no building is placed on a parcel (round G1), so the cache stays empty there;
-//! nothing of the book is saved (round S1).
+//! nothing of the book is saved (round S1). Round G1b places buildings on parcels through the
+//! allocator (`BuildingAllocator::place_on_parcel`), which records their built parcels here,
+//! and tells the book the land of every other building ([`ParcelBook::set_taken_land`]) and
+//! every built parcel released, at each adoption (`BuildingAllocator::tell_book`).
 //!
 //! **How the store follows the roads** (section 19.3). Every publication of the road tool's view
 //! hands the book the roadbed's record of rebuilt owners ([`ParcelBook::note_rebuilt`]), and a
@@ -36,9 +39,10 @@
 mod built;
 pub mod free;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord};
+use super::place::SavedSite;
 pub use free::{FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key};
 
 use super::blocks::{BlockStore, WorldFrame};
@@ -68,6 +72,24 @@ pub struct BookCounters {
     pub adoptions: u64,
     /// Paint changes noted.
     pub paint_notes: u64,
+}
+
+/// What the book was told of buildings' land (round G1b): the proof that a building placed
+/// with nothing painted near it costs a counter and no cut. Never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LandCounters {
+    /// Owners whose taken land was told ([`ParcelBook::set_taken_land`]).
+    pub taken_told: u64,
+    /// Of those, the owners whose taken land changed.
+    pub taken_changed: u64,
+    /// Built parcels added.
+    pub built_added: u64,
+    /// Built parcels released.
+    pub built_released: u64,
+    /// Built parcels restored by an undo.
+    pub built_restored: u64,
+    /// Painted blocks cut again for a change of buildings' land.
+    pub blocks_cut: u64,
 }
 
 /// What one adoption did, with its times in milliseconds.
@@ -143,6 +165,28 @@ impl Contents {
     }
 }
 
+/// A free plot as a placement reads it ([`ParcelBook::plot_to_build`]): everything
+/// `parcels::place::place_site` and the built parcel's record need.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlotToBuild {
+    /// The key of its block.
+    pub block: u64,
+    /// The plot's free key (section 19.5): a free parcel's, or a joined plot's.
+    pub key: u64,
+    /// The block's origin (`RoadBlock::origin`), world millimetres.
+    pub origin: Point,
+    /// The plot's polygon, counter-clockwise, in the block's frame.
+    pub polygon: Vec<Point>,
+    /// Per polygon edge, whether it is frontage the plot was picked with.
+    pub front: Vec<bool>,
+    /// The land use the plot is zoned with.
+    pub land_use: LandUse,
+    /// The block's release count: the generation a building placed now is built under.
+    pub generation: u32,
+    /// The free parcels it takes, as places among the block's parcels.
+    pub parcels: Vec<u32>,
+}
+
 // A finished job: the contents back, and how long its work took.
 struct Done {
     contents: Contents,
@@ -179,6 +223,10 @@ pub struct ParcelBook {
     // at this generation is not noted again.
     made_at: Option<u64>,
     counters: BookCounters,
+    land: LandCounters,
+    // Whether the allocator has told the book every building's land since the book was made
+    // (`BuildingAllocator::tell_book` tells them all once, then only the changes).
+    told_all_land: bool,
     /// Test switches.
     #[cfg(test)]
     pub(crate) hooks: BookTestHooks,
@@ -200,6 +248,8 @@ impl ParcelBook {
             marks: RebuiltOwners::default(),
             made_at: None,
             counters: BookCounters::default(),
+            land: LandCounters::default(),
+            told_all_land: false,
             #[cfg(test)]
             hooks: BookTestHooks::default(),
         }
@@ -403,6 +453,8 @@ impl ParcelBook {
             marks: self.marks.clone(),
             made_at: self.made_at,
             counters: self.counters,
+            land: self.land,
+            told_all_land: self.told_all_land,
             hooks: BookTestHooks::default(),
         }
     }
@@ -467,6 +519,136 @@ impl ParcelBook {
         }
         contents.after_built(&keys, &world);
         Some(record)
+    }
+
+    /// Records a built parcel as [`Self::add_built`] does, with the rectangle that placed its
+    /// building (section 18.1, step 5: what round S1 saves), and returns its id. Adopt first.
+    /// The cost of [`Self::add_built`].
+    pub fn add_built_site(&mut self, record: BuiltRecord, site: SavedSite) -> u64 {
+        let id = self.add_built(record);
+        self.contents_mut().built.set_site(id, Some(site));
+        self.land.built_added += 1;
+        id
+    }
+
+    /// Releases the built parcel `id` as [`Self::release_built`] does, counted: a building on a
+    /// parcel removed (the allocator's removal, `BuildingAllocator::tell_book`). Adopt first.
+    pub fn release_built_of_building(&mut self, id: u64) -> Option<BuiltRecord> {
+        let record = self.release_built(id)?;
+        self.land.built_released += 1;
+        Some(record)
+    }
+
+    /// Puts back the built parcel `id` that a removal released, with its record and site as
+    /// they were: an undo that restores the building (section 19.3). The release count each of
+    /// its blocks advanced goes back, and the painted ones among them are cut again. `id` must
+    /// be released, not standing. Adopt first. The cost of [`Self::add_built`].
+    pub fn restore_built(&mut self, id: u64, record: BuiltRecord, site: Option<SavedSite>) {
+        let world = self.world;
+        let contents = self.contents_mut();
+        let mut keys = Vec::new();
+        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        for &key in &keys {
+            contents.built.unrelease_from(key);
+        }
+        contents.built.restore(&world, id, record);
+        contents.built.set_site(id, site);
+        contents.after_built(&keys, &world);
+        self.land.built_restored += 1;
+    }
+
+    /// Sets the taken land of `owner` (section 19.5, built land with id 0: the land of a
+    /// building on no built parcel, its polygons in world millimetres) to `land`, none to clear
+    /// it. When it changed, the painted blocks whose land the old or the new polygons share
+    /// area with are cut again at once, so no free parcel is offered across it. Adopt first.
+    ///
+    /// `O(log n)` and a compare when nothing changed; else the index update, the lookup of
+    /// the painted blocks under the polygons ([`free::painted_blocks_under`]: an unpainted
+    /// block costs its lookup) and their cuts. With nothing painted near: no cut.
+    pub fn set_taken_land(&mut self, owner: u64, land: Vec<Vec<Point>>) {
+        self.land.taken_told += 1;
+        let world = self.world;
+        let contents = self.contents_mut();
+        if contents.built.taken(owner) == land.as_slice() {
+            return;
+        }
+        let old = contents.built.set_taken(&world, owner, land);
+        let mut polygons = old;
+        polygons.extend_from_slice(contents.built.taken(owner));
+        let mut keys = Vec::new();
+        free::painted_blocks_under(&contents.store, &contents.free, &world, &polygons, &mut keys);
+        contents.after_built(&keys, &world);
+        self.land.taken_changed += 1;
+        self.land.blocks_cut += keys.len() as u64;
+    }
+
+    /// What the book was told of buildings' land since it was made.
+    pub fn land_counters(&self) -> LandCounters {
+        self.land
+    }
+
+    /// Whether the allocator still has to tell the book every building's land: true from the
+    /// book's making (a load, a new world) until [`Self::told_all_land`].
+    pub fn wants_all_land(&self) -> bool {
+        !self.told_all_land
+    }
+
+    /// Notes that the allocator told the book every building's land.
+    pub fn told_all_land(&mut self) {
+        self.told_all_land = true;
+    }
+
+    /// The plot a placement builds on, from a free plot of the block `key`
+    /// ([`Self::plot_for`]) or a free parcel ([`Self::free_parcel`]): its polygon and frontage
+    /// flags in the block's frame, the block's origin, land use and generation, and its key. The
+    /// frontage is the one the plot was picked with (section 18.1, step 1): a strips group's
+    /// edges on its side ([`place::side_frontage`]), any other plot's by geometry against the
+    /// block's street edges ([`check::frontage_flags`]). `None` for a block the store does not
+    /// offer. Adopt first. `O(n s)` for the plot's `n` vertices and the block's `s` street
+    /// edges, and the copy of the block's normal form.
+    pub fn plot_to_build(
+        &self,
+        key: u64,
+        plot: &FreePlot,
+        land_use: LandUse,
+    ) -> Option<PlotToBuild> {
+        let contents = self.contents();
+        let road_block = contents.store.block(key)?;
+        let whole = super::types::Block::new(&road_block.input).ok()?;
+        let mut front = Vec::new();
+        match plot.side {
+            Some(side) => {
+                // the strips' own block: the one root the strips are given
+                let entry = contents.free.block(key)?;
+                let root = entry.cut.roots.first()?;
+                super::place::side_frontage(&root.block, &plot.polygon, side, &mut front);
+            }
+            None => super::check::frontage_flags(&whole, &plot.polygon, &mut front),
+        }
+        Some(PlotToBuild {
+            block: key,
+            key: plot.key,
+            origin: road_block.origin,
+            polygon: plot.polygon.clone(),
+            front,
+            land_use,
+            generation: contents.built.releases(key),
+            parcels: plot.parcels.clone(),
+        })
+    }
+
+    /// [`Self::plot_to_build`] for the free parcel with key `key`: its block, its polygon, the
+    /// land use painted at it. `None` when no single free parcel holds the key or it is not
+    /// zoned. Adopt first.
+    pub fn free_parcel_to_build(&self, key: u64) -> Option<PlotToBuild> {
+        let found = self.free_parcel(key)?;
+        let plot = FreePlot {
+            key,
+            polygon: found.parcel.polygon.clone(),
+            parcels: vec![found.index],
+            side: None,
+        };
+        self.plot_to_build(found.block, &plot, found.land_use?)
     }
 
     /// The block store. Adopt first: panics while a job holds it.

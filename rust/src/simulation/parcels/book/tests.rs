@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 
 // The game's core on a flat world of 1,024 m with a grid of 3 by 3 blocks of 100 m, its roads
 // committed one by one through the road tool's commit, and every job adopted.
-fn grid_city() -> SimCore {
+pub(crate) fn grid_city() -> SimCore {
     let mut core = SimCore {
         treasury: CityTreasury::new(1.0e9),
         ..SimCore::new(WorldConfig::new(1024.0, 1024.0, 40.0, 10.0))
@@ -56,7 +56,7 @@ fn grid_city() -> SimCore {
     core
 }
 
-fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
+pub(crate) fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
     let at = |core: &SimCore, (x, z): (f32, f32)| {
         Vector3::new(x, core.heightmap.sample_height_world(x, z), z)
     };
@@ -80,7 +80,7 @@ fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
 }
 
 // The live edge between the nodes nearest `a` and `b`.
-fn edge_between(core: &SimCore, a: (f32, f32), b: (f32, f32)) -> usize {
+pub(crate) fn edge_between(core: &SimCore, a: (f32, f32), b: (f32, f32)) -> usize {
     let graph = &core.region_graph;
     let near = |(x, z): (f32, f32)| {
         (0..graph.node_count() as u32)
@@ -111,7 +111,7 @@ fn edge_between(core: &SimCore, a: (f32, f32), b: (f32, f32)) -> usize {
 }
 
 // The key of the block that holds the world point `(x, z)` in metres.
-fn block_at(core: &SimCore, x: f32, z: f32) -> u64 {
+pub(crate) fn block_at(core: &SimCore, x: f32, z: f32) -> u64 {
     let p = [(x * 1000.0) as i64, (z * 1000.0) as i64];
     let store = core.parcels.store();
     let world = core.parcels.world();
@@ -129,7 +129,7 @@ fn block_at(core: &SimCore, x: f32, z: f32) -> u64 {
 // One paint gesture through the paint session on the book's raster, as the paint tool will
 // make it: begun at `at` (metres) with the blocks near the press, moved through `to`,
 // committed, and its changes noted.
-fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to: &[(f32, f32)]) {
+pub(crate) fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to: &[(f32, f32)]) {
     core.adopt_pending_cell_lots();
     let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
     let press = mm(at);
@@ -153,12 +153,12 @@ fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to
 }
 
 // A block fill with `value` at `(x, z)`.
-fn fill(core: &mut SimCore, value: Paint, x: f32, z: f32) {
+pub(crate) fn fill(core: &mut SimCore, value: Paint, x: f32, z: f32) {
     gesture(core, PaintTool::Fill, value, (x, z), &[]);
 }
 
 // Adopts and compares the cache with cuts from nothing on the live roads (bar W2-1).
-fn check(core: &mut SimCore, name: &str) {
+pub(crate) fn check(core: &mut SimCore, name: &str) {
     core.adopt_pending_cell_lots();
     assert!(core.parcels.is_current(), "{name}: the book is current");
     let book = &core.parcels;
@@ -595,7 +595,7 @@ fn the_cache_costs_what_the_edit_touches_in_any_length_of_town() {
 // Both checks of the kernel on every cached cut: each root's parcels against the root, the
 // whole cut's against the block. Returns the free parcels, the roots, the cuts given roots and
 // the cuts with parcels outside the whole block.
-fn check_cuts(book: &ParcelBook) -> [usize; 4] {
+pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
     let mut counts = [0; 4];
     for (key, entry) in book.contents().free.blocks() {
         let cut = &entry.cut;
@@ -852,7 +852,7 @@ fn free_parcels_record_on_the_benchmark_city() {
 
 // A point of `block` that its outline holds, in world millimetres: the middle of the first
 // texel row's span the row scan finds, or `None` for a block that holds no texel centre.
-fn inside_point(block: &RoadBlock) -> Option<Point> {
+pub(crate) fn inside_point(block: &RoadBlock) -> Option<Point> {
     let outline = &block.input.outline;
     let (lo, hi) = outline.iter().fold((i64::MAX, i64::MIN), |(lo, hi), p| {
         (lo.min(p[1]), hi.max(p[1]))

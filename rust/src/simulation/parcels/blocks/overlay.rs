@@ -22,11 +22,11 @@ pub(super) const OVERLAY_EXTENT_MM: i64 = 1 << 29;
 
 /// One connected part of an overlay's result.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Shape {
+pub(in crate::simulation::parcels) struct Shape {
     /// The outer boundary, counter-clockwise (positive area), starting at its smallest vertex.
-    pub(super) outer: Vec<Point>,
+    pub(in crate::simulation::parcels) outer: Vec<Point>,
     /// The holes, clockwise, each starting at its smallest vertex, in ascending order.
-    pub(super) holes: Vec<Vec<Point>>,
+    pub(in crate::simulation::parcels) holes: Vec<Vec<Point>>,
 }
 
 // Collinear vertices are kept on the way in and out: a vertex where a street edge ends and a
@@ -59,7 +59,7 @@ const SOLVER: Solver = Solver {
 ///
 /// `O((n + k) log n)` for `n` input edges and `k` crossings (the crate's sweep), plus the sort
 /// of the result.
-pub(super) fn difference(
+pub(in crate::simulation::parcels) fn difference(
     origin: Point,
     subject: &[Vec<Point>],
     clip: &[Vec<Point>],
@@ -68,7 +68,7 @@ pub(super) fn difference(
 }
 
 /// What `subject` and `clip` share, read and given out as [`difference`] does.
-pub(super) fn intersection(
+pub(in crate::simulation::parcels) fn intersection(
     origin: Point,
     subject: &[Vec<Point>],
     clip: &[Vec<Point>],
