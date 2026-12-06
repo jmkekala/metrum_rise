@@ -39,6 +39,19 @@ pub struct AssetEntry {
     pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
 }
 
+impl AssetEntry {
+    /// The plot this building asset needs of a parcel (`PARCEL-07` part 1, `docs/parcels.md`
+    /// section 5): its cell lot as a rectangle in whole millimetres seen from its street, with the
+    /// asset's origin and frontage in it. Read from the manifest on each call, never cached or
+    /// saved; the same manifest gives the same need whatever else is registered.
+    ///
+    /// `None` for an asset that is not a building and for a frontage that is not cardinal.
+    /// Nothing in the running game reads it yet. O(1).
+    pub fn plot_need(&self) -> Option<crate::assets::asset::PlotNeed> {
+        self.manifest.plot_need()
+    }
+}
+
 /// Runtime catalogue of all loaded content-pack assets.
 ///
 /// Build the registry at startup by scanning pack directories and calling [`AssetRegistry::register`]
