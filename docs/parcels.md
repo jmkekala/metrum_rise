@@ -6215,6 +6215,8 @@ Shortest first, each with a recommendation.
    cell tools are left out of the palette on the branch from round X is decided at X.
 5. **Paint and the one undo.** Answered (the user, 2026-12-06): Ctrl+Z takes back the last edit
    of any kind, a paint gesture included, as cell paint does today.
+6. **`PARCEL-12` starts only on the user's word** (the user, 2026-12-06): the removal of the old
+   zoning is not begun, in any part, before the user has confirmed it.
 
 ### 19.13 As built: round W1
 
