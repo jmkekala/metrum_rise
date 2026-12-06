@@ -40,6 +40,8 @@ pub mod geom;
 pub mod hash;
 pub mod joined;
 pub mod land_use;
+#[cfg(test)]
+mod price_list;
 pub mod rect;
 pub mod strips;
 #[cfg(test)]
