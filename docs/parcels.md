@@ -2346,7 +2346,8 @@ the prototype did. The median block is small; the mean is three times the median
 test blocks include large house blocks. The worst block in all three profiles has 307 outline
 vertices and gives six to nine parcels. By the bound its time is in the tests that are
 quadratic in the vertex count (the simple-polygon test of each cut, the final test against the
-outline); it was not profiled. A record, not a budget: nothing in the game calls the split.
+outline); it was not profiled then ([section 13.5](#135-as-built-the-kernels-cost) has the
+profile). A record, not a budget: nothing in the game calls the split.
 
 **Run record** (2026-12-05 and 2026-12-06, on the final sources).
 
@@ -2545,13 +2546,16 @@ counts nine and five on that list too, with its 19,669 parcels. Reproduced, not 
 
 **Cost and the benchmark.** For an outline of `n` edges the skeleton has at most `60 n + 600`
 events; a new node lists the lines it can reach and a new standing wall is offered to every live
-node, so one growth is `O(n^2 log n)` at worst and near `O(n log n)` on real blocks, where few
-nodes are alive at once. The mesh then has `H = O(n + events)` half-edges. A side line looks at
+node, so one growth is `O(n^2 log n)` at worst. (This paragraph first said "near `O(n log n)`
+on real blocks, where few nodes are alive at once". That did not hold: every node made is set
+against every edge line, so a growth is `O(n^2)` on any block;
+[section 13.5](#135-as-built-the-kernels-cost) has the measurement.) The mesh then has
+`H = O(n + events)` half-edges. A side line looks at
 every half-edge of its strip, so the side lines of `k` pieces cost `O(k H)`. A group's test reads
 its face and runs the exact tests: simple (`O(v^2)` for `v` vertices), the building rectangle
 (`O(f v log v)` for `f` frontage edges) and inside the land (`O(v n)`); joining tries at most two
 neighbours per failing group in each of four rounds. One block is therefore
-`O(n log n + k (H + v n + v^2))` on real blocks. With built parcels the block is cut once free,
+`O(n^2 + k (H + v n + v^2))`. With built parcels the block is cut once free,
 and each region that lost a parcel once more. The bounds are stated in the code
 (`strips.rs`, `strips/skeleton.rs`, `strips/rows.rs`). The buffers of the rectangle, the
 frontage flags and the curb chain are kept for a cut; the mesh, the side lines and each group's
@@ -2830,7 +2834,8 @@ same run (houses 142.36 ms, city 70.42 ms, industry 72.78 ms, shops 70.70 ms; th
 building-rectangle test is put to every piece, the whole block included, and the exact tests
 to every piece above leaf height in which the rectangle fits. The pick measured costs about
 half of the listing; the two differ in the rectangle, and in that a pick puts the exact tests
-to the picked piece only. Neither was profiled, so the share of each is not known. A caller that
+to the picked piece only. Neither was profiled then;
+[section 13.5](#135-as-built-the-kernels-cost) has the shares. A caller that
 asks many times of one tree would keep the answers per piece; that belongs to the allocator
 (`PARCEL-08`). A record, not a budget: nothing in the game calls this.
 
@@ -2849,6 +2854,309 @@ asks many times of one tree would keep the answers per piece; that belongs to th
 - `cargo clippy --all-targets`: no warning in a file of this module; the set of warnings is the
   one the branch started from.
 - `cargo doc --no-deps`: no item without documentation.
+
+### 13.5 As built: the kernel's cost
+
+The cost and the allocations of the kernel (`geom`, `rect`, `box_split`, `strips`, `joined`),
+measured and then cleaned by changes that keep every result. Records are of 2026-12-06, branch
+`parcel-kernel-cost`. Nothing in the game calls the kernel, so the times are a record, not a
+frame budget.
+
+**No result changed.** After every change the default suite of the module passed, and with it
+every pinned product: the 1,196 block results and four list hashes of `expected.txt`
+(`every_test_block_gives_the_prototypes_count_and_hash`, one test for the box split and one for
+the strips), the 2,643 and 881 rows of `expected_built.txt` and `expected_built_strips.txt`
+(`built_parcels_stay_and_every_built_case_gives_the_prototypes_result`, one each), the 897
+trees of `expected_joined_box.txt`, the 598 rows of `expected_joined_strips.txt` and the 3,953
+rows of `expected_joined_built.txt` (the joined plots' tests), and the stored parcels of
+`outputs.txt`. The generated sweeps were run once more at the end (the run record closes this
+section).
+
+**How it was measured.** `rust/benches/parcel_split_benchmark.rs` got the same cuts with a
+third of each block's parcels built (the parcels whose `mix(block key ^ mix(number))` is a
+multiple of three, from the block's own free cut; 1,148, 1,016, 837 and 2,316 free parcels are
+left for city, industry, shops and houses) and two modes that leave Criterion out: `--per-block`
+prints one line per block and row, and `--passes ROW N [BLOCK]` runs `N` passes of one row and
+exits. An ignored test, `cost_record::cost_on_large_generated_blocks`, does the same on
+generated blocks of 150 outline vertices or more (seed 71, cases 0 to 2,999: 439 blocks of 150
+to 1,853 vertices, 406 at the mean), cut free and again with a third built and the generator's
+edit applied.
+
+```bash
+cd rust && cargo bench --bench parcel_split_benchmark --no-run
+taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench        # the times of this section
+$BENCH_BINARY --per-block                                  # time against a block's size
+heaptrack --record-only -o $ARTIFACTS/houses-1 $BENCH_BINARY --passes houses 1
+heaptrack --record-only -o $ARTIFACTS/houses-6 $BENCH_BINARY --passes houses 6
+heaptrack_print -f $ARTIFACTS/houses-6.zst                 # "calls to allocation functions"
+perf record --call-graph lbr $BENCH_BINARY --passes houses 12
+cargo test --release --lib simulation::parcels::cost_record -- --ignored --nocapture
+```
+
+Allocations of one pass are the difference of two `heaptrack` runs with different pass counts
+(1 and 6; 1 and 3 on the generated blocks), divided by the difference of the counts: the
+loading of the blocks, and for the built rows the cuts that make the built parcels, fall out.
+The counts repeat exactly. The profiles, the allocation counts and the generated blocks' times
+were taken on a release build of the module alone (it needs only the standard library and
+Rayon, and builds in seconds); the allocation counts of two rows before and two after were
+taken again on the game crate's benchmark executable and are the same numbers. The times of
+the test blocks are from the game crate's benchmark executable.
+
+**Where the time went, before any change** (`perf` with call graphs, share of one pass over the
+299 test blocks; a guide, not a timing).
+
+| Row | Exact tests of the output | Tests of every candidate | The method's own work | Allocator |
+| --- | --- | --- | --- | --- |
+| Box split, city | inside the land 21 %, overlap with accepted parcels 9 %, simple polygon 4 %, rectangle 3 %, frontage by geometry 2 % | simple polygon of each cut's pieces 20 %, rectangle 17 %, smallest rectangle 7 %, thin test 4 % | the cut 3 % | 1.5 % |
+| Box split, its slowest block (307 vertices, 9 parcels) | inside 18 %, overlap 11 %, frontage 3 %, simple polygon 2 %, rectangle 2 % | simple polygon of each cut's pieces 32 %, rectangle 22 %, smallest rectangle 3 % | the cut 2 % | 0.7 % |
+| Strips, houses | overlap at the output 9 % | inside the land 21 %, rectangle 5 %, simple polygon 3 %, frontage 2 % | skeleton 44 %, of it the lines each new node can reach 26 %; legs 6 % (square roots) | 5.3 % |
+| Strips, their slowest block (338 vertices, 24 parcels) | overlap 5 % | inside 17 %, rectangle 10 %, simple polygon 3 % | skeleton 51 %, of it the lines of new nodes 39 %; legs 7 % | 2.6 % |
+| Strips, a third built | overlap at the output 7 %, with built parcels 6 % | inside 15 %, rectangle 4 %, simple polygon 2 % | skeleton 32 % (lines 19 %); legs 9 %; region step 7 %; built parcels' curb intervals 4 % | 5.0 % |
+| Strips, large generated blocks, a third built | overlap at the output 5 %, with built parcels 5 % | inside 25 %, simple polygon 2 % | skeleton 34 % (lines 20 %); built parcels' curb intervals 11 %; region step 6 % | 2.0 % |
+| Strips' sites (`strip_sites`) | | rectangle 33 %, simple polygon 15 % | legs 19 % (square roots), union 12 %, the legs of a polygon's edges 9 % | 1.5 % |
+| Pieces of a tree (`free_pieces`, industry) | | inside the land 41 %, rectangle 29 %, simple polygon 17 %, frontage by geometry 9 % | | 0.1 % |
+| One pick (`pick_node`) | | rectangle 71 %, frontage by geometry 18 %, inside the land 6 % | | 0.1 % |
+
+The generated row's profile holds the making of its sample too: the same cuts, on the smaller
+blocks of the same cases.
+
+So the kernel's time is in its exact tests and, for the strips, in the skeleton. Allocation
+was 1 to 5 % of a cut's time. Three costs were repeated work and are gone: the legs took the
+square root of the same edge lengths again and again (`prep::legs`); the built parcels' curb
+intervals of a side were found again for every parcel given up (`keep_round_built`); the
+root's smallest rectangle was found twice.
+
+**What was changed.** Only these kinds: a list made in a loop is now a buffer kept by the cut;
+a list that grew by doubling is made once at its length; a value computed again is computed
+once; a copy of a polygon is a borrow.
+
+- *Strips.* The rounded edge lengths are made once per cut and read by the sides and the legs.
+  The skeleton keeps one buffer each for the loop being looked at, the lines a new node
+  reaches (the node's own list is then made at its final length, or not at all when it
+  reaches none) and a ridge's points; its node lists are made once for three nodes per outline
+  edge and the mesh for three points and eight half-edges per edge (a growth on the test
+  blocks makes 2.0 nodes per edge at the median and 2.6 at most, 2.0 points and 5.3
+  half-edges, at most 2.4 and 7.7). A face is read into a buffer of the cut and the polygon
+  returned is a copy at its length. With built parcels the curb intervals of a side are found
+  once.
+- *Box split.* The loops of a cut are walked in the cut's scratch and copied out at their
+  length only when they are kept; the scratch is made once for the block's first cut. The
+  root's rectangle goes with it into its first cut, so a piece always arrives with its
+  rectangle and the branch for a piece without one is gone (it could not be reached).
+- *Region step* (both methods). The directed edges are looked up in two sorted lists (by both
+  ends, by start point) in place of an ordered map with a list per edge; among equal keys the
+  order is the edges' own numbers, as it was. The base ring, the built parcels and, for the
+  strips, the kept parcels are read where they stand.
+- One `bounds` and one `boxes_apart` in `geom` stand for the five and four copies there were.
+
+No rule, constant, order of work or tie-break moved, and no floating-point operation of the
+skeleton was touched or reordered.
+
+**Allocations on the 299 test blocks,** per block cut and per parcel (for the joined plots: per
+block and per group or piece found), one pass over all blocks.
+
+| Row | Parcels, groups or pieces per pass | Allocations per block: before | after | Per parcel: before | after |
+| --- | --- | --- | --- | --- | --- |
+| Houses (strips) | 3,348 | 1,150 | 439 | 102.7 | 39.2 |
+| City centre, apartment blocks | 1,672 | 282 | 190 | 50.5 | 33.9 |
+| Industry | 1,468 | 235 | 156 | 47.8 | 31.8 |
+| Shops | 1,216 | 212 | 140 | 52.2 | 34.5 |
+| Houses, a third built | 2,316 | 1,592 | 578 | 205.6 | 74.6 |
+| City centre, a third built | 1,148 | 251 | 172 | 65.3 | 44.9 |
+| Industry, a third built | 1,016 | 214 | 146 | 62.9 | 42.9 |
+| Shops, a third built | 837 | 190 | 129 | 67.9 | 46.2 |
+| Strips: the sites for 40 x 24 m (`strip_sites`) | 1,849 | 56 | 57 | 9.0 | 9.2 |
+| Box split: the pieces a 30 x 40 m building may take (`free_pieces`), each profile | 1,799, 1,767, 1,651 | 0 | 0 | 0 | 0 |
+| Box split, industry: one pick for 50 x 40 m (`pick_node`) | 218 | 0 | 0 | 0 | 0 |
+
+Whole passes: 343,938 to 131,406 allocations for the houses, 476,090 to 172,721 with a third
+built, 84,370 to 56,735 for the city profile. The strips' sites make one list more per block
+(the edge lengths). In the profile before the cleaning the allocator took 5 % of a strips cut
+and 1.5 % of a box cut, so the fewer allocations are a small part of the time gained; most of
+it is the legs and, with built parcels, the curb intervals.
+
+**Times on the 299 test blocks, before and after.** The game crate's release benchmark
+executable, one session: control, branch, branch, control, each run alone under the machine's
+timing lock and pinned to the performance cores. The control is the branch point's kernel with
+this round's benchmark (so that the built rows have a control; its allocation counts are the
+"before" column above). The branch is the kernel after the last change to its code; what came
+after it is comments, the layout of one import, this document and a type name in the
+benchmark. A cell is the mean of the two runs; each block's time is the best of five runs of
+twenty repetitions.
+
+| Row | Median, us: control | branch | 95th, us: control | branch | Worst, ms: control | branch | Mean, us: control | branch | Per parcel, us: control | branch | The control's two runs differ by at most |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| City centre, apartment blocks | 63.8 | 61.4 | 936.6 | 931.4 | 2.97 | 2.97 | 208.1 | 205.0 | 37.2 | 36.7 | 0.2 % |
+| Industry | 61.8 | 59.4 | 1,033.7 | 1,032.6 | 2.84 | 2.84 | 216.2 | 213.8 | 44.0 | 43.5 | 0.2 % |
+| Shops | 53.2 | 51.3 | 1,003.6 | 1,002.8 | 3.16 | 3.17 | 210.7 | 208.9 | 51.8 | 51.3 | 0.5 % |
+| Houses (strips) | 113.0 | 92.5 | 2,346.6 | 2,033.1 | 6.19 | 5.65 | 446.4 | 393.0 | 39.8 | 35.1 | 0.3 % |
+| City centre, a third built | 58.0 | 55.9 | 908.5 | 893.8 | 2.97 | 2.97 | 194.9 | 192.1 | 50.8 | 50.0 | 0.5 % |
+| Industry, a third built | 53.2 | 51.8 | 970.3 | 960.0 | 2.85 | 2.84 | 199.9 | 197.3 | 58.8 | 58.0 | 0.2 % |
+| Shops, a third built | 42.9 | 41.8 | 910.1 | 897.3 | 3.17 | 3.17 | 189.1 | 187.2 | 67.5 | 66.8 | 0.2 % |
+| Houses, a third built | 190.7 | 160.8 | 3,112.5 | 2,595.1 | 7.58 | 6.58 | 632.9 | 527.0 | 81.7 | 68.0 | 1.0 % |
+
+By the bar of this round (a row is slower when the branch's mean is above the control's by more
+than the control's two runs differ): the median is faster on every row, by 3 to 4 % for the box
+split and by 18 % and 16 % for the strips, free and built. The worst block is faster for the
+strips (6.19 to 5.65 ms, and 7.58 to 6.58 ms with a third built) and level for the city and
+industry profiles. **For the shops it is slower:** 3,164.4 to 3,173.1 us free (+0.27 %; the
+control's two runs differ by 0.6 us, the branch's by 9.0 us) and 3,167.1 to 3,171.3 us with a
+third built (+0.13 %; 1.9 and 3.3 us). It is the 307-vertex block in all three box profiles. On
+it the branch runs 0.3 % fewer instructions per cut than the control (78.14 against 78.39
+million, counted with `perf stat`) in the same number of cycles within 0.1 %, so no work was
+added there; the row is recorded as slower all the same.
+
+| All 299 blocks, one pass (Criterion) | Control, ms | Branch, ms | Change of the means |
+| --- | --- | --- | --- |
+| Box split, city | 69.81, 69.89 | 68.53, 68.65 | -1.8 % |
+| Box split, industry | 71.89, 72.06 | 70.91, 70.85 | -1.5 % |
+| Box split, shops | 69.97, 70.00 | 68.99, 69.03 | -1.4 % |
+| Box split with its tree, industry | 72.31, 72.44 | 71.28, 71.20 | -1.6 % |
+| Strips, houses | 142.02, 142.29 | 126.86, 126.60 | -10.9 % |
+| Strips: the sites for 40 x 24 m | 43.75, 43.77 | 37.18, 37.16 | -15.1 % |
+| Box split: the pieces for 30 x 40 m, city | 62.64, 62.50 | 62.76, 62.85 | +0.4 % |
+| Box split: the pieces for 30 x 40 m, industry | 60.02, 60.03 | 60.19, 60.20 | +0.3 % |
+| Box split: the pieces for 30 x 40 m, shops | 52.33, 52.15 | 52.40, 52.39 | +0.3 % |
+| Box split, industry: one pick for 50 x 40 m | 31.82, 31.65 | 31.80, 31.80 | +0.2 % |
+
+Two rows of the joined plots are slower beyond the control's spread, by 0.3 to 0.4 %: the
+pieces of a tree for the city and industry profiles. Their code was not changed, apart from
+`polygons_overlap` calling the shared box test; the shops' row and the pick are level. The
+strips' sites gain 15 % from the legs.
+
+**Large generated blocks, free and with a third built** (the sample above: at least 150 outline
+vertices, 406 at the mean; the built rows hold the generator's edit too, so a block there is
+cut free once and each region that lost a parcel once more). Release build of the module
+alone, one thread, alone under the timing lock; a block's time is the best of three cuts.
+
+| Row | Blocks | Built parcels | Free parcels | Allocations per block: before | after | Per parcel: before | after | Median per block: before | after | 95th: before | after | Worst: before | after | Mean: before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Houses (strips) | 439 | 0 | 12,214 | 7,230 | 2,261 | 260 | 81 | 3.51 ms | 3.25 ms | 47.3 ms | 44.9 ms | 272.2 ms | 262.6 ms | 12.3 ms | 11.8 ms |
+| Houses, a third built | 431 | 4,083 | 8,053 | 10,396 | 3,287 | 556 | 176 | 6.07 ms | 5.00 ms | 61.6 ms | 50.2 ms | 290.2 ms | 269.4 ms | 17.0 ms | 14.1 ms |
+| City centre | 439 | 0 | 6,095 | 906 | 479 | 65 | 34 | 1.82 ms | 1.80 ms | 20.0 ms | 19.9 ms | 60.2 ms | 60.5 ms | 4.97 ms | 4.95 ms |
+| City centre, a third built | 423 | 2,021 | 3,966 | 834 | 448 | 89 | 48 | 1.71 ms | 1.70 ms | 21.3 ms | 21.3 ms | 60.3 ms | 60.5 ms | 4.80 ms | 4.78 ms |
+| Industry | 439 | 0 | 5,548 | 734 | 381 | 58 | 30 | 1.81 ms | 1.78 ms | 21.5 ms | 21.8 ms | 75.9 ms | 76.4 ms | 5.33 ms | 5.32 ms |
+| Industry, a third built | 417 | 1,844 | 3,600 | 695 | 370 | 81 | 43 | 1.63 ms | 1.62 ms | 21.5 ms | 21.3 ms | 60.2 ms | 60.4 ms | 4.81 ms | 4.79 ms |
+| Shops | 439 | 0 | 4,682 | 697 | 355 | 65 | 33 | 1.86 ms | 1.83 ms | 25.7 ms | 25.7 ms | 175.1 ms | 175.9 ms | 6.75 ms | 6.75 ms |
+| Shops, a third built | 401 | 1,590 | 2,985 | 681 | 353 | 91 | 47 | 1.61 ms | 1.59 ms | 21.2 ms | 21.2 ms | 161.0 ms | 161.3 ms | 5.24 ms | 5.22 ms |
+
+One run of each build. The control had been run once before in the session, not alone on the
+machine, and its rows repeat within 1 % (the box split's worst blocks within 0.4 %). The
+strips gain 5 % at the mean and 4 % on the worst block (1,826 vertices, 21 parcels); with a
+third built 17 % at the mean and 7 % on the worst block, most of it the curb intervals found
+once. A strips cut with a third built costs 1.20 times a free one at the mean (1.38 before):
+what makes it slow on these blocks is their size, not the built parcels. The box split is
+level at the median and the mean (0 to 1.6 % faster). Its worst blocks read 0.2 to 0.7 %
+slower after: city 60.21 to 60.48 ms, industry 75.88 to 76.41 ms, shops 175.1 to 175.9 ms,
+and 0.2 to 0.4 % with a third built. That is at the edge of what the control's two runs
+differ by, and it is recorded as measured.
+
+**Growth with a block's size, and the stated bounds.** On the generated blocks the parcel count
+is nearly level (20 to 30 strips parcels, 8 to 15 box parcels a block) while the outline goes
+from 150 to 1,850 vertices, so time against vertices shows the bounds. Before the cleaning, per
+block, median of each size class:
+
+| Outline vertices (mean) | 173 | 242 | 371 | 540 | 830 | 1,208 | 1,785 | Exponent of time in vertices |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Strips, free | 1.43 ms | 2.71 ms | 5.48 ms | 9.56 ms | 25.8 ms | 55.6 ms | 161 ms | 1.87 |
+| Strips, a third built | 2.74 ms | 4.90 ms | 9.25 ms | 18.4 ms | 44.4 ms | 79.4 ms | 205 ms | 1.77 |
+| Box split, city, free | 0.84 ms | 1.37 ms | 2.75 ms | 5.10 ms | 11.9 ms | 21.5 ms | 43.3 ms | 1.72 |
+| Box split, shops, free | 0.83 ms | 1.34 ms | 2.83 ms | 5.98 ms | 12.9 ms | 26.6 ms | 62.5 ms | 1.85 |
+
+Time per squared vertex is level: 33 to 50 ns for the strips, 14 to 28 ns for the box split.
+On the 299 test blocks, where small blocks dominate, the exponents are 1.3 to 1.4.
+
+| Bound as stated | Standing |
+| --- | --- |
+| Box split, `O((A / Amax) (n^2 + f n log n) + k n N)` ([section 13.2](#132-as-built-parcel-03)) | **Holds.** The pieces of the first cuts have nearly all `N` outline vertices, so the two quadratic terms carry a large block: the simple-polygon test of each candidate cut's pieces (20 % on the test blocks, 32 % on the slowest) and the inside test of the output (21 %, 18 %). |
+| Skeleton, "near `O(n log n)` on real blocks, where few nodes are alive at once" ([section 13.3](#133-as-built-parcel-04), `strips/skeleton.rs`) | **Does not hold.** Every node made is set against every edge line (`fill_cands`), alive or not: a growth makes about two nodes per outline edge, so it is `O(n^2)` on any block. The skeleton is 44 % of a strips cut on the test blocks, 51 % on the slowest block and 44 % on the large generated ones; the lines of new nodes alone are 26 %, 39 % and 25 %. The wording is corrected in both places. |
+| Strips, rows, `O(k (H + v n + v^2))` (`strips/rows.rs`) | **Holds** for a block with nothing built: the inside test, `O(v n)` per group, is 21 % on the test blocks and 29 % on the large ones. |
+| Strips with built parcels, "the block is cut once free, and each region that lost a parcel once more" | **Incomplete.** On top of it: the built parcels' curb intervals, `O(b e)` per side for `b` built vertices and `e` edges of the side (they were found again for every parcel given up: 4 % of a built cut on the test blocks, 11 % on the large ones, now once per side); a built parcel's points on the walls, `O(b H)`; the region step over every built and kept parcel. Now stated in `strips.rs`. |
+| Building rectangle, `O(f n log n)` in the summaries of the two methods | **Loose.** [Section 6](#6-the-building-rectangle) has the count: `2 f + 1` searches for a run of `f` edges, plus `f` more per edge of 5 m or more, so up to `O(f^2 n log n)` on a run of long edges. The rectangle is 17 to 22 % of a box cut and 71 % of a pick. |
+| The cut of a piece, `O(n log n)` plus the simple-polygon test | **Holds;** the cut itself is 2 to 3 % of a box cut. |
+| No allocation in the exact tests, the rectangle, the pieces of a tree and a pick | **Holds:** 0 allocations per pass for `free_pieces` and `pick_node`. |
+| The region step, `O(b n)` and `O(E log E + E k)` (`box_split/regions.rs`) | Not contradicted; 7 % of a strips cut with a third built. |
+
+Without a stated bound before this round, and stated now: `Mesh::find` (the chain of joins is
+followed, never shortened), `weld_walls`, the two ray casts of a side line (`O(H)` each),
+`tidy`, `cut_out`, `keep_round_built`, `recut_large`.
+
+**Left as it is, for a later decision.** Costs that only another order of work or another
+test could remove; none was touched. Shares are of the row named, before the cleaning.
+
+1. *The simple-polygon test of every candidate cut* (box split: 20 % on the test blocks, 32 %
+   on the slowest block). It tests all pairs of a piece's edges, though only the edges at the
+   cut (the cut segments and the edges that end at a new point) can touch anything if the
+   parent was simple. Testing those alone would be another test, and it would trust the
+   outline, which no step tests for being simple.
+2. *The same test once more at the output* (4 % of a box cut). Every candidate that came from
+   a cut has passed it there; only a block that is one parcel, and a region, have not. Keeping
+   the answer would save it, at the price of the output's tests no longer standing on their
+   own.
+3. *An early answer in `segments_touch`.* When both ends of one segment are strictly on one
+   side of the other's line the answer is "no" and two of the four orientations need not be
+   computed. This is exact: the segment then has no point on that line. Tried in a scratch
+   copy: every pinned product is equal, the full audit of the exact tests passes, and a pass
+   over the 299 blocks is 8 % shorter for each box profile (68.4 to 63.0 ms for the city), 7 %
+   for the pieces of a tree, 5 % for the strips' sites and 1 % for the strips. It was not
+   applied: it is none of the kinds of change this round was given.
+4. *The skeleton's candidate lines* (26 % of a strips cut): `O(n^2)` as above. The first
+   nodes, about half of all, are listed twice: when they are made and again when all exist.
+   The first listing's answers are overwritten, but its entries stay in the event queue as
+   stale ones, so dropping it (about a third of the 26 %) is a change of the order of work.
+5. *Inside the land* (21 % of either method's cut): each parcel against the whole outline,
+   four passes over it per parcel edge.
+6. *The pieces of a tree* (`free_pieces`) cost as much as the cut because every piece is
+   tested again for every question: inside the land 41 %, the rectangle 29 %, simple polygon
+   17 %. Kept answers per piece belong to the allocator (`PARCEL-08`), as
+   [section 13.4](#134-as-built-parcel-05) says.
+7. *A box split's candidate cuts are made as lists and thrown away when the tests of a piece
+   refuse them.* The cut returns its pieces as new rings (its signature, which the block maker
+   calls too); a cut is tried at up to ten places per piece.
+
+**Allocations still made inside a loop,** each with its reason. Per block of the test blocks,
+after the cleaning.
+
+| Site | Per block | Why it stays |
+| --- | --- | --- |
+| Box split: the pieces of each candidate cut (`cut_along_line`: per piece its points, tags, cut ends and ring list; per cut the list of pieces) | 148 of 190 | They are the cut's result, also for a candidate the tests then refuse (item 7 above). |
+| Box split: a piece's list of its children's rectangles (`split_piece`), the built parcels dealt to the children (`deal_built`) | 7 and 5 | The first must outlive the recursion into the children; the second is one list per cut made. |
+| Strips: a node's own list of the lines it reaches (`fill_cands`) | 101 of 439 | Kept for the node's life and read at later events; made once at its length. A standing wall offered later can make it grow. |
+| Strips: per outline edge the list of its wavefront segments (`segs`) and the list of its curb half-edges (`curb`) | 61 and 56 | One short list per edge, kept for the growth and the cut; one flat list for all edges would be another structure. |
+| Strips: each tested face's polygon, each group's list of pieces, each side line's list of half-edges, the join step's lists of neighbours | 18, and about 38 for all of `cut_rows`' own lists | The polygon and the lists are kept with the group or the side line; the join step's two lists are made per failing group (about one a block). |
+| Strips: a ridge's order along its line (`finish_ridge`), a wall's lists (`weld_walls`) | 5 and 9 | Per ridge and per standing wall, each under 2 % of a cut's allocations. |
+| Region step: the points to put into an edge and the blocked stretches (ordered maps per ring); its lists of edges and loops | 53 and 50 of 578 (strips, a third built) | Per edge that gets a point, and a few lists per call; the step runs once per cut, and it is 7 % of that cut's time. |
+
+Made once per cut and not counted above: the wavefront's and the mesh's lists (43 a growth),
+the preparation's lists (two per side and a few per block), the scratch of the cut, the
+rectangle and the shape tests as they grow to the block's size.
+
+**Dead code.** One branch: a piece without a smallest rectangle inside `split_piece`. The root
+is refused before it gets there and a child arrives with the rectangle its test found, so the
+branch and the `Option` round the rectangle are gone. Nothing else that the final behaviour
+cannot reach was found; the compiler and clippy report no unused item in the module.
+`box_split::shape` is public as a whole though only `axis_value` is read outside the box split
+(by the cut's contract); it was left, since the cut's documentation links into it.
+
+**Run record** (2026-12-06, on the final sources).
+
+- Pinned products: the module's default suite after every change, the last time in the game
+  crate's test profile: `cargo test --lib simulation::parcels`, 164 tests pass and 15 are
+  ignored (the block maker's tests included), 4.9 s. `cargo test --lib`, the whole library:
+  3,847 pass, none fail, 302 are ignored.
+- The four ignored generated sweeps, once, in a release build of the module alone, with the
+  counts recorded in the code (a sweep fails on any other count):
+  `box_split::tests::generated_sweep_full` (618,297 cuts, 4,658,991 free parcels),
+  `strips::tests::generated_sweep_full` (573,875 cuts, 9,065,561),
+  `joined::tests::generated_sweep_full_box` (739,943 cuts, 7,266,997) and
+  `joined::tests::generated_sweep_full_strips` (734,402 cuts, 15,305,811; no other parcel
+  changed): 2,666,517 cuts, and in none of them a fault by the kernel's checker or by the
+  separate check.
+- `cargo clippy --all-targets`: the set of warnings is the branch point's (13, in other
+  modules; none in this one). `cargo doc --no-deps`: no item without documentation.
+- Tools: `heaptrack` 1.5 in record-only mode with `heaptrack_print`; `perf` with last-branch
+  call graphs (`--call-graph lbr`), since its frame unwinding gave empty stacks on this
+  executable.
 
 ---
 
