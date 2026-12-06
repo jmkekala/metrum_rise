@@ -40,6 +40,9 @@ impl SimCore {
         let mut dependents = Vec::new();
         for record in records {
             first.charged += record.charged;
+            // The pockets' takes came after the stroke's: removal order is kept.
+            first.taken.journals.extend(record.taken.journals);
+            first.taken.open |= record.taken.open;
             graphs.extend(record.trans_graph);
             paints.extend(record.cells);
             if let Some(SimulationRuntimeSnapshot::RoadDependents(edit)) = record.runtime {
@@ -81,6 +84,7 @@ impl SimCore {
             runtime: Some(SimulationRuntimeSnapshot::CellZoningEdit(edit)),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -99,6 +103,7 @@ impl SimCore {
             runtime: Some(SimulationRuntimeSnapshot::ParcelPaint(step)),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -164,6 +169,7 @@ impl SimCore {
             },
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -203,6 +209,7 @@ impl SimCore {
             runtime: None,
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -226,6 +233,7 @@ impl SimCore {
             runtime: None,
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -261,6 +269,7 @@ impl SimCore {
             runtime: Some(SimulationRuntimeSnapshot::VegetationEdit(journal)),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -306,6 +315,7 @@ impl SimCore {
             runtime: dependents.map(SimulationRuntimeSnapshot::RoadDependents),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 
@@ -413,11 +423,12 @@ impl SimCore {
             ))),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
         true
     }
 
-    fn capture_building_removal_undo(
+    pub(super) fn capture_building_removal_undo(
         &mut self,
         building_idx: usize,
     ) -> Option<BuildingRemovalUndo> {
@@ -518,6 +529,7 @@ impl SimCore {
             _ => None,
         };
         Some(BuildingRemovalUndo {
+            released_from: None,
             // Zoning lookup: a zoning lot's cell lot, none for land of the parcel system or no
             // land.
             cell_lot: self
@@ -545,6 +557,68 @@ impl SimCore {
             field_sites,
             dirty_bounds: self.allocator.site_dirty_bounds(building_idx),
         })
+    }
+
+    /// Keeps the journals of the buildings on built parcels a road edit took (`PARCEL-10`,
+    /// [`super::editing::TakenLand`]) on the edit's undo record, the newest: its undo restores
+    /// them. The newest journal is sealed again when the edit has finished
+    /// ([`Self::seal_road_take`]). Nothing for none, or without a record (benchmark mode keeps
+    /// no undo). O(journals).
+    pub(crate) fn keep_taken_buildings(&mut self, journals: Vec<BuildingRemovalUndo>) {
+        if journals.is_empty() {
+            return;
+        }
+        if let Some(record) = self.undo_stack.back_mut() {
+            record.taken.journals.extend(journals);
+            record.taken.open = true;
+        }
+    }
+
+    /// Seals the newest road edit's taken buildings (`PARCEL-10`) as the edit has left the
+    /// city: the newest journal expects the building revision as it stands, as a bulldoze's
+    /// journal expects the one its removal left, so any later change to the buildings refuses
+    /// the undo whole. Called at each adoption of the book and the cell lots, which every editor
+    /// path, the undo and every frame make first, so the edit's own repairs and deferred lot
+    /// plan are inside it; the record stays open (sealed again at the next adoption) until a
+    /// frame closes it ([`Self::close_road_take`]) before the simulation moves on. Should the
+    /// buildings have been removed or placed since the take, the journals no longer name the
+    /// stores' indices and are dropped: the undo then gives the road back as it does a cell
+    /// lot's building, without them (logged). O(1) without an open record.
+    pub(crate) fn seal_road_take(&mut self) {
+        let count = self.allocator.buildings.len();
+        let revision = self.allocator.building_ref_revision;
+        let Some(record) = self.undo_stack.back_mut().filter(|record| record.taken.open) else {
+            return;
+        };
+        let taken = &mut record.taken;
+        let taken_count = taken.journals.len();
+        let Some(newest) = taken.journals.last_mut() else {
+            taken.open = false;
+            return;
+        };
+        if newest.original_building_count != count + 1 {
+            crate::debug_log!(
+                "road",
+                "road_take_journals_dropped taken={} buildings={} expected={}",
+                taken_count,
+                count,
+                newest.original_building_count - 1
+            );
+            taken.journals.clear();
+            taken.open = false;
+            return;
+        }
+        newest.expected_post_building_ref_revision = revision;
+    }
+
+    /// Seals the newest road edit's taken buildings a last time and closes its record
+    /// (`PARCEL-10`): a frame calls it after its adoption, before its slots change anything.
+    /// O(1).
+    pub(crate) fn close_road_take(&mut self) {
+        self.seal_road_take();
+        if let Some(record) = self.undo_stack.back_mut() {
+            record.taken.open = false;
+        }
     }
 
     /// Seals the latest building-removal journal after all deletion-side maintenance completes.
@@ -656,6 +730,7 @@ impl SimCore {
             alignments: None,
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         }
     }
 
@@ -720,6 +795,9 @@ impl SimCore {
         {
             return false;
         }
+        if !self.can_restore_taken_buildings(&state.taken.journals) {
+            return false;
+        }
         // The paint restore removes the lots its inherited cells hold before the parcels come
         // back, so those are not counted.
         if let Some(zoning) = &state.zoning
@@ -768,7 +846,15 @@ impl SimCore {
             runtime,
             group: _,
             charged,
+            taken,
         } = state;
+        // The buildings a road edit took on built parcels come back first, newest first, on the
+        // edited roads they were removed from (`PARCEL-10`): their journals name the stores as
+        // the edit left them. The graph's restore below then repairs their attachments with the
+        // buildings along the restored roads.
+        for journal in taken.journals.into_iter().rev() {
+            self.restore_building_removal_undo(journal);
+        }
         let restored_dense_terrain = terrain.is_some();
         let mut sync_trans_graph = false;
         let mut restored_topology_scope = None;
@@ -1108,6 +1194,25 @@ impl SimCore {
         self.mark_local_network_render_dirty();
     }
 
+    // A road edit's taken buildings (`PARCEL-10`): the newest journal passes a bulldoze's checks
+    // against the city as it stands; each older one was captured just before the next removal of
+    // the same edit, so its stores' counts are the next one's plus what that removal took, which
+    // is checked as a chain. O(journals) beside the newest's check.
+    fn can_restore_taken_buildings(&self, journals: &[BuildingRemovalUndo]) -> bool {
+        let Some(newest) = journals.last() else {
+            return true;
+        };
+        self.can_restore_building_removal_undo(newest)
+            && journals.windows(2).all(|pair| {
+                let (older, next) = (&pair[0], &pair[1]);
+                older.day_index == next.day_index
+                    && older.original_building_count == next.original_building_count + 1
+                    && older.original_household_count == next.original_household_count
+                    && older.original_agent_count
+                        == next.original_agent_count + older.removed_carriers.len()
+            })
+    }
+
     fn can_restore_building_removal_undo(&self, undo: &BuildingRemovalUndo) -> bool {
         if undo
             .cell_lot
@@ -1405,7 +1510,8 @@ impl SimCore {
             self.zoning.restore_parcel_occupancy(lot.raw(), building_idx);
         }
         if let Some((id, record, site)) = undo.built_parcel {
-            self.parcels.restore_built(id, record, site);
+            let released = undo.released_from.as_deref();
+            self.parcels.restore_built(id, record, site, released);
             self.allocator.parcel_buildings.insert(id, handle);
         }
         self.allocator.land_noted.push(handle);

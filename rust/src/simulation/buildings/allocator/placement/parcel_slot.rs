@@ -289,8 +289,8 @@ pub(super) fn parcel_pose(
 ) -> Result<ParcelPose, ParcelSlotRejection> {
     let placed = place_site(plot, need, scratch).ok_or(ParcelSlotRejection::NoFit)?;
     let engine = placed.pose.to_engine();
-    let (edge_idx, side, frontage_t) =
-        street_attachment(block, &placed.rect, graph).ok_or(ParcelSlotRejection::NoStreet)?;
+    let (edge_idx, side, frontage_t) = street_attachment(block.origin, &placed.rect, graph)
+        .ok_or(ParcelSlotRejection::NoStreet)?;
     if !graph.takes_buildings(edge_idx, side) {
         return Err(ParcelSlotRejection::NoSidewalk);
     }
@@ -304,7 +304,8 @@ pub(super) fn parcel_pose(
     })
 }
 
-// The street attachment of a rectangle placed in `block` (section 18.2): the rectangle's front
+// The street attachment of a rectangle placed in a block whose origin is `origin` (section
+// 18.2): the rectangle's front
 // centre projected onto the centreline of each ground road whose box lies within
 // `ATTACHMENT_SEARCH_M` of it (the road-edge R-tree); of those, the one whose road-side
 // connection point at the projection lies nearest the front centre, ties by edge id, as the
@@ -318,7 +319,7 @@ pub(super) fn parcel_pose(
 // along a split road, and a straight outline edge thinned through a corner named the cross
 // street's road. The projection needs no label.
 fn street_attachment(
-    block: &RoadBlock,
+    origin: crate::simulation::parcels::types::Point,
     rect: &crate::simulation::parcels::rect::FoundRect,
     graph: &RegionGraph,
 ) -> Option<(usize, i8, f32)> {
@@ -332,8 +333,8 @@ fn street_attachment(
     let h = rect.across as f64;
     let metres = |mm: f64| (mm / 1000.0) as f32;
     let front = Vector2::new(
-        metres(ax + (t * ux - h * uy) / l2 + block.origin[0] as f64),
-        metres(ay + (t * uy + h * ux) / l2 + block.origin[1] as f64),
+        metres(ax + (t * ux - h * uy) / l2 + origin[0] as f64),
+        metres(ay + (t * uy + h * ux) / l2 + origin[1] as f64),
     );
     let r = ATTACHMENT_SEARCH_M;
     let mut best: Option<(f32, usize, i8, f32)> = None;
@@ -370,6 +371,99 @@ fn street_attachment(
         },
     );
     best.map(|(_, edge_idx, side, t)| (edge_idx, side, t))
+}
+
+impl BuildingAllocator {
+    /// Derives again the street attachment of each building on a built parcel among
+    /// `candidates` (ascending, distinct; every building on a built parcel with `None`) from
+    /// the rectangle that placed it and the graph as it stands (`docs/parcels.md` section 18.2,
+    /// rebuild path 2, `PARCEL-10`): placement's own projection ([`street_attachment`] of the
+    /// rectangle `SavedSite::rect` makes for the building's need, `placed_need`), so a building
+    /// whose road a road edit split, merged, reversed or replaced is attached as one placed on
+    /// the edited roads from nothing would be. Where the edge, side, place, side offset or
+    /// front verges differ they are written, a changed verge rebuilding the site client and
+    /// recording the site change, and the building is returned (ascending). A projection that
+    /// finds no road, or a side that takes no buildings, leaves the building as it stands: one
+    /// whose road the edit removed then goes as a lot's does (`SAVE-07`). Marks the entrances
+    /// dirty and the building revision when any changed. Adopt the book first. `O(candidates)`
+    /// land tests, and `O(log n + log E + r x knots)` for each building on a built parcel.
+    pub(crate) fn rederive_parcel_attachments(
+        &mut self,
+        book: &ParcelBook,
+        graph: &RegionGraph,
+        candidates: Option<&[usize]>,
+        zone_cell_m: f32,
+    ) -> Vec<usize> {
+        let all: Vec<usize>;
+        let candidates = match candidates {
+            Some(candidates) => candidates,
+            None => {
+                let mut on_parcels: Vec<usize> = (self.parcel_buildings.values())
+                    .filter_map(|&handle| self.building_handles.resolve(handle))
+                    .collect();
+                on_parcels.sort_unstable();
+                all = on_parcels;
+                &all
+            }
+        };
+        let mut changed = Vec::new();
+        for &index in candidates {
+            let Some(building) = self.buildings.get(index) else {
+                continue;
+            };
+            let crate::simulation::buildings::allocator::LandKind::Built(id) =
+                building.parcel_id.kind()
+            else {
+                continue;
+            };
+            let Some(site) = book.built().site(id) else {
+                continue;
+            };
+            let need = super::super::placed_need(building, &self.registry);
+            let Some((edge_idx, side, frontage_t)) =
+                street_attachment(site.block_origin, &site.rect(&need), graph)
+                    .filter(|&(edge, side, _)| graph.takes_buildings(edge, side))
+            else {
+                continue;
+            };
+            let side_offset = frontage_side_offset_m(graph.edge(edge_idx), side);
+            let half_m = |cells: u16| f32::from(cells) * zone_cell_m * 0.5;
+            let front_gap_m = super::super::geometry::lot_front_gaps(
+                graph,
+                Vector2::new(building.center_x, building.center_y),
+                building.facing_dir,
+                half_m(building.width_cells),
+                half_m(building.depth_cells),
+            );
+            let same = building.edge_idx == edge_idx
+                && building.side == side
+                && building.frontage_t.to_bits() == frontage_t.to_bits()
+                && building.side_offset.to_bits() == side_offset.to_bits();
+            let verges = building.front_gap_m == front_gap_m;
+            if same && verges {
+                continue;
+            }
+            let building = &mut self.buildings[index];
+            building.edge_idx = edge_idx;
+            building.side = side;
+            building.frontage_t = frontage_t;
+            building.side_offset = side_offset;
+            if !verges {
+                building.front_gap_m = front_gap_m;
+                let old_site = self.site_change(index);
+                self.rebuild_building_site_client(index, zone_cell_m);
+                self.record_building_site_change(index, old_site);
+                self.record_building_site_change(index, self.site_change(index));
+            }
+            changed.push(index);
+        }
+        if !changed.is_empty() {
+            self.dirty = true;
+            self.entrances_dirty = true;
+            self.bump_building_ref_revision();
+        }
+        changed
+    }
 }
 
 // How far from a rectangle's front centre a road's box is looked for: a block's curb stands

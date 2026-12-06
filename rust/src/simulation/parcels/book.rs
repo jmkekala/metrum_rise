@@ -55,6 +55,7 @@ use free::FreeParcels;
 use crate::simulation::core::pure_job::{JobCompletion, PureJob};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{RebuiltOwners, RoadbedSystem};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -250,6 +251,11 @@ pub struct ParcelBook {
     // Whether the allocator has told the book every building's land since the book was made
     // (`BuildingAllocator::tell_book` tells them all once, then only the changes).
     told_all_land: bool,
+    // The world cells whose built parcels last changed at each revision (a built parcel added,
+    // released or put back, its box's cells): the road tool's land republishes only those
+    // (`PARCEL-10`). Derived, never saved; kept outside the contents, which a job may hold.
+    built_marks: BTreeMap<(i32, i32), u64>,
+    built_revision: u64,
     /// Test switches.
     #[cfg(test)]
     pub(crate) hooks: BookTestHooks,
@@ -273,6 +279,8 @@ impl ParcelBook {
             counters: BookCounters::default(),
             land: LandCounters::default(),
             told_all_land: false,
+            built_marks: BTreeMap::new(),
+            built_revision: 0,
             #[cfg(test)]
             hooks: BookTestHooks::default(),
         }
@@ -478,6 +486,8 @@ impl ParcelBook {
             counters: self.counters,
             land: self.land,
             told_all_land: self.told_all_land,
+            built_marks: self.built_marks.clone(),
+            built_revision: self.built_revision,
             hooks: BookTestHooks::default(),
         }
     }
@@ -523,6 +533,8 @@ impl ParcelBook {
         free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
         let id = contents.built.insert(&world, record);
         contents.after_built(&keys, &world);
+        let polygon = polygon_box(&contents.built.get(id).expect("just recorded").polygon);
+        self.mark_built(polygon);
         id
     }
 
@@ -541,6 +553,7 @@ impl ParcelBook {
             contents.built.release_from(key);
         }
         contents.after_built(&keys, &world);
+        self.mark_built(polygon_box(&record.polygon));
         Some(record)
     }
 
@@ -564,20 +577,31 @@ impl ParcelBook {
 
     /// Puts back the built parcel `id` that a removal released, with its record and site as
     /// they were: an undo that restores the building (section 19.3). The release count each of
-    /// its blocks advanced goes back, and the painted ones among them are cut again. `id` must
-    /// be released, not standing. Adopt first. The cost of [`Self::add_built`].
-    pub fn restore_built(&mut self, id: u64, record: BuiltRecord, site: Option<SavedSite>) {
+    /// its blocks advanced goes back: those of `released` when given (the blocks
+    /// [`Self::blocks_of_built`] gave when it was released, under roads an edit has changed
+    /// since: a road's take, `PARCEL-10`), else those it lies in now. The painted blocks it lies
+    /// in now are cut again. `id` must be released, not standing. Adopt first. The cost of
+    /// [`Self::add_built`].
+    pub fn restore_built(
+        &mut self,
+        id: u64,
+        record: BuiltRecord,
+        site: Option<SavedSite>,
+        released: Option<&[u64]>,
+    ) {
         let world = self.world;
         let contents = self.contents_mut();
         let mut keys = Vec::new();
         free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
-        for &key in &keys {
+        for &key in released.unwrap_or(&keys) {
             contents.built.unrelease_from(key);
         }
+        let b = polygon_box(&record.polygon);
         contents.built.restore(&world, id, record);
         contents.built.set_site(id, site);
         contents.after_built(&keys, &world);
         self.land.built_restored += 1;
+        self.mark_built(b);
     }
 
     /// Sets the taken land of `owner` (section 19.5, built land with id 0: the land of a
@@ -634,7 +658,7 @@ impl ParcelBook {
         contents.raster = raster;
         contents.built = BuiltParcels::loaded(next_id, releases);
         let mut left_out = Vec::new();
-        let (mut keys, mut near) = (Vec::new(), Vec::new());
+        let (mut keys, mut near, mut marked) = (Vec::new(), Vec::new(), Vec::new());
         for SavedBuilt { id, record, site } in built {
             debug_assert!(id < next_id);
             free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
@@ -653,8 +677,13 @@ impl ParcelBook {
                 left_out.push((id, BuiltLeftOut::Overlaps(other)));
                 continue;
             }
+            let b = polygon_box(&record.polygon);
             contents.built.restore(&world, id, record);
             contents.built.set_site(id, site);
+            marked.push(b);
+        }
+        for b in marked {
+            self.mark_built(b);
         }
         left_out
     }
@@ -870,6 +899,41 @@ impl ParcelBook {
         &self.world
     }
 
+    /// The blocks whose land the polygon `polygon` (world millimetres) shares area with,
+    /// ascending: those whose release count releasing a built parcel of that polygon advances
+    /// now ([`Self::release_built`]). Adopt first. `O(k (log B + v n))`.
+    pub fn blocks_of_built(&self, polygon: &[Point]) -> Vec<u64> {
+        let contents = self.contents();
+        let mut keys = Vec::new();
+        free::blocks_under(&contents.store, &self.world, polygon, &mut keys);
+        keys
+    }
+
+    /// The revision of the built parcels: it moves whenever one is added, released or put
+    /// back. Readable while a job holds the contents. `O(1)`.
+    pub fn built_revision(&self) -> u64 {
+        self.built_revision
+    }
+
+    /// Each world cell whose built parcels ever changed, with the revision of its last change
+    /// ([`Self::built_revision`]'s value then), ascending: the road tool's land republishes the
+    /// cells whose revision moved (`PARCEL-10`). `O(1)` to make; one entry a cell.
+    pub fn built_cell_revisions(&self) -> impl Iterator<Item = ((i32, i32), u64)> + '_ {
+        self.built_marks.iter().map(|(&cell, &revision)| (cell, revision))
+    }
+
+    // Marks the world cells the box `b` (world millimetres) touches with a new revision of the
+    // built parcels. `O(c log m)` for its `c` cells, one to four for a parcel.
+    fn mark_built(&mut self, b: [i64; 4]) {
+        self.built_revision += 1;
+        let (lo, hi) = (self.world.cell_of([b[0], b[1]]), self.world.cell_of([b[2], b[3]]));
+        for i in lo.0..=hi.0 {
+            for j in lo.1..=hi.1 {
+                self.built_marks.insert((i, j), self.built_revision);
+            }
+        }
+    }
+
     fn contents(&self) -> &Contents {
         self.contents
             .as_ref()
@@ -903,7 +967,6 @@ pub(crate) fn check_store(
     roadbed: &RoadbedSystem,
     world: &WorldFrame,
 ) -> super::blocks::RoadBlocks {
-    use std::collections::BTreeMap;
     let want = super::blocks::blocks_from_roads(graph, roadbed, world);
     let held = store.road_blocks();
     assert_eq!(

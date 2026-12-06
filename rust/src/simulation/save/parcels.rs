@@ -35,10 +35,7 @@
 
 use super::{SaveLoadError, SaveLoadResult, i64_to_u32, i64_to_u64, u64_to_i64};
 use crate::assets::AssetRegistry;
-use crate::assets::asset::{PlotNeed, ZONE_CELL_MM};
-use crate::simulation::buildings::allocator::{
-    Building, BuildingAllocator, LandId, LandKind, placed_building_asset,
-};
+use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, LandKind, placed_need};
 use crate::simulation::economy::demand::SavedParcelOwners;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{BuiltLeftOut, BuiltRecord, ParcelBook, SavedBuilt};
@@ -404,7 +401,7 @@ pub(super) fn attach_buildings(
                 "building {index} on built parcel {id} has no rectangle to stand on"
             )));
         };
-        let need = need_of(&allocator.buildings[index], registry);
+        let need = placed_need(&allocator.buildings[index], registry);
         let pose = site.pose(&need).to_engine();
         let building = &mut allocator.buildings[index];
         building.center_x = pose.center_x;
@@ -414,32 +411,6 @@ pub(super) fn attach_buildings(
         allocator.parcel_buildings.insert(id, handle);
     }
     Ok(())
-}
-
-// The need a building on a parcel was placed with: its asset's, when the asset still gives the
-// lot the building was placed with. Otherwise (`BUILD-08`: the asset is gone or its lot changed,
-// so the building loaded broken and the day's cleanup clears it) the building's own saved lot,
-// `width_cells` along the street and `depth_cells` back, centred: the frame a cell building
-// stands on its lot in (`recompute_derived_transforms`), and the rectangle its yard is laid on.
-// So the load needs nothing of the asset to put the building back where it stood until then.
-fn need_of(building: &Building, registry: &AssetRegistry) -> PlotNeed {
-    placed_building_asset(
-        registry,
-        &building.asset_id,
-        building.width_cells,
-        building.depth_cells,
-    )
-    .and_then(|entry| entry.plot_need())
-    .unwrap_or_else(|| {
-        let [width, depth] = [building.width_cells, building.depth_cells]
-            .map(|cells| i64::from(cells) * ZONE_CELL_MM);
-        PlotNeed {
-            width,
-            depth,
-            origin: [width / 2, depth / 2],
-            front: [0, 1],
-        }
-    })
 }
 
 // The polygon as little-endian `i64` pairs, world millimetres.

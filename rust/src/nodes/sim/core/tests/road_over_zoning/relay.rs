@@ -687,6 +687,7 @@ fn a_taken_authored_parcels_halo_is_released() {
     };
     let erased = core
         .take_land_for_edit(take, Some(&[]))
+        .cells
         .expect("the halo's paint is released");
     assert!(core.zoning.parcel_by_raw_id(parcel).is_none());
     let halo = CellBounds {

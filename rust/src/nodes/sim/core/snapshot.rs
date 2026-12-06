@@ -679,6 +679,11 @@ pub(crate) struct BuildingRemovalUndo {
         crate::simulation::parcels::book::BuiltRecord,
         Option<crate::simulation::parcels::place::SavedSite>,
     )>,
+    /// The blocks whose release counts that built parcel's release advanced, when the removal
+    /// released it at once under roads its edit then changed (a road's take, `PARCEL-10`): the
+    /// undo takes those counts back. `None` for a bulldoze, whose release is taken back on the
+    /// blocks as they stand.
+    pub(crate) released_from: Option<Vec<u64>>,
 }
 
 /// A snapshot of simulation state for undo history.
@@ -711,6 +716,22 @@ pub(crate) struct SimulationSnapshot {
     /// The build cost the edit charged the treasury, which undo refunds (decision U5); zero when
     /// it charged nothing.
     pub(crate) charged: f64,
+    /// The buildings on built parcels a road edit took (`PARCEL-10`); empty for every other
+    /// record.
+    pub(crate) taken: TakenBuildings,
+}
+
+/// The buildings on built parcels a road edit took (`PARCEL-10`), each with its removal's
+/// journal, in the order removed: the residents, jobs, freight and built parcel a bulldoze's
+/// journal holds. Undo checks the newest against the city as it stands and restores them newest
+/// first, before the edit's graph, so the city before the edit comes back whole.
+#[derive(Default)]
+pub(crate) struct TakenBuildings {
+    /// The journals, in the order the buildings were removed.
+    pub(crate) journals: Vec<BuildingRemovalUndo>,
+    /// Whether the edit that took them may still change the buildings: the newest journal is
+    /// sealed when it has finished (`SimCore::seal_road_take`).
+    pub(crate) open: bool,
 }
 
 /// Pre-computed rendering data written by the sim thread and read by the render thread.

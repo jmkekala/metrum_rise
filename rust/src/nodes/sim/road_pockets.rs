@@ -203,7 +203,10 @@ impl SimCore {
             .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the pocket covers, before the dependents move (its journal then holds only
         // the buildings that stay) and before the lanes rebuild (`ZONE-10`).
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let crate::nodes::sim::editing::TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         let nodes: HashSet<u32> = nodes.into_iter().chain(applied.transition).collect();
         let dependents = migrate_pocket_dependents(
@@ -226,6 +229,7 @@ impl SimCore {
             crate::thread_pools::install(|| self.restore_lanes_locally(&affected, &nodes));
         }
         self.push_pocket_undo(checkpoint, dependents, erased);
+        self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost_delta > 0.0 {
             self.charge_undoable_build_cost(verdict.cost_delta);
@@ -285,6 +289,7 @@ impl SimCore {
             runtime: Some(SimulationRuntimeSnapshot::RoadDependents(dependents)),
             group: 0,
             charged: 0.0,
+            taken: Default::default(),
         });
     }
 }

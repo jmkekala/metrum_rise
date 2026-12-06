@@ -195,7 +195,10 @@ impl SimCore {
             .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land under the ring and its island, before the trimmed arms' dependents move (no
         // building is left on the land a cut drops) and before the lanes rebuild (`ZONE-10`).
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let crate::nodes::sim::editing::TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         let dependents = self.migrate_trimmed_arms(&trims);
         self.transit_network
@@ -215,6 +218,7 @@ impl SimCore {
         // A ring built on a border retires its node: the border's freight settles (`SAVE-06`).
         self.settle_freight_of_unreachable_borders();
         self.push_pocket_undo(checkpoint, dependents, erased);
+        self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost > 0.0 {
             self.charge_undoable_build_cost(verdict.cost);
@@ -316,9 +320,13 @@ impl SimCore {
             .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
         // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild,
         // and the paint of the region the removal regenerates (`ZONE-14`).
-        let erased = self.take_land_for_edit(take, Some(&regeneration));
+        let crate::nodes::sim::editing::TakenLand {
+            cells: erased,
+            buildings: taken,
+        } = self.take_land_for_edit(take, Some(&regeneration));
         let erased_paint = erased.is_some();
         self.push_network_undo_delta(checkpoint, None, erased);
+        self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
         let bare = ring_nodes
