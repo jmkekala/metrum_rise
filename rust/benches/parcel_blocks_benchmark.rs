@@ -358,6 +358,8 @@ fn without_keys(block: &RoadBlock) -> RoadBlock {
         side.start_key = 0;
         side.end_key = 0;
     }
+    // the frontage names road edges by graph id, which a background numbers its own way
+    block.frontage.clear();
     block
 }
 

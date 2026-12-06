@@ -709,8 +709,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   review; [`parcels.md` 19.13](parcels.md#1913-as-built-round-w1)): the block store runs in the
   game, unseen: a parcel book in the simulation core follows every road edit (a commit's job,
   adopted with the cell lots; other edits in place), equals blocks from nothing after each and
-  after a load, costs an idle day nothing, and leaves every zoning product as it was. Free
-  parcels and paint in the game are not built.
+  after a load, costs an idle day nothing, and leaves every zoning product as it was. Round W2
+  (2026-12-06, for review; [`parcels.md` 19.14](parcels.md#1914-as-built-round-w2)): the book
+  keeps the free parcels of every painted block, cut again with each road edit, gesture and built
+  parcel, equal to cuts from nothing after each; blocks name the road each street edge runs
+  along. Paint in the game is not built, so the cache stays empty there.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put

@@ -43,6 +43,6 @@ pub use session::{PaintSession, PaintTool};
 pub use stroke::{Stroke, stroke_changes, stroke_depth};
 pub use value::{PAINT_VALUES, Paint};
 pub use zone::{
-    PaintBlocks, PaintCounters, PaintCounts, PaintedCut, blocks_to_count, count_block, cut_painted,
-    rect_centre_texel,
+    CutRoot, PaintBlocks, PaintCounters, PaintCounts, PaintedCut, blocks_to_count, count_block,
+    cut_painted, rect_centre_texel, reread_zoned,
 };

@@ -3,10 +3,12 @@
 //! The parcel book (`docs/parcels.md` section 19.2): the parcel system's state in the running
 //! game, one field of the simulation core beside the old zoning.
 //!
-//! The book holds the block store, the paint raster and the built parcels, and the marks of the
-//! road edits the store has not read yet. Round W1 keeps the store in step with the roads and
-//! leaves the rest empty: no paint is written (round T1), no building is placed on a parcel
-//! (round G1), nothing of the book is saved (round S1).
+//! The book holds the block store, the paint raster, the built parcels and the free parcels of
+//! the painted blocks (a cache, [`free`]), and the marks of the road edits the store has not read
+//! yet. Round W1 keeps the store in step with the roads; round W2 keeps the free parcels in step
+//! with the store, the paint and the built parcels. In the game no paint is written yet (round
+//! T1) and no building is placed on a parcel (round G1), so the cache stays empty there;
+//! nothing of the book is saved (round S1).
 //!
 //! **How the store follows the roads** (section 19.3). Every publication of the road tool's view
 //! hands the book the roadbed's record of rebuilt owners ([`ParcelBook::note_rebuilt`]), and a
@@ -21,17 +23,32 @@
 //! it adopts a commit's cell lots (`SimCore::adopt_pending_cell_lots` adopts both). Reading the
 //! contents while a job holds them is a bug and panics.
 //!
+//! **Free parcels** (section 19.4). Every update of the store cuts the painted blocks it reports
+//! changed, in the commit's job or in place; a paint gesture's changes ([`ParcelBook::note_paint`])
+//! and a built parcel added or released ([`ParcelBook::add_built`], [`ParcelBook::release_built`])
+//! count and cut their blocks in place at once. So no reader ever finds a stale block.
+//!
 //! **Cost.** Noting is `O(owners log pieces)`; a job or an in-place update costs the store's
-//! update (`BlockStore::update`, section 3.12); spawning and adopting move the contents, `O(1)`.
-//! With no road edit nothing is called: an idle frame costs the book nothing.
+//! update (`BlockStore::update`, section 3.12) and the cut of the painted blocks it changed;
+//! spawning and adopting move the contents, `O(1)`. With no edit nothing is called: an idle
+//! frame costs the book nothing.
 
 mod built;
+pub mod free;
+#[cfg(test)]
+mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord};
+pub use free::{
+    FREE_KEY_BIT, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key,
+};
 
 use super::blocks::{BlockStore, WorldFrame};
-use super::paint::{PaintRaster, TexelChange};
-use super::types::Parcel;
+use super::joined::PlotRequest;
+use super::land_use::LandUse;
+use super::paint::{ChunkKey, PaintRaster, TexelChange};
+use super::types::{Parcel, Point};
+use free::FreeParcels;
 use crate::simulation::core::pure_job::{JobCompletion, PureJob};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{RebuiltOwners, RoadbedSystem};
@@ -72,10 +89,60 @@ pub struct BookAdoption {
 }
 
 // What the book owns and a road commit's job takes while it runs.
+#[cfg_attr(test, derive(Clone))]
 struct Contents {
     store: BlockStore,
     raster: PaintRaster,
     built: BuiltParcels,
+    free: FreeParcels,
+}
+
+impl Contents {
+    // The free parcels after the store's update: the painted blocks it changed cut again. Test
+    // builds then check the store and the cache against blocks and cuts from nothing.
+    fn after_update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem, world: &WorldFrame) {
+        (self.free).after_roads(&self.store, &self.raster, &self.built, world);
+        #[cfg(all(test, debug_assertions))]
+        {
+            let want = check_store(&self.store, graph, roadbed, world);
+            self.check_free(&want, world);
+        }
+        #[cfg(not(all(test, debug_assertions)))]
+        let _ = (graph, roadbed);
+    }
+
+    // The free parcels after a gesture's changes, checked in test builds.
+    fn after_paint(&mut self, changes: &[TexelChange], world: &WorldFrame) {
+        let Contents {
+            store,
+            raster,
+            built,
+            free,
+        } = self;
+        free.after_paint(changes, store, raster, built, world);
+        #[cfg(all(test, debug_assertions))]
+        self.check_free(&self.store.road_blocks(), world);
+    }
+
+    // The free parcels after a built parcel was added to or released from the blocks `keys`,
+    // checked in test builds.
+    fn after_built(&mut self, keys: &[u64], world: &WorldFrame) {
+        let Contents {
+            store,
+            raster,
+            built,
+            free,
+        } = self;
+        free.after_built(keys, store, raster, built, world);
+        #[cfg(all(test, debug_assertions))]
+        self.check_free(&self.store.road_blocks(), world);
+    }
+
+    // Test builds: the cache against cuts from nothing on `blocks`, which the store equals.
+    #[cfg(all(test, debug_assertions))]
+    fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
+        free::check_free(&self.free, blocks, &self.store, &self.raster, &self.built, world);
+    }
 }
 
 // A finished job: the contents back, and how long its work took.
@@ -129,6 +196,7 @@ impl ParcelBook {
                 store: BlockStore::new(world),
                 raster: PaintRaster::new(world),
                 built: BuiltParcels::default(),
+                free: FreeParcels::default(),
             }),
             job: None,
             marks: RebuiltOwners::default(),
@@ -231,14 +299,12 @@ impl ParcelBook {
             .store
             .note_rebuilt(graph, &std::mem::take(&mut self.marks));
         contents.store.update(graph, roadbed);
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
         #[cfg(test)]
         self.hooks
             .changed
             .extend_from_slice(contents.store.changed_keys());
-        #[cfg(all(test, debug_assertions))]
-        check_store(&contents.store, graph, roadbed, &self.world);
-        ms
+        contents.after_update(graph, roadbed, &self.world);
+        start.elapsed().as_secs_f64() * 1000.0
     }
 
     /// Moves the book's contents and marks into a pure job that brings the store up to date on
@@ -263,7 +329,6 @@ impl ParcelBook {
         self.counters.jobs += 1;
         #[cfg(test)]
         let delay = self.hooks.job_delay;
-        #[cfg(all(test, debug_assertions))]
         let world = self.world;
         self.job = Some(PureJob::spawn(move || {
             #[cfg(test)]
@@ -273,9 +338,9 @@ impl ParcelBook {
             let start = Instant::now();
             contents.store.note_rebuilt(&graph, &marks);
             contents.store.update(&graph, &roadbed);
+            // the cache reads the changed keys right after the update that made them
+            contents.after_update(&graph, &roadbed, &world);
             let ms = start.elapsed().as_secs_f64() * 1000.0;
-            #[cfg(all(test, debug_assertions))]
-            check_store(&contents.store, &graph, &roadbed, &world);
             Done { contents, ms }
         }));
     }
@@ -329,6 +394,21 @@ impl ParcelBook {
         }
     }
 
+    /// A copy of a book no job holds, with its counters, for a test that starts several runs
+    /// from one city.
+    #[cfg(test)]
+    pub(crate) fn clone_for_test(&self) -> ParcelBook {
+        ParcelBook {
+            world: self.world,
+            contents: Some(self.contents().clone()),
+            job: None,
+            marks: self.marks.clone(),
+            made_at: self.made_at,
+            counters: self.counters,
+            hooks: BookTestHooks::default(),
+        }
+    }
+
     /// Lets go of the test hold: the marks of every edit noted under it are read in one update.
     #[cfg(test)]
     pub(crate) fn let_go(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) {
@@ -336,14 +416,59 @@ impl ParcelBook {
         self.update_in_place(graph, roadbed);
     }
 
-    /// Notes a paint gesture's texel changes (section 19.3, "a paint gesture", step 2): the
-    /// blocks they touch are counted again and the stale ones cut by a job. Round W1 holds no
-    /// counts and no free parcels to make stale, so the body only counts the call; rounds W2
-    /// and T1 give it its work. Adopt first. `O(1)`.
+    /// Notes a paint gesture's texel changes as the raster now holds them (section 19.3, "a
+    /// paint gesture", step 2): a commit's, its undo's or its redo's, after they were written
+    /// ([`Self::raster_mut`]). The blocks whose outlines hold a changed texel are counted again;
+    /// one whose majority stands has its parcels' land uses read again, one whose majority
+    /// changed or that became painted is cut again, in place and at once, one with no land use
+    /// left loses its free parcels. Adopt first: panics while a job holds the book.
+    ///
+    /// The bound of `paint::blocks_to_count` for the changes, the count of each block found,
+    /// `O(k)` for the `k` parcels of a block read again and the cut of each block cut, in
+    /// parallel. Nothing for no changes.
     pub fn note_paint(&mut self, changes: &[TexelChange]) {
-        if !changes.is_empty() {
-            self.counters.paint_notes += 1;
+        #[cfg(test)]
+        if self.hooks.off {
+            return;
         }
+        if changes.is_empty() {
+            return;
+        }
+        self.counters.paint_notes += 1;
+        let world = self.world;
+        self.contents_mut().after_paint(changes, &world);
+    }
+
+    /// Records a built parcel (round G1's placement; hand-made parcels in round W2's tests) and
+    /// returns its id: the painted blocks whose land it shares area with are cut again at once,
+    /// with it kept (section 9). Adopt first. `O(k (log B + v n))` to find its blocks, and
+    /// their cuts.
+    pub fn add_built(&mut self, record: BuiltRecord) -> u64 {
+        let world = self.world;
+        let contents = self.contents_mut();
+        let mut keys = Vec::new();
+        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        let id = contents.built.insert(&world, record);
+        contents.after_built(&keys, &world);
+        id
+    }
+
+    /// Releases the built parcel `id` (a building removed, section 19.3): the record goes, the
+    /// release count of every block whose land it shared advances (their free parcels'
+    /// generation, section 19.5), and the painted ones among them are cut again at once.
+    /// Returns the record, or `None` when no built parcel `id` stands. Adopt first. The cost of
+    /// [`Self::add_built`].
+    pub fn release_built(&mut self, id: u64) -> Option<BuiltRecord> {
+        let world = self.world;
+        let contents = self.contents_mut();
+        let record = contents.built.remove(&world, id)?;
+        let mut keys = Vec::new();
+        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        for &key in &keys {
+            contents.built.release_from(key);
+        }
+        contents.after_built(&keys, &world);
+        Some(record)
     }
 
     /// The block store. Adopt first: panics while a job holds it.
@@ -372,11 +497,63 @@ impl ParcelBook {
         &self.contents().built
     }
 
-    /// The free parcels of the block `key`: none until round W2 cuts painted blocks, and an
-    /// unpainted block has none. Adopt first. `O(1)`.
+    /// The free parcels of the block `key`, in its frame (its `RoadBlock::origin`), in the cut's
+    /// order: none for an unpainted block, or a key the store does not offer. Adopt first.
+    /// `O(log B)`.
     pub fn free_parcels(&self, key: u64) -> &[Parcel] {
-        let _ = (self.contents(), key);
-        &[]
+        (self.contents().free.block(key)).map_or(&[], FreeBlock::free_parcels)
+    }
+
+    /// The entry of the painted block `key` (section 19.4): its paint counts, its cut (the
+    /// majority's land use, the free and then the built parcels, each parcel's land use, the
+    /// blocks the split was given with the box split's trees) and its free parcels' keys.
+    /// `None` for an unpainted block. Adopt first. `O(log B)`.
+    pub fn free_block(&self, key: u64) -> Option<&FreeBlock> {
+        self.contents().free.block(key)
+    }
+
+    /// Puts into `out` (cleared first) the keys of the painted blocks whose outlines' bounding
+    /// boxes touch world cell `chunk`, ascending: what the drawing of a chunk reads, with
+    /// [`Self::free_block`] for each and [`Self::built`] for the built parcels. Adopt first.
+    /// `O(k log B)` for the `k` blocks of the cell.
+    pub fn painted_blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
+        let contents = self.contents();
+        contents.store.blocks_in_chunk(chunk, out);
+        out.retain(|key| contents.free.block(*key).is_some());
+    }
+
+    /// The free parcel with key `key` (section 19.5), when exactly one free parcel of the
+    /// painted blocks holds it: its block, its place and its land use. A key held twice is not
+    /// offered. Adopt first. `O(log P)` for the `P` free parcels held.
+    pub fn free_parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
+        self.contents().free.parcel(key)
+    }
+
+    /// The plot a building asking `request` takes in the painted block `key`, every parcel of
+    /// it zoned `land_use`: one free parcel or a joined plot, by the picking rule of section 10
+    /// (`free::plot_for`). `None` when the block is not painted or nothing will do. Adopt
+    /// first. The cost of `free::plot_for`.
+    pub fn plot_for(&self, key: u64, request: &PlotRequest, land_use: LandUse) -> Option<FreePlot> {
+        free::plot_for(key, self.contents().free.block(key)?, request, land_use)
+    }
+
+    /// The polygon of `points` (in the block `key`'s frame) in world millimetres: what a
+    /// placement records as a built parcel. `None` for a key the store does not offer. Adopt
+    /// first. `O(n + log B)`.
+    pub fn to_world(&self, key: u64, points: &[Point]) -> Option<Vec<Point>> {
+        let origin = self.contents().store.block(key)?.origin;
+        Some(points.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect())
+    }
+
+    /// What the free-parcel cache has done since the book was made.
+    pub fn free_counters(&self) -> FreeCounters {
+        self.contents().free.counters()
+    }
+
+    /// The keys of the blocks the cache cut, in order, since the book was made.
+    #[cfg(test)]
+    pub(crate) fn cut_log(&self) -> &[u64] {
+        &self.contents().free.cut_log
     }
 
     /// What the book has done since it was made.
@@ -394,18 +571,25 @@ impl ParcelBook {
             .as_ref()
             .expect("the book is read after its job is adopted (adopt_pending_cell_lots)")
     }
+
+    fn contents_mut(&mut self) -> &mut Contents {
+        self.contents
+            .as_mut()
+            .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
+    }
 }
 
 // Test builds check the store against blocks made from nothing at every update, as today's cells
 // are checked against a load's (`ZONE-29`): blocks and defects whole, and the block indices the
 // paint reads (section 3.13). `O(B log B)` and the pure function's cost.
+// Returns the blocks from nothing.
 #[cfg(test)]
 pub(crate) fn check_store(
     store: &BlockStore,
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     world: &WorldFrame,
-) {
+) -> super::blocks::RoadBlocks {
     use std::collections::BTreeMap;
     let want = super::blocks::blocks_from_roads(graph, roadbed, world);
     let held = store.road_blocks();
@@ -463,4 +647,5 @@ pub(crate) fn check_store(
         store.blocks_in_chunk(*cell, &mut out);
         assert_eq!(&out, keys, "the book's store: the blocks of cell {cell:?}");
     }
+    want
 }

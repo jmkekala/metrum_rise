@@ -167,7 +167,7 @@ fn a_side_street_across_the_road_changes_no_key_and_no_vertex() {
     let (was, is) = (closed_blocks(&before), closed_blocks(&after));
     // the two blocks south of the street are large land; the block of four streets is the same
     assert_eq!((was.len(), is.len()), (1, 1));
-    assert_eq!(was[0], is[0]);
+    assert_eq!(land_of(was[0]), land_of(is[0]));
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn two_orders_of_edits_give_the_same_blocks() {
         l.road(b, a);
     }
     let got = l.blocks();
-    assert_eq!(got, want);
+    assert_eq!(as_land(&got), as_land(&want));
     assert!(!want.blocks.is_empty());
 }
 

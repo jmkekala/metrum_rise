@@ -341,6 +341,7 @@ runs them in 0.5 s):
   | Layout | Houses (residential low, medium) | City centre (residential high, commercial medium, high) | Shops (commercial low) | Industry (industrial) |
   | --- | --- | --- | --- | --- |
   | Town with bends | 364; 97 | 215; 45 | 118; 45 | 158; 53 |
+  | Town with bends, since round W2 (the reach rule's roots, 3.10) | 364; 97 | 217; 45 | 121; 45 | 161; 53 |
   | Four streets | 8; 31 | 6; 22 | 3; 14 | 3; 17 |
   | Grid town | 30; 34 | 21; 13 | 13; 16 | 15; 17 |
   | Road in the block | 8; 31 | 7; 22 | 4; 14 | 4; 17 |
@@ -1096,10 +1097,11 @@ exactly as before.
   sides, key and the built parcels it holds. `parcels::blocks::split_road_block(block, profile)`
   cuts what `split_input` gives and returns the free parcels in the block's frame, the roots'
   in their order; the caller keeps the built parcels as `split_block` has it. It is what the
-  tests, the price list's city record and later the store's free parcels call. The paint's cut
-  (`paint/zone.rs`, `cut_painted`) still calls `split_block` on the block; its one line
-  `split_block(block, &profile)` becomes `split_road_block(road_block, &profile)` when it is
-  given the `RoadBlock` it now takes apart (at the merge or in round B6).
+  tests, the price list's city record and the book's free parcels call. Since round W2 the
+  paint's cut (`paint/zone.rs`, `cut_painted`) takes the `RoadBlock` and cuts what
+  `parcels::blocks::split_blocks(block, method)` gives, the blocks of `split_input` in the
+  split's normal form, which `split_road_block` cuts too; under the box split it keeps each
+  root's tree beside its parcels ([19.14](#1914-as-built-round-w2)).
 - **The shapes of a ring.** The shapes of section 3.5, step 2, are made by large land's own
   routines (`large::street_shapes`, `large::cut_return_to_streets`). Outline edge `i` runs
   with the land on its left; as the chain runs it is the edge from vertex `i + 1` to vertex
@@ -1629,10 +1631,11 @@ The paint round (`PARCEL-09`) needs these from the block store and nothing else 
 
 With the reach rule of [3.10](#310-deep-blocks-under-the-box-split) the paint count and the fill
 still take the whole block; paint in a deep block's core zones nothing until a street reaches it.
-As built (round C2) the paint's cut (`paint/zone.rs`, `cut_painted`) still calls `split_block`
-on the whole block; that one line becomes `split_road_block(road_block, &profile)` (the roots'
-parcels, in the block's frame, so the rest of the cut reads them as before) once the cut is
-given the `RoadBlock` whose `origin` and `Block` it takes today.
+As built (round W2) the paint's cut (`paint/zone.rs`, `cut_painted(raster, road_block,
+counts)`) takes the `RoadBlock` and cuts the blocks of `split_input` (`split_blocks`, the same
+blocks `split_road_block` cuts): the roots' parcels are in the block's frame, so the rest of the
+cut reads them as before, and each parcel's frontage is found against the whole block's street
+edges ([19.14](#1914-as-built-round-w2)).
 
 **As built in the paint (`PARCEL-09` part 1, [section 2](#as-built-parcel-09-part-1)).** The
 paint takes blocks as plain `RoadBlock`s (outline, origin, kinds, sides, key) and changes no
@@ -5841,6 +5844,9 @@ reconciles in place on that path. A no-build change also calls `BlockStore::note
    `count_block` for each. A block whose majority is unchanged has each parcel's land use read
    again (`rect_centre_texel`, `O(parcels)`); a block whose majority changed, or that became
    painted, is stale and is cut by a job started here (step 3 of the commit, the same adoption).
+   **As built (round W2):** cut in place at once, in parallel, not by a job
+   ([19.14](#1914-as-built-round-w2), decided for review); the rectangle centres are kept with
+   the cut, so the re-read is one raster read a parcel.
 3. A built parcel whose land use is now another, or none, is reported to growth (the grace of
    today's incompatible repaint, `G3`).
 4. Undo and redo: the record's changes applied backwards or forwards, then step 2's
@@ -5868,7 +5874,10 @@ reconciles in place on that path. A no-build change also calls `BlockStore::note
 **A building removed** (clearance, demolition, expired compatibility, a road's take): the
 removal's `VacatedLot` path calls `ParcelBook::release(id)` for a built parcel: the record goes,
 the block's release count advances, the block is stale. A road's take removes the building and
-releases its parcel in the same edit (`PARCEL-10`).
+releases its parcel in the same edit (`PARCEL-10`). **As built (round W2):**
+`ParcelBook::add_built(record)` and `ParcelBook::release_built(id)` cut the painted blocks the
+parcel shares land with again at once, in place; a release advances the count of each of those
+blocks ([19.14](#1914-as-built-round-w2)).
 
 **A load.** The raster and the built parcels are read; the store is made from nothing (round B5:
 40 ms on one worker, 10 ms on eight for the benchmark city); every painted block is counted and
@@ -5897,6 +5906,12 @@ reported, not a bar.
 - **By place**: the store's list of blocks per 512 m world cell (`PaintBlocks::blocks_in_chunk`,
   which W1 adds to the store's chunk index, [3.13](#313-what-paint-reads)), the outline's inside
   test, then the block's parcels. No new spatial index.
+- **As built (round W2, [19.14](#1914-as-built-round-w2)).** Every event cuts its blocks itself:
+  a road commit in its job, every other road edit in place, a gesture and a built parcel added
+  or released in place at once. So no block is ever stale and every read is `&self`; "the first
+  reader of a stale block" is not needed. The built parcels of a block are found by a cell index
+  of the built parcels (`BuiltParcels`, derived) and the exact overlap test, so the store's blocks
+  stay free of them.
 
 ### 19.5 Ids, keys and seeds
 
@@ -5917,7 +5932,10 @@ it is an enum with one encoding, so no saved column changes meaning and no table
   the generation it was built under.
 - **Frontage**: the street edge of the block outline that the need's rectangle stands at gives the
   building's `edge_idx`, side and place along the edge. The block maker knows it (a section's owner
-  and its arm, `blocks/chains.rs`) and does not give it out yet: W2 adds it to `RoadBlock`.
+  and its arm, `blocks/chains.rs`) and does not give it out yet: W2 adds it to `RoadBlock`. **As
+  built (round W2):** `RoadBlock::frontage`, one `Option<Frontage { edge, side }>` per outline
+  edge, `Some` for every street edge ([19.14](#1914-as-built-round-w2)). The place along the edge
+  is the pose's (G1).
 - **Pose**: the need's rectangle where `rect_fit` found it, the asset placed in it by
   `PlotNeed::place` (`assets/asset/plot_need.rs`); the rest of the parcel is its yard. This is
   stage 1 of [section 18](#18-the-plot-inside-a-parcel), built in G1 because growth needs it.
@@ -6102,7 +6120,7 @@ and frozen-stock cities are made again.
 
 **To measure before the choice is safe**: the paint move's wait for the core lock under a loaded
 frame (T1; a published view as the road tool's if it shows); the cut of a fill over many blocks
-(W2: job or in place); growth's setup with a whole city painted against the cell scan (G2); the
+(W2: job or in place; measured and built in place, [19.14](#1914-as-built-round-w2)); growth's setup with a whole city painted against the cell scan (G2); the
 mix of plot sizes from joining in today's order (G2, open question 6).
 
 **Decided for review** (each can change without touching the split):
@@ -6121,7 +6139,8 @@ mix of plot sizes from joining in today's order (G2, open question 6).
 6. The site's placement in a parcel (stage 1 of section 18) is built in G1, before the rest of
    `PARCEL-11`, because growth needs a pose.
 7. Free parcels are cut in the event's job or by the first reader, never on the frame's
-   adoption.
+   adoption. As built (W2): in the road commit's job, or in place at once for every other event;
+   never on the frame's adoption.
 
 ### 19.12 Questions for the user
 
@@ -6289,3 +6308,152 @@ on eight workers (a full rebuild each), against 0.42 and 0.60 ms for the same st
 without the bridge (the first, 12.6 ms, read every record the fixture's whole re-layout marked,
 in both stores). So one such bridge anywhere in a city of this size makes every later road edit
 cost the store about 16 ms in the commit's job, off the frame; the adoption stays a move.
+
+### 19.14 As built: round W2
+
+**Round W2 (`PARCEL-06`, `PARCEL-09`, 2026-12-06, branch `parcel-w2`, for review).** The book
+keeps the free parcels of every painted block. Nothing is painted in the game yet, so there the
+cache stays empty (stage 1 of [19.8](#198-coexistence-stages)); the tests paint through the
+book.
+
+| Thing | Where |
+| --- | --- |
+| The paint's cut | `paint/zone.rs`: `cut_painted(raster, road_block, counts)` cuts the blocks of `split_input` (`blocks::split_blocks`, the same blocks `split_road_block` cuts), root by root, then appends the block's built parcels. Under the box split each root keeps its tree (`box_split_tree`, its parcels moved into the cut's list) as a `CutRoot` with the root's `Block` and its first parcel. Beside each parcel: its land use (`zoned`) and the texel at its rectangle's centre (`centres`); `reread_zoned` reads the land uses again from the centres. `free` counts the free parcels, which come first. |
+| The frontage | `RoadBlock::frontage` (`blocks.rs`): per outline edge `Option<Frontage { edge, side }>`, `Some` for every street edge. A chain section names its road (`chains.rs`, `Section::road`): a span's own edge and building side; in a node piece the arm whose side run it is, and for a sector's samples (a side round a bend, a straight or convex join, a dead end's cap) the arm it comes from in the chain's direction. A thinned edge takes its first chain edge's road, in the chain's direction (`closed.rs`); the hole cut carries it by tag (`holes.rs`), large land from its curb edge (`large.rs`), a root from the outline edge it lies on (`reach.rs`). |
+| The cache | `book/free.rs`: `FreeParcels`, one more part of the book's contents, so a road commit's job carries it. Per painted block key a `FreeBlock` (its counts, its `PaintedCut`, its free parcels' keys); every free parcel by key. |
+| When it is cut | After every store update with work, the keys the store reports changed: in the commit's job and in place (`after_roads`). After a gesture, the blocks `blocks_to_count` finds, at once in place (`ParcelBook::note_paint`, `after_paint`). After a built parcel is added or released, the painted blocks it shares land with, at once in place (`ParcelBook::add_built`, `release_built`, `after_built`). Cuts run in parallel in the shared pool and are installed in ascending key order. |
+| Built parcels | `book/built.rs`: `insert`, `remove`, a derived index by world cell, the release count per block key. `ParcelBook::add_built(BuiltRecord)` returns the id; `release_built(id)` advances the count of every block the parcel shared land with. |
+| Reads | `ParcelBook::free_parcels(key)`, `free_block(key)`, `painted_blocks_in_chunk(cell, out)`, `free_parcel(free key)` (block, place, parcel, land use), `plot_for(key, request, land_use)` (one free parcel or a joined plot, `FreePlot { key, polygon, parcels }`), `to_world(key, points)`, `free_counters()`. All take `&self` and panic while a job holds the book, as W1's reads do. |
+| Free parcel key | `free_parcel_key(block key, polygon)`: `FREE_KEY_BIT` (`1 << 63`) and the low 63 bits of `mix(block key ^ h)`, `h` the FNV-1a of the polygon's vertices written `x,y;` in the block's frame, as the geometry hash of section 13 writes them. A joined plot's key is made the same way from its polygon. |
+| Tests | `book/tests.rs`; the paint's tests (`paint/tests/`) call the new `cut_painted` and check each root. |
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *A gesture's cut* (19.3, a paint gesture's step 2; 19.4). The plan cuts a gesture's stale
+   blocks in a job started by the commit. Built: in place at once, in parallel (decided for
+   review). The paint tool calls `raster_mut` and `note_paint` and nothing else of the book
+   (round T1); a job that held the book after `note_paint` would make the next `raster_mut` (an
+   undo, a redo, the next gesture before a frame adopts) panic unless every bridge call adopts
+   first. The cost is recorded below: a fill of one block is one cut, the cut of every block of
+   the benchmark city is the record's worst case.
+2. *No stale block* (19.4, "by the first reader of a stale block"). Every event cuts its own
+   blocks, a built parcel added or released included, so every read is `&self` and there is no
+   first-reader path.
+3. *The built parcels of a block* (19.5, silent). The store's blocks carry none; at each cut the
+   built parcels whose boxes touch the block's world cells (the built parcels' cell index) and
+   whose land the block shares (the exact overlap test) are given to it, by ascending id. A built
+   parcel lies in every block it shares land with, and its release counts in each (decided for
+   review).
+4. *Which blocks have an entry* (19.4, "per painted block"). A block with a land use painted. A
+   block with only "keep empty" or "park" has none. A block none of whose world cells holds paint
+   is not scanned: its counts are zero after `O(cells)` lookups, so an empty raster costs a
+   commit's job a few lookups per changed key.
+5. *Keys held twice.* A block key two blocks hold gets no entry (the store does not offer it,
+   19.13); a free parcel key two free parcels hold is not found by `free_parcel` (19.5).
+6. *The frontage of a thinned edge* (19.5, silent). An outline edge the thinning made of chain
+   edges along two roads (a straight side through a node without a piece) takes the first one's
+   road in the chain's direction; a sector's samples take the arm they come from (decided for
+   review). The place along the edge is the pose's (G1).
+7. *The frontage names graph ids* (19.5). Two graphs of the same roads drawn in another order
+   number their edges otherwise and give blocks equal as land and unequal in frontage: the tests
+   that compare such blocks compare them as land (`land_of`, `as_land` in `blocks/tests.rs`). A
+   split gives the far half of the split edge a new id, so the node at its far end has other
+   chains and the store makes the blocks along that half again: a street through a block traces
+   7 loops where it traced 4 (the store's pinned counts in `blocks/tests/store.rs`, 9 pieces
+   changed where 7). So the commit job's work grew with an empty raster; the K22 row is below.
+8. *The reach rule in the paint's cut* (3.10, 3.13). With the cut through `split_blocks`, the
+   deep closed blocks of the town with bends under the box split give their roots' parcels: 217,
+   121 and 161 where the whole blocks gave 215, 118 and 158 (section 2's table, both rows kept).
+   The paint's test of section 13, item 7 writes the kernel's test blocks as large land, which
+   the split is given whole, so it stays the kernel's test (decided for review).
+9. *Joined plots of a painted block* (19.3, growth's setup). `plot_for` picks among the free
+   parcels and joined plots by `pick_plot`, every parcel of the plot zoned with the asked land
+   use (section 2): under the box split the free pieces of every root's tree, in root and tree
+   order, whose parcels under them are all zoned so; under the strips a parcel of another land
+   use is passed to `strip_sites` and `pick_strip_plot` as taken land. A joined plot's
+   parcels are listed so the allocator can tell which free parcels it takes.
+
+**Decided for review.**
+
+1. A gesture's cut in place, not in a job (above, 1). Other option: the plan's job, with every
+   bridge call of the paint tool adopting first.
+2. The frontage of a thinned edge over two roads, and of a sector's samples (above, 6). Other
+   options: the road the longer part runs along; a frontage per chain edge.
+3. A built parcel belongs to every block it shares land with, and its release counts in each
+   (above, 3). Other option: one block, the one holding its rectangle's centre.
+4. The free parcel key hashes the polygon in the block's frame (19.5 named no frame). Other
+   option: world millimetres; the block key is in the hash either way.
+5. The kernel's test blocks written as large land in the paint's test (above, 8).
+6. The joined plot's pick across roots and the land use of its parcels (above, 9).
+
+**The record of round W2** (2026-12-06; branch `parcel-w2`; the release test binaries of the
+branch point `918dfa3e2` as the control and of the branch; timed parts on the eight performance
+cores, under the exclusive timing lock).
+
+*The bars.*
+
+| Bar | Result |
+| --- | --- |
+| W2-1, the cache equals cuts from nothing | Met. `the_cache_follows_road_edits_paint_and_built_parcels_in_the_game` builds a grid of 3 by 3 blocks of 100 m through the road tool's commit on a blank world and runs a mixed list through the game's own paths: fills and a brush through `PaintSession` on the book's raster with `note_paint`, a free parcel and a joined plot of industry built with `add_built`, a street through a painted block, its undo, the stroke again, its bulldoze, the no-build flag set and cleared, a spot that leaves a block's majority, a repaint that changes it, a bridge and back, a release, an erase, a street out of the town, a brush across two blocks and a road. After every step the cache equals `cut_painted` on every painted block of `blocks_from_roads`, entry for entry with the index of free parcel keys; test builds also check it inside every update in place, every job, every gesture and every built parcel added or released, beside W1's check of the store. Three planted faults failed it: no cut after road edits (the check in the commit's job panicked, the process aborted), a repaint that changes the majority read as one that keeps it, no cut after a built parcel was added. |
+| W2-2, cost follows the edit | Met. `the_cache_costs_what_the_edit_touches_in_any_length_of_town`, a row of 4, 8 and 16 blocks each filled with houses: a fill of one block with industry counts and cuts that block alone; a spot that leaves its majority counts it and reads its land uses again, cutting nothing; a street through the third block cuts exactly the painted blocks the store reports changed; the same counts in all three towns, pinned in the test (blocks counted, texels counted, blocks cut, blocks read again): the fill 1, 1,573, 1, 0; the spot 1, 1,573, 0, 1; the street 2, 1,396, 2, 0, its block's two halves cut and no other block. With nothing changed, nothing is counted, looked at or cut (the cache's counters equal). The cache is reached only from the book's counted calls (a note, an update, a job, a gesture, a built parcel), so W1's idle day stands: `idle_frames_call_nothing_of_the_book` passes, the book's counters unmoved over 60 frames. |
+| W2-3, nothing else moved | Met. W1's tests pass unchanged (`lot_adoption/tests.rs`, with the zoning products with the book on and off equal); the block maker's products record (`PARCEL06_RECORD_FULL`, over the module's tests and W1's game tests) is line for line the branch point's apart from the new field: 11,648 and 2,451 block lines, the same sorted hash. Expectations changed, each for this round's two changes: the store's pinned counts of a street through a block (7 loops where 4, 19.14's item 7), the town with bends' box-split counts (item 8), and comparisons of blocks of two graphs numbered otherwise, now as land. `cargo test --lib` in debug: 3,926 passed, 0 failed, 311 ignored. |
+| W2-4, both checks on every cached cut | Met. The paint's tests check every root of every cut of the town with bends and three layouts with each of the nine land uses (`fill_and_cut`). On the benchmark city every block filled with each of the four profiles: both checks clean on every root of every cached cut: houses 20,753 free parcels, city centre 12,043, shops 9,316, industry 10,764, 630 roots each. No block of the city is given roots (its blocks are small, 3.10), so the roots' own case is the town with bends' and the reach rule's tests'; no cut had a parcel outside its whole block. |
+| W2-5, memory and time | Recorded (below). The adoption with the cache in the book's contents: 0.1 us at the median, 0.2 and 0.3 us at worst (houses, industry), 20 commits each against 0.1 ms. |
+| W2-6, order and threads | Met. `the_cache_does_not_depend_on_adoptions_or_workers`: the list of W2-1 adopted at once on one worker, adopted late (every job sleeps 30 ms first) on eight, and with the road edits from the first street to its bulldoze piled up for one update on eight gives the same cache, entry for entry. |
+| W2-7, scope | Met. Only `parcels/blocks.rs`, `parcels/blocks/`, `parcels/book.rs`, `parcels/book/`, `parcels/paint.rs`, `parcels/paint/zone.rs`, the paint's tests and the documents changed; not `store.rs`, nothing under `nodes/`. `raster_mut` and `note_paint` keep their signatures (`note_paint` now panics while a job holds the book, as `raster_mut` does). No `unsafe`, no dependency. |
+| W2-8, the gate | Clippy's warnings are the branch point's set; no `missing_docs` warning; the debug suite as above (290 s); the module's 237 tests in 6.4 s. The commit job's work grew (19.14 item 7), so one K22 row was run: level, below. |
+
+*W2-5 on the benchmark city* (`free_parcels_record_on_the_benchmark_city`, its roads read from round
+B5's file, 630 blocks, every one filled through the fill gesture):
+
+```bash
+env RAYON_NUM_THREADS=8 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads taskset -c 0,2,4,6,8,10,12,14 \
+  $TEST_BINARY simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city --exact --ignored --nocapture
+env PARCEL_HEAP_ONLY=houses ... heaptrack --record-only $TEST_BINARY ...   # and bare-houses, industry, bare-industry
+```
+
+Memory, from record-only heap captures of the record's heap mode on eight workers: the bytes
+the process leaked at its end with the painted book kept, its cache made and not made (the
+difference is the cache; the walk of its vectors beside it, counted by the test):
+
+| Every block filled with | Painted blocks | Free parcels | Cache, heap capture | A block | A parcel | Cache, walked |
+| --- | --- | --- | --- | --- | --- | --- |
+| Houses (residential low) | 630 | 20,753 | 21.21 - 16.27 = 4.94 MB | 7.8 kB | 238 B | 4.07 MB |
+| Industry (industrial low) | 630 | 10,764 | 23.70 - 16.27 = 7.43 MB | 11.8 kB | 690 B | 6.19 MB |
+
+The box split's entry is the larger: each root keeps its tree, about twice as many pieces as
+parcels, each with its ring. The store itself holds about 20 kB a block (19.11, risk 5).
+
+Time, eight workers unless named, the medians of two passes:
+
+| Every block filled with | A gesture noting the whole city (find, count, cut): 1 worker; 8 | The cut alone of the 630 blocks: 1 worker; 8 |
+| --- | --- | --- |
+| Houses | 305.5; 243.5 ms | 58.0; 8.0 ms |
+| City centre | 314.3; 245.0 ms | 67.5; 9.6 ms |
+| Shops | 303.6; 243.0 ms | 56.9; 8.5 ms |
+| Industry | 309.1; 243.7 ms | 64.1; 9.5 ms |
+
+The gesture's time is mostly `blocks_to_count` over its changes (every painted texel of the city,
+one by one, on one thread): a fill of one block is one cut, 0.1 ms on average here, and the
+paint's own bound is section 2's.
+
+The commit's job after a street through a painted block and after its removal (20 jobs, the
+job's own time as the adoption reports it, the store's update and the cut of the painted blocks
+it changed, 3 and 2 a job): houses 0.74 ms at the median, 1.07 at worst; industry 0.56 and 0.78
+ms. The adoption, what the frame pays: 0.1 us at the median, 0.2 and 0.3 us at worst.
+
+*W2-8: the K22 commit breakdown at 30,000 residents* (as 19.13 ran it: each binary loading its
+own commit city, prepared before the session; one session at 14:05, C B B C, 6 s a run; three
+commits a run, the median of each run; ms):
+
+| Row | C | B | B | C | Control mean | Branch mean | Control spread |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Click to acknowledgement | 6.277 | 6.521 | 6.220 | 6.544 | 6.411 | 6.370 | 0.267 |
+| Commit | 6.245 | 6.488 | 6.188 | 6.505 | 6.375 | 6.338 | 0.260 |
+| The first frame after the commit (it adopts the lots and the book) | 11.893 | 11.808 | 11.329 | 15.165 | 13.529 | 11.568 | 3.272 |
+| From the click to the routing's adoption | 28.770 | 29.909 | 29.538 | 33.577 | 31.174 | 29.724 | 4.807 |
+| The load of the commit city, s | 2.344 | 2.206 | 2.202 | 2.233 | 2.288 | 2.204 | 0.111 |
+
+The runner's K22 rows (the first two) are level: the branch 0.04 ms faster in the mean, within
+the spread. With an empty raster the cache costs the job a few lookups per changed key; the
+blocks the frontage makes the store remake on a split are within the spread.

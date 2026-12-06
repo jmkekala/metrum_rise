@@ -141,8 +141,8 @@ fn each_parcel_takes_the_land_use_at_its_rectangles_centre() {
         cw.of(low) + cw.of(medium),
         texels_of(&west, road_block).len() as u32
     );
-    let a = cut_painted(&west, road_block.origin, &block, &cw).unwrap();
-    let b = cut_painted(&east, road_block.origin, &block, &ce).unwrap();
+    let a = cut_painted(&west, road_block, &cw).unwrap();
+    let b = cut_painted(&east, road_block, &ce).unwrap();
     // the two land uses share the houses' profile: the majority changed and the cut did not
     assert_eq!(a.parcels, b.parcels);
     assert!(a.parcels.len() >= 8, "{}", a.parcels.len());
@@ -191,13 +191,7 @@ fn each_parcel_takes_the_land_use_at_its_rectangles_centre() {
         .unwrap()
     };
     reserved.set(rect_texel(&west, 0), Paint::KeepEmpty);
-    let c = cut_painted(
-        &reserved,
-        road_block.origin,
-        &block,
-        &count(&reserved, road_block),
-    )
-    .unwrap();
+    let c = cut_painted(&reserved, road_block, &count(&reserved, road_block)).unwrap();
     assert_eq!(c.zoned[0], None);
     assert_eq!(c.zoned[1..], a.zoned[1..]);
 }
@@ -216,7 +210,7 @@ fn switch(block: &Block, first: LandUse, second: LandUse) -> [usize; 3] {
     fill(&mut raster, &plain, Paint::Land(first));
     let c = count(&raster, &plain);
     assert_eq!(c.majority(), Some(first));
-    let a = cut_painted(&raster, origin, block, &c).unwrap();
+    let a = cut_painted(&raster, &plain, &c).unwrap();
     assert!(a.zoned.iter().all(|z| *z == Some(first)));
     let built: Vec<BuiltParcel> = (a.parcels.iter().enumerate())
         .filter(|(i, _)| mix(block.key() ^ *i as u64).is_multiple_of(3))
@@ -229,7 +223,7 @@ fn switch(block: &Block, first: LandUse, second: LandUse) -> [usize; 3] {
     fill(&mut raster, &with_built, Paint::Land(second));
     let c = count(&raster, &with_built);
     assert_eq!(c.majority(), Some(second));
-    let b = cut_painted(&raster, origin, &block2, &c).unwrap();
+    let b = cut_painted(&raster, &with_built, &c).unwrap();
     let name = format!("block {:x}, {first:?} then {second:?}", block.key());
     let v = check_parcels(&block2, &second.profile_in_force(), &b.parcels);
     assert_eq!(v, Violations::default(), "{name}");
