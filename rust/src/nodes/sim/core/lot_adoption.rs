@@ -209,7 +209,11 @@ impl SimCore {
     /// (outside the extension's pools, or after [`Self::parcel_book_completion`] finished it),
     /// and applies the edits noted while the job held them. `O(1)` without a job or such edits.
     pub(crate) fn adopt_parcel_book(&mut self) -> BookAdoption {
-        (self.parcels).adopt(&self.region_graph, &self.transit_network.roadbed)
+        let adoption = (self.parcels).adopt(&self.region_graph, &self.transit_network.roadbed);
+        // The buildings' land changed since the last adoption (`docs/parcels.md` section 19.5,
+        // round G1b): `O(1)` with nothing noted.
+        (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        adoption
     }
 
     /// The parcel book's running job's completion, so a caller can finish it outside the

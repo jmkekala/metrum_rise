@@ -1,0 +1,977 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Buildings placed on parcels and removed (`PARCEL-08` round G1b, `docs/parcels.md` sections
+//! 18.1, 18.2 and 19.5): in any order on a painted town, whole buildings, every kind of the
+//! frozen test pack on flat and sloped land, and beside the cells' buildings.
+
+use super::ParcelSlotRejection;
+use crate::nodes::sim::core::SimCore;
+use crate::simulation::buildings::allocator::{LandId, LandKind};
+use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city};
+use crate::simulation::parcels::joined::PlotRequest;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::paint::Paint;
+use crate::simulation::parcels::types::Point;
+use std::collections::BTreeMap;
+
+pub(crate) const HOUSE: &str = "kuopio-test:building.residential.house_1";
+pub(crate) const HOUSE_LEFT: &str = "kuopio-test:building.residential.house_1_left";
+pub(crate) const HOUSE_RIGHT: &str = "kuopio-test:building.residential.house_1_right";
+pub(crate) const ROW: &str = "kuopio-test:building.residential.rowhouse_1";
+pub(crate) const KIOSK: &str = "kuopio-test:building.commercial.kiosk_1";
+pub(crate) const BARBER: &str = "kuopio-test:building.commercial.barber_1";
+pub(crate) const PHARMACY: &str = "kuopio-test:building.commercial.pharmacy_1";
+pub(crate) const GROCERY: &str = "kuopio-test:building.commercial.grocery_store_1";
+pub(crate) const MACHINERY: &str = "kuopio-test:building.industrial.machinery_factory_1";
+pub(crate) const FOOD: &str = "kuopio-test:building.industrial.food_processing_factory_1";
+
+/// The land use each kind of the frozen pack stands on.
+pub(crate) fn land_use_of(asset: &str) -> LandUse {
+    match asset {
+        ROW => LandUse::ResidentialMedium,
+        KIOSK | BARBER | PHARMACY | GROCERY => LandUse::CommercialLow,
+        MACHINERY | FOOD => LandUse::IndustrialLow,
+        _ => LandUse::ResidentialLow,
+    }
+}
+
+/// Places `asset` on the plot the book picks for its need in the painted block at `(x, z)`,
+/// through the allocator's slot and placement, as growth will (round G2): the request keyed by
+/// `key`. The building's index, or the refusal (`None` from the book: no plot).
+pub(crate) fn place_at(
+    core: &mut SimCore,
+    asset: &str,
+    (x, z): (f32, f32),
+    key: u64,
+) -> Result<usize, Option<ParcelSlotRejection>> {
+    core.adopt_pending_cell_lots();
+    let land_use = land_use_of(asset);
+    let block = block_at(core, x, z);
+    let need = (core.allocator.registry.get(asset))
+        .and_then(|entry| entry.plot_need())
+        .expect("a zoned asset with a need");
+    let request = PlotRequest::for_rect(need.width, need.depth, key);
+    let book = &core.parcels;
+    let plot = book.plot_for(block, &request, land_use).ok_or(None)?;
+    let plot = book.plot_to_build(block, &plot, land_use).ok_or(None)?;
+    let road_block = book.store().block(block).expect("a block").clone();
+    let slot = core.allocator.resolve_parcel_slot(
+        asset,
+        &plot,
+        &road_block,
+        &core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+    );
+    let slot = slot.map_err(Some)?;
+    let index = core.allocator.place_on_parcel(
+        &mut core.parcels,
+        slot,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+    Ok(index)
+}
+
+/// Replaces the registry with the frozen test pack's stock and its kiosk (`ZONE-28`).
+pub(crate) fn install_stock(core: &mut SimCore) {
+    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+        .unwrap_or_else(|error| panic!("{error}"));
+    core.replace_asset_registry(entries);
+}
+
+// The painted town: the W2 grid of 3 by 3 blocks of 100 m with the frozen pack's stock, a
+// block of houses, one of row houses, two of shops, two of industry, and the large land west of
+// the grid painted with houses.
+fn painted_town() -> SimCore {
+    let mut core = grid_city();
+    install_stock(&mut core);
+    for (use_, x, z) in [
+        (LandUse::ResidentialLow, -100.0, -100.0),
+        (LandUse::ResidentialMedium, 0.0, -100.0),
+        (LandUse::CommercialLow, 100.0, -100.0),
+        (LandUse::IndustrialLow, -100.0, 0.0),
+        (LandUse::IndustrialLow, 0.0, 0.0),
+        (LandUse::CommercialLow, 100.0, 0.0),
+        (LandUse::ResidentialLow, -180.0, -100.0),
+    ] {
+        fill(&mut core, Paint::Land(use_), x, z);
+    }
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// What the list places, in order: an asset and the point of its block.
+const LIST: [(&str, (f32, f32)); 14] = [
+    (HOUSE, (-100.0, -100.0)),
+    (HOUSE_LEFT, (-100.0, -100.0)),
+    (HOUSE_RIGHT, (-100.0, -100.0)),
+    (ROW, (0.0, -100.0)),
+    (ROW, (0.0, -100.0)),
+    (KIOSK, (100.0, -100.0)),
+    (BARBER, (100.0, -100.0)),
+    (PHARMACY, (100.0, -100.0)),
+    (GROCERY, (100.0, 0.0)),
+    (MACHINERY, (-100.0, 0.0)),
+    (FOOD, (0.0, 0.0)),
+    (HOUSE, (-180.0, -100.0)),
+    (HOUSE_LEFT, (-180.0, -100.0)),
+    (HOUSE, (-100.0, -100.0)),
+];
+
+// One building on a parcel as the city holds it: its land, its pose and attachment as bits.
+type Placed = (u64, String, [u32; 4], usize, i8, u32);
+
+fn placed(core: &SimCore) -> Vec<Placed> {
+    (core.allocator.buildings.iter())
+        .map(|b| {
+            (
+                b.parcel_id.raw(),
+                b.asset_id.clone(),
+                [
+                    b.center_x.to_bits(),
+                    b.center_y.to_bits(),
+                    b.facing_dir.x.to_bits(),
+                    b.facing_dir.y.to_bits(),
+                ],
+                b.edge_idx,
+                b.side,
+                b.frontage_t.to_bits(),
+            )
+        })
+        .collect()
+}
+
+// After every step: the cache equals cuts from nothing (round W2's check), both checks of the
+// kernel are clean on every cached cut, and every built parcel is the polygon placed.
+fn check_all(core: &mut SimCore, name: &str, polygons: &BTreeMap<u64, Vec<Point>>) {
+    check(core, name);
+    check_cuts(&core.parcels);
+    let built = core.parcels.built();
+    assert_eq!(built.len(), polygons.len(), "{name}: built parcels");
+    for (id, polygon) in polygons {
+        assert_eq!(
+            &built.get(*id).expect("a built parcel").polygon,
+            polygon,
+            "{name}: built parcel {id} byte for byte"
+        );
+    }
+}
+
+// The free parcels of every painted block.
+fn free_parcels(core: &SimCore) -> BTreeMap<u64, Vec<Vec<Point>>> {
+    let book = &core.parcels;
+    let mut keys = Vec::new();
+    let mut out = BTreeMap::new();
+    for cell in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+        book.painted_blocks_in_chunk(cell, &mut keys);
+        for &key in &keys {
+            let parcels = book.free_parcels(key).iter().map(|p| p.polygon.clone());
+            out.insert(key, parcels.collect());
+        }
+    }
+    out
+}
+
+// Places the list, then removes its buildings in `order` (positions in the list), checking
+// after every step. Returns what was placed, and the free parcels before and after.
+fn run(order: &[usize]) -> (Vec<Placed>, SimCore) {
+    let mut core = painted_town();
+    let before = free_parcels(&core);
+    let mut polygons = BTreeMap::new();
+    let mut handles = Vec::new();
+    for (i, &(asset, at)) in LIST.iter().enumerate() {
+        let index = place_at(&mut core, asset, at, i as u64)
+            .unwrap_or_else(|why| panic!("{asset} at {at:?}: {why:?}"));
+        let land = core.allocator.buildings[index].parcel_id;
+        let LandKind::Built(id) = land.kind() else {
+            panic!("{asset}: land {land:?} is no built parcel");
+        };
+        core.adopt_pending_cell_lots();
+        polygons.insert(id, core.parcels.built().get(id).unwrap().polygon.clone());
+        handles.push((core.allocator.building_handles.handle(index), id));
+        check_all(&mut core, &format!("{asset} placed"), &polygons);
+    }
+    let list = placed(&core);
+    for &at in order {
+        let (handle, id) = handles[at];
+        let index = core.allocator.building_handles.resolve(handle).unwrap();
+        assert!(core.bulldoze_building(index), "removal {at}");
+        polygons.remove(&id);
+        core.adopt_pending_cell_lots();
+        check_all(&mut core, &format!("{} removed", LIST[at].0), &polygons);
+    }
+    if order.len() == LIST.len() {
+        assert_eq!(
+            free_parcels(&core),
+            before,
+            "every building gone: the town's parcels"
+        );
+    }
+    (list, core)
+}
+
+#[test]
+fn buildings_are_placed_and_removed_on_parcels_in_any_order() {
+    let all: Vec<usize> = (0..LIST.len()).collect();
+    let reversed: Vec<usize> = all.iter().rev().copied().collect();
+    let mut odd_first: Vec<usize> = all.iter().copied().filter(|i| i % 2 == 1).collect();
+    odd_first.extend(all.iter().copied().filter(|i| i % 2 == 0));
+    let (a, _) = run(&all);
+    let (b, _) = run(&reversed);
+    let (c, _) = run(&odd_first);
+    // the same list in the same order gives the same city
+    assert_eq!(a, b);
+    assert_eq!(a, c);
+    for (land, asset, ..) in &a {
+        assert!(
+            matches!(LandId::from_raw(*land).kind(), LandKind::Built(_)),
+            "{asset}"
+        );
+    }
+}
+
+#[test]
+fn placing_the_same_list_twice_gives_the_same_city() {
+    let fingerprint = |core: &SimCore| {
+        let record = crate::nodes::sim::core::PopulatedCity::record_of(core, 0);
+        crate::nodes::sim::core::day_record::semantic_fingerprint(core, &record)
+    };
+    let (a, core_a) = run(&[]);
+    let (b, core_b) = run(&[]);
+    assert_eq!(a, b);
+    assert_eq!(fingerprint(&core_a), fingerprint(&core_b));
+    let built = |core: &SimCore| {
+        (core.parcels.built().iter())
+            .map(|(id, record)| (id, record.clone(), core.parcels.built().site(id).copied()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(built(&core_a), built(&core_b));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A whole building (bar G1b-2).
+
+// What a building leaves behind in the indices, caches and book, for the comparison before
+// its placement and after its removal: the semantic fingerprint's parts but the treasury (a
+// demolition pays), the 512 m building index, the entrances, the sites, the book's built
+// parcels, taken land and free parcels.
+fn left_behind(core: &mut SimCore) -> impl PartialEq + std::fmt::Debug + use<> {
+    core.adopt_pending_cell_lots();
+    core.allocator.rebuild_zone_index();
+    let record = crate::nodes::sim::core::PopulatedCity::record_of(core, 0);
+    let parts: Vec<_> = crate::nodes::sim::core::day_record::semantic_fingerprint(core, &record)
+        .into_iter()
+        .filter(|(name, _)| !matches!(*name, "record" | "treasury"))
+        .collect();
+    let mut chunks: Vec<_> = (core.allocator.building_chunks.iter())
+        .filter(|(_, held)| !held.is_empty())
+        .map(|(cell, held)| (*cell, held.clone()))
+        .collect();
+    chunks.sort();
+    (
+        parts,
+        chunks,
+        format!("{:?}", core.allocator.entrances),
+        core.allocator.building_sites.len(),
+        core.allocator.parcel_buildings.len(),
+        core.parcels.built().len(),
+        core.parcels.built().taken_len(),
+        free_parcels(core),
+    )
+}
+
+#[test]
+fn a_building_on_a_parcel_is_a_whole_building() {
+    use crate::simulation::network::types::TransitFlags;
+    let mut core = painted_town();
+    let before = left_behind(&mut core);
+    let index = place_at(&mut core, HOUSE, (-100.0, -100.0), 0).unwrap();
+    let b = core.allocator.buildings[index].clone();
+    // its entrance: on its own road and side, a side with a sidewalk, with walking and driving
+    // lanes
+    let entrance = core.allocator.entrances[index].clone();
+    assert_eq!((entrance.edge_idx, entrance.side), (b.edge_idx, b.side));
+    assert!(core.region_graph.takes_buildings(b.edge_idx, b.side));
+    assert!(entrance.foot_lane_fwd != usize::MAX || entrance.foot_lane_bkw != usize::MAX);
+    assert!(entrance.car_lane_fwd != usize::MAX || entrance.car_lane_bkw != usize::MAX);
+    // routing reaches the door's road from the town's far corner
+    core.transit_network
+        .rebuild_cch_and_check(&core.region_graph);
+    let graph = &core.region_graph;
+    let far = (0..graph.node_count() as u32)
+        .filter(|&n| {
+            (n as usize) < graph.node_adjacency_count()
+                && graph
+                    .node_adjacency(n)
+                    .iter()
+                    .any(|&e| !graph.edge(e).deleted)
+        })
+        .min_by(|&p, &q| {
+            let d = |n: u32| (graph.node(n).pos.x - 150.0).hypot(graph.node(n).pos.z - 150.0);
+            d(p).total_cmp(&d(q))
+        })
+        .unwrap();
+    let road = graph.edge(b.edge_idx);
+    for node in [road.start_node, road.end_node] {
+        let node = graph.get_valid_node(node);
+        let path = (core.transit_network.cch_graph).find_path(
+            far,
+            node,
+            usize::MAX,
+            usize::MAX,
+            graph,
+            TransitFlags::CAR,
+        );
+        assert!(path.is_some(), "a route from the far corner to node {node}");
+    }
+    // the pad solved on its rectangle, the site published, the building in the 512 m index
+    assert!(b.support_height_m.is_finite());
+    assert!(
+        !core.allocator.building_sites[index]
+            .footprint_world
+            .is_empty()
+    );
+    core.allocator.rebuild_zone_index();
+    assert!(
+        (core.allocator.building_chunks.values()).any(|held| held.contains(&index)),
+        "in the 512 m building index"
+    );
+    // removed: nothing of it is left in any index, cache or book
+    assert!(core.bulldoze_building(index));
+    assert_eq!(left_behind(&mut core), before);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Every kind, flat and sloped (bar G1b-3).
+
+// A blank world of 512 m climbing `grade` along x, one straight street along x through it, the
+// land north of it painted with the land use of `asset`.
+fn slope_street(grade: f32, asset: &str) -> SimCore {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|core| plane(core, Vector2::new(grade, 0.0)));
+    install_stock(&mut core);
+    add_street(
+        &mut core,
+        &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
+    )
+    .expect("the street");
+    core.adopt_pending_cell_lots();
+    fill(&mut core, Paint::Land(land_use_of(asset)), 40.0, 30.0);
+    core
+}
+
+// The outcome of `asset` on the street climbing `grade`.
+fn on_slope(asset: &str, grade: f32) -> Result<usize, Option<ParcelSlotRejection>> {
+    let mut core = slope_street(grade, asset);
+    place_at(&mut core, asset, (40.0, 30.0), 0)
+}
+
+const KINDS: [&str; 10] = [
+    HOUSE,
+    HOUSE_LEFT,
+    HOUSE_RIGHT,
+    ROW,
+    KIOSK,
+    BARBER,
+    PHARMACY,
+    GROCERY,
+    MACHINERY,
+    FOOD,
+];
+
+// Every kind of the frozen pack on a flat parcel and on the steepest street it builds on, and
+// refused with its reason on the next grade of the record (`every_kind_on_every_grade_record`,
+// section 18.3's table as measured in round G1b).
+#[test]
+fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
+    use super::super::super::DemandSpawnPlacementRejection::{
+        SetbackRampTooSteep, SiteSupportTieInInvalid,
+    };
+    let site = |why| Err(Some(ParcelSlotRejection::Site(why)));
+    let table = [
+        (HOUSE, 0.14, 0.15, SetbackRampTooSteep),
+        (HOUSE_LEFT, 0.11, 0.14, SetbackRampTooSteep),
+        (HOUSE_RIGHT, 0.11, 0.14, SetbackRampTooSteep),
+        (ROW, 0.08, 0.11, SiteSupportTieInInvalid),
+        (KIOSK, 0.25, 0.30, SiteSupportTieInInvalid),
+        (BARBER, 0.15, 0.18, SiteSupportTieInInvalid),
+        (PHARMACY, 0.11, 0.14, SetbackRampTooSteep),
+        (GROCERY, 0.18, 0.25, SetbackRampTooSteep),
+        (MACHINERY, 0.15, 0.18, SetbackRampTooSteep),
+        (FOOD, 0.11, 0.14, SetbackRampTooSteep),
+    ];
+    assert_eq!(table.len(), KINDS.len());
+    for (asset, slope, steeper, why) in table {
+        assert!(on_slope(asset, 0.0).is_ok(), "{asset} flat");
+        assert!(on_slope(asset, slope).is_ok(), "{asset} on {slope}");
+        assert_eq!(
+            on_slope(asset, steeper).map(|_| ()),
+            site(why),
+            "{asset} on {steeper}"
+        );
+    }
+}
+
+// Every kind on streets climbing 0 to 30 %, printed: the record of section 18.3's table.
+#[test]
+#[ignore = "a record: run by hand"]
+fn every_kind_on_every_grade_record() {
+    for asset in KINDS {
+        let row: Vec<String> = [0.0, 0.04, 0.08, 0.11, 0.14, 0.15, 0.18, 0.25, 0.3]
+            .into_iter()
+            .map(|grade| match on_slope(asset, grade) {
+                Ok(_) => "ok".to_owned(),
+                Err(why) => format!("{why:?}"),
+            })
+            .collect();
+        eprintln!("KINDS {asset}: {}", row.join(" | "));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The two systems beside each other (bar G1b-4).
+
+// Asserts that no free parcel of the painted block `key` shares area with the land `taken`
+// (world millimetres), and that the cache and both checks hold.
+fn no_free_parcel_across(core: &mut SimCore, key: u64, taken: &[Vec<Point>], name: &str) {
+    use crate::simulation::parcels::geom::polygons_overlap;
+    check(core, name);
+    check_cuts(&core.parcels);
+    let origin = core.parcels.store().block(key).unwrap().origin;
+    let free = core.parcels.free_parcels(key);
+    assert!(!free.is_empty(), "{name}: the block keeps free parcels");
+    for polygon in taken {
+        let local: Vec<Point> = (polygon.iter())
+            .map(|p| [p[0] - origin[0], p[1] - origin[1]])
+            .collect();
+        for parcel in free {
+            assert!(
+                !polygons_overlap(&parcel.polygon, &local),
+                "{name}: a free parcel across taken land"
+            );
+        }
+    }
+}
+
+// The taken land the book holds for building `index`.
+fn taken_of(core: &mut SimCore, index: usize) -> Vec<Vec<Point>> {
+    core.adopt_pending_cell_lots();
+    let owner = core.allocator.building_handles.handle(index).to_bits();
+    core.parcels.built().taken(owner).to_vec()
+}
+
+#[test]
+fn a_cell_lot_building_is_taken_land_and_keeps_off_parcel_buildings() {
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::zoning::{ZoneDensity, ZoneType};
+    let mut core = painted_town();
+    let key = block_at(&core, -100.0, -100.0);
+    let painted_only = core.parcels.free_parcels(key).to_vec();
+    let profile = (core.zoning.profiles)
+        .runtime_id_for_zone_density(ZoneType::Residential, ZoneDensity::Low)
+        .unwrap();
+    let spawn = |core: &mut SimCore, x: f32, z: f32| {
+        let lot = (core.zoning)
+            .place_or_rezone_default_parcel_at(x, z, profile, &core.region_graph)
+            .map_err(|e| format!("{e:?}"))?;
+        let placed = core.allocator.execute_demand_spawn_action(
+            &DemandSpawnAction {
+                parcel_id: lot.into(),
+                asset_id: HOUSE_LEFT.into(),
+            },
+            &mut core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        );
+        core.publish_pending_building_site_changes();
+        placed.map_err(|e| format!("{e:?}"))
+    };
+    // a cell-lot building first: its lot is taken land, no free parcel is offered across it
+    let index = spawn(&mut core, -60.0, -120.0).expect("a house on a zoning lot");
+    assert_eq!(
+        core.allocator.buildings[index].parcel_id.kind(),
+        LandKind::Zoning(core.allocator.buildings[index].parcel_id.zoning().unwrap())
+    );
+    let taken = taken_of(&mut core, index);
+    assert_eq!(taken.len(), 1, "its lot");
+    no_free_parcel_across(&mut core, key, &taken, "a cell building");
+    // a parcel building placed beside it stands clear of its lot
+    let beside = place_at(&mut core, HOUSE, (-100.0, -100.0), 1).expect("a parcel house");
+    core.adopt_pending_cell_lots();
+    let LandKind::Built(id) = core.allocator.buildings[beside].parcel_id.kind() else {
+        panic!("a built parcel");
+    };
+    let polygon = core.parcels.built().get(id).unwrap().polygon.clone();
+    assert!(!crate::simulation::parcels::geom::polygons_overlap(
+        &polygon, &taken[0]
+    ));
+    // removal either way frees the land
+    assert!(core.bulldoze_building(index));
+    core.adopt_pending_cell_lots();
+    let beside = (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.buildings[i].parcel_id == LandId::built(id))
+        .unwrap();
+    assert!(core.bulldoze_building(beside));
+    core.adopt_pending_cell_lots();
+    check(&mut core, "both removed");
+    assert_eq!(core.parcels.free_parcels(key), painted_only.as_slice());
+    assert_eq!(core.parcels.built().taken_len(), 0);
+
+    // a parcel building first: today's placement of a lot over it is refused by the cells'
+    // overlap test of flat supports
+    let house = place_at(&mut core, HOUSE, (-100.0, -100.0), 2).expect("a parcel house");
+    let at = core.allocator.buildings[house].clone();
+    let refused = spawn(&mut core, at.center_x, at.center_y);
+    assert!(
+        refused.is_err(),
+        "a lot over a parcel building: {refused:?}"
+    );
+    eprintln!("RECORD a lot over a parcel building: {refused:?}");
+}
+
+#[test]
+fn explicit_sites_fields_and_extraction_areas_are_taken_land() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    for mine in [false, true] {
+        // a flat world, one street, an explicit farm or mine north of it with a field or an
+        // extraction area of 4 ha behind, and the large land beside painted with industry
+        let mut core = blank_world(|_| {});
+        install_stock(&mut core);
+        add_street(
+            &mut core,
+            &[Vector2::new(-120.0, 0.0), Vector2::new(120.0, 0.0)],
+        )
+        .expect("the street");
+        core.adopt_pending_cell_lots();
+        let asset = if mine {
+            "kuopio-test:building.industrial.coal_mine_1"
+        } else {
+            "kuopio-test:building.agricultural.grain_farm_1"
+        };
+        let owner = (core.place_industry_building_internal(asset, 0.0, 8.0))
+            .unwrap_or_else(|e| panic!("{asset}: {e:?}"));
+        let back = (core.allocator.building_sites[owner]
+            .lot_footprint_world
+            .iter())
+        .map(|point| point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+        let origin = Vector2::new(-100.0, back + 1.0);
+        let polygon = vec![
+            origin,
+            origin + Vector2::new(200.0, 0.0),
+            origin + Vector2::new(200.0, 200.0),
+            origin + Vector2::new(0.0, 200.0),
+        ];
+        if mine {
+            assert!(core.paint_world_coal_deposit_internal(
+                origin + Vector2::new(100.0, 100.0),
+                160.0,
+                100.0,
+            ));
+            core.commit_extractor_polygon_internal(owner, polygon)
+                .expect("an extraction area");
+        } else {
+            core.commit_field_polygon_internal(owner, polygon)
+                .expect("a field");
+        }
+        let land = taken_of(&mut core, owner);
+        assert_eq!(land.len(), 2, "{asset}: the lot and the area");
+        for x in [-60.0, 60.0] {
+            fill(&mut core, Paint::Land(LandUse::IndustrialLow), x, 30.0);
+            let key = block_at(&core, x, 30.0);
+            no_free_parcel_across(&mut core, key, &land, asset);
+        }
+        let painted: Vec<_> = [-60.0, 60.0]
+            .map(|x| block_at(&core, x, 30.0))
+            .map(|key| core.parcels.free_parcels(key).len())
+            .to_vec();
+        assert!(core.bulldoze_building(owner));
+        core.adopt_pending_cell_lots();
+        check(&mut core, "a producer removed");
+        assert_eq!(core.parcels.built().taken_len(), 0);
+        let freed: Vec<_> = [-60.0, 60.0]
+            .map(|x| block_at(&core, x, 30.0))
+            .map(|key| core.parcels.free_parcels(key).len())
+            .to_vec();
+        eprintln!(
+            "RECORD {asset}: free parcels beside it {painted:?}, after its removal {freed:?}"
+        );
+        assert!(freed.iter().sum::<usize>() > painted.iter().sum::<usize>());
+    }
+}
+
+// The mirror risk of section 18.8 through the game's own transform: every anchor of a `_left`
+// and a `_right` house, placed in the world by the building's pose and
+// `building_local_xz_basis`, stands where the need's reading of the saved rectangle puts it
+// (section 18.1, step 2: the need's `along` against the frame's `t`), within 1 cm.
+#[test]
+fn a_left_and_a_right_house_stand_as_their_sites_say() {
+    use crate::simulation::buildings::allocator::building_local_xz_basis;
+    use godot::prelude::Vector2;
+    let mut core = painted_town();
+    let mut drives = Vec::new();
+    for (k, asset) in [HOUSE_LEFT, HOUSE_RIGHT].into_iter().enumerate() {
+        let index = place_at(&mut core, asset, (-100.0, -100.0), k as u64).unwrap();
+        core.adopt_pending_cell_lots();
+        let b = core.allocator.buildings[index].clone();
+        let LandKind::Built(id) = b.parcel_id.kind() else {
+            panic!("a built parcel");
+        };
+        let saved = *core.parcels.built().site(id).unwrap();
+        let entry = core.allocator.registry.get(asset).unwrap();
+        let need = entry.plot_need().unwrap();
+        let rect = saved.rect(&need);
+        let (basis_x, basis_z) =
+            building_local_xz_basis(b.facing_dir, entry.manifest.building_frontage_forward());
+        let (ux, uz) = (rect.dir[0] as f64, rect.dir[1] as f64);
+        let l = (ux * ux + uz * uz).sqrt();
+        let (u, n) = ([ux / l, uz / l], [-uz / l, ux / l]);
+        let centre_t = (rect.along as f64 + rect.width as f64 * 0.5) / l;
+        let centre_h = (rect.across as f64 + rect.depth as f64 * 0.5) / l;
+        for anchor in &entry.manifest.anchors {
+            let [x, _, z] = anchor.position;
+            let game = Vector2::new(b.center_x, b.center_y) + basis_x * x + basis_z * z;
+            let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+            let [a, back] = need.place([mm(x), mm(z)]);
+            let t = centre_t + (need.width as f64 * 0.5 - a as f64);
+            let h = centre_h + (back as f64 - need.depth as f64 * 0.5);
+            let site = [0, 1]
+                .map(|c| (saved.block_origin[c] + rect.anchor[c]) as f64 + u[c] * t + n[c] * h);
+            let d =
+                (f64::from(game.x) - site[0] / 1000.0).hypot(f64::from(game.y) - site[1] / 1000.0);
+            assert!(
+                d < 0.01,
+                "{asset} anchor {}: {d} m between the two readings",
+                anchor.name
+            );
+            if anchor.anchor_type == crate::assets::AnchorType::Driveway {
+                drives.push((asset, a));
+            }
+        }
+    }
+    // the `_left` house's drive and the `_right` house's stand at opposite ends of their sites
+    assert_eq!(drives.len(), 2);
+    let (left, right) = (drives[0].1, drives[1].1);
+    assert!(
+        (left - 10_000).signum() == -(right - 10_000).signum(),
+        "{drives:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cost (bar G1b-7).
+
+// A placement and a removal on the benchmark city, timed: houses placed one at a time on the
+// large land round the city painted with houses, each removed again; the book's part (the
+// built parcel recorded with its block cut again; released with its block cut again) and the
+// allocator's part (the slot resolved, the building placed; the bulldoze), median and worst;
+// the first telling of every building's land (as after a load); and the tap on a cell-lot
+// removal and placement far from paint: its counters and time.
+//
+// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city --exact --ignored --nocapture`,
+// release, eight workers on the performance cores.
+#[test]
+#[ignore = "release record of PARCEL-08 round G1b on the 30k benchmark city"]
+fn parcel_placement_record_on_the_benchmark_city() {
+    use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::parcels::blocks::BlockLand;
+    use crate::simulation::parcels::book::ParcelBook;
+    use crate::simulation::parcels::book::tests::inside_point;
+    use std::time::Instant;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    assert!(
+        core.allocator.registry.get(HOUSE).is_some(),
+        "the city's stock has the house"
+    );
+    let world = *core.parcels.world();
+    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    let t = Instant::now();
+    core.adopt_pending_cell_lots();
+    eprintln!(
+        "RECORD every building's land told: {} buildings, {:.2} ms, {:?}",
+        core.allocator.buildings.len(),
+        ms(t),
+        core.parcels.land_counters()
+    );
+    // the large land round the city, painted with houses
+    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+        .filter(|b| matches!(b.land, BlockLand::Large { .. }))
+        .filter_map(inside_point)
+        .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
+        .collect();
+    for &(x, z) in &points {
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, z);
+    }
+    let (mut book_add, mut alloc_place, mut alloc_remove, mut book_release) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let catalog = core.demand.runtime_catalog().clone();
+    let tuning = core.demand.runtime_tuning().clone();
+    for (k, &at) in points.iter().enumerate().take(40) {
+        core.adopt_pending_cell_lots();
+        let block = block_at(&core, at.0, at.1);
+        let need = core
+            .allocator
+            .registry
+            .get(HOUSE)
+            .unwrap()
+            .plot_need()
+            .unwrap();
+        let request = PlotRequest::for_rect(need.width, need.depth, k as u64);
+        let Some(plot) = core
+            .parcels
+            .plot_for(block, &request, LandUse::ResidentialLow)
+        else {
+            continue;
+        };
+        let plot = (core.parcels)
+            .plot_to_build(block, &plot, LandUse::ResidentialLow)
+            .unwrap();
+        let road_block = core.parcels.store().block(block).unwrap().clone();
+        let t = Instant::now();
+        let slot = core.allocator.resolve_parcel_slot(
+            HOUSE,
+            &plot,
+            &road_block,
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            &catalog,
+        );
+        let resolve_ms = ms(t);
+        let Ok(super::ParcelSlot {
+            mut placement,
+            key,
+            record,
+            saved,
+        }) = slot
+        else {
+            continue;
+        };
+        let t = Instant::now();
+        let id = core.parcels.add_built_site(record, saved);
+        book_add.push(ms(t));
+        let t = Instant::now();
+        placement.parcel_id = LandId::built(id);
+        let index =
+            (core.allocator).place_building_instance(placement, Some(key), &catalog, &tuning);
+        let handle = core.allocator.building_handles.handle(index);
+        core.allocator.parcel_buildings.insert(id, handle);
+        alloc_place.push(resolve_ms + ms(t));
+        core.publish_pending_building_site_changes();
+        core.adopt_pending_cell_lots();
+        let t = Instant::now();
+        assert!(core.bulldoze_building(index));
+        alloc_remove.push(ms(t));
+        let t = Instant::now();
+        core.adopt_pending_cell_lots();
+        book_release.push(ms(t));
+    }
+    let stats = |name: &str, v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        eprintln!(
+            "RECORD {name}: n={} median {:.3} ms worst {:.3} ms",
+            v.len(),
+            v.get(v.len() / 2).copied().unwrap_or(0.0),
+            v.last().copied().unwrap_or(0.0)
+        );
+    };
+    stats("book: built parcel added, block cut", &mut book_add);
+    stats(
+        "allocator: slot resolved and building placed",
+        &mut alloc_place,
+    );
+    stats("allocator: bulldoze", &mut alloc_remove);
+    stats(
+        "book: adoption releasing the built parcel, block cut",
+        &mut book_release,
+    );
+    // the tap on a cell-lot building far from paint: removed, then placed again on its lot
+    let centre = (0..core.allocator.buildings.len())
+        .filter(|&i| core.allocator.buildings[i].parcel_id.zoning().is_some())
+        .min_by(|&a, &b| {
+            let d = |i: usize| {
+                let b = &core.allocator.buildings[i];
+                b.center_x.hypot(b.center_y)
+            };
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap();
+    let (lot, asset) = {
+        let b = &core.allocator.buildings[centre];
+        (b.parcel_id, b.asset_id.clone())
+    };
+    core.adopt_pending_cell_lots();
+    let before = core.parcels.land_counters();
+    assert!(core.bulldoze_building(centre));
+    let t = Instant::now();
+    core.adopt_pending_cell_lots();
+    let removal_ms = ms(t);
+    let placed = core.allocator.execute_demand_spawn_action(
+        &DemandSpawnAction {
+            parcel_id: lot,
+            asset_id: asset,
+        },
+        &mut core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        &catalog,
+        &tuning,
+    );
+    core.publish_pending_building_site_changes();
+    let t = Instant::now();
+    core.adopt_pending_cell_lots();
+    let placement_ms = ms(t);
+    let after = core.parcels.land_counters();
+    eprintln!(
+        "RECORD tap on a cell-lot removal {:.4} ms and placement ({}) {:.4} ms: told {} changed {} blocks cut {}",
+        removal_ms,
+        placed.is_ok(),
+        placement_ms,
+        after.taken_told - before.taken_told,
+        after.taken_changed - before.taken_changed,
+        after.blocks_cut - before.blocks_cut
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Section 19.16's zoning lookups with parcel land (bar G1b-6).
+
+// The building standing on the built parcel `id`.
+fn on_built(core: &SimCore, id: u64) -> usize {
+    (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.buildings[i].parcel_id == LandId::built(id))
+        .expect("the building on the built parcel")
+}
+
+#[test]
+fn the_zoning_lookups_give_a_parcel_buildings_answer() {
+    use crate::simulation::economy::demand::demand_building_action_key;
+    let mut core = painted_town();
+    let first = place_at(&mut core, HOUSE, (-100.0, -100.0), 0).unwrap();
+    let second = place_at(&mut core, HOUSE_RIGHT, (-100.0, -100.0), 1).unwrap();
+    core.adopt_pending_cell_lots();
+    let id_of = |core: &SimCore, i: usize| match core.allocator.buildings[i].parcel_id.kind() {
+        LandKind::Built(id) => id,
+        other => panic!("{other:?}"),
+    };
+    let (a, b) = (id_of(&core, first), id_of(&core, second));
+    // the compatibility check keeps a building on a parcel (19.16, item 3)
+    for i in [first, second] {
+        assert!(!(core.allocator).compatibility_expired(i, 1, &core.zoning, &core.region_graph));
+    }
+    // a planned action finds its building by its land (item 7)
+    let key = demand_building_action_key(&core.allocator.buildings[second]);
+    assert_eq!(
+        core.allocator
+            .resolve_demand_building_action(&key, &core.zoning),
+        Some(second)
+    );
+    // a proposed site's door on a built parcel is the building's own (item 1)
+    let entrance = (core.allocator)
+        .demand_site_entrance(
+            LandId::built(b),
+            HOUSE_RIGHT,
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.lane_system,
+        )
+        .expect("a door");
+    let own = &core.allocator.entrances[second];
+    assert_eq!(
+        (entrance.edge_idx, entrance.side, entrance.door_pos),
+        (own.edge_idx, own.side, own.door_pos)
+    );
+    // the derived transforms keep a parcel building's pose (item 5)
+    let poses = |core: &SimCore| placed(core);
+    let before = poses(&core);
+    (core.allocator)
+        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .expect("the transforms");
+    assert_eq!(poses(&core), before);
+    // removing the first moves the second into its place: no lot is remapped (item 4), and the
+    // second is still found by its land
+    assert!(core.bulldoze_building(first));
+    core.adopt_pending_cell_lots();
+    assert_eq!(on_built(&core, b), first);
+    let key = demand_building_action_key(&core.allocator.buildings[first]);
+    assert_eq!(
+        core.allocator
+            .resolve_demand_building_action(&key, &core.zoning),
+        Some(first)
+    );
+    assert!(
+        core.parcels.built().get(a).is_none(),
+        "the first one's parcel released"
+    );
+    // a street splitting the road the second fronts: the attachment repair and the split's
+    // migration leave it standing on its road (item 6)
+    let road = core.allocator.buildings[first].edge_idx;
+    let (x, z) = {
+        let b = &core.allocator.buildings[first];
+        (b.center_x, b.center_y)
+    };
+    crate::simulation::parcels::book::tests::commit(&mut core, (-50.0, -100.0), (50.0, -100.0));
+    core.adopt_pending_cell_lots();
+    let index = on_built(&core, b);
+    let after = &core.allocator.buildings[index];
+    assert_eq!((after.center_x, after.center_y), (x, z), "the pose stays");
+    assert!(
+        core.region_graph
+            .get_edge(after.edge_idx)
+            .is_some_and(|e| !e.deleted)
+    );
+    assert!(
+        core.region_graph
+            .takes_buildings(after.edge_idx, after.side)
+    );
+    eprintln!("RECORD split: road {road} -> {}", after.edge_idx);
+    check(&mut core, "a street split the road");
+}
+
+// Undo of a demolition puts the building back on its built parcel, under its id, with its
+// record and placing rectangle, and the book as it was before the demolition (19.16, item 16).
+#[test]
+fn undo_restores_a_parcel_building_and_its_built_parcel() {
+    let mut core = painted_town();
+    let index = place_at(&mut core, HOUSE_LEFT, (-100.0, -100.0), 0).unwrap();
+    let other = place_at(&mut core, HOUSE, (-100.0, -100.0), 1).unwrap();
+    core.adopt_pending_cell_lots();
+    let book = |core: &SimCore| {
+        let built: Vec<_> = (core.parcels.built().iter())
+            .map(|(id, r)| (id, r.clone(), core.parcels.built().site(id).copied()))
+            .collect();
+        (built, free_parcels(core))
+    };
+    let before = (book(&core), placed(&core));
+    assert!(other > index);
+    assert!(core.bulldoze_building(index));
+    core.adopt_pending_cell_lots();
+    assert!(core.undo_action_internal());
+    core.adopt_pending_cell_lots();
+    check(&mut core, "the demolition undone");
+    assert_eq!((book(&core), placed(&core)), before);
+    let LandKind::Built(id) = core.allocator.buildings[index].parcel_id.kind() else {
+        panic!("a built parcel");
+    };
+    assert_eq!(on_built(&core, id), index);
+    // and it is removed again as any parcel building
+    assert!(core.bulldoze_building(index));
+    core.adopt_pending_cell_lots();
+    check(&mut core, "removed again");
+    assert!(core.parcels.built().get(id).is_none());
+}

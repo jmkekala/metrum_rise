@@ -34,6 +34,8 @@ pub(crate) use entrance::{
 };
 pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
+#[allow(unused_imports)]
+pub(crate) use placement::{ParcelSlot, ParcelSlotRejection};
 #[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
 pub(crate) use lifecycle::{
@@ -596,6 +598,19 @@ pub struct BuildingAllocator {
     pub buildings: Vec<Building>,
     /// Stable handles of the dense buildings; saved with the store.
     pub(crate) building_handles: HandleTable<Building>,
+    /// The building standing on each built parcel of the parcel book, by the book's id
+    /// (`docs/parcels.md` section 19.5): how a land id finds its building. Derived; written by
+    /// `place_on_parcel` and the removal's release (round G1b).
+    pub(crate) parcel_buildings: std::collections::BTreeMap<u64, Handle<Building>>,
+    /// The parcel book's outbox (round G1b): buildings whose land may have changed (placed,
+    /// moved, removed), told to the book at its next adoption (`Self::tell_book`).
+    pub(crate) land_noted: Vec<Handle<Building>>,
+    /// The parcel book's outbox: built parcels whose buildings were removed, released at the
+    /// book's next adoption.
+    pub(crate) released_parcels: Vec<u64>,
+    /// Set when a field or extraction area was written, or the store cleared: the next telling
+    /// reads every building's land again (`Self::tell_book`).
+    pub(crate) land_reset: bool,
     /// Set to `true` when the building list changes, signalling renderers to refresh.
     pub dirty: bool,
     /// Per-edge frontage occupancy tracker.
@@ -1074,12 +1089,15 @@ impl BuildingAllocator {
     /// The field reservations for writing: copied first while the road tool's view still
     /// shares them (`O(fields)`, once per publication), in place otherwise.
     pub(crate) fn field_clearance_mut(&mut self) -> &mut FieldClearanceIndex {
+        // the parcel book reads fields as taken land (round G1b)
+        self.land_reset = true;
         std::sync::Arc::make_mut(&mut self.field_clearance)
     }
 
     /// The extraction-area polygons for writing, copied first while shared, as
     /// [`Self::field_clearance_mut`].
     pub(crate) fn extraction_clearance_mut(&mut self) -> &mut FieldClearanceIndex {
+        self.land_reset = true;
         std::sync::Arc::make_mut(&mut self.extraction_clearance)
     }
 
@@ -1119,6 +1137,10 @@ impl BuildingAllocator {
         Self {
             buildings: Vec::new(),
             building_handles: HandleTable::default(),
+            parcel_buildings: std::collections::BTreeMap::new(),
+            land_noted: Vec::new(),
+            released_parcels: Vec::new(),
+            land_reset: false,
             dirty: false,
             edge_occupancy: HashMap::new(),
             zone_index: [const { Vec::new() }; 3],
@@ -1402,6 +1424,10 @@ impl BuildingAllocator {
         self.site_feasibility = placement::SiteFeasibilityCache::default();
         self.buildings.clear();
         self.building_handles.clear();
+        self.parcel_buildings.clear();
+        self.land_noted.clear();
+        self.released_parcels.clear();
+        self.land_reset = true;
         self.field_clearance_mut().clear();
         self.extraction_clearance_mut().clear();
         self.pending_production_site_removals.clear();

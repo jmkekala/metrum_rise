@@ -624,11 +624,35 @@ impl BuildingAllocator {
         topology: u32,
         previous: Option<(DemandSiteEntranceKey, &BuildingEntrance)>,
     ) -> Option<(DemandSiteEntranceKey, BuildingEntrance)> {
-        // Zoning lookup: no proposed site stands on land of the parcel system before round G1b
-        // (`zoning_lot` asserts it); in release it finds no lot and derives no door.
-        let parcel = zoning.parcels.get(parcel_id.zoning_lot())?;
         let asset = self.registry.get(asset_id)?;
         let authored = asset.manifest.building.as_ref()?;
+        // A built parcel's building: its door from its pose and its street from its
+        // attachment (`docs/parcels.md` section 18.2); it is found by handle. A free parcel
+        // key's proposed site derives no door before growth reads parcels (round G2).
+        let parcel = match parcel_id.kind() {
+            super::LandKind::Built(id) => {
+                let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
+                let building = self.buildings.get(index)?;
+                let center = Vector2::new(building.center_x, building.center_y);
+                let door = Self::site_door_position(center, building.facing_dir, Some(asset));
+                return Some(self.demand_site_entrance_at(
+                    door,
+                    center,
+                    building.facing_dir,
+                    (building.edge_idx, building.side),
+                    asset,
+                    graph,
+                    lanes,
+                    topology,
+                    previous,
+                ));
+            }
+            super::LandKind::Free(_) => return None,
+            super::LandKind::Zoning(_) | super::LandKind::None => {
+                // Zoning lookup: a zoning lot, or none, which finds no lot.
+                zoning.parcels.get(parcel_id.zoning_lot())?
+            }
+        };
         let (center, facing, road) = if let Some(index) = parcel.occupied_building() {
             let building = self.buildings.get(index)?;
             (
@@ -656,13 +680,34 @@ impl BuildingAllocator {
         let door = Self::site_door_position(center, facing, Some(asset));
         // A corner asset's side-street door opens onto the side street its lot records
         // (`ZONE-15`), as the placed building's will.
-        let (edge, side) = authored
+        let road = authored
             .corner_side
             .filter(|_| {
                 main_entrance_anchor(&asset.manifest.anchors).is_some_and(|d| d.on_side_street())
             })
             .and_then(|hand| parcel.corner_roads().on(hand))
             .map_or(road, |road| (road.edge_idx(), road.side()));
+        Some(self.demand_site_entrance_at(
+            door, center, facing, road, asset, graph, lanes, topology, previous,
+        ))
+    }
+
+    // The proposed site's entrance at a door, a pose and a street: its walkers' way, the key the
+    // kept entrance is compared by, and the entrance kept or derived. `O(way)`, and the
+    // derivation on a miss.
+    #[allow(clippy::too_many_arguments)]
+    fn demand_site_entrance_at(
+        &self,
+        door: Option<Vector2>,
+        center: Vector2,
+        facing: Vector2,
+        (edge, side): (usize, i8),
+        asset: &crate::assets::registry::AssetEntry,
+        graph: &RegionGraph,
+        lanes: &LaneSystem,
+        topology: u32,
+        previous: Option<(DemandSiteEntranceKey, &BuildingEntrance)>,
+    ) -> (DemandSiteEntranceKey, BuildingEntrance) {
         // The way the placed building's walkers will walk, placed as its own is (`PARK-40`).
         let mut way = [Vector2::ZERO; WALK_WAY_POINTS];
         let count = match (door, asset.door_way.as_deref()) {
@@ -688,7 +733,7 @@ impl BuildingAllocator {
             Some((old, entrance)) if old == key => entrance.clone(),
             _ => Self::derive_walked_entrance(door, way, key.edge, key.side, graph, lanes),
         };
-        Some((key, entrance))
+        (key, entrance)
     }
 
     fn derive_site_entrance(

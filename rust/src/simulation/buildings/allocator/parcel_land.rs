@@ -12,9 +12,20 @@
 //!
 //! The readers say what they mean (section 19's audit of `parcel_id`): a name, seed or sort key
 //! takes [`LandId::raw`]; "placed by the player" asks [`LandId::is_none`]; a zoning lookup asks
-//! [`LandId::zoning_lot`]. Until round G1b places a building on a parcel, no land of the parcel
-//! system reaches a zoning lookup: `zoning_lot` asserts so in debug builds.
+//! [`LandId::zoning_lot`]. A zoning lookup that can meet land of the parcel system (round G1b
+//! places buildings on parcels) asks [`LandId::zoning`] or [`LandId::kind`] and gives the
+//! parcel's answer; `zoning_lot` stays for the lookups that cannot (it asserts so in debug
+//! builds).
+//!
+//! **The parcel book told** ([`BuildingAllocator::tell_book`], round G1b). The allocator owns
+//! no part of the book; it keeps two outboxes, as the roadbed keeps its record of rebuilt
+//! owners for the book (round W1): the buildings whose land may have changed (every recorded
+//! site change: a placement, a move, a removal) and the built parcels whose buildings were
+//! removed. The core empties them into the book at each adoption of the book.
 
+use super::BuildingAllocator;
+use crate::simulation::parcels::book::ParcelBook;
+use crate::simulation::parcels::types::Point;
 use crate::simulation::zoning::ParcelId;
 
 /// A building's land: a zoning lot, a built parcel, a free parcel's key, or none (section
@@ -128,6 +139,100 @@ impl From<ParcelId> for LandId {
 impl From<LandId> for u64 {
     fn from(land: LandId) -> Self {
         land.raw()
+    }
+}
+
+impl BuildingAllocator {
+    /// Tells `book` what changed of the buildings' land since the last telling (`docs/parcels.md`
+    /// section 19.5): the built parcels whose buildings were removed are released, and each
+    /// noted building's land is set as taken land (`ParcelBook::set_taken_land`): a building on
+    /// no built parcel takes its site's lot and its field or extraction area, one on a built
+    /// parcel or one removed takes none. After a load, a new world, a cleared store or a field
+    /// or area written, every building is told again and an owner no building holds is cleared.
+    /// The core calls it at each adoption of the book, which every reader of the book makes
+    /// first. `zone_cell_m` sizes the lots.
+    ///
+    /// `O(1)` with nothing noted; `O(r + k log k)` and each `set_taken_land` for `r` releases
+    /// and `k` noted buildings; `O(B)` tellings when everything is told again.
+    pub(crate) fn tell_book(&mut self, book: &mut ParcelBook, zone_cell_m: f32) {
+        for id in self.released_parcels.drain(..) {
+            book.release_built_of_building(id);
+        }
+        if book.wants_all_land() || self.land_reset {
+            let held: Vec<u64> = book.built().taken_iter().map(|(owner, _)| owner).collect();
+            let mut told = Vec::with_capacity(self.buildings.len());
+            for idx in 0..self.buildings.len() {
+                let owner = self.building_handles.handle(idx).to_bits();
+                book.set_taken_land(owner, self.land_of(idx, zone_cell_m));
+                told.push(owner);
+            }
+            told.sort_unstable();
+            for owner in held {
+                if told.binary_search(&owner).is_err() {
+                    book.set_taken_land(owner, Vec::new());
+                }
+            }
+            self.land_noted.clear();
+            self.land_reset = false;
+            book.told_all_land();
+            return;
+        }
+        if self.land_noted.is_empty() {
+            return;
+        }
+        let mut noted = std::mem::take(&mut self.land_noted);
+        noted.sort_unstable();
+        noted.dedup();
+        for &handle in &noted {
+            let land = (self.building_handles.resolve(handle))
+                .map_or_else(Vec::new, |idx| self.land_of(idx, zone_cell_m));
+            book.set_taken_land(handle.to_bits(), land);
+        }
+        noted.clear();
+        self.land_noted = noted;
+    }
+
+    // The taken land of building `idx`, world millimetres, each polygon counter-clockwise: none
+    // for a building on a built parcel (its land is the built parcel), else its lot's rectangle
+    // (the site's lot, `placement_site_corners`' reading of the pose) and the polygon of its
+    // field or extraction area. `O(v)` for the areas' `v` vertices.
+    fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
+        let building = &self.buildings[idx];
+        if matches!(building.parcel_id.kind(), LandKind::Built(_) | LandKind::Free(_)) {
+            return Vec::new();
+        }
+        let mm = |x: f64| (x * 1000.0).round() as i64;
+        let frontage_forward = (self.registry.get(&building.asset_id))
+            .map(|entry| entry.manifest.building_frontage_forward())
+            .unwrap_or([0.0, 0.0, 1.0]);
+        let (basis_x, basis_z) =
+            super::entrance::building_local_xz_basis(building.facing_dir, frontage_forward);
+        let centre = godot::prelude::Vector2::new(building.center_x, building.center_y);
+        let half_width = f32::from(building.width_cells) * zone_cell_m * 0.5;
+        let half_depth = f32::from(building.depth_cells) * zone_cell_m * 0.5;
+        let lot: Vec<Point> = [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)]
+            .into_iter()
+            .map(|(a, b)| {
+                let p = centre + basis_x * (a * half_width) + basis_z * (b * half_depth);
+                [mm(f64::from(p.x)), mm(f64::from(p.y))]
+            })
+            .collect();
+        let mut land = vec![lot];
+        for index in [&self.field_clearance, &self.extraction_clearance] {
+            if let Some(points) = index.polygon_of(idx) {
+                land.push(points.iter().map(|p| [mm(p[0]), mm(p[1])]).collect());
+            }
+        }
+        for polygon in &mut land {
+            polygon.dedup();
+            if crate::simulation::parcels::geom::twice_area(polygon) < 0 {
+                polygon.reverse();
+            }
+        }
+        land.retain(|polygon| {
+            polygon.len() >= 3 && crate::simulation::parcels::geom::twice_area(polygon) != 0
+        });
+        land
     }
 }
 
