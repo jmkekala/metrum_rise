@@ -39,6 +39,8 @@ pub(crate) use placement::{ParcelSlot, ParcelSlotRejection, free_land_available,
 #[cfg(test)]
 pub(crate) use placement::parcel_slot_tests;
 #[cfg(test)]
+pub(crate) use parcel_land::PAINT_READS;
+#[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
 pub(crate) use lifecycle::{
     BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,

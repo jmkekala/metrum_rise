@@ -67,7 +67,7 @@ fn book_hash(core: &SimCore) -> u64 {
 // 2 loaded (a saved 0 restores nothing, `restore_route_cache_validity`, and the loaded cache's
 // default revisions then match; the starter town without paint shows the same after a road
 // commit). Not of this round: `at_load` false skips that first comparison, and the end's holds.
-fn continue_alike(live: &mut SimCore, loaded: &mut SimCore, hours: u32, name: &str, at_load: bool) {
+pub(super) fn continue_alike(live: &mut SimCore, loaded: &mut SimCore, hours: u32, name: &str, at_load: bool) {
     let (running, resumed) = (
         temp(&format!("{name}-running")),
         temp(&format!("{name}-loaded")),
@@ -182,7 +182,7 @@ fn parcel_poses(core: &SimCore) -> Vec<(u64, [u32; 4])> {
 
 // Saves `live`, loads it, and checks what the load must give back at once: the poses of the
 // buildings on parcels bit for bit, every building's land id and seed, and the book.
-fn saved_and_loaded(live: &mut SimCore, name: &str) -> SimCore {
+pub(super) fn saved_and_loaded(live: &mut SimCore, name: &str) -> SimCore {
     let path = temp(name);
     let loaded = save_and_load(live, &path);
     std::fs::remove_file(path).unwrap();

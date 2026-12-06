@@ -786,3 +786,270 @@ fn a_parcel_cleared_and_built_again_draws_with_the_next_generation() {
     let (_, parcel_after) = parcel_after.expect("the parcel's land built again");
     assert!(parcel_after > generation, "the next generation on the parcel's land");
 }
+
+/// Bar G3-8, the day's cleanup: its parcel part reads the paint once for each building on a
+/// parcel whose daily phase or queued removal comes, and nothing for any other building: a day of
+/// the mixed town reads it a number of times between its parcel buildings at the day's start and
+/// those standing at any time of the day, the cell town of the same streets (no paint) never.
+#[test]
+fn the_days_cleanup_reads_the_paint_for_parcel_buildings_alone() {
+    use crate::simulation::buildings::allocator::PAINT_READS;
+    let on_parcels = |core: &SimCore| {
+        (core.allocator.buildings.iter())
+            .filter(|b| matches!(b.parcel_id.kind(), LandKind::Built(_)))
+            .count() as u64
+    };
+    let mut town = mixed_town(2);
+    let core = &mut town.core;
+    let at_start = on_parcels(core);
+    let next_id = core.parcels.built().next_id();
+    PAINT_READS.with(|r| r.set(0));
+    run_days(core, 1);
+    let reads = PAINT_READS.with(|r| r.get());
+    // every built parcel the day added stood at some time of it
+    let ever = at_start + (core.parcels.built().next_id() - next_id);
+    eprintln!("PARCEL_LIFE cleanup reads: {reads} for {at_start} parcel buildings ({ever} at most)");
+    assert!(at_start > 0 && reads >= at_start && reads <= 2 * ever, "{reads} {at_start} {ever}");
+    let mut cells = GrowthScenario::starter_town();
+    run_hours(&mut cells, 24, |_| {}, |_, _| {});
+    PAINT_READS.with(|r| r.set(0));
+    run_days(&mut cells.core, 1);
+    assert_eq!(PAINT_READS.with(|r| r.get()), 0, "no paint read for a cell building");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The painted town lives (bar G3-4).
+
+const LIVING_DAYS: u32 = 14;
+
+// Round G2's painted town with level-2 homes registered, run `LIVING_DAYS` days while demand
+// rises and falls: day 5 the industry street is kept empty (its factories' grace runs out, the
+// jobs go), day 7 every third house is bulldozed, day 10 the industry street is painted again.
+// After every sixth hour the book's cache is compared with cuts from nothing and both kernel
+// checks run; on day 11 the game is saved, loaded and run six hours beside the running game
+// (round S1's comparison). Returns the hour hashes and what happened.
+fn living_town() -> (Vec<u64>, String) {
+    use super::balance_cases::register_home_upgrades;
+    use super::parcel_save_cases::{continue_alike, saved_and_loaded};
+    use crate::simulation::parcels::book::tests::{check, check_cuts};
+    let mut town = GrowthScenario::painted_town();
+    register_home_upgrades(&mut town.core);
+    let mut hashes = Vec::new();
+    let (mut placed, mut removed, mut levels) = (0usize, 0usize, 0usize);
+    let mut seen: std::collections::BTreeMap<u64, (String, u8)> = Default::default();
+    let industry = |core: &mut SimCore, value: Paint| {
+        for off in [-35.0, 35.0] {
+            for (z0, z1) in [(-180.0, -30.0), (30.0, 180.0)] {
+                let (a, b) = (Vector2::new(200.0 + off, z0), Vector2::new(200.0 + off, z1));
+                paint_with_tool(core, 32.0, value, a, &[b]);
+            }
+        }
+    };
+    for day in 1..=LIVING_DAYS {
+        match day {
+            5 => industry(&mut town.core, Paint::KeepEmpty),
+            7 => {
+                let core = &mut town.core;
+                let houses: Vec<u64> = (0..core.allocator.buildings.len())
+                    .filter(|&i| core.allocator.buildings[i].zone_type == ZoneType::Residential)
+                    .step_by(3)
+                    .map(|i| bits(core, i))
+                    .collect();
+                for h in houses {
+                    let i = index_of(core, h).unwrap();
+                    assert!(core.bulldoze_building(i));
+                }
+            }
+            10 => industry(&mut town.core, Paint::Land(LandUse::IndustrialLow)),
+            11 => {
+                let mut loaded = saved_and_loaded(&mut town.core, "living");
+                continue_alike(&mut town.core, &mut loaded, 6, "living", false);
+            }
+            _ => {}
+        }
+        run_hours(&mut town, 24, |_| {}, |core, hour| {
+            core.adopt_pending_cell_lots();
+            if hour % 6 == 0 {
+                check(core, &format!("day {day} hour {hour}"));
+                check_cuts(&core.parcels);
+            }
+            // what came, went and changed level since the last hour
+            let now: std::collections::BTreeMap<u64, (String, u8)> = (0..core.allocator.buildings.len())
+                .map(|i| {
+                    let b = &core.allocator.buildings[i];
+                    (bits(core, i), (b.asset_id.clone(), b.level))
+                })
+                .collect();
+            placed += now.keys().filter(|k| !seen.contains_key(k)).count();
+            removed += seen.keys().filter(|k| !now.contains_key(k)).count();
+            levels += (now.iter())
+                .filter(|(k, (_, level))| seen.get(k).is_some_and(|(_, was)| was != level))
+                .count();
+            seen = now;
+            hashes.push(hour_hash(core));
+        });
+    }
+    let core = &town.core;
+    let on_parcels = (core.allocator.buildings.iter())
+        .filter(|b| matches!(b.parcel_id.kind(), LandKind::Built(_)))
+        .count();
+    let summary = format!(
+        "{LIVING_DAYS} days: {placed} buildings placed, {removed} removed, {levels} level changes; \
+         {} buildings at the end, {on_parcels} on parcels; {:?}",
+        core.allocator.buildings.len(),
+        GrowthScenario::record_of_core(core)
+    );
+    (hashes, summary)
+}
+
+/// Bar G3-4: the painted town lives for two weeks with demand that rises and falls; with
+/// `PARCEL_LIFE_RECORD` set the hour hashes are written there, so runs on one worker and on
+/// eight (`RAYON_NUM_THREADS`), and two runs, can be compared. Debug assertions on (test
+/// profile); tens of minutes.
+#[test]
+#[ignore = "two weeks of the painted town; run by hand"]
+fn a_painted_town_lives_for_weeks() {
+    let (hashes, summary) = living_town();
+    eprintln!("PARCEL_LIFE living town: {summary}");
+    if let Ok(path) = std::env::var("PARCEL_LIFE_RECORD") {
+        let lines: Vec<String> = (hashes.iter().enumerate())
+            .map(|(hour, hash)| format!("hour {:03} {hash:016x}", hour + 1))
+            .collect();
+        std::fs::write(path, lines.join("\n") + "\n").unwrap();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Freight gates and walls that meet a road on parcels (the inventory's rows, step 6).
+
+// A 2 x 2 house with a freight gate 6 m wide on its front edge at local x `gate_x` and one
+// loading bay in from it (the `ZONE-23` fixture's yard), its walls the part's box `walls`.
+fn gated_house(name: &str, gate_x: f32) -> String {
+    format!(
+        r#"
+asset_id = "building.residential.{name}"
+display_name = "Gated"
+
+[building]
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "low"
+lot_width_cells = 2
+lot_depth_cells = 2
+frontage_forward = [0, 0, -1]
+level = 1
+household_capacity = 1
+flat_size_m2 = 100.0
+
+[[mesh_parts]]
+name = "walls"
+position = [0, 0, 0]
+rotation_degrees = [0, 0, 0]
+scale = 1
+
+[[mesh_parts.lods]]
+file = "building-type-b.glb"
+distance_min_m = 0
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-6, 0, -10]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [{gate_x}, 0, -10]
+forward = [0, 0, 1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "bay"
+position = [{gate_x}, 0, -1.5]
+forward = [0, 0, 1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+
+[[site_surfaces]]
+material = "asphalt"
+vertices = [[-10, -10], [10, -10], [10, 10], [-10, 10]]
+"#
+    )
+}
+
+/// The inventory's freight gate and wall rows on parcels (`ZONE-19`, `ZONE-23`, step 6): placed
+/// on every free parcel of round G1b's house block through the tool's exact placement, a house
+/// whose freight gate's kerb cut would reach into a junction is refused for that parcel
+/// (`DrivewayAtJunction`), and one whose walls reach over its street is refused
+/// (`WallsOnRoad`), by the support solve lots and parcels share; the same house with its gate
+/// at the other end, or its walls inside the lot, builds there.
+#[test]
+fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_parcel};
+    let mut core = grid_town();
+    // walls in the yard's far corner, clear of the truck's way; and walls over the front edge
+    let inside = [[-9.5, 0.0, 6.0], [-7.5, 6.0, 9.5]];
+    let over_road = [[-9.5, 0.0, -14.0], [-7.5, 6.0, 9.5]];
+    for (name, gate_x, walls) in [
+        ("gate_west", -5.0, inside),
+        ("gate_east", 5.0, inside),
+        ("walls_over", 5.0, over_road),
+    ] {
+        let mut manifest: crate::assets::AssetManifest =
+            toml::from_str(&gated_house(name, gate_x)).unwrap();
+        manifest.validate().unwrap();
+        manifest.mesh_parts[0].imported_bounds = Some(walls);
+        core.allocator.registry.register("fixture", manifest, String::new());
+    }
+    core.adopt_pending_cell_lots();
+    let block = crate::simulation::parcels::book::tests::block_at(&core, -100.0, -100.0);
+    let keys = core.parcels.free_block(block).unwrap().keys.clone();
+    // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
+    for (parcel, &key) in (core.parcels.free_parcels(block).to_vec().iter()).zip(&keys) {
+        let world = core.parcels.to_world(block, &parcel.polygon).unwrap();
+        let n = world.len() as i64;
+        let mean = |c: usize| world.iter().map(|p| p[c]).sum::<i64>() / n;
+        let at = Vector2::new(mean(0) as f32 / 1000.0, mean(1) as f32 / 1000.0);
+        assert_eq!(free_parcel_at(&mut core, at), Some(key));
+    }
+    let mut outcomes: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    for &key in &keys {
+        for name in ["gate_west", "gate_east", "walls_over"] {
+            let asset = format!("fixture:building.residential.{name}");
+            let outcome = match place_on_free_parcel(&mut core, &asset, key) {
+                Ok(index) => {
+                    assert!(core.bulldoze_building(index));
+                    core.adopt_pending_cell_lots();
+                    "built".to_owned()
+                }
+                Err(reason) => reason,
+            };
+            outcomes.entry(name).or_default().push(outcome);
+        }
+    }
+    eprintln!("PARCEL_LIFE gates and walls on {} parcels: {outcomes:?}", keys.len());
+    let at_junction = |name: &str| {
+        (outcomes[name].iter().enumerate())
+            .filter(|(_, o)| o.contains("DrivewayAtJunction"))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
+    let (west, east) = (at_junction("gate_west"), at_junction("gate_east"));
+    assert!(!west.is_empty() || !east.is_empty(), "a gate reaches a junction: {outcomes:?}");
+    // where one end's gate reaches the junction, the other end's builds
+    for &i in &west {
+        assert_eq!(outcomes["gate_east"][i], "built", "{outcomes:?}");
+    }
+    for &i in &east {
+        assert_eq!(outcomes["gate_west"][i], "built", "{outcomes:?}");
+    }
+    assert!(
+        outcomes["walls_over"].iter().all(|o| o != "built"),
+        "walls over the street never build: {outcomes:?}"
+    );
+    assert!(outcomes["walls_over"].iter().any(|o| o.contains("WallsOnRoad")), "{outcomes:?}");
+}
