@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A closed block from its ring, and the last step every block goes through
-//! (`docs/parcels.md` sections 3.4 and 3.9).
+//! A closed block from its ring and the island loops inside it, and the last step every block
+//! goes through (`docs/parcels.md` sections 3.4, 3.6 and 3.9).
 
 use super::super::geom::is_simple;
 use super::super::types::{Block, BlockInput, EdgeKind, NO_SIDE, Point, StreetSide};
 use super::chains::{Gathered, NO_PASS, Pass};
+use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, closed_block_key, node_key, visit};
-use super::loops::Loop;
+use super::loops::{Loop, Traced};
 use super::{BlockLand, Defect, DefectCause, RoadBlock, WorldFrame};
+use crate::simulation::network::roadbed::PieceId;
 
 /// A block before its last step: the outline counter-clockwise on the world lattice, written
 /// from any vertex, with its sides in any order.
@@ -120,32 +122,21 @@ pub(super) fn end_of_run(
     (section.nodes[which], pass)
 }
 
-/// The closed block of ring `l`, or `None` when it has no street edge.
-///
-/// The ring runs with the road on its left, clockwise round its land; the block is written the
-/// other way round. A side that starts in the block's direction therefore ends in the ring's.
-/// `O(n^2)` for `n` thinned vertices (the exact test), `O(n)` before it.
-pub(super) fn closed_block(
+// The street sides of loop `l` as a closed block's land has them, appended to `sides` with
+// their end keys in `end_keys`; returns each loop edge's side. The loop runs with the road on
+// its left and the block's rings run the other way: a side that starts in the block's
+// direction ends in the loop's. `passes` are the sorted passes of all the land's loops. A loop
+// that is one street side from end to end is closed: both its keys name the smallest node on
+// that loop. `O(n)`.
+fn loop_sides(
     l: &Loop,
     gathered: &Gathered,
-    world: &WorldFrame,
-) -> Result<Option<RoadBlock>, Defect> {
-    let defect = |cause| Defect {
-        cause,
-        at: l.at,
-        owners: l.owners.clone(),
-    };
+    passes: &[Pass],
+    sides: &mut Vec<StreetSide>,
+    end_keys: &mut Vec<u64>,
+) -> Vec<u32> {
     let n = l.points.len();
-    if !l.edges.iter().any(|e| e.kind == EdgeKind::Street) {
-        return Ok(None);
-    }
-    if l.holed {
-        return Err(defect(DefectCause::RoadInsideClosedBlock));
-    }
-    let passes = sorted_passes(&l.passes);
-    let mut sides: Vec<StreetSide> = Vec::new();
     let mut side_of_edge = vec![NO_SIDE; n];
-    let mut end_keys: Vec<u64> = Vec::new();
     let mut first = 0;
     while first < n {
         let run = l.edges[first].run;
@@ -161,9 +152,9 @@ pub(super) fn closed_block(
             } else {
                 let key = |edge: usize, at_start: bool, role: Role| {
                     let (node, pass) = end_of_run(l, gathered, edge, at_start);
-                    node_key(node, role, visit(&passes, pass))
+                    node_key(node, role, visit(passes, pass))
                 };
-                // the block's direction is the ring's reversed
+                // the block's direction is the loop's reversed
                 let (starts, ends) = if cap {
                     (Role::CapStart, Role::CapEnd)
                 } else {
@@ -181,15 +172,103 @@ pub(super) fn closed_block(
         }
         first = end;
     }
-    // Reversed: vertex `j` is the ring's vertex `n - 1 - j`, edge `j` its edge `n - 2 - j`.
+    side_of_edge
+}
+
+// Loop `l` the other way round, with the land on its left: vertex `j` is the loop's vertex
+// `n - 1 - j`, edge `j` its edge `n - 2 - j`.
+fn ring_against(l: &Loop, side_of_edge: &[u32]) -> LandRing {
+    let n = l.points.len();
     let edge_at = |j: usize| (2 * n - 2 - j) % n;
-    let draft = Draft {
-        land: BlockLand::Closed,
-        key: closed_block_key(&mut end_keys),
-        outline: (0..n).map(|j| l.points[n - 1 - j]).collect(),
+    LandRing {
+        points: (0..n).map(|j| l.points[n - 1 - j]).collect(),
         kinds: (0..n).map(|j| l.edges[edge_at(j)].kind).collect(),
         edge_side: (0..n).map(|j| side_of_edge[edge_at(j)]).collect(),
+    }
+}
+
+/// The blocks of the closed block of ring `l`, and the land of it that gave none.
+///
+/// The block's land is the ring's inside less the island loops that stand in it
+/// (`l.islands`). Without one the block is the ring: its outline holds every thinned vertex.
+/// With islands the land goes round road land and is cut along a line through each such hole
+/// (section 3.6): every piece with a street edge is a block. Nothing is made of land without
+/// a street edge on the ring or on an island.
+///
+/// The ring runs with the road on its left, clockwise round its land, and an island loop
+/// counter-clockwise round its road; the block's rings are written the other way round.
+/// `O(n^2)` for `n` thinned vertices (the exact test), `O(n)` before it; with islands the cost
+/// stated at [`cut_holes`].
+pub(super) fn closed_block(
+    l: &Loop,
+    traced: &Traced,
+    gathered: &Gathered,
+    world: &WorldFrame,
+) -> (Vec<RoadBlock>, Vec<Defect>) {
+    let loops: Vec<&Loop> = std::iter::once(l)
+        .chain(l.islands.iter().map(|&i| &traced.loops[i as usize]))
+        .collect();
+    let street = |l: &&Loop| l.edges.iter().any(|e| e.kind == EdgeKind::Street);
+    if !loops.iter().any(street) {
+        return (Vec::new(), Vec::new());
+    }
+    let owners = || {
+        let mut owners: Vec<PieceId> = loops.iter().flat_map(|l| l.owners.clone()).collect();
+        owners.sort_unstable();
+        owners.dedup();
+        owners
+    };
+    let defect = |cause, at| Defect {
+        cause,
+        at,
+        owners: owners(),
+    };
+    if l.island_lost {
+        return (
+            Vec::new(),
+            vec![defect(DefectCause::RoadInsideClosedBlock, l.at)],
+        );
+    }
+    // a pass is numbered among the passes of all the land's loops through its node
+    let all: Vec<Pass> = loops
+        .iter()
+        .flat_map(|l| l.passes.iter().copied())
+        .collect();
+    let passes = sorted_passes(&all);
+    let mut sides: Vec<StreetSide> = Vec::new();
+    let mut end_keys: Vec<u64> = Vec::new();
+    let rings: Vec<LandRing> = loops
+        .iter()
+        .map(|l| {
+            let side_of_edge = loop_sides(l, gathered, &passes, &mut sides, &mut end_keys);
+            ring_against(l, &side_of_edge)
+        })
+        .collect();
+    let land = Land {
+        land: BlockLand::Closed,
+        key: closed_block_key(&mut end_keys),
+        rings,
         sides,
     };
-    finish(draft, world).map(Some).map_err(defect)
+    let mut blocks = Vec::new();
+    let mut defects = Vec::new();
+    let mut finished = |draft: Draft, at: Point| match finish(draft, world) {
+        Ok(block) => blocks.push(block),
+        Err(cause) => defects.push(defect(cause, at)),
+    };
+    if land.rings.len() == 1 {
+        finished(land.into_draft(), l.at);
+    } else {
+        let cut = cut_holes(land);
+        for draft in cut.drafts {
+            let at = draft.outline.iter().copied().min().unwrap_or(l.at);
+            finished(draft, at);
+        }
+        defects.extend(
+            cut.uncut
+                .into_iter()
+                .map(|at| defect(DefectCause::RoadInsideClosedBlock, at)),
+        );
+    }
+    (blocks, defects)
 }

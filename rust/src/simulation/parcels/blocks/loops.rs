@@ -68,8 +68,11 @@ pub(super) struct Loop {
     pub(super) smallest_node: u32,
     /// Its smallest vertex.
     pub(super) at: Point,
-    /// A closed block with an island loop inside it.
-    pub(super) holed: bool,
+    /// A closed block's island loops: the loops of road land that stands inside it and in no
+    /// closed block within it, as indices into [`Traced::loops`], in ascending order.
+    pub(super) islands: Vec<u32>,
+    /// A closed block with an island loop inside it that gave no loop (a defect of its own).
+    pub(super) island_lost: bool,
 }
 
 /// The loops of a roadbed.
@@ -92,7 +95,7 @@ struct RawLoop {
 ///
 /// `O(C log C + V)` for `C` chains and `V` chain vertices, plus the thinning ([`thin_run`]) and,
 /// for each island loop no larger than the closed-block limit, one point-in-polygon test
-/// against each closed block whose bounding box holds it. Loops are thinned in parallel and
+/// against each closed block of its world cell whose bounding box holds it. Loops are thinned in parallel and
 /// kept in the order of their first chain.
 pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<Defect>) -> Traced {
     let raw = raw_loops(gathered, defects);
@@ -109,18 +112,35 @@ pub(super) fn trace(gathered: &Gathered, world: &WorldFrame, defects: &mut Vec<D
             }
         })
         .collect();
-    let holed = enclose_islands(&raw, &mut classes, world);
+    let ring_of = enclose_islands(&raw, &mut classes, world);
     let loops: Vec<Result<Loop, Defect>> = crate::thread_pools::install(|| {
         raw.par_iter()
-            .zip(classes.par_iter().zip(holed.par_iter()))
-            .map(|(l, (&class, &holed))| thin_loop(l, class, holed, gathered))
+            .zip(classes.par_iter())
+            .map(|(l, &class)| thin_loop(l, class, gathered))
             .collect()
     });
+    // where each raw loop stands among the thinned ones
+    const LOST: u32 = u32::MAX;
+    let mut index_of = vec![LOST; raw.len()];
     let mut traced = Traced::default();
-    for l in loops {
+    for (index, l) in loops.into_iter().enumerate() {
         match l {
-            Ok(l) => traced.loops.push(l),
+            Ok(l) => {
+                index_of[index] = traced.loops.len() as u32;
+                traced.loops.push(l);
+            }
             Err(defect) => defects.push(defect),
+        }
+    }
+    // each closed block is told its islands; raw loops ascend, so each list ascends
+    for (island, &ring) in ring_of.iter().enumerate() {
+        if ring == NO_RING || index_of[ring as usize] == LOST {
+            continue;
+        }
+        let ring = &mut traced.loops[index_of[ring as usize] as usize];
+        match index_of[island] {
+            LOST => ring.island_lost = true,
+            index => ring.islands.push(index),
         }
     }
     traced
@@ -361,9 +381,15 @@ pub(super) fn bounds_of(points: &[Point]) -> [i64; 4] {
     b
 }
 
+// The ring of a loop that stands in no closed block.
+const NO_RING: u32 = u32::MAX;
+
 // Finds the island loops that lie inside a closed block: they become `EnclosedIsland`, and the
-// result marks the closed blocks that hold one. Loops do not cross, so one vertex decides.
-fn enclose_islands(raw: &[RawLoop], classes: &mut [LoopClass], world: &WorldFrame) -> Vec<bool> {
+// result names, for each of them, the ring of that block (an index into `raw`; `NO_RING` for
+// every other loop). Loops do not cross, so one vertex decides. Where closed blocks lie one
+// inside another (a ring road in a block), the island belongs to the innermost: the ring of
+// the least area that holds it.
+fn enclose_islands(raw: &[RawLoop], classes: &mut [LoopClass], world: &WorldFrame) -> Vec<u32> {
     // closed blocks by every world cell their bounding box touches: at most four each
     let mut by_cell: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
     for (index, l) in raw.iter().enumerate() {
@@ -380,7 +406,7 @@ fn enclose_islands(raw: &[RawLoop], classes: &mut [LoopClass], world: &WorldFram
             }
         }
     }
-    let mut holed = vec![false; raw.len()];
+    let mut ring_of = vec![NO_RING; raw.len()];
     for index in 0..raw.len() {
         let island = &raw[index];
         if classes[index] != LoopClass::Island {
@@ -389,22 +415,28 @@ fn enclose_islands(raw: &[RawLoop], classes: &mut [LoopClass], world: &WorldFram
         let Some(rings) = by_cell.get(&world.cell_of(island.points[0])) else {
             continue;
         };
+        // a ring's area is negative: the greatest is the least land
+        let mut innermost: Option<(i128, u32)> = None;
         for &ring in rings {
             let b = raw[ring as usize].bounds;
             let inside_bounds = island.bounds[0] >= b[0]
                 && island.bounds[1] >= b[1]
                 && island.bounds[2] <= b[2]
                 && island.bounds[3] <= b[3];
+            let area = raw[ring as usize].twice_area;
             if inside_bounds
+                && innermost.is_none_or(|(least, _)| area > least)
                 && point_in_polygon(&raw[ring as usize].points, island.points[0]) == Place::Inside
             {
-                classes[index] = LoopClass::EnclosedIsland;
-                holed[ring as usize] = true;
-                break;
+                innermost = Some((area, ring));
             }
         }
+        if let Some((_, ring)) = innermost {
+            classes[index] = LoopClass::EnclosedIsland;
+            ring_of[index] = ring;
+        }
     }
-    holed
+    ring_of
 }
 
 /// How many vertices ahead the thinning of a rear run looks for a chord that passes.
@@ -484,12 +516,7 @@ fn run_key(gathered: &Gathered, section: u32, closed: bool) -> (EdgeKind, bool) 
 }
 
 // Thins a loop run by run and lists its passes.
-fn thin_loop(
-    raw: &RawLoop,
-    class: LoopClass,
-    holed: bool,
-    gathered: &Gathered,
-) -> Result<Loop, Defect> {
+fn thin_loop(raw: &RawLoop, class: LoopClass, gathered: &Gathered) -> Result<Loop, Defect> {
     let n = raw.points.len();
     // caps are dead-end sides where the land beside them is a closed block's
     let closed = matches!(class, LoopClass::ClosedBlock | LoopClass::EnclosedIsland);
@@ -578,6 +605,7 @@ fn thin_loop(
         owners: raw.owners.clone(),
         smallest_node,
         at,
-        holed,
+        islands: Vec::new(),
+        island_lost: false,
     })
 }

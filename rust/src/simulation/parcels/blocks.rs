@@ -14,14 +14,17 @@
 //! 1. `chains`: every chain as lattice points, each edge with what it runs along (section 3.8).
 //! 2. `loops`: chains linked by their corners into loops, rings told from island loops, closed
 //!    blocks from large land (sections 3.2 and 3.4), and the thinning (section 3.3).
-//! 3. `closed`: a closed block from its ring; `keys`: sides' and blocks' keys (section 3.9).
+//! 3. `closed`: a closed block from its ring and the island loops inside it; `keys`: sides'
+//!    and blocks' keys (section 3.9).
 //! 4. `large`: large land per world cell, with `overlay` (section 3.5).
+//! 5. `holes`: land that goes round road land, cut along a line through each hole (section
+//!    3.6), for closed blocks and large land alike.
 //!
-//! Not built yet: holes and islands in closed blocks (section 3.6; counted as defects), and the
-//! reach rule of section 3.10.
+//! Not built: the reach rule of section 3.10 (a deep closed block is given whole).
 
 mod chains;
 mod closed;
+mod holes;
 mod keys;
 mod large;
 mod loops;
@@ -143,10 +146,12 @@ pub enum DefectCause {
     ChainsUnlikeLayout,
     /// A loop has fewer than three lattice points, or no area.
     DegenerateLoop,
-    /// A closed block with road land inside it: a hole, which this build does not cut yet.
+    /// A closed block with road land inside it, or a piece of one, that the hole cut could not
+    /// part: no line through the middle of the hole could be cut on either axis, or an island
+    /// loop inside the block gave no loop.
     RoadInsideClosedBlock,
-    /// A part of large land that goes round road land or round land out of reach: a hole, which
-    /// this build does not cut yet.
+    /// A part of large land that goes round road land or round land out of reach, or a piece
+    /// of one, that the hole cut could not part on either axis.
     LargeLandWithHole,
     /// The outline fails the split's exact test of a simple polygon.
     OutlineNotSimple,
@@ -182,7 +187,8 @@ impl DefectCause {
 pub struct Defect {
     /// Why.
     pub cause: DefectCause,
-    /// A world lattice point of the land: the smallest vertex of the loop or outline at fault.
+    /// A world lattice point of the land: the smallest vertex of the loop, outline or piece at
+    /// fault.
     pub at: Point,
     /// The owners of the pieces whose chains bound the land, ascending and without repeats.
     pub owners: Vec<PieceId>,
@@ -192,8 +198,9 @@ pub struct Defect {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoadBlocks {
     /// The blocks, ordered by the world position of their smallest vertex (x, then z), closed
-    /// blocks before large land where two share it. The order does not depend on piece, node or
-    /// edge ids.
+    /// blocks before large land where two share it, then by their outlines (two pieces of a
+    /// hole cut can share a cut end as their smallest vertex). The order does not depend on
+    /// piece, node or edge ids.
     pub blocks: Vec<RoadBlock>,
     /// The defects, ordered by place, then cause, then owners.
     pub defects: Vec<Defect>,
@@ -208,8 +215,9 @@ pub struct RoadBlocks {
 ///
 /// `O(V log V)` for the `V` chain vertices of the grounded pieces (the link by corners), the
 /// thinning (`O(k^2)` at worst for a run of `k` vertices in one line), the exact simple-polygon
-/// test of each outline (`O(n^2)` for `n` outline vertices), and per world cell with large land
-/// the cost stated at `large::cell_blocks`.
+/// test of each outline (`O(n^2)` for `n` outline vertices), per world cell with large land
+/// the cost stated at `large::cell_blocks`, and per hole the cost stated at
+/// `holes::cut_holes`.
 pub fn blocks_from_roads(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
@@ -229,33 +237,36 @@ fn blocks_of_chains(
 ) -> RoadBlocks {
     let traced = loops::trace(gathered, world, &mut defects);
 
-    let closed: Vec<Result<Option<RoadBlock>, Defect>> = crate::thread_pools::install(|| {
+    let closed: Vec<(Vec<RoadBlock>, Vec<Defect>)> = crate::thread_pools::install(|| {
         traced
             .loops
             .par_iter()
             .filter(|l| l.class == loops::LoopClass::ClosedBlock)
-            .map(|l| closed::closed_block(l, gathered, world))
+            .map(|l| closed::closed_block(l, &traced, gathered, world))
             .collect()
     });
     let mut blocks = Vec::new();
-    for result in closed {
-        match result {
-            Ok(Some(block)) => blocks.push(block),
-            Ok(None) => {}
-            Err(defect) => defects.push(defect),
-        }
+    for (made, faults) in closed {
+        blocks.extend(made);
+        defects.extend(faults);
     }
 
     let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
 
-    blocks.sort_by_key(|block| {
+    let place = |block: &RoadBlock| {
         let first = block.input.outline.first().copied().unwrap_or([0, 0]);
         (
             [block.origin[0] + first[0], block.origin[1] + first[1]],
             block.land,
         )
+    };
+    // two blocks at one place have one origin, so their outlines compare as they lie
+    blocks.sort_by(|a, b| {
+        place(a)
+            .cmp(&place(b))
+            .then_with(|| a.input.outline.cmp(&b.input.outline))
     });
     defects
         .sort_by(|a, b| (a.at, a.cause.rank(), &a.owners).cmp(&(b.at, b.cause.rank(), &b.owners)));

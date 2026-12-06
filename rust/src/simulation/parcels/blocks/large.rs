@@ -7,7 +7,9 @@
 //! its land side, as deep as the reach and half a metre. The cell's region is the union of the
 //! aprons, cut to `Q`, less the road land and the closed blocks. Each connected part with a
 //! street edge is a block. Its edges that lie on a chain take the chain's kind and side; all
-//! others are land edges: the rear, the end edges, the cell's lines.
+//! others are land edges: the rear, the end edges, the cell's lines. A part that goes round a
+//! hole (road land with reach all round it, or land out of reach) is cut along a line through
+//! the hole (`holes`).
 //!
 //! Road land and closed blocks are taken away in one step: with the non-zero winding rule the
 //! large-land loops alone say it. An island loop runs counter-clockwise round road land and
@@ -18,10 +20,11 @@
 use super::super::geom::{cross, dot, isqrt, len2, round_inward, sub, twice_area};
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
 use super::chains::{Gathered, Pass};
-use super::closed::{Draft, end_of_run, finish};
+use super::closed::{end_of_run, finish};
+use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, fold, large_block_key, line_key, node_key, visit};
 use super::loops::{Loop, LoopClass, Traced, bounds_of, thin_run};
-use super::overlay::{difference, intersection};
+use super::overlay::{Shape, difference, intersection};
 use super::{
     APRON_DEPTH_MM, BlockLand, Defect, DefectCause, REAR_SAG_MM, RoadBlock, WORLD_CELL_MM,
     WorldFrame,
@@ -384,7 +387,8 @@ enum SideEnd {
 /// design's bound for a cell does not count; a store that works one cell must find a loop's
 /// edges by place instead), then `O((A + P) log (A + P))` for the two overlays of `A` aprons and
 /// `P` loop edges near the cell, `O(n c)` to label `n` outline edges against the `c` chain
-/// pieces in their 8 m lookup cell, and `O(n^2)` for each outline's exact test.
+/// pieces in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A part with a
+/// hole costs what [`cut_holes`] states besides.
 fn cell_blocks(
     cell: (i32, i32),
     sources: &[Source],
@@ -484,61 +488,107 @@ fn cell_blocks(
     };
 
     let lookup = Lookup::new([window[0], window[1]], &pieces);
-    let mut blocks: Vec<(RoadBlock, u64)> = Vec::new();
+    // What a part is before the cell's parts are ranked: a block that only lacks its key, or
+    // land with a hole that is cut once it has one.
+    enum Made {
+        Block(RoadBlock),
+        Holed(Land, Vec<PieceId>),
+    }
+    // each with the fold of its sides' keys and the world place of its smallest vertex
+    let mut made: Vec<(u64, Point, Made)> = Vec::new();
     let mut defects = Vec::new();
     for shape in region {
         let at = shape.outer.first().copied().unwrap_or(origin);
-        let part = Part::read(&shape.outer, &pieces, &lookup, q);
+        let part = Part::read(&shape, &pieces, &lookup, q);
         if !part.has_street(&pieces, large) {
             continue;
         }
         let owners = part.owners(&pieces, large, gathered);
-        if !shape.holes.is_empty() {
-            defects.push(Defect {
-                cause: DefectCause::LargeLandWithHole,
-                at,
-                owners,
-            });
+        let (rings, sides, folded) = match part.land(cell, &pieces, large, gathered) {
+            Ok(land) => land,
+            Err(cause) => {
+                defects.push(Defect { cause, at, owners });
+                continue;
+            }
+        };
+        let land = Land {
+            land: BlockLand::Large { cell },
+            key: 0,
+            rings,
+            sides,
+        };
+        if land.rings.len() > 1 {
+            let smallest = land.rings[0].points.iter().copied().min().unwrap_or(at);
+            made.push((folded, smallest, Made::Holed(land, owners)));
             continue;
         }
-        match part.block(cell, &pieces, large, gathered, world) {
-            Ok(block) => blocks.push(block),
+        match finish(land.into_draft(), world) {
+            Ok(block) => {
+                let first = block.input.outline[0];
+                let smallest = [block.origin[0] + first[0], block.origin[1] + first[1]];
+                made.push((folded, smallest, Made::Block(block)));
+            }
             Err(cause) => defects.push(Defect { cause, at, owners }),
         }
     }
 
     // Parts of one cell whose sides fold to one value are told apart by their rank by smallest
-    // vertex.
-    blocks.sort_by_key(|(block, fold)| {
-        let first = block.input.outline[0];
-        (
-            *fold,
-            [block.origin[0] + first[0], block.origin[1] + first[1]],
-        )
-    });
-    let mut out = Vec::with_capacity(blocks.len());
+    // vertex. A part with a hole takes its place in that order before it is cut.
+    made.sort_by_key(|&(fold, smallest, _)| (fold, smallest));
+    let mut out = Vec::with_capacity(made.len());
     let (mut rank, mut before) = (0, None);
-    for (mut block, fold) in blocks {
+    for (fold, _, part) in made {
         rank = if before == Some(fold) { rank + 1 } else { 0 };
         before = Some(fold);
-        block.input.key = large_block_key(cell, fold, rank);
-        out.push(block);
+        let key = large_block_key(cell, fold, rank);
+        match part {
+            Made::Block(mut block) => {
+                block.input.key = key;
+                out.push(block);
+            }
+            Made::Holed(mut land, owners) => {
+                land.key = key;
+                let cut = cut_holes(land);
+                for draft in cut.drafts {
+                    let at = draft.outline.iter().copied().min().unwrap_or(origin);
+                    match finish(draft, world) {
+                        Ok(block) => out.push(block),
+                        Err(cause) => defects.push(Defect {
+                            cause,
+                            at,
+                            owners: owners.clone(),
+                        }),
+                    }
+                }
+                defects.extend(cut.uncut.into_iter().map(|at| Defect {
+                    cause: DefectCause::LargeLandWithHole,
+                    at,
+                    owners: owners.clone(),
+                }));
+            }
+        }
     }
     (out, defects)
 }
 
-// One connected part of a cell's region: its outline counter-clockwise with what each edge
-// runs along, chain pieces joined again and land runs thinned.
-struct Part {
+// One ring of a part of a cell's region with what each edge runs along, chain pieces joined
+// again and land runs thinned. The land is on the left: the outer ring runs counter-clockwise,
+// a hole clockwise.
+struct PartRing {
     points: Vec<Point>,
     along: Vec<Along>,
+}
+
+// One connected part of a cell's region: its outer ring and its holes.
+struct Part {
+    rings: Vec<PartRing>,
     q: [i64; 4],
 }
 
-impl Part {
-    // Labels the outline's edges, joins neighbouring edges on one chain piece, and thins the
-    // runs of rear edges by the rear sag and the runs on a cell line to their ends.
-    fn read(outline: &[Point], pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
+impl PartRing {
+    // Labels the ring's edges, joins neighbouring edges on one chain piece, and thins the runs
+    // of rear edges by the rear sag and the runs on a cell line to their ends.
+    fn read(outline: &[Point], pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> PartRing {
         let n = outline.len();
         let mut along: Vec<Along> = Vec::with_capacity(n);
         for i in 0..n {
@@ -561,14 +611,14 @@ impl Part {
             });
         }
         // Start where the kind of edge changes, so that no run passes the end of the list. A
-        // part with one kind only has no street edge and is dropped by the caller as it is.
+        // ring with one kind only is all rear (a hole round land out of reach) and is thinned
+        // from its first vertex, its smallest.
         let start = (0..n)
             .find(|&i| along[(i + n - 1) % n] != along[i])
             .unwrap_or(0);
-        let mut part = Part {
+        let mut ring = PartRing {
             points: Vec::with_capacity(n),
             along: Vec::with_capacity(n),
-            q,
         };
         let mut run: Vec<Point> = Vec::new();
         let mut keep: Vec<u32> = Vec::new();
@@ -589,12 +639,12 @@ impl Part {
                 Along::Rear => thin_run(&run, REAR_SAG_MM, false, false, &mut keep),
             }
             for &i in &keep[..keep.len() - 1] {
-                part.points.push(run[i as usize]);
-                part.along.push(what);
+                ring.points.push(run[i as usize]);
+                ring.along.push(what);
             }
             first = end;
         }
-        part
+        ring
     }
 
     fn chain<'a>(&self, edge: usize, pieces: &'a [Piece]) -> Option<&'a Piece> {
@@ -610,14 +660,35 @@ impl Part {
         })
     }
 
-    fn has_street(&self, pieces: &[Piece], large: &[&Loop]) -> bool {
-        (0..self.points.len()).any(|e| self.kind(e, pieces, large) == EdgeKind::Street)
+    // Every chain piece on the ring.
+    fn chains<'a>(&'a self, pieces: &'a [Piece]) -> impl Iterator<Item = &'a Piece> + 'a {
+        (0..self.points.len()).filter_map(|e| self.chain(e, pieces))
+    }
+}
+
+impl Part {
+    fn read(shape: &Shape, pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
+        Part {
+            rings: std::iter::once(&shape.outer)
+                .chain(&shape.holes)
+                .map(|outline| PartRing::read(outline, pieces, lookup, q))
+                .collect(),
+            q,
+        }
     }
 
-    // The owners of the chain sections on the outline.
+    fn has_street(&self, pieces: &[Piece], large: &[&Loop]) -> bool {
+        self.rings.iter().any(|ring| {
+            (0..ring.points.len()).any(|e| ring.kind(e, pieces, large) == EdgeKind::Street)
+        })
+    }
+
+    // The owners of the chain sections on the part's rings.
     fn owners(&self, pieces: &[Piece], large: &[&Loop], gathered: &Gathered) -> Vec<PieceId> {
-        let mut owners: Vec<PieceId> = (0..self.points.len())
-            .filter_map(|e| self.chain(e, pieces))
+        let mut owners: Vec<PieceId> = self
+            .rings
+            .iter()
+            .flat_map(|ring| ring.chains(pieces))
             .flat_map(|piece| large[piece.l as usize].edges[piece.edge as usize].sections)
             .map(|section| gathered.sections[section as usize].owner)
             .collect();
@@ -626,63 +697,83 @@ impl Part {
         owners
     }
 
-    // The block of this part with the fold of its sides' keys; its own key is set by the
-    // caller, which knows the cell's other parts.
-    fn block(
+    // The part's rings with their kinds and sides, the sides with their keys, and the fold of
+    // those keys. The block's own key is set by the caller, which knows the cell's other
+    // parts.
+    fn land(
         &self,
         cell: (i32, i32),
         pieces: &[Piece],
         large: &[&Loop],
         gathered: &Gathered,
-        world: &WorldFrame,
-    ) -> Result<(RoadBlock, u64), DefectCause> {
-        let n = self.points.len();
-        let kinds: Vec<EdgeKind> = (0..n).map(|e| self.kind(e, pieces, large)).collect();
-        // the run a street edge belongs to: its loop and the loop's run
-        let run_of = |e: usize| {
-            self.chain(e, pieces)
-                .filter(|_| kinds[e] == EdgeKind::Street)
-                .map(|piece| {
-                    (
-                        piece.l,
-                        large[piece.l as usize].edges[piece.edge as usize].run,
-                    )
-                })
-        };
-        // every pass of the outline: the passes of the chain edges that lie on it
+    ) -> Result<(Vec<LandRing>, Vec<StreetSide>, u64), DefectCause> {
+        // every pass of the part: the passes of the chain edges that lie on its rings
         let mut passes: Vec<Pass> = Vec::new();
-        for e in 0..n {
-            if let Some(piece) = self.chain(e, pieces) {
-                let l = large[piece.l as usize];
-                let [lo, hi] = l.edges[piece.edge as usize].passes;
-                passes.extend(&l.passes[lo as usize..hi as usize]);
-            }
+        for piece in self.rings.iter().flat_map(|ring| ring.chains(pieces)) {
+            let l = large[piece.l as usize];
+            let [lo, hi] = l.edges[piece.edge as usize].passes;
+            passes.extend(&l.passes[lo as usize..hi as usize]);
         }
         passes.sort_unstable();
         passes.dedup();
 
-        let mut edge_side = vec![NO_SIDE; n];
+        let mut rings: Vec<LandRing> = Vec::with_capacity(self.rings.len());
         let mut ends: Vec<[SideEnd; 2]> = Vec::new();
-        let start = (0..n)
-            .find(|&e| run_of((e + n - 1) % n) != run_of(e))
-            .unwrap_or(0);
-        let mut first = start;
-        while first < start + n {
-            let run = run_of(first % n);
-            let mut end = first + 1;
-            while end < start + n && run_of(end % n) == run {
-                end += 1;
-            }
-            if run.is_some() {
-                for e in first..end {
-                    edge_side[e % n] = ends.len() as u32;
+        for ring in &self.rings {
+            let n = ring.points.len();
+            let kinds: Vec<EdgeKind> = (0..n).map(|e| ring.kind(e, pieces, large)).collect();
+            // the run a street edge belongs to: its loop and the loop's run
+            let run_of = |e: usize| {
+                ring.chain(e, pieces)
+                    .filter(|_| kinds[e] == EdgeKind::Street)
+                    .map(|piece| {
+                        (
+                            piece.l,
+                            large[piece.l as usize].edges[piece.edge as usize].run,
+                        )
+                    })
+            };
+            let mut edge_side = vec![NO_SIDE; n];
+            let Some(start) = (0..n).find(|&e| run_of((e + n - 1) % n) != run_of(e)) else {
+                // One run all round: a street side that is a whole loop (the outer curb of a
+                // ring road), which can only be a hole of the part. It is closed, and both
+                // its keys name the smallest node on that loop, as a closed block's closed
+                // side does. A ring without a street edge has no side.
+                if let Some((l, _)) = run_of(0) {
+                    edge_side.fill(ends.len() as u32);
+                    let key = node_key(large[l as usize].smallest_node, Role::Closed, 0);
+                    ends.push([SideEnd::Node(key); 2]);
                 }
-                ends.push([
-                    self.side_end(first % n, true, cell, pieces, large, gathered, &passes)?,
-                    self.side_end((end - 1) % n, false, cell, pieces, large, gathered, &passes)?,
-                ]);
+                rings.push(LandRing {
+                    points: ring.points.clone(),
+                    kinds,
+                    edge_side,
+                });
+                continue;
+            };
+            let mut first = start;
+            while first < start + n {
+                let run = run_of(first % n);
+                let mut end = first + 1;
+                while end < start + n && run_of(end % n) == run {
+                    end += 1;
+                }
+                if run.is_some() {
+                    for e in first..end {
+                        edge_side[e % n] = ends.len() as u32;
+                    }
+                    let side_end = |e: usize, starts: bool| {
+                        self.side_end(ring, e % n, starts, cell, pieces, large, gathered, &passes)
+                    };
+                    ends.push([side_end(first, true)?, side_end(end - 1, false)?]);
+                }
+                first = end;
             }
-            first = end;
+            rings.push(LandRing {
+                points: ring.points.clone(),
+                kinds,
+                edge_side,
+            });
         }
 
         // Ends on a cell line are ranked among the block's ends of one role on one cell edge,
@@ -716,25 +807,17 @@ impl Part {
             .iter()
             .flat_map(|s| [s.start_key, s.end_key])
             .collect();
-        let folded = fold(&mut end_keys);
-        let draft = Draft {
-            land: BlockLand::Large { cell },
-            key: 0,
-            outline: self.points.clone(),
-            kinds,
-            edge_side,
-            sides,
-        };
-        Ok((finish(draft, world)?, folded))
+        Ok((rings, sides, fold(&mut end_keys)))
     }
 
-    // The end of a street side at the start of outline edge `e` (the side starts there) or at
-    // its end (the side ends there). The outline runs against the chain: a side starts where
-    // its chain run ends. The end is a node's when the outline reaches the end of the loop's
-    // run there; otherwise it must lie on one of the cell's lines.
+    // The end of a street side at the start of edge `e` of `ring` (the side starts there) or
+    // at its end (the side ends there). The ring runs against the chain: a side starts where
+    // its chain run ends. The end is a node's when the ring reaches the end of the loop's run
+    // there; otherwise it must lie on one of the cell's lines.
     #[allow(clippy::too_many_arguments)]
     fn side_end(
         &self,
+        ring: &PartRing,
         e: usize,
         starts: bool,
         cell: (i32, i32),
@@ -743,13 +826,13 @@ impl Part {
         gathered: &Gathered,
         passes: &[Pass],
     ) -> Result<SideEnd, DefectCause> {
-        let n = self.points.len();
+        let n = ring.points.len();
         let p = if starts {
-            self.points[e]
+            ring.points[e]
         } else {
-            self.points[(e + 1) % n]
+            ring.points[(e + 1) % n]
         };
-        let piece = self
+        let piece = ring
             .chain(e, pieces)
             .ok_or(DefectCause::SideEndUnanchored)?;
         let l = large[piece.l as usize];
