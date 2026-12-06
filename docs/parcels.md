@@ -361,6 +361,12 @@ Integers decide every texel and land use: the only floating point in `paint` is 
 the roadbed's chain points to the lattice and the margin of the roadbed's index query, which
 picks pieces and decides nothing; there is no hash map and no thread.
 
+**Part 2, the tool (round T1, 2026-12-06, for review):** the gesture runs in the game on the
+book's raster under the core lock, through the bridge's five calls and a tool script started from
+the debug console; a commit is one step of the game's undo stack, and every commit, undo and redo
+tells the book its texels ([19.15](#1915-as-built-round-t1)). The session's own undo history is
+not used in the game. Not drawn (round T2), not saved (round S1), not in the palette (round X0).
+
 ---
 
 ## 3. From roads to blocks
@@ -5967,8 +5973,10 @@ part 2 alone); the plan avoids it by not offering the paint tool to the player b
 | --- | --- |
 | `paint_begin(tool, value, radius_m, at) -> Dictionary` | Adopts first; `PaintSession::begin`. Returns the preview's changes as packed texels and values, by chunk. |
 | `paint_move(at) -> Dictionary` | `move_to`; the same return. |
-| `paint_commit() -> bool`, `paint_cancel()` | Commit as in [19.3](#193-the-flows); cancel. Which events cancel stays the bridge's matter (section 2): the tool script sends escape, right-click, a change of tool or setting and a release over the interface as `paint_cancel`, as today's cell tool does. |
-| `paint_values() -> Array` | The twelve values with their names and colours; a land use without stock greyed as today (`stocked_zone_profiles`). |
+| `paint_commit() -> int`, `paint_cancel()` | Commit as in [19.3](#193-the-flows), returning the texels written, or -1 when the paint changed under the gesture (built as an integer, [19.15](#1915-as-built-round-t1)); cancel. Which events cancel stays the bridge's matter (section 2): the tool script sends escape, right-click, a change of tool or setting and a release over the interface as `paint_cancel`, as today's cell tool does. |
+| `paint_values() -> Array` | The twelve values with their names, colours and icons; a land use without stock greyed as today (`stocked_zone_profiles`). |
+
+As built in round T1: the calls' arguments and return in [19.15](#1915-as-built-round-t1).
 
 | Call (`nodes/simulation_node/parcel_draw_api.rs`, new; `nodes/sim/render/paint_mask.rs`, new) | Does |
 | --- | --- |
@@ -6457,3 +6465,137 @@ commits a run, the median of each run; ms):
 The runner's K22 rows (the first two) are level: the branch 0.04 ms faster in the mean, within
 the spread. With an empty raster the cache costs the job a few lookups per changed key; the
 blocks the frontage makes the store remake on a split are within the spread.
+
+### 19.15 As built: round T1
+
+**Round T1 (`PARCEL-09` part 2, 2026-12-06, branch `parcel-t1`, for review).** The paint tool
+runs in the game: a gesture on the book's raster, its commit on the one undo stack, the bridge
+and a tool script. Nothing draws the paint yet (T2), it is not saved (S1), and the palette does
+not offer the tool (X0): the debug console's `paint` command starts it ([`debug.md`](debug.md)).
+
+| Thing | Where |
+| --- | --- |
+| The gesture: `PaintGesture` with `begin`, `move_to`, `commit`, `cancel`, `preview`; `SimCore::apply_paint_step` for undo and redo; the one call that tells the book (`tell_book_of_paint`) | `nodes/sim/paint.rs`, tests in `nodes/sim/paint/tests.rs` |
+| The undo record: `SimulationRuntimeSnapshot::ParcelPaint(PaintStep)`, the texels a commit wrote with their values before and after | `core/snapshot.rs`; pushed, undone and redone in `sim/undo.rs` |
+| The bridge: the gesture and its packing buffers on the node | `simulation_node/paint_api.rs`, the field `paint` of `SimulationNode` |
+| The tool and its controls; the console command | `godot/scripts/tools/paint_tool.gd`, `godot/scripts/ui/paint_controls.gd`; `ui/debug_console/debug_console.gd` |
+| The Godot test | `godot/tests/paint_tool_test.gd` |
+
+**The bridge's calls as built.**
+
+| Call | Arguments | Returns |
+| --- | --- | --- |
+| `paint_begin(tool, value, radius_m, at)` | `tool`: 0 brush, 1 block fill, 2 stroke along a road side; `value`: a paint code, 0 erase, 1 to 9 the land uses, 10 keep empty, 11 park; `radius_m`: the brush's radius in metres, held to 5 to 100 m; `at`: `Vector2(x, z)` in world metres. Cancels a gesture in progress. | The preview, below. An unknown tool or value or a point that is not finite begins nothing: an inactive, empty preview. |
+| `paint_move(at)` | `at` as above. | The whole preview again. Without a gesture the core is not taken. |
+| `paint_commit()` | | The texels written; 0 without a gesture or for one that changes nothing (no undo step); -1 when the raster no longer holds the values the preview was made on. |
+| `paint_cancel()` | | Nothing. Never takes the core. |
+| `paint_values()` | | Twelve Dictionaries in code order: `code`, `name`, `color`, `icon`, `zones` (true for the nine land uses), `stocked` (false for a land use whose zoning profile no enabled pack builds on; greyed, still paintable). A land use's name and colour are its zoning profile's. |
+
+The preview is a Dictionary: `active` (bool), `count` (texels), `chunks` (`PackedInt32Array`, per
+512 m chunk `[x, z, first, count]`, chunks ascending), `texels` (`PackedInt32Array`, each changed
+texel's index in its chunk, `j * 256 + i` for the 2 m texel `(i, j)` from the chunk's smallest
+corner, ascending within a chunk) and `values` (`PackedByteArray`, the code the commit writes
+there). Each call that reads the paint waits for the core (as the cell tool's preview does) and
+holds it for the gesture's own work; the packing runs after the core is released.
+
+**Where the plan was wrong or silent, and what was built instead.**
+
+1. *Where the session lives* (19.2: "held by `SimCore`"). `core/state.rs` is round W1's file
+   alone (19.9), and a gesture in progress is no simulation state. The gesture lives on the
+   bridge's node, main thread only, as the road tool's session does; its functions take the
+   locked core. A gesture whose raster changed under it is refused at its commit (below, 4).
+2. *The undo record* (19.3: "a `paint` field of `SimulationSnapshot`"). Built as a variant of
+   `SimulationRuntimeSnapshot`, as cell paint's `CellZoningEdit`: a field would have changed
+   every record literal in files of other rounds; the variant is one line, and the record is
+   always its own group.
+3. *Redo.* The game redoes only terrain strokes (Ctrl+Shift+Z, `redo_terrain_action`). An undone
+   paint gesture joins that redo history, in the order undone; redo writes its values after again
+   and puts it back on the undo stack, keeping what is left to redo. Any new edit, and the undo of
+   any other edit, empties the redo history as before.
+4. *The raster changing under a gesture* (section 2 says it must not). An undo or redo can come
+   from the simulation thread while the pointer is down. The commit compares every previewed
+   texel's value before with the raster (`O(changes log chunks)`, the commit's own bound) and
+   writes nothing when one differs (`paint_commit` returns -1). A load mid-gesture whose new
+   raster happens to hold the same values would let the gesture commit into the loaded city; the
+   undo record stays exact either way.
+5. *The commit* applies the preview itself rather than `PaintSession::commit`, which would keep
+   every step in the session's own history as well (memory without a bound; `paint/` has no
+   commit without history and is not this round's to edit). So the session's history stays
+   empty in the game, as 19.3 says.
+6. *The blocks near the press* are the blocks whose bounding boxes touch the press's 512 m world
+   cell (`PaintBlocks::blocks_in_chunk`): every block that holds the press touches it, and fill
+   and stroke read only that block.
+7. *What the book is told.* A commit tells `note_paint` the step in the order written, an undo
+   the step backwards with old and new exchanged, a redo the step; a cancelled, refused or empty
+   gesture tells nothing. "A gesture recounts only its blocks" (row T1's bar) is `note_paint`'s
+   body, which round W2 writes; here it only counts the call.
+8. *`paint_commit`* returns an integer, not a bool (above), so the tool can tell a refused
+   gesture from one that changed nothing.
+9. *`paint_values`* also gives each value an icon, the palette's for the land use's zone type
+   and density, so the script makes no choice by code.
+10. *Files beyond the row.* `nodes/sim/mod.rs` (the module line) and the debug console (the
+    `paint` command: the brief's way to start the tool by hand until X0).
+11. *A trap for tests:* after a road commit, `finalize_network_render_products` inside the pools
+    panics if the book's job is still running (a pool worker may not wait for it); adopt first
+    (`adopt_pending_cell_lots`), outside the pools, as the frame does.
+
+**The record of round T1** (2026-12-06; branch `parcel-t1`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| T1-1, preview equals commit | Met. `the_paint_commits_its_preview_and_undoes_on_the_shared_stack`: twenty gestures (brushes of 5 to 100 m, fills, strokes, erasing, keep empty, park) on a town of four closed blocks drawn through the game's commit: the preview the last call gave is the commit's count, and the texels whose value differs between the raster before and after are exactly the preview's, with its values; 17 steps, the three gestures pressed on the middle junction change nothing and leave no step. The Godot test: a brush, a block fill and a stroke through the bridge, each commit returning its last preview's count and the same gesture again previewing nothing. |
+| T1-2, undo and redo | Met. After each step, the game's undo (`undo_action_internal`) gives back the raster's hash before it and redo (`redo_terrain_action_internal`) the hash after it; between the steps, two streets and two cell brushes go on the same stack; then all 21 records are undone newest first, the raster passing back through every hash in order to the unpainted town. A save and a load give the city without its paint and with no undo or redo history (`a_stale_gesture_is_refused_and_a_load_drops_the_paint`). The Godot test undoes and redoes each gesture through the simulation thread's commands. |
+| T1-3, the book is told | Met. Every commit, undo and redo adds one to the book's `paint_notes` and passes exactly the changed texels (a test record of every list told, held against the raster's difference and the step reversed for an undo); a cancelled gesture, one that changes nothing, a refused one and the road and cell edits tell nothing. |
+| T1-4, nothing else moved | Met for Rust: `cargo test --lib` in debug, 3,928 passed, 0 failed, 311 ignored, no expectation changed; the module's five tests take 0.29 s. The cell tool's Godot tests were not run here (the round runs only its own Godot test); the gate runs them. |
+| T1-5, the pointer's cost | Below. No paint move holds the core longer than today's cell brush. |
+| T1-6, thin scripts | Met. The scripts pass the press, the pointer's points, the gesture, the value and the radius, and receive packed arrays; the land uses' names, colours, icons and stock come from Rust. Each new script has the SPDX line and a `##` header, and none prints. |
+| T1-7, scope | Met, with the two files of item 10 above beyond the row. No `unsafe`, no dependency. |
+| T1-8, the gate | Clippy's warnings are the branch point's set; no `missing_docs` warning; the Godot test passes headless in a throwaway profile made by `tools/godot_isolated.py` as `run.sh --test` makes them, with no `SCRIPT ERROR`; two planted faults made it fail. |
+
+*T1-5: the time one call holds the core lock* (`paint_pointer_record_on_the_benchmark_city`, the
+benchmark city built in the run, `PopulatedCity::build(30_000)`, its book made from its roads as
+a load makes it; release, eight workers on the performance cores, under the exclusive timing
+lock). The drag moves 3 m a frame: the brushes along 600 m of the city through the middle of its
+most central closed block (385 by 60 m), the stroke along that block's south curb 8 m in, the
+fill clicked at its middle; today's cell brush at 20 m takes the same drag, its preview of the
+whole path so far each frame as `zoning_cells_tool.gd` asks for it (the preview alone; its bridge
+call also exports corners under the lock).
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
+  $TEST_BINARY nodes::sim::paint::tests::paint_pointer_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| Gesture | Press, ms | Moves | Move median, ms | Move worst, ms | Texels | Commit, ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Brush 20 m (residential low) | 0.041 | 200 | 0.014 | 0.044 | 6,468 | 0.145 |
+| Brush 100 m (erase) | 0.145 | 200 | 0.092 | 0.173 | 6,468 | 0.100 |
+| Block fill (park) | 0.030 | 39 | 0.000 | 0.000 | 5,758 | 0.082 |
+| Stroke (erase) | 0.028 | 121 | 0.023 | 0.073 | 3,077 | 0.038 |
+| Today's cell brush 20 m | 0.010 | 200 | 0.305 | 0.616 | 237 cells | |
+
+What the frame waits for: a paint call waits for the core like the cell tool's (the turnstile puts
+it ahead of the simulation thread's next frame), so the frame waits at most one call's hold,
+0.17 ms at worst here against the cell brush's 0.62 ms; the call itself waits for the frame in
+progress, as every waiting bridge call does. The preview is packed after the core is released.
+A finding for the drawing round: each move returns the whole preview, so the packing on the main
+thread grows with the gesture (6,468 texels sorted at the end of the 20 m drag), not with the move.
+
+**Starting the tool by hand.** Open the debug console (the key left of `1`), type `paint`: the
+tool starts with its controls at the top of the screen (the three gestures, the twelve values,
+the brush radius, the texels of the last preview and commit); `paint` again stops it. Choose no
+other tool first: the paint tool takes the left press before the other tools see it, but not the
+camera's keys. Ctrl+Z takes a gesture back, Ctrl+Shift+Z paints it again.
+
+**Decided for review.**
+
+1. The gesture on the node, not in `SimCore` (above, 1). Other option: a field of `SimCore`,
+   which needs `core/state.rs` (W1's file) and would let an undo cancel the gesture itself.
+2. A stale gesture is refused, not committed on the changed raster (above, 4). Other option:
+   commit the preview as seen, writing the old values the undo brought back over.
+3. Paint redo shares the terrain strokes' redo history (above, 3). Other option: no paint redo,
+   as roads have none.
+4. The preview returns the whole change list at every move (the stroke's band shrinks when dragged
+   back, so a list of new texels alone would not serve). Other option: the brush's new texels only.
+5. The values that zone nothing: "Erase" (light grey, the eraser icon), "Keep empty" (grey, the
+   free lots icon), "Park" (green, the parks icon). Visual: changed at X if the user wants.

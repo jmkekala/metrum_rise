@@ -83,6 +83,24 @@ impl SimCore {
         });
     }
 
+    /// Adds one committed parcel paint gesture (`PARCEL-09` part 2) as an undo step of its own,
+    /// so Ctrl+Z takes it back like any other edit; a cancelled or empty gesture adds none. O(1).
+    pub(crate) fn push_paint_undo(&mut self, step: crate::nodes::sim::paint::PaintStep) {
+        self.push_undo_snapshot(SimulationSnapshot {
+            roadbed: None,
+            graded: None,
+            terrain: None,
+            water: None,
+            trans_graph: None,
+            zoning: None,
+            cells: None,
+            alignments: None,
+            runtime: Some(SimulationRuntimeSnapshot::ParcelPaint(step)),
+            group: 0,
+            charged: 0.0,
+        });
+    }
+
     /// Pushes a new state snapshot onto the undo stack.
     ///
     /// Parameters select which dense authoring systems are included in the snapshot.
@@ -562,25 +580,41 @@ impl SimCore {
                 };
                 Some(Self::terrain_history_record(Box::new(heights.inverse())))
             });
+            // A paint gesture's undo leaves its own record for redo (`undo_action_in_pool`).
+            let paint = self.undo_stack.back().is_some_and(|record| {
+                matches!(
+                    record.runtime,
+                    Some(SimulationRuntimeSnapshot::ParcelPaint(_))
+                )
+            });
             if !self.undo_action_in_pool() {
                 return false;
             }
             if let Some(forward) = forward {
                 self.terrain_redo.push(forward);
-            } else {
+            } else if !paint {
                 self.terrain_redo.clear();
             }
             true
         })
     }
 
-    /// Reapplies the most recently undone gameplay stroke, if its history is still current.
+    /// Reapplies the most recently undone gameplay stroke or parcel paint gesture (the redo
+    /// history holds both, in the order they were undone), if its history is still current.
     pub(crate) fn redo_terrain_action_internal(&mut self) -> bool {
         self.adopt_pending_cell_lots();
         crate::thread_pools::install(|| {
             let Some(forward) = self.terrain_redo.pop() else {
                 return false;
             };
+            if let Some(SimulationRuntimeSnapshot::ParcelPaint(step)) = &forward.runtime {
+                self.apply_paint_step(step, true);
+                // Back on the undo stack, keeping what is left to redo.
+                let remaining = std::mem::take(&mut self.terrain_redo);
+                self.push_undo_snapshot(forward);
+                self.terrain_redo = remaining;
+                return true;
+            }
             let Some(SimulationRuntimeSnapshot::TerrainStroke(heights)) = &forward.runtime else {
                 unreachable!("redo contains only terrain stroke records");
             };
@@ -636,6 +670,15 @@ impl SimCore {
                 self.undo_stack.extend(records);
             }
             return restored;
+        }
+        // A paint gesture always restores: nothing but paint writes the raster, and every paint
+        // write is on this stack. Its record waits for redo.
+        if let [record] = records.as_slice()
+            && let Some(SimulationRuntimeSnapshot::ParcelPaint(step)) = &record.runtime
+        {
+            self.apply_paint_step(step, false);
+            self.terrain_redo.extend(records);
+            return true;
         }
         // Every record's checks before anything is restored: a group restores whole or not at
         // all. A batch's strokes place no site, building or door, so no record's check depends
@@ -809,6 +852,11 @@ impl SimCore {
                 // On the restored profiles; the buildings' doors follow below, as above.
                 SimulationRuntimeSnapshot::ParcelGeometries(rows) => {
                     self.set_parcel_geometries(&rows);
+                }
+                // A paint gesture is its own group (`undo_action_in_pool`); taken back the same
+                // way should one ever share a group.
+                SimulationRuntimeSnapshot::ParcelPaint(step) => {
+                    self.apply_paint_step(&step, false);
                 }
                 SimulationRuntimeSnapshot::VegetationEdit(journal) => {
                     // Every cell restores independently and every patch revision only has

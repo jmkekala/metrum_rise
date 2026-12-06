@@ -726,6 +726,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   two-land-use rule; built parcels of one method stand clean in blocks cut by the other
   ([`parcels.md` section 2](parcels.md#as-built-parcel-09-part-1)). Not wired, not saved.
   The wiring plan (round W0, 2026-12-06) is [`parcels.md` section 19](parcels.md#19-wiring-plan).
+  `PARCEL-09` round T1 (2026-12-06, for review; [`parcels.md` 19.15](parcels.md#1915-as-built-round-t1)):
+  the paint tool runs in the game, started from the debug console (`paint`): brush, block fill and
+  the stroke along a road side through the bridge, each gesture one step of the shared undo; not
+  drawn, not saved and not in the palette yet.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

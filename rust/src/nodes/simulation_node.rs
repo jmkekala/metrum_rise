@@ -101,6 +101,8 @@
 //! | | `get_zoning_overlay_occupancy_revision` | `zoning_overlay.gd` |
 //! | | `get_zoning_parcels_overlay` | `zoning_overlay.gd` |
 //! | | `try_get_zoning_parcels_overlay_packed` | `zoning_overlay.gd` |
+//! | **Parcel paint** | `paint_begin`, `paint_move`, `paint_commit`, `paint_cancel` | `paint_tool.gd` |
+//! | | `paint_values` | `paint_controls.gd` |
 //! | **Agents** | `advance_agent_frame` | `agents.gd` (installs the frame a background job prepared, starts the next; `RENDER-47`) |
 //! | | `get_agent_draw_distances` | `agents.gd` (the fade bands of the agents' shaders) |
 //! | | `get_car_render_data` | `agents.gd` |
@@ -154,6 +156,7 @@ pub(crate) mod graded_tiles_api;
 mod gridlock_api;
 mod junction_debug_api;
 mod network_api;
+mod paint_api;
 mod parking_api;
 mod road_hydration_api;
 mod system_api;
@@ -215,6 +218,9 @@ pub struct SimulationNode {
     /// it drives, the tool's intent (road type, lanes, median, parking, attributes, options; the
     /// one copy, round R2-6) and the preview the bridge ran for its stroke. Main thread only.
     pub(crate) road_tool_session: network_api::road_tool::RoadToolBridge,
+    /// The parcel paint tool's gesture and its preview's buffers (`PARCEL-09` part 2): a
+    /// gesture in progress, never in `SimCore`, a save or the undo stack. Main thread only.
+    paint: paint_api::PaintBridge,
     /// The roundabout tool's node markers' buffers (`ROAD-112` R2-8). Main thread only.
     node_markers: network_api::NodeMarkers,
     /// The player's road types (`ROAD-101`), read from `user://road_types.json` on first use:
@@ -577,6 +583,7 @@ impl INode3D for SimulationNode {
             road_commit_result: None,
             road_tool,
             road_tool_session: Default::default(),
+            paint: Default::default(),
             node_markers: Default::default(),
             road_types: Mutex::new(None),
             water_patch_mesh_jobs,
