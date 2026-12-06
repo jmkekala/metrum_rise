@@ -8,12 +8,13 @@ use super::super::super::check::{Violations, check_parcels, frontage_flags};
 use super::super::super::fixtures::test_blocks;
 use super::super::super::generate::{Rng, generated_block};
 use super::super::super::hash::mix;
+use super::super::super::land_use::LandUse;
 use super::super::super::rect::{RectScratch, rect_fit};
 use super::super::super::slab_check;
 use super::super::super::types::{Block, BuiltParcel, ParcelKind, Point};
 use super::super::{
-    LandUse, PAINT_VALUES, Paint, PaintCounters, PaintCounts, PaintRaster, ScanScratch,
-    count_block, cut_painted, fill_changes,
+    PAINT_VALUES, Paint, PaintCounters, PaintCounts, PaintRaster, ScanScratch, count_block,
+    cut_painted, fill_changes,
 };
 use super::{RoadBlock, four_streets, road_block_of, texels_of, world};
 
@@ -147,7 +148,7 @@ fn each_parcel_takes_the_land_use_at_its_rectangles_centre() {
     assert!(a.parcels.len() >= 8, "{}", a.parcels.len());
     // each parcel is zoned by the side of the line its rectangle's centre is on, an exact
     // fraction compared with the line here
-    let profile = LandUse::ResidentialLow.profile();
+    let profile = LandUse::ResidentialLow.profile_in_force();
     let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
     let mut sides = [0; 2];
     for (k, p) in a.parcels.iter().enumerate() {
@@ -230,7 +231,7 @@ fn switch(block: &Block, first: LandUse, second: LandUse) -> [usize; 3] {
     assert_eq!(c.majority(), Some(second));
     let b = cut_painted(&raster, origin, &block2, &c).unwrap();
     let name = format!("block {:x}, {first:?} then {second:?}", block.key());
-    let v = check_parcels(&block2, &second.profile(), &b.parcels);
+    let v = check_parcels(&block2, &second.profile_in_force(), &b.parcels);
     assert_eq!(v, Violations::default(), "{name}");
     let s = slab_check::check_block(block2.outline(), b.parcels.iter().map(|p| &p.polygon[..]));
     assert!(s.is_clean(), "{name}: {s:?}");

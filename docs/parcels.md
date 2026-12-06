@@ -52,7 +52,7 @@ so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 | `box_split/cut.rs` | The cut of a piece along a line ([section 8.4](#84-the-cut-of-a-piece-along-a-line)), a function of its own. |
 | `box_split/shape.rs` | The rectangle of a piece, the thin test, the sharp-corner test ([sections 8.2](#82-definitions) and [8.5](#85-tests-of-a-piece)). |
 | `box_split/regions.rs` | The region step ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
-| `land_use.rs` | The nine land uses, the profile each is cut with, and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
+| `land_use.rs` | `LandUse`, the one land-use type: the nine land uses with their stable ids 1 to 9 (what the paint stores), their mapping to the assets' zone type and density and to today's `ZoneType` and `ZoneDensity`, the profile each is cut with; and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
 | `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs`, `price_list.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
 | `paint.rs`, `paint/` | The paint (`PARCEL-09` part 1): the raster, the three gestures, the session and what paint zones ([section 2](#as-built-parcel-09-part-1)). |
 
@@ -166,7 +166,7 @@ save with its `SAVE_VERSION` step).
 
 | File | Holds |
 | --- | --- |
-| `value.rs` | The nine land uses (ids 1 to 9: residential, commercial, industrial, each low, medium, high), their mapping to today's `ZoneType` and `ZoneDensity`, each one's profile ([section 5](#5-profiles-and-what-a-building-needs)), and the twelve paint values. |
+| `value.rs` | The twelve paint values and their codes. The nine land uses are the one `LandUse` type of `parcels/land_use.rs` (ids 1 to 9: residential, commercial, industrial, each low, medium, high), with their mapping to today's `ZoneType` and `ZoneDensity` and each one's profile ([section 5](#5-profiles-and-what-a-building-needs)). |
 | `raster.rs` | The raster: exact set and get, a row and a rectangle scan, the chunks in one order, a hash. |
 | `scan.rs` | The row scan of an outline over the texel centres, and the same rule for one point. |
 | `roads.rs` | Road land's edge as the brush reads it, from the roadbed or from a plain list, and the exact test of whether a point is road land. |
@@ -2340,12 +2340,13 @@ from its street:
 
 What the site actually uses is not measured in part 1: a tight need is `PARCEL-12`'s (above).
 
-**Profiles from assets** (`simulation/parcels/land_use.rs`, `profiles_from_assets`). `LandUse` is
-the nine land uses in this order: residential, commercial, industrial, each low, medium, high (the
-order section 2's tie-break by land-use id will read). Each maps to a profile by the table above:
-houses (residential low and medium, strips), apartment blocks (residential high), shops
-(commercial low), city centre (commercial medium and high) and industry (all three industrial
-densities), the last four by box split. Apartment blocks and the city centre share their
+**Profiles from assets** (`simulation/parcels/land_use.rs`, `profiles_from_assets`). `LandUse`,
+in the same file, is the one land-use type of the parcel system, the paint's included: the nine
+land uses in this order, residential, commercial, industrial, each low, medium, high, with the
+stable ids 1 to 9 the paint stores (the order section 2's tie-break by land-use id reads). Each
+maps to a profile by the table above: houses (residential low and medium, strips), apartment
+blocks (residential high), shops (commercial low), city centre (commercial medium and high) and
+industry (all three industrial densities), the last four by box split. Apartment blocks and the city centre share their
 placeholder values in force. A profile's assets are the zoned building assets of its land uses.
 Its building rectangle is the smallest of their needs: smallest by area, then width, then depth,
 then qualified id (this document did not say what "smallest" means for a rectangle; by area, a

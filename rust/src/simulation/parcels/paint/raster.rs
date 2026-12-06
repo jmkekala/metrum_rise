@@ -257,7 +257,7 @@ impl PaintRaster {
 
 #[cfg(test)]
 mod tests {
-    use super::super::value::LandUse;
+    use super::super::super::land_use::LandUse;
     use super::*;
 
     // A world of 1,100 m by 600 m from (-300 m, 100 m): two whole chunks and a part on x, one

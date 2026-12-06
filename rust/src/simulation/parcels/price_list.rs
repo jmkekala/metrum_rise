@@ -52,7 +52,7 @@ fn needs_of(registry: &AssetRegistry) -> Needs {
         .into_iter()
         .map(|use_| {
             let mut sizes: Vec<(i64, i64)> = registry
-                .buildings_for_zone_density(use_.zone(), use_.density())
+                .buildings_for_zone_density(use_.zone(), use_.density().as_str())
                 .iter()
                 .filter_map(|id| registry.get(id)?.plot_need())
                 .map(|need| (need.width, need.depth))
@@ -62,6 +62,11 @@ fn needs_of(registry: &AssetRegistry) -> Needs {
             (use_, sizes)
         })
         .collect()
+}
+
+// A land use's place in `LandUse::ALL`, and in `Needs` and `Tally::takes`: its id less one.
+fn slot(u: LandUse) -> usize {
+    usize::from(u.id() - 1)
 }
 
 // One profile's counts on a list of blocks.
@@ -119,14 +124,14 @@ fn tally(block: &Block, name: ProfileName, profile: &Profile, needs: &Needs) -> 
         let mut any = false;
         for (use_, sizes) in needs.iter().filter(|(u, _)| u.profile() == name) {
             if sizes.iter().any(|&size| fits(p, &flags, size, &mut scratch)) {
-                t.takes[*use_ as usize] += 1;
+                t.takes[slot(*use_)] += 1;
                 any = true;
             }
         }
         t.any += u64::from(any);
     }
     if profile.method == SplitMethod::Strips {
-        let rows = &needs[LandUse::ResidentialMedium as usize].1;
+        let rows = &needs[slot(LandUse::ResidentialMedium)].1;
         for &(w, d) in rows {
             let sites = strip_sites(block, profile, &parcels, w, d);
             t.groups += sites.groups.len() as u64;
@@ -140,7 +145,7 @@ fn tally(block: &Block, name: ProfileName, profile: &Profile, needs: &Needs) -> 
 fn print(list: &str, set: &str, name: ProfileName, profile: &Profile, t: &Tally) {
     let takes: Vec<String> = name
         .land_uses()
-        .map(|u| format!("{:?}={}", u, t.takes[u as usize]))
+        .map(|u| format!("{:?}={}", u, t.takes[slot(u)]))
         .collect();
     eprintln!(
         "PARCEL07_PRICE {list} {set} {} W {} D {} Amax {} m2: blocks {} free parcels {} any {} [{}] row-house lots: single {} groups {} chosen {}",

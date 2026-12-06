@@ -5,11 +5,12 @@
 //! block of a short and a long town.
 
 use super::super::super::check::{Violations, check_parcels};
+use super::super::super::land_use::LandUse;
 use super::super::super::slab_check;
 use super::super::super::types::{Block, ParcelKind};
 use super::super::{
-    LandUse, Paint, PaintCounters, PaintRaster, RoadbedLand, ScanScratch, blocks_to_count,
-    brush_changes, count_block, cut_painted, fill_changes,
+    Paint, PaintCounters, PaintRaster, RoadbedLand, ScanScratch, blocks_to_count, brush_changes,
+    count_block, cut_painted, fill_changes,
 };
 use super::{
     Built, ChunkIndex, Layout, four_streets, grid_town, inside, lone_road_in_a_block, mm, row_town,
@@ -150,7 +151,7 @@ fn fill_and_cut(built: &Built, u: LandUse) -> [[usize; 3]; 2] {
         let cut = cut_painted(&raster, road_block.origin, &block, &counts).unwrap();
         let name = format!("{u:?} block {:?}", road_block.input.outline[0]);
         assert_eq!(
-            check_parcels(&block, &u.profile(), &cut.parcels),
+            check_parcels(&block, &u.profile_in_force(), &cut.parcels),
             Violations::default(),
             "{name}"
         );

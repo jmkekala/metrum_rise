@@ -3,10 +3,11 @@
 //! The session (bar P9a-3): preview equals commit, and undo and redo restore the raster's hash
 //! after each gesture; and a gesture after the first allocates nothing per texel (P9a-6).
 
+use super::super::super::land_use::LandUse;
 use super::super::super::types::Point;
 use super::super::{
-    Brush, LandUse, Paint, PaintRaster, PaintSession, PaintTool, RoadbedLand, ScanScratch,
-    brush_changes, fill_changes, stroke_changes,
+    Brush, Paint, PaintRaster, PaintSession, PaintTool, RoadbedLand, ScanScratch, brush_changes,
+    fill_changes, stroke_changes,
 };
 use super::{grid_town, mm, world};
 
