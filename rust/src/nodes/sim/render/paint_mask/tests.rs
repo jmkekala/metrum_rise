@@ -495,9 +495,18 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
 #[ignore = "release record: builds the 30k benchmark city"]
 fn drawing_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::parcels::book::ParcelBook;
     use crate::simulation::parcels::paint::{ScanScratch, fill_changes};
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_pending_cell_lots();
+    // the city's builder lays its roads without a publication: its book is made as a load makes
+    // it, as round W1's record does
+    let world = *core.parcels.world();
+    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    assert!(
+        !core.parcels.store().road_blocks().blocks.is_empty(),
+        "the city's blocks"
+    );
     core.prepare_site_queries();
     let blocks: Vec<RoadBlock> = core.parcels.store().road_blocks().blocks;
     let base = core.parcels.raster().clone();

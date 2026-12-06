@@ -714,6 +714,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   keeps the free parcels of every painted block, cut again with each road edit, gesture and built
   parcel, equal to cuts from nothing after each; blocks name the road each street edge runs
   along. Paint in the game is not built, so the cache stays empty there.
+  Round T2 (2026-12-06, for review; [`parcels.md` 19.15](parcels.md#1915-as-built-round-t2)):
+  the paint can be drawn as a tint in the ground and the parcels as outlines on it, uploading only
+  the chunks that changed; the scene shows them from round X0.
   `PARCEL-07` part 1 (2026-12-06, for review; [`parcels.md` section 5.2](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)):
   each building asset's plot need is its cell lot in millimetres (the user: shipped assets as they
   are, tight needs with `PARCEL-12`), the profiles are computed from the assets without being put
