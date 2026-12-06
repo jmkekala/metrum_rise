@@ -39,9 +39,14 @@
 ## the overlapped stretch outlined).
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=crossings` writes five ROAD-147 stills of a straight road
 ## crossing a C twice and of a many-point stroke crossing itself, with their four-way junctions.
+## `METRUM_ROAD_TOOL_CAPTURE_SET=road_tiles` writes `road_tiles.png`: the Roads menu's row with
+## the built-in tiles (no kerbside parking) and the custom drop-down marked with a 1 + 1 type with
+## parking at both kerbs, its tile showing the parking sign badge top-left (`PARK-05`); the type
+## is created in the isolated profile's library and deleted after.
 extends SceneTree
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
+const RoadTypeMenu := preload("res://scripts/ui/road_type_menu.gd")
 
 var _output := ""
 var _main: Node3D
@@ -96,8 +101,10 @@ func _run() -> void:
 	_tool.active = true
 	_tool.begin_preview_measurement()
 	var capture_set := OS.get_environment("METRUM_ROAD_TOOL_CAPTURE_SET")
-	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins", "crossings"]:
-		if capture_set == "crossings":
+	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins", "crossings", "road_tiles"]:
+		if capture_set == "road_tiles":
+			await _capture_road_tiles()
+		elif capture_set == "crossings":
 			await _capture_crossings()
 		elif capture_set == "joins":
 			await _capture_joins()
@@ -660,6 +667,33 @@ func _ray(at: Vector3) -> void:
 func _frames(count: int) -> void:
 	for frame in count:
 		await process_frame
+
+func _capture_road_tiles() -> void:
+	var created: Dictionary = _simulation.create_road_type("Parking Tile Capture", [
+		{"kind": "sidewalk"}, {"kind": "parking"}, {"kind": "car_lane", "forward": false},
+		{"kind": "car_lane", "forward": true}, {"kind": "parking"}, {"kind": "sidewalk"},
+	], 50, true, true, {})
+	var id := String(created.get("id", ""))
+	_expect(not id.is_empty(), "the parking type is created: %s" % [created])
+	if id.is_empty():
+		return
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(40.0, 40.0)
+	# Three times the toolbar's size, so the badges read in the still.
+	panel.scale = Vector2.ONE * 3.0
+	layer.add_child(panel)
+	var menu := RoadTypeMenu.new()
+	panel.add_child(menu)
+	menu.setup(_simulation)
+	menu.mark(id)
+	_expect(menu.custom_marked(), "the parking type is marked on the drop-down")
+	await _frames(10)
+	await RenderingServer.frame_post_draw
+	_expect(root.get_texture().get_image().save_png(_output.path_join("road_tiles.png")) == OK, "Capture road_tiles saves")
+	layer.queue_free()
+	_expect(_simulation.delete_road_type(id).is_empty(), "the parking type is deleted")
 
 func _capture_crossings() -> void:
 	_tool.active = false
