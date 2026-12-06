@@ -30,8 +30,12 @@
 //! function's bit for bit; the store keeps no history, and no key, order or outline depends
 //! on what a block was before.
 //!
-//! Nothing in the running game calls the store: no commit, job, frame or save. Only its tests
-//! and its benchmark do.
+//! The running game holds one store in its parcel book (`parcels::book`, `docs/parcels.md`
+//! section 19): a road commit's job brings it up to date, every other road edit in place.
+//!
+//! Beside its entries the store keeps what the paint asks of it (section 3.13): per world cell
+//! the keys of the blocks whose bounding boxes touch it, a block by its key, and the keys of the
+//! blocks the last update made new, dropped or changed.
 //!
 //! **The bound.** An update costs the chain vertices of the walks from the edit's chains, each
 //! within a 512 m window; the closed blocks those walks bound; the chains of large land that
@@ -39,6 +43,7 @@
 //! out otherwise. It does not grow with the length of the loop round a town.
 
 use super::super::geom::{Place, point_in_polygon};
+use super::super::paint::{ChunkKey, PaintBlocks};
 use super::super::types::{EdgeKind, Point};
 use super::chains::{Chain, ChainScratch, Gathered, Pass, PieceChains, Section, piece_chains};
 use super::closed::closed_block;
@@ -112,6 +117,58 @@ impl StoreCounters {
             closed_made: self.closed_made - before.closed_made,
             curbs_made: self.curbs_made - before.curbs_made,
             cells_made: self.cells_made - before.cells_made,
+        }
+    }
+}
+
+// Where a block of the store is: its entry, or the pure function's result held whole while the
+// chains do not link. With the block's number in the entry's list it names one block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum EntryId {
+    Closed(LoopId),
+    Cell(Cell),
+    Whole,
+}
+
+// The least entry, for a range over one key or one cell in the block indices.
+const FIRST_ENTRY: EntryId = EntryId::Closed((PieceId::Span(0), 0));
+
+// The world cells a block's outline's bounding box touches, from the least to the greatest.
+fn block_cells(world: &WorldFrame, block: &RoadBlock) -> (Cell, Cell) {
+    let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
+    for p in &block.input.outline {
+        for axis in 0..2 {
+            lo[axis] = lo[axis].min(p[axis] + block.origin[axis]);
+            hi[axis] = hi[axis].max(p[axis] + block.origin[axis]);
+        }
+    }
+    (world.cell_of(lo), world.cell_of(hi))
+}
+
+// Puts block `block`, number `at.1` of entry `at.0`, into the block indices (`on`) or takes it
+// out. `O(log B)` per world cell its bounding box touches (at most four for a closed block).
+fn set_block(
+    world: &WorldFrame,
+    by_key: &mut BTreeSet<(u64, EntryId, u32)>,
+    by_cell: &mut BTreeSet<(Cell, u64, EntryId, u32)>,
+    at: (EntryId, u32),
+    block: &RoadBlock,
+    on: bool,
+) {
+    let key = block.input.key;
+    let (lo, hi) = block_cells(world, block);
+    if on {
+        by_key.insert((key, at.0, at.1));
+    } else {
+        by_key.remove(&(key, at.0, at.1));
+    }
+    for i in lo.0..=hi.0 {
+        for j in lo.1..=hi.1 {
+            if on {
+                by_cell.insert(((i, j), key, at.0, at.1));
+            } else {
+                by_cell.remove(&((i, j), key, at.0, at.1));
+            }
         }
     }
 }
@@ -207,6 +264,15 @@ pub struct BlockStore {
     // the entries the last update that found something to do made, in the order made
     made_closed: Vec<LoopId>,
     made_cells: Vec<Cell>,
+    // The block indices of section 3.13: every block held by its key, and by every world cell
+    // its outline's bounding box touches; each names the block by its entry and number.
+    by_key: BTreeSet<(u64, EntryId, u32)>,
+    by_cell: BTreeSet<(Cell, u64, EntryId, u32)>,
+    // the blocks of the entries the update at hand took out, until it has compared them
+    gone: Vec<RoadBlock>,
+    // the keys of the blocks the last update that found something to do made new, dropped or
+    // changed, ascending
+    changed: Vec<u64>,
 }
 
 // The bounding box of the curb edges that differ between two curbs of one cell, the one the
@@ -315,6 +381,10 @@ impl BlockStore {
             counters: StoreCounters::default(),
             made_closed: Vec::new(),
             made_cells: Vec::new(),
+            by_key: BTreeSet::new(),
+            by_cell: BTreeSet::new(),
+            gone: Vec::new(),
+            changed: Vec::new(),
         }
     }
 
@@ -391,6 +461,7 @@ impl BlockStore {
         self.counters.updates += 1;
         self.made_closed.clear();
         self.made_cells.clear();
+        self.changed.clear();
         let done = if self.all || self.irregular.is_some() {
             self.make_all(graph, roadbed)
         } else {
@@ -401,8 +472,14 @@ impl BlockStore {
             // land the store cannot follow by its parts: the pure function's result, whole
             self.forget();
             self.all = false;
-            self.irregular = Some((blocks_from_roads(graph, roadbed, &self.world), found));
+            let whole = blocks_from_roads(graph, roadbed, &self.world);
+            for (index, block) in whole.blocks.iter().enumerate() {
+                let at = (EntryId::Whole, index as u32);
+                set_block(&self.world, &mut self.by_key, &mut self.by_cell, at, block, true);
+            }
+            self.irregular = Some((whole, found));
         }
+        self.note_changes();
         self.counters.since(&before)
     }
 
@@ -426,12 +503,22 @@ impl BlockStore {
         in_order(blocks, defects)
     }
 
-    // Drops everything the store holds.
+    // Drops everything the store holds. The blocks it held go to `gone`, for the update at hand
+    // to compare.
     fn forget(&mut self) {
+        let mut gone = std::mem::take(&mut self.gone);
+        let entries = std::mem::take(&mut self.closed).into_values();
+        for made in entries.chain(std::mem::take(&mut self.cells).into_values()) {
+            gone.extend(made.blocks);
+        }
+        if let Some((whole, _)) = self.irregular.take() {
+            gone.extend(whole.blocks);
+        }
         let world = self.world;
         let counters = self.counters;
         *self = BlockStore::new(world);
         self.counters = counters;
+        self.gone = gone;
     }
 
     // Every block from nothing, by the same steps as an edit: every grounded piece is marked.
@@ -698,7 +785,7 @@ impl BlockStore {
             }
             match l.class {
                 LoopClass::ClosedBlock => {
-                    self.closed.remove(&id);
+                    self.set_closed(id, None);
                     resolve.extend(l.islands.iter().filter(|island| !dead.contains(island)));
                 }
                 LoopClass::EnclosedIsland => {
@@ -960,8 +1047,7 @@ impl BlockStore {
         });
         self.counters.closed_made += rings.len() as u64;
         for (id, made) in rings.into_iter().zip(made) {
-            self.closed
-                .insert(id, made.ok_or(Irregular("a loop missing from the tables"))?);
+            self.set_closed(id, Some(made.ok_or(Irregular("a loop missing from the tables"))?));
             self.made_closed.push(id);
         }
 
@@ -993,18 +1079,101 @@ impl BlockStore {
             cells.par_iter().map(|&cell| self.cell(cell)).collect()
         });
         for (cell, made) in cells.into_iter().zip(made) {
-            match made {
-                Some(made) => {
-                    self.counters.cells_made += 1;
-                    self.cells.insert(cell, made);
-                    self.made_cells.push(cell);
-                }
-                None => {
-                    self.cells.remove(&cell);
-                }
+            if made.is_some() {
+                self.counters.cells_made += 1;
+                self.made_cells.push(cell);
             }
+            self.set_cell(cell, made);
         }
         Ok(())
+    }
+
+    // Puts the closed entry of ring `id` in place of the one held, or drops it (`None`): the
+    // old entry's blocks leave the block indices for `gone`, the new one's enter them.
+    // `O(blocks x (log B + cells they touch))`.
+    fn set_closed(&mut self, id: LoopId, made: Option<Made>) {
+        let old = match made {
+            Some(made) => self.closed.insert(id, made),
+            None => self.closed.remove(&id),
+        };
+        self.reindex(EntryId::Closed(id), old);
+    }
+
+    // The same for the entry of world cell `cell`.
+    fn set_cell(&mut self, cell: Cell, made: Option<Made>) {
+        let old = match made {
+            Some(made) => self.cells.insert(cell, made),
+            None => self.cells.remove(&cell),
+        };
+        self.reindex(EntryId::Cell(cell), old);
+    }
+
+    // The block indices after entry `id` changed from `old` to what the store holds now; `old`'s
+    // blocks go to `gone`.
+    fn reindex(&mut self, id: EntryId, old: Option<Made>) {
+        let BlockStore {
+            world,
+            closed,
+            cells,
+            by_key,
+            by_cell,
+            gone,
+            ..
+        } = self;
+        if let Some(old) = old {
+            for (index, block) in old.blocks.iter().enumerate() {
+                set_block(world, by_key, by_cell, (id, index as u32), block, false);
+            }
+            gone.extend(old.blocks);
+        }
+        let now = match id {
+            EntryId::Closed(ring) => closed.get(&ring),
+            EntryId::Cell(cell) => cells.get(&cell),
+            EntryId::Whole => None,
+        };
+        for (index, block) in now.into_iter().flat_map(|made| made.blocks.iter().enumerate()) {
+            set_block(world, by_key, by_cell, (id, index as u32), block, true);
+        }
+    }
+
+    // The keys whose blocks the update at hand changed, from the blocks it took out (`gone`)
+    // and the entries it made: a key is changed when the blocks that hold it among the ones
+    // taken out are not, as a set, the ones that hold it among the ones made. A block taken out
+    // and made again the same, by another entry or the same, changes nothing. `O(c log c)` for
+    // the `c` blocks taken out and made; everything after a full rebuild.
+    fn note_changes(&mut self) {
+        let gone = std::mem::take(&mut self.gone);
+        let mut changed = std::mem::take(&mut self.changed);
+        let mut was: Vec<&RoadBlock> = gone.iter().collect();
+        let made = (self.made_closed.iter().filter_map(|id| self.closed.get(id)))
+            .chain(self.made_cells.iter().filter_map(|cell| self.cells.get(cell)))
+            .flat_map(|made| &made.blocks);
+        let whole = self.irregular.iter().flat_map(|(whole, _)| &whole.blocks);
+        let mut now: Vec<&RoadBlock> = made.chain(whole).collect();
+        was.sort_by_key(|block| block.input.key);
+        now.sort_by_key(|block| block.input.key);
+        let (mut a, mut b) = (&was[..], &now[..]);
+        while let Some(key) = [a.first(), b.first()]
+            .into_iter()
+            .flatten()
+            .map(|block| block.input.key)
+            .min()
+        {
+            let (old, rest) = a.split_at(a.partition_point(|block| block.input.key == key));
+            a = rest;
+            let (new, rest) = b.split_at(b.partition_point(|block| block.input.key == key));
+            b = rest;
+            let same = old.len() == new.len() && old.iter().all(|block| new.contains(block));
+            if !same {
+                changed.push(key);
+            }
+        }
+        drop(was);
+        drop(now);
+        self.changed = changed;
+        // the buffer is kept for the next update
+        self.gone = gone;
+        self.gone.clear();
     }
 
     // Large land's curb in `cell`, from the chains the chunk index names for it, in ascending
@@ -1066,6 +1235,64 @@ impl BlockStore {
         let cells = (self.made_cells.iter()).filter_map(|cell| self.cells.get(cell));
         closed.chain(cells).map(|made| &made.blocks[..])
     }
+
+    /// The keys of the blocks that the last update with something to do made new, dropped, or
+    /// gave another outline, kind, side or key list, ascending and without repeats (section
+    /// 3.13): what paint counts again and free parcels cut again. A block made again the same
+    /// is not listed. After a full rebuild it is every key that differs from before; after the
+    /// first update, every key. `O(1)`.
+    pub fn changed_keys(&self) -> &[u64] {
+        &self.changed
+    }
+
+    /// The block that holds key `key` when exactly one block of the store does, else `None`
+    /// (section 3.13: keys must be unique among the blocks the paint reads; two closed blocks
+    /// with the same corner nodes share a key, section 3.9, and neither is offered).
+    /// `O(log B)`.
+    pub fn block(&self, key: u64) -> Option<&RoadBlock> {
+        let mut held = (self.by_key.range((key, FIRST_ENTRY, 0)..)).take_while(|at| at.0 == key);
+        let &(_, id, index) = held.next()?;
+        if held.next().is_some() {
+            return None;
+        }
+        let blocks = match id {
+            EntryId::Closed(ring) => &self.closed.get(&ring)?.blocks,
+            EntryId::Cell(cell) => &self.cells.get(&cell)?.blocks,
+            EntryId::Whole => &self.irregular.as_ref()?.0.blocks,
+        };
+        blocks.get(index as usize)
+    }
+
+    /// Puts into `out` (cleared first) the keys of the blocks whose outlines' bounding boxes
+    /// touch world cell `chunk`, ascending, each once; a key that more than one block holds is
+    /// left out, as [`Self::block`] leaves it. `O(k log B)` for the `k` blocks that touch the
+    /// cell; no allocation once `out` has grown.
+    pub fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
+        out.clear();
+        let from = (chunk, 0, FIRST_ENTRY, 0);
+        let held = (self.by_cell.range(from..)).take_while(|at| at.0 == chunk);
+        for &(_, key, _, _) in held {
+            if out.last() != Some(&key) && self.unique(key) {
+                out.push(key);
+            }
+        }
+    }
+
+    // Whether exactly one block holds `key`.
+    fn unique(&self, key: u64) -> bool {
+        let mut held = (self.by_key.range((key, FIRST_ENTRY, 0)..)).take_while(|at| at.0 == key);
+        held.next().is_some() && held.next().is_none()
+    }
+}
+
+impl PaintBlocks for BlockStore {
+    fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
+        BlockStore::blocks_in_chunk(self, chunk, out);
+    }
+
+    fn block(&self, key: u64) -> Option<&RoadBlock> {
+        BlockStore::block(self, key)
+    }
 }
 
 #[cfg(test)]
@@ -1102,11 +1329,18 @@ impl BlockStore {
         stale
     }
 
+    /// The world cells the block index names, ascending.
+    pub(crate) fn indexed_cells(&self) -> Vec<Cell> {
+        let mut cells: Vec<Cell> = self.by_cell.iter().map(|at| at.0).collect();
+        cells.dedup();
+        cells
+    }
+
     /// Everything the store holds besides its blocks, as text: the chains of each piece with
     /// their loops, the loops with their classes, rings, islands and aprons, the three chunk
     /// indices and the entries' keys. Section slots are left out: they are given out in the
     /// order of the edits and name nothing.
-    pub(super) fn state(&self) -> String {
+    pub(crate) fn state(&self) -> String {
         use std::fmt::Write;
         let mut out = String::new();
         for (id, piece) in &self.pieces {
