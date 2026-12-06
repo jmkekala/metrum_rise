@@ -97,6 +97,15 @@ pub fn strips_with_stats(block: &Block, profile: &Profile) -> (Vec<Parcel>, Stri
     (out, st)
 }
 
+/// The leg of its street side each outline edge lies on (`docs/parcels.md` section 7.2): a
+/// number that differs between two legs of one side, and -1 for a bend edge and for an edge
+/// without a side. Read by the joined plots (section 10.2), which may not run round a bend.
+///
+/// `O(n k)` for `n` edges with `k` edges inside the bend rule's reach, as the preparation.
+pub(super) fn legs(block: &Block, profile: &Profile) -> Vec<i32> {
+    Prep::new(block, profile, &[]).leg
+}
+
 #[derive(Default)]
 struct Scratch {
     rect: RectScratch,
