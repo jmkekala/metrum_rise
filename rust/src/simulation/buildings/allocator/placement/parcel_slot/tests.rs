@@ -684,7 +684,6 @@ fn a_left_and_a_right_house_stand_as_their_sites_say() {
 #[ignore = "release record of PARCEL-08 round G1b on the 30k benchmark city"]
 fn parcel_placement_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
-    use crate::simulation::economy::demand::DemandSpawnAction;
     use crate::simulation::parcels::blocks::BlockLand;
     use crate::simulation::parcels::book::ParcelBook;
     use crate::simulation::parcels::book::tests::inside_point;
@@ -773,12 +772,15 @@ fn parcel_placement_record_on_the_benchmark_city() {
         alloc_place.push(resolve_ms + ms(t));
         core.publish_pending_building_site_changes();
         core.adopt_pending_cell_lots();
+        // the book's release timed alone, as the adoption after a removal makes it; the
+        // removal's own release then finds the parcel gone
+        let t = Instant::now();
+        assert!(core.parcels.release_built_of_building(id).is_some());
+        book_release.push(ms(t));
         let t = Instant::now();
         assert!(core.bulldoze_building(index));
-        alloc_remove.push(ms(t));
-        let t = Instant::now();
         core.adopt_pending_cell_lots();
-        book_release.push(ms(t));
+        alloc_remove.push(ms(t));
     }
     let stats = |name: &str, v: &mut Vec<f64>| {
         v.sort_by(f64::total_cmp);
@@ -794,12 +796,13 @@ fn parcel_placement_record_on_the_benchmark_city() {
         "allocator: slot resolved and building placed",
         &mut alloc_place,
     );
-    stats("allocator: bulldoze", &mut alloc_remove);
     stats(
-        "book: adoption releasing the built parcel, block cut",
-        &mut book_release,
+        "allocator: bulldoze and the adoption after it",
+        &mut alloc_remove,
     );
-    // the tap on a cell-lot building far from paint: removed, then placed again on its lot
+    stats("book: built parcel released, blocks cut", &mut book_release);
+    // the tap on a cell-lot building far from paint: removed, then put back by undo (a cell
+    // building's placement by its other path), each adoption timed with the land counters
     let centre = (0..core.allocator.buildings.len())
         .filter(|&i| core.allocator.buildings[i].parcel_id.zoning().is_some())
         .min_by(|&a, &b| {
@@ -810,37 +813,22 @@ fn parcel_placement_record_on_the_benchmark_city() {
             d(a).total_cmp(&d(b))
         })
         .unwrap();
-    let (lot, asset) = {
-        let b = &core.allocator.buildings[centre];
-        (b.parcel_id, b.asset_id.clone())
-    };
     core.adopt_pending_cell_lots();
     let before = core.parcels.land_counters();
     assert!(core.bulldoze_building(centre));
+    let removed = core.parcels.land_counters();
     let t = Instant::now();
     core.adopt_pending_cell_lots();
     let removal_ms = ms(t);
-    let placed = core.allocator.execute_demand_spawn_action(
-        &DemandSpawnAction {
-            parcel_id: lot,
-            asset_id: asset,
-        },
-        &mut core.zoning,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        &catalog,
-        &tuning,
-    );
-    core.publish_pending_building_site_changes();
+    assert!(core.undo_action_internal());
     let t = Instant::now();
     core.adopt_pending_cell_lots();
     let placement_ms = ms(t);
     let after = core.parcels.land_counters();
     eprintln!(
-        "RECORD tap on a cell-lot removal {:.4} ms and placement ({}) {:.4} ms: told {} changed {} blocks cut {}",
+        "RECORD tap on a cell-lot removal (told within it {}) then {:.4} ms, its undo {:.4} ms: told {} changed {} blocks cut {}",
+        removed.taken_told - before.taken_told,
         removal_ms,
-        placed.is_ok(),
         placement_ms,
         after.taken_told - before.taken_told,
         after.taken_changed - before.taken_changed,
