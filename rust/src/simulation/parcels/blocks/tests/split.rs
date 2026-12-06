@@ -326,7 +326,9 @@ fn the_town_with_bends_has_its_blocks_caps_and_round_joins() {
         .map(|b| b.input.outline.len())
         .collect();
     assert_eq!(spread(&vertices), [75, 161, 181]);
-    assert_eq!(vertices.iter().sum::<usize>(), 3422);
+    // one fewer than before round B4b: the part of large land in cell (4, 4) lost a vertex
+    // 15 cm beside the cell line `y = 0`, where its curb is now thinned from the line
+    assert_eq!(vertices.iter().sum::<usize>(), 3421);
 }
 
 /// Ring radii of [`bends_town`] in metres.

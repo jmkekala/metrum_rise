@@ -184,6 +184,68 @@ pub(super) fn kinds(block: &RoadBlock) -> String {
     out
 }
 
+/// The products record: with `PARCEL06_RECORD` set to a file's path, every result of blocks
+/// from nothing in a test run is appended to that file, one line a list (`L`: the counts and
+/// one hash of everything), one a block (`B`: its hash, land and smallest world vertex) and one
+/// a defect (`D`). Each line begins with the test's name; a result made on a pool's worker
+/// says `worker`. With `PARCEL06_RECORD_FULL` set as well, each block is also written whole
+/// (`F`: land, smallest vertex, key, outline on the world lattice, kinds, sides), for
+/// measuring a difference. Two runs gave the same products when their files, sorted, are equal: that
+/// is how a change that must move no outline, kind, side or key is shown to move none.
+pub(super) fn record_products(blocks: &RoadBlocks) {
+    use std::hash::{Hash, Hasher};
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    static FILE: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
+    let file = FILE.get_or_init(|| {
+        let path = std::env::var_os("PARCEL06_RECORD")?;
+        let mut options = std::fs::OpenOptions::new();
+        let file = options.create(true).append(true).open(path);
+        Some(Mutex::new(file.expect("the record's file")))
+    });
+    let Some(file) = file else {
+        return;
+    };
+    let hash = |text: &str| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        hasher.finish()
+    };
+    let full = std::env::var_os("PARCEL06_RECORD_FULL").is_some();
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("worker");
+    let mut lines = format!(
+        "L {name} blocks={} defects={} {:016x}\n",
+        blocks.blocks.len(),
+        blocks.defects.len(),
+        hash(&format!("{blocks:?}"))
+    );
+    for block in &blocks.blocks {
+        let first = block.input.outline.first().copied().unwrap_or([0, 0]);
+        let at = [block.origin[0] + first[0], block.origin[1] + first[1]];
+        let hashed = hash(&format!("{block:?}"));
+        lines.push_str(&format!("B {name} {hashed:016x} {:?} {at:?}\n", block.land));
+        if full {
+            let input = &block.input;
+            let kinds: Vec<u8> = input.edge_kind.iter().map(|&kind| kind as u8).collect();
+            lines.push_str(&format!(
+                "F {name} | {:?} | {at:?} | {:016x} | {:?} | {kinds:?} | {:?} | {:?}\n",
+                block.land,
+                input.key,
+                world_outline(block),
+                input.edge_side,
+                input.sides
+            ));
+        }
+    }
+    for defect in &blocks.defects {
+        lines.push_str(&format!("D {name} {defect:?}\n"));
+    }
+    let mut file = file.lock().expect("the record's lock");
+    file.write_all(lines.as_bytes())
+        .expect("the record written");
+}
+
 pub(super) fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
     blocks
         .blocks

@@ -182,6 +182,27 @@ fn a_road_across_a_cell_line_is_cut_there_and_both_cells_share_the_vertex() {
     );
 }
 
+// Round B4b: a cell's blocks are a function of the chains near it. A road off the world's
+// axes across the cell line `x = 512`, then drawn on in its line beyond its far end: the
+// blocks of the cell it starts in are the same bytes. (The curb's vertex on the line comes
+// from the roadbed's chain edge there; before round B4b it came from a chord thinned from
+// one end of the road to the other.)
+#[test]
+fn a_road_off_the_axes_drawn_on_leaves_the_first_cells_blocks_as_they_were() {
+    let world = positive_world();
+    let first = |to: &[(f32, f32)]| {
+        let blocks = lone_road((300.0, 200.0), to).blocks_in(&world);
+        assert_eq!(causes(&blocks), []);
+        let land = BlockLand::Large { cell: (0, 0) };
+        let mut first = blocks.blocks;
+        first.retain(|block| block.land == land);
+        first
+    };
+    let short = first(&[(800.0, 317.0)]);
+    assert_eq!(short.len(), 2);
+    assert_eq!(first(&[(800.0, 317.0), (1100.0, 387.2)]), short);
+}
+
 // Section 3.5, example 3: road A from [0] (100, 100) to [1] (400, 100), road C from [2]
 // (100, 180) to [3] (400, 180), and a link from [0] to [2]. With `closed`, the fourth side.
 fn three_sides(closed: bool, turned: bool) -> Layout {

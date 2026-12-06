@@ -16,7 +16,8 @@
 //!    blocks from large land (sections 3.2 and 3.4), and the thinning (section 3.3).
 //! 3. `closed`: a closed block from its ring and the island loops inside it; `keys`: sides'
 //!    and blocks' keys (section 3.9).
-//! 4. `large`: large land per world cell, with `overlay` (section 3.5).
+//! 4. `curb`: large land's curb by place, the chains inside one world cell cut at the cell's
+//!    lines and thinned; `large`: large land per world cell, with `overlay` (section 3.5).
 //! 5. `holes`: land that goes round road land, cut along a line through each hole (section
 //!    3.6), for closed blocks and large land alike.
 //!
@@ -27,6 +28,7 @@
 
 mod chains;
 mod closed;
+mod curb;
 mod holes;
 mod keys;
 mod large;
@@ -222,8 +224,8 @@ pub struct RoadBlocks {
 /// `O(V log V)` for the `V` chain vertices of the grounded pieces (the link by corners), the
 /// thinning (`O(k^2)` at worst for a run of `k` vertices in one line), the exact simple-polygon
 /// test of each outline (`O(n^2)` for `n` outline vertices), per world cell with large land
-/// the cost stated at `large::cell_blocks`, and per hole the cost stated at
-/// `holes::cut_holes`.
+/// the costs stated at `curb::cell_curb` and `large::cell_blocks`, and per hole the cost
+/// stated at `holes::cut_holes`.
 pub fn blocks_from_roads(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
@@ -265,7 +267,10 @@ fn blocks_of_chains(
     let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
-    in_order(blocks, defects)
+    let made = in_order(blocks, defects);
+    #[cfg(test)]
+    tests::record_products(&made);
+    made
 }
 
 // The blocks and defects in the one order they are given out in (see `RoadBlocks`).

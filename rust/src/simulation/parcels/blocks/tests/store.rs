@@ -13,7 +13,7 @@ use super::holes::{grid_town, layout_of, positive_world};
 use super::split::{bends_town, town_point};
 use super::*;
 use crate::nodes::sim::core::PopulatedCity;
-use crate::simulation::network::roadbed::RoadbedRestore;
+use crate::simulation::network::roadbed::{PieceId, RoadbedRestore};
 use crate::simulation::network::roundabouts::{
     RoundaboutLayout, RoundaboutRequest, RoundaboutSite, default_diameter_m,
 };
@@ -493,16 +493,151 @@ fn the_store_is_the_pure_function_while_the_chains_do_not_link() {
     assert_eq!(town.store.counters().full_rebuilds, rebuilds);
 }
 
-// The defect of the test above, alone: with the bridge the chains must still link. They do
-// not (round B4): seven walks end at a corner two chains share.
+// The cause of that defect at its smallest (round B4b): two streets 18 m apart, joined by a
+// bridge square to both. A junction's mouth on an arm may take half of the arm's edge, and
+// here both take it: the two mouths are one row, and the bridge has no span (the roadbed's
+// `build_span_piece` gives none where the mouths leave no length between them). Yet each
+// junction's piece closes its outline across its bridge mouth with a wall run. The two runs
+// are that one row walked both ways, so at each end of the row two chains begin and two end.
+// Returns the layout and the bridge's edge.
+fn short_bridge(length: f32) -> (Layout, usize) {
+    let mut l = Layout::new();
+    l.node(0, 0.0, 0.0);
+    l.node(1, length, 0.0);
+    for (id, x, z) in [
+        (2, 0.0, -80.0),
+        (3, 0.0, 80.0),
+        (4, length, -80.0),
+        (5, length, 80.0),
+    ] {
+        l.node(id, x, z);
+    }
+    for (a, b) in [(0, 2), (0, 3), (1, 4), (1, 5)] {
+        l.road(a, b);
+    }
+    let bridge = l.road_with(0, 1, |edge| edge.class = EdgeClass::Bridge);
+    (l, bridge)
+}
+
+// Whether the two mouths of `bridge` meet: it has no span, and the node pieces at its two ends
+// each carry one wall run, the one the other's reversed, corner for corner by their bits.
+fn mouths_meet(l: &mut Layout, bridge: usize) -> bool {
+    finalize(&mut l.graph);
+    let roadbed = compiled(&l.graph);
+    let runs = |node: u32| -> Vec<[[u64; 2]; 2]> {
+        let mesh = roadbed.node_piece(node).expect("a node piece").mesh();
+        let corner = |vertex: u32| {
+            let p = mesh.positions()[vertex as usize];
+            [p.x.to_bits(), p.z.to_bits()]
+        };
+        (mesh.wall_runs().iter())
+            .map(|run| [0, run.vertices().len() - 1].map(|i| corner(run.vertices()[i])))
+            .collect()
+    };
+    let edge = l.graph.edge(bridge);
+    let (a, b) = (runs(edge.start_node), runs(edge.end_node));
+    roadbed.piece_mesh(PieceId::Span(bridge)).is_none()
+        && a.len() == 1
+        && b.len() == 1
+        && a[0] == [b[0][1], b[0][0]]
+}
+
+// The finding as it stands, pinned: the roadbed's two wall runs on one row, and what the block
+// maker makes of them. The bridge of round B4 (15 degrees beside the outer ring's street at
+// both of its junctions, so each mouth is pushed out to the bridge's middle) is the same case.
+// When the roadbed is mended this test changes and the ignored one below passes.
 #[test]
-#[ignore = "shows an open defect: a bridge 15 degrees beside a street at a junction"]
-fn a_bridge_beside_a_street_at_a_junction_links() {
-    let mut l = bends_town();
-    l.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
+fn a_bridge_whose_two_mouths_meet_gives_two_wall_runs_on_one_row() {
+    let (mut l, bridge) = short_bridge(18.0);
+    assert!(mouths_meet(&mut l, bridge));
+    let blocks = l.blocks();
+    assert_eq!(blocks.blocks.len(), 0);
+    assert!(!blocks.defects.is_empty());
+    assert!(
+        causes(&blocks)
+            .iter()
+            .all(|cause| *cause == DefectCause::CornerSharedByChains)
+    );
+
+    let mut town = bends_town();
+    let bridge = town.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
         edge.class = EdgeClass::Bridge
     });
+    assert!(mouths_meet(&mut town, bridge));
+
+    // six metres longer the bridge has a span, each wall run meets it, and the chains link
+    let (mut l, bridge) = short_bridge(24.0);
+    assert!(!mouths_meet(&mut l, bridge));
+    let blocks = l.blocks();
+    assert_eq!((blocks.blocks.len(), causes(&blocks)), (6, vec![]));
+}
+
+// What is wanted of the same layout: chains that link. They do not until the roadbed leaves
+// out the wall runs of a structure that has no span (section 3.14, open).
+#[test]
+#[ignore = "shows an open defect of the roadbed: a bridge whose two mouths meet"]
+fn a_bridge_whose_two_mouths_meet_links() {
+    let (mut l, _) = short_bridge(18.0);
     assert_eq!(causes(&l.blocks()), []);
+}
+
+// Round B4 saw a street side that ends neither at a node nor on a cell line once, after that
+// bridge was deleted from the graph's records. It cannot be made again (round B4b): deleted by
+// the fixture's edit (the record flagged, every node laid out again) or by the calls the game's
+// bulldoze makes on the graph, in its order and on its sets of nodes, the graph is the town's
+// own, record for record, and so are its blocks.
+#[test]
+fn a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks() {
+    use std::collections::HashSet;
+    let mut town = bends_town();
+    let want = town.blocks();
+    assert_eq!((want.blocks.len(), causes(&want)), (42, vec![]));
+    let mut with_bridge = bends_town();
+    let bridge = with_bridge.road_with(1 + 36 + 5, 1 + 36 + 6, |edge| {
+        edge.class = EdgeClass::Bridge
+    });
+    finalize(&mut with_bridge.graph);
+
+    let mut fixture = with_bridge.graph.clone();
+    fixture.delete_edge_locally(bridge);
+    finalize(&mut fixture);
+
+    // `SimulationCore::bulldoze_road_edge`: the record flagged, the adjacency rebuilt, the
+    // clips of the two ends and their neighbours, the profiles of the two ends
+    let mut game = with_bridge.graph.clone();
+    let record = game.edge(bridge).clone();
+    let ends: HashSet<u32> = [record.start_node, record.end_node].into_iter().collect();
+    let mut affected = ends.clone();
+    for &node in &ends {
+        for &arm in game.node_adjacency(node) {
+            let arm = game.edge(arm);
+            affected.extend([arm.start_node, arm.end_node].map(|n| game.get_valid_node(n)));
+        }
+    }
+    game.remove_from_spatial_index(bridge);
+    game.edge_mut(bridge).deleted = true;
+    game.rebuild_adjacency_list();
+    game.reset_stale_lane_transitions(ends.iter().copied());
+    game.rebuild_intersection_clips_for_nodes(&affected);
+    game.finalize_junction_endpoint_profiles(&ends, None, &mut HashSet::new());
+
+    for graph in [fixture, game] {
+        for edge in 0..town.graph.edge_count() {
+            let (was, now) = (town.graph.edge(edge), graph.edge(edge));
+            assert!(
+                was.deleted == now.deleted
+                    && was.geometry == now.geometry
+                    && was.physical_geometry == now.physical_geometry
+                    && was.start_clip == now.start_clip
+                    && was.end_clip == now.end_clip,
+                "edge {edge}"
+            );
+        }
+        assert!(graph.edge(bridge).deleted);
+        let roadbed = compiled(&graph);
+        let got = blocks_from_roads(&graph, &roadbed, &world());
+        assert!(got == want);
+    }
 }
 
 // A grid of `columns` by `rows` blocks of 100 m by 80 m, its south-west corner at (150, 150).
@@ -526,8 +661,7 @@ fn grid(columns: u32, rows: u32) -> Layout {
 
 // B4-4 on a grid: one street through a block inside the town costs the same loops, vertices,
 // closed blocks and cells whether the town is 4, 8 or 16 blocks long; no cell of large land is
-// made. A street through a block on the town's edge is not local yet: it changes the loop
-// round the whole town.
+// made.
 #[test]
 fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
     let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
@@ -560,10 +694,84 @@ fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
     assert_eq!(inside, want);
     assert_eq!(through(8, 1), inside);
     assert_eq!(through(16, 1), inside);
-    // on the edge the loop round the town is traced whole, and its cells are made again
-    let (edge, longer) = (through(4, 0), through(16, 0));
-    assert!(edge.cells_made > 0 && longer.vertices_traced > edge.vertices_traced);
-    assert!(longer.cells_made > edge.cells_made);
+}
+
+// B4b-4: large land follows the edit. Three edits on the south edge of a grid town, where the
+// loop round the whole town runs: a street through a block of the edge, a street out of the
+// town into open land, and that street lengthened. Each costs the same pieces, walks, chain
+// vertices, curbs and cells whether the town is 8, 16 or 32 blocks long (800, 1,600 and
+// 3,200 m): a walk along the town's edge stops where it has spanned 512 m, and only the cells
+// within reach of a curb edge that changed are made again.
+#[test]
+fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
+    let counts = |columns: u32| {
+        let mut town = Town::of(grid(columns, 3), world, false);
+        let node = |column: u32, row: u32| column + (columns + 1) * row;
+        let mut south = 0;
+        town.edit(|l| {
+            south = split_between(l, node(1, 0), node(2, 0));
+            let north = split_between(l, node(1, 1), node(2, 1));
+            l.road(south, north);
+        });
+        let through = town.check();
+        let mut end = 0;
+        town.edit(|l| {
+            end = new_node(l, 300.0, 90.0);
+            l.road(south, end);
+        });
+        let out = town.check();
+        town.edit(|l| {
+            let longer = new_node(l, 300.0, 40.0);
+            l.road(end, longer);
+        });
+        let longer = town.check();
+        [through, out, longer]
+    };
+    // The street through the block: its two halves' rings and the two blocks across the
+    // split inner street, and one walk along the town's edge that stops after 512 m. The
+    // edge's curb comes out as it was but for the nodes its sections name, so the cell and
+    // the cell east of it, within reach of that edge, are made again. The street out of the
+    // town changes the curb of the one cell it stands in.
+    let want = [
+        StoreCounters {
+            updates: 1,
+            pieces_read: 25,
+            pieces_changed: 8,
+            loops_traced: 5,
+            vertices_traced: 909,
+            loops_thinned: 4,
+            closed_made: 4,
+            curbs_made: 1,
+            cells_made: 2,
+            ..StoreCounters::default()
+        },
+        StoreCounters {
+            updates: 1,
+            pieces_read: 19,
+            pieces_changed: 5,
+            loops_traced: 3,
+            vertices_traced: 625,
+            loops_thinned: 2,
+            closed_made: 2,
+            curbs_made: 1,
+            cells_made: 2,
+            ..StoreCounters::default()
+        },
+        StoreCounters {
+            updates: 1,
+            pieces_read: 5,
+            pieces_changed: 4,
+            loops_traced: 1,
+            vertices_traced: 308,
+            curbs_made: 1,
+            cells_made: 1,
+            ..StoreCounters::default()
+        },
+    ];
+    assert_eq!(counts(8), want);
+    assert_eq!(counts(16), want);
+    assert_eq!(counts(32), want);
 }
 
 // The benchmark city's road graph with its far half removed (`scale` 0), as it is (1) or
@@ -703,6 +911,99 @@ fn street_counts(
     inside.then_some((did, blocks))
 }
 
+// Round B4b: the curb beside a world cell line. A grid town 800 m long lies across the line
+// `x = 512`. A street through a block of its south edge 12 m from the line, a street out of
+// the town that crosses the line askew, that street lengthened, and the first street
+// bulldozed: after each the store is blocks from nothing, with the curb of both cells cut at
+// the line.
+#[test]
+fn the_store_follows_edits_beside_a_cell_line() {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 4096.0));
+    let mut town = Town::of(grid(8, 3), world, true);
+    let node = |column: u32, row: u32| column + 9 * row;
+    let (mut south, mut end) = (0, 0);
+    town.edit(|l| {
+        south = split_between(l, node(3, 0), node(4, 0));
+        let north = split_between(l, node(3, 1), node(4, 1));
+        l.road(south, north);
+    });
+    let through = t_edge(&town, south);
+    town.edit(|l| {
+        end = new_node(l, 560.0, 70.0);
+        l.road(south, end);
+    });
+    town.edit(|l| {
+        let longer = new_node(l, 590.0, 30.0);
+        l.road(end, longer);
+    });
+    town.edit(|l| l.graph.delete_edge_locally(through));
+    assert_eq!(town.edits, 4);
+    assert_eq!(town.store.counters().full_rebuilds, 1);
+}
+
+// The road that leaves node `from` northwards (towards greater z).
+fn t_edge(town: &Town, from: u32) -> usize {
+    let graph = &town.l.graph;
+    (graph.node_adjacency(from).iter().copied())
+        .find(|&edge| {
+            let e = graph.edge(edge);
+            let other = if e.start_node == from {
+                e.end_node
+            } else {
+                e.start_node
+            };
+            !e.deleted && graph.node(other).pos.z > graph.node(from).pos.z + 1.0
+        })
+        .expect("the street through the block")
+}
+
+// A street of 80 m out of the town's west edge into open land, from the middle of `edge`: the
+// road is split and the new street runs west from the new node. `None` when the road does not
+// run north and south.
+fn street_out(l: &mut Layout, edge: usize) -> Option<()> {
+    let geometry = &l.graph.edge(edge).geometry;
+    let segment = (geometry.len() - 1) / 2;
+    let (a, b) = (geometry[segment], geometry[segment + 1]);
+    if (a.x - b.x).abs() > 0.1 * (a.z - b.z).abs() {
+        return None;
+    }
+    let near = split(l, edge, segment);
+    let pa = l.graph.node(near).pos;
+    let mut pb = pa;
+    pb.x -= 80.0;
+    let far = l.graph.add_node(pb, NodeType::Junction);
+    let mut street = l.graph.edge(edge).clone();
+    street.start_node = near;
+    street.end_node = far;
+    street.geometry = vec![pa, pb];
+    street.physical_geometry = vec![pa, pb];
+    street.pocket = None;
+    l.graph.add_edge(street);
+    Some(())
+}
+
+// The store's counts for a street drawn out of `city` from `edge` on its west edge, in the
+// graph with its far half removed (`scale` 0), as it is (1) or doubled (2). `None` where the
+// street cannot be drawn or makes no cell of large land again (it is not on the edge).
+fn edge_counts(
+    city: &RegionGraph,
+    world: WorldFrame,
+    edge: usize,
+    scale: u32,
+    shift: f32,
+) -> Option<StoreCounters> {
+    let graph = city_variant(city, scale, shift);
+    if graph.get_edge(edge).is_none_or(|e| e.deleted) {
+        return None;
+    }
+    let mut town = Town::of(Layout { graph }, world, false);
+    let mut drawn = None;
+    town.edit(|l| drawn = street_out(l, edge));
+    drawn?;
+    let did = town.check();
+    (did.cells_made > 0 && did.full_rebuilds == 0).then_some(did)
+}
+
 // B4-4 with the helpers of the city's record, on a grid of 8 by 5 blocks: the same street
 // costs the same counts with the far half of the grid removed and with the grid doubled.
 #[test]
@@ -770,4 +1071,42 @@ fn a_street_through_a_block_of_the_benchmark_city_is_local() {
     }
     assert_eq!(half.0, whole.0);
     assert_eq!(double.0, whole.0);
+}
+
+// B4b-4 on the benchmark city: one street out of the city's west edge into open land, with the
+// city's far half removed, as it is, and doubled.
+#[test]
+#[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
+fn a_street_out_of_the_benchmark_citys_edge_is_local() {
+    let (core, _) = PopulatedCity::build(30_000).into_core();
+    let city = &core.region_graph;
+    let frame = WorldFrame::of_world(&core.config);
+    // a world wide enough for the copy, on the same cell lines
+    let width = frame.far[0] - frame.origin[0];
+    let shift = ((width / 512_000 + 2) * 512) as f32;
+    let world = WorldFrame {
+        origin: frame.origin,
+        far: [frame.far[0] + (shift as i64) * 1000, frame.far[1]],
+    };
+    // the city's roads from the west, the westmost first: the first that runs north and
+    // south on the city's edge
+    let live = |edge: &usize| city.get_edge(*edge).is_some_and(|e| !e.deleted);
+    let west = |edge: usize| {
+        let geometry = &city.edge(edge).geometry;
+        geometry.iter().map(|p| p.x).fold(f32::MIN, f32::max)
+    };
+    let mut edges: Vec<usize> = (0..city.edge_count()).filter(live).collect();
+    edges.sort_by(|&a, &b| west(a).total_cmp(&west(b)).then(a.cmp(&b)));
+    let found = edges.into_iter().take(48).find_map(|edge| {
+        let whole = edge_counts(city, world, edge, 1, shift)?;
+        let half = edge_counts(city, world, edge, 0, shift)?;
+        let double = edge_counts(city, world, edge, 2, shift)?;
+        Some((edge, half, whole, double))
+    });
+    let (edge, half, whole, double) = found.expect("a road on the city's west edge");
+    for (name, did) in [("half", half), ("whole", whole), ("double", double)] {
+        eprintln!("PARCEL06_STORE_EDGE {name}: edge {edge}, {did:?}");
+    }
+    assert_eq!(half, whole);
+    assert_eq!(double, whole);
 }
