@@ -352,20 +352,22 @@ fn keep_round_built(
     }
     // step 5: the free land is the block less the built and kept parcels
     let mut out: Vec<Parcel> = Vec::with_capacity(free.len());
-    let mut taken: Vec<BuiltParcel> = built.to_vec();
     let mut lost: Vec<(Vec<Point>, [i64; 4])> = Vec::new();
     for (p, gone) in free.into_iter().zip(gone) {
         if gone {
             let bb = bounds(&p.polygon);
             lost.push((p.polygon, bb));
         } else {
-            taken.push(BuiltParcel {
-                polygon: p.polygon.clone(),
-            });
             out.push(p);
         }
     }
     st.lost += lost.len() as u32;
+    // the land that is taken: the built parcels, then the kept ones, read where they stand
+    let taken: Vec<&[Point]> = built
+        .iter()
+        .map(|b| &b.polygon[..])
+        .chain(out.iter().map(|p| &p.polygon[..]))
+        .collect();
     let n = block.outline().len();
     let outline_edges: Vec<(Point, Point)> = (0..n).map(|e| block.edge(e)).collect();
     let street: Vec<bool> = block

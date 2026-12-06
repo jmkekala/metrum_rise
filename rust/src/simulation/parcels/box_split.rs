@@ -170,6 +170,8 @@ struct Split<'a> {
     outline_edges: Vec<(Point, Point)>,
     street: Vec<bool>,
     built_box: Vec<[i64; 4]>,
+    // the built parcels' polygons, as the region step reads them
+    built_rings: Vec<&'a [Point]>,
     // parcel candidates: outer ring, its tags, the tree node
     candidates: Vec<(Vec<Point>, Vec<u32>, u32)>,
     tree: Option<Vec<TreeNode>>,
@@ -217,6 +219,7 @@ impl<'a> Split<'a> {
                 .map(|&k| k == EdgeKind::Street)
                 .collect(),
             built_box: block.built().iter().map(|b| bounds(&b.polygon)).collect(),
+            built_rings: block.built().iter().map(|b| &b.polygon[..]).collect(),
             candidates: Vec::new(),
             tree: want_tree.then(Vec::new),
             parent: None,
@@ -514,7 +517,7 @@ impl<'a> Split<'a> {
                 outline_edges: &self.outline_edges,
                 street: &self.street,
                 blocked_reach: self.w.min(self.d),
-                built: self.block.built(),
+                built: &self.built_rings,
             };
             let regions = free_regions(&input, &piece.rings[0], &piece.built, piece.key);
             self.stats.regions += regions.len() as u32;
