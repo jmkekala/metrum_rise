@@ -2965,6 +2965,57 @@ Read plainly, with the cell lots as the needs:
 
 Nothing is decided here: these are the numbers the user decides the profiles in force from.
 
+**Alone and joined: every shipped need placed** (`PARCEL-11` round 11a,
+`the_shipped_assets_sites_alone_and_joined` in the same file, an ignored record). The list above
+counts single parcels only. Here each distinct need of the shipped pack is placed by the pose
+function of [section 18.1](#181-a-site-in-a-parcel) on the cut in force of its land use's
+profile: on every free parcel at its frontage (a dead-end parcel at its cap), on every valid
+joined plot (the strips' groups, section 10.2, at their own side; the box split's free nodes
+above leaf height, section 10.1), and every pose found is checked (18.1, as built). "At once" is
+a set of plots that share no parcel: for joined plots the strips' chosen groups and the box
+split's lowest joined nodes (in a tree, nodes not one over the other share no land); for all
+plots the parcels placed alone plus the joined plots of such a set that hold none of them (the
+box split: its lowest free pieces, leaves included). The test blocks are cut as their recorded
+results were; the benchmark city's 630 blocks are made from its roads and cut through
+`split_road_block` (each block's parcels equal that entry's, asserted). Run fresh on 2026-12-06 in
+release (`PARCEL07_PACK=$ARTIFACTS/packs/kuopio PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
+$TEST_BINARY --exact --ignored --nocapture
+simulation::parcels::price_list::the_shipped_assets_sites_alone_and_joined`, branch
+`parcel-11a` at the commit that adds it, the pack copy byte-identical to the player's), 0.32 s.
+Every pose held (145,884 checked, none failed; every valid joined plot took its pose); the
+greatest distances: a lot corner through the `f32` pose 1.40 mm outside its plot, the two
+readings of a corner 0.28 mm apart, the integer origin 0.71 mm from the exact one.
+
+| Need (assets) | Free parcels, test blocks / city | Alone | Joined plots, valid | Joined, at once | Plots at once, alone or joined |
+| --- | --- | --- | --- | --- | --- |
+| 20 x 20 m (houses `_left`, `_right`) | 3,348 / 20,753 | 2,249 / 16,820 | 235 / 984 | 187 / 816 | 2,424 / 17,545 |
+| 20 x 30 m (houses) | 3,348 / 20,753 | 1,631 / 16,298 | 256 / 985 | 197 / 816 | 1,825 / 17,114 |
+| 40 x 30 m (row houses) | 3,348 / 20,753 | 1 / 0 | 1,522 / 17,389 | 889 / 9,486 | 890 / 9,486 |
+| 10 x 10 m (kiosk) | 1,216 / 9,316 | all | 943 / 8,689 | 435 / 3,702 | 1,216 / 9,316 |
+| 20 x 20 m (barber, salon) | 1,216 / 9,316 | all | 943 / 8,689 | 435 / 3,702 | 1,216 / 9,316 |
+| 30 x 40 m (pharmacy) | 1,216 / 9,316 | 754 / 5,955 | 897 / 8,372 | 412 / 3,462 | 807 / 6,348 |
+| 40 x 50 m (grocery) | 1,216 / 9,316 | 303 / 2,672 | 781 / 7,521 | 354 / 2,904 | 497 / 3,837 |
+| 50 x 40 m (machinery factory) | 1,468 / 10,764 | 170 / 1,242 | 945 / 8,628 | 412 / 3,312 | 489 / 3,767 |
+| 60 x 40 m (food processing factory) | 1,468 / 10,764 | 78 / 428 | 857 / 7,583 | 385 / 2,948 | 421 / 3,115 |
+
+Dead-end parcels (test blocks only; the benchmark city has no dead-end side): of 109, a 20 x 20 m
+house stands at the cap of 2 and fits only away from the street on 59; 20 x 30 m: 1 and 21; the
+row houses: 0 and 8. The single-parcel counts agree with the list above (houses 2,249 + 59 =
+2,308, the row houses 1 + 8 = 9: the list took a dead-end parcel anywhere); the city's parcel
+counts are today's blocks (round C1 changed large land since the list above was run).
+
+Read plainly:
+
+- **Industry.** One industry parcel in nine holds the machinery factory alone and one in 25 (city)
+  to one in 19 (test blocks) the food processing factory. On joined nodes three times as many
+  machinery factories (3,767 against 1,242 in the city) and seven times as many food processing
+  factories (3,115 against 428) can stand at once.
+- **Shops.** Kiosk, barber and salon fit every shop parcel. The pharmacy fits 62 to 64 % of them
+  alone; joined nodes add few at once (6,348 against 5,955 in the city). The grocery fits 29 % of
+  the city's shop parcels alone, and with joined nodes 3,837 can stand at once.
+- **Row houses** stand only on joined plots, as before; the houses' own 20 m lots gain 4 % (city)
+  to 8 % (test blocks) from joined plots where no single parcel holds them.
+
 ---
 
 ## 6. The building rectangle
@@ -5219,8 +5270,9 @@ paving and yard fixed in the manifest, and variants exist only because lots diff
 right versions, setback versions). A parcel is a polygon of free width and depth, so a fixed
 authored site no longer fills it. The cell lots go; the site is laid out per parcel.
 
-Nothing in this section is built. Sections 18.1 to 18.8 are the design of `PARCEL-11`, stage 1
-below, written in round D11 (2026-12-06, for review): **designed, not built**. Section 18.9
+Sections 18.1 to 18.8 are the design of `PARCEL-11`, stage 1 below, written in round D11
+(2026-12-06, for review). Round 11a built the pose of 18.1 (2026-12-06, for review: 18.1, as
+built); the rest is **designed, not built**. Section 18.9
 records the later stages from the research.
 
 **Scope (the user, 2026-12-05): generated plots are outside the parcel implementation; the cell
@@ -5249,7 +5301,8 @@ re-trimmed; these rows are rectangle sizes that were run, not sizes of trimmed a
 
 ### 18.1 A site in a parcel
 
-Designed, not built. The facts in sections 18.1 to 18.5 were read on 2026-12-06. Paths in
+Designed in round D11; steps 1, 2, 3 and 5 built in round 11a (as built, at the end of this
+section). The facts in sections 18.1 to 18.5 were read on 2026-12-06. Paths in
 them leave out `rust/src/simulation/` (`rust/src/` for paths that begin with `nodes/` or
 `assets/`; `godot/` is the repository's). A path that begins with `placement`, `site/`,
 `lifecycle`, `entrance`, `yard` or `geometry` is under `buildings/allocator/`, one that begins
@@ -5303,7 +5356,7 @@ with `vegetation_api` under `nodes/simulation_node/`.
 | --- | --- |
 | Straight frontage | The rectangle's front on the curb (`h = 0`), at the first place from the run's start. |
 | Curved frontage | The front on the run's chord at the lowest vertex height that fits, or on one run edge's line; the curb bends away from it by a verge, measured and paved across as today. The verge check below. |
-| Dead-end parcel | Placed as any parcel at its frontage on the cap; where the need fits only away from the street, the asset does not take the parcel. |
+| Dead-end parcel | Placed as any parcel at its frontage on the cap; where the need fits only away from the street, the asset does not take the parcel. Measured in round 11a: a cap is about a drive wide (5 to 27 m on the test blocks' stubs), so of 109 dead-end parcels a 20 x 20 m house stands at the cap of 2 and fits only further in on 59 ([section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). |
 | Corner parcel | The first frontage run that holds the need: a strips parcel's polygon begins with its own curb, so it faces its own street; a box-split parcel faces the first run after its smallest vertex. `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
 | Joined plot of two or three parcels | One polygon (a box-split node or a strips union), placed by the same rule with the frontage it was picked with. |
 | Parcel much larger than the need | The rectangle at its first place; the rest is yard. Where the building should stand in the slack is question 5 of [18.8](#188-risks-measurements-and-questions). |
@@ -5336,6 +5389,59 @@ with `vegetation_api` under `nodes/simulation_node/`.
 
 **Bounds.** Placing adds `O(1)` to the legality test's own search (`O(n log n)` a search,
 section 6); the verge check `O(Driveways x knots of the road)`.
+
+**As built: the pose (`PARCEL-11` round 11a, `simulation/parcels/place.rs`, 2026-12-06, for
+review).** Steps 1, 2, 3 and 5 are a pure function of the plot and the need; nothing the game
+calls reads it yet.
+
+- `place_site(plot, need, scratch)`: the plot is its polygon in the block's frame, the block's
+  origin (`RoadBlock::origin`) and the frontage flags it was picked with. One `rect_fit` of the
+  need's `width x depth`; the first rectangle found is the site's. `None` where the need does not
+  fit at the frontage; `rect_any` is never called. It returns the rectangle, its saved form and
+  the pose.
+- **The pose in integers** (`SitePose`): the asset's origin in world millimetres and the facing as
+  the integer vector `[u.z, -u.x]` (not a unit vector). The design converted the exact fraction
+  straight to floats; as built the origin is rounded to the nearest millimetre first:
+  `O + round(C) + round((W / 2 - p) û + (q - D / 2) n)`, `C` by exact division (halves up), the
+  second term, which is irrational on a turned frame, by an integer square root (halves away from
+  zero). So the origin is within 1 mm of the exact point on each axis, within 0.5 mm for a need
+  centred on its origin, which every need an asset gives is (the second term is then 0).
+- **The one conversion** (`SitePose::to_engine`): millimetres to `f64` metres to `f32`; the
+  facing normalised in `f64` with a square root (exactly rounded by IEEE, so the same on every
+  machine) and then made `f32`. A search for `f32` and `f64` in `place.rs` finds only this function
+  and the struct it fills.
+- **The saved form** (`SavedSite`): the block's origin, the frame's anchor and direction, `along`
+  and `across` (`i64`; frame coordinates stay under `2^44`). The design was silent on the
+  rectangle's size: it is not saved but made again from the need, `ceil(W |dir|)` by
+  `ceil(D |dir|)`, as `rect_fit` sizes it, so the saved rectangle equals the found one (tested).
+  `place_site` makes its pose from the saved form, so a load gets the same integers.
+- **A strips group's frontage** (`side_frontage`): the design names the union's edges on its
+  side and leg; no public function gave them. An edge is frontage when the first street edge of
+  the block (outline order) that it lies on by the test of section 6 is on the group's side. For
+  a valid group that is its leg too (condition 3 puts every parcel's edges on that side on one
+  leg). Every other plot takes `check::frontage_flags`, a dead-end parcel's cap included.
+- **Tests** (`place/tests.rs`, by coordinates): a 20 x 30 m parcel with its street on each of the
+  four world axes and on a 3-4-5 turn, the asset's centre and facing exact and a `_left` house's
+  driveway 16 m from the parcel's start, not 4 m; hand-made `_left` and `_right` needs whose origin
+  stands 7 m and 13 m from the left street corner (at 13 m and 7 m along the street from the
+  parcel's start, exact on the axis and the 3-4-5 turn, within 1 mm on the
+  irrational turn along `(1, 2)`); a need fronting asset `+X`; a curb dipping 1.5 m between two bends (the site on the run's
+  chord) and a frontage round a corner; a flag-shaped dead-end parcel that holds the need only
+  away from the street (no site) and the dead-end parcels of the test blocks' stubs (12 of 97
+  take a 10 x 10 m need at the cap, none a 20 x 20 m house, which fits further in on 50); joined
+  plots of two and three strips parcels and every joined node of a box-split block for a 50 x 40 m
+  factory; a 10 x 10 m kiosk on a 100 x 80 m parcel; the pose from the saved form equal to the
+  bit, on every call. On every site `check_site` tests what holds: the rectangle inside the plot
+  (`inside_land` in the frame's integer coordinates, exact); the need inside the rectangle; the
+  integer origin within 1 mm of the exact one; each lot corner, read through the `f32` pose and
+  the game's `building_local_xz_basis`, where `PlotNeed::place` and the rectangle's frame put it
+  within 1 mm (both counted from their own reading of the origin), and inside the plot within
+  2 mm. With the mapping of `along` flipped onto `t`, the `_left` and `_right` test and the saved
+  form's test fail (the origin 6 m off the exact reading).
+- What the design asked that this does not do: the lot corners are checked, not each shipped
+  asset's anchors and surfaces (they lie inside the lot by the manifest's validation, within
+  1 mm); the town with bends of the 11a row is not run (the record below runs the test blocks and
+  the city).
 
 ### 18.2 Entrances, exits and the street
 
@@ -5408,13 +5514,13 @@ neighbour rules read only the rectangle and its pose):
 | --- | --- | --- | --- |
 | Houses, 2 x 3 (`house_1` to `_4`, `_level_2`) | 20 x 30 m | One house parcel whose `rect_fit` holds it (any shipped house: 69 % of test-block parcels, 81 % of the city's); front on the curb at the first place, 3.5 m drive; up to 20 m beside and 10 m behind is yard. | `house_1` builds on every street to 25 %; deeper yard is graded bank. |
 | Houses, 2 x 2 (`_left`, `_right`) | 20 x 20 m | One house parcel, as above; 3 m side drive. | Not in the fixture: measured in round 11b. |
-| Row houses | 40 x 30 m | A joined plot of two or three house parcels (889 built at once on the test blocks, 9,387 in the city). | 4 %. |
+| Row houses | 40 x 30 m | A joined plot of two or three house parcels (889 built at once on the test blocks, 9,486 in the city on today's blocks; 11a). | 4 %. |
 | Kiosk | 10 x 10 m | One shop parcel at its first place, at least 650 m2 of yard; no Driveway (kerb delivery), so no verge check. | 25 %. |
 | Barber, hair salon | 20 x 20 m | Every shop parcel in force holds it; forecourt to the curb. | Barber 12 %; salon not in the fixture (11b). |
-| Pharmacy | 30 x 40 m | A shop parcel that holds it, else a joined node (share measured in 11a); 4 m freight gate under the junction rule. | 4 %. |
-| Grocery | 40 x 50 m | Mostly a joined node of the shops' tree (share 11a); 6 m gate; the verge check matters on curves. | 4 %. |
-| Machinery factory | 50 x 40 m | A joined node of the industry tree (12 % of parcels hold a factory alone); 6 m gates. | 4 %. |
-| Food processing factory | 60 x 40 m | A joined node; 6 m gates. | Flat only. |
+| Pharmacy | 30 x 40 m | A shop parcel that holds it (62 to 64 % do, 11a), else a joined node; 4 m freight gate under the junction rule. | 4 %. |
+| Grocery | 40 x 50 m | A shop parcel (29 % of the city's hold it alone), else a joined node: 3,837 at once in the city against 2,672 alone (11a); 6 m gate; the verge check matters on curves. | 4 %. |
+| Machinery factory | 50 x 40 m | A joined node of the industry tree (12 % of parcels hold it alone; 3,767 at once in the city against 1,242 alone, 11a); 6 m gates. | 4 %. |
+| Food processing factory | 60 x 40 m | A joined node (4 to 5 % of parcels hold it alone; 3,115 at once in the city against 428, 11a); 6 m gates. | Flat only. |
 
 ### 18.4 The yard and land in no parcel
 
@@ -5485,7 +5591,7 @@ a round of the wiring plan. Paths as in 18.1.
 
 | Round | Content | Owns | Needs to exist | Tests and bars | Timing | User |
 | --- | --- | --- | --- | --- | --- | --- |
-| 11a | The pose: the rectangle, the need and the block origin to the world pose (18.1, steps 2 and 3), pure. | `parcels/place.rs` and its tests; one line in `parcels.rs` | The kernel, `PlotNeed`, the test blocks and city (all exist) | Every shipped need on every free parcel of the test blocks, the town with bends and the city: the two pose readings within 1 mm, inside within 2 mm, no mirror. Records: pairs that fit, dead-end parcels that hold a site, pharmacy and grocery on one parcel against joined. | None (own cost recorded) | No |
+| 11a | The pose: the rectangle, the need and the block origin to the world pose (18.1, steps 2 and 3), pure. Built 2026-12-06, for review (18.1, as built; its record in 5.2 and 18.8; the town with bends not run). | `parcels/place.rs` and its tests; one line in `parcels.rs` | The kernel, `PlotNeed`, the test blocks and city (all exist) | Every shipped need on every free parcel of the test blocks, the town with bends and the city: the two pose readings within 1 mm, inside within 2 mm, no mirror. Records: pairs that fit, dead-end parcels that hold a site, pharmacy and grocery on one parcel against joined. | None (own cost recorded) | No |
 | 11b | Placing on a parcel: a slot from a parcel and its rectangle, no trim, the verge check, the attachment by projection, the yard key. | `buildings/allocator/placement.rs`, a new `placement/parcel_slot.rs`, `yard.rs` | 11a; `PARCEL-08`'s built parcel record (id, generation, saved rectangle) and growth asking for a slot on a parcel | The hillside fixture's kinds, with the 2 x 2 houses and the salon added, on parcels of a fixture street: the same verdicts as on cell lots; a curved street: verge refusals counted; corner parcels attached to their own street. | R | No |
 | 11c | Attachment after road edits and at a load; the entrance cache; the feasibility cache's keys and prune; a free parcel's refusal reason; `query lots` for parcels. | `lifecycle.rs`, `placement/feasibility.rs`, `placement/lot_verdicts.rs`, the `metrum-game` query | 11b; the block store wired; `PARCEL-08`'s save; `PARCEL-10`'s removal rule | Save and load: poses bit for bit; split, join, reverse and widen a road beside built parcels: attachments and entrances equal to a fresh derivation; cost follows the touched blocks (8 and 16 block towns). | R | No |
 | 11d | Planting on painted land (18.4) with its invalidation and snapshot. | `nodes/simulation_node/vegetation_api.rs`, `vegetation_api/world.rs`, `vegetation_api/land_cover.rs` | The paint raster wired and saved (`PARCEL-09` part 2) | Unpainted land: the product golden unchanged; painted stand: open-rate counts; snapshot equals live; a commit bumps only its patches. | F | Pictures (11e) |
@@ -5513,7 +5619,8 @@ a round of the wiring plan. Paths as in 18.1.
 - `width_cells` and `depth_cells` carry the need only while needs are cell lots (`PARCEL-12`).
 - The attachment by nearest road may pick the cross street at a tight corner; 11b counts it.
 - The verge check and the dead-end rule leave some parcels without an authored site until
-  `PARCEL-13`; their number is unknown.
+  `PARCEL-13`. The dead-end rule's number is measured (round 11a, below); the verge check's is
+  not (11b).
 - A box-split corner parcel faces the first run after its smallest vertex, which is arbitrary in
   the world.
 - Free parcels may shift (question 15 of section 15), so their drawing moves while the player
@@ -5525,6 +5632,28 @@ test blocks, the town with bends and the city; the dead-end parcels that hold an
 how many free parcels' sites hug a side line and by how much; corner attachments on the wrong
 street (bar: none); the vegetation patch build with paint (F); segments a texel in the parcel
 mask and the texels over the cap of four.
+
+**Measured in round 11a** (the record and its table in
+[section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1), 2026-12-06):
+
+- **Dead-end parcels that hold an authored site:** almost none. A dead-end parcel's cap is about
+  a drive wide (the strips give it the drive width of frontage, 5 to 27 m on the test blocks), so
+  of the test blocks' 109 a 20 x 20 m house stands at the cap of 2 and a 20 x 30 m one of 1; the
+  20 x 20 m house fits only away from the street on 59 more (question 7). The benchmark city has
+  no dead-end side.
+- **Pharmacy and grocery, one parcel against joined:** the pharmacy stands alone on 62 to 64 %
+  of shop parcels and joined nodes add 4 to 7 % more at once (city 6,348 at once against 5,955
+  alone); the grocery stands alone on 25 to 29 % and joined nodes raise what stands at once by
+  44 to 64 % (city 3,837 against 2,672).
+- **Factories on joined plots** (the number the earlier price list did not give): on the city's
+  industry land 1,242 parcels (12 %) hold the machinery factory alone and 3,767 plots at once
+  with joined nodes; the food processing factory 428 (4 %) alone and 3,115 at once. On the test
+  blocks 170 and 489, 78 and 421.
+- **Pairs that fit** (the strips' joined plots): the row houses' 40 x 30 m lot on 1,522 valid
+  groups of the test blocks (889 at once) and 17,389 in the city (9,486 at once); a single parcel
+  holds it once in 3,348 on the test blocks and never in the city.
+- **The pose itself:** 145,884 poses checked on the test blocks and the city, none failed; a lot
+  corner through the `f32` pose at most 1.40 mm outside its plot.
 
 **Decided for review** (non-visual, taken by this design): the rectangle found is where the
 site stands; the need's centre on the rectangle's centre and `along` against `t`; the attachment
@@ -5552,7 +5681,9 @@ round 11e; each says what its options cost.
 6. A Driveway more than 4 m from its road on a curve: refuse the asset there? Recommendation:
    yes, the smallest rule; no generated drive before `PARCEL-13`.
 7. A dead-end parcel whose need fits only away from the street: leave it empty until generated
-   plots? Recommendation: yes, and count them in round 11a.
+   plots? Recommendation: yes. Counted in round 11a: on the test blocks nearly every dead-end
+   parcel stays empty (a house stands at the cap of 2 of 109), so the rule empties dead ends
+   until `PARCEL-13`.
 8. A box-split corner building faces the first frontage run after the polygon's smallest
    vertex: keep until play shows a need? Recommendation: keep; road class predicted nothing in
    the research ([section 14](#14-evidence-from-the-research-prototype)).
