@@ -7,8 +7,9 @@ use super::snapshot::DailyDemandSnapshot;
 use super::spawn_need::candidate_economy_profile;
 use super::system::DemandSystem;
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, BuildingEntrance, LandId, construction_duration_hours,
+    BuildingAllocator, BuildingEntrance, LandId, construction_duration_hours, free_land_available,
 };
+use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 use crate::simulation::economy::households::applicant_places_and_members;
 use crate::simulation::zoning::{ZoneType, ZoningSystem};
@@ -57,6 +58,7 @@ impl DemandSystem {
         &mut self,
         allocator: &BuildingAllocator,
         zoning: &ZoningSystem,
+        parcels: Option<&ParcelBook>,
         now: u64,
         queued: impl IntoIterator<Item = (u64, u64, ZoneType, &'a DemandSpawnAction)>,
         site_entrance: impl Fn(&DemandSpawnAction) -> Option<BuildingEntrance>,
@@ -68,14 +70,9 @@ impl DemandSystem {
             // Even a stale action consumes an execution slot before placement rejects it.
             let due = due.max(next_due);
             next_due = due.saturating_add(1);
-            // Zoning lookup: land of the parcel system names no queued spawn before round G1b
-            // (`zoning_lot` asserts it); in release it finds no lot and the entry is skipped
-            // as a stale one.
-            if !zoning
-                .parcels
-                .get(action.parcel_id.zoning_lot())
-                .is_some_and(|parcel| parcel.is_available())
-            {
+            // A lot that went, or free land of the parcel system the book no longer holds
+            // (round G2), is skipped as a stale entry; its placement refuses it at its minute.
+            if !free_land_available(action.parcel_id, zoning, parcels) {
                 continue;
             }
             let Some(authored) = allocator
@@ -214,6 +211,7 @@ impl DemandSystem {
         self.set_queued_construction_with_entrances(
             allocator,
             zoning,
+            None,
             now,
             queued
                 .into_iter()

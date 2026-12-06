@@ -81,6 +81,7 @@ fn corner_scene(assets: &std::path::Path) -> (SimCore, Vec<usize>) {
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     eprintln!(

@@ -87,7 +87,7 @@ pub(crate) fn install_stock(core: &mut SimCore) {
 // The painted town: the W2 grid of 3 by 3 blocks of 100 m with the frozen pack's stock, a
 // block of houses, one of row houses, two of shops, two of industry, and the large land west of
 // the grid painted with houses.
-fn painted_town() -> SimCore {
+pub(crate) fn painted_town() -> SimCore {
     let mut core = grid_city();
     install_stock(&mut core);
     for (use_, x, z) in [
@@ -1237,6 +1237,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
             LandId::built(b),
             HOUSE_RIGHT,
             &core.zoning,
+            None,
             &core.region_graph,
             &core.transit_network.lane_system,
         )

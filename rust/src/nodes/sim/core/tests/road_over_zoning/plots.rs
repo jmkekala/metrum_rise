@@ -346,6 +346,7 @@ fn a_trimmed_lot_saves_loads_undoes_and_changes_level_on_its_plot() {
     let environment = BuildingSiteEnvironment {
         road_surface: &core.transit_network.roadbed,
         terrain: &core.heightmap,
+        parcels: None,
     };
     let fits = |target: &str| {
         core.allocator.level_change_fits(
@@ -428,6 +429,7 @@ fn trimmed_growth_is_the_same_for_any_worker_count_and_asset_order() {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         );
         for candidate in &candidates.residential {

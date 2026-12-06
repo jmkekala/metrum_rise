@@ -468,6 +468,7 @@ fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         );
         c.residential.len() + c.commercial.len() + c.industrial.len()
@@ -576,6 +577,7 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
+                    parcels: None,
                 },
             )
             .commercial

@@ -604,11 +604,14 @@ impl BuildingAllocator {
         parcel_id: LandId,
         asset_id: &str,
         zoning: &crate::simulation::zoning::ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> Option<BuildingEntrance> {
-        self.demand_site_entrance_reusing(parcel_id, asset_id, zoning, graph, lanes, 0, None)
-            .map(|(_, entrance)| entrance)
+        self.demand_site_entrance_reusing(
+            parcel_id, asset_id, zoning, parcels, graph, lanes, 0, None,
+        )
+        .map(|(_, entrance)| entrance)
     }
 
     /// Reuses a prepared entrance only when its complete geometry inputs still match.
@@ -619,6 +622,7 @@ impl BuildingAllocator {
         parcel_id: LandId,
         asset_id: &str,
         zoning: &crate::simulation::zoning::ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
         topology: u32,
@@ -628,7 +632,8 @@ impl BuildingAllocator {
         let authored = asset.manifest.building.as_ref()?;
         // A built parcel's building: its door from its pose and its street from its
         // attachment (`docs/parcels.md` section 18.2); it is found by handle. A free parcel
-        // key's proposed site derives no door before growth reads parcels (round G2).
+        // key's proposed site: the pose and street its plot gives the asset now (round G2),
+        // none without the book.
         let parcel = match parcel_id.kind() {
             super::LandKind::Built(id) => {
                 let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
@@ -647,7 +652,14 @@ impl BuildingAllocator {
                     previous,
                 ));
             }
-            super::LandKind::Free(_) => return None,
+            super::LandKind::Free(key) => {
+                let (center, facing, road) =
+                    self.free_land_pose(parcels?, key, asset_id, graph)?;
+                let door = Self::site_door_position(center, facing, Some(asset));
+                return Some(self.demand_site_entrance_at(
+                    door, center, facing, road, asset, graph, lanes, topology, previous,
+                ));
+            }
             super::LandKind::Zoning(_) | super::LandKind::None => {
                 // Zoning lookup: a zoning lot, or none, which finds no lot.
                 zoning.parcels.get(parcel_id.zoning_lot())?

@@ -143,6 +143,10 @@ pub(super) struct FreeParcels {
     // every free parcel by its key: (key, block key, place among the block's parcels)
     by_key: BTreeSet<(u64, u64, u32)>,
     counters: FreeCounters,
+    // Advances with every install that changed an entry (made, dropped or read again): what a
+    // reader of the free parcels compares to learn that nothing changed (round G2's owners of
+    // supply's rows).
+    revision: u64,
     // the keys of the blocks cut, in the order of the updates (test builds)
     #[cfg(test)]
     pub(super) cut_log: Vec<u64>,
@@ -266,6 +270,9 @@ impl FreeParcels {
     // decisions and the `k` parcels of the entries dropped and made, against `K` keys held.
     fn install(&mut self, mut made: Vec<(u64, Decision, FreeCounters)>, raster: &PaintRaster) {
         made.sort_unstable_by_key(|m| m.0);
+        if !made.is_empty() {
+            self.revision += 1;
+        }
         for (key, decision, counters) in made {
             self.add_counters(&counters);
             match decision {
@@ -325,6 +332,21 @@ impl FreeParcels {
     #[cfg(test)]
     pub(super) fn blocks(&self) -> &BTreeMap<u64, FreeBlock> {
         &self.blocks
+    }
+
+    /// Every painted block's key and entry, by ascending key. `O(1)` to start.
+    pub(super) fn iter(&self) -> impl Iterator<Item = (u64, &FreeBlock)> + '_ {
+        self.blocks.iter().map(|(&key, entry)| (key, entry))
+    }
+
+    /// How many painted blocks hold an entry. `O(1)`.
+    pub(super) fn len(&self) -> usize {
+        self.blocks.len()
+    }
+
+    /// The revision of the cache: it advances with every update that changed an entry.
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The free parcel with key `key`, when exactly one free parcel holds it (section 19.5: a

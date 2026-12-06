@@ -74,6 +74,7 @@ fn fresh_height(core: &SimCore, building: usize) -> Option<f32> {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         )
         .map(|(height, _)| height)
@@ -428,6 +429,7 @@ fn touching_houses_reseat_together_and_a_kept_neighbour_holds_the_rule() {
     let environment = BuildingSiteEnvironment {
         road_surface: &transit_network.roadbed,
         terrain: heightmap,
+        parcels: None,
     };
     let kept = allocator.reseat_support_heights(&[a], cell, region_graph, environment);
     assert!(kept.is_empty(), "house A keeps its height beside a kept neighbour");

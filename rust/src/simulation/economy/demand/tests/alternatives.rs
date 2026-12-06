@@ -287,6 +287,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             demand.set_queued_construction_with_entrances(
                 &allocator,
                 &zoning,
+                None,
                 0,
                 [(0, 1, ZoneType::Industrial, &actions[0])],
                 |action| {
@@ -294,6 +295,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                         action.parcel_id,
                         &action.asset_id,
                         &zoning,
+                        None,
                         &graph,
                         &network.lane_system,
                     )
@@ -325,6 +327,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
+                parcels: None,
             },
             420,
         );
@@ -479,6 +482,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
         let placed = allocator.execute_single_demand_spawn_action(
             ZoneType::Industrial,
             &chosen,
+            None,
             None,
             &mut zoning,
             &graph,
@@ -661,6 +665,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             ZoneType::Industrial,
             &action,
             None,
+            None,
             &mut zoning,
             &graph,
             &network.lane_system,
@@ -808,6 +813,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             demand.set_queued_construction_with_entrances(
                 &allocator,
                 &zoning,
+                None,
                 420,
                 [(0, 421, ZoneType::Commercial, &queued_action)],
                 |action| {
@@ -815,6 +821,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                         action.parcel_id,
                         &action.asset_id,
                         &zoning,
+                        None,
                         &graph,
                         &network.lane_system,
                     )
@@ -836,6 +843,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut reservations,
                 &allocator,
                 &zoning,
+                None,
                 &network,
                 &graph,
                 &mut logistics,
@@ -995,6 +1003,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut reservations,
                 &allocator,
                 &zoning,
+                None,
                 &network,
                 &graph,
                 &mut logistics,
@@ -1238,6 +1247,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 ZoneType::Commercial,
                 &queued_action,
                 None,
+                None,
                 &mut zoning,
                 &graph,
                 &network.lane_system,
@@ -1362,6 +1372,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 let execution = allocator.execute_single_demand_spawn_action(
                     ZoneType::Industrial,
                     action,
+                    None,
                     None,
                     &mut zoning,
                     &graph,
@@ -1519,6 +1530,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     &mut reservations,
                     &allocator,
                     &zoning,
+                    None,
                     &network,
                     &graph,
                     &mut logistics,
@@ -1761,6 +1773,7 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
             ZoneType::Industrial,
             action,
             None,
+            None,
             &mut zoning,
             &graph,
             &network.lane_system,
@@ -1812,6 +1825,7 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
             &mut reservations,
             &allocator,
             &zoning,
+            None,
             &network,
             &graph,
             &mut logistics,
@@ -1860,6 +1874,7 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
+                parcels: None,
             },
             supply,
         );
@@ -2013,6 +2028,7 @@ fn constructing_areas_and_services_share_finite_inputs_with_actual_capital() {
             &mut reservations,
             &allocator,
             &zoning,
+            None,
             &network,
             &graph,
             &mut logistics,
@@ -2181,6 +2197,7 @@ fn constructing_shops_replay_inputs_in_admission_order() {
         &mut reservations,
         &allocator,
         &zoning,
+        None,
         &network,
         &graph,
         &mut logistics,
@@ -2381,6 +2398,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             &mut reservations,
             &allocator,
             &zoning,
+            None,
             &network,
             &graph,
             &mut logistics,
@@ -2577,6 +2595,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
+        None,
         0,
         [(0, 1, ZoneType::Industrial, &action)],
         |action| {
@@ -2584,6 +2603,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
             )
@@ -2615,6 +2635,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             &mut reservations,
             &allocator,
             &zoning,
+            None,
             &network,
             &graph,
             &mut logistics,
@@ -2841,6 +2862,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
+        None,
         0,
         [(0, 1, ZoneType::Commercial, &action)],
         |action| {
@@ -2848,6 +2870,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
             )
@@ -2862,6 +2885,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         &mut reservations,
         &allocator,
         &zoning,
+        None,
         &network,
         &graph,
         &mut logistics,
@@ -3240,6 +3264,7 @@ fn plan_with_supply(
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
+            parcels: None,
         },
         supply,
     );
@@ -3323,6 +3348,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
     let environment = BuildingSiteEnvironment {
         road_surface: &surface,
         terrain: &terrain,
+        parcels: None,
     };
     let candidates = allocator.collect_demand_spawn_candidates_by_use(
         &zoning,
@@ -3535,6 +3561,7 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
+            parcels: None,
         },
     );
     let preferred = &candidates.industrial[0].action;
@@ -3711,6 +3738,7 @@ fn upgrades_share_ready_workers_and_preserve_incumbent_job_reservations() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
+                parcels: None,
             },
             |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
         );
@@ -4082,6 +4110,7 @@ fn business_downgrades_require_recovery_and_share_workers_and_customers() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
+                parcels: None,
             },
             |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
         );
@@ -4215,6 +4244,7 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
+                parcels: None,
             },
             |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
         );
@@ -4298,6 +4328,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
+            parcels: None,
         },
         |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
     );
@@ -4325,6 +4356,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
+            parcels: None,
         },
         |_: LandId, _: &str| Some(1_000_000.0),
     );
@@ -4493,6 +4525,7 @@ fn benchmark_active_level_change_planning() {
                 BuildingSiteEnvironment {
                     road_surface: &surface,
                     terrain: &terrain,
+                    parcels: None,
                 },
                 |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
             );
@@ -4601,6 +4634,7 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
                 LandId::from_raw(parcel),
                 &asset,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
                 network.cch_graph.build_generation,
@@ -4612,6 +4646,7 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
                 LandId::from_raw(parcel),
                 &asset,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
                 network.cch_graph.build_generation,
@@ -4635,6 +4670,7 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
                 LandId::from_raw(parcel),
                 &asset,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
                 network.cch_graph.build_generation,
@@ -4651,6 +4687,7 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
                 LandId::from_raw(LandId::BUILT_BIT - 1),
                 &asset,
                 &zoning,
+                None,
                 &graph,
                 &network.lane_system,
                 network.cch_graph.build_generation,
@@ -4691,6 +4728,7 @@ fn benchmark_demand_site_freight_quotes() {
                         black_box(LandId::from_raw(lots[i % lots.len()])),
                         &asset,
                         &zoning,
+                        None,
                         &graph,
                         &network.lane_system,
                     )
@@ -4920,6 +4958,7 @@ fn plan_slot(
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
+            parcels: None,
         },
         &mut |_: LandId, _: &str| Some(fee),
         None,

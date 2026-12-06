@@ -3,19 +3,24 @@
 //! Publishes future input purchases only after the project's own operation is financed.
 
 use super::*;
+use crate::simulation::buildings::allocator::LandKind;
 
 impl SiteSupply<'_> {
     /// Parcel storage supplies the existing O(1) identity lookup. The base stays fixed for
     /// an execution epoch, including successful allocator appends during that epoch.
     pub(super) fn project_owner(&self, parcel: LandId) -> Option<usize> {
-        // Order (risk 2 of `docs/parcels.md` 19.11): a project's owner is numbered by its zoning
-        // lot's storage index. Zoning lookup: no project names land of the parcel system before
-        // round G1b (`zoning_lot` asserts it); in release it finds no lot and the project stages
-        // no owner, as one whose lot went.
-        self.zoning
-            .parcels
-            .storage_index(parcel.zoning_lot())
-            .map(|index| self.reservations.owner_base + index)
+        // Order (risk 2 of `docs/parcels.md` 19.11): a zoning lot's project is numbered by the
+        // lot's storage index; free land of the parcel system by its key's slot after the lots
+        // (`parcel_owners.rs`, round G2). A key with no slot (new since the preparation), a
+        // built parcel or no land stages no owner, as a project whose lot went.
+        match parcel.kind() {
+            LandKind::Free(key) => (self.reservations.parcel_owners.slot(key))
+                .map(|slot| self.reservations.free_land_base + slot),
+            LandKind::Zoning(_) => (parcel.zoning())
+                .and_then(|lot| self.zoning.parcels.storage_index(lot))
+                .map(|index| self.reservations.owner_base + index),
+            LandKind::Built(_) | LandKind::None => None,
+        }
     }
 
     /// New purchases cannot remove any incumbent's sales. Replacement buyers need the

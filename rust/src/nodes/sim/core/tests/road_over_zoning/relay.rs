@@ -256,6 +256,7 @@ fn a_house_anywhere_on_the_re_laid_land_refuses_the_undo() {
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let action = candidates

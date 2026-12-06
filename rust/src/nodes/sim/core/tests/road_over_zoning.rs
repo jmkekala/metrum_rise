@@ -921,6 +921,7 @@ fn undo_is_refused_while_a_new_building_stands_on_restored_land() {
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let action = candidates

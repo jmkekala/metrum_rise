@@ -592,6 +592,7 @@ fn an_extraction_area_blocks_cells_and_parcels() {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         ),
         Err("extraction_area_overlap")

@@ -153,6 +153,7 @@ fn spawn_candidates(
             BuildingSiteEnvironment {
                 road_surface: &road_surface,
                 terrain: &terrain,
+                parcels: None,
             },
         )
         .residential

@@ -308,6 +308,7 @@ fn corner_variants_meet_both_streets_within_one_in_two() {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
+                parcels: None,
             },
         );
         let mut built = 0;

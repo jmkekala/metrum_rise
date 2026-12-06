@@ -40,14 +40,21 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
-use crate::simulation::parcels::place::{Plot, SavedSite, place_site};
+use crate::assets::asset::PlotNeed;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
+mod growth;
+#[cfg(test)]
+mod growth_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+
+pub(crate) use growth::{free_land_available, free_land_plot};
 
 /// Why an asset is not placed on a free plot (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +89,13 @@ pub(crate) struct ParcelSlot {
     saved: SavedSite,
 }
 
+impl ParcelSlot {
+    /// The support height the site solve chose for the slot, metres.
+    pub(crate) fn support_height_m(&self) -> f32 {
+        self.placement.support_height_m
+    }
+}
+
 impl BuildingAllocator {
     /// Resolves `asset_id` on the free plot `plot` of the block `block` (the book's
     /// `plot_to_build` and `store().block(plot.block)`), with every check of sections 18.1 and
@@ -108,26 +122,14 @@ impl BuildingAllocator {
         let need = (self.registry.get(asset_id))
             .and_then(|entry| entry.plot_need())
             .ok_or(ParcelSlotRejection::AssetUnavailable)?;
-        let profile_id = self.parcel_profile_id(&params, plot, zoning)?;
-        let placed = place_site(
-            &Plot {
-                origin: plot.origin,
-                polygon: &plot.polygon,
-                front: &plot.front,
-            },
+        let profile_id = self.parcel_profile_id(&params, plot.land_use, zoning)?;
+        let pose = parcel_pose(
             &need,
+            &plot_of(plot),
+            block,
+            graph,
             &mut RectScratch::default(),
-        )
-        .ok_or(ParcelSlotRejection::NoFit)?;
-        let engine = placed.pose.to_engine();
-        let center_2d = Vector2::new(engine.center_x, engine.center_y);
-        let facing_dir = Vector2::new(engine.facing_dir[0], engine.facing_dir[1]);
-        let (edge_idx, side, frontage_t) =
-            street_attachment(block, &placed.rect, graph).ok_or(ParcelSlotRejection::NoStreet)?;
-        if !graph.takes_buildings(edge_idx, side) {
-            return Err(ParcelSlotRejection::NoSidewalk);
-        }
-        let zone_cell_m = zoning.config.zone_cell_m;
+        )?;
         let mut placement = ResolvedPlacement {
             replaced_building: None,
             asset_id: asset_id.to_owned(),
@@ -137,27 +139,22 @@ impl BuildingAllocator {
             initial_level: params.initial_level,
             // the land until the built parcel is recorded (`place_on_parcel`)
             parcel_id: LandId::free(plot.key),
-            edge_idx,
-            side,
+            edge_idx: pose.edge_idx,
+            side: pose.side,
             cell_x: 0,
             width_cells: params.width_cells,
             depth_cells: params.depth_cells,
-            zone_cell_m,
-            center_2d,
+            zone_cell_m: zoning.config.zone_cell_m,
+            center_2d: pose.center,
             support_height_m: 0.0,
-            facing_dir,
-            frontage_t,
-            side_offset_m: frontage_side_offset_m(graph.edge(edge_idx), side),
+            facing_dir: pose.facing,
+            frontage_t: pose.frontage_t,
+            side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
             front_gap_m: [0.0; 3],
             side_road: None,
             plot: None,
         };
-        if self.placement_overlaps_existing_flat_support(&placement) {
-            return Err(ParcelSlotRejection::Overlaps);
-        }
-        if self.driveway_off_street(&placement, graph) {
-            return Err(ParcelSlotRejection::DrivewayOffStreet);
-        }
+        self.check_parcel_placement(&placement, graph)?;
         self.prepare_site_support(&mut placement, &[], graph, road_surface, terrain, &mut None)
             .map_err(ParcelSlotRejection::Site)?;
         let polygon = (plot.polygon.iter())
@@ -171,8 +168,25 @@ impl BuildingAllocator {
                 land_use: plot.land_use,
                 build_generation: plot.generation,
             },
-            saved: placed.saved,
+            saved: pose.placed.saved,
         })
+    }
+
+    // The checks of a resolved placement on a plot after its pose and attachment (section
+    // 18.1): no standing flat support or field overlaps it, and every Driveway stands at its
+    // street.
+    fn check_parcel_placement(
+        &self,
+        placement: &ResolvedPlacement,
+        graph: &RegionGraph,
+    ) -> Result<(), ParcelSlotRejection> {
+        if self.placement_overlaps_existing_flat_support(placement) {
+            return Err(ParcelSlotRejection::Overlaps);
+        }
+        if self.driveway_off_street(placement, graph) {
+            return Err(ParcelSlotRejection::DrivewayOffStreet);
+        }
+        Ok(())
     }
 
     /// Places a resolved slot (section 19.3, "a queued spawn at its minute", the placement):
@@ -206,10 +220,10 @@ impl BuildingAllocator {
     fn parcel_profile_id(
         &self,
         params: &AssetPlacementParams,
-        plot: &PlotToBuild,
+        land_use: LandUse,
         zoning: &ZoningSystem,
     ) -> Result<u16, ParcelSlotRejection> {
-        let (zone_type, density) = plot.land_use.zoning();
+        let (zone_type, density) = land_use.zoning();
         let id = (zoning.profiles)
             .runtime_id_for_zone_density(zone_type, density)
             .ok_or(ParcelSlotRejection::NotLegal)?;
@@ -241,13 +255,63 @@ impl BuildingAllocator {
     }
 }
 
+// Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
+// 18.2): the pose in floats, the road edge, side and place along it.
+#[derive(Clone, Copy)]
+pub(super) struct ParcelPose {
+    pub(super) placed: PlacedSite,
+    pub(super) center: Vector2,
+    pub(super) facing: Vector2,
+    pub(super) edge_idx: usize,
+    pub(super) side: i8,
+    pub(super) frontage_t: f32,
+}
+
+// A plot to build as `place_site` reads it.
+fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
+    Plot {
+        origin: plot.origin,
+        polygon: &plot.polygon,
+        front: &plot.front,
+    }
+}
+
+// The pose of `need` on `plot` of `block` and its street attachment, with the first refusal of
+// these steps: the need fits at the frontage (`NoFit`), a ground road near its front
+// (`NoStreet`), whose side takes buildings (`NoSidewalk`). One `rect_fit` and the attachment;
+// no allocation beyond `scratch`'s.
+pub(super) fn parcel_pose(
+    need: &PlotNeed,
+    plot: &Plot<'_>,
+    block: &RoadBlock,
+    graph: &RegionGraph,
+    scratch: &mut RectScratch,
+) -> Result<ParcelPose, ParcelSlotRejection> {
+    let placed = place_site(plot, need, scratch).ok_or(ParcelSlotRejection::NoFit)?;
+    let engine = placed.pose.to_engine();
+    let (edge_idx, side, frontage_t) =
+        street_attachment(block, &placed.rect, graph).ok_or(ParcelSlotRejection::NoStreet)?;
+    if !graph.takes_buildings(edge_idx, side) {
+        return Err(ParcelSlotRejection::NoSidewalk);
+    }
+    Ok(ParcelPose {
+        placed,
+        center: Vector2::new(engine.center_x, engine.center_y),
+        facing: Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+        edge_idx,
+        side,
+        frontage_t,
+    })
+}
+
 // The street attachment of a rectangle placed in `block` (section 18.2): the rectangle's front
 // centre projected onto the centreline of each ground road whose box lies within
 // `ATTACHMENT_SEARCH_M` of it (the road-edge R-tree); of those, the one whose road-side
 // connection point at the projection lies nearest the front centre, ties by edge id, as the
 // attachment repair's search (`closest_repair_frontage`) picks, gives the edge, the side the
 // point lies on and the place along the edge. The side's sidewalk is the caller's check.
-// `None` when no road is near. `O(r x knots)` for the `r` roads found.
+// `None` when no road is near. `O(log E + r x knots)` for the `r` roads found; no allocation
+// (the tree is visited, round G2).
 //
 // A block names no road per street edge (round W2's labels were removed in round G1c,
 // `docs/parcels.md` section 19.20): a label of graph ids made the store remake the blocks
@@ -271,39 +335,40 @@ fn street_attachment(
         metres(ax + (t * ux - h * uy) / l2 + block.origin[0] as f64),
         metres(ay + (t * uy + h * ux) / l2 + block.origin[1] as f64),
     );
-    let mut roads = graph.get_edges_near_point(
-        godot::prelude::Vector3::new(front.x, 0.0, front.y),
-        ATTACHMENT_SEARCH_M,
-    );
-    roads.sort_unstable();
-    roads.dedup();
+    let r = ATTACHMENT_SEARCH_M;
     let mut best: Option<(f32, usize, i8, f32)> = None;
-    for edge_idx in roads {
-        let Some(road) = graph.get_edge(edge_idx) else {
-            continue;
-        };
-        if !graph.fronts_ground(edge_idx) {
-            continue;
-        }
-        let Some(projection) =
-            BuildingAllocator::project_point_to_edge_centerline(edge_idx, road, front)
-        else {
-            continue;
-        };
-        let side = projection.side;
-        let Some(connection) = BuildingAllocator::claimed_road_side_connection_pos(
-            graph,
-            edge_idx,
-            side,
-            projection.t,
-        ) else {
-            continue;
-        };
-        let d2 = connection.distance_squared_to(front);
-        if best.is_none_or(|(least, ..)| d2 < least) {
-            best = Some((d2, edge_idx, side, projection.t));
-        }
-    }
+    // the R-tree's visiting order is unspecified: the least distance wins, ties by edge id
+    graph.visit_edges_near_aabb(
+        godot::prelude::Vector3::new(front.x - r, 0.0, front.y - r),
+        godot::prelude::Vector3::new(front.x + r, 0.0, front.y + r),
+        |edge_idx| {
+            let Some(road) = graph.get_edge(edge_idx) else {
+                return;
+            };
+            if !graph.fronts_ground(edge_idx) {
+                return;
+            }
+            let Some(projection) =
+                BuildingAllocator::project_point_to_edge_centerline(edge_idx, road, front)
+            else {
+                return;
+            };
+            let side = projection.side;
+            let Some(connection) = BuildingAllocator::claimed_road_side_connection_pos(
+                graph,
+                edge_idx,
+                side,
+                projection.t,
+            ) else {
+                return;
+            };
+            let d2 = connection.distance_squared_to(front);
+            if best.is_none_or(|(least, edge, ..)| d2 < least || (d2 == least && edge_idx < edge))
+            {
+                best = Some((d2, edge_idx, side, projection.t));
+            }
+        },
+    );
     best.map(|(_, edge_idx, side, t)| (edge_idx, side, t))
 }
 

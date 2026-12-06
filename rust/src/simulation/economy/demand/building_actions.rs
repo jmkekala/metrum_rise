@@ -23,7 +23,7 @@ use super::viability::{
 use super::workforce::WorkforceReservations;
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, BuildingSiteEnvironment, LandId, SpawnProfileAssetCandidates,
-    construction_duration_hours,
+    construction_duration_hours, free_land_available,
 };
 use crate::simulation::economy::definitions::{
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
@@ -615,14 +615,10 @@ impl DemandSystem {
         if slot != PlanningSlot::Residential {
             // The residential slot's homes and optional homes, which this slot's employers may
             // claim, as the single pass offered them (`SIM-02-I`). A home whose lot went since
-            // supplies nobody: the queue drops it. Zoning lookup: no planned home names land of
-            // the parcel system before round G1b (`zoning_lot` asserts it); in release it finds
-            // no lot and the home is dropped as one whose lot went.
+            // supplies nobody: the queue drops it. A home on free land of the parcel system the
+            // book no longer holds (round G2) supplies nobody either.
             let available = |action: &DemandSpawnAction| {
-                zoning
-                    .parcels
-                    .get(action.parcel_id.zoning_lot())
-                    .is_some_and(|parcel| parcel.is_available())
+                free_land_available(action.parcel_id, zoning, environment.parcels)
             };
             self.optional_homes.retain(available);
             for (action, optional) in self

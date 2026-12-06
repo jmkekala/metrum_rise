@@ -338,6 +338,7 @@ impl SimCore {
                     BuildingSiteEnvironment {
                         road_surface: &self.transit_network.roadbed,
                         terrain: &self.heightmap,
+                        parcels: None,
                     },
                 )
                 .is_some();

@@ -223,6 +223,7 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
         logistics: &mut ShipmentSystem,
@@ -248,7 +249,8 @@ impl DemandSystem {
             return false;
         }
         self.lend_construction_epoch(
-            allocator, households, zoning, graph, network, logistics, policy, treasury, now,
+            allocator, households, zoning, parcels, graph, network, logistics, policy, treasury,
+            now,
         );
         true
     }
@@ -260,6 +262,7 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
         logistics: &mut ShipmentSystem,
@@ -319,6 +322,7 @@ impl DemandSystem {
             &mut execution.reservations,
             allocator,
             zoning,
+            parcels,
             network,
             graph,
             logistics,
@@ -428,6 +432,7 @@ impl DemandSystem {
         permit: SpawnPermit,
         allocator: &BuildingAllocator,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
     ) -> Result<(), StartRefusal> {
@@ -455,6 +460,7 @@ impl DemandSystem {
             action.parcel_id,
             &action.asset_id,
             zoning,
+            parcels,
             graph,
             &network.lane_system,
         );
@@ -520,6 +526,7 @@ impl DemandSystem {
         self.set_queued_construction_with_entrances(
             allocator,
             zoning,
+            None,
             now,
             queue.iter().enumerate().map(|(index, &(zone, action))| {
                 (index as u64, now + 1 + index as u64, zone, action)
@@ -529,6 +536,7 @@ impl DemandSystem {
                     action.parcel_id,
                     &action.asset_id,
                     zoning,
+                    None,
                     graph,
                     &network.lane_system,
                 )
@@ -543,7 +551,8 @@ impl DemandSystem {
         );
         // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
         self.lend_construction_epoch(
-            allocator, households, zoning, graph, network, logistics, policy, treasury, now,
+            allocator, households, zoning, None, graph, network, logistics, policy, treasury,
+            now,
         );
         queue
             .iter()

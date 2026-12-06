@@ -692,6 +692,26 @@ impl ParcelBook {
         self.contents().free.block(key)
     }
 
+    /// Every painted block's key and entry, by ascending key: what growth's scan of free parcels
+    /// reads (round G2, section 19.3 "a growth hour", step 1). Adopt first. `O(1)` to start, one
+    /// step a block.
+    pub fn painted_blocks(&self) -> impl Iterator<Item = (u64, &FreeBlock)> + '_ {
+        self.contents().free.iter()
+    }
+
+    /// How many painted blocks there are: zero when nothing is painted anywhere. Adopt first.
+    /// `O(1)`.
+    pub fn painted_block_count(&self) -> usize {
+        self.contents().free.len()
+    }
+
+    /// The revision of the free parcels: it advances with every update that made, dropped or
+    /// read again a painted block's entry, so an equal revision means the same free parcels
+    /// with the same land uses. Adopt first. `O(1)`.
+    pub fn free_revision(&self) -> u64 {
+        self.contents().free.revision()
+    }
+
     /// Puts into `out` (cleared first) the keys of the painted blocks whose outlines' bounding
     /// boxes touch world cell `chunk`, ascending: what the drawing of a chunk reads, with
     /// [`Self::free_block`] for each and [`Self::built`] for the built parcels. Adopt first.

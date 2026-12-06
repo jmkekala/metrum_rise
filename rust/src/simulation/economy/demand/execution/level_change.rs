@@ -133,6 +133,7 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
             &mut execution.reservations,
             allocator,
             zoning,
+            None,
             self.network,
             self.graph,
             logistics,
@@ -398,7 +399,8 @@ impl DemandSystem {
         );
         // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
         self.lend_construction_epoch(
-            allocator, households, zoning, graph, network, logistics, policy, *treasury, now,
+            allocator, households, zoning, None, graph, network, logistics, policy, *treasury,
+            now,
         );
         let execution = self.execute_building_actions(
             plan, allocator, zoning, agents, households, logistics, treasury, graph, network,

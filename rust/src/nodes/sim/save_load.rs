@@ -61,12 +61,47 @@ impl SimCore {
         self.save_game_at(path, camera, Utc::now().timestamp())
     }
 
+    /// Why this city cannot be saved yet, or `None`: the save of built parcels and of the paint
+    /// is round S1's (`PARCEL-08`, `docs/parcels.md` section 19.21), and until it lands a save of
+    /// a city that holds a building on land of the parcel system would not load (the load
+    /// refuses a building on land that is no zoning lot, 19.16 site 15), and a queued or planned
+    /// building on a free parcel cannot be written to today's columns (19.16, 2). So such a save
+    /// is refused before anything is written. **Temporary**: S1 removes this guard. A city with
+    /// paint and none of these saves as today, without its paint. `O(B + Q + plan)`.
+    pub(crate) fn parcel_land_save_refusal(&self) -> Option<&'static str> {
+        use crate::simulation::buildings::allocator::LandKind;
+        let parcel_land = |land: crate::simulation::buildings::allocator::LandId| {
+            matches!(land.kind(), LandKind::Built(_) | LandKind::Free(_))
+        };
+        if self.allocator.buildings.iter().any(|b| parcel_land(b.parcel_id)) {
+            return Some(
+                "This city has buildings on painted land. Saving them comes with a later version; \
+                 the city cannot be saved yet.",
+            );
+        }
+        let plan = &self.demand.building_actions;
+        let planned = (self.pending_demand_spawns.iter().map(|p| &p.action))
+            .chain(plan.residential.spawns.iter())
+            .chain(plan.commercial.spawns.iter())
+            .chain(plan.industrial.spawns.iter())
+            .chain(self.demand.optional_homes.iter())
+            .any(|action| parcel_land(action.parcel_id));
+        planned.then_some(
+            "Buildings are about to be built on painted land. Saving them comes with a later \
+             version; the city cannot be saved until they are built or the paint is removed.",
+        )
+    }
+
     fn save_game_at(
         &self,
         path: &str,
         camera: Option<SavedCameraState>,
         saved_at_unix: i64,
     ) -> Result<(), String> {
+        // The temporary guard of round G2: nothing is written (section 19.21).
+        if let Some(reason) = self.parcel_land_save_refusal() {
+            return Err(reason.to_owned());
+        }
         debug_assert!(
             !self.transit_network.cch_result_pending(),
             "a save during a routing hold installs the rebuild first (save_game_settled)"

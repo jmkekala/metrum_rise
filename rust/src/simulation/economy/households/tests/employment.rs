@@ -1752,6 +1752,7 @@ fn live_hiring_and_admission_keep_jobs_after_paid_stock_and_payroll() {
                 crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                     road_surface: &surface,
                     terrain: &terrain,
+                    parcels: None,
                 },
                 420,
             );

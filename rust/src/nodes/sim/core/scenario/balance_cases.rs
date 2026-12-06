@@ -500,6 +500,7 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
+            parcels: None,
         },
     );
     let possible_new_homes: u32 = candidates
@@ -1298,6 +1299,7 @@ fn queue_fitting_level_change_skipping(
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
+                    parcels: None,
                 },
             )
         })
@@ -1560,6 +1562,7 @@ fn a_stale_level_change_permit_is_rejected() {
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
+                    parcels: None,
                 },
             )
             .is_some()
