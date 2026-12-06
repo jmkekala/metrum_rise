@@ -492,7 +492,8 @@ impl OutlineStrips {
     }
 
     /// Lays every point on the graded ground the terrain renders (a pad's support height in a
-    /// pad), the strips in parallel on the calling pool (round T2b): `with_surface` runs a query
+    /// pad), the strips in parallel on the calling pool, or the shared pool from a thread outside
+    /// the pools (round T2b): `with_surface` runs a query
     /// on the surface with the calling thread's scratch, from any thread, so it is the published
     /// surface (`SurfaceView`), read off the core. Each point's height is its own exact query, so
     /// the result is the same whatever the threads and their order. One buffer of the strips'
@@ -510,8 +511,12 @@ impl OutlineStrips {
             strips.push(strip);
             rest = tail;
         }
-        strips.into_par_iter().for_each(|strip| {
-            with_surface(&mut |surface, scratch| drape_strip(strip, surface, scratch));
+        // inline on the pool a caller already runs on (the background pool's job), else the
+        // shared pool
+        crate::thread_pools::install(|| {
+            strips.into_par_iter().for_each(|strip| {
+                with_surface(&mut |surface, scratch| drape_strip(strip, surface, scratch));
+            });
         });
     }
 }

@@ -231,7 +231,7 @@ impl SimulationNode {
         }
         let build_ms = start.elapsed().as_secs_f64() * 1000.0;
         let ground = published_ground_revision(&queries, plan.bounds);
-        let mesh = crate::thread_pools::install(|| plan.lay(&queries, OUTLINE_LIFT_M));
+        let mesh = plan.lay(&queries, OUTLINE_LIFT_M);
         let parcels = &plan.parcels;
         result.set("busy", false);
         result.set("revision", plan.revision as i64);
@@ -268,8 +268,8 @@ impl SimulationNode {
 
     /// Starts laying chunk `(x, z)`'s outlines on the ground (round T2b): `busy`; `revision` (as
     /// the states give it), `ground` (the ground revision the heights are read at, as the states
-    /// give it) and `plan_ms` (the time the core was held); and `job`, a [`ParcelOutlineJob`]
-    /// whose [`ParcelOutlineJob::try_take`] gives the mesh once the background pool laid it. The
+    /// give it) and `plan_ms` (the time the core was held); and `job`, a `ParcelOutlineJob`
+    /// whose `try_take` gives the mesh once the background pool laid it. The
     /// core is held only for the plan: the chunk's parcels, their strips and revision and the box
     /// of their ground, `O(k log B + P + L / 8 m)` with no height read; the heights are read from
     /// the published surface, which the core's release brings up to date.
