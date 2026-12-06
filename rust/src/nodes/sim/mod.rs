@@ -10,6 +10,8 @@ pub mod core;
 mod cross_section;
 pub mod editing;
 pub mod game_cli;
+/// The parcel paint tool's gesture in the running game, its commit and its undo (`PARCEL-09`).
+pub(crate) mod paint;
 pub mod query;
 /// Rendering bridge sub-modules for Godot-Rust interaction.
 pub mod render;

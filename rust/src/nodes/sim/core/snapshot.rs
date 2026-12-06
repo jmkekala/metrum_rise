@@ -569,6 +569,9 @@ pub(crate) enum SimulationRuntimeSnapshot {
     /// The old support heights of the buildings a "Roads follow" stroke re-seated
     /// (`TERRAIN-75`), by stable handle, restored between the stroke's terrain and its roads.
     BuildingSupports(Vec<(crate::nodes::sim::editing::BuildingHandle, f32)>),
+    /// One committed parcel paint gesture (`PARCEL-09` part 2): undo writes its values before
+    /// back and leaves it for redo, which writes its values after again.
+    ParcelPaint(crate::nodes::sim::paint::PaintStep),
 }
 
 /// Bounded inverse journal for one vegetation brush stroke.
