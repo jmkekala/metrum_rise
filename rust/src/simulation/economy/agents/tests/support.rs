@@ -3,6 +3,7 @@
 //! Shared agent movement fixtures and network builders.
 
 use super::*;
+use crate::simulation::buildings::allocator::LandId;
 
 pub(super) fn register_test_asset(
     allocator: &mut BuildingAllocator,
@@ -116,7 +117,7 @@ pub(super) fn create_test_building(edge_idx: usize, side: i8) -> Building {
         width_cells: 1,
         depth_cells: 1,
         zone_profile_runtime_id: 0,
-        parcel_id: 0,
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: Vector2::new(1.0, 0.0),

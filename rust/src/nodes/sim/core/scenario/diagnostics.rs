@@ -56,8 +56,8 @@ fn reserved_supplies(core: &SimCore, building_idx: usize) -> f64 {
 }
 
 fn business_identity(building: &Building) -> BusinessIdentity {
-    if building.parcel_id != 0 {
-        BusinessIdentity::Parcel(building.parcel_id, building.build_generation)
+    if !building.parcel_id.is_none() {
+        BusinessIdentity::Parcel(building.parcel_id.raw(), building.build_generation)
     } else {
         BusinessIdentity::Explicit(
             building.center_x.to_bits(),
@@ -346,7 +346,7 @@ impl GrowthReport {
             .entry(key)
             .or_insert_with(|| GrowthBusinessOutcome {
                 profile_id: self.profile_names[&now.profile].clone(),
-                parcel_id: building.parcel_id,
+                parcel_id: building.parcel_id.raw(),
                 generation: building.build_generation,
                 centre: [building.center_x, building.center_y],
                 ..Default::default()

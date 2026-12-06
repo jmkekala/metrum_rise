@@ -13,6 +13,7 @@ use super::*;
 use crate::simulation::network::graph::{RoadMedian, SidewalkSides};
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::buildings::allocator::LandId;
 
 // Four roads (round R8f's vegetation repro, on flat ground): a through road, a side road from
 // it, a later road ending 10 m short of the side road, and a fourth from the through road. The
@@ -637,7 +638,7 @@ pub(super) fn house_fronting(
     building.width_cells = 1;
     building.depth_cells = 1;
     building.edge_idx = edge;
-    building.parcel_id = id.raw();
+    building.parcel_id = LandId::from(id);
     building.zone_profile_runtime_id = profile;
     building.frontage_t = parcel.frontage_center_t();
     building.facing_dir = -parcel.normal();
@@ -1016,7 +1017,7 @@ fn zoning_off_in_place_removes_the_roads_parcels_and_buildings() {
     assert!(core.region_graph.edge(side).no_building_spawn);
     assert!(core.zoning.parcel_by_raw_id(side_parcel).is_none());
     assert_eq!(core.allocator.buildings.len(), 1);
-    assert_eq!(core.allocator.buildings[0].parcel_id, west_parcel);
+    assert_eq!(core.allocator.buildings[0].parcel_id, LandId::from_raw(west_parcel));
     assert_eq!(
         core.zoning
             .parcel_by_raw_id(west_parcel)

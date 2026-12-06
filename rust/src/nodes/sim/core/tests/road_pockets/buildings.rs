@@ -115,7 +115,7 @@ pub(in crate::nodes::sim::core::tests) fn grow(
     let mut grown = Vec::new();
     for candidate in &candidates.residential {
         let action = &candidate.action;
-        let Some(parcel) = core.zoning.parcel_by_raw_id(action.parcel_id) else {
+        let Some(parcel) = core.zoning.parcel_by_raw_id(action.parcel_id.raw()) else {
             continue;
         };
         let front = parcel.front_center();

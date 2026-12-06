@@ -7,10 +7,14 @@ use super::*;
 impl SiteSupply<'_> {
     /// Parcel storage supplies the existing O(1) identity lookup. The base stays fixed for
     /// an execution epoch, including successful allocator appends during that epoch.
-    pub(super) fn project_owner(&self, parcel: u64) -> Option<usize> {
+    pub(super) fn project_owner(&self, parcel: LandId) -> Option<usize> {
+        // Order (risk 2 of `docs/parcels.md` 19.11): a project's owner is numbered by its zoning
+        // lot's storage index. Zoning lookup: no project names land of the parcel system before
+        // round G1b (`zoning_lot` asserts it); in release it finds no lot and the project stages
+        // no owner, as one whose lot went.
         self.zoning
             .parcels
-            .storage_index(ParcelId::from_raw(parcel))
+            .storage_index(parcel.zoning_lot())
             .map(|index| self.reservations.owner_base + index)
     }
 

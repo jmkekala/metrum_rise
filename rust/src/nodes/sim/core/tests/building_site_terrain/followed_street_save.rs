@@ -68,7 +68,7 @@ fn lots(core: &SimCore) -> Lots {
         .zip(&core.allocator.building_sites)
         .map(|(building, site)| {
             (
-                building.parcel_id,
+                building.parcel_id.raw(),
                 bits(&site.footprint_world),
                 bits(&site.lot_footprint_world),
             )

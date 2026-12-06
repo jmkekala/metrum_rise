@@ -3,6 +3,7 @@
 //! Bounded brush proposals and class-local occupancy over the existing edit cells.
 
 use super::*;
+use crate::simulation::buildings::allocator::LandId;
 use crate::simulation::buildings::allocator::yard::{self, YardEvent};
 use crate::simulation::vegetation::edits::{CanopyKind, VARIANT_COUNTS, canopy_model};
 use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_LOW_PRESET, LANDSCAPE_FIRST_VARIANT, PlantClass};
@@ -451,9 +452,15 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 {
                     replan_street_sides(core, key, &mut rows);
                     // On a curve the hedge between two lots stands on the wedge's centre line.
+                    // Zoning lookup: no yard stands on land of the parcel system before round
+                    // G1b (`zoning_lot` asserts it); in release it finds no lot and no shared
+                    // side, so the rows stay on their lot lines.
                     yard::fit_rows_to_shared_sides(
                         &mut rows,
-                        &yard::shared_lot_sides(&core.zoning, key.0),
+                        &yard::shared_lot_sides(
+                            &core.zoning,
+                            LandId::from_raw(key.0).zoning_lot().raw(),
+                        ),
                     );
                     let mut laid = Vec::new();
                     // Row by row, so each row sees the ones before it and the corners join.
@@ -512,9 +519,12 @@ fn replan_street_sides(
     key: yard::YardKey,
     rows: &mut Vec<yard::YardHedgeRowWorld>,
 ) {
+    // Zoning lookup: no yard stands on land of the parcel system before round G1b
+    // (`zoning_lot` asserts it); in release it finds no lot and plans no street side again.
     let Some(index) = core
         .zoning
-        .parcel_by_raw_id(key.0)
+        .parcels
+        .get(LandId::from_raw(key.0).zoning_lot())
         .and_then(|parcel| parcel.occupied_building())
         .filter(|&index| {
             core.allocator

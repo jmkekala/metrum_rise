@@ -150,7 +150,7 @@ fn a_freight_gate_in_the_junction_refuses_the_asset_for_that_lot() {
     assert_eq!(free.len(), 2, "the corner lots");
     for parcel_id in free {
         let action = DemandSpawnAction {
-            parcel_id,
+            parcel_id: LandId::from_raw(parcel_id),
             asset_id: asset_id.clone(),
         };
         let placed = core.allocator.execute_demand_spawn_action(

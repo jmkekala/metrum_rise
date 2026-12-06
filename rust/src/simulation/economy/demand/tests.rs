@@ -30,6 +30,7 @@ use crate::simulation::network::types::{
 };
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::{Vector2, Vector3};
+use crate::simulation::buildings::allocator::LandId;
 
 fn test_economy_runtime_id(zone_type: ZoneType) -> u16 {
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
@@ -325,7 +326,7 @@ fn building(
         width_cells: 2,
         depth_cells: 2,
         zone_profile_runtime_id: 0,
-        parcel_id: 0,
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type,
         facing_dir: Vector2::new(0.0, 1.0),
@@ -1294,7 +1295,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
             .find(|parcel| parcel.zone_profile_runtime_id() == industrial_profile)
             .unwrap()
             .id()
-            .raw(),
+            .into(),
         asset_id: factory,
     };
     let mut demand = DemandSystem::new();
@@ -1445,7 +1446,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     let graph = graph_with_connected_border();
     let zoning = residential_zoning_run(&graph);
     let action = DemandSpawnAction {
-        parcel_id: zoning.parcels.parcels()[0].id().raw(),
+        parcel_id: LandId::from(zoning.parcels.parcels()[0].id()),
         asset_id: home,
     };
     let mut demand = DemandSystem::new();
@@ -1572,7 +1573,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
     let graph = graph_with_connected_border();
     let zoning = commercial_zoning_run(&graph);
     let action = DemandSpawnAction {
-        parcel_id: zoning.parcels.parcels()[0].id().raw(),
+        parcel_id: LandId::from(zoning.parcels.parcels()[0].id()),
         asset_id: shop,
     };
     let mut demand = DemandSystem::new();
@@ -3309,13 +3310,13 @@ fn existing_building_candidates_follow_attachment_order_before_parcel_id() {
         register_test_asset(&mut allocator, "com_attachment_order", ZoneType::Commercial);
 
     let mut low_parcel_late_edge = building(ZoneType::Commercial, 0.0, 0, 0, asset_id.clone());
-    low_parcel_late_edge.parcel_id = 1;
+    low_parcel_late_edge.parcel_id = LandId::from_raw(1);
     low_parcel_late_edge.edge_idx = 8;
     low_parcel_late_edge.cell_x = 0;
     low_parcel_late_edge.is_deserted = true;
 
     let mut high_parcel_early_edge = building(ZoneType::Commercial, 0.0, 0, 0, asset_id);
-    high_parcel_early_edge.parcel_id = 99;
+    high_parcel_early_edge.parcel_id = LandId::from_raw(99);
     high_parcel_early_edge.edge_idx = 2;
     high_parcel_early_edge.cell_x = 0;
     high_parcel_early_edge.is_deserted = true;
@@ -3338,7 +3339,7 @@ fn existing_building_candidates_follow_attachment_order_before_parcel_id() {
 
     assert_eq!(candidates.despawns.len(), 2);
     assert_eq!(candidates.despawns[0].action.edge_idx, 2);
-    assert_eq!(candidates.despawns[0].action.parcel_id, 99);
+    assert_eq!(candidates.despawns[0].action.parcel_id, LandId::from_raw(99));
 }
 
 #[test]

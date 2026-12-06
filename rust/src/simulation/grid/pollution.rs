@@ -83,6 +83,7 @@ impl PollutionSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::buildings::allocator::LandId;
     use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
     use crate::simulation::core::config::WorldConfig;
     use crate::simulation::zoning::ZoneType;
@@ -104,7 +105,7 @@ mod tests {
             width_cells: 3,
             depth_cells: 3,
             zone_profile_runtime_id: 0,
-            parcel_id: 0,
+            parcel_id: LandId::NONE,
             applicant_seed: 0,
             zone_type: ZoneType::Industrial,
             facing_dir: Vector2::new(0.0, 1.0),

@@ -22,7 +22,7 @@ use super::viability::{
 };
 use super::workforce::WorkforceReservations;
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, BuildingSiteEnvironment, SpawnProfileAssetCandidates,
+    BuildingAllocator, BuildingSiteEnvironment, LandId, SpawnProfileAssetCandidates,
     construction_duration_hours,
 };
 use crate::simulation::economy::definitions::{
@@ -35,7 +35,7 @@ use crate::simulation::economy::households::{
 };
 use crate::simulation::economy::operation::OperationPrices;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::{ParcelId, ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType, ZoningSystem};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -101,7 +101,7 @@ impl PlanningScans {
         use super::setup::{put_len, put_str, put_u64};
         put_len(out, self.spawns.len());
         for spawn in &self.spawns {
-            put_u64(out, spawn.action.parcel_id);
+            put_u64(out, spawn.action.parcel_id.raw());
             put_str(out, &spawn.action.asset_id);
         }
         let availability = &self.availability;
@@ -138,7 +138,7 @@ impl PlanningScans {
         for _ in 0..reader.count()? {
             scans.spawns.push(DemandSpawnCandidate {
                 action: DemandSpawnAction {
-                    parcel_id: reader.u64()?,
+                    parcel_id: LandId::from_raw(reader.u64()?),
                     asset_id: reader.string()?,
                 },
             });
@@ -258,7 +258,7 @@ fn business_spawn_rejection(
     absorption: &OutputAbsorptionContext,
     workforce: &WorkforceReservations,
     zone_type: ZoneType,
-    parcel: u64,
+    parcel: LandId,
     asset: &str,
     completion_hour: u16,
     prices: OperationPrices,
@@ -615,11 +615,13 @@ impl DemandSystem {
         if slot != PlanningSlot::Residential {
             // The residential slot's homes and optional homes, which this slot's employers may
             // claim, as the single pass offered them (`SIM-02-I`). A home whose lot went since
-            // supplies nobody: the queue drops it.
+            // supplies nobody: the queue drops it. Zoning lookup: no planned home names land of
+            // the parcel system before round G1b (`zoning_lot` asserts it); in release it finds
+            // no lot and the home is dropped as one whose lot went.
             let available = |action: &DemandSpawnAction| {
                 zoning
                     .parcels
-                    .get(ParcelId::from_raw(action.parcel_id))
+                    .get(action.parcel_id.zoning_lot())
                     .is_some_and(|parcel| parcel.is_available())
             };
             self.optional_homes.retain(available);

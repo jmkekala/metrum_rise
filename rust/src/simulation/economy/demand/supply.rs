@@ -6,7 +6,7 @@ use super::spawn_need::{
     OutputAbsorptionContext, candidate_economy_profile, constructing_area_covers_operation,
 };
 use crate::simulation::buildings::allocator::{
-    Building, BuildingAllocator, BuildingEntrance, FreightEntranceAccess,
+    Building, BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId,
 };
 use crate::simulation::economy::customers::ConsumerMarket;
 use crate::simulation::economy::customers::business::{BusinessMarket, PreparedBusinessSite};
@@ -26,7 +26,7 @@ use crate::simulation::economy::operation::{
     OperationPrices, export_freight,
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
-use crate::simulation::zoning::{ParcelId, ZoningSystem};
+use crate::simulation::zoning::ZoningSystem;
 use rayon::prelude::*;
 
 mod buyers;
@@ -97,9 +97,9 @@ pub(super) trait ProjectSupply {
         None
     }
     /// Rolls back the preceding probe and prepares the proposed asset's actual door.
-    fn begin(&mut self, parcel: u64, asset: &str) -> Option<f32>;
+    fn begin(&mut self, parcel: LandId, asset: &str) -> Option<f32>;
     /// Prices a replacement after temporarily releasing that incumbent's input claims.
-    fn begin_replacement(&mut self, _owner: usize, parcel: u64, asset: &str) -> Option<f32> {
+    fn begin_replacement(&mut self, _owner: usize, parcel: LandId, asset: &str) -> Option<f32> {
         self.begin(parcel, asset)
     }
     /// Values retained input stock at this operation's quoted replacement prices.
@@ -142,7 +142,7 @@ pub(super) struct ProjectReservations {
     /// Established buyers' shared quantities and financing after earlier project commitments.
     pub(super) business: BusinessMarket,
     pub(super) building_workers: Vec<u32>,
-    pub(super) queued_workers: Vec<(u64, u32)>,
+    pub(super) queued_workers: Vec<(LandId, u32)>,
     // The constructing buildings a pass replays, in building order; reused scratch.
     constructing: Vec<usize>,
     /// Accepted live/project plans indexed by the same owner as the reservation books.
@@ -222,10 +222,10 @@ impl ProjectReservations {
     #[cfg(test)]
     pub(super) fn project_operation(
         &self,
-        parcel: u64,
+        parcel: LandId,
         zoning: &ZoningSystem,
     ) -> Option<FundedOperation> {
-        let index = zoning.parcels.storage_index(ParcelId::from_raw(parcel))?;
+        let index = zoning.parcels.storage_index(parcel.zoning_lot())?;
         self.operations
             .get(self.owner_base + index)
             .copied()
@@ -238,13 +238,13 @@ impl ProjectReservations {
     pub(super) fn project_proof_for_test(
         &self,
         book: &RecurringSupply,
-        parcel: u64,
+        parcel: LandId,
         zoning: &ZoningSystem,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
     ) -> Option<ProjectProof> {
         let operation = self.project_operation(parcel, zoning)?;
-        let owner = self.owner_base + zoning.parcels.storage_index(ParcelId::from_raw(parcel))?;
+        let owner = self.owner_base + zoning.parcels.storage_index(parcel.zoning_lot())?;
         let profile = catalog.profile_by_runtime_id(operation.profile)?;
         let mut sources = Vec::new();
         OperatingCosts::for_plan_with_input_quotes(
@@ -653,7 +653,7 @@ impl<'a> SiteSupply<'a> {
             let mut changes = site_rows::SiteRowChanges::default();
             let base = allocator.buildings.len();
             let parcel_count = zoning.parcels().len();
-            let entrance = |parcel: u64,
+            let entrance = |parcel: LandId,
                             asset: &str,
                             previous: Option<(
                 crate::simulation::buildings::allocator::DemandSiteEntranceKey,
@@ -768,7 +768,7 @@ impl<'a> SiteSupply<'a> {
                                         return None;
                                     }
                                     let (key, entrance) = entrance(
-                                        parcel.id().raw(),
+                                        parcel.id().into(),
                                         asset,
                                         PreparedBusinessSite::retained_entrance(
                                             previous, old_owner, asset,
@@ -1506,7 +1506,7 @@ impl ProjectSupply for SiteSupply<'_> {
     fn reservations(&self) -> Option<&ProjectReservations> {
         Some(self.reservations)
     }
-    fn begin_replacement(&mut self, owner: usize, parcel: u64, asset: &str) -> Option<f32> {
+    fn begin_replacement(&mut self, owner: usize, parcel: LandId, asset: &str) -> Option<f32> {
         let carrier = self.begin(parcel, asset);
         self.withdraw_replacement(owner);
         self.book.release_owner(owner, self.allocator, self.graph);
@@ -1528,7 +1528,7 @@ impl ProjectSupply for SiteSupply<'_> {
         self.book.input_price(resource)
     }
 
-    fn begin(&mut self, parcel: u64, asset: &str) -> Option<f32> {
+    fn begin(&mut self, parcel: LandId, asset: &str) -> Option<f32> {
         // The door and its freight access as an earlier pass kept them for a free lot whose
         // inputs hold, or derived now (`PERF-38`).
         let (entrance, access) = self
@@ -1654,8 +1654,8 @@ impl ProjectSupply for SiteSupply<'_> {
 // Isolated selection tests inject a tariff without constructing an entire freight world.
 // Runtime callers always use SiteSupply and its finite transaction book.
 #[cfg(test)]
-impl<F: FnMut(u64, &str) -> Option<f32>> ProjectSupply for F {
-    fn begin(&mut self, parcel: u64, asset: &str) -> Option<f32> {
+impl<F: FnMut(LandId, &str) -> Option<f32>> ProjectSupply for F {
+    fn begin(&mut self, parcel: LandId, asset: &str) -> Option<f32> {
         self(parcel, asset)
     }
     fn quote(

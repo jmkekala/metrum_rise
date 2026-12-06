@@ -49,6 +49,7 @@ use godot::prelude::{Vector2, Vector3};
 
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::zoning::ZoneType;
+use crate::simulation::buildings::allocator::LandId;
 
 // The world every tier shares, and the neighbourhood: the zoned grid around the origin.
 pub(super) const WORLD_M: f32 = 12_288.0;
@@ -184,7 +185,7 @@ pub(super) fn add_background(core: &mut SimCore, count: usize) {
         building.edge_idx = edge;
         building.frontage_t = (x - west) / BLOCK_M;
         building.occupancy = 1;
-        building.parcel_id = core
+        building.parcel_id = LandId::from(core
             .zoning
             .parcels
             .insert_new(
@@ -209,10 +210,9 @@ pub(super) fn add_background(core: &mut SimCore, count: usize) {
                     corner_roads: Default::default(),
                 },
                 building.zone_profile_runtime_id,
-            )
-            .raw();
+            ));
         let id = core.allocator.buildings.len();
-        assert!(core.zoning.occupy_parcel(building.parcel_id, id));
+        assert!(core.zoning.occupy_parcel(building.parcel_id.raw(), id));
         core.agents.spawn_housed_agent(id, center.x, center.y);
         core.allocator.buildings.push(building);
     }

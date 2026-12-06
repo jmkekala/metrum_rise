@@ -1051,7 +1051,7 @@ fn build_snapshot_maps<'a>(
     };
     for (index, b) in allocator.buildings.iter().enumerate() {
         if maps.edge(b.edge_idx).is_none()
-            && !(b.parcel_id == 0 && b.zone_type == crate::simulation::zoning::ZoneType::None)
+            && !(b.parcel_id.is_none() && b.zone_type == crate::simulation::zoning::ZoneType::None)
         {
             return Err(SaveLoadError::custom(format!(
                 "bld edge missing: building {index} names edge {}",

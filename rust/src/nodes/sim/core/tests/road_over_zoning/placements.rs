@@ -13,6 +13,7 @@
 use super::*;
 use crate::nodes::sim::core::tests::parking::register_lot;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::buildings::allocator::LandId;
 
 // The three explicit assets: the parking lot (a service building), a farm and a mine (industry
 // buildings with a field and an extraction area), all on 2 x 2 cell lots.
@@ -697,7 +698,7 @@ fn a_demolished_house_does_not_refuse_the_site_height() {
         .place_service_building_internal(&assets.lot, 0.0, -30.0)
         .expect("the houses under the lot are demolished, not neighbours");
     assert_eq!(core.allocator.buildings.len(), before - under_lot.len() + 1);
-    assert_eq!(core.allocator.buildings[placed].parcel_id, 0);
+    assert_eq!(core.allocator.buildings[placed].parcel_id, LandId::NONE);
 }
 
 impl Placement {

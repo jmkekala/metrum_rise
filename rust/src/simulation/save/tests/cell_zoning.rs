@@ -7,6 +7,7 @@ use crate::simulation::zoning::cells::{
     CellBounds, CellFrontage, CellLot, CellSelection, CellSelectionShape,
 };
 use glam::DVec2;
+use crate::simulation::buildings::allocator::LandId;
 
 mod curves;
 
@@ -67,7 +68,7 @@ fn fixture(angle: f64, erase: bool) -> (RegionGraph, ZoningSystem, BuildingAlloc
     let mut allocator = BuildingAllocator::new();
     let asset = register_test_asset(&mut allocator, "cell_test", "home", ZoneClass::Residential);
     let mut building = snapshot_test_building(edge, 1, asset);
-    building.parcel_id = id.raw();
+    building.parcel_id = LandId::from(id);
     building.side = -1;
     building.frontage_t = 25.0 / 120.0;
     building.build_generation = 17;
@@ -307,7 +308,7 @@ fn loaded_field_cannot_overlap_painted_or_erased_occupied_cells() {
         for erase_all in [false, true] {
             let (graph, mut zoning, allocator) = fixture(angle, false);
             let parcel = zoning
-                .parcel_by_raw_id(allocator.buildings[0].parcel_id)
+                .parcel_by_raw_id(allocator.buildings[0].parcel_id.raw())
                 .unwrap();
             let corners = parcel.corners();
             if erase_all {
@@ -530,7 +531,7 @@ fn benchmark_cell_load_reservations() {
             let mut fields = Vec::with_capacity(owners);
             for index in 0..owners {
                 let mut building = allocator.buildings[0].clone();
-                building.parcel_id = 0;
+                building.parcel_id = LandId::NONE;
                 building.zone_profile_runtime_id = 0;
                 building.zone_type = ZoneType::None;
                 let mut site = allocator.building_sites[0].clone();

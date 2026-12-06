@@ -23,7 +23,7 @@ fn explicit_cell_site_summary_tracks_append_rebuild_and_clear() {
     assert!(allocator.index_appended_building(1));
     assert_eq!(allocator.explicit_cell_sites, [1]);
     assert!(allocator.has_explicit_cell_sites());
-    allocator.buildings[1].parcel_id = 7;
+    allocator.buildings[1].parcel_id = LandId::from_raw(7);
     allocator.dirty_index = true;
     assert!(
         allocator.has_explicit_cell_sites(),
@@ -31,7 +31,7 @@ fn explicit_cell_site_summary_tracks_append_rebuild_and_clear() {
     );
     allocator.rebuild_zone_index();
     assert!(!allocator.has_explicit_cell_sites());
-    allocator.buildings[1].parcel_id = 0;
+    allocator.buildings[1].parcel_id = LandId::NONE;
     allocator.dirty_index = true;
     allocator.rebuild_zone_index();
     assert!(allocator.has_explicit_cell_sites());
@@ -187,7 +187,7 @@ fn test_zone_index_consistency() {
         };
         let mut building = indexed_test_building(asset.clone(), zone, i);
         building.center_x = i as f32;
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         allocator.buildings.push(building);
     }
     allocator.dirty_index = true;
@@ -231,7 +231,7 @@ fn test_vacancy_index_consistency() {
         let mut building =
             indexed_test_building(residential_asset.clone(), ZoneType::Residential, i);
         building.center_x = i as f32;
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         allocator.buildings.push(building);
     }
     allocator.rebuild_zone_index();
@@ -388,7 +388,7 @@ fn test_admission_order_matches_vacancy_scan() {
     for i in 0..40 {
         let mut building =
             indexed_test_building(residential_asset.clone(), ZoneType::Residential, i);
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         building.level = 1 + (i % 3) as u8;
         allocator.buildings.push(building);
     }
@@ -413,7 +413,7 @@ fn test_admission_order_matches_vacancy_scan() {
                     ZoneType::Residential,
                     idx as i32,
                 );
-                building.parcel_id = 0;
+                building.parcel_id = LandId::NONE;
                 building.level = 1 + (idx % 3) as u8;
                 allocator.buildings.push(building);
                 assert!(allocator.index_appended_building(idx));
@@ -548,7 +548,7 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
         building.center_x = (i % 6) as f32 * 600.0 + 10.0;
         building.center_y = if i == 23 { 3_000.0 } else { 10.0 };
         building.support_height_m = if i == 23 { 9.0 } else { (i % 4) as f32 };
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         allocator.buildings.push(building);
     }
     allocator.rebuild_building_site_clients(10.0);
@@ -713,7 +713,7 @@ fn a_hovers_site_refresh_leaves_the_order_to_the_next_reader() {
         building.center_x = (i % 6) as f32 * 600.0 + 10.0;
         building.center_y = if i == 17 { 3_000.0 } else { 10.0 };
         building.support_height_m = (i % 4) as f32;
-        building.parcel_id = if i % 5 == 0 { 0 } else { i as u64 + 1 };
+        building.parcel_id = if i % 5 == 0 { LandId::NONE } else { LandId::from_raw(i as u64 + 1) };
         building.zone_type = if i % 5 == 0 {
             ZoneType::None
         } else {

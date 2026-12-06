@@ -7,6 +7,7 @@ use super::super::state::SimCore;
 use super::{CROSS_SPACING_M, ROW_BLOCKS_PER_LOT, zoned_city};
 use crate::simulation::network::graph::{RoadParking, SidewalkSides};
 use crate::simulation::parking::PlaceSource;
+use crate::simulation::buildings::allocator::LandId;
 
 // The paving edges' census and locality (`RENDER-83`), which read the prepared city as the bay
 // paint's census here does.
@@ -141,7 +142,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     let asset_id = building.asset_id.clone();
     let front = core
         .zoning
-        .parcel_by_raw_id(building.parcel_id)
+        .parcel_by_raw_id(building.parcel_id.raw())
         .and_then(|parcel| parcel.cell_lot())
         .expect("a cell lot")
         .origin();
@@ -149,7 +150,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     // The bulldoze released the lot and its lot service cut the cells again (`ZONE-22`): the
     // spawn takes the lot now on them.
     let action = DemandSpawnAction {
-        parcel_id: core.zoning.cells.lot(front).expect("a generated cell"),
+        parcel_id: LandId::from_raw(core.zoning.cells.lot(front).expect("a generated cell")),
         asset_id,
     };
     let sites = core.allocator.buildings.len();

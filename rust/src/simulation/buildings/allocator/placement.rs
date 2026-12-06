@@ -11,7 +11,7 @@ use crate::debug_log;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, DemandSpawnPlacementRejection, ExplicitServicePlacementRejection,
-    baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
+    LandId, baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
     zone_class_to_zone_type, zone_type_to_zone_class,
 };
 use crate::simulation::economy::definitions::{
@@ -205,7 +205,7 @@ impl BuildingAllocator {
                             sort_key,
                             DemandSpawnCandidate {
                                 action: DemandSpawnAction {
-                                    parcel_id: parcel.id().raw(),
+                                    parcel_id: parcel.id().into(),
                                     asset_id: resolved.asset_id,
                                 },
                             },
@@ -368,7 +368,9 @@ impl BuildingAllocator {
         environment: BuildingSiteEnvironment<'_>,
         mut accepts: impl FnMut(&str) -> bool,
     ) -> Option<DemandSpawnAction> {
-        let parcel = zoning.parcel_by_raw_id(preferred.parcel_id)?;
+        // Zoning lookup: no planned spawn names land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and offers no alternative.
+        let parcel = zoning.parcels.get(preferred.parcel_id.zoning_lot())?;
         let profile = zoning
             .profiles
             .profile_by_runtime_id(parcel.zone_profile_runtime_id())?;
@@ -604,7 +606,7 @@ impl BuildingAllocator {
             zone_profile_runtime_id: frontage_profile_runtime_id,
             zone_type: params.zone_type,
             initial_level: params.initial_level,
-            parcel_id: parcel.id().raw(),
+            parcel_id: parcel.id().into(),
             edge_idx,
             side: geometry.side,
             cell_x: 0,
@@ -634,7 +636,10 @@ impl BuildingAllocator {
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
     ) -> usize {
-        let parcel_id = placement.parcel_id;
+        // Zoning lookup: a resolved placement stands on a zoning lot or on none before round
+        // G1b (`zoning_lot` asserts it); in release land of the parcel system trims and claims
+        // no lot, as an explicit site's placement claims none.
+        let parcel_id = placement.parcel_id.zoning_lot().raw();
         if let Some((plot, geometry)) = placement.plot {
             let trimmed = zoning.trim_cell_lot(parcel_id, plot, geometry);
             debug_assert!(trimmed, "a resolved plot trims its free lot");
@@ -699,7 +704,10 @@ impl BuildingAllocator {
         let Some(params) = self.asset_placement_params(&action.asset_id, catalog) else {
             return Err(DemandSpawnPlacementRejection::AssetUnavailable);
         };
-        let Some(parcel) = zoning.parcel_by_raw_id(action.parcel_id) else {
+        // Zoning lookup: no queued spawn names land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and the spawn is refused as
+        // `ParcelUnavailable`, as a retired lot's is.
+        let Some(parcel) = zoning.parcels.get(action.parcel_id.zoning_lot()) else {
             return Err(DemandSpawnPlacementRejection::ParcelUnavailable);
         };
         let Some(mut resolved) =
@@ -1108,7 +1116,7 @@ impl BuildingAllocator {
             zone_profile_runtime_id: 0,
             zone_type: params.zone_type,
             initial_level: params.initial_level,
-            parcel_id: 0,
+            parcel_id: LandId::NONE,
             edge_idx: projection.edge_idx,
             side: projection.side,
             cell_x: 0,
@@ -1393,7 +1401,7 @@ impl BuildingAllocator {
             ) else {
                 return false;
             };
-            if building.parcel_id != 0 || building.zone_type != ZoneType::None {
+            if !building.parcel_id.is_none() || building.zone_type != ZoneType::None {
                 return false;
             }
             let (site_min_x, site_min_z, site_max_x, site_max_z) = site.lot_bounds();
@@ -2661,7 +2669,7 @@ struct ResolvedPlacement {
     zone_profile_runtime_id: u16,
     zone_type: ZoneType,
     initial_level: u8,
-    parcel_id: u64,
+    parcel_id: LandId,
     edge_idx: usize,
     side: i8,
     cell_x: usize,
@@ -2697,7 +2705,7 @@ struct DemandSpawnCandidateSortKey {
     width_cells: usize,
     depth_cells: usize,
     zone_profile_runtime_id: u16,
-    parcel_id: u64,
+    parcel_id: LandId,
 }
 
 impl DemandSpawnCandidateSortKey {
@@ -2945,7 +2953,7 @@ mod tests {
     fn spawn_candidate(parcel_id: u64) -> DemandSpawnCandidate {
         DemandSpawnCandidate {
             action: DemandSpawnAction {
-                parcel_id,
+                parcel_id: LandId::from_raw(parcel_id),
                 asset_id: "test:asset".to_owned(),
             },
         }
@@ -3003,7 +3011,7 @@ mod tests {
             zone_profile_runtime_id: 1,
             zone_type: ZoneType::Residential,
             initial_level: 1,
-            parcel_id: 2,
+            parcel_id: LandId::from_raw(2),
             edge_idx: 0,
             side: 1,
             cell_x: 0,
@@ -3026,7 +3034,7 @@ mod tests {
             zone_profile_runtime_id: 1,
             zone_type: ZoneType::Residential,
             initial_level: 1,
-            parcel_id: 3,
+            parcel_id: LandId::from_raw(3),
             edge_idx: 0,
             side: 1,
             cell_x: 0,
@@ -3074,7 +3082,7 @@ mod tests {
                     width_cells: 2,
                     depth_cells: 2,
                     zone_profile_runtime_id: 1,
-                    parcel_id: 10,
+                    parcel_id: LandId::from_raw(10),
                 },
                 spawn_candidate(10),
             ),
@@ -3087,7 +3095,7 @@ mod tests {
                     width_cells: 2,
                     depth_cells: 2,
                     zone_profile_runtime_id: 1,
-                    parcel_id: 20,
+                    parcel_id: LandId::from_raw(20),
                 },
                 spawn_candidate(20),
             ),
@@ -3100,7 +3108,7 @@ mod tests {
                     width_cells: 2,
                     depth_cells: 2,
                     zone_profile_runtime_id: 1,
-                    parcel_id: 30,
+                    parcel_id: LandId::from_raw(30),
                 },
                 spawn_candidate(30),
             ),
@@ -3113,7 +3121,7 @@ mod tests {
                     width_cells: 2,
                     depth_cells: 2,
                     zone_profile_runtime_id: 1,
-                    parcel_id: 40,
+                    parcel_id: LandId::from_raw(40),
                 },
                 spawn_candidate(40),
             ),
@@ -3122,7 +3130,7 @@ mod tests {
         sort_demand_spawn_candidates(&mut candidates);
         let parcel_ids: Vec<_> = candidates
             .iter()
-            .map(|(_, candidate)| candidate.action.parcel_id)
+            .map(|(_, candidate)| candidate.action.parcel_id.raw())
             .collect();
 
         assert_eq!(parcel_ids, vec![40, 30, 20, 10]);
@@ -3142,7 +3150,7 @@ mod tests {
                     width_cells: 2,
                     depth_cells: 2,
                     zone_profile_runtime_id: 1,
-                    parcel_id,
+                    parcel_id: LandId::from_raw(parcel_id),
                 },
                 spawn_candidate(parcel_id),
             )
@@ -3157,7 +3165,7 @@ mod tests {
         sort_demand_spawn_candidates(&mut candidates);
         let parcel_ids: Vec<_> = candidates
             .iter()
-            .map(|(_, candidate)| candidate.action.parcel_id)
+            .map(|(_, candidate)| candidate.action.parcel_id.raw())
             .collect();
         assert_eq!(parcel_ids, vec![9, 1, 4, 2, 3]);
     }

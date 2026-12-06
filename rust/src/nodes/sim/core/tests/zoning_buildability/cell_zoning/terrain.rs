@@ -21,7 +21,7 @@ fn terrain_stroke_revalidates_cell_growth_and_undo_restores_feasibility() {
         let action = candidates.residential[0].action.clone();
         let lot = core
             .zoning
-            .parcel_by_raw_id(action.parcel_id)
+            .parcel_by_raw_id(action.parcel_id.raw())
             .unwrap()
             .clone();
         let paint = core.zoning.cells.saved_cells();
@@ -48,7 +48,7 @@ fn terrain_stroke_revalidates_cell_growth_and_undo_restores_feasibility() {
         for (id, frame) in &frames {
             assert_eq!(core.zoning.cells.frame(*id), Some(*frame));
         }
-        let after = core.zoning.parcel_by_raw_id(action.parcel_id).unwrap();
+        let after = core.zoning.parcel_by_raw_id(action.parcel_id.raw()).unwrap();
         assert_eq!(after.corners(), lot.corners());
         assert_eq!(after.cell_lot(), lot.cell_lot());
         let blocked = core.allocator.collect_demand_spawn_candidates_by_use(
@@ -111,7 +111,7 @@ fn terrain_stroke_revalidates_cell_growth_and_undo_restores_feasibility() {
         assert_eq!(core.allocator.buildings[index].parcel_id, action.parcel_id);
         assert_eq!(
             core.zoning
-                .parcel_by_raw_id(action.parcel_id)
+                .parcel_by_raw_id(action.parcel_id.raw())
                 .unwrap()
                 .corners(),
             lot.corners()

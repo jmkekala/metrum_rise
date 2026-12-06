@@ -16,7 +16,7 @@ fn reset_daily_accumulators_rolls_power_output_for_summaries() {
         width_cells: 1,
         depth_cells: 1,
         zone_profile_runtime_id: 0,
-        parcel_id: 0,
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type: ZoneType::Industrial,
         facing_dir: Vector2::new(0.0, 1.0),
@@ -190,7 +190,7 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         width_cells: 2,
         depth_cells,
         zone_profile_runtime_id: 0,
-        parcel_id: 0,
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: -outward,
@@ -307,7 +307,7 @@ fn repair_road_attachments_reprojects_stale_parcel_attachment() {
         width_cells: 2,
         depth_cells,
         zone_profile_runtime_id: 0,
-        parcel_id,
+        parcel_id: LandId::from_raw(parcel_id),
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: -outward,
@@ -402,7 +402,7 @@ fn two_distant_roads(attached: [usize; 2]) -> (RegionGraph, ZoningSystem, Buildi
             indexed_test_building("test:repair".to_owned(), ZoneType::Residential, idx as i32);
         building.center_x = x;
         building.center_y = -20.0;
-        building.parcel_id = 0;
+        building.parcel_id = LandId::NONE;
         building.edge_idx = edges[attached[idx]];
         allocator.buildings.push(building);
     }

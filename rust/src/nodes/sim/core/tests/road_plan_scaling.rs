@@ -7,6 +7,7 @@ use crate::nodes::sim::core::RoadEditPlan;
 use crate::simulation::network::graph::SidewalkSides;
 use godot::prelude::Vector2;
 use std::time::Instant;
+use crate::simulation::buildings::allocator::LandId;
 
 mod memory;
 
@@ -1582,7 +1583,7 @@ fn measure_snapshot_components(core: &SimCore, background: usize) {
 fn insert_populated_site(core: &mut SimCore, mut building: Building) {
     let p = Vector2::new(building.center_x, building.center_y);
     let half = core.config.zone_cell_m * 0.5;
-    building.parcel_id = core
+    building.parcel_id = LandId::from(core
         .zoning
         .parcels
         .insert_new(
@@ -1607,10 +1608,9 @@ fn insert_populated_site(core: &mut SimCore, mut building: Building) {
                 corner_roads: Default::default(),
             },
             building.zone_profile_runtime_id,
-        )
-        .raw();
+        ));
     let id = core.allocator.buildings.len();
-    assert!(core.zoning.occupy_parcel(building.parcel_id, id));
+    assert!(core.zoning.occupy_parcel(building.parcel_id.raw(), id));
     for _ in 0..building.occupancy {
         core.agents.spawn_housed_agent(id, p.x, p.y);
     }

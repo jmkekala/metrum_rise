@@ -262,7 +262,7 @@ fn a_house_anywhere_on_the_re_laid_land_refuses_the_undo() {
         .residential
         .iter()
         .map(|candidate| &candidate.action)
-        .find(|action| relaid(&core, action.parcel_id))
+        .find(|action| relaid(&core, action.parcel_id.raw()))
         .expect("a house fits a re-laid lot of the old grid")
         .clone();
     let house = core

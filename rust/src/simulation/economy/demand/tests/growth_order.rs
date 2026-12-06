@@ -161,7 +161,7 @@ fn spawn_candidates(
 fn columns(zoning: &ZoningSystem, homes: &[DemandSpawnAction]) -> Vec<usize> {
     homes
         .iter()
-        .map(|home| column(zoning, home.parcel_id))
+        .map(|home| column(zoning, home.parcel_id.raw()))
         .collect()
 }
 
@@ -190,7 +190,7 @@ fn growth_starts_elsewhere_when_every_touching_lot_is_refused() {
     let candidates = spawn_candidates(&allocator, &graph, &zoning);
     let order: Vec<_> = candidates
         .iter()
-        .map(|candidate| column(&zoning, candidate.action.parcel_id))
+        .map(|candidate| column(&zoning, candidate.action.parcel_id.raw()))
         .collect();
     assert_eq!(order, [0, 9], "only the 3-wide lots take the house");
     let mut optional = Vec::new();

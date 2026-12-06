@@ -527,7 +527,7 @@ impl SpatialBatches {
                                     );
                                 } else if !rising.is_empty()
                                     && let Some(start) =
-                                        rising.get(&(building.parcel_id, building.build_generation))
+                                        rising.get(&(building.parcel_id.raw(), building.build_generation))
                                 {
                                     // Rebuilt every frame like construction until the rise ends.
                                     chunk.construction = true;

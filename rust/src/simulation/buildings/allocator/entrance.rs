@@ -7,7 +7,9 @@ use crate::config::AGENT_DRIVEWAY_SPEED_MS;
 use crate::simulation::buildings::allocator::walk_ways::{
     WALK_WAY_POINTS, place_way, way_length,
 };
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, BuildingEntrance, LandId,
+};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{LaneSystem, LaneType};
@@ -599,7 +601,7 @@ impl BuildingAllocator {
     /// Work is bounded by the candidate asset's anchors and its frontage lane geometry.
     pub(crate) fn demand_site_entrance(
         &self,
-        parcel_id: u64,
+        parcel_id: LandId,
         asset_id: &str,
         zoning: &crate::simulation::zoning::ZoningSystem,
         graph: &RegionGraph,
@@ -614,7 +616,7 @@ impl BuildingAllocator {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn demand_site_entrance_reusing(
         &self,
-        parcel_id: u64,
+        parcel_id: LandId,
         asset_id: &str,
         zoning: &crate::simulation::zoning::ZoningSystem,
         graph: &RegionGraph,
@@ -622,7 +624,9 @@ impl BuildingAllocator {
         topology: u32,
         previous: Option<(DemandSiteEntranceKey, &BuildingEntrance)>,
     ) -> Option<(DemandSiteEntranceKey, BuildingEntrance)> {
-        let parcel = zoning.parcel_by_raw_id(parcel_id)?;
+        // Zoning lookup: no proposed site stands on land of the parcel system before round G1b
+        // (`zoning_lot` asserts it); in release it finds no lot and derives no door.
+        let parcel = zoning.parcels.get(parcel_id.zoning_lot())?;
         let asset = self.registry.get(asset_id)?;
         let authored = asset.manifest.building.as_ref()?;
         let (center, facing, road) = if let Some(index) = parcel.occupied_building() {

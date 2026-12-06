@@ -16,8 +16,9 @@ use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
-/// Stable identity of a zoned building's yard: its parcel and that parcel's build generation.
-/// Building indices are swap-removed, so they cannot name what a yard hedge belongs to.
+/// Stable identity of a zoned building's yard: its land's raw [`LandId`](super::LandId) and
+/// that land's build generation, as the yard tables save them. Building indices are
+/// swap-removed, so they cannot name what a yard hedge belongs to.
 pub(crate) type YardKey = (u64, u32);
 
 /// One planned hedge row in world metres, with whether each end may join a hedge it meets.
@@ -190,7 +191,9 @@ impl BuildingAllocator {
         let Some(data) = manifest.building.as_ref() else {
             return;
         };
-        if building.parcel_id == 0 || (data.yard_hedge.is_none() && data.yard_planting.is_empty()) {
+        if building.parcel_id.is_none()
+            || (data.yard_hedge.is_none() && data.yard_planting.is_empty())
+        {
             return;
         }
         let frontage = manifest.building_frontage_forward();
@@ -211,7 +214,7 @@ impl BuildingAllocator {
             })
             .collect();
         let event = YardEvent::Placed {
-            key: (building.parcel_id, building.build_generation),
+            key: (building.parcel_id.raw(), building.build_generation),
             hedge: data.yard_hedge.as_ref().map(|yard| yard.hedge),
             rows,
             planting,
@@ -333,9 +336,9 @@ impl BuildingAllocator {
     // Queues the removal of a zoned building's yard. SimCore ignores a yard it laid no hedge for.
     pub(super) fn queue_yard_removal(&mut self, building_idx: usize) {
         if let Some(building) = self.buildings.get(building_idx)
-            && building.parcel_id != 0
+            && !building.parcel_id.is_none()
         {
-            let key = (building.parcel_id, building.build_generation);
+            let key = (building.parcel_id.raw(), building.build_generation);
             self.pending_yards.push(YardEvent::Removed(key));
         }
     }

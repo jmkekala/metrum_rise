@@ -403,7 +403,7 @@ impl BuildingAllocator {
     fn indexed_building(&self, idx: usize, b: &super::Building) -> IndexedBuilding {
         let mut entry = IndexedBuilding {
             chunk: RegionGraph::get_chunk_coords(Vector3::new(b.center_x, 0.0, b.center_y)),
-            explicit_site: b.parcel_id == 0 && b.zone_type == ZoneType::None,
+            explicit_site: b.parcel_id.is_none() && b.zone_type == ZoneType::None,
             support_height_m: b.support_height_m,
             lot_radius_cells: lot_radius_cells(b),
             zone: None,
@@ -473,7 +473,7 @@ impl BuildingAllocator {
 
         self.vacancy_pos.push(usize::MAX);
         let b = &self.buildings[building_idx];
-        if b.parcel_id == 0 && b.zone_type == ZoneType::None {
+        if b.parcel_id.is_none() && b.zone_type == ZoneType::None {
             self.explicit_cell_sites.push(building_idx);
         }
         let chunk = RegionGraph::get_chunk_coords(Vector3::new(b.center_x, 0.0, b.center_y));

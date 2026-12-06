@@ -9,6 +9,7 @@ use super::corner_lots::with_houses;
 use super::*;
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::zoning::cells::{CellLot, CellSelectionShape};
+use crate::simulation::buildings::allocator::LandId;
 
 // A `width` x `depth` residential house of `level`, local -z its front, its door on the front
 // lot line; with a hedge round its yard when `hedge`.
@@ -121,7 +122,7 @@ pub(super) fn place(core: &mut SimCore, parcel_id: u64, asset_id: String) -> usi
     core.allocator
         .execute_demand_spawn_action(
             &DemandSpawnAction {
-                parcel_id,
+                parcel_id: LandId::from_raw(parcel_id),
                 asset_id,
             },
             &mut core.zoning,
@@ -138,7 +139,7 @@ pub(super) fn place(core: &mut SimCore, parcel_id: u64, asset_id: String) -> usi
 // asset's plot and the building is centred on it, so it never stands across a cell line.
 pub(super) fn assert_on_its_plot(core: &SimCore, index: usize) -> CellLot {
     let b = &core.allocator.buildings[index];
-    let parcel = core.zoning.parcel_by_raw_id(b.parcel_id).unwrap();
+    let parcel = core.zoning.parcel_by_raw_id(b.parcel_id.raw()).unwrap();
     let lot = parcel.cell_lot().unwrap();
     assert_eq!(
         (usize::from(lot.width()), usize::from(lot.depth())),
@@ -337,7 +338,7 @@ fn a_trimmed_lot_saves_loads_undoes_and_changes_level_on_its_plot() {
         .allocator
         .buildings
         .iter()
-        .position(|b| b.parcel_id == id)
+        .position(|b| b.parcel_id == LandId::from_raw(id))
         .unwrap();
     assert_on_its_plot(&core, house);
 

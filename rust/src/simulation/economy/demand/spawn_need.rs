@@ -77,7 +77,7 @@ pub(super) fn incoming_household_need(
                 .and_then(|entry| entry.manifest.building.as_ref())
                 .map_or(1, |building| building.level);
             (
-                action.parcel_id as usize,
+                action.parcel_id.raw() as usize,
                 allocator.registry.flat_size_m2(&action.asset_id),
                 level,
             )
@@ -1182,12 +1182,14 @@ mod store_size_tests {
                 .iter()
                 .enumerate()
                 .map(|(parcel_id, asset)| DemandSpawnAction {
-                    parcel_id: parcel_id as u64,
+                    parcel_id: crate::simulation::buildings::allocator::LandId::from_raw(
+                        parcel_id as u64,
+                    ),
                     asset_id: (*asset).to_owned(),
                 })
                 .collect();
             sizes.retain_filled_spawns(&catalog, (demand / rate) as u32, &mut spawns, profile_of);
-            spawns.iter().map(|spawn| spawn.parcel_id).collect::<Vec<_>>()
+            spawns.iter().map(|spawn| spawn.parcel_id.raw()).collect::<Vec<_>>()
         };
         let both = || {
             let mut sizes = StoreSizes::default();

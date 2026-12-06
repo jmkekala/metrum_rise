@@ -106,7 +106,7 @@ fn an_empty_joint_between_houses_dissolves_and_its_houses_follow() {
             assert!(fronts_its_road(&core, house), "{label}: house {house} after");
             let parcel = core
                 .zoning
-                .parcel_by_raw_id(core.allocator.buildings[house].parcel_id)
+                .parcel_by_raw_id(core.allocator.buildings[house].parcel_id.raw())
                 .expect("its lot");
             assert_eq!(parcel.edge_idx(), core.allocator.buildings[house].edge_idx, "{label}");
         }

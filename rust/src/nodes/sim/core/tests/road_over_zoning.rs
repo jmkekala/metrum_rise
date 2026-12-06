@@ -23,6 +23,7 @@ use crate::simulation::zoning::cells::{
 };
 use glam::DVec2;
 use godot::prelude::Vector2;
+use crate::simulation::buildings::allocator::LandId;
 
 // The side street the strokes draw: from the south into the street's middle, a T.
 const SIDE: [Vector3; 2] = [Vector3::new(0.0, 0.0, -70.0), Vector3::new(0.0, 0.0, 0.0)];
@@ -160,10 +161,10 @@ fn lots_of(core: &SimCore, houses: &[usize]) -> Vec<(u64, Vec<CellKey>)> {
             let id = core.allocator.buildings[house].parcel_id;
             let lot = core
                 .zoning
-                .parcel_by_raw_id(id)
+                .parcel_by_raw_id(id.raw())
                 .and_then(|parcel| parcel.cell_lot())
                 .expect("a grown house stands on a cell lot");
-            (id, lot.cells().collect())
+            (id.raw(), lot.cells().collect())
         })
         .collect()
 }
@@ -252,8 +253,8 @@ fn land_state(core: &SimCore) -> Vec<u64> {
 fn assert_references_consistent(core: &SimCore) {
     let buildings = &core.allocator.buildings;
     for (index, building) in buildings.iter().enumerate() {
-        if building.parcel_id != 0 {
-            let parcel = core.zoning.parcel_by_raw_id(building.parcel_id);
+        if building.parcel_id != LandId::NONE {
+            let parcel = core.zoning.parcel_by_raw_id(building.parcel_id.raw());
             assert_eq!(
                 parcel.and_then(|parcel| parcel.occupied_building()),
                 Some(index),
@@ -263,7 +264,7 @@ fn assert_references_consistent(core: &SimCore) {
     }
     for parcel in core.zoning.parcels.parcels() {
         if let Some(index) = parcel.occupied_building() {
-            assert_eq!(buildings[index].parcel_id, parcel.id().raw());
+            assert_eq!(buildings[index].parcel_id, LandId::from(parcel.id()));
         }
     }
     let homes = &core.agents.agents.home_building;
@@ -311,7 +312,7 @@ fn a_road_over_a_growable_lot_demolishes_it_and_removes_only_covered_cells() {
         let house = parcel
             .occupied_building()
             .expect("a kept lot keeps its house");
-        assert_eq!(core.allocator.buildings[house].parcel_id, *id);
+        assert_eq!(core.allocator.buildings[house].parcel_id, LandId::from_raw(*id));
     }
     // The families of the demolished houses were evacuated, none was lost.
     assert_eq!(core.agents.agents.len(), agents_before);
@@ -926,7 +927,7 @@ fn undo_is_refused_while_a_new_building_stands_on_restored_land() {
         .residential
         .iter()
         .map(|candidate| &candidate.action)
-        .find(|action| action.parcel_id == lot)
+        .find(|action| action.parcel_id == LandId::from_raw(lot))
         .expect("a house fits the inherited lot")
         .clone();
     let house = core

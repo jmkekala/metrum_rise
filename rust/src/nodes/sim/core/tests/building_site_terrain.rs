@@ -7,6 +7,7 @@ use crate::simulation::terrain::graded::{
     GradedSurface, GroundClass, QueryScratch, TerrainQueryIndex,
 };
 use godot::prelude::Vector2;
+use crate::simulation::buildings::allocator::LandId;
 
 mod followed_street_save;
 mod hillside_kinds;
@@ -88,7 +89,7 @@ fn place_yard_at(
     let catalog = load_runtime_economy_catalog().unwrap();
     let building = core.allocator.execute_demand_spawn_action(
         &DemandSpawnAction {
-            parcel_id: parcel.raw(),
+            parcel_id: LandId::from(parcel),
             asset_id: asset.to_owned(),
         },
         &mut core.zoning,

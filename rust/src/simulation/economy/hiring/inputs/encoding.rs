@@ -7,7 +7,7 @@
 
 use godot::prelude::Vector2;
 
-use crate::simulation::buildings::allocator::Building;
+use crate::simulation::buildings::allocator::{Building, LandId};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::electricity::{
     BuildingElectricityUsage, ElectricityBill, ElectricityUsage,
@@ -238,7 +238,7 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
     for value in [*width_cells, *depth_cells, *zone_profile_runtime_id] {
         out.u16(value);
     }
-    out.u64(*parcel_id);
+    out.u64(parcel_id.raw());
     out.u64(*applicant_seed);
     out.u32(*build_generation);
     out.u8(*zone_type as u8);
@@ -324,7 +324,7 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
     let [center_x, center_y, support_height_m] = [reader.f32()?, reader.f32()?, reader.f32()?];
     let [width_cells, depth_cells, zone_profile_runtime_id] =
         [reader.u16()?, reader.u16()?, reader.u16()?];
-    let parcel_id = reader.u64()?;
+    let parcel_id = LandId::from_raw(reader.u64()?);
     let applicant_seed = reader.u64()?;
     let build_generation = reader.u32()?;
     let zone_byte = reader.u8()?;

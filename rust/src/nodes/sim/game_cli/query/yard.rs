@@ -27,7 +27,7 @@ pub(super) fn plants(core: &SimCore) -> (Vec<Value>, Value) {
     let mut rows = Vec::new();
     let (mut hedge_total, mut planted_total) = (0, 0);
     for (idx, building) in allocator.buildings.iter().enumerate() {
-        let key = (building.parcel_id, building.build_generation);
+        let key = (building.parcel_id.raw(), building.build_generation);
         let count = |laid: Option<&Vec<(_, AuthoredPlant)>>| {
             laid.map_or((0, 0), |laid| {
                 let boxed = laid

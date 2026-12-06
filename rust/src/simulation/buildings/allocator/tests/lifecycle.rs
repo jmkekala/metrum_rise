@@ -63,12 +63,12 @@ fn benchmark_rezone_maintenance() {
             building.center_y = geometry.center.y;
             building.width_cells = 1;
             building.depth_cells = 1;
-            building.parcel_id = zoning.parcels.insert_new(geometry, profile).raw();
+            building.parcel_id = LandId::from(zoning.parcels.insert_new(geometry, profile));
             building.pending_redevelopment = pending;
             // Keep the countdown alive for all 87 measured/warmup updates; setup and expiry
             // side effects are outside this compatibility/countdown benchmark's scope.
             building.rezone_grace_days_remaining = if pending { u8::MAX } else { 0 };
-            assert!(zoning.occupy_parcel(building.parcel_id, idx));
+            assert!(zoning.occupy_parcel(building.parcel_id.raw(), idx));
             allocator.buildings.push(building);
         }
         let revision = allocator.building_ref_revision();
@@ -109,7 +109,7 @@ fn benchmark_rezone_maintenance() {
             );
             assert_eq!(
                 zoning
-                    .parcel_by_raw_id(building.parcel_id)
+                    .parcel_by_raw_id(building.parcel_id.raw())
                     .unwrap()
                     .occupied_building(),
                 Some(idx)
@@ -223,7 +223,7 @@ fn rezoning_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph) {
         building.width_cells = 1;
         building.depth_cells = 1;
         building.zone_profile_runtime_id = profile;
-        building.parcel_id = id.raw();
+        building.parcel_id = LandId::from(id);
         building.edge_idx = edge;
         building.facing_dir = -parcel.normal();
         building.frontage_t = parcel.frontage_center_t();
@@ -268,7 +268,7 @@ fn cell_partial_erase_uses_redevelopment_grace_and_compatible_repaint_cancels_it
         let parcel = zoning.parcels.get(id).unwrap();
         let center = parcel.front_center() + parcel.normal() * 5.0;
         let building = &mut allocator.buildings[index];
-        building.parcel_id = id.raw();
+        building.parcel_id = LandId::from(id);
         building.center_x = center.x;
         building.center_y = center.y;
         building.frontage_t = parcel.frontage_center_t();
@@ -357,7 +357,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         .place_or_rezone_default_parcel_at(50.0, -20.0, profile, &graph)
         .unwrap();
     let action = DemandSpawnAction {
-        parcel_id: free.raw(),
+        parcel_id: LandId::from(free),
         asset_id: allocator.buildings[0].asset_id.clone(),
     };
     assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph));
@@ -393,7 +393,7 @@ fn test_building_removal_clears_zoning_occupancy() {
     let removed_appearance = allocator.buildings[0].appearance_key();
     let surviving_appearance = allocator.buildings[1].appearance_key();
     let generation_before = zoning
-        .parcel_by_raw_id(parcel_id)
+        .parcel_by_raw_id(parcel_id.raw())
         .unwrap()
         .build_generation();
     let removed_building = allocator.buildings[0].clone();
@@ -401,7 +401,7 @@ fn test_building_removal_clears_zoning_occupancy() {
         removed_appearance, surviving_appearance,
         "distinct parcels must not share one appearance key"
     );
-    let center = zoning.parcel_by_raw_id(parcel_id).unwrap().center();
+    let center = zoning.parcel_by_raw_id(parcel_id.raw()).unwrap().center();
     let commercial_profile = zoning
         .profiles
         .default_runtime_id_for_zone_type(ZoneType::Commercial)
@@ -411,7 +411,7 @@ fn test_building_removal_clears_zoning_occupancy() {
             .place_or_rezone_default_parcel_at(center.x, center.y, commercial_profile, &graph)
             .unwrap()
             .raw(),
-        parcel_id
+        parcel_id.raw()
     );
 
     // Initial detection starts three full days; only the following daily calls consume them.
@@ -443,7 +443,7 @@ fn test_building_removal_clears_zoning_occupancy() {
     );
     assert_eq!(
         zoning
-            .parcel_by_raw_id(parcel_id)
+            .parcel_by_raw_id(parcel_id.raw())
             .unwrap()
             .occupied_building(),
         None
@@ -456,7 +456,7 @@ fn test_building_removal_clears_zoning_occupancy() {
     );
     // Redeveloping the cleared plot must be able to draw a different asset and colour rather
     // than deterministically rebuilding exactly what the player just demolished.
-    let cleared = zoning.parcel_by_raw_id(parcel_id).unwrap();
+    let cleared = zoning.parcel_by_raw_id(parcel_id.raw()).unwrap();
     assert_eq!(
         cleared.build_generation(),
         generation_before + 1,
@@ -473,13 +473,13 @@ fn test_building_removal_clears_zoning_occupancy() {
     assert_ne!(
         super::super::placement::stable_parcel_selection_hash(
             profile,
-            parcel_id,
+            parcel_id.raw(),
             generation_before,
             "base:b.res.house"
         ),
         super::super::placement::stable_parcel_selection_hash(
             profile,
-            parcel_id,
+            parcel_id.raw(),
             cleared.build_generation(),
             "base:b.res.house"
         ),
@@ -487,7 +487,7 @@ fn test_building_removal_clears_zoning_occupancy() {
     );
     assert_eq!(
         zoning
-            .parcel_by_raw_id(surviving_parcel_id)
+            .parcel_by_raw_id(surviving_parcel_id.raw())
             .unwrap()
             .occupied_building(),
         Some(0),
@@ -503,7 +503,7 @@ fn test_rezoning_recovery_clears_pending_redevelopment() {
     let mut network = TransitNetwork::new();
     let mut logistics = ShipmentSystem::new();
     let parcel_id = allocator.buildings[0].parcel_id;
-    let center = zoning.parcel_by_raw_id(parcel_id).unwrap().center();
+    let center = zoning.parcel_by_raw_id(parcel_id.raw()).unwrap().center();
     for zone in [ZoneType::Commercial, ZoneType::Residential] {
         let profile = zoning
             .profiles
@@ -514,7 +514,7 @@ fn test_rezoning_recovery_clears_pending_redevelopment() {
                 .place_or_rezone_default_parcel_at(center.x, center.y, profile, &graph)
                 .unwrap()
                 .raw(),
-            parcel_id
+            parcel_id.raw()
         );
         allocator.maintain(
             0,
@@ -535,7 +535,7 @@ fn test_rezoning_recovery_clears_pending_redevelopment() {
         );
         assert_eq!(
             zoning
-                .parcel_by_raw_id(parcel_id)
+                .parcel_by_raw_id(parcel_id.raw())
                 .unwrap()
                 .occupied_building(),
             Some(0)
@@ -616,7 +616,7 @@ fn immigration_town() -> ImmigrationTown {
     building.width_cells = 1;
     building.depth_cells = 1;
     building.zone_profile_runtime_id = parcel.zone_profile_runtime_id();
-    building.parcel_id = parcel.id().raw();
+    building.parcel_id = LandId::from(parcel.id());
     building.facing_dir = parcel.normal();
     building.frontage_t = parcel.frontage_center_t();
     building.side_offset = 1.0;
