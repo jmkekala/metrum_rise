@@ -275,7 +275,7 @@ fn the_paint_commits_its_preview_and_undoes_on_the_shared_stack() {
         steps += 1;
         assert_eq!(
             told(&core),
-            [preview.clone()],
+            std::slice::from_ref(&preview),
             "gesture {index}: the commit told"
         );
         assert_eq!(core.parcels.counters().paint_notes, notes + 1);
@@ -293,7 +293,7 @@ fn the_paint_commits_its_preview_and_undoes_on_the_shared_stack() {
         assert_eq!(raster(&mut core).hash(), after.hash(), "redo of {index}");
         assert_eq!(
             told(&core),
-            [preview.clone()],
+            std::slice::from_ref(&preview),
             "redo of gesture {index}: told"
         );
         assert_eq!(core.parcels.counters().paint_notes, notes + 3);
@@ -410,12 +410,16 @@ fn paint_pointer_record_on_the_benchmark_city() {
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_pending_cell_lots();
     eprintln!("city built in {:.1} s", start.elapsed().as_secs_f64());
-    // The closed block nearest the city's middle: its bounding box, in world millimetres.
+    // The built city's book is empty until an edit or a load fills it: made as a load makes it.
     let world = *core.parcels.world();
-    let store = core.parcels.store();
-    let mut keys = Vec::new();
-    store.blocks_in_chunk(world.cell_of([0, 0]), &mut keys);
-    let bounds = (keys.iter().filter_map(|&k| store.block(k)))
+    core.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
+        world,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+    );
+    // The closed block nearest the city's middle: its bounding box, in world millimetres.
+    let held = core.parcels.store().road_blocks();
+    let bounds = (held.blocks.iter())
         .filter(|b| b.land == BlockLand::Closed)
         .map(|b| {
             let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
@@ -428,7 +432,8 @@ fn paint_pointer_record_on_the_benchmark_city() {
             [lo, hi]
         })
         .min_by_key(|[lo, hi]| ((lo[0] + hi[0]) / 2).abs() + ((lo[1] + hi[1]) / 2).abs())
-        .expect("a closed block in the middle cell");
+        .expect("a closed block in the city");
+    eprintln!("{} blocks", held.blocks.len());
     let [lo, hi] = bounds;
     let mid_z = (lo[1] + hi[1]) / 2;
     eprintln!(

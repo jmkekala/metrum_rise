@@ -984,6 +984,10 @@ available in every build and scene.
     backdrop cell, or nothing (sky). The backdrop's cells lie beyond the distance haze's end
     whenever they lie outside the wanted square (the haze ends at the square's radius), so a cell
     counted in view there shows as haze.
+  - `paint` starts the parcel paint tool (`PARCEL-09`, [`parcels.md` 19.14](parcels.md#1914-as-built-round-t1))
+    with its controls at the top of the screen, and stops it when it runs; until the palette
+    offers it (round X0) this is the only way in. Its paint is not drawn yet (round T2) and not
+    saved (round S1); the controls show the texels each gesture wrote.
   - `dump`
   - `clear`
 - **Copy** puts the visible, filtered lines on the clipboard.
