@@ -16,10 +16,13 @@
 //! [`BlockSide::dead_end`](super::types::BlockSide), given by the block maker. Nothing here
 //! guesses a dead end from the outline's shape.
 //!
-//! **Cost.** One cut is the skeleton (`O(n log n)` on real blocks, `O(n^2 log n)` at worst for
-//! `n` outline edges) and the rows (`O(k (H + v n + v^2))` for `k` pieces, `H` half-edges and
-//! `v` vertices per parcel); see `skeleton` and `rows`. With built parcels the block is cut
-//! once as if nothing were built, and each region of free land that lost a parcel once more.
+//! **Cost.** One cut is the skeleton (`O(n^2)` for `n` outline edges, `O(n^2 log n)` at
+//! worst) and the rows (`O(k (H + v n + v^2))` for `k` pieces, `H` half-edges and `v`
+//! vertices per parcel); see `skeleton` and `rows`. With built parcels the block is cut once
+//! as if nothing were built, and each region of free land that lost a parcel once more; on
+//! top of that come the built parcels' curb intervals (`O(b e)` per side of `e` edges for
+//! `b` built vertices, found once per side), their points on the walls (`O(b H)`) and the
+//! region step over every built and kept parcel. Measured in `docs/parcels.md` section 13.5.
 
 pub mod dead_ends;
 mod mesh;
@@ -130,7 +133,9 @@ fn cut(
 // frontage edges (by geometry, against `block`'s street edges) are the street, one side per
 // run; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its smallest vertex. If two
 // or more pieces come back and each has `W` of frontage and the building rectangle against
-// the block's own street edges, they replace the parcel; otherwise it stays.
+// the block's own street edges, they replace the parcel; otherwise it stays. The cost is one
+// box split of the parcel and two frontage tests of each piece against the block; a block
+// without a large parcel pays one pass over its parcels' areas.
 fn recut_large(
     block: &Block,
     profile: &Profile,
@@ -285,6 +290,13 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
 }
 
 // Section 9.1, steps 2 to 6: `free` is the block's cut with no built parcel.
+//
+// Cost for `k` parcels, `b` built parcels and an outline of `n` edges: every pair of a parcel
+// and a built parcel whose boxes meet is tested for shared area; the curb intervals of the
+// built parcels are found once per side that lost a parcel (`O(built vertices x edges of the
+// side)`); the region step runs once over every built and kept parcel; each region that lost
+// a parcel is cut as a block of its own; and each new parcel passes the block's exact tests
+// (`O(v n)` inside the land, the overlap with every parcel whose box meets its own).
 fn keep_round_built(
     block: &Block,
     profile: &Profile,

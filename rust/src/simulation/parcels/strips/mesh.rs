@@ -195,7 +195,9 @@ impl Mesh {
         self.pos.len() - 1
     }
 
-    /// The point that stands for `p`.
+    /// The point that stands for `p`. The chain of joins is followed as it is, never
+    /// shortened: `O(1)` for a point that was never joined, and at worst the number of joins
+    /// that led to its stand-in.
     pub fn find(&self, mut p: usize) -> usize {
         while self.rep[p] != p {
             p = self.rep[p];

@@ -16,9 +16,8 @@
 //!
 //! Cost per block. Box split (`box_split.rs`): `O((A / Amax) (n^2 + f n log n) + k n N)` for
 //! a block of area `A` and `N` outline vertices cut into `k` parcels of `n` vertices with `f`
-//! frontage edges. Strips (`strips.rs`): the skeleton, `O(N log N)` on real blocks and
-//! `O(N^2 log N)` at worst, then `O(k (H + n N + n^2))` for `k` pieces and a mesh of `H`
-//! half-edges. Joined plots (`joined/sites.rs`, `joined/tree.rs`): the strips' sites are
+//! frontage edges. Strips (`strips.rs`): the skeleton, `O(N^2)` and `O(N^2 log N)` at worst,
+//! then `O(k (H + n N + n^2))` for `k` pieces and a mesh of `H` half-edges. Joined plots (`joined/sites.rs`, `joined/tree.rs`): the strips' sites are
 //! `O(k (v s + f v log v + v^2))` for `k` parcels of `v` vertices near `s` street edges; the
 //! pieces of a tree are one building-rectangle test per tree node, `O(t (n s + f n log n))`
 //! for `t` nodes, and the output's exact tests on the nodes above leaf height in which the

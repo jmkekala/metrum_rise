@@ -230,7 +230,7 @@ impl Rows<'_> {
     // point snap is taken. A curb is a rear when the hit is on no piece's frontage. If the
     // first wall is further than the longest side line (or is frontage), the line goes to the
     // wall point of the strip nearest in direction, within 45 degrees and within reach, if no
-    // wall stands between; else there is no line.
+    // wall stands between; else there is no line. `O(H)` for the mesh's `H` half-edges.
     fn cast(&mut self, a: usize, org_pid: usize, org: F2, dir: F2) -> Option<(usize, usize)> {
         let l = flen(dir);
         if l == 0.0 {
@@ -312,7 +312,8 @@ impl Rows<'_> {
 
     // The fallback of `cast`: the wall point of the strip nearest in direction to `d`, at
     // least 1 m away, within the longest side line and 45 degrees, at which the face opens
-    // towards the origin, if no wall of the strip stands between.
+    // towards the origin, if no wall of the strip stands between. `O(H)`: two passes over the
+    // mesh's half-edges.
     fn cast_to_wall_point(
         &self,
         strip: usize,
@@ -436,7 +437,7 @@ impl Rows<'_> {
     }
 
     // Does the face already have a wall along the straight line from the end of `a` to the
-    // end of `b` (one way round the face or the other, within a millimetre)?
+    // end of `b` (one way round the face or the other, within a millimetre)? `O(face)`.
     fn already_wall(&self, a: usize, b: usize) -> bool {
         let m = &self.m;
         let (pg, pf) = (m.p(m.to[a]), m.p(m.to[b]));
@@ -465,6 +466,7 @@ impl Rows<'_> {
     }
 
     // The half-edge of the cycle through `a` that ends at point `q` (first met from `a` on).
+    // `O(face)`.
     fn ending_at(&self, a: usize, q: usize) -> Option<usize> {
         let m = &self.m;
         let rq = m.find(q);
@@ -619,7 +621,7 @@ impl Rows<'_> {
 type Stretch = (i64, i64, Bd, Bd);
 
 // Cuts the stretches `holes` out of the stretches `free`; the ends beside a hole take the
-// hole's end marks.
+// hole's end marks. `O(stretches x holes)`, one new list per hole: once per side of a cut.
 fn cut_out(mut free: Vec<Stretch>, holes: &[Stretch]) -> Vec<Stretch> {
     for &(a, b, ba, bb) in holes {
         let mut left = Vec::with_capacity(free.len() + 1);
@@ -642,7 +644,8 @@ fn cut_out(mut free: Vec<Stretch>, holes: &[Stretch]) -> Vec<Stretch> {
 }
 
 // Bends and narrow pieces on the boundaries `c` of one free stretch from `x` to `y` of side
-// `si` (section 7.3, step 6).
+// `si` (section 7.3, step 6). `O(e c)` for the side's `e` edges and `c` boundaries, then at
+// most 64 rounds of `O(c)`.
 fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     let sd = &v.sides[si];
     let pr = v.prof;

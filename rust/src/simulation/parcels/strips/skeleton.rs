@@ -19,8 +19,15 @@
 //! **Cost.** For an outline of `n` edges there are at most `60 n + 600` events. A new node
 //! lists the lines it can reach (`O(E)` for `E` edges and standing walls, sorted); a split
 //! event looks through the segments of one edge; a new standing wall is offered to every live
-//! node. So one growth is `O(n^2 log n)` at worst and near `O(n log n)` on real blocks, where
-//! few nodes are alive at once.
+//! node. So one growth is `O(n^2 log n)` at worst, and `O(n^2)` on every block, real ones
+//! included: a growth makes about two nodes per outline edge (at most 2.7 on the test
+//! blocks), and each of them is set against every edge line, however few nodes are alive at
+//! once. Measured in `docs/parcels.md` section 13.5.
+//!
+//! The lists of the nodes are made once for about three nodes per outline edge. The loop
+//! being looked at, the lines a new node reaches and a ridge's points are read into buffers
+//! kept for the whole growth; what is still allocated per node is its own list of lines (at
+//! its final length), and per edge its list of segments.
 
 use super::mesh::{
     F2, K_CURB, Mesh, NONE, Time, fabs, fadd, fcmp, fcross, fdot, flen, fmax, fmin, fmul, fp, fsub,
@@ -919,6 +926,11 @@ pub(super) fn skeleton(
 // A standing wall has no width: the land on its two sides meets along it. Every point on
 // either side becomes a point of both sides, and the two sides' half-edges become each other's
 // twins. Points nearer than a nanometre along the wall are one point.
+//
+// `O(H)` to find the half-edges along the walls, then per wall `O(p log p + p^2)` for the `p`
+// points on it (each stretch looks its two ends up in the wall's list). Its lists are made per
+// wall; a growth on the test blocks has no wall at the median and at most 0.44 per outline
+// edge.
 fn weld_walls(m: &mut Mesh, n: usize, walls: &[(F2, F2)]) {
     if walls.is_empty() {
         return;
