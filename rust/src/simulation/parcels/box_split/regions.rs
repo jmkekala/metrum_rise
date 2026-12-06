@@ -5,8 +5,10 @@
 //!
 //! No new point is made except the feet of blocked frontage: a region's vertices are vertices
 //! of the ring and of the built parcels. Integers only. The step runs once per leaf that holds
-//! built parcels which did not fit the split tree, not per parcel, so it keeps its edges in
-//! ordered maps and allocates freely.
+//! built parcels which did not fit the split tree, not per parcel (the strips run it once per
+//! cut, over every built and kept parcel), so the points to put in are kept in ordered maps.
+//! The directed edges, of which there is one per vertex and more, are looked up in sorted
+//! lists.
 
 use super::cut::{Ring, TAG_BLOCKED, TAG_BUILT, clean_ring};
 use crate::simulation::parcels::geom::{
@@ -232,9 +234,10 @@ fn directed_edges(
 ) -> (Vec<(Point, Point, u32)>, Vec<bool>) {
     let mut edges: Vec<(Point, Point, u32)> = Vec::new();
     let mut nodes: Vec<Point> = Vec::new();
+    let mut chain: Vec<(Point, u32)> = Vec::new();
     for (ri, (pts, tags)) in rings.iter().enumerate() {
         let m = pts.len();
-        let mut chain: Vec<(Point, u32)> = Vec::new();
+        chain.clear();
         for e in 0..m {
             chain.push((pts[e], tags[e]));
             if let Some(ins) = inserts[ri].get(&e) {
@@ -311,18 +314,28 @@ fn directed_edges(
         }
         fine.push((prev, b, t));
     }
-    let mut by: BTreeMap<(Point, Point), Vec<usize>> = BTreeMap::new();
-    for (i, e) in fine.iter().enumerate() {
-        by.entry((e.0, e.1)).or_default().push(i);
-    }
+    // the edges by their two ends and then by their number: the edges from one point to
+    // another stand together, in the order in which they were made
+    let mut by: Vec<(Point, Point, usize)> = fine
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.0, e.1, i))
+        .collect();
+    by.sort_unstable();
     let mut dead = vec![false; fine.len()];
     for (i, e) in fine.iter().enumerate() {
         if dead[i] {
             continue;
         }
-        if let Some(v) = by.get(&(e.1, e.0))
-            && let Some(&j) = v.iter().find(|&&j| !dead[j])
-        {
+        // the first edge still there that runs the other way between the same two points
+        let back = (e.1, e.0);
+        let from = by.partition_point(|x| (x.0, x.1) < back);
+        let reverse = by[from..]
+            .iter()
+            .take_while(|x| (x.0, x.1) == back)
+            .map(|x| x.2)
+            .find(|&j| !dead[j]);
+        if let Some(j) = reverse {
             dead[i] = true;
             dead[j] = true;
         }
@@ -335,12 +348,15 @@ fn directed_edges(
 // already on its path, the stretch since that point is closed off as a loop of its own.
 // Returns the positive loops, the negative loops, and whether every walk closed.
 fn walk_faces(fine: &[(Point, Point, u32)], dead: &[bool]) -> (Vec<Ring>, Vec<Ring>, bool) {
-    let mut leaving: BTreeMap<Point, Vec<usize>> = BTreeMap::new();
-    for (i, e) in fine.iter().enumerate() {
-        if !dead[i] {
-            leaving.entry(e.0).or_default().push(i);
-        }
-    }
+    // the edges that are left by their start point and then by their number: the edges that
+    // leave one point stand together, in the order in which they were made
+    let mut leaving: Vec<(Point, usize)> = fine
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| !dead[i])
+        .map(|(i, e)| (e.0, i))
+        .collect();
+    leaving.sort_unstable();
     let mut used = dead.to_vec();
     let mut outers: Vec<Ring> = Vec::new();
     let mut holes: Vec<Ring> = Vec::new();
@@ -374,15 +390,14 @@ fn walk_faces(fine: &[(Point, Point, u32)], dead: &[bool]) -> (Vec<Ring>, Vec<Ri
             }
             let back = sub(a, b);
             let mut next: Option<usize> = None;
-            if let Some(v) = leaving.get(&b) {
-                for &j in v {
-                    if used[j] {
-                        continue;
-                    }
-                    let d = sub(fine[j].1, b);
-                    if next.is_none_or(|x| clockwise_before(back, d, sub(fine[x].1, b))) {
-                        next = Some(j);
-                    }
+            let from = leaving.partition_point(|x| x.0 < b);
+            for &(_, j) in leaving[from..].iter().take_while(|x| x.0 == b) {
+                if used[j] {
+                    continue;
+                }
+                let d = sub(fine[j].1, b);
+                if next.is_none_or(|x| clockwise_before(back, d, sub(fine[x].1, b))) {
+                    next = Some(j);
                 }
             }
             steps += 1;

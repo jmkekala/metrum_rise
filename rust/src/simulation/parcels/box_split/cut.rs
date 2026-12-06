@@ -71,6 +71,10 @@ pub struct CutScratch {
     partner: Vec<usize>,
     seen: Vec<bool>,
     values: Vec<i128>,
+    // the loop being walked and its cut end points; a loop that is kept is copied out of them
+    // at its own length
+    ring: Ring,
+    ends: Vec<Point>,
 }
 
 const NONE: usize = usize::MAX;
@@ -148,7 +152,8 @@ pub(super) fn clean_ring(r: &mut Ring) {
 ///    other-axis value of their cut end points.
 ///
 /// `O(n log n)` for `n` vertices, plus the simple-polygon test of each piece, which is
-/// `O(n^2)`. The results are new rings; nothing else is allocated once `scratch` has grown.
+/// `O(n^2)`. The results are new rings, each made at its final length after it has passed the
+/// tests of steps 5 and 6; nothing else is allocated once `scratch` has grown.
 pub fn cut_along_line(
     rings: &[Ring],
     outline_edges: &[(Point, Point)],
@@ -164,6 +169,14 @@ pub fn cut_along_line(
     s.side.clear();
     s.crossing.clear();
     s.next.clear();
+    // every edge gets at most one crossing point: room for all of it at once, so that a block's
+    // first cut (of its largest piece) makes each list once and no later cut grows one
+    let most = 2 * rings.iter().map(|r| r.points.len()).sum::<usize>();
+    s.points.reserve(most);
+    s.tags.reserve(most);
+    s.side.reserve(most);
+    s.crossing.reserve(most);
+    s.next.reserve(most);
     // the rings with the crossing points put in
     for r in rings {
         let n = r.points.len();
@@ -251,26 +264,27 @@ pub fn cut_along_line(
         if s.seen[start] {
             continue;
         }
-        let mut ring = Ring::default();
+        s.ring.points.clear();
+        s.ring.tags.clear();
+        s.ends.clear();
         let mut side = 0i32;
         let mut first_along = i128::MAX;
-        let mut cut_ends: Vec<Point> = Vec::new();
         let mut cur = start;
         let mut steps = 0;
         loop {
-            ring.points.push(s.points[cur]);
-            ring.tags.push(s.tags[cur]);
+            s.ring.points.push(s.points[cur]);
+            s.ring.tags.push(s.tags[cur]);
             s.seen[cur] = true;
             if side == 0 && s.side[cur] != 0 {
                 side = if s.side[cur] > 0 { 1 } else { -1 };
             }
             let nx = s.next[cur];
             if s.partner[nx] != NONE {
-                ring.points.push(s.points[nx]);
-                ring.tags.push(TAG_CUT);
+                s.ring.points.push(s.points[nx]);
+                s.ring.tags.push(TAG_CUT);
                 let p = s.partner[nx];
                 for q in [nx, p] {
-                    cut_ends.push(s.points[q]);
+                    s.ends.push(s.points[q]);
                     first_along = first_along.min(axis_value(u, other, s.points[q]));
                 }
                 cur = p;
@@ -285,29 +299,29 @@ pub fn cut_along_line(
                 return None;
             }
         }
-        clean_ring(&mut ring);
-        if ring.points.len() < 3 {
+        clean_ring(&mut s.ring);
+        if s.ring.points.len() < 3 {
             continue;
         }
-        let area = twice_area(&ring.points);
+        let area = twice_area(&s.ring.points);
         if area == 0 {
             continue;
         }
         if area > 0 {
-            if !is_simple(&ring.points) {
+            if !is_simple(&s.ring.points) {
                 return None;
             }
             outers.push(CutPiece {
-                rings: vec![ring],
+                rings: vec![s.ring.clone()],
                 side: if side == 0 { 1 } else { side },
                 first_along,
-                cut_ends,
+                cut_ends: s.ends.clone(),
             });
         } else {
-            if !cut_ends.is_empty() {
+            if !s.ends.is_empty() {
                 return None;
             }
-            holes.push(ring);
+            holes.push(s.ring.clone());
         }
     }
     if outers.len() < 2 {

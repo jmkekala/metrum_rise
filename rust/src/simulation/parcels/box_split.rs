@@ -286,11 +286,7 @@ impl<'a> Split<'a> {
 
     // The tests of the pieces of one candidate cut (section 8.5), in order; the first failure
     // refuses the cut. On success `boxes` holds each piece's rectangle.
-    fn judge(
-        &mut self,
-        kids: &[CutPiece],
-        boxes: &mut Vec<Option<OrientedBox>>,
-    ) -> Option<Refusal> {
+    fn judge(&mut self, kids: &[CutPiece], boxes: &mut Vec<OrientedBox>) -> Option<Refusal> {
         boxes.clear();
         for kid in kids {
             let outer = &kid.rings[0];
@@ -318,7 +314,7 @@ impl<'a> Split<'a> {
                     return Some(Refusal::Shape);
                 }
             }
-            boxes.push(Some(ob));
+            boxes.push(ob);
             let q = &outer.points;
             for i in 0..q.len() {
                 if kid.cut_ends.contains(&q[i]) && sharp_corner_at(q, i) {
@@ -432,8 +428,9 @@ impl<'a> Split<'a> {
         (places, count, first_tries)
     }
 
-    // Step 2 of section 8.3: one piece, cut again or made a leaf.
-    fn split_piece(&mut self, piece: Piece, ob: Option<OrientedBox>, depth: u32) {
+    // Step 2 of section 8.3: one piece, cut again or made a leaf. `ob` is the piece's rectangle,
+    // which the test that let the piece in has already found.
+    fn split_piece(&mut self, piece: Piece, ob: OrientedBox, depth: u32) {
         let me = self.record(&piece);
         // a built parcel that is this very piece: nothing is free here
         if piece.built.len() == 1
@@ -448,18 +445,13 @@ impl<'a> Split<'a> {
         }
         let area = piece_area(&piece.rings);
         let holes = piece.rings.len() > 1;
-        let ob = ob.or_else(|| oriented_box(&piece.rings[0].points, &mut self.shape));
         // a piece under the greatest area that is longer than four times its width is cut once
         // more if a cut passes
-        let long_piece = ob.is_some_and(|o| o.longer_than(LENGTH_LIMIT));
+        let long_piece = ob.longer_than(LENGTH_LIMIT);
         if !holes && ((area <= 2 * self.amax && !long_piece) || depth >= MAX_DEPTH) {
             self.leaf(piece, me);
             return;
         }
-        let Some(ob) = ob else {
-            self.leaf(piece, me);
-            return;
-        };
         let mut long = ob.long_axis();
         let mut ob = ob;
         if self.along_frontage {
@@ -564,15 +556,18 @@ impl<'a> Split<'a> {
     // unbuilt.
     fn start(&mut self, piece: Piece) {
         let outer = &piece.rings[0];
-        let ok = self.frontage(&outer.points, &outer.tags) >= self.w
-            && piece_area(&piece.rings) >= 2 * self.least_area()
-            && oriented_box(&outer.points, &mut self.shape).is_some()
-            && self.fits(&piece.rings[0]);
-        if !ok {
-            self.stats.unbuilt_roots += 1;
-            return;
+        let enough = self.frontage(&outer.points, &outer.tags) >= self.w
+            && piece_area(&piece.rings) >= 2 * self.least_area();
+        // the root's rectangle is found once, here, and goes with it into its first cut
+        let ob = if enough {
+            oriented_box(&outer.points, &mut self.shape)
+        } else {
+            None
+        };
+        match ob {
+            Some(ob) if self.fits(&piece.rings[0]) => self.split_piece(piece, ob, 0),
+            _ => self.stats.unbuilt_roots += 1,
         }
-        self.split_piece(piece, None, 0);
     }
 
     // The hole step (section 9.2): a region with a hole is cut along a line through the hole:
