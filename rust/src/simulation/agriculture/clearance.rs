@@ -402,6 +402,12 @@ impl FieldClearanceIndex {
         self.footprints.get(&building_idx).map(|f| &*f.points)
     }
 
+    /// The buildings holding a polygon here, in no order (the parcel book's tap notes them when
+    /// the index is cleared). `O(1)` to start, `O(n)` to walk.
+    pub(crate) fn owners(&self) -> impl Iterator<Item = usize> + '_ {
+        self.footprints.keys().copied()
+    }
+
     /// Whether building `building_idx` holds a field here.
     pub(crate) fn has_field(&self, building_idx: usize) -> bool {
         self.footprints.contains_key(&building_idx)

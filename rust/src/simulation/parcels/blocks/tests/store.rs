@@ -646,18 +646,14 @@ fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
     // streets are traced again, since each has a new junction on its curb (their blocks come
     // out the same). The pieces read are the roadbed's rebuilt owners and the nodes at the
     // far ends of its rebuilt spans; those whose chains did not change cost the read alone.
-    // Since round W2 a chain names the road it runs along (the frontage, section 19.5): the
-    // far half of each split street is a new edge, so the node at its far end has other
-    // chains (9 pieces changed where 7 were) and the three blocks along those halves that the
-    // edit did not reach are traced again with their new frontage (7 loops where 4 were).
     let want = StoreCounters {
         updates: 1,
         pieces_read: 29,
-        pieces_changed: 9,
-        loops_traced: 7,
-        vertices_traced: 1248,
-        loops_thinned: 7,
-        closed_made: 7,
+        pieces_changed: 7,
+        loops_traced: 4,
+        vertices_traced: 684,
+        loops_thinned: 4,
+        closed_made: 4,
         ..StoreCounters::default()
     };
     assert_eq!(inside, want);
@@ -702,18 +698,15 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
     // edge's curb comes out as it was but for the nodes its sections name, so the cell and
     // the cell east of it, within reach of that edge, are made again. The street out of the
     // town changes the curb of the one cell it stands in.
-    // Since round W2 the node at the far end of the split inner street's new half has other
-    // chains (its frontage, section 19.5), and the block along that half is traced again: 9
-    // pieces, 6 loops and 5 blocks where 8, 5 and 4 were.
     let want = [
         StoreCounters {
             updates: 1,
             pieces_read: 25,
-            pieces_changed: 9,
-            loops_traced: 6,
-            vertices_traced: 1097,
-            loops_thinned: 5,
-            closed_made: 5,
+            pieces_changed: 8,
+            loops_traced: 5,
+            vertices_traced: 909,
+            loops_thinned: 4,
+            closed_made: 4,
             curbs_made: 1,
             cells_made: 2,
             ..StoreCounters::default()
@@ -890,10 +883,9 @@ fn a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town() {
     let counts = |scale: u32| street_counts(&l.graph, world, edge, scale, 2048.0);
     let (whole, blocks) = counts(1).expect("a block inside the town");
     assert_eq!(blocks, 40 + 4);
-    // 4, 4 and 7 before round W2: the frontage names the split streets' new halves (above)
     assert_eq!(
         (whole.loops_traced, whole.closed_made, whole.pieces_changed),
-        (7, 7, 9)
+        (4, 4, 7)
     );
     assert_eq!(counts(0).map(|c| c.0), Some(whole));
     assert_eq!(counts(2), Some((whole, 2 * blocks)));

@@ -1385,6 +1385,9 @@ Round C1 changed what large land is ([3.5](#35-large-land)) and ran the record a
 ([3.15](#315-build-plan)): 0.283 to 0.288 ms for a street through a block and 0.796 to
 0.799 ms for a street out of the city's edge on one worker, ratios 1.018 and 1.004; both bars
 still met.
+Round G1c removed the frontage labels round W2 had added to blocks (which made a split remake
+the blocks along the split road) and ran it again ([19.20](#1920-as-built-round-g1c)): 0.284
+to 0.290 ms and 0.799 to 0.802 ms, ratios 1.021 and 1.005, every product hash round C1's.
 
 **The record of round B5** (2026-12-06; nothing in the game calls the store, so every time is a
 record of the block work alone and no frame budget).
@@ -5517,7 +5520,8 @@ the rectangle's front centre onto the ground roads within 40 m (the road-edge R-
 nearest by its road-side connection point (`claimed_road_side_connection_pos`), ties by edge
 id; the side is the one the point lies on and must take buildings. Not `closest_repair_frontage`
 itself, which skips a side without a sidewalk and would attach to a farther road. The block's
-`frontage` is not read: it can leave out a street the block fronts (19.19, item 1). Rebuild
+`frontage` was not read: it could leave out a street the block fronts (19.19, item 1), and
+round G1c removed it ([19.20](#1920-as-built-round-g1c)). Rebuild
 path 1 is built (`place_building_instance`, the feasibility cache untouched: no pose of a free
 parcel is cached yet); path 2 is round R1's (until then `recompute_derived_transforms` keeps a
 parcel building's pose and the attachment repair leaves it, 19.19); path 3 is S1's.
@@ -5550,22 +5554,30 @@ on the paint tool's parcel hover ([18.5](#185-drawing-parcels-and-paint)) and in
 when a road within 7.05 m changes (today's); verdicts when the terrain, road, building or asset
 epochs move (today's). Nothing per frame.
 
-**Every kind, flat and on a slope** (as designed; measured on parcels in round G1b, with other
-grades for the row houses and the factories: [19.19](#1919-as-built-round-g1b)) (the needs are section 5.2's; the cut is the one in force;
-the slope column is the hillside matrix, which holds unchanged because the pad, ramp, drive and
-neighbour rules read only the rectangle and its pose):
+**Every kind, flat and on a slope** (the needs are section 5.2's; the cut is the one in force).
+The slope column holds unchanged from the lots because the pad, ramp, drive and neighbour rules
+read only the rectangle and its pose: round G1c ran the lot's and the parcel's placement of
+every kind on the same ground and they part nowhere ([19.20](#1920-as-built-round-g1c)). The
+grades are the steepest each kind takes on a parcel on the street of the `TERRAIN-82` hillside
+fixture, "along" with the street climbing, "across" with the ground rising or falling behind
+the site (both alike); the next grade of the record refuses it, the reason in brackets. A lot
+where the hillside matrices place one gives the same verdict at every grade, and the grades
+along are the lots' current matrices' (`hillside_kinds.rs`, and `setback_ramps.rs` for the
+10 m setback designs).
+Round G1b's column quoted `TERRAIN-82`'s first record, taken before the setback designs, which
+gave the row houses and the factories 4 % and flat only:
 
 | Kind (assets) | Need | Flat parcel: what it takes, where it stands | Slope |
 | --- | --- | --- | --- |
-| Houses, 2 x 3 (`house_1` to `_4`, `_level_2`) | 20 x 30 m | One house parcel whose `rect_fit` holds it (any shipped house: 69 % of test-block parcels, 81 % of the city's); front on the curb at the first place, 3.5 m drive; up to 20 m beside and 10 m behind is yard. | `house_1` builds on every street to 25 %; deeper yard is graded bank. |
-| Houses, 2 x 2 (`_left`, `_right`) | 20 x 20 m | One house parcel, as above; 3 m side drive. | Not in the fixture: measured in round 11b. |
-| Row houses | 40 x 30 m | A joined plot of two or three house parcels (889 built at once on the test blocks, 9,486 in the city on today's blocks; 11a). | 4 %. |
-| Kiosk | 10 x 10 m | One shop parcel at its first place, at least 650 m2 of yard; no Driveway (kerb delivery), so no verge check. | 25 %. |
-| Barber, hair salon | 20 x 20 m | Every shop parcel in force holds it; forecourt to the curb. | Barber 12 %; salon not in the fixture (11b). |
-| Pharmacy | 30 x 40 m | A shop parcel that holds it (62 to 64 % do, 11a), else a joined node; 4 m freight gate under the junction rule. | 4 %. |
-| Grocery | 40 x 50 m | A shop parcel (29 % of the city's hold it alone), else a joined node: 3,837 at once in the city against 2,672 alone (11a); 6 m gate; the verge check matters on curves. | 4 %. |
-| Machinery factory | 50 x 40 m | A joined node of the industry tree (12 % of parcels hold it alone; 3,767 at once in the city against 1,242 alone, 11a); 6 m gates. | 4 %. |
-| Food processing factory | 60 x 40 m | A joined node (4 to 5 % of parcels hold it alone; 3,115 at once in the city against 428, 11a); 6 m gates. | Flat only. |
+| Houses, 2 x 3 (`house_1` to `_4`, `_level_2`) | 20 x 30 m | One house parcel whose `rect_fit` holds it (any shipped house: 69 % of test-block parcels, 81 % of the city's); front on the curb at the first place, 3.5 m drive; up to 20 m beside and 10 m behind is yard. | `house_1`: 14 % along the street (15 %, setback ramp); 30 % across (35 %, setback ramp); deeper yard is graded bank. |
+| Houses, 2 x 2 (`_left`, `_right`) | 20 x 20 m | One house parcel, as above; 3 m side drive. | 13 % along (14 %, setback ramp); 35 % across (40 %, setback ramp). |
+| Row houses | 40 x 30 m | A joined plot of two or three house parcels (889 built at once on the test blocks, 9,486 in the city on today's blocks; 11a). | 8 % along (11 %, support tie-in); 35 % across (40 %, tie-in). |
+| Kiosk | 10 x 10 m | One shop parcel at its first place, at least 650 m2 of yard; no Driveway (kerb delivery), so no verge check. | 25 % along (30 %, tie-in); 40 % across (45 %, tie-in). |
+| Barber, hair salon | 20 x 20 m | Every shop parcel in force holds it; forecourt to the curb. | Barber 15 % along (16 %, setback ramp); 35 % across (40 %, tie-in); the salon is not in the frozen pack. |
+| Pharmacy | 30 x 40 m | A shop parcel that holds it (62 to 64 % do, 11a), else a joined node; 4 m freight gate under the junction rule. | 11 % along (12 %, setback ramp); 30 % across (35 %, tie-in). |
+| Grocery | 40 x 50 m | A shop parcel (29 % of the city's hold it alone), else a joined node: 3,837 at once in the city against 2,672 alone (11a); 6 m gate; the verge check matters on curves. | 18 % along (20 %, setback ramp); 25 % across (30 %, setback ramp). |
+| Machinery factory | 50 x 40 m | A joined node of the industry tree (12 % of parcels hold it alone; 3,767 at once in the city against 1,242 alone, 11a); 6 m gates. | 15 % along (16 %, setback ramp); 30 % across (35 %, tie-in). |
+| Food processing factory | 60 x 40 m | A joined node (4 to 5 % of parcels hold it alone; 3,115 at once in the city against 428, 11a); 6 m gates. | 11 % along (12 %, setback ramp); 30 % across (35 %, tie-in). |
 
 ### 18.4 The yard and land in no parcel
 
@@ -5971,7 +5983,9 @@ save's signed columns as they are written today (S1 stores its bits).
   and its arm, `blocks/chains.rs`) and does not give it out yet: W2 adds it to `RoadBlock`. **As
   built (round W2):** `RoadBlock::frontage`, one `Option<Frontage { edge, side }>` per outline
   edge, `Some` for every street edge ([19.14](#1914-as-built-round-w2)). The place along the edge
-  is the pose's (G1).
+  is the pose's (G1). **As built (round G1b, then G1c):** the building's road comes from the
+  projection of 18.2, not from the block; round G1c removed `RoadBlock::frontage`, which nothing
+  read ([19.20](#1920-as-built-round-g1c)).
 - **Pose**: the need's rectangle where `rect_fit` found it, the asset placed in it by
   `PlotNeed::place` (`assets/asset/plot_need.rs`); the rest of the parcel is its yard. This is
   stage 1 of [section 18](#18-the-plot-inside-a-parcel), built in G1 because growth needs it.
@@ -6377,7 +6391,7 @@ book.
 | Thing | Where |
 | --- | --- |
 | The paint's cut | `paint/zone.rs`: `cut_painted(raster, road_block, counts)` cuts the blocks of `split_input` (`blocks::split_blocks`, the same blocks `split_road_block` cuts), root by root, then appends the block's built parcels. Under the box split each root keeps its tree (`box_split_tree`, its parcels moved into the cut's list) as a `CutRoot` with the root's `Block` and its first parcel. Beside each parcel: its land use (`zoned`) and the texel at its rectangle's centre (`centres`); `reread_zoned` reads the land uses again from the centres. `free` counts the free parcels, which come first. |
-| The frontage | `RoadBlock::frontage` (`blocks.rs`): per outline edge `Option<Frontage { edge, side }>`, `Some` for every street edge. A chain section names its road (`chains.rs`, `Section::road`): a span's own edge and building side; in a node piece the arm whose side run it is, and for a sector's samples (a side round a bend, a straight or convex join, a dead end's cap) the arm it comes from in the chain's direction. A thinned edge takes its first chain edge's road, in the chain's direction (`closed.rs`); the hole cut carries it by tag (`holes.rs`), large land from its curb edge (`large.rs`), a root from the outline edge it lies on (`reach.rs`). |
+| The frontage (removed in round G1c, [19.20](#1920-as-built-round-g1c): nothing read it, and its edge ids cost the store its locality) | `RoadBlock::frontage` (`blocks.rs`): per outline edge `Option<Frontage { edge, side }>`, `Some` for every street edge. A chain section names its road (`chains.rs`, `Section::road`): a span's own edge and building side; in a node piece the arm whose side run it is, and for a sector's samples (a side round a bend, a straight or convex join, a dead end's cap) the arm it comes from in the chain's direction. A thinned edge takes its first chain edge's road, in the chain's direction (`closed.rs`); the hole cut carries it by tag (`holes.rs`), large land from its curb edge (`large.rs`), a root from the outline edge it lies on (`reach.rs`). |
 | The cache | `book/free.rs`: `FreeParcels`, one more part of the book's contents, so a road commit's job carries it. Per painted block key a `FreeBlock` (its counts, its `PaintedCut`, its free parcels' keys); every free parcel by key. |
 | When it is cut | After every store update with work, the keys the store reports changed: in the commit's job and in place (`after_roads`). After a gesture, the blocks `blocks_to_count` finds, at once in place (`ParcelBook::note_paint`, `after_paint`). After a built parcel is added or released, the painted blocks it shares land with, at once in place (`ParcelBook::add_built`, `release_built`, `after_built`). Cuts run in parallel in the shared pool and are installed in ascending key order. |
 | Built parcels | `book/built.rs`: `insert`, `remove`, a derived index by world cell, the release count per block key. `ParcelBook::add_built(BuiltRecord)` returns the id; `release_built(id)` advances the count of every block the parcel shared land with. |
@@ -6419,6 +6433,8 @@ book.
    chains and the store makes the blocks along that half again: a street through a block traces
    7 loops where it traced 4 (the store's pinned counts in `blocks/tests/store.rs`, 9 pieces
    changed where 7). So the commit job's work grew with an empty raster; the K22 row is below.
+   **Round G1c** removed the frontage ([19.20](#1920-as-built-round-g1c)): nothing read it, and
+   the counts are round B4's again (4 loops, 7 pieces).
 8. *The reach rule in the paint's cut* (3.10, 3.13). With the cut through `split_blocks`, the
    deep closed blocks of the town with bends under the box split give their roots' parcels: 217,
    121 and 161 where the whole blocks gave 215, 118 and 158 (section 2's table, both rows kept).
@@ -7219,7 +7235,10 @@ holds with it.
   `O(k log k)` and per building a compare, and the index update and the cut of the painted
   blocks under its old and new land only when it changed. With nothing painted anywhere no
   block is looked up: a counter and no cut. After a load, a new world, a cleared store or a
-  field or area written, every building is told again (`O(B)`).
+  field or area written, every building is told again (`O(B)`). **Round G1c:** a field or area
+  written notes only the buildings it touches, and an undo's restore its own building
+  ([19.20](#1920-as-built-round-g1c)); the whole telling stays for a fresh book and a cleared
+  store.
 - *What it does not cover.* A taken piece with a hole (a building's land round a built parcel)
   is left out, since a built parcel is one simple polygon. The cells' own lots and paint do not
   read the parcel book (below).
@@ -7273,7 +7292,9 @@ which `PARCEL-12` makes moot.
    the restore notes its building itself.
 6. *18.3's slope column* ("holds unchanged"). Measured on a parcel of large land beside one
    straight street climbing along it (`every_kind_on_every_grade_record`), the kinds build to
-   other grades than the hillside matrix's on lots: below.
+   other grades than the hillside matrix's on lots: below. **Round G1c** found the column was
+   out of date, not the parcels: lots and parcels agree on the same ground
+   ([19.20](#1920-as-built-round-g1c)); the table below is corrected.
 7. *Removal while the book is in a job.* The release cannot reach the book from the allocator,
    which does not own it; the outbox waits for the next adoption, which every reader makes
    first, so no reader sees the parcel still built.
@@ -7281,24 +7302,26 @@ which `PARCEL-12` makes moot.
 **Every kind on a parcel, flat and sloped** (bar G1b-3; the land north of one straight street
 of 160 m on a 512 m world climbing along the street, painted with the kind's land use; the
 first plot `plot_for` gives; `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper`
-asserts the steepest that builds and the next grade's refusal):
+asserts the steepest that builds and the next grade's refusal). **Corrected in round G1c**
+([19.20](#1920-as-built-round-g1c)): the grades between were G1b's coarse list, so three refusals
+came later than they do, and the last column is the lots' current matrices, which agree:
 
 | Kind | Need | Flat | Steepest built | Refused at | Reason | Hillside matrix on lots |
 | --- | --- | --- | --- | --- | --- | --- |
 | `house_1` | 20 x 30 m | yes | 14 % | 15 % | setback ramp too steep | 14 % |
-| `house_1_left`, `_right` | 20 x 20 m | yes | 11 % | 14 % | setback ramp too steep | not in the matrix |
-| `rowhouse_1` (joined plot) | 40 x 30 m | yes | 8 % | 11 % | support tie-in | 4 % |
+| `house_1_left`, `_right` | 20 x 20 m | yes | 13 % | 14 % | setback ramp too steep | 13 % (G1c's record; not in the matrices) |
+| `rowhouse_1` (joined plot) | 40 x 30 m | yes | 8 % | 11 % | support tie-in | 8 % (`setback_ramps.rs`) |
 | `kiosk_1` | 10 x 10 m | yes | 25 % | 30 % | support tie-in | 25 % |
-| `barber_1` | 20 x 20 m | yes | 15 % | 18 % | support tie-in | 15 % |
-| `pharmacy_1` | 30 x 40 m | yes | 11 % | 14 % | setback ramp too steep | 11 % |
-| `grocery_store_1` | 40 x 50 m | yes | 18 % | 25 % | setback ramp too steep | 18 % |
-| `machinery_factory_1` | 50 x 40 m | yes | 15 % | 18 % | setback ramp too steep | 4 % |
-| `food_processing_factory_1` | 60 x 40 m | yes | 11 % | 14 % | setback ramp too steep | 4 % |
+| `barber_1` | 20 x 20 m | yes | 15 % | 16 % | setback ramp too steep | 15 % |
+| `pharmacy_1` | 30 x 40 m | yes | 11 % | 12 % | setback ramp too steep | 11 % |
+| `grocery_store_1` | 40 x 50 m | yes | 18 % | 20 % | setback ramp too steep | 18 % |
+| `machinery_factory_1` | 50 x 40 m | yes | 15 % | 16 % | setback ramp too steep | 15 % (`setback_ramps.rs`) |
+| `food_processing_factory_1` | 60 x 40 m | yes | 11 % | 12 % | setback ramp too steep | 11 % (`setback_ramps.rs`) |
 
-The grades between are those of the record (0, 4, 8, 11, 14, 15, 18, 25, 30 %). The row houses
-and the factories build steeper here than on the matrix's lots, which build both sides of a
-street and test 0, 4, 8, 12 and 25 % only; the factories' refusals in the matrix come at 8 %.
-Not looked into further: the matrix is the terrain's acceptance, this is the parcel's record.
+The grades between were those of G1b's record (0, 4, 8, 11, 14, 15, 18, 25, 30 %); round G1c's
+add 7, 12, 13, 16 and 20 %, and the ground across the street (18.3). G1b's reading that the row
+houses and the factories build steeper here than on lots compared with `TERRAIN-82`'s first
+record; the lots' current matrices give the same grades as the parcels.
 The mirror (18.8): every anchor of a `_left` and a `_right` house placed on parcels stands,
 through the building's pose and `building_local_xz_basis`, where the need's reading of the
 saved rectangle puts it within 1 cm, and their drives stand at opposite ends of their sites.
@@ -7324,7 +7347,8 @@ saved rectangle puts it within 1 cm, and their drives stand at opposite ends of 
    each cut; a piece with a hole left out. Other option: subtract the taken land from the block
    outline before the split (a change of the split's input, sections 6 to 12 frozen).
 8. A field or extraction area written, or the store cleared, tells every building again
-   (`O(B)` on that edit). Other option: an index of the areas' owners.
+   (`O(B)` on that edit). Other option: an index of the areas' owners. **Replaced in round G1c**
+   ([19.20](#1920-as-built-round-g1c)): the write's own list of touched owners.
 9. Corner assets are refused on parcels (`NotLegal`; no corner asset is shipped, section 15,
    12).
 
@@ -7372,6 +7396,160 @@ near it** (the building nearest the city's centre removed, then put back by undo
 told one owner, its land changed, no block cut, the adoption after it 0.0003 ms. A finding: the
 undo told every building again (10,463), because the restore writes the field and extraction
 indexes (`field_clearance_mut`), which mark a full telling (decided item 8): about 4.3 ms on an
-undo of a demolition in this city, no cut. Today's cell placement path changed by one `Vec`
+undo of a demolition in this city, no cut (round G1c: one building, [19.20](#1920-as-built-round-g1c)). Today's cell placement path changed by one `Vec`
 push in `record_building_site_change` and the land's release in one match, so the C B B C
 benchmark of that path was not run; the F-level session is the landing's.
+
+### 19.20 As built: round G1c
+
+**Round G1c (`PARCEL-08`, 2026-12-06, branch `parcel-g1c`, for review).** Three findings of
+round G1b ([19.19](#1919-as-built-round-g1b)), each read to its cause. Nothing in the running
+game places on a parcel yet; no rule of the split or the terrain changed.
+
+**1. The block's frontage labels, removed.** Round W2 gave each street edge of a block's
+outline the road edge and side it fronts (`RoadBlock::frontage`, [19.14](#1914-as-built-round-w2)).
+Its readers, from the code: none in the game. The placement attaches a building by projecting
+its rectangle's front onto the roads near it (18.2, round G1b); the paint's cut, the book, the
+drawing and the bridge never read it; the roots (`reach.rs`) only carried it to their own
+blocks. The rest were the tests' comparisons "as land" (`land_of`, `as_land`), which existed to
+ignore it, the paint tests' hand-made blocks and the store benchmark's `without_keys`. So it was
+removed, with its making in the chains, loops, hole cut, large land and roots; the block maker
+is round W1's again but for `split_blocks` (W2's, kept) and the overlay G1b made visible. What
+it cost: it named graph edge ids, so a road split gave the far half of the split edge a new id,
+the node at its far end other chains, and the store remade every block along that half.
+
+- *Products.* The block maker's products record (`PARCEL06_RECORD_FULL` over the parcel
+  module's tests and W1's book tests, section 3.15) holds every line of the record taken before
+  round W2 (the binary of `918dfa3e2`): the 67 tests in both, 16,771 lines with their hashes,
+  equal; every one of the 12,186 lines made on pool workers there is in the new record. Against
+  the branch point every full line (land, place, key, outline, kinds, sides) is equal and every
+  hash line differs: the field is gone and nothing else moved.
+- *The store's pinned counts* are round B4's again: a street through a block 4 loops, 7 pieces
+  changed, 684 chain vertices, 4 blocks (W2: 7, 9, 1,248, 7); an edit on a town's edge 5 loops,
+  8 pieces, 4 blocks (W2: 6, 9, 5); the benchmark city's street 4, 4 and 7 (W2: 7, 7, 9). The
+  store equals blocks from nothing after every edit of the existing lists (the store's tests,
+  unchanged), and W2's and G1b's tests pass with what they assert about parcels unchanged.
+- *The store benchmark's record* (the method and workload of 3.12, `--record 1500` on the
+  roads file of round B5, one run under the exclusive timing lock on the eight performance
+  cores, 51 s, release bench binary of the tree at `38f2f7cba`): every product hash of the
+  record (the blocks each edit made, with and without keys, and the lists after) is round C1's;
+  the counters are round B4's and B5's at every background and in every sample.
+
+  | Median block work, one worker, ms | Half | Whole | Double | Ratio |
+  | --- | --- | --- | --- | --- |
+  | A street through a block: round B5 | 0.281 | 0.283 | 0.286 | 1.017 |
+  | Round C1 | 0.283 | 0.286 | 0.288 | 1.018 |
+  | Round G1c | 0.284 | 0.287 | 0.290 | 1.021 |
+  | A street out of the city's edge: round B5 | 0.652 | 0.655 | 0.657 | 1.008 |
+  | Round C1 (large land changed, 3.5) | 0.796 | 0.797 | 0.799 | 1.004 |
+  | Round G1c | 0.799 | 0.801 | 0.802 | 1.005 |
+
+  Both bars of 3.12 (1 ms, a ratio of 1.1) are met. On eight workers the street through a block
+  takes 0.192, 0.205 and 0.210 ms (ratio 1.093; C1 0.180, 0.187, 0.191) and the street out
+  0.781, 0.777 and 0.788 ms: the contract's bar is one worker's.
+
+**2. Parcels and lots on the same ground.** G1b's table read the row houses to 8 % on a parcel
+against 4 % on lots, the machinery factory 15 % against 4 % and the food factory 11 % against
+flat only. From the code: both placements end in the one support solve,
+`prepare_site_support` (walls on a road, a Driveway at a junction, the Driveways' road heights,
+the front gaps, the pad, its setback ramps, the neighbours, the tie-in), the lot's from
+`execute_demand_spawn_action`, the parcel's from `resolve_parcel_slot`; neither runs a ground
+check the other does not. Run side by side on the `TERRAIN-82` fixture's street
+(`lots_and_parcels_on_the_same_ground_record`: every kind of the frozen pack, the street
+climbing 0 to 30 % along it and the ground rising and falling 0 to 60 % across it, 340 grades a
+placement): (a) a lot where the hillside matrices place one (the street's middle, its front
+10 m from the centreline), (b) the parcel `plot_for` picks, (c) a lot at the parcel's own pose.
+(c) gives (b)'s centre and support height wherever a lot can stand there (to 1 cm once: the
+grocery at 14 %, the lot's pose read from cells), and (a) gives (b)'s verdict and reason at all
+340 grades. So the solves do not part. (c) is refused `FrontageOutOfBounds` for the kiosk, the
+barber and the pharmacy on the level street (flat and across), where their first place on the
+parcel begins at the street's end and a zoning lot's frontage runs out: the lot tool's limit,
+no ground rule; on the climbing street they stand there and agree.
+
+What G1b compared with: the "hillside matrix" of 18.3 was `TERRAIN-82`'s first record
+(2026-11-30), taken before the setback ramp (`BUILD-05`) and the frozen pack's 10 m setback
+designs, which moved the row houses and both factories out of `hillside_kinds.rs` into
+`setback_ramps.rs`. In `hillside_kinds.rs` the default of 4 % now covers only the coal mine and
+the small parking lot; `setback_ramps.rs` gives the row houses 8 %, the machinery factory 15 %
+and the food factory 11 %, the parcels' own grades. G1b's grade list (0, 4, 8, 11, 14, 15, 18,
+25, 30 %) also left gaps: the 2 x 2 houses build to 13 %, and the barber, pharmacy, grocery and
+factories are refused at 16, 12, 20 and 12 to 16 %, earlier than its table said. No rule was
+changed; 18.3's sentence and table and 19.19's table are corrected.
+
+| Kind | Along the street: steepest, refused at (reason) | Across, rising or falling: steepest, refused at (reason) |
+| --- | --- | --- |
+| `house_1` | 14 %, 15 % (setback ramp) | 30 %, 35 % (setback ramp) |
+| `house_1_left`, `_right` | 13 %, 14 % (setback ramp) | 35 %, 40 % (setback ramp) |
+| `rowhouse_1` (joined plot) | 8 %, 11 % (tie-in) | 35 %, 40 % (tie-in) |
+| `kiosk_1` | 25 %, 30 % (tie-in) | 40 %, 45 % (tie-in) |
+| `barber_1` | 15 %, 16 % (setback ramp) | 35 %, 40 % (tie-in) |
+| `pharmacy_1` | 11 %, 12 % (setback ramp) | 30 %, 35 % (tie-in) |
+| `grocery_store_1` | 18 %, 20 % (setback ramp) | 25 %, 30 % (setback ramp) |
+| `machinery_factory_1` | 15 %, 16 % (setback ramp) | 30 %, 35 % (tie-in) |
+| `food_processing_factory_1` | 11 %, 12 % (setback ramp) | 30 %, 35 % (tie-in) |
+
+`every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper` asserts each kind flat, on
+its steepest grade and refused on the next, along, rising across and falling across, with the
+lot's verdict equal on every sloped grade. Rising and falling across gave the same grades for
+every kind. The grades are those of the record (along 0, 4, 7, 8, 11 to 16, 18, 20, 25, 30 %;
+across in steps of 5 % from 20 %), so a refusal lies between the two named.
+
+**3. The tap tells what an edit touches.** G1b's writers of the field and extraction-area
+indexes (`field_clearance_mut`, `extraction_clearance_mut`) set a flag that made the next
+adoption tell every building's land again: any field or area written, the removal of a farm
+or mine (its swap remap writes the index), and every undo of a demolition (the restore writes
+both indexes), 4.3 ms at 10,462 buildings. Built: the two writers return `AreaWrites`
+(`allocator/parcel_land.rs`), the index's own three writes, each noting for the tap the
+building of every polygon it adds, replaces or drops: the write's own list of touched owners,
+read as handles at the write, so a later swap removal moves nothing of it. `set` notes the
+building when it held a polygon or is given one; `clear` notes every owner it held (a load's
+rebuild); a swap removal's remap notes nothing (the removed building's own site change notes
+it, the moved one keeps its polygon). The undo's restore already notes its building. The
+whole telling stays where it is the truth: a fresh book (a load, a new world) and a cleared
+store. Bound: `O(1)` a write beyond the index's own, `O(n)` a clear of `n` owners; the tap's
+telling is then `O(k log k)` for the `k` noted, as for a placement. `FieldClearanceIndex`
+gained one accessor (`owners`); `extraction.rs` one `mut`.
+
+- *By counters* (`the_tap_tells_what_an_edit_touches_in_a_town_of_any_size`): a flat street with
+  an explicit farm and a 4 ha field and houses on zoning lots along it, 8 buildings and twice
+  as long with 16, nothing painted: a house's demolition, its undo, and the field written again
+  each tell one owner, change one and cut no block, in both towns; after a save and a load the
+  fresh book is told every building once (8 and 16).
+- *The book equals telling everything* (`the_tapped_book_equals_telling_everything`): two
+  streets, land beside the farm painted with houses, a field, an extraction area, two houses on
+  parcels, one on a zoning lot, the field written again over the painted land, the demolition
+  and undo of a parcel house, the lot house, the farm and the mine, then the farm removed: after
+  every step, telling every building again changes no owner's land, cuts no block, and leaves
+  the taken land and every free parcel as they were. A planted fault (`set` noting nothing)
+  failed both tests.
+
+**The record of round G1c** (2026-12-06; branch `parcel-g1c` from `0124ff61c`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| G1c-1, the frontage | Met. Readers: none in the game (above); removed. The store's pinned counts are round B4's and B5's again; the store equals blocks from nothing after every edit of the existing lists; W2's and G1b's tests pass unchanged in what they assert about parcels. The benchmark's record: medians 0.284 to 0.802 ms, ratios 1.021 and 1.005 (bars 1 ms and 1.1). |
+| G1c-2, parcels and lots | Met: the cause above, the two solves side by side on 340 grades; 18.3's and 19.19's tables corrected; `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper` for every kind, along and across both ways. |
+| G1c-3, the tap | Met: one owner told for a demolition, its undo and a field write, in towns of 8 and 16 buildings; a load tells each building once; the book equals telling everything after a mixed list; a planted fault caught. |
+| G1c-4, nothing else moved | Met. Round G1a's land record (`land_record`, the test profile) on the branch point and on the branch: all 27 lines equal (built, demolished, 24 hours, the saves), the first save byte-equal, and the branch point's save loaded and continued saves the same bytes (`b428f387366d8534`, as in G1b). `cargo test --lib` in debug: 3,951 passed, 0 failed, 316 ignored. No expectation changed but the store's pinned counts (back to B4's) and the kinds table (finding 2). |
+| G1c-5, scope | `parcels/blocks.rs`, `parcels/blocks/` and their tests, `parcels/paint/tests.rs` (the hand-made blocks lose the field), the store benchmark, `allocator/placement/parcel_slot.rs` (a comment) and its tests, `allocator/mod.rs` and `allocator/parcel_land.rs` (the writers), `agriculture/clearance.rs` (`owners`) and `extraction.rs` (one `mut`), the documents. Not `godot/`, `nodes/`, the vegetation API or growth; no save change, no `unsafe`, no dependency. |
+| G1c-6, the gate | Clippy's warnings are the branch point's set; no new `rustdoc` warning (no `missing_docs`); the debug suite as above (5 min 5 s wall); the parcel module 233 passed, 23 ignored in 6.2 s; the allocator's parcel tests 11 in 5.7 s. |
+
+**Decided for review.**
+
+1. The frontage removed rather than fixed at corners: nothing reads it, and a label of graph
+   ids costs the store its locality on every split. Other option: fix the thinning's label and
+   keep the cost, if a later round needs a block to name its roads (the projection of 18.2 does
+   not).
+2. Finding 2 answered as "the matrix was measured otherwise": the table and sentences corrected,
+   no rule changed. The grades across the street (25 to 40 %) are a record of today's rules on a
+   plane with the street level; no fixture of the terrain asserts them for lots.
+3. The tap's list of touched owners is the index writes' own (handles noted at the write), not
+   an index of area owners kept beside the indexes: no new structure. A write of nothing over
+   nothing notes no one; a clear notes every owner held.
+4. A cleared store (a new world) keeps the whole telling, as a fresh book does.
+
+**Left undone.** The G1b record on the benchmark city (`parcel_placement_record_on_the_benchmark_city`,
+a release build) was not run again: its undo line would now tell one building where it told
+10,463; the counters of the towns of 8 and 16 buildings are this round's evidence. Cell paint
+and cell lots avoiding a parcel building's yard (19.11, risk 6), growth on parcels, the save and
+anything drawn are later rounds'.

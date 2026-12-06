@@ -155,7 +155,7 @@ impl ResourceExtractionSystem {
         restored_sites: Vec<ExtractorSite>,
         allocator: &mut BuildingAllocator,
     ) {
-        let index = allocator.extraction_clearance_mut();
+        let mut index = allocator.extraction_clearance_mut();
         index.set(restored_building_idx, &[]);
         index.set(last_building_idx_before_remove, &[]);
         for site in &restored_sites {
