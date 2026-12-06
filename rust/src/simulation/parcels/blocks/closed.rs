@@ -31,12 +31,19 @@ pub(super) struct Draft {
 ///
 /// `O(n^2)` for `n` outline vertices (the exact test).
 pub(super) fn finish(draft: Draft, world: &WorldFrame) -> Result<RoadBlock, DefectCause> {
+    let smallest = draft.outline.iter().copied().min().unwrap_or([0, 0]);
+    finish_at(draft, world.cell_corner(world.cell_of(smallest)))
+}
+
+/// [`finish`] with the coordinates counted from `origin`, a world lattice point, in place of
+/// the corner of the smallest vertex's world cell: a root of the reach rule is written in its
+/// block's own frame (section 3.10). `O(n^2)`, as [`finish`].
+pub(super) fn finish_at(draft: Draft, origin: Point) -> Result<RoadBlock, DefectCause> {
     let n = draft.outline.len();
     if n < 3 || !is_simple(&draft.outline) {
         return Err(DefectCause::OutlineNotSimple);
     }
     let start = (0..n).min_by_key(|&i| draft.outline[i]).unwrap_or(0);
-    let origin = world.cell_corner(world.cell_of(draft.outline[start]));
     let at = |j: usize| (j + start) % n;
     let label = |j: usize| {
         if draft.kinds[at(j)] == EdgeKind::Street {
