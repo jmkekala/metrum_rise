@@ -753,6 +753,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   growth reads parcels: buildings grow on painted land of every land use beside the cell lots,
   a queued spawn reads its land again at its minute, and a city with buildings on painted land
   cannot be saved until the parcel save (S1) lands; with nothing painted growth is unchanged.
+  `PARCEL-08` round S1 (2026-12-06, for review; [`parcels.md` 19.22](parcels.md#1922-as-built-round-s1)):
+  save format 135 saves the paint and the built parcels; a game with buildings on painted land
+  saves, loads and continues as the running one, and the save guard is gone; older saves are
+  refused.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
