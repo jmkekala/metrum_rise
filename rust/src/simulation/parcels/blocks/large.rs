@@ -39,7 +39,7 @@ use super::{
 };
 use crate::simulation::network::roadbed::PieceId;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 // How far outside the cell the stretches are closed, and how far beyond it the curb of the
 // cells round it is read for the labels: a metre keeps every edge that touches the cell's lines.
@@ -47,10 +47,19 @@ const WINDOW_MARGIN_MM: i64 = 1_000;
 // Side of the cells in which a cell's chain edges are looked up by place.
 const LOOKUP_CELL_MM: i64 = 8_000;
 
-/// How far from a changed edge of large land's curb a cell's blocks can change: an apron
-/// reaches the reach and half a metre from its edge, and a cell reads the curb a metre past
-/// its lines. The one distance for marking cells after an edit.
-pub(super) const LARGE_REACH_MM: i64 = APRON_DEPTH_MM + WINDOW_MARGIN_MM;
+// How much the shapes of another cell's curb are widened on every side where they are taken
+// out of a cell's land: more than twice the overlay's rounding of a crossing (0.71 mm), so
+// that two cells' parts, made in two overlays, share no area (section 3.5, step 3).
+const SEAM_MM: i64 = 2;
+
+/// How far from a changed edge of large land's curb a cell's blocks can change: a cell's land
+/// reaches the apron's depth past its lines, the aprons that take land from it reach as far
+/// again, and a cell reads the curb a metre past its land for the labels. The one distance for
+/// marking cells after an edit.
+pub(super) const LARGE_REACH_MM: i64 = 2 * APRON_DEPTH_MM + SEAM_MM + WINDOW_MARGIN_MM;
+
+/// A world cell `(i, j)`.
+pub(super) type Cell = (i32, i32);
 
 /// The cells round `cell` and the cell itself, in ascending order: the cells whose curb a
 /// cell's blocks are made of.
@@ -62,7 +71,7 @@ pub(super) fn neighbourhood(cell: (i32, i32)) -> impl Iterator<Item = (i32, i32)
 /// that gave none.
 ///
 /// The curb of every cell that a chain of large land touches is made, then the blocks of every
-/// cell that has curb in its neighbourhood. Cells are independent and are worked in parallel;
+/// cell that has curb of its own. Cells are independent and are worked in parallel;
 /// the result is in the cells' order. The costs are stated at [`cell_curb`] and
 /// [`cell_blocks`].
 pub(super) fn large_land(
@@ -97,18 +106,18 @@ pub(super) fn large_land(
             }
         }
     }
-    let worked: BTreeSet<(i32, i32)> = curbs.keys().flat_map(|&c| neighbourhood(c)).collect();
-    let worked: Vec<(i32, i32)> = worked.into_iter().collect();
+    let worked: Vec<Cell> = curbs.keys().copied().collect();
     let made: Vec<Option<(Vec<RoadBlock>, Vec<Defect>)>> = crate::thread_pools::install(|| {
         worked
             .par_iter()
             .map(|&cell| {
-                let round: Vec<&Curb> = neighbourhood(cell)
-                    .filter_map(|c| curbs.get(&c).filter(|_| c != cell))
+                let near: Vec<(Cell, &Curb)> = neighbourhood(cell)
+                    .filter_map(|c| curbs.get(&c).map(|curb| (c, curb)))
                     .collect();
-                let none = Vec::new();
-                let rings = inner.get(&cell).unwrap_or(&none);
-                cell_blocks(cell, curbs.get(&cell), &round, rings, world)
+                let rings: Vec<(Cell, &[&Loop])> = neighbourhood(cell)
+                    .filter_map(|c| inner.get(&c).map(|rings| (c, &rings[..])))
+                    .collect();
+                cell_blocks(cell, &near, &rings, world)
             })
             .collect()
     });
@@ -593,84 +602,76 @@ enum SideEnd {
     Line(Role, u8, i32, i32, i64),
 }
 
-/// The blocks of large land in world cell `cell`, or `None` when no apron touches the cell.
+/// The blocks of large land of world cell `cell`, or `None` when the cell has no curb of its
+/// own or its streets reach no land.
 ///
-/// `own` is the cell's curb, `round` the curb of the cells round it that have any, in
-/// ascending order of the cells, and `rings` every ring of a closed block and every island
+/// `near` is the curb of the cell and of the cells round it that have any, in ascending order
+/// of the cells, and `rings`, for the same cells, every ring of a closed block and every island
 /// loop inside a closed block whose bounding box touches the cell. Nothing else is read: the
-/// blocks of a cell are a function of the chains within the reach of it.
+/// blocks of a cell are a function of the chains within [`LARGE_REACH_MM`] of it.
 ///
-/// `O((A + P) log (A + P))` for the two overlays of the `A` aprons that touch the cell and the
-/// `P` edges of its own curb, `O(n c)` to label `n` outline edges against the `c` curb edges
-/// in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A part with a hole
-/// costs what [`cut_holes`] states besides. A cell without curb of its own reads the `R`
-/// vertices of `rings` once, `O(R)`.
+/// The cell's land is the land its own curb's aprons reach (section 3.5, step 3): within the
+/// cell, and within each cell round it the part that neither that cell's own aprons nor those
+/// of a lesser cell reach, less road land and closed blocks as each cell's curb gives them.
+///
+/// `O((A + P) log (A + P))` for the two overlays in the cell and in each cell round it that
+/// its `A` aprons reach into, with the `P` edges of that cell's curb and the aprons taken out
+/// there, and one overlay that joins the pieces; `O(n c)` to label `n` outline edges against
+/// the `c` curb edges in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A
+/// part with a hole costs what [`cut_holes`] states besides. A cell without a curb edge inside
+/// it reads the `R` vertices of its rings once, `O(R)`.
 pub(super) fn cell_blocks(
-    cell: (i32, i32),
-    own: Option<&Curb>,
-    round: &[&Curb],
-    rings: &[&Loop],
+    cell: Cell,
+    near: &[(Cell, &Curb)],
+    rings: &[(Cell, &[&Loop])],
     world: &WorldFrame,
 ) -> Option<(Vec<RoadBlock>, Vec<Defect>)> {
     let q = cell_rectangle(cell, world);
     if q[0] >= q[2] || q[1] >= q[3] {
         return None;
     }
+    let own_curb = near.iter().find(|(c, _)| *c == cell)?.1;
+    // the land reaches the apron's depth past the cell's lines; the labels read a metre more
+    let reach_mm = APRON_DEPTH_MM + SEAM_MM + WINDOW_MARGIN_MM;
     let window = [
-        q[0] - WINDOW_MARGIN_MM,
-        q[1] - WINDOW_MARGIN_MM,
-        q[2] + WINDOW_MARGIN_MM,
-        q[3] + WINDOW_MARGIN_MM,
+        q[0] - reach_mm,
+        q[1] - reach_mm,
+        q[2] + reach_mm,
+        q[3] + reach_mm,
     ];
     let origin = [q[0], q[1]];
-    // the stretches the cell reads, its own first
-    let own_count = own.map_or(0, |curb| curb.stretches.len());
-    let stretches: Vec<&Stretch> = (own.into_iter().chain(round.iter().copied()))
-        .flat_map(|curb| &curb.stretches)
-        .collect();
+    // the stretches the cell reads, its own first, each with its cell
+    let own_count = own_curb.stretches.len();
+    let mut stretches: Vec<&Stretch> = Vec::new();
+    let mut cell_of: Vec<Cell> = Vec::new();
+    for (c, curb) in std::iter::once((cell, own_curb))
+        .chain(near.iter().filter(|(c, _)| *c != cell).copied())
+    {
+        stretches.extend(&curb.stretches);
+        cell_of.extend(curb.stretches.iter().map(|_| c));
+    }
     let near = Near::new(stretches);
     let stretches = &near.stretches;
 
-    // The aprons that touch the cell. An apron is made of a whole curb edge, so every cell
-    // sees the same one; a curb edge ends at a cell's line, where the next cell's goes on.
-    let mut aprons: Vec<Vec<Point>> = Vec::new();
+    // The shapes of the cell's own curb, and those of the cells round it that come near the
+    // land the cell's own can reach. A shape is made of a whole curb edge, so every cell sees
+    // the same one; a curb edge ends at a cell's line, where the next cell's goes on.
+    let mut own: Vec<Vec<Point>> = Vec::new();
+    let mut others: Vec<(Cell, Vec<Point>)> = Vec::new();
     let mut shapes: Vec<Vec<Point>> = Vec::new();
     for index in 0..stretches.len() {
         near.shapes(index as u32, &mut shapes);
-        aprons.extend(shapes.drain(..).filter(|shape| touches(shape, cell, world)));
+        if index < own_count {
+            own.append(&mut shapes);
+        } else {
+            let c = cell_of[index];
+            others.extend((shapes.drain(..)).filter(|s| meets(&bounds_of(s), window)).map(|s| (c, s)));
+        }
     }
-    if aprons.is_empty() {
+    if own.is_empty() {
         return None;
     }
 
-    // Road land and closed blocks: the cell's own stretches, each closed outside the cell, and
-    // as many frames round the cell as the winding at the one known point asks for.
-    let own = &stretches[..own_count];
-    let mut clip: Vec<Vec<Point>> = Vec::with_capacity(own_count + 1);
-    for s in own {
-        let mut contour = s.points.clone();
-        if !s.closed {
-            close_outside(&mut contour, q);
-        }
-        clip.push(contour);
-    }
-    let (at, shift, winding) = known_winding(own, rings, q);
-    let missing = winding - winding_about(&clip, at, shift);
-    for frame in 0..missing.abs() {
-        let g = (2 + frame) * WINDOW_MARGIN_MM;
-        let mut contour = vec![
-            [q[0] - g, q[1] - g],
-            [q[2] + g, q[1] - g],
-            [q[2] + g, q[3] + g],
-            [q[0] - g, q[3] + g],
-        ];
-        if missing < 0 {
-            contour.reverse();
-        }
-        clip.push(contour);
-    }
-
-    let rectangle = vec![[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]];
     let no_block = |cause, at| Defect {
         cause,
         at,
@@ -682,15 +683,59 @@ pub(super) fn cell_blocks(
             vec![no_block(DefectCause::LandOutOfRange, origin)],
         ))
     };
-    let Some(reach) = intersection(origin, &aprons, &[rectangle]) else {
-        return out_of_range();
-    };
-    let reach: Vec<Vec<Point>> = reach
-        .into_iter()
-        .flat_map(|shape| std::iter::once(shape.outer).chain(shape.holes))
-        .collect();
-    let Some(region) = difference(origin, &reach, &clip) else {
-        return out_of_range();
+    // The cell's land in itself and in each cell round it that its aprons reach into.
+    let own_box = (own.iter())
+        .map(|s| bounds_of(s))
+        .fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, s| {
+            [b[0].min(s[0]), b[1].min(s[1]), b[2].max(s[2]), b[3].max(s[3])]
+        });
+    let mut pieces: Vec<Vec<Shape>> = Vec::new();
+    for c in neighbourhood(cell) {
+        let r = cell_rectangle(c, world);
+        if r[0] >= r[2] || r[1] >= r[3] || !overlaps(own_box, r) {
+            continue;
+        }
+        let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+        let Some(reach) = intersection(origin, &own, &[rectangle]) else {
+            return out_of_range();
+        };
+        if reach.is_empty() {
+            continue;
+        }
+        let reach: Vec<Vec<Point>> = reach
+            .into_iter()
+            .flat_map(|shape| std::iter::once(shape.outer).chain(shape.holes))
+            .collect();
+        let c_stretches: Vec<&Stretch> = (0..stretches.len())
+            .filter(|&i| cell_of[i] == c)
+            .map(|i| stretches[i])
+            .collect();
+        let c_rings = rings.iter().find(|(rc, _)| *rc == c).map_or(&[][..], |(_, l)| l);
+        let mut clip = road_clip(&c_stretches, c_rings, r);
+        if c != cell {
+            // what the cell's own aprons, or those of a lesser cell, reach there is not ours
+            for (_, shape) in (others.iter()).filter(|(o, s)| (*o == c || *o < cell) && meets(&bounds_of(s), r)) {
+                clip.push(widened(shape));
+            }
+        }
+        let Some(piece) = difference(origin, &reach, &clip) else {
+            return out_of_range();
+        };
+        if !piece.is_empty() {
+            pieces.push(piece);
+        }
+    }
+    // The pieces in two or more cells are joined across the lines by one more overlay.
+    let region = if pieces.len() > 1 {
+        let contours: Vec<Vec<Point>> = (pieces.into_iter().flatten())
+            .flat_map(|shape| std::iter::once(shape.outer).chain(shape.holes))
+            .collect();
+        let Some(region) = difference(origin, &contours, &[]) else {
+            return out_of_range();
+        };
+        region
+    } else {
+        pieces.pop().unwrap_or_default()
     };
 
     // The curb's edges near the cell, for the labels: its own, and those of the cells round
@@ -802,16 +847,80 @@ pub(super) fn cell_blocks(
     Some((out, defects))
 }
 
-// Whether the bounding box of `shape` shares area with world cell `cell`, inside the world.
-fn touches(shape: &[Point], cell: (i32, i32), world: &WorldFrame) -> bool {
-    let b = bounds_of(shape);
-    let lo = [b[0].max(world.origin[0]), b[1].max(world.origin[1])];
-    let hi = [b[2].min(world.far[0]) - 1, b[3].min(world.far[1]) - 1];
-    if lo[0] > hi[0] || lo[1] > hi[1] {
-        return false;
+// Whether the box `b` and the rectangle `r` (both `[x0, y0, x1, y1]`) share area.
+fn overlaps(b: [i64; 4], r: [i64; 4]) -> bool {
+    b[0] < r[2] && r[0] < b[2] && b[1] < r[3] && r[1] < b[3]
+}
+
+// Whether the box `b` and the rectangle `r` share a point.
+fn meets(b: &[i64; 4], r: [i64; 4]) -> bool {
+    b[0] <= r[2] && r[0] <= b[2] && b[1] <= r[3] && r[1] <= b[3]
+}
+
+// The convex shape `shape` widened by `SEAM_MM` on every side: the convex hull of its vertices
+// each moved by `(+-SEAM_MM, +-SEAM_MM)`, counter-clockwise. Every point within `SEAM_MM` of the
+// shape is inside. `O(n log n)` for `n` vertices (Andrew's monotone chain, in integers).
+fn widened(shape: &[Point]) -> Vec<Point> {
+    let mut points: Vec<Point> = Vec::with_capacity(4 * shape.len());
+    for p in shape {
+        for (dx, dy) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+            points.push([p[0] + dx * SEAM_MM, p[1] + dy * SEAM_MM]);
+        }
     }
-    let (first, last) = (world.cell_of(lo), world.cell_of(hi));
-    (first.0..=last.0).contains(&cell.0) && (first.1..=last.1).contains(&cell.1)
+    points.sort_unstable();
+    points.dedup();
+    let mut hull: Vec<Point> = Vec::with_capacity(points.len() + 1);
+    for pass in 0..2 {
+        let start = hull.len();
+        let ordered: Box<dyn Iterator<Item = &Point>> = if pass == 0 {
+            Box::new(points.iter())
+        } else {
+            Box::new(points.iter().rev())
+        };
+        for &p in ordered {
+            while hull.len() >= start + 2
+                && cross(sub(hull[hull.len() - 1], hull[hull.len() - 2]), sub(p, hull[hull.len() - 1]))
+                    <= 0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
+// Large land's road land and closed blocks in the rectangle `q` of a cell, as contours read by
+// the non-zero winding rule: the cell's own stretches `own`, each closed outside the cell, and
+// as many frames round the cell as the winding at the one known point asks for. `rings` are
+// the cell's rings of closed blocks and island loops inside them. `O(P)` for the `P` points of
+// the stretches, besides the rings `known_winding` reads.
+fn road_clip(own: &[&Stretch], rings: &[&Loop], q: [i64; 4]) -> Vec<Vec<Point>> {
+    let mut clip: Vec<Vec<Point>> = Vec::with_capacity(own.len() + 1);
+    for s in own {
+        let mut contour = s.points.clone();
+        if !s.closed {
+            close_outside(&mut contour, q);
+        }
+        clip.push(contour);
+    }
+    let (at, shift, winding) = known_winding(own, rings, q);
+    let missing = winding - winding_about(&clip, at, shift);
+    for frame in 0..missing.abs() {
+        let g = (2 + frame) * WINDOW_MARGIN_MM;
+        let mut contour = vec![
+            [q[0] - g, q[1] - g],
+            [q[2] + g, q[1] - g],
+            [q[2] + g, q[3] + g],
+            [q[0] - g, q[3] + g],
+        ];
+        if missing < 0 {
+            contour.reverse();
+        }
+        clip.push(contour);
+    }
+    clip
 }
 
 // The side of the rectangle `q` that the point `p` of its edge lies on, numbered

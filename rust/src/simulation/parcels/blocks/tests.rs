@@ -5,7 +5,10 @@
 use super::super::geom::{is_simple, polygons_overlap, twice_area};
 use super::super::types::{Block, EdgeKind, NO_SIDE, Point};
 use super::keys::{Role, node_key};
-use super::{BlockLand, DefectCause, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads};
+use super::{
+    APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame,
+    blocks_from_roads,
+};
 use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkSides};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
@@ -126,8 +129,11 @@ pub(super) fn check(blocks: &RoadBlocks) {
                     [hi[0].max(p[0]), hi[1].max(p[1])],
                 )
             });
+        // a closed block is at most 512 m across; a part of large land lies within the
+        // apron's depth (and a millimetre of rounding) of its cell (section 3.5, step 3)
+        let most = WORLD_CELL_MM + 2 * (APRON_DEPTH_MM + 1);
         assert!(
-            hi[0] - lo[0] <= 512_000 && hi[1] - lo[1] <= 512_000,
+            hi[0] - lo[0] <= most && hi[1] - lo[1] <= most,
             "within size"
         );
         // counted from the corner of the cell that holds the smallest vertex: a vertex in the

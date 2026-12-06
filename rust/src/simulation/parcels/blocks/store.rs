@@ -1016,29 +1016,35 @@ impl BlockStore {
         cell_curb(cell, &chains, &self.gathered.sections, &self.world)
     }
 
-    // The blocks of large land in `cell`, or `None` when no apron touches the cell: the pure
-    // function's own `cell_blocks`, on the curb of the cell and of the cells round it and on
-    // the rings of the closed blocks that touch it. The unit of large land is this function's
-    // business alone: what a cell reads beyond its lines is the neighbourhood named here and
-    // the one distance by which cells are marked (`LARGE_REACH_MM`).
+    // The blocks of large land of `cell`, or `None` when it has none: the pure function's own
+    // `cell_blocks`, on the curb of the cell and of the cells round it and on the rings of the
+    // closed blocks that touch those cells. The unit of large land is this function's business
+    // alone: what a cell reads beyond its lines is the neighbourhood named here and the one
+    // distance by which cells are marked (`LARGE_REACH_MM`).
     fn cell(&self, cell: Cell) -> Option<Made> {
-        let round: Vec<&Curb> = neighbourhood(cell)
-            .filter_map(|c| self.curbs.get(&c).filter(|_| c != cell))
+        let near: Vec<(Cell, &Curb)> = neighbourhood(cell)
+            .filter_map(|c| self.curbs.get(&c).map(|curb| (c, curb)))
             .collect();
-        let mut rings: Vec<&Loop> = Vec::new();
-        for (index, class) in [
-            (&self.rings_by_cell, LoopClass::ClosedBlock),
-            (&self.islands_by_cell, LoopClass::EnclosedIsland),
-        ] {
-            for id in index.get(&cell).into_iter().flatten() {
-                let l = &self.loops[id];
-                if l.class == class {
-                    rings.extend(l.thinned.as_ref());
+        let mut by_cell: Vec<(Cell, Vec<&Loop>)> = Vec::new();
+        for c in neighbourhood(cell) {
+            let mut rings: Vec<&Loop> = Vec::new();
+            for (index, class) in [
+                (&self.rings_by_cell, LoopClass::ClosedBlock),
+                (&self.islands_by_cell, LoopClass::EnclosedIsland),
+            ] {
+                for id in index.get(&c).into_iter().flatten() {
+                    let l = &self.loops[id];
+                    if l.class == class {
+                        rings.extend(l.thinned.as_ref());
+                    }
                 }
             }
+            if !rings.is_empty() {
+                by_cell.push((c, rings));
+            }
         }
-        let (blocks, defects) =
-            cell_blocks(cell, self.curbs.get(&cell), &round, &rings, &self.world)?;
+        let rings: Vec<(Cell, &[&Loop])> = by_cell.iter().map(|(c, l)| (*c, &l[..])).collect();
+        let (blocks, defects) = cell_blocks(cell, &near, &rings, &self.world)?;
         Some(Made { blocks, defects })
     }
 

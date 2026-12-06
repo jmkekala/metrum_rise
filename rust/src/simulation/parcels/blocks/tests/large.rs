@@ -228,6 +228,56 @@ fn three_sides(closed: bool, turned: bool) -> Layout {
     l
 }
 
+// Round C1, the cell lines (section 3.5, step 3, worked example 7): a road running north 29.5 m
+// east of the cell line x = 512, so that its west curb lies 24.5 m from the line, as the
+// benchmark city's west edge street does. Its west land reaches the full 60.5 m across the line
+// and is one block of the cell its curb is in.
+#[test]
+fn a_streets_land_reaches_its_full_depth_across_a_cell_line() {
+    let world = positive_world();
+    for (centre, rear) in [(541.5, 476.0), (520.0, 454.5)] {
+        let blocks = lone_road((centre, 100.0), &[(centre, 400.0)]).blocks_in(&world);
+        assert_eq!(causes(&blocks), []);
+        assert_eq!(blocks.blocks.len(), 2);
+        let west = &blocks.blocks[0];
+        assert_eq!(west.land, BlockLand::Large { cell: (1, 0) });
+        let curb = f64::from(centre) - 5.0;
+        assert_eq!(
+            world_outline(west),
+            mm(&[(rear, 100.0), (curb, 100.0), (curb, 400.0), (rear, 400.0)])
+        );
+        assert_eq!(kinds(west), "-1 s1 -2");
+        assert_eq!(sides(west), [(key(0, Role::Start, 0), key(1, Role::End, 0))]);
+        assert_eq!(west.input.key, large_key(west));
+    }
+
+    // A second road in cell (0, 0), 75 m west of the first, its east curb facing the same
+    // land. Where both streets reach, the land is the cell's it lies in; west of the line the
+    // first street keeps what the second does not reach, less a seam of 2 mm.
+    let mut l = lone_road((520.0, 100.0), &[(520.0, 400.0)]);
+    l.node(2, 440.0, 100.0);
+    l.node(3, 440.0, 400.0);
+    l.road(2, 3);
+    let blocks = l.blocks_in(&world);
+    assert_eq!(causes(&blocks), []);
+    let holding = |cell, p: Point| {
+        (blocks.blocks.iter())
+            .find(|b| {
+                b.land == BlockLand::Large { cell }
+                    && point_in_polygon(&world_outline(b), p) == Place::Inside
+            })
+            .expect("a block between the roads")
+    };
+    let (west, east) = (
+        holding((0, 0), [480_000, 250_000]),
+        holding((1, 0), [510_000, 250_000]),
+    );
+    let xs = |b: &RoadBlock| world_outline(b).iter().map(|p| p[0]).collect::<Vec<i64>>();
+    assert_eq!(xs(west).iter().max(), Some(&505_500));
+    let least = *xs(east).iter().min().unwrap();
+    assert!((505_501..=505_503).contains(&least), "{least}");
+}
+
 #[test]
 fn three_sides_of_a_square_make_one_block_inside_and_one_that_wraps_them() {
     let world = positive_world();
