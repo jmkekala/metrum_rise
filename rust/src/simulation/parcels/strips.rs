@@ -33,7 +33,7 @@ use super::box_split;
 use super::box_split::cut::{Ring, TAG_BLOCKED};
 use super::box_split::regions::{RegionInput, free_regions};
 use super::check::{frontage_flags, frontage_length};
-use super::geom::{inside_land, polygons_overlap, twice_area};
+use super::geom::{bounds, boxes_apart, inside_land, polygons_overlap, twice_area};
 use super::hash::{mix, point_key};
 use super::rect::{RectScratch, rect_any, rect_fit};
 use super::types::{
@@ -110,21 +110,6 @@ pub(super) fn legs(block: &Block, profile: &Profile) -> Vec<i32> {
 struct Scratch {
     rect: RectScratch,
     front: Vec<bool>,
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // One cut of a block working round `built`, large parcels cut again.

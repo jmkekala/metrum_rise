@@ -23,7 +23,8 @@ use super::prep::Prep;
 use super::skeleton::skeleton;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::geom::{
-    cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
+    bounds, boxes_apart, cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len,
+    sub, twice_area,
 };
 use crate::simulation::parcels::rect::{RectScratch, rect_any, rect_fit};
 use crate::simulation::parcels::types::{EdgeKind, Parcel, ParcelKind, Point};
@@ -106,21 +107,6 @@ impl Verdict {
     fn mendable(self) -> bool {
         matches!(self, Verdict::Polygon | Verdict::Outside | Verdict::Built)
     }
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // A fraction held within 0 to 1, by comparisons.

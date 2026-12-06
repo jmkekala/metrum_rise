@@ -30,7 +30,10 @@ pub mod shape;
 pub(crate) mod tests;
 
 use super::check::{frontage_flags, frontage_length};
-use super::geom::{inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area};
+use super::geom::{
+    bounds, boxes_apart, inside_land, is_simple, len2, polygons_overlap, round_len, sub,
+    twice_area,
+};
 use super::hash::mix;
 use super::rect::{RectScratch, rect_fit};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
@@ -180,21 +183,6 @@ struct Split<'a> {
     // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
     // hashed, and every further place is tried whatever the refusal
     along_frontage: bool,
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // Twice the area of a piece: its outer ring less its holes (which run clockwise).

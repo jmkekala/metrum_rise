@@ -12,7 +12,8 @@
 
 use super::cut::{Ring, TAG_BLOCKED, TAG_BUILT, clean_ring};
 use crate::simulation::parcels::geom::{
-    Place, cross, dot, is_simple, len2, orient, point_in_polygon, round_inward, sub, twice_area,
+    Place, bounds, boxes_apart, cross, dot, is_simple, len2, orient, point_in_polygon,
+    round_inward, sub, twice_area,
 };
 use crate::simulation::parcels::hash::mix;
 use crate::simulation::parcels::types::{BuiltParcel, Point};
@@ -35,21 +36,6 @@ pub(in crate::simulation::parcels) struct RegionInput<'a> {
     pub blocked_reach: i64,
     /// All built parcels of the block; a piece names its own by index.
     pub built: &'a [BuiltParcel],
-}
-
-fn bounds(p: &[Point]) -> [i64; 4] {
-    let mut r = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for q in p {
-        r[0] = r[0].min(q[0]);
-        r[1] = r[1].min(q[1]);
-        r[2] = r[2].max(q[0]);
-        r[3] = r[3].max(q[1]);
-    }
-    r
-}
-
-fn boxes_apart(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 }
 
 // Order of the directions `d1` and `d2` clockwise from the reference direction `r`, for the
