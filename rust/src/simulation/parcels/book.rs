@@ -563,7 +563,7 @@ impl ParcelBook {
     /// area with are cut again at once, so no free parcel is offered across it. Adopt first.
     ///
     /// `O(log n)` and a compare when nothing changed; else the index update, the lookup of
-    /// the painted blocks under the polygons ([`free::painted_blocks_under`]: an unpainted
+    /// the painted blocks under the polygons (`free::painted_blocks_under`: an unpainted
     /// block costs its lookup) and their cuts. With nothing painted near: no cut.
     pub fn set_taken_land(&mut self, owner: u64, land: Vec<Vec<Point>>) {
         self.land.taken_told += 1;
@@ -600,12 +600,12 @@ impl ParcelBook {
 
     /// The plot a placement builds on, from a free plot of the block `key`
     /// ([`Self::plot_for`]) or a free parcel ([`Self::free_parcel`]): its polygon and frontage
-    /// flags in the block's frame, the block's origin, land use and generation, and its key. The
-    /// frontage is the one the plot was picked with (section 18.1, step 1): a strips group's
-    /// edges on its side ([`place::side_frontage`]), any other plot's by geometry against the
-    /// block's street edges ([`check::frontage_flags`]). `None` for a block the store does not
-    /// offer. Adopt first. `O(n s)` for the plot's `n` vertices and the block's `s` street
-    /// edges, and the copy of the block's normal form.
+    /// flags in the block's frame, the block's origin, land use and generation, and its key.
+    /// The frontage is the one the plot was picked with (section 18.1, step 1): a strips
+    /// group's edges on its side ([`super::place::side_frontage`]), any other plot's by
+    /// geometry against the block's street edges ([`super::check::frontage_flags`]). `None`
+    /// for a block the store does not offer. Adopt first. `O(n s)` for the plot's `n` vertices
+    /// and the block's `s` street edges, and the copy of the block's normal form.
     pub fn plot_to_build(
         &self,
         key: u64,
