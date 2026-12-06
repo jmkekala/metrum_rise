@@ -50,6 +50,9 @@ use metrum_rise::simulation::parcels::{
 };
 use std::time::Instant;
 
+// One cut of a block: the box split or the strips.
+type Cut = fn(&Block, &Profile) -> Vec<Parcel>;
+
 const PROFILES: [(&str, Profile); 3] = [
     ("city", Profile::CITY),
     ("industry", Profile::INDUSTRY),
@@ -151,7 +154,7 @@ fn test_blocks(for_strips: bool) -> Vec<(String, Block)> {
 fn blocks_with_a_third_built(
     inputs: &[(String, BlockInput)],
     profile: &Profile,
-    cut: fn(&Block, &Profile) -> Vec<Parcel>,
+    cut: Cut,
 ) -> Vec<(String, Block)> {
     inputs
         .iter()
@@ -199,7 +202,7 @@ fn per_block_line(
     name: &str,
     blocks: &[(String, Block)],
     profile: &Profile,
-    cut: fn(&Block, &Profile) -> Vec<Parcel>,
+    cut: Cut,
     every_block: bool,
 ) {
     const RUNS: usize = 5;
@@ -338,7 +341,7 @@ fn run_passes(row: &str, passes: usize, only: Option<&str>) -> Option<usize> {
         Some(name) => (name, true),
         None => (row, false),
     };
-    let (profile, cut): (Profile, fn(&Block, &Profile) -> Vec<Parcel>) = if name == "houses" {
+    let (profile, cut): (Profile, Cut) = if name == "houses" {
         (Profile::HOUSES, strips)
     } else {
         (PROFILES.iter().find(|p| p.0 == name)?.1, box_split)
