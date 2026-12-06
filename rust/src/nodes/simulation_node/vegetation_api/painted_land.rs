@@ -16,6 +16,11 @@
 //! the patches whose candidates changed ([`bump_painted_patches`]); a crown coverage reads its
 //! nine patches' revisions, so it follows them. A load starts the vegetation over (the
 //! renderer's reset), so it bumps nothing.
+//!
+//! **The book's rule of access.** A road commit's job holds the paint until the next tick frame
+//! adopts it. Edits and the synchronous queries adopt first; a snapshot and the yards adopt when
+//! their thread may wait for the job, and on a pool worker, which may not, the snapshot is
+//! refused (asked again) and the yards wait for the next publication ([`paint_readable`]).
 
 use super::*;
 use crate::simulation::parcels::paint::{Paint, PaintRaster, TEXEL_MM, Texel, TexelChange};
@@ -38,6 +43,19 @@ fn texel_of(raster: &PaintRaster, x: f32, z: f32) -> Texel {
         (millimetre(x) - origin[0]).div_euclid(TEXEL_MM) as i32,
         (millimetre(z) - origin[1]).div_euclid(TEXEL_MM) as i32,
     ]
+}
+
+/// Whether the generator can read the paint now: the parcel book adopted when a road commit's
+/// job holds it and the caller may wait for that job (a thread outside the extension's pools:
+/// Godot's main thread, the simulation thread outside its pools, a test). On a pool worker, which
+/// must never wait for a job (`pure_job`), a held book is not readable: a patch snapshot is then
+/// refused and Godot asks again, and the yards wait for the next publication. `O(1)` without a
+/// job; the adoption's cost with one (the frame would pay it at its next tick).
+pub(super) fn paint_readable(core: &mut SimCore) -> bool {
+    if core.parcels.in_job() && !crate::thread_pools::on_pool_worker() {
+        core.adopt_parcel_book();
+    }
+    !core.parcels.in_job()
 }
 
 /// Whether the paint of the texel that holds the world point `(x, z)` metres is not none; none

@@ -16,6 +16,7 @@ use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::vegetation::edits::VegetationLayer;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PACK: &str = "kuopio-test";
 // A level-2 house with a planting area over its whole lot: the frozen pack authors hedges (the
@@ -160,11 +161,16 @@ fn place(
 // The `TERRAIN-82` hillside street on a 512 m plane climbing `gradient`, the land north of it
 // painted with `land_use`.
 fn slope_street(gradient: Vector2, land_use: LandUse) -> SimCore {
+    street_to(80.0, gradient, land_use)
+}
+
+// The same street from x = -80 m to `east`.
+fn street_to(east: f32, gradient: Vector2, land_use: LandUse) -> SimCore {
     let mut core = blank_world(|core| plane(core, gradient));
     install(&mut core);
     add_street(
         &mut core,
-        &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
+        &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
     )
     .unwrap();
     core.adopt_pending_cell_lots();
@@ -614,4 +620,80 @@ fn a_painted_town_grows_with_yards() {
         }
     }
     assert!(yards >= 10, "{yards} yards laid");
+}
+
+/// Bar T3-4: a placement on a parcel bumps the vegetation of the patches its lot touches and no
+/// other (its yard's plants), changes the terrain payload of patches near its site only and no
+/// world-wide revision; the same counts in a town twice as long.
+#[test]
+fn a_placement_bumps_the_patches_its_site_touches() {
+    let mut counts = Vec::new();
+    for east in [80.0, 240.0] {
+        // a 1,024 m world, whose patches are smaller than the 512 m test world's one
+        let mut core = blank_world(|_| {});
+        core.create_blank_world_internal(1024.0, 1024.0, 8.0, 0.0)
+            .expect("blank world");
+        install(&mut core);
+        add_street(
+            &mut core,
+            &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
+        )
+        .unwrap();
+        core.adopt_pending_cell_lots();
+        fill(&mut core, Paint::Land(LandUse::ResidentialLow), 40.0, 30.0);
+        let layout = PatchLayout::new(&core);
+        let vegetation: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();
+        let terrain = core.terrain_payload_patch_generations.clone();
+        let global = core.terrain_payload_global_generation;
+        let index = place(&mut core, PLANTED, (40.0, 30.0), LandUse::ResidentialLow).unwrap();
+        let lot = core.allocator.building_sites[index].lot_footprint_world;
+        let after: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();
+        let bumped: Vec<i64> = (after.iter())
+            .filter(|(k, g)| vegetation.get(k) != Some(g))
+            .map(|(&k, _)| k)
+            .collect();
+        // the patches the lot grown by a hedge joint's reach touches
+        let (lo, hi) = lot.iter().fold(
+            (
+                Vector2::splat(f32::INFINITY),
+                Vector2::splat(f32::NEG_INFINITY),
+            ),
+            |(lo, hi), &p| (lo.coord_min(p), hi.coord_max(p)),
+        );
+        let (lo, hi) = (
+            lo - Vector2::splat(JOIN_REACH_M),
+            hi + Vector2::splat(JOIN_REACH_M),
+        );
+        let touched: BTreeSet<i64> = [lo.x, hi.x]
+            .into_iter()
+            .flat_map(|x| [lo.y, hi.y].map(|z| layout.key(x, z)))
+            .collect();
+        assert!(!bumped.is_empty());
+        assert!(
+            bumped.iter().all(|k| touched.contains(k)),
+            "{bumped:?} beyond {touched:?}"
+        );
+        assert_eq!(core.terrain_payload_global_generation, global);
+        let changed: Vec<(usize, usize)> = (core.terrain_payload_patch_generations.iter())
+            .filter(|(k, g)| terrain.get(k) != Some(g))
+            .map(|(&k, _)| k)
+            .collect();
+        assert!(!changed.is_empty());
+        // each within the graded site's reach of the lot (its pad's banks and ramps, 64 m)
+        for &(x, z) in &changed {
+            let o = layout.origin(Vector2i::new(x as i32, z as i32)).unwrap();
+            let near = o.x < hi.x + 64.0
+                && o.y < hi.y + 64.0
+                && o.x + layout.span > lo.x - 64.0
+                && o.y + layout.span > lo.y - 64.0;
+            assert!(near, "terrain patch {x}, {z} far from the site");
+        }
+        // the counts: the building stands at its block's first place, which the longer street
+        // moves, so the patches are compared by number
+        counts.push((bumped.len(), changed.len(), layout.span));
+    }
+    assert_eq!(
+        counts[0], counts[1],
+        "the same placement in a street twice as long"
+    );
 }

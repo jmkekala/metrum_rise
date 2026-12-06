@@ -111,8 +111,8 @@ impl VegetationWorld for SimCore {
     }
 
     // A road commit's job holds the raster until the frame adopts it. Every path that writes
-    // vegetation adopts first, publish_yards waits for the adoption and a snapshot is refused
-    // meanwhile, so only a read-only preview in the frame after a commit reads this "none".
+    // vegetation adopts first, and the yards and a snapshot adopt or wait (`paint_readable`), so
+    // only a read-only preview in the frame after a commit reads this "none".
     fn painted(&self, x: f32, z: f32) -> bool {
         !self.parcels.in_job() && super::painted_land::painted_at(self.parcels.raster(), x, z)
     }
@@ -144,8 +144,10 @@ pub(crate) struct VegetationPatchInputs {
     index: TerrainQueryIndex,
     fields: FieldClearanceIndex,
     water: VisibleDepth,
-    // The paint chunks the window meets (`docs/parcels.md` section 18.4).
+    // The paint chunks the window meets (`docs/parcels.md` section 18.4), and whether it holds
+    // any: a window with none answers "none" without a lookup.
     paint: PaintRaster,
+    painted: bool,
     // The patch's square, which every query must stay inside (with `QUERY_PAD_M`).
     origin: Vector2,
     span: f32,
@@ -153,12 +155,15 @@ pub(crate) struct VegetationPatchInputs {
 
 impl VegetationPatchInputs {
     /// Copies what the patch at `origin` (`span` metres square) reads. `None` when the roadbed
-    /// does not match the graph yet, the building site index is being rebuilt or a road
-    /// commit's job holds the paint; Godot then asks again. `O(1)` for the shared parts, plus
+    /// does not match the graph yet, the building site index is being rebuilt or, on a pool
+    /// worker, a road commit's job holds the paint (`paint_readable`; elsewhere the book is
+    /// adopted first); Godot then asks again. `O(1)` for the shared parts, plus
     /// the window's sites, index tiles, fields, edited cells and paint chunks (32 KiB a chunk
     /// held; nothing where nothing is painted).
     pub(crate) fn take(core: &mut SimCore, origin: Vector2, span: f32) -> Option<Self> {
-        if !core.transit_network.roadbed.is_current() || core.parcels.in_job() {
+        if !core.transit_network.roadbed.is_current()
+            || !super::painted_land::paint_readable(core)
+        {
             return None;
         }
         core.prepare_site_queries();
@@ -185,6 +190,8 @@ impl VegetationPatchInputs {
             range(VegetationLayer::Canopy),
             range(VegetationLayer::Understory),
         ]);
+        let paint = super::painted_land::paint_window(core.parcels.raster(), low, high);
+        let painted = paint.chunks().next().is_some();
         Some(Self {
             generator: core.vegetation,
             edits,
@@ -195,7 +202,8 @@ impl VegetationPatchInputs {
             index: core.terrain_query_index.window(tiles),
             fields: core.allocator.field_clearance.window(low, high),
             water: core.watermap.visible_depth(),
-            paint: super::painted_land::paint_window(core.parcels.raster(), low, high),
+            paint,
+            painted,
             origin,
             span,
         })
@@ -273,7 +281,7 @@ impl VegetationWorld for VegetationPatchInputs {
             self.holds(Vector2::new(x, z)),
             "vegetation snapshot read outside its window"
         );
-        super::painted_land::painted_at(&self.paint, x, z)
+        self.painted && super::painted_land::painted_at(&self.paint, x, z)
     }
 
     fn parallel(&self) -> bool {

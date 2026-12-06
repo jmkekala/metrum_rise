@@ -433,17 +433,10 @@ pub(super) fn line_at(
 /// spacing²) per planting area and O(n) per removed yard of n plants; nothing when no building
 /// changed.
 pub(crate) fn publish_yards(core: &mut SimCore) {
-    // A yard's plants keep their room off the generated ones, which read the paint
-    // (`docs/parcels.md` section 18.4): while a road commit's job holds the paint, the yards
-    // wait for the frame that adopts it, in their order, so what they plant never depends on
-    // it. The publication does not adopt itself, which would wait on the job inside the frame.
-    if core.parcels.in_job() {
+    if core.allocator.pending_yards.is_empty() || !super::painted_land::paint_readable(core) {
         return;
     }
     let events = std::mem::take(&mut core.allocator.pending_yards);
-    if events.is_empty() {
-        return;
-    }
     prepare_sites(core);
     let layout = PatchLayout::new(core);
     for event in events {
