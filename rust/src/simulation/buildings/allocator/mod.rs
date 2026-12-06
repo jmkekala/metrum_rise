@@ -12,6 +12,7 @@ mod entrance;
 mod geometry;
 mod index;
 mod lifecycle;
+mod parcel_land;
 mod placement;
 mod production_changes;
 mod reseat;
@@ -32,6 +33,7 @@ pub(crate) use entrance::{
     tested_crossing,
 };
 pub(crate) use index::SavedVacancyOrder;
+pub use parcel_land::{LandId, LandKind};
 #[cfg(test)]
 pub(crate) use lifecycle::DemandBuildingActionExecution;
 pub(crate) use lifecycle::{

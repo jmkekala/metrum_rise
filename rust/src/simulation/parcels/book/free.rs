@@ -38,16 +38,15 @@ use super::super::paint::{
     count_block, cut_painted, reread_zoned,
 };
 use super::super::types::{BuiltParcel, Parcel, ParcelKind, Point};
+use crate::simulation::buildings::allocator::LandId;
 use super::built::BuiltParcels;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-/// The top bit every free parcel key has set (section 19.5): `LandId`'s range of free parcels.
-pub const FREE_KEY_BIT: u64 = 1 << 63;
-
 /// The key of a free parcel, or of a joined plot, of polygon `polygon` (in its block's frame)
-/// in the block `block_key` (section 19.5): [`FREE_KEY_BIT`] and 63 bits of
+/// in the block `block_key` (section 19.5): [`LandId::FREE_BIT`], the top bit that is
+/// `LandId`'s range of free parcels, and 63 bits of
 /// `mix(block key ^ geometry hash of the polygon)`. The geometry hash is FNV-1a over the
 /// vertices written as the geometry hash of section 13 writes them (`x,y;` each, in order). A
 /// function of the block's key and the parcel's polygon only, so a loaded game gives the same
@@ -58,7 +57,7 @@ pub fn free_parcel_key(block_key: u64, polygon: &[Point]) -> u64 {
         // writing into the hash cannot fail
         let _ = write!(h, "{},{};", q[0], q[1]);
     }
-    FREE_KEY_BIT | (mix(block_key ^ h.finish()) & !FREE_KEY_BIT)
+    LandId::FREE_BIT | (mix(block_key ^ h.finish()) & !LandId::FREE_BIT)
 }
 
 /// One painted block's entry: what [`cut_painted`] gives for it, with its paint counts and its
