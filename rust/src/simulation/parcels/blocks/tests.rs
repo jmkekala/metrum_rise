@@ -19,6 +19,7 @@ mod closed;
 mod holes;
 mod large;
 mod paths;
+mod reach;
 mod split;
 mod store;
 mod thin;

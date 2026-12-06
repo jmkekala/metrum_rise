@@ -13,7 +13,7 @@
 //! as joined plots of the houses' cut ([`strip_sites`]).
 
 use super::blocks::bench::{CityRoads, lay_out};
-use super::blocks::blocks_from_roads;
+use super::blocks::{blocks_from_roads, split_input};
 use super::check::frontage_flags;
 use super::fixtures::test_blocks;
 use super::joined::strip_sites;
@@ -211,21 +211,23 @@ fn the_shipped_assets_price_list() {
     let mut roadbed = RoadbedSystem::new(512.0);
     roadbed.compile_dirty(&graph);
     let made = blocks_from_roads(&graph, &roadbed, &city.world);
-    let blocks: Vec<Block> = made
-        .blocks
-        .iter()
-        .map(|b| Block::new(&b.input).expect("a valid game block"))
-        .collect();
     eprintln!(
         "PARCEL07_CITY blocks {} defects {}",
-        blocks.len(),
+        made.blocks.len(),
         made.defects.len()
     );
     for &(set, name, profile) in &sets {
-        let t = blocks
+        // each block as the split is given it: a deep closed block's roots under the box split
+        // (`docs/parcels.md` section 3.10); the count of blocks stays the count of blocks
+        let given: Vec<Block> = (made.blocks.iter())
+            .flat_map(|b| split_input(b, profile.method).into_owned())
+            .map(|b| Block::new(&b.input).expect("a valid game block"))
+            .collect();
+        let mut t = given
             .par_iter()
             .map(|block| tally(block, name, &profile, &needs))
             .reduce(Tally::default, Tally::add);
+        t.blocks = made.blocks.len() as u64;
         print("city", set, name, &profile, &t);
     }
 }

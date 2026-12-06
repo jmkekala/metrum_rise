@@ -23,11 +23,12 @@
 //!
 //! 6. `store`: the blocks kept between edits and brought up to date by working only the land
 //!    an edit touches (section 3.11). Called by its tests and its benchmark only.
+//! 7. `reach`: what the split is given for a block (section 3.10): a deep closed block under
+//!    the box split is trimmed to its streets' reach ([`split_input`], [`split_road_block`]).
+//!    A function of one block; the blocks themselves and the store do not change for it.
 //!
 //! [`mod@bench`] is the fixture of that benchmark (`benches/parcel_blocks_benchmark.rs`, section
 //! 3.12): the benchmark city's roads, the backgrounds and the edits of the locality check.
-//!
-//! Not built: the reach rule of section 3.10 (a deep closed block is given whole).
 
 pub mod bench;
 mod chains;
@@ -40,6 +41,7 @@ mod loops;
 mod overlay;
 #[cfg(test)]
 mod overlay_tests;
+mod reach;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -50,6 +52,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use rayon::prelude::*;
 
+pub use reach::{split_input, split_road_block};
 pub use store::{BlockStore, StoreCounters};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.

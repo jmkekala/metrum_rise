@@ -86,6 +86,13 @@ pub(super) fn hole_piece_key(land: u64, piece: u32) -> u64 {
     mix(land ^ mix(0xD0 + u64::from(piece)))
 }
 
+/// The key of root `root` of the closed block with key `block` under the reach rule (section
+/// 3.10): `mix(K ^ mix(0x7E1 + k))`, the roots ordered by their smallest side key, then their
+/// smallest vertex.
+pub(super) fn root_key(block: u64, root: u32) -> u64 {
+    mix(block ^ mix(0x7E1 + u64::from(root)))
+}
+
 /// The number of `pass` among `passes` at its node: `passes` are the outline's passes, sorted
 /// and without repeats. A pass that is not listed (its node's piece is the neighbour's) counts
 /// as the first.

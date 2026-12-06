@@ -426,7 +426,7 @@ fn blocks_on(layout: &mut Layout, world: &WorldFrame, threads: usize) -> RoadBlo
 }
 
 // The same blocks from chains in eight shuffled orders, and on one worker and on eight.
-fn assert_order_free(layout: &mut Layout, world: &WorldFrame, seed: u64) -> RoadBlocks {
+pub(super) fn assert_order_free(layout: &mut Layout, world: &WorldFrame, seed: u64) -> RoadBlocks {
     finalize(&mut layout.graph);
     let roadbed = compiled(&layout.graph);
     let want = blocks_from_roads(&layout.graph, &roadbed, world);
@@ -649,7 +649,8 @@ pub(super) fn square_block(side: f32) -> Plan {
 
 #[test]
 fn a_block_of_400_m_is_given_whole() {
-    // the reach rule of section 3.10 is not built: a deep block is one block
+    // a deep block is one block: the reach rule of section 3.10 only chooses what the box split
+    // is given of it (`tests/reach.rs`)
     let (nodes, roads) = square_block(400.0);
     let blocks = layout_of(&nodes, &roads, false).blocks();
     assert_eq!(causes(&blocks), []);
