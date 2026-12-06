@@ -52,7 +52,8 @@ so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 | `box_split/cut.rs` | The cut of a piece along a line ([section 8.4](#84-the-cut-of-a-piece-along-a-line)), a function of its own. |
 | `box_split/shape.rs` | The rectangle of a piece, the thin test, the sharp-corner test ([sections 8.2](#82-definitions) and [8.5](#85-tests-of-a-piece)). |
 | `box_split/regions.rs` | The region step ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
-| `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
+| `land_use.rs` | The nine land uses, the profile each is cut with, and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
+| `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs`, `price_list.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
 
 ### Words
 
@@ -2087,6 +2088,130 @@ pad, hedge and ground read those, not the asset. The editor and the tools read t
 (`check`, `plan`, `set-lot`) and the street scenes of the tests and `metrum-game`
 (`street_scene.rs` `kind_frame` and `kind_lot`, `game_cli/scene.rs` `lot_size`), which put an
 asset on a lot of exactly its size.
+
+### 5.2 As built: the need and the profiles from assets (`PARCEL-07` part 1)
+
+Built 2026-12-06 on branch `parcel-07`, for review. Nothing the running game calls reads any of
+it; no manifest field, save format or `SAVE_VERSION` changed, and `lot_width_cells` and
+`lot_depth_cells` keep their meaning and every reader of section 5.1.
+
+**The need** (`assets/asset/plot_need.rs`; `AssetEntry::plot_need`). A building asset's plot need
+is its cell lot as it is today (the user, 2026-12-06), as a rectangle in whole millimetres seen
+from its street:
+
+- `width` along the street and `depth` back from the street line: `lot_width_cells` and
+  `lot_depth_cells` times 10,000 mm for a frontage along asset Z (every shipped asset); for a
+  frontage along asset X the lot's Z side runs along the street, as the game turns the lot when
+  it places one (`building_local_xz_basis`).
+- `origin`: where the asset's origin stands, `[along, back]` from the rectangle's left street
+  corner seen from the street. The lot is centred on the origin, so it is the rectangle's centre
+  (a whole cell is an even number of millimetres).
+- `front`: the asset-local frontage axis, one of the four unit axes. `PlotNeed::place` puts any
+  asset point in the rectangle's frame (along the street's right-hand axis `[f.z, -f.x]`, back
+  from the street line), so a later round can stand the authored site in a parcel's building
+  rectangle (`PARCEL-11`).
+- The frontage is read as a cardinal axis by the rule of the game's street edge
+  (`AssetManifest::street_edge`, the anchor tolerance): the one place a float is read. Everything
+  after it is integer. An asset that is not a building, or whose frontage is not cardinal, has
+  no need (`None`; the game has no lot edge facing such a street).
+- The need is read from the manifest on each call, `O(1)`, never cached or saved, so it is the
+  same on every load and in any order of registration (tested).
+
+What the site actually uses is not measured in part 1: a tight need is `PARCEL-12`'s (above).
+
+**Profiles from assets** (`simulation/parcels/land_use.rs`, `profiles_from_assets`). `LandUse` is
+the nine land uses in this order: residential, commercial, industrial, each low, medium, high (the
+order section 2's tie-break by land-use id will read). Each maps to a profile by the table above:
+houses (residential low and medium, strips), apartment blocks (residential high), shops
+(commercial low), city centre (commercial medium and high) and industry (all three industrial
+densities), the last four by box split. Apartment blocks and the city centre share their
+placeholder values in force. A profile's assets are the zoned building assets of its land uses.
+Its building rectangle is the smallest of their needs: smallest by area, then width, then depth,
+then qualified id (this document did not say what "smallest" means for a rectangle; by area, a
+parcel the rectangle fits holds at least that asset). A box split's grain is that need's area, as
+"the grain of a land use is the need of its smallest building" says; the strips keep their widths,
+depth and re-cut limit. A profile with no asset keeps its values in force. The function is pure,
+in integers and `O(assets)`. It replaces nothing: `Profile::HOUSES` and the others keep their
+values, and the kernel's recorded hashes still hold on them.
+
+**The report on the shipped pack** (`metrum-asset plot-needs`, read only,
+[agent tools](agent_tools.md)), run on 2026-12-06 on a copy of the manifests of the Kuopio pack
+0.3.1 (33 `.toml` files, byte-identical to the player's; the copy was made by reading only, and
+the profile's newest modification time was the same before and after). Every one of the 29 zoned
+building assets faces `+Z`, so its need is its cell lot with the origin at the centre:
+
+| Assets | Land use | Cell lot | Need, width x depth | Profile |
+| --- | --- | --- | --- | --- |
+| `house_1`, `house_2`, `house_3`, `house_4` and their `_level_2` (8) | residential low | 2 x 3 | 20 x 30 m | houses |
+| `house_1`, `house_3`, `house_4`, each `_left` and `_right`, and their `_level_2` (12) | residential low | 2 x 2 | 20 x 20 m | houses |
+| `rowhouse_1`, `rowhouse_2` | residential medium | 4 x 3 | 40 x 30 m | houses |
+| `kiosk_1` | commercial low | 1 x 1 | 10 x 10 m | shops |
+| `barber_1`, `hair_salon_1` | commercial low | 2 x 2 | 20 x 20 m | shops |
+| `pharmacy_1` | commercial low | 3 x 4 | 30 x 40 m | shops |
+| `grocery_store_1` | commercial low | 4 x 5 | 40 x 50 m | shops |
+| `machinery_factory_1` | industrial low | 5 x 4 | 50 x 40 m | industry |
+| `food_processing_factory_1` | industrial low | 6 x 4 | 60 x 40 m | industry |
+
+(Asset ids without their `building.<zone>.` prefix.) No asset of residential high, commercial
+medium or high, or industrial medium or high.
+
+| Profile | From the assets: building rectangle, grain | Set by | In force |
+| --- | --- | --- | --- |
+| Houses (22 assets) | 20 x 20 m (strips: no grain of their own) | `house_1_left` | 14 x 18 m |
+| Shops (5 assets) | 10 x 10 m, grain 100 m2 | `kiosk_1` | 23.35 x 32.5 m, grain 2,200 m2 |
+| Industry (2 assets) | 50 x 40 m, grain 2,000 m2 | `machinery_factory_1` | 21.1 x 27.5 m, grain 2,000 m2 |
+| Apartment blocks, city centre | placeholder | none | 24.71 x 15 m, grain 1,300 m2 |
+
+The kiosk sets the shops' rectangle and grain: by the rule as written the shops' grain would be
+100 m2, while "no parcel is cut again for a small building" above names the kiosk as a building
+much smaller than its land use's grain. The two sentences disagree for the shipped shops; the
+computed value is reported, not put in force, and the question is the user's.
+
+**What the numbers say: the price list** (`simulation/parcels/price_list.rs`,
+`the_shipped_assets_price_list`, an ignored record). Each block is cut by `split_block`, with the
+profile's values in force and, for comparison, with the values computed from the assets; a free
+parcel takes an asset when the asset's need fits it by the kernel checker's own test (`rect_fit`
+at the frontage found by geometry, `rect_any` at a dead end). The row houses' 40 x 30 m lots are
+also tried as joined plots of the houses' cut (`strip_sites`, [section 10.2](#102-strips)): every
+valid group of two or three parcels, and the greatest set of groups that share no parcel and can
+all be built. The 299 test blocks are cut as their recorded results were (the strips with the
+guessed dead ends); the benchmark city's 630 blocks are made from nothing from its roads (round
+B5's file of the 30,000-resident city), with no defect. Run fresh on 2026-12-06 in release
+(`PARCEL07_PACK=$ARTIFACTS/packs/kuopio PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $TEST_BINARY
+--ignored --nocapture the_shipped_assets_price_list`, branch `parcel-07` at the commit that adds
+it), 0.22 s. The counts in force equal the kernel's recorded ones (3,348, 1,216 and 1,468 on the
+test blocks; 20,731, 9,194 and 10,640 in the city).
+
+| Profile, values | Test blocks: free parcels | take an asset | City: free parcels | take an asset |
+| --- | --- | --- | --- | --- |
+| Houses in force, 14 x 18 m | 3,348 | residential low 2,308 (69 %); residential medium alone 9 | 20,731 | residential low 16,803 (81 %); residential medium alone 0 |
+| Houses from the assets, 20 x 20 m | 2,591 | all; residential medium alone 16 | 20,009 | all; residential medium alone 5 |
+| Shops in force, 23.35 x 32.5 m | 1,216 | all | 9,194 | all |
+| Shops from the assets, 10 x 10 m, grain 100 m2 | 4,314 | all | 30,147 | all |
+| Industry in force, 21.1 x 27.5 m | 1,468 | 170 (12 %) | 10,640 | 1,217 (11 %) |
+| Industry from the assets, 50 x 40 m, grain 2,000 m2 | 471 | all | 3,813 | all |
+
+| The row houses' 40 x 30 m lot on the houses' cut in force | Test blocks | City |
+| --- | --- | --- |
+| Valid joined plots of two or three parcels (they overlap) | 1,522 | 17,201 |
+| Of them, built all at once (sharing no parcel) | 889 | 9,387 |
+| On the cut from the assets (20 x 20 m): valid, built at once | 1,247, 761 | 17,826, 9,561 |
+
+Read plainly, with the cell lots as the needs:
+
+- **Houses.** With the rectangle in force, about a third of the house parcels of the test blocks
+  and a fifth of the city's hold no shipped house: the smallest house lot, 20 x 20 m, is wider and
+  deeper than 14 x 18 m. Cut with 20 x 20 m every parcel holds a house, with 23 % fewer parcels on
+  the test blocks and 3.5 % fewer in the city. The row houses almost never fit one parcel; they
+  live on joined plots, of which the houses' cut offers many (the mapping the user confirmed).
+- **Shops.** Every shop parcel in force holds the barber's and the salon's 20 x 20 m lot. The
+  rule "smallest need" lets the kiosk set 10 x 10 m and a grain of 100 m2, which gives shop land
+  about three and a half times as many parcels; see the disagreement noted above.
+- **Industry.** The factory lots, 50 x 40 and 60 x 40 m, fit only about one industry parcel in
+  nine in force. Cut with 50 x 40 m every parcel holds the machinery factory, with a third of the
+  parcels.
+
+Nothing is decided here: these are the numbers the user decides the profiles in force from.
 
 ---
 
