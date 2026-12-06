@@ -149,6 +149,14 @@ expired compatibility in the `building removals` queue release it to free paint
 (`ZoningSystem::vacate_parcel`), to be cut again with the free cells beside it at the next lot
 service; a road edit's demolitions keep it for the edit's own take.
 
+A building on a built parcel of the parcel book (`PARCEL-08` round G1b,
+[`parcels.md` 19.17](parcels.md#1917-as-built-round-g1b)) gives up its land in the same place
+(`vacate_land`): its built parcel goes into the allocator's release outbox whatever
+`VacatedLot` says, and the core releases it in the book at the book's next adoption
+(`BuildingAllocator::tell_book`), with the land of every building whose site changed (the
+book's taken land). Such buildings are placed by `resolve_parcel_slot` and `place_on_parcel`
+(`placement/parcel_slot.rs`), through `place_building_instance` like every other.
+
 Production-site remaps are published after ordinary cleanup as well as player demolition.
 Field reservations follow swap-removal immediately and are restored with their saved polygons
 on demolition undo (`ECON-07`; see [`economy.md`](economy.md#field-placement-and-editing-econ-07)).

@@ -5468,6 +5468,15 @@ calls reads it yet.
   1 mm); the town with bends of the 11a row is not run (the record below runs the test blocks and
   the city).
 
+**As built: the placement in the allocator (round G1b, [19.17](#1917-as-built-round-g1b)).**
+Step 1's search is `ParcelBook::plot_for` and `place_site` on the plot it picks, with the
+frontage it was picked with (`ParcelBook::plot_to_build`); step 4 as written (the whole plot,
+no trim, `cell_x` 0); step 5's rectangle is kept beside the built parcel (`BuiltParcels::site`)
+for S1. The checks of this section run in `resolve_parcel_slot` in this order: legal on the
+land use, the need fits, the attachment (18.2), a sidewalk, no standing support or field
+overlapped, `DrivewayOffStreet`, then today's support solve. Every shipped kind is placed flat
+and on a slope and refused steeper (19.17's table).
+
 ### 18.2 Entrances, exits and the street
 
 | Fact | Read from |
@@ -5503,6 +5512,16 @@ by edge id): that gives `edge_idx`, `side`, `frontage_t`, `side_offset` and the 
 **Bounds.** `O(edges near the point)` a building through the R-tree; per road edit
 `O(built parcels in the blocks it made again)` of those.
 
+**As built (round G1b, [19.17](#1917-as-built-round-g1b)).** The attachment is the projection of
+the rectangle's front centre onto the ground roads within 40 m (the road-edge R-tree), the
+nearest by its road-side connection point (`claimed_road_side_connection_pos`), ties by edge
+id; the side is the one the point lies on and must take buildings. Not `closest_repair_frontage`
+itself, which skips a side without a sidewalk and would attach to a farther road. The block's
+`frontage` is not read: it can leave out a street the block fronts (19.17, item 1). Rebuild
+path 1 is built (`place_building_instance`, the feasibility cache untouched: no pose of a free
+parcel is cached yet); path 2 is round R1's (until then `recompute_derived_transforms` keeps a
+parcel building's pose and the attachment repair leaves it, 19.17); path 3 is S1's.
+
 ### 18.3 The ground under a plot
 
 | Fact | Read from |
@@ -5531,7 +5550,8 @@ on the paint tool's parcel hover ([18.5](#185-drawing-parcels-and-paint)) and in
 when a road within 7.05 m changes (today's); verdicts when the terrain, road, building or asset
 epochs move (today's). Nothing per frame.
 
-**Every kind, flat and on a slope** (the needs are section 5.2's; the cut is the one in force;
+**Every kind, flat and on a slope** (as designed; measured on parcels in round G1b, with other
+grades for the row houses and the factories: [19.17](#1917-as-built-round-g1b)) (the needs are section 5.2's; the cut is the one in force;
 the slope column is the hillside matrix, which holds unchanged because the pad, ramp, drive and
 neighbour rules read only the rectangle and its pose):
 
@@ -5950,7 +5970,10 @@ save's signed columns as they are written today (S1 stores its bits).
   stage 1 of [section 18](#18-the-plot-inside-a-parcel), built in G1 because growth needs it.
 - **Built land of a block**: built parcels, and every building not on a built parcel (explicit
   sites, fields, extraction areas, and while cells live their buildings) as built land with id 0,
-  its site's lot cut to the block.
+  its site's lot cut to the block. **As built (round G1b, [19.17](#1917-as-built-round-g1b)):**
+  taken land, kept by the building's handle with no built id (built ids start at 0), its lot's
+  rectangle and its field or extraction area's polygon, cut to each painted block less its built
+  parcels at every cut.
 
 ### 19.6 The save
 
@@ -6126,7 +6149,8 @@ and frozen-stock cities are made again.
    bridge of 24 m between two of the city's two-lane streets is enough, 18 m and 12 m are not.
 5. The store's memory (about 20 kB a block) is held in every city from W1 on.
 6. Coexistence: cell lots may still be cut over a parcel building's yard; only supports are kept
-   apart.
+   apart. Confirmed in round G1b ([19.17](#1917-as-built-round-g1b)): cell paint and lots do not
+   avoid a parcel building's parcel; a cell building whose pad would overlap its pad is refused.
 7. Block outlines across platforms ([3.14](#314-decided-for-review-and-open), open): a save moved
    between platforms could cut other free parcels; built parcels are saved and do not move.
 8. Not read in this round: how vegetation is kept off lots and yards today (T3 reads it first);
@@ -6706,7 +6730,8 @@ where it asks the kind: a replaced `parcel_by_raw_id(id)` is the same `parcels.g
 No branch, no allocation is added. So no benchmark was run; the F-level session is the landing's.
 
 **The zoning lookups and their answer for land that is not a zoning lot** (round G1b's work order:
-each must give the parcel's answer; today each is unreachable with such land, asserted in debug):
+each must give the parcel's answer; today each is unreachable with such land, asserted in debug;
+as answered in round G1b: [19.17](#1917-as-built-round-g1b)):
 
 1. `entrance.rs` `demand_site_entrance_reusing`: no door is derived.
 2. `lifecycle.rs` `VacatedLot::vacate`: no claim is cleared (G1b: release the built parcel).
@@ -6799,3 +6824,228 @@ after every planning pass.
 4. Values that are only names stay `u64` and take `raw()` at the copy (the yard key, the
    level-change key, the seeds, the trace owner, rows of the tools); values that reach a zoning
    lookup changed type.
+
+### 19.17 As built: round G1b
+
+**Round G1b (`PARCEL-08`, section 18's round 11b, 2026-12-06, branch `parcel-g1b`, for review).**
+The second half of G1: a building is placed on a free parcel or a joined plot of the book and
+removed from it through the allocator, and every other building is taken land for the parcels.
+Nothing in the running game places one yet (growth reads parcels from round G2); the tests do.
+Not saved (round S1).
+
+| Thing | Where |
+| --- | --- |
+| The slot: `resolve_parcel_slot(asset, plot, block, ...)`, a refusal with its reason (`ParcelSlotRejection`) | `allocator/placement/parcel_slot.rs` |
+| The placement: `place_on_parcel(book, slot, ...)`; `Building::parcel_id = LandId::built(id)`; the building by its built id (`BuildingAllocator::parcel_buildings`, derived) | `parcel_slot.rs`, `allocator/mod.rs` |
+| The plot as a placement reads it: `ParcelBook::plot_to_build(block, &FreePlot, land use)`, `free_parcel_to_build(key)` (`PlotToBuild`: block, key, origin, polygon, frontage flags, land use, generation, parcels); `FreePlot::side` for a strips group | `parcels/book.rs`, `book/free.rs` |
+| The built parcel with its placing rectangle: `add_built_site(record, SavedSite)`, `BuiltParcels::site(id)`; `restore_built(id, record, site)` for an undo | `book.rs`, `book/built.rs` |
+| Taken land (built land with no built id): `ParcelBook::set_taken_land(owner, polygons)`, `BuiltParcels::taken(owner)`; cut into each painted block (`free::taken_in_block`) | `book.rs`, `book/built.rs`, `book/free.rs` |
+| The tap: two outboxes of the allocator, `land_noted` (every recorded site change: placement, move, removal) and `released_parcels` (built parcels whose buildings went), emptied into the book by `BuildingAllocator::tell_book` at each adoption of the book | `allocator/parcel_land.rs`, `allocator/site/query.rs` (`record_building_site_change`), `nodes/sim/core/lot_adoption.rs` (`adopt_parcel_book`) |
+| What the book was told, counted: `LandCounters` | `book.rs` |
+| Tests | `allocator/placement/parcel_slot/tests.rs` |
+
+**The placement, as built.**
+
+1. `ParcelBook::plot_for` picks the plot for the asset's need (`AssetEntry::plot_need`, its cell
+   lot in millimetres), and `plot_to_build` gives its frontage flags: a strips group's edges on
+   its side (`place::side_frontage` on the strips' block), any other plot's by geometry against
+   the block's street edges (`check::frontage_flags`).
+2. `resolve_parcel_slot`: the asset must be a zoned private building with an economy that
+   resolves (as for a lot) and legal on the plot's land use (the one zoning profile of its zone
+   type and density; corner assets are refused, section 15, 12). `place::place_site` gives the
+   rectangle, the saved form and the pose; the pose goes to `f32` once (`SitePose::to_engine`).
+3. The street attachment: the rectangle's front centre projected onto the ground roads near it
+   (the road-edge R-tree, 40 m), the nearest by its road-side connection point, ties by edge id,
+   as `closest_repair_frontage` picks: edge, side and `frontage_t`. The side must take buildings
+   (`NoSidewalk`).
+4. The checks: today's overlap with standing flat supports and fields (`Overlaps`); every
+   Driveway's point on the front line within `MAX_FRONT_GAP_M` of its connection point
+   (`DrivewayOffStreet`); today's `prepare_site_support` on the rectangle as on a lot (walls on
+   a road, a Driveway at a junction, the Driveways' road heights, the pad, its setback ramps, the
+   neighbours, the tie-in): `Site(reason)`.
+5. `place_on_parcel`: `add_built_site` records the plot's world polygon, land use and generation
+   (the block's release count) with the saved rectangle; the building is placed by
+   `place_building_instance`, today's one placement (indices, entrance cache, site and terrain
+   outbox, yard, construction), with the land `LandId::built(id)` and the applicant seed the
+   plot's free key. `width_cells` and `depth_cells` are the asset's lot, `cell_x` and `cell_y` 0.
+
+**The removal.** Both removal routines (`remove_building_at_index`, `remove_incompatible_building`:
+demolition, clearance, expired compatibility, a road's take, the missing-asset path through
+them) give up the land in one place (`vacate_land`): a zoning lot as before; a built parcel is
+put in the release outbox whatever `VacatedLot` says, and released at the next adoption
+(`release_built`: the record goes, each of its blocks' release count moves, its painted blocks
+are cut again). Undo of a demolition captures the built parcel's record and rectangle before the
+removal and puts it back under its id at the restore (`restore_built`: the release counts go back).
+
+**Taken land (step 5, 19.5's "built land with id 0").** Every building not on a built parcel
+takes its lot's rectangle (the pose and lot as `placement_site_corners` reads them, to the
+millimetre) and the polygon of its field or extraction area (`FieldClearanceIndex::polygon_of`),
+each counter-clockwise, kept by its owner (the building's handle bits). In each cut, the taken
+land whose boxes touch the block's world cells is joined, cut to the outline and less the
+block's built parcels (two integer overlays, `blocks/overlay.rs`), and each piece goes to the
+split as a built parcel after the real ones. So no free parcel is offered across a cell
+building, an explicit site, a field or an extraction area, and the cache's check from nothing
+holds with it.
+
+- *The tap and its bound.* `record_building_site_change` pushes the building's handle (one
+  `Vec` push, the only change to today's placement and removal paths); `tell_book` at each
+  adoption sorts the handles noted and sets each one's land: `O(1)` with nothing noted, else
+  `O(k log k)` and per building a compare, and the index update and the cut of the painted
+  blocks under its old and new land only when it changed. With nothing painted anywhere no
+  block is looked up: a counter and no cut. After a load, a new world, a cleared store or a
+  field or area written, every building is told again (`O(B)`).
+- *What it does not cover.* A taken piece with a hole (a building's land round a built parcel)
+  is left out, since a built parcel is one simple polygon. The cells' own lots and paint do not
+  read the parcel book (below).
+
+**The other way: the cells beside a parcel building** (risk 6 of 19.11). A parcel building is
+no explicit site to the cells (its land id is not none), so cell paint, cell lots and their
+generation do not avoid its parcel: a cell lot may be cut over its yard or its site. What keeps
+a cell building off it is placement's overlap test of flat supports
+(`placement_overlaps_existing_flat_support`): a cell building whose pad would overlap a standing
+pad (or a field) is refused, `SlotUnavailable` (tested: a lot made over a parcel house and its
+spawn refused). A cell building whose pad clears the parcel building's pad may stand on that
+parcel's yard. Exact keeping-apart of the two systems' land needs the cells to read the book,
+which `PARCEL-12` makes moot.
+
+**Section 19.16's zoning lookups, as answered** (numbers as in 19.16):
+
+| Site | Answer for a built parcel | Test |
+| --- | --- | --- |
+| 1 `demand_site_entrance_reusing` | The door from the building's pose, its street from its attachment; a free key derives none (G2) | the zoning lookups test |
+| 2 `VacatedLot::vacate` (now `vacate_land`) | The built parcel released through the outbox | the any-order test |
+| 3 `compatibility_expired` | Kept while its road stands and takes buildings; a repaint's land use is G3's (grace) | the zoning lookups test |
+| 4 the remaps of `remove_incompatible_building`, `remove_building_at_index`, undo's restore | No lot to remap (`zoning()`), the building found by handle | the zoning lookups and undo tests |
+| 5 `recompute_derived_transforms` | The building keeps its pose; side offset and verges derived again | the zoning lookups test |
+| 6 `attachment_repair_may_act`, `align_building_attachment_to_parcel` | No lot repair or alignment; its attachment after a road edit is R1's (18.2, path 2) | a street splitting its road |
+| 7 `resolve_demand_building_action` | The building by its built id (`parcel_buildings`) | the zoning lookups test |
+| 9 `commit_resolved_slot` | Unreachable with parcel land: a parcel placement goes through `place_on_parcel` | none |
+| 16 undo's capture and restore | The built parcel captured and restored under its id | the undo test |
+| 8, 10 to 14 (alternatives, a queued spawn's re-read, queued construction, planning's `available`, project owners, kept doors) | Left to G2: they name free keys of growth's candidates; each keeps its stated answer | none |
+| 15 `repaint_building_occupancy` | Left to S1 (the load) | none |
+| 17 `publish_yards`, `replan_street_sides` | Left to T3 (the parcel's sides); a parcel building's yard key is its built land id, and in debug builds these two still assert, so a parcel building's yard reaching them in the game is T3's | none |
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *The attachment from the block's frontage* (the brief; 19.5: "the street edge of the block
+   outline that the need's rectangle stands at gives the building's `edge_idx`"). On the grid
+   town a block's `RoadBlock::frontage` named only three of its four streets: an outline edge the
+   thinning made straight through a corner takes the road of its first chain edge, the cross
+   street's arm (19.14, decided item 2), so the south curb of a block was labelled with the cross
+   street, and a barber at a corner was attached 14 m away and refused as `DrivewayOffStreet`.
+   Built: 18.2's own design, the projection onto the nearest road by the R-tree; the block's
+   frontage is not read. Recorded for W2's rule; not changed here (not this round's file).
+2. *The rectangle saved where S1 saves it* (18.1, step 5). The built parcel's record keeps its
+   three fields; the rectangle is kept beside it in `BuiltParcels` (`site(id)`), so W2's tests
+   and the record's byte-for-byte form are unchanged.
+3. *Built land with id 0* (19.5). Built ids are the book's counter from 0 (19.16), so id 0 names
+   a real built parcel. Taken land is kept apart from the built parcels, by owner, with no id.
+4. *A field's or extraction area's land.* 19.5 names "its site's lot"; a field's land is its
+   field polygon as well, which reaches far past the lot: both are taken.
+5. *The one tap* (step 5). A placement's tap alone would miss moves (a lot that follows a road
+   edit) and undo's restore: the tap is the site change record every one of those makes, and
+   the restore notes its building itself.
+6. *18.3's slope column* ("holds unchanged"). Measured on a parcel of large land beside one
+   straight street climbing along it (`every_kind_on_every_grade_record`), the kinds build to
+   other grades than the hillside matrix's on lots: below.
+7. *Removal while the book is in a job.* The release cannot reach the book from the allocator,
+   which does not own it; the outbox waits for the next adoption, which every reader makes
+   first, so no reader sees the parcel still built.
+
+**Every kind on a parcel, flat and sloped** (bar G1b-3; the land north of one straight street
+of 160 m on a 512 m world climbing along the street, painted with the kind's land use; the
+first plot `plot_for` gives; `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper`
+asserts the steepest that builds and the next grade's refusal):
+
+| Kind | Need | Flat | Steepest built | Refused at | Reason | Hillside matrix on lots |
+| --- | --- | --- | --- | --- | --- | --- |
+| `house_1` | 20 x 30 m | yes | 14 % | 15 % | setback ramp too steep | 14 % |
+| `house_1_left`, `_right` | 20 x 20 m | yes | 11 % | 14 % | setback ramp too steep | not in the matrix |
+| `rowhouse_1` (joined plot) | 40 x 30 m | yes | 8 % | 11 % | support tie-in | 4 % |
+| `kiosk_1` | 10 x 10 m | yes | 25 % | 30 % | support tie-in | 25 % |
+| `barber_1` | 20 x 20 m | yes | 15 % | 18 % | support tie-in | 15 % |
+| `pharmacy_1` | 30 x 40 m | yes | 11 % | 14 % | setback ramp too steep | 11 % |
+| `grocery_store_1` | 40 x 50 m | yes | 18 % | 25 % | setback ramp too steep | 18 % |
+| `machinery_factory_1` | 50 x 40 m | yes | 15 % | 18 % | setback ramp too steep | 4 % |
+| `food_processing_factory_1` | 60 x 40 m | yes | 11 % | 14 % | setback ramp too steep | 4 % |
+
+The grades between are those of the record (0, 4, 8, 11, 14, 15, 18, 25, 30 %). The row houses
+and the factories build steeper here than on the matrix's lots, which build both sides of a
+street and test 0, 4, 8, 12 and 25 % only; the factories' refusals in the matrix come at 8 %.
+Not looked into further: the matrix is the terrain's acceptance, this is the parcel's record.
+The mirror (18.8): every anchor of a `_left` and a `_right` house placed on parcels stands,
+through the building's pose and `building_local_xz_basis`, where the need's reading of the
+saved rectangle puts it within 1 cm, and their drives stand at opposite ends of their sites.
+
+**Decided for review.**
+
+1. Ties between lands of the two systems keep the raw id's order as the last tie-break (the
+   orchestrator's decision, from G1a): a zoning lot before a built parcel before a free key.
+2. A building's applicant seed on a parcel is the free key it was placed from, never the built
+   id (`CITY_APPLICANT_SEEDS` shares the built range's bit) (the orchestrator's decision).
+3. Owners for supply's rows are round G2's (the orchestrator's decision).
+4. The attachment by projection onto the nearest ground road (18.2's design), not the block's
+   frontage labels (item 1 above). Other option: fix the thinning's label in W2's block maker
+   and read the frontage.
+5. A built parcel is released whatever `VacatedLot` says, a road's take included (19.3: "a
+   road's take removes the building and releases its parcel in the same edit"), through an
+   outbox read at the next adoption. Other option: hand the book to every removal routine
+   (their signatures and every caller change).
+6. The compatibility check keeps a parcel building while its road stands, with no land-use
+   test: the land use of its built parcel and a repaint's grace are G3's. Other option: give the
+   check the book now (it has none in the schedule's daily phase).
+7. Taken land as the lot's rectangle and the field or area polygon, joined and cut per block at
+   each cut; a piece with a hole left out. Other option: subtract the taken land from the block
+   outline before the split (a change of the split's input, sections 6 to 12 frozen).
+8. A field or extraction area written, or the store cleared, tells every building again
+   (`O(B)` on that edit). Other option: an index of the areas' owners.
+9. Corner assets are refused on parcels (`NotLegal`; no corner asset is shipped, section 15,
+   12).
+
+**The record of round G1b** (2026-12-06; branch `parcel-g1b` from `4cd0a929a`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| G1b-1, place and remove in any order | Met. `buildings_are_placed_and_removed_on_parcels_in_any_order`: on the grid town of 3 by 3 blocks of 100 m (round W2's), with the frozen pack's stock, a block each of houses, row houses (joined plots of two or three parcels) and shops, two of industry (a factory on a joined node of the box split's tree each) and one of shops for the grocery, and the large land west of the grid painted with houses: 14 buildings placed (the three houses, two row houses, kiosk, barber, pharmacy, grocery, both factories, two houses on large land, one more house) and removed in three orders (as placed, reversed, odd first). After every step: the cache equals cuts from nothing (round W2's check), both checks of the kernel are clean on every cached cut, every built parcel is the polygon placed byte for byte, and once all are removed every block's free parcels are those of the painted town. `placing_the_same_list_twice_gives_the_same_city`: two towns given the same list give the same land ids, poses and attachments as bits, the same built parcels with their rectangles, and the same semantic fingerprint. |
+| G1b-2, a whole building | Met. `a_building_on_a_parcel_is_a_whole_building`: its entrance on its own road and side, a side with a sidewalk, with walking and driving lanes; a car route from the town's far corner to both ends of its road (`find_path` on a routing hierarchy built from the town); its pad solved and its site published; in the 512 m building index; removed, the semantic fingerprint (without the treasury, which a demolition pays), the building index, the entrances, the sites, the book's built parcels, taken land and free parcels equal those before it was placed. |
+| G1b-3, every kind | Met: the table above; `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper` and the mirror test `a_left_and_a_right_house_stand_as_their_sites_say`. |
+| G1b-4, the two systems | Met as stated above. `a_cell_lot_building_is_taken_land_and_keeps_off_parcel_buildings`: a house on a zoning lot in a painted block takes its lot, no free parcel crosses it, a parcel house placed after stands clear of it, both removed give the painted block's parcels back; a lot made over a parcel house and its spawn: `SlotUnavailable`. `explicit_sites_fields_and_extraction_areas_are_taken_land`: an explicit farm with a 4 ha field and an explicit mine with a 4 ha extraction area each take their lot and area; no free parcel of the large land beside crosses them (4 and 4, and 5 and 5 free parcels in the two blocks); removed, 6 and 6. |
+| G1b-5, nothing else moved | Met. Round G1a's land record (`land_record`, the test profile with debug assertions on) on the branch point and on the branch: all 26 hourly lines equal, the first save byte-equal, and the branch point's save loaded by the branch and continued saves the same bytes (`b428f387366d8534`). `cargo test --lib` in debug: 3,942 passed, 0 failed, 315 ignored (the branch point's 3,933 and 313 with this round's nine and two); no expectation changed. W1's and W2's tests pass unchanged in what they assert (W2's helpers were made `pub(crate)` for this round's tests). |
+| G1b-6, 19.16's sites | Met for the sites a parcel building reaches (the table above, each with a test); 8, 10 to 15 and 17 listed for G2, S1 and T3 with their reasons. No release-build path removes, refuses or ignores a parcel building as a missing lot: the compatibility check, the remaps, the derived transforms, the attachment repair and the planned actions give the parcel's answer. |
+| G1b-7, cost | Met as a record (below): the book's part 0.28 and 0.24 ms at the median, 1.1 and 1.2 ms at worst; the allocator's 0.08 ms to place, 4.2 ms the bulldoze; the tap on a cell-lot removal far from paint one count and no cut. |
+| G1b-8, scope | Beyond the row's files: `nodes/sim/core/lot_adoption.rs` (the tap's one call), `nodes/sim/core/snapshot.rs` and `nodes/sim/undo.rs` (undo, site 16), `allocator/entrance.rs` and `allocator/site/query.rs` (sites 1 and the tap), `agriculture/clearance.rs` (`polygon_of`, an accessor), `parcels/blocks.rs` and `blocks/overlay.rs` (the overlay made visible to the book), `book/tests.rs` (helpers made `pub(crate)`). `parcels/place.rs` unchanged. No `unsafe`, no dependency. |
+| G1b-9, the gate | Clippy's warnings are the branch point's set; no `missing_docs` warning; the debug suite as above (7 min 12 s wall beside a release build); this round's tests 2.1 s, the parcel module's 5.9 s. |
+
+*G1b-7: a placement and a removal on the benchmark city*
+(`parcel_placement_record_on_the_benchmark_city`; the city built in the run,
+`PopulatedCity::build(30_000)`, its book made from its roads as a load makes it; every block of
+large land round the city filled with houses through the fill gesture; a house placed on the
+plot `plot_for` picks in each of 30 of those blocks and removed again; release, eight workers on
+the performance cores, under the exclusive timing lock; one run, the binary of `448aafa03` with
+this test's timed release; its two removal rows printed under the earlier labels):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
+  $TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| 30 samples, ms | Median | Worst |
+| --- | --- | --- |
+| Book: the built parcel added, its block cut again (`add_built_site`) | 0.275 | 1.130 |
+| Book: the built parcel released, its blocks cut again (`release_built_of_building`) | 0.235 | 1.185 |
+| Allocator: the slot resolved and the building placed (`resolve_parcel_slot`, `place_building_instance`) | 0.078 | 0.105 |
+| Allocator: the bulldoze and the adoption after it (today's removal: evictions, remaps, undo capture) | 4.210 | 4.782 |
+
+Bounds: the book's part is `blocks_under` (`O(k (log B + v n))`) and the cut of the painted
+blocks the parcel lies in (the cut's own cost, section 3.12); the allocator's is one `rect_fit`,
+the attachment's `O(log E + r x knots)` and today's support solve.
+
+The first telling of every building's land (as after a load): 10,462 buildings, 4.33 ms, no
+block cut (nothing painted under them). **The tap on a cell-lot building with nothing painted
+near it** (the building nearest the city's centre removed, then put back by undo): the removal
+told one owner, its land changed, no block cut, the adoption after it 0.0003 ms. A finding: the
+undo told every building again (10,463), because the restore writes the field and extraction
+indexes (`field_clearance_mut`), which mark a full telling (decided item 8): about 4.3 ms on an
+undo of a demolition in this city, no cut. Today's cell placement path changed by one `Vec`
+push in `record_building_site_change` and the land's release in one match, so the C B B C
+benchmark of that path was not run; the F-level session is the landing's.
