@@ -668,8 +668,8 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   large land from the roadbed's outer chains; 630 blocks of the 30,000-resident benchmark city
   with no defect). Round B3 (2026-12-06, for review): land that goes round a road is cut
   through its holes, and the box split runs on every block of that city, of the test layouts
-  and of a town with bends with both checks clean (71 to 86 us a block on the city, 263 to
-  270 us on curved streets). Nothing calls it; the reach rule, the store and the wiring are not
+  and of a town with bends with both checks clean (70 to 86 us a block on the city, 265 to
+  271 us on curved streets). Nothing calls it; the reach rule, the store and the wiring are not
   built.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
