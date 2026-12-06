@@ -326,6 +326,9 @@ fn keep_round_built(
     {
         let prep = Prep::new(block, profile, built);
         let mut more = Vec::new();
+        // the built parcels' curb intervals of a side are found once, for its first parcel that
+        // is not kept, and read by every later one
+        let mut ranges: Vec<Option<Vec<prep::BuiltRange>>> = vec![None; prep.sides.len()];
         for (i, p) in free.iter().enumerate() {
             if !gone[i] {
                 continue;
@@ -334,7 +337,7 @@ fn keep_round_built(
                 continue;
             };
             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-            for r in prep.built_ranges(si) {
+            for r in ranges[si].get_or_insert_with(|| prep.built_ranges(si)) {
                 if r.1 > p.front_start && r.0 < p.front_end {
                     lo = lo.min(r.0);
                     hi = hi.max(r.1);
