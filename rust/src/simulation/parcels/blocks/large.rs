@@ -121,8 +121,82 @@ pub(super) fn large_land(
     (blocks, defects)
 }
 
+// A street edge and a curb return lay aprons; land edges do not.
 fn has_apron(kind: EdgeKind) -> bool {
     matches!(kind, EdgeKind::Street | EdgeKind::CurbReturn)
+}
+
+// sin(10 k degrees) for k = 0 to 9, scaled by 2^30: the samples of a quarter circle, without
+// the platform's trigonometry.
+const SIN_TENS: [i64; 10] = [
+    0,
+    186_453_311,
+    367_241_333,
+    536_870_912,
+    690_187_940,
+    822_533_958,
+    929_887_697,
+    1_008_987_269,
+    1_057_429_273,
+    1_073_741_824,
+];
+
+// The quarter circle round the centre `c` from the reach `from` counter-clockwise to the reach
+// `to`, a right angle further: the centre, then ten points on the circle 10 degrees apart, each
+// rounded to the nearest millimetre, the first and last exactly `c + from` and `c + to`.
+// Appended counter-clockwise. `O(1)`.
+fn quarter_circle(c: Point, from: Point, to: Point, out: &mut Vec<Point>) {
+    out.push(c);
+    for k in 0..10 {
+        let (cos, sin) = (i128::from(SIN_TENS[9 - k]), i128::from(SIN_TENS[k]));
+        let at = |axis: usize| {
+            round_div(
+                i128::from(from[axis]) * cos + i128::from(to[axis]) * sin,
+                1 << 30,
+            )
+        };
+        out.push([c[0] + at(0), c[1] + at(1)]);
+    }
+}
+
+/// The shapes a curb edge from `a` to `b` of large land lays (section 3.5, step 2), appended
+/// to `out` as separate counter-clockwise polygons: its apron; the triangle that fills the turn
+/// to the next edge when that lays an apron too (`next` its end point) and the chain turns
+/// towards the road; and a quarter circle at the start or the end of a street edge where its
+/// street's frontage stops there (`starts`, `ends`). Their union over the curb's edges, with
+/// each curb return's cut as [`Near::cut_return`] says, is the land within the reach. The
+/// routine the reach rule of section 3.10 needs for a block's own street edges. `O(1)`.
+pub(super) fn street_shapes(
+    a: Point,
+    b: Point,
+    next: Option<Point>,
+    starts: bool,
+    ends: bool,
+    out: &mut Vec<Vec<Point>>,
+) {
+    let mut shape = Vec::with_capacity(4);
+    apron(a, b, &mut shape);
+    out.push(shape);
+    if let Some(w) = next {
+        let mut shape = Vec::with_capacity(3);
+        corner_triangle(a, b, w, &mut shape);
+        if !shape.is_empty() {
+            out.push(shape);
+        }
+    }
+    let r = apron_reach(a, b);
+    // the reach along the edge, forwards: the land-side normal turned a right angle to the left
+    let f = [-r[1], r[0]];
+    if starts {
+        let mut shape = Vec::with_capacity(11);
+        quarter_circle(a, [-f[0], -f[1]], r, &mut shape);
+        out.push(shape);
+    }
+    if ends {
+        let mut shape = Vec::with_capacity(11);
+        quarter_circle(b, r, f, &mut shape);
+        out.push(shape);
+    }
 }
 
 // `n / d` rounded to the nearest whole number, a half away from zero; `d > 0`.
@@ -165,6 +239,183 @@ fn corner_triangle(a: Point, v: Point, w: Point, out: &mut Vec<Point>) {
         0 => {}
         area if area > 0 => out.extend(triangle),
         _ => out.extend([triangle[0], triangle[2], triangle[1]]),
+    }
+}
+
+// How many curb edges a walk over a curb return reads at most: a return is the samples of one
+// sector, cut by cell lines at most a few times.
+const RETURN_WALK: usize = 64;
+
+/// The stretches a cell reads, with the stretch each open one runs on into across a cell's
+/// line and the one that runs on into it: the curb near the cell, walked edge by edge.
+pub(super) struct Near<'a> {
+    /// The stretches.
+    pub(super) stretches: Vec<&'a Stretch>,
+    /// The stretch each runs on into, if the cell reads it.
+    pub(super) follower: Vec<Option<u32>>,
+    /// The stretch that runs on into each, if the cell reads it.
+    leader: Vec<Option<u32>>,
+}
+
+impl<'a> Near<'a> {
+    /// `O(s^2)` for `s` stretches: each open stretch's follower is found among all of them.
+    pub(super) fn new(stretches: Vec<&'a Stretch>) -> Near<'a> {
+        let follower: Vec<Option<u32>> = (stretches.iter())
+            .map(|s| {
+                let next = stretches.iter().position(|t| s.runs_on_into(t));
+                next.map(|t| t as u32)
+            })
+            .collect();
+        let mut leader = vec![None; stretches.len()];
+        for (s, t) in follower.iter().enumerate() {
+            if let Some(t) = t {
+                leader[*t as usize] = Some(s as u32);
+            }
+        }
+        Near {
+            stretches,
+            follower,
+            leader,
+        }
+    }
+
+    fn kind(&self, (s, e): (u32, usize)) -> EdgeKind {
+        self.stretches[s as usize].edges[e].kind
+    }
+
+    // The curb edge after (`forward`) or before edge `e` of stretch `s`: in the stretch, or in
+    // the stretch it runs on into (or that runs on into it) across a cell's line.
+    fn step(&self, (s, e): (u32, usize), forward: bool) -> Option<(u32, usize)> {
+        let st = self.stretches[s as usize];
+        if forward {
+            match st.next(e) {
+                Some(next) => Some((s, next)),
+                None => self.follower[s as usize].map(|t| (t, 0)),
+            }
+        } else {
+            match st.previous(e) {
+                Some(previous) => Some((s, previous)),
+                None => (self.leader[s as usize])
+                    .map(|t| (t, self.stretches[t as usize].edges.len() - 1)),
+            }
+        }
+    }
+
+    // What the curb does past edge `e` of stretch `s`, in the direction `forward`, after any
+    // curb return: `Some(true)` where it goes on in a street edge, `Some(false)` where it goes
+    // on in a land edge that is no road end's cap, `None` where it ends in a cap, does not
+    // link, or goes on past what the cell reads in a curb return (only far from the cell, at a
+    // line of the cells round it). `O(length of the curb return)`.
+    fn past(&self, s: u32, e: usize, forward: bool) -> Option<bool> {
+        let mut at = (s, e);
+        for _ in 0..RETURN_WALK {
+            let (kind, cap) = match self.step(at, forward) {
+                Some(n) => {
+                    at = n;
+                    let edge = &self.stretches[n.0 as usize].edges[n.1];
+                    (edge.kind, edge.sections[usize::from(!forward)].cap)
+                }
+                // past what the cell reads: the section the stretch names there
+                None => {
+                    let st = self.stretches[at.0 as usize];
+                    let (kind, section) = if forward {
+                        st.kind_after(at.1)?
+                    } else {
+                        st.kind_before(at.1)?
+                    };
+                    if kind == EdgeKind::CurbReturn {
+                        return None;
+                    }
+                    (kind, section.cap)
+                }
+            };
+            match kind {
+                EdgeKind::Street => return Some(true),
+                EdgeKind::Land => return (!cap).then_some(false),
+                EdgeKind::CurbReturn => {}
+            }
+        }
+        None
+    }
+
+    /// The shapes of every curb edge of stretch `s` (see [`street_shapes`]), in the order of
+    /// its edges, appended to `out`.
+    pub(super) fn shapes(&self, s: u32, out: &mut Vec<Vec<Point>>) {
+        let st = self.stretches[s as usize];
+        for e in 0..st.edges.len() {
+            let kind = st.edges[e].kind;
+            if !has_apron(kind) {
+                continue;
+            }
+            let (a, b) = (st.points[e], st.end(e));
+            let next = (self.step((s, e), true))
+                .filter(|&n| has_apron(self.kind(n)))
+                .map(|(t, n)| self.stretches[t as usize].end(n));
+            if kind == EdgeKind::Street {
+                // the frontage stops where the curb goes on in land, directly or after a curb
+                // return; a curb return between two streets is a street corner
+                let starts = self.past(s, e, false) == Some(false);
+                let ends = self.past(s, e, true) == Some(false);
+                street_shapes(a, b, next, starts, ends, out);
+                continue;
+            }
+            let from = out.len();
+            street_shapes(a, b, next, false, false, out);
+            self.cut_return(s, e, from, out);
+        }
+    }
+
+    /// Cuts the shapes `out[from..]` of the curb return edge `e` of stretch `s` to its two
+    /// streets' aprons (section 3.5, step 2). Between two street sides nothing is cut: the
+    /// return's aprons lie in the strips of the two street edges beside it produced through
+    /// the corner. Beside a land edge they are cut to the strip of the one street edge beside
+    /// them, produced through the corner by the apron's depth, so that they stand out past
+    /// neither that street's end nor its line; with no street beside them they are dropped.
+    /// One overlay, on coordinates counted from the edge's start, so every cell cuts alike.
+    pub(super) fn cut_return(&self, s: u32, e: usize, from: usize, out: &mut Vec<Vec<Point>>) {
+        let beside = |forward: bool| {
+            let mut at = (s, e);
+            for _ in 0..RETURN_WALK {
+                at = self.step(at, forward)?;
+                match self.kind(at) {
+                    EdgeKind::CurbReturn => {}
+                    EdgeKind::Street => return Some(at),
+                    EdgeKind::Land => return None,
+                }
+            }
+            None
+        };
+        let strip = match (beside(false), beside(true)) {
+            (Some(_), Some(_)) => return,
+            (None, None) => {
+                out.truncate(from);
+                return;
+            }
+            // the street before the return, produced forwards past its end
+            (Some((t, n)), None) => {
+                let st = self.stretches[t as usize];
+                let (a, b) = (st.points[n], st.end(n));
+                let r = apron_reach(a, b);
+                let f = [-r[1], r[0]];
+                let b = [b[0] + f[0], b[1] + f[1]];
+                vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
+            }
+            // the street after the return, produced backwards past its start
+            (None, Some((t, n))) => {
+                let st = self.stretches[t as usize];
+                let (a, b) = (st.points[n], st.end(n));
+                let r = apron_reach(a, b);
+                let a = [a[0] + r[1], a[1] - r[0]];
+                vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
+            }
+        };
+        let origin = self.stretches[s as usize].points[e];
+        let cut = intersection(origin, &out[from..], &[strip]).unwrap_or_default();
+        out.truncate(from);
+        for shape in cut {
+            out.push(shape.outer);
+            out.extend(shape.holes);
+        }
     }
 }
 
@@ -377,43 +628,16 @@ pub(super) fn cell_blocks(
     let stretches: Vec<&Stretch> = (own.into_iter().chain(round.iter().copied()))
         .flat_map(|curb| &curb.stretches)
         .collect();
-    // the stretch each open stretch runs on into across a cell's line
-    let follower: Vec<Option<u32>> = (stretches.iter())
-        .map(|s| {
-            let next = stretches.iter().position(|t| s.runs_on_into(t));
-            next.map(|t| t as u32)
-        })
-        .collect();
+    let near = Near::new(stretches);
+    let stretches = &near.stretches;
 
     // The aprons that touch the cell. An apron is made of a whole curb edge, so every cell
     // sees the same one; a curb edge ends at a cell's line, where the next cell's goes on.
     let mut aprons: Vec<Vec<Point>> = Vec::new();
-    let mut shape: Vec<Point> = Vec::new();
-    for (index, s) in stretches.iter().enumerate() {
-        for edge in 0..s.edges.len() {
-            if !has_apron(s.edges[edge].kind) {
-                continue;
-            }
-            let (a, b) = (s.points[edge], s.end(edge));
-            shape.clear();
-            apron(a, b, &mut shape);
-            // the chain edge after this one: the stretch's next, or the first edge of the
-            // stretch it runs on into
-            let after = match s.next(edge) {
-                Some(next) => Some((*s, next)),
-                None => follower[index].map(|t| (stretches[t as usize], 0)),
-            };
-            if let Some((t, next)) = after.filter(|(t, next)| has_apron(t.edges[*next].kind)) {
-                corner_triangle(a, b, t.end(next), &mut shape);
-            }
-            if !touches(&shape, cell, world) {
-                continue;
-            }
-            aprons.push(shape[..4].to_vec());
-            if shape.len() > 4 {
-                aprons.push(shape[4..].to_vec());
-            }
-        }
+    let mut shapes: Vec<Vec<Point>> = Vec::new();
+    for index in 0..stretches.len() {
+        near.shapes(index as u32, &mut shapes);
+        aprons.extend(shapes.drain(..).filter(|shape| touches(shape, cell, world)));
     }
     if aprons.is_empty() {
         return None;
@@ -492,8 +716,8 @@ pub(super) fn cell_blocks(
     let lookup = Lookup::new([window[0], window[1]], &pieces);
     let read = Read {
         pieces: &pieces,
-        stretches: &stretches,
-        follower: &follower,
+        stretches,
+        follower: &near.follower,
     };
     // What a part is before the cell's parts are ranked: a block that only lacks its key, or
     // land with a hole that is cut once it has one.

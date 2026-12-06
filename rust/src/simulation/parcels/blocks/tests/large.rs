@@ -3,6 +3,7 @@
 //! Large land on hand-made layouts: the worked examples of `docs/parcels.md` section 3.5 by
 //! coordinates, and the layouts of the build plan's row B2.
 
+use super::super::super::geom::{Place, point_in_polygon};
 use super::super::keys::{anchor, fold, large_block_key, line_key};
 use super::*;
 use crate::simulation::network::roadbed::fixtures::{converted_ring, footpath_fixtures};
@@ -337,7 +338,9 @@ fn the_land_round_a_roundabout_has_the_rings_curb_as_land_edges() {
     assert_eq!(causes(&blocks), []);
     // one block in each quarter between two arms: an arm's curb, the curb return onto the ring,
     // the ring's outer curb (a land edge: the ring is closed to buildings), the next curb
-    // return and the next arm's curb, then the end edges and the rear
+    // return and the next arm's curb, then the end edges and the rear. Each arm's frontage
+    // stops at its curb return, which leads on to the ring's curb, a land edge: the arm's side
+    // lays a quarter circle there, and the rear goes round it (section 3.5, step 2).
     assert_eq!(blocks.blocks.len(), 4);
     for block in &blocks.blocks {
         assert_eq!(block.land, BlockLand::Large { cell: (4, 4) });
@@ -348,7 +351,7 @@ fn the_land_round_a_roundabout_has_the_rings_curb_as_land_edges() {
                 count(EdgeKind::CurbReturn),
                 count(EdgeKind::Land)
             ),
-            (2, 6, 10),
+            (2, 6, 22),
             "{}",
             kinds(block)
         );
@@ -373,39 +376,34 @@ fn the_land_under_a_bridge_is_one_with_the_land_beside_it() {
     assert_eq!(closed_blocks(&blocks).len(), 0);
     // the layout stands on a corner of four world cells; the roads along the cell lines part
     // the land as they do anyway
-    assert_eq!(blocks.blocks.len(), 9);
+    assert_eq!(blocks.blocks.len(), 8);
 
-    // South of the deck: the land the three streets hold between them. Its three sides are
-    // theirs; the corners beside the bridge are still curb returns (one street is enough).
-    let inside = blocks
+    // Between the deck's two ends: the land the five streets hold round the bridge, one block.
+    // The west and the east street end 2 m short of the deck south of it (z = 73) and begin
+    // 2 m past it north of it (z = 87), each at a curb return that leads on to the bridge's
+    // land edges. Round B2 found the 14 m band between in no block, since an apron ended
+    // square to its street. The frontage of each of those four sides stops there, so each lays
+    // a quarter circle of 60.5 m at its end (section 3.5, worked example 5): the band under
+    // and beside the deck is land, and the land south and north of the bridge is one block.
+    let round = blocks
         .blocks
         .iter()
-        .find(|b| world_outline(b)[0] == [5_000, 7_000])
-        .unwrap();
-    assert_eq!(inside.input.sides.len(), 3);
-    // The west and the east curb end 2 m short of the deck, and an apron ends square to its
-    // street: the block's north edge is their end edges at z = 73, not the bridge. The band
-    // from there to the block north of the bridge (z = 87) is within reach of no apron and in
-    // no block.
-    let outline = world_outline(inside);
-    let at = outline
-        .iter()
-        .position(|&p| p == [111_006, 73_000])
-        .unwrap();
-    assert_eq!(outline[at + 1], [8_996, 73_000]);
-    assert_eq!(inside.input.edge_kind[at], EdgeKind::Land);
-    assert!(outline.iter().all(|p| p[1] <= 75_000));
-    let north = blocks
-        .blocks
-        .iter()
-        .find(|b| world_outline(b)[0] == [5_000, 87_000])
-        .unwrap();
-    // A consequence of the apron rule, kept on record here (section 3.14): the streets north of
-    // the bridge end after 55 m, so their aprons end at z = 140, but the first chord of each
-    // curb return beside the bridge still reaches 60.5 m and stands out past that end edge as
-    // a strip half a metre wide.
-    let highest = world_outline(north).iter().map(|p| p[1]).max().unwrap();
-    assert!(highest > 144_000 && highest < 145_500, "{highest}");
+        .find(|b| point_in_polygon(&world_outline(b), [60_000, 80_000]) == Place::Inside)
+        .expect("the land under the deck is in a block");
+    let outline = world_outline(round);
+    assert!(outline.contains(&[5_000, 7_000]) && outline.contains(&[115_000, 140_000]));
+    assert_eq!(round.input.sides.len(), 5);
+    for z in [74_000, 80_000, 86_000] {
+        for x in [30_000, 60_000, 90_000] {
+            assert_eq!(point_in_polygon(&outline, [x, z]), Place::Inside, "{x} {z}");
+        }
+    }
+    // Round B2 also found the first chord of each curb return beside the bridge standing
+    // 5.5 m out past the end edge of a street that runs on for only 55 m north of the bridge,
+    // as a strip half a metre wide. A curb return's apron is now cut to its streets' aprons:
+    // the block ends at z = 140, where those streets' aprons do.
+    let highest = outline.iter().map(|p| p[1]).max().unwrap();
+    assert_eq!(highest, 140_000);
 }
 
 #[test]
@@ -426,14 +424,16 @@ fn footpaths_attached_at_road_nodes_part_the_chains_without_a_defect() {
     }
     // Blocks and street sides of each. A footpath shorter than the reach parts no land: the
     // block goes round its end, so a T keeps its three blocks; a path beside an arm cuts that
-    // arm's side in two; land with footpaths only has no street edge and no block.
+    // arm's side in two; land with footpaths only has no street edge and no block. Paths on
+    // both sides of a road end: each side ends at its path and lays a quarter circle there,
+    // which reaches round the path's end, so the land on the two sides of each path is one.
     let want = [
         ("t_corner", 3, 5),
         ("t_beside_arm", 3, 5),
         ("t_beside_arm_shallow", 3, 6),
         ("road_end", 2, 2),
         ("road_end_side", 2, 2),
-        ("road_end_both_sides", 4, 4),
+        ("road_end_both_sides", 2, 4),
         ("through_road", 3, 3),
         ("bend", 3, 4),
         ("path_end", 0, 0),

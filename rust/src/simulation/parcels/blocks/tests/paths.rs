@@ -35,31 +35,40 @@ fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
     assert_eq!(causes(&blocks), []);
     assert_eq!(blocks.blocks.len(), 2);
     let (south, north) = (&blocks.blocks[0], &blocks.blocks[1]);
-    // each side of the first edge ends at the joint [1], where the road stops being a street,
-    // and its apron ends square to it there
+    // Each side of the first edge ends at the joint [1], where the road stops being a street.
+    // Its apron ends there, and so does the side, which lays a quarter circle of 60.5 m round
+    // the joint over the land beside the approach (section 3.5): nine chords of 10 degrees.
     assert_eq!(
         north.input.outline,
         [
             [50_000, 205_000],
             [200_000, 205_000],
+            [260_500, 205_000],
+            [259_581, 215_506],
+            [256_851, 225_692],
+            [252_395, 235_250],
+            [246_346, 243_889],
+            [238_889, 251_346],
+            [230_250, 257_395],
+            [220_692, 261_851],
+            [210_506, 264_581],
             [200_000, 265_500],
             [50_000, 265_500]
         ]
     );
-    assert_eq!(kinds(north), "s1 -3");
+    assert_eq!(kinds(north), "s1 -12");
     assert_eq!(
         end_keys(north),
         [(key(0, Role::Start, 0), key(1, Role::End, 0), false)]
     );
-    assert_eq!(
-        south.input.outline,
-        [
-            [50_000, 134_500],
-            [200_000, 134_500],
-            [200_000, 195_000],
-            [50_000, 195_000]
-        ]
-    );
+    // the south block is the north one mirrored in the road's line
+    let mut mirrored: Vec<Point> = (north.input.outline.iter())
+        .map(|p| [p[0], 400_000 - p[1]])
+        .collect();
+    let mut south_outline = south.input.outline.clone();
+    mirrored.sort_unstable();
+    south_outline.sort_unstable();
+    assert_eq!(south_outline, mirrored);
     assert_eq!(
         end_keys(south),
         [(key(1, Role::Start, 0), key(0, Role::End, 0), false)]

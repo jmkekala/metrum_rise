@@ -129,6 +129,25 @@ impl Stretch {
         }
     }
 
+    /// The kind on large land and the section of the chain edge after edge `edge`: the
+    /// stretch's next edge, or the one the stretch goes on into in the next cell. `None` where
+    /// the chains do not link.
+    pub(super) fn kind_after(&self, edge: usize) -> Option<(EdgeKind, &Section)> {
+        match self.next(edge) {
+            Some(next) => Some((self.edges[next].kind, &self.edges[next].sections[0])),
+            None => (self.after.as_ref()).map(|s| (large_kind(s), s)),
+        }
+    }
+
+    /// The kind and the section of the chain edge before edge `edge`, as
+    /// [`Stretch::kind_after`].
+    pub(super) fn kind_before(&self, edge: usize) -> Option<(EdgeKind, &Section)> {
+        match self.previous(edge) {
+            Some(previous) => Some((self.edges[previous].kind, &self.edges[previous].sections[1])),
+            None => (self.before.as_ref()).map(|s| (large_kind(s), s)),
+        }
+    }
+
     /// The node and the pass at one end of a run: at the start of edge `edge` when `at_start`,
     /// else at its end. Where the edge's own section leaves the pass to its neighbour (a
     /// span's end at a node that has a piece), the neighbouring chain edge's section gives it.

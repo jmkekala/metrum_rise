@@ -238,13 +238,13 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
             [(114, 0), (125, 0), (104, 0)],
         ),
         ("two roads in a block", 11, [(27, 0), (20, 0), (18, 0)]),
-        ("a tunnel's approach", 2, [(6, 0), (6, 0), (6, 0)]),
+        ("a tunnel's approach", 2, [(4, 0), (4, 0), (4, 0)]),
         ("a cap at a border node", 9, [(26, 0), (20, 0), (17, 0)]),
         ("a cap with a footpath", 9, [(26, 0), (20, 0), (18, 0)]),
         (
             "a roundabout beside a block",
             5,
-            [(26, 0), (23, 0), (20, 0)],
+            [(27, 0), (25, 0), (20, 0)],
         ),
         ("a town with bends", 42, [(261, 0), (215, 0), (166, 0)]),
     ];
