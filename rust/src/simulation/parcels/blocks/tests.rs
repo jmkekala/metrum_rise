@@ -100,6 +100,23 @@ pub(super) fn without_sidewalk(side: i8) -> impl FnOnce(&mut Edge) {
     }
 }
 
+/// A block as land: without its frontage, whose road edge ids are the graph's numbering. Two
+/// graphs of the same roads drawn in another order or split elsewhere number their edges
+/// otherwise and give the same land.
+pub(super) fn land_of(block: &RoadBlock) -> RoadBlock {
+    let mut land = block.clone();
+    land.frontage.fill(None);
+    land
+}
+
+/// Every block of `blocks` as land ([`land_of`]), with the defects.
+pub(super) fn as_land(blocks: &RoadBlocks) -> RoadBlocks {
+    RoadBlocks {
+        blocks: blocks.blocks.iter().map(land_of).collect(),
+        defects: blocks.defects.clone(),
+    }
+}
+
 /// A block's outline on the world lattice.
 pub(super) fn world_outline(block: &RoadBlock) -> Vec<Point> {
     block

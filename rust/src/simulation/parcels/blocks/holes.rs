@@ -17,7 +17,7 @@
 
 use super::super::box_split::cut::{CutScratch, Ring, TAG_BLOCKED, cut_along_line};
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
-use super::BlockLand;
+use super::{BlockLand, Frontage};
 use super::closed::Draft;
 use super::keys::{Role, hole_cut_key, hole_piece_key};
 use super::loops::bounds_of;
@@ -31,6 +31,8 @@ pub(super) struct LandRing {
     pub(super) kinds: Vec<EdgeKind>,
     /// Per edge its side in [`Land::sides`], or [`NO_SIDE`].
     pub(super) edge_side: Vec<u32>,
+    /// Per edge the road it runs along (read for street edges only).
+    pub(super) roads: Vec<Option<Frontage>>,
 }
 
 /// Land as the roads bound it, before the hole cut: one outer ring and the holes in it.
@@ -55,6 +57,7 @@ impl Land {
             kinds: ring.kinds,
             edge_side: ring.edge_side,
             sides: self.sides,
+            roads: ring.roads,
         }
     }
 }
@@ -75,6 +78,8 @@ struct Given {
     kinds: Vec<EdgeKind>,
     // the side of a street edge, or `NO_SIDE`
     sides: Vec<u32>,
+    // the road of each edge
+    roads: Vec<Option<Frontage>>,
     // whether the edge is the first of its side's run (its start is the side's start), and
     // whether it is the last; a side that is a whole ring has neither
     first: Vec<bool>,
@@ -113,6 +118,7 @@ impl Given {
             edges: Vec::with_capacity(total),
             kinds: Vec::with_capacity(total),
             sides: Vec::with_capacity(total),
+            roads: Vec::with_capacity(total),
             first: Vec::with_capacity(total),
             last: Vec::with_capacity(total),
         };
@@ -131,6 +137,7 @@ impl Given {
                 given.edges.push((ring.points[i], ring.points[(i + 1) % n]));
                 given.kinds.push(ring.kinds[i]);
                 given.sides.push(side(i));
+                given.roads.push(ring.roads[i]);
                 given
                     .first
                     .push(side(i) != NO_SIDE && side((i + n - 1) % n) != side(i));
@@ -160,6 +167,15 @@ impl Given {
             self.kinds[tag as usize]
         } else {
             EdgeKind::Land
+        }
+    }
+
+    // The road of a piece's edge with tag `tag`: a cut edge runs along none.
+    fn road(&self, tag: u32) -> Option<Frontage> {
+        if tag < TAG_BLOCKED {
+            self.roads[tag as usize]
+        } else {
+            None
         }
     }
 
@@ -391,5 +407,6 @@ fn draft_of(
         kinds,
         edge_side,
         sides,
+        roads: ring.tags.iter().map(|&tag| given.road(tag)).collect(),
     }))
 }

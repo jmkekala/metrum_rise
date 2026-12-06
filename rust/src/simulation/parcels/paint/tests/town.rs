@@ -148,7 +148,7 @@ fn fill_and_cut(built: &Built, u: LandUse) -> [[usize; 3]; 2] {
         let counts = count_block(&raster, road_block, &mut scratch, &mut counters);
         assert_eq!(counts.majority(), Some(u));
         let block = Block::new(&road_block.input).unwrap();
-        let cut = cut_painted(&raster, road_block.origin, &block, &counts).unwrap();
+        let cut = cut_painted(&raster, road_block, &counts).unwrap();
         let name = format!("{u:?} block {:?}", road_block.input.outline[0]);
         assert_eq!(
             check_parcels(&block, &u.profile_in_force(), &cut.parcels),
@@ -158,6 +158,17 @@ fn fill_and_cut(built: &Built, u: LandUse) -> [[usize; 3]; 2] {
         let s =
             slab_check::check_block(block.outline(), cut.parcels.iter().map(|p| &p.polygon[..]));
         assert!(s.is_clean(), "{name}: {s:?}");
+        // and each block the split was given (the reach rule's roots under the box split)
+        // against its own parcels
+        for (r, root) in cut.roots.iter().enumerate() {
+            let end = (cut.roots.get(r + 1)).map_or(cut.free, |next| next.first) as usize;
+            let parcels = &cut.parcels[root.first as usize..end];
+            let v = check_parcels(&root.block, &u.profile_in_force(), parcels);
+            assert_eq!(v, Violations::default(), "{name} root {r}");
+            let polygons = parcels.iter().map(|p| &p.polygon[..]);
+            let s = slab_check::check_block(root.block.outline(), polygons);
+            assert!(s.is_clean(), "{name} root {r}: {s:?}");
+        }
         for (p, z) in cut.parcels.iter().zip(&cut.zoned) {
             assert_ne!(p.kind, ParcelKind::Built);
             assert!(z.is_none() || *z == Some(u), "{name}");
@@ -209,11 +220,13 @@ fn every_block_of_the_town_with_bends_filled_with_each_land_use_and_cut() {
         .map(|&u| fill_and_cut(&built, u))
         .collect();
     let closed: Vec<[usize; 3]> = record.iter().map(|r| r[0]).collect();
+    // Since round W2 the paint's cut gives a deep closed block under the box split its roots
+    // (section 3.10): 217, 121 and 161 parcels where the whole blocks gave 215, 118 and 158.
     let (houses, city, shops, industry) = (
         [38, 364, 364],
-        [38, 215, 215],
-        [38, 118, 118],
-        [38, 158, 158],
+        [38, 217, 217],
+        [38, 121, 121],
+        [38, 161, 161],
     );
     assert_eq!(
         closed,

@@ -417,6 +417,7 @@ fn the_roots_do_not_depend_on_the_order_of_work() {
             closed_blocks(blocks)
                 .into_iter()
                 .filter_map(|b| roots_of(b, &mut ReachCounters::default()))
+                .map(|roots| roots.iter().map(land_of).collect())
                 .collect()
         };
         let want = roots(&assert_order_free(&mut layout(false), &world, seed));
@@ -519,7 +520,7 @@ fn the_roots_and_parcels_stay_where_the_keys_stay() {
         })
         .blocks(),
     );
-    assert_eq!(crossed, block);
+    assert_eq!(land_of(&crossed), land_of(&block));
     assert_eq!(parcel_hashes(&[&crossed]), parcel_hashes(&[&block]));
 
     // three sides of the square, open to the north, then the fourth drawn

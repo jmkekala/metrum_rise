@@ -98,12 +98,22 @@ pub fn split_input(block: &RoadBlock, method: SplitMethod) -> Cow<'_, [RoadBlock
 /// The cost of [`split_input`] and the split's on each block it gives.
 pub fn split_road_block(block: &RoadBlock, profile: &Profile) -> Vec<Parcel> {
     let mut parcels = Vec::new();
-    for input in split_input(block, profile.method).iter() {
-        if let Ok(given) = Block::new(&input.input) {
-            parcels.extend(split_block(&given, profile));
-        }
+    for given in split_blocks(block, profile.method) {
+        parcels.extend(split_block(&given, profile));
     }
     parcels
+}
+
+/// The blocks of [`split_input`] in the split's normal form ([`Block::new`]), in their order:
+/// what [`split_road_block`] cuts, for a caller that keeps them beside the cut (the paint's
+/// cut keeps each with its box split's tree, `paint::cut_painted`). One the split's check
+/// refuses is left out, as [`split_road_block`] leaves it.
+///
+/// The cost of [`split_input`] and `O(n + s log s)` for each block it gives.
+pub fn split_blocks(block: &RoadBlock, method: SplitMethod) -> Vec<Block> {
+    (split_input(block, method).iter())
+        .filter_map(|input| Block::new(&input.input).ok())
+        .collect()
 }
 
 /// The roots of the closed block `block`, or `None` when the block is given whole.
@@ -373,6 +383,7 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
             let m = ring.points.len();
             let mut kinds = Vec::with_capacity(m);
             let mut edge_side = Vec::with_capacity(m);
+            let mut roads = Vec::with_capacity(m);
             for &along in &ring.along {
                 let (kind, side) = match on_outline(along, n) {
                     Some(i) if input.edge_kind[i] == EdgeKind::Street => {
@@ -381,6 +392,9 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
                     Some(i) => (input.edge_kind[i], usize::MAX),
                     None => (EdgeKind::Land, usize::MAX),
                 };
+                // a street edge of a root runs along the road of the outline edge it lies on
+                let road = on_outline(along, n).and_then(|i| block.frontage.get(i).copied());
+                roads.push(road.flatten());
                 kinds.push(kind);
                 edge_side.push(match side {
                     usize::MAX => NO_SIDE,
@@ -397,6 +411,7 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
                 points: ring.points.iter().map(|&p| world(p)).collect(),
                 kinds,
                 edge_side,
+                roads,
             });
         }
         let least_key = sides.iter().map(|s| s.start_key).min().unwrap_or(u64::MAX);

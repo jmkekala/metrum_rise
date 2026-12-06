@@ -38,8 +38,8 @@ use super::keys::{Role, fold, large_block_key, line_key, node_key, visit};
 use super::loops::{Loop, LoopClass, Traced, bounds_of, thin_run};
 use super::overlay::{Shape, difference, intersection};
 use super::{
-    APRON_DEPTH_MM, BlockLand, Defect, DefectCause, REAR_SAG_MM, RoadBlock, WORLD_CELL_MM,
-    WorldFrame,
+    APRON_DEPTH_MM, BlockLand, Defect, DefectCause, Frontage, REAR_SAG_MM, RoadBlock,
+    WORLD_CELL_MM, WorldFrame,
 };
 use crate::simulation::network::roadbed::PieceId;
 use rayon::prelude::*;
@@ -1315,6 +1315,13 @@ impl Part {
                     .filter(|_| kinds[e % n] == EdgeKind::Street)
                     .map(|piece| (piece.s, piece.edge))
             };
+            // a street edge's road: that of the first chain edge of its curb edge
+            let roads: Vec<Option<Frontage>> = (0..n)
+                .map(|e| {
+                    let (s, edge) = on(e)?;
+                    read.stretches[s as usize].edges[edge as usize].sections[0].road
+                })
+                .collect();
             // whether two outline edges are of one street side, or both of none
             let same = |e: usize, f: usize| match (on(e), on(f)) {
                 (None, None) => true,
@@ -1336,6 +1343,7 @@ impl Part {
                     points: ring.points.clone(),
                     kinds,
                     edge_side,
+                    roads,
                 });
                 continue;
             };
@@ -1360,6 +1368,7 @@ impl Part {
                 points: ring.points.clone(),
                 kinds,
                 edge_side,
+                roads,
             });
         }
 

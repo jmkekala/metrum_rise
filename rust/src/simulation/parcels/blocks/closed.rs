@@ -9,7 +9,7 @@ use super::chains::{Gathered, NO_PASS, Pass};
 use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, closed_block_key, node_key, visit};
 use super::loops::Loop;
-use super::{BlockLand, Defect, DefectCause, RoadBlock, WorldFrame};
+use super::{BlockLand, Defect, DefectCause, Frontage, RoadBlock, WorldFrame};
 use crate::simulation::network::roadbed::PieceId;
 
 /// A block before its last step: the outline counter-clockwise on the world lattice, written
@@ -22,6 +22,8 @@ pub(super) struct Draft {
     /// Per edge its side in `sides`, or [`NO_SIDE`].
     pub(super) edge_side: Vec<u32>,
     pub(super) sides: Vec<StreetSide>,
+    /// Per edge the road it runs along (read for street edges only).
+    pub(super) roads: Vec<Option<Frontage>>,
 }
 
 /// Gives a draft its one written form and tests it: the outline from its smallest vertex, the
@@ -89,10 +91,14 @@ pub(super) fn finish_at(draft: Draft, origin: Point) -> Result<RoadBlock, Defect
         built: Vec::new(),
     };
     Block::new(&input).map_err(DefectCause::Refused)?;
+    let frontage = (0..n)
+        .map(|j| (input.edge_kind[j] == EdgeKind::Street).then(|| draft.roads[at(j)]).flatten())
+        .collect();
     Ok(RoadBlock {
         land: draft.land,
         origin,
         input,
+        frontage,
     })
 }
 
@@ -183,14 +189,18 @@ fn loop_sides(
 }
 
 // Loop `l` the other way round, with the land on its left: vertex `j` is the loop's vertex
-// `n - 1 - j`, edge `j` its edge `n - 2 - j`.
-fn ring_against(l: &Loop, side_of_edge: &[u32]) -> LandRing {
+// `n - 1 - j`, edge `j` its edge `n - 2 - j`. An edge's road is that of the first chain edge it
+// stands for, in the loop's direction.
+fn ring_against(l: &Loop, side_of_edge: &[u32], gathered: &Gathered) -> LandRing {
     let n = l.points.len();
     let edge_at = |j: usize| (2 * n - 2 - j) % n;
     LandRing {
         points: (0..n).map(|j| l.points[n - 1 - j]).collect(),
         kinds: (0..n).map(|j| l.edges[edge_at(j)].kind).collect(),
         edge_side: (0..n).map(|j| side_of_edge[edge_at(j)]).collect(),
+        roads: (0..n)
+            .map(|j| gathered.sections[l.edges[edge_at(j)].sections[0] as usize].road)
+            .collect(),
     }
 }
 
@@ -248,7 +258,7 @@ pub(super) fn closed_block(
         .iter()
         .map(|l| {
             let side_of_edge = loop_sides(l, gathered, &passes, &mut sides, &mut end_keys);
-            ring_against(l, &side_of_edge)
+            ring_against(l, &side_of_edge, gathered)
         })
         .collect();
     let land = Land {

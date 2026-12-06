@@ -6,6 +6,7 @@
 use super::super::super::generate::Rng;
 use super::super::super::types::StreetSide;
 use super::super::closed::Draft;
+use super::super::Frontage;
 use super::super::holes::{Land, LandRing, cut_holes};
 use super::super::keys::{closed_block_key, fold, hole_cut_key, hole_piece_key, large_block_key};
 use super::*;
@@ -19,6 +20,10 @@ fn ring(points: &[(i64, i64)], sides: &[Option<u32>]) -> LandRing {
             .map(|s| s.map_or(EdgeKind::Land, |_| EdgeKind::Street))
             .collect(),
         edge_side: sides.iter().map(|s| s.unwrap_or(NO_SIDE)).collect(),
+        // each street edge runs along a road of its own: the edge's index, side 1
+        roads: (sides.iter().enumerate())
+            .map(|(i, s)| s.map(|_| Frontage { edge: i as u32, side: 1 }))
+            .collect(),
     }
 }
 
@@ -453,7 +458,7 @@ fn the_order_of_work_does_not_matter_for_a_block_with_a_hole() {
     let want = assert_order_free(&mut lone_road_in_a_block(false), &world, 0xB3_01);
     assert_eq!(closed_blocks(&want).len(), 2);
     // every road drawn the other way, the roads in the opposite order
-    assert_eq!(lone_road_in_a_block(true).blocks(), want);
+    assert_eq!(as_land(&lone_road_in_a_block(true).blocks()), as_land(&want));
 }
 
 pub(super) fn positive_world() -> WorldFrame {
@@ -579,7 +584,7 @@ fn a_grid_town_inside_one_cell_has_the_land_round_it_cut_in_two() {
     let world = positive_world();
     let blocks = assert_order_free(&mut grid_town(false), &world, 0xB3_03);
     assert_eq!(causes(&blocks), []);
-    assert_eq!(grid_town(true).blocks_in(&world), blocks);
+    assert_eq!(as_land(&grid_town(true).blocks_in(&world)), as_land(&blocks));
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 4);
     for block in &closed {
@@ -696,7 +701,7 @@ fn a_road_inside_a_ring_road_inside_a_block_belongs_to_the_innermost_block() {
     let world = world();
     let blocks = assert_order_free(&mut ring_and_road_in_a_block(false), &world, 0xB3_04);
     assert_eq!(causes(&blocks), []);
-    assert_eq!(ring_and_road_in_a_block(true).blocks(), blocks);
+    assert_eq!(as_land(&ring_and_road_in_a_block(true).blocks()), as_land(&blocks));
     let closed = closed_blocks(&blocks);
     // The block of 400 m goes round the ring road and is cut on x = 200 (the ring's box is
     // square): two pieces. The land inside the ring goes round the lone road and is cut on
@@ -784,7 +789,7 @@ fn two_roads_inside_a_block_are_cut_one_after_the_other() {
     let layout = two_roads_in_a_block;
     let blocks = assert_order_free(&mut layout(false), &world(), 0xB3_05);
     assert_eq!(causes(&blocks), []);
-    assert_eq!(layout(true).blocks(), blocks);
+    assert_eq!(as_land(&layout(true).blocks()), as_land(&blocks));
     let closed = closed_blocks(&blocks);
     // Road A has the smaller vertex: the block is cut on x = 40 first, and the piece east of
     // it, which holds road B, on x = 80.
@@ -832,5 +837,5 @@ fn the_order_of_work_does_not_matter_for_large_land_with_a_hole() {
     let world = positive_world();
     let want = assert_order_free(&mut ring_road(false), &world, 0xB3_02);
     assert_eq!(want.blocks.len(), 3);
-    assert_eq!(ring_road(true).blocks_in(&world), want);
+    assert_eq!(as_land(&ring_road(true).blocks_in(&world)), as_land(&want));
 }
