@@ -669,7 +669,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` section 13.5](parcels.md#135-as-built-the-kernels-cost)): a strips cut makes
   0.38 times the allocations and takes 92.5 us at the median for 113.0 (160.8 for 190.7 with
   a third of the parcels built), a box cut 0.67 times and 3 to 4 % less; the time is in the
-  exact tests and the skeleton and grows with the square of a block's outline vertices. The
+  exact tests and the skeleton and grows with the square of a block's outline vertices. An
+  exact early answer in the segment test then took 10 % more off a box cut at the mean, 12 to
+  14 % on the largest test block and 1.5 % off a strips cut, every result kept. The
   game calls none of it; both zoning workflows stay
   live and [`zoning.md`](zoning.md) stays their contract until `PARCEL-12`.
   `PARCEL-06` round B1 (2026-12-05, for review): how the game makes blocks from its roads is
