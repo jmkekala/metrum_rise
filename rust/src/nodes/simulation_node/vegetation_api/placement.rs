@@ -3,8 +3,8 @@
 //! Bounded brush proposals and class-local occupancy over the existing edit cells.
 
 use super::*;
-use crate::simulation::buildings::allocator::LandId;
 use crate::simulation::buildings::allocator::yard::{self, YardEvent};
+use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::vegetation::edits::{CanopyKind, VARIANT_COUNTS, canopy_model};
 use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_LOW_PRESET, LANDSCAPE_FIRST_VARIANT, PlantClass};
 
@@ -332,7 +332,7 @@ fn add_with_plan(
     let Ok(request) = request else {
         return false;
     };
-    prepare_sites(core);
+    prepare_edit(core);
     let Ok((cell, plant)) = plan(core, request) else {
         return false;
     };
@@ -409,7 +409,7 @@ pub(super) fn line_at(
     if !preset.is_hedge() || !valid_disc(core, from, 0.0) || !valid_disc(core, to, 0.0) {
         return 0;
     }
-    prepare_sites(core);
+    prepare_edit(core);
     let modules = plan_row(core, preset, from, to, [true, true], None);
     let layout = PatchLayout::new(core);
     let mut undo = VegetationEditUndo::for_stroke(stroke);
@@ -433,6 +433,13 @@ pub(super) fn line_at(
 /// spacing²) per planting area and O(n) per removed yard of n plants; nothing when no building
 /// changed.
 pub(crate) fn publish_yards(core: &mut SimCore) {
+    // A yard's plants keep their room off the generated ones, which read the paint
+    // (`docs/parcels.md` section 18.4): while a road commit's job holds the paint, the yards
+    // wait for the frame that adopts it, in their order, so what they plant never depends on
+    // it. The publication does not adopt itself, which would wait on the job inside the frame.
+    if core.parcels.in_job() {
+        return;
+    }
     let events = std::mem::take(&mut core.allocator.pending_yards);
     if events.is_empty() {
         return;
@@ -447,19 +454,18 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 mut rows,
                 planting,
             } => {
-                // A building on land of the parcel system gets no hedge and no planting yet:
-                // its yard is the parcel less its site, whose sides the yard round lays out
-                // (round G2's safe answer, `docs/parcels.md` section 19.21; T3 replaces it).
-                if LandId::from_raw(key.0).zoning().is_none() {
-                    continue;
-                }
+                // A building on a built parcel lays its hedge and plants its areas from its
+                // placing rectangle and pose as a lot does (`docs/parcels.md` section 18.4); the
+                // rest of its parcel takes the open planting of painted land.
                 if let Some(preset) =
                     hedge.and_then(|hedge| preset(HEDGE_LOW_PRESET + hedge.index() as i64))
                 {
                     replan_street_sides(core, key, &mut rows);
                     // On a curve the hedge between two lots stands on the wedge's centre line.
-                    // Land of the parcel system shares no lot side (never reached: such a yard
-                    // is skipped above).
+                    // A built parcel's neighbour stands on a rectangle of its own, placed later or
+                    // earlier, so no line is shared in advance: a yard laid beside a standing
+                    // one lays nothing where that one's hedge runs within `YARD_SHARE_M` across
+                    // its row, as two lots on a straight street share theirs (`plan_row`).
                     if let Some(lot) = LandId::from_raw(key.0).zoning() {
                         yard::fit_rows_to_shared_sides(
                             &mut rows,
@@ -523,19 +529,27 @@ fn replan_street_sides(
     key: yard::YardKey,
     rows: &mut Vec<yard::YardHedgeRowWorld>,
 ) {
-    // A yard on land of the parcel system plans no street side again (round G2's safe answer;
-    // the parcel's sides are the yard round's, T3).
-    let Some(index) = LandId::from_raw(key.0)
-        .zoning()
-        .and_then(|lot| core.zoning.parcels.get(lot))
-        .and_then(|parcel| parcel.occupied_building())
-        .filter(|&index| {
-            core.allocator
-                .buildings
-                .get(index)
-                .is_some_and(|building| building.build_generation == key.1)
-        })
-    else {
+    // The building of the yard: a lot's occupant, or a built parcel's building by its handle.
+    // Its street sides are found from its pose and rectangle on either land.
+    let building = match LandId::from_raw(key.0).kind() {
+        LandKind::Zoning(lot) => core
+            .zoning
+            .parcels
+            .get(lot)
+            .and_then(|parcel| parcel.occupied_building()),
+        LandKind::Built(id) => core
+            .allocator
+            .parcel_buildings
+            .get(&id)
+            .and_then(|&handle| core.allocator.building_handles.resolve(handle)),
+        LandKind::None | LandKind::Free(_) => None,
+    };
+    let Some(index) = building.filter(|&index| {
+        core.allocator
+            .buildings
+            .get(index)
+            .is_some_and(|building| building.build_generation == key.1)
+    }) else {
         return;
     };
     let cell_m = core.config.zone_cell_m;
@@ -843,7 +857,7 @@ pub(super) fn paint_at(
     if preset.is_hedge() || !valid_disc(core, pos, radius) || radius > class.max_radius() {
         return 0;
     }
-    prepare_sites(core);
+    prepare_edit(core);
     let seed = core.vegetation.config.seed;
     let owner_step = core.vegetation.canopy_cell_m;
     let step = class.spacing() * std::f32::consts::FRAC_1_SQRT_2;

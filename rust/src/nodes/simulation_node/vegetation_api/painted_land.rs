@@ -89,3 +89,5 @@ pub(crate) fn bump_painted_patches(core: &mut SimCore, changes: &[TexelChange]) 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod yard_tests;

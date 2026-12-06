@@ -16,9 +16,9 @@ use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
-/// Stable identity of a zoned building's yard: its land's raw [`LandId`](super::LandId) and
-/// that land's build generation, as the yard tables save them. Building indices are
-/// swap-removed, so they cannot name what a yard hedge belongs to.
+/// Stable identity of a zoned building's yard, on a lot or on a built parcel: its land's raw
+/// [`LandId`](super::LandId) and that land's build generation, as the yard tables save them.
+/// Building indices are swap-removed, so they cannot name what a yard hedge belongs to.
 pub(crate) type YardKey = (u64, u32);
 
 /// One planned hedge row in world metres, with whether each end may join a hedge it meets.
@@ -175,8 +175,10 @@ pub(crate) fn fit_rows_to_shared_sides(rows: &mut [YardHedgeRowWorld], sides: &[
 
 impl BuildingAllocator {
     /// Queues the yard of the building at `building_idx`, if its asset authors a hedge or
-    /// planting areas and it stands on a parcel. O(rows * samples * surface and wall vertices +
-    /// area vertices) from the asset's own geometry.
+    /// planting areas and it stands on land of its own: a zoning lot, or a built parcel, whose
+    /// yard is laid from its placing rectangle and pose as a lot's (`docs/parcels.md` section
+    /// 18.4). O(rows * samples * surface and wall vertices + area vertices) from the asset's own
+    /// geometry.
     pub(crate) fn queue_yard(&mut self, building_idx: usize, zone_cell_m: f32) {
         let Some(building) = self.buildings.get(building_idx) else {
             return;
