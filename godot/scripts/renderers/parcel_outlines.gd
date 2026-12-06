@@ -5,11 +5,14 @@
 ## chunk of the zoning ring one mesh of the road tool's depth-tested line quads, a constant width
 ## on screen, which Rust lays on the graded ground with each line's look; the looks' colours and
 ## widths are `LOOKS` below. The book's change gates are read each shown frame; chunk revisions
-## only when they moved or the ring took chunks; outlines only for chunks whose revision changed,
-## two a frame.
+## only when they moved or the ring took chunks; outlines only for chunks whose parcels' or
+## ground's revision changed, two started a frame. Rust plans a chunk's outlines under the core
+## and lays them on the ground off it, on its background pool (round T2b): the start returns a
+## job, polled each frame; the chunk's old mesh stays drawn until the new one lands.
 ##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_chunk_states(),
-##   try_get_parcels_in_chunk(), get_terrain_world_size(), get_zoning_cell_chunk_span()
+##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), get_terrain_world_size(),
+##   get_zoning_cell_chunk_span()
 extends Node3D
 
 const LineDepthShader := preload("res://scripts/shaders/road_tool_line_depth.gdshader")
@@ -29,7 +32,7 @@ var simulation_node: Node
 var stream_node: Node
 ## Whether the outlines are drawn: the tool that shows them sets it (round X0: the paint tool).
 var shown := false
-## Chunk meshes built, outlines asked of Rust, and revision queries (each over the whole ring).
+## Chunk meshes built, outlines started in Rust, and revision queries (each over the whole ring).
 var uploads := 0
 var fetches := 0
 var state_queries := 0
@@ -39,12 +42,16 @@ var _world := Vector2.ZERO
 var _material := ShaderMaterial.new()
 var _meshes := {}
 var _revisions := {}
+var _grounds := {}
 var _epoch := PackedInt64Array()
 var _ring: Array[Vector2i] = []
 var _ring_revision := -1
 var _check_ring := true
 var _pending: Array[Vector2i] = []
 var _pending_revisions := {}
+var _pending_grounds := {}
+# Chunks being laid: the start's result (`revision`, `ground`, `job`).
+var _jobs := {}
 
 func _ready() -> void:
 	top_level = true
@@ -75,6 +82,7 @@ func full_refresh() -> void:
 		_remove(key)
 	_epoch = PackedInt64Array()
 	_pending.clear()
+	_jobs.clear()
 	_check_ring = true
 	_world = simulation_node.get_terrain_world_size()
 
@@ -86,7 +94,7 @@ func _process(_delta: float) -> void:
 	var epochs: PackedInt64Array = simulation_node.try_get_parcel_draw_epochs()
 	if epochs.is_empty():
 		return
-	var epoch := PackedInt64Array([epochs[0], epochs[2], epochs[3], epochs[4]])
+	var epoch := PackedInt64Array([epochs[0], epochs[2], epochs[3], epochs[4], epochs[5]])
 	if epoch != _epoch or _check_ring:
 		var packed := PackedInt32Array()
 		for key in _ring:
@@ -99,26 +107,49 @@ func _process(_delta: float) -> void:
 		_epoch = epoch
 		_check_ring = false
 		var states: PackedInt64Array = result.states
+		var grounds: PackedInt64Array = result.grounds
 		_pending.clear()
 		_pending_revisions.clear()
+		_pending_grounds.clear()
 		for i in range(_ring.size()):
-			if states[i] != int(_revisions.get(_ring[i], 0)):
-				_pending.append(_ring[i])
-				_pending_revisions[_ring[i]] = states[i]
-	var done := 0
-	while not _pending.is_empty() and done < UPLOADS_PER_FRAME:
-		var key: Vector2i = _pending[0]
+			var key := _ring[i]
+			if states[i] != int(_revisions.get(key, 0)) or grounds[i] != int(_grounds.get(key, 0)):
+				_pending.append(key)
+				_pending_revisions[key] = states[i]
+				_pending_grounds[key] = grounds[i]
+		# a job laying what the chunk no longer is lands for nothing
+		for key: Vector2i in _jobs.keys():
+			var job: Dictionary = _jobs[key]
+			if not _pending_revisions.has(key) or int(job.revision) != int(_pending_revisions[key]) or int(job.ground) != int(_pending_grounds[key]):
+				_jobs.erase(key)
+	# A chunk stays pending until its mesh lands: jobs out are polled, and at most
+	# `UPLOADS_PER_FRAME` new ones start.
+	var started := 0
+	var at := 0
+	while at < _pending.size():
+		var key: Vector2i = _pending[at]
+		if _jobs.has(key):
+			var laid: Dictionary = _jobs[key].job.try_take()
+			if bool(laid.get("ready", false)):
+				_replace(key, _jobs[key], laid)
+				_jobs.erase(key)
+				_pending.remove_at(at)
+			else:
+				at += 1
+			continue
 		if int(_pending_revisions[key]) == 0:
-			_pending.pop_front()
+			_pending.remove_at(at)
 			_remove(key)
 			continue
-		var payload: Dictionary = simulation_node.try_get_parcels_in_chunk(key.x, key.y)
-		if bool(payload.get("busy", true)):
+		if started == UPLOADS_PER_FRAME:
+			break
+		var plan: Dictionary = simulation_node.try_start_parcel_outlines(key.x, key.y)
+		if bool(plan.get("busy", true)):
 			return
 		fetches += 1
-		_pending.pop_front()
-		done += 1
-		_replace(key, payload)
+		started += 1
+		_jobs[key] = plan
+		at += 1
 
 func _follow_ring() -> void:
 	var camera := get_viewport().get_camera_3d()
@@ -140,19 +171,20 @@ func _follow_ring() -> void:
 			_remove(key)
 	_check_ring = true
 
-# The chunk's outline mesh from Rust's arrays, uploaded as they are.
-func _replace(key: Vector2i, payload: Dictionary) -> void:
-	var revision := int(payload.revision)
-	var indices: PackedInt32Array = payload.indices
+# The chunk's outline mesh from Rust's arrays, uploaded as they are; `plan` is the start's
+# result (its revisions), `laid` the job's mesh.
+func _replace(key: Vector2i, plan: Dictionary, laid: Dictionary) -> void:
+	var revision := int(plan.revision)
+	var indices: PackedInt32Array = laid.indices
 	if revision == 0 or indices.is_empty():
 		_remove(key)
 		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = payload.vertices
-	arrays[Mesh.ARRAY_TEX_UV] = payload.uv
-	arrays[Mesh.ARRAY_TEX_UV2] = payload.uv2
-	arrays[Mesh.ARRAY_CUSTOM0] = payload.custom0
+	arrays[Mesh.ARRAY_VERTEX] = laid.vertices
+	arrays[Mesh.ARRAY_TEX_UV] = laid.uv
+	arrays[Mesh.ARRAY_TEX_UV2] = laid.uv2
+	arrays[Mesh.ARRAY_CUSTOM0] = laid.custom0
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
@@ -165,10 +197,13 @@ func _replace(key: Vector2i, payload: Dictionary) -> void:
 		_meshes[key] = instance
 	instance.mesh = mesh
 	_revisions[key] = revision
+	_grounds[key] = int(plan.ground)
 	uploads += 1
 
 func _remove(key: Vector2i) -> void:
 	_revisions.erase(key)
+	_grounds.erase(key)
+	_jobs.erase(key)
 	var instance: MeshInstance3D = _meshes.get(key)
 	if instance != null:
 		instance.queue_free()
