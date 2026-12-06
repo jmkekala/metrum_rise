@@ -13583,6 +13583,13 @@ now, where it scanned every copied site). Inside its window every answer equals 
 Taking it costs `O(1)` for the shared parts plus the window's sites, index tiles, fields and
 edited cells: 0.058 ms p50, 0.26 ms max over every patch of the 30k city (release).
 
+**Painted land** (`PARCEL-11` round T3, [`parcels.md` 18.4](parcels.md#184-the-yard-and-land-in-no-parcel)).
+The generator reads "not in a stand" where the parcel paint is not none, so the snapshot also
+copies the paint chunks its window meets (`PaintRaster::window`; none, and no allocation, where
+nothing is painted), and a paint commit, undo or redo bumps the vegetation revision of the patches
+whose texels' paint came or went. While a road commit's job holds the paint, a snapshot taken on
+a pool worker is refused as on a busy core; elsewhere the book is adopted first.
+
 **Jobs** (`stream/prepare.rs`, `stream/cache.rs`, the streaming core's prepare queue and product
 cache). A request gets a serial; a newer request for the key, a cancel (the key left the wanted
 set) or a clear (a reset) makes the older one stale, and its product is dropped when polled,

@@ -149,7 +149,8 @@ overwrite them.
 A park needs neither street frontage nor room for a building, which is what the split's rules
 guarantee, so a park is never a parcel. A park is cosmetic for now: the game has no system that
 would read a park's effect, and a park has no state beyond the paint. Its first planting is
-ground cover and scattered trees from the existing vegetation (`PARCEL-11`). Paths and
+ground cover and scattered trees from the existing vegetation (`PARCEL-11`; built in round T3,
+[18.4](#184-the-yard-and-land-in-no-parcel)). Paths and
 furniture, and an effect on the simulation (with an entry where the region touches a road side
 that has a sidewalk), are a later track (`PARCEL-14`).
 
@@ -5605,6 +5606,27 @@ snapshot copies or shares the raster chunks its window touches (32 KiB each). A 
 bumps the vegetation and crown-coverage patches its changed texels touch (`VegetationEdits::bump_patch`
 as yard planting does): `O(changes)` to collect, nothing when nothing changed. Idle is free.
 
+**As built (round T3, [19.23](#1923-as-built-round-t3)).** The rule is one line of
+`generated_candidate` (`vegetation_api.rs`): `in_stand(x, z) && !painted(x, z)`, the paint read
+only inside a stand, through `VegetationWorld::painted`. The read (`vegetation_api/painted_land.rs`
+`painted_at`) takes the texel whose half-open square holds the candidate's exact position (an
+`f32` times 1000 is exact in `f64`, so the floor is the point's own millimetre) and asks the
+raster for it: no allocation, `O(log C)`. The core reads its live raster; a patch snapshot
+(`VegetationPatchInputs::take`) copies the chunks its window meets (`PaintRaster::window`, a read
+accessor: nothing copied and nothing allocated where nothing is painted). A paint commit, its
+undo and its redo (`SimCore::tell_book_of_paint`, and the debug fill of the bridge) bump the
+vegetation revision of the patches whose squares hold a texel whose paint **came or went**
+(`bump_painted_patches`); one land use painted over another, or park over keep empty, moves no
+plant and bumps nothing. A crown coverage reads its nine patches' revisions, so it follows. A load
+starts the vegetation over (the renderer's reset), so it bumps nothing. The yard of a building
+on a built parcel is laid from its placing rectangle and pose as a lot's: its hedge along the
+rectangle's edges, its street sides found against the roads, its planting areas where its asset
+puts them; the rest of its parcel is painted land and takes the open planting. While a road
+commit's job holds the paint, every vegetation edit and the synchronous queries adopt the book
+first; a snapshot and the yards adopt it where their thread may wait for the job and, on a pool
+worker, which may not, the snapshot is refused (Godot asks again) and the yards wait for the next
+publication; the pick preview answers busy. So nothing saved depends on when a job ends.
+
 ### 18.5 Drawing parcels and paint
 
 | Fact | Read from |
@@ -5668,11 +5690,11 @@ a round of the wiring plan. Paths as in 18.1.
 | Row | Where |
 | --- | --- |
 | A building keeps exactly its declared plot (`ZONE-21`) | 18.1, rule 4: no trim; the rest is yard (18.4). |
-| Corner lots and corner assets; walls that meet a road; hedges at a corner | 18.1: corner parcels; `placement_walls_meet_roads` and the corner hedge (`yard_street_edges`) read the pose and keep working; corner assets stay deferred. Hedges on parcel lines: question 2 of 18.8. |
-| Terrain: no terrain change by zoning; a refusal reason shown (`ZONE-25`) | 18.3. |
+| Corner lots and corner assets; walls that meet a road; hedges at a corner | 18.1: corner parcels; `placement_walls_meet_roads` and the corner hedge (`yard_street_edges`) read the pose and keep working; corner assets stay deferred. Hedges on parcel lines: question 2 of 18.8. As built (round T3, [19.23](#1923-as-built-round-t3)): walls on a road are refused on a parcel by the shared support solve (`WallsOnRoad`, since round G1b); a built parcel's yard plans its street sides against the roads from its pose (`replan_street_sides`); corner assets are refused on parcels (round G1b), so a corner parcel takes an ordinary asset facing the first frontage run, and its hedge on the cross street is inset as a corner lot's. |
+| Terrain: no terrain change by zoning; a refusal reason shown (`ZONE-25`) | 18.3. As built (round T3): the pad lies within the need's rectangle for every kind, flat and on its slopes (tested); `query lots` gives each free lot's and free parcel's own verdict, its first candidate's refusal when none stands. The paint tool's hover is the drawing's (11f). |
 | Ground mask | 18.5. |
 | Demolition outlines on hover | 18.5 (with `PARCEL-10`). |
-| Section 16's green land and parks' first planting | 18.4. |
+| Section 16's green land and parks' first planting | 18.4. As built (round T3): the one rule; no park region computed, nothing saved. |
 
 ### 18.8 Risks, measurements and questions
 
@@ -6132,7 +6154,7 @@ Timing levels by `simulation.md`'s path rule: `simulation/parcels` is unlisted a
 | G1 (`PARCEL-08`) | `LandId`; placing an asset on a free parcel or joined plot (pose, frontage); built parcels recorded and released; built land with id 0; the audit of every `.parcel_id` reader. | `allocator/placement.rs`, `allocator/lifecycle.rs`, `allocator/mod.rs`, `allocator/index.rs`, `allocator/parcel_land.rs` (new), `book.rs`, `book/built.rs`, and every other reader of `.parcel_id` the audit changes (none of T2's files) | W2 | Place and remove in any order: both checks clean, built parcels byte for byte, other free parcels as section 9 says; a cell building is built land. | F | no |
 | T2 (`PARCEL-09` part 2, `PARCEL-11`) | Drawing: the paint per chunk, its preview, free and built parcels. | `sim/render/paint_mask.rs`, `simulation_node/parcel_draw_api.rs`, `simulation_node.rs`, `renderers/parcel_paint_overlay.gd`, `renderers/parcel_outlines.gd`, `shaders/zoning_ground.gdshaderinc` | T1, W2 | Uploads follow changed chunks only; idle uploads nothing; within the ground mask's budgets (`zoning.md` section 9). | F | visual, at X |
 | G2 (`PARCEL-08`) | Growth reads parcels: candidates, joined plots, sort, queued spawns and their re-read, site rows' owners, diagnostics; the order of requests measured (open question 6). | `economy/demand/building_actions.rs`, `demand/queued.rs`, `demand/supply/site_rows.rs`, `allocator/placement.rs` | G1 | A painted test city grows; the engine's determinism tests pass; a pass's book fingerprints unchanged; cells' growth unchanged where nothing is painted. | F | no |
-| T3 (`PARCEL-11`) | Yard on a parcel (hedges on its edges, planting), green land in no parcel, the first planting of parks, the pad within the need's rectangle; a refused site's reason shown. | `allocator/yard.rs`, `allocator/site/derive.rs`, `simulation_node/vegetation_api/` | G1 | Every building kind on slopes (yards, pads); green land is derived and unsaved. | F | visual, at X |
+| T3 (`PARCEL-11`) | Yard on a parcel (hedges on its edges, planting), green land in no parcel, the first planting of parks, the pad within the need's rectangle; a refused site's reason shown. | `allocator/yard.rs`, `allocator/site/derive.rs`, `simulation_node/vegetation_api/` | G1 | Every building kind on slopes (yards, pads); green land is derived and unsaved. Built 2026-12-06, for review ([19.23](#1923-as-built-round-t3)). | F | visual, at X |
 | G3 (`PARCEL-08`) | Lifecycle: grace after a repaint, level changes on the same parcel, the redevelopment reroll, the missing-asset path (`BUILD-08`), freight gates, walls that meet a road, corner parcels; agent tools put one building on an exact plot. | `allocator/lifecycle.rs`, `economy/demand/viability.rs`, `core/street_scene.rs`, `sim/game_cli/` | G2 | Each inventory row of `PARCEL-08` with a test. | F | no |
 | R1 (`PARCEL-10`) | Road edits over built parcels: the take, the preview's count, the hover's land, bulldoze, undo restoring built parcels; paint untouched. | `core/road_edit_plan.rs`, `core/road_tool_land.rs`, `core/snapshot.rs`, `sim/undo.rs`, `sim/editing.rs` | G1, T1 | The road-over-zoning rows of the inventory with tests; locality check of road edits (K22). | F (K22 rows) | no |
 | S1 (`PARCEL-08`, `PARCEL-09` part 2) | The save of 19.6 and the load of 19.3. | `save/schema.rs`, `save/mod.rs`, `save/parcels.rs`, `sim/save_load.rs` | G3, R1 | A game saved after road edits, paint and growth continues with the same free parcels and the same growth as the running one; refused saves of other formats. | F | no |
@@ -6227,7 +6249,10 @@ and frozen-stock cities are made again.
    avoid a parcel building's parcel; a cell building whose pad would overlap its pad is refused.
 7. Block outlines across platforms ([3.14](#314-decided-for-review-and-open), open): a save moved
    between platforms could cut other free parcels; built parcels are saved and do not move.
-8. Not read in this round: how vegetation is kept off lots and yards today (T3 reads it first);
+8. Not read in this round: how vegetation is kept off lots and yards today (T3 reads it first;
+   read in round T3, [19.23](#1923-as-built-round-t3): wild plants keep off pads, paving, roads,
+   fields and water by the clearance test of every fetch, a yard's own plants off walls and
+   paving; nothing keeps them off a lot's or a parcel's lawn but the rule of 18.4);
    whether `set_no_building_spawn_internal` rebuilds any roadbed piece (W1 reads it; the store's
    `note_edge` covers it either way). Read in W1: it rebuilds none; `note_edge` is called.
 
@@ -6834,7 +6859,8 @@ as answered in round G1b: [19.19](#1919-as-built-round-g1b)):
 16. `undo.rs` `capture_building_removal_undo`: no lot captured;
     `restore_building_removal_undo`: no claim restored.
 17. `vegetation_api/placement.rs` `publish_yards`: no shared lot side;
-    `replan_street_sides`: no street side planned again (T3: the parcel's sides).
+    `replan_street_sides`: no street side planned again (T3: the parcel's sides; answered in
+    round T3, [19.23](#1923-as-built-round-t3)).
 
 **Order** (risk 2 and the ties). `project_owner` and the test-only `project_operation` number a
 project's owner by its zoning lot's storage index, as `supply/site_rows.rs` numbers every free
@@ -7421,7 +7447,7 @@ which `PARCEL-12` makes moot.
 | 16 undo's capture and restore | The built parcel captured and restored under its id | the undo test |
 | 8, 10 to 14 (alternatives, a queued spawn's re-read, queued construction, planning's `available`, project owners, kept doors) | Left to G2: they name free keys of growth's candidates; each keeps its stated answer. Answered in round G2 ([19.21](#1921-as-built-round-g2)) | none |
 | 15 `repaint_building_occupancy` | Left to S1 (the load) | none |
-| 17 `publish_yards`, `replan_street_sides` | Left to T3 (the parcel's sides); a parcel building's yard key is its built land id, and in debug builds these two still assert, so a parcel building's yard reaching them in the game is T3's. Round G2: no hedge and no planting yet, no assertion ([19.21](#1921-as-built-round-g2)) | none |
+| 17 `publish_yards`, `replan_street_sides` | Left to T3 (the parcel's sides); a parcel building's yard key is its built land id, and in debug builds these two still assert, so a parcel building's yard reaching them in the game is T3's. Round G2: no hedge and no planting yet, no assertion ([19.21](#1921-as-built-round-g2)). Round T3: the yard laid from the rectangle and pose ([19.23](#1923-as-built-round-t3)) | none |
 
 **Where the documents were wrong or silent, and what was built instead.**
 
@@ -7800,7 +7826,7 @@ moves, since a free parcel's plot is a preview; the lots' kept doors are not.
 | 12 `plan_private_building_actions` (`available`) | `free_land_available`: the book holds the key | the zoning lookups test |
 | 13 `supply/buyers.rs` `project_owner` | The key's slot after the lots; a key with no slot (new since the preparation) stages no owner | the owners test, the painted town (shops and factories funded) |
 | 14 `supply/doors.rs` `SiteDoors::door` | Kept as a lot's, dropped when the book's free parcels change; test builds check the kept door equals a fresh derivation | the painted town |
-| 17 `publish_yards`, `replan_street_sides` | A building on land of the parcel system gets no hedge and no planting yet (the yard round's, T3); no street side planned again; no assertion | the zoning lookups test |
+| 17 `publish_yards`, `replan_street_sides` | A building on land of the parcel system gets no hedge and no planting yet (the yard round's, T3); no street side planned again; no assertion. Replaced in round T3 ([19.23](#1923-as-built-round-t3)): its hedge and planting as a lot's | the zoning lookups test |
 
 No release path removes, refuses or ignores a parcel building as a missing zoning lot: the
 remaining zoning lookups of land ask `zoning()` (no assertion) and give the parcel's answer above.
@@ -8099,3 +8125,181 @@ changed size, is refused with a reason.
 **Left to later rounds.** The freight finding (item 7 of the list above) is not of this round. The
 lifecycle round (G3): the missing-asset path for buildings on parcels. A control timing of the
 unpainted city's save and load against the branch point was not run.
+
+### 19.23 As built: round T3
+
+**Round T3 (`PARCEL-11`, 2026-12-06, branch `parcel-t3`, for review).** The yard of a building on
+a parcel, open planting on painted land and the first planting of parks (18.4). Nothing is
+saved that was not saved before: no table, column or format change.
+
+| Thing | Where |
+| --- | --- |
+| The rule: `in_stand(x, z) && !painted(x, z)` | `nodes/simulation_node/vegetation_api.rs` `generated_candidate`; the read `VegetationWorld::painted` (`vegetation_api/world.rs`) and `painted_at` (`vegetation_api/painted_land.rs`) |
+| The snapshot's paint | `PaintRaster::window` (`parcels/paint/raster.rs`, a read accessor with its test), copied by `VegetationPatchInputs::take` |
+| The invalidation | `bump_painted_patches` (`painted_land.rs`), called by `SimCore::tell_book_of_paint` (`nodes/sim/paint.rs`: a commit, undo, redo) and the bridge's debug fill (`parcel_draw_api.rs`) |
+| The book's rule of access | edits adopt first (`prepare_edit`), the synchronous queries adopt, `take` and `publish_yards` adopt where their thread may wait and otherwise refuse or wait (`paint_readable`), the pick preview answers busy |
+| Site 17 | `vegetation_api/placement.rs` `publish_yards`, `replan_street_sides` (a built parcel's building by its handle, `parcel_buildings`) |
+| A refused site's reason | `LotVerdict::lot_refusal` (`allocator/placement/lot_verdicts.rs`), `query lots` rows' `lot_verdict` and the summary's `refused_lots` (`nodes/sim/game_cli/query.rs`) |
+| Tests | `vegetation_api/painted_land/tests.rs` (the rule, the invalidation), `painted_land/yard_tests.rs` (the yards), `placement/lot_verdicts/tests.rs`; the records in `vegetation_api/paint_record.rs` |
+
+**The rule as built.** Where the paint of the texel that holds a candidate is not none, the
+candidate is decided at the open rate; elsewhere as before. The texel is the one whose half-open
+2 m square holds the candidate's exact position: an `f32` times 1000 is exact in `f64`, so the
+floor of it is the point's own millimetre. The paint is read only inside a stand, so a candidate
+costs at most one raster read (the chunk map's `O(log C)`, no allocation), and a world with no
+paint holds no chunk to search. Every candidate is still a hash of its cell and the saved seed;
+only the rate it is held against changes. Keep empty, park and every land use read alike; a
+painted block's land in no parcel, a parcel's yard beyond its building's rectangle and a park all
+take the open planting by this rule and nothing else: no park region, no parcel test, no state.
+
+**Invalidation.** A paint commit, its undo and its redo bump the vegetation revision of every
+patch whose square holds a texel whose paint came (none to a value) or went (a value to none):
+the patch keys of the texel square's least corner and its last `f32` inside, which bound every
+candidate's, sorted and deduplicated, `O(c log c)` for `c` changes. A land use painted over
+another moves no plant and bumps nothing (the design said "the changed texels"; this is the same
+set less the texels whose answer cannot change). A crown coverage reads the revisions of its nine
+patches, so it follows. A load starts the vegetation over (the renderer's reset), so it bumps
+nothing.
+
+**The book's rule of access.** The generator reads the paint, which a road commit's job holds
+until the next tick frame adopts it (at most one tick, paused or not). Every vegetation edit
+(`remove_at`, the brush, a point add, a hedge line) and the synchronous queries adopt first. A
+patch snapshot and the yards' publication adopt the book where their thread may wait for the job
+(`paint_readable`: outside the extension's pools); on a pool worker, which must never wait for a
+job (`pure_job`), the snapshot is refused (the renderer asks again, as on a busy core) and the
+yards stay queued, in their order, for the next publication. So what a yard plants never depends
+on when a job ends. The pick preview answers busy. The core's own read answers "none" while a job
+holds the paint; only a read-only preview (the bulldoze hover) can meet it. A first version
+refused every snapshot and deferred every yard while a job held the book; four existing tests
+that commit a road and then publish yards or take a snapshot at once failed with it, so the
+adoption where waiting is allowed was built instead.
+
+**The yard of a building on a parcel.** `queue_yard` already queued it (its land is a built
+parcel's id); `publish_yards` now lays it as a lot's: the asset's hedge rows planned on the
+rectangle's edges (the lot `width_cells x depth_cells` centred on the pose, which is the need's
+rectangle until `PARCEL-12`), its street sides found against the roads from the pose
+(`replan_street_sides`, the building found by its handle), its planting areas mapped through the
+pose. On a lot, a hedge between two neighbours across a curve moves onto the line between them,
+which both lots know before either is built; a built parcel's neighbour stands on a rectangle of
+its own, placed before or after, so no line is shared in advance: a yard laid beside a standing
+one lays no module where that one's hedge runs within `YARD_SHARE_M` (2.5 m) across its row, the
+rule that gives two lots on a straight street one hedge. The yard tables' key is the built land id
+and generation, as round G1a left it; a removal takes the yard's saved edits, and the generated
+plants over its lot, the open planting of its painted parcel, return by the clearance test of
+every fetch.
+
+**Section 17's rows** (18.7). Walls that meet a road are refused on a parcel by the shared support
+solve (`WallsOnRoad`, round G1b). Hedges where a parcel meets a cross street are inset as a corner
+lot's (`yard_street_edges` reads the pose). Corner assets are refused on parcels (round G1b), so a
+corner parcel takes an ordinary asset facing the first frontage run that holds it; a corner
+house's side hedge on the cross street is inset, and no asset turns to face the corner. The pad
+lies within the need's rectangle for every kind, flat and on its slopes (tested below). A refused
+site's reason: each `query lots` row carries its lot's verdict, `ok` when a candidate stands, else
+the refusal of its first candidate in selection order (18.3: why a free parcel stays empty);
+the summary counts the refused lots. The paint tool's hover showing it is the drawing's (11f).
+
+**The visual choices** (the user's, from pictures, round 11e). Each is the option section 18
+names first and lives in one place:
+
+| Choice | Built | Where | Pictures the user needs |
+| --- | --- | --- | --- |
+| Tree density on painted land | The generator's open rate (canopy 0.06, understory 0.05, rocks 0.01 everywhere) | `simulation/vegetation.rs` `canopy_accept`, `understory_accept` (the rates `CANOPY_OPEN_ACCEPT`, `UNDERSTORY_OPEN_ACCEPT`); a town rate would be one constant and one branch on `painted` in `generated_candidate` | A painted house block that was forest, at 50, 300 and 900 m, built and unbuilt, against a town rate |
+| Hedges | Along the building's own rectangle, as a lot's | `allocator/yard.rs` `yard_hedge_rows` (the lot `YardLot` from `width_cells`, `depth_cells`); hedges on the parcel's lines would plan rows from the built parcel's polygon there | A street of houses on parcels wider than their sites, hedges on the rectangle against on the parcel lines |
+| Painted land with no building | Open from the moment it is painted | the rule's one line in `generated_candidate`; keeping stands until built would test the free parcels there | A forest block painted, before and after its first building |
+| A small building on a large parcel | At the first place, as placed today | `parcels/place.rs` `place_site` (unchanged here) | A kiosk on a shop parcel; a 20 m house on a 35 m parcel |
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *"A paint commit bumps the patches its changed texels touch"* (18.4): the texels whose paint
+   came or went, a subset; a land use over another changes no plant.
+2. *"A patch snapshot copies or shares the raster chunks"* (18.4): copies (`PaintRaster::window`).
+   Sharing would put the raster's chunks behind shared pointers, a change of the paint module
+   that this round was not to make; the copy costs 3.3 us a 64 m patch (record below).
+3. *A load bumps the patches* (the brief): a load starts the vegetation over in the renderer
+   (`VegetationResidency::reset`, the land covers cleared), so nothing is bumped.
+4. *Silent: the generator while a road commit's job holds the paint.* The book's rule of access
+   above.
+5. *"Two neighbours share a side as two lots do"* (the brief): a lot's shared line across a
+   curve is known before either neighbour is built; a parcel's is not, so the later yard skips
+   what the earlier one's hedge covers within `YARD_SHARE_M` (above). A row's end joins a hedge
+   within 1.25 m and runs on by half its width, so a yard's hedge may stand up to 1.75 m beyond
+   its rectangle at a joint, as a lot's does.
+6. *18.3: the reason "read from the feasibility cache"*: `query lots` solves each candidate afresh
+   as it did; the lot's verdict is its first candidate's refusal among those rows.
+7. *The scope named `allocator/site/derive.rs`*: nothing changed there; the pad is derived from
+   the rectangle as on a lot, and the test holds it inside the need's rectangle on every kind.
+8. *A finding, not of this round*: the save keeps a hedge module's zero yaw without its sign
+   (`-0.0` loads as `0.0`, the same turn), on lots and parcels alike; a comparison of yards
+   across a load compares values, not bits.
+
+**The record of round T3** (2026-12-06; branch `parcel-t3` from `55d8d9f0c`; fresh runs).
+
+| Bar | Result |
+| --- | --- |
+| T3-1, unpainted land untouched | Met. The window of the benchmark city (below): the products' hash `5438555d3c68abb8` (7,264 plants) on the control and the branch, unpainted, in all eight runs. A cell town's yards (`cell_town_yards_record`: the starter town with every house authoring a hedge and a planting area, four days on its cell lots): 66 buildings, 98 yard records, 5,596 plants, hash `821ffb8f8c2e6de1` on both. Every existing vegetation and yard test passes unchanged, the product golden and the yard planting's pinned fingerprint among them; one expectation changed: round G2's site 17 test, which pinned the stopgap this round replaces (a building on a parcel now has its yard exactly when its asset authors one). |
+| T3-2, the rule by coordinates | Met. `a_painted_stand_takes_the_open_rate_cell_by_cell`: every candidate of both layers in a 512 m square, its west half painted, is accepted exactly when its cell's hash is at most the stand rate (stand, unpainted), the open rate (painted, or no stand) or the rock rate; the painted stand's canopy and understory accept at the open rate's share. `erasing_brings_the_stand_back_and_every_paint_opens_it_alike`: keep empty, park and a second land use give the land use's products bit for bit; erased, the stand comes back bit for bit and the raster holds no chunk; four quarters from snapshots taken and built in two orders equal the live patches and coverages; a second world painted alike gives the same products. |
+| T3-3, yards on parcels | Met. `every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes`: the 13 kinds of the frozen pack and a house with a planting area, each flat, on its steepest grade along the street and on its steepest across, rising and falling (section 18.3's table): a yard exactly where the asset authors one (the level-2 houses' hedges, the planted house's areas), every plant standing, inside its rectangle (a hedge up to a joint's reach beyond, within 3 m of its lines), a planted plant inside its area, none on a road; the pad inside the need's rectangle. `neighbours_on_parcels_share_a_side_and_keep_off_each_other`: a painted grid town's house block filled with level-2 and planted houses side by side, with a row house, a pharmacy, a factory and a house on the large land (at least ten placed), none of a yard on another building's lot or a road, no side hedged twice, hedged neighbours within the share distance found. `a_removal_takes_the_yard_and_the_open_planting_comes_back`: the yard's records and plants go; every generated candidate over the lot equals the town where it never stood. `a_save_and_a_load_give_the_same_yards_and_continue_alike`: equal yards and edited cells at the load, and frame by frame for 600 frames with a house placed and one bulldozed in both. The hour hash of rounds G2 and S1 holds the yards; the painted town grows no house that authors a yard, so that part of S1's comparison is carried by this test. |
+| T3-4, uploads and builds follow the edit | Met. `a_paint_edit_bumps_the_patches_its_texels_touch_and_no_other`: a brush commit, its undo and its redo bump exactly the patches whose squares hold a texel whose paint came or went (computed independently from the two rasters), every other 64 m square's scatter unchanged; shops painted over the houses bump nothing; 30 idle frames move no revision; the same texels and patches in a town twice as long. `a_placement_bumps_the_patches_its_site_touches`: a placement bumps only patches its lot touches, changes terrain payloads only near its site and no world-wide revision; the same counts in a street twice as long. |
+| T3-5, cost | Met for unpainted (below; the coverage row at the edge of the control's spread); painted reported. No allocation per candidate: checked by reading (`painted_at` computes a texel and asks the chunk map, `PaintRaster::get`; nothing is allocated, as in the scatter's per-cell body). |
+| T3-6, no assertion left | Met. Site 17's two calls take every land kind (`LandKind::Zoning`, `Built`, and none for `None` and `Free`, which hold no building). `a_painted_town_grows_with_yards`: round G2's painted town with every house authoring a hedge and a planting area, four days in the debug suite: at least ten yards laid, each checked as above, nothing tripped. |
+| T3-7, scope | Beyond the row's files: `nodes/sim/paint.rs` (one call in `tell_book_of_paint`) and the bridge's debug fill (`parcel_draw_api.rs`, one line), which are the invalidation's two entries; `parcels/paint/raster.rs` (the read accessor `window`, with its test); `placement/parcel_slot/growth_tests.rs` (G2's stopgap expectation); `nodes/sim/core/scenario/parcel_cases.rs` (the yards in the hour hash); `docs/agent_tools.md` (the query's new fields); `docs/terrain.md` (the snapshot's paint). No save schema, table, column or version; nothing in `simulation/zoning/`, growth, `parcels/blocks*` or the drawing; no GDScript; no `unsafe`, no dependency. |
+| T3-8, the gate | Clippy's warnings are the branch point's set; `cargo doc`: no `missing_docs`, the same 86 warnings; debug `cargo test --lib`: 3,983 passed, 0 failed, 320 ignored (338 s wall); the parcel module 235 passed, 23 ignored in 5.5 s; this round's vegetation tests 9 in 2.7 s. No Godot test or still was run: no script and no render-side code changed; the patches reach the renderer through the existing revisions (above). |
+
+*T3-5, timed* (2026-12-06, release, `taskset -c 0,2,4,6,8,10,12,14`, `RAYON_NUM_THREADS=8`,
+`METRUM_DEBUG=0`, each run under the exclusive timing lock and under five minutes; control: the
+branch point `55d8d9f0c` with the record's file added; branch: `a082cfe36`). The record
+(`vegetation_patch_record_on_the_benchmark_city`): the 30,000-resident benchmark city, 256
+patches of 64 m around its buildings' centre, each snapshotted as the background jobs take it and
+its scatter (both layers) and crown coverage built sequentially from the snapshot; five samples a
+run after one warm pass, medians per patch; then every one of the city's 630 blocks painted with
+houses (113 chunks) and the same again.
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 VEG_RECORD_SAMPLES=5 \
+  $TEST_BINARY --exact --ignored --nocapture \
+  nodes::simulation_node::vegetation_api::paint_record::vegetation_patch_record_on_the_benchmark_city
+```
+
+| Per patch, ms | C1 | B1 | B2 | C2 |
+| --- | --- | --- | --- | --- |
+| Unpainted: snapshot | 0.0381 | 0.0378 | 0.0378 | 0.0381 |
+| Unpainted: scatter | 0.8094 | 0.8078 | 0.8094 | 0.8101 |
+| Unpainted: crown coverage | 0.2640 | 0.2654 | 0.2653 | 0.2647 |
+| Painted: snapshot | 0.0383 | 0.0414 | 0.0414 | 0.0380 |
+| Painted: scatter | 0.8085 | 0.2477 | 0.2482 | 0.8103 |
+| Painted: crown coverage | 0.2638 | 0.0916 | 0.0922 | 0.2637 |
+
+Unpainted, the control's spread is 0.0000 ms (snapshot), 0.0007 (scatter) and 0.0007 (coverage);
+no branch run lies beyond it, the coverage's B1 exactly at its edge (the branch's mean 1.0 us, 0.4 %,
+above the control's). Painted, the control's products do not change (the rule is absent); the
+branch's are the open planting, 1,128 plants against 7,264, hash `5cc1fec7b38135f5`. The
+estimate of 18.4 holds: the snapshot copies the window's chunks (192 m square, one to four chunks)
+for 3.3 us more a patch; the reads cost less than the plants they remove, so a painted patch's
+scatter and coverage take a third of an unpainted one's. A first session, before the window's
+"holds no paint" flag, had the coverage row 1.3 us over the control (0.2645 and 0.2637 against
+0.2652 and 0.2658); the flag answers an unpainted window without a lookup.
+
+**Decided for review.**
+
+1. Only texels whose paint came or went bump their patches. Other option: every changed texel,
+   as 18.4 worded it (more uploads, no plant changes).
+2. While a road commit's job holds the paint: adopt where the thread may wait, else refuse the
+   snapshot and keep the yards queued. Other options: always adopt (would wait on a pool worker,
+   which panics by design), or keep a copy of the paint for the vegetation (state duplicated).
+3. Neighbours on parcels share a side by the share distance, not by a shared line (above).
+4. The four visual choices as section 18 names first (table above).
+5. A lot's verdict in `query lots` is its first candidate's refusal, `noplot` included.
+6. Round G2's site 17 test now asserts a yard exactly when the asset authors one; the hour hash
+   of rounds G2 and S1 holds the yards (by value).
+7. The snapshot copies the window's chunks rather than sharing them.
+
+**What the user would notice.** Land painted with the paint tool, keep-empty land and parks lose
+their forest: the generator's open planting stands there instead (scattered trees, bushes, the
+terrain's grass), and erasing the paint brings the forest back as it was. A building on a parcel
+gets its hedges and yard planting as on a cell lot, and the rest of its parcel is open land.
+Nothing changes where nothing is painted. `metrum-game query lots` says why a free parcel stays
+empty.
+
+**Left to later rounds.** The pictures of the visual choices (11e) and the drawing, with the
+paint tool's hover showing a refusal (11f); park paths and furniture (`PARCEL-14`); generated
+surroundings (`PARCEL-13`); the lifecycle paths (G3); the published surface's query index.
