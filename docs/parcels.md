@@ -2020,11 +2020,17 @@ whole millimetres and square metres: houses id 1, 14,000 x 18,000; city centre a
 blocks id 12, 24,710 x 15,000, grain 1,300; industry id 13, 21,100 x 27,500, grain 2,000; shops
 id 16, 23,350 x 32,500, grain 2,200. The drive width is 5,000 in every profile.
 
-The placeholders come from plot statistics of four Finnish cities. They are replaced by values
-computed from the assets of each land use; `PARCEL-07` part 1 computes them
+The placeholders come from plot statistics of four Finnish cities. `PARCEL-07` part 1 computes
+values from the assets of each land use
 ([section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)) and puts none
-in force. The grain of a land use is the need of its smallest building; larger plots come from
-joining.
+in force. **They stay out of force (the user, 2026-12-06):** the shipped pack is a handful of
+test assets, and buildings of various sizes are to come, smaller industrial ones among them. So
+the values in force above stay, the cut is not fitted to today's few assets, and a building
+larger than a parcel of its land use takes a joined plot ([section 10](#10-joined-plots)): today's
+factories (50 x 40 m and 60 x 40 m) on the industry cut, the grocery on the shops' cut, as the
+row houses on the houses' cut. The values are looked at again when a land use has assets enough
+to stand for it. The grain of a land use is the need of its smallest building; larger plots come
+from joining.
 
 **No parcel is cut again for a small building** (decision of 2026-12-05). A building much
 smaller than its land use's grain (a kiosk on shop land) takes a whole parcel, and the land its
