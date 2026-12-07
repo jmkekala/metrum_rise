@@ -104,6 +104,11 @@ pub(super) struct Tally {
     pub(super) cross_overlap: u64,
     pub(super) built_moved: u64,
     pub(super) unzoned_use: u64,
+    /// The take-out seam less the least distance from a later cut's part to an earlier cut's
+    /// free parcel, in micrometres, the greatest: how far the overlay moved the part's edge
+    /// towards the parcel (bar F1b-4). Parts holding a built parcel are not measured: a kept
+    /// built parcel may touch an earlier free parcel.
+    pub(super) shift_um: i64,
 }
 
 impl Tally {
@@ -132,6 +137,7 @@ impl Tally {
         self.cross_overlap += o.cross_overlap;
         self.built_moved += o.built_moved;
         self.unzoned_use += o.unzoned_use;
+        self.shift_um = self.shift_um.max(o.shift_um);
     }
 
     /// One line: per cut the parcels, the share of zoned frontage with a parcel, the cuts whose
@@ -154,7 +160,8 @@ impl Tally {
             );
         }
         s + &format!(
-            " | faults: kernel {} slab {} outside {} cross-overlap {} built moved {} land use {}",
+            " | seam shift {:.3} mm | faults: kernel {} slab {} outside {} cross-overlap {} built moved {} land use {}",
+            self.shift_um as f64 / 1e3,
             self.kernel,
             self.slab,
             self.outside,
@@ -198,6 +205,12 @@ pub(super) fn cut_and_check(
                 ParcelKind::Strip | ParcelKind::DeadEnd => p.front_end - p.front_start,
                 _ => p.front_end,
             };
+        }
+        if part.block.built().is_empty() {
+            let earlier = (0..part.first as usize)
+                .filter(|&j| cut.cut_of(j) != Some(part.cut))
+                .map(|j| &cut.parcels[j].polygon[..]);
+            t.shift_um = t.shift_um.max(seam_shift_um(part.block.outline(), earlier));
         }
         let mut list = mine.to_vec();
         list.extend(part.block.built().iter().map(Parcel::built));
@@ -263,6 +276,57 @@ pub(super) fn cut_and_check(
     let built: Vec<Parcel> = whole.built().iter().map(Parcel::built).collect();
     t.built_moved += u64::from(cut.parcels[free..] != built[..]);
     Some(cut)
+}
+
+/// The take-out seam less the least distance from the ring `land` to any of `earlier`, in
+/// micrometres (0 when none comes within the seam): how far the overlay moved the land's edge
+/// towards a polygon taken out widened by the seam. In floats, from the segments' distances; a
+/// polygon that shares area with the land counts the seam whole and more by the depth of its
+/// deepest vertex inside the land. `O(r v)` for each polygon whose box comes within the seam.
+pub(super) fn seam_shift_um<'a>(land: &[Point], earlier: impl Iterator<Item = &'a [Point]>) -> i64 {
+    use crate::simulation::parcels::blocks::TAKE_OUT_SEAM_MM;
+    use crate::simulation::parcels::geom::{Place, bounds, point_in_polygon};
+    let seam = TAKE_OUT_SEAM_MM as f64;
+    let b = bounds(land);
+    let mut worst = 0.0f64;
+    let segment = |p: Point, a: Point, c: Point| {
+        let (dx, dy) = ((c[0] - a[0]) as f64, (c[1] - a[1]) as f64);
+        let (px, py) = ((p[0] - a[0]) as f64, (p[1] - a[1]) as f64);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 { ((px * dx + py * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        ((px - t * dx).powi(2) + (py - t * dy).powi(2)).sqrt()
+    };
+    let to_ring = |p: Point, ring: &[Point]| {
+        let n = ring.len();
+        (0..n)
+            .map(|i| segment(p, ring[i], ring[(i + 1) % n]))
+            .fold(f64::MAX, f64::min)
+    };
+    for q in earlier {
+        let c = bounds(q);
+        let reach = TAKE_OUT_SEAM_MM + 1;
+        if c[0] > b[2] + reach || b[0] > c[2] + reach || c[1] > b[3] + reach || b[1] > c[3] + reach {
+            continue;
+        }
+        // the least distance between the two boundaries is at a vertex of one of them
+        let mut d = (land.iter().map(|&p| to_ring(p, q)))
+            .chain(q.iter().map(|&p| to_ring(p, land)))
+            .fold(f64::MAX, f64::min);
+        if polygons_overlap(land, q) {
+            let deepest = (q.iter())
+                .filter(|&&p| point_in_polygon(land, p) == Place::Inside)
+                .map(|&p| to_ring(p, land))
+                .chain(
+                    (land.iter())
+                        .filter(|&&p| point_in_polygon(q, p) == Place::Inside)
+                        .map(|&p| to_ring(p, q)),
+                )
+                .fold(0.0f64, f64::max);
+            d = -deepest;
+        }
+        worst = worst.max(seam - d);
+    }
+    (worst * 1e3).round() as i64
 }
 
 /// The test blocks as closed blocks at the origin, in file order, those the split accepts.

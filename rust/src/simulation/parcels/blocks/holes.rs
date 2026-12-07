@@ -8,7 +8,8 @@
 //! split's own cut of a piece along a line (section 8.4), on a line of constant x or constant
 //! y through the middle of one hole. A cut end on a curb is made on the curb's own edge as the
 //! land was given it, however often that stretch is cut again, and both sides of a cut use the
-//! same end points, so the pieces share no area.
+//! same end points, so the pieces share no area. Land that holds built parcels (a root of the
+//! reach rule) has its line kept off them (round F1b).
 //!
 //! Keys (section 3.9). A street side that a cut parts ends at the cut: that end's key is made
 //! of the key of the land before the cut, the end's role and its rank along the cut. Every end
@@ -16,6 +17,7 @@
 //! the pieces of its own hole cuts.
 
 use super::super::box_split::cut::{CutScratch, Ring, TAG_BLOCKED, cut_along_line};
+use super::super::geom::polygons_overlap;
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
 use super::BlockLand;
 use super::closed::Draft;
@@ -250,11 +252,24 @@ fn cut_end_key(ends: &[CutEnd], at: Point, role: Role) -> Option<u64> {
 /// same line cannot cut again, so the work ends. `O(h (n log n + n^2))` at worst for `h` holes
 /// and `n` vertices: the cut and the exact test of its pieces, once per hole.
 pub(super) fn cut_holes(land: Land) -> HoleCut {
+    cut_holes_keeping(land, &[])
+}
+
+/// [`cut_holes`] for land that holds built parcels (round F1b, `docs/parcels.md` section 3.6):
+/// `built`, counter-clockwise in the land's coordinates, are never cut. On each axis
+/// the line is the middle of the hole's box unless that runs through a built parcel of the
+/// piece; then it is the nearest value to the middle, inside the hole's box, that runs through
+/// none (`line_off_built`), the smaller on a tie. With no built parcel in the way the line
+/// is today's. `O(b n)` more per cut for `b` built parcels: the exact overlap test of each with
+/// the piece, and `O(b log b)` to place the line.
+pub(super) fn cut_holes_keeping(land: Land, built: &[Vec<Point>]) -> HoleCut {
     let (given, rings) = Given::of(&land.rings);
     let mut out = HoleCut::default();
     let mut scratch = CutScratch::default();
     let mut runs: Vec<Run> = Vec::new();
     let mut made: Vec<(u8, i64, usize, Point)> = Vec::new();
+    let mut boxes: Vec<[i64; 4]> = Vec::new();
+    let mut blocked: Vec<(i64, i64)> = Vec::new();
     let mut work = vec![Piece {
         key: land.key,
         rings,
@@ -275,10 +290,18 @@ pub(super) fn cut_holes(land: Land) -> HoleCut {
             continue;
         };
         let b = bounds_of(&hole.points);
+        // the boxes of the built parcels that share area with the piece: no line runs through
+        // one of them
+        boxes.clear();
+        boxes.extend(
+            (built.iter())
+                .filter(|p| polygons_overlap(&piece.rings[0].points, p))
+                .map(|p| bounds_of(p)),
+        );
         // square to the longer side of the hole's box: across x when the box is the wider
         let across = usize::from(b[2] - b[0] < b[3] - b[1]);
         let cut = [across, 1 - across].into_iter().find_map(|axis| {
-            let middle = (b[axis] + b[axis + 2]).div_euclid(2);
+            let middle = line_off_built(b[axis], b[axis + 2], axis, &boxes, &mut blocked)?;
             let pieces = cut_along_line(
                 &piece.rings,
                 &given.edges,
@@ -340,6 +363,54 @@ pub(super) fn cut_holes(land: Land) -> HoleCut {
         }
     }
     out
+}
+
+// The value of the cut line on `axis` for a hole whose box runs from `lo` to `hi` on that axis
+// (round F1b, `docs/parcels.md` section 3.6): the middle, `(lo + hi)` halved and rounded down,
+// unless a built parcel's box in `boxes` blocks it; then the value nearest to the middle, strictly
+// between `lo` and `hi`, that none blocks, the smaller on a tie; `None` when there is none.
+//
+// A box blocks every value from its least to one below its greatest on the axis (the open
+// interval from one below its least to its greatest): the line `v` keeps off a parcel lying
+// wholly at or past `v + 1` or at or before `v`. The
+// cut's crossings are rounded inward onto the lattice, so a cut segment of the line `v` runs
+// between `v` and `v + 1` (section 8.4) and so never enters such a parcel. `O(b log b)` for `b`
+// boxes; `blocked` is scratch.
+fn line_off_built(
+    lo: i64,
+    hi: i64,
+    axis: usize,
+    boxes: &[[i64; 4]],
+    blocked: &mut Vec<(i64, i64)>,
+) -> Option<i64> {
+    let middle = (lo + hi).div_euclid(2);
+    blocked.clear();
+    blocked.extend(boxes.iter().map(|b| (b[axis] - 1, b[axis + 2])));
+    if !blocked.iter().any(|&(a, z)| a < middle && middle < z) {
+        return Some(middle);
+    }
+    blocked.sort_unstable();
+    // the run of open intervals that overlap one another and hold the middle: its two ends are
+    // the nearest values no interval holds
+    let (mut from, mut to) = (i64::MAX, i64::MIN);
+    for &(a, z) in blocked.iter() {
+        if from <= to && a >= to {
+            if from < middle && middle < to {
+                break;
+            }
+            (from, to) = (a, z);
+            continue;
+        }
+        if from > to {
+            (from, to) = (a, z);
+        } else {
+            to = to.max(z);
+        }
+    }
+    [from, to]
+        .into_iter()
+        .filter(|&v| lo < v && v < hi)
+        .min_by_key(|&v| ((v - middle).abs(), v))
 }
 
 // The draft of a piece without a hole, or `None` when it has no street edge. An end that is
