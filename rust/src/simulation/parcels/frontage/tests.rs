@@ -268,6 +268,15 @@ pub(super) fn cut_and_check(
         for b in whole.built() {
             if polygons_overlap(&p.polygon, &b.polygon) {
                 t.cross_overlap += 1;
+                if std::env::var("F1_VERBOSE").is_ok() {
+                    eprintln!(
+                        "F1_OVERLAP_BUILT block {:016x} {:?}: {:?} and built {:?}",
+                        block.input.key,
+                        cut.cut_of(i),
+                        p.polygon,
+                        b.polygon
+                    );
+                }
             }
         }
         let fits = cut.land_use[i].is_some_and(|u| cut.cut_of(i).is_some_and(|c| c.holds(u)));

@@ -539,4 +539,3 @@ fn two_cuts_share_area_on_one_survey_block() {
     assert_eq!(t.faults(), 0, "{}", t.line());
     assert!(t.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", t.line());
 }
-
