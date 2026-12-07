@@ -754,6 +754,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` 20.15](parcels.md#2015-as-built-round-f2)): the parcel book cuts every block by
   frontage lines (line steps with undo, a zoned-land raster derived from the parcels, save format
   136, the agent tools' `zone`); the paint's gestures are refused until round F3 builds the drag.
+  Round F3 (2026-12-07, for review; [`parcels.md` 20.16](parcels.md#2016-as-built-round-f3)): the
+  player zones by the drag in the game: Street (a drag along a street side, snapped ends, the
+  parcels previewed live off the core; a click recolours within a cut) and Block, one undo step a
+  gesture; the five Godot paint tests rewritten for it.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
