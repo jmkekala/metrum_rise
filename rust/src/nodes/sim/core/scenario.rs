@@ -147,12 +147,21 @@ impl GrowthScenario {
     /// place of cell paint (`PARCEL-08` round G2, `docs/parcels.md` sections 19.21 and 20; round
     /// F2: frontage lines, each a line step through the game's path from a point 12 m off the
     /// street's centreline, inside the land): along the cell paint's strokes, residential low on
-    /// the west cross street and the centre street's south half, residential medium on its north
-    /// half (the row houses' land), industrial low on the east cross street and commercial low on
-    /// the main street, and commercial medium (the city's cut) on the main street east of the
-    /// east cross street. The large land north of the main street between the west and centre
-    /// streets holds two cuts (houses and shops). No cell is painted, so growth reads parcels
-    /// alone.
+    /// the west cross street's south half and the centre street's south half, residential medium
+    /// on the north halves of both (the row houses' land), industrial low on the east cross
+    /// street and commercial low on the main street, and commercial medium (the city's cut) on
+    /// the main street east of the east cross street. The large land north of the main street
+    /// between the west and centre streets holds two cuts (houses and shops). No cell is painted,
+    /// so growth reads parcels alone.
+    ///
+    /// Round F3: the west cross street's north half was residential low until round F1b's 5 mm
+    /// take-out seam (`docs/parcels.md` 20.3) moved the shops' and industry's parcels beside the
+    /// houses' claims by 3 mm. Their keys, which seed growth's choice of asset, changed with
+    /// them (a machinery factory at (225, -90.5) where a food factory stood at (225, -95.5)),
+    /// and the town settled at 19 households by day 9 with no row house demanded, though the
+    /// centre street's medium parcels and their joined plots for a row house are the same
+    /// polygons and keys as before (20.16). Medium land on the west street gives the row houses
+    /// their demand again.
     #[cfg(test)]
     pub(crate) fn painted_town() -> Self {
         use crate::simulation::parcels::frontage::LineValue;
@@ -180,7 +189,7 @@ impl GrowthScenario {
         for off in [-12.0, 12.0] {
             strokes.extend([
                 (LandUse::ResidentialLow, (west + off, -reach), (west + off, -clear)),
-                (LandUse::ResidentialLow, (west + off, clear), (west + off, reach)),
+                (LandUse::ResidentialMedium, (west + off, clear), (west + off, reach)),
                 (LandUse::ResidentialLow, (centre + off, -reach), (centre + off, -clear)),
                 (LandUse::ResidentialMedium, (centre + off, clear), (centre + off, reach)),
                 (LandUse::IndustrialLow, (east + off, -reach), (east + off, -clear)),

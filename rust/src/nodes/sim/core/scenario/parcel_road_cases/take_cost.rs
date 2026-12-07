@@ -127,9 +127,16 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // households, the book and every other part are the same bytes).
 // Round F2 recorded them again: the town zoned by the block gesture's lines (`fill`), its zoned
 // land a raster derived from the parcels, the lines in place of the paint.
+// Round F3 recorded the widening's edit again (round F1b's rule, `docs/parcels.md` 20.3 step 1
+// and 20.16): after the widening the house block's west curb runs from (-145.000, -57.000) to
+// (-144.980, -139.785), and the built house parcel west of the block's middle keeps its curb
+// vertex (-144.988, -106.908) 0.06 mm outside it. Before F1b that block's houses' cut gave no
+// free parcel at all; F1b puts the vertex on the curb, and the cut gives four free house
+// parcels along the new south curb on the land of the taken houses (x -145 to -55, z -141.5
+// to -106.9). The stroke's products and both undos are the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
     ("stroke", 0x1c2d3370a47caa56, 0x48a19360164eb621),
-    ("widening", 0x3a86f6d42d9216ad, 0x48a19360164eb621),
+    ("widening", 0x3f247c8fe72baea6, 0x48a19360164eb621),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
