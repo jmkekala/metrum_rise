@@ -4,11 +4,12 @@
 //! 19.24): the parcel system's paint written by the game's paint gesture (press, moves, release:
 //! `nodes/sim/paint.rs`, the paint tool's own Rust), and one building put on an exact plot of a
 //! painted block, the free parcel named by its key or by a point in it, through growth's
-//! placement (`street_scene::place_on_free_parcel`).
+//! placement (`street_scene::place_on_free_parcel`); with `"joined": true` the plot growth gives
+//! the asset there, a joined plot when the parcel alone does not hold it (round X2).
 
 use super::{Outcome, known, number};
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_parcel};
+use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_land};
 use crate::nodes::sim::paint::PaintGesture;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::land_use::LandUse;
@@ -30,6 +31,15 @@ pub(super) struct Gesture {
 pub(super) enum Plot {
     Key(u64),
     At([f32; 2]),
+}
+
+/// A `place_parcel` operation: the asset, its free parcel, and whether it may take the joined
+/// plot growth gives it there.
+#[derive(Clone, Debug)]
+pub(super) struct Placing {
+    pub(super) asset: String,
+    pub(super) plot: Plot,
+    pub(super) joined: bool,
 }
 
 /// A paint value by name: a land use (`residential_low` ... `industrial_high`, the land use's
@@ -109,9 +119,14 @@ pub(super) fn parse_paint(op: &Value) -> Outcome<Gesture> {
     })
 }
 
-/// `{"op":"place_parcel","asset":ID,"parcel":KEY}` or `...,"at":[x,z]}`.
-pub(super) fn parse_place(op: &Value) -> Outcome<(String, Plot)> {
-    known(op, &["asset", "parcel", "at"])?;
+/// `{"op":"place_parcel","asset":ID,"parcel":KEY}` or `...,"at":[x,z]}`, and `"joined":true`
+/// for growth's plot there (a joined plot when the parcel alone does not hold the asset).
+pub(super) fn parse_place(op: &Value) -> Outcome<Placing> {
+    known(op, &["asset", "parcel", "at", "joined"])?;
+    let joined = match op.get("joined") {
+        None => false,
+        Some(v) => v.as_bool().ok_or("op place_parcel: joined is true or false")?,
+    };
     let asset = op
         .get("asset")
         .and_then(Value::as_str)
@@ -125,7 +140,7 @@ pub(super) fn parse_place(op: &Value) -> Outcome<(String, Plot)> {
                     .into(),
             ),
         };
-    Ok((asset.to_owned(), plot))
+    Ok(Placing { asset: asset.to_owned(), plot, joined })
 }
 
 /// Paints `gesture` through the game's paint gesture; the row: the texels written.
@@ -146,10 +161,11 @@ pub(super) fn paint(core: &mut SimCore, gesture: &Gesture) -> Value {
     json!({"op": "paint", "texels": written, "painted_blocks": core.parcels.painted_block_count()})
 }
 
-/// Places `asset` on `plot`; the row: `built` with the building, its built parcel and the free
-/// parcel's key, or `refused` with the reason.
-pub(super) fn place(core: &mut SimCore, asset: &str, plot: &Plot) -> Value {
-    let key = match *plot {
+/// Places `placing.asset` on its plot; the row: `built` with the building, its built parcel, the
+/// free parcel's key and how many free parcels the plot took, or `refused` with the reason.
+pub(super) fn place(core: &mut SimCore, placing: &Placing) -> Value {
+    let asset = placing.asset.as_str();
+    let key = match placing.plot {
         Plot::Key(key) => Some(key),
         Plot::At([x, z]) => free_parcel_at(core, Vector2::new(x, z)),
     };
@@ -159,14 +175,15 @@ pub(super) fn place(core: &mut SimCore, asset: &str, plot: &Plot) -> Value {
         row["reason"] = "no free parcel holds the point".into();
         return row;
     };
-    match place_on_free_parcel(core, asset, key) {
-        Ok(idx) => {
+    match place_on_free_land(core, asset, key, placing.joined) {
+        Ok((idx, taken)) => {
             let b = &core.allocator.buildings[idx];
             row["verdict"] = "built".into();
             row["building"] = idx.into();
             if let LandKind::Built(id) = b.parcel_id.kind() {
                 row["built"] = id.into();
             }
+            row["parcels"] = taken.into();
             row["centre"] = json!([b.center_x, b.center_y]);
             row["facing"] = json!([b.facing_dir.x, b.facing_dir.y]);
         }

@@ -47,7 +47,7 @@ enum Op {
     Commuter { from: Target, to: Target },
     Drive { seconds: f32, trace: bool },
     Paint(parcels::Gesture),
-    PlaceParcel { asset: String, plot: parcels::Plot },
+    PlaceParcel(parcels::Placing),
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -161,10 +161,7 @@ fn parse(op: &Value) -> Outcome<Op> {
             Ok(Op::Drive { seconds: number(op, "seconds")?.unwrap_or(60.0) as f32, trace })
         }
         "paint" => Ok(Op::Paint(parcels::parse_paint(op)?)),
-        "place_parcel" => {
-            let (asset, plot) = parcels::parse_place(op)?;
-            Ok(Op::PlaceParcel { asset, plot })
-        }
+        "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "free_lots" | "fill_parking" => {
             known(op, &[])?;
             parse(&Value::from(kind))
@@ -288,8 +285,8 @@ impl Stage<'_> {
                     let row = parcels::paint(self.core, &gesture);
                     self.report.push(row);
                 }
-                Op::PlaceParcel { asset, plot } => {
-                    let row = parcels::place(self.core, &asset, &plot);
+                Op::PlaceParcel(placing) => {
+                    let row = parcels::place(self.core, &placing);
                     self.report.push(row);
                 }
             }
