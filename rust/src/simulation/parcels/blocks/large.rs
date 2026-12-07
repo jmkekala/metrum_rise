@@ -178,26 +178,31 @@ fn quarter_circle(c: Point, from: Point, to: Point, out: &mut Vec<Point>) {
 /// towards the road; and a quarter circle at the start or the end of a street edge where its
 /// street's frontage stops there (`starts`, `ends`). Their union over the curb's edges, with
 /// each curb return's cut as [`Near::cut_return`] says, is the land within the reach. The
-/// routine the reach rule of section 3.10 needs for a block's own street edges. `O(1)`.
+/// routine the reach rule of section 3.10 needs for a block's own street edges.
+///
+/// `depth` is how deep the shapes reach: [`APRON_DEPTH_MM`] for large land and the reach rule;
+/// a strips profile's depth for the claim of zoning by frontage (section 20.3, step 2.3).
+/// `O(1)`.
 pub(super) fn street_shapes(
     a: Point,
     b: Point,
     next: Option<Point>,
     starts: bool,
     ends: bool,
+    depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
     let mut shape = Vec::with_capacity(4);
-    apron(a, b, &mut shape);
+    apron(a, b, depth, &mut shape);
     out.push(shape);
     if let Some(w) = next {
         let mut shape = Vec::with_capacity(3);
-        corner_triangle(a, b, w, &mut shape);
+        corner_triangle(a, b, w, depth, &mut shape);
         if !shape.is_empty() {
             out.push(shape);
         }
     }
-    let r = apron_reach(a, b);
+    let r = apron_reach(a, b, depth);
     // the reach along the edge, forwards: the land-side normal turned a right angle to the left
     let f = [-r[1], r[0]];
     if starts {
@@ -219,30 +224,30 @@ fn round_div(n: i128, d: i128) -> i64 {
 }
 
 /// The apron's depth along the land side of the chain edge from `a` to `b` (the road is on its
-/// left, so the land is on its right): [`APRON_DEPTH_MM`] along the right normal, each
-/// component rounded to the nearest millimetre, the edge's length taken to `2^-16` mm.
-fn apron_reach(a: Point, b: Point) -> Point {
+/// left, so the land is on its right): `depth` along the right normal, each component rounded
+/// to the nearest millimetre, the edge's length taken to `2^-16` mm.
+pub(super) fn apron_reach(a: Point, b: Point, depth: i64) -> Point {
     let d = sub(b, a);
     let len16 = isqrt((len2(d) as u128) << 32) as i128;
-    let scaled = |v: i64| round_div((i128::from(v) * i128::from(APRON_DEPTH_MM)) << 16, len16);
+    let scaled = |v: i64| round_div((i128::from(v) * i128::from(depth)) << 16, len16);
     [scaled(d[1]), scaled(-d[0])]
 }
 
 // The apron of the chain edge from `a` to `b`, counter-clockwise: the chain edge backwards (so
 // the land is on the left), then its far side.
-fn apron(a: Point, b: Point, out: &mut Vec<Point>) {
-    let r = apron_reach(a, b);
+fn apron(a: Point, b: Point, depth: i64, out: &mut Vec<Point>) {
+    let r = apron_reach(a, b, depth);
     out.extend([b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]);
 }
 
 // Where the chain edges `a -> v` and `v -> w` both have aprons and the chain turns towards the
 // road between them (away from the land), the triangle that fills the gap between the two
 // aprons, appended to `out` counter-clockwise. Nothing otherwise.
-fn corner_triangle(a: Point, v: Point, w: Point, out: &mut Vec<Point>) {
+fn corner_triangle(a: Point, v: Point, w: Point, depth: i64, out: &mut Vec<Point>) {
     if cross(sub(v, a), sub(w, v)) <= 0 {
         return;
     }
-    let (r1, r2) = (apron_reach(a, v), apron_reach(v, w));
+    let (r1, r2) = (apron_reach(a, v, depth), apron_reach(v, w, depth));
     let triangle = [
         v,
         [v[0] + r1[0], v[1] + r1[1]],
@@ -369,11 +374,11 @@ impl<'a> Near<'a> {
                 // return; a curb return between two streets is a street corner
                 let starts = self.past(s, e, false) == Some(false);
                 let ends = self.past(s, e, true) == Some(false);
-                street_shapes(a, b, next, starts, ends, out);
+                street_shapes(a, b, next, starts, ends, APRON_DEPTH_MM, out);
                 continue;
             }
             let from = out.len();
-            street_shapes(a, b, next, false, false, out);
+            street_shapes(a, b, next, false, false, APRON_DEPTH_MM, out);
             self.cut_return(s, e, from, out);
         }
     }
@@ -398,7 +403,14 @@ impl<'a> Near<'a> {
             None
         };
         let origin = self.stretches[s as usize].points[e];
-        cut_return_to_streets(beside(false), beside(true), origin, from, out);
+        cut_return_to_streets(
+            beside(false),
+            beside(true),
+            origin,
+            from,
+            APRON_DEPTH_MM,
+            out,
+        );
     }
 }
 
@@ -410,13 +422,14 @@ impl<'a> Near<'a> {
 /// land edge they are cut to the strip of the one street edge beside them, produced through
 /// the corner by the apron's depth, so that they stand out past neither that street's end nor
 /// its line; with no street beside them they are dropped. One overlay, on coordinates counted
-/// from `origin`, the return edge's start, so every caller cuts alike. `O(shapes)`, besides the
-/// overlay.
+/// from `origin`, the return edge's start, so every caller cuts alike. `depth` is the shapes'
+/// own ([`street_shapes`]). `O(shapes)`, besides the overlay.
 pub(super) fn cut_return_to_streets(
     before: Option<(Point, Point)>,
     after: Option<(Point, Point)>,
     origin: Point,
     from: usize,
+    depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
     let strip = match (before, after) {
@@ -427,14 +440,14 @@ pub(super) fn cut_return_to_streets(
         }
         // the street before the return, produced forwards past its end
         (Some((a, b)), None) => {
-            let r = apron_reach(a, b);
+            let r = apron_reach(a, b, depth);
             let f = [-r[1], r[0]];
             let b = [b[0] + f[0], b[1] + f[1]];
             vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
         }
         // the street after the return, produced backwards past its start
         (None, Some((a, b))) => {
-            let r = apron_reach(a, b);
+            let r = apron_reach(a, b, depth);
             let a = [a[0] + r[1], a[1] - r[0]];
             vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
         }

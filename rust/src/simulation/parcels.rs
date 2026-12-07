@@ -31,7 +31,8 @@
 //! profile values computed from the installed assets' plot needs, which replace nothing yet.
 //!
 //! `PARCEL-09` adds [`paint`]: the ground raster, the three gestures that write it and what the
-//! paint zones, called by its tests only so far.
+//! paint zones, called by its tests only so far; and [`frontage`]: zoning by street frontage,
+//! which is to replace the paint's gestures for land uses (round F1, called by its tests only).
 //!
 //! `PARCEL-11` round 11a adds [`place`]: where an asset's authored site stands in a plot, its
 //! pose in integers, the one conversion to the engine's floats and the saved form.
@@ -44,6 +45,7 @@ pub mod check;
 mod cost_record;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod frontage;
 #[cfg(test)]
 pub(crate) mod generate;
 pub mod geom;

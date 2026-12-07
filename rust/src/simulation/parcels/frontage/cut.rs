@@ -1,0 +1,576 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The cut of a block zoned by frontage (`docs/parcels.md` section 20.3): the curb split at the
+//! zoned pieces' ends, one copy of the block per cut, each cut's land, the earlier cuts' claims
+//! and parcels taken out of a later cut's land, the kernel's cut of each, and each parcel's land
+//! use by its zoned frontage.
+//!
+//! The kernel is not changed: a block zoned whole with one land use is given to it byte for
+//! byte as today.
+
+use super::super::blocks::{Given, RoadBlock, Taken, claim_shapes, frontage_land};
+use super::super::box_split::{BoxSplit, box_split_tree};
+use super::super::check::frontage_flags;
+use super::super::geom::{cross, dot, len2, polygons_overlap, round_inward, sub, twice_area};
+use super::super::hash::point_key;
+use super::super::land_use::LandUse;
+use super::super::split_block;
+use super::super::types::{
+    Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
+    StreetSide,
+};
+use super::matching::{BlockZoning, edge_length, edge_starts, side_lengths};
+
+/// A cut (section 20.3): the land uses whose profiles in force are equal, cut together, named
+/// by the least of them. Cuts are made in the order of that land use's id: today houses
+/// (residential low and medium), city (residential high, commercial medium and high), shops
+/// (commercial low), industry (the three industrial densities).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Cut(LandUse);
+
+impl Cut {
+    /// The cut of land use `u`: the least land use whose profile in force is `u`'s. `O(9)`.
+    pub fn of(u: LandUse) -> Cut {
+        let profile = u.profile_in_force();
+        Cut(LandUse::ALL
+            .into_iter()
+            .find(|v| v.profile_in_force() == profile)
+            .unwrap_or(u))
+    }
+
+    /// Every cut, in the order they are made.
+    pub fn all() -> impl Iterator<Item = Cut> {
+        (LandUse::ALL.into_iter()).filter_map(|u| (Cut::of(u).0 == u).then_some(Cut(u)))
+    }
+
+    /// The least land use of the cut: its name and its place in the order.
+    pub const fn least(self) -> LandUse {
+        self.0
+    }
+
+    /// The profile the cut is made with.
+    pub const fn profile(self) -> Profile {
+        self.0.profile_in_force()
+    }
+
+    /// Whether land use `u` is cut with this cut.
+    pub fn holds(self, u: LandUse) -> bool {
+        Cut::of(u) == self
+    }
+}
+
+/// One block the kernel was given for a cut: the cut's copy itself, or one of the roots of its
+/// land, with the parcels it gave and, under the box split, its tree (section 10.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CutPart {
+    /// The cut.
+    pub cut: Cut,
+    /// The block the kernel was given, in the split's normal form, with the built parcels it
+    /// holds; in the block's frame.
+    pub block: Block,
+    /// Its first parcel in [`FrontageCut::parcels`]; its parcels run to the next part's first,
+    /// or to [`FrontageCut::free`].
+    pub first: u32,
+    /// The box split's tree of this block, its parcels taken out into
+    /// [`FrontageCut::parcels`]; `None` under the strips.
+    pub tree: Option<BoxSplit>,
+}
+
+/// What one cut of a block did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CutRecord {
+    /// The cut.
+    pub cut: Cut,
+    /// Its copy of the block (step 2.1), in normal form, with the built parcels it keeps.
+    pub copy: Block,
+    /// For each edge of [`Self::copy`]'s outline: a land edge that is a street edge of the
+    /// block not zoned with this cut (unzoned curb).
+    pub unzoned: Vec<bool>,
+    /// The frontage zoned with the cut's land uses, in millimetres.
+    pub zoned_mm: i64,
+    /// Its land, once the earlier cuts' were taken out, could not be made: no parcels.
+    pub failed: bool,
+}
+
+/// A block's cut by its zoning (`docs/parcels.md` section 20.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrontageCut {
+    /// The free parcels of the cuts in their order, part by part, then the block's built
+    /// parcels as they were saved.
+    pub parcels: Vec<Parcel>,
+    /// How many of [`Self::parcels`] are free: the built ones follow them.
+    pub free: u32,
+    /// For each parcel its land use (step 3): the land use with the most zoned frontage along
+    /// it, of its own cut for a free parcel and of any cut for a built one, a tie to the lower
+    /// id; `None` for a built parcel with no zoned frontage.
+    pub land_use: Vec<Option<LandUse>>,
+    /// The blocks the kernel was given, cut by cut, in order.
+    pub parts: Vec<CutPart>,
+    /// What each cut with zoned frontage did, in order.
+    pub cuts: Vec<CutRecord>,
+}
+
+impl FrontageCut {
+    /// The cut that made free parcel `index`, or `None` for a built one.
+    pub fn cut_of(&self, index: usize) -> Option<Cut> {
+        if index >= self.free as usize {
+            return None;
+        }
+        let part = self.parts.partition_point(|p| p.first as usize <= index);
+        self.parts.get(part.checked_sub(1)?).map(|p| p.cut)
+    }
+}
+
+// One piece of the block's outline after the curb split: where it starts, its kind, the street
+// side it lies on (or `NO_SIDE`) and where it starts and ends along that side.
+#[derive(Clone, Copy)]
+struct Piece {
+    start: Point,
+    kind: EdgeKind,
+    side: u32,
+    from: i64,
+    to: i64,
+}
+
+// A run of one cut along a side: from, to, the cut.
+type Run = (i64, i64, Cut);
+
+/// Cuts `block` (its input holding the built parcels and taken land that lie in it, as the
+/// book's `with_built` gives them) by `zoning`, its sides' zoned pieces
+/// ([`match_block`](super::match_block)). `None` when nothing is zoned with a land use, or when
+/// the split's check refuses the block.
+///
+/// Steps (section 20.3): (1) the curb is split at the ends of each cut's runs, the new vertex
+/// the inward rounding of its place on the edge; (2) for each cut in order, its copy (street
+/// pieces of other cuts and keep-empty or unzoned pieces become land edges, each run a side),
+/// its land (the strips the copy whole, the box split the reach of its own frontage with square
+/// ends), less the earlier cuts' claims and parcels and the built parcels in an earlier claim,
+/// cut by the kernel; (3) each parcel's land use by its zoned frontage; (4) the entry.
+///
+/// `O(n + s)` for the split curb and each copy (`n` vertices, `s` stretch ends); the kernel's
+/// cost on each part; per later box-split cut the overlays of `frontage_land`; per parcel
+/// `O(v x e)` for its `v` edges against the block's `e` street edges to read its land use, and
+/// `O(b x c)` exact overlap tests of the `b` built parcels against the claims' `c` vertices.
+pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut> {
+    if !zoning.has_land_use() {
+        return None;
+    }
+    let whole = Block::new(&block.input).ok()?;
+    let runs = cut_runs(zoning, whole.sides().len());
+    let lengths = side_lengths(&whole);
+    let pieces = split_curb(&whole, &runs);
+
+    let mut parcels: Vec<Parcel> = Vec::new();
+    let mut parts: Vec<CutPart> = Vec::new();
+    let mut records: Vec<CutRecord> = Vec::new();
+    // what later cuts take out: the earlier claims, and the polygons widened by the seam (the
+    // earlier free parcels, the built parcels in an earlier claim)
+    let mut claims: Vec<Vec<Point>> = Vec::new();
+    let mut taken: Vec<Vec<Point>> = Vec::new();
+    let mut built_taken = vec![false; whole.built().len()];
+    for cut in Cut::all() {
+        let zoned_mm: i64 = (runs.iter().flatten())
+            .filter(|r| r.2 == cut)
+            .map(|r| r.1 - r.0)
+            .sum();
+        if zoned_mm == 0 {
+            continue;
+        }
+        // the built parcels an earlier claim holds part of are taken out, once
+        for (index, b) in whole.built().iter().enumerate() {
+            if !built_taken[index] && in_a_claim(&b.polygon, &claims) {
+                built_taken[index] = true;
+                taken.push(b.polygon.clone());
+            }
+        }
+        let profile = cut.profile();
+        let mut built: Vec<BuiltParcel> = (whole.built().iter().enumerate())
+            .filter(|&(index, _)| !built_taken[index])
+            .map(|(_, b)| b.clone())
+            .collect();
+        if profile.method == SplitMethod::Strips {
+            // the strips cannot take land out: an earlier cut's free parcels are built land to
+            // them (section 9.1); today the strips' cut is always the first
+            built.extend((parcels.iter()).map(|p| BuiltParcel {
+                polygon: p.polygon.clone(),
+            }));
+        }
+        let (copy, unzoned) = copy_of(block, &whole, &pieces, &runs, &lengths, cut, built)?;
+        let copy_block = RoadBlock {
+            land: block.land,
+            origin: block.origin,
+            input: input_of(&copy),
+        };
+        let mut failed = false;
+        let given: Vec<Block> = match profile.method {
+            SplitMethod::Strips => {
+                claim_shapes(&copy_block.input, &unzoned, profile.depth, &mut claims);
+                vec![copy.clone()]
+            }
+            SplitMethod::BoxSplit => {
+                let land = frontage_land(
+                    &copy_block,
+                    &unzoned,
+                    &Taken {
+                        claims: &claims,
+                        parcels: &taken,
+                    },
+                );
+                if land.reach.is_empty() {
+                    claims.push(copy.outline().to_vec());
+                } else {
+                    claims.extend(land.reach);
+                }
+                match land.given {
+                    Given::Whole => vec![copy.clone()],
+                    Given::Roots(roots) => (roots.iter())
+                        .filter_map(|r| Block::new(&r.input).ok())
+                        .collect(),
+                    Given::Failed => {
+                        failed = true;
+                        Vec::new()
+                    }
+                }
+            }
+        };
+        let from = parcels.len();
+        for g in given {
+            let first = parcels.len() as u32;
+            let tree = match profile.method {
+                SplitMethod::Strips => {
+                    parcels.extend(split_block(&g, &profile));
+                    None
+                }
+                SplitMethod::BoxSplit => {
+                    let mut split = box_split_tree(&g, &profile);
+                    parcels.append(&mut split.parcels);
+                    Some(split)
+                }
+            };
+            parts.push(CutPart {
+                cut,
+                block: g,
+                first,
+                tree,
+            });
+        }
+        taken.extend(parcels[from..].iter().map(|p| p.polygon.clone()));
+        records.push(CutRecord {
+            cut,
+            copy,
+            unzoned,
+            zoned_mm,
+            failed,
+        });
+    }
+    let free = parcels.len() as u32;
+    parcels.extend(whole.built().iter().map(Parcel::built));
+    let mut cut = FrontageCut {
+        parcels,
+        free,
+        land_use: Vec::new(),
+        parts,
+        cuts: records,
+    };
+    cut.land_use = land_uses(&whole, zoning, &cut);
+    Some(cut)
+}
+
+// The runs of each cut along each side: neighbouring land-use pieces of one cut joined; keep
+// empty is no cut's. `O(k)`.
+fn cut_runs(zoning: &BlockZoning, sides: usize) -> Vec<Vec<Run>> {
+    let mut runs: Vec<Vec<Run>> = vec![Vec::new(); sides];
+    for (side, pieces) in zoning.sides.iter().enumerate().take(sides) {
+        for z in pieces {
+            let Some(u) = z.value.land_use() else {
+                continue;
+            };
+            let cut = Cut::of(u);
+            let list = &mut runs[side];
+            match list.last_mut() {
+                Some(last) if last.1 == z.start && last.2 == cut => last.1 = z.end,
+                _ => list.push((z.start, z.end, cut)),
+            }
+        }
+    }
+    runs
+}
+
+// The block's outline with its street edges split at every run's ends (step 1): each new
+// vertex is the point at its length along the side by section 7.2's rule, the inward rounding
+// of its fraction of the edge. A piece that the rounding leaves without length is dropped.
+// `O(n + s)`.
+fn split_curb(block: &Block, runs: &[Vec<Run>]) -> Vec<Piece> {
+    let outline = block.outline();
+    let n = outline.len();
+    let kinds = block.edge_kinds();
+    let sides = block.edge_sides();
+    let starts = edge_starts(block);
+    let mut pieces: Vec<Piece> = Vec::with_capacity(n);
+    let mut ends: Vec<i64> = Vec::new();
+    for e in 0..n {
+        let (a, b) = block.edge(e);
+        if kinds[e] != EdgeKind::Street {
+            pieces.push(Piece {
+                start: a,
+                kind: kinds[e],
+                side: NO_SIDE,
+                from: 0,
+                to: 0,
+            });
+            continue;
+        }
+        let side = sides[e];
+        let l = edge_length(block, e);
+        let (a0, a1) = (starts[e], starts[e] + l);
+        ends.clear();
+        ends.push(a0);
+        for r in &runs[side as usize] {
+            ends.extend([r.0, r.1].into_iter().filter(|&s| s > a0 && s < a1));
+        }
+        ends.push(a1);
+        ends.sort_unstable();
+        ends.dedup();
+        for w in ends.windows(2) {
+            let start = if w[0] == a0 {
+                a
+            } else {
+                let o = i128::from(w[0] - a0);
+                let num = [
+                    i128::from(a[0]) * i128::from(l) + i128::from(b[0] - a[0]) * o,
+                    i128::from(a[1]) * i128::from(l) + i128::from(b[1] - a[1]) * o,
+                ];
+                round_inward(num, i128::from(l), a, b)
+            };
+            pieces.push(Piece {
+                start,
+                kind: EdgeKind::Street,
+                side,
+                from: w[0],
+                to: w[1],
+            });
+        }
+    }
+    // a piece whose start is the next one's has no length
+    let m = pieces.len();
+    let keep: Vec<bool> = (0..m)
+        .map(|i| pieces[i].start != pieces[(i + 1) % m].start)
+        .collect();
+    let mut k = 0;
+    pieces.retain(|_| {
+        k += 1;
+        keep[k - 1]
+    });
+    pieces
+}
+
+// Cut `cut`'s copy of the block (step 2.1) in normal form, and for each of its edges whether it
+// is unzoned curb. A street piece in a run of the cut stays a street edge; any other street
+// piece becomes a land edge; curb returns and land edges are the block's. Each run is a side:
+// an end at the side's end takes the side's key, any other end the key of its point.
+fn copy_of(
+    block: &RoadBlock,
+    whole: &Block,
+    pieces: &[Piece],
+    runs: &[Vec<Run>],
+    lengths: &[i64],
+    cut: Cut,
+    built: Vec<BuiltParcel>,
+) -> Option<(Block, Vec<bool>)> {
+    let m = pieces.len();
+    let zoned: Vec<bool> = (pieces.iter())
+        .map(|p| {
+            p.side != NO_SIDE
+                && (runs[p.side as usize].iter())
+                    .any(|r| r.2 == cut && 2 * r.0 <= p.from + p.to && p.from + p.to < 2 * r.1)
+        })
+        .collect();
+    let starts_run = |i: usize| {
+        let prev = (i + m - 1) % m;
+        zoned[i] && (!zoned[prev] || pieces[prev].side != pieces[i].side || pieces[i].from == 0)
+    };
+    let mut edge_side = vec![NO_SIDE; m];
+    let mut sides: Vec<StreetSide> = Vec::new();
+    if let Some(first) = (0..m).find(|&i| starts_run(i)) {
+        for step in 0..m {
+            let i = (first + step) % m;
+            if !zoned[i] {
+                continue;
+            }
+            if starts_run(i) {
+                let s = pieces[i].side as usize;
+                let side = whole.sides()[s];
+                let mut j = i;
+                loop {
+                    let next = (j + 1) % m;
+                    if next == i
+                        || !zoned[next]
+                        || pieces[next].side != pieces[i].side
+                        || starts_run(next)
+                    {
+                        break;
+                    }
+                    j = next;
+                }
+                let start_key = if pieces[i].from == 0 {
+                    side.start_key
+                } else {
+                    point_key(pieces[i].start)
+                };
+                let end_key = if pieces[j].to == lengths[s] {
+                    side.end_key
+                } else {
+                    point_key(pieces[(j + 1) % m].start)
+                };
+                sides.push(StreetSide {
+                    start_key,
+                    end_key,
+                    dead_end: side.dead_end,
+                });
+            }
+            edge_side[i] = (sides.len() - 1) as u32;
+        }
+    }
+    let input = BlockInput {
+        key: block.input.key,
+        outline: pieces.iter().map(|p| p.start).collect(),
+        edge_kind: (pieces.iter().zip(&zoned))
+            .map(|(p, &z)| match (p.side, z) {
+                (NO_SIDE, _) => p.kind,
+                (_, true) => EdgeKind::Street,
+                (_, false) => EdgeKind::Land,
+            })
+            .collect(),
+        edge_side,
+        sides,
+        built,
+    };
+    let copy = Block::new(&input).ok()?;
+    // the copy is the split outline turned to start at its smallest vertex: the same turn for
+    // the flags
+    let first = copy.outline()[0];
+    let turn = input.outline.iter().position(|&p| p == first)?;
+    let unzoned = (0..m)
+        .map(|i| {
+            let j = (i + turn) % m;
+            pieces[j].side != NO_SIDE && !zoned[j]
+        })
+        .collect();
+    Some((copy, unzoned))
+}
+
+/// The input a normalised block was made from, in its normal form.
+pub(super) fn input_of(block: &Block) -> BlockInput {
+    BlockInput {
+        key: block.key(),
+        outline: block.outline().to_vec(),
+        edge_kind: block.edge_kinds().to_vec(),
+        edge_side: block.edge_sides().to_vec(),
+        sides: (block.sides().iter())
+            .map(|s| StreetSide {
+                start_key: s.start_key,
+                end_key: s.end_key,
+                dead_end: s.dead_end,
+            })
+            .collect(),
+        built: block.built().to_vec(),
+    }
+}
+
+// Whether `polygon` shares area with a claim: with an outer ring (counter-clockwise) of the
+// claims. A hole of a box split's land is not looked at. `O(c v)`.
+fn in_a_claim(polygon: &[Point], claims: &[Vec<Point>]) -> bool {
+    let polygon = if twice_area(polygon) < 0 {
+        polygon.iter().rev().copied().collect()
+    } else {
+        polygon.to_vec()
+    };
+    (claims.iter()).any(|c| twice_area(c) > 0 && polygons_overlap(c, &polygon))
+}
+
+// Each parcel's land use (step 3): along its frontage by geometry (`frontage_flags`), on the
+// copy's street edges for a free parcel and on the block's for a built one, the zoned length of
+// each land use; the most, a tie to the lower id. A free parcel with no zoned frontage found
+// takes its cut's land use with the most zoned length in the block. `O(k v e)`.
+fn land_uses(whole: &Block, zoning: &BlockZoning, cut: &FrontageCut) -> Vec<Option<LandUse>> {
+    let starts = edge_starts(whole);
+    let mut flags = Vec::new();
+    let mut out = Vec::with_capacity(cut.parcels.len());
+    let copies: Vec<(Cut, &Block)> = cut.cuts.iter().map(|r| (r.cut, &r.copy)).collect();
+    for (index, parcel) in cut.parcels.iter().enumerate() {
+        let own = cut.cut_of(index);
+        let along = match own {
+            Some(c) => copies.iter().find(|x| x.0 == c).map_or(whole, |x| x.1),
+            None => whole,
+        };
+        frontage_flags(along, &parcel.polygon, &mut flags);
+        let mut by_use = [0i64; 10];
+        let v = parcel.polygon.len();
+        for i in (0..v).filter(|&i| flags[i]) {
+            let (x0, x1) = (parcel.polygon[i], parcel.polygon[(i + 1) % v]);
+            let Some((side, s0, s1)) = on_side(whole, &starts, x0, x1) else {
+                continue;
+            };
+            for z in &zoning.sides[side as usize] {
+                let Some(u) = z.value.land_use() else {
+                    continue;
+                };
+                if own.is_some_and(|c| !c.holds(u)) {
+                    continue;
+                }
+                by_use[usize::from(u.id())] += (s1.min(z.end) - s0.max(z.start)).max(0);
+            }
+        }
+        let best = |by_use: &[i64; 10]| {
+            (LandUse::ALL.into_iter())
+                .filter(|u| by_use[usize::from(u.id())] > 0)
+                .fold(None, |best: Option<LandUse>, u| match best {
+                    Some(b) if by_use[usize::from(b.id())] >= by_use[usize::from(u.id())] => {
+                        Some(b)
+                    }
+                    _ => Some(u),
+                })
+        };
+        let found = best(&by_use).or_else(|| {
+            let c = own?;
+            let mut zoned = [0i64; 10];
+            for z in zoning.sides.iter().flatten() {
+                if let Some(u) = z.value.land_use().filter(|&u| c.holds(u)) {
+                    zoned[usize::from(u.id())] += z.end - z.start;
+                }
+            }
+            best(&zoned)
+        });
+        out.push(found);
+    }
+    out
+}
+
+// The street side of the block that the frontage edge `x0 -> x1` lies on (within the lattice
+// rounding, running the same way, as `frontage_flags` reads it), and where its ends lie along
+// the side, in order. `O(e)`.
+fn on_side(whole: &Block, starts: &[i64], x0: Point, x1: Point) -> Option<(u32, i64, i64)> {
+    for (e, &start) in starts.iter().enumerate() {
+        if whole.edge_kinds()[e] != EdgeKind::Street {
+            continue;
+        }
+        let (a, b) = whole.edge(e);
+        let d = sub(b, a);
+        let l2 = len2(d);
+        let on = |p: Point| {
+            let c = cross(d, sub(p, a));
+            let t = dot(sub(p, a), d);
+            c >= 0 && c * c <= 2 * l2 && t >= 0 && t <= l2
+        };
+        if dot(sub(x1, x0), d) <= 0 || !on(x0) || !on(x1) {
+            continue;
+        }
+        let l = i128::from(edge_length(whole, e));
+        let at = |p: Point| {
+            let t = dot(sub(p, a), d);
+            start + ((2 * t * l + l2) / (2 * l2)) as i64
+        };
+        return Some((whole.edge_sides()[e], at(x0), at(x1)));
+    }
+    None
+}

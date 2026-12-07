@@ -44,7 +44,7 @@ mod overlay_tests;
 mod reach;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::types::{BlockError, BlockInput, Point};
 use crate::simulation::core::config::WorldConfig;
@@ -53,6 +53,7 @@ use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use rayon::prelude::*;
 
 pub use reach::{split_blocks, split_input, split_road_block};
+pub(super) use reach::{Given, Taken, claim_shapes, frontage_land};
 pub use store::{BlockStore, StoreCounters};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.

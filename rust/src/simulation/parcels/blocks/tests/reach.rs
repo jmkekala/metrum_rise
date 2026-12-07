@@ -9,7 +9,9 @@ use super::super::super::geom::{Place, inside_land, point_in_polygon, polygons_o
 use super::super::super::hash::block_hash;
 use super::super::super::slab_check;
 use super::super::super::split_block;
-use super::super::super::types::{BuiltParcel, Parcel, Profile, SplitMethod};
+use super::super::super::types::{
+    BlockInput, BuiltParcel, Parcel, Profile, SplitMethod, StreetSide,
+};
 use super::super::lattice;
 use super::super::reach::{ReachCounters, roots_of, split_input, split_road_block};
 use super::holes::{FOUR_STREETS_ROADS, assert_order_free, layout_of, square_block};
@@ -685,4 +687,171 @@ fn the_reach_rule_on_the_deep_blocks_timed() {
         }
         assert_eq!(record_reach(name, &blocks), 0);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Round F1 (`docs/parcels.md` section 20.12, 2): the roots' crossings on the outline rounded
+// inward. What the reach rule gives every block with each box profile is written to a file and
+// compared with a file written before the fix: the blocks whose parcels moved, and by how much
+// their roots' vertices moved; and every parcel against the block's own outline by the exact
+// inside test.
+// ---------------------------------------------------------------------------------------------
+
+/// A block of the split as a closed block of the block maker at the origin: the test blocks.
+fn closed_at_origin(block: &Block) -> RoadBlock {
+    RoadBlock {
+        land: BlockLand::Closed,
+        origin: [0, 0],
+        input: input_of(block),
+    }
+}
+
+/// The input a normalised block was made from, in its normal form.
+fn input_of(block: &Block) -> BlockInput {
+    BlockInput {
+        key: block.key(),
+        outline: block.outline().to_vec(),
+        edge_kind: block.edge_kinds().to_vec(),
+        edge_side: block.edge_sides().to_vec(),
+        sides: (block.sides().iter())
+            .map(|s| StreetSide {
+                start_key: s.start_key,
+                end_key: s.end_key,
+                dead_end: s.dead_end,
+            })
+            .collect(),
+        built: block.built().to_vec(),
+    }
+}
+
+/// The game's blocks the reach records read (and zoning by frontage's sweeps, section 20.12):
+/// the twelve layouts (the town with bends the last), then the benchmark city's when
+/// `PARCEL_CITY_ROADS` names the file of its roads, then the Kuopio reference save's when
+/// `PARCEL_KUOPIO` is set.
+pub(in crate::simulation::parcels) fn game_block_sets() -> Vec<(String, RoadBlocks)> {
+    let mut sets: Vec<(String, RoadBlocks)> = (split_layouts().into_iter())
+        .map(|(name, blocks)| (name.to_string(), blocks))
+        .collect();
+    if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
+        let city = super::super::bench::CityRoads::read(std::path::Path::new(&path))
+            .expect("the city's roads");
+        let mut graph = city.graph;
+        super::super::bench::lay_out(&mut graph);
+        let mut roadbed = crate::simulation::network::roadbed::RoadbedSystem::new(512.0);
+        roadbed.compile_dirty(&graph);
+        sets.push((
+            "benchmark city".to_string(),
+            blocks_from_roads(&graph, &roadbed, &city.world),
+        ));
+    }
+    if std::env::var("PARCEL_KUOPIO").is_ok() {
+        let mut core = crate::nodes::sim::core::street_scene::scene_core();
+        core.load_game_internal(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
+        ))
+        .expect("the reference save loads");
+        let world = WorldFrame::of_world(&core.config);
+        let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
+        sets.push((
+            "Kuopio".to_string(),
+            blocks_from_roads(graph, roadbed, &world),
+        ));
+    }
+    sets
+}
+
+#[test]
+#[ignore = "a record: PARCEL_REACH_RECORD names the file written, PARCEL_REACH_BEFORE one to compare"]
+fn the_reach_rules_products_recorded() {
+    use std::fmt::Write as _;
+    let mut sets: Vec<(String, Vec<RoadBlock>)> = vec![(
+        "test blocks".to_string(),
+        (crate::simulation::parcels::fixtures::test_blocks().iter())
+            .filter_map(|tb| tb.block().ok())
+            .map(|b| closed_at_origin(&b))
+            .collect(),
+    )];
+    sets.extend(game_block_sets().into_iter().map(|(n, b)| (n, b.blocks)));
+    let mut text = String::new();
+    for (set, blocks) in &sets {
+        let (mut parcels, mut outside) = ([0usize; 3], [0usize; 3]);
+        for (index, block) in blocks.iter().enumerate() {
+            let land = block.input.outline.clone();
+            let roots = match split_input(block, SplitMethod::BoxSplit) {
+                Cow::Owned(roots) => roots,
+                Cow::Borrowed(_) => Vec::new(),
+            };
+            let mut vertices = String::new();
+            for root in &roots {
+                for p in &root.input.outline {
+                    let _ = write!(vertices, "{},{};", p[0], p[1]);
+                }
+                vertices.push('|');
+            }
+            for (k, (name, profile)) in BOX_PROFILES.iter().enumerate() {
+                let cut = split_road_block(block, profile);
+                parcels[k] += cut.len();
+                for p in cut.iter().filter(|p| !inside_land(&land, &p.polygon)) {
+                    outside[k] += 1;
+                    eprintln!(
+                        "F1_REACH_OUTSIDE {set} block {index} {name}: {:.1} mm2 outside, parcel {:?}, roots {vertices}, land {land:?}",
+                        slab_check::area_outside(&land, &p.polygon),
+                        p.polygon
+                    );
+                }
+                let _ = writeln!(
+                    text,
+                    "{set}\t{index}\t{name}\t{:016x}\t{:016x}\t{}\t{vertices}",
+                    block.input.key,
+                    block_hash(&cut),
+                    cut.len()
+                );
+            }
+        }
+        eprintln!("F1_REACH {set}: parcels {parcels:?}, outside the block's land {outside:?}");
+    }
+    if let Ok(path) = std::env::var("PARCEL_REACH_RECORD") {
+        std::fs::write(&path, &text).expect("the record written");
+    }
+    let Ok(path) = std::env::var("PARCEL_REACH_BEFORE") else {
+        return;
+    };
+    let before = std::fs::read_to_string(&path).expect("the record before");
+    let (mut same, mut moved) = (0, 0);
+    for (old, new) in before.lines().zip(text.lines()) {
+        let (o, n): (Vec<&str>, Vec<&str>) = (old.split('\t').collect(), new.split('\t').collect());
+        assert_eq!(o[..4], n[..4], "the same blocks in the same order");
+        if o[4] == n[4] {
+            same += 1;
+            continue;
+        }
+        moved += 1;
+        let points = |s: &str| -> Vec<Vec<Point>> {
+            (s.split('|').filter(|r| !r.is_empty()))
+                .map(|r| {
+                    (r.split(';').filter(|p| !p.is_empty()))
+                        .map(|p| {
+                            let (x, y) = p.split_once(',').unwrap();
+                            [x.parse().unwrap(), y.parse().unwrap()]
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let (a, b) = (points(o[6]), points(n[6]));
+        let shift = if a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.len() == y.len()) {
+            let d = (a.iter().flatten().zip(b.iter().flatten()))
+                .map(|(p, q)| (((p[0] - q[0]).pow(2) + (p[1] - q[1]).pow(2)) as f64).sqrt())
+                .fold(0.0f64, f64::max);
+            format!("greatest root vertex shift {d:.2} mm")
+        } else {
+            "the roots' vertex counts differ".to_string()
+        };
+        eprintln!(
+            "F1_REACH_MOVED {} block {} {} key {}: parcels {} -> {}, {shift}",
+            n[0], n[1], n[2], n[3], o[5], n[5]
+        );
+    }
+    eprintln!("F1_REACH_COMPARED same {same}, moved {moved}");
 }

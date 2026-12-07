@@ -19,7 +19,7 @@ mod closed;
 mod holes;
 mod large;
 mod paths;
-mod reach;
+pub(in crate::simulation::parcels) mod reach;
 mod split;
 mod store;
 mod thin;
