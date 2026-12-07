@@ -368,6 +368,17 @@ the debug console; a commit is one step of the game's undo stack, and every comm
 tells the book its texels ([19.15](#1915-as-built-round-t1)). The session's own undo history is
 not used in the game. Not drawn (round T2), not saved (round S1), not in the palette (round X0).
 
+**The parcels the paint would zone (round X1, 2026-12-07, for review;
+[19.27](#1927-as-built-round-x1)):** the paint is shown live at every move; once the pointer has
+rested for 0.3 s during a gesture (a brush drag, a block fill or a stroke, whose preview is the
+whole change), the blocks the gesture touches are cut as its commit will cut them (the same count,
+majority, reach rule and land use at each rectangle's centre, from a copy of the raster with the
+gesture written) and their parcels are drawn as free parcels' outlines in place of those blocks'
+standing outlines, until the pointer moves on, the gesture commits or it is cancelled. The core is
+held only to copy what the cut reads; the cut and the outlines' heights are worked off it. Resting
+with no gesture on a zoned free parcel that no building of its land use takes, the tool's controls
+say why in one line, the reason `metrum-game query lots` gives that parcel.
+
 ---
 
 ## 3. From roads to blocks
@@ -5676,7 +5687,9 @@ free parcels as (a), outlines; built parcels as (b), quiet outlines; both only w
 shows them. The paint has its own texture array with its own chunk table and palette, one new
 sampler as 19.7 says, sharing the include, its gate, the chunk bounds and the ring with the
 cells; outlines are the road tool's line quads on the graded ground, not segment rows in the
-mask. The re-cut while the pointer rests is not built. Since round T2b the core is held only
+mask. The re-cut while the pointer rests is built in round X1 ([19.27](#1927-as-built-round-x1)):
+the cut changing with the majority as option (b) with a rest: the paint at every move, the cut of
+the touched blocks once the pointer rests. Since round T2b the core is held only
 for an outline's plan; its heights are read from the published surface off the core.
 **Demolition outlines as built (round R1, [19.25](#1925-as-built-round-r1)):** the stroke's hover
 gives each taken built parcel as a triangle list (the roadbed's constrained triangulation of
@@ -6303,7 +6316,9 @@ Shortest first, each with a recommendation.
    ground, shown with the paint tool and the zoning view. Recommended to try first; shown side by
    side at X.
 3. **The parcel preview while painting** (a visual choice, not decided): live at every pointer
-   move, or once the pointer rests. Recommended to try: paint live, parcels when it rests.
+   move, or once the pointer rests. Recommended to try: paint live, parcels when it rests. Built
+   to try in round X1, the rest 0.3 s (`paint_tool.gd` `REST_S`; [19.27](#1927-as-built-round-x1)).
+   Waiting for the user's play.
 4. **A switch between the two systems.** Answered (the user, 2026-12-06): none; both run in
    every city until `PARCEL-12` ([19.8](#198-coexistence-stages)). The cells that roads generate
    are unzoned until painted with the cell tool, so they claim no land from parcels. Whether the
@@ -7143,7 +7158,7 @@ site ground, lot paving and the road stay under it.
 
 **Left undone.** The parcels of the land being painted while the pointer rests (a cut of the
 touched blocks on the previewed paint, which needs a read of the book's `with_built` or a cut
-on a copy of the raster); the segment rows in the mask (18.5); outline heights after terrain
+on a copy of the raster; built in round X1 on a copy of the raster, [19.27](#1927-as-built-round-x1)); the segment rows in the mask (18.5); outline heights after terrain
 edits (above, 6; done in round T2b); demolition outlines (round R1); the whole-map view, which this extends by
 drawing past the ring a 16 m majority of the same codes in one more layer set of the same
 array (1,250 by 1,250 codes, 1.6 MB at a byte a code for 20 km) and no outline.
@@ -8752,7 +8767,8 @@ and the timing. The paragraphs and tables above are corrected to what is built n
    option: round R1's drop (the undo gives the road back, the buildings stay gone, logged). The
    refusal keeps everything as the edit left it but, as a bulldoze's refused undo, holds the undo
    stack: no older edit can be undone past it. The player is told nothing either way (a refused
-   Ctrl+Z has no message in the game today); a message is recommended, in the input path.
+   Ctrl+Z has no message in the game today); a message is recommended, in the input path. Built
+   in round X1 ([19.27](#1927-as-built-round-x1)): every refused undo or redo says why, once.
 2. The evicted family's place after a take (item 1): their door as it stood before the edit, as
    the lot batch does. Other option: re-derive each door before its building's evacuation, which
    is round R1's mid-edit state on the old lanes.
@@ -8941,3 +8957,212 @@ That is code and a new fixture, outside a measurement round.
    `--branch-cache`, one directory), not the shared cache, so the round left no cities behind;
    each side generated its own, as two keys require anyway. The runner's row cache (keyed by
    binary and boot) is in the main checkout's target directory and cannot be moved by an option.
+
+### 19.27 As built: round X1
+
+**Round X1 (`PARCEL-09` part 2, 2026-12-07, branch `parcel-x1`, for review).** What the paint
+tool still owed the player: the parcels of the land being painted once the pointer rests, a word
+when an undo is refused, and why a parcel stays empty. No save change; nothing of the old zoning,
+growth, `parcels/blocks*` or the outline looks changed.
+
+| Thing | Where |
+| --- | --- |
+| The rest preview: the copies under the core (`RestPlan::of`), the cut off it (`RestPlan::cut`), the laying (`RestChunk::lay`) | `nodes/sim/render/paint_mask/rest.rs`, tests in `rest/tests.rs` |
+| A chunk's parcels by block: `ChunkParcels::blocks` and `built_first`, filled by `parcels_in_chunk` | `nodes/sim/render/paint_mask.rs` |
+| The book's reads the preview needs: `BuiltParcels::near` (a copy of the built parcels and taken land polygons that meet a box, indexed off the core by `NearBuilt::index`; with its test) and `free::entry_from_nothing` (a block's count and cut from nothing) | `parcels/book/built.rs`, `parcels/book/free.rs` |
+| The bridge: `start_parcel_rest_preview` returning a `ParcelRestJob` (`try_take`), `get_parcel_rest_plans` | `nodes/simulation_node/parcel_draw_api.rs`; the gesture's changes through `PaintBridge::preview` (`paint_api.rs`) |
+| The rest: `REST_S`, one one-shot timer, the signals `rest_changed` (during a gesture) and `hover_changed` (with none) | `godot/scripts/tools/paint_tool.gd` |
+| The drawing of the preview: the chunks' meshes in place of the standing ones (`_on_rest_changed`, `_show_rest`, `clear_rest_preview`, `rest_chunks`, `drawn_mesh`; counters `rest_starts`, `rest_uploads`) | `godot/scripts/renderers/parcel_outlines.gd` |
+| The undo's outcome: `UndoOutcome`, `UndoRefusal`, `UndoOutcome::refusal_text`, `SimCore::undo_with_outcome`, `redo_with_outcome` | `nodes/sim/undo.rs` |
+| Its way back to the bridge: `SimCommand::Undo { answer }` and `RedoTerrain { answer }`, the node's `undo_answer`, `take_undo_answer` | `nodes/sim/core/thread.rs`, `nodes/simulation_node.rs`, `system_api.rs` |
+| The notice: one line on the HUD's warning plate, watched after Ctrl+Z and Ctrl+Shift+Z | `godot/scripts/ui/undo_notice.gd`, made by `core/input_manager.gd` |
+| Why a parcel stays empty: `SimCore::empty_parcel_at`, `refusal_line`; one free parcel's rows of the lot query, `BuildingAllocator::free_parcel_refusal`; the bridge's `paint_refusal_at`; the line | `nodes/sim/paint.rs`; `allocator/placement/lot_verdicts.rs`; `paint_api.rs`; `godot/scripts/ui/paint_controls.gd` |
+| Tests | Rust: `rest/tests.rs`, `nodes/sim/paint/tests.rs` (the reason), `parcel_road_cases/edit_kinds.rs` (the refusals); Godot: `parcel_paint_rest_test.gd`, `parcel_paint_notice_test.gd` (beside the road demolition test, on its fixture), one assertion added to `parcel_paint_palette_test.gd` |
+
+**How the preview works.**
+
+- *When.* Every pointer move restarts one one-shot timer of `REST_S` (0.3 s); a press starts it
+  too. When it fires during a gesture, the tool says `rest_changed(true)`; the next move, the
+  commit or any cancel says `rest_changed(false)`. A pointer that moves faster than the rest time
+  and one that stays still once rested cost nothing a frame: the timer is the engine's, and the
+  outlines do nothing for a rest but on its two edges.
+- *Under the core* (`RestPlan::of`, the bridge waiting for the core as a paint move does): from
+  the box of the gesture's changed texels (found before the core is taken), the blocks of the
+  store whose bounding boxes meet it, per world cell as the store lists them (every block that
+  holds a changed texel's centre is among them), copied; the raster's chunks under those blocks
+  (`PaintRaster::window`); the built parcels and taken land polygons that meet those blocks' box
+  (`BuiltParcels::near`, a block's cut keeps only land that shares area with it; indexed by cell
+  off the core); and, for each render chunk that draws one of those blocks, its standing parcels
+  by block (`parcels_in_chunk`). No count, no cut, no height.
+- *Off the core*, on the background pool (`RestPlan::cut`, then `RestChunk::lay`): the copy of
+  the raster takes the changes; the blocks to count again are found as the commit finds them
+  (`blocks_to_count` over the copies); each is counted and cut from nothing
+  (`entry_from_nothing`: the majority, the reach rule's cut through `cut_painted`, each parcel's
+  land use at its rectangle's centre), in parallel. Each render chunk that draws a touched block
+  gets its whole parcel list in `parcels_in_chunk`'s order (the touched blocks' new parcels in
+  place of their standing ones, none for a block no longer painted, its built parcels as they
+  stand), laid on the published surface as the standing outlines are.
+- *Drawn.* The chunks' meshes are shown in place of their standing meshes, which stay hidden and
+  come back unchanged when the preview ends. A newer rest, a move, a commit or a cancel drops the
+  job's handle, and the job stops at its next step. A preview therefore uploads the touched
+  chunks' outlines only.
+- *Equal to the commit.* By the cache's rule (its entries equal cuts from nothing, bar W2-1), a
+  block cut from nothing on the previewed paint is the entry the commit gives it: a block whose
+  majority stands keeps its polygons and reads its land uses again, one whose majority changed
+  is cut by the other profile. The tests hold the preview's chunk lists, and in Godot the
+  preview's meshes, equal to the commit's.
+
+**The visual choice and the constants to tune in play.**
+
+| Choice | Built | Where |
+| --- | --- | --- |
+| When the parcels of the land being painted show (19.12, question 3) | Once the pointer rests during a gesture; the paint live at every move | `REST_S` = 0.3 s in `paint_tool.gd` (also the hover's rest for the reason line) |
+| How they show | As free parcels' outlines (round T2's looks, unchanged), each chunk whole in place of its standing outlines | `parcel_outlines.gd` `_show_rest` |
+| A refused undo's word | One line on the gridlock notice's warning plate, the third HUD row, for 4 s | `undo_notice.gd` `HOLD_S`, `ROW`; the words in `UndoOutcome::refusal_text` |
+| Why a parcel stays empty | One line in the paint tool's controls, after the texel count | `paint_controls.gd` `_on_hover`; the words in `refusal_line` (`nodes/sim/paint.rs`) |
+
+**A refused undo or redo.** The simulation thread runs the undo as before and answers the bridge
+with its outcome on a channel of one, as a road commit answers; the input manager, after Ctrl+Z
+or Ctrl+Shift+Z, has the notice read the answer once a frame until it comes (`take_undo_answer`
+takes no lock), then stop. What is refused and what stays on the stack is unchanged. The lines:
+
+| Refusal | When | The line |
+| --- | --- | --- |
+| `NextDay` | A building removal's journal (a bulldoze, or a road edit's buildings on built parcels) from an earlier day | Cannot undo: the buildings were removed before midnight |
+| `BuildingsChanged` | A bulldoze's journal no longer names the city (buildings, households, residents or freight changed, or its land is taken) | Cannot undo: the city has changed since the building was removed |
+| `RoadTakeChanged` | A road edit's taken buildings no longer match the city (round R1b's refused batch among them) | Cannot undo: the city has changed since the road took the buildings on its parcels |
+| `CellsTaken` | A cell gesture whose cells are reserved or built on now | Cannot undo: the zoned land is reserved or built on now |
+| `ZoningTaken` | A road edit whose erased cells or parcels cannot come back | Cannot undo: the zoning the road erased cannot come back: its land is taken |
+| `SidewalkInUse` | A building placed since needs the sidewalk the undo takes away | Cannot undo: a building placed since needs the sidewalk it would remove |
+| `Terrain` | A redone terrain stroke whose roads cannot follow the ground | Cannot redo: (the terrain brush's reason) |
+
+A done undo, or nothing to undo, shows nothing.
+
+**The reason line.** With the paint tool chosen and no gesture, a rest on a zoned free parcel
+asks Rust once (`paint_refusal_at`, which waits for the core): the free parcel under the point
+(the painted blocks of its world cell, the block that holds it, the free parcel that holds it)
+and its lot verdict as `query lots` computes it (`free_parcel_refusal`: the same rows,
+`free_parcel_rows`, split out of `free_land_verdicts`, and the same first-refusal rule). The
+line shows the words for it and nothing for a parcel some building of its land use takes, for a
+parcel of a land use with no building in the enabled packs (the palette greys those), off the
+painted land or on a road; the next move clears it.
+
+| Refusal | The line |
+| --- | --- |
+| `noplot`, `NoFit` | Too small for any building of this land use |
+| `Site(SiteSupportTieInInvalid)`, `Site(SetbackRampTooSteep)`, `Site(NeighborSiteHeightConflict)` | Too steep for any building of this land use |
+| `NoSidewalk` | No sidewalk on this side of the street |
+| `DrivewayOffStreet` | A driveway here would miss the street |
+| `NoStreet` | No street frontage for a building of this land use |
+| `Overlaps` | Another building or a field stands in the way |
+| `NotLegal`, `AssetUnavailable` | No building of this land use is available |
+| `Site(WallsOnRoad)` | A building here would stand on the road |
+| `Site(DrivewayAtJunction)` | A driveway here would reach into a junction |
+| any other | No building of this land use can stand here (the refusal's name) |
+
+**Where the documents were wrong or silent, and what was built instead.**
+
+1. *18.5, the cut changing with the majority* (options (a) to (c), none chosen): built as (b)
+   with a rest, the option 19.12 names to try: the paint at every move, the cut once the pointer
+   rests, not on release only.
+2. *19.25, "a message in the input path"*: the undo runs on the simulation thread and answered
+   nothing. Built: the outcome comes back on the command's own channel, as a road commit's
+   acknowledgement does, and the input manager only starts the notice's watch.
+3. *18.3 and the brief, "no sidewalk" as a reason a parcel stays empty*: the cut offers no free
+   parcel beside a street side without a sidewalk. With the sidewalk removed after the paint,
+   the store makes the block again and the parcels on that side go; on a street of large land
+   the whole painted entry goes. No test town gave a free parcel refused `NoSidewalk`; the words
+   are tested alone.
+4. *Silent: a land use with no building in the enabled packs.* `query lots` gives its parcels
+   no row, so no reason; the line shows nothing, as the palette already greys the land use.
+5. *Silent: "the most blocks a 100 m brush can touch".* The roads hold the brush to the block of
+   each stamp, so one press touches one block; the record measures drags along and across the
+   streets.
+6. *Silent: where the rest is decided.* In the tool script (`REST_S`), as the pointer's other
+   timings are; Rust decides what is cut and drawn.
+
+**Decided for review.**
+
+1. The rest time, 0.3 s, and the preview shown only at rest (above). Other options: 18.5's (a),
+   every move (a cut per move off the core and an upload per move), or (b) on release only.
+2. A previewed chunk is laid whole (its other blocks' standing parcels with the touched blocks'
+   new ones), so it is the commit's mesh byte for byte and nothing hides parts of a mesh; the cost
+   is the laying of whole chunks off the core (record below). Other option: lay the touched
+   blocks alone and clip them out of the standing meshes.
+3. A touched block whose majority stands is cut again from nothing in the preview rather than
+   read again from the cache: one more cut off the core, no read of the live cache by the job.
+4. Under the core only copies; `blocks_to_count` over the copies off it, since its cost follows
+   the gesture's whole preview (the commit's own search, section 19.14's record). Other option:
+   find the touched blocks under the core and copy only theirs.
+5. The outlines find the paint tool as a sibling (`../PaintTool`), as they find the stream node,
+   since the input manager was to change only for the notice. Other option: one connect line in
+   `_make_land_paint`.
+6. The notice is the gridlock notice's plate in the third row (under the gridlock and the
+   stranded-walker notices), 4 s, the same line for an undo and a redo with its verb.
+7. The refusal reasons split a building removal's refusal by its journal's day: `NextDay` when
+   the day changed, else `BuildingsChanged` or `RoadTakeChanged`.
+8. The reason line only with no gesture, on the same rest; nothing for a land use with no
+   building (above, 4).
+9. `free_parcel_refusal` and the split of `free_land_verdicts` in `allocator/placement/lot_verdicts.rs`,
+   a file outside the round's list: the per-parcel read the line needs without running the whole
+   city's query.
+10. The Godot test reaches a refused road take by taking a building with the no-build flag
+    (which keeps no undo record) after the road, not by round R1b's batch, which needs a batch
+    commit with a lot's house; the batch's refusal is tested at the core's level
+    (`a_refused_undo_says_why_and_an_accepted_one_nothing`). The bulldoze's refusal the same way.
+11. `redo_terrain_action_internal` is now the tests' entry only (`#[cfg(test)]`); the thread asks
+    `redo_with_outcome`.
+
+**The record of round X1** (2026-12-07; branch `parcel-x1` from `dad878a41`; fresh runs; the
+debug test profile for the suite; every Godot run alone in a throwaway profile and project copy
+made by `tools/godot_isolated.py` with the branch's debug library, under the run lock, headless
+but `parcel_draw_test`, which ran in gamescope's headless backend at 640 by 480; no `SCRIPT ERROR`
+in any log).
+
+| Bar | Result |
+| --- | --- |
+| X1-1, preview equals commit | Met. Rust: `the_parcels_previewed_at_rest_are_those_the_commit_gives` on the grid town (four render chunks) through the game's paint gesture: a 45 m brush of industry that turns the house block's majority (the block cut again by the box split), a block fill of the unpainted middle block, a stroke along a curb, a 30 m brush in a block holding a building's taken land, a spot on a house parcel's rectangle centre (the same polygons, a land use changed) and an erasing fill: every previewed chunk's list (blocks, polygons in millimetres, looks, land uses) equals the drawing's list after the commit, and every other chunk of the town is unchanged by the commit; a change on road land previews nothing. A planted fault (the cut without the changes written) failed it. Godot (`parcel_paint_rest_test`, by pointer events in the game scene on a town of four blocks): a 45 m brush of industry across block NE, a block fill of block NW and a stroke along block SE, each held still mid-gesture: the previewed chunk's mesh arrays equal the standing mesh laid after the release (708, 548 and 832 vertices); a move, and Escape, show the standing mesh again, the same mesh object, and the next rest previews again. A planted fault (the standing mesh not hidden) failed it. |
+| X1-2, no hitch | Met (table below): the core is held for the plan 0.046 to 0.120 ms at the median and 0.151 ms at worst, against round T1's paint move (0.014 to 0.092 ms at the median, 0.173 ms at worst; another session, the same machine); the cut and the laying run off the core (0.26 to 1.75 ms and 3.4 to 25 ms at the median); one or two chunks' outlines are uploaded a rest. A first build copied the built land of the blocks' whole world cells with its cell index under the core: 0.199 ms at the median and 0.293 ms at worst for the drag across the streets (a miss), so the copy now takes only the land that meets the blocks' box and is indexed off the core. |
+| X1-3, idle is free | Met. Godot: five moves a frame apart plan nothing (Rust's count of plans, the outlines' starts and uploads unchanged); at rest one plan and one mesh a chunk, then nothing over a second with the pointer still; with the tool not chosen a still and a moving pointer plan nothing, and round X0's idle start asserts no plan. The reason line: one read a rest, none over a second still (`parcel_paint_notice_test`). Rust: a plan is made only by the bridge's `start_parcel_rest_preview` (`get_parcel_rest_plans` counts them); the tool's rest is one engine timer. |
+| X1-4, refused undo | Met, with the road take's refusal in Godot reached otherwise than by round R1b's batch. Godot (`parcel_paint_notice_test`, Ctrl+Z through the input routing on R1b's parcel town): an accepted undo of the road through the house block shows nothing; half the road drawn again and a building taken meanwhile by the no-build flag, Ctrl+Z is refused (nothing changes) and the line "Cannot undo: the city has changed since the road took the buildings on its parcels" shows once, then goes after its hold; on the town loaded again, a house bulldozed and a building taken so, "Cannot undo: the city has changed since the building was removed". A planted fault (the line not shown) failed it. Rust (`a_refused_undo_says_why_and_an_accepted_one_nothing`): round R1b's refused batch answers `RoadTakeChanged` with the record kept, the same stroke's undo after midnight `NextDay`, the same day `Done` with no line. The other refusals (`CellsTaken`, `ZoningTaken`, `SidewalkInUse`, `Terrain`) go through the same outcome and notice; no test reaches them. |
+| X1-5, the reason line | Met for a parcel too small and one too steep, **not met for one whose side has no sidewalk** (no such free parcel exists: above, 3). Rust (`a_resting_pointer_reads_why_a_free_parcel_stays_empty`): on round T3's street town flat and on ground rising 45 % behind it, and on the four-block town with a street side's sidewalk removed either way, the read at every zoned free parcel's rectangle centre finds that parcel and gives exactly the lot verdict `query lots` gives it: none, `noplot` (too small) and `Site(SiteSupportTieInInvalid)` (too steep) among them; a road gives nothing. Godot: on T3's flat street town with the frozen test pack, a rest on each of the 7 zoned free parcels shows Rust's reason for it ("Too small for any building of this land use" on one, nothing on six that can be built) and the line clears when the pointer moves. A planted fault (the line left empty) failed it. |
+| X1-6, nothing else moved | Met. `cargo test --lib` in debug: 4,017 passed, 0 failed, 324 ignored (round R1b's 4,011 and 323 with this round's 6 and 1), no expectation changed; the paint's, the drawing's and the book's tests unchanged. Godot, fresh: on the branch's last library `paint_tool_test`, `parcel_paint_palette_test` (one assertion added), `parcel_draw_test` (probes as round T2b's: tint (0.0863, 0.2745, 0.5647), outline (0.9882, 0.9922, 0.9922), unpainted (0, 0, 0), park preview (0.2118, 0.498, 0.2235), first vertex (355.02, 0.149251, 106.715)) and this round's two tests; on the library of step 3 (before the built land's copy was narrowed, which only the preview reads) `zoning_cells_tool_test`, `zoning_road_tool_test`, `road_tool_demolition_test`, `debug_console_test`, `road_lane_edit_test`, `crosswalk_toggle_test`: all passed. |
+| X1-7, scope | Met with files beyond the list, each for its part: `core/thread.rs` (the undo's answer), `simulation_node.rs` (its receiver), `system_api.rs` (the undo calls and `take_undo_answer`), `allocator/placement/lot_verdicts.rs` (one parcel's rows), `parcels/book.rs` (one re-export), `godot/scripts/ui/undo_notice.gd` (new), and tests: `tests/global_pool.rs` (the command's new field), `parcel_road_cases/edit_kinds.rs`, `paint_mask/tests.rs` (helpers made visible). No `unsafe`, no dependency, no save change. |
+| X1-8, the gate | Clippy's warnings are the branch point's set (13, compared as file and message); `cargo doc --no-deps`: no `missing_docs`, 85 warnings, none in a file this round touched; the debug suite above (294 s wall); the paint's and the drawing's modules with this round's tests 18 passed and 3 ignored in 2.1 s, the parcel module 236 and 23 ignored in 5.6 s. Godot as in X1-6. |
+
+*X1-2, the record* (`rest_preview_record_on_the_benchmark_city`; release test binary of
+`1bea38d59`, on the eight performance cores under the exclusive timing lock; the 30,000-resident
+benchmark city built in the run, its 630 blocks filled with houses, then the four rests through the
+game's paint gesture, 21 samples each; ms, median and worst):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 $TEST_BINARY \
+  nodes::sim::render::paint_mask::rest::tests::rest_preview_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| Rest | Texels | Blocks touched | Chunks uploaded (outline vertices) | Plan under the core | Of it: built land | Cut, off | Lay, off |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A 20 m spot in the central block | 338 | 1 | 1 (3,404; 129 kB) | 0.048; 0.083 | 0.024; 0.044 | 0.363; 0.449 | 3.646; 4.458 |
+| A 100 m press there | 2,882 | 1 | 1 (3,292; 125 kB) | 0.046; 0.059 | 0.023; 0.036 | 0.259; 0.320 | 3.385; 3.789 |
+| Round T1's 600 m drag of a 100 m brush along the block | 11,136 | 2 | 2 (8,892; 338 kB) | 0.086; 0.112 | 0.039; 0.063 | 0.642; 0.740 | 9.022; 9.566 |
+| The same drag across the streets | 32,352 | 7 | 2 (6,828; 259 kB) | 0.120; 0.151 | 0.070; 0.092 | 1.747; 1.798 | 25.274; 41.510 |
+
+The plan's other parts: the blocks 0.004 to 0.011 ms, the raster's chunks 0.002 to 0.006 ms, the
+standing parcels 0.016 to 0.031 ms at the median; the box and the copy of the changes before the
+core 0.001 to 0.026 ms. The roads hold the brush to the block of each stamp, so one press touches
+one block, whatever its radius. The laying is a whole chunk's (the standing parcels with the new),
+on the background pool; at worst the outlines show 42 ms after the rest. The reason line's read
+held the core 0.187 ms at the median and 0.273 ms at worst (the central block's 4 zoned free
+parcels after the adoption that told the book the buildings' land, all buildable; 21 samples),
+once a rest.
+
+**What the user would notice.** With the paint tool, holding the pointer still for a third of a
+second mid-gesture shows the parcels the paint would make, in place of the old ones of those
+blocks; moving on shows the old ones again until the next rest, and the release makes them real
+(the old outlines show for a few frames until the new ones are laid). A refused Ctrl+Z or
+Ctrl+Shift+Z now says why in a yellow line at the top of the screen. Resting on a painted parcel
+that nothing can be built on says why beside the paint tool's controls.
+
+**Left to later rounds.** The user's play and choices: the rest time, the preview's look, the
+lines' words. A refusal of `NoSidewalk` on a parcel (none reachable today) and Godot tests of the
+refusals no test reaches (`CellsTaken`, `ZoningTaken`, `SidewalkInUse`, a redo's `Terrain`).
