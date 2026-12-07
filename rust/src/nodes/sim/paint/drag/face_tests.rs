@@ -598,3 +598,63 @@ fn face_record_on_the_benchmark_city() {
         );
     }
 }
+
+/// F4-1 on the benchmark city (`PARCEL_CITY_ROADS`, as the records read it), bare and zoned whole
+/// with houses: at 21 sampled presses and 20 points along each run (on the curb and 2 m out on
+/// the street), the run the hover draws is the run the press takes, and the Block hover's lines
+/// are the Block press's.
+#[test]
+#[ignore = "F4-1 on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
+fn the_hover_is_the_press_on_the_benchmark_city() {
+    use crate::simulation::network::roadbed::RoadbedSystem;
+    use crate::simulation::parcels::blocks::RoadBlock;
+    use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+    use crate::simulation::parcels::book::tests::inside_point;
+    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
+    let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
+    let mut graph = city.graph;
+    lay_out(&mut graph);
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let base = ParcelBook::from_roads(city.world, &graph, &roadbed);
+    let blocks: Vec<RoadBlock> = base.store().road_blocks().blocks;
+    let mut zoned = base.clone_for_test();
+    let whole: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
+        .flat_map(|b| block_lines(b, base.lines(), &mut MatchCounters::default()))
+        .map(|points| (HOUSES, points))
+        .collect();
+    zoned.write_lines(whole).expect("valid lines");
+    let presses: Vec<Point> = (blocks.iter().step_by(blocks.len().max(21) / 21))
+        .filter_map(inside_point)
+        .collect();
+    for (name, book) in [("bare", base), ("zoned", zoned)] {
+        let (mut points, mut runs) = (0, 0);
+        for &at in &presses {
+            let mut probes = vec![at];
+            if let Some(run) = Run::pick(book.store(), book.world(), at) {
+                let from = run.place_of(at);
+                for k in 0..20 {
+                    let place = (from + 3_000 * k).min(run.length);
+                    probes.push(run.point_at(place));
+                    probes.push(run.tick(place, -2_000)[1]);
+                }
+            }
+            for p in probes {
+                points += 1;
+                let hover = Hover::at(&book, DragControl::Street, p);
+                let press = ZoningDrag::press_on(&book, DragControl::Street, HOUSES, p);
+                assert_eq!(hover.run, press.as_ref().and_then(|p| p.run.clone()), "{name} {p:?}");
+                runs += usize::from(hover.run.is_some());
+                let hover = Hover::at(&book, DragControl::Block, p);
+                let press = ZoningDrag::press_on(&book, DragControl::Block, HOUSES, p);
+                assert_eq!(
+                    hover.block.as_ref().map(|(_, l)| l.clone()),
+                    press.as_ref().map(|p| p.block_lines.clone()),
+                    "{name} {p:?}"
+                );
+            }
+        }
+        eprintln!("F4-1 city {name}: {points} points, {runs} with a run, hover equal to press at every one");
+    }
+}

@@ -6,11 +6,16 @@
 //! side of a block, one undo step each), and one building put on an exact plot of a zoned block,
 //! the free parcel named by its key or by a point in it, through growth's placement
 //! (`street_scene::place_on_free_parcel`); with `"joined": true` the plot growth gives the asset
-//! there, a joined plot when the parcel alone does not hold it (round X2).
+//! there, a joined plot when the parcel alone does not hold it (round X2). `{"op":"drag"}`,
+//! `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool as a player does
+//! (round F4): its session's press, moves and release, its hover, the shared undo and redo, each
+//! row with the words the player reads and the book's numbers.
 
 use super::{Outcome, known};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_land};
+use crate::nodes::sim::paint::{DragControl, Hover, ZoningDrag, stray_free_parcels, words};
+use crate::nodes::sim::render::paint_mask::{ChunkParcels, parcels_in_chunk};
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
@@ -203,4 +208,185 @@ pub(super) fn place(core: &mut SimCore, placing: &Placing) -> Value {
         }
     }
     row
+}
+
+/// A `drag`, `hover`, `undo` or `redo` operation of the zoning tool as a player drives it
+/// (`PARCEL-09` round F4, `docs/parcels.md` 20.17): the tool's own session and hover, not a line
+/// written by coordinates.
+#[derive(Clone, Debug)]
+pub(super) enum Gesture {
+    // the press at the first point, a move to each other, the release at the last
+    Drag {
+        control: DragControl,
+        value: LineValue,
+        points: Vec<[f32; 2]>,
+    },
+    // what a press of `control` at the point would take, and the parcel under it
+    Hover { control: DragControl, at: [f32; 2] },
+    // the shared undo, or the redo, of one step
+    Undo(bool),
+}
+
+fn control(op: &Value) -> Outcome<DragControl> {
+    match op.get("control").and_then(Value::as_str).unwrap_or("street") {
+        "street" => Ok(DragControl::Street),
+        "block" => Ok(DragControl::Block),
+        other => Err(format!("op {}: unknown control '{other}' (street, block)", op["op"]).into()),
+    }
+}
+
+/// `{"op":"drag","value":V,"control":"street"|"block","points":[[x,z],...]}`,
+/// `{"op":"hover","control":C,"at":[x,z]}`, `{"op":"undo"}` and `{"op":"redo"}`.
+pub(super) fn parse_gesture(op: &Value) -> Outcome<Gesture> {
+    match op["op"].as_str() {
+        Some("drag") => {
+            known(op, &["value", "control", "points"])?;
+            let name = op
+                .get("value")
+                .and_then(Value::as_str)
+                .ok_or("op drag: `value` names the land use")?;
+            let value = line_value(name).ok_or_else(|| format!("op drag: unknown value '{name}'"))?;
+            let points = (op.get("points").and_then(Value::as_array))
+                .map(|a| {
+                    a.iter()
+                        .map(|p| {
+                            let p = p.as_array()?;
+                            Some([p.first()?.as_f64()? as f32, p.get(1)?.as_f64()? as f32])
+                        })
+                        .collect::<Option<Vec<[f32; 2]>>>()
+                })
+                .and_then(|p| p.filter(|p| !p.is_empty()))
+                .ok_or("op drag: `points` lists the press and the moves, [[x, z], ...]")?;
+            Ok(Gesture::Drag { control: control(op)?, value, points })
+        }
+        Some("hover") => {
+            known(op, &["control", "at"])?;
+            let at = point(op, "at")?.ok_or("op hover: `at` is a point [x, z]")?;
+            Ok(Gesture::Hover { control: control(op)?, at })
+        }
+        Some(kind) => {
+            known(op, &[])?;
+            Ok(Gesture::Undo(kind == "undo"))
+        }
+        None => Err("an object op names its `op`".into()),
+    }
+}
+
+fn mm(p: [f32; 2]) -> [i64; 2] {
+    [
+        (f64::from(p[0]) * 1000.0).round() as i64,
+        (f64::from(p[1]) * 1000.0).round() as i64,
+    ]
+}
+
+/// Runs `gesture` through the zoning tool's session (a drag) or hover, or the shared undo and
+/// redo; the row: what the player would read (`status`, `line`, `reason`), the drag's numbers
+/// (`length_m`, `snaps`, `written`, `click`, `parcels`) or the hover's (`found`, `run_m`,
+/// `run_sides`, `block_lines`, `parcel`, `built`), then the book's (`book_summary`).
+pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
+    let mut row = match gesture {
+        Gesture::Drag { control, value, points } => {
+            let mut row = json!({"op": "drag", "value": value.code()});
+            let at = mm(points[0]);
+            let Some(press) = ZoningDrag::press(core, *control, *value, at) else {
+                row["active"] = false.into();
+                row["reason"] = match control {
+                    DragControl::Street => words::NO_STREET,
+                    DragControl::Block => words::NOT_IN_BLOCK,
+                }
+                .into();
+                return row;
+            };
+            let mut drag = ZoningDrag::default();
+            drag.begin(press);
+            for &p in &points[1..] {
+                drag.move_to(mm(p));
+            }
+            row["active"] = true.into();
+            row["status"] = drag.status().into();
+            row["length_m"] = (drag.length() as f64 / 1000.0).into();
+            row["snaps"] = drag.marks().len().into();
+            let committed = drag.commit(core, mm(points[points.len() - 1]));
+            let (line, parcels) = drag.said();
+            row["written"] = committed.written.into();
+            row["click"] = committed.click.into();
+            row["line"] = line.into();
+            row["parcels"] = parcels.into();
+            row
+        }
+        Gesture::Hover { control, at } => {
+            core.adopt_pending_cell_lots();
+            let hover = Hover::at(&core.parcels, *control, mm(*at));
+            let mut row = json!({"op": "hover", "found": hover.found()});
+            if let Some(run) = &hover.run {
+                row["run_m"] = (run.length as f64 / 1000.0).into();
+                row["run_sides"] = run.pieces.len().into();
+            }
+            if let Some((_, lines)) = &hover.block {
+                row["block_lines"] = lines.len().into();
+            }
+            if let Some(parcel) = &hover.parcel {
+                row["parcel"] = parcel.land_use.map_or("not zoned".to_owned(), land_use_name).into();
+                row["built"] = parcel.built.into();
+            }
+            row["status"] = hover.status(core, *control).into();
+            return row;
+        }
+        Gesture::Undo(undo) => {
+            let done = if *undo {
+                core.undo_action_internal()
+            } else {
+                core.redo_terrain_action_internal()
+            };
+            json!({"op": if *undo { "undo" } else { "redo" }, "done": done})
+        }
+    };
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    row["book"] = book_summary(core);
+    row
+}
+
+/// The book as the drawing shows it: `lines` held, `zoned_blocks`, `free` parcels by land use,
+/// `built` parcels, `curb_lines` (the zoned frontage's lines every drawing chunk lays, keep empty
+/// included) and the chunks that draw them, and `stray` (free parcels fronting no line of their
+/// own land use: 0 when only the marked stretches are parcelled).
+fn book_summary(core: &SimCore) -> Value {
+    let book = &core.parcels;
+    let mut free = serde_json::Map::new();
+    for (_, entry) in book.painted_blocks() {
+        for land_use in entry.cut.land_use.iter().take(entry.cut.free as usize) {
+            let name = land_use.map_or("not_zoned".to_owned(), land_use_name);
+            let n = free.get(&name).and_then(Value::as_u64).unwrap_or(0);
+            free.insert(name, (n + 1).into());
+        }
+    }
+    let mut chunks: Vec<[i32; 2]> = (book.store().road_blocks().blocks.iter())
+        .map(|b| {
+            let p = b.input.outline[0];
+            [
+                (p[0] + b.origin[0]).div_euclid(512_000) as i32,
+                (p[1] + b.origin[1]).div_euclid(512_000) as i32,
+            ]
+        })
+        .collect();
+    chunks.sort_unstable();
+    chunks.dedup();
+    let mut parcels = ChunkParcels::default();
+    let (mut curbs, mut drawing) = (0, 0);
+    for chunk in chunks {
+        parcels_in_chunk(book, chunk, &mut parcels);
+        curbs += parcels.curb_starts.len();
+        drawing += usize::from(!parcels.curb_starts.is_empty());
+    }
+    json!({
+        "lines": book.lines().len(),
+        "zoned_blocks": book.painted_block_count(),
+        "free": free,
+        "built": book.built().len(),
+        "curb_lines": curbs,
+        "curb_chunks": drawing,
+        "stray": stray_free_parcels(book),
+    })
 }

@@ -43,7 +43,7 @@ pub(crate) mod words;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag};
+pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag, stray_free_parcels};
 pub(crate) use hover::Hover;
 pub(crate) use run::{block_at, zoned_curbs};
 

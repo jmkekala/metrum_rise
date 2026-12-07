@@ -469,6 +469,39 @@ fn parcels_fronting(book: &ParcelBook, lines: &[(LineValue, Vec<Point>)]) -> usi
     count
 }
 
+/// The free parcels of the zoned blocks that front no line of their own land use (two of their
+/// vertices on it): parcels standing where no stretch of their land use was marked. The play's
+/// check that only the marked stretches are parcelled (round F4, the agent tools' `drag`); 0 on
+/// a book cut from lines. `O(B (P v + L p))` for the `B` zoned blocks, their `P` free parcels and
+/// the `L` lines of their cells: a tool's check, not a game path.
+pub(crate) fn stray_free_parcels(book: &ParcelBook) -> usize {
+    let (store, lines) = (book.store(), book.lines());
+    let mut ids = Vec::new();
+    let mut stray = 0;
+    for (key, entry) in book.painted_blocks() {
+        let Some(block) = store.block(key) else {
+            continue;
+        };
+        let o = block.origin;
+        for (parcel, land_use) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
+            let Some(land_use) = land_use else {
+                continue;
+            };
+            let world: Vec<Point> = (parcel.polygon.iter()).map(|q| [q[0] + o[0], q[1] + o[1]]).collect();
+            let Some(area) = line_box(&world) else {
+                continue;
+            };
+            lines.in_box(area, &mut ids);
+            let fronts = ids.iter().filter_map(|&id| lines.get(id)).any(|line| {
+                line.value == LineValue::Land(*land_use)
+                    && world.iter().filter(|&&q| Run::on_line(&line.points, q)).nth(1).is_some()
+            });
+            stray += usize::from(!fronts);
+        }
+    }
+    stray
+}
+
 // The least stretch of `value`: its cut's least width (section 5's `W`) for a land use.
 fn least_of(value: LineValue) -> i64 {
     match value {
