@@ -39,8 +39,8 @@
 //! cuts took; [`claim_shapes`] lays a strips cut's claim with the same shapes at its depth.
 
 use super::super::geom::{
-    Place, bounds, boxes_apart, cross, dot, inside_land, len2, midpoint_in_polygon, orient,
-    point_in_polygon, polygons_overlap, round_inward, sub, twice_area,
+    Place, bounds, boxes_apart, cross, cross_properly, dot, inside_land, len2, midpoint_in_polygon,
+    orient, point_in_polygon, polygons_overlap, round_inward, sub, twice_area,
 };
 use super::super::split_block;
 use super::super::types::{
@@ -405,7 +405,12 @@ fn reach_land(
                     // along it, fronting on the curb outside the parcel; the parcel is held whole
                     // there by the put-back (`built_put_back`)
                     let (p, q) = (polygon[j], polygon[(j + 1) % v]);
-                    if near_outline(p, outline) || near_outline(q, outline) {
+                    let (near_p, near_q) = (near_outline(p, outline), near_outline(q, outline));
+                    if near_p && near_q {
+                        // a frontage edge across an outline vertex: the outline's own
+                        continue;
+                    }
+                    if near_p || near_q {
                         pieces.push(Piece {
                             a: q,
                             b: p,
@@ -736,10 +741,10 @@ fn make_roots(
             }
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
-                built_put_back(&mut points, &mut along, &built, &input.outline);
+                built_put_back(&mut points, &mut along, &built, kept_off, &input.outline);
                 if !kept_off.is_empty() {
                     kept_off_put_back(&mut points, &mut along, kept_off, &input.outline);
-                    built_put_back(&mut points, &mut along, &built, &input.outline);
+                    built_put_back(&mut points, &mut along, &built, kept_off, &input.outline);
                 }
             }
             let m = points.len();
@@ -1011,6 +1016,7 @@ fn built_put_back(
     points: &mut Vec<Point>,
     along: &mut Vec<Along>,
     built: &[Vec<Point>],
+    kept_off: &[Vec<Point>],
     outline: &[Point],
 ) {
     let label = |prefer: [Along; 2], p: Point, q: Point| new_edge_label(outline, prefer, p, q);
@@ -1018,7 +1024,7 @@ fn built_put_back(
         if !polygons_overlap(points, b) || inside_land(points, b) {
             continue;
         }
-        around_built(points, along, b, &label);
+        drop_or_around(points, along, b, kept_off, outline, &label);
         for &w in b {
             if point_in_polygon(points, w) != Place::Outside {
                 continue;
@@ -1080,6 +1086,66 @@ fn kept_off_put_back(
             points.insert(best + 1, w);
             along.insert(best + 1, new_edge_label(outline, [old, old], w, c));
         }
+    }
+}
+
+// The ring's vertices strictly inside the built parcel `b` (counter-clockwise) taken out: each is
+// dropped, its neighbours joined (round F1b), unless the chord between them would cross into a
+// polygon of `kept_off` (an earlier cut's free parcel, a built parcel in an earlier claim) or out
+// of the block's `outline`: then
+// every run inside `b` is replaced by `b`'s own boundary (`around_built`, round F1c). Dropping
+// is kept where it is safe: the surgery's new edges along the parcel are rears where they leave
+// the curb's rounding, and on the game's blocks it split street sides that dropping kept whole.
+// `O(m (v + k w))` for the ring's `m` vertices, `b`'s `v` and the `k` kept-off polygons' `w`.
+fn drop_or_around(
+    points: &mut Vec<Point>,
+    along: &mut Vec<Along>,
+    b: &[Point],
+    kept_off: &[Vec<Point>],
+    outline: &[Point],
+    label: &dyn Fn([Along; 2], Point, Point) -> Along,
+) {
+    let n = outline.len();
+    let cuts_kept_off = |p: Point, q: Point| {
+        kept_off.iter().any(|k| {
+            let n = k.len();
+            (0..n).any(|i| cross_properly(p, q, k[i], k[(i + 1) % n]))
+                || midpoint_in_polygon(k, p, q) == Place::Inside
+        }) || (0..n).any(|i| cross_properly(p, q, outline[i], outline[(i + 1) % n]))
+            || midpoint_in_polygon(outline, p, q) == Place::Outside
+    };
+    // the chord each run inside `b` would leave, between the run's two neighbours outside it
+    let m = points.len();
+    let inside: Vec<bool> = (0..m)
+        .map(|j| point_in_polygon(b, points[j]) == Place::Inside)
+        .collect();
+    if inside.iter().all(|&x| x) {
+        return;
+    }
+    let chord_cuts = (0..m)
+        .filter(|&j| inside[j] && !inside[(j + m - 1) % m])
+        .any(|j| {
+            let mut k = j;
+            while inside[k % m] {
+                k += 1;
+            }
+            cuts_kept_off(points[(j + m - 1) % m], points[k % m])
+        });
+    if chord_cuts {
+        around_built(points, along, b, label);
+        return;
+    }
+    let mut j = 0;
+    while j < points.len() && points.len() > 3 {
+        if point_in_polygon(b, points[j]) != Place::Inside {
+            j += 1;
+            continue;
+        }
+        let m = points.len();
+        let prev = (j + m - 1) % m;
+        along[prev] = label([along[prev], along[j]], points[prev], points[(j + 1) % m]);
+        points.remove(j);
+        along.remove(j);
     }
 }
 
