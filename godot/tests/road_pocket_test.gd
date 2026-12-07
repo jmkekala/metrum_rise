@@ -97,8 +97,15 @@ func _check_junction_markers(tool: Node, node: int) -> void:
 	camera.look_at_from_position(_ground(0.0, 0.0) + Vector3(0.0, 300.0, 1.0), _ground(0.0, 0.0))
 	camera.make_current()
 	tool._junction_generation = -1
-	# The test drives the tool by hand (its processing is off): one frame's marker update.
+	# The test drives the tool by hand (its processing is off): the frames' marker update. While
+	# the simulation thread holds the core the update reads nothing and the next frame asks again,
+	# so the test asks again too until an update has read the markers.
+	var deadline := Time.get_ticks_msec() + 20000
 	tool._update_junction_markers()
+	while tool._junction_generation == -1 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		tool._update_junction_markers()
+	_expect(tool._junction_generation != -1, "the marker update reads the junctions within 20 s")
 	_expect(tool._junction_ids.has(node), "the four-way is marked: %s" % [tool._junction_ids])
 	_expect(tool._junction_mi.mesh != null, "the marked junctions have dots")
 	var pick := func(x: float, z: float) -> Vector2i:
@@ -107,7 +114,11 @@ func _check_junction_markers(tool: Node, node: int) -> void:
 	var west: int = pick.call(-60.0, 0.0).x
 	_expect(west != -1 and pick.call(-60.0, 0.0).y == -1, "a ray onto the west road picks the road")
 	_expect(pick.call(-60.0, 15.0) == Vector2i(-1, -1), "a ray onto the grass beside it picks nothing: %s" % pick.call(-60.0, 15.0))
+	# A busy core leaves the junction unlit and the next frame lights it.
 	tool._light_junction(node)
+	while tool._lit_junction != node and Time.get_ticks_msec() < deadline:
+		await process_frame
+		tool._light_junction(node)
 	_expect(tool._junction_halo.visible, "the junction is outlined")
 	camera.queue_free()
 
@@ -215,7 +226,7 @@ func _run() -> void:
 
 	# Crossing A: four rows clockwise from north, nothing applied yet.
 	var node := await _click_node(tool, 0.0, 0.0)
-	_check_junction_markers(tool, node)
+	await _check_junction_markers(tool, node)
 	_expect(window._window.visible and window.row_count() == 4, "four rows at a four-way: %d" % window.row_count())
 	var names := []
 	for i in range(window.row_count()):
