@@ -17,13 +17,14 @@
 
 use super::parcel_draw_api::{OUTLINE_LIFT_M, set_mesh};
 use super::*;
-use crate::nodes::sim::paint::{Committed, DragControl, PARK_REFUSED, ZoningDrag};
-use crate::nodes::sim::render::paint_mask::{self, OutlineMesh};
+use crate::nodes::sim::paint::words::{self, CONTROL_TILES, TOOL_VALUES};
+use crate::nodes::sim::paint::{Committed, DragControl, Hover, PARK_REFUSED, ZoningDrag};
+use crate::nodes::sim::render::paint_mask::{self, OutlineLook, OutlineMesh};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{PAINT_VALUES, Paint};
+use crate::simulation::parcels::paint::Paint;
 use crate::simulation::parcels::types::Point;
-use crate::simulation::zoning::profiles::ZoneProfileRuntime;
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::PoisonError;
 
 /// A drag's preview as the background pool cut and laid it: the chunks' outline meshes, the
@@ -48,6 +49,11 @@ pub(super) struct PaintBridge {
     wanted: bool,
     // previews cut since the node was made (round X1's idle tests count them)
     pub(super) previews: u64,
+    // the hover's last answer drawn: a hash of its lines, looks and words, `None` for none
+    hover_drawn: Option<u64>,
+    // hover questions answered (not busy), and meshes laid for them
+    hover_asks: u64,
+    hover_meshes: u64,
 }
 
 impl PaintBridge {
@@ -124,9 +130,11 @@ impl PaintBridge {
     // The drag's answer: `active`, `control` (0 Street, 1 Block), `length_m` (the stretch along
     // the run), `least_m` (the chosen value's least stretch, 0 for erase and keep empty),
     // `long_enough` (the release would write), `lines` (how many), `reason` (the press's or the
-    // release's words, empty for none), `pending` (a preview in flight or waiting) and the
-    // stretch's curb lines laid on the published ground as the outlines' triangle list
-    // (`curb`: `vertices`, `uv`, `uv2`, `custom0`, `indices`; look 3).
+    // release's words, empty for none), `status` (the drag's status line,
+    // `words::drag_status`), `pending` (a preview in flight or waiting), `snaps` (the stretch's
+    // ends on a snap place) and the stretch's curb lines with the snaps' marks laid on the
+    // published ground as the outlines' triangle list (`curb`: `vertices`, `uv`, `uv2`,
+    // `custom0`, `indices`; looks 3 and 15).
     fn answer(&self, queries: &crate::nodes::sim::core::FrameQueries) -> VarDictionary {
         let mut result = VarDictionary::new();
         result.set("busy", false);
@@ -143,8 +151,14 @@ impl PaintBridge {
         result.set("long_enough", self.drag.long_enough());
         result.set("lines", self.drag.lines().len() as i64);
         result.set("reason", self.drag.reason().unwrap_or_default());
+        result.set("status", GString::from(self.drag.status().as_str()));
         result.set("pending", self.pending());
-        let lines: Vec<&[Point]> = self.drag.lines().iter().map(|(_, l)| l.as_slice()).collect();
+        let marks = self.drag.marks();
+        result.set("snaps", marks.len() as i64);
+        let lines: Vec<(&[Point], OutlineLook)> = (self.drag.lines().iter())
+            .map(|(_, l)| (l.as_slice(), OutlineLook::Stretch))
+            .chain(marks.iter().map(|m| (m.as_slice(), OutlineLook::Snap)))
+            .collect();
         let mesh = paint_mask::curb_mesh(&lines, queries, OUTLINE_LIFT_M);
         let mut curb = VarDictionary::new();
         set_mesh(&mut curb, &mesh);
@@ -189,11 +203,18 @@ impl SimulationNode {
             );
             ZoningDrag::press(&mut core, control, value, at)
         };
-        if let Some(press) = press {
-            self.paint.drag.begin(press);
-            self.paint.wanted = !self.paint.drag.lines().is_empty();
-            self.paint.start_preview(&queries);
+        match press {
+            Some(press) => {
+                self.paint.drag.begin(press);
+                self.paint.wanted = !self.paint.drag.lines().is_empty();
+                self.paint.start_preview(&queries);
+            }
+            None => self.paint.drag.refuse(match control {
+                DragControl::Street => words::NO_STREET,
+                DragControl::Block => words::NOT_IN_BLOCK,
+            }),
         }
+        self.paint.hover_drawn = None;
         self.paint.answer(&queries)
     }
 
@@ -240,10 +261,104 @@ impl SimulationNode {
                 }
             }
         };
+        let (line, parcels) = self.paint.drag.said();
         result.set("written", outcome.written as i64);
         result.set("click", outcome.click);
         result.set("reason", outcome.reason.unwrap_or_default());
+        result.set("line", GString::from(line));
+        result.set("parcels", parcels as i64);
         result
+    }
+
+    /// The zoning tool's hover at the world point `at` (`x`, `z` metres) with no drag in progress
+    /// (round F4, `docs/parcels.md` 20.6): what a press of `control` (0 Street, 1 Block) there
+    /// would take, by the press's own pick, and the parcel under it. Takes the core only when it
+    /// is free: `busy` true while it is held or a road commit's job holds the book, and the tool
+    /// asks again on the next frame. Else `busy` false, `ms` (the time the core was held) and
+    /// `changed`: false when the answer is the last one drawn (nothing else is given then, and
+    /// nothing is laid); true with `found` (a press here takes a run or a block), `parcel` (a
+    /// parcel lies under the pointer), `status` (the words: the parcel's land use and "built" or
+    /// "free", or why a press takes nothing; `words::hover_status`) and `curb` (the run's curb or
+    /// the block's lines and the parcel's outline in look 4, as `paint_begin`'s `curb`). An
+    /// unknown control or a point that is not finite answers `changed` with nothing found.
+    /// `O(c log B + k n)` under the core for the pick and the parcel's lookup (`Hover::at`).
+    #[func]
+    pub fn paint_hover(&mut self, control: i32, at: Vector2) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let control = match control {
+            0 => Some(DragControl::Street),
+            1 => Some(DragControl::Block),
+            _ => None,
+        };
+        let start = Instant::now();
+        let asked = match (control, point_mm(at)) {
+            (Some(control), Some(at)) => {
+                let Some(core) = self.try_lock_core() else {
+                    result.set("busy", true);
+                    return result;
+                };
+                if core.parcels.in_job() {
+                    result.set("busy", true);
+                    return result;
+                }
+                let hover = Hover::at(&core.parcels, control, at);
+                let status = hover.status(&core, control);
+                Some((hover, status))
+            }
+            _ => None,
+        };
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        self.paint.hover_asks += 1;
+        let (lines, status, found, parcel) = match &asked {
+            Some((hover, status)) => (
+                hover.lines(),
+                status.clone(),
+                hover.found(),
+                hover.parcel.is_some(),
+            ),
+            None => (Vec::new(), String::new(), false, false),
+        };
+        let mut h = foldhash::fast::FixedState::with_seed(0x484f_5645_525f_4634).build_hasher();
+        for (points, look) in &lines {
+            points.hash(&mut h);
+            h.write_u8(look.number());
+        }
+        status.hash(&mut h);
+        let key = h.finish();
+        result.set("busy", false);
+        result.set("ms", ms);
+        let changed = self.paint.hover_drawn != Some(key);
+        result.set("changed", changed);
+        if !changed {
+            return result;
+        }
+        self.paint.hover_drawn = Some(key);
+        self.paint.hover_meshes += 1;
+        let queries = self.frame_queries();
+        let lines: Vec<(&[Point], OutlineLook)> =
+            lines.iter().map(|(p, look)| (p.as_slice(), *look)).collect();
+        let mesh = paint_mask::curb_mesh(&lines, &queries, OUTLINE_LIFT_M);
+        let mut curb = VarDictionary::new();
+        set_mesh(&mut curb, &mesh);
+        result.set("found", found);
+        result.set("parcel", parcel);
+        result.set("status", GString::from(status.as_str()));
+        result.set("curb", curb);
+        result
+    }
+
+    /// Forgets the hover's last answer, so the next `paint_hover` is drawn whatever it holds:
+    /// the tool calls it when it hides the hover (a press, the tool's end). Never takes the core.
+    #[func]
+    pub fn paint_hover_clear(&mut self) {
+        self.paint.hover_drawn = None;
+    }
+
+    /// The hover's counters since the node was made: `[questions answered, meshes laid]` (the
+    /// idle and cost tests' count). `O(1)`.
+    #[func]
+    pub fn get_paint_hover_counts(&self) -> PackedInt64Array {
+        PackedInt64Array::from(&[self.paint.hover_asks as i64, self.paint.hover_meshes as i64][..])
     }
 
     /// Ends the drag in progress without an edit and drops its preview. Never takes the core.
@@ -285,37 +400,54 @@ impl SimulationNode {
         result
     }
 
-    /// The twelve paint values in code order, each a Dictionary: `code` (0 to 11), `name`,
-    /// `color`, `icon` (a HUD icon name), `zones` (true for the nine land uses) and `stocked` (false for a land use whose
-    /// zoning profile no enabled pack has a building for, which the palette greys as it greys
-    /// such a profile today; it stays paintable). A land use's name and colour are its zoning
-    /// profile's. `O(values + profiles)`.
+    /// The zoning tool's values in the order of its tiles (round F4: the nine land uses by id,
+    /// keep empty, erase; `words::TOOL_VALUES`; no park), each a Dictionary: `code` (the
+    /// bridge's value code: 0 erase, 1 to 9 the land uses, 10 keep empty), `name`, `color`,
+    /// `icon` (a HUD icon name), `tooltip` (one line, `words::value_tooltip`), `zones` (true for
+    /// the land uses) and `stocked` (false for a land use whose zoning profile no enabled pack has
+    /// a building for, which the palette greys as it greys such a profile today; it stays
+    /// zonable). A land use's name and colour are its zoning profile's. `O(values + profiles)`.
     #[func]
     pub fn paint_values(&self) -> VarArray {
         let core = self.lock_core();
         let mut values = VarArray::new();
-        for code in 0..PAINT_VALUES as u8 {
-            let Some(paint) = Paint::from_code(code) else {
-                continue;
+        for value in TOOL_VALUES {
+            let (stocked, icon) = match value {
+                LineValue::Erase => (true, "erase"),
+                LineValue::KeepEmpty => (true, "free_lots"),
+                LineValue::Land(land_use) => land_use_entry(&core, land_use),
             };
-            let (name, stocked, icon) = match paint {
-                Paint::None => ("Erase".to_owned(), true, "erase"),
-                Paint::KeepEmpty => ("Keep empty".to_owned(), true, "free_lots"),
-                Paint::Park => ("Park".to_owned(), true, "parks"),
-                Paint::Land(land_use) => land_use_entry(&core, land_use),
-            };
+            let paint = Paint::from_code(value.code()).unwrap_or(Paint::None);
             let [r, g, b] = paint_colour(&core, paint);
-            let color = Color::from_rgb(r, g, b);
+            let name = words::value_name(&core, value);
             let mut entry = VarDictionary::new();
-            entry.set("code", i64::from(code));
+            entry.set("code", i64::from(value.code()));
             entry.set("name", GString::from(name.as_str()));
             entry.set("icon", GString::from(icon));
-            entry.set("color", color);
-            entry.set("zones", paint.land_use().is_some());
+            entry.set("tooltip", words::value_tooltip(value, stocked));
+            entry.set("color", Color::from_rgb(r, g, b));
+            entry.set("zones", value.land_use().is_some());
             entry.set("stocked", stocked);
             values.push(&entry.to_variant());
         }
         values
+    }
+
+    /// The zoning tool's two control tiles in the bridge's control codes (0 Street, 1 Block),
+    /// each a Dictionary: `code`, `icon`, `name` and `tooltip` (what a drag and a click do;
+    /// `words::CONTROL_TILES`). `O(1)`.
+    #[func]
+    pub fn paint_control_tiles(&self) -> VarArray {
+        let mut tiles = VarArray::new();
+        for (code, (icon, name, tooltip)) in CONTROL_TILES.iter().enumerate() {
+            let mut entry = VarDictionary::new();
+            entry.set("code", code as i64);
+            entry.set("icon", *icon);
+            entry.set("name", *name);
+            entry.set("tooltip", *tooltip);
+            tiles.push(&entry.to_variant());
+        }
+        tiles
     }
 }
 
@@ -324,43 +456,34 @@ const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
 const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
 const PARK_COLOUR: [f32; 3] = [0.3, 0.68, 0.32];
 
-/// A paint value's colour, sRGB: the one definition that the paint tool's palette
-/// (`paint_values`) and the ground's tint (`get_parcel_paint_palette`, round T2) both read. A land
-/// use's is its zoning profile's, keep empty's when no profile is loaded for it. `O(1)` lookups.
+/// A paint value's colour, sRGB: the one definition that the zoning tool's values
+/// (`paint_values`: the tiles, the stretch's and the curb lines' colours) and the ground's tint
+/// (`get_parcel_paint_palette`, round T2) all read. A land use's is its zoning profile's, keep
+/// empty's when no profile is loaded for it. `O(1)` lookups.
 pub(super) fn paint_colour(core: &SimCore, paint: Paint) -> [f32; 3] {
     match paint {
         Paint::None => ERASE_COLOUR,
         Paint::KeepEmpty => KEEP_EMPTY_COLOUR,
         Paint::Park => PARK_COLOUR,
-        Paint::Land(land_use) => land_use_profile(core, land_use)
+        Paint::Land(land_use) => words::land_use_profile(core, land_use)
             .map_or(KEEP_EMPTY_COLOUR, |profile| {
                 profile.ui_color_rgb.map(|c| f32::from(c) / 255.0)
             }),
     }
 }
 
-// The zoning profile of a land use's zone type and density, when one is loaded.
-fn land_use_profile(core: &SimCore, land_use: LandUse) -> Option<&ZoneProfileRuntime> {
-    let (zone, density) = land_use.zoning();
-    (core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone, density))
-    .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id))
-}
-
-// A land use's name, stock and icon: the first two from the zoning profile of its zone type and
-// density, the icon the palette's for that zone type and density.
-fn land_use_entry(core: &SimCore, land_use: LandUse) -> (String, bool, &'static str) {
+// A land use's stock and icon: the stock from the zoning profile of its zone type and density,
+// the icon the palette's for that zone type and density.
+fn land_use_entry(core: &SimCore, land_use: LandUse) -> (bool, &'static str) {
     let icon = LAND_USE_ICONS[usize::from(land_use.id() - 1)];
-    let Some(profile) = land_use_profile(core, land_use) else {
-        return (format!("{land_use:?}"), false, icon);
+    let Some(profile) = words::land_use_profile(core, land_use) else {
+        return (false, icon);
     };
     let stocked = core
         .stocked_zone_profiles
         .binary_search(&profile.runtime_id)
         .is_ok();
-    (profile.display_name.clone(), stocked, icon)
+    (stocked, icon)
 }
 
 // The palette's icon of each land use, by id: the zone type's, with its density's silhouette

@@ -135,12 +135,12 @@ fn drawn(core: &SimCore, chunk: [i32; 2]) -> Drawn {
                     (p[1] * 1000.0).round() as i64,
                 ]
             });
-            (mm.collect(), parcels.looks[i] as u8, parcels.land_uses[i])
+            (mm.collect(), parcels.looks[i].number(), parcels.land_uses[i])
         })
         .collect()
 }
 
-fn epochs(core: &SimCore) -> [u64; 5] {
+fn epochs(core: &SimCore) -> [u64; 6] {
     draw_epochs(&core.parcels, core.terrain_payload_global_generation)
 }
 
@@ -228,7 +228,7 @@ fn what_is_drawn_is_what_the_book_holds() {
         let entry = book.free_block(key).unwrap();
         for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
             let world_polygon = book.to_world(key, &parcel.polygon).unwrap();
-            let look = zoned.map_or(OutlineLook::FreeUnzoned, |_| OutlineLook::Free) as u8;
+            let look = zoned.map_or(OutlineLook::FreeUnzoned, |_| OutlineLook::Free).number();
             want.push((
                 world_polygon.iter().map(mm).collect(),
                 look,
@@ -238,7 +238,7 @@ fn what_is_drawn_is_what_the_book_holds() {
     }
     for (_, record) in book.built().iter() {
         let polygon = record.polygon.iter().map(mm).collect();
-        want.push((polygon, OutlineLook::Built as u8, record.land_use.id()));
+        want.push((polygon, OutlineLook::Built.number(), record.land_use.id()));
     }
     let mut got: Drawn = TOWN_CHUNKS.iter().flat_map(|&c| drawn(&core, c)).collect();
     // nothing outside the town's chunks draws a parcel
@@ -250,11 +250,11 @@ fn what_is_drawn_is_what_the_book_holds() {
     assert_eq!(got, want);
     let unzoned = got
         .iter()
-        .filter(|d| d.1 == OutlineLook::FreeUnzoned as u8)
+        .filter(|d| d.1 == OutlineLook::FreeUnzoned.number())
         .count();
     let built = got
         .iter()
-        .filter(|d| d.1 == OutlineLook::Built as u8)
+        .filter(|d| d.1 == OutlineLook::Built.number())
         .count();
     assert!(
         unzoned == 0 && built == 1,
@@ -262,7 +262,7 @@ fn what_is_drawn_is_what_the_book_holds() {
     );
     assert!(
         got.iter()
-            .any(|d| d.0 == polygon && d.1 == OutlineLook::Built as u8)
+            .any(|d| d.0 == polygon && d.1 == OutlineLook::Built.number())
     );
     assert_eq!(core.parcels.built().get(built_id).unwrap().polygon, polygon);
 }
@@ -433,7 +433,7 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
     assert_eq!(mesh.custom0[0], 0.0);
     assert_eq!(
         *mesh.custom0.last().unwrap(),
-        OutlineLook::Built as u8 as f32
+        f32::from(OutlineLook::Built.number())
     );
     // the last piece of the square ends where its outline is 60 m long
     let last = 10 * 4 - 1;

@@ -35,16 +35,18 @@
 //! curb line ([`curb_mesh`]).
 
 use crate::nodes::sim::core::FrameQueries;
+use crate::nodes::sim::paint::zoned_curbs;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{FreeBlock, ParcelBook};
+use crate::simulation::parcels::frontage::{LineValue, MatchCounters, match_block};
 use crate::simulation::parcels::paint::{
     CHUNK_TEXELS, ChunkKey, PAINT_VALUES, PaintRaster, TEXEL_MM, chunk_of,
 };
-use crate::simulation::parcels::types::Point;
+use crate::simulation::parcels::types::{Block, Point};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
 use rayon::prelude::*;
-use std::hash::{BuildHasher, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 
 /// Texels along one side of a chunk's mask.
 pub(crate) const MASK_SIDE: usize = CHUNK_TEXELS as usize;
@@ -79,9 +81,10 @@ const ERASE_PREVIEW: [f32; 4] = [0.92, 0.92, 0.92, 0.40];
 /// The bridge's change gates: the book's counters as numbers that move whenever the paint, or
 /// the parcels drawn, may have changed. `[world, texels of the zoned-land raster written]` gate
 /// the paint (round F2: the raster is derived from the parcels, `docs/parcels.md` 20.8),
-/// `[world, cuts and drops, next built id, built count]` the parcels; `world` is the core's
-/// world generation, which a load or a new world advances. `O(1)`.
-pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 5] {
+/// `[world, cuts and drops, next built id, built count, line steps]` the parcels and their curb
+/// lines (round F4: a step that zones only frontage kept empty cuts nothing); `world` is the
+/// core's world generation, which a load or a new world advances. `O(1)`.
+pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 6] {
     let free = book.free_counters();
     [
         world,
@@ -89,6 +92,7 @@ pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 5] {
         free.cuts + free.dropped,
         book.built().next_id(),
         book.built().len() as u64,
+        book.counters().line_steps,
     ]
 }
 
@@ -193,18 +197,46 @@ fn raster_chunks(first: [i32; 2]) -> impl Iterator<Item = ChunkKey> {
     (lo.0..=hi.0).flat_map(move |i| (lo.1..=hi.1).map(move |j| (i, j)))
 }
 
-/// How a parcel's outline is drawn: the look's number picks its colour and width in the outline
-/// material's palette (`parcel_outlines.gd`, `LOOKS`).
+/// How a line on the ground is drawn: the look's number ([`Self::number`]) picks its colour,
+/// width and dashes in the outline material's palette (`parcel_outlines.gd`, `LOOKS`; the
+/// values' colours from `paint_values`). Sixteen numbers, the shader's palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutlineLook {
     /// A free parcel zoned with a land use.
-    Free = 0,
+    Free,
     /// A free parcel whose building rectangle's centre is on no land use: not zoned.
-    FreeUnzoned = 1,
+    FreeUnzoned,
     /// A built parcel (quiet).
-    Built = 2,
+    Built,
     /// The zoning drag's stretch along the curb (round F3), in the chosen value's colour.
-    Stretch = 3,
+    Stretch,
+    /// What a press at the pointer would take, and the parcel under it (round F4's hover).
+    Hover,
+    /// Zoned frontage along the curb in its value's colour (round F4, `docs/parcels.md` 20.8): a
+    /// land use or keep empty, never erase.
+    Curb(LineValue),
+    /// A mark across the curb where a stretch's end snapped (round F4), in the stretch's colour.
+    Snap,
+}
+
+/// The look number of the first curb look: a curb of value code `c` (1 to 10) is look
+/// `CURB_LOOK_BASE + c`.
+pub(crate) const CURB_LOOK_BASE: u8 = 4;
+
+impl OutlineLook {
+    /// The look's number in the outline material's palette: 0 to 4 the looks above
+    /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14), 15 a snap.
+    pub(crate) fn number(self) -> u8 {
+        match self {
+            OutlineLook::Free => 0,
+            OutlineLook::FreeUnzoned => 1,
+            OutlineLook::Built => 2,
+            OutlineLook::Stretch => 3,
+            OutlineLook::Hover => 4,
+            OutlineLook::Curb(value) => CURB_LOOK_BASE + value.code().max(1),
+            OutlineLook::Snap => 15,
+        }
+    }
 }
 
 /// The parcels one chunk draws, in world metres: free ones by ascending block key in their
@@ -224,9 +256,25 @@ pub(crate) struct ChunkParcels {
     pub(crate) blocks: Vec<(u64, u32)>,
     /// The first built parcel's polygon (`parcels_in_chunk` only).
     pub(crate) built_first: u32,
+    /// The zoned frontage's curb lines (round F4): every line's points back to back, `[x, z]`
+    /// metres, open, in the order of [`Self::curb_blocks`].
+    pub(crate) curb_points: Vec<[f64; 2]>,
+    /// Each curb line's first point.
+    pub(crate) curb_starts: Vec<u32>,
+    /// Each curb line's look ([`OutlineLook::Curb`] of its value).
+    pub(crate) curb_looks: Vec<OutlineLook>,
+    /// Each block drawn with curb lines (the painted blocks, then by key the blocks kept empty
+    /// only), by ascending key, with its first curb line (`parcels_in_chunk` only).
+    pub(crate) curb_blocks: Vec<(u64, u32)>,
     // scratch: the painted blocks or built parcels found
     found: Vec<u64>,
     keys: Vec<u64>,
+    // the blocks the chunk draws that have no entry but frontage kept empty, ascending, with the
+    // revision of the lines that can zone them (`kept_blocks`)
+    kept: Vec<(u64, u64)>,
+    // scratch: line ids, and a block's curb lines in world millimetres
+    line_ids: Vec<u64>,
+    curbs: Vec<(LineValue, Vec<Point>)>,
 }
 
 impl ChunkParcels {
@@ -237,6 +285,29 @@ impl ChunkParcels {
         self.land_uses.clear();
         self.blocks.clear();
         self.built_first = 0;
+        self.curb_points.clear();
+        self.curb_starts.clear();
+        self.curb_looks.clear();
+        self.curb_blocks.clear();
+    }
+
+    // The curb lines of `lines` (world millimetres) appended in their values' looks.
+    fn push_curbs(&mut self, lines: &[(LineValue, Vec<Point>)]) {
+        for (value, points) in lines {
+            if points.len() < 2 {
+                continue;
+            }
+            self.curb_starts.push(self.curb_points.len() as u32);
+            (self.curb_points)
+                .extend(points.iter().map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0]));
+            self.curb_looks.push(OutlineLook::Curb(*value));
+        }
+    }
+
+    /// Curb line `index`'s points.
+    pub(crate) fn curb(&self, index: usize) -> &[[f64; 2]] {
+        let end = (self.curb_starts.get(index + 1)).map_or(self.curb_points.len(), |&e| e as usize);
+        &self.curb_points[self.curb_starts[index] as usize..end]
     }
 
     fn push(&mut self, polygon: impl Iterator<Item = Point>, look: OutlineLook, land_use: u8) {
@@ -303,6 +374,7 @@ fn owned_built(book: &ParcelBook, chunk: [i32; 2], parcels: &mut ChunkParcels) {
 pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut ChunkParcels) {
     out.clear();
     owned_blocks(book, chunk, out);
+    kept_blocks(book, chunk, out);
     let keys = std::mem::take(&mut out.keys);
     for &key in &keys {
         let (Some(block), Some(entry)) = (book.store().block(key), book.free_block(key)) else {
@@ -311,6 +383,39 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         out.blocks.push((key, out.starts.len() as u32));
         push_free_parcels(out, block.origin, entry);
     }
+    // the curb lines of the painted blocks and the blocks kept empty only, by ascending key
+    let kept = std::mem::take(&mut out.kept);
+    let mut curbs = std::mem::take(&mut out.curbs);
+    let (mut a, mut b) = (0, 0);
+    while a < keys.len() || b < kept.len() {
+        let painted = b == kept.len() || (a < keys.len() && keys[a] < kept[b].0);
+        let key = if painted { keys[a] } else { kept[b].0 };
+        if painted {
+            a += 1;
+        } else {
+            b += 1;
+        }
+        let Some(block) = book.store().block(key) else {
+            continue;
+        };
+        curbs.clear();
+        match book.free_block(key) {
+            Some(entry) => zoned_curbs(block, key, &entry.zoning, &mut curbs),
+            None => {
+                if let Ok(normal) = Block::new(&block.input) {
+                    let zoning =
+                        match_block(block, &normal, book.lines(), &mut MatchCounters::default());
+                    zoned_curbs(block, key, &zoning, &mut curbs);
+                }
+            }
+        }
+        if !curbs.is_empty() {
+            out.curb_blocks.push((key, out.curb_starts.len() as u32));
+            out.push_curbs(&curbs);
+        }
+    }
+    out.curbs = curbs;
+    out.kept = kept;
     out.keys = keys;
     out.built_first = out.starts.len() as u32;
     owned_built(book, chunk, out);
@@ -325,6 +430,74 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         }
     }
     out.found = ids;
+}
+
+// The blocks chunk `chunk` draws (their smallest outline vertex lies in it) that have no entry
+// but frontage a keep-empty line can zone (its box grown by `T` meets theirs), ascending, into
+// `parcels.kept`, each with a hash of the ids of the keep-empty and erase lines that can zone it:
+// the only lines that zone a block with no land use, and a line's points never change under its
+// id. `O(c k log B + k v + c' L)` for the `c` world cells under the chunk and their `k` blocks of
+// `v` outline vertices, then the `L` lines of the `c'` cells those blocks' boxes touch; no match.
+fn kept_blocks(book: &ParcelBook, chunk: [i32; 2], parcels: &mut ChunkParcels) {
+    parcels.kept.clear();
+    let (world, store, lines) = (book.world(), book.store(), book.lines());
+    let (lo, hi) = chunk_box(chunk);
+    let (first, last) = (world.cell_of(lo), world.cell_of(hi));
+    let mut union: Option<[i64; 4]> = None;
+    for i in first.0..=last.0 {
+        for j in first.1..=last.1 {
+            store.blocks_in_chunk((i, j), &mut parcels.line_ids);
+            for &key in &parcels.line_ids {
+                let Some(block) = store.block(key) else {
+                    continue;
+                };
+                let p = block.input.outline[0];
+                if book.free_block(key).is_some()
+                    || !in_chunk([p[0] + block.origin[0], p[1] + block.origin[1]], chunk)
+                {
+                    continue;
+                }
+                let b = rest::block_box(block);
+                union = Some(union.map_or(b, |u| {
+                    [u[0].min(b[0]), u[1].min(b[1]), u[2].max(b[2]), u[3].max(b[3])]
+                }));
+                parcels.kept.push((key, 0));
+            }
+        }
+    }
+    let Some(union) = union else {
+        return;
+    };
+    parcels.kept.sort_unstable();
+    parcels.kept.dedup();
+    lines.in_box(union, &mut parcels.line_ids);
+    let near = |line: &crate::simulation::parcels::frontage::FrontageLine| {
+        matches!(line.value, LineValue::KeepEmpty | LineValue::Erase)
+    };
+    if !(parcels.line_ids.iter()).any(|&id| lines.get(id).is_some_and(|l| l.value == LineValue::KeepEmpty)) {
+        parcels.kept.clear();
+        return;
+    }
+    let ids = &parcels.line_ids;
+    parcels.kept.retain_mut(|(key, revision)| {
+        let Some(block) = store.block(*key) else {
+            return false;
+        };
+        let b = rest::block_box(block);
+        let mut h = revision_hasher();
+        let mut keeps = false;
+        for &id in ids {
+            let Some(line) = lines.get(id).filter(|l| near(l)) else {
+                continue;
+            };
+            if rest::line_box(&line.points).is_some_and(|l| rest::boxes_meet(l, b)) {
+                keeps |= line.value == LineValue::KeepEmpty;
+                h.write_u64(id);
+            }
+        }
+        *revision = h.finish();
+        keeps
+    });
 }
 
 // The free parcels of the painted block `entry` (origin `origin`) in its cut's order, in world
@@ -345,7 +518,8 @@ fn push_free_parcels(out: &mut ChunkParcels, origin: Point, entry: &FreeBlock) {
 
 /// Chunk `chunk`'s parcels' revision: 0 when it draws none, else a hash of the keys and origins
 /// of its painted blocks, their free parcels' keys (which hash their polygons) and land uses,
-/// and its built parcels' ids (a built parcel's polygon never changes under its id), land uses
+/// their zoning (the curb lines), the blocks it draws kept empty only with the ids of the lines
+/// that can zone them (`kept_blocks`), and its built parcels' ids (a built parcel's polygon never changes under its id), land uses
 /// and generations. `scratch` takes the keys found. Adopt first. `O(c k log B + p)` for the
 /// `p` parcels: no polygon is read.
 pub(crate) fn parcels_revision(
@@ -355,7 +529,8 @@ pub(crate) fn parcels_revision(
 ) -> u64 {
     owned_blocks(book, chunk, scratch);
     owned_built(book, chunk, scratch);
-    if scratch.keys.is_empty() && scratch.found.is_empty() {
+    kept_blocks(book, chunk, scratch);
+    if scratch.keys.is_empty() && scratch.found.is_empty() && scratch.kept.is_empty() {
         return 0;
     }
     let mut h = revision_hasher();
@@ -371,6 +546,13 @@ pub(crate) fn parcels_revision(
             h.write_u64(free);
             h.write_u8(zoned.map_or(0, |u| u.id()));
         }
+        // its zoned frontage, which its curb lines draw (round F4)
+        entry.zoning.hash(&mut h);
+    }
+    h.write_u8(0xfe);
+    for &(key, lines) in &scratch.kept {
+        h.write_u64(key);
+        h.write_u64(lines);
     }
     h.write_u8(0xff);
     for &id in &scratch.found {
@@ -436,33 +618,44 @@ impl OutlineStrips {
             let first = self.points[*self.starts.last().expect("pushed above") as usize];
             self.points.push(first);
         }
+        for index in 0..parcels.curb_starts.len() {
+            self.push_open(parcels.curb(index), parcels.curb_looks[index]);
+        }
     }
 
-    /// The strips of open lines `lines` (world millimetres) in look `look`, cut as
+    // An open strip through `line` (metres) in look `look`, each piece at most
+    // [`OUTLINE_STEP_M`] long.
+    fn push_open(&mut self, line: &[[f64; 2]], look: OutlineLook) {
+        if line.len() < 2 {
+            return;
+        }
+        self.starts.push(self.points.len() as u32);
+        self.looks.push(look);
+        for pair in line.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let pieces = (length / OUTLINE_STEP_M).ceil().max(1.0) as usize;
+            for piece in 0..pieces {
+                let t = piece as f64 / pieces as f64;
+                self.points
+                    .push([a[0] + (b[0] - a[0]) * t, 0.0, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        let last = line[line.len() - 1];
+        self.points.push([last[0], 0.0, last[1]]);
+    }
+
+    /// The strips of open lines `lines` (world millimetres), each in its look, cut as
     /// [`Self::fill`] cuts a polygon's edges, not closed. `O(P + L / step)`.
-    pub(crate) fn fill_lines(&mut self, lines: &[&[Point]], look: OutlineLook) {
+    pub(crate) fn fill_lines(&mut self, lines: &[(&[Point], OutlineLook)]) {
         self.points.clear();
         self.starts.clear();
         self.looks.clear();
-        for line in lines {
-            if line.len() < 2 {
-                continue;
-            }
-            self.starts.push(self.points.len() as u32);
-            self.looks.push(look);
-            let metres = |p: Point| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0];
-            for pair in line.windows(2) {
-                let (a, b) = (metres(pair[0]), metres(pair[1]));
-                let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-                let pieces = (length / OUTLINE_STEP_M).ceil().max(1.0) as usize;
-                for piece in 0..pieces {
-                    let t = piece as f64 / pieces as f64;
-                    self.points
-                        .push([a[0] + (b[0] - a[0]) * t, 0.0, a[1] + (b[1] - a[1]) * t]);
-                }
-            }
-            let last = metres(line[line.len() - 1]);
-            self.points.push([last[0], 0.0, last[1]]);
+        let mut metres = Vec::new();
+        for &(line, look) in lines {
+            metres.clear();
+            metres.extend(line.iter().map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0]));
+            self.push_open(&metres, look);
         }
     }
 
@@ -545,8 +738,9 @@ fn drape_strip(strip: &mut [[f64; 3]], surface: &GradedSurface<'_>, scratch: &mu
 /// vertices of its `k` blocks and the `b` points of its built parcels.
 pub(crate) fn outline_box(book: &ParcelBook, scratch: &ChunkParcels) -> Option<[i64; 4]> {
     let store = book.store();
-    let blocks = (scratch.keys.iter())
-        .filter_map(|&key| store.block(key))
+    let kept = scratch.kept.iter().map(|&(key, _)| key);
+    let blocks = (scratch.keys.iter().copied().chain(kept))
+        .filter_map(|key| store.block(key))
         .flat_map(|block| {
             let origin = block.origin;
             (block.input.outline.iter()).map(move |p| [p[0] + origin[0], p[1] + origin[1]])
@@ -625,10 +819,15 @@ impl OutlinePlan {
     }
 }
 
-/// The zoning drag's curb lines `lines` (world millimetres) laid on the published surface of
-/// `queries`, `lift` metres up, as the outlines' triangle list in [`OutlineLook::Stretch`]; empty
-/// without lines or before the first publication. `O(L / 8 m)` graded queries, off the core.
-pub(crate) fn curb_mesh(lines: &[&[Point]], queries: &FrameQueries, lift: f64) -> OutlineMesh {
+/// Lines on the ground (world millimetres, each in its look: the zoning drag's stretch and its
+/// snap marks, the hover's run and parcel) laid on the published surface of `queries`, `lift`
+/// metres up, as the outlines' triangle list; empty without lines or before the first
+/// publication. `O(L / 8 m)` graded queries, off the core.
+pub(crate) fn curb_mesh(
+    lines: &[(&[Point], OutlineLook)],
+    queries: &FrameQueries,
+    lift: f64,
+) -> OutlineMesh {
     let mut mesh = OutlineMesh::default();
     let Some(surface) = queries.surface.as_deref() else {
         return mesh;
@@ -637,7 +836,7 @@ pub(crate) fn curb_mesh(lines: &[&[Point]], queries: &FrameQueries, lift: f64) -
         return mesh;
     }
     let mut strips = OutlineStrips::default();
-    strips.fill_lines(lines, OutlineLook::Stretch);
+    strips.fill_lines(lines);
     strips.drape(&|query| surface.with_graded_surface(|ground, scratch| query(ground, scratch)));
     mesh.fill(&strips, lift);
     mesh
@@ -678,7 +877,7 @@ impl OutlineMesh {
         self.indices.clear();
         let at = |p: [f64; 3]| [p[0] as f32, (p[1] + lift) as f32, p[2] as f32];
         for index in 0..strips.starts.len() {
-            let look = strips.looks[index] as u8 as f32;
+            let look = f32::from(strips.looks[index].number());
             let mut station = 0.0;
             for pair in strips.strip(index).windows(2) {
                 let (a, b) = (at(pair[0]), at(pair[1]));
