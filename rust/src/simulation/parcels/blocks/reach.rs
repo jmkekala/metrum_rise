@@ -236,8 +236,10 @@ pub(in crate::simulation::parcels) struct FrontageLand {
 /// when it has unzoned curb or something is taken; a copy with neither is given as section 3.10
 /// gives the block, byte for byte.
 ///
-/// Where the roots cannot be made and nothing was taken, the copy is given whole, as section
-/// 3.10 has it; once something was taken, [`Given::Failed`].
+/// Where the roots cannot be made and nothing was taken from a copy without unzoned curb, the
+/// copy is given whole, as section 3.10 has it; once something was taken, or where the copy has
+/// unzoned curb (round F1c: its whole land would front on curb its cut does not zone),
+/// [`Given::Failed`].
 ///
 /// The cost of [`roots_of`]'s overlay, then one overlay for the clip less the block's own built
 /// parcels (when it has some) and one for the land less the clip: `O((A + T) log (A + T))` for
@@ -332,10 +334,13 @@ fn reach_land(
     counters: &mut ReachCounters,
 ) -> FrontageLand {
     let taking = !taken.is_empty();
+    // a copy with unzoned curb is never given whole for a failure (round F1c): its whole land
+    // would put parcels along curb no line of its cut zones
+    let strict = taking || lay.unzoned.contains(&true);
     let fail = |counters: &mut ReachCounters| {
         counters.failed += 1;
         FrontageLand {
-            given: if taking { Given::Failed } else { Given::Whole },
+            given: if strict { Given::Failed } else { Given::Whole },
             reach: Vec::new(),
         }
     };
@@ -395,7 +400,21 @@ fn reach_land(
                     if on_the_outline(polygon[j], polygon[(j + 1) % v], outline) {
                         continue;
                     }
-                    let hull = seam_hull(&[polygon[j], polygon[(j + 1) % v]]);
+                    // an edge with an end on the outline lays no seam either (round F1c): its
+                    // hull would reach the curb beside the parcel and leave a 2 mm strip of land
+                    // along it, fronting on the curb outside the parcel; the parcel is held whole
+                    // there by the put-back (`built_put_back`)
+                    let (p, q) = (polygon[j], polygon[(j + 1) % v]);
+                    if near_outline(p, outline) || near_outline(q, outline) {
+                        pieces.push(Piece {
+                            a: q,
+                            b: p,
+                            s: 1,
+                            edge: 0,
+                        });
+                        continue;
+                    }
+                    let hull = seam_hull(&[p, q]);
                     let h = hull.len();
                     // a root runs along the hull's outer edges with the hull on its left
                     pieces.extend((0..h).map(|k| Piece {
@@ -718,7 +737,10 @@ fn make_roots(
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
                 built_put_back(&mut points, &mut along, &built, &input.outline);
-                kept_off_put_back(&mut points, &mut along, kept_off, &input.outline);
+                if !kept_off.is_empty() {
+                    kept_off_put_back(&mut points, &mut along, kept_off, &input.outline);
+                    built_put_back(&mut points, &mut along, &built, &input.outline);
+                }
             }
             let m = points.len();
             let mut kinds = Vec::with_capacity(m);
@@ -1154,6 +1176,23 @@ fn draft_put_back(draft: &mut Draft, built: &[Vec<Point>]) {
         if !polygons_overlap(&draft.outline, b) || inside_land(&draft.outline, b) {
             continue;
         }
+        // the piece's vertices inside the parcel replaced by its boundary (round F1c): each edge
+        // labelled by the piece's edge it came from, the new ones land edges
+        let mut along: Vec<Along> = (0..draft.outline.len() as u32).map(Along::Chain).collect();
+        around_built(&mut draft.outline, &mut along, b, &|_, _, _| Along::Rear);
+        let (kinds, sides) = (draft.kinds.clone(), draft.edge_side.clone());
+        draft.kinds = (along.iter())
+            .map(|a| match a {
+                Along::Chain(k) => kinds[*k as usize],
+                _ => EdgeKind::Land,
+            })
+            .collect();
+        draft.edge_side = (along.iter())
+            .map(|a| match a {
+                Along::Chain(k) => sides[*k as usize],
+                _ => NO_SIDE,
+            })
+            .collect();
         for &w in b {
             if point_in_polygon(&draft.outline, w) != Place::Outside {
                 continue;
@@ -1163,6 +1202,24 @@ fn draft_put_back(draft: &mut Draft, built: &[Vec<Point>]) {
             draft.kinds.insert(best + 1, draft.kinds[best]);
             draft.edge_side.insert(best + 1, draft.edge_side[best]);
         }
+    }
+}
+
+// Whether `p` lies within the lattice rounding of the outline: its squared distance from the
+// nearest outline edge at most 2 mm2. `O(n)`.
+fn near_outline(p: Point, outline: &[Point]) -> bool {
+    let n = outline.len();
+    let e = nearest_edge(outline, p);
+    let (a, c) = (outline[e], outline[(e + 1) % n]);
+    let (d, w) = (sub(c, a), sub(p, a));
+    let (l2, t) = (len2(d), dot(w, d));
+    if t <= 0 {
+        len2(w) <= 2
+    } else if t >= l2 {
+        len2(sub(p, c)) <= 2
+    } else {
+        let x = cross(d, w);
+        x * x <= 2 * l2
     }
 }
 
