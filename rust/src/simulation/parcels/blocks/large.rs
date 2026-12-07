@@ -910,10 +910,17 @@ fn widened(shape: &[Point]) -> Vec<Point> {
 /// counter-clockwise from its least point: every point within `SEAM_MM` (on each axis) of the
 /// hull of `points`. `O(n log n)` for `n` points (Andrew's monotone chain, in integers).
 pub(super) fn seam_hull(shape: &[Point]) -> Vec<Point> {
+    seam_hull_by(shape, SEAM_MM)
+}
+
+/// [`seam_hull`] with the points moved by `(+-seam, +-seam)`: every point within `seam` (on each
+/// axis) of the hull of `points`. The take-out seam of zoning by frontage (`reach.rs`,
+/// `TAKE_OUT_SEAM_MM`) is wider than section 3.5's. `O(n log n)`.
+pub(super) fn seam_hull_by(shape: &[Point], seam: i64) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::with_capacity(4 * shape.len());
     for p in shape {
         for (dx, dy) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
-            points.push([p[0] + dx * SEAM_MM, p[1] + dy * SEAM_MM]);
+            points.push([p[0] + dx * seam, p[1] + dy * seam]);
         }
     }
     points.sort_unstable();

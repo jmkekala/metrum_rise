@@ -6,7 +6,7 @@
 //! once in release.
 
 use super::*;
-use crate::simulation::parcels::blocks::RoadBlocks;
+use crate::simulation::parcels::blocks::{OVERLAY_SHIFT_BOUND_UM, RoadBlocks};
 use crate::simulation::parcels::book::free_parcel_key;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::fixtures::{RawBlock, generated_key};
@@ -320,16 +320,9 @@ fn a_sample_of_the_sweeps_is_clean() {
     let (t, _) = sweep("sample of the test blocks", &blocks, &[tenths], &[]);
     assert_eq!(t.faults(), 0, "{}", t.line());
     assert!(t.parcels.iter().all(|&p| p > 0), "{}", t.line());
+    assert!(t.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", t.line());
     let (t, b) = sweep("sample of the test blocks", &blocks, &[], &[alternate]);
-    // one root of the rezoning holds a built parcel only in part: the reach rule's own fault
-    // with built parcels (`the_reach_rule_with_a_third_built`), not the cut's
-    assert_eq!((t.kernel, t.slab), (1, 1), "{}", t.line());
-    assert_eq!(
-        t.outside + t.cross_overlap + t.built_moved + t.unzoned_use,
-        0,
-        "{}",
-        t.line()
-    );
+    assert_eq!(t.faults(), 0, "{}", t.line());
     assert_eq!(b.on_unzoned, 0);
 }
 
@@ -462,56 +455,87 @@ fn the_sweeps_of_section_20_12() {
     }
     eprintln!("F1_SWEEP all: {}", all.line());
     assert_eq!(all.faults(), 0, "{}", all.line());
+    assert!(all.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", all.line());
     assert_eq!(far.on_unzoned, 0);
 }
 
-// The reach rule of section 3.10 alone with built parcels (the record behind bar F1-2's rezoned
-// sweeps): every test block cut for houses, every third parcel built, then the reach rule's
-// roots for shops, each root checked with the built parcels it holds. A root holding a built
-// parcel only in part (the hole cut of section 3.6 can run through one) is a fault of the
-// kernel's check; counted and printed.
+// The reach rule of section 3.10 alone with built parcels (bar F1b-3): every test block and
+// every block of the game's sets cut for houses, every third parcel built, then the reach
+// rule's roots for shops, each root checked with the built parcels it holds. Counted: roots
+// holding a built parcel only in part (the hole cut of section 3.6 ran through one, or the
+// rounding at the curb left a fraction of a millimetre of one out, before round F1b), faults
+// of the kernel's check, and blocks given whole with built parcels whose roots without them
+// were made (the roots could not be made).
 #[test]
-#[ignore = "a record of today's reach rule with built parcels; run once in release"]
+#[ignore = "the reach rule with built parcels on every set; run once in release"]
 fn the_reach_rule_with_a_third_built() {
     use crate::simulation::parcels::blocks::split_blocks;
     use crate::simulation::parcels::types::{Profile, SplitMethod};
-    let (mut faults, mut roots, mut built) = (0, 0, 0);
-    for block in test_blocks() {
-        let Some(first) = cut_block(&block, &zoning_by(&block, |_, l| vec![(0, l, 0)])) else {
-            continue;
-        };
-        let with = with_a_third_built(&block, &first);
-        built += with.input.built.len();
-        for given in split_blocks(&with, SplitMethod::BoxSplit) {
-            roots += 1;
-            let mut list = crate::simulation::parcels::split_block(&given, &Profile::SHOPS);
-            list.extend(given.built().iter().map(Parcel::built));
-            let v =
-                crate::simulation::parcels::check::check_parcels(&given, &Profile::SHOPS, &list);
-            if v.total() > 0 {
-                faults += 1;
-                eprintln!("F1_REACH_BUILT fault {:016x}: {v:?}", block.input.key);
-            }
-        }
+    let mut sets: Vec<(String, Vec<RoadBlock>)> = vec![("the 299 test blocks".to_string(), test_blocks())];
+    sets.extend(game_blocks().into_iter().map(|(n, b)| (n, b.blocks)));
+    let (mut all_partial, mut all_faults, mut all_failed) = (0, 0, 0);
+    for (name, blocks) in &sets {
+        let counts: Vec<[usize; 5]> = crate::thread_pools::install(|| {
+            (blocks.par_iter())
+                .map(|block| {
+                    let houses = zoning_by(block, |_, l| vec![(0, l, 0)]);
+                    let Some(first) = cut_block(block, &houses) else {
+                        return [0; 5];
+                    };
+                    let with = with_a_third_built(block, &first);
+                    let given = split_blocks(&with, SplitMethod::BoxSplit);
+                    let without = split_blocks(block, SplitMethod::BoxSplit);
+                    let whole = |g: &[Block], b: &RoadBlock| {
+                        g.len() == 1 && g[0].outline() == Block::new(&b.input).unwrap().outline()
+                    };
+                    let failed = usize::from(whole(&given, &with) && !whole(&without, block));
+                    let (mut partial, mut faults) = (0, 0);
+                    for g in &given {
+                        partial += (g.built().iter())
+                            .filter(|b| !inside_land(g.outline(), &b.polygon))
+                            .count();
+                        let mut list = crate::simulation::parcels::split_block(g, &Profile::SHOPS);
+                        list.extend(g.built().iter().map(Parcel::built));
+                        let v = check_parcels(g, &Profile::SHOPS, &list);
+                        if v.total() > 0 {
+                            faults += 1;
+                            eprintln!("F1_REACH_BUILT fault {:016x}: {v:?}", block.input.key);
+                        }
+                    }
+                    [with.input.built.len(), given.len(), partial, faults, failed]
+                })
+                .collect()
+        });
+        let sum = |k: usize| counts.iter().map(|c| c[k]).sum::<usize>();
+        eprintln!(
+            "F1_REACH_BUILT {name}, shops, {} built: {} blocks given, {} built parcels held in part, {} with a fault, {} blocks whose roots could not be made",
+            sum(0),
+            sum(1),
+            sum(2),
+            sum(3),
+            sum(4)
+        );
+        all_partial += sum(2);
+        all_faults += sum(3);
+        all_failed += sum(4);
     }
-    eprintln!(
-        "F1_REACH_BUILT shops on the test blocks, {built} built: {roots} blocks given, {faults} with a fault"
-    );
+    assert_eq!((all_partial, all_faults, all_failed), (0, 0, 0));
 }
 
-// The smallest failing case of section 20.4's "no overlap between cuts" found by the sweeps
-// (round F1, for review): a survey block zoned on the quarters of every side with four cuts. A
-// houses parcel's side line meets the houses' claim's rear; the overlay snaps the crossing of
-// the claim's rear with the seam's hull onto the parcel's own edge, two millimetres away, and a
-// shops parcel then shares 50 mm2 with the houses parcel. A take-out seam of 5 mm instead of
-// the 2 mm of section 3.5 clears it (measured, not built: the seam is the design's).
+// The smallest failing case of section 20.4's "no overlap between cuts" that round F1's sweeps
+// found (bar F1b-1): a survey block zoned on the quarters of every side with four cuts. With the
+// 2 mm seam of section 3.5 the overlay moved the crossing of the shops' land's rear with the
+// seam's hull of a houses parcel's rear 2.3 mm along that rear, from (35049.7, 111017.8) onto
+// the crossing with the parcel's own edge at (35052, 111018), and a shops parcel shared 50 mm2
+// with the houses parcel. With the take-out seam no two cuts share area, and no part moved
+// farther than the bound.
 #[test]
-#[ignore = "fails: the case of 20.13's open question on the take-out seam"]
 fn two_cuts_share_area_on_one_survey_block() {
     let block = (test_blocks().into_iter())
         .find(|b| b.input.key == 0x253a_4ba9_5c1c_159f)
         .unwrap();
     let mut t = Tally::default();
     cut_and_check(&block, &zoning_by(&block, PATTERNS[7].1), &mut t);
-    assert_eq!(t.cross_overlap, 0, "{}", t.line());
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    assert!(t.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", t.line());
 }

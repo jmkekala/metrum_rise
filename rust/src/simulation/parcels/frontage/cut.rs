@@ -8,10 +8,13 @@
 //! The kernel is not changed: a block zoned whole with one land use is given to it byte for
 //! byte as today.
 
-use super::super::blocks::{Given, RoadBlock, Taken, claim_shapes, frontage_land};
+use super::super::blocks::{Given, RoadBlock, Taken, claim_shapes, frontage_land, nearest_edge};
 use super::super::box_split::{BoxSplit, box_split_tree};
 use super::super::check::frontage_flags;
-use super::super::geom::{cross, dot, len2, polygons_overlap, round_inward, sub, twice_area};
+use super::super::geom::{
+    Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward, sub,
+    twice_area,
+};
 use super::super::hash::point_key;
 use super::super::land_use::LandUse;
 use super::super::split_block;
@@ -158,7 +161,9 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
     let whole = Block::new(&block.input).ok()?;
     let runs = cut_runs(zoning, whole.sides().len());
     let lengths = side_lengths(&whole);
-    let pieces = split_curb(&whole, &runs);
+    let built_polygons = built_ccw(whole.built());
+    let mut pieces = split_curb(&whole, &runs, &built_polygons);
+    built_on_curb(&mut pieces, &built_polygons);
 
     let mut parcels: Vec<Parcel> = Vec::new();
     let mut parts: Vec<CutPart> = Vec::new();
@@ -300,7 +305,13 @@ fn cut_runs(zoning: &BlockZoning, sides: usize) -> Vec<Vec<Run>> {
 // vertex is the point at its length along the side by section 7.2's rule, the inward rounding
 // of its fraction of the edge. A piece that the rounding leaves without length is dropped.
 // `O(n + s)`.
-fn split_curb(block: &Block, runs: &[Vec<Run>]) -> Vec<Piece> {
+//
+// A split within a built parcel's frontage (round F1b: the parcel's own curb edge runs within
+// the rounding of the curb, nearer it than the inward rounding, so the split vertex could lie
+// inside the parcel) is moved to the nearer end of that frontage edge (`off_built`): a
+// stretch's end inside a built parcel's frontage is taken to the parcel's corner, so the copy
+// never cuts a built parcel; two ends taken to one corner leave a piece without length, dropped.
+fn split_curb(block: &Block, runs: &[Vec<Run>], built: &[Vec<Point>]) -> Vec<Piece> {
     let outline = block.outline();
     let n = outline.len();
     let kinds = block.edge_kinds();
@@ -340,7 +351,8 @@ fn split_curb(block: &Block, runs: &[Vec<Run>]) -> Vec<Piece> {
                     i128::from(a[0]) * i128::from(l) + i128::from(b[0] - a[0]) * o,
                     i128::from(a[1]) * i128::from(l) + i128::from(b[1] - a[1]) * o,
                 ];
-                round_inward(num, i128::from(l), a, b)
+                let at = round_inward(num, i128::from(l), a, b);
+                off_built(at, a, b, w[0] - a0, l, built)
             };
             pieces.push(Piece {
                 start,
@@ -362,6 +374,104 @@ fn split_curb(block: &Block, runs: &[Vec<Run>]) -> Vec<Piece> {
         keep[k - 1]
     });
     pieces
+}
+
+// The built parcels counter-clockwise. `O(b v)`.
+fn built_ccw(built: &[BuiltParcel]) -> Vec<Vec<Point>> {
+    (built.iter())
+        .map(|b| {
+            let mut polygon = b.polygon.clone();
+            if twice_area(&polygon) < 0 {
+                polygon.reverse();
+            }
+            polygon
+        })
+        .collect()
+}
+
+// The split vertex `at` of edge `a -> b` (`o` millimetres along its `l`), or, when its place
+// falls within a built parcel's frontage on the edge (between two neighbouring vertices of the
+// parcel that both lie on the edge within the lattice rounding, the parcel's edge between them
+// along the curb), the nearer of those two vertices, the first on a tie (see `split_curb`).
+// Splits are taken so in their order along the edge, so a moved vertex never passes another.
+// `O(b v)`.
+fn off_built(at: Point, a: Point, b: Point, o: i64, l: i64, built: &[Vec<Point>]) -> Point {
+    let d = sub(b, a);
+    let l2 = len2(d);
+    // places along the edge, scaled by `l2 * l`: a vertex's `t * l`, the split's `o * l2`
+    let target = i128::from(o) * l2;
+    let on = |q: Point| {
+        let x = cross(d, sub(q, a));
+        x * x <= 2 * l2
+    };
+    for parcel in built {
+        let v = parcel.len();
+        for i in 0..v {
+            let (p, q) = (parcel[i], parcel[(i + 1) % v]);
+            if !on(p) || !on(q) {
+                continue;
+            }
+            let (tp, tq) = (
+                dot(sub(p, a), d) * i128::from(l),
+                dot(sub(q, a), d) * i128::from(l),
+            );
+            let (lo, hi) = (tp.min(tq), tp.max(tq));
+            if target < lo || target > hi || lo < 0 || hi > l2 * i128::from(l) {
+                continue;
+            }
+            let (near, far) = if tp <= tq { (p, q) } else { (q, p) };
+            return if target - lo <= hi - target { near } else { far };
+        }
+    }
+    at
+}
+
+// The vertices of the block's built parcels that the curb split left outside the split outline
+// put on it (round F1b, `docs/parcels.md` section 20.3, step 1): a split vertex is the inward
+// rounding of its place, so the outline's edge from it runs a fraction of a millimetre inside a
+// built parcel's vertex on the curb beyond. Each vertex of a built parcel strictly outside the
+// outline and within the lattice rounding of it (its squared distance from the nearest edge at
+// most 2 mm2) is put between the two ends of the nearest edge (exact; the first on a tie): the
+// piece is split there, both halves of its kind, side and run, so no run, side or key changes.
+// A block zoned whole is not split, its built parcels lie in it, and nothing is put.
+// `O(b v m)` for `b` built parcels of `v` vertices and the outline's `m` pieces.
+fn built_on_curb(pieces: &mut Vec<Piece>, built: &[Vec<Point>]) {
+    if built.is_empty() {
+        return;
+    }
+    let mut outline: Vec<Point> = pieces.iter().map(|p| p.start).collect();
+    for polygon in built {
+        if inside_land(&outline, polygon) {
+            continue;
+        }
+        for &w in polygon {
+            if point_in_polygon(&outline, w) != Place::Outside {
+                continue;
+            }
+            let e = nearest_edge(&outline, w);
+            let (a, c) = (outline[e], outline[(e + 1) % outline.len()]);
+            let d = sub(c, a);
+            let (l2, t) = (len2(d), dot(sub(w, a), d));
+            let near = if t <= 0 || t >= l2 {
+                len2(sub(w, if t <= 0 { a } else { c })) <= 2
+            } else {
+                let x = cross(d, sub(w, a));
+                x * x <= 2 * l2
+            };
+            if !near {
+                continue;
+            }
+            // the piece's second half: the same kind, side and run, its place along the side
+            // the middle of the piece's, so the run's own ends stay where they were
+            let mut half = pieces[e];
+            let middle = half.from + (half.to - half.from + 1) / 2;
+            pieces[e].to = middle;
+            half.start = w;
+            half.from = middle;
+            pieces.insert(e + 1, half);
+            outline.insert(e + 1, w);
+        }
+    }
 }
 
 // Cut `cut`'s copy of the block (step 2.1) in normal form, and for each of its edges whether it

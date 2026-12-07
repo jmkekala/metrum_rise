@@ -22,7 +22,10 @@
 //! parcel that lies partly or wholly outside the reach joins the union, widened by the seam of
 //! section 3.5 so that the overlay's rounding cannot cut into it, and the root's edges along it
 //! are not thinned. Each built parcel is given to the root it shares area with. One whose land
-//! touches no street's reach is in no root and is kept as saved by the caller.
+//! touches no street's reach is in no root and is kept as saved by the caller. Since round F1b a
+//! root holds each of its built parcels whole: the rounding at the curb is mended by putting the
+//! parcel's vertices on the root's ring, and the hole cut keeps its line off built parcels
+//! (`holes::cut_holes_keeping`).
 //!
 //! **Inside the block** (round F1, section 20.12, 2). The overlay rounds a crossing to the
 //! nearest lattice point, and its snapping can drop an outline vertex that lies a fraction of a
@@ -43,11 +46,12 @@ use super::super::split_block;
 use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
 };
-use super::closed::finish_at;
-use super::holes::{Land, LandRing, cut_holes};
+use super::closed::{Draft, finish_at};
+use super::holes::{Land, LandRing, cut_holes_keeping};
 use super::keys::root_key;
 use super::large::{
-    Along, Lookup, PartRing, Piece, apron_reach, cut_return_to_streets, seam_hull, street_shapes,
+    Along, Lookup, PartRing, Piece, apron_reach, cut_return_to_streets, seam_hull, seam_hull_by,
+    street_shapes,
 };
 use super::overlay::{Shape, difference, intersection};
 use super::{APRON_DEPTH_MM, BlockLand, RoadBlock};
@@ -60,6 +64,25 @@ const NARROW_MM: i64 = 100_000;
 // tan^2 of 36 degrees (5 - 2 sqrt 5 = 0.527864045...) in millionths, rounded down: a turn away
 // from the land passes the early exit's test when the square of its tangent is at most this.
 const TAN2_36_MILLIONTHS: i128 = 527_864;
+
+/// How far the overlay is taken to move a vertex of its result from its exact place, in
+/// micrometres (`docs/parcels.md` section 20.14, round F1b). The overlay (`overlay.rs`, the
+/// crate's list solver at absolute precision) rounds a crossing to the nearest lattice point,
+/// at most `sqrt 2 / 2` mm off, and may snap it onto an end of one of its two edges within 1 mm
+/// of that point: 1.71 mm in one pass. It repeats its pass on the split edges while a crossing
+/// was rounded, so a crossing of edges already moved can move again; the library sets no bound
+/// on that. Two passes, `2 x 1.7071 = 3.415` mm, is the bound taken: it holds over every sweep
+/// of 20.14, and the sweeps' tests fail past it.
+pub(in crate::simulation::parcels) const OVERLAY_SHIFT_BOUND_UM: i64 = 3_415;
+
+/// The seam the earlier cuts' parcels are taken out of a later cut's land with, on each axis
+/// (`docs/parcels.md` section 20.3, step 2.3; round F1b): wider than the overlay can move a
+/// crossing ([`OVERLAY_SHIFT_BOUND_UM`]), so that no vertex of a later cut's land can reach the
+/// polygon it was kept off. The seam of section 3.5 (2 mm, large land and built parcels beyond
+/// the reach) is not this one.
+pub(in crate::simulation::parcels) const TAKE_OUT_SEAM_MM: i64 = 5;
+
+const _: () = assert!(TAKE_OUT_SEAM_MM * 1_000 > OVERLAY_SHIFT_BOUND_UM);
 
 // A rectangle no outline point lies on: a root has no cell lines to label.
 const NO_LINES: [i64; 4] = [i64::MIN, i64::MIN, i64::MAX, i64::MAX];
@@ -177,9 +200,9 @@ pub(in crate::simulation::parcels) struct Taken<'a> {
     /// Shapes taken out as they are: the earlier cuts' claims. Counter-clockwise outer rings,
     /// clockwise holes.
     pub(in crate::simulation::parcels) claims: &'a [Vec<Point>],
-    /// Polygons taken out widened by the seam of section 3.5 (the polygon and the seam's hull of
-    /// each of its edges): the earlier cuts' free parcels and the built parcels that share area
-    /// with an earlier claim. Either way round.
+    /// Polygons taken out widened by the take-out seam (the polygon and the seam's hull of each
+    /// of its edges, `TAKE_OUT_SEAM_MM` on each axis): the earlier cuts' free parcels and the
+    /// built parcels that share area with an earlier claim. Either way round.
     pub(in crate::simulation::parcels) parcels: &'a [Vec<Point>],
 }
 
@@ -444,21 +467,24 @@ fn contours(region: &[Shape]) -> Vec<Vec<Point>> {
         .collect()
 }
 
-// The polygon `polygon` (counter-clockwise) widened by the seam: the seam's hull of each of its
-// edges, then the polygon itself.
+// The polygon `polygon` (counter-clockwise) widened by the take-out seam: the seam's hull of
+// each of its edges, then the polygon itself.
 fn widened_by_seam(polygon: &[Point], out: &mut Vec<Vec<Point>>) {
     let v = polygon.len();
     for j in 0..v {
-        out.push(seam_hull(&[polygon[j], polygon[(j + 1) % v]]));
+        out.push(seam_hull_by(&[polygon[j], polygon[(j + 1) % v]], TAKE_OUT_SEAM_MM));
     }
     out.push(polygon.to_vec());
 }
 
 // The land `region` less what `taken` names (section 20.3, step 2.3). The block's own built
 // parcels (`built`, those an earlier claim does not hold) are never taken out: the clip is made
-// less each of them widened by the seam first. Every edge taken out is labelled in `pieces`
-// (a root runs along it against its direction, the taken land on its right), so that it is not
-// thinned. `None` when the overlay's coordinates are out of range.
+// less each of them exactly, not widened (round F1b: the earlier free parcels take precedence,
+// so neither seam reaches the other polygon), and the roots are then made to hold each of them
+// whole (`built_put_back`). Every edge taken out, and every edge of a kept built parcel, is
+// labelled in `pieces` (a root runs along it against its direction, the taken land on its
+// right, the built parcel on its left), so that it is not thinned. `None` when the overlay's
+// coordinates are out of range.
 fn take_out(
     origin: Point,
     region: &[Shape],
@@ -481,9 +507,17 @@ fn take_out(
         }));
     }
     if !built.is_empty() {
-        let mut own: Vec<Vec<Point>> = Vec::new();
-        for b in built {
-            widened_by_seam(&counter_clockwise(&b.polygon), &mut own);
+        let own: Vec<Vec<Point>> = (built.iter())
+            .map(|b| counter_clockwise(&b.polygon))
+            .collect();
+        for q in &own {
+            let v = q.len();
+            pieces.extend((0..v).map(|k| Piece {
+                a: q[(k + 1) % v],
+                b: q[k],
+                s: 1,
+                edge: 0,
+            }));
         }
         counters.overlays += 1;
         clip = contours(&difference(origin, &clip, &own)?);
@@ -652,6 +686,9 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
     let input = &block.input;
     let n = input.outline.len();
     let world = |p: Point| [p[0] + block.origin[0], p[1] + block.origin[1]];
+    let built: Vec<Vec<Point>> = (input.built.iter())
+        .map(|b| counter_clockwise(&b.polygon))
+        .collect();
     // each with its smallest side key and its smallest vertex, the order of the roots
     let mut lands: Vec<(u64, Point, Land)> = Vec::new();
     for part in parts {
@@ -671,6 +708,7 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
             let (mut points, mut along) = crossings_inward(ring, &input.outline);
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
+                built_put_back(&mut points, &mut along, &built, &input.outline);
             }
             let m = points.len();
             let mut kinds = Vec::with_capacity(m);
@@ -720,19 +758,23 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
             roots.push(finish_at(land.into_draft(), block.origin).ok()?);
             continue;
         }
-        let cut = cut_holes(land);
+        let built_world: Vec<Vec<Point>> = (built.iter())
+            .map(|b| b.iter().map(|&p| world(p)).collect())
+            .collect();
+        let cut = cut_holes_keeping(land, &built_world);
         if !cut.uncut.is_empty() {
             return None;
         }
-        for draft in cut.drafts {
+        for mut draft in cut.drafts {
+            draft_put_back(&mut draft, &built_world);
             roots.push(finish_at(draft, block.origin).ok()?);
         }
     }
     if !input.built.is_empty() {
         for root in &mut roots {
-            root.input.built = (input.built.iter())
-                .filter(|b| polygons_overlap(&root.input.outline, &counter_clockwise(&b.polygon)))
-                .cloned()
+            root.input.built = (input.built.iter().zip(&built))
+                .filter(|(_, b)| polygons_overlap(&root.input.outline, b))
+                .map(|(b, _)| b.clone())
                 .collect();
         }
     }
@@ -782,9 +824,9 @@ fn crossings_inward(ring: &PartRing, outline: &[Point]) -> (Vec<Point>, Vec<Alon
     (kept_points, kept_along)
 }
 
-// The edge of the closed ring `ring` nearest to `v`: the least squared distance, compared
-// exactly as a fraction; the first such edge on a tie. `O(r)`.
-fn nearest_edge(ring: &[Point], v: Point) -> usize {
+/// The edge of the closed ring `ring` nearest to `v`: the least squared distance, compared
+/// exactly as a fraction; the first such edge on a tie. `O(r)`.
+pub(in crate::simulation::parcels) fn nearest_edge(ring: &[Point], v: Point) -> usize {
     let m = ring.len();
     let distance = |j: usize| -> (i128, i128) {
         let (a, c) = (ring[j], ring[(j + 1) % m]);
@@ -847,12 +889,7 @@ fn vertices_put_back(points: &mut Vec<Point>, along: &mut Vec<Along>, outline: &
         let best = nearest_edge(points, v);
         let (a, c) = (points[best], points[(best + 1) % m]);
         let old = along[best];
-        let on = |e: usize, p: Point| {
-            let (u, w) = (outline[e], outline[(e + 1) % n]);
-            let d = sub(w, u);
-            let (x, t, l2) = (cross(d, sub(p, u)), dot(sub(p, u), d), len2(d));
-            x * x <= 2 * l2 && t >= -l2 / 1_000 && t <= l2 + l2 / 1_000
-        };
+        let on = |e: usize, p: Point| lies_on(outline, e, p);
         let before = (k + n - 1) % n;
         let first = if on(before, a) {
             Along::Chain(before as u32)
@@ -867,6 +904,100 @@ fn vertices_put_back(points: &mut Vec<Point>, along: &mut Vec<Along>, outline: &
         along[best] = first;
         points.insert(best + 1, v);
         along.insert(best + 1, second);
+    }
+}
+
+// Whether `p` lies on outline edge `e`: within 1.41 mm of its line (the lattice rounding), and
+// within its extent and a thousandth of its length past either end. `O(1)`.
+fn lies_on(outline: &[Point], e: usize, p: Point) -> bool {
+    let n = outline.len();
+    let (u, w) = (outline[e], outline[(e + 1) % n]);
+    let d = sub(w, u);
+    let (x, t, l2) = (cross(d, sub(p, u)), dot(sub(p, u), d), len2(d));
+    x * x <= 2 * l2 && t >= -l2 / 1_000 && t <= l2 + l2 / 1_000
+}
+
+// The built parcels (`built`, counter-clockwise) that a part's outer ring holds only in part,
+// made whole in it (round F1b, `docs/parcels.md` section 3.10). Where a built parcel lies along
+// the block's curb its vertices sit on the curb within the lattice rounding, and the ring's edge
+// there runs from a crossing rounded inward (`crossings_inward`) or snapped by the overlay: a
+// fraction of a millimetre of the parcel can lie outside the ring, or a crossing inside the
+// parcel; so too beside land taken out of a later cut (section 20.3, step 2.3), where the
+// overlay rounds the crossings of the clip with the parcel's edges. For each such parcel, in
+// order: every vertex of the ring strictly inside it is dropped, then every vertex of it
+// strictly outside the ring is put between the two ends of the ring's edge nearest to it (the
+// least squared distance, exact; the first such edge on a tie). A new edge lies on outline edge
+// `i` when both its ends do (`lies_on`; the old edge's own first), else it is a rear.
+// `O(b v (m + n))` for `b` such parcels of `v` vertices, the ring's `m` and the outline's `n`;
+// nothing for a parcel the ring holds whole or not at all.
+fn built_put_back(
+    points: &mut Vec<Point>,
+    along: &mut Vec<Along>,
+    built: &[Vec<Point>],
+    outline: &[Point],
+) {
+    let n = outline.len();
+    let label = |prefer: [Along; 2], p: Point, q: Point| {
+        let both = |e: usize| lies_on(outline, e, p) && lies_on(outline, e, q);
+        (prefer.into_iter())
+            .filter_map(|a| on_outline(a, n))
+            .chain(0..n)
+            .find(|&e| both(e))
+            .map_or(Along::Rear, |e| Along::Chain(e as u32))
+    };
+    for b in built {
+        if !polygons_overlap(points, b) || inside_land(points, b) {
+            continue;
+        }
+        let mut j = 0;
+        while j < points.len() && points.len() > 3 {
+            if point_in_polygon(b, points[j]) != Place::Inside {
+                j += 1;
+                continue;
+            }
+            let m = points.len();
+            let prev = (j + m - 1) % m;
+            along[prev] = label([along[prev], along[j]], points[prev], points[(j + 1) % m]);
+            points.remove(j);
+            along.remove(j);
+        }
+        for &w in b {
+            if point_in_polygon(points, w) != Place::Outside {
+                continue;
+            }
+            let m = points.len();
+            let best = nearest_edge(points, w);
+            let (a, c) = (points[best], points[(best + 1) % m]);
+            let old = along[best];
+            along[best] = label([old, old], a, w);
+            points.insert(best + 1, w);
+            along.insert(best + 1, label([old, old], w, c));
+        }
+    }
+}
+
+// The built parcels (`built`, counter-clockwise, in the draft's coordinates) that a piece of the
+// hole cut holds only in part, made whole in it (round F1b, `docs/parcels.md` section 3.10): the
+// cut's crossing on the curb is rounded inward, and the piece's curb edge from it runs a
+// fraction of a millimetre inside a built parcel's vertex on the curb beyond. Each vertex of
+// such a parcel strictly outside the piece is put between the two ends of the piece's edge
+// nearest to it (exact; the first on a tie), both halves keeping the edge's kind and side.
+// `O(b v m)` for `b` such parcels of `v` vertices and the piece's `m`; nothing for a parcel the
+// piece holds whole or not at all.
+fn draft_put_back(draft: &mut Draft, built: &[Vec<Point>]) {
+    for b in built {
+        if !polygons_overlap(&draft.outline, b) || inside_land(&draft.outline, b) {
+            continue;
+        }
+        for &w in b {
+            if point_in_polygon(&draft.outline, w) != Place::Outside {
+                continue;
+            }
+            let best = nearest_edge(&draft.outline, w);
+            draft.outline.insert(best + 1, w);
+            draft.kinds.insert(best + 1, draft.kinds[best]);
+            draft.edge_side.insert(best + 1, draft.edge_side[best]);
+        }
     }
 }
 
