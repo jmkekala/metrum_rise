@@ -487,7 +487,9 @@ pub(crate) fn stray_free_parcels(book: &ParcelBook) -> usize {
             let Some(land_use) = land_use else {
                 continue;
             };
-            let world: Vec<Point> = (parcel.polygon.iter()).map(|q| [q[0] + o[0], q[1] + o[1]]).collect();
+            let world: Vec<Point> = (parcel.polygon.iter())
+                .map(|q| [q[0] + o[0], q[1] + o[1]])
+                .collect();
             let Some(area) = line_box(&world) else {
                 continue;
             };

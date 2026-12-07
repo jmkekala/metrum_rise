@@ -9584,6 +9584,15 @@ of its end, the same way; the blocks near a press are those within 50 m of it, a
 street edge within 50 m takes nothing. Hover, the value tiles and the Street and Block tiles'
 looks are round F4's; the paint tile's two controls are Street and Block.
 
+*As built (F4, [20.17](#2017-as-built-round-f4)):* the hover draws the run a press at the pointer
+takes (the press's own pick) or, with Block, the lines the click writes, and outlines the parcel
+under the pointer with its land use and "free" or "built"; it asks the core under a try-lock, at
+most once a frame, and lays nothing when the answer did not change. A press that takes nothing
+says why. The drag's status line gives the value and the stretch's length ("12 m of at least
+23 m" when short); an end on a snap place is marked across the curb; the release says what it gave
+in one line. The values are the nine land uses, keep empty and erase, each with a one-line tooltip
+from Rust; no park. Escape and right-click end the drag and keep the tool.
+
 ### 20.7 Keep empty; parks dropped
 
 **Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
@@ -9611,6 +9620,11 @@ The default to build; the options are the user's from pictures later (section 18
 - **Zoned frontage**: while the tool runs, each line's zoned frontage as a line along the curb in
   its value's colour, keep empty included: what shows a stretch that has no parcel.
 - **Unzoned frontage**: nothing.
+
+*As built (F4, [20.17](#2017-as-built-round-f4)):* the zoned frontage is a line per zoned piece of
+each block's zoning, in its value's look (keep empty dashed), laid in the chunk's outline mesh and
+revised with it; a block zoned only with keep empty has no cache entry, so its pieces are matched
+when its chunk is planned. The previewed chunks of a drag carry the lines the release gives.
 
 The same raster serves two readers unchanged: the vegetation's rule (`vegetation_api/world.rs`,
 `painted`; `painted_land.rs`, `painted_at`, `paint_window`) now opens stands on zoned parcels, and
@@ -10481,3 +10495,187 @@ waits on it and on `is_processing()`; the enum is `DragControl` (`Control` shado
 a click is decided in Rust (release within 1 m of the press), so the release must pass its point;
 `get_zone_previews` counts cuts, not landed previews; the press copies the blocks within the run's
 box grown by 4 m, so a Block press on a large block copies its neighbours too.
+
+### 20.17 As built: round F4
+
+**Status (round F4, 2026-12-08, branch `parcel-f4`, for review).** The tool's face: what a press
+would take is drawn before the press, zoned frontage is drawn along the curb whether or not it has
+parcels, the tiles are the tool's own (no park) and every word the player reads comes from Rust.
+
+**What is built.**
+
+| Thing | Where |
+| --- | --- |
+| The hover: the Street control's run by `Run::pick` (the press's own routine), the Block control's block by `block_at` and its lines by `block_lines` (the Block press's and the block gesture's own); the parcel under the pointer (a parcel of the zoned block holding it, free or built, else a built parcel by ascending id) | `nodes/sim/paint/hover.rs` (`Hover::at`, `lines`, `status`); `run.rs` (`block_at`, shared with `ZoningDrag::press` and `SimCore::zone_block_at`) |
+| The zoned frontage's curb lines: one line per zoned piece of a block's zoning (`BlockZoning`, the cache's own match), its points as the drag's stretch over the same places (`Run::stretch` on the side's run), in the value's look | `run.rs` (`zoned_curbs`); `render/paint_mask.rs` (`ChunkParcels::curb_*`, `parcels_in_chunk`, `kept_blocks`, `OutlineStrips::fill`) |
+| Blocks zoned only with keep empty (no entry in the cache: no land use) | `paint_mask.rs`, `kept_blocks`: the chunk's owned blocks with no entry whose box a keep-empty line's grown box meets are matched when the chunk is planned; the revision hashes the ids of the keep-empty and erase lines that can zone them (no match at the revision) |
+| Revisions | `parcels_revision` hashes each painted block's zoning too, and the kept blocks; `draw_epochs` gains the line steps (`[5]`), the ground moves to `[6]`: a keep-empty step cuts nothing |
+| The preview's curb lines | `paint_mask/rest.rs`, `merged`: the touched blocks' lines from their new entries (or, with none, their new zoning), the others' copied, in the chunk's order, so a previewed chunk equals the chunk after the release |
+| The snap's marks: each end of the stretch on a snap place (the run's end or a parcel's frontage end), a 4 m line across the curb into the land | `drag.rs` (`ZoningDrag::marks`, `SNAP_MARK_MM`), `run.rs` (`Run::tick`) |
+| The words: the values' names and tooltips, the tool tile, the two controls' tiles, the drag's status line, the release's line, the hover's line, no street within reach, not in a block | `nodes/sim/paint/words.rs` (the one place); `drag.rs` (`status`, `said`, `parcels_fronting`) |
+| The tool's values | `words::TOOL_VALUES`: the nine land uses by id, keep empty, erase; no park. The core's park refusal (`PARK_REFUSED`) stays for round F5 |
+| Scripts | `tools/paint_tool.gd` (hover: one question a frame at most, asked again on a held core, none over the interface or with the pointer still; Escape and right-click take the key), `ui/paint_controls.gd` (tiles from Rust, codes by position, a status line of fixed width), `ui/zoning_panel.gd` (the tile's words from Rust), `renderers/parcel_outlines.gd` (`LOOKS`, the hover's mesh) |
+
+**The bridge's new calls and keys.**
+
+| Call | Returns |
+| --- | --- |
+| `paint_hover(control, at)` | `busy` (a held core or a road commit's job: ask again next frame); else `ms` (the core held), `changed`; when changed: `found` (a press here takes a run or a block), `parcel`, `status`, `curb` (look 4). A still answer is not laid again. |
+| `paint_hover_clear()` | Forgets the last hover drawn. Never takes the core. |
+| `get_paint_hover_counts()` | `[questions answered, meshes laid]` |
+| `paint_values()` | Now the tool's eleven values in tile order, each with `tooltip`. |
+| `paint_control_tiles()`, `paint_tool_tile()` | The control tiles (`code`, `icon`, `name`, `tooltip`) and the tool tile (`name`, `tooltip`). |
+| `paint_begin`, `paint_move` | The answer gains `status` and `snaps`; `curb` holds the snap marks (look 15). A press that takes nothing says why (`reason`). |
+| `paint_commit` | Gains `line` (the release's words) and `parcels` (free parcels of the value fronting the new lines). |
+| `try_get_parcel_draw_epochs` | Seven numbers: `[5]` the line steps, `[6]` the ground. |
+
+**Where every look is set** (for the visual round: values, not code). The look numbers:
+`OutlineLook::number` (`render/paint_mask.rs`): 0 free, 1 free not zoned, 2 built, 3 stretch, 4
+hover, 5 to 14 the curb of value code 1 to 10 (`CURB_LOOK_BASE` + code), 15 snap. Colour, width in
+pixels, dash and gap: the one table `LOOKS` in `renderers/parcel_outlines.gd`; a colour of `null`
+there is the value's, from Rust's `paint_values` (`paint_api.rs`, `paint_colour`: a land use's
+zoning profile colour, `KEEP_EMPTY_COLOUR`, `ERASE_COLOUR`), used by the stretch (3), the snap (15)
+and each curb look. Keep empty's curb is dashed (8 px on, 6 off). The snap mark's length is
+`SNAP_MARK_MM`; the lines' lift `OUTLINE_LIFT_M`; the status line's width `STATUS_WIDTH`
+(`paint_controls.gd`). Every word: `words.rs`.
+
+**Decided where the design was silent, for review.**
+
+1. *The hover reads the core under a try-lock*, not a published copy: the pick reads the store's
+   blocks within 50 m, as the press does; a copy would be a second spatial index of the store. Its
+   hold is recorded below.
+2. *The hover's run is drawn whole* (the side and its continuations), in look 4; the Block hover
+   draws the lines the click would write (not the sides kept empty).
+3. *The parcel under the pointer* is outlined in the hover's look with its land use and "free" or
+   "built"; with none under the pointer the status line keeps a release's words until the hover
+   has something to say.
+4. *A snap is marked* when a stretch's end lies on a snap place, whether the pointer was pulled
+   there or lay on it.
+5. *Keep empty's curb lines on a block with no land use* are derived when the chunk is planned
+   (match of those blocks only); a block whose cut fails (no entry with a land use zoned) draws
+   no curb line: rare, counted by the cut's own counters.
+6. *The release's count* is the free parcels of the value in the blocks the lines can zone with
+   two vertices on a new line; a Block click counts the block's.
+7. *Escape and right-click during a drag take the key*: the drag ends and the tool stays (before,
+   Escape also left the tool).
+8. *The tiles' order*: residential low, medium, high, commercial low, medium, high, industrial low,
+   medium, high, keep empty, erase.
+9. *A hover over the street with no parcel says nothing*: the status line keeps the last
+   release's words until the hover has something to say (a parcel, or no street within reach).
+10. *The agent tools drive the tool* (`drag`, `hover`, `undo`, `redo`), with a check that every
+    free parcel fronts a line of its own land use (`stray_free_parcels`): the play-through needed
+    the drag's run (across cuts of the land, round a cap), which the `zone` operation's one-side
+    stretch does not follow.
+
+**The bars, as run** (2026-12-08; debug test build of the round's last commit unless named).
+
+- *F4-1, hover equals press* (`the_hover_is_the_press`, `the_hover_is_the_press_on_the_benchmark_city`):
+  on round W2's grid town with two lines zoned, 225 points on a 33 m grid: the hover's run is
+  the press's at each (163 with a run, 62 with none), the Block hover's lines the Block press's
+  (166 in a block). On the benchmark city, bare and zoned whole with houses, 701 points each (21
+  sampled presses, 20 places along each run on the curb and 2 m out on the street; 697 with a
+  run): equal at every one. Far from every street the hover finds nothing, draws nothing and says
+  `NO_STREET`; over a house parcel it outlines it and says "... · free".
+- *F4-2, the curb lines* (`the_curb_lines_equal_a_derivation_from_nothing`): 63 steps on the grid
+  town (20 gestures of every value, keep empty on a block with no land use, Block clicks, a
+  recolouring click, the undo of each line step and ten redos, a street through a zoned block
+  and its undo twice, ten gestures again): after each, every chunk's curb lines from the cache
+  equal the matching's from nothing, each in its value's look, none for erase; after each
+  gesture that wrote, each previewed chunk's curb lines equal the chunk's after the release. On
+  the benchmark city (`a_session_on_the_benchmark_city`): 17 drags of every value from 21 sampled
+  presses (4 with no street within reach), 80 m each, the same checks, then all taken back.
+- *F4-3, cost* (`face_record_on_the_benchmark_city`, release test build of commit `b7fbba7e2`'s
+  code, eight workers on the performance cores under the exclusive timing lock; ms, median and
+  worst):
+
+  ```bash
+  taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+    $TEST_BINARY nodes::sim::paint::drag::face_tests::face_record_on_the_benchmark_city --exact --ignored --nocapture
+  ```
+
+  | City | Hover question, core held (try-lock) | Chunk plan, core held | Release's step | Its parcel count |
+  | --- | --- | --- | --- | --- |
+  | Bare | 0.003; 0.009 | 0.010; 0.016 | 0.115; 0.177 | 0.002; 0.004 |
+  | Zoned whole with houses | 0.003; 0.076 | 0.048; 0.091 (2,366 curb lines in 107 chunks) | 1.452; 1.605 | 0.004; 0.006 |
+
+  The hover holds the core under a try-lock for its pick and the parcel's lookup only (340 points
+  a city). Along each of 17 runs, 20 pointer places on the street give one answer: one upload (the
+  Godot test: three moves along one run lay one mesh). A line step moved the revision of exactly
+  the chunks that own the blocks it cut (one chunk in each of 17 steps): no other chunk is laid
+  again. The release's step with its count, 1.456 ms at the median, is 4.1 % over round F3's
+  record (1.399) and 1.7 % over F3's record run again in the same session (1.432; worst 1.594):
+  under the 10 % finding line; the step itself is round F2's, unchanged. Idle (Godot,
+  `parcel_zoning_face_test`): 120 frames with the tool off and 120 with it on and the pointer
+  still ask, cut and upload nothing (the hover's questions, its meshes, the outlines' fetches and
+  uploads, the drag's previews).
+- *F4-4, the tiles and the words* (`parcel_zoning_face_test`, `paint_tool_test`): the tool tile,
+  eleven values in Rust's order with Rust's names and one-line tooltips, no park, Street and
+  Block with Rust's tooltips; a short stretch says "of at least" during the drag and "too short"
+  at the release; the release names its parcels; the snapped end is marked (look 15); keep empty
+  says "Kept ... empty"; every word from `nodes/sim/paint/words.rs` (the press's refusals, the
+  drag's `drag_status`, the release's `release_line`, the hover's `hover_status`, the tiles'
+  `value_tooltip`, `CONTROL_TILES`, `TOOL_TILE`); the scripts choose none.
+- *F4-6, the Godot tests*: `parcel_zoning_face_test` (new, in `run.sh`'s list),
+  `paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test`,
+  `parcel_paint_notice_test` (headless) and `parcel_draw_test` (gamescope's headless backend,
+  640 by 480) each passed five times through `tools/godot_isolated.py` in throwaway profiles under
+  the run lock, on the round's debug library; no `SCRIPT ERROR` in any log. `cargo test --lib` in
+  debug: 4,034 passed, 0 failed, 331 ignored (316 s); the paint's, the drawing's, the bridge's
+  modules and the agent tools' drag test 21 passed, 5 ignored, in 2.1 s. No expectation of the
+  kernel, the block maker, the frontage, the book, growth, the lifecycle, the save or the road
+  edits changed.
+
+**The play-through** (the agent tools' new operations on the starter town, a 2 km world with a
+main street and three cross streets ending in dead ends; `metrum-game scene`, debug build).
+Houses (9 parcels on 210 m) along the west cross street's east side, shops (5 on 210 m) on the
+centre street's west side of the same land, city (3 on 160 m) along the main street's south side,
+industry (6 on 210 m), residential medium across the world cell's line at x = -512 (18 on 400 m,
+two blocks), shops towards the east street's north dead end (1 on 35 m), a recolouring click (one
+house to residential medium), keep empty (100 m), an erase of 40 m, a Block click, 10 m of shops
+(refused with its numbers), the nine steps undone and redone (the book's numbers equal at each
+state), three days of growth (5 built parcels), and the houses' built stretch rezoned with shops.
+After every gesture: `stray` 0 (every free parcel fronts a line of its own land use) and the curb
+lines counted per chunk. Rough edges, with coordinates:
+
+1. *Fixed:* the status line grew with Rust's words, so the centred tiles moved under the pointer
+   between its move and its click (the face test missed its tiles). The line has a fixed width,
+   its text clipped.
+2. *Fixed:* Escape during a drag also left the zoning tool. The drag's cancel takes the key.
+3. *Fixed:* a move before a press left a hover question waiting, which replaced the release's
+   words at the next frame. The press drops it; a hover with no words keeps the release's.
+4. *Fixed:* a hover over the interface asked Rust and changed the words under the tiles. It keeps
+   its last answer there.
+5. *Left, the block maker's:* the starter town's cross streets end at z = 250 and -250 without a
+   cap: the large land beside them is cut square at the street's end ((195, 250) to (134.5, 250),
+   a land edge), so a drag towards (200, 256) stops at the end of one side (243 m), as the hover
+   shows. The run goes round a cap where the block has one (round F3). Recommendation: the block
+   maker carries the curb round a dead end of large land (`blocks/`).
+6. *Left, with words:* a Block click at (100, 100), in open land 95 m from every street, is in no
+   block (large land reaches only so far from its streets); the hover finds no block there and the
+   words now say "No block here: click inside a block, near its streets".
+7. *Left, with words:* rezoning the built houses at (-197, -230) to (-197, -150) with shops gives
+   no parcel (the built parcels stay, the land between them is too narrow): the release says
+   "80 m zoned, but no parcel fits there". On the benchmark city zoned with houses, 7 of 17 shop
+   stretches of 60 m gave none (the houses' claims, 20.13 risk 1). The preview shows it before the
+   release.
+8. *Left:* a click with a value of another cut on a built parcel says "Drag along the street to
+   rezone", as 20.6 says; a player may expect a click to rezone. As designed.
+
+No stills were taken: every item above is read by numbers, and the hover is a pointer state the
+stills tool does not shoot.
+
+**Tests removed:** none. **Godot assertions changed:** `paint_tool_test`'s "Twelve values" and
+"Value %d is listed whole" by code index became eleven values in Rust's order with tooltips and no
+park; the value tiles are found by their code (`value_tile`) in the four paint tests, not by their
+place. **Rust tests changed:** `paint_mask/tests.rs` reads a look's number by `OutlineLook::number`
+and the gates as six numbers.
+
+**What round F5 and the visual round need.** Park: `PARK_REFUSED` and the bridge's refusal of code
+11 (`paint_api.rs`, `paint_begin`), `Paint::Park` in the palette and colour (`paint_colour`,
+`get_parcel_paint_palette`), the old paint's values (`parcels/paint/value.rs`) go with F5; the
+tool no longer lists park (`words::TOOL_VALUES`). The looks: see "Where every look is set" above;
+the shader holds 16 looks, all used (`OutlineLook::number`). The words: `words.rs`. Traps: the
+hover is asked by `_process` only after a pointer move with no drag and stops when answered; a test
+waits until the tool stops processing (`docs/debug.md`). Blocks zoned only with keep empty have no
+cache entry; their curb lines come from `kept_blocks` at the chunk's plan and its revision. The
+draw gates are seven numbers now.

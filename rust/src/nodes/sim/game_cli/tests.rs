@@ -466,8 +466,9 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
 }
 
 // `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses
-// along the street's north curb, its words and numbers; the hover there takes the same run; a press far from the street takes nothing
-// and says so; undo and redo of the drag; only the marked stretch is parcelled and drawn.
+// along the street's north curb, its words and numbers; the hover there takes the same run; a
+// press far from the street takes nothing and says so; undo and redo of the drag; only the marked
+// stretch is parcelled and drawn.
 #[test]
 fn a_scene_drags_the_zoning_tool_as_a_player() {
     let dir = scratch("drag");

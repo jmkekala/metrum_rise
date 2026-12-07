@@ -766,7 +766,10 @@ rule for game code (`CODE-25`):
   so a pointer that stopped on a pending check kept the previous point's hint and outline until
   the release. The zoning drag (round F3) asks again on the next frame for a move whose hover a
   held core answered with `false`, and polls `paint_preview` each frame while its answer says
-  `pending`; a test waits on that flag in the tool's last answer. The paint tool's rest comes once, so its pointer waits for the core as the reason
+  `pending`; a test waits on that flag in the tool's last answer. Its hover (round F4) asks
+  `paint_hover` at most once a frame after a pointer move, under a try-lock: a held core (the
+  ground query's `false` or the hover's `busy`) is asked again on the next frame, an unchanged
+  answer lays nothing, and a test waits until the tool stops processing. The paint tool's rest comes once, so its pointer waits for the core as the reason
   query after it does (round `FT`: it read a held core as no ground and said nothing until the
   pointer moved). Such a hover readies only the site part of a stale site index, so when
   it runs never changes the simulation's order
