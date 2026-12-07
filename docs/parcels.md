@@ -10010,6 +10010,31 @@ inactive, empty preview with the reason); the agent tools zone by lines. Round F
   block gesture) and fails one assertion that this round changes on purpose: "a road edit asks and
   uploads no paint" (the zoned land follows the parcels a road edit cuts).
 
+*The release record* (`free_parcels_record_on_the_benchmark_city`, the round's last commit,
+release test build, eight workers on the performance cores under the exclusive timing lock,
+`PARCEL_CITY_ROADS` naming the benchmark city's roads):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+- Every block zoned whole by the block gesture's 2,366 lines as one step: 287 to 330 ms on one
+  worker, 228 to 263 ms on eight (houses, city, shops, industry); both kernel checks clean on every
+  part (20,753, 12,043, 9,316 and 10,764 free parcels in 630 blocks). The step's own work (the
+  drop test of each line against the older ones, the raster's writes) runs on one thread; only the
+  cuts are parallel, hence the small gain from eight workers.
+- *F2-5, timed*: a line step (a stretch on one street side, its rezoning across cuts, its undo; 20
+  stretches) on the city bare: 0.06 ms median, 0.15 ms worst a step, 7 blocks matched and 3 cut a
+  stretch; on the city zoned whole with houses: 1.45 ms median, 1.56 ms worst, 15 blocks matched
+  and the same 3 cut. The difference is the cut of a block of two cuts (round F1's cost table: six
+  to eight times one cut), not a scan: the blocks read follow the stretch. The book's step is what
+  a line step holds the core for (with the vegetation's bump), against a paint commit's 0.04 to
+  0.15 ms (19.15, T1-5). An idle update with the city zoned does nothing.
+- *F2-2 on the city*: a hundred mixed steps on the zoned city (line steps across cuts, their undo
+  and redo, a street through a block drawn and removed as twenty road jobs each way), then the
+  cache equal to cuts from nothing; the road jobs 1.14 ms median, 2.49 ms worst; 2,370 lines held.
+
 **Tests removed** (they tested only what this round removes): the count, majority and centre
 rule of paint (`paint/tests/zoning.rs`: three tests), the fill-and-cut sweeps and the counting
 cost of paint (`paint/tests/town.rs`: three; the cut by lines is swept by round F1's tests), the
