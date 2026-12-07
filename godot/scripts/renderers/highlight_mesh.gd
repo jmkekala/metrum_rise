@@ -39,25 +39,48 @@ static func polygons(points: PackedVector3Array, corners: int) -> Mesh:
 	im.surface_end()
 	return im
 
-## Filled, outlined polygons given whole: `fill` a triangle list (three points a triangle) and
-## `lines` the outlines as point pairs, as Rust packs a built parcel's polygon (`PARCEL-10`:
-## triangulated in Rust, so a concave parcel is drawn as it is, where `polygons` fans from the
-## first point); null when there is no triangle.
-static func triangles(fill: PackedVector3Array, lines: PackedVector3Array) -> Mesh:
-	if fill.size() < 3:
+## What a verdict demolishes (`ZONE-09`, `PARCEL-10`) as one highlight: its lots
+## (`demolish_lots`, four corners each, fanned) and its built parcels given whole
+## (`demolish_parcels`, a triangle list triangulated in Rust, so a concave parcel is drawn as it
+## is, and `demolish_parcel_lines`, their outlines as point pairs); null when it takes neither.
+static func demolition(verdict: Dictionary) -> Mesh:
+	return demolition_of(verdict.get("demolish_lots", PackedVector3Array()),
+		verdict.get("demolish_parcels", PackedVector3Array()),
+		verdict.get("demolish_parcel_lines", PackedVector3Array()))
+
+## [method demolition] of the lots, the parcels' triangles and the parcels' outline pairs given
+## apart.
+static func demolition_of(lots: PackedVector3Array, fill: PackedVector3Array,
+		lines: PackedVector3Array) -> Mesh:
+	var quads := lots.size() / 4
+	var triangles := fill.size() / 3
+	if quads == 0 and triangles == 0:
 		return null
 	var im := ImmediateMesh.new()
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	im.surface_set_color(FILL)
-	for i in fill.size() / 3 * 3:
+	for quad in quads:
+		var first := quad * 4
+		for i in range(1, 3):
+			im.surface_add_vertex(lots[first])
+			im.surface_add_vertex(lots[first + i])
+			im.surface_add_vertex(lots[first + i + 1])
+	for i in triangles * 3:
 		im.surface_add_vertex(fill[i])
 	im.surface_end()
-	if lines.size() >= 2:
-		im.surface_begin(Mesh.PRIMITIVE_LINES)
-		im.surface_set_color(LINE)
-		for i in lines.size() / 2 * 2:
-			im.surface_add_vertex(lines[i])
-		im.surface_end()
+	var pairs := lines.size() / 2
+	if quads == 0 and pairs == 0:
+		return im
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	im.surface_set_color(LINE)
+	for quad in quads:
+		var first := quad * 4
+		for i in 4:
+			im.surface_add_vertex(lots[first + i])
+			im.surface_add_vertex(lots[first + (i + 1) % 4])
+	for i in pairs * 2:
+		im.surface_add_vertex(lines[i])
+	im.surface_end()
 	return im
 
 ## The highlight's material: unshaded (it marks, it is not lit), vertex-coloured, see-through,

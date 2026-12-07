@@ -879,14 +879,19 @@ impl SimulationNode {
             )
         });
         match verdict {
-            Ok(verdict) => vdict! {
-                "is_valid": true,
-                "buildings_removed": verdict.buildings_removed as i64,
-                "demolition_permanent": verdict.demolition_permanent,
-                "cost_delta": verdict.cost_delta,
-                "demolish_count": verdict.take.buildings.len() as i64,
-                "demolish_lots": road_tool::core_lot_outlines(&core, &verdict.take),
-            },
+            Ok(verdict) => {
+                let (parcels, lines) = road_tool::core_parcel_highlight(&core, &verdict.take);
+                vdict! {
+                    "is_valid": true,
+                    "buildings_removed": verdict.buildings_removed as i64,
+                    "demolition_permanent": verdict.demolition_permanent,
+                    "cost_delta": verdict.cost_delta,
+                    "demolish_count": verdict.take.buildings.len() as i64,
+                    "demolish_lots": road_tool::core_lot_outlines(&core, &verdict.take),
+                    "demolish_parcels": parcels,
+                    "demolish_parcel_lines": lines,
+                }
+            }
             Err(rejection) => vdict! {
                 "is_valid": false,
                 "invalid_reason": rejection.reason,
@@ -1051,12 +1056,17 @@ impl SimulationNode {
         };
         let mut core = self.lock_core();
         match core.preview_road_pocket_internal(request) {
-            Ok(verdict) => vdict! {
-                "is_valid": true,
-                "cost_delta": verdict.cost_delta,
-                "demolish_count": verdict.take.buildings.len() as i64,
-                "demolish_lots": road_tool::core_lot_outlines(&core, &verdict.take),
-            },
+            Ok(verdict) => {
+                let (parcels, lines) = road_tool::core_parcel_highlight(&core, &verdict.take);
+                vdict! {
+                    "is_valid": true,
+                    "cost_delta": verdict.cost_delta,
+                    "demolish_count": verdict.take.buildings.len() as i64,
+                    "demolish_lots": road_tool::core_lot_outlines(&core, &verdict.take),
+                    "demolish_parcels": parcels,
+                    "demolish_parcel_lines": lines,
+                }
+            }
             Err(rejection) => vdict! {
                 "is_valid": false,
                 "invalid_reason": rejection.reason,

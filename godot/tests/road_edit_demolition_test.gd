@@ -7,10 +7,15 @@
 ## roundabout tool's hover over the junction outlines the lots the ring takes with the bulldoze
 ## highlight and names the buildings in its label, and the click builds the ring; the Road
 ## Properties window's confirmation reads "Apply removes N". Each part loads the fixture afresh.
+## In the parcel town beside it (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) the widening
+## of the house block's south street takes houses on built parcels: its verdict outlines them as
+## their polygons, which the select tool's highlight draws as Rust triangulated them, and the
+## window asks without "cannot be undone" (the undo gives them back).
 extends SceneTree
 
 const RoundaboutTool := preload("res://scripts/tools/roundabout_tool.gd")
 const RoadPropertiesWindow := preload("res://scripts/ui/road_properties_window.gd")
+const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 const TIMEOUT_MS := 20000
 
 class RoadToolStub extends Node3D:
@@ -48,6 +53,7 @@ func _run() -> void:
 	root.add_child(scene)
 	await _test_ring(scene)
 	await _test_road_properties(scene)
+	_test_parcel_widening(scene)
 	_finish(scene)
 
 func _finish(scene: Node) -> void:
@@ -60,8 +66,8 @@ func _finish(scene: Node) -> void:
 func _vector(value: Array) -> Vector3:
 	return Vector3(value[0], value[1], value[2])
 
-# A fresh simulation on the fixture, under `scene` with the stubs the tools look up.
-func _load(scene: Node3D) -> void:
+# A fresh simulation on the fixture (or `save`), under `scene` with the stubs the tools look up.
+func _load(scene: Node3D, save := "") -> void:
 	for child in scene.get_children():
 		child.free()
 	simulation = SimulationNode.new()
@@ -69,7 +75,7 @@ func _load(scene: Node3D) -> void:
 	scene.add_child(simulation)
 	var warnings := simulation.load_asset_packs(ProjectSettings.globalize_path("res://tests/mods"), PackedStringArray(["kuopio-test"]))
 	_expect(warnings.is_empty(), "the house pack loads: " + warnings)
-	_expect(simulation.load_game(_fixture), "the T fixture must load")
+	_expect(simulation.load_game(save if not save.is_empty() else _fixture), "the fixture must load: %s" % save)
 	simulation.set_simulation_speed(0.0)
 	var terrain := Node3D.new()
 	terrain.name = "Terrain"
@@ -150,4 +156,39 @@ func _test_road_properties(scene: Node3D) -> void:
 	window.show_verdict(verdict)
 	var text: String = window.demolition_text()
 	_expect(text.begins_with("Apply removes %d building" % removed), "the window asks before demolishing: '%s'" % text)
+	window.free()
+
+# The parcel town's south street widened to two lanes each way: Road Properties' verdict.
+func _test_parcel_widening(scene: Node3D) -> void:
+	var spec = JSON.parse_string(FileAccess.get_file_as_string(_fixture + ".parcels.json"))
+	_expect(spec is Dictionary and spec.has("south_point"), "the parcel town's spec must load")
+	if not spec is Dictionary:
+		return
+	_load(scene, _fixture + ".parcels.sqlite")
+	var south := _vector(spec["south_point"])
+	var target: Dictionary = simulation.get_bulldoze_target_at(south.x, south.z, true)
+	_expect(target.get("kind", "") == "road", "the south street is under its point: %s" % target)
+	var edge := int(target.get("id", -1))
+	var section: Dictionary = simulation.get_edge_cross_section(edge)
+	var verdict: Dictionary = simulation.preview_edge_cross_section(edge, 2, 2, int(section.get("median_style", 0)),
+		float(section.get("median_width", 0.0)), int(section.get("parking", 0)), int(section.get("speed_kmh", 50)),
+		int(section.get("sidewalks", 3)), bool(section.get("zoning", true)), bool(section.get("street_lights", true)))
+	var removed := int(verdict.get("buildings_removed", 0))
+	_expect(bool(verdict.get("is_valid", false)), "the widening is valid: %s" % verdict)
+	_expect(removed > 0 and int(verdict.get("demolish_count", 0)) == removed, "the widening takes houses on parcels: %s" % verdict)
+	_expect(not bool(verdict.get("demolition_permanent", true)), "their demolition is undone with the road")
+	var fill: PackedVector3Array = verdict.get("demolish_parcels", PackedVector3Array())
+	var lines: PackedVector3Array = verdict.get("demolish_parcel_lines", PackedVector3Array())
+	_expect(fill.size() >= 3 * removed and fill.size() % 3 == 0, "the parcels as a triangle list: %d" % fill.size())
+	_expect(lines.size() >= 6 * removed and lines.size() % 2 == 0, "their outlines as point pairs: %d" % lines.size())
+	var mesh: Mesh = HighlightMesh.demolition(verdict)
+	_expect(mesh != null and mesh.get_surface_count() == 2, "the highlight is a fill and a line surface")
+	if mesh != null:
+		var drawn: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		_expect(drawn == fill, "the drawn triangles are Rust's: %d of %d" % [drawn.size(), fill.size()])
+	var window: Node = RoadPropertiesWindow.new()
+	scene.add_child(window)
+	window.show_verdict(verdict)
+	var text: String = window.demolition_text()
+	_expect(text == "Apply removes %d building%s." % [removed, "" if removed == 1 else "s"], "the window asks, and the undo gives them back: '%s'" % text)
 	window.free()

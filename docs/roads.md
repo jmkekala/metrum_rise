@@ -11828,7 +11828,9 @@ road (round RB3c; a walkway sends the built-ins' 50 km/h with sidewalks), sums t
 undoes it once the window no longer has focus: a focused tool window keeps the HUD keys). When
 the type's zoning off would demolish buildings, Apply first asks in a `ConfirmationDialog`:
 "Apply removes N buildings. This cannot be undone." (round RB3b2: undo restores the road and its
-emptied parcels, never the buildings); Cancel leaves the roads as they are. A zoning-off Apply
+emptied parcels, never the buildings; `PARCEL-10` round R1b: when only buildings on built parcels
+go, which the undo gives back, the question drops its second sentence, by the verdict's
+`demolition_permanent`); Cancel leaves the roads as they are. A zoning-off Apply
 refreshes the no-build overlay, as the "No buildings" checkbox does. Every in-place refusal shows with
 its text, walkway <-> road among them ("A walkway cannot become a road: draw a road in its
 place", "A road cannot become a walkway"); the picker stays enabled on a walkway so that refusal

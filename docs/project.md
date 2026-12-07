@@ -765,7 +765,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   `PARCEL-10` round R1 (2026-12-07, for review; [`parcels.md` 19.25](parcels.md#1925-as-built-round-r1)):
   a road edit takes the buildings on the built parcels it covers, the hover counting them, and its
   undo gives them back whole; buildings on parcels follow their road through splits, merges and
-  removals; no road edit writes paint. The K22 timing and the outline's drawing in the tools left.
+  removals; no road edit writes paint. Round R1b (2026-12-07, for review): a take pays no
+  whole-city entrance rebuild per building, a batch's undo gives back what all its strokes took,
+  every tool draws the built parcels a demolition takes, each kind of road edit is tested, and
+  the K22 commit breakdown is level with the control.
   `PARCEL-11` round T3 (2026-12-06, for review; [`parcels.md` 19.23](parcels.md#1923-as-built-round-t3)):
   painted land, keep-empty land and parks take the generator's open planting instead of its
   stands, and a building on a parcel gets its hedges and yard planting as on a lot; where

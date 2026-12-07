@@ -52,8 +52,10 @@
 ## `set_option` forward one setting; the UI reads them back through `intent()` when a menu opens
 ## or a key acts. Rust stays the guard: the stroke's check refuses a median its lanes cannot
 ## carry.
-## A stroke over zoned land takes it (`ZONE-09`): the preview outlines the lots Rust says the
-## stroke removes (`demolish_lots`) with the bulldoze tool's highlight and the HUD names the
+## A stroke over zoned land takes it (`ZONE-09`): the preview outlines the lots and the built
+## parcels (`PARCEL-10`, as their polygons) Rust says the stroke removes
+## (`road_tool_preview_lots`, `road_tool_preview_parcels`) with the bulldoze tool's highlight and
+## the HUD names the
 ## buildings it demolishes (`demolish_count`); plotted land refuses with its reason.
 ## Rust methods called: road_tool_tick(), road_tool_tick_at(), road_tool_pointer(),
 ## road_tool_pointer_at(), road_tool_press(), road_tool_release(), road_tool_action(),
@@ -61,7 +63,8 @@
 ## road_tool_preview_current(), road_tool_preview_sequence(), road_tool_graded_changes(),
 ## road_tool_commit_answer(), road_tool_phase(), road_tool_mode(), road_tool_cursor(),
 ## road_tool_points(), road_tool_hue_times(), road_tool_hue_sequence(), road_tool_show_preview(),
-## road_tool_shown_sequence(), road_tool_preview_lots(), road_tool_request_preview(),
+## road_tool_shown_sequence(), road_tool_preview_lots(), road_tool_preview_parcels(),
+## road_tool_request_preview(),
 ## road_tool_preview_requested(), road_tool_tick_off(), road_tool_show_chunks(),
 ## road_tool_clear_chunks(), road_tool_chunks_changed(), road_tool_drop_chunks(),
 ## road_tool_attach_overlay(), road_tool_detach_overlay(), road_tool_forget_drawn(), road_tool_set_road_type(), road_tool_reload_road_type(),
@@ -490,7 +493,8 @@ func _show_preview() -> void:
 	# over once. Rust shows a valid preview's road chunks, or clears them.
 	var graded_ms := _show_graded(_preview)
 	simulation_node.road_tool_show_chunks(sequence)
-	_show_demolition(simulation_node.road_tool_preview_lots())
+	_show_demolition(simulation_node.road_tool_preview_lots(),
+		simulation_node.road_tool_preview_parcels(false), simulation_node.road_tool_preview_parcels(true))
 	if preview_metrics != null:
 		_preview_metric_row["stage_install_ms"] = float(Time.get_ticks_usec() - stage_us) / 1000.0
 		_preview_metric_row["graded_install_ms"] = graded_ms
@@ -498,8 +502,9 @@ func _show_preview() -> void:
 
 # Outlines `lots` (`ZONE-09`: the lots a valid stroke removes, four corners each, as Rust hands
 # them), as the bulldoze tool outlines what it removes; none clears them.
-func _show_demolition(lots: PackedVector3Array) -> void:
-	var mesh: Mesh = HighlightMesh.polygons(lots, 4)
+func _show_demolition(lots: PackedVector3Array, parcels := PackedVector3Array(),
+		parcel_lines := PackedVector3Array()) -> void:
+	var mesh: Mesh = HighlightMesh.demolition_of(lots, parcels, parcel_lines)
 	if mesh == null:
 		if _demolish_mesh != null:
 			_demolish_mesh.mesh = null

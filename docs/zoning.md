@@ -513,7 +513,9 @@ blocked edge, and removes zoning parcels attached to that edge so saves cannot r
 parcel attachments. Changing the flag also marks the allocator dirty and rebuilds building
 entrances. A road type with zoning off applied in Road Properties does the same; its verdict
 counts the buildings first (`buildings_removed`) and Apply asks "Apply removes N buildings. This
-cannot be undone.": the undo restores the road and its emptied parcels, never the buildings
+cannot be undone." (only "Apply removes N buildings." when only buildings on built parcels go,
+which the undo gives back, `PARCEL-10`): the undo restores the road and its emptied parcels, never
+the lots' buildings
 (neither does the checkbox, which has no undo).
 
 ---

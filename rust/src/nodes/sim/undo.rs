@@ -575,48 +575,56 @@ impl SimCore {
     }
 
     /// Seals the newest road edit's taken buildings (`PARCEL-10`) as the edit has left the
-    /// city: the newest journal expects the building revision as it stands, as a bulldoze's
-    /// journal expects the one its removal left, so any later change to the buildings refuses
-    /// the undo whole. Called at each adoption of the book and the cell lots, which every editor
-    /// path, the undo and every frame make first, so the edit's own repairs and deferred lot
-    /// plan are inside it; the record stays open (sealed again at the next adoption) until a
-    /// frame closes it ([`Self::close_road_take`]) before the simulation moves on. Should the
-    /// buildings have been removed or placed since the take, the journals no longer name the
-    /// stores' indices and are dropped: the undo then gives the road back as it does a cell
-    /// lot's building, without them (logged). O(1) without an open record.
+    /// city: the newest journal of the newest undo group (a batch's strokes share one, round
+    /// R1b) expects the building revision as it stands, as a bulldoze's journal expects the one
+    /// its removal left, so any later change to the buildings refuses the undo whole. Called at
+    /// each adoption of the book and the cell lots, which every editor path, the undo and every
+    /// frame make first, so the edit's own repairs and deferred lot plan are inside it; the
+    /// group stays open (sealed again at the next adoption) until a frame closes it
+    /// ([`Self::close_road_take`]) before the simulation moves on. Should buildings have been
+    /// removed or placed since the take within the edit (a later stroke of the batch or a pocket
+    /// took a lot's building, a removed road's buildings went), the journals no longer name the
+    /// stores' indices: the newest is left unsealed, so the undo refuses, as a bulldoze's does
+    /// once the city moved on, and the road and the buildings stay (logged with the reason).
+    /// O(group records) with an open take, O(1) without.
     pub(crate) fn seal_road_take(&mut self) {
         let count = self.allocator.buildings.len();
         let revision = self.allocator.building_ref_revision;
-        let Some(record) = self.undo_stack.back_mut().filter(|record| record.taken.open) else {
+        let Some(group) = self.undo_stack.back().map(|record| record.group) else {
             return;
         };
-        let taken = &mut record.taken;
-        let taken_count = taken.journals.len();
-        let Some(newest) = taken.journals.last_mut() else {
-            taken.open = false;
+        let Some(record) = (self.undo_stack.iter_mut().rev())
+            .take_while(|record| record.group == group)
+            .find(|record| record.taken.open)
+        else {
+            return;
+        };
+        let Some(newest) = record.taken.journals.last_mut() else {
+            record.taken.open = false;
             return;
         };
         if newest.original_building_count != count + 1 {
             crate::debug_log!(
                 "road",
-                "road_take_journals_dropped taken={} buildings={} expected={}",
-                taken_count,
+                "road_take_unsealed buildings={} expected={}: buildings were placed or removed after the take, its undo refuses",
                 count,
                 newest.original_building_count - 1
             );
-            taken.journals.clear();
-            taken.open = false;
             return;
         }
         newest.expected_post_building_ref_revision = revision;
     }
 
-    /// Seals the newest road edit's taken buildings a last time and closes its record
+    /// Seals the newest road edit's taken buildings a last time and closes its group
     /// (`PARCEL-10`): a frame calls it after its adoption, before its slots change anything.
-    /// O(1).
+    /// O(group records).
     pub(crate) fn close_road_take(&mut self) {
         self.seal_road_take();
-        if let Some(record) = self.undo_stack.back_mut() {
+        let Some(group) = self.undo_stack.back().map(|record| record.group) else {
+            return;
+        };
+        for record in (self.undo_stack.iter_mut().rev()).take_while(|record| record.group == group)
+        {
             record.taken.open = false;
         }
     }
@@ -770,10 +778,16 @@ impl SimCore {
         }
         // Every record's checks before anything is restored: a group restores whole or not at
         // all. A batch's strokes place no site, building or door, so no record's check depends
-        // on another's restore.
-        if !records
-            .iter()
-            .all(|record| self.can_restore_undo_record(record))
+        // on another's restore, but for the buildings on built parcels they took: those are one
+        // chain over the group's records in removal order (round R1b), the newest checked against
+        // the city, each older one against the next.
+        let taken: Vec<&BuildingRemovalUndo> = (records.iter())
+            .flat_map(|record| &record.taken.journals)
+            .collect();
+        if !self.can_restore_taken_buildings(&taken)
+            || !records
+                .iter()
+                .all(|record| self.can_restore_undo_record(record))
         {
             self.undo_stack.extend(records);
             return false;
@@ -793,9 +807,6 @@ impl SimCore {
         if let Some(SimulationRuntimeSnapshot::BuildingRemoval(removal)) = &state.runtime
             && !self.can_restore_building_removal_undo(removal)
         {
-            return false;
-        }
-        if !self.can_restore_taken_buildings(&state.taken.journals) {
             return false;
         }
         // The paint restore removes the lots its inherited cells hold before the parcels come
@@ -1194,23 +1205,47 @@ impl SimCore {
         self.mark_local_network_render_dirty();
     }
 
-    // A road edit's taken buildings (`PARCEL-10`): the newest journal passes a bulldoze's checks
-    // against the city as it stands; each older one was captured just before the next removal of
-    // the same edit, so its stores' counts are the next one's plus what that removal took, which
-    // is checked as a chain. O(journals) beside the newest's check.
-    fn can_restore_taken_buildings(&self, journals: &[BuildingRemovalUndo]) -> bool {
+    // A road edit's taken buildings (`PARCEL-10`), the journals of an undo group in removal
+    // order: the newest passes a bulldoze's checks against the city as it stands; each older one
+    // was captured before the next removal of the same edit or of a later stroke of its batch,
+    // with nothing placed or removed between (a batch's strokes place nothing; a removal between
+    // breaks the chain), so its stores' counts are the next one's plus what its removal took,
+    // which is checked as a chain. A refusal is logged with its reason. O(journals) beside the
+    // newest's check.
+    fn can_restore_taken_buildings(&self, journals: &[&BuildingRemovalUndo]) -> bool {
         let Some(newest) = journals.last() else {
             return true;
         };
-        self.can_restore_building_removal_undo(newest)
-            && journals.windows(2).all(|pair| {
-                let (older, next) = (&pair[0], &pair[1]);
-                older.day_index == next.day_index
-                    && older.original_building_count == next.original_building_count + 1
-                    && older.original_household_count == next.original_household_count
-                    && older.original_agent_count
-                        == next.original_agent_count + older.removed_carriers.len()
-            })
+        if !self.can_restore_building_removal_undo(newest) {
+            crate::debug_log!(
+                "road",
+                "road_take_undo_refused taken={}: the newest journal does not match the city (day {} now {}, buildings {} expected {})",
+                journals.len(),
+                newest.day_index,
+                self.time.day_index,
+                self.allocator.buildings.len(),
+                newest.original_building_count - 1
+            );
+            return false;
+        }
+        let broken = journals.windows(2).position(|pair| {
+            let (older, next) = (pair[0], pair[1]);
+            !(older.day_index == next.day_index
+                && older.original_building_count == next.original_building_count + 1
+                && older.original_household_count == next.original_household_count
+                && older.original_agent_count
+                    == next.original_agent_count + older.removed_carriers.len())
+        });
+        if let Some(at) = broken {
+            crate::debug_log!(
+                "road",
+                "road_take_undo_refused taken={}: buildings were placed or removed between removals {} and {}",
+                journals.len(),
+                at,
+                at + 1
+            );
+        }
+        broken.is_none()
     }
 
     fn can_restore_building_removal_undo(&self, undo: &BuildingRemovalUndo) -> bool {

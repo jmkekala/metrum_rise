@@ -508,7 +508,7 @@ func _cancel_width_edit() -> void:
 		return
 	_pending_width_edit.clear()
 	_verdict = {}
-	_select_tool.show_demolition(PackedVector3Array())
+	_select_tool.show_demolition({})
 
 # The first selected car road's limit on the sign; hidden when only walkways are selected.
 func _refresh_speed() -> void:
@@ -586,7 +586,11 @@ func demolition_text() -> String:
 	var count := int(_verdict.get("buildings_removed", 0))
 	if count <= 0:
 		return ""
-	return "Apply removes %d building%s. This cannot be undone." % [count, "" if count == 1 else "s"]
+	# Rust's `demolition_permanent`: buildings on built parcels come back with Ctrl+Z (`PARCEL-10`),
+	# a lot's do not.
+	var permanent := bool(_verdict.get("demolition_permanent", true))
+	return "Apply removes %d building%s.%s" % [count, "" if count == 1 else "s",
+		" This cannot be undone." if permanent else ""]
 
 func _on_apply_pressed() -> void:
 	var question := demolition_text()

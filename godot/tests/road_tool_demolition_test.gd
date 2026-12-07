@@ -5,7 +5,11 @@
 ## `record_road_demolition_fixture`, with the house stroke beside it in `<fixture>.json`), a
 ## stroke over the house previews valid, names one demolished building in the HUD and outlines
 ## its lot with the bulldoze highlight; the click commits and the house is gone. A stroke over a
-## placed parking lot previews its refusal and its click commits nothing.
+## placed parking lot previews its refusal and its click commits nothing. In the parcel town beside
+## it (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) a stroke through the house block outlines
+## the built parcels it takes as Rust triangulated them, concave ones included (the scene's
+## triangles read back are Rust's and cover the parcels' area), and the outline clears when the
+## stroke moves off to a street that takes nothing.
 extends SceneTree
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
@@ -28,6 +32,7 @@ class TerrainStub extends Node3D:
 
 var _failures := 0
 var simulation: SimulationNode
+var _fixture := ""
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -39,6 +44,7 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	var fixture := OS.get_environment("METRUM_ROAD_DEMOLITION_FIXTURE")
+	_fixture = fixture
 	_expect(FileAccess.file_exists(fixture), "METRUM_ROAD_DEMOLITION_FIXTURE must name the street save, got '%s'" % fixture)
 	var strokes = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".json"))
 	_expect(strokes is Dictionary and strokes.has("house_stroke"), "the fixture's strokes must load")
@@ -55,6 +61,7 @@ func _run() -> void:
 	await _test_house(tool, _points(strokes["house_stroke"]))
 	await _test_parking_lot(tool)
 	tool.free()
+	await _test_parcels()
 	simulation.free()
 	_finish()
 
@@ -150,3 +157,61 @@ func _test_parking_lot(tool: Node3D) -> void:
 	for field in ["generation", "live_edges", "buildings"]:
 		_expect(before[field] == after[field], "the refused click changes no %s" % field)
 	tool.cancel_road()
+
+# The parcel town: the stroke through the house block outlines the built parcels it takes as
+# their polygons, then moved off to the side street it outlines nothing.
+func _test_parcels() -> void:
+	var spec = JSON.parse_string(FileAccess.get_file_as_string(_fixture + ".parcels.json"))
+	_expect(spec is Dictionary and spec.has("parcel_stroke"), "the parcel town's spec must load")
+	if not spec is Dictionary:
+		return
+	_expect(simulation.load_game(_fixture + ".parcels.sqlite"), "the parcel town must load")
+	simulation.set_simulation_speed(0.0)
+	var tool := _road_tool()
+	var points := _points(spec["parcel_stroke"])
+	var count := int(spec["parcel_count"])
+	var preview := await _preview_until(tool, points, func(p: Dictionary) -> bool: return int(p.get("demolish_count", 0)) > 0)
+	_expect(preview.get("is_valid", false), "the stroke through the house block is valid: %s" % preview.get("invalid_reason", ""))
+	_expect(int(preview.get("demolish_count", 0)) == count, "it takes the houses on parcels: %s of %d" % [preview.get("demolish_count", 0), count])
+	_expect((preview.get("demolish_lots", PackedVector3Array()) as PackedVector3Array).is_empty(), "no cell lot in the parcel town")
+	var fill: PackedVector3Array = preview.get("demolish_parcels", PackedVector3Array())
+	var lines: PackedVector3Array = preview.get("demolish_parcel_lines", PackedVector3Array())
+	_expect(fill.size() >= 3 * count and fill.size() % 3 == 0, "a triangle list for the parcels: %d" % fill.size())
+	_expect(lines.size() >= 6 * count and lines.size() % 2 == 0, "their outlines as point pairs: %d" % lines.size())
+	_expect(int(spec["parcel_concave"]) > 0, "concave parcels among those taken: %s" % spec["parcel_concave"])
+	var outline: MeshInstance3D = tool._demolish_mesh
+	_expect(outline != null and outline.visible and outline.mesh != null, "the parcels are outlined")
+	if outline != null and outline.mesh != null:
+		_expect(outline.mesh.get_surface_count() == 2, "the outline is a fill and a line surface")
+		# The scene's triangles are Rust's triangulation, not a fan from a first corner: a fan of
+		# a concave parcel would reach into its notch and cover more than the parcel.
+		var drawn: PackedVector3Array = outline.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		_expect(drawn == fill, "the drawn triangles are the ones Rust gave: %d of %d" % [drawn.size(), fill.size()])
+		var area := _triangles_area(drawn)
+		var rings := _rings_area(lines)
+		_expect(absf(area - rings) <= 0.001 * rings, "the triangles cover the parcels' area: %.3f against %.3f" % [area, rings])
+	tool.cancel_road()
+	var away := _points(spec["away_stroke"])
+	preview = await _preview_until(tool, away, func(p: Dictionary) -> bool: return p.get("is_valid", false))
+	_expect(preview.get("is_valid", false) and int(preview.get("demolish_count", -1)) == 0, "the side street takes nothing: %s" % preview.get("demolish_count", -1))
+	_expect(tool._demolish_mesh == null or not tool._demolish_mesh.visible, "the outline clears when the stroke moves off")
+	tool.cancel_road()
+	tool.free()
+
+# The area of a triangle list on the ground plane, each triangle's taken whole.
+func _triangles_area(points: PackedVector3Array) -> float:
+	var area := 0.0
+	for i in range(0, points.size() - 2, 3):
+		var a := points[i]
+		var b := points[i + 1]
+		var c := points[i + 2]
+		area += absf((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)) / 2.0
+	return area
+
+# The area inside closed rings given as their edges' point pairs (all wound one way, as Rust
+# winds built parcels), by the shoelace sum over the edges.
+func _rings_area(pairs: PackedVector3Array) -> float:
+	var twice := 0.0
+	for i in range(0, pairs.size() - 1, 2):
+		twice += pairs[i].x * pairs[i + 1].z - pairs[i + 1].x * pairs[i].z
+	return absf(twice) / 2.0

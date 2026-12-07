@@ -261,6 +261,7 @@ impl SimulationNode {
                 let corners = PackedVector3Array::from_iter(preview.corners.iter().map(|corner| {
                     Vector3::new(corner.x, preview.support_height_m + 0.08, corner.y)
                 }));
+                let (parcels, lines) = road_tool::core_parcel_highlight(&core, &hover.take);
                 vdict! {
                     "valid": preview.valid,
                     "error": GString::from(preview.rejection.map(message).unwrap_or("")),
@@ -272,6 +273,8 @@ impl SimulationNode {
                     "part_transforms": part_transforms,
                     "demolish_count": hover.take.buildings.len() as i64,
                     "demolish_lots": road_tool::core_lot_outlines(&core, &hover.take),
+                    "demolish_parcels": parcels,
+                    "demolish_parcel_lines": lines,
                 }
             }
             Err(rejection) => Self::empty_service_preview_dict(message(rejection)),
@@ -662,15 +665,20 @@ impl SimulationNode {
                 Ok((preview, cost, utilities))
             });
         match preview {
-            Ok((preview, cost, utilities)) => vdict! {
-                "ok": true,
-                "area_m2": f64::from(preview.area_m2),
-                "area_hectares": f64::from(preview.area_m2) / 10_000.0,
-                "build_cost": cost,
-                "imported_utilities_per_day": f64::from(utilities),
-                "demolish_count": preview.take.buildings.len() as i64,
-                "demolish_lots": road_tool::core_lot_outlines(core, &preview.take),
-            },
+            Ok((preview, cost, utilities)) => {
+                let (parcels, lines) = road_tool::core_parcel_highlight(core, &preview.take);
+                vdict! {
+                    "ok": true,
+                    "area_m2": f64::from(preview.area_m2),
+                    "area_hectares": f64::from(preview.area_m2) / 10_000.0,
+                    "build_cost": cost,
+                    "imported_utilities_per_day": f64::from(utilities),
+                    "demolish_count": preview.take.buildings.len() as i64,
+                    "demolish_lots": road_tool::core_lot_outlines(core, &preview.take),
+                    "demolish_parcels": parcels,
+                    "demolish_parcel_lines": lines,
+                }
+            }
             Err(error) => vdict! {
                 "ok": false,
                 "error": GString::from(error.as_str()),

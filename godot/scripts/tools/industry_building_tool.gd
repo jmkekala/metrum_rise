@@ -2,7 +2,8 @@
 
 ## Explicit industry area placement tool with a player-drawn production polygon.
 ## The building and its polygon take the zoned land under them (`ZONE-11`): the building's hover
-## and the polygon's quote outline the lots they would take with the bulldoze highlight and
+## and the polygon's quote outline the lots and built parcels (`PARCEL-10`) they would take with
+## the bulldoze highlight and
 ## their labels name the buildings demolished.
 ##
 ## Rust methods called: get_industry_building_placement_preview(),
@@ -347,8 +348,7 @@ func _update_preview() -> void:
 	if corners.size() == 4:
 		mesh = _build_preview_mesh(corners, is_valid)
 	var label_world_pos := _preview_label_world_pos(payload, wp, corners)
-	var demolish_lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
-	_preview_cache_demolish_mesh = HighlightMesh.polygons(demolish_lots, 4) if is_valid else null
+	_preview_cache_demolish_mesh = HighlightMesh.demolition(payload) if is_valid else null
 	_preview_cache_demolish_count = int(payload.get("demolish_count", 0)) if is_valid else 0
 	_preview_cache_valid = true
 	_preview_cache_asset_id = selected_asset_id
@@ -613,8 +613,7 @@ func _update_polygon_mesh() -> void:
 				_money(float(quote["imported_utilities_per_day"]))] + _demolition_text(int(quote.get("demolish_count", 0)))
 			_label_world_pos = _polygon_vertex(preview_points[preview_points.size() - 1])
 			_price_label.show()
-			var lots: PackedVector3Array = quote.get("demolish_lots", PackedVector3Array())
-			_area_demolish_mesh.mesh = HighlightMesh.polygons(lots, 4)
+			_area_demolish_mesh.mesh = HighlightMesh.demolition(quote)
 			_area_demolish_mesh.visible = _area_demolish_mesh.mesh != null
 		elif not bool(quote.get("pending", false)):
 			preview_invalid = true

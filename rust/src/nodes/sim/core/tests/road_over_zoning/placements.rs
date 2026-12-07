@@ -1088,7 +1088,8 @@ fn a_placement_on_a_slope_does_not_read_the_demolished_pads() {
 // `METRUM_PLACEMENT_DEMOLITION_FIXTURE`, and
 // beside it, in `<save>.json`, the houses' front line, the bundled parking lot's pointer over
 // houses with what its hover here takes, and the farm's and mine's pointers west and east of the
-// houses (the game's farm and mine are posed there by the test itself).
+// houses (the game's farm and mine are posed there by the test itself); and the parcel town
+// (`write_parcel_town_fixture`) with the lot's pointer over houses on built parcels.
 #[test]
 #[ignore = "writes the Godot placement demolition test's fixture"]
 fn record_placement_demolition_fixture() {
@@ -1117,4 +1118,21 @@ fn record_placement_demolition_fixture() {
     });
     std::fs::write(format!("{path}.json"), spec.to_string()).unwrap();
     eprintln!("PLACEMENT_DEMOLITION_FIXTURE {spec}");
+    // The parcel town, with the bundled lot registered and a pointer whose hover takes houses
+    // on built parcels (`lot_pointer`, `lot_demolishes`, `lot_parcels`).
+    super::preview::write_parcel_town_fixture(&path, |town, spec| {
+        let lot = register_lot(town);
+        let hover = [(-100.0, -130.0), (-120.0, -130.0), (-80.0, -130.0), (-100.0, -120.0)]
+            .into_iter()
+            .find_map(|(x, z)| {
+                let hover = town.get_service_building_placement_preview_internal(&lot, x, z).ok()?;
+                (hover.preview.valid && !hover.take.built.is_empty())
+                    .then_some((x, z, hover.take.buildings.len(), hover.take.built.len()))
+            });
+        let (x, z, demolishes, parcels) = hover.expect("a lot over houses on parcels");
+        spec.insert("lot_asset".into(), lot.into());
+        spec.insert("lot_pointer".into(), serde_json::json!([x, z]));
+        spec.insert("lot_demolishes".into(), demolishes.into());
+        spec.insert("lot_parcels".into(), parcels.into());
+    });
 }

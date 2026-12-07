@@ -2,8 +2,8 @@
 
 ## Farm vertex editor. Rust validates and commits each released drag atomically.
 ## Draws the active field and farm boundaries; production and land reservations stay in Rust.
-## A field over zoned land takes it (`ZONE-11`): the drag outlines the lots the release would
-## take with the bulldoze highlight and the hint names the buildings it demolishes.
+## A field over zoned land takes it (`ZONE-11`): the drag outlines the lots and built parcels
+## (`PARCEL-10`) the release would take with the bulldoze highlight and the hint names the buildings it demolishes.
 extends Node3D
 
 signal field_changed(building_id: int, details: Dictionary)
@@ -169,8 +169,7 @@ func _update_drag(release := false) -> void:
 			_hint.text += "  demolishes %d building%s" % [demolish, "" if demolish == 1 else "s"]
 	# A pending check (the simulation thread holds the core) keeps the outline as it was.
 	if not pending:
-		var lots: PackedVector3Array = validation.get("demolish_lots", PackedVector3Array())
-		_demolish_mesh.mesh = HighlightMesh.polygons(lots, 4) if ok else null
+		_demolish_mesh.mesh = HighlightMesh.demolition(validation) if ok else null
 		_demolish_mesh.visible = _demolish_mesh.mesh != null
 	_redraw()
 
