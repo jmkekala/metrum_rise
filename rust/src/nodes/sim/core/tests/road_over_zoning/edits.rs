@@ -731,7 +731,8 @@ fn a_field_refuses_a_bridge_brought_to_the_ground() {
 // PLAN-RZ 10.5 test 9): the T with the frozen test pack's houses (`TOOLS-57` TP2), saved to
 // `METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, and
 // beside it, in `<save>.json`, the junction and a point on its west arm, by position (a save
-// compacts the ids). The ring and the widening each take houses here.
+// compacts the ids). The ring and the widening each take houses here. And the parcel town
+// (`write_parcel_town_fixture`), whose south street's widening takes houses on built parcels.
 #[test]
 #[ignore = "writes the Godot road edit demolition test's fixture"]
 fn record_road_edit_demolition_fixture() {
@@ -756,6 +757,7 @@ fn record_road_edit_demolition_fixture() {
         "ring_diameter_m": ring(node).diameter_m,
     });
     std::fs::write(format!("{path}.json"), spec.to_string()).unwrap();
+    super::preview::write_parcel_town_fixture(&path, |_, _| {});
     eprintln!(
         "ROAD_EDIT_DEMOLITION_FIXTURE {}",
         serde_json::json!({"path": path, "ring": ring_take.buildings.len(),

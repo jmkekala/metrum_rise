@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Explicit service-building placement tool with Rust-authored frontage snapping and validation.
-## A placement over zoned land takes it (`ZONE-11`): the hover outlines the lots it would take
+## A placement over zoned land takes it (`ZONE-11`): the hover outlines the lots and built parcels
+## (`PARCEL-10`) it would take
 ## with the bulldoze highlight and the price label names the buildings it demolishes.
 ##
 ## Rust methods called: get_service_building_placement_preview(),
@@ -140,8 +141,7 @@ func _update_preview() -> void:
 	if corners.size() == 4:
 		mesh = _build_preview_mesh(corners, is_valid)
 	var label_world_pos := _preview_label_world_pos(payload, wp, corners)
-	var demolish_lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
-	_preview_cache_demolish_mesh = HighlightMesh.polygons(demolish_lots, 4) if is_valid else null
+	_preview_cache_demolish_mesh = HighlightMesh.demolition(payload) if is_valid else null
 	_preview_cache_demolish_count = int(payload.get("demolish_count", 0)) if is_valid else 0
 	_preview_cache_valid = true
 	_preview_cache_asset_id = selected_asset_id

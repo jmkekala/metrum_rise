@@ -1212,22 +1212,53 @@ pub(crate) fn view_parcel_highlight<B>(
         return Default::default();
     }
     context.view.with_graded_surface(|surface, scratch| {
-        let (mut fill, mut lines) = (Vec::new(), Vec::new());
-        for (&id, &at) in take.built.iter().zip(&take.built_points) {
-            let Some(parcel) = context.land.built_parcel(id, at) else {
-                continue;
-            };
-            let height = |x: f64, z: f64| {
-                surface.ground_height_at(x, z, scratch)
-                    + f64::from(crate::nodes::sim::editing::BULLDOZE_HIGHLIGHT_Y_OFFSET_M)
-            };
-            parcel_highlight(&parcel.polygon, height, &mut fill, &mut lines);
-        }
-        (
-            PackedVector3Array::from(fill.as_slice()),
-            PackedVector3Array::from(lines.as_slice()),
-        )
+        parcels_highlight(surface, scratch, take, |id, at| {
+            Some(context.land.built_parcel(id, at)?.polygon.clone())
+        })
     })
+}
+
+/// [`parcel_highlight`] of every built parcel a take removes, on the live core before the take
+/// (round R1b: the verdicts of Road Properties, the Junction window and the placements): its
+/// graded ground a little above it and the book's built parcels. O(parcels * (v log v + ground
+/// queries)).
+pub(crate) fn core_parcel_highlight(
+    core: &SimCore,
+    take: &crate::nodes::sim::core::RoadLandTake,
+) -> (PackedVector3Array, PackedVector3Array) {
+    if take.built.is_empty() {
+        return Default::default();
+    }
+    core.with_graded_surface(|surface, scratch| {
+        parcels_highlight(surface, scratch, take, |id, _| {
+            Some(core.parcels.built().get(id)?.polygon.clone())
+        })
+    })
+}
+
+// The highlights of a take's built parcels, `polygon` finding one by its id and a point of it;
+// one it does not find has none.
+fn parcels_highlight<B>(
+    surface: &crate::simulation::terrain::graded::GradedSurface<'_>,
+    scratch: &mut crate::simulation::terrain::graded::QueryScratch,
+    take: &crate::nodes::sim::core::RoadLandTake<B>,
+    polygon: impl Fn(u64, glam::DVec2) -> Option<Vec<crate::simulation::parcels::types::Point>>,
+) -> (PackedVector3Array, PackedVector3Array) {
+    let (mut fill, mut lines) = (Vec::new(), Vec::new());
+    for (&id, &at) in take.built.iter().zip(&take.built_points) {
+        let Some(polygon) = polygon(id, at) else {
+            continue;
+        };
+        let height = |x: f64, z: f64| {
+            surface.ground_height_at(x, z, scratch)
+                + f64::from(crate::nodes::sim::editing::BULLDOZE_HIGHLIGHT_Y_OFFSET_M)
+        };
+        parcel_highlight(&polygon, height, &mut fill, &mut lines);
+    }
+    (
+        PackedVector3Array::from(fill.as_slice()),
+        PackedVector3Array::from(lines.as_slice()),
+    )
 }
 
 /// [`lot_outlines`] on the live core, before the take: its graded ground and its parcels.

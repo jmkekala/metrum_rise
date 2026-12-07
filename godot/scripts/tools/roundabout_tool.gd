@@ -7,7 +7,7 @@
 ## both held to the range Rust gives for the site. Rust owns the site, the ring's lanes, the
 ## verdict and the transaction: this script draws the ring outline and arm cuts `preview_roundabout`
 ## returns, blue when it would build, red with `road_reason_text` when not, and sends the click.
-## The lots the ring and its island would take (`ZONE-10`) are outlined with the bulldoze
+## The lots and built parcels (`PARCEL-10`) the ring and its island would take (`ZONE-10`) are outlined with the bulldoze
 ## highlight and the label names the buildings it demolishes. The network's nodes near the pointer
 ## show as markers, the ones a click could replace; Rust fills their MultiMesh in one call
 ## (`ROAD-112` R2-8). The hover's queries read the road tool's context, never waiting for the
@@ -209,10 +209,9 @@ func _clear() -> void:
 		blueprint_mesh.mesh = null
 	_show_demolition()
 
-# The lots the valid ring takes, four corners each, in the bulldoze highlight.
+# The lots and built parcels the valid ring takes, in the bulldoze highlight.
 func _show_demolition() -> void:
-	var lots: PackedVector3Array = _preview.get("demolish_lots", PackedVector3Array())
-	var mesh: Mesh = HighlightMesh.polygons(lots, 4) if is_valid else null
+	var mesh: Mesh = HighlightMesh.demolition(_preview) if is_valid else null
 	_demolish_mesh.mesh = mesh
 	_demolish_mesh.visible = mesh != null
 

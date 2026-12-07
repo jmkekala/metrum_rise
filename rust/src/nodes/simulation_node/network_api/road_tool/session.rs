@@ -106,18 +106,26 @@ struct StandingPreview {
     sequence: i64,
     // `demolish_lots`, four corners a lot (`ZONE-09`); empty without.
     lots: PackedVector3Array,
+    // `demolish_parcels` and `demolish_parcel_lines`: the built parcels it takes as a triangle
+    // list and their outlines as line pairs (`PARCEL-10`); empty without.
+    parcels: [PackedVector3Array; 2],
 }
 
 impl StandingPreview {
     fn new(outcome: PreviewOutcome, dictionary: VarDictionary) -> Self {
-        let lots = (dictionary.get("demolish_lots"))
-            .and_then(|lots| lots.try_to::<PackedVector3Array>().ok())
-            .unwrap_or_default();
+        let points = |key: &str| {
+            (dictionary.get(key))
+                .and_then(|points| points.try_to::<PackedVector3Array>().ok())
+                .unwrap_or_default()
+        };
+        let lots = points("demolish_lots");
+        let parcels = [points("demolish_parcels"), points("demolish_parcel_lines")];
         Self {
             outcome,
             dictionary,
             sequence: 0,
             lots,
+            parcels,
         }
     }
 }

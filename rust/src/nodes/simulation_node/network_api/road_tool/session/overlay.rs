@@ -113,6 +113,18 @@ impl SimulationNode {
             .unwrap_or_default()
     }
 
+    /// The built parcels a valid standing preview removes (`PARCEL-10`), as `demolish_parcels`
+    /// (a triangle list, triangulated in Rust) when `lines` is false, else as
+    /// `demolish_parcel_lines` (outline point pairs); empty for an invalid one or none. The frame
+    /// draws them with the lots (`road_tool_preview_lots`). Shared, not copied.
+    #[func]
+    pub fn road_tool_preview_parcels(&self, lines: bool) -> PackedVector3Array {
+        (self.road_tool_session.preview.as_ref())
+            .filter(|standing| standing.outcome.valid)
+            .map(|standing| standing.parcels[usize::from(lines)].clone())
+            .unwrap_or_default()
+    }
+
     /// Shows preview `sequence`'s road chunks (`road_tool.gd`, the frame that fetched it): its
     /// overlays staged into the pool's spare meshes and swapped in, and the resident runs they
     /// replace collapsed (the ones no longer replaced restored), in this call; a preview of a

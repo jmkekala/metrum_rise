@@ -96,6 +96,7 @@ impl SimulationNode {
                     .iter()
                     .map(|&(edge, cut)| vdict! { "edge": edge as i64, "cut": cut }.to_variant())
                     .collect();
+                let (parcels, lines) = road_tool::view_parcel_highlight(&context, &verdict.take);
                 vdict! {
                     "is_valid": true,
                     "ring": PackedVector3Array::from_iter(verdict.ring.iter().copied()),
@@ -103,6 +104,8 @@ impl SimulationNode {
                     "cost": verdict.cost,
                     "demolish_count": verdict.take.buildings.len() as i64,
                     "demolish_lots": road_tool::view_lot_outlines(&context, &verdict.take),
+                    "demolish_parcels": parcels,
+                    "demolish_parcel_lines": lines,
                 }
             }
             Err(rejection) => {
