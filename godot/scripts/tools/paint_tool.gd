@@ -17,6 +17,13 @@
 ## could not place (a held core) is asked again each frame until it is placed (`docs/debug.md`,
 ## round FT). With the pointer still and nothing pending the tool asks nothing.
 ##
+## The hover (round F4, `docs/parcels.md` 20.6): with no drag, a pointer move marks the hover as
+## wanted, and the next frame asks Rust once (`paint_hover`) what a press there would take and
+## which parcel lies under it. A held core (the ground query's `false` or the hover's `busy`) is
+## asked again on the next frame; an answer Rust says is unchanged draws nothing; a changed one is
+## handed on (`hover_drawn`) to the outlines (its curb line) and the controls (its words). A press,
+## the tool's end and a change of control clear it. With the pointer still the tool asks nothing.
+##
 ## The pointer's rest (round X1, `docs/parcels.md` 19.27): with no drag, a pointer that stays still
 ## for `REST_S` emits `hover_changed` with the ground point (the controls then say why a parcel
 ## there stays empty) and the next move `hover_changed(null)`. One one-shot timer, restarted by
@@ -27,7 +34,8 @@
 ## The debug console's `paint` command is a second way in (`toggle`).
 ##
 ## Rust methods called: paint_begin(), paint_move(), paint_commit(), paint_cancel(),
-## paint_preview(), hover_world_surface(), intersect_world_surface()
+## paint_preview(), paint_hover(), paint_hover_clear(), hover_world_surface(),
+## intersect_world_surface()
 extends Node3D
 
 ## The drag's last answer from Rust; empty when no drag runs.
@@ -39,6 +47,9 @@ signal committed(result: Dictionary)
 ## The pointer rested with no drag: the ground point under it as (x, z), or null when it moves
 ## on after a rest (or rests off the ground).
 signal hover_changed(at: Variant)
+## The hover's answer changed: `paint_hover`'s result (`status`, `curb`, `found`, `parcel`), or
+## an empty Dictionary when the hover clears.
+signal hover_drawn(answer: Dictionary)
 
 ## Seconds the pointer must stay still with no drag before the reason a parcel stays empty is
 ## asked: to tune in play.
@@ -53,7 +64,13 @@ var control: int = DragControl.STREET: set = set_control
 ## A value code of `paint_values`.
 var value := 1: set = set_value
 var preview: Dictionary = {}
+## The hover's last answer drawn; empty for none.
+var hover: Dictionary = {}
+## Hover questions asked of Rust (for tests).
+var hover_queries := 0
 var _dragging := false
+# A pointer move with no drag waits for its hover question.
+var _hover_wanted := false
 # The drag's last ground point, for a release off the ground.
 var _last_at: Variant = null
 # A preview cut in flight or waiting in Rust; a move the hover could not place yet.
@@ -75,11 +92,15 @@ func set_active(enabled: bool) -> void:
 	if not enabled:
 		cancel()
 		_end_rest()
+		_clear_hover()
 	active = enabled
 
 func set_control(code: int) -> void:
 	if code != control:
 		cancel()
+		_clear_hover()
+		_hover_wanted = active
+		_update_processing()
 	control = code
 
 func set_value(code: int) -> void:
@@ -104,6 +125,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if at == null:
 			return
 		_end_rest()
+		_clear_hover()
+		_hover_wanted = false
 		var answer: Dictionary = simulation_node.paint_begin(control, value, at)
 		_dragging = bool(answer.get("active", false))
 		_last_at = at
@@ -115,15 +138,21 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and not _dragging:
 		_restart_rest()
+		# over the interface the hover keeps its last answer
+		_hover_wanted = get_viewport().gui_get_hovered_control() == null
+		_update_processing()
 	if not _dragging:
 		return
 	if event is InputEventMouseMotion:
 		_move()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		# the drag's cancel takes the key: the tool stays, as a right-click leaves it
 		cancel()
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			cancel()
+			get_viewport().set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			# A release over a control still ends the drag, without an edit.
 			if get_viewport().gui_get_hovered_control() != null:
@@ -144,6 +173,8 @@ func _move() -> void:
 func _process(_delta: float) -> void:
 	if _move_waiting and _dragging:
 		_move()
+	if _hover_wanted and not _dragging and active:
+		_ask_hover()
 	if _pending:
 		var laid: Dictionary = simulation_node.paint_preview()
 		_pending = bool(laid.get("pending", false))
@@ -154,7 +185,34 @@ func _process(_delta: float) -> void:
 	_update_processing()
 
 func _update_processing() -> void:
-	set_process((_move_waiting and _dragging) or _pending)
+	set_process((_move_waiting and _dragging) or _pending or (_hover_wanted and not _dragging and active))
+
+# One hover question: the ground point without waiting (a held core asks again next frame), then
+# Rust's answer, drawn only when Rust says it changed.
+func _ask_hover() -> void:
+	var at = _mouse_world_pos()
+	if at is bool:
+		return
+	if at == null:
+		_hover_wanted = false
+		_clear_hover()
+		return
+	var answer: Dictionary = simulation_node.paint_hover(control, at)
+	hover_queries += 1
+	if bool(answer.get("busy", false)):
+		return
+	_hover_wanted = false
+	if bool(answer.get("changed", false)):
+		hover = answer
+		hover_drawn.emit(answer)
+
+# The hover drawn goes, and Rust forgets it, so the next answer is drawn whatever it holds.
+func _clear_hover() -> void:
+	if simulation_node != null:
+		simulation_node.paint_hover_clear()
+	if not hover.is_empty():
+		hover = {}
+		hover_drawn.emit({})
 
 func _finish() -> void:
 	var at = _mouse_world_pos(true)

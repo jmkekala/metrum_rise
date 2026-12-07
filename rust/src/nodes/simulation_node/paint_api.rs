@@ -433,6 +433,16 @@ impl SimulationNode {
         values
     }
 
+    /// The zoning tool's own tile in the Zoning palette: `name` and `tooltip`
+    /// (`words::TOOL_TILE`). `O(1)`.
+    #[func]
+    pub fn paint_tool_tile(&self) -> VarDictionary {
+        let mut tile = VarDictionary::new();
+        tile.set("name", words::TOOL_TILE.0);
+        tile.set("tooltip", words::TOOL_TILE.1);
+        tile
+    }
+
     /// The zoning tool's two control tiles in the bridge's control codes (0 Street, 1 Block),
     /// each a Dictionary: `code`, `icon`, `name` and `tooltip` (what a drag and a click do;
     /// `words::CONTROL_TILES`). `O(1)`.

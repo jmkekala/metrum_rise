@@ -258,7 +258,7 @@ func _test_paint() -> void:
 
 	# A drag with shops along the south curb of block SW (z = -95), pressed on the street.
 	await _click(view.paint_controls._controls.button(0))
-	await _click(view.paint_controls._values.button(4))
+	await _click(view.paint_controls.value_tile(4))
 	_expect(_tool.control == 0 and _tool.value == 4, "tiles of the controls pick Street and shops: %d, %d" % [_tool.control, _tool.value])
 	var counts := _counters()
 	var previewed := await _drag([Vector2(-100, -97), Vector2(-80, -97), Vector2(-60, -97), Vector2(-40, -97)], false)
@@ -279,13 +279,13 @@ func _test_paint() -> void:
 
 	# A Block click with industry.
 	await _click(view.paint_controls._controls.button(1))
-	await _click(view.paint_controls._values.button(7))
+	await _click(view.paint_controls.value_tile(7))
 	await _drag([Vector2(60, 50)])
 	_expect(_committed.size() == 2 and int(_committed[-1].get("written", 0)) > 0, "the Block click zones the block's sides: %s" % [_committed])
 
 	# A drag along the south curb of block SE, residential, pressed 7 m inside the block.
 	await _click(view.paint_controls._controls.button(0))
-	await _click(view.paint_controls._values.button(1))
+	await _click(view.paint_controls.value_tile(1))
 	var before_stroke := await _paint_states()
 	previewed = await _drag([Vector2(20, -88), Vector2(50, -88), Vector2(80, -88), Vector2(100, -88)])
 	_expect(previewed > 50.0 and _committed.size() == 3 and int(_committed[-1].get("written", 0)) == 1, "the drag zones houses along the street: %.1f m, %s" % [previewed, _committed])

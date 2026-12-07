@@ -458,3 +458,143 @@ fn the_tool_says_what_it_does() {
     );
     let _ = Run::on_line;
 }
+
+fn median(values: &mut [f64]) -> (f64, f64) {
+    values.sort_by(f64::total_cmp);
+    (values[values.len() / 2], values[values.len() - 1])
+}
+
+/// Bar F4-3's record (release, the benchmark city's roads from `PARCEL_CITY_ROADS`, as round F3's
+/// record reads them), on the city bare and zoned whole with houses: the hover's question (what a
+/// try-lock holds the core for: the pick and the parcel's lookup) at 21 sampled presses and 20
+/// points along each run; how many distinct hover answers a pointer moving along one run on the
+/// street gives; the plan of every drawing chunk (the core's part of laying a chunk's outlines and
+/// curb lines); the release's step with the count of the parcels it gave; and the chunks whose
+/// revision a line step moves against the chunks that own its changed blocks.
+#[test]
+#[ignore = "release F4 record on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
+fn face_record_on_the_benchmark_city() {
+    use crate::nodes::sim::render::paint_mask::{OutlinePlan, parcels_revision};
+    use crate::simulation::network::roadbed::RoadbedSystem;
+    use crate::simulation::parcels::blocks::RoadBlock;
+    use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+    use crate::simulation::parcels::book::tests::inside_point;
+    use std::time::Instant;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
+    let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
+    let mut graph = city.graph;
+    lay_out(&mut graph);
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let base = ParcelBook::from_roads(city.world, &graph, &roadbed);
+    let blocks: Vec<RoadBlock> = base.store().road_blocks().blocks;
+    let mut zoned = base.clone_for_test();
+    let whole: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
+        .flat_map(|b| block_lines(b, base.lines(), &mut MatchCounters::default()))
+        .map(|points| (HOUSES, points))
+        .collect();
+    zoned.write_lines(whole).expect("valid lines");
+    let presses: Vec<Point> = (blocks.iter().step_by(blocks.len().max(21) / 21))
+        .filter_map(inside_point)
+        .collect();
+    let mut chunks: Vec<[i32; 2]> = (blocks.iter())
+        .map(|b| {
+            let p = b.input.outline[0];
+            [
+                (p[0] + b.origin[0]).div_euclid(CHUNK_MM) as i32,
+                (p[1] + b.origin[1]).div_euclid(CHUNK_MM) as i32,
+            ]
+        })
+        .collect();
+    chunks.sort_unstable();
+    chunks.dedup();
+    let report = |values: &mut Vec<f64>| {
+        let (m, w) = median(values);
+        format!("{m:.3} median, {w:.3} worst")
+    };
+    for (name, mut book) in [("bare", base.clone_for_test()), ("zoned", zoned)] {
+        let (mut hover_ms, mut plan_ms, mut step_ms, mut said_ms) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut answers, mut curbs, mut gave) = (Vec::new(), 0, Vec::new());
+        let (mut moved, mut owning) = (Vec::new(), Vec::new());
+        for &at in &presses {
+            let Some(run) = Run::pick(book.store(), book.world(), at) else {
+                continue;
+            };
+            let from = run.place_of(at);
+            let mut distinct = std::collections::BTreeSet::new();
+            for k in 0..20 {
+                // along the run, 2 m out on the street side of its curb
+                let place = (from + 3_000 * k).min(run.length);
+                let tick = run.tick(place, -2_000);
+                let started = Instant::now();
+                let hover = Hover::at(&book, DragControl::Street, tick[1]);
+                let lines = hover.lines();
+                hover_ms.push(ms(started));
+                distinct.insert(format!("{lines:?}"));
+            }
+            answers.push(distinct.len());
+            // the release of a 60 m stretch of shops from the press, with its words' count
+            let mut drag = ZoningDrag::default();
+            drag.begin(ZoningDrag::press_on(&book, DragControl::Street, SHOPS, at).unwrap());
+            drag.move_to(run.point_at((from + 60_000).min(run.length)));
+            let lines = drag.lines().to_vec();
+            if lines.is_empty() {
+                continue;
+            }
+            let mut scratch = ChunkParcels::default();
+            let before: Vec<u64> = (chunks.iter())
+                .map(|&c| parcels_revision(&book, c, &mut scratch))
+                .collect();
+            let cuts = book.free_counters().cuts;
+            let started = Instant::now();
+            let step = book.write_lines(lines.clone()).expect("a valid line");
+            step_ms.push(ms(started));
+            let started = Instant::now();
+            gave.push(parcels_fronting(&book, &lines));
+            said_ms.push(ms(started));
+            let after: Vec<u64> = (chunks.iter())
+                .map(|&c| parcels_revision(&book, c, &mut scratch))
+                .collect();
+            moved.push(before.iter().zip(&after).filter(|(a, b)| a != b).count());
+            // the chunks owning the blocks the step cut
+            let cut_blocks = &book.cut_log()[..];
+            let mut owners: Vec<[i32; 2]> = (cut_blocks.iter().rev())
+                .take((book.free_counters().cuts - cuts) as usize)
+                .filter_map(|&key| book.store().block(key))
+                .map(|b| {
+                    let p = b.input.outline[0];
+                    [
+                        (p[0] + b.origin[0]).div_euclid(CHUNK_MM) as i32,
+                        (p[1] + b.origin[1]).div_euclid(CHUNK_MM) as i32,
+                    ]
+                })
+                .collect();
+            owners.sort_unstable();
+            owners.dedup();
+            owning.push(owners.len());
+            book.apply_lines(&step, false);
+        }
+        for &chunk in &chunks {
+            let started = Instant::now();
+            let plan = OutlinePlan::of(&book, chunk);
+            plan_ms.push(ms(started));
+            curbs += plan.parcels.curb_starts.len();
+        }
+        eprintln!(
+            "F4 record {name}: hover question (core held under a try-lock) {} over {} points; distinct answers along a run on the street {:?}; chunk plan (core held) {} over {} chunks, {curbs} curb lines; release's step {}, its parcel count {}, parcels given {:?}; chunks whose revision a step moved {:?}, chunks owning its cut blocks {:?}",
+            report(&mut hover_ms.clone()),
+            hover_ms.len(),
+            answers,
+            report(&mut plan_ms),
+            chunks.len(),
+            report(&mut step_ms),
+            report(&mut said_ms),
+            gave,
+            moved,
+            owning
+        );
+    }
+}

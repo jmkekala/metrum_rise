@@ -5,7 +5,7 @@
 ## Rust gives it: the stretch's length and curb line, whether the release writes, the parcels
 ## previewed once the poll lands; the release zones; undo and redo through the simulation thread
 ## take it back and zone it again; a short stretch, a click across cuts and park are refused with
-## Rust's words), the twelve values, and the tool script's events against a recording stub: a
+## Rust's words), the eleven values (round F4: no park), and the tool script's events against a recording stub: a
 ## release commits once at the release point; escape, right-click, a change of control or value, a
 ## release over the interface and deactivation cancel without a commit; a held core's move is
 ## asked again on the next frame, and a pending preview is polled until it lands.
@@ -56,11 +56,28 @@ class PaintSimulationStub extends Node3D:
 	func paint_cancel() -> void:
 		calls.append("cancel")
 
+	# The hover's questions, counted apart from the drag's calls.
+	var hovers := 0
+
+	func paint_hover(_control: int, _at: Vector2) -> Dictionary:
+		hovers += 1
+		return {"busy": false, "changed": false}
+
+	func paint_hover_clear() -> void:
+		pass
+
+	# Rust's order: the nine land uses, keep empty, erase.
 	func paint_values() -> Array:
 		var values := []
-		for code in range(12):
-			values.append({"code": code, "name": str(code), "color": Color.WHITE, "icon": "zoning", "zones": code in range(1, 10), "stocked": code != 5})
+		for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]:
+			values.append({"code": code, "name": str(code), "color": Color.WHITE, "icon": "zoning", "tooltip": "tip %d" % code, "zones": code in range(1, 10), "stocked": code != 5})
 		return values
+
+	func paint_control_tiles() -> Array:
+		return [{"code": 0, "icon": "road", "name": "Street", "tooltip": "drag"}, {"code": 1, "icon": "fill", "name": "Block", "tooltip": "click"}]
+
+	func paint_tool_tile() -> Dictionary:
+		return {"name": "Zone", "tooltip": "zone"}
 
 var _failures := 0
 var simulation: SimulationNode
@@ -173,16 +190,18 @@ func _test_tool_events() -> void:
 	sim.calls.clear()
 	tool._unhandled_input(_press(true))
 	_expect(sim.calls.is_empty(), "An inactive tool ignores the press")
-	# The controls: Street and Block, the twelve values with the unstocked one greyed.
+	# The controls: Street and Block, the eleven values in Rust's order with the unstocked one
+	# greyed, and Rust's tooltips.
 	tool.active = true
 	var controls: Control = PaintControlsScript.new()
 	controls.paint_tool = tool
 	scene.add_child(controls)
-	_expect(controls._values.get_child_count() == 12, "Twelve values")
-	_expect(controls._values.button(5).tooltip_text != "", "A value without stock says so")
+	_expect(controls._values.get_child_count() == 11 and controls.value_codes() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "Eleven values in Rust's order: %s" % [controls.value_codes()])
+	_expect(controls.value_tile(3).tooltip_text == "tip 3" and controls.control_tile(1).tooltip_text == "click", "The tooltips are Rust's")
+	_expect(controls.value_tile(5).tooltip_text != "", "A value without stock says so")
 	controls._controls.button(1).pressed.emit()
 	_expect(tool.control == PaintToolScript.DragControl.BLOCK, "The Block tile picks the Block control")
-	controls._values.button(9).pressed.emit()
+	controls.value_tile(9).pressed.emit()
 	_expect(tool.value == 9, "A value tile selects its code")
 	controls._controls.button(0).pressed.emit()
 	_expect(tool.control == PaintToolScript.DragControl.STREET, "The Street tile picks the drag")
@@ -254,12 +273,17 @@ func _test_bridge() -> void:
 	for x in [-120.0, 0.0, 120.0]:
 		if not await _commit_road(Vector2(x, -100), Vector2(x, 100)):
 			return
+	# Round F4: the tool's eleven values in Rust's order, no park; each with a tooltip.
 	var values: Array = simulation.paint_values()
-	_expect(values.size() == 12, "Twelve values")
-	for code in range(values.size()):
-		var entry: Dictionary = values[code]
-		_expect(int(entry["code"]) == code and entry.has("name") and entry.has("color") and entry.has("icon") and entry.has("stocked"), "Value %d is listed whole" % code)
+	var codes := []
+	for entry in values:
+		var code := int(entry["code"])
+		codes.append(code)
+		_expect(entry.has("name") and entry.has("color") and entry.has("icon") and entry.has("stocked") and str(entry.get("tooltip", "")) != "", "Value %d is listed whole" % code)
 		_expect(bool(entry["zones"]) == (code >= 1 and code <= 9), "Value %d zones only as a land use" % code)
+	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "Eleven values, the land uses, keep empty, erase; no park: %s" % [codes])
+	var tiles: Array = simulation.paint_control_tiles()
+	_expect(tiles.size() == 2 and str(tiles[0]["name"]) == "Street" and str(tiles[1]["name"]) == "Block" and str(tiles[0]["tooltip"]) != "" and str(tiles[1]["tooltip"]) != "", "Two control tiles with Rust's tooltips")
 	var outside: Dictionary = simulation.paint_begin(7, 1, Vector2(0, 0))
 	_expect(not bool(outside.get("active", true)), "An unknown control begins nothing")
 	_expect(int(simulation.paint_commit(Vector2(0, 0)).get("written", -1)) == 0, "Nothing to commit without a drag")

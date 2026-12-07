@@ -37,6 +37,12 @@ pub(crate) const TOOL_VALUES: [LineValue; 11] = [
     LineValue::Erase,
 ];
 
+/// The zoning tool's own tile in the Zoning palette: its name and tooltip.
+pub(crate) const TOOL_TILE: (&str, &str) = (
+    "Zone by street",
+    "Choose a land use, then drag along a street to zone that stretch of its curb: parcels of that land use are cut behind it.",
+);
+
 /// The two controls' tiles in the bridge's codes (0 Street, 1 Block): icon, name and tooltip.
 pub(crate) const CONTROL_TILES: [(&str, &str, &str); 2] = [
     (
