@@ -750,7 +750,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   survey block, options for the user. Round F1b (2026-12-07, for review): a 5 mm take-out seam
   from a stated bound, built parcels held whole by the roots and the copies, the hole cut kept
   off them; kernel faults 0 on every sweep; 9 shared pairs and 4 blocks given whole with built
-  parcels left. Round F2 (2026-12-07, for review;
+  parcels left. Round F1c (2026-12-07, for review): no shared area and no fault on any sweep; no
+  free parcel on curb its cut does not zone on any game block; 2 test blocks given whole and 79
+  survey edges left.
+  Round F2 (2026-12-07, for review;
   [`parcels.md` 20.15](parcels.md#2015-as-built-round-f2)): the parcel book cuts every block by
   frontage lines (line steps with undo, a zoned-land raster derived from the parcels, save format
   136, the agent tools' `zone`); the paint's gestures are refused until round F3 builds the drag.
