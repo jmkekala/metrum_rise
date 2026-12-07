@@ -712,6 +712,17 @@ A Godot test must hold there:
   that needs the answer does not poll for it: it passes `wait` as the game's one-shot input
   does, and the call waits for the core. `debug_hold_core` makes the simulation thread hold the
   core until a call waits for it, for tests of exactly that (`core_busy_input_test`).
+- A test that reads a tool's or a renderer's answer drives it until the answer is settled. A
+  hover, a quote, a drag check, the select tool's junction dots and outline and the junction
+  overlay have no `wait`: while the core is held they keep their last answer and the next frame
+  asks again. A test that switched the tool's processing off calls the same update again on later
+  frames until the tool holds an answer (its pending flag clears, its label shows, its generation
+  is set), under a deadline that fails with a clear `_expect`, then makes its assertions. A read
+  the test makes itself (`get_*_placement_preview`, `get_industry_area_quote`,
+  `validate_field_polygon`, `try_get_*`) is asked again while it answers `pending` or `busy`.
+- A road commit's answer (`get_road_commit_result`) comes before the simulation frame that
+  publishes its render generation. A test whose next step reads what is drawn waits until
+  `get_network_render_generation()` reaches the answer's `generation`.
 - Work that finishes on another thread can finish before the first frame under load, so a test
   may close what it opened in the same frame. A deferred call that takes a node must accept a
   freed one: an untyped parameter checked with `is_instance_valid`, or the call deferred on the
@@ -750,7 +761,12 @@ rule for game code (`CODE-25`):
   the end of any frame that changed it, into an O(1) slot the context reads. The ring's click asks
   the core. The service and industry building hovers, the industry area quote and the field
   editor's check try-lock the core and answer `pending` while it is held; the tools keep their last
-  ghost, outline and label. Such a hover readies only the site part of a stale site index, so when
+  ghost, outline and label and ask again on the next frame. The field editor asks again while its
+  check is pending even when the pointer has stopped (round `FT`): it used to ask only on a motion,
+  so a pointer that stopped on a pending check kept the previous point's hint and outline until
+  the release. The paint tool's rest comes once, so its pointer waits for the core as the reason
+  query after it does (round `FT`: it read a held core as no ground and said nothing until the
+  pointer moved). Such a hover readies only the site part of a stale site index, so when
   it runs never changes the simulation's order
   ([`building_allocator.md`](building_allocator.md#indices-and-vacancy-rules)).
   `core_busy_input_test` holds the core through a ring hover and a building hover:
