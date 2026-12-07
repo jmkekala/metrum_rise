@@ -465,6 +465,42 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
     assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
 }
 
+// `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses
+// along the street's north curb, its words and numbers; the hover there takes the same run; a
+// press far from the street takes nothing and says so; undo and redo of the drag; only the marked
+// stretch is parcelled and drawn.
+#[test]
+fn a_scene_drags_the_zoning_tool_as_a_player() {
+    let dir = scratch("drag");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "hover", "at": [60, 3]},
+                {"op": "drag", "value": "residential_low", "points": [[-100, 3], [-40, 3], [40, 3], [100, 3]]},
+                {"op": "drag", "value": "residential_low", "points": [[-100, 300], [100, 300]]},
+                {"op": "undo"},
+                {"op": "redo"}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    let stage = &built.stage;
+    let (hover, drag, far, undo, redo) = (&stage[0], &stage[1], &stage[2], &stage[3], &stage[4]);
+    assert_eq!(hover["found"], true, "{hover}");
+    assert!(hover["run_m"].as_f64() > Some(200.0), "the run is the street's whole side: {hover}");
+    assert_eq!((drag["active"].clone(), drag["written"].clone()), (true.into(), 1.into()), "{drag}");
+    assert!(drag["length_m"].as_f64() > Some(190.0), "{drag}");
+    let parcels = drag["parcels"].as_u64().unwrap();
+    assert!(parcels >= 4 && drag["line"].as_str().unwrap().contains(&format!("{parcels} parcels")), "{drag}");
+    let book = &drag["book"];
+    assert_eq!((book["lines"].clone(), book["stray"].clone()), (1.into(), 0.into()), "{book}");
+    assert!(book["curb_lines"].as_u64() >= Some(1) && book["free"]["residential_low"].as_u64() >= Some(parcels), "{book}");
+    assert_eq!(far["active"], false, "{far}");
+    assert_eq!(far["reason"], crate::nodes::sim::paint::words::NO_STREET);
+    assert_eq!(undo["done"], true);
+    assert_eq!((undo["book"]["lines"].clone(), undo["book"]["curb_lines"].clone()), (0.into(), 0.into()), "{undo}");
+    assert_eq!(redo["book"], drag["book"], "the redo gives the drag's book back");
+}
+
 // Round X2: `"joined": true` builds the row house (`test:setback` holds it) on the joined plot
 // growth gives it, where a single parcel of the same land refuses it.
 #[test]

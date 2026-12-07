@@ -274,7 +274,7 @@ func _test_reason_line() -> void:
 	_camera.focus_on(Vector3(0, 0, 30), 160.0)
 	await _frames(3)
 	await _click(controls._controls.button(1))
-	await _click(controls._values.button(1))
+	await _click(controls.value_tile(1))
 	var fill := _camera.unproject_position(Vector3(40, _simulation.get_height_at(Vector2(40, 30)), 30))
 	_move(fill)
 	for pressed in [true, false]:

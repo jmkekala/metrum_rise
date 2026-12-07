@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Zoning palette structure and tiles; MainUI retains the profile selection handlers. Beside the
-## cell and parcel tools, the parcel paint's tile and its controls (`PARCEL-09` part 2, round X0,
-## `docs/parcels.md` 19.18).
+## cell and parcel tools, the zoning tool's tile and its controls (`PARCEL-09` part 2, round X0,
+## `docs/parcels.md` 19.18; its words Rust's since round F4).
 extends VBoxContainer
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -10,8 +10,6 @@ const UIStyle = preload("res://scripts/ui/ui_style.gd")
 ## The tooltip line and icon grey of a profile tile without stock.
 const NO_STOCK_NOTE := "No buildings for this zone in the enabled packs."
 const NO_STOCK_INK := Color(0.42, 0.42, 0.42)
-## The paint tile's tooltip.
-const PAINT_NOTE := "Paint land uses on the ground; parcels are cut from the paint along the roads.\nEarly look: nothing grows on parcels yet, and the paint is not saved."
 var profile_panel: PanelContainer
 var profile_menu: HBoxContainer
 var mode_menu: HBoxContainer
@@ -62,10 +60,12 @@ func build() -> void:
 	profile_panel.hide()
 	paint_row = HBoxContainer.new()
 	paint_row.add_theme_constant_override("separation", 6)
-	paint_button = HudIcons.icon_button("brush", "Paint land", PAINT_NOTE)
+	# Its name and tooltip are Rust's, set by the controls once they have their tool.
+	paint_button = HudIcons.icon_button("brush", "", "")
 	paint_button.toggle_mode = true
 	paint_row.add_child(paint_button)
 	paint_controls = preload("res://scripts/ui/paint_controls.gd").new()
+	paint_controls.tile = paint_button
 	paint_controls.hide()
 	paint_row.add_child(paint_controls)
 

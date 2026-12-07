@@ -15,7 +15,18 @@
 ## of each chunk that draws one; the tool hands them on (`parcels_previewed`) and they stand in
 ## place of the chunks' standing ones until the next preview lands or the drag ends, when the
 ## standing meshes, kept hidden meanwhile, come back as they were. The stretch itself is a line
-## along the curb in the value's colour (`preview_changed`'s `curb`, look 3).
+## along the curb in the value's colour (`preview_changed`'s `curb`, look 3), with a mark across
+## the curb where an end snapped (look 15).
+##
+## The zoned frontage (round F4, `docs/parcels.md` 20.8): every zoned piece of a street side, keep
+## empty included, is a line along the curb in its value's look (5 to 14), laid by Rust in the
+## same chunk mesh as the parcels' outlines and revised with them, so a drag's previewed chunks
+## carry the lines its release will give. The hover (round F4) is a mesh of its own in look 4:
+## what a press at the pointer takes and the parcel under it (`hover_drawn`).
+##
+## Every look's colour, width and dashes is the one table `LOOKS` below, but the values' colours,
+## which are Rust's (`paint_values`: the tiles' colours): the stretch, the snap marks and each
+## value's curb look take them.
 ##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_chunk_states(),
 ##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), paint_values(),
@@ -23,16 +34,34 @@
 extends Node3D
 
 const LineDepthShader := preload("res://scripts/shaders/road_tool_line_depth.gdshader")
-# The looks by the number Rust gives each outline: colour, width in pixels. The visual choice of
-# the early look (19.15): a free parcel plain white, one not zoned fainter, a built one quiet; the
-# drag's stretch (round F3) in the value's colour, set per drag.
+# The looks by the number Rust gives each line (`OutlineLook::number`): colour, width in pixels,
+# dash and gap in pixels (0 for a solid line). The visual choice of the early look (19.15): a free
+# parcel plain white, one not zoned fainter, a built one quiet; the drag's stretch (round F3) in
+# the value's colour, set per drag; round F4's hover, the zoned frontage of each value (codes 1 to
+# 10 at looks 5 to 14; keep empty dashed) and the snap marks. A colour of `null` is the value's,
+# from Rust.
 const LOOKS := [
-	[Color(1.0, 1.0, 1.0, 0.85), 2.0],
-	[Color(1.0, 1.0, 1.0, 0.4), 1.5],
-	[Color(0.1, 0.1, 0.1, 0.3), 1.5],
-	[Color(1.0, 1.0, 1.0, 1.0), 4.0],
+	[Color(1.0, 1.0, 1.0, 0.85), 2.0, 0.0, 0.0],
+	[Color(1.0, 1.0, 1.0, 0.4), 1.5, 0.0, 0.0],
+	[Color(0.1, 0.1, 0.1, 0.3), 1.5, 0.0, 0.0],
+	[null, 4.0, 0.0, 0.0],
+	[Color(1.0, 0.95, 0.6, 0.9), 2.5, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 0.0, 0.0],
+	[null, 3.0, 8.0, 6.0],
+	[null, 3.0, 0.0, 0.0],
 ]
 const STRETCH_LOOK := 3
+const SNAP_LOOK := 15
+# A value of code `c`'s curb look is `CURB_LOOK_BASE + c` (Rust's `CURB_LOOK_BASE`).
+const CURB_LOOK_BASE := 4
 # The shader's palette size (`road_tool_line.gdshaderinc`).
 const SHADER_LOOKS := 16
 const UPLOADS_PER_FRAME := 2
@@ -52,6 +81,8 @@ var state_queries := 0
 ## Drag previews shown, and their chunk meshes built (round F3).
 var preview_shows := 0
 var preview_uploads := 0
+## Hover meshes built (round F4).
+var hover_uploads := 0
 
 var _span := 512.0
 var _world := Vector2.ZERO
@@ -72,6 +103,7 @@ var _jobs := {}
 # stretch's curb line; the values' colours by code.
 var _rest_meshes := {}
 var _curb: MeshInstance3D = null
+var _hover: MeshInstance3D = null
 var _colours := {}
 var _colors := PackedColorArray()
 
@@ -84,29 +116,35 @@ func _ready() -> void:
 	if paint_tool != null:
 		paint_tool.parcels_previewed.connect(_on_parcels_previewed)
 		paint_tool.preview_changed.connect(_on_drag_answer)
+		paint_tool.hover_drawn.connect(_on_hover_drawn)
 	_span = simulation_node.get_zoning_cell_chunk_span()
 	_world = simulation_node.get_terrain_world_size()
 	var colors := PackedColorArray()
 	var widths := PackedFloat32Array()
+	var dashes := PackedFloat32Array()
+	var gaps := PackedFloat32Array()
 	colors.resize(SHADER_LOOKS)
 	widths.resize(SHADER_LOOKS)
+	dashes.resize(SHADER_LOOKS)
+	gaps.resize(SHADER_LOOKS)
 	for look in range(LOOKS.size()):
-		colors[look] = LOOKS[look][0]
+		colors[look] = LOOKS[look][0] if LOOKS[look][0] != null else Color.WHITE
 		widths[look] = LOOKS[look][1]
+		dashes[look] = LOOKS[look][2]
+		gaps[look] = LOOKS[look][3]
 	_colors = colors
-	var none := PackedFloat32Array()
-	none.resize(SHADER_LOOKS)
 	_material.shader = LineDepthShader
 	_material.set_shader_parameter("colors", colors)
 	_material.set_shader_parameter("widths_px", widths)
-	_material.set_shader_parameter("dashes_px", none)
-	_material.set_shader_parameter("gaps_px", none)
+	_material.set_shader_parameter("dashes_px", dashes)
+	_material.set_shader_parameter("gaps_px", gaps)
 	# As the road tool's depth-tested lines.
 	_material.render_priority = 8
 
 ## Drops every outline and starts again for the current world (a load or a new world).
 func full_refresh() -> void:
 	clear_rest_preview()
+	_colours.clear()
 	for key: Vector2i in _meshes.keys():
 		_remove(key)
 	_epoch = PackedInt64Array()
@@ -119,11 +157,13 @@ func _process(_delta: float) -> void:
 	visible = shown
 	if not shown:
 		return
+	if _colours.is_empty():
+		_read_colours()
 	_follow_ring()
 	var epochs: PackedInt64Array = simulation_node.try_get_parcel_draw_epochs()
 	if epochs.is_empty():
 		return
-	var epoch := PackedInt64Array([epochs[0], epochs[2], epochs[3], epochs[4], epochs[5]])
+	var epoch := PackedInt64Array([epochs[0], epochs[2], epochs[3], epochs[4], epochs[5], epochs[6]])
 	if epoch != _epoch or _check_ring:
 		var packed := PackedInt32Array()
 		for key in _ring:
@@ -263,15 +303,39 @@ func _on_drag_answer(answer: Dictionary) -> void:
 	_curb.mesh = null if indices.is_empty() else _mesh_of(curb)
 	_set_stretch_colour()
 
-# The value's colour for the stretch's look, from Rust's list of values (read once).
+# The values' colours from Rust's list (read once a world), into each value's curb look.
+func _read_colours() -> void:
+	for entry in simulation_node.paint_values():
+		_colours[int(entry["code"])] = entry["color"]
+	for code: int in _colours.keys():
+		var look: int = CURB_LOOK_BASE + code
+		if code > 0 and look < SHADER_LOOKS and LOOKS[look][0] == null:
+			_colors[look] = _colours[code]
+	_material.set_shader_parameter("colors", _colors)
+
+# The value's colour for the stretch's look and the snap marks'.
 func _set_stretch_colour() -> void:
 	if _colours.is_empty():
-		for entry in simulation_node.paint_values():
-			_colours[int(entry["code"])] = entry["color"]
+		_read_colours()
 	var colour: Color = _colours.get(int(paint_tool.value), Color.WHITE)
 	if _colors[STRETCH_LOOK] != colour:
 		_colors[STRETCH_LOOK] = colour
+		_colors[SNAP_LOOK] = colour
 		_material.set_shader_parameter("colors", _colors)
+
+# The hover's answer: its mesh in place of the last, or none when it clears.
+func _on_hover_drawn(answer: Dictionary) -> void:
+	var curb: Dictionary = answer.get("curb", {})
+	var indices: PackedInt32Array = curb.get("indices", PackedInt32Array())
+	if indices.is_empty():
+		if _hover != null:
+			_hover.queue_free()
+			_hover = null
+		return
+	if _hover == null:
+		_hover = _new_instance()
+	_hover.mesh = _mesh_of(curb)
+	hover_uploads += 1
 
 # The drag's previewed chunk meshes in place of the standing ones, the last preview's dropped. A
 # chunk with no parcel left draws an empty mesh: the standing one stays hidden all the same.
@@ -325,6 +389,14 @@ func preview_chunks() -> Array:
 ## The drag's curb line mesh, null for none.
 func curb_mesh() -> Mesh:
 	return _curb.mesh if _curb != null else null
+
+## The hover's mesh, null for none.
+func hover_mesh() -> Mesh:
+	return _hover.mesh if _hover != null else null
+
+## The colour and width of look `look` as the material holds them.
+func look_of(look: int) -> Array:
+	return [_colors[look], LOOKS[look][1], LOOKS[look][2]]
 
 ## The mesh drawn for `key`: the drag preview's while one is shown there, else the standing one,
 ## null for none.

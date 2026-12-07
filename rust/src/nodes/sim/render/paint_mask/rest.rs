@@ -29,7 +29,11 @@ use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
 use crate::simulation::parcels::book::free::entry_from_nothing;
 use crate::simulation::parcels::book::{BuiltParcels, FreeBlock, NearBuilt, ParcelBook};
-use crate::simulation::parcels::frontage::{FrontageLines, LINE_TOLERANCE_MM, LineValue};
+use crate::nodes::sim::paint::zoned_curbs;
+use crate::simulation::parcels::frontage::{
+    BlockZoning, FrontageLines, LINE_TOLERANCE_MM, LineValue, MatchCounters, match_block,
+};
+use crate::simulation::parcels::types::Block;
 use crate::simulation::parcels::types::Point;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -90,7 +94,8 @@ pub(crate) fn line_box(points: &[Point]) -> Option<[i64; 4]> {
     Some([b[0] - t, b[1] - t, b[2] + t, b[3] + t])
 }
 
-fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
+/// Whether two boxes `[least x, least z, greatest x, greatest z]` meet, edges included.
+pub(crate) fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
     a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
@@ -193,15 +198,39 @@ impl RestPlan {
             .map(|(&key, _)| key)
             .collect();
         let (lines, built, world, blocks) = (&lines, &self.built, &self.world, &self.blocks);
-        let entries: BTreeMap<u64, Option<FreeBlock>> = crate::thread_pools::install(|| {
-            (touched.par_iter())
-                .map(|&key| {
-                    let entry = (blocks.get(&key))
-                        .and_then(|block| entry_from_nothing(lines, block, built, world));
-                    (key, entry)
-                })
-                .collect()
-        });
+        let made: Vec<(u64, Option<FreeBlock>, Option<BlockZoning>)> =
+            crate::thread_pools::install(|| {
+                (touched.par_iter())
+                    .map(|&key| {
+                        let Some(block) = blocks.get(&key) else {
+                            return (key, None, None);
+                        };
+                        let entry = entry_from_nothing(lines, block, built, world);
+                        // a block with no land use keeps its keep-empty frontage's curb lines
+                        let kept = if entry.is_none() {
+                            Block::new(&block.input)
+                                .ok()
+                                .map(|normal| {
+                                    match_block(block, &normal, lines, &mut MatchCounters::default())
+                                })
+                                .filter(|z| z.sides.iter().any(|s| !s.is_empty()))
+                        } else {
+                            None
+                        };
+                        (key, entry, kept)
+                    })
+                    .collect()
+            });
+        let mut entries = BTreeMap::new();
+        // the touched blocks left with no entry but zoned frontage (kept empty): their curb
+        // lines are drawn all the same (round F4)
+        let mut kept = BTreeMap::new();
+        for (key, entry, zoning) in made {
+            entries.insert(key, entry);
+            if let Some(zoning) = zoning {
+                kept.insert(key, zoning);
+            }
+        }
         let mut chunks = Vec::new();
         for (chunk, standing) in &self.standing {
             let mine: Vec<u64> = (entries.keys().copied())
@@ -212,7 +241,7 @@ impl RestPlan {
             }
             chunks.push(RestChunk {
                 chunk: *chunk,
-                parcels: merged(standing, &mine, &entries, blocks),
+                parcels: merged(standing, &mine, &entries, &kept, blocks),
             });
         }
         RestCut { chunks, entries }
@@ -238,12 +267,14 @@ impl RestChunk {
 
 // A chunk's parcel list after the commit: its standing painted blocks and the touched blocks it
 // draws (`mine`), by ascending key, each touched one with its new entry's free parcels (none
-// when the block is no longer zoned), the others as they stand; then its built parcels.
-// `O(P + k log k)`.
+// when the block is no longer zoned), the others as they stand; then its built parcels; then the
+// curb lines the same way, a touched block's from its new entry's zoning or its kept zoning.
+// `O(P + k log k)` and the curb lines' points.
 fn merged(
     standing: &ChunkParcels,
     mine: &[u64],
     entries: &BTreeMap<u64, Option<FreeBlock>>,
+    kept: &BTreeMap<u64, BlockZoning>,
     blocks: &BTreeMap<u64, RoadBlock>,
 ) -> ChunkParcels {
     let mut out = ChunkParcels::default();
@@ -272,6 +303,39 @@ fn merged(
         standing,
         standing.built_first as usize..standing.starts.len(),
     );
+    let curb_end = |at: usize| {
+        (standing.curb_blocks.get(at + 1))
+            .map_or(standing.curb_starts.len(), |&(_, first)| first as usize)
+    };
+    let mut keys: Vec<u64> = (standing.curb_blocks.iter().map(|&(key, _)| key))
+        .chain(mine.iter().copied())
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut curbs = Vec::new();
+    for key in keys {
+        let first = out.curb_starts.len() as u32;
+        if mine.binary_search(&key).is_ok() {
+            let zoning = match entries.get(&key) {
+                Some(Some(entry)) => Some(&entry.zoning),
+                _ => kept.get(&key),
+            };
+            if let (Some(zoning), Some(block)) = (zoning, blocks.get(&key)) {
+                curbs.clear();
+                zoned_curbs(block, key, zoning, &mut curbs);
+                out.push_curbs(&curbs);
+            }
+        } else if let Ok(at) = standing.curb_blocks.binary_search_by_key(&key, |&(k, _)| k) {
+            for index in standing.curb_blocks[at].1 as usize..curb_end(at) {
+                out.curb_starts.push(out.curb_points.len() as u32);
+                out.curb_points.extend_from_slice(standing.curb(index));
+                out.curb_looks.push(standing.curb_looks[index]);
+            }
+        }
+        if out.curb_starts.len() as u32 > first {
+            out.curb_blocks.push((key, first));
+        }
+    }
     out
 }
 

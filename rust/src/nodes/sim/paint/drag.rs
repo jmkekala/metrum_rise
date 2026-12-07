@@ -28,7 +28,8 @@
 //! gesture whose blocks or lines changed under it (a road edit, an undo or a load while the
 //! pointer was down) writes nothing ([`CHANGED`]).
 
-use super::run::{Run, frontage_parts, snap};
+use super::run::{Run, block_at, frontage_parts, snap};
+use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, line_box};
 use crate::simulation::parcels::book::{ParcelBook, block_lines};
@@ -38,6 +39,8 @@ use crate::simulation::parcels::types::Point;
 use std::sync::Arc;
 
 #[cfg(test)]
+mod face_tests;
+#[cfg(test)]
 mod tests;
 
 /// A release within this of the press is a click, millimetres.
@@ -45,6 +48,8 @@ pub(crate) const CLICK_MM: i64 = 1_000;
 /// A stretch's end within this of the run's end or a parcel's frontage end is put on it,
 /// millimetres.
 pub(crate) const SNAP_MM: i64 = 3_000;
+/// How far a snap's mark reaches into the land from the curb, millimetres.
+pub(crate) const SNAP_MARK_MM: i64 = 4_000;
 /// The click's words on a parcel of another cut, or with a value that is no land use.
 pub(crate) const DRAG_TO_REZONE: &str = "Drag along the street to rezone";
 /// Parks are dropped from zoning (decision 9); the value goes with round F5.
@@ -76,12 +81,15 @@ pub(crate) struct Press {
     parcels: Vec<Vec<Point>>,
     copy: RestCopy,
     line_steps: u64,
+    name: String,
 }
 
 // A gesture in progress.
 struct Gesture {
     control: DragControl,
     value: LineValue,
+    // the value's name, for the words
+    name: String,
     press: Point,
     run: Option<Run>,
     ends: Vec<i64>,
@@ -108,6 +116,9 @@ pub(crate) struct Committed {
 pub(crate) struct ZoningDrag {
     gesture: Option<Gesture>,
     reason: Option<&'static str>,
+    // the last release's words and the parcels it gave
+    said: String,
+    gave: usize,
 }
 
 fn dist2(a: Point, b: Point) -> i128 {
@@ -128,7 +139,9 @@ impl ZoningDrag {
         at: Point,
     ) -> Option<Press> {
         core.adopt_pending_cell_lots();
-        Self::press_on(&core.parcels, control, value, at)
+        let mut press = Self::press_on(&core.parcels, control, value, at)?;
+        press.name = words::value_name(core, value);
+        Some(press)
     }
 
     // The press's work on an adopted book: what the core is held for.
@@ -169,14 +182,11 @@ impl ZoningDrag {
                     parcels,
                     copy,
                     line_steps,
+                    name: String::new(),
                 })
             }
             DragControl::Block => {
-                let mut keys = Vec::new();
-                store.blocks_in_chunk(world.cell_of(at), &mut keys);
-                let block = (keys.iter().filter_map(|&k| store.block(k))).find(|b| {
-                    holds(&b.input.outline, [at[0] - b.origin[0], at[1] - b.origin[1]])
-                })?;
+                let (_, block) = block_at(store, &world, at)?;
                 let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
                 let area = (lines.iter().filter_map(|l| line_box(l))).reduce(|a, b| {
                     [
@@ -196,6 +206,7 @@ impl ZoningDrag {
                     parcels: Vec::new(),
                     copy,
                     line_steps,
+                    name: String::new(),
                 })
             }
         }
@@ -215,6 +226,7 @@ impl ZoningDrag {
             parcels,
             copy,
             line_steps,
+            name,
         } = press;
         let mut ends = Vec::new();
         let mut press_place = 0;
@@ -230,6 +242,7 @@ impl ZoningDrag {
         self.gesture = Some(Gesture {
             control,
             value,
+            name,
             press: at,
             run,
             ends,
@@ -318,10 +331,53 @@ impl ZoningDrag {
         self.reason
     }
 
+    /// The status line of the gesture in progress (`words::drag_status`); empty without one.
+    pub(crate) fn status(&self) -> String {
+        let Some(g) = &self.gesture else {
+            return String::new();
+        };
+        words::drag_status(
+            &g.name,
+            g.control,
+            g.stretch.1 - g.stretch.0,
+            least_of(g.value),
+            g.lines.len(),
+        )
+    }
+
+    /// The marks of the stretch's ends that lie on a snap place (the run's end or a parcel's
+    /// frontage end, within [`SNAP_MM`] of the pointer or the press), each a short line across
+    /// the curb into the land ([`Run::tick`]); none while the stretch has no length. `O(e + log
+    /// m)`.
+    pub(crate) fn marks(&self) -> Vec<Vec<Point>> {
+        let Some(g) = &self.gesture else {
+            return Vec::new();
+        };
+        let Some(run) = &g.run else {
+            return Vec::new();
+        };
+        if g.stretch.0 >= g.stretch.1 {
+            return Vec::new();
+        }
+        [g.stretch.0, g.stretch.1]
+            .into_iter()
+            .filter(|place| g.ends.binary_search(place).is_ok())
+            .map(|place| run.tick(place, SNAP_MARK_MM))
+            .collect()
+    }
+
+    /// The last release's words (`words::release_line`) and the parcels of its value its lines
+    /// front after it; empty and 0 before one.
+    pub(crate) fn said(&self) -> (&str, usize) {
+        (&self.said, self.gave)
+    }
+
     /// Refuses a press with `reason` (the bridge's park value): any gesture is dropped.
     pub(crate) fn refuse(&mut self, reason: &'static str) {
         self.gesture = None;
         self.reason = Some(reason);
+        self.said = reason.to_owned();
+        self.gave = 0;
     }
 
     /// Ends the gesture without an edit. `O(1)`, no core.
@@ -335,6 +391,8 @@ impl ZoningDrag {
     /// lookup among the blocks of its world cell and its frontage, then the step's.
     pub(crate) fn commit(&mut self, core: &mut SimCore, at: Point) -> Committed {
         let Some(g) = self.gesture.take() else {
+            self.said.clear();
+            self.gave = 0;
             return Committed {
                 written: 0,
                 click: false,
@@ -344,10 +402,10 @@ impl ZoningDrag {
         core.adopt_pending_cell_lots();
         let click = g.control == DragControl::Street
             && dist2(at, g.press) <= i128::from(CLICK_MM) * i128::from(CLICK_MM);
+        let mut g = g;
         let outcome = if click {
             recolour(core, g.value, g.press)
         } else {
-            let mut g = g;
             if g.control == DragControl::Street {
                 self.gesture = Some(g);
                 self.move_to(at);
@@ -356,12 +414,94 @@ impl ZoningDrag {
             drag(core, &g)
         };
         self.reason = outcome.1;
+        self.gave = if outcome.0 > 0 && !click {
+            parcels_fronting(&core.parcels, &g.lines)
+        } else {
+            0
+        };
+        self.said = words::release_line(
+            &g.name,
+            g.value,
+            g.control,
+            click,
+            outcome.0,
+            self.gave,
+            g.stretch.1 - g.stretch.0,
+            least_of(g.value),
+            outcome.1,
+        );
         Committed {
             written: outcome.0,
             click,
             reason: outcome.1,
         }
     }
+}
+
+// The free parcels of the lines' land uses in the blocks of the store whose boxes meet the lines'
+// boxes grown by `T` that front a line: two of a parcel's vertices on one line (within 5 mm of
+// it). What a release says it gave. `O(k (v P + p l))` for the `k` blocks found, their `P` free
+// parcels of `p` vertices and the lines' `l` points; at a release only.
+fn parcels_fronting(book: &ParcelBook, lines: &[(LineValue, Vec<Point>)]) -> usize {
+    let Some(area) = (lines.iter().filter_map(|(_, l)| line_box(l))).reduce(|a, b| {
+        [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+    }) else {
+        return 0;
+    };
+    let store = book.store();
+    let mut count = 0;
+    for key in super::run::blocks_meeting(store, book.world(), area) {
+        let (Some(entry), Some(block)) = (book.free_block(key), store.block(key)) else {
+            continue;
+        };
+        let o = block.origin;
+        for (parcel, land_use) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
+            let fronts = lines.iter().any(|(value, line)| {
+                land_use.is_some_and(|u| *value == LineValue::Land(u))
+                    && (parcel.polygon.iter())
+                        .filter(|q| Run::on_line(line, [q[0] + o[0], q[1] + o[1]]))
+                        .nth(1)
+                        .is_some()
+            });
+            count += usize::from(fronts);
+        }
+    }
+    count
+}
+
+/// The free parcels of the zoned blocks that front no line of their own land use (two of their
+/// vertices on it): parcels standing where no stretch of their land use was marked. The play's
+/// check that only the marked stretches are parcelled (round F4, the agent tools' `drag`); 0 on
+/// a book cut from lines. `O(B (P v + L p))` for the `B` zoned blocks, their `P` free parcels and
+/// the `L` lines of their cells: a tool's check, not a game path.
+pub(crate) fn stray_free_parcels(book: &ParcelBook) -> usize {
+    let (store, lines) = (book.store(), book.lines());
+    let mut ids = Vec::new();
+    let mut stray = 0;
+    for (key, entry) in book.painted_blocks() {
+        let Some(block) = store.block(key) else {
+            continue;
+        };
+        let o = block.origin;
+        for (parcel, land_use) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
+            let Some(land_use) = land_use else {
+                continue;
+            };
+            let world: Vec<Point> = (parcel.polygon.iter())
+                .map(|q| [q[0] + o[0], q[1] + o[1]])
+                .collect();
+            let Some(area) = line_box(&world) else {
+                continue;
+            };
+            lines.in_box(area, &mut ids);
+            let fronts = ids.iter().filter_map(|&id| lines.get(id)).any(|line| {
+                line.value == LineValue::Land(*land_use)
+                    && world.iter().filter(|&&q| Run::on_line(&line.points, q)).nth(1).is_some()
+            });
+            stray += usize::from(!fronts);
+        }
+    }
+    stray
 }
 
 // The least stretch of `value`: its cut's least width (section 5's `W`) for a land use.

@@ -17,6 +17,11 @@
 //! **Undo and redo** apply a step backwards or forwards ([`ParcelBook::apply_lines`]): its new
 //! lines out and its dropped lines back under their ids, or the reverse.
 //!
+//! **Round F4.** The tool's face: the hover (`paint/hover.rs`: what a press at the pointer takes,
+//! by the press's own pick, and the parcel under it), the snap's marks, and every word the tool
+//! shows (`paint/words.rs`); the zoned frontage's curb lines are drawn with the outlines
+//! (`render/paint_mask.rs`, from [`zoned_curbs`]).
+//!
 //! **Why a parcel stays empty** (round X1): with the pointer resting on a zoned free parcel,
 //! [`SimCore::empty_parcel_at`] gives the refusal `query lots` gives it (its first candidate's, in
 //! selection order) and [`refusal_line`] the player's words for it.
@@ -32,11 +37,15 @@ use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
 
 mod drag;
+mod hover;
 mod run;
+pub(crate) mod words;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag};
+pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag, stray_free_parcels};
+pub(crate) use hover::Hover;
+pub(crate) use run::{block_at, zoned_curbs};
 
 /// A line step on the shared undo stack (`docs/parcels.md` section 20.2): the lines it drew and
 /// the lines it dropped. `O(points)` memory.
@@ -173,11 +182,7 @@ impl SimCore {
     ) -> Option<Result<usize, LineError>> {
         self.adopt_pending_cell_lots();
         let book = &self.parcels;
-        let store = book.store();
-        let mut keys = Vec::new();
-        store.blocks_in_chunk(book.world().cell_of(at), &mut keys);
-        let block = (keys.iter().filter_map(|&k| store.block(k)))
-            .find(|b| holds(&b.input.outline, [at[0] - b.origin[0], at[1] - b.origin[1]]))?;
+        let (_, block) = block_at(book.store(), book.world(), at)?;
         let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
         Some(self.zone_lines(lines.into_iter().map(|points| (value, points)).collect()))
     }

@@ -40,10 +40,10 @@ pub(super) const OUTLINE_LIFT_M: f64 = 0.15;
 
 #[godot_api(secondary)]
 impl SimulationNode {
-    /// The book's change gates as six numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
-    /// the paint may have changed, `[0]` and `[2, 5)` when the parcels drawn may have, and `[5]`
-    /// (the published surface's heightmap generation) when their ground may have. Empty while
-    /// busy. `O(1)`.
+    /// The book's change gates as seven numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
+    /// the paint may have changed, `[0]` and `[2, 6)` when the parcels drawn or their curb lines
+    /// may have (`[5]` the line steps, round F4), and `[6]` (the published surface's heightmap
+    /// generation) when their ground may have. Empty while busy. `O(1)`.
     #[func]
     pub fn try_get_parcel_draw_epochs(&self) -> PackedInt64Array {
         let epochs = {
