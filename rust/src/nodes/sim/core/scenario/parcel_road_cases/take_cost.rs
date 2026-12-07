@@ -42,6 +42,9 @@ fn background(core: &mut SimCore) -> usize {
         (GROCERY, (100.0, 0.0)),
         (KIOSK, (100.0, 0.0)),
         (BARBER, (100.0, 0.0)),
+        (KIOSK, (100.0, -100.0)),
+        (PHARMACY, (100.0, 0.0)),
+        (KIOSK, (100.0, 0.0)),
     ]
     .into_iter()
     .enumerate()
@@ -61,7 +64,7 @@ const SIDE: [(f32, f32); 2] = [(-100.0, -200.0), (-100.0, -150.0)];
 /// built parcels, rebuilds the entrance cache whole no more often than a stroke that takes
 /// nothing (the side street from the south): the commit derives again only the entrances its
 /// own repair names, as the lot batch's commit does, and the counts are the same with the
-/// town's other blocks built up (its buildings about twice as many).
+/// town's other blocks built up (its buildings twice as many or more).
 #[test]
 fn a_takes_entrance_work_follows_its_neighbourhood() {
     let mut rows = Vec::new();
@@ -90,7 +93,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
     let [side, through, grown_side, grown_through] = &rows[..] else {
         unreachable!()
     };
-    assert!(grown_through.1 > 0, "the background was built");
+    assert!(
+        grown_through.2 >= 2 * through.2,
+        "the town twice as large: {} and {} buildings",
+        through.2,
+        grown_through.2
+    );
     assert_eq!(
         (side.3, grown_side.3),
         (0, 0),
@@ -368,7 +376,11 @@ fn parcel_take_record_on_the_benchmark_city() {
             // by built id: an undo gives a restored building a new handle
             for &(id, _) in &houses {
                 let handle = core.allocator.parcel_buildings[&id];
-                let index = core.allocator.building_handles.resolve(handle).expect("standing");
+                let index = core
+                    .allocator
+                    .building_handles
+                    .resolve(handle)
+                    .expect("standing");
                 assert!(core.bulldoze_building(index));
                 core.adopt_pending_cell_lots();
             }
