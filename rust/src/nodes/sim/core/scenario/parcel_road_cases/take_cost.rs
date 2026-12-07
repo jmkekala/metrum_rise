@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The cost of a road edit's take of buildings on built parcels (`PARCEL-10` round R1b,
+//! `docs/parcels.md` section 19.25): the work the take does by the allocator's test counters,
+//! against the stroke's neighbourhood; the city it leaves, bit for bit, against what round R1's
+//! code left; and the release record of the plan's and the commit's added time on the
+//! benchmark city.
+
+use super::*;
+use crate::simulation::buildings::allocator::parcel_slot_tests::{
+    BARBER, GROCERY, KIOSK, PHARMACY,
+};
+use std::time::Instant;
+
+// The allocator's test counters: whole entrance rebuilds, entrances derived by a list, zone
+// index rebuilds.
+fn work(core: &SimCore) -> [u64; 3] {
+    core.allocator.work_for_test
+}
+
+fn since(after: [u64; 3], before: [u64; 3]) -> [u64; 3] {
+    [0, 1, 2].map(|i| after[i] - before[i])
+}
+
+// The products bar R1b-1 holds against round R1's code: the city as bar R1-2 compares it, and
+// the treasury's bits.
+fn products(core: &mut SimCore) -> u64 {
+    let mut h = DefaultHasher::new();
+    city(core).hash(&mut h);
+    core.treasury.balance.to_bits().hash(&mut h);
+    h.finish()
+}
+
+// Buildings on parcels in blocks away from the house block's streets: the town's background,
+// which the stroke's neighbourhood does not reach.
+fn background(core: &mut SimCore) -> usize {
+    let mut placed = 0;
+    for (key, (asset, at)) in [
+        (KIOSK, (100.0, -100.0)),
+        (BARBER, (100.0, -100.0)),
+        (PHARMACY, (100.0, -100.0)),
+        (GROCERY, (100.0, 0.0)),
+        (KIOSK, (100.0, 0.0)),
+        (BARBER, (100.0, 0.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if place_at(core, asset, at, 200 + key as u64).is_ok() {
+            placed += 1;
+        }
+    }
+    core.adopt_pending_cell_lots();
+    placed
+}
+
+// A side street from the south joining the house block's south street: it takes nothing.
+const SIDE: [(f32, f32); 2] = [(-100.0, -200.0), (-100.0, -150.0)];
+
+/// Bar R1b-1 by counters: the stroke through the house block, which takes several buildings on
+/// built parcels, rebuilds the entrance cache whole no more often than a stroke that takes
+/// nothing (the side street from the south): the commit derives again only the entrances its
+/// own repair names, as the lot batch's commit does, and the counts are the same with the
+/// town's other blocks built up (its buildings about twice as many).
+#[test]
+fn a_takes_entrance_work_follows_its_neighbourhood() {
+    let mut rows = Vec::new();
+    for (grown, path) in [
+        (false, SIDE),
+        (false, THROUGH),
+        (true, SIDE),
+        (true, THROUGH),
+    ] {
+        let (mut core, _, built) = town(10);
+        let added = if grown { background(&mut core) } else { 0 };
+        let points = stroke(&core, &path);
+        let buildings = core.allocator.buildings.len();
+        let before = work(&core);
+        assert_eq!(commit(&mut core, &points), "");
+        let spent = since(work(&core), before);
+        let taken = built.len()
+            - (built.iter())
+                .filter(|id| core.allocator.parcel_buildings.contains_key(id))
+                .count();
+        rows.push((grown, added, buildings, taken, spent));
+    }
+    eprintln!(
+        "PARCEL_ROAD take work (grown, added, buildings, taken, [whole entrance rebuilds, entrances derived by a list, zone index rebuilds]): {rows:?}"
+    );
+    let [side, through, grown_side, grown_through] = &rows[..] else {
+        unreachable!()
+    };
+    assert!(grown_through.1 > 0, "the background was built");
+    assert_eq!(
+        (side.3, grown_side.3),
+        (0, 0),
+        "the side street takes nothing"
+    );
+    assert_eq!(through.3, grown_through.3, "the same take");
+    assert!(through.3 >= 2, "the stroke takes several");
+    assert_eq!(
+        (through.4[0], grown_through.4[0]),
+        (side.4[0], grown_side.4[0]),
+        "no whole entrance rebuild beyond a stroke's that takes nothing"
+    );
+    assert_eq!(
+        through.4[1], grown_through.4[1],
+        "the entrances the take adds follow the stroke, not the town"
+    );
+}
+
+// The products of the stroke and the widening after the edit and after its undo. Round R1's
+// code (`ecb7f1430`) left the same but for the stroke's edit (its product `01ecf13db864bc38`),
+// in the evicted family of one house alone: that code rebuilt every entrance after each taken
+// building, so the door of the next one, a house on the south street the stroke had just split,
+// was derived again mid-edit on the edited graph and the old lanes, and its two residents were
+// set on the road there; now they are set at its door as it stood before the edit, as the lot
+// batch sets every occupant it evicts (two agents' place along the lane; the buildings, the
+// households, the book and every other part are the same bytes).
+const PRODUCTS: [(&str, u64, u64); 2] = [
+    ("stroke", 0x89cc6d3d291645a9, 0xf9461ecb6eade155),
+    ("widening", 0xfb1e135a620050c0, 0xf9461ecb6eade155),
+];
+
+/// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
+/// each with its undo, leave the city and the treasury as recorded (`PRODUCTS`; round R1's code
+/// left the same but for one evicted family's place on the road after the stroke).
+#[test]
+fn the_take_leaves_the_city_as_recorded() {
+    let mut rows = Vec::new();
+    {
+        let (mut core, _, _) = town(10);
+        let points = stroke(&core, &THROUGH);
+        assert_eq!(commit(&mut core, &points), "");
+        let edit = products(&mut core);
+        assert!(undo(&mut core));
+        rows.push(("stroke", edit, products(&mut core)));
+    }
+    {
+        let (mut core, _, _) = town(10);
+        let south = crate::simulation::parcels::book::tests::edge_between(
+            &core,
+            (-150.0, -150.0),
+            (-50.0, -150.0),
+        );
+        assert!(widen(&mut core, south, 2));
+        let edit = products(&mut core);
+        assert!(undo(&mut core));
+        rows.push(("widening", edit, products(&mut core)));
+    }
+    eprintln!("PARCEL_ROAD products: {rows:x?}");
+    assert_eq!(rows, PRODUCTS, "the city as recorded");
+}
+
+// The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
+// (as `routing_benchmark::trunk_branch_starts_at` finds them).
+fn west_trunk(core: &SimCore) -> (f32, f32) {
+    let graph = &core.region_graph;
+    let (half_world, _) = core.heightmap.half_world_extents();
+    let nodes: Vec<Vector3> = (0..graph.node_count() as u32)
+        .filter(|&node| {
+            (node as usize) < graph.node_adjacency_count()
+                && graph
+                    .node_adjacency(node)
+                    .iter()
+                    .any(|&edge| !graph.edge(edge).deleted)
+        })
+        .map(|node| graph.node(node).pos)
+        .collect();
+    let west_x = (nodes.iter())
+        .filter(|pos| pos.x > 50.0 - half_world)
+        .map(|pos| pos.x)
+        .fold(f32::MAX, f32::min);
+    let mut trunk_z: Vec<f32> = (nodes.iter())
+        .filter(|pos| pos.x <= 50.0 - half_world)
+        .map(|pos| pos.z)
+        .collect();
+    trunk_z.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
+    (west_x, trunk_z[0])
+}
+
+// A built parcel's centre and its z extent, world metres.
+fn parcel_place(core: &SimCore, id: u64) -> (f32, f32, f32, f32) {
+    let polygon = &core.parcels.built().get(id).expect("built").polygon;
+    let n = polygon.len() as f64;
+    let (sx, sz) =
+        (polygon.iter()).fold((0.0, 0.0), |(x, z), p| (x + p[0] as f64, z + p[1] as f64));
+    let z0 = polygon.iter().map(|p| p[1]).min().unwrap() as f32 / 1000.0;
+    let z1 = polygon.iter().map(|p| p[1]).max().unwrap() as f32 / 1000.0;
+    ((sx / n / 1000.0) as f32, (sz / n / 1000.0) as f32, z0, z1)
+}
+
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
+// One timed sample of `points`: the hover's plan off the core (the context's capture is
+// setup, not timed), then the commit as the player's click makes it, the first adoption, and
+// the undo. Returns the milliseconds of each and the take's building count.
+fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u64; 3]) {
+    let mut context = tool_context(core);
+    let request = request(context.view.surface_generation, points);
+    let planned = Instant::now();
+    let preview = context.preview_road(request);
+    let plan_ms = planned.elapsed().as_secs_f64() * 1000.0;
+    let take = preview
+        .pieces
+        .as_ref()
+        .map_or(0, |pieces| pieces.take.buildings.len());
+    let before = work(core);
+    let clicked = Instant::now();
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points: points.to_vec(),
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            snap_to_existing_roads: true,
+            profile: RoadProfile::FollowGround,
+            median: None,
+            parking: RoadParking::NONE,
+            attributes: RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        clicked,
+        Default::default(),
+    );
+    let commit_ms = clicked.elapsed().as_secs_f64() * 1000.0;
+    assert!(outcome.committed, "{}", outcome.rejection);
+    let adopted = Instant::now();
+    core.adopt_pending_cell_lots();
+    let adopt_ms = adopted.elapsed().as_secs_f64() * 1000.0;
+    let spent = since(work(core), before);
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    let undone = Instant::now();
+    assert!(core.undo_action_internal(), "the stroke's undo");
+    let undo_ms = undone.elapsed().as_secs_f64() * 1000.0;
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    ([plan_ms, commit_ms, adopt_ms, undo_ms], take, spent)
+}
+
+/// Step 5's record (bar R1b-5): the benchmark city (`PopulatedCity::build(30_000)`, built in
+/// the run) painted with houses on a strip south of the border trunk west of the grid and grown
+/// with houses on parcels, a family in each; strokes along the strip that take 1, 5 and 10 of
+/// them. Per stroke, the hover's plan, the commit, its first adoption and its undo, the median
+/// of the samples (`METRUM_R1B_SAMPLES`, default 5), with the houses standing and then with them
+/// bulldozed (the same strokes taking nothing): the difference is the take's added time. The
+/// city's build, the paint, the placements and each sample's context capture are setup, not
+/// timed.
+#[test]
+#[ignore = "release PARCEL-10 R1b record on the benchmark city; builds the city in the run"]
+fn parcel_take_record_on_the_benchmark_city() {
+    use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::parcels::land_use::LandUse;
+    use crate::simulation::parcels::paint::{Paint, PaintTool};
+    assert!(!cfg!(debug_assertions), "a release record");
+    crate::debug::work::set_city_checks(false);
+    let samples: usize = std::env::var("METRUM_R1B_SAMPLES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(5);
+    let started = Instant::now();
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    core.benchmark_mode = false;
+    let build_s = started.elapsed().as_secs_f64();
+    let (west_x, trunk_z) = west_trunk(&core);
+    let setup = Instant::now();
+    crate::simulation::parcels::book::tests::gesture(
+        &mut core,
+        PaintTool::Brush { radius: 32_000 },
+        Paint::Land(LandUse::ResidentialLow),
+        (west_x - 150.0, trunk_z - 35.0),
+        &[(west_x - 650.0, trunk_z - 35.0)],
+    );
+    core.adopt_pending_cell_lots();
+    let mut houses = Vec::new();
+    for key in 0..60 {
+        if houses.len() == 16 {
+            break;
+        }
+        if let Ok(index) = place_at(&mut core, HOUSE, (west_x - 400.0, trunk_z - 35.0), key) {
+            let LandKind::Built(id) = core.allocator.buildings[index].parcel_id.kind() else {
+                panic!("a house on a built parcel");
+            };
+            houses.push((id, handle_bits(&core, index)));
+        }
+    }
+    core.adopt_pending_cell_lots();
+    for &(_, bits) in &houses {
+        let index = index_of(&core, bits).unwrap();
+        move_in(&mut core, index);
+    }
+    // the houses along the strip from east to west
+    let mut places: Vec<_> = (houses.iter())
+        .map(|&(id, bits)| (parcel_place(&core, id), id, bits))
+        .collect();
+    places.sort_by(|a, b| b.0.0.total_cmp(&a.0.0));
+    let z = {
+        let mut mids: Vec<f64> = (places.iter())
+            .map(|((_, _, z0, z1), _, _)| f64::from((z0 + z1) / 2.0))
+            .collect();
+        median(&mut mids) as f32
+    };
+    eprintln!(
+        "R1B_CITY {}",
+        serde_json::json!({"build_s": build_s, "setup_s": setup.elapsed().as_secs_f64(),
+            "buildings": core.allocator.buildings.len(), "agents": core.agents.len(),
+            "houses": houses.len(), "trunk_z": trunk_z, "west_x": west_x, "stroke_z": z,
+            "workers": crate::thread_pools::install(rayon::current_num_threads)})
+    );
+    assert!(places.len() > 10, "eleven houses or more on the strip");
+    // For each wanted count, the stroke from east of the first house to a point between the
+    // n-th and the next, the first end whose hover takes exactly n.
+    let mut strokes = Vec::new();
+    for wanted in [1usize, 5, 10] {
+        let east = places[0].0.0 + 12.0;
+        let (a, b) = (places[wanted - 1].0.0, places[wanted].0.0);
+        let mut chosen = None;
+        for step in 0..=8 {
+            let end = a - (a - b) * step as f32 / 8.0;
+            let points = stroke(&core, &[(east, z), (end, z)]);
+            let mut context = tool_context(&mut core);
+            let preview = context.preview_road(request(context.view.surface_generation, &points));
+            let take = preview
+                .pieces
+                .map_or(usize::MAX, |p| p.take.buildings.len());
+            if take == wanted {
+                chosen = Some(points);
+                break;
+            }
+        }
+        let points = chosen.unwrap_or_else(|| panic!("no stroke takes {wanted}"));
+        strokes.push((wanted, points));
+    }
+    let mut rows = Vec::new();
+    for standing in [true, false] {
+        if !standing {
+            for &(_, bits) in &houses {
+                let index = index_of(&core, bits).expect("standing");
+                assert!(core.bulldoze_building(index));
+                core.adopt_pending_cell_lots();
+            }
+        }
+        for (wanted, points) in &strokes {
+            let mut times = [const { Vec::new() }; 4];
+            let mut take = 0;
+            let mut spent = [0; 3];
+            for _ in 0..samples {
+                let (ms, taken, work) = timed_sample(&mut core, points);
+                for (list, value) in times.iter_mut().zip(ms) {
+                    list.push(value);
+                }
+                (take, spent) = (taken, work);
+            }
+            let [plan, commit, adopt, undo] = times.map(|mut list| median(&mut list));
+            eprintln!(
+                "R1B_RECORD {}",
+                serde_json::json!({"stroke": wanted, "houses_standing": standing, "taken": take,
+                    "plan_ms": plan, "commit_ms": commit, "adopt_ms": adopt, "undo_ms": undo,
+                    "work": spent, "samples": samples})
+            );
+            rows.push((standing, *wanted, take, [plan, commit, adopt, undo]));
+        }
+    }
+    for (wanted, _) in &strokes {
+        let with = rows.iter().find(|r| r.0 && r.1 == *wanted).unwrap();
+        let without = rows.iter().find(|r| !r.0 && r.1 == *wanted).unwrap();
+        eprintln!(
+            "R1B_ADDED {}",
+            serde_json::json!({"stroke": wanted, "taken": with.2,
+                "plan_ms": with.3[0] - without.3[0], "commit_ms": with.3[1] - without.3[1],
+                "adopt_ms": with.3[2] - without.3[2], "undo_ms": with.3[3] - without.3[3]})
+        );
+    }
+    crate::debug::work::set_city_checks(true);
+}

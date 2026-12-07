@@ -373,6 +373,10 @@ impl BuildingAllocator {
     pub(crate) fn rebuild_entrance_cache(&mut self, graph: &RegionGraph, lanes: &LaneSystem) {
         let traffic_debug = crate::debug::Channel::Traffic.enabled();
         let old_entrances = traffic_debug.then(|| self.entrances.clone());
+        #[cfg(test)]
+        {
+            self.work_for_test[0] += 1;
+        }
         reserve_entrance_rows(&mut self.entrances, self.buildings.len());
         // Main-thread network and asset edits reach here outside any pool (CODE-17).
         crate::thread_pools::install(|| {
@@ -432,6 +436,10 @@ impl BuildingAllocator {
         }
         let traffic_debug = crate::debug::Channel::Traffic.enabled();
         let old_entrances = traffic_debug.then(|| self.entrances.clone());
+        #[cfg(test)]
+        {
+            self.work_for_test[1] += changed.len() as u64;
+        }
         let derived: Vec<BuildingEntrance> = crate::thread_pools::install(|| {
             changed
                 .par_iter()

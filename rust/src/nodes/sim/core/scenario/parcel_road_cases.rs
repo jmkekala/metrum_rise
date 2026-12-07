@@ -963,3 +963,6 @@ fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
         gone.len()
     );
 }
+
+// Round R1b: the cost of a take (step 1), its record (step 5).
+mod take_cost;

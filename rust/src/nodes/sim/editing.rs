@@ -1173,7 +1173,15 @@ impl SimCore {
     // Removes building `building_idx` as the bulldoze does and returns its journal, sealed as
     // the bulldoze seals one, without putting it on the undo stack: a road edit's take of a
     // building on a built parcel (`PARCEL-10`), whose journal joins the edit's record. `None`
-    // when it cannot be captured or removed (nothing changed). The bulldoze's cost.
+    // when it cannot be captured or removed (nothing changed).
+    //
+    // Unlike the bulldoze it rebuilds no entrance (round R1b): as the lot batch's removals
+    // (`demolish_for_road`), the swap-remove keeps a current entrance cache current, and the
+    // edit's own repair after its lane rebuild (`repair_commit_entrances`, the undo's and the
+    // in-place edits' repair) derives the entrances of the buildings its roads reach, or the
+    // whole cache once when it was stale. The bulldoze's capture and removal: their scans of
+    // the agents and households, `O(A / P + H)`, and the zone index kept across the
+    // swap-removes, `O(V log V)` (`rebuild_kept_zone_index`), per building taken.
     fn remove_building_journaled(
         &mut self,
         building_idx: usize,
@@ -1187,10 +1195,11 @@ impl SimCore {
             .accumulate_pending_site_dirty_bounds(dirty_bounds);
         let mut journal = self.capture_building_removal_undo(building_idx)?;
         let _ = self.allocator.take_pending_site_dirty_bounds();
-        let refund = self.remove_captured_building(building_idx, dirty_bounds, field_bounds)?;
+        let refund =
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, field_bounds)?;
         // Its built parcel is released now, on the blocks of the roads before the edit's store
-        // follows it (the removal's entrance rebuild adopted the book already): the undo takes
-        // those blocks' counts back, whatever blocks the edit leaves there.
+        // follows it: the undo takes those blocks' counts back, whatever blocks the edit leaves
+        // there.
         self.adopt_parcel_book();
         journal.released_from = (journal.built_parcel.as_ref())
             .map(|(_, record, _)| self.parcels.blocks_of_built(&record.polygon));
@@ -1208,6 +1217,20 @@ impl SimCore {
     // removed through the lifecycle, its sites published and its ground marked, the entrances
     // rebuilt. The treasury's change, the journal's refund; `None` when the allocator refused.
     fn remove_captured_building(
+        &mut self,
+        building_idx: usize,
+        dirty_bounds: Option<(f32, f32, f32, f32)>,
+        field_bounds: Option<(Vector2, Vector2)>,
+    ) -> Option<f64> {
+        let refund =
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, field_bounds)?;
+        self.rebuild_building_entrances_internal();
+        Some(refund)
+    }
+
+    // [`Self::remove_captured_building`] without the entrance rebuild, for a road edit's take,
+    // whose own repair follows (`remove_building_journaled`).
+    fn remove_captured_building_in_place(
         &mut self,
         building_idx: usize,
         dirty_bounds: Option<(f32, f32, f32, f32)>,
@@ -1239,7 +1262,6 @@ impl SimCore {
         if let Some(bounds) = dirty_bounds {
             self.mark_building_site_terrain_dirty_bounds(bounds);
         }
-        self.rebuild_building_entrances_internal();
         Some(self.treasury.balance - treasury_before)
     }
 

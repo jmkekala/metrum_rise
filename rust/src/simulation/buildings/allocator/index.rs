@@ -256,6 +256,10 @@ impl BuildingAllocator {
     /// and back into the map, keeping its storage. The indices equal a serial pass's
     /// (`SIM-02-K`). O(B/p + chunks) plus an O(B) ordered fill.
     pub fn rebuild_zone_index(&mut self) {
+        #[cfg(test)]
+        {
+            self.work_for_test[2] += 1;
+        }
         self.kept_index = KeptIndex::default();
         for list in &mut self.zone_index {
             list.clear();
@@ -798,6 +802,8 @@ impl BuildingAllocator {
         let kept = lists(self);
         let admission = self.admission_order.clone();
         self.rebuild_zone_index();
+        // The check's own rebuild is not the city's work (`work_for_test`).
+        self.work_for_test[2] -= 1;
         assert!(
             kept == lists(self),
             "the zone index kept across swap-removes equals a rebuild"
