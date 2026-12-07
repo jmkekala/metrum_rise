@@ -1,40 +1,57 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The parcel paint tool (`PARCEL-09` part 2, round T1): one gesture of each kind through the
-## native bridge on a town of four blocks (its last preview is what the commit writes; the same
-## gesture again previews nothing; undo and redo through the simulation thread give it back and
-## take it again), the twelve paint values, and the tool script's events against a recording
-## stub: a release commits once; escape, right-click, a change of gesture, value or radius, a
-## release over the interface and deactivation cancel without a commit.
+## The zoning tool (`PARCEL-09`, rounds T1 and F3, `docs/parcels.md` 20.6): the drag, the Block
+## click and the click through the native bridge on a town of four blocks (each answer drawn as
+## Rust gives it: the stretch's length and curb line, whether the release writes, the parcels
+## previewed once the poll lands; the release zones; undo and redo through the simulation thread
+## take it back and zone it again; a short stretch, a click across cuts and park are refused with
+## Rust's words), the twelve values, and the tool script's events against a recording stub: a
+## release commits once at the release point; escape, right-click, a change of control or value, a
+## release over the interface and deactivation cancel without a commit; a held core's move is
+## asked again on the next frame, and a pending preview is polled until it lands.
 extends SceneTree
 
 const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
 const PaintControlsScript := preload("res://scripts/ui/paint_controls.gd")
+const TIMEOUT_MS := 20000
 
-# Records the paint calls the tool makes; answers every pointer query with `hit`.
+# Records the zoning calls the tool makes; answers every pointer query with `hit` (`false`, a
+# held core, while `busy` counts down).
 class PaintSimulationStub extends Node3D:
 	var hit := Vector3(5, 0, 20)
+	var busy := 0
+	var pending := 0
 	var calls: Array[String] = []
 	var begins: Array = []
+	var commits: Array = []
 
 	func intersect_world_surface(_origin: Vector3, _direction: Vector3, _wait := false) -> Vector3:
 		return hit
 
-	func hover_world_surface(_origin: Vector3, _direction: Vector3) -> Vector3:
+	func hover_world_surface(_origin: Vector3, _direction: Vector3) -> Variant:
+		if busy > 0:
+			busy -= 1
+			return false
 		return hit
 
-	func paint_begin(tool: int, value: int, radius_m: float, at: Vector2) -> Dictionary:
+	func paint_begin(control: int, value: int, at: Vector2) -> Dictionary:
 		calls.append("begin")
-		begins.append([tool, value, radius_m, at])
-		return {"active": true, "count": 1}
+		begins.append([control, value, at])
+		return {"active": true, "pending": false}
 
 	func paint_move(_at: Vector2) -> Dictionary:
 		calls.append("move")
-		return {"active": true, "count": 2}
+		return {"active": true, "pending": pending > 0}
 
-	func paint_commit() -> int:
+	func paint_preview() -> Dictionary:
+		calls.append("preview")
+		pending -= 1
+		return {"ready": pending == 0, "pending": pending > 0, "chunks": PackedInt32Array(), "meshes": []}
+
+	func paint_commit(at: Vector2) -> Dictionary:
 		calls.append("commit")
-		return 2
+		commits.append(at)
+		return {"written": 1, "click": false, "reason": ""}
 
 	func paint_cancel() -> void:
 		calls.append("cancel")
@@ -57,7 +74,7 @@ func _expect(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
-	_test_tool_events()
+	await _test_tool_events()
 	simulation = SimulationNode.new()
 	root.add_child(simulation)
 	await _test_bridge()
@@ -72,7 +89,7 @@ func _press(pressed: bool, button := MOUSE_BUTTON_LEFT) -> InputEventMouseButton
 	event.pressed = pressed
 	return event
 
-# Presses, moves once and then ends the gesture with `finish`; returns the calls it made.
+# Presses, moves once and then ends the drag with `finish`; returns the calls it made.
 func _gesture(tool: Node3D, sim: PaintSimulationStub, finish: Callable) -> Array[String]:
 	sim.calls.clear()
 	tool._unhandled_input(_press(true))
@@ -95,21 +112,20 @@ func _test_tool_events() -> void:
 	scene.add_child(tool)
 	_expect(tool.simulation_node == sim, "The tool finds the SimulationNode beside it")
 	tool.active = true
-	tool.gesture = PaintToolScript.Gesture.STROKE
-	tool.value = 11
-	tool.radius_m = 35.0
+	tool.control = PaintToolScript.DragControl.BLOCK
+	tool.value = 10
 	var calls := _gesture(tool, sim, func(): tool._input(_press(false)))
-	_expect(calls == ["begin", "move", "move", "commit"], "A release commits once at the release point: %s" % [calls])
-	_expect(sim.begins[-1] == [2, 11, 35.0, Vector2(5, 20)], "Rust receives the gesture, value, radius and (x, z): %s" % [sim.begins[-1]])
+	_expect(calls == ["begin", "move", "commit"], "A release commits once at the release point: %s" % [calls])
+	_expect(sim.begins[-1] == [1, 10, Vector2(5, 20)], "Rust receives the control, value and (x, z): %s" % [sim.begins[-1]])
+	_expect(sim.commits[-1] == Vector2(5, 20), "Rust receives the release point: %s" % [sim.commits[-1]])
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	var cancels := {
 		"escape": func(): tool._input(escape),
 		"right-click": func(): tool._input(_press(true, MOUSE_BUTTON_RIGHT)),
-		"a change of gesture": func(): tool.gesture = PaintToolScript.Gesture.FILL,
+		"a change of control": func(): tool.control = PaintToolScript.DragControl.STREET,
 		"a change of value": func(): tool.value = 3,
-		"a change of radius": func(): tool.radius_m = 50.0,
 		"deactivation": func(): tool.active = false,
 	}
 	for name in cancels:
@@ -135,32 +151,47 @@ func _test_tool_events() -> void:
 	_expect(root.gui_get_hovered_control() == panel, "The fixture's pointer is over the panel")
 	_expect(calls.has("cancel") and not calls.has("commit"), "A release over the interface cancels: %s" % [calls])
 	layer.free()
+	# Round FT's rule in the tool: a move while the core is held is asked again on the next frames
+	# until the hover answers; a pending preview is polled until it lands; then nothing a frame.
+	tool._unhandled_input(_press(true))
+	sim.calls.clear()
+	sim.busy = 2
+	sim.pending = 2
+	tool._input(InputEventMouseMotion.new())
+	_expect(sim.calls.is_empty() and tool.is_processing(), "A held core's move waits for the next frame: %s" % [sim.calls])
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while tool.is_processing() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(sim.calls.has("move") and sim.calls.count("preview") == 2, "The move is asked again and the preview polled until it lands: %s" % [sim.calls])
+	sim.calls.clear()
+	for frame in range(5):
+		await process_frame
+	_expect(sim.calls.is_empty() and not tool.is_processing(), "Nothing a frame once settled: %s" % [sim.calls])
+	tool.cancel()
 	# Inactive, a press does nothing.
 	tool.active = false
 	sim.calls.clear()
 	tool._unhandled_input(_press(true))
 	_expect(sim.calls.is_empty(), "An inactive tool ignores the press")
-	# The controls: gestures, the twelve values with the unstocked one greyed, the radius.
+	# The controls: Street and Block, the twelve values with the unstocked one greyed.
 	tool.active = true
 	var controls: Control = PaintControlsScript.new()
 	controls.paint_tool = tool
 	scene.add_child(controls)
-	_expect(controls._values.get_child_count() == 12, "Twelve paint values")
+	_expect(controls._values.get_child_count() == 12, "Twelve values")
 	_expect(controls._values.button(5).tooltip_text != "", "A value without stock says so")
-	controls._gestures.button(0).pressed.emit()
-	_expect(tool.gesture == PaintToolScript.Gesture.BRUSH and controls._radius.visible, "Brush shows its radius")
+	controls._controls.button(1).pressed.emit()
+	_expect(tool.control == PaintToolScript.DragControl.BLOCK, "The Block tile picks the Block control")
 	controls._values.button(9).pressed.emit()
 	_expect(tool.value == 9, "A value tile selects its code")
-	controls._radius.value = 70.0
-	_expect(tool.radius_m == 70.0, "The radius is in metres")
-	controls._gestures.button(1).pressed.emit()
-	_expect(tool.gesture == PaintToolScript.Gesture.FILL and not controls._radius.visible, "Fill hides the radius")
+	controls._controls.button(0).pressed.emit()
+	_expect(tool.control == PaintToolScript.DragControl.STREET, "The Street tile picks the drag")
 	scene.free()
 
 func _commit_road(a: Vector2, b: Vector2) -> bool:
 	var generation := simulation.get_network_render_generation()
 	simulation.add_road_with_snap(PackedVector3Array([Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y)]), 1, 1, true)
-	var deadline := Time.get_ticks_msec() + 20000
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	while Time.get_ticks_msec() < deadline:
 		if simulation.get_network_render_generation() > generation:
 			return true
@@ -168,27 +199,54 @@ func _commit_road(a: Vector2, b: Vector2) -> bool:
 	_expect(false, "the town's street %s to %s must commit" % [a, b])
 	return false
 
-# Runs a gesture through the bridge and returns its last preview.
-func _paint(tool: int, value: int, points: Array) -> Dictionary:
-	var preview: Dictionary = simulation.paint_begin(tool, value, 20.0, points[0])
-	for point in points.slice(1):
-		preview = simulation.paint_move(point)
-	return preview
+# The zoned free parcels of land use `code` the town's four chunks draw; the read answers busy
+# while the simulation thread holds the core, and is asked again.
+func _zoned(code: int) -> int:
+	var count := 0
+	for chunk in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
+		var drawn := {}
+		var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+		while Time.get_ticks_msec() < deadline:
+			drawn = simulation.try_get_parcels_in_chunk(chunk.x, chunk.y)
+			if not bool(drawn.get("busy", true)):
+				break
+			await process_frame
+		var uses: PackedByteArray = drawn.get("land_uses", PackedByteArray())
+		var built: PackedByteArray = drawn.get("built", PackedByteArray())
+		for i in range(uses.size()):
+			if built[i] == 0 and uses[i] == code:
+				count += 1
+	return count
 
-# Waits until the same gesture previews `count` texels (an undo or redo runs on the simulation
-# thread); the gesture is cancelled each time.
-func _await_preview(tool: int, value: int, points: Array, count: int) -> bool:
-	var deadline := Time.get_ticks_msec() + 20000
+# Waits until the town holds `count` free parcels of land use `code` (an undo or redo runs on the
+# simulation thread).
+func _await_zoned(code: int, count: int) -> bool:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	while Time.get_ticks_msec() < deadline:
-		var preview := _paint(tool, value, points)
-		simulation.paint_cancel()
-		if int(preview.get("count", -1)) == count:
+		if await _zoned(code) == count:
 			return true
 		await process_frame
 	return false
 
+# A drag through the bridge: the press at the first point, a move to each other; returns the last
+# answer. The preview is polled until it lands, under the deadline; `landed` gets its result.
+func _drag(control: int, value: int, points: Array, landed: Array) -> Dictionary:
+	var answer: Dictionary = simulation.paint_begin(control, value, points[0])
+	for point in points.slice(1):
+		answer = simulation.paint_move(point)
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	var pending := bool(answer.get("pending", false))
+	while pending and Time.get_ticks_msec() < deadline:
+		var laid: Dictionary = simulation.paint_preview()
+		pending = bool(laid.get("pending", false))
+		if bool(laid.get("ready", false)):
+			landed.append(laid)
+		await process_frame
+	_expect(not pending, "the drag's preview lands before the deadline")
+	return answer
+
 func _test_bridge() -> void:
-	_expect(simulation.create_blank_world(512.0, 512.0, 8.0, 0.0), "The paint fixture loads")
+	_expect(simulation.create_blank_world(512.0, 512.0, 8.0, 0.0), "The zoning fixture loads")
 	simulation.set_simulation_speed(0.0)
 	for z in [-100.0, 0.0, 100.0]:
 		if not await _commit_road(Vector2(-120, z), Vector2(120, z)):
@@ -197,46 +255,55 @@ func _test_bridge() -> void:
 		if not await _commit_road(Vector2(x, -100), Vector2(x, 100)):
 			return
 	var values: Array = simulation.paint_values()
-	_expect(values.size() == 12, "Twelve paint values")
+	_expect(values.size() == 12, "Twelve values")
 	for code in range(values.size()):
 		var entry: Dictionary = values[code]
 		_expect(int(entry["code"]) == code and entry.has("name") and entry.has("color") and entry.has("icon") and entry.has("stocked"), "Value %d is listed whole" % code)
 		_expect(bool(entry["zones"]) == (code >= 1 and code <= 9), "Value %d zones only as a land use" % code)
-	var outside := simulation.paint_begin(7, 1, 20.0, Vector2(0, 0))
-	_expect(not outside.get("active", true) and int(outside.get("count", -1)) == 0, "An unknown tool begins nothing")
-	_expect(simulation.paint_commit() == 0, "Nothing to commit without a gesture")
-	var gestures := [
-		["brush", 0, 1, [Vector2(-80.3, -60.3), Vector2(-50.7, -50.1), Vector2(-20.7, -40.1)]],
-		["block fill", 1, 7, [Vector2(60.3, 50.3)]],
-		["stroke", 2, 2, [Vector2(60.3, -88.3), Vector2(80.1, -88.0), Vector2(100.6, -87.2)]],
-	]
-	for gesture in gestures:
-		var name: String = gesture[0]
-		var preview := _paint(gesture[1], gesture[2], gesture[3])
-		var count := int(preview.get("count", 0))
-		_expect(bool(preview.get("active", false)) and count > 0, "%s previews texels" % name)
-		var chunks: PackedInt32Array = preview.get("chunks", PackedInt32Array())
-		var texels: PackedInt32Array = preview.get("texels", PackedInt32Array())
-		var codes: PackedByteArray = preview.get("values", PackedByteArray())
-		_expect(texels.size() == count and codes.size() == count and chunks.size() % 4 == 0, "%s packs every texel by chunk" % name)
-		var packed := 0
-		for run in range(0, chunks.size(), 4):
-			_expect(chunks[run + 2] == packed, "%s: the chunks' runs follow each other" % name)
-			packed += chunks[run + 3]
-		_expect(packed == count, "%s: the runs cover every texel" % name)
-		for code in codes:
-			_expect(code == gesture[2], "%s writes its value" % name)
-		_expect(simulation.paint_commit() == count, "%s: the commit writes the last preview" % name)
-		_expect(int(_paint(gesture[1], gesture[2], gesture[3]).get("count", -1)) == 0, "%s again changes nothing: the commit wrote every previewed texel" % name)
-		simulation.paint_cancel()
-		_expect(simulation.undo_action(), "%s: undo is queued" % name)
-		_expect(await _await_preview(gesture[1], gesture[2], gesture[3], count), "%s: undo gives back every texel" % name)
-		_expect(simulation.redo_terrain_action(), "%s: redo is queued" % name)
-		_expect(await _await_preview(gesture[1], gesture[2], gesture[3], 0), "%s: redo paints them again" % name)
-	# A cancelled gesture writes nothing: the same brush still previews all of its texels.
-	var brush: Array = gestures[0]
-	var full := int(_paint(brush[1], 4, brush[3]).get("count", 0))
+	var outside: Dictionary = simulation.paint_begin(7, 1, Vector2(0, 0))
+	_expect(not bool(outside.get("active", true)), "An unknown control begins nothing")
+	_expect(int(simulation.paint_commit(Vector2(0, 0)).get("written", -1)) == 0, "Nothing to commit without a drag")
+	var park: Dictionary = simulation.paint_begin(0, 11, Vector2(-60, -97))
+	_expect(not bool(park.get("active", true)) and str(park.get("reason", "")) != "", "Park is refused with its words: %s" % [park.get("reason")])
+
+	# A drag of shops along block SW's south curb (z = -95), pressed on the street.
+	var landed := []
+	var answer := await _drag(0, 4, [Vector2(-100, -97), Vector2(-80, -97), Vector2(-50, -97)], landed)
+	var curb: Dictionary = answer.get("curb", {})
+	_expect(bool(answer.get("active", false)) and absf(float(answer.get("length_m", 0.0)) - 50.0) < 1.0 and bool(answer.get("long_enough", false)) and int(answer.get("lines", 0)) == 1, "The drag answers its 50 m stretch: %s" % [answer.get("length_m")])
+	_expect(not (curb.get("indices", PackedInt32Array()) as PackedInt32Array).is_empty(), "The stretch's curb line is laid on the ground")
+	_expect(not landed.is_empty() and not (landed[-1].get("chunks", PackedInt32Array()) as PackedInt32Array).is_empty(), "The drag's parcels are previewed")
+	var shops_before := await _zoned(4)
+	var result: Dictionary = simulation.paint_commit(Vector2(-50, -97))
+	_expect(int(result.get("written", 0)) == 1 and not bool(result.get("click", true)), "The release zones the stretch: %s" % [result])
+	var shops := await _zoned(4)
+	_expect(shops > shops_before, "Shop parcels along the stretch: %d" % shops)
+	_expect(simulation.undo_action(), "The drag's undo is queued")
+	_expect(await _await_zoned(4, shops_before), "Undo takes the stretch back")
+	_expect(simulation.redo_terrain_action(), "The drag's redo is queued")
+	_expect(await _await_zoned(4, shops), "Redo zones it again")
+
+	# A Block click of industry in block NE (x 0 to 120, z -100 to 0).
+	answer = await _drag(1, 7, [Vector2(60, -50)], landed)
+	_expect(bool(answer.get("active", false)) and int(answer.get("lines", 0)) >= 1, "The Block press holds the block's lines: %s" % [answer.get("lines")])
+	result = simulation.paint_commit(Vector2(60, -50))
+	_expect(int(result.get("written", 0)) >= 1, "The Block click zones the block's sides: %s" % [result])
+	_expect(await _zoned(7) > 0, "Industry parcels in block NE")
+
+	# A click across cuts on a shop parcel: nothing, and the words.
+	answer = await _drag(0, 7, [Vector2(-75, -80)], landed)
+	result = simulation.paint_commit(Vector2(-75, -80))
+	_expect(int(result.get("written", -1)) == 0 and bool(result.get("click", false)) and str(result.get("reason", "")) != "", "A click across cuts says to drag: %s" % [result])
+	_expect(await _zoned(4) == shops, "The click wrote nothing")
+
+	# A stretch of shops shorter than their least width: refused with its words.
+	answer = await _drag(0, 4, [Vector2(-100, 7), Vector2(-90, 7)], landed)
+	_expect(not bool(answer.get("long_enough", true)) and float(answer.get("least_m", 0.0)) > 20.0, "A 10 m stretch of shops is short of %.2f m" % float(answer.get("least_m", 0.0)))
+	result = simulation.paint_commit(Vector2(-90, 7))
+	_expect(int(result.get("written", -1)) == 0 and str(result.get("reason", "")) != "", "The short stretch is refused with its words: %s" % [result])
+
+	# A cancelled drag writes nothing.
+	answer = await _drag(0, 1, [Vector2(-100, 7), Vector2(-30, 7)], landed)
 	simulation.paint_cancel()
-	_expect(full > 0 and simulation.paint_commit() == 0, "A cancelled gesture leaves nothing to commit")
-	_expect(int(_paint(brush[1], 4, brush[3]).get("count", -1)) == full, "A cancelled gesture wrote nothing")
-	simulation.paint_cancel()
+	_expect(int(simulation.paint_commit(Vector2(-30, 7)).get("written", -1)) == 0, "A cancelled drag leaves nothing to commit")
+	_expect(await _zoned(1) == 0, "A cancelled drag wrote nothing")

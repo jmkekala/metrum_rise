@@ -13,6 +13,7 @@ use crate::nodes::sim::core::street_scene::{
 };
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::vegetation::edits::VegetationLayer;
@@ -174,7 +175,7 @@ fn street_to(east: f32, gradient: Vector2, land_use: LandUse) -> SimCore {
     )
     .unwrap();
     core.adopt_pending_cell_lots();
-    fill(&mut core, Paint::Land(land_use), 40.0, 30.0);
+    fill(&mut core, LineValue::Land(land_use), 40.0, 30.0);
     core
 }
 
@@ -352,7 +353,7 @@ fn grid_town() -> SimCore {
         (LandUse::IndustrialLow, -100.0, 0.0),
         (LandUse::ResidentialLow, -180.0, -100.0),
     ] {
-        fill(&mut core, Paint::Land(use_), x, z);
+        fill(&mut core, LineValue::Land(use_), x, z);
     }
     core.adopt_pending_cell_lots();
     core
@@ -640,7 +641,7 @@ fn a_placement_bumps_the_patches_its_site_touches() {
         )
         .unwrap();
         core.adopt_pending_cell_lots();
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), 40.0, 30.0);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 40.0, 30.0);
         let layout = PatchLayout::new(&core);
         let vegetation: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();
         let terrain = core.terrain_payload_patch_generations.clone();

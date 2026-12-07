@@ -14,8 +14,8 @@
 //! `plants` and `edges` (`BUILD-06` F3: each building's yard hedge and planted plants, and its
 //! paving's kerb and flush stretches, with what stands inside its parts' boxes); `ground` (each
 //! `GL0` lattice point of a box as baked and as queried, with the road over it, `TERRAIN-90`);
-//! `parcels` (the parcel book: every free parcel of the painted blocks and every built parcel,
-//! `PARCEL-08` round G3).
+//! `parcels` (the parcel book: every frontage line, every free parcel of the zoned blocks with its
+//! cut and every built parcel, `PARCEL-08` round G3, `PARCEL-09` round F2).
 
 mod agents;
 mod day;

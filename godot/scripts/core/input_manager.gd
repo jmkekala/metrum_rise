@@ -9,8 +9,8 @@
 ##
 ## The parcel paint (`PARCEL-09` part 2, round X0, `docs/parcels.md` 19.18): the Zoning palette's
 ## paint tile runs PaintTool as the Zoning tool in place of the cell and parcel tools
-## (`set_land_paint`), with ParcelPaintOverlay and ParcelOutlines shown only meanwhile and the
-## gesture's preview fed to the overlay. Every way out of Zoning ends the paint too.
+## (`set_land_paint`), with ParcelPaintOverlay and ParcelOutlines shown only meanwhile (round F3:
+## the tool is the zoning drag; the outlines draw its preview). Every way out of Zoning ends it too.
 ##
 ## The Building Inspector helper is always present in the scene and can be
 ## opened by the active selection workflow. With no tool active, a click on an agent opens the
@@ -695,8 +695,8 @@ func _activate_tool_logic(tool_type: Tool, enabled: bool):
 func _toggle_zoning_overlay():
 	_toggle_tool(Tool.ZONING)
 
-# The paint tool and the paint's two drawings beside the cell overlay; the gesture's preview goes
-# to the paint overlay as Rust returned it (an empty one clears it: a commit or any cancel).
+# The zoning tool and its two drawings beside the cell overlay: the zoned land's tint and the
+# parcels' outlines, which find the tool beside them for the drag's preview (round F3).
 func _make_land_paint() -> void:
 	var stream := get_node_or_null("../StreamNode")
 	paint_tool = preload("res://scripts/tools/paint_tool.gd").new()
@@ -711,7 +711,6 @@ func _make_land_paint() -> void:
 			node.simulation_node = simulation_node
 			node.stream_node = stream
 		get_parent().call_deferred("add_child", node)
-	paint_tool.preview_changed.connect(parcel_paint_overlay.set_preview)
 
 ## Whether the Zoning tool runs the parcel paint tool.
 func is_land_paint() -> bool:

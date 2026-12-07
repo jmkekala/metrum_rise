@@ -3,13 +3,15 @@
 //! The parcel book (`docs/parcels.md` section 19.2): the parcel system's state in the running
 //! game, one field of the simulation core beside the old zoning.
 //!
-//! The book holds the block store, the paint raster, the built parcels and the free parcels of
-//! the painted blocks (a cache, [`free`]), and the marks of the road edits the store has not read
-//! yet. Round W1 keeps the store in step with the roads; round W2 keeps the free parcels in step
-//! with the store, the paint and the built parcels. Round S1 saves the paint and the built
-//! parcels with their counters (section 19.6); a load makes the store from nothing, puts them
-//! back ([`ParcelBook::restore_saved`]) and cuts the painted blocks once the buildings' land is
-//! told ([`ParcelBook::cut_loaded`]). Round G1b places buildings on parcels through the
+//! The book holds the block store, the frontage lines (section 20.2), the built parcels and the
+//! free parcels of the zoned blocks (a cache, [`free`], with the zoned-land raster derived from
+//! it, section 20.8), and the marks of the road edits the store has not read yet. Round W1 keeps
+//! the store in step with the roads; round W2 keeps the free parcels in step with the store and
+//! the built parcels; round F2 cuts them by the lines ([`ParcelBook::write_lines`], its undo
+//! [`ParcelBook::apply_lines`]). Round S1 saves the built parcels with their counters (section
+//! 19.6), round F2 the lines in place of the paint; a load makes the store from nothing, puts
+//! them back ([`ParcelBook::restore_saved`]) and cuts the zoned blocks once the buildings' land
+//! is told ([`ParcelBook::cut_loaded`]). Round G1b places buildings on parcels through the
 //! allocator (`BuildingAllocator::place_on_parcel`), which records their built parcels here,
 //! and tells the book the land of every other building ([`ParcelBook::set_taken_land`]) and
 //! every built parcel released, at each adoption (`BuildingAllocator::tell_book`).
@@ -27,10 +29,12 @@
 //! it adopts a commit's cell lots (`SimCore::adopt_pending_cell_lots` adopts both). Reading the
 //! contents while a job holds them is a bug and panics.
 //!
-//! **Free parcels** (section 19.4). Every update of the store cuts the painted blocks it reports
-//! changed, in the commit's job or in place; a paint gesture's changes ([`ParcelBook::note_paint`])
-//! and a built parcel added or released ([`ParcelBook::add_built`], [`ParcelBook::release_built`])
-//! count and cut their blocks in place at once. So no reader ever finds a stale block.
+//! **Free parcels** (section 19.4). Every update of the store cuts the zoned blocks it reports
+//! changed, in the commit's job or in place; a line step ([`ParcelBook::write_lines`], its undo
+//! and redo) and a built parcel added or released ([`ParcelBook::add_built`],
+//! [`ParcelBook::release_built`]) match and cut their blocks in place at once. So no reader ever
+//! finds a stale block. The texels of the zoned-land raster whose value came or went wait for
+//! the vegetation ([`ParcelBook::take_zoned_changes`]).
 //!
 //! **Cost.** Noting is `O(owners log pieces)`; a job or an in-place update costs the store's
 //! update (`BlockStore::update`, section 3.12) and the cut of the painted blocks it changed;
@@ -39,14 +43,17 @@
 
 mod built;
 pub mod free;
+mod lines;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord, NearBuilt};
 use super::place::SavedSite;
 pub use free::{FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key};
+pub use lines::{LineStep, block_lines, stretch_line};
 
 use super::blocks::{BlockStore, WorldFrame};
+use super::frontage::{Cut, FrontageLines, LineError, LineValue, MatchCounters, blocks_of_line};
 use super::joined::PlotRequest;
 use super::land_use::LandUse;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
@@ -72,8 +79,8 @@ pub struct BookCounters {
     pub jobs: u64,
     /// Jobs adopted.
     pub adoptions: u64,
-    /// Paint changes noted.
-    pub paint_notes: u64,
+    /// Line steps written, undone or redone.
+    pub line_steps: u64,
 }
 
 /// What the book was told of buildings' land (round G1b): the proof that a building placed
@@ -114,7 +121,7 @@ pub struct BookAdoption {
 #[cfg_attr(test, derive(Clone))]
 struct Contents {
     store: BlockStore,
-    raster: PaintRaster,
+    lines: FrontageLines,
     built: BuiltParcels,
     free: FreeParcels,
 }
@@ -123,7 +130,7 @@ impl Contents {
     // The free parcels after the store's update: the painted blocks it changed cut again. Test
     // builds then check the store and the cache against blocks and cuts from nothing.
     fn after_update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem, world: &WorldFrame) {
-        (self.free).after_roads(&self.store, &self.raster, &self.built, world);
+        (self.free).after_roads(&self.store, &self.lines, &self.built, world);
         #[cfg(all(test, debug_assertions))]
         {
             let want = check_store(&self.store, graph, roadbed, world);
@@ -133,15 +140,15 @@ impl Contents {
         let _ = (graph, roadbed);
     }
 
-    // The free parcels after a gesture's changes, checked in test builds.
-    fn after_paint(&mut self, changes: &[TexelChange], world: &WorldFrame) {
+    // The free parcels after a line step touched the blocks `keys`, checked in test builds.
+    fn after_lines(&mut self, keys: &[u64], world: &WorldFrame) {
         let Contents {
             store,
-            raster,
+            lines,
             built,
             free,
         } = self;
-        free.after_paint(changes, store, raster, built, world);
+        free.after_lines(keys, store, lines, built, world);
         #[cfg(all(test, debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
     }
@@ -150,12 +157,9 @@ impl Contents {
     // checked in test builds.
     fn after_built(&mut self, keys: &[u64], world: &WorldFrame) {
         let Contents {
-            store,
-            raster,
-            built,
-            free,
+            store, built, free, ..
         } = self;
-        free.after_built(keys, store, raster, built, world);
+        free.after_built(keys, store, built, world);
         #[cfg(all(test, debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
     }
@@ -163,7 +167,7 @@ impl Contents {
     // Test builds: the cache against cuts from nothing on `blocks`, which the store equals.
     #[cfg(all(test, debug_assertions))]
     fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
-        free::check_free(&self.free, blocks, &self.store, &self.raster, &self.built, world);
+        free::check_free(&self.free, blocks, &self.store, &self.lines, &self.built, world);
     }
 }
 
@@ -262,16 +266,16 @@ pub struct ParcelBook {
 }
 
 impl ParcelBook {
-    /// An empty book for the world `world`: no block until the first update, no paint, no built
+    /// An empty book for the world `world`: no block until the first update, no line, no built
     /// parcel. `O(1)`.
     pub fn new(world: WorldFrame) -> ParcelBook {
         ParcelBook {
             world,
             contents: Some(Contents {
                 store: BlockStore::new(world),
-                raster: PaintRaster::new(world),
+                lines: FrontageLines::new(world),
                 built: BuiltParcels::default(),
-                free: FreeParcels::default(),
+                free: FreeParcels::new(world),
             }),
             job: None,
             marks: RebuiltOwners::default(),
@@ -499,27 +503,72 @@ impl ParcelBook {
         self.update_in_place(graph, roadbed);
     }
 
-    /// Notes a paint gesture's texel changes as the raster now holds them (section 19.3, "a
-    /// paint gesture", step 2): a commit's, its undo's or its redo's, after they were written
-    /// ([`Self::raster_mut`]). The blocks whose outlines hold a changed texel are counted again;
-    /// one whose majority stands has its parcels' land uses read again, one whose majority
-    /// changed or that became painted is cut again, in place and at once, one with no land use
-    /// left loses its free parcels. Adopt first: panics while a job holds the book.
+    /// Writes a gesture's lines `new` (each a value and its points, world millimetres, the land
+    /// on the left of each segment) as one line step (`docs/parcels.md` section 20.2): each takes
+    /// the next id; an older line the new ones cover in part that then zones nothing anywhere is
+    /// dropped; a new erase line that hides nothing is not kept. The blocks of the cells of the
+    /// step's lines are matched again in place and at once; one whose zoning changed is cut again
+    /// or dropped. Returns the step's undo record (empty when it changed no line), or the reason
+    /// a line was refused (then nothing is written). Adopt first: panics while a job holds the
+    /// book.
     ///
-    /// The bound of `paint::blocks_to_count` for the changes, the count of each block found,
-    /// `O(k)` for the `k` parcels of a block read again and the cut of each block cut, in
-    /// parallel. Nothing for no changes.
-    pub fn note_paint(&mut self, changes: &[TexelChange]) {
-        #[cfg(test)]
-        if self.hooks.off {
-            return;
-        }
-        if changes.is_empty() {
-            return;
-        }
-        self.counters.paint_notes += 1;
+    /// The step's own matches (`lines::write`: the older lines whose boxes meet a new line's
+    /// box and the new lines, each over the blocks of its cells), then the match of each block of
+    /// the step's cells and the cut of each whose zoning changed, in parallel. No other block or
+    /// line is read.
+    pub fn write_lines(&mut self, new: Vec<(LineValue, Vec<Point>)>) -> Result<LineStep, LineError> {
         let world = self.world;
-        self.contents_mut().after_paint(changes, &world);
+        let contents = self.contents_mut();
+        let (mut touched, mut counters) = (Vec::new(), MatchCounters::default());
+        let step = lines::write(
+            &mut contents.lines,
+            &contents.store,
+            new,
+            &mut touched,
+            &mut counters,
+        )?;
+        contents.free.add_matching(&counters);
+        contents.after_lines(&touched, &world);
+        self.counters.line_steps += 1;
+        Ok(step)
+    }
+
+    /// Applies a line step again (`forward`: redo, its dropped lines out and its new ones back
+    /// under their ids) or takes it back (undo: the reverse), and matches and cuts the blocks of
+    /// the cells of its lines as [`Self::write_lines`] does. The lines must stand as the step
+    /// left them (redo) or as it found them (undo), which the undo history's order guarantees.
+    /// The counter does not move. Adopt first. `O(l (log L + c))` for the step's `l` lines of `c`
+    /// cells, and the matches and cuts of their blocks.
+    pub fn apply_lines(&mut self, step: &LineStep, forward: bool) {
+        if step.is_empty() {
+            return;
+        }
+        let world = self.world;
+        let contents = self.contents_mut();
+        let (mut touched, mut counters) = (Vec::new(), MatchCounters::default());
+        lines::apply(
+            &mut contents.lines,
+            &contents.store,
+            step,
+            forward,
+            &mut touched,
+            &mut counters,
+        );
+        contents.free.add_matching(&counters);
+        contents.after_lines(&touched, &world);
+        self.counters.line_steps += 1;
+    }
+
+    /// The frontage lines. Adopt first.
+    pub fn lines(&self) -> &FrontageLines {
+        &self.contents().lines
+    }
+
+    /// The texels of the zoned-land raster ([`Self::raster`]) whose value came or went since the
+    /// last call (each once a call), for the vegetation patches that read it; the list is
+    /// emptied. Adopt first. `O(1)`.
+    pub fn take_zoned_changes(&mut self) -> Vec<TexelChange> {
+        self.contents_mut().free.take_changes()
     }
 
     /// Records a built parcel (round G1's placement; hand-made parcels in round W2's tests) and
@@ -632,9 +681,9 @@ impl ParcelBook {
         self.land.blocks_cut += keys.len() as u64;
     }
 
-    /// Puts a save's paint and built parcels into a book just made from the loaded roads
-    /// ([`Self::from_roads`]; section 19.3, "a load"): the raster `raster` (made on this book's
-    /// world), the next built id `next_id`, the release counts `releases` (each above zero) and
+    /// Puts a save's lines and built parcels into a book just made from the loaded roads
+    /// ([`Self::from_roads`]; section 19.3, "a load"): the lines `lines` (made on this book's
+    /// world, with their counter), the next built id `next_id`, the release counts `releases` (each above zero) and
     /// the built parcels `built`, by ascending id, each below `next_id`. A built parcel that
     /// shares area with no block of the store, or with a built parcel put back before it, is left
     /// out and returned with its reason; its blocks' release counts are not moved. The free
@@ -647,15 +696,15 @@ impl ParcelBook {
     /// first (a load's book holds no job).
     pub fn restore_saved(
         &mut self,
-        raster: PaintRaster,
+        lines: FrontageLines,
         built: Vec<SavedBuilt>,
         next_id: u64,
         releases: std::collections::BTreeMap<u64, u32>,
     ) -> Vec<(u64, BuiltLeftOut)> {
-        debug_assert!(raster.world() == &self.world);
+        debug_assert!(lines.world() == &self.world);
         let world = self.world;
         let contents = self.contents_mut();
-        contents.raster = raster;
+        contents.lines = lines;
         contents.built = BuiltParcels::loaded(next_id, releases);
         let mut left_out = Vec::new();
         let (mut keys, mut near, mut marked) = (Vec::new(), Vec::new(), Vec::new());
@@ -688,29 +737,31 @@ impl ParcelBook {
         left_out
     }
 
-    /// Counts and cuts every painted block of a loaded book (section 19.3, "a load"): the blocks
-    /// whose boxes touch a held paint chunk, from nothing, in parallel. Call once after
+    /// Matches and cuts every zoned block of a loaded book (section 19.3, "a load"): the blocks
+    /// of the world cells the lines touch, from nothing, in parallel. Call once after
     /// [`Self::restore_saved`] and the telling of every building's taken land
-    /// (`BuildingAllocator::tell_book`), which cuts nothing while no block is cut. Test builds
-    /// check the cache against cuts from nothing. `O(C k log B)` for the `C` held chunks and the
-    /// `k` blocks of each, and the cut of each painted block.
+    /// (`BuildingAllocator::tell_book`), which cuts nothing while no block is cut. The raster's
+    /// changes are dropped: a load starts the vegetation over. Test builds check the cache
+    /// against cuts from nothing. `O(l c log B)` for the `l` lines and the `c` cells of each, and
+    /// the match and cut of each block found.
     pub fn cut_loaded(&mut self) {
         let world = self.world;
         let contents = self.contents_mut();
-        let (mut keys, mut in_chunk) = (Vec::new(), Vec::new());
-        for chunk in contents.raster.chunks() {
-            contents.store.blocks_in_chunk(chunk, &mut in_chunk);
-            keys.extend_from_slice(&in_chunk);
+        let (mut keys, mut of_line, mut counters) = (Vec::new(), Vec::new(), MatchCounters::default());
+        for line in contents.lines.iter() {
+            blocks_of_line(&contents.lines, line, &contents.store, &mut of_line, &mut counters);
+            keys.extend_from_slice(&of_line);
         }
         keys.sort_unstable();
         keys.dedup();
         let Contents {
             store,
-            raster,
+            lines,
             built,
             free,
         } = contents;
-        free.after_load(&keys, store, raster, built, &world);
+        free.after_load(&keys, store, lines, built, &world);
+        free.take_changes();
         #[cfg(all(test, debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
     }
@@ -751,10 +802,11 @@ impl ParcelBook {
         let mut front = Vec::new();
         match plot.side {
             Some(side) => {
-                // the strips' own block: the one root the strips are given
+                // the strips' own block: the copy of the land use's cut, given whole
                 let entry = contents.free.block(key)?;
-                let root = entry.cut.roots.first()?;
-                super::place::side_frontage(&root.block, &plot.polygon, side, &mut front);
+                let mine = Cut::of(land_use);
+                let part = entry.cut.parts.iter().find(|p| p.cut == mine)?;
+                super::place::side_frontage(&part.block, &plot.polygon, side, &mut front);
             }
             None => super::check::frontage_flags(&whole, &plot.polygon, &mut front),
         }
@@ -789,20 +841,19 @@ impl ParcelBook {
         &self.contents().store
     }
 
-    /// The paint raster: none painted until round T1. Adopt first.
+    /// The zoned-land raster (`docs/parcels.md` section 20.8): per 2 m texel the land use of
+    /// the parcel of a zoned block whose polygon holds its centre, none elsewhere; derived from
+    /// the free parcels, never saved. What the drawing's mask, the vegetation and the
+    /// lifecycle's grace read. Adopt first.
     pub fn raster(&self) -> &PaintRaster {
-        &self.contents().raster
+        self.contents().free.raster()
     }
 
-    /// The paint raster to write: a paint gesture's commit, its undo and redo (round T1), which
-    /// then call [`Self::note_paint`] with the changes. Adopt first: panics while a job holds
-    /// it.
-    pub fn raster_mut(&mut self) -> &mut PaintRaster {
-        &mut self
-            .contents
-            .as_mut()
-            .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
-            .raster
+    /// The zoned-land raster to write by hand: the vegetation rule's tests by coordinates, which
+    /// read any raster. Any later update of the book writes over it.
+    #[cfg(test)]
+    pub(crate) fn raster_mut_for_test(&mut self) -> &mut PaintRaster {
+        self.contents_mut().free.raster_mut_for_test()
     }
 
     /// The built parcels: none until round G1. Adopt first.
@@ -817,10 +868,10 @@ impl ParcelBook {
         (self.contents().free.block(key)).map_or(&[], FreeBlock::free_parcels)
     }
 
-    /// The entry of the painted block `key` (section 19.4): its paint counts, its cut (the
-    /// majority's land use, the free and then the built parcels, each parcel's land use, the
-    /// blocks the split was given with the box split's trees) and its free parcels' keys.
-    /// `None` for an unpainted block. Adopt first. `O(log B)`.
+    /// The entry of the zoned block `key` (sections 19.4, 20.3): its zoning, its cut (the free
+    /// parcels cut by cut and then the built parcels, each parcel's land use, the blocks the
+    /// kernel was given with the box split's trees) and its free parcels' keys. `None` for a
+    /// block with no land use zoned. Adopt first. `O(log B)`.
     pub fn free_block(&self, key: u64) -> Option<&FreeBlock> {
         self.contents().free.block(key)
     }

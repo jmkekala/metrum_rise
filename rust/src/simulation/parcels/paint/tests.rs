@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of the paint (`docs/parcels.md` section 2, `PARCEL-09` bars P9a-1 to P9a-7): the
-//! gestures by coordinates, the session, the two-land-use rule and the paint on real blocks.
+//! gestures by coordinates and the session. Round F2 removed the tests of what paint zoned (the
+//! count, the majority, each parcel's land use at its rectangle's centre, the blocks to count
+//! again): zoning is by frontage lines (`frontage`, section 20).
 
 use super::super::blocks::{BlockLand, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads};
-use super::super::types::{Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Point, StreetSide};
-use super::{
-    ChunkKey, PaintBlocks, PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange, outline_spans,
-};
+use super::super::types::{Block, BlockInput, EdgeKind, NO_SIDE, Point, StreetSide};
+use super::{PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange, outline_spans};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
 use crate::simulation::network::types::NodeType;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 mod gestures;
 mod session;
-mod town;
-mod zoning;
 
 /// A world of 4,096 m from the origin: cell lines at multiples of 512 m.
 pub(super) fn world() -> WorldFrame {
@@ -109,70 +107,6 @@ pub(super) fn layout_of(nodes: &[(u32, f32, f32)], roads: &[(u32, u32)]) -> Layo
     l
 }
 
-/// Four streets round a block of 120 m by 80 m with corners [10] (100, 100) to [14], and
-/// stubs of 60 m beyond each corner: the block of `docs/parcels.md` section 3.9.
-pub(super) fn four_streets() -> Layout {
-    let nodes = [
-        (10, 100.0, 100.0),
-        (11, 220.0, 100.0),
-        (13, 100.0, 180.0),
-        (14, 220.0, 180.0),
-        (20, 40.0, 100.0),
-        (21, 280.0, 100.0),
-        (22, 40.0, 180.0),
-        (23, 280.0, 180.0),
-        (24, 100.0, 40.0),
-        (25, 100.0, 240.0),
-        (26, 220.0, 40.0),
-        (27, 220.0, 240.0),
-    ];
-    let roads = [
-        (20, 10),
-        (10, 11),
-        (11, 21),
-        (22, 13),
-        (13, 14),
-        (14, 23),
-        (24, 10),
-        (10, 13),
-        (13, 25),
-        (26, 11),
-        (11, 14),
-        (14, 27),
-    ];
-    layout_of(&nodes, &roads)
-}
-
-/// The four streets with a lone road standing in the block, from (140, 140) to (180, 140): a
-/// closed block with a hole, cut in two.
-pub(super) fn lone_road_in_a_block() -> Layout {
-    let mut l = four_streets();
-    l.node(50, 140.0, 140.0);
-    l.node(51, 180.0, 140.0);
-    l.road(50, 51);
-    l
-}
-
-/// A town of one row of `n` blocks of 100 m by 80 m along x from (100, 100), with the streets
-/// round them: nodes `1 + k` on z = 100 and `1 + (n + 1) + k` on z = 180.
-pub(super) fn row_town(n: u32) -> Layout {
-    let mut nodes = Vec::new();
-    let mut roads = Vec::new();
-    for row in 0..2 {
-        for k in 0..=n {
-            let id = 1 + row * (n + 1) + k;
-            nodes.push((id, 100.0 + 100.0 * k as f32, 100.0 + 80.0 * row as f32));
-            if k < n {
-                roads.push((id, id + 1));
-            }
-            if row == 0 {
-                roads.push((id, id + n + 1));
-            }
-        }
-    }
-    layout_of(&nodes, &roads)
-}
-
 /// A grid town of four blocks: nodes 1 to 9 at x = 150, 250, 350 and z = 150, 230, 310.
 pub(super) fn grid_town() -> Layout {
     let mut nodes = Vec::new();
@@ -239,30 +173,6 @@ pub(super) fn hand_block(
     }
 }
 
-/// A block of the kernel's tests as a block on the roads at `origin`, with `built` parcels. It
-/// is written as large land, which the split is given whole under both methods (section
-/// 3.10): the paint's cut then cuts it as the kernel's own tests do.
-pub(super) fn road_block_of(block: &Block, origin: Point, built: Vec<BuiltParcel>) -> RoadBlock {
-    RoadBlock {
-        land: BlockLand::Large { cell: (0, 0) },
-        origin,
-        input: BlockInput {
-            key: block.key(),
-            outline: block.outline().to_vec(),
-            edge_kind: block.edge_kinds().to_vec(),
-            edge_side: block.edge_sides().to_vec(),
-            sides: (block.sides().iter())
-                .map(|s| StreetSide {
-                    start_key: s.start_key,
-                    end_key: s.end_key,
-                    dead_end: s.dead_end,
-                })
-                .collect(),
-            built,
-        },
-    }
-}
-
 /// Every texel whose centre `block`'s outline holds, by the row scan.
 pub(super) fn texels_of(raster: &PaintRaster, block: &RoadBlock) -> BTreeSet<Texel> {
     let mut out = BTreeSet::new();
@@ -294,56 +204,6 @@ pub(super) fn texel_set(changes: &[TexelChange]) -> BTreeSet<Texel> {
 /// A world point in millimetres from metres.
 pub(super) fn mm(x: f64, z: f64) -> Point {
     [(x * 1000.0).round() as i64, (z * 1000.0).round() as i64]
-}
-
-/// The block store's chunk lookup as the paint needs it, made from a list of blocks: per world
-/// cell the blocks whose bounding boxes touch it.
-pub(super) struct ChunkIndex<'a> {
-    by_chunk: BTreeMap<ChunkKey, Vec<u64>>,
-    by_key: BTreeMap<u64, &'a RoadBlock>,
-}
-
-impl<'a> ChunkIndex<'a> {
-    pub(super) fn new(world: &WorldFrame, blocks: &'a [RoadBlock]) -> ChunkIndex<'a> {
-        let mut by_chunk: BTreeMap<ChunkKey, Vec<u64>> = BTreeMap::new();
-        let mut by_key = BTreeMap::new();
-        for b in blocks {
-            assert!(
-                by_key.insert(b.input.key, b).is_none(),
-                "block keys are unique"
-            );
-            let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
-            for p in &b.input.outline {
-                for c in 0..2 {
-                    lo[c] = lo[c].min(p[c] + b.origin[c]);
-                    hi[c] = hi[c].max(p[c] + b.origin[c]);
-                }
-            }
-            let (c0, c1) = (world.cell_of(lo), world.cell_of(hi));
-            for i in c0.0..=c1.0 {
-                for j in c0.1..=c1.1 {
-                    by_chunk.entry((i, j)).or_default().push(b.input.key);
-                }
-            }
-        }
-        for keys in by_chunk.values_mut() {
-            keys.sort_unstable();
-        }
-        ChunkIndex { by_chunk, by_key }
-    }
-}
-
-impl PaintBlocks for ChunkIndex<'_> {
-    fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
-        out.clear();
-        if let Some(keys) = self.by_chunk.get(&chunk) {
-            out.extend_from_slice(keys);
-        }
-    }
-
-    fn block(&self, key: u64) -> Option<&RoadBlock> {
-        self.by_key.get(&key).copied()
-    }
 }
 
 #[test]

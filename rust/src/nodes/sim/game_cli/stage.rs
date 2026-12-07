@@ -10,8 +10,8 @@
 //! leg or yard walks (`PARK-40` rounds W2 and W3); `{"op":"truck"}` and `{"op":"commuter"}` send
 //! a truck or a resident's car between two buildings and `{"op":"drive"}` ticks vehicle
 //! movement, following each vehicle's drawn pose through its joins with the road (`PARK-41`);
-//! `{"op":"paint"}` paints the parcel system's land and `{"op":"place_parcel"}` puts one building
-//! on an exact free parcel (`PARCEL-08` round G3).
+//! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
+//! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3).
 
 mod drive;
 mod parcels;
@@ -46,7 +46,7 @@ enum Op {
     Truck { from: Target, to: Target },
     Commuter { from: Target, to: Target },
     Drive { seconds: f32, trace: bool },
-    Paint(parcels::Gesture),
+    Zone(parcels::Zoning),
     PlaceParcel(parcels::Placing),
 }
 
@@ -160,14 +160,14 @@ fn parse(op: &Value) -> Outcome<Op> {
             };
             Ok(Op::Drive { seconds: number(op, "seconds")?.unwrap_or(60.0) as f32, trace })
         }
-        "paint" => Ok(Op::Paint(parcels::parse_paint(op)?)),
+        "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "free_lots" | "fill_parking" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
         other => Err(format!(
-            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, paint, \
+            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, zone, \
              place_parcel, free_lots, fill_parking, bulldoze:I)"
         )
         .into()),
@@ -281,8 +281,8 @@ impl Stage<'_> {
                     self.report.push(row);
                 }
                 Op::Drive { seconds, trace } => self.report.extend(drive::drive(self.core, seconds, trace)),
-                Op::Paint(gesture) => {
-                    let row = parcels::paint(self.core, &gesture);
+                Op::Zone(zoning) => {
+                    let row = parcels::zone(self.core, &zoning);
                     self.report.push(row);
                 }
                 Op::PlaceParcel(placing) => {

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The paint tool's controls (`PARCEL-09` part 2): the three gestures, the twelve paint values as
-## Rust lists them (`paint_values`: name, colour, icon, stock) and the brush radius, with the last
-## preview's and commit's texel counts. A land use without stock is greyed and says so, as the
-## zoning palette greys such a profile, and stays paintable. Every change goes to the paint tool,
-## which cancels a gesture in progress.
+## The zoning tool's controls (`PARCEL-09`, round F3): the two controls (Street, Block), the twelve
+## values as Rust lists them (`paint_values`: name, colour, icon, stock), and the drag's length
+## or the last release's outcome, with Rust's words when it wrote nothing. A land use without
+## stock is greyed and says so, as the zoning palette greys such a profile, and stays zonable.
+## Every change goes to the zoning tool, which cancels a drag in progress. The tool's face (value
+## tiles, the Street and Block tiles, hover, curb lines) is round F4's.
 ##
 ## Why a parcel stays empty (round X1, `docs/parcels.md` 19.27): when the pointer rests with no
 ## gesture, the line asks Rust once for the zoned free parcel under it and shows the reason no
@@ -21,9 +22,8 @@ const NO_STOCK_NOTE := "No buildings for this land use in the enabled packs."
 const NO_STOCK_INK := Color(0.42, 0.42, 0.42)
 
 var paint_tool: Node3D
-var _gestures: IconChoice
+var _controls: IconChoice
 var _values: IconChoice
-var _radius: SpinBox
 var _status: Label
 var _reason: Label
 ## Reasons asked of Rust, one a rest (for tests).
@@ -32,12 +32,11 @@ var reason_queries := 0
 func _ready() -> void:
 	alignment = BoxContainer.ALIGNMENT_CENTER
 	add_theme_constant_override("separation", 6)
-	_gestures = IconChoice.new()
-	_gestures.add_item("brush", "Brush", "Paint a disc under the pointer; roads hold it.")
-	_gestures.add_item("fill", "Block fill", "Paint the whole block under the click.")
-	_gestures.add_item("road", "Along a road", "Paint a band along the curb nearest the press.")
-	_gestures.item_selected.connect(_on_gesture)
-	add_child(_gestures)
+	_controls = IconChoice.new()
+	_controls.add_item("road", "Street", "Drag along a street to zone that stretch; click a parcel to recolour it.")
+	_controls.add_item("fill", "Block", "Click inside a block to zone each of its sides.")
+	_controls.item_selected.connect(_on_control)
+	add_child(_controls)
 	add_child(VSeparator.new())
 	_values = IconChoice.new()
 	for entry in paint_tool.simulation_node.paint_values():
@@ -45,16 +44,6 @@ func _ready() -> void:
 		_show_value(entry)
 	_values.item_selected.connect(func(code: int): paint_tool.value = code)
 	add_child(_values)
-	_radius = SpinBox.new()
-	_radius.min_value = 5.0
-	_radius.max_value = 100.0
-	_radius.step = 5.0
-	_radius.suffix = "m"
-	_radius.tooltip_text = "Brush radius"
-	_radius.custom_minimum_size.x = 100
-	UIStyle.set_font_size(_radius, 13)
-	_radius.value_changed.connect(func(metres: float): paint_tool.radius_m = metres)
-	add_child(_radius)
 	_status = Label.new()
 	_status.custom_minimum_size.x = 140
 	UIStyle.set_font_size(_status, 13)
@@ -83,16 +72,23 @@ func _show_value(entry: Dictionary) -> void:
 	HudIcons.set_icon(tile, str(entry["icon"]))
 	HudIcons.tint(tile, entry["color"] if stocked else NO_STOCK_INK)
 
-func _on_gesture(index: int) -> void:
-	paint_tool.gesture = index
+func _on_control(index: int) -> void:
+	paint_tool.control = index
 	_sync()
 
-func _on_preview(preview: Dictionary) -> void:
-	if bool(preview.get("active", false)):
-		_status.text = "%d texels" % int(preview.get("count", 0))
+# The drag's answer: its length while it runs; a refused press's words.
+func _on_preview(answer: Dictionary) -> void:
+	if bool(answer.get("active", false)):
+		var length := float(answer.get("length_m", 0.0))
+		_status.text = "%.0f m" % length
+		if not bool(answer.get("long_enough", true)) and length > 0.0:
+			_status.text += " (at least %.0f m)" % float(answer.get("least_m", 0.0))
+	_show_reason(str(answer.get("reason", "")))
 
-func _on_committed(texels: int) -> void:
-	_status.text = "Refused: the paint changed" if texels < 0 else "Painted %d texels" % texels
+func _on_committed(result: Dictionary) -> void:
+	var written := int(result.get("written", 0))
+	_status.text = "Zoned" if written > 0 else ""
+	_show_reason(str(result.get("reason", "")))
 
 # A rest with no gesture: the reason the zoned free parcel there stays empty; null clears it.
 func _on_hover(at: Variant) -> void:
@@ -100,6 +96,9 @@ func _on_hover(at: Variant) -> void:
 	if at is Vector2:
 		reason_queries += 1
 		reason = str(paint_tool.simulation_node.paint_refusal_at(at).get("reason", ""))
+	_show_reason(reason)
+
+func _show_reason(reason: String) -> void:
 	_reason.text = reason
 	_reason.visible = reason != ""
 
@@ -108,7 +107,5 @@ func reason_text() -> String:
 	return _reason.text if _reason.visible else ""
 
 func _sync() -> void:
-	_gestures.select(paint_tool.gesture)
+	_controls.select(paint_tool.control)
 	_values.select(paint_tool.value)
-	_radius.set_value_no_signal(paint_tool.radius_m)
-	_radius.visible = paint_tool.gesture == 0

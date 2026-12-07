@@ -1,62 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The parcels of the land being painted, once the pointer rests (`PARCEL-09` part 2, round X1;
-//! `docs/parcels.md` sections 2 and 19.27): the blocks a gesture's preview touches, cut as the
-//! commit of the same texels will cut them, drawn in place of the standing outlines of those
-//! blocks.
+//! The parcels of the land being zoned, live during the drag (`PARCEL-09`, round F3;
+//! `docs/parcels.md` sections 20.6 and 20.16): the blocks the drag's lines can zone, cut as the
+//! commit of the same lines will cut them, drawn in place of the standing outlines of those
+//! blocks. Round X1 built it for the paint's texels at rest; round F3 feeds it the drag's lines
+//! at every move.
 //!
-//! **Under the core** ([`RestPlan::of`]) only copies are made: the blocks of the store whose
-//! bounding boxes meet the box of the changed texels (every block that holds a changed texel's
-//! centre is among them), the raster's chunks under those blocks, the built parcels and taken
-//! land of their world cells ([`BuiltParcels::near`], indexed off the core), and, for each render
-//! chunk that draws one of them, its standing parcels by block ([`parcels_in_chunk`]). No count,
-//! no cut.
+//! **Under the core** ([`RestCopy::of`]) only copies are made, once a press: the blocks of the
+//! store whose bounding boxes meet the drag's area (the box of every line the drag can write,
+//! grown by the tolerance `T`), the frontage lines, the built parcels and taken land that meet
+//! those blocks' box ([`BuiltParcels::near`]) and, for each render chunk that draws one of the
+//! blocks, its standing parcels by block ([`parcels_in_chunk`]). No match, no cut.
 //!
 //! [`BuiltParcels::near`]: crate::simulation::parcels::book::BuiltParcels::near
 //!
-//! **Off the core** ([`RestPlan::cut`]) the copy of the raster takes the gesture's changes, the
-//! blocks to count again are found as the commit finds them ([`blocks_to_count`] over the copies)
-//! and each is cut from nothing ([`entry_from_nothing`]: its count, the majority, the reach rule's
-//! cut, each parcel's land use at its rectangle's centre), in parallel. By the cache's rule (its
-//! entries equal cuts from nothing, bar W2-1) that is the entry the commit gives each block: a
-//! block whose majority stands keeps its polygons and reads its land uses again. Each render chunk
-//! that draws a touched block then gets its whole parcel list in [`parcels_in_chunk`]'s order,
-//! the touched blocks' parcels in place of their standing ones, so it equals that chunk's list
-//! after the commit, polygon for polygon, and its outlines are laid as the standing ones are.
+//! **Off the core** the built land is indexed once ([`RestCopy::index`]) and each move's lines
+//! are cut ([`RestPlan::cut`]): a copy of the lines takes the gesture's lines under the ids the
+//! commit will give them, and every copied block whose box meets a gesture line's box grown by
+//! `T` (the blocks a line step matches again, `book/lines.rs`, `blocks_near`) is cut from
+//! nothing ([`entry_from_nothing`]), in parallel. Each render chunk that draws a touched block
+//! then gets its whole parcel list in [`parcels_in_chunk`]'s order, the touched blocks' parcels
+//! in place of their standing ones, so it equals that chunk's list after the commit, polygon for
+//! polygon, and its outlines are laid as the standing ones are.
 
 use super::push_free_parcels;
 use super::{CHUNK_MM, ChunkParcels, OutlineMesh, OutlinePlan, OutlineStrips, parcels_in_chunk};
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
 use crate::simulation::parcels::book::free::entry_from_nothing;
-use crate::simulation::parcels::book::{FreeBlock, NearBuilt, ParcelBook};
-use crate::simulation::parcels::paint::{
-    ChunkKey, PaintBlocks, PaintCounters, PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange,
-    blocks_to_count,
-};
+use crate::simulation::parcels::book::{BuiltParcels, FreeBlock, NearBuilt, ParcelBook};
+use crate::simulation::parcels::frontage::{FrontageLines, LINE_TOLERANCE_MM, LineValue};
 use crate::simulation::parcels::types::Point;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
-/// What a rest preview copies under the core: nothing of it borrows the core or the book, so it
-/// is cut and laid after the core is released.
-pub(crate) struct RestPlan {
+/// What the drag copies under the core at its press: nothing of it borrows the core or the book.
+pub(crate) struct RestCopy {
     world: WorldFrame,
-    changes: Vec<TexelChange>,
-    // the blocks whose boxes meet the changes' box, by key
+    // the blocks whose boxes meet the drag's area, by key
     blocks: BTreeMap<u64, RoadBlock>,
-    // per world cell the changes' box touches, the keys of those blocks there, as the store
-    // lists them (ascending)
-    cells: Vec<(ChunkKey, Vec<u64>)>,
-    // the raster's chunks under those blocks, then the changes written
-    raster: PaintRaster,
-    // the built parcels and taken land of those blocks' world cells, indexed off the core
+    // the frontage lines, copied
+    lines: FrontageLines,
+    // the built parcels and taken land that meet those blocks' box, not yet indexed
     built: NearBuilt,
     // the standing parcels of each render chunk that draws one of those blocks, ascending
     standing: Vec<([i32; 2], ChunkParcels)>,
-    // the plan's parts' milliseconds (blocks, raster, built land, standing parcels), for the record
-    #[cfg(test)]
-    pub(crate) parts_ms: [f64; 4],
+}
+
+/// The copy with its built land indexed off the core: what each move's cut reads.
+pub(crate) struct RestPlan {
+    world: WorldFrame,
+    blocks: BTreeMap<u64, RoadBlock>,
+    lines: FrontageLines,
+    built: BuiltParcels,
+    standing: Vec<([i32; 2], ChunkParcels)>,
 }
 
 /// One render chunk's parcels with the touched blocks cut as the commit will cut them.
@@ -68,72 +65,61 @@ pub(crate) struct RestChunk {
 }
 
 /// What [`RestPlan::cut`] gives: the render chunks that draw a touched block, ascending, and the
-/// count of blocks the changes touch.
+/// touched blocks' new entries by key (`None` for a block left with no land use zoned).
 pub(crate) struct RestCut {
     /// The chunks to draw in place of the standing ones.
     pub(crate) chunks: Vec<RestChunk>,
-    /// Blocks counted again and cut.
-    pub(crate) touched: usize,
+    /// The touched blocks and their entries as the commit will make them.
+    pub(crate) entries: BTreeMap<u64, Option<FreeBlock>>,
 }
 
-/// The texels at the least and greatest corners of the box holding every change, `None` for no
-/// change. `O(c)`; no core needed.
-pub(crate) fn texel_box(changes: &[TexelChange]) -> Option<[Texel; 2]> {
-    let first = changes.first()?.texel;
-    Some(changes.iter().fold([first, first], |[lo, hi], c| {
-        let t = c.texel;
+/// A box `[least x, least z, greatest x, greatest z]` (world millimetres) holding `points`, grown
+/// by the line tolerance `T` on every side: the box a line step reads blocks by. `None` for no
+/// point. `O(n)`.
+pub(crate) fn line_box(points: &[Point]) -> Option<[i64; 4]> {
+    let first = points.first()?;
+    let b = (points.iter()).fold([first[0], first[1], first[0], first[1]], |b, p| {
         [
-            [lo[0].min(t[0]), lo[1].min(t[1])],
-            [hi[0].max(t[0]), hi[1].max(t[1])],
+            b[0].min(p[0]),
+            b[1].min(p[1]),
+            b[2].max(p[0]),
+            b[3].max(p[1]),
         ]
-    }))
+    });
+    let t = LINE_TOLERANCE_MM;
+    Some([b[0] - t, b[1] - t, b[2] + t, b[3] + t])
 }
 
-impl RestPlan {
-    /// The copies for the rest preview of `changes` (a gesture's whole preview, its box
-    /// [`texel_box`]) from an adopted book; `None` when no block's box meets the box. `O(c log B
-    /// + k v + r + b + s)` for the `c` world cells of the box, the `k` blocks found with `v`
-    /// outline vertices, the `r` painted raster chunks under them (32 KiB each), the `b`
-    /// polygons of built parcels and taken land copied and the plans of the `s` render chunks
-    /// that draw those blocks ([`parcels_in_chunk`] each); no count, no cut, no height.
-    pub(crate) fn of(
-        book: &ParcelBook,
-        changes: Vec<TexelChange>,
-        texels: [Texel; 2],
-    ) -> Option<RestPlan> {
-        #[cfg(test)]
-        let (mut parts_ms, mut clock) = ([0.0; 4], std::time::Instant::now());
-        // the milliseconds since the last mark into part `k` (test builds)
-        #[cfg(test)]
-        let mut mark = |k: usize| {
-            parts_ms[k] = clock.elapsed().as_secs_f64() * 1000.0;
-            clock = std::time::Instant::now();
-        };
-        #[cfg(not(test))]
-        let mark = |_: usize| {};
+fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+impl RestCopy {
+    /// The copies for the drag's previews over `area` (world millimetres, the box of every line
+    /// the drag can write grown by `T`) from an adopted book; `None` when no block's box meets
+    /// it. `O(c log B + k v + b + s)` for the `c` world cells of the area, the `k` blocks found
+    /// with `v` outline vertices, the `b` polygons of built parcels and taken land copied, the
+    /// plans of the `s` render chunks that draw those blocks ([`parcels_in_chunk`] each) and a
+    /// copy of the lines; no match, no cut, no height.
+    pub(crate) fn of(book: &ParcelBook, area: [i64; 4]) -> Option<RestCopy> {
         let world = *book.world();
-        let raster = book.raster();
-        let (lo, hi) = (raster.centre(texels[0]), raster.centre(texels[1]));
         let store = book.store();
-        let mut cells = Vec::new();
         let mut blocks = BTreeMap::new();
         let mut keys = Vec::new();
-        let (first, last) = (world.cell_of(lo), world.cell_of(hi));
+        let (first, last) = (
+            world.cell_of([area[0], area[1]]),
+            world.cell_of([area[2], area[3]]),
+        );
         for i in first.0..=last.0 {
             for j in first.1..=last.1 {
                 store.blocks_in_chunk((i, j), &mut keys);
-                keys.retain(|&key| {
-                    store.block(key).is_some_and(|block| {
-                        let b = block_box(block);
-                        b[0] <= hi[0] && b[2] >= lo[0] && b[1] <= hi[1] && b[3] >= lo[1]
-                    })
-                });
                 for &key in &keys {
-                    if let Some(block) = store.block(key) {
+                    if let Some(block) = store.block(key)
+                        && boxes_meet(block_box(block), area)
+                    {
                         blocks.entry(key).or_insert_with(|| block.clone());
                     }
                 }
-                cells.push(((i, j), keys.clone()));
             }
         }
         let union = (blocks.values()).map(block_box).reduce(|a, b| {
@@ -144,15 +130,7 @@ impl RestPlan {
                 a[3].max(b[3]),
             ]
         })?;
-        let texel = |p: Point| {
-            let axis = |k: usize| (p[k] - world.origin[k]).div_euclid(TEXEL_MM) as i32;
-            [axis(0), axis(1)]
-        };
-        mark(0);
-        let window = raster.window(texel([union[0], union[1]]), texel([union[2], union[3]]));
-        mark(1);
         let built = book.built().near(&world, union);
-        mark(2);
         let mut owners: Vec<[i32; 2]> = blocks.values().map(owner_chunk).collect();
         owners.sort_unstable();
         owners.dedup();
@@ -163,49 +141,63 @@ impl RestPlan {
                 (chunk, parcels)
             })
             .collect();
-        mark(3);
-        Some(RestPlan {
+        Some(RestCopy {
             world,
-            changes,
             blocks,
-            cells,
-            raster: window,
+            lines: book.lines().clone(),
             built,
             standing,
-            #[cfg(test)]
-            parts_ms,
         })
     }
 
-    /// Off the core: writes the changes into the copy of the raster, finds the blocks to count
-    /// again as the commit finds them and cuts each from nothing in parallel on the calling pool
-    /// (the shared pool from a thread outside the pools), then makes the parcel list of every
-    /// render chunk that draws one of them. `O(c log c)` and [`blocks_to_count`]'s tests for the
-    /// `c` changes, a count and a cut per touched block, and `O(P)` for the chunks' points.
-    pub(crate) fn cut(&mut self) -> RestCut {
-        for change in &self.changes {
-            self.raster.set(change.texel, change.new);
+    /// The copy with its built land indexed, off the core. `O(b log b)`.
+    pub(crate) fn index(self) -> RestPlan {
+        RestPlan {
+            built: self.built.index(&self.world),
+            world: self.world,
+            blocks: self.blocks,
+            lines: self.lines,
+            standing: self.standing,
         }
-        let index = Candidates {
-            cells: &self.cells,
-            blocks: &self.blocks,
-        };
-        let mut touched = Vec::new();
-        blocks_to_count(
-            &self.raster,
-            &self.changes,
-            &[],
-            &index,
-            &mut PaintCounters::default(),
-            &mut touched,
-        );
-        let built = std::mem::take(&mut self.built).index(&self.world);
-        let (raster, built, world, blocks) = (&self.raster, &built, &self.world, &self.blocks);
+    }
+}
+
+impl RestPlan {
+    /// The copied blocks, by key.
+    pub(crate) fn blocks(&self) -> &BTreeMap<u64, RoadBlock> {
+        &self.blocks
+    }
+
+    /// Off the core: draws `new` (the gesture's lines, each a value and its points, world
+    /// millimetres) into a copy of the lines under the ids the commit will give them, cuts from
+    /// nothing every copied block whose box meets a new line's box grown by `T` in parallel on
+    /// the calling pool (the shared pool from a thread outside the pools), then makes the parcel
+    /// list of every render chunk that draws one of them. A line the set refuses draws nothing,
+    /// as the commit refuses it. With no line, nothing is touched. `O(L)` for the copy of the `L`
+    /// lines, a match and a cut per touched block, and `O(P)` for the chunks' points.
+    pub(crate) fn cut(&self, new: &[(LineValue, Vec<Point>)]) -> RestCut {
+        let mut lines = self.lines.clone();
+        let mut boxes = Vec::with_capacity(new.len());
+        for (value, points) in new {
+            if lines.draw(*value, points.clone(), None).is_ok()
+                && let Some(b) = line_box(points)
+            {
+                boxes.push(b);
+            }
+        }
+        let touched: Vec<u64> = (self.blocks.iter())
+            .filter(|(_, block)| {
+                let b = block_box(block);
+                boxes.iter().any(|&l| boxes_meet(l, b))
+            })
+            .map(|(&key, _)| key)
+            .collect();
+        let (lines, built, world, blocks) = (&lines, &self.built, &self.world, &self.blocks);
         let entries: BTreeMap<u64, Option<FreeBlock>> = crate::thread_pools::install(|| {
             (touched.par_iter())
-                .map_init(ScanScratch::default, |scratch, &key| {
+                .map(|&key| {
                     let entry = (blocks.get(&key))
-                        .and_then(|block| entry_from_nothing(raster, block, built, world, scratch));
+                        .and_then(|block| entry_from_nothing(lines, block, built, world));
                     (key, entry)
                 })
                 .collect()
@@ -223,10 +215,7 @@ impl RestPlan {
                 parcels: merged(standing, &mine, &entries, blocks),
             });
         }
-        RestCut {
-            chunks,
-            touched: touched.len(),
-        }
+        RestCut { chunks, entries }
     }
 }
 
@@ -249,7 +238,7 @@ impl RestChunk {
 
 // A chunk's parcel list after the commit: its standing painted blocks and the touched blocks it
 // draws (`mine`), by ascending key, each touched one with its new entry's free parcels (none
-// when the block is no longer painted), the others as they stand; then its built parcels.
+// when the block is no longer zoned), the others as they stand; then its built parcels.
 // `O(P + k log k)`.
 fn merged(
     standing: &ChunkParcels,
@@ -306,8 +295,8 @@ fn owner_chunk(block: &RoadBlock) -> [i32; 2] {
     ]
 }
 
-// A block's bounding box in world millimetres, `[least x, least z, greatest x, greatest z]`.
-fn block_box(block: &RoadBlock) -> [i64; 4] {
+/// A block's bounding box in world millimetres, `[least x, least z, greatest x, greatest z]`.
+pub(crate) fn block_box(block: &RoadBlock) -> [i64; 4] {
     let o = block.origin;
     (block.input.outline.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
         [
@@ -318,27 +307,3 @@ fn block_box(block: &RoadBlock) -> [i64; 4] {
         ]
     })
 }
-
-// The store's blocks as the plan copied them: per world cell of the changes' box the blocks whose
-// boxes meet that box. A block that holds a changed texel's centre is among them, so the blocks
-// to count again are the store's.
-struct Candidates<'a> {
-    cells: &'a [(ChunkKey, Vec<u64>)],
-    blocks: &'a BTreeMap<u64, RoadBlock>,
-}
-
-impl PaintBlocks for Candidates<'_> {
-    fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
-        out.clear();
-        if let Ok(at) = self.cells.binary_search_by_key(&chunk, |(cell, _)| *cell) {
-            out.extend_from_slice(&self.cells[at].1);
-        }
-    }
-
-    fn block(&self, key: u64) -> Option<&RoadBlock> {
-        self.blocks.get(&key)
-    }
-}
-
-#[cfg(test)]
-mod tests;

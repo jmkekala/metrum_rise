@@ -1,0 +1,557 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The drag's run (`docs/parcels.md` section 20.6, round F3): the curb a press takes, the places
+//! along it, the stretch between two places and the ends a stretch snaps to.
+//!
+//! **The run.** A press takes the street edge nearest to it (exact squared distances) among the
+//! store's blocks whose boxes lie within [`PICK_REACH_MM`] of it, the first in ascending block
+//! key and outline order on a tie, and that edge's street side. The run is that side followed on
+//! both ways: through a dead end's cap (the outline goes on in a street edge of another side of
+//! the same block: section 3.9 breaks a side only there between two street edges) and across a
+//! cut of the land (a world cell's line or a hole cut: the outline goes on in a land edge, and
+//! another block's street side begins within [`JOIN_MM`] of the end, running the same way). It
+//! stops at a curb return and at any other land edge (a road that stops being a street, a block's
+//! edge). A side that is a whole ring is a run of its own, from its first edge.
+//!
+//! **Places** along the run are millimetres from its start: each side's lengths as section 7.2
+//! measures them (`edge_starts`, `side_lengths`), the sides one after another. A point's place is
+//! at the nearest point of the run's nearest edge (exact; the first edge in run order on a tie);
+//! a place's point is the nearest lattice point to its fraction of its edge, as the book's
+//! stretch line puts it (`book/lines.rs`, `side_points`).
+
+use crate::simulation::parcels::blocks::{BlockStore, RoadBlock, WorldFrame};
+use crate::simulation::parcels::frontage::{edge_starts, side_lengths};
+use crate::simulation::parcels::geom::{cmp_products, cross, dot, len2, sub};
+use crate::simulation::parcels::types::{Block, EdgeKind, Point};
+use std::cmp::Ordering;
+
+/// How far from a press the run is looked for, millimetres: the blocks whose boxes lie within it
+/// are searched, and a street edge farther than it is not taken.
+pub(crate) const PICK_REACH_MM: i64 = 50_000;
+/// A side of another block continues the run when it begins within this of the run's end on each
+/// axis, millimetres: the two blocks of a cut round their common vertex each on its own lattice.
+pub(crate) const JOIN_MM: i64 = 2;
+/// A parcel's vertex lies on the run when it is within this of one of the run's edges,
+/// millimetres: a parcel's curb vertex is the outline's, or a split's inward rounding.
+const ON_RUN_MM: i64 = 5;
+// The most sides a run follows: a guard against a malformed store, never reached by a street.
+const MOST_PIECES: usize = 256;
+
+/// One side of one block in a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunPiece {
+    /// The block's key in the store.
+    pub(crate) block: u64,
+    /// The street side, in the block's normal form.
+    pub(crate) side: usize,
+}
+
+/// One street edge of a run, in world millimetres, with its places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunEdge {
+    /// The edge's start.
+    pub(crate) a: Point,
+    /// The edge's end.
+    pub(crate) b: Point,
+    /// The place of its start along the run.
+    pub(crate) from: i64,
+    /// The place of its end.
+    pub(crate) to: i64,
+}
+
+/// The curb a drag runs along: its sides in order and their edges.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Run {
+    /// The sides, in the run's order (the outline's, the land on the left).
+    pub(crate) pieces: Vec<RunPiece>,
+    /// The street edges, in order, places ascending.
+    pub(crate) edges: Vec<RunEdge>,
+    /// The run's length, millimetres.
+    pub(crate) length: i64,
+}
+
+// A block of the store in its normal form, with its key and origin.
+struct Held {
+    key: u64,
+    origin: Point,
+    block: Block,
+}
+
+impl Held {
+    fn world(&self, p: Point) -> Point {
+        [p[0] + self.origin[0], p[1] + self.origin[1]]
+    }
+}
+
+// The squared distance from `q` to the segment from `a` to `b`, as a fraction.
+fn dist2(a: Point, b: Point, q: Point) -> (i128, i128) {
+    let d = sub(b, a);
+    let (l2, t) = (len2(d), dot(sub(q, a), d));
+    if t <= 0 {
+        (len2(sub(q, a)), 1)
+    } else if t >= l2 {
+        (len2(sub(q, b)), 1)
+    } else {
+        let c = cross(d, sub(q, a));
+        (c * c, l2)
+    }
+}
+
+fn less(a: (i128, i128), b: (i128, i128)) -> bool {
+    cmp_products(a.0, b.1, b.0, a.1) == Ordering::Less
+}
+
+/// The keys of the store's blocks whose bounding boxes meet `area` (world millimetres,
+/// `[least x, least z, greatest x, greatest z]`), ascending. `O(c log B + k v)` for the `c`
+/// world cells of the area and the `k` blocks they list with `v` outline vertices.
+pub(crate) fn blocks_meeting(store: &BlockStore, world: &WorldFrame, area: [i64; 4]) -> Vec<u64> {
+    let (first, last) = (
+        world.cell_of([area[0], area[1]]),
+        world.cell_of([area[2], area[3]]),
+    );
+    let mut keys = Vec::new();
+    let mut out = Vec::new();
+    for i in first.0..=last.0 {
+        for j in first.1..=last.1 {
+            store.blocks_in_chunk((i, j), &mut keys);
+            out.extend(keys.iter().copied().filter(|&key| {
+                store.block(key).is_some_and(|block| {
+                    let b = crate::nodes::sim::render::paint_mask::rest::block_box(block);
+                    b[0] <= area[2] && area[0] <= b[2] && b[1] <= area[3] && area[1] <= b[3]
+                })
+            }));
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn hold(store: &BlockStore, key: u64) -> Option<Held> {
+    let road: &RoadBlock = store.block(key)?;
+    Some(Held {
+        key,
+        origin: road.origin,
+        block: Block::new(&road.input).ok()?,
+    })
+}
+
+impl Run {
+    /// The run a press at `press` (world millimetres) takes (module documentation); `None` when
+    /// no street edge lies within [`PICK_REACH_MM`]. Under the core: `O(c log B + k n)` for the
+    /// blocks near the press with `n` vertices, then `O(s (log B + k n))` for the `s` sides
+    /// followed, each end searching the blocks at that point.
+    pub(crate) fn pick(store: &BlockStore, world: &WorldFrame, press: Point) -> Option<Run> {
+        let r = PICK_REACH_MM;
+        let area = [press[0] - r, press[1] - r, press[0] + r, press[1] + r];
+        let mut best: Option<((i128, i128), u64, usize)> = None;
+        let mut held = Vec::new();
+        for key in blocks_meeting(store, world, area) {
+            let Some(h) = hold(store, key) else {
+                continue;
+            };
+            let q = [press[0] - h.origin[0], press[1] - h.origin[1]];
+            for e in 0..h.block.outline().len() {
+                if h.block.edge_kinds()[e] != EdgeKind::Street {
+                    continue;
+                }
+                let (a, b) = h.block.edge(e);
+                let d = dist2(a, b, q);
+                if best.is_none_or(|(b, _, _)| less(d, b)) {
+                    best = Some((d, key, e));
+                }
+            }
+            held.push(h);
+        }
+        let (d, key, edge) = best?;
+        if less((i128::from(r) * i128::from(r), 1), d) {
+            return None;
+        }
+        let start = held.into_iter().find(|h| h.key == key)?;
+        let side = start.block.edge_sides()[edge] as usize;
+        Some(Run::follow(store, world, start, side))
+    }
+
+    /// The run of one side of one block alone: what the recolouring click puts a parcel's
+    /// frontage on. `None` for a key the store does not hold or a side it does not have.
+    pub(crate) fn side(store: &BlockStore, key: u64, side: usize) -> Option<Run> {
+        let held = hold(store, key)?;
+        (side < held.block.sides().len()).then(|| Run::of(&[(&held, side)]))
+    }
+
+    // The side `side` of `start`, followed both ways (module documentation).
+    fn follow(store: &BlockStore, world: &WorldFrame, start: Held, side: usize) -> Run {
+        let mut held = vec![start];
+        let mut order: std::collections::VecDeque<(usize, usize)> = [(0, side)].into();
+        for forward in [true, false] {
+            loop {
+                if order.len() >= MOST_PIECES {
+                    break;
+                }
+                let &(h, s) =
+                    if forward { order.back() } else { order.front() }.expect("one piece");
+                let Some((next_h, next_s)) = next_piece(store, world, &mut held, h, s, forward)
+                else {
+                    break;
+                };
+                let key = held[next_h].key;
+                if order
+                    .iter()
+                    .any(|&(h, s)| held[h].key == key && s == next_s)
+                {
+                    break;
+                }
+                if forward {
+                    order.push_back((next_h, next_s));
+                } else {
+                    order.push_front((next_h, next_s));
+                }
+            }
+        }
+        let pieces: Vec<(&Held, usize)> = order.iter().map(|&(h, s)| (&held[h], s)).collect();
+        Run::of(&pieces)
+    }
+
+    // The run of `pieces` in order: their street edges in world millimetres and their places.
+    fn of(pieces: &[(&Held, usize)]) -> Run {
+        let mut edges = Vec::new();
+        let mut offset = 0;
+        for &(h, s) in pieces {
+            let block = &h.block;
+            let n = block.outline().len();
+            let side = block.sides()[s];
+            let starts = edge_starts(block);
+            let length = side_lengths(block)[s];
+            let count = side.edge_count as usize;
+            for k in 0..count {
+                let e = (side.first_edge as usize + k) % n;
+                let end = if k + 1 < count {
+                    starts[(side.first_edge as usize + k + 1) % n]
+                } else {
+                    length
+                };
+                let (a, b) = block.edge(e);
+                edges.push(RunEdge {
+                    a: h.world(a),
+                    b: h.world(b),
+                    from: offset + starts[e],
+                    to: offset + end,
+                });
+            }
+            offset += length;
+        }
+        Run {
+            pieces: pieces
+                .iter()
+                .map(|&(h, s)| RunPiece {
+                    block: h.key,
+                    side: s,
+                })
+                .collect(),
+            edges,
+            length: offset,
+        }
+    }
+
+    /// The place of `q` (world millimetres) along the run: at the nearest point of its nearest
+    /// edge (the first in run order on a tie), the edge's start place plus its share of the
+    /// edge's places, rounded down. `O(e)` for the run's `e` edges.
+    pub(crate) fn place_of(&self, q: Point) -> i64 {
+        self.place_rounded(q, false)
+    }
+
+    // `place_of`, rounded up (`up`) or down: a recolouring's ends round into the parcel's
+    // frontage, so its line never reaches past the zoned run the parcel stands on.
+    fn place_rounded(&self, q: Point, up: bool) -> i64 {
+        let mut best: Option<((i128, i128), usize)> = None;
+        for (k, edge) in self.edges.iter().enumerate() {
+            let d = dist2(edge.a, edge.b, q);
+            if best.is_none_or(|(b, _)| less(d, b)) {
+                best = Some((d, k));
+            }
+        }
+        let Some((_, k)) = best else {
+            return 0;
+        };
+        let edge = self.edges[k];
+        let d = sub(edge.b, edge.a);
+        let l2 = len2(d);
+        let t = dot(sub(q, edge.a), d).clamp(0, l2);
+        let (num, den) = (t * i128::from(edge.to - edge.from), l2.max(1));
+        let share = if up { (num + den - 1) / den } else { num / den };
+        edge.from + share as i64
+    }
+
+    /// The point at `place` along the run, world millimetres: an edge's end at its places, else
+    /// the nearest lattice point to the place's fraction of its edge (half away from zero).
+    /// `O(e)`.
+    pub(crate) fn point_at(&self, place: i64) -> Point {
+        let k = (self.edges.iter())
+            .position(|e| place <= e.to)
+            .unwrap_or(self.edges.len() - 1);
+        let edge = self.edges[k];
+        if place <= edge.from {
+            return edge.a;
+        }
+        if place >= edge.to {
+            return edge.b;
+        }
+        let (num, den) = (
+            i128::from(place - edge.from),
+            i128::from(edge.to - edge.from),
+        );
+        let step = |u: i64, v: i64| {
+            let d = i128::from(v - u) * num;
+            let q = (d.abs() * 2 + den) / (2 * den);
+            u + (q * d.signum()) as i64
+        };
+        [step(edge.a[0], edge.b[0]), step(edge.a[1], edge.b[1])]
+    }
+
+    /// The points of the stretch from `lo` to `hi` along the run (`lo < hi`), world millimetres:
+    /// the point at `lo`, the run's vertices strictly between, the point at `hi`; a point
+    /// repeated next to itself once. The line a drag writes. `O(e)`.
+    pub(crate) fn stretch(&self, lo: i64, hi: i64) -> Vec<Point> {
+        let mut points = vec![self.point_at(lo)];
+        for edge in &self.edges {
+            if edge.from > lo && edge.from < hi {
+                points.push(edge.a);
+            }
+        }
+        points.push(self.point_at(hi));
+        points.dedup();
+        points
+    }
+
+    /// Whether `q` (world millimetres) lies within [`ON_RUN_MM`] of one of the run's edges.
+    /// `O(e)`.
+    fn holds_point(&self, q: Point) -> bool {
+        let t = i128::from(ON_RUN_MM) * i128::from(ON_RUN_MM);
+        (self.edges.iter()).any(|e| {
+            let (num, den) = dist2(e.a, e.b, q);
+            num <= t * den
+        })
+    }
+
+    /// The places along the run where a parcel of `polygons` (world millimetres) ends its
+    /// frontage on it: each vertex on the run (within [`ON_RUN_MM`]) whose one polygon edge runs
+    /// along the run (both its ends on it) and whose other does not; ascending, each once.
+    /// `O(V e)` for the `V` vertices of the polygons that lie in the run's box.
+    pub(crate) fn frontage_ends(&self, polygons: &[Vec<Point>]) -> Vec<i64> {
+        let Some(area) = self.area(ON_RUN_MM) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut on = Vec::new();
+        for polygon in polygons {
+            on.clear();
+            on.extend(polygon.iter().map(|&p| {
+                p[0] >= area[0]
+                    && p[0] <= area[2]
+                    && p[1] >= area[1]
+                    && p[1] <= area[3]
+                    && self.holds_point(p)
+            }));
+            let v = polygon.len();
+            for i in 0..v {
+                if !on[i] {
+                    continue;
+                }
+                let (before, after) = (on[(i + v - 1) % v], on[(i + 1) % v]);
+                if before != after {
+                    out.push(self.place_of(polygon[i]));
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The box of the run's edges grown by `grow` millimetres on every side, `None` for a run of
+    /// no edge. `O(e)`.
+    pub(crate) fn area(&self, grow: i64) -> Option<[i64; 4]> {
+        let first = self.edges.first()?.a;
+        let b = (self.edges.iter()).fold([first[0], first[1], first[0], first[1]], |b, e| {
+            [
+                b[0].min(e.a[0]).min(e.b[0]),
+                b[1].min(e.a[1]).min(e.b[1]),
+                b[2].max(e.a[0]).max(e.b[0]),
+                b[3].max(e.a[1]).max(e.b[1]),
+            ]
+        });
+        Some([b[0] - grow, b[1] - grow, b[2] + grow, b[3] + grow])
+    }
+}
+
+/// The lines of the recolouring click (`docs/parcels.md` section 20.6): one per part of the
+/// frontage of the parcel `polygon` (world millimetres, counter-clockwise) on the street sides of
+/// the store's block `key`, each from the place of its first curb vertex to its last along the
+/// side (each rounded into the frontage), as a drag along that part writes it. A parcel edge is frontage when both its ends lie
+/// within [`ON_RUN_MM`] of one street edge and it runs that edge's way. Empty for a parcel with
+/// no frontage or a block the store does not hold. `O(v n)` for the parcel's `v` vertices.
+pub(crate) fn frontage_parts(store: &BlockStore, key: u64, polygon: &[Point]) -> Vec<Vec<Point>> {
+    let Some(held) = hold(store, key) else {
+        return Vec::new();
+    };
+    let block = &held.block;
+    let t = i128::from(ON_RUN_MM) * i128::from(ON_RUN_MM);
+    let near = |a: Point, b: Point, q: Point| {
+        let (num, den) = dist2(a, b, q);
+        num <= t * den
+    };
+    let local = |p: Point| [p[0] - held.origin[0], p[1] - held.origin[1]];
+    // each parcel edge's street side, or `None`
+    let v = polygon.len();
+    let sides: Vec<Option<usize>> = (0..v)
+        .map(|i| {
+            let (p, q) = (local(polygon[i]), local(polygon[(i + 1) % v]));
+            (0..block.outline().len()).find_map(|e| {
+                let (a, b) = block.edge(e);
+                (block.edge_kinds()[e] == EdgeKind::Street
+                    && near(a, b, p)
+                    && near(a, b, q)
+                    && dot(sub(q, p), sub(b, a)) > 0)
+                    .then(|| block.edge_sides()[e] as usize)
+            })
+        })
+        .collect();
+    // start at an edge that begins a part, so no part is cut by the polygon's first vertex
+    let Some(start) = (0..v).find(|&i| sides[i].is_some() && sides[(i + v - 1) % v] != sides[i])
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < v {
+        let i = (start + k) % v;
+        let Some(side) = sides[i] else {
+            k += 1;
+            continue;
+        };
+        let mut j = k;
+        while j + 1 < v && sides[(start + j + 1) % v] == Some(side) {
+            j += 1;
+        }
+        let (p, q) = (polygon[i], polygon[(start + j + 1) % v]);
+        if let Some(run) = Run::side(store, key, side) {
+            let (lo, hi) = (run.place_rounded(p, true), run.place_rounded(q, false));
+            if lo < hi {
+                out.push(run.stretch(lo, hi));
+            }
+        }
+        k = j + 1;
+    }
+    out
+}
+
+/// `place` put on the nearest of `ends` (ascending) within `reach` millimetres of it, the smaller
+/// place on a tie; `place` itself when none is that near. `O(log m)` for the `m` ends.
+pub(crate) fn snap(place: i64, ends: &[i64], reach: i64) -> i64 {
+    let at = ends.partition_point(|&e| e < place);
+    let below = at.checked_sub(1).map(|i| ends[i]);
+    let above = ends.get(at).copied();
+    let near = |e: i64| (e - place).abs() <= reach;
+    match (below.filter(|&e| near(e)), above.filter(|&e| near(e))) {
+        (Some(b), Some(a)) => {
+            if place - b <= a - place {
+                b
+            } else {
+                a
+            }
+        }
+        (Some(e), None) | (None, Some(e)) => e,
+        (None, None) => place,
+    }
+}
+
+// The piece after (`forward`) or before side `s` of held block `h` in a run, by index into
+// `held` (a block taken from the store is held once), or `None` where the run stops.
+fn next_piece(
+    store: &BlockStore,
+    world: &WorldFrame,
+    held: &mut Vec<Held>,
+    h: usize,
+    s: usize,
+    forward: bool,
+) -> Option<(usize, usize)> {
+    let block = &held[h].block;
+    let n = block.outline().len();
+    let side = block.sides()[s];
+    if side.closed {
+        return None;
+    }
+    let first = side.first_edge as usize;
+    let last = (first + side.edge_count as usize - 1) % n;
+    let beyond = if forward {
+        (last + 1) % n
+    } else {
+        (first + n - 1) % n
+    };
+    match block.edge_kinds()[beyond] {
+        // a cap's start or end: the next side of the same block
+        EdgeKind::Street => Some((h, block.edge_sides()[beyond] as usize)),
+        EdgeKind::CurbReturn => None,
+        EdgeKind::Land => {
+            // the run's end at the cut, and the direction of its edge there
+            let (end, dir) = if forward {
+                let (a, b) = block.edge(last);
+                (held[h].world(b), sub(b, a))
+            } else {
+                let (a, b) = block.edge(first);
+                (held[h].world(a), sub(b, a))
+            };
+            let j = JOIN_MM;
+            let area = [end[0] - j, end[1] - j, end[0] + j, end[1] + j];
+            let this = held[h].key;
+            for key in blocks_meeting(store, world, area) {
+                if key == this {
+                    continue;
+                }
+                let at = match held.iter().position(|x| x.key == key) {
+                    Some(at) => at,
+                    None => {
+                        let Some(x) = hold(store, key) else {
+                            continue;
+                        };
+                        held.push(x);
+                        held.len() - 1
+                    }
+                };
+                if let Some(t) = continuing(&held[at], end, dir, forward) {
+                    return Some((at, t));
+                }
+            }
+            None
+        }
+    }
+}
+
+// The side of `other` that continues a run across a cut at `end` (world millimetres) whose edge
+// there runs along `dir`: forwards, a side that begins within `JOIN_MM` of `end` after a land
+// edge, its first edge running the same way (`dot > 0`); backwards, one that ends there before a
+// land edge. The first such side.
+fn continuing(other: &Held, end: Point, dir: Point, forward: bool) -> Option<usize> {
+    let block = &other.block;
+    let n = block.outline().len();
+    let kinds = block.edge_kinds();
+    (0..block.sides().len()).find(|&t| {
+        let side = block.sides()[t];
+        if side.closed {
+            return false;
+        }
+        let first = side.first_edge as usize;
+        let last = (first + side.edge_count as usize - 1) % n;
+        let (edge, vertex, beyond) = if forward {
+            (first, block.edge(first).0, (first + n - 1) % n)
+        } else {
+            (last, block.edge(last).1, (last + 1) % n)
+        };
+        let v = other.world(vertex);
+        let (a, b) = block.edge(edge);
+        kinds[beyond] == EdgeKind::Land
+            && (v[0] - end[0]).abs() <= JOIN_MM
+            && (v[1] - end[1]).abs() <= JOIN_MM
+            && dot(sub(b, a), dir) > 0
+    })
+}

@@ -11,9 +11,9 @@ use crate::simulation::buildings::allocator::{
     free_land_plot,
 };
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSpawnCandidatesByUse};
-use crate::simulation::parcels::book::tests::gesture;
+use crate::simulation::parcels::book::tests::fill;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintTool};
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::zoning::ZoneType;
 
@@ -169,11 +169,11 @@ fn a_queued_spawn_reads_its_land_again_after_a_road_edit() {
     assert!(gone > 0, "the block's keys changed with its outline");
 }
 
-/// Bar G2-4, a repaint: a house parcel painted for shops or kept empty before its minute is
-/// not built with a house.
+/// Bar G2-4, a rezoning: a house parcel's block zoned for shops or kept empty (round F2: the block
+/// gesture's lines) before its minute is not built with a house.
 #[test]
 fn a_queued_spawn_reads_its_land_again_after_a_repaint() {
-    for paint in [Paint::Land(LandUse::CommercialLow), Paint::KeepEmpty] {
+    for paint in [LineValue::Land(LandUse::CommercialLow), LineValue::KeepEmpty] {
         let mut core = painted_town();
         let found = scan(&mut core);
         let action = (found.residential.iter())
@@ -189,9 +189,7 @@ fn a_queued_spawn_reads_its_land_again_after_a_repaint() {
                 &core.region_graph,
             )
             .unwrap();
-        let at = (centre.x, centre.y);
-        let brush = PaintTool::Brush { radius: 8_000 };
-        gesture(&mut core, brush, paint, at, &[at]);
+        fill(&mut core, paint, centre.x, centre.y);
         let result = execute(&mut core, &action);
         assert!(result.is_err(), "{paint:?}: {result:?}");
         assert!(core.allocator.buildings.is_empty());
@@ -362,7 +360,7 @@ fn the_scan_reads_painted_blocks_only_and_cuts_nothing() {
     );
     let mut zoned = [0; 3];
     for (_, entry) in core.parcels.painted_blocks() {
-        for use_ in entry.cut.zoned[..entry.cut.free as usize].iter().flatten() {
+        for use_ in entry.cut.land_use[..entry.cut.free as usize].iter().flatten() {
             let index = match use_.zoning().0 {
                 ZoneType::Residential => 0,
                 ZoneType::Commercial => 1,
@@ -459,7 +457,7 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .collect();
     let t = Instant::now();
     for &(x, z) in &points {
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, z);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
     }
     eprintln!(
         "RECORD painted {} blocks of {} in {:.1} ms",

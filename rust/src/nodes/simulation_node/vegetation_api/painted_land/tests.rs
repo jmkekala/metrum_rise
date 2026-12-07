@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The rule of painted land by coordinates (bar T3-2) and what a paint edit invalidates, by
-//! counters (bar T3-4).
+//! The rule of painted land by coordinates (bar T3-2, on a raster written by hand: the rule reads
+//! any raster) and what a line step invalidates, by counters (bar T3-4 fed by lines, round F2:
+//! the raster is the zoned land the parcels hold, `docs/parcels.md` section 20.8).
 
 use super::super::land_cover::Coverage;
 use super::super::world::VegetationPatchInputs;
 use super::*;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world};
-use crate::nodes::sim::paint::PaintGesture;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::PaintTool;
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::vegetation::edits::VegetationLayer;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,7 +38,7 @@ fn scatter(world: &impl VegetationWorld, origin: Vector2, span: f32) -> Vec<u32>
 // Writes `value` on every texel whose square lies in `[lo, hi)` (whole even metres) and returns
 // the texels it changed, as a commit would tell them.
 fn paint(core: &mut SimCore, lo: Vector2, hi: Vector2, value: Paint) -> Vec<TexelChange> {
-    let raster = core.parcels.raster_mut();
+    let raster = core.parcels.raster_mut_for_test();
     let (a, b) = (
         texel_of(raster, lo.x, lo.y),
         texel_of(raster, hi.x - 1.0, hi.y - 1.0),
@@ -262,23 +262,17 @@ fn mm(x: f64, z: f64) -> [i64; 2] {
     [(x * 1000.0).round() as i64, (z * 1000.0).round() as i64]
 }
 
-// One brush gesture through the game's commit; the texels written.
-fn brush(core: &mut SimCore, value: Paint, from: (f64, f64), to: (f64, f64)) -> usize {
-    let mut gesture = PaintGesture::default();
-    gesture.begin(
-        core,
-        PaintTool::Brush { radius: 20_000 },
-        value,
-        mm(from.0, from.1),
-    );
-    gesture.move_to(core, mm(to.0, to.1));
-    gesture.commit(core).expect("the gesture commits")
+// One line step through the game's path: the street side nearest `from`, to `to`'s place on it,
+// zoned `value`; the lines the step kept.
+fn zone(core: &mut SimCore, value: LineValue, from: (f64, f64), to: (f64, f64)) -> usize {
+    let done = core.zone_stretch(mm(from.0, from.1), mm(to.0, to.1), value);
+    done.expect("a block holds the point").expect("a valid line")
 }
 
-/// Bar T3-4: a paint commit, its undo and its redo bump exactly the patches whose squares hold
-/// a texel whose paint came or went, and the scatter of every other patch is unchanged; a land
-/// use painted over another bumps nothing; idle frames bump nothing; the same counts in a town
-/// twice as long.
+/// Bar T3-4 fed by lines: a line step, its undo and its redo bump exactly the patches whose
+/// squares hold a texel whose zoned land came or went, and the scatter of every other patch is
+/// unchanged; a land use zoned over another of the same cut moves no parcel and bumps nothing;
+/// idle frames bump nothing; the same counts in a town twice as long.
 #[test]
 fn a_paint_edit_bumps_the_patches_its_texels_touch_and_no_other() {
     let mut counts = Vec::new();
@@ -289,7 +283,8 @@ fn a_paint_edit_bumps_the_patches_its_texels_touch_and_no_other() {
             generations(&core),
             town_scatter(&core),
         );
-        let written = brush(&mut core, HOUSES, (-80.3, -60.3), (-40.3, -40.3));
+        let houses = LineValue::Land(LandUse::ResidentialLow);
+        let written = zone(&mut core, houses, (-110.3, -92.3), (-10.3, -92.3));
         assert!(written > 0);
         let expected = touched(&core, &raster, core.parcels.raster());
         let after = generations(&core);
@@ -302,7 +297,7 @@ fn a_paint_edit_bumps_the_patches_its_texels_touch_and_no_other() {
                 assert_eq!(scatter, &plants[square].1, "square {square:?}");
             }
         }
-        assert_ne!(now, plants, "the stand under the brush opened");
+        assert_ne!(now, plants, "the stand on the parcels opened");
         // undo and redo: the same patches again
         assert!(core.undo_action_internal());
         let undone = generations(&core);
@@ -311,8 +306,9 @@ fn a_paint_edit_bumps_the_patches_its_texels_touch_and_no_other() {
         assert!(core.redo_terrain_action_internal());
         let redone = generations(&core);
         assert_eq!(bumped(&undone, &redone), expected);
-        // shops over the same houses: no plant changes, nothing bumped
-        assert!(brush(&mut core, SHOPS, (-80.3, -60.3), (-40.3, -40.3)) > 0);
+        // residential medium over the same houses (one cut): no parcel moves, nothing bumped
+        let medium = LineValue::Land(LandUse::ResidentialMedium);
+        assert!(zone(&mut core, medium, (-110.3, -92.3), (-10.3, -92.3)) > 0);
         assert_eq!(generations(&core), redone);
         // idle frames: no revision moves
         let (epoch, terrain) = (

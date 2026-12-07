@@ -9576,6 +9576,14 @@ The parcels of the touched blocks are cut off the core as round X1 built it (the
 copy the lines and the blocks), at every move with one cut in flight; X1's rest of 0.3 s is the
 fallback if that is slow.
 
+*As built (F3, [20.16](#2016-as-built-round-f3)):* the press copies under the core what the moves
+read (the blocks near the run, the lines, the built land, the standing outlines of their chunks,
+the run's parcels for the snaps); a move takes no core. The run follows a side across any cut of
+the land (a world cell's line or a hole cut) where another block's street side begins within 2 mm
+of its end, the same way; the blocks near a press are those within 50 m of it, and a press with no
+street edge within 50 m takes nothing. Hover, the value tiles and the Street and Block tiles'
+looks are round F4's; the paint tile's two controls are Street and Block.
+
 ### 20.7 Keep empty; parks dropped
 
 **Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
@@ -10132,3 +10140,344 @@ default suite's sample, the pinned block's test and the full sweeps fail past th
 `match_block`, the lines). A block with built parcels may now be given whole by the reach rule
 where a hole cut finds no line (counted); the cut of such a copy gives no parcels for later cuts
 (`CutRecord::failed`). `TAKE_OUT_SEAM_MM` and `OVERLAY_SHIFT_BOUND_UM` live in `blocks/reach.rs`.
+
+### 20.15 As built: round F2
+
+**Status (round F2, 2026-12-07, branch `parcel-f2`, for review; landed with F3).** The parcel book
+holds frontage lines and cuts every block by them: the free parcels of the game come from lines,
+not from paint. The paint tool's three gestures are refused in the core (the bridge answers an
+inactive, empty preview with the reason); the agent tools zone by lines. Round F3 builds the drag.
+
+**What is built** (20.9's rows as built).
+
+| Module | As built |
+| --- | --- |
+| `parcels/book.rs`, `book/lines.rs` (new) | The book holds a `FrontageLines`. `ParcelBook::write_lines` is the line step of 20.2: each line takes the next id; the older lines whose boxes meet a new line's that won somewhere before the step and win nowhere after it are dropped; a new erase line whose removal changes no zoning is not kept; the blocks of the cells of the step's lines (`blocks_of_line`) are matched again at once. A line *wins* a place when it is the line of the greatest id there; it wins somewhere when giving it another value changes the zoning of one of its blocks (taken out and put back under its id). `LineStep` (the new lines kept, the lines dropped) is the undo record; `apply_lines` takes it back or applies it again; the counter never goes back. `block_lines` (the block gesture: one line per run of each street side not kept empty) and `stretch_line` (the street side nearest a point in a block, between two points' places on it) give the lines of the two gestures the tools and the tests make. |
+| `book/free.rs` | `FreeBlock` holds the block's origin, its `BlockZoning`, its `FrontageCut` and its free parcels' keys. An entry is `cut_block(with_built(block), match_block(block))`; a road update matches and cuts the store's changed keys; a line step matches the blocks of its cells and keeps an entry whose zoning is unchanged; a built parcel added or released cuts its zoned blocks again with their zoning. `plot_for` picks within the cut of the asked land use (its box-split parts' trees, or its strips part with every parcel of another land use as taken land); `plot_to_build` reads a strips group's frontage on that cut's part. |
+| The zoned-land raster (`book/free.rs`, the paint's `PaintRaster` and row scan) | Derived: each 2 m texel whose centre a parcel of an entry holds (the row scan's half-open rule) holds that parcel's land use, a free parcel's or a built parcel's as `cut_block` reads it (the most zoned frontage along it, none without any: 20.3 step 3 and 20.5); a parcel with none is not written. Written when an entry is made or dropped, every clear of an install before every write; never saved. The texels whose value came or went are netted per install and kept until the core takes them (`take_zoned_changes`: after a line step, its undo and redo, and at every adoption of the book), which bumps the vegetation patches (`bump_painted_patches`). A load drops them: the vegetation starts over. |
+| `paint/zone.rs` | Only the `PaintBlocks` trait stays. `count_block`, `PaintCounts` and its majority, `PaintCounters`, `blocks_to_count`, `rect_centre_texel`, `cut_painted`, `PaintedCut`, `CutRoot` and `reread_zoned` are gone. |
+| `nodes/sim/paint.rs` | `PaintGesture` refuses every press with `GESTURE_REFUSED` (logged on the `buildings` channel; the bridge's dictionaries carry it as `refusal`). `PaintStep` wraps a `LineStep` in the snapshot's `ParcelPaint` record, undone and redone as before. `SimCore::zone_lines`, `zone_stretch` and `zone_block_at` write a step and push its record. |
+| `save/schema.rs`, `save/parcels.rs` | Format 136: `parcel_lines(line_id, value, points)`, `parcel_state.next_line_id`, no `parcel_paint_chunks`. The load refuses a counter of zero, an id of zero or at or above the counter, a value above 10, points that are not whole little-endian pairs, a line of fewer than two points, a segment of no length or a point off the world (`FrontageLines::restore`, with `FrontageLines::with_counter`, the one change of `frontage/`'s API). A line's depth is not saved: none is set yet (20.10). The Kuopio reference save was re-saved as round S1 re-saved it: the format-135 file given the new table and column, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same bytes; against the format-135 file only `save_meta` and `parcel_state` differ. |
+| Agent tools (`game_cli/stage/parcels.rs`, `query/parcels.rs`) | `{"op":"zone","value":V,"from":[x,z],"to":[x,z]}` and `{"op":"zone","value":V,"block":[x,z]}` in place of `paint`; `query SAVE parcels` gives a row per line and each free parcel's `cut`, the summary `lines`. |
+| Readers | Growth's scan, supply's owners, the lot verdicts, the drawing's parcel lists and `empty_parcel_at` read `cut.land_use` where they read `cut.zoned`. The drawing's paint gate counts the raster's texels written. The rest preview (round X1) cuts the touched blocks by a copy of the lines: with the gestures refused it draws the standing parcels; F3 rewrites it. |
+
+**Decided where the design was silent, for review.**
+
+1. *What "covers in part" and "zones nothing" mean* (20.2): an older line is dropped when its box
+   meets a new line's and it won somewhere before the step and wins nowhere after it. A line that
+   wins nowhere before (under a removed road, or covered by a line of its own value) is kept. An
+   erase line is kept when taking it out changes some zoning.
+2. *The raster's rule*: free and built parcels, each with its land use from the cut (20.3 step 3);
+   a built parcel with no zoned frontage writes nothing, so the lifecycle reads none there and the
+   grace starts (20.5's erase).
+3. *A step with a bad line is refused whole*, checked on a scratch set first; the counter does not
+   move.
+4. *The block gesture's line ends* inside an edge are the nearest whole millimetre to the run's
+   end along it.
+5. *The tools' stretch* stays on one block's side; a world cell's line cuts large land, so a stretch
+   across it is two `zone` operations.
+6. *Test fixtures*: the grid towns zoned with the paint's fill are zoned by the block gesture's
+   lines (a block zoned whole is today's cut, 20.14); round G2's mixed town by the block gesture on
+   the large land the brush strips lay in (the paint's majority cut those blocks whole); the
+   painted starter town by stretches 12 m off each street, with commercial medium (the city's cut)
+   added east of the east street, so the large land north-west holds houses and shops.
+7. *The vegetation rule's tests by coordinates* (T3-2) keep a raster written by hand (a test-only
+   setter): the rule reads any raster. The bump test (T3-4) is fed by lines; its "land use over
+   another" step rezones within one cut, which moves no parcel.
+
+**The bars, as run** (debug test build of the round's last commit unless named).
+
+- *F2-1*: the painted starter town zoned by line steps (houses, city, shops, industry on their
+  streets; two cuts in the large land north-west) equals cuts from nothing after a day's growth,
+  holds all four cuts and a block of two (`a_painted_town_saved_at_any_moment_continues_as_the_running_game`);
+  it grows on parcels and, saved at four moments and loaded, gives the same lines (the set's hash,
+  counter included), built parcels, zoned land and free parcels with their keys (`book_hash`),
+  and runs on alike. A save of format 135 is refused with today's message
+  (`an_older_save_is_refused_with_its_format_named`).
+- *F2-2 and F2-4*: `the_cache_follows_lines_roads_and_built_parcels_in_the_game`: 120 steps on the
+  grid town (sides zoned with each land use, parts rezoned within and across cuts, kept empty,
+  erased, block gestures, ten built parcels added, released and put back, streets through blocks
+  drawn, removed, drawn again and undone, a grid street removed and drawn again in place, and the
+  undo and redo of line steps and road edits), the cache and the raster equal to cuts and a raster
+  from nothing after every step (and inside every update in debug builds). The same list adopted at
+  once on one worker, late on eight and with the road edits of two rounds piled up gives the same
+  cache, lines and raster. The lifecycle's grace (`a_repaint_under_a_building_starts_the_grace_of_a_lot`)
+  passes with each house's frontage zoned by a line step (erase, keep empty, industry, shops) and
+  one zoned back for houses; the removal by grace runs on a recolouring to residential medium.
+- *F2-3*: `line_steps_undo_and_redo_exactly_and_roads_write_no_line`: five steps undone and redone,
+  the lines (ids included), the cache and the raster equal at every state, the counter never going
+  back; a stretch zoned six times keeps one line; a street through the zoned block, its undo, the
+  zoned side's street removed and drawn again write no line, and the parcels come back.
+- *F2-5 by counters* (`a_line_step_costs_what_its_cells_hold_in_any_length_of_town`; blocks
+  matched, lines read, blocks cut, blocks kept): a stretch zoned with houses (2, 2, 1, 1), rezoned
+  with shops (10, 14, 1, 1: the older line's "wins" test matches its blocks twice before and after),
+  a street through the third block (2, 0, 0, 0), the same in towns of 8, 16 and 24 blocks and with
+  every block past the step's world cell zoned; with the blocks of its own cell zoned too it reads
+  more lines (11 and 59) and still matches and cuts the same blocks. A step matches only the blocks
+  of its lines' cells whose boxes meet a line's box grown by `T` (`blocks_near`: exactly the blocks
+  `match_block` reads the line for). An idle update does nothing.
+- *F2-6*: the agent tools' tests (`a_scene_zones_a_street_and_builds_on_a_named_plot`,
+  `a_scene_builds_a_row_house_on_a_joined_plot`, the parse refusals) pass; an isolated run of
+  `metrum-game scene` (debug build) on a town of six blocks zoned by `from`/`to` (houses on one
+  block's south side, shops on its east side, commercial medium on the next block's south side)
+  and by `block` (industry, residential medium) gives 23 free parcels in four zoned blocks, every
+  cut, the first block holding houses and shops; `query parcels` lists its 9 lines and each
+  parcel's cut. A point a few metres from a corner is nearer the other street's curb: the stretch
+  then lies on that side, as the drag's press does (20.6).
+- *F2-7, Godot*: the five Godot tests of the paint were run headless in throwaway profiles
+  (`tools/godot_isolated.py`, the round's debug library; `parcel_draw_test` under gamescope's
+  headless backend); none gives a `SCRIPT ERROR`. They fail until round F3 rewrites them, each on a
+  refused gesture: `paint_tool_test` ("brush previews texels", "block fill previews texels",
+  "stroke previews texels", "A cancelled gesture leaves nothing to commit"),
+  `parcel_paint_palette_test` ("the brush previews texels: 0", "a drag in block SW previews: 0", "the
+  fill paints the block: []", "the release commits the last preview through the bridge: [], 0" and
+  the drawing's follow-ons), `parcel_paint_rest_test` ("the pointer rests and the parcels are
+  previewed" for each gesture), `parcel_paint_notice_test` ("zoned free parcels north of the street:
+  0" and its two follow-ons); `parcel_draw_test` zones through `debug_parcel_paint_fill` (now the
+  block gesture) and fails one assertion that this round changes on purpose: "a road edit asks and
+  uploads no paint" (the zoned land follows the parcels a road edit cuts).
+
+*The release record* (`free_parcels_record_on_the_benchmark_city`, the round's last commit,
+release test build, eight workers on the performance cores under the exclusive timing lock,
+`PARCEL_CITY_ROADS` naming the benchmark city's roads):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+- Every block zoned whole by the block gesture's 2,366 lines as one step: 287 to 330 ms on one
+  worker, 228 to 263 ms on eight (houses, city, shops, industry); both kernel checks clean on every
+  part (20,753, 12,043, 9,316 and 10,764 free parcels in 630 blocks). The step's own work (the
+  drop test of each line against the older ones, the raster's writes) runs on one thread; only the
+  cuts are parallel, hence the small gain from eight workers.
+- *F2-5, timed*: a line step (a stretch on one street side, its rezoning across cuts, its undo; 20
+  stretches) on the city bare: 0.06 ms median, 0.15 ms worst a step, 7 blocks matched and 3 cut a
+  stretch; on the city zoned whole with houses: 1.45 ms median, 1.56 ms worst, 15 blocks matched
+  and the same 3 cut. The difference is the cut of a block of two cuts (round F1's cost table: six
+  to eight times one cut), not a scan: the blocks read follow the stretch. The book's step is what
+  a line step holds the core for (with the vegetation's bump), against a paint commit's 0.04 to
+  0.15 ms (19.15, T1-5). An idle update with the city zoned does nothing.
+- *F2-2 on the city*: a hundred mixed steps on the zoned city (line steps across cuts, their undo
+  and redo, a street through a block drawn and removed as twenty road jobs each way), then the
+  cache equal to cuts from nothing; the road jobs 1.14 ms median, 2.49 ms worst; 2,370 lines held.
+
+**Tests removed** (they tested only what this round removes): the count, majority and centre
+rule of paint (`paint/tests/zoning.rs`: three tests), the fill-and-cut sweeps and the counting
+cost of paint (`paint/tests/town.rs`: three; the cut by lines is swept by round F1's tests), the
+paint gesture's commit, cancel and stale refusal in the core and its pointer record
+(`nodes/sim/paint/tests.rs`: four), and the rest preview of a gesture (`paint_mask/rest/tests.rs`:
+three). Round W2's book tests and S1's paint round trip are rewritten for lines.
+
+**Expectations changed** (fixtures that painted and now zone): the road-edit tests compare the
+lines' hash where they compared the raster's ("a road edit writes no line"; the raster follows the
+parcels); round R1b's recorded city (`PRODUCTS` of `take_cost.rs`) recorded again; the drawing
+test sees no unzoned free parcel (keep empty makes none, 20.7) and the zoned land moving with a
+road edit; the vegetation bump test's same-land-use step is a recolouring within one cut; round
+G3's removal by grace recolours the parcel to residential medium; the save test's step after a
+road edit zones a block that exists (the paint's fill there held no block and wrote nothing); the
+save version's pin is 136.
+
+**What round F3 calls.** `ParcelBook::write_lines(Vec<(LineValue, Vec<Point>)>) -> Result<LineStep,
+LineError>` and `apply_lines(&LineStep, forward)`; `SimCore::zone_lines` (the step, its undo
+record pushed as `ParcelPaint(PaintStep(LineStep))`, the vegetation told), `zone_stretch`,
+`zone_block_at`; `book::block_lines` and `book::stretch_line` for the gestures' lines;
+`free::entry_from_nothing(&FrontageLines, block, built, world)` for a preview cut off the core on
+a copy of the lines with the gesture's lines drawn. `PaintGesture`'s methods keep their shapes and
+refuse; `nodes/sim/render/paint_mask/rest.rs` copies the lines and cuts the touched blocks, to be
+fed the drag's lines. Traps: the undo of a road edit tells the book only at the next publication
+(`finalize_network_render_products`, the next frame), so a test that undoes a road must publish
+before it checks; `debug_parcel_paint_fill` is now a line step on the undo stack; the raster's
+changes wait in the book until the core takes them (every adoption does).
+
+### 20.16 As built: round F3
+
+**Status (round F3, 2026-12-07, branch `parcel-f3`, for review; lands with F2).** The player zones
+by the drag in the game: the paint tile's two controls are Street (the drag along a street side and
+the recolouring click) and Block (a click inside a block). Rust decides every line, end, snap and
+parcel; the scripts pass world points and draw what Rust returns. The tool's face (value tiles,
+the Street and Block tiles' looks, hover, curb lines of standing zoning) is round F4's.
+
+**First: the two failures of F1b with F2** (one commit before the drag).
+
+1. *The widening's product* (`take_cost.rs`, `the_take_leaves_the_city_as_recorded`). Widening the
+   house block's south street by two lanes moves its south curb from `z = -145` to `-141.5` and
+   leaves the block's west curb running from (-145.000, -57.000) to (-144.980, -139.785); the kept
+   built house parcel west of the block's middle has its curb vertex (-144.988, -106.908) 0.06 mm
+   outside that curb. Before F1b the houses' cut of the widened block gave no free parcel at all
+   (its record not failed: the strips gave none); F1b's rule of 20.3 step 1 (a built parcel's
+   vertex left outside the split outline within the rounding is put on its nearest edge) puts it
+   on the curb, and the cut gives four free house parcels along the new south curb on the land of
+   the taken houses (x -145 to -55, z -141.5 to -106.9). The cut is right and F2's record was a
+   fault's; the widening's edit hash is recorded again with this cause beside it. The stroke's
+   product and both undos are the same bytes.
+2. *The painted town's residential medium* (`a_painted_town_grows_on_parcels_of_every_land_use`).
+   F1b's 5 mm take-out seam moved the shops' and industry's parcels beside the houses' claims by
+   3 mm (an industry parcel's edge from `z = -65.502` to `-65.505`), so their keys changed, and a
+   key seeds growth's choice of asset: a machinery factory at (225, -90.5) where a food factory
+   stood at (225, -95.5) by hour 2, fewer jobs, and a town that settles at 19 households by day 9
+   and grows no more to day 17, demanding no row house. The centre street's 14 medium parcels are
+   the same polygons and keys in both trees, and the book gives a row house (40 by 30 m) the same
+   joined plot of two parcels on each of the two medium blocks: a fixture's sensitivity, no fault
+   of the cut. The fixture zones the west cross street's north half residential medium too
+   (`GrowthScenario::painted_town`), with the cause in its comment; the town's other users
+   (`parcel_save_cases`, `parcel_life_cases`, the yard test) pass unchanged.
+
+**What is built.**
+
+| Thing | Where |
+| --- | --- |
+| The run: the pick (the street edge nearest the press among the store's blocks within 50 m, exact squared distances, the first block by key and edge in outline order on a tie), followed both ways through a cap (two street edges of different sides meet only there, 3.9) and across a cut of the land (a land edge, and another block's street side beginning within 2 mm of the end, the same way); places by 7.2's lengths; the stretch's points; the frontage ends of parcels on it; the snap; the recolouring click's lines | `nodes/sim/paint/run.rs` |
+| The session: `ZoningDrag` (`press` under the core, `begin` off it, `move_to`, `commit`, `cancel`, `refuse`), `DragControl`, the words (`DRAG_TO_REZONE`, `PARK_REFUSED`, `TOO_SHORT`, `CHANGED`) | `nodes/sim/paint/drag.rs`, tests in `drag/tests.rs` |
+| The live preview: `RestCopy::of` (the copies, once a press, from the run's box grown by `T`), `RestCopy::index` (the built land indexed off the core), `RestPlan::cut` (a copy of the lines with the gesture's lines drawn under the commit's ids, every copied block whose box meets a line's grown box cut from nothing in parallel, each chunk's list merged), `RestChunk::lay` | `nodes/sim/render/paint_mask/rest.rs` |
+| The stretch's curb line: `OutlineStrips::fill_lines`, `curb_mesh`, `OutlineLook::Stretch` (look 3) | `nodes/sim/render/paint_mask.rs` |
+| The bridge (below) | `simulation_node/paint_api.rs`, `parcel_draw_api.rs` |
+| The tool, the controls, the drawing | `godot/scripts/tools/paint_tool.gd`, `ui/paint_controls.gd`, `renderers/parcel_outlines.gd` (the previewed chunks and the curb line), `renderers/parcel_paint_overlay.gd` (its texel preview gone), `core/input_manager.gd` (one connection gone) |
+
+**The bridge's calls as built.**
+
+| Call | Arguments | Returns |
+| --- | --- | --- |
+| `paint_begin(control, value, at)` | `control` 0 Street, 1 Block; `value` 0 erase, 1 to 9 the land uses, 10 keep empty (11, park, is refused with its words); `at` `Vector2(x, z)` metres. Drops a drag in progress. Waits for the core and holds it for the pick and the copies. | The answer: `active`, `control`, `length_m` (the stretch along the run), `least_m` (the cut's `W`, 0 for erase and keep empty), `long_enough`, `lines`, `reason` (empty for none), `pending` (a preview cut in flight or waiting), `curb` (the stretch's lines laid on the published ground as the outlines' triangle list: `vertices`, `uv`, `uv2`, `custom0`, `indices`). Inactive for an unknown control or value, no street within 50 m or a Block press in no block. |
+| `paint_move(at)` | as above | The answer. Never takes the core; a move whose lines changed starts the preview's cut when none is in flight. |
+| `paint_commit(at)` | the release point | `written` (lines the step wrote), `click`, `reason`. Waits for the core. Drops the preview. |
+| `paint_cancel()` | | Nothing; never takes the core. |
+| `paint_preview()` | | `ready`; once landed `chunks` (`x, z` pairs), `meshes` (each chunk's whole outline mesh), `blocks`, `cut_ms`, `lay_ms`; `pending`. A result the lines moved on from is not given. Never takes the core. |
+| `get_zone_previews()` | | Previews cut since the node was made (the idle tests' count). |
+| `paint_values()`, `paint_refusal_at(at)`, `debug_parcel_paint_fill(at, value)` | as before | as before |
+
+`start_parcel_rest_preview`, `ParcelRestJob`, `get_parcel_rest_plans` and
+`try_get_parcel_paint_preview` are gone, with `paint_mask::preview_masks`.
+
+**Decided where the design was silent, for review.**
+
+1. *Which cuts a run crosses:* every cut of the land where another block's street side begins
+   within 2 mm of the run's end the same way (a world cell's line and a hole cut alike), not the
+   cell line alone; a closed side (a ring) is a run from its first edge and does not wrap.
+2. *The blocks near a press* are those whose boxes lie within 50 m of it; a press with no street
+   edge within 50 m takes nothing.
+3. *The snap's tie* goes to the smaller place along the run ("the smaller length"), the press's end
+   snapped once at the press; the frontage ends are the vertices of the run's blocks' parcels
+   (free and built, within 5 mm of the run) where one of the parcel's edges leaves the curb.
+4. *The click:* the parcel under the press, free or built; a land use of the same cut but the
+   same land use writes nothing; erase and keep empty clicked on a parcel say "Drag along the
+   street to rezone"; the recolouring's line ends are rounded into the parcel's frontage (rounded
+   out, a line's end 1 mm past the run's would move the run's end and re-cut its parcels).
+5. *The Block control* writes the pressed block's lines at the release wherever the pointer is.
+6. *A changed city:* a release whose copied blocks no longer stand as the store holds them, or whose
+   lines changed (the book's line-step counter), writes nothing and says so; built parcels added
+   meanwhile by growth do not refuse it (the preview then lacks them).
+7. *The preview's drawing:* the previewed chunk meshes stand in place of the standing ones until
+   the next landed preview, the release or a cancel; the stretch is a 4 px line of look 3 in the
+   value's colour (the outline palette's colour and width: F4's to choose).
+8. *Rest:* round X1's rest stays only for the reason line with no drag; during a drag the preview
+   is live.
+
+**The bars, as run** (debug test build of the round's last commit unless named).
+
+- *F3-1, preview equals commit.* Rust (`the_preview_of_the_last_move_is_what_the_release_zones`,
+  `the_press_takes_the_run_of_the_nearest_street_edge`): on round W2's grid town, a stretch of
+  houses, shops, city and industry, a rezoning across cuts, an erase, a keep empty, a Block click,
+  a stretch across the world cell's line and one round a dead end's cap: every touched block's
+  previewed entry (polygons, land uses, keys, zoning) equals the cache's after the release, and
+  the cache equals cuts from nothing; a cancel writes nothing and leaves the free revision.
+  Godot (`parcel_paint_rest_test`, by pointer events): a drag of industry over houses, a Block click
+  of shops and a drag of residential medium, each held still: the previewed chunk's mesh arrays
+  equal the standing mesh laid after the release (744, 548 and 960 vertices); a move back to the
+  press and Escape show the standing meshes, the same objects.
+- *F3-2, only the marked stretch.* The user's case by coordinates: houses dragged from x = -140 to
+  -75 along block (-100, -100)'s south street, shops from z = -120 to -62 along its east street:
+  every line's points on its curb between its ends; three house parcels (27.8, 16.5 and 20.7 m
+  wide) on the first, one shop parcel (58 m) on the second, every free parcel of the block fronting
+  its own line, nothing elsewhere. A click beside a road and a click in a block's middle write no
+  line; the Street control never zones a block.
+- *F3-3, the events* (`drag/tests.rs`): the pick and its tie to the smaller key (a press on the
+  centre line between two curbs), the nearer curb a metre off it, nothing within reach of a field's
+  middle; the run across the cell lines (the land round the grid, four blocks); a run side, cap,
+  side round a dead end (a drag round it zones 60 m and more); the same line either way from the
+  press; the snap to the run's end (1.5 m short of a curb return), to a parcel's frontage end
+  (pressed 2 m past it), the nearest and the smaller on a tie (`snap`'s own cases); 20 m of shops
+  refused with `TOO_SHORT` and nothing written, 3 m of erase and of keep empty written; the
+  recolouring click on a middle parcel and on both end parcels of a run (polygons unchanged, the
+  land use residential medium), across cuts `DRAG_TO_REZONE` and nothing written; a road drawn
+  through the block while the pointer is down: `CHANGED`, nothing written; a second press drops
+  the first; park refused.
+- *F3-4, undo and redo* (`each_gesture_is_one_undo_step`): a drag, a Block click (four lines) and a
+  rezoning drag, each one step; after each undo and redo the lines (ids included), the raster's
+  chunks and every entry equal the state before or after; a road through the zoned block after the
+  last gesture: the road's undo first gives the gesture's parcels back, the next undo the step
+  before. The refused undo's notice is round X1's, unchanged (`parcel_paint_notice_test` passes).
+  Godot (`paint_tool_test`): a drag's undo and redo through the simulation thread take its shop
+  parcels away and back; `parcel_paint_palette_test` does the same by Ctrl+Z and Ctrl+Shift+Z.
+- *F3-5, no hitch* (`drag_record_on_the_benchmark_city`, release test build of the round's
+  last code commit, eight workers on the performance cores under the exclusive timing lock; the
+  benchmark city's roads as round F2's record reads them; 21 sampled presses, 17 of them on a
+  street, each dragged 20 moves of 3 m with shops; ms, median and worst):
+
+  ```bash
+  taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+    $TEST_BINARY nodes::sim::paint::drag::tests::drag_record_on_the_benchmark_city --exact --ignored --nocapture
+  ```
+
+  | City | Press, core held | Move, no core | Cut a move, off the core | Release's step, core held | Chunks a preview |
+  | --- | --- | --- | --- | --- | --- |
+  | Bare | 0.012; 0.039 | 0.000; 0.002 | 0.015; 0.152 | 0.047; 0.086 | 1 |
+  | Zoned whole with houses | 0.111; 0.153 | 0.000; 0.001 | 0.958; 1.130 | 1.399; 1.617 | 0 or 1 |
+
+  The core is held at the press only (0.012 to 0.111 ms at the median, 0.153 at worst), within a
+  paint move's 0.02 to 0.17 ms (19.15); a move holds it not at all. The release's step is round
+  F2's line step (0.06 to 1.45 ms at the median there; 0.047 and 1.399 here, 1.617 at worst
+  against F2's 1.56). The run across the most blocks among the sampled presses has 2 sides in 2
+  blocks, 534 m: pressed at its start and dragged to its end, the press 0.010 and 0.089 ms, the cut
+  0.105 and 1.561 ms (worst 0.124 and 1.641), 2 chunks uploaded. Met, with the run "across the
+  most blocks" the longest of the sample, not a search of the city.
+- *F3-6, idle is free.* Godot: with the tool not chosen, no preview is cut or drawn
+  (`get_zone_previews`, the outlines' counters) and the drawings ask and upload nothing; with it
+  chosen and the pointer still, nothing is asked, cut or uploaded over 30 frames and the tool has
+  no frame work (`is_processing` false); a preview landed and the pointer still for a second cuts
+  and draws nothing more. Rust: a move takes no core; a preview is cut only by a move that changed
+  the lines, a press with lines, or a poll after one.
+- *F3-7, the Godot tests.* `paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test`,
+  `parcel_paint_notice_test` (headless) and `parcel_draw_test` (gamescope's headless backend, 640
+  by 480) each passed five times in a row, alone in throwaway profiles made by
+  `tools/godot_isolated.py` with `DISPLAY` and `WAYLAND_DISPLAY` unset, under the run lock, on the
+  round's debug library; no `SCRIPT ERROR` in any log. The draw test's probes are round X1's (tint
+  (0.0863, 0.2745, 0.5647), outline (0.9882, 0.9922, 0.9922), unzoned (0, 0, 0), first vertex
+  (355.02, 0.149251, 106.715)); the stretch along block B's curb reads (0.7765, 0.8235, 0.9843),
+  blue first, as the shops' colour.
+- *F3-8, nothing else moved.* `cargo test --lib` in debug: 4,030 passed, 0 failed, 328 ignored
+  (373 s); the paint's, the drawing's and the bridge's modules 17 passed, 2 ignored, in 1.8 s. No
+  expectation of the book's, the frontage's, growth's, the save's, the road edits' or the cell
+  tools' tests changed but the two of the first step.
+
+**Tests removed** (their subject went): `nodes/sim/paint/tests.rs`,
+`a_paint_gesture_is_refused_and_a_line_step_undoes_on_the_shared_stack` (the refused gestures; its
+undo half is `each_gesture_is_one_undo_step`); `paint_api.rs`, `tool_value_and_point_codes_are_checked`
+(the brush's tool codes and radius; the point's rounding kept as `points_are_checked`) and
+`the_preview_is_packed_by_chunk` (the texel preview's packing); `paint_mask/tests.rs`,
+`a_preview_marks_its_texels_over_the_committed_paint` (`preview_masks`).
+
+**Godot assertions dropped**, with the behaviour they tested: `paint_tool_test`: a texel preview
+packed by chunk (its runs, its count, its values), "the commit writes the last preview", "the same
+gesture again changes nothing", undo and redo by the texels previewed (now by the shop parcels
+drawn), the radius's cancel, its control and its metres, "Fill hides the radius" (the brush and
+texel preview went); `parcel_paint_palette_test`: "the preview is fed to the paint overlay" and the
+overlay's preview cleared at the release (the tint's preview went; the outlines' preview is
+asserted instead), the brush's, fill's and stroke's texels (now the drag's stretch, the Block
+click's lines and a second drag); `parcel_paint_rest_test`: "a pointer moving faster than the rest
+time plans nothing", "one plan, one mesh a chunk" and "the next rest previews again" (the rest
+during a gesture went: the preview is live; a still pointer after it still cuts nothing);
+`parcel_draw_test`: "a road edit asks and uploads no paint" (the zoned land follows the parcels a
+road edit cuts, round F2; now "uploads the zoned land of that chunk alone"), the park preview in
+one chunk, its pixel and its clearing (texel previews went; the drag's curb line, its pixel and
+its cancel instead).
+
+**What round F4 needs.** The answer and the preview's dictionaries above; the controls' tiles in
+`paint_controls.gd` (`_controls`, `_values`, the status and reason labels); the stretch's look is
+`LOOKS[3]` in `parcel_outlines.gd` (`STRETCH_LOOK`, its colour set per value from `paint_values`),
+drawn by `OutlineLook::Stretch` in Rust; standing zoning has no curb line yet (20.8's "zoned
+frontage"); hover is not built. Traps: the tool's `preview["pending"]` follows its poll, a test
+waits on it and on `is_processing()`; the enum is `DragControl` (`Control` shadows Godot's class);
+a click is decided in Rust (release within 1 m of the press), so the release must pass its point;
+`get_zone_previews` counts cuts, not landed previews; the press copies the blocks within the run's
+box grown by 4 m, so a Block press on a large block copies its neighbours too.
