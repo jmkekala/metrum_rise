@@ -100,6 +100,11 @@ pub(super) struct Beyond {
     pub(super) box_mm: f64,
     pub(super) slid_mm: f64,
     pub(super) other_run_mm: f64,
+    /// Runs (zoned stretches of one cut) that no free parcel of their cut fronts on, by kind
+    /// (round F1d): the cut's land could not be made; the run shorter than the cut's `W`; the
+    /// cut's land all taken; the cut's land too small for a parcel; the cut gave parcels
+    /// elsewhere in the block but none on this run.
+    pub(super) empty_runs: [u64; 5],
 }
 
 impl Beyond {
@@ -111,19 +116,27 @@ impl Beyond {
         self.box_mm = self.box_mm.max(o.box_mm);
         self.slid_mm = self.slid_mm.max(o.slid_mm);
         self.other_run_mm = self.other_run_mm.max(o.other_run_mm);
+        for k in 0..5 {
+            self.empty_runs[k] += o.empty_runs[k];
+        }
     }
 
     /// One line: the three causes and the overshoots.
     pub(super) fn line(&self) -> String {
         format!(
-            "F1-4: on unzoned curb (c) {}, (a) slid {}, (b) in the cut's reach {} | beyond the run's end: strips {:.1} mm, box split {:.1} mm, (a) slid {:.1} mm, (b) in the cut's reach {:.1} mm",
+            "F1-4: on unzoned curb (c) {}, (a) slid {}, (b) in the cut's reach {} | beyond the run's end: strips {:.1} mm, box split {:.1} mm, (a) slid {:.1} mm, (b) in the cut's reach {:.1} mm | runs without a parcel: failed {}, short {}, taken {}, too small {}, others of a cut with parcels {}",
             self.on_unzoned,
             self.slid,
             self.other_run,
             self.strips_mm,
             self.box_mm,
             self.slid_mm,
-            self.other_run_mm
+            self.other_run_mm,
+            self.empty_runs[0],
+            self.empty_runs[1],
+            self.empty_runs[2],
+            self.empty_runs[3],
+            self.empty_runs[4]
         )
     }
 }
@@ -164,6 +177,7 @@ fn reach_of(block: &RoadBlock, record: &CutRecord) -> Option<Vec<Vec<Point>>> {
     if profile.method == crate::simulation::parcels::types::SplitMethod::Strips {
         let mut shapes = Vec::new();
         claim_shapes(&input, &record.unzoned, profile.depth, &mut shapes);
+        mitre_caps(&input, profile.depth, &mut shapes);
         for shape in &mut shapes {
             if crate::simulation::parcels::geom::twice_area(shape) < 0 {
                 shape.reverse();
@@ -178,6 +192,49 @@ fn reach_of(block: &RoadBlock, record: &CutRecord) -> Option<Vec<Vec<Point>>> {
     };
     let land = frontage_land(&copy, &record.unzoned, &Taken::NOTHING);
     (!land.reach.is_empty()).then_some(land.reach)
+}
+
+// The caps the strips' rear reaches past the claim's turn triangles (round F1d): where the curb
+// turns away from the land between two edges that lay shapes (street edges and curb returns of
+// the copy), the claim fills the turn with the triangle of the vertex and its two aprons' far
+// corners, while the strips' rear (section 7.3, the skeleton's offset) runs to the mitre point,
+// `depth / cos(theta / 2)` from the vertex for a turn of `theta`. Each cap is the vertex, the two
+// far corners and the mitre point between them, in floats rounded to the lattice; turns past
+// 140 degrees, whose mitre the skeleton cuts off, are left out.
+fn mitre_caps(input: &BlockInput, depth: i64, out: &mut Vec<Vec<Point>>) {
+    let p = &input.outline;
+    let n = p.len();
+    let lays = |i: usize| matches!(input.edge_kind[i], EdgeKind::Street | EdgeKind::CurbReturn);
+    let d = depth as f64;
+    let normal = |a: Point, b: Point| {
+        let (x, y) = ((b[0] - a[0]) as f64, (b[1] - a[1]) as f64);
+        let l = x.hypot(y).max(1.0);
+        // the land is on the left of the counter-clockwise outline
+        [-y / l, x / l]
+    };
+    for i in 0..n {
+        let before = (i + n - 1) % n;
+        if !lays(before) || !lays(i) {
+            continue;
+        }
+        let (u, v, w) = (p[before], p[i], p[(i + 1) % n]);
+        // a turn to the right of the counter-clockwise outline turns away from the land
+        if crate::simulation::parcels::geom::cross(sub(v, u), sub(w, v)) >= 0 {
+            continue;
+        }
+        let (n1, n2) = (normal(u, v), normal(v, w));
+        let c = 1.0 + n1[0] * n2[0] + n1[1] * n2[1];
+        if c < 0.47 {
+            continue;
+        }
+        let at = |x: f64, y: f64| [v[0] + x.round() as i64, v[1] + y.round() as i64];
+        out.push(vec![
+            v,
+            at(d * n1[0], d * n1[1]),
+            at(d * (n1[0] + n2[0]) / c, d * (n1[1] + n2[1]) / c),
+            at(d * n2[0], d * n2[1]),
+        ]);
+    }
 }
 
 // Whether `p` lies in `reach` (of non-zero winding, or within 2 mm of a contour: the overlay
@@ -258,6 +315,8 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
     let n = whole.outline().len();
     let mut out = Beyond::default();
     let mut flags = Vec::new();
+    // the runs some free parcel of their cut fronts on
+    let mut hit: Vec<(Cut, Run)> = Vec::new();
     for i in 0..cut.free as usize {
         let p = &cut.parcels[i];
         let c = cut.cut_of(i).unwrap();
@@ -300,6 +359,9 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
             let s = whole.edge_sides()[e] as usize;
             let (s0, s1) = (along(&whole, &starts, e, x0), along(&whole, &starts, e, x1));
             let run = (joined.iter()).find(|r| r.0 == s && r.1 - 2 <= s0 && s1 <= r.2 + 2);
+            if let Some(&r) = run.filter(|_| s1 > s0) {
+                hit.push((c, r));
+            }
             edges.push((s, s0, s1, run.copied(), x0, x1));
         }
         // the parcel's run: the one holding its longest frontage edge; an edge on the same
@@ -330,10 +392,25 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
                     dot(sub(x.5, x.4), sub(y.5, y.4)) < 0 && segment_distance(m, y.4, y.5) <= depth
                 })
             };
+            // on a closed side (a whole ring) its two ends are one point (round F1d: F1c's
+            // measure did not join them, and counted a strip slid across them as (c))
+            let gap = |a: i64, b: i64| {
+                let g = (a - b).abs();
+                if whole.sides()[s].closed {
+                    g.min(lengths[s] - g)
+                } else {
+                    g
+                }
+            };
+            // a row that reached its own side's curb within the cut's claim (its depth from the
+            // run's frontage, mitred at bends): the side bends back on itself, the curb meets the
+            // row at any angle (round F1d: F1c read only curb facing the row, antiparallel)
+            let in_claim = in_other(x.4) && in_other(x.5) && in_other(mid(x.4, x.5));
             let slid = strip
-                && ((x.1 - r1).abs() <= 2 && sharp_turn_at(&whole, &starts, s, r1, false)
-                    || (x.2 - r0).abs() <= 2 && sharp_turn_at(&whole, &starts, s, r0, true)
-                    || facing(x));
+                && (gap(x.1, r1) <= 2 && sharp_turn_at(&whole, &starts, s, r1, false)
+                    || gap(x.2, r0) <= 2 && sharp_turn_at(&whole, &starts, s, r0, true)
+                    || facing(x)
+                    || in_claim);
             if slid {
                 out.slid += 1;
             } else if !strip && in_other(x.4) && in_other(x.5) && in_other(mid(x.4, x.5)) {
@@ -342,13 +419,15 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
                 out.on_unzoned += 1;
                 if std::env::var("F1_VERBOSE").is_ok() {
                     eprintln!(
-                        "F1_UNZONED block {:016x} {:?} {:?} side {s} of {} run ({r0}, {r1}) edge ({}, {}) runs {:?} parcel {:?}",
+                        "F1_UNZONED block {:016x} {:?} {:?} side {s} of {} run ({r0}, {r1}) edge ({}, {}) in the claim {} closed {} runs {:?} parcel {:?}",
                         block.input.key,
                         p.kind,
                         c,
                         lengths[s],
                         x.1,
                         x.2,
+                        in_claim,
+                        whole.sides()[s].closed,
                         joined.iter().filter(|r| r.0 == s).collect::<Vec<_>>(),
                         p.polygon
                     );
@@ -413,7 +492,73 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
             }
         }
     }
+    empty_runs(block, zoning, cut, &hit, &mut out);
     out
+}
+
+// The runs no free parcel of their cut fronts on, counted by kind into `out.empty_runs` (round
+// F1d; see `Beyond`), and printed with `F1_VERBOSE`.
+fn empty_runs(
+    block: &RoadBlock,
+    zoning: &BlockZoning,
+    cut: &FrontageCut,
+    hit: &[(Cut, Run)],
+    out: &mut Beyond,
+) {
+    for record in &cut.cuts {
+        let c = record.cut;
+        let mut joined: Vec<Run> = Vec::new();
+        for (s, z) in zoning.sides.iter().enumerate() {
+            for z in z.iter().filter(|z| z.value.land_use().is_some_and(|u| c.holds(u))) {
+                match joined.last_mut() {
+                    Some(last) if last.0 == s && last.2 == z.start => last.2 = z.end,
+                    _ => joined.push((s, z.start, z.end)),
+                }
+            }
+        }
+        for r in joined {
+            if hit.contains(&(c, r)) {
+                continue;
+            }
+            let kind = match record.no_parcels {
+                Some(NoParcels::Failed(_)) => 0,
+                _ if r.2 - r.1 < c.profile().rect_width => 1,
+                Some(NoParcels::Taken) => 2,
+                Some(NoParcels::TooSmall) => 3,
+                None => 4,
+            };
+            out.empty_runs[kind] += 1;
+            if std::env::var("F1_VERBOSE").is_ok() && kind != 1 {
+                eprintln!(
+                    "F1_EMPTY block {:016x} {c:?} kind {kind} {:?} side {} run ({}, {}) built {}",
+                    block.input.key,
+                    record.no_parcels,
+                    r.0,
+                    r.1,
+                    r.2,
+                    block.input.built.len()
+                );
+            }
+        }
+    }
+}
+
+// Each cut of `cut` whose land could not be made, with its cause, printed with `F1_VERBOSE`
+// (round F1d).
+fn print_failed(set: &str, pattern: &str, block: &RoadBlock, cut: &FrontageCut) {
+    if std::env::var("F1_VERBOSE").is_err() {
+        return;
+    }
+    for r in &cut.cuts {
+        if let Some(NoParcels::Failed(cause)) = r.no_parcels {
+            eprintln!(
+                "F1_FAILED {set}: {pattern}: block {:016x} {:?} {cause:?} built {}",
+                block.input.key,
+                r.cut,
+                block.input.built.len()
+            );
+        }
+    }
 }
 
 /// Every third free parcel of `cut` built: `block` with them as built parcels.
@@ -464,7 +609,10 @@ pub(super) fn sweep(
                     let z = zoning_by(block, pattern);
                     let mut t = Tally::default();
                     let b = cut_and_check(block, &z, &mut t)
-                        .map(|cut| beyond(block, &z, &cut))
+                        .map(|cut| {
+                            print_failed(name, label, block, &cut);
+                            beyond(block, &z, &cut)
+                        })
                         .unwrap_or_default();
                     (t, b, 0)
                 })
@@ -485,7 +633,10 @@ pub(super) fn sweep(
                     let count = (built.input.built.len() - block.input.built.len()) as u64;
                     let z = zoning_by(&built, pattern);
                     let b = cut_and_check(&built, &z, &mut t)
-                        .map(|cut| beyond(&built, &z, &cut))
+                        .map(|cut| {
+                            print_failed(name, label, &built, &cut);
+                            beyond(&built, &z, &cut)
+                        })
                         .unwrap_or_default();
                     (t, b, count)
                 })
@@ -659,12 +810,22 @@ fn the_sweeps_of_section_20_12() {
     ];
     sets.extend(game_blocks().into_iter().map(|(n, b)| (n, b.blocks)));
     let (mut all, mut far) = (Tally::default(), Beyond::default());
-    for (name, blocks) in &sets {
+    let mut game = Beyond::default();
+    for (k, (name, blocks)) in sets.iter().enumerate() {
         let (t, b) = sweep(name, blocks, &PATTERNS, &rezone);
         all.add(&t);
         far.add(&b);
+        // the game's own sets: the layouts, the town with bends, the city and Kuopio
+        if k >= 2 {
+            game.add(&b);
+        }
     }
     eprintln!("F1_SWEEP all: {} | {}", all.line(), far.line());
+    eprintln!("F1_SWEEP the game's sets: {}", game.line());
+    // bar F1d-2: on the game's sets no parcel lies past its stretch's end outside its cut's land
+    // of step 2 (the strips' claim with its mitred caps, the box split's reach) and the strips'
+    // slide at a sharp turn, by more than the lattice rounding
+    assert!(game.strips_mm <= 2.0 && game.box_mm <= 2.0, "{}", game.line());
     assert_eq!(all.faults(), 0, "{}", all.line());
     assert!(all.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", all.line());
     // bar F1c-4: curb no line of a parcel's cut zones is fronted on nowhere; (a) and (b) are
@@ -784,5 +945,53 @@ fn the_pinned_blocks_with_a_third_built() {
         let mut list = crate::simulation::parcels::split_block(g, &Profile::SHOPS);
         list.extend(g.built().iter().map(Parcel::built));
         assert_eq!(check_parcels(g, &Profile::SHOPS, &list).total(), 0);
+    }
+}
+
+// Round F1d's mended roots (bar F1d-1): four test blocks whose later cut's land F1c could not
+// make, by cause: a root the rounding left as two vertices (`8a477bc155c95fe0`, city on three
+// cuts side by side), a needle along the curb (`f7faeef7e50334ba`, the same), a needle with the
+// curb beside it labelled a land edge, a street side in two runs (`ac2ed74b93f1ca86`, shops on
+// three cuts side by side), and a side whose frontage the houses' claim cut in two with the land
+// behind joining it (`8557aaee4b181fb3`, the same). Each cut now gives parcels, both checks clean.
+#[test]
+fn the_mended_roots_give_parcels() {
+    let blocks = test_blocks();
+    for (key, pattern) in [
+        (0x8a47_7bc1_55c9_5fe0, 5),
+        (0xf7fa_eef7_e503_34ba, 5),
+        (0xac2e_d74b_93f1_ca86, 5),
+        (0x8557_aaee_4b18_1fb3, 5),
+    ] {
+        let block = blocks.iter().find(|b| b.input.key == key).unwrap();
+        let mut t = Tally::default();
+        let cut = cut_and_check(block, &zoning_by(block, PATTERNS[pattern].1), &mut t).unwrap();
+        assert_eq!(t.faults(), 0, "{key:016x}: {}", t.line());
+        assert!(
+            cut.cuts.iter().all(|r| !r.failed),
+            "{key:016x}: {:?}",
+            cut.cuts.iter().map(|r| r.no_parcels).collect::<Vec<_>>()
+        );
+    }
+}
+
+// The two test blocks the reach rule still gives whole with a third built (bar F1d-4: today's
+// outcome recorded, F1c's options not taken): `8557aaee4b181fb3`, whose hole lies between two
+// arms of one built parcel joined beyond the reach, and `8c01c0b3091e7234`, whose join at a
+// parcel on a corner's curb return gives a ring that is not simple. Both are the hole cut's
+// (section 3.6); a cut of them by frontage gives no parcels for that cut (`NoParcels::Failed`).
+#[test]
+fn two_test_blocks_are_given_whole_with_a_third_built() {
+    use crate::simulation::parcels::blocks::split_blocks;
+    use crate::simulation::parcels::types::SplitMethod;
+    let blocks = test_blocks();
+    for key in [0x8557_aaee_4b18_1fb3, 0x8c01_c0b3_091e_7234] {
+        let block = blocks.iter().find(|b| b.input.key == key).unwrap();
+        let houses = zoning_by(block, |_, l| vec![(0, l, 0)]);
+        let with = with_a_third_built(block, &cut_block(block, &houses).unwrap());
+        let given = split_blocks(&with, SplitMethod::BoxSplit);
+        let whole = Block::new(&with.input).unwrap();
+        assert_eq!(given.len(), 1, "{key:016x}");
+        assert_eq!(given[0].outline(), whole.outline(), "{key:016x}");
     }
 }
