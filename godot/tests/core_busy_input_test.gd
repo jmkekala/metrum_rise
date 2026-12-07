@@ -66,7 +66,14 @@ func _run() -> void:
 	scene.add_child(tool)
 	tool.set_process(false)
 	tool.active = true
+	# Just after the commit the simulation thread may hold the core: the hover keeps its last
+	# answer (none) and its next frame asks again, so the test drives the frames until a hover
+	# answered or 20 s passed.
+	var deadline := Time.get_ticks_msec() + 20000
 	tool._update_hover()
+	while not tool.hover_mesh.visible and Time.get_ticks_msec() < deadline:
+		await process_frame
+		tool._update_hover()
 	_expect(tool.hover_mesh.visible, "the hover finds the road")
 
 	_expect(simulation.debug_hold_core(20000), "the simulation thread holds the core")

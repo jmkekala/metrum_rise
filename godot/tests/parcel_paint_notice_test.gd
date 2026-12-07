@@ -208,7 +208,7 @@ func _test_refused_undo() -> void:
 	# The town again: a house on a parcel bulldozed, then another building taken by the flag: the
 	# bulldoze's undo is refused.
 	await _load_town()
-	var house := _a_house()
+	var house: Vector2 = await _a_house()
 	_expect(house != Vector2.INF, "a house stands on a built parcel: %d buildings" % _buildings())
 	if house == Vector2.INF:
 		return
@@ -228,10 +228,18 @@ func _test_refused_undo() -> void:
 	_expect(_notice.text() == "", "the notice goes after its hold")
 
 # A point of a house standing on a built parcel, found by the built parcels the chunks draw and
-# the building picked on a 2 m grid over each one's box; `Vector2.INF` for none.
+# the building picked on a 2 m grid over each one's box; `Vector2.INF` for none. A chunk read the
+# held core answered busy is asked again on the next frame.
 func _a_house() -> Vector2:
 	for chunk in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
-		var drawn: Dictionary = _simulation.try_get_parcels_in_chunk(chunk.x, chunk.y)
+		var drawn: Dictionary = {}
+		var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+		while Time.get_ticks_msec() < deadline:
+			drawn = _simulation.try_get_parcels_in_chunk(chunk.x, chunk.y)
+			if not bool(drawn.get("busy", true)):
+				break
+			await process_frame
+		_expect(not bool(drawn.get("busy", true)), "the parcels of chunk %s are read" % chunk)
 		var points: PackedVector2Array = drawn.get("points", PackedVector2Array())
 		var starts: PackedInt32Array = drawn.get("starts", PackedInt32Array())
 		var built: PackedByteArray = drawn.get("built", PackedByteArray())
@@ -307,7 +315,12 @@ func _test_reason_line() -> void:
 			off += 1
 			continue
 		_move(screen)
-		await _wait(_tool.REST_S + 0.2)
+		# The motion lands on the next frame and restarts the rest; the rest then asks why.
+		await process_frame
+		var rest_deadline := Time.get_ticks_msec() + TIMEOUT_MS
+		while not _tool._hovering and Time.get_ticks_msec() < rest_deadline:
+			await process_frame
+		_expect(_tool._hovering, "the rest at %s comes within %d ms" % [at, TIMEOUT_MS])
 		var answer: Dictionary = _simulation.paint_refusal_at(at)
 		if not bool(answer.get("found", false)):
 			continue
@@ -327,3 +340,8 @@ func _test_reason_line() -> void:
 	var asked: int = controls.reason_queries
 	await _wait(1.0)
 	_expect(controls.reason_queries == asked, "a still pointer asks once a rest: %d then %d" % [asked, controls.reason_queries])
+	# A rest while the simulation thread holds the core still asks why: its pointer waits for the
+	# core (round FT; a busy hover read as no ground used to end the rest with nothing said).
+	_expect(_simulation.debug_hold_core(20000), "the simulation thread holds the core")
+	_tool._on_rest()
+	_expect(controls.reason_queries == asked + 1, "a rest on a held core still asks why: %d then %d" % [asked, controls.reason_queries])

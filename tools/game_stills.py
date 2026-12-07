@@ -90,6 +90,11 @@ def load_job(path):
         # A side's asset ids in place of the specs' (a removed asset's replacement beside it).
         if not isinstance(side.get("assets", {}), dict):
             raise Failure(f"{path}: a side's assets map ids to ids ({side['tag']})")
+    # Environment variables for every `metrum-game` call and Godot launch of the job (a build's
+    # switches read at start-up, round X2's capture variants), recorded in `shoot.json`.
+    env = job.get("env", {})
+    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+        raise Failure(f"{path}: env maps variable names to strings")
     weather = job.get("weather", "clear")
     if weather not in WEATHER:
         raise Failure(f"{path}: weather {weather!r}; choose from {', '.join(WEATHER)}")
@@ -176,7 +181,7 @@ def as_list(value):
     return [value] if isinstance(value, (str, int)) else list(value)
 
 
-def scene_views(binary, save, groups, log, packs=None):
+def scene_views(binary, save, groups, log, packs=None, env=None):
     """The views of a save: each group a `metrum-game views` call (`preset`, `buildings`,
     `where`), a rounds' views `file` (`name:cx,cz,eye,tx,tz,at;...`), or one view as it stands
     (`eye` and `target` in world metres, `h` the rounds' form, or `saved`)."""
@@ -200,7 +205,7 @@ def scene_views(binary, save, groups, log, packs=None):
             command += ["--buildings", ",".join(str(b) for b in as_list(group["buildings"]))]
         for where in as_list(group.get("where")):
             command += ["--where", where]
-        result = subprocess.run(command, capture_output=True, text=True, cwd=Path(save).parent)
+        result = subprocess.run(command, capture_output=True, text=True, cwd=Path(save).parent, env=env)
         with open(log, "a") as out:
             out.write(f"$ {' '.join(command)}\n{result.stderr}")
         if result.returncode:
@@ -246,7 +251,7 @@ def launch_command(machine, size, project, script, timeout_s, headless=False, us
 
 
 def launch(machine, rnd, label, godot_dir, library, script_source, script_name, job_env, job_value,
-           log, size, timeout_s, mods=None, headless=False, user_args=(), keep=False, after=None):
+           log, size, timeout_s, mods=None, headless=False, user_args=(), keep=False, after=None, extra_env=None):
     """One isolated Godot launch of `script_source` (copied into the profile's project), guarded.
     `after(profile, project, name)` runs before the profile is deleted. Returns the exit status."""
     profiles = rnd / "profiles"
@@ -257,7 +262,7 @@ def launch(machine, rnd, label, godot_dir, library, script_source, script_name, 
         shutil.copy2(script_source, project / script_name)
         job_file = profile / "job.json"
         job_file.write_text(json.dumps(job_value, indent=1, sort_keys=True))
-        env.update({job_env: str(job_file), "RAYON_NUM_THREADS": "8"})
+        env.update({job_env: str(job_file), "RAYON_NUM_THREADS": "8", **(extra_env or {})})
         command = launch_command(machine, size, project, f"res://{script_name}", timeout_s, headless, user_args)
         with game.Guarded(f"{label}'s Godot launch"):
             began = time.time()
@@ -300,7 +305,8 @@ def command_shoot(args, machine):
     capture = {"size": size, "packs": job["packs"], "hours": job.get("hours", [10.0]),
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
-               "fov": job.get("fov", 60.0)}
+               "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False), "env": job.get("env", {})}
+    env = dict(os.environ, **capture["env"])
     started = time.monotonic()
     record = {"v": 1, "job": job["file"], "name": job["name"], "started": game.now(), "capture": capture,
               "mods": job["mods"], "sides": [], "launches": 0, "notes": job.get("notes", ""),
@@ -321,13 +327,13 @@ def command_shoot(args, machine):
                     spec = derived_spec(scene, folder / "specs" / tag if own or renames else folder / "specs", own, renames)
                     saves = folder / "saves" / tag
                     status = game.run_logged([binary, "scene", spec, "--out", saves, "--name", scene["name"]],
-                                             log, append=True)
+                                             log, append=True, env=env)
                     if status:
                         raise Failure(f"{tag}: metrum-game scene {spec} exited {status}; see {log}")
                     save = saves / f"{scene['name']}.sqlite"
                 else:
                     save = Path(scene["save"])
-                views = scene_views(binary, save, scene["views"], log, scene.get("packs"))
+                views = scene_views(binary, save, scene["views"], log, scene.get("packs"), env)
                 if "spec" in scene and side.get("assets"):
                     views = renamed_views(views, Path(scene["spec"]), side["assets"])
                 game.write_json(folder / "views" / tag / f"{scene['name']}.json", views)
@@ -335,7 +341,7 @@ def command_shoot(args, machine):
                 # The capture script reads a camera from `eye` and `target`, or else from `h`.
                 shot = {"save": str(save), "out": str(out),
                         "views": [{k: v for k, v in view.items() if k != "h" or "eye" not in view} for view in views]}
-                for key in ("hours", "walls", "grass"):
+                for key in ("hours", "walls", "grass", "parcels"):
                     if key in scene:
                         shot[key] = scene[key]
                 shots.append(shot)
@@ -365,7 +371,8 @@ def command_shoot(args, machine):
                 2 if capture["walls"] == "both" else 1)
             status, waited, ran = launch(machine, rnd, f"stills-{tag}", godot_dir, library, CAPTURE, "metrum_stills_capture.gd",
                             "METRUM_STILLS_JOB", dict(capture, shots=group), log, size,
-                            timeout_s=300 + 90 * images, mods=Path(side.get("mods", job["mods"])))
+                            timeout_s=300 + 90 * images, mods=Path(side.get("mods", job["mods"])),
+                            extra_env=capture["env"])
             record["launches"] += 1
             side_record["launches"].append({"saves": [Path(s["save"]).name for s in group], "exit": status,
                                             "waited_s": waited, "ran_s": ran, "log": str(log)})
@@ -708,6 +715,10 @@ def index_text(folder, record, written, by):
                   f"{'filled' if capture['fill_parking'] else 'empty'}, walls {capture['walls']}, camera FOV "
                   f"{capture['fov']}; hour {hours}. {record['launches']} Godot launch(es), "
                   f"{duration(record.get('ran_s', 0))} in Godot."]
+    if capture.get("parcels"):
+        lines.append("The parcel system's paint tint and parcel outlines shown, as the paint tool shows them.")
+    if capture.get("env"):
+        lines.append("Environment: " + " ".join(f"{k}={v}" for k, v in sorted(capture["env"].items())) + ".")
     if record.get("notes"):
         lines += ["", record["notes"].rstrip()]
     lines += ["", "Scenes:"]

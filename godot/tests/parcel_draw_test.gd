@@ -197,7 +197,12 @@ func _test_uploads() -> void:
 # and a preview drawn and taken back.
 func _test_probes() -> void:
 	var palette: PackedByteArray = simulation.get_parcel_paint_palette()
+	# The read answers busy while the simulation thread holds the core: ask again next frame.
 	var parcels: Dictionary = simulation.try_get_parcels_in_chunk(0, 0)
+	var deadline := Time.get_ticks_msec() + 20000
+	while bool(parcels.get("busy", true)) and Time.get_ticks_msec() < deadline:
+		await process_frame
+		parcels = simulation.try_get_parcels_in_chunk(0, 0)
 	_expect(not bool(parcels.get("busy", true)), "the parcels of chunk (0, 0) are read")
 	var points: PackedVector2Array = parcels.points
 	var starts: PackedInt32Array = parcels.starts
@@ -266,6 +271,10 @@ func _test_probes() -> void:
 	var preview := {"active": true, "count": 25, "chunks": PackedInt32Array([cell.x, cell.y, 0, 25]), "texels": texels, "values": values}
 	var uploads: int = _overlay.uploads
 	_overlay.set_preview(preview)
+	# The overlay asks again next frame while the simulation thread holds the core.
+	var preview_deadline := Time.get_ticks_msec() + 20000
+	while _overlay.uploads == uploads and Time.get_ticks_msec() < preview_deadline:
+		await process_frame
 	_expect(_overlay.uploads == uploads + 1, "a preview in one chunk uploads that chunk: %d" % (_overlay.uploads - uploads))
 	image = await _capture()
 	var previewed := _pixel(image, Vector3(500, height, 150))

@@ -51,6 +51,8 @@ var _slots := {}
 var _revisions := {}
 var _committed := {}
 var _previews := {}
+# A preview the core was too busy to map into render chunks: asked again next frame.
+var _waiting_preview := {}
 var _epoch := PackedInt64Array()
 var _ring: Array[Vector2i] = []
 var _ring_revision := -1
@@ -75,6 +77,7 @@ func full_refresh() -> void:
 	_revisions.clear()
 	_committed.clear()
 	_previews.clear()
+	_waiting_preview = {}
 	_pending.clear()
 	_epoch = PackedInt64Array()
 	_check_ring = true
@@ -108,6 +111,8 @@ func _process(_delta: float) -> void:
 		_reallocate(FIRST_LAYERS)
 	_was_shown = true
 	_follow_ring()
+	if not _waiting_preview.is_empty():
+		set_preview(_waiting_preview)
 	_poll()
 	_publish()
 	RenderingServer.global_shader_parameter_set("parcel_paint_enabled", true)
@@ -188,7 +193,11 @@ func set_preview(preview: Dictionary) -> void:
 		return
 	var result: Dictionary = simulation_node.try_get_parcel_paint_preview(preview.chunks, preview.texels, preview.values)
 	if bool(result.get("busy", true)):
+		# A held core: the same preview is asked again on the next frame, so a pointer that
+		# stopped there still gets its preview (`docs/debug.md`, Busy Core).
+		_waiting_preview = preview
 		return
+	_waiting_preview = {}
 	var keys: PackedInt32Array = result.chunks
 	var masks: Array = result.masks
 	var touched := {}
@@ -208,6 +217,7 @@ func set_preview(preview: Dictionary) -> void:
 ## Ends the preview: each previewed chunk shows its committed paint again, read at once so a
 ## commit's new paint replaces the preview without a frame of the old.
 func clear_preview() -> void:
+	_waiting_preview = {}
 	for key: Vector2i in _previews.keys():
 		_end_preview(key)
 	_publish()
@@ -293,6 +303,11 @@ func _reallocate(layers: int) -> void:
 	RenderingServer.global_shader_parameter_set("parcel_paint_masks", _masks)
 	upload_bytes += _capacity * LAYER_BYTES
 	_table_dirty = false
+
+## Whether every ring chunk's mask is as Rust holds it: the ring asked, no chunk left to fetch and
+## the table published (the stills' wait, `docs/agent_tools.md` "Stills"). False while hidden.
+func settled() -> bool:
+	return shown and _ring_revision != -1 and not _check_ring and _pending.is_empty() and not _table_dirty
 
 ## Bytes the array holds on the GPU.
 func resident_bytes() -> int:

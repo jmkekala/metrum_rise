@@ -313,15 +313,45 @@ pub(crate) fn free_parcel_at(core: &mut SimCore, point: Vector2) -> Option<u64> 
 /// with every check of `resolve_parcel_slot`, then `place_on_parcel`, the applicant seed the
 /// parcel's key; built, so its lot has its bays. The building, or the refusal: no such free
 /// parcel, not zoned, or the slot's reason. The book's `free_parcel_to_build` and the slot's
-/// bounds.
+/// bounds. The scenario tests' call; the agent tools call [`place_on_free_land`].
+#[cfg(test)]
 pub(crate) fn place_on_free_parcel(
     core: &mut SimCore,
     asset: &str,
     key: u64,
 ) -> Result<usize, String> {
+    place_on_free_land(core, asset, key, false).map(|(idx, _)| idx)
+}
+
+/// [`place_on_free_parcel`], or with `joined` on the plot growth gives `asset` at the free
+/// parcel `key` (`free_land_plot`, `docs/parcels.md` section 19.21): that parcel when the
+/// asset's need fits it at its frontage, else the joined plot of section 10 that the picking
+/// rule gives the need in its block, when that plot's first parcel is `key` (the agent tools'
+/// joined plot, round X2). The building and how many free parcels its plot took; the refusal
+/// `no plot` when neither holds the need. The cost of `free_land_plot` beside
+/// [`place_on_free_parcel`]'s.
+pub(crate) fn place_on_free_land(
+    core: &mut SimCore,
+    asset: &str,
+    key: u64,
+    joined: bool,
+) -> Result<(usize, usize), String> {
+    use crate::simulation::buildings::allocator::free_land_plot;
+    use crate::simulation::parcels::rect::RectScratch;
     core.adopt_pending_cell_lots();
-    let plot = (core.parcels.free_parcel_to_build(key))
-        .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?;
+    let plot = if joined {
+        (core.parcels.free_parcel(key))
+            .and_then(|found| found.land_use)
+            .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?;
+        let need = (core.allocator.registry.get(asset))
+            .and_then(|entry| entry.plot_need())
+            .ok_or_else(|| format!("no plot need for {asset}"))?;
+        free_land_plot(&core.parcels, key, &need, &mut RectScratch::default()).ok_or("no plot")?
+    } else {
+        (core.parcels.free_parcel_to_build(key))
+            .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?
+    };
+    let taken = plot.parcels.len();
     let block = (core.parcels.store().block(plot.block))
         .ok_or("the parcel's block is gone")?
         .clone();
@@ -349,5 +379,5 @@ pub(crate) fn place_on_free_parcel(
     core.publish_pending_building_site_changes();
     core.complete_construction_site(idx);
     core.adopt_pending_cell_lots();
-    Ok(idx)
+    Ok((idx, taken))
 }

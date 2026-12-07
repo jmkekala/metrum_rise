@@ -61,7 +61,7 @@ func _run() -> void:
 	var scene := Node3D.new()
 	root.add_child(scene)
 	await _test_service(scene)
-	_test_field(scene)
+	await _test_field(scene)
 	await _test_extraction_area(scene)
 	await _test_service_over_parcels(scene)
 	_finish(scene)
@@ -112,6 +112,26 @@ func _point_at(target: Vector2) -> void:
 		return
 	_camera.position += Vector3(target.x - hit.x, 0.0, target.y - hit.z)
 
+# Asks `ask` again on later frames while it answers pending, as the tools do while the
+# simulation thread holds the core; its last answer after TIMEOUT_MS.
+func _settled(ask: Callable) -> Dictionary:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	var answer: Dictionary = ask.call()
+	while bool(answer.get("pending", false)) and Time.get_ticks_msec() < deadline:
+		await process_frame
+		answer = ask.call()
+	_expect(not bool(answer.get("pending", false)), "the simulation answers within %d ms: %s" % [TIMEOUT_MS, answer])
+	return answer
+
+# Drives a tool's frame update (its processing is off) on later frames until `settled` holds, as
+# its own frames would while the simulation thread holds the core.
+func _drive(update: Callable, settled: Callable, what: String) -> void:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while not settled.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+		update.call()
+	_expect(settled.call(), "%s within %d ms" % [what, TIMEOUT_MS])
+
 func _buildings() -> int:
 	return int(simulation.get_road_benchmark_state()["buildings"])
 
@@ -144,7 +164,7 @@ func _test_service(scene: Node3D) -> void:
 	_expect(count > 0 and count == int(_spec["lot_demolishes"]), "the hover names the houses the Rust hover took: %d" % count)
 	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "the taken lots are outlined")
 	_expect(tool._price_label.text.contains("demolishes %d building" % count), "the price label names the demolition: '%s'" % tool._price_label.text)
-	var payload: Dictionary = simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y)
+	var payload: Dictionary = await _settled(func() -> Dictionary: return simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y))
 	var lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
 	_expect(lots.size() == 4 * count, "four corners per taken lot: %d" % lots.size())
 	for corner in lots:
@@ -207,16 +227,21 @@ func _test_field(scene: Node3D) -> void:
 	_expect(tool.active and tool._handles.size() == 4, "Edit Field opens the field")
 	tool._dragged = 2
 
-	# Over the parking lot: its refusal, no outline.
+	# Over the parking lot: its refusal, no outline. A check the held core left pending is asked
+	# again on the tool's next frame.
+	var settle := func() -> void: tool._process(0.0)
+	var checked := func() -> bool: return not tool._check_pending
 	_point_at(Vector2(99.0, front_z - 1.0))
 	tool._update_drag(true)
+	await _drive(settle, checked, "the field check over the parking lot answers")
 	_expect(not tool._valid and tool._hint.text.contains("field overlaps a placed building's lot"), "the hint names the plotted lot: '%s'" % tool._hint.text)
 	_expect(not tool._demolish_mesh.visible, "a refused drag outlines nothing")
 
 	# Over the houses: their lots outlined and named.
 	_point_at(Vector2(60.0, front_z - 1.0))
 	tool._update_drag(true)
-	var validation: Dictionary = simulation.validate_field_polygon(int(placed["building_id"]), tool._preview)
+	await _drive(settle, checked, "the field check over the houses answers")
+	var validation: Dictionary = await _settled(func() -> Dictionary: return simulation.validate_field_polygon(int(placed["building_id"]), tool._preview))
 	var count := int(validation.get("demolish_count", 0))
 	_expect(tool._valid and count > 0, "the drag over the houses is valid and takes them: %s" % validation)
 	_expect(tool._hint.text.contains("demolishes %d building" % count), "the hint names the demolition: '%s'" % tool._hint.text)
@@ -252,14 +277,11 @@ func _test_extraction_area(scene: Node3D) -> void:
 	tool._polygon_points.assign(area)
 	# The pointer on the first point: the close click's preview, the polygon as drawn.
 	_point_at(area[0])
+	# The label shows once a quote answered: a pending one keeps it as it was (hidden), and the
+	# tool's next frame asks again.
 	tool._update_polygon_mesh()
-	# A paused frame may hold the core: ask until the quote answers.
-	var quote: Dictionary = {"pending": true}
-	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
-	while bool(quote.get("pending", false)) and Time.get_ticks_msec() < deadline:
-		quote = simulation.get_industry_area_quote(int(placed["building_id"]), PackedVector2Array(area))
-		if bool(quote.get("pending", false)):
-			await process_frame
+	await _drive(Callable(tool, "_update_polygon_mesh"), func() -> bool: return tool._price_label.visible, "the area quote answers")
+	var quote: Dictionary = await _settled(func() -> Dictionary: return simulation.get_industry_area_quote(int(placed["building_id"]), PackedVector2Array(area)))
 	var count := int(quote.get("demolish_count", 0))
 	_expect(bool(quote.get("ok", false)) and count > 0, "the area over the houses is valid and takes them: %s" % quote)
 	_expect(tool._price_label.visible and tool._price_label.text.contains("demolishes %d building" % count), "the quote label names the demolition: '%s'" % tool._price_label.text)
@@ -296,7 +318,7 @@ func _test_service_over_parcels(scene: Node3D) -> void:
 	var count: int = tool._preview_cache_demolish_count
 	_expect(tool._preview_cache_placeable, "the lot over the houses on parcels is valid: '%s'" % tool._preview_cache_error)
 	_expect(count > 0 and count == int(spec["lot_demolishes"]), "the hover names what the Rust hover took: %d" % count)
-	var payload: Dictionary = simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y)
+	var payload: Dictionary = await _settled(func() -> Dictionary: return simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y))
 	var fill: PackedVector3Array = payload.get("demolish_parcels", PackedVector3Array())
 	_expect(fill.size() >= 3 * int(spec["lot_parcels"]) and fill.size() % 3 == 0, "the parcels as a triangle list: %d" % fill.size())
 	var mesh: Mesh = tool._demolish_mesh.mesh

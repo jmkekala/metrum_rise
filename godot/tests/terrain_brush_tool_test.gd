@@ -169,12 +169,22 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 	if not hit is Vector3:
 		return
 	# The disc covers both pads and the street.
+	# The hover preview answers nothing while the simulation thread holds the core and the tool
+	# keeps its last status; its next frame asks again, so the test drives the frames until the
+	# status turns or 20 s passed.
 	tool.set_roads_follow(false)
+	var preview_deadline := Time.get_ticks_msec() + 20000
 	tool._show_preview(hit, cursor)
+	while (tool._status & 2) == 0 and Time.get_ticks_msec() < preview_deadline:
+		await process_frame
+		tool._show_preview(hit, cursor)
 	_expect((tool._status & 2) != 0 and tool._label.text.contains("building and paved yard kept"),
 		"With Roads follow off the pads are kept: %d '%s'" % [tool._status, tool._label.text])
 	tool.set_roads_follow(true)
 	tool._show_preview(hit, cursor)
+	while (tool._status & 2) != 0 and Time.get_ticks_msec() < preview_deadline:
+		await process_frame
+		tool._show_preview(hit, cursor)
 	_expect((tool._status & 2) == 0, "With Roads follow on a following street's pads are free: %d" % tool._status)
 	var rendered := DisplayServer.get_name() != "headless"
 	var drawn := NAN

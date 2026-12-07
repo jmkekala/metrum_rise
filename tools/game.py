@@ -1798,9 +1798,11 @@ class Chain:
                     # cargo and Godot children too), not only flock.
                     child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
                                              stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-                    entry["child"] = child.pid
-                    self.save(status)
+                    # A stop from here on stops the step's group: the signal can come while
+                    # the status is saved, before the wait.
                     try:
+                        entry["child"] = child.pid
+                        self.save(status)
                         code = child.wait()
                     except KeyboardInterrupt:
                         os.killpg(child.pid, signal.SIGTERM)
