@@ -218,6 +218,8 @@ impl SimCore {
         // The buildings' land changed since the last adoption (`docs/parcels.md` section 19.5,
         // round G1b): `O(1)` with nothing noted.
         (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        // The zoned land a road edit's or a building's re-cut changed (`docs/parcels.md` 20.8).
+        self.tell_vegetation_of_zoned_land();
         adoption
     }
 

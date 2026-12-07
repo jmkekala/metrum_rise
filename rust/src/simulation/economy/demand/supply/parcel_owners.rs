@@ -120,7 +120,7 @@ impl ParcelOwners {
         let mut now: BTreeMap<u64, Vec<(u64, Option<LandUse>)>> = BTreeMap::new();
         for (block, entry) in book.painted_blocks() {
             let free = entry.cut.free as usize;
-            let held = (entry.keys.iter().zip(&entry.cut.zoned[..free]))
+            let held = (entry.keys.iter().zip(&entry.cut.land_use[..free]))
                 .filter(|(key, _)| book.free_parcel(**key).is_some())
                 .map(|(&key, &zoned)| (key, zoned));
             let old = self.blocks.remove(&block);
@@ -235,7 +235,7 @@ impl ParcelOwners {
 mod tests {
     use super::*;
     use crate::simulation::parcels::book::tests::{fill, grid_city};
-    use crate::simulation::parcels::paint::Paint;
+    use crate::simulation::parcels::frontage::LineValue;
 
     // Every held key's slot, by key.
     fn slots(owners: &ParcelOwners) -> BTreeMap<u64, usize> {
@@ -256,7 +256,7 @@ mod tests {
         // one block painted: its keys take slots 0.. in ascending key order
         fill(
             &mut core,
-            Paint::Land(LandUse::ResidentialLow),
+            LineValue::Land(LandUse::ResidentialLow),
             -100.0,
             -100.0,
         );
@@ -277,7 +277,7 @@ mod tests {
         owners.sync(Some(&core.parcels));
         assert_eq!(owners.revision(), 1);
         // a second block: the first's slots stand, the new keys follow them
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), 0.0, 0.0);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 0.0, 0.0);
         owners.sync(Some(&core.parcels));
         let second = slots(&owners);
         for (key, slot) in &first {
@@ -286,7 +286,7 @@ mod tests {
         assert!(owners.changes_since(1, &mut changed));
         assert_eq!(changed, (n..second.len()).collect::<Vec<_>>());
         // the first block unpainted: its slots are let go and logged, the second's stand
-        fill(&mut core, Paint::None, -100.0, -100.0);
+        fill(&mut core, LineValue::Erase, -100.0, -100.0);
         owners.sync(Some(&core.parcels));
         assert!(owners.changes_since(2, &mut changed));
         assert_eq!(changed, (0..n).collect::<Vec<_>>());
@@ -301,7 +301,7 @@ mod tests {
         // painted again for shops: the new keys take the slots let go, least first
         fill(
             &mut core,
-            Paint::Land(LandUse::CommercialLow),
+            LineValue::Land(LandUse::CommercialLow),
             -100.0,
             -100.0,
         );
@@ -329,21 +329,21 @@ mod tests {
     fn saved_slots_put_back_sync_as_the_running_table() {
         let mut core = grid_city();
         let mut owners = ParcelOwners::default();
-        let houses = Paint::Land(LandUse::ResidentialLow);
+        let houses = LineValue::Land(LandUse::ResidentialLow);
         fill(&mut core, houses, -100.0, -100.0);
         fill(&mut core, houses, 0.0, 0.0);
         owners.sync(Some(&core.parcels));
         // the first block erased: its slots are let go and spare
-        fill(&mut core, Paint::None, -100.0, -100.0);
+        fill(&mut core, LineValue::Erase, -100.0, -100.0);
         owners.sync(Some(&core.parcels));
         let saved = owners.saved();
         assert!(saved.held.len() < saved.len);
         let mut restored = ParcelOwners::restore(&saved);
         assert_eq!(restored.saved(), saved);
         // the book changes before either syncs: one block erased, two painted for shops
-        fill(&mut core, Paint::None, 0.0, 0.0);
-        fill(&mut core, Paint::Land(LandUse::CommercialLow), 100.0, 100.0);
-        fill(&mut core, Paint::Land(LandUse::CommercialLow), -100.0, 0.0);
+        fill(&mut core, LineValue::Erase, 0.0, 0.0);
+        fill(&mut core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
+        fill(&mut core, LineValue::Land(LandUse::CommercialLow), -100.0, 0.0);
         restored.hold(true);
         restored.sync(Some(&core.parcels));
         assert_eq!(restored.saved(), saved, "held: no sync");

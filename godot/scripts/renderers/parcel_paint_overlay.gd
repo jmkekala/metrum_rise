@@ -7,12 +7,12 @@
 ## materials take the tint and the cloud shadow. While shown, the ground draws the paint instead of
 ## the cells. The book's change gates are read each shown frame; chunk revisions only when they
 ## moved or the ring took chunks; masks only for chunks whose revision changed, two a frame.
-## A gesture's preview (`set_preview`, the arrays `paint_begin` and `paint_move` return) replaces
-## its chunks' layers until `clear_preview`.
+## The masks hold the zoned land Rust derives from the parcels (round F2); the zoning drag's
+## preview is the parcels' outlines (`parcel_outlines.gd`, round F3), not a tint.
 ##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_paint_chunk_states(),
-##   try_get_parcel_paint_chunk(), try_get_parcel_paint_preview(), get_parcel_paint_palette(),
-##   get_terrain_world_size(), get_zoning_cell_chunk_span()
+##   try_get_parcel_paint_chunk(), get_parcel_paint_palette(), get_terrain_world_size(),
+##   get_zoning_cell_chunk_span()
 extends Node3D
 
 # A layer: 64 x 256 RGBA8 pixels, four codes a pixel, exactly a mask's 65,536 bytes.
@@ -31,7 +31,7 @@ var simulation_node: Node
 var stream_node: Node
 ## Whether the paint is drawn: the tool that shows it sets it (round X0: the paint tool).
 var shown := false
-## Mask layers uploaded (committed and preview), their bytes, and chunk table uploads.
+## Mask layers uploaded, their bytes, and chunk table uploads.
 var uploads := 0
 var upload_bytes := 0
 var table_uploads := 0
@@ -46,13 +46,10 @@ var _masks: Texture2DArray
 var _table: Image
 var _table_dirty := false
 var _capacity := 0
-# Per resident chunk: its layer, its committed revision and bytes; preview bytes while previewed.
+# Per resident chunk: its layer, its committed revision and bytes.
 var _slots := {}
 var _revisions := {}
 var _committed := {}
-var _previews := {}
-# A preview the core was too busy to map into render chunks: asked again next frame.
-var _waiting_preview := {}
 var _epoch := PackedInt64Array()
 var _ring: Array[Vector2i] = []
 var _ring_revision := -1
@@ -76,8 +73,6 @@ func full_refresh() -> void:
 	_slots.clear()
 	_revisions.clear()
 	_committed.clear()
-	_previews.clear()
-	_waiting_preview = {}
 	_pending.clear()
 	_epoch = PackedInt64Array()
 	_check_ring = true
@@ -111,8 +106,6 @@ func _process(_delta: float) -> void:
 		_reallocate(FIRST_LAYERS)
 	_was_shown = true
 	_follow_ring()
-	if not _waiting_preview.is_empty():
-		set_preview(_waiting_preview)
 	_poll()
 	_publish()
 	RenderingServer.global_shader_parameter_set("parcel_paint_enabled", true)
@@ -182,60 +175,7 @@ func _poll() -> void:
 			continue
 		_revisions[key] = revision
 		_committed[key] = payload.mask
-		if not _previews.has(key):
-			_write(key, payload.mask)
-
-## Shows a gesture's preview: `preview` as `paint_begin` and `paint_move` return it (`chunks`,
-## `texels`, `values`). Rust composes each touched chunk's mask; chunks off the ring are skipped.
-func set_preview(preview: Dictionary) -> void:
-	if int(preview.get("count", 0)) == 0:
-		clear_preview()
-		return
-	var result: Dictionary = simulation_node.try_get_parcel_paint_preview(preview.chunks, preview.texels, preview.values)
-	if bool(result.get("busy", true)):
-		# A held core: the same preview is asked again on the next frame, so a pointer that
-		# stopped there still gets its preview (`docs/debug.md`, Busy Core).
-		_waiting_preview = preview
-		return
-	_waiting_preview = {}
-	var keys: PackedInt32Array = result.chunks
-	var masks: Array = result.masks
-	var touched := {}
-	for i in range(masks.size()):
-		var key := Vector2i(keys[i * 2], keys[i * 2 + 1])
-		if not _ring.has(key):
-			continue
-		touched[key] = true
-		if _previews.get(key) != masks[i]:
-			_previews[key] = masks[i]
-			_write(key, masks[i])
-	for key: Vector2i in _previews.keys():
-		if not touched.has(key):
-			_end_preview(key)
-	_publish()
-
-## Ends the preview: each previewed chunk shows its committed paint again, read at once so a
-## commit's new paint replaces the preview without a frame of the old.
-func clear_preview() -> void:
-	_waiting_preview = {}
-	for key: Vector2i in _previews.keys():
-		_end_preview(key)
-	_publish()
-
-func _end_preview(key: Vector2i) -> void:
-	_previews.erase(key)
-	var payload: Dictionary = simulation_node.try_get_parcel_paint_chunk(key.x, key.y)
-	if not bool(payload.get("busy", true)):
-		fetches += 1
-		if int(payload.revision) == 0:
-			_remove(key)
-			return
-		_revisions[key] = int(payload.revision)
-		_committed[key] = payload.mask
-	if _committed.has(key):
-		_write(key, _committed[key])
-	else:
-		_remove(key)
+		_write(key, payload.mask)
 
 # Writes `bytes` into the chunk's layer, taking a free layer for a new chunk.
 func _write(key: Vector2i, bytes: PackedByteArray) -> void:
@@ -259,7 +199,6 @@ func _write(key: Vector2i, bytes: PackedByteArray) -> void:
 func _remove(key: Vector2i) -> void:
 	_revisions.erase(key)
 	_committed.erase(key)
-	_previews.erase(key)
 	if _slots.has(key):
 		_slots.erase(key)
 		_set_table(key, 0)
@@ -291,7 +230,7 @@ func _reallocate(layers: int) -> void:
 	images.fill(Image.create_empty(WIDTH, HEIGHT, false, Image.FORMAT_RGBA8))
 	images[0] = _table
 	for key: Vector2i in _slots:
-		var bytes: PackedByteArray = _previews.get(key, _committed.get(key, PackedByteArray()))
+		var bytes: PackedByteArray = _committed.get(key, PackedByteArray())
 		if bytes.size() == LAYER_BYTES:
 			images[int(_slots[key])] = Image.create_from_data(WIDTH, HEIGHT, false, Image.FORMAT_RGBA8, bytes)
 			uploads += 1

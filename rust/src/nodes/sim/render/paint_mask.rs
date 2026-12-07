@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the ground draws of the parcel system (`PARCEL-09` part 2, `PARCEL-11`; `docs/parcels.md`
-//! sections 18.5, 19.7 and 19.15): the paint per 512 m chunk as one byte a 2 m texel, a gesture's
-//! preview over it, the free and built parcels of a chunk as polygons, and their outlines as the
-//! road tool's line quads. Rendering data only: nothing here writes the book or the raster.
+//! sections 18.5, 19.7 and 19.15): the zoned land per 512 m chunk as one byte a 2 m texel, the
+//! free and built parcels of a chunk as polygons, their outlines and the zoning drag's curb lines
+//! as the road tool's line quads. Rendering data only: nothing here writes the book or the raster.
 //!
 //! **Chunks.** A chunk is the render chunk the zoning ground mask uses: chunk `(x, z)` is the
 //! square from `512 (x, z)` metres, `(0, 0)` at the world's centre, so the paint and the cell
@@ -29,9 +29,10 @@
 //! chunk's ground revision ([`ground_revision`]) moves only with a source height change in the
 //! 512 m regions its outlines meet, so a terrain edit lays again only those chunks.
 //!
-//! **The parcels of the land being painted** (round X1, [`rest`]): when the pointer rests during a
-//! gesture, the blocks it touches are cut as its commit will cut them, off the core, and each
-//! render chunk that draws one is laid whole in place of its standing outlines.
+//! **The parcels of the land being zoned** (round F3, [`rest`]): at every move of the zoning drag,
+//! the blocks its lines touch are cut as its release will cut them, off the core, and each render
+//! chunk that draws one is laid whole in place of its standing outlines; the stretch itself is a
+//! curb line ([`curb_mesh`]).
 
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::WorldFrame;
@@ -76,15 +77,16 @@ const PREVIEW_ALPHA: f32 = 0.50;
 const ERASE_PREVIEW: [f32; 4] = [0.92, 0.92, 0.92, 0.40];
 
 /// The bridge's change gates: the book's counters as numbers that move whenever the paint, or
-/// the parcels drawn, may have changed. `[world, paint notes]` gate the paint,
-/// `[world, cuts and re-reads and drops, next built id, built count]` the parcels; `world` is
-/// the core's world generation, which a load or a new world advances. `O(1)`.
+/// the parcels drawn, may have changed. `[world, texels of the zoned-land raster written]` gate
+/// the paint (round F2: the raster is derived from the parcels, `docs/parcels.md` 20.8),
+/// `[world, cuts and drops, next built id, built count]` the parcels; `world` is the core's
+/// world generation, which a load or a new world advances. `O(1)`.
 pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 5] {
     let free = book.free_counters();
     [
         world,
-        book.counters().paint_notes,
-        free.cuts + free.rereads + free.dropped,
+        free.texels_written,
+        free.cuts + free.dropped,
         book.built().next_id(),
         book.built().len() as u64,
     ]
@@ -135,62 +137,6 @@ pub(crate) fn mask_revision(mask: &[u8; MASK_BYTES]) -> u64 {
     let mut h = revision_hasher();
     h.write(&mask[..]);
     h.finish() | 1
-}
-
-/// A gesture's preview over the committed paint (`docs/parcels.md` 19.7, the shape of
-/// `paint_begin` and `paint_move`): `cells` holds per raster chunk `[x, z, first, count]`,
-/// `texels` each changed texel's index in its raster chunk (`j * 256 + i`) and `values` the code
-/// the commit writes there. Puts into `out`, ascending by chunk, every render chunk a change
-/// lies in with its mask: the committed codes, and each changed texel's new code with
-/// [`PREVIEW_BIT`]. Malformed input (a run past the arrays, a code above 15) is skipped.
-/// `O(m (65,536 + 256 c log C) + k log m)` for the `k` changes in `m` render chunks.
-pub(crate) fn preview_masks(
-    raster: &PaintRaster,
-    cells: &[i32],
-    texels: &[i32],
-    values: &[u8],
-    out: &mut Vec<([i32; 2], Box<[u8; MASK_BYTES]>)>,
-) {
-    out.clear();
-    let world = *raster.world();
-    for run in cells.as_chunks::<4>().0 {
-        let [cx, cz, first, count] = *run;
-        let (Ok(first), Ok(count)) = (usize::try_from(first), usize::try_from(count)) else {
-            continue;
-        };
-        let (Some(indices), Some(codes)) = (
-            texels.get(first..first + count),
-            values.get(first..first + count),
-        ) else {
-            continue;
-        };
-        for (&index, &code) in indices.iter().zip(codes) {
-            if !(0..MASK_BYTES as i32).contains(&index) || code >= PREVIEW_BIT {
-                continue;
-            }
-            let t = [
-                cx * CHUNK_TEXELS + index % CHUNK_TEXELS,
-                cz * CHUNK_TEXELS + index / CHUNK_TEXELS,
-            ];
-            let centre = raster.centre(t);
-            let chunk = [
-                centre[0].div_euclid(CHUNK_MM) as i32,
-                centre[1].div_euclid(CHUNK_MM) as i32,
-            ];
-            let slot = match out.binary_search_by(|(at, _)| at.cmp(&chunk)) {
-                Ok(slot) => slot,
-                Err(slot) => {
-                    let mut mask = Box::new([0u8; MASK_BYTES]);
-                    paint_mask(raster, chunk, &mut mask);
-                    out.insert(slot, (chunk, mask));
-                    slot
-                }
-            };
-            let start = first_texel(&world, chunk);
-            let (u, v) = ((t[0] - start[0]) as usize, (t[1] - start[1]) as usize);
-            out[slot].1[v * MASK_SIDE + u] = code | PREVIEW_BIT;
-        }
-    }
 }
 
 /// The palette the shader reads a mask byte's look from: [`PALETTE_ENTRIES`] RGBA8 entries,
@@ -257,6 +203,8 @@ pub(crate) enum OutlineLook {
     FreeUnzoned = 1,
     /// A built parcel (quiet).
     Built = 2,
+    /// The zoning drag's stretch along the curb (round F3), in the chosen value's colour.
+    Stretch = 3,
 }
 
 /// The parcels one chunk draws, in world metres: free ones by ascending block key in their
@@ -382,7 +330,7 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
 // The free parcels of the painted block `entry` (origin `origin`) in its cut's order, in world
 // metres, each with its look: zoned or not. `O(points)`.
 fn push_free_parcels(out: &mut ChunkParcels, origin: Point, entry: &FreeBlock) {
-    for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.zoned) {
+    for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
         let (look, land_use) = match zoned {
             Some(use_) => (OutlineLook::Free, use_.id()),
             None => (OutlineLook::FreeUnzoned, 0),
@@ -419,7 +367,7 @@ pub(crate) fn parcels_revision(
         h.write_i64(block.origin[0]);
         h.write_i64(block.origin[1]);
         h.write_usize(entry.keys.len());
-        for (&free, zoned) in entry.keys.iter().zip(&entry.cut.zoned) {
+        for (&free, zoned) in entry.keys.iter().zip(&entry.cut.land_use) {
             h.write_u64(free);
             h.write_u8(zoned.map_or(0, |u| u.id()));
         }
@@ -487,6 +435,34 @@ impl OutlineStrips {
             }
             let first = self.points[*self.starts.last().expect("pushed above") as usize];
             self.points.push(first);
+        }
+    }
+
+    /// The strips of open lines `lines` (world millimetres) in look `look`, cut as
+    /// [`Self::fill`] cuts a polygon's edges, not closed. `O(P + L / step)`.
+    pub(crate) fn fill_lines(&mut self, lines: &[&[Point]], look: OutlineLook) {
+        self.points.clear();
+        self.starts.clear();
+        self.looks.clear();
+        for line in lines {
+            if line.len() < 2 {
+                continue;
+            }
+            self.starts.push(self.points.len() as u32);
+            self.looks.push(look);
+            let metres = |p: Point| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0];
+            for pair in line.windows(2) {
+                let (a, b) = (metres(pair[0]), metres(pair[1]));
+                let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let pieces = (length / OUTLINE_STEP_M).ceil().max(1.0) as usize;
+                for piece in 0..pieces {
+                    let t = piece as f64 / pieces as f64;
+                    self.points
+                        .push([a[0] + (b[0] - a[0]) * t, 0.0, a[1] + (b[1] - a[1]) * t]);
+                }
+            }
+            let last = metres(line[line.len() - 1]);
+            self.points.push([last[0], 0.0, last[1]]);
         }
     }
 
@@ -647,6 +623,24 @@ impl OutlinePlan {
         mesh.fill(&self.strips, lift);
         mesh
     }
+}
+
+/// The zoning drag's curb lines `lines` (world millimetres) laid on the published surface of
+/// `queries`, `lift` metres up, as the outlines' triangle list in [`OutlineLook::Stretch`]; empty
+/// without lines or before the first publication. `O(L / 8 m)` graded queries, off the core.
+pub(crate) fn curb_mesh(lines: &[&[Point]], queries: &FrameQueries, lift: f64) -> OutlineMesh {
+    let mut mesh = OutlineMesh::default();
+    let Some(surface) = queries.surface.as_deref() else {
+        return mesh;
+    };
+    if lines.is_empty() {
+        return mesh;
+    }
+    let mut strips = OutlineStrips::default();
+    strips.fill_lines(lines, OutlineLook::Stretch);
+    strips.drape(&|query| surface.with_graded_surface(|ground, scratch| query(ground, scratch)));
+    mesh.fill(&strips, lift);
+    mesh
 }
 
 /// [`ground_revision`] on the heightmap of the published surface of `queries`; 0 before the

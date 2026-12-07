@@ -79,7 +79,7 @@ fn vegetation_patch_record_on_the_benchmark_city() {
     use crate::simulation::parcels::book::ParcelBook;
     use crate::simulation::parcels::book::tests::{fill, inside_point};
     use crate::simulation::parcels::land_use::LandUse;
-    use crate::simulation::parcels::paint::Paint;
+    use crate::simulation::parcels::frontage::LineValue;
     let samples: usize = std::env::var("VEG_RECORD_SAMPLES")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -131,7 +131,7 @@ fn vegetation_patch_record_on_the_benchmark_city() {
         .collect();
     let t = Instant::now();
     for &(x, z) in &points {
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, z);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
     }
     eprintln!(
         "RECORD painted {} blocks of {} in {:.1} ms, {} paint chunks held",

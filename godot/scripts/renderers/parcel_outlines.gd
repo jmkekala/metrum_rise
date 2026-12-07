@@ -10,25 +10,29 @@
 ## and lays them on the ground off it, on its background pool (round T2b): the start returns a
 ## job, polled each frame; the chunk's old mesh stays drawn until the new one lands.
 ##
-## The parcels of the land being painted (round X1, `docs/parcels.md` 19.27): when the paint
-## tool's pointer rests during a gesture (`rest_changed`), Rust cuts the blocks the gesture touches
-## as its commit will and lays the whole outline mesh of each chunk that draws one; those meshes
-## stand in place of the chunks' standing ones until the pointer moves on, the gesture commits or
-## cancels, and the standing meshes, kept hidden meanwhile, come back as they were.
+## The parcels of the land being zoned (round F3, `docs/parcels.md` 20.6): while the zoning tool
+## drags, Rust cuts the blocks its lines touch as the release will and lays the whole outline mesh
+## of each chunk that draws one; the tool hands them on (`parcels_previewed`) and they stand in
+## place of the chunks' standing ones until the next preview lands or the drag ends, when the
+## standing meshes, kept hidden meanwhile, come back as they were. The stretch itself is a line
+## along the curb in the value's colour (`preview_changed`'s `curb`, look 3).
 ##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_chunk_states(),
-##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), start_parcel_rest_preview(),
-##   ParcelRestJob.try_take(), get_terrain_world_size(), get_zoning_cell_chunk_span()
+##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), paint_values(),
+##   get_terrain_world_size(), get_zoning_cell_chunk_span()
 extends Node3D
 
 const LineDepthShader := preload("res://scripts/shaders/road_tool_line_depth.gdshader")
 # The looks by the number Rust gives each outline: colour, width in pixels. The visual choice of
-# the early look (19.15): a free parcel plain white, one not zoned fainter, a built one quiet.
+# the early look (19.15): a free parcel plain white, one not zoned fainter, a built one quiet; the
+# drag's stretch (round F3) in the value's colour, set per drag.
 const LOOKS := [
 	[Color(1.0, 1.0, 1.0, 0.85), 2.0],
 	[Color(1.0, 1.0, 1.0, 0.4), 1.5],
 	[Color(0.1, 0.1, 0.1, 0.3), 1.5],
+	[Color(1.0, 1.0, 1.0, 1.0), 4.0],
 ]
+const STRETCH_LOOK := 3
 # The shader's palette size (`road_tool_line.gdshaderinc`).
 const SHADER_LOOKS := 16
 const UPLOADS_PER_FRAME := 2
@@ -36,7 +40,7 @@ const UPLOADS_PER_FRAME := 2
 var simulation_node: Node
 ## The streaming core holding the zoning ring; found beside the outlines when left unset.
 var stream_node: Node
-## The paint tool whose rests show the parcels of the land being painted; found beside the
+## The zoning tool whose drags show the parcels of the land being zoned; found beside the
 ## outlines when left unset.
 var paint_tool: Node
 ## Whether the outlines are drawn: the tool that shows them sets it (round X0: the paint tool).
@@ -45,9 +49,9 @@ var shown := false
 var uploads := 0
 var fetches := 0
 var state_queries := 0
-## Rest previews started in Rust, and their chunk meshes built (round X1).
-var rest_starts := 0
-var rest_uploads := 0
+## Drag previews shown, and their chunk meshes built (round F3).
+var preview_shows := 0
+var preview_uploads := 0
 
 var _span := 512.0
 var _world := Vector2.ZERO
@@ -64,10 +68,12 @@ var _pending_revisions := {}
 var _pending_grounds := {}
 # Chunks being laid: the start's result (`revision`, `ground`, `job`).
 var _jobs := {}
-# The rest preview: the job being cut and laid, and the chunk meshes shown in place of the
-# standing ones, by chunk.
-var _rest_job: RefCounted = null
+# The drag's preview: the chunk meshes shown in place of the standing ones, by chunk; the
+# stretch's curb line; the values' colours by code.
 var _rest_meshes := {}
+var _curb: MeshInstance3D = null
+var _colours := {}
+var _colors := PackedColorArray()
 
 func _ready() -> void:
 	top_level = true
@@ -76,7 +82,8 @@ func _ready() -> void:
 	if paint_tool == null:
 		paint_tool = get_node_or_null("../PaintTool")
 	if paint_tool != null:
-		paint_tool.rest_changed.connect(_on_rest_changed)
+		paint_tool.parcels_previewed.connect(_on_parcels_previewed)
+		paint_tool.preview_changed.connect(_on_drag_answer)
 	_span = simulation_node.get_zoning_cell_chunk_span()
 	_world = simulation_node.get_terrain_world_size()
 	var colors := PackedColorArray()
@@ -86,6 +93,7 @@ func _ready() -> void:
 	for look in range(LOOKS.size()):
 		colors[look] = LOOKS[look][0]
 		widths[look] = LOOKS[look][1]
+	_colors = colors
 	var none := PackedFloat32Array()
 	none.resize(SHADER_LOOKS)
 	_material.shader = LineDepthShader
@@ -112,11 +120,6 @@ func _process(_delta: float) -> void:
 	if not shown:
 		return
 	_follow_ring()
-	if _rest_job != null:
-		var laid: Dictionary = _rest_job.try_take()
-		if bool(laid.get("ready", false)):
-			_rest_job = null
-			_show_rest(laid)
 	var epochs: PackedInt64Array = simulation_node.try_get_parcel_draw_epochs()
 	if epochs.is_empty():
 		return
@@ -245,18 +248,38 @@ func _new_instance() -> MeshInstance3D:
 	add_child(instance)
 	return instance
 
-func _on_rest_changed(resting: bool) -> void:
-	clear_rest_preview()
-	if not resting or not shown:
+# The drag's answer: its stretch's curb line in the value's colour; a drag that ended shows the
+# standing outlines again.
+func _on_drag_answer(answer: Dictionary) -> void:
+	if not bool(answer.get("active", false)):
+		clear_rest_preview()
 		return
-	var started: Dictionary = simulation_node.start_parcel_rest_preview()
-	if bool(started.get("active", false)):
-		rest_starts += 1
-		_rest_job = started.job
+	if not shown:
+		return
+	var curb: Dictionary = answer.get("curb", {})
+	if _curb == null:
+		_curb = _new_instance()
+	var indices: PackedInt32Array = curb.get("indices", PackedInt32Array())
+	_curb.mesh = null if indices.is_empty() else _mesh_of(curb)
+	_set_stretch_colour()
 
-# The rest preview's chunk meshes in place of the standing ones. A chunk with no parcel left draws
-# an empty mesh: the standing one stays hidden all the same.
-func _show_rest(laid: Dictionary) -> void:
+# The value's colour for the stretch's look, from Rust's list of values (read once).
+func _set_stretch_colour() -> void:
+	if _colours.is_empty():
+		for entry in simulation_node.paint_values():
+			_colours[int(entry["code"])] = entry["color"]
+	var colour: Color = _colours.get(int(paint_tool.value), Color.WHITE)
+	if _colors[STRETCH_LOOK] != colour:
+		_colors[STRETCH_LOOK] = colour
+		_material.set_shader_parameter("colors", _colors)
+
+# The drag's previewed chunk meshes in place of the standing ones, the last preview's dropped. A
+# chunk with no parcel left draws an empty mesh: the standing one stays hidden all the same.
+func _on_parcels_previewed(laid: Dictionary) -> void:
+	if not shown or not paint_tool.preview.get("active", false):
+		return
+	_clear_preview_meshes()
+	preview_shows += 1
 	var chunks: PackedInt32Array = laid.chunks
 	var meshes: Array = laid.meshes
 	for i in range(meshes.size()):
@@ -269,11 +292,16 @@ func _show_rest(laid: Dictionary) -> void:
 		var standing: MeshInstance3D = _meshes.get(key)
 		if standing != null:
 			standing.visible = false
-		rest_uploads += 1
+		preview_uploads += 1
 
-## Ends the rest preview: a job not landed is dropped, and the standing meshes come back.
+## Ends the drag's preview: the standing meshes come back and the curb line goes.
 func clear_rest_preview() -> void:
-	_rest_job = null
+	_clear_preview_meshes()
+	if _curb != null:
+		_curb.queue_free()
+		_curb = null
+
+func _clear_preview_meshes() -> void:
 	for key: Vector2i in _rest_meshes.keys():
 		_rest_meshes[key].queue_free()
 		var standing: MeshInstance3D = _meshes.get(key)
@@ -290,11 +318,15 @@ func settled() -> bool:
 func resident_chunks() -> int:
 	return _meshes.size()
 
-## The chunks whose rest preview is shown in place of their standing meshes.
-func rest_chunks() -> Array:
+## The chunks whose drag preview is shown in place of their standing meshes.
+func preview_chunks() -> Array:
 	return _rest_meshes.keys()
 
-## The mesh drawn for `key`: the rest preview's while one is shown there, else the standing one,
+## The drag's curb line mesh, null for none.
+func curb_mesh() -> Mesh:
+	return _curb.mesh if _curb != null else null
+
+## The mesh drawn for `key`: the drag preview's while one is shown there, else the standing one,
 ## null for none.
 func drawn_mesh(key: Vector2i) -> Mesh:
 	var instance: MeshInstance3D = _rest_meshes.get(key, _meshes.get(key))

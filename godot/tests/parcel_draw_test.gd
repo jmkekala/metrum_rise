@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The parcel system's drawing (`PARCEL-09` part 2, round T2, `docs/parcels.md` 19.15): a test
-## town painted through the book; the paint overlay and the outlines upload the chunks that
-## changed and no other, nothing while idle, and a terrain edit lays again the outlines of the
-## chunk it touches alone (round T2b, outlines laid off the core); pixel probes find the tint, an outline and a
-## gesture's preview where the book says, and unpainted ground clear. Needs a rendering display
-## (gamescope's headless backend).
+## The parcel system's drawing (`PARCEL-09` part 2, rounds T2 and F3, `docs/parcels.md` 19.15 and
+## 20.8): a test town zoned through the book; the zoned-land overlay and the outlines upload the
+## chunks that changed and no other, nothing while idle; a road edit through a zoned block uploads
+## the zoned land and outlines of its chunk alone; a terrain edit lays again the outlines of the
+## chunk it touches alone (round T2b, outlines laid off the core); pixel probes find the tint and an
+## outline where the book says, unzoned ground clear, and the zoning drag's stretch drawn along its
+## curb in the value's colour and taken back by a cancel. Needs a rendering display (gamescope's
+## headless backend).
 extends SceneTree
 
 const OverlayScript := preload("res://scripts/renderers/parcel_paint_overlay.gd")
 const OutlinesScript := preload("res://scripts/renderers/parcel_outlines.gd")
+const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
 # The ground the probes look at: unshaded, black, with the zoning ground include's tint.
 const GROUND_SHADER := """
 shader_type spatial;
@@ -37,6 +40,7 @@ var _viewport: SubViewport
 var _camera: Camera3D
 var _overlay: Node3D
 var _outlines: Node3D
+var _tool: Node3D
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -144,9 +148,13 @@ func _build_scene() -> void:
 	_overlay.simulation_node = simulation
 	_overlay.stream_node = stream
 	_viewport.add_child(_overlay)
+	_tool = PaintToolScript.new()
+	_tool.simulation_node = simulation
+	_viewport.add_child(_tool)
 	_outlines = OutlinesScript.new()
 	_outlines.simulation_node = simulation
 	_outlines.stream_node = stream
+	_outlines.paint_tool = _tool
 	_viewport.add_child(_outlines)
 
 # T2-1, Godot side: changed chunks only; idle uploads nothing.
@@ -173,13 +181,15 @@ func _test_uploads() -> void:
 	_expect(_overlay._revisions[Vector2i(0, 0)] != revisions[Vector2i(0, 0)] and _overlay._revisions[Vector2i(1, 0)] == revisions[Vector2i(1, 0)], "the chunk uploaded is (0, 0)")
 	_expect(_outlines.uploads == counts[4] + 1 and _outlines._revisions[Vector2i(1, 0)] == outline_revisions[Vector2i(1, 0)], "its parcels upload in chunk (0, 0) alone: %d" % (_outlines.uploads - counts[4]))
 
-	# a road edit: no paint upload, the outlines of the chunk whose parcels changed
-	var paint_before := [_overlay.uploads, _overlay.fetches, _overlay.state_queries]
+	# a road edit writes no line, but the zoned land follows the parcels it cuts (round F2): the
+	# zoned land and the outlines of the chunk whose parcels changed, no other
+	var paint_before := [_overlay.uploads, _overlay.fetches]
+	revisions = _overlay._revisions.duplicate()
 	var outlines_before: int = _outlines.uploads
 	outline_revisions = _outlines._revisions.duplicate()
 	await _commit(Vector2(600, 100), Vector2(600, 200))
 	await _settle()
-	_expect([_overlay.uploads, _overlay.fetches, _overlay.state_queries] == paint_before, "a road edit asks and uploads no paint: %s then %s" % [paint_before, [_overlay.uploads, _overlay.fetches, _overlay.state_queries]])
+	_expect(_overlay.uploads == paint_before[0] + 1 and _overlay._revisions[Vector2i(0, 0)] == revisions[Vector2i(0, 0)] and _overlay._revisions[Vector2i(1, 0)] != revisions[Vector2i(1, 0)], "a street through block C uploads the zoned land of chunk (1, 0) alone: %d" % (_overlay.uploads - paint_before[0]))
 	_expect(_outlines.uploads == outlines_before + 1 and _outlines._revisions[Vector2i(0, 0)] == outline_revisions[Vector2i(0, 0)] and _outlines._revisions[Vector2i(1, 0)] != outline_revisions[Vector2i(1, 0)], "a street through block C uploads the outlines of chunk (1, 0) alone: %d" % (_outlines.uploads - outlines_before))
 
 	# T2b-3: a terrain edit inside the 512 m region of chunk (1, 0), more than the regions' 96 m
@@ -256,31 +266,24 @@ func _test_probes() -> void:
 	_expect(line.get_luminance() > 0.45 and line.get_luminance() > tint.get_luminance() + 0.3, "an outline lies on the parcel's edge")
 	_expect(clear.r < 0.02 and clear.g < 0.02 and clear.b < 0.02, "unpainted block B is clear")
 
-	# a preview of park over block B's middle, as `paint_move` would give it: a 5 by 5 texel
-	# square in its raster chunk
-	var world := simulation.get_terrain_world_size()
-	var origin := -world * 0.5
-	var first := Vector2i(((Vector2(500, 150) - origin) * 0.5).floor()) - Vector2i(2, 2)
-	var cell := Vector2i(first.x / 256, first.y / 256)
-	var texels := PackedInt32Array()
-	var values := PackedByteArray()
-	for j in range(5):
-		for i in range(5):
-			texels.append(((first.y + j) % 256) * 256 + (first.x + i) % 256)
-			values.append(11)
-	var preview := {"active": true, "count": 25, "chunks": PackedInt32Array([cell.x, cell.y, 0, 25]), "texels": texels, "values": values}
-	var uploads: int = _overlay.uploads
-	_overlay.set_preview(preview)
-	# The overlay asks again next frame while the simulation thread holds the core.
-	var preview_deadline := Time.get_ticks_msec() + 20000
-	while _overlay.uploads == uploads and Time.get_ticks_msec() < preview_deadline:
+	# The zoning drag's stretch along block B's south curb (z = 105), shops: drawn along the curb in
+	# the shops' colour, its parcels previewed in place of the chunks' standing outlines; a cancel
+	# takes both back.
+	var probe := Vector3(515, height, 105)
+	_tool.value = 4
+	_tool._publish(simulation.paint_begin(0, 4, Vector2(470, 103)))
+	_tool._publish(simulation.paint_move(Vector2(530, 103)))
+	_expect(bool(_tool.preview.get("active", false)) and _outlines.curb_mesh() != null, "the drag's stretch has a curb line")
+	var deadline_preview := Time.get_ticks_msec() + 20000
+	while (_tool.is_processing() or _outlines.preview_chunks().is_empty()) and Time.get_ticks_msec() < deadline_preview:
 		await process_frame
-	_expect(_overlay.uploads == uploads + 1, "a preview in one chunk uploads that chunk: %d" % (_overlay.uploads - uploads))
+	_expect(not _outlines.preview_chunks().is_empty(), "the drag's parcels are previewed: %s" % [_outlines.preview_chunks()])
 	image = await _capture()
-	var previewed := _pixel(image, Vector3(500, height, 150))
-	print("parcel_draw_test preview: %s" % previewed)
-	_expect(previewed.g > 0.05 and _dominant(previewed.r, previewed.g, previewed.b) == 1, "the park preview shows on block B")
-	_overlay.clear_preview()
+	var stretch := _pixel(image, probe)
+	print("parcel_draw_test stretch: %s (palette %s)" % [stretch, shops])
+	_expect(stretch.get_luminance() > 0.01 and _dominant(stretch.r, stretch.g, stretch.b) == _dominant(shops.r, shops.g, shops.b), "the stretch shows along block B's curb in the shops' colour")
+	_tool.cancel()
+	_expect(_outlines.preview_chunks().is_empty() and _outlines.curb_mesh() == null, "the cancel takes the preview back")
 	image = await _capture()
-	var cleared := _pixel(image, Vector3(500, height, 150))
-	_expect(cleared.r < 0.02 and cleared.g < 0.02 and cleared.b < 0.02, "a cleared preview leaves block B clear: %s" % cleared)
+	var cleared := _pixel(image, probe)
+	_expect(cleared.r < 0.02 and cleared.g < 0.02 and cleared.b < 0.02, "a cancelled drag leaves block B's curb clear: %s" % cleared)

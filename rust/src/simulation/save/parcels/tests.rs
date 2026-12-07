@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Round trips of the parcel tables by hand cases (bar S1-3, `docs/parcels.md` section 19.6):
-//! paint at the world's edge and an emptied chunk, built parcels with their rectangles from id 0,
-//! a block's release count, keys with every bit set below the top, and refusals of bad rows.
+//! Round trips of the parcel tables by hand cases (bar S1-3, `docs/parcels.md` sections 19.6 and
+//! 20.2): frontage lines at the world's edge with every value and their counter, built parcels
+//! with their rectangles from id 0, a block's release count, keys with every bit set below the
+//! top, and refusals of bad rows (format 136, round F2).
 
 use super::*;
 use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
@@ -27,41 +28,40 @@ fn part_world() -> WorldFrame {
     WorldFrame::new((-300.0, 100.0), (1100.0, 600.0))
 }
 
-const HOUSES: Paint = Paint::Land(LandUse::ResidentialLow);
+const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
 
-/// The paint: texels at the world's last corner, at chunk borders, every value, and a chunk
-/// painted and emptied again, which is not held and not saved.
+/// The lines: every value, points at the world's corners and edges, a line written and taken
+/// out again (its id is not saved, the counter is), written and read again equal by the set's
+/// hash, ids and counter included. No road holds them: a line on no curb is kept (section 20.2).
 #[test]
-fn paint_round_trips_at_the_worlds_edge_and_an_emptied_chunk_is_not_saved() {
+fn lines_round_trip_with_their_counter_at_the_worlds_edge() {
     let world = part_world();
     let mut book = ParcelBook::new(world);
-    let raster = book.raster_mut();
-    for (k, t) in [
-        [0, 0],
-        [255, 0],
-        [256, 256],
-        [549, 299],
-        [512, 256],
-        [300, 10],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        raster.set(t, Paint::from_code(1 + (k % 11) as u8).unwrap());
+    let (lo, hi) = (world.origin, world.far);
+    let mut lines = Vec::new();
+    for code in 0..=10u8 {
+        let x = lo[0] + i64::from(code) * 1_000;
+        lines.push((
+            LineValue::from_code(code).unwrap(),
+            vec![[x, lo[1]], [x + 500, lo[1] + 7], [x + 900, hi[1]]],
+        ));
     }
-    raster.set([549, 298], Paint::Park);
-    raster.set([548, 299], Paint::KeepEmpty);
-    // chunk (1, 0) holds one texel, then none
-    raster.set([300, 10], Paint::None);
-    assert_eq!(
-        raster.chunks().collect::<Vec<_>>(),
-        [(0, 0), (1, 1), (2, 1)]
+    lines.push((HOUSES, vec![[hi[0], hi[1]], [hi[0] - 1, hi[1]]]));
+    let step = book.write_lines(lines).unwrap();
+    assert_eq!(book.lines().len(), step.added.len());
+    let gone = step.added[3].id;
+    book.apply_lines(
+        &crate::simulation::parcels::book::LineStep {
+            added: vec![step.added[3].clone()],
+            dropped: Vec::new(),
+        },
+        false,
     );
     let saved = round_trip(&book, &SavedParcelOwners::default(), &world).unwrap();
-    assert!(saved.raster == *book.raster());
-    assert_eq!(saved.raster.hash(), book.raster().hash());
-    assert!(saved.raster.chunk_bytes((1, 0)).is_none());
-    assert!(saved.raster.chunk_bytes((2, 1)).is_some());
+    assert!(saved.lines.get(gone).is_none());
+    assert_eq!(saved.lines.next_id(), book.lines().next_id());
+    assert_eq!(saved.lines.hash(), book.lines().hash());
+    assert!(saved.lines == *book.lines());
 }
 
 /// The built parcels from id 0 with their rectangles, a released one's block count, the counter,
@@ -117,7 +117,7 @@ fn built_parcels_releases_counter_and_slots_round_trip() {
     let mut again =
         ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     let releases = BTreeMap::from([(key, 1), (u64::MAX, 7)]);
-    let left_out = again.restore_saved(saved.raster, saved.built, 2, releases.clone());
+    let left_out = again.restore_saved(saved.lines, saved.built, 2, releases.clone());
     assert!(left_out.is_empty());
     let saved = round_trip(&again, &owners, &world).unwrap();
     assert_eq!(saved.releases, releases);
@@ -126,7 +126,8 @@ fn built_parcels_releases_counter_and_slots_round_trip() {
     assert_eq!(again.built().next_id(), 2);
 }
 
-/// Bad rows of the paint and the built parcels are refused with their reason (bar S1-4).
+/// Bad rows of the lines and the built parcels are refused with their reason (bars S1-4 and
+/// F2's load refusals of section 20.2).
 #[test]
 fn bad_parcel_rows_are_refused() {
     let world = part_world();
@@ -144,18 +145,6 @@ fn bad_parcel_rows_are_refused() {
         assert!(error.contains(why), "{sql}: {error}");
         tx.rollback().unwrap();
     };
-    // a texel past the world's edge in the last part chunk: place (300 - 256) * 256 + 0 = row 44
-    let mut bytes = vec![0u8; CHUNK_BYTES];
-    bytes[(44 * 256) / 2] = 1;
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    refused(
-        &format!("INSERT INTO parcel_paint_chunks VALUES (0, 1, x'{hex}')"),
-        "outside the world",
-    );
-    refused(
-        "INSERT INTO parcel_paint_chunks VALUES (0, 0, zeroblob(32769))",
-        "not 32768",
-    );
     let polygon = |points: &[[i64; 2]]| -> String {
         points
             .iter()
@@ -170,6 +159,26 @@ fn bad_parcel_rows_are_refused() {
         [0, 210_000],
     ];
     let clockwise: Vec<[i64; 2]> = square.iter().rev().copied().collect();
+    // the lines: too few points, a segment of no length, a value above 10, an id at the counter
+    // or zero, a point off the world, a counter of zero
+    let line = |id: i64, value: i64, points: &[[i64; 2]]| {
+        format!(
+            "UPDATE parcel_state SET next_line_id = 5; INSERT INTO parcel_lines VALUES ({id}, {value}, x'{}')",
+            polygon(points)
+        )
+    };
+    let (a, b) = ([0, 200_000], [10_000, 200_000]);
+    refused(&line(1, 1, &[a]), "fewer than two points");
+    refused(&line(1, 1, &[a, a, b]), "segment of no length");
+    refused(&line(1, 11, &[a, b]), "value above 10");
+    refused(&line(5, 1, &[a, b]), "not below the line counter");
+    refused(&line(0, 1, &[a, b]), "not below the line counter");
+    refused(&line(1, 1, &[a, [2_000_000, 200_000]]), "off the world");
+    refused(
+        "UPDATE parcel_state SET next_line_id = 5; INSERT INTO parcel_lines VALUES (1, 1, x'0102')",
+        "has no points",
+    );
+    refused("UPDATE parcel_state SET next_line_id = 0", "line counter out of range");
     refused(
         &format!(
             "UPDATE parcel_state SET next_built_id = 1; INSERT INTO parcel_built VALUES (0, x'{}', 1, 0, NULL)",
@@ -211,10 +220,11 @@ fn bad_parcel_rows_are_refused() {
 
 /// Bar S1-7, a record run by hand in release under the exclusive timing lock: the save and the
 /// load of the benchmark city (`PopulatedCity::build(30_000)`, its book made from its roads as a
-/// load makes it) as it is, then with every block painted with houses: the whole save and load,
+/// load makes it) as it is, then with every block zoned with houses by the block gesture's
+/// lines (round F2): the whole save and load,
 /// the parcel writer's part (into an in-memory database), the parcel tables' bytes, and the
 /// load's parcel part step by step (the tables read and checked, the store from nothing, the
-/// built parcels put back, the buildings' land told, the painted blocks cut). Medians of
+/// built parcels put back, the buildings' land told, the zoned blocks cut). Medians of
 /// `PARCEL_SAVE_SAMPLES` (default 5) samples.
 #[test]
 #[ignore = "a record on the benchmark city; run by hand in release"]
@@ -261,13 +271,13 @@ fn parcel_save_record_on_the_benchmark_city() {
         let conn = Connection::open(&path).unwrap();
         let table_bytes: i64 = conn
             .query_row(
-                "SELECT (SELECT coalesce(sum(length(texels)), 0) FROM parcel_paint_chunks) + (SELECT coalesce(sum(length(polygon) + coalesce(length(site), 0)), 0) FROM parcel_built) + 16 * (SELECT count(*) FROM parcel_blocks) + 24 * (SELECT count(*) FROM parcel_supply_owners)",
+                "SELECT (SELECT coalesce(sum(length(points) + 16), 0) FROM parcel_lines) + (SELECT coalesce(sum(length(polygon) + coalesce(length(site), 0)), 0) FROM parcel_built) + 16 * (SELECT count(*) FROM parcel_blocks) + 24 * (SELECT count(*) FROM parcel_supply_owners)",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
         let chunks: i64 = conn
-            .query_row("SELECT count(*) FROM parcel_paint_chunks", [], |r| r.get(0))
+            .query_row("SELECT count(*) FROM parcel_lines", [], |r| r.get(0))
             .unwrap();
         drop(conn);
         let owners = core.demand.saved_parcel_owners();
@@ -305,7 +315,7 @@ fn parcel_save_record_on_the_benchmark_city() {
             parts[1].push(ms(t));
             let t = Instant::now();
             let left_out = book.restore_saved(
-                saved.raster,
+                saved.lines,
                 saved.built,
                 saved.next_built_id,
                 saved.releases,
@@ -323,7 +333,7 @@ fn parcel_save_record_on_the_benchmark_city() {
         }
         let [read, store, restore, told, cut] = parts.map(median);
         eprintln!(
-            "RECORD {label}: painted blocks {} chunks {chunks} built {} buildings {}; save {:.1} ms (parcel writer {:.3} ms), file {bytes} bytes (parcel tables {table_bytes}); load {:.1} ms (parcel tables read and checked {read:.2} ms, store {store:.2}, built put back {restore:.3}, land told {told:.2}, cut {cut:.2})",
+            "RECORD {label}: zoned blocks {} lines {chunks} built {} buildings {}; save {:.1} ms (parcel writer {:.3} ms), file {bytes} bytes (parcel tables {table_bytes}); load {:.1} ms (parcel tables read and checked {read:.2} ms, store {store:.2}, built put back {restore:.3}, land told {told:.2}, cut {cut:.2})",
             core.parcels.painted_block_count(),
             core.parcels.built().len(),
             core.allocator.buildings.len(),
@@ -332,7 +342,7 @@ fn parcel_save_record_on_the_benchmark_city() {
             median(load_ms),
         );
     };
-    record(&mut core, "unpainted");
+    record(&mut core, "bare");
     let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
@@ -340,6 +350,6 @@ fn parcel_save_record_on_the_benchmark_city() {
     for &(x, z) in &points {
         fill(&mut core, HOUSES, x, z);
     }
-    record(&mut core, "painted with houses");
+    record(&mut core, "zoned with houses");
     let _ = std::fs::remove_file(&path);
 }

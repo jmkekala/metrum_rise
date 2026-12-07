@@ -1,43 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The free parcels of the painted blocks (`docs/parcels.md` section 19.4): a cache of the
-//! paint's cut, kept per block key beside the block store.
+//! The free parcels of the zoned blocks (`docs/parcels.md` sections 19.4 and 20.3): a cache of
+//! the cut by frontage lines, kept per block key beside the block store, and the zoned-land
+//! raster derived from it (section 20.8).
 //!
-//! An entry is kept for every block whose paint holds a land use (a painted block): its paint
-//! counts, its cut ([`PaintedCut`]: the majority's land use, the free parcels and then the
-//! built ones, each parcel's land use and building-rectangle centre, the blocks the split was
-//! given with the box split's trees), and each free parcel's key (section 19.5). An unpainted
-//! block has no entry and nothing is cut for it.
+//! An entry is kept for every block whose street sides the lines zone with a land use (a zoned
+//! block; the book's readers still call it painted): its zoning ([`match_block`]), its cut
+//! ([`FrontageCut`]: the free parcels cut by cut, then the built ones, each parcel's land use,
+//! the blocks the kernel was given with the box split's trees) and each free parcel's key
+//! (section 19.5). A block with no land use zoned has no entry and nothing is cut for it.
 //!
 //! **When an entry is made again.** After a road edit, every key the store reports changed
-//! ([`BlockStore::changed_keys`]) is counted and cut again, or dropped. After a paint gesture,
-//! every block whose outline holds a changed texel is counted again ([`blocks_to_count`]): one
-//! whose majority stands has its parcels' land uses read again at their rectangles' centres,
-//! one whose majority changed, or that became painted, is cut again, one with no land use left
-//! is dropped. After a built parcel is added or released, the painted blocks it lies in are cut
-//! again. So the cache always equals [`cut_painted`] on every painted block of the store, with
-//! the built parcels that lie in it.
+//! ([`BlockStore::changed_keys`]) is matched and cut again, or dropped. After a line step, every
+//! block of the world cells its lines touch (`blocks_of_line`) is matched again; one whose zoning
+//! is unchanged keeps its entry, any other is cut again or dropped. After a built parcel is added
+//! or released, the zoned blocks it lies in are cut again with their zoning. So the cache always
+//! equals [`cut_block`] on the zoning of every block of the store, with the built parcels that
+//! lie in it.
 //!
-//! **Cost.** An update counts and cuts only the blocks named: the store's changed keys, the
-//! blocks a gesture's changes touch (section 2's bound), the blocks a built parcel lies in.
-//! The cuts run in parallel in the extension's shared pool (or the caller's own pool when the
-//! caller is a pool's worker) and are installed in ascending key order, so the result does not
-//! depend on the worker count. A block whose world cells hold no paint is not scanned: its
-//! counts are zero for `O(cells)` lookups. Nothing is called on an idle frame.
+//! **The zoned-land raster** (section 20.8). Each 2 m texel whose centre a parcel of an entry
+//! holds (by the row scan's half-open rule) holds that parcel's land use: a free parcel's, or a
+//! built parcel's as the cut reads it (the land use with the most zoned frontage along it, none
+//! without any; sections 20.3 step 3 and 20.5), so the lifecycle's read at a building's
+//! rectangle finds its parcel's land use. Every other texel holds none. It is written when an
+//! entry is made or dropped (the old entry's texels cleared, then the new one's written, every
+//! clear before every write, so blocks that changed shape never clear each other) and never
+//! saved. The texels whose value came or went are kept for the vegetation
+//! (`FreeParcels::take_changes`).
+//!
+//! **Cost.** An update matches and cuts only the blocks named: the store's changed keys, the
+//! blocks of a line step's cells, the blocks a built parcel lies in. The matches and cuts run in
+//! parallel in the extension's shared pool (or the caller's own pool when the caller is a pool's
+//! worker) and are installed in ascending key order, so the result does not depend on the worker
+//! count. The raster is written for the entries installed, `O(rows x n + texels)` each. Nothing
+//! is called on an idle frame.
 
 use super::super::blocks::{BlockStore, RoadBlock, WorldFrame};
 use super::super::box_split::BoxSplit;
+use super::super::frontage::{
+    BlockZoning, Cut, FrontageCut, FrontageLines, MatchCounters, cut_block, match_block,
+};
 use super::super::geom::{polygons_overlap, twice_area};
 use super::super::hash::{Fnv1a, mix};
 use super::super::joined::sites::{StripPlot, pick_strip_plot, strip_sites};
 use super::super::joined::tree::{TreeScratch, is_free_piece, node_is_sound, rect_fits_node};
 use super::super::joined::{Candidate, PlotRequest, pick_plot};
 use super::super::land_use::LandUse;
-use super::super::paint::{
-    PaintCounters, PaintCounts, PaintRaster, PaintedCut, ScanScratch, TexelChange, blocks_to_count,
-    count_block, cut_painted, reread_zoned,
-};
-use super::super::types::{BuiltParcel, Parcel, ParcelKind, Point};
+use super::super::paint::{Paint, PaintRaster, ScanScratch, TexelChange, outline_spans};
+use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
 use super::built::BuiltParcels;
 use rayon::prelude::*;
@@ -60,16 +70,18 @@ pub fn free_parcel_key(block_key: u64, polygon: &[Point]) -> u64 {
     LandId::FREE_BIT | (mix(block_key ^ h.finish()) & !LandId::FREE_BIT)
 }
 
-/// One painted block's entry: what [`cut_painted`] gives for it, with its paint counts and its
-/// free parcels' keys.
+/// One zoned block's entry: what [`cut_block`] gives for its zoning, with its free parcels'
+/// keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FreeBlock {
-    /// The block's paint, counted.
-    pub counts: PaintCounts,
-    /// The cut by the profile of the majority's land use, with the built parcels that lie in
-    /// the block.
-    pub cut: PaintedCut,
-    /// For each free parcel of the cut (the first [`PaintedCut::free`] parcels), its key
+    /// The block's origin (`RoadBlock::origin`), world millimetres: where the zoned-land raster
+    /// holds its parcels, kept so the entry is cleared from the raster after its block is gone.
+    pub origin: Point,
+    /// The zoning of the block's street sides by the lines ([`match_block`]).
+    pub zoning: BlockZoning,
+    /// The cut by that zoning, with the built parcels that lie in the block.
+    pub cut: FrontageCut,
+    /// For each free parcel of the cut (the first [`FrontageCut::free`] parcels), its key
     /// ([`free_parcel_key`]).
     pub keys: Vec<u64>,
 }
@@ -86,15 +98,15 @@ impl FreeBlock {
 pub struct FreeParcelRef<'a> {
     /// The key of the block it lies in.
     pub block: u64,
-    /// Its place among the block's parcels ([`PaintedCut::parcels`]).
+    /// Its place among the block's parcels ([`FrontageCut::parcels`]).
     pub index: u32,
     /// The parcel, in the block's frame.
     pub parcel: &'a Parcel,
-    /// The land use painted at its building rectangle's centre, or `None`: not zoned.
+    /// Its land use by its zoned frontage, or `None`: not zoned.
     pub land_use: Option<LandUse>,
 }
 
-/// The plot a request takes in a painted block: one free parcel, or a joined plot of several
+/// The plot a request takes in a zoned block: one free parcel, or a joined plot of several
 /// (section 10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FreePlot {
@@ -111,41 +123,44 @@ pub struct FreePlot {
     pub side: Option<u32>,
 }
 
-/// What the cache did, counted: the proof that its cost follows the edit (bar W2-2).
+/// What the cache did, counted: the proof that its cost follows the edit (bars W2-2, F2-5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FreeCounters {
-    /// The paint's own counters over every count and every search for blocks to count.
-    pub paint: PaintCounters,
-    /// Blocks looked at whose world cells hold no paint: counted as zero without a scan.
-    pub blocks_unpainted: u64,
+    /// What matching the blocks named did.
+    pub matching: MatchCounters,
     /// Blocks cut.
     pub cuts: u64,
-    /// Blocks whose parcels' land uses were read again, their cut kept.
-    pub rereads: u64,
+    /// Blocks matched after a line step whose zoning had not changed: their entry kept, no cut.
+    pub kept: u64,
     /// Entries dropped: the block is gone, holds no land use, or its key became held twice.
     pub dropped: u64,
+    /// Texels of the zoned-land raster written (cleared or set).
+    pub texels_written: u64,
 }
 
-// What one block's count decided.
+// What one block's match decided.
 enum Decision {
-    // no land use painted, or the block is not offered: no entry
+    // no land use zoned, or the block is not offered: no entry
     Drop,
-    // the majority stands: the counts and the land uses read again
-    Reread(PaintCounts),
+    // the zoning stands: the entry kept
+    Keep,
     // made again
     Entry(Box<FreeBlock>),
 }
 
-/// The cache: per painted block its entry, and every free parcel by key.
-#[derive(Clone, Debug, Default)]
+/// The cache: per zoned block its entry, every free parcel by key, and the zoned-land raster.
+#[derive(Clone, Debug)]
 pub(super) struct FreeParcels {
     blocks: BTreeMap<u64, FreeBlock>,
     // every free parcel by its key: (key, block key, place among the block's parcels)
     by_key: BTreeSet<(u64, u64, u32)>,
+    // the zoned-land raster (module documentation)
+    raster: PaintRaster,
+    // the texels whose value came or went since they were last taken, each once
+    changes: Vec<TexelChange>,
     counters: FreeCounters,
-    // Advances with every install that changed an entry (made, dropped or read again): what a
-    // reader of the free parcels compares to learn that nothing changed (round G2's owners of
-    // supply's rows).
+    // Advances with every install that changed an entry (made or dropped): what a reader of the
+    // free parcels compares to learn that nothing changed (round G2's owners of supply's rows).
     revision: u64,
     // the keys of the blocks cut, in the order of the updates (test builds)
     #[cfg(test)]
@@ -153,179 +168,232 @@ pub(super) struct FreeParcels {
 }
 
 impl FreeParcels {
-    /// Counts and cuts again every block the store's last update reports changed, and drops the
-    /// entries of the gone ones (section 19.3, a road commit's step 4). Call right after
-    /// [`BlockStore::update`] did work. `O(c log B)` for the `c` changed keys, the count of each
-    /// that lies on paint and the cut of each painted one, in parallel.
+    /// An empty cache on `world`. `O(1)`.
+    pub(super) fn new(world: WorldFrame) -> FreeParcels {
+        FreeParcels {
+            blocks: BTreeMap::new(),
+            by_key: BTreeSet::new(),
+            raster: PaintRaster::new(world),
+            changes: Vec::new(),
+            counters: FreeCounters::default(),
+            revision: 0,
+            #[cfg(test)]
+            cut_log: Vec::new(),
+        }
+    }
+
+    /// Matches and cuts again every block the store's last update reports changed, and drops
+    /// the entries of the gone ones (section 19.3, a road commit's step 4). Call right after
+    /// [`BlockStore::update`] did work. `O(c log B)` for the `c` changed keys, the match of each
+    /// and the cut of each zoned one, in parallel.
     pub(super) fn after_roads(
         &mut self,
         store: &BlockStore,
-        raster: &PaintRaster,
+        lines: &FrontageLines,
         built: &BuiltParcels,
         world: &WorldFrame,
     ) {
-        self.recount(store.changed_keys(), store, raster, built, world);
+        self.recount(store.changed_keys(), store, lines, built, world, false);
     }
 
-    /// Counts and cuts every block among `keys` from nothing: a load's free parcels, after its
-    /// paint, built parcels and taken land are in place (section 19.3, "a load"), `keys` the
-    /// blocks whose boxes touch a painted chunk. As [`Self::after_roads`] for those keys.
+    /// Matches and cuts every block among `keys` from nothing: a load's free parcels, after its
+    /// lines, built parcels and taken land are in place (section 19.3, "a load"), `keys` the
+    /// blocks of the cells the lines touch. As [`Self::after_roads`] for those keys.
     pub(super) fn after_load(
         &mut self,
         keys: &[u64],
         store: &BlockStore,
-        raster: &PaintRaster,
+        lines: &FrontageLines,
         built: &BuiltParcels,
         world: &WorldFrame,
     ) {
-        self.recount(keys, store, raster, built, world);
+        self.recount(keys, store, lines, built, world, false);
     }
 
-    // Counts every block of `keys` and cuts the painted ones; a key the store no longer offers
-    // drops its entry. In parallel; installed in ascending key order.
+    /// Matches again the blocks `keys` of a line step (the blocks of its lines' cells): one
+    /// whose zoning is unchanged keeps its entry, any other is cut again or dropped. The match
+    /// of each block and the cut of each changed one, in parallel.
+    pub(super) fn after_lines(
+        &mut self,
+        keys: &[u64],
+        store: &BlockStore,
+        lines: &FrontageLines,
+        built: &BuiltParcels,
+        world: &WorldFrame,
+    ) {
+        self.recount(keys, store, lines, built, world, true);
+    }
+
+    // Matches every block of `keys` and cuts the zoned ones; a key the store no longer offers
+    // drops its entry; with `reuse`, a block whose zoning equals its entry's keeps it. In
+    // parallel; installed in ascending key order.
     fn recount(
         &mut self,
         keys: &[u64],
         store: &BlockStore,
-        raster: &PaintRaster,
+        lines: &FrontageLines,
         built: &BuiltParcels,
         world: &WorldFrame,
+        reuse: bool,
     ) {
-        if keys.is_empty() {
-            return;
-        }
-        let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
-            keys.par_iter()
-                .map_init(ScanScratch::default, |scratch, &key| {
-                    let mut counters = FreeCounters::default();
-                    let decision = match store.block(key) {
-                        Some(block) => {
-                            let counts = counted(raster, block, scratch, &mut counters);
-                            made_again(raster, block, counts, built, world)
-                        }
-                        None => Decision::Drop,
-                    };
-                    (key, decision, counters)
-                })
-                .collect()
-        });
-        self.install(made, raster);
-    }
-
-    /// Counts again the blocks a gesture's `changes` touch (section 19.3, a paint gesture's
-    /// step 2): one whose majority stands keeps its cut and reads its parcels' land uses again,
-    /// one whose majority changed or that became painted is cut again, one with no land use left
-    /// is dropped. The bound of [`blocks_to_count`], the count of each block found, `O(k)` for
-    /// the `k` parcels of each block read again and the cut of each block cut, in parallel.
-    pub(super) fn after_paint(
-        &mut self,
-        changes: &[TexelChange],
-        store: &BlockStore,
-        raster: &PaintRaster,
-        built: &BuiltParcels,
-        world: &WorldFrame,
-    ) {
-        let mut keys = Vec::new();
-        blocks_to_count(
-            raster,
-            changes,
-            &[],
-            store,
-            &mut self.counters.paint,
-            &mut keys,
-        );
         if keys.is_empty() {
             return;
         }
         let entries = &self.blocks;
         let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
             keys.par_iter()
-                .map_init(ScanScratch::default, |scratch, &key| {
+                .map(|&key| {
                     let mut counters = FreeCounters::default();
-                    // every key found is held by one block of the store (`PaintBlocks`)
                     let decision = match store.block(key) {
-                        Some(block) => {
-                            let counts = counted(raster, block, scratch, &mut counters);
-                            let stands = counts.majority().is_some_and(|u| {
-                                entries.get(&key).is_some_and(|e| e.cut.land_use == u)
-                            });
-                            if stands {
-                                Decision::Reread(counts)
-                            } else {
-                                made_again(raster, block, counts, built, world)
+                        Some(block) => match Block::new(&block.input) {
+                            Ok(normal) => {
+                                let zoning =
+                                    match_block(block, &normal, lines, &mut counters.matching);
+                                let stands = entries.get(&key).is_some_and(|e| e.zoning == zoning)
+                                    || (entries.get(&key).is_none() && !zoning.has_land_use());
+                                if reuse && stands {
+                                    Decision::Keep
+                                } else {
+                                    made_again(block, zoning, built, world)
+                                }
                             }
-                        }
+                            Err(_) => Decision::Drop,
+                        },
                         None => Decision::Drop,
                     };
                     (key, decision, counters)
                 })
                 .collect()
         });
-        self.install(made, raster);
+        self.install(made);
     }
 
-    /// Cuts again the painted blocks among `keys`, with their counts as they stand: the blocks a
+    /// Cuts again the zoned blocks among `keys`, with their zoning as it stands: the blocks a
     /// built parcel was added to or released from (section 19.3). The cut of each, in parallel.
     pub(super) fn after_built(
         &mut self,
         keys: &[u64],
         store: &BlockStore,
-        raster: &PaintRaster,
         built: &BuiltParcels,
         world: &WorldFrame,
     ) {
         let entries = &self.blocks;
-        let work: Vec<(u64, &RoadBlock, PaintCounts)> = (keys.iter())
-            .filter_map(|&key| Some((key, store.block(key)?, entries.get(&key)?.counts)))
+        let work: Vec<(u64, &RoadBlock, &BlockZoning)> = (keys.iter())
+            .filter_map(|&key| Some((key, store.block(key)?, &entries.get(&key)?.zoning)))
             .collect();
         if work.is_empty() {
             return;
         }
         let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
             work.into_par_iter()
-                .map(|(key, block, counts)| {
-                    let decision = made_again(raster, block, counts, built, world);
+                .map(|(key, block, zoning)| {
+                    let decision = made_again(block, zoning.clone(), built, world);
                     (key, decision, FreeCounters::default())
                 })
                 .collect()
         });
-        self.install(made, raster);
+        self.install(made);
     }
 
-    // Puts the decisions in place, in ascending key order. `O(d log B + k log K)` for `d`
-    // decisions and the `k` parcels of the entries dropped and made, against `K` keys held.
-    fn install(&mut self, mut made: Vec<(u64, Decision, FreeCounters)>, raster: &PaintRaster) {
+    // Puts the decisions in place, in ascending key order: every entry dropped or replaced is
+    // taken out and its texels cleared first, then every new entry is put in and its texels
+    // written, then the raster's changes are netted per texel. `O(d log B + k log K + t log t)`
+    // for `d` decisions, the `k` parcels of the entries dropped and made against `K` keys held,
+    // and the `t` texels written.
+    fn install(&mut self, mut made: Vec<(u64, Decision, FreeCounters)>) {
         made.sort_unstable_by_key(|m| m.0);
-        if !made.is_empty() {
-            self.revision += 1;
-        }
+        let mut scan = ScanScratch::default();
+        let mut spans = Vec::new();
+        let mut written: Vec<TexelChange> = Vec::new();
+        let mut put = Vec::new();
+        let mut changed = false;
         for (key, decision, counters) in made {
             self.add_counters(&counters);
             match decision {
+                Decision::Keep => self.counters.kept += 1,
                 Decision::Drop => {
                     if let Some(old) = self.blocks.remove(&key) {
                         self.unindex(key, &old);
+                        self.paint(&old, false, &mut scan, &mut spans, &mut written);
                         self.counters.dropped += 1;
-                    }
-                }
-                Decision::Reread(counts) => {
-                    if let Some(entry) = self.blocks.get_mut(&key) {
-                        entry.counts = counts;
-                        reread_zoned(raster, &mut entry.cut);
-                        self.counters.rereads += 1;
+                        changed = true;
                     }
                 }
                 Decision::Entry(entry) => {
                     if let Some(old) = self.blocks.remove(&key) {
                         self.unindex(key, &old);
+                        self.paint(&old, false, &mut scan, &mut spans, &mut written);
                     }
-                    for (index, &free) in entry.keys.iter().enumerate() {
-                        self.by_key.insert((free, key, index as u32));
+                    put.push((key, entry));
+                    changed = true;
+                }
+            }
+        }
+        for (key, entry) in put {
+            for (index, &free) in entry.keys.iter().enumerate() {
+                self.by_key.insert((free, key, index as u32));
+            }
+            self.paint(&entry, true, &mut scan, &mut spans, &mut written);
+            self.counters.cuts += 1;
+            #[cfg(test)]
+            self.cut_log.push(key);
+            self.blocks.insert(key, *entry);
+        }
+        if changed {
+            self.revision += 1;
+        }
+        self.counters.texels_written += written.len() as u64;
+        // per texel its value before the first write and after the last: came or went
+        written.sort_by_key(|c| c.texel);
+        for run in written.chunk_by(|a, b| a.texel == b.texel) {
+            let (old, new) = (run[0].old, run[run.len() - 1].new);
+            if (old == Paint::None) != (new == Paint::None) {
+                self.changes.push(TexelChange {
+                    texel: run[0].texel,
+                    old,
+                    new,
+                });
+            }
+        }
+    }
+
+    // Writes the parcels of `entry` into the raster (`set`: each its land use; a parcel with
+    // none is not written) or clears them (`set` false), logging each texel written. The row
+    // scan of each parcel, `O(rows x n + texels)`; the spans' buffer is reused.
+    fn paint(
+        &mut self,
+        entry: &FreeBlock,
+        set: bool,
+        scan: &mut ScanScratch,
+        spans: &mut Vec<[i32; 3]>,
+        written: &mut Vec<TexelChange>,
+    ) {
+        for (parcel, land_use) in entry.cut.parcels.iter().zip(&entry.cut.land_use) {
+            let value = match (set, land_use) {
+                (false, _) => Paint::None,
+                (true, Some(u)) => Paint::Land(*u),
+                (true, None) => continue,
+            };
+            spans.clear();
+            outline_spans(
+                &self.raster,
+                entry.origin,
+                &parcel.polygon,
+                (0, i32::MAX),
+                scan,
+                |j, i0, i1| spans.push([j, i0, i1]),
+            );
+            for &[j, i0, i1] in spans.iter() {
+                for i in i0..=i1 {
+                    if let Some(old) = self.raster.set([i, j], value)
+                        && old != value
+                    {
+                        written.push(TexelChange {
+                            texel: [i, j],
+                            old,
+                            new: value,
+                        });
                     }
-                    self.counters.cuts += 1;
-                    #[cfg(test)]
-                    self.cut_log.push(key);
-                    self.blocks.insert(key, *entry);
                 }
             }
         }
@@ -338,18 +406,43 @@ impl FreeParcels {
     }
 
     fn add_counters(&mut self, c: &FreeCounters) {
-        let (p, q) = (&mut self.counters.paint, &c.paint);
-        p.blocks_counted += q.blocks_counted;
-        p.texels_counted += q.texels_counted;
-        p.blocks_looked_at += q.blocks_looked_at;
-        p.texels_tested += q.texels_tested;
-        self.counters.blocks_unpainted += c.blocks_unpainted;
+        let (m, n) = (&mut self.counters.matching, &c.matching);
+        m.blocks += n.blocks;
+        m.lines += n.lines;
+        m.pairs += n.pairs;
+        m.cells += n.cells;
+        m.block_keys += n.block_keys;
         self.counters.cuts += c.cuts;
-        self.counters.rereads += c.rereads;
+        self.counters.kept += c.kept;
         self.counters.dropped += c.dropped;
     }
 
-    /// The entry of the painted block `key`. `O(log B)`.
+    /// Adds `c`'s matching to the counters: a line step's own matches (its lines' blocks).
+    pub(super) fn add_matching(&mut self, c: &MatchCounters) {
+        self.add_counters(&FreeCounters {
+            matching: *c,
+            ..FreeCounters::default()
+        });
+    }
+
+    /// The zoned-land raster (module documentation).
+    pub(super) fn raster(&self) -> &PaintRaster {
+        &self.raster
+    }
+
+    /// The raster to write by hand (the book's `raster_mut_for_test`).
+    #[cfg(test)]
+    pub(super) fn raster_mut_for_test(&mut self) -> &mut PaintRaster {
+        &mut self.raster
+    }
+
+    /// The texels whose value came or went since the last call, each once, by ascending texel
+    /// within each install; the list is emptied. `O(1)`.
+    pub(super) fn take_changes(&mut self) -> Vec<TexelChange> {
+        std::mem::take(&mut self.changes)
+    }
+
+    /// The entry of the zoned block `key`. `O(log B)`.
     pub(super) fn block(&self, key: u64) -> Option<&FreeBlock> {
         self.blocks.get(&key)
     }
@@ -360,12 +453,12 @@ impl FreeParcels {
         &self.blocks
     }
 
-    /// Every painted block's key and entry, by ascending key. `O(1)` to start.
+    /// Every zoned block's key and entry, by ascending key. `O(1)` to start.
     pub(super) fn iter(&self) -> impl Iterator<Item = (u64, &FreeBlock)> + '_ {
         self.blocks.iter().map(|(&key, entry)| (key, entry))
     }
 
-    /// How many painted blocks hold an entry. `O(1)`.
+    /// How many zoned blocks hold an entry. `O(1)`.
     pub(super) fn len(&self) -> usize {
         self.blocks.len()
     }
@@ -388,7 +481,7 @@ impl FreeParcels {
             block,
             index,
             parcel: &entry.cut.parcels[index as usize],
-            land_use: entry.cut.zoned[index as usize],
+            land_use: entry.cut.land_use[index as usize],
         })
     }
 
@@ -397,76 +490,61 @@ impl FreeParcels {
     }
 }
 
-// The counts of `block`: zero without a scan when none of the world cells its bounding box
-// touches holds paint. `O(cells)` then; else `count_block`'s cost.
-fn counted(
-    raster: &PaintRaster,
-    block: &RoadBlock,
-    scratch: &mut ScanScratch,
-    counters: &mut FreeCounters,
-) -> PaintCounts {
-    let world = raster.world();
-    let b = world_bounds(&block.input.outline, block.origin);
-    let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
-    let painted = (lo.0..=hi.0).any(|i| (lo.1..=hi.1).any(|j| raster.painted_in((i, j)) > 0));
-    if !painted {
-        counters.blocks_unpainted += 1;
-        return PaintCounts::default();
-    }
-    count_block(raster, block, scratch, &mut counters.paint)
-}
-
-// The entry a block with `counts` gets: none without a land use, else its cut with the built
+// The entry a block with `zoning` gets: none without a land use, else its cut with the built
 // parcels that lie in it and its free parcels' keys.
 // `install` counts the cut when it puts the entry in place.
 fn made_again(
-    raster: &PaintRaster,
     block: &RoadBlock,
-    counts: PaintCounts,
+    zoning: BlockZoning,
     built: &BuiltParcels,
     world: &WorldFrame,
 ) -> Decision {
-    match entry_of(raster, block, counts, built, world) {
+    match entry_of(block, zoning, built, world) {
         Some(entry) => Decision::Entry(Box::new(entry)),
         None => Decision::Drop,
     }
 }
 
-/// The entry of `block` with `counts` from nothing: the block with the built parcels of `built`
-/// that lie in it ([`with_built`]), cut by [`cut_painted`], and its free parcels' keys. `None`
-/// when no land use is painted in it. The cut's cost.
+/// The entry of `block` with `zoning` from nothing: the block with the built parcels of `built`
+/// that lie in it ([`with_built`]), cut by [`cut_block`], and its free parcels' keys. `None`
+/// when no land use is zoned in it or the split's check refuses it. The cut's cost.
 pub(super) fn entry_of(
-    raster: &PaintRaster,
     block: &RoadBlock,
-    counts: PaintCounts,
+    zoning: BlockZoning,
     built: &BuiltParcels,
     world: &WorldFrame,
 ) -> Option<FreeBlock> {
-    counts.majority()?;
-    let block = with_built(block, built, world);
-    let cut = cut_painted(raster, &block, &counts)?;
+    if !zoning.has_land_use() {
+        return None;
+    }
+    let with = with_built(block, built, world);
+    let cut = cut_block(&with, &zoning)?;
     let keys = (cut.parcels[..cut.free as usize].iter())
         .map(|p| free_parcel_key(block.input.key, &p.polygon))
         .collect();
-    Some(FreeBlock { counts, cut, keys })
+    Some(FreeBlock {
+        origin: block.origin,
+        zoning,
+        cut,
+        keys,
+    })
 }
 
-/// The entry `block` gets from nothing on `raster`: its count, then [`cut_painted`] with the
-/// built parcels of `built` that lie in it, as every update of the cache makes one. `None` when no
-/// land use is painted in it. A read of nothing but its arguments, so the paint tool's preview
-/// runs it off the core on a copy of the raster with a gesture's changes written and on
-/// [`BuiltParcels::near`] the block's box (`docs/parcels.md` section 2); by the cache's rule
-/// (it equals cuts from nothing, bar W2-1) it is the entry the gesture's commit gives the block.
-/// The count's and the cut's cost.
+/// The entry `block` gets from nothing by `lines`: its match, then [`cut_block`] with the built
+/// parcels of `built` that lie in it, as every update of the cache makes one. `None` when no
+/// land use is zoned in it. A read of nothing but its arguments, so a preview can run it off
+/// the core on copies of the lines and of [`BuiltParcels::near`] the block's box; by the cache's
+/// rule (it equals cuts from nothing) it is the entry a step writing those lines gives the
+/// block. The match's and the cut's cost.
 pub fn entry_from_nothing(
-    raster: &PaintRaster,
+    lines: &FrontageLines,
     block: &RoadBlock,
     built: &BuiltParcels,
     world: &WorldFrame,
-    scratch: &mut ScanScratch,
 ) -> Option<FreeBlock> {
-    let counts = counted(raster, block, scratch, &mut FreeCounters::default());
-    entry_of(raster, block, counts, built, world)
+    let normal = Block::new(&block.input).ok()?;
+    let zoning = match_block(block, &normal, lines, &mut MatchCounters::default());
+    entry_of(block, zoning, built, world)
 }
 
 /// `block` with the built parcels of `built` whose land it shares area with, in its frame, by
@@ -649,11 +727,13 @@ fn world_bounds(polygon: &[Point], origin: Point) -> [i64; 4] {
 /// of section 10 ([`pick_plot`]) over the free parcels and the joined plots in which the
 /// wanted rectangle fits.
 ///
-/// Under the box split the candidates are the free pieces of every root's tree whose free
-/// parcels under them are all zoned `land_use`, in the order of the roots and of each tree; the
+/// The plot is one of the land use's cut ([`Cut::of`]). Under the box split the candidates are
+/// the free pieces of the trees of that cut's parts whose free parcels under them are all zoned
+/// `land_use`, in the order of the parts and of each tree; the
 /// picked piece above leaf height must pass the output's exact tests ([`node_is_sound`]), or it
 /// is struck and the rule picks again ([`pick_node`](super::super::pick_node) on one root).
-/// Under the strips a parcel not zoned `land_use` is passed to [`strip_sites`] and
+/// Under the strips the cut's part (its copy of the block) is given, and a parcel not zoned
+/// `land_use` (another cut's, a built one) is passed to [`strip_sites`] and
 /// [`pick_strip_plot`] as taken land, so no group holds it.
 ///
 /// Box split: `O(t (n s + f n log n))` for the rectangle in each of `t` tree nodes and one
@@ -666,13 +746,15 @@ pub fn plot_for(
     land_use: LandUse,
 ) -> Option<FreePlot> {
     let cut = &entry.cut;
-    if cut.roots.iter().any(|root| root.tree.is_some()) {
+    let mine = Cut::of(land_use);
+    let profile = mine.profile();
+    if profile.method == SplitMethod::BoxSplit {
         return box_plot(key, entry, request, land_use);
     }
-    let root = cut.roots.first()?;
-    let profile = cut.land_use.profile_in_force();
-    // a parcel of another land use is taken land for this request
-    let parcels: Vec<Parcel> = (cut.parcels.iter().zip(&cut.zoned))
+    // the strips are given their cut's copy whole: one part
+    let root = cut.parts.iter().find(|p| p.cut == mine)?;
+    // a parcel of another land use (another cut's, a built one) is taken land for this request
+    let parcels: Vec<Parcel> = (cut.parcels.iter().zip(&cut.land_use))
         .map(|(p, z)| {
             let mut p = p.clone();
             if *z != Some(land_use) {
@@ -720,11 +802,12 @@ fn box_plot(
     let mut scratch = TreeScratch::default();
     // (root, node) of every piece the request may take
     let mut pieces: Vec<(u32, u32)> = Vec::new();
-    for (r, root) in cut.roots.iter().enumerate() {
-        let Some(split) = &root.tree else {
+    let mine = Cut::of(land_use);
+    for (r, root) in cut.parts.iter().enumerate() {
+        let Some(split) = root.tree.as_ref().filter(|_| root.cut == mine) else {
             continue;
         };
-        let zoned = zoned_under(split, root.first, &cut.zoned, land_use);
+        let zoned = zoned_under(split, root.first, &cut.land_use, land_use);
         for (i, node) in split.tree.iter().enumerate() {
             if zoned[i]
                 && is_free_piece(node)
@@ -741,7 +824,7 @@ fn box_plot(
         }
     }
     let node_of = |&(r, i): &(u32, u32)| {
-        let root = &cut.roots[r as usize];
+        let root = &cut.parts[r as usize];
         let split = root.tree.as_ref().expect("a piece of a tree");
         (root, split, &split.tree[i as usize])
     };
@@ -813,28 +896,27 @@ fn parcels_under(split: &BoxSplit, at: u32, first: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The cache as it must be from nothing (bar W2-1): every block of `blocks` (blocks from
-/// nothing, which the store equals) that the store offers, counted and cut with its built
-/// parcels, against what `free` holds, entry by entry, with the index of free parcel keys.
-/// Panics on the first difference. The cost of counting and cutting every painted block.
+/// The cache as it must be from nothing (bars W2-1, F2-2 and F2-4): every block of `blocks`
+/// (blocks from nothing, which the store equals) that the store offers, matched by `lines` and
+/// cut with its built parcels, against what `free` holds, entry by entry, with the index of free
+/// parcel keys; and the zoned-land raster against one written from nothing from those entries.
+/// Panics on the first difference. The cost of matching and cutting every block.
 #[cfg(test)]
 pub(super) fn check_free(
     free: &FreeParcels,
     blocks: &super::super::blocks::RoadBlocks,
     store: &BlockStore,
-    raster: &PaintRaster,
+    lines: &FrontageLines,
     built: &BuiltParcels,
     world: &WorldFrame,
 ) {
     let mut want: BTreeMap<u64, FreeBlock> = BTreeMap::new();
-    let (mut scratch, mut counters) = (ScanScratch::default(), FreeCounters::default());
     for block in &blocks.blocks {
         let key = block.input.key;
         if store.block(key).is_none() {
             continue;
         }
-        let counts = counted(raster, block, &mut scratch, &mut counters);
-        if let Some(entry) = entry_of(raster, block, counts, built, world) {
+        if let Some(entry) = entry_from_nothing(lines, block, built, world) {
             want.insert(key, entry);
         }
     }
@@ -842,7 +924,7 @@ pub(super) fn check_free(
     let wanted: Vec<u64> = want.keys().copied().collect();
     assert_eq!(
         held, wanted,
-        "the free-parcel cache against cuts from nothing: painted blocks"
+        "the free-parcel cache against cuts from nothing: zoned blocks"
     );
     for (key, entry) in &want {
         assert!(
@@ -858,5 +940,14 @@ pub(super) fn check_free(
     assert!(
         free.by_key == by_key,
         "the free-parcel cache: the index of free parcel keys"
+    );
+    let mut scratch = FreeParcels::new(*world);
+    let (mut scan, mut spans, mut written) = (ScanScratch::default(), Vec::new(), Vec::new());
+    for entry in want.values() {
+        scratch.paint(entry, true, &mut scan, &mut spans, &mut written);
+    }
+    assert!(
+        scratch.raster == free.raster,
+        "the zoned-land raster against one written from nothing"
     );
 }

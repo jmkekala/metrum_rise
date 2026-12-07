@@ -549,6 +549,14 @@ city (its `network_edges`, `network_nodes` and `network_edge_geometry` differ), 
 changes a table's rows needs the replay's drift understood first. The benchmark and economy
 cities are re-keyed by the format and made again by the timing runner's prepare.
 
+Save format 136 (`PARCEL-09` round F2, 2026-12-07, branch `parcel-f2`) saves the parcel system's
+frontage lines in place of its paint: `parcel_lines(line_id, value, points)` and
+`parcel_state.next_line_id`; `parcel_paint_chunks` is gone ([`parcels.md` 20.2 and
+20.15](parcels.md#2015-as-built-round-f2)). No older save loads. The Kuopio reference save is
+re-saved at format 136 as at 135: the new table and column put into the format-135 file, then
+`record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same bytes; against
+the format-135 file only `save_meta` and `parcel_state` differ.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

@@ -11,7 +11,7 @@ use crate::nodes::sim::core::street_scene::{
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::book::tests::fill;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::Paint;
+use crate::simulation::parcels::frontage::LineValue;
 
 fn row(parcel: u64, refusal: Option<&str>) -> LotVerdict {
     LotVerdict {
@@ -55,7 +55,7 @@ fn free_house_parcels(across: f32) -> Vec<LotVerdict> {
     )
     .unwrap();
     core.adopt_pending_cell_lots();
-    fill(&mut core, Paint::Land(LandUse::ResidentialLow), 40.0, 30.0);
+    fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 40.0, 30.0);
     core.adopt_pending_cell_lots();
     let catalog = core.demand.shared_runtime_catalog();
     let env = BuildingSiteEnvironment {

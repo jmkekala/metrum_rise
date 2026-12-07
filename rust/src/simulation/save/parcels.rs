@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The parcel system's tables (`PARCEL-08`, `PARCEL-09`, `docs/parcels.md` section 19.6): the
-//! paint raster's held chunks, the built parcels with the rectangles that placed their
-//! buildings, the blocks' release counts, the next built id, and supply's owner slots of free
-//! land. Everything else of the parcel book (the block store, the paint counts, the free
-//! parcels, taken land) is derived and made again at a load (section 19.3, "a load").
+//! The parcel system's tables (`PARCEL-08`, `PARCEL-09`, `docs/parcels.md` sections 19.6 and
+//! 20.2): the frontage lines, the built parcels with the rectangles that placed their buildings,
+//! the blocks' release counts, the next line and built ids, and supply's owner slots of free
+//! land. Everything else of the parcel book (the block store, the zoning, the free parcels, the
+//! zoned-land raster, taken land) is derived and made again at a load (section 19.3, "a load").
+//! Format 136 (round F2) saves the lines in place of format 135's paint chunks.
 //!
-//! **Row order.** Every table is written by ascending key: chunks by `(cell_x, cell_z)`, built
+//! **Row order.** Every table is written by ascending key: lines by id, built
 //! parcels by id (ascending id is the order of building, section 15 row 15), blocks by key as the
 //! book holds it, owner slots by slot. So the same book saves the same bytes.
 //!
@@ -14,8 +15,9 @@
 //! bit set: they are written as their bits (`as i64`) and read back as `u64`, as the yard tables
 //! write their land ids.
 //!
-//! **What the load trusts.** Nothing: a chunk of the wrong length, a texel value above 11 or
-//! outside the world, an empty chunk, a polygon of fewer than three vertices or not
+//! **What the load trusts.** Nothing: a line of fewer than two points, a segment of no length, a
+//! value above 10, a line id of zero or at or above the line counter, a point off the world, a
+//! polygon of fewer than three vertices or not
 //! counter-clockwise or outside the world, a land use or rectangle out of range, an id at or
 //! above the counter, a slot at or above the slot count, a key held by two slots, a building on a
 //! free key or on a built parcel the save does not hold, two buildings on one built parcel, a
@@ -39,9 +41,10 @@ use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, LandKin
 use crate::simulation::economy::demand::SavedParcelOwners;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{BuiltLeftOut, BuiltRecord, ParcelBook, SavedBuilt};
+use crate::simulation::parcels::frontage::{FrontageLine, FrontageLines, LineError, LineValue};
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{CHUNK_BYTES, CHUNK_TEXELS, Paint, PaintRaster};
+use crate::simulation::parcels::paint::TEXEL_MM;
 use crate::simulation::parcels::place::SavedSite;
 use crate::simulation::parcels::types::Point;
 use godot::prelude::Vector2;
@@ -62,7 +65,7 @@ const SITE_DIR_LIMIT: u64 = 1 << 31;
 /// What a save holds of the parcel system, read and checked row by row, before a load puts it in
 /// the book ([`restore`]).
 pub(super) struct SavedParcels {
-    raster: PaintRaster,
+    lines: FrontageLines,
     built: Vec<SavedBuilt>,
     next_built_id: u64,
     releases: BTreeMap<u64, u32>,
@@ -70,22 +73,24 @@ pub(super) struct SavedParcels {
     pub(super) owners: SavedParcelOwners,
 }
 
-/// Writes the parcel tables of `book` and supply's `owners`. `O(C + n v + R + S)` for the `C`
-/// held chunks (32,768 bytes each), the `n` built parcels of `v` vertices, the `R` blocks with
-/// releases and the `S` held slots: nothing grows with the city but the paint, the built parcels
-/// and the slots of the free parcels painted land holds. The book must not be in a job.
+/// Writes the parcel tables of `book` and supply's `owners`. `O(L p + n v + R + S)` for the `L`
+/// lines of `p` points, the `n` built parcels of `v` vertices, the `R` blocks with releases and
+/// the `S` held slots: nothing grows with the city but the lines, the built parcels and the
+/// slots of the free parcels zoned land holds. The book must not be in a job.
 pub(super) fn save(
     tx: &Transaction<'_>,
     book: &ParcelBook,
     owners: &SavedParcelOwners,
 ) -> SaveLoadResult<()> {
-    let raster = book.raster();
-    let mut chunk_stmt =
-        tx.prepare("INSERT INTO parcel_paint_chunks(cell_x, cell_z, texels) VALUES (?1, ?2, ?3)")?;
-    for key in raster.chunks() {
-        if let Some(bytes) = raster.chunk_bytes(key) {
-            chunk_stmt.execute(params![i64::from(key.0), i64::from(key.1), &bytes[..]])?;
-        }
+    let lines = book.lines();
+    let mut line_stmt =
+        tx.prepare("INSERT INTO parcel_lines(line_id, value, points) VALUES (?1, ?2, ?3)")?;
+    for line in lines.iter() {
+        line_stmt.execute(params![
+            u64_to_i64(line.id)?,
+            i64::from(line.value.code()),
+            pack_polygon(&line.points)
+        ])?;
     }
     let built = book.built();
     let mut built_stmt = tx.prepare(
@@ -106,9 +111,10 @@ pub(super) fn save(
         block_stmt.execute(params![key as i64, i64::from(count)])?;
     }
     tx.execute(
-        "INSERT INTO parcel_state(singleton, next_built_id, owner_slots) VALUES (1, ?1, ?2)",
+        "INSERT INTO parcel_state(singleton, next_built_id, next_line_id, owner_slots) VALUES (1, ?1, ?2, ?3)",
         params![
             u64_to_i64(built.next_id())?,
+            u64_to_i64(lines.next_id())?,
             super::usize_to_i64(owners.len)?
         ],
     )?;
@@ -125,24 +131,28 @@ pub(super) fn save(
     Ok(())
 }
 
-/// Reads and checks the parcel tables for the world `world` (module documentation). `O(C x
-/// 65,536 + n v + R log R + S log S)`.
+/// Reads and checks the parcel tables for the world `world` (module documentation). `O(L (p +
+/// log L) + n v + R log R + S log S)`.
 pub(super) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<SavedParcels> {
-    let (next_built_id, owner_slots): (i64, i64) = conn.query_row(
-        "SELECT next_built_id, owner_slots FROM parcel_state WHERE singleton = 1",
+    let (next_built_id, next_line_id, owner_slots): (i64, i64, i64) = conn.query_row(
+        "SELECT next_built_id, next_line_id, owner_slots FROM parcel_state WHERE singleton = 1",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     let next_built_id = i64_to_u64(next_built_id)?;
     if next_built_id > LandId::BUILT_BIT {
         return Err(SaveLoadError::custom("built parcel counter out of range"));
     }
-    let raster = load_raster(conn, world)?;
+    let next_line_id = i64_to_u64(next_line_id)?;
+    if next_line_id == 0 {
+        return Err(SaveLoadError::custom("frontage line counter out of range"));
+    }
+    let lines = load_lines(conn, world, next_line_id)?;
     let built = load_built(conn, world, next_built_id)?;
     let releases = load_releases(conn)?;
-    let owners = load_owners(conn, owner_slots, &raster)?;
+    let owners = load_owners(conn, owner_slots, world)?;
     Ok(SavedParcels {
-        raster,
+        lines,
         built,
         next_built_id,
         releases,
@@ -150,59 +160,48 @@ pub(super) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<Save
     })
 }
 
-// The raster from its chunks: each one 32,768 bytes, on the world, every value a paint code,
-// none outside the world, not all "none". `O(C x 65,536)`.
-fn load_raster(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<PaintRaster> {
-    let mut raster = PaintRaster::new(*world);
-    let size = raster.size();
-    let chunks = size.map(|texels| (texels + CHUNK_TEXELS - 1) / CHUNK_TEXELS);
-    let mut stmt = conn.prepare(
-        "SELECT cell_x, cell_z, texels FROM parcel_paint_chunks ORDER BY cell_x, cell_z",
-    )?;
+// The frontage lines by ascending id (section 20.2): each id below the counter and above zero,
+// its value a line value (0 to 10), its points two or more on the world with no segment of no
+// length, put back under its id. `O(L (p + log L))`.
+fn load_lines(
+    conn: &Connection,
+    world: &WorldFrame,
+    next_line_id: u64,
+) -> SaveLoadResult<FrontageLines> {
+    let mut lines = FrontageLines::with_counter(*world, next_line_id);
+    let mut stmt =
+        conn.prepare("SELECT line_id, value, points FROM parcel_lines ORDER BY line_id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let (x, z): (i64, i64) = (row.get(0)?, row.get(1)?);
-        let bytes: Vec<u8> = row.get(2)?;
-        let bad = |why: &str| SaveLoadError::custom(format!("paint chunk ({x}, {z}) {why}"));
-        let key = [i32::try_from(x), i32::try_from(z)];
-        let [Ok(i), Ok(j)] = key else {
-            return Err(bad("is off the world"));
+        let id: i64 = row.get(0)?;
+        let bad = |why: &str| SaveLoadError::custom(format!("frontage line {id} {why}"));
+        let id = u64::try_from(id)
+            .ok()
+            .filter(|&id| id > 0 && id < next_line_id)
+            .ok_or_else(|| bad("is not below the line counter"))?;
+        let value = u8::try_from(row.get::<_, i64>(1)?)
+            .ok()
+            .and_then(LineValue::from_code)
+            .ok_or_else(|| bad("has a value above 10"))?;
+        let points = unpack_points(&row.get::<_, Vec<u8>>(2)?)
+            .ok_or_else(|| bad("has no points"))?;
+        let line = FrontageLine {
+            id,
+            value,
+            points,
+            depth: None,
         };
-        if !(0..chunks[0]).contains(&i) || !(0..chunks[1]).contains(&j) {
-            return Err(bad("is off the world"));
-        }
-        if bytes.len() != CHUNK_BYTES {
-            return Err(bad(&format!(
-                "holds {} bytes, not {CHUNK_BYTES}",
-                bytes.len()
-            )));
-        }
-        let mut painted = false;
-        for (index, byte) in bytes.iter().enumerate() {
-            for half in 0..2 {
-                let code = (byte >> (4 * half)) & 0xF;
-                if code == 0 {
-                    continue;
-                }
-                let Some(value) = Paint::from_code(code) else {
-                    return Err(bad(&format!("holds the value {code}, above 11")));
-                };
-                let place = 2 * index + half;
-                let texel = [
-                    i * CHUNK_TEXELS + (place % CHUNK_TEXELS as usize) as i32,
-                    j * CHUNK_TEXELS + (place / CHUNK_TEXELS as usize) as i32,
-                ];
-                if raster.set(texel, value).is_none() {
-                    return Err(bad("paints a texel outside the world"));
-                }
-                painted = true;
-            }
-        }
-        if !painted {
-            return Err(bad("holds no paint"));
-        }
+        lines.restore(line).map_err(|e| {
+            bad(match e {
+                LineError::TooFewPoints => "has fewer than two points",
+                LineError::EmptySegment => "has a segment of no length",
+                LineError::OffWorld => "has a point off the world",
+                LineError::BadDepth => "has a depth of zero or less",
+                LineError::IdNotFree => "is not below the line counter",
+            })
+        })?;
     }
-    Ok(raster)
+    Ok(lines)
 }
 
 // The built parcels by ascending id, each below the counter, with its polygon, land use,
@@ -271,15 +270,15 @@ fn load_releases(conn: &Connection) -> SaveLoadResult<BTreeMap<u64, u32>> {
 }
 
 // Supply's owner slots: each below the count, each key a free parcel key held once, each land use
-// known. The count is at most one slot a texel of the world (a free parcel holds land), so a
-// damaged count cannot ask for more memory than the world's paint could need. `O(S log S)`.
+// known. The count is at most one slot a 2 m texel of the world (a free parcel holds land), so a
+// damaged count cannot ask for more memory than the world's land could need. `O(S log S)`.
 fn load_owners(
     conn: &Connection,
     owner_slots: i64,
-    raster: &PaintRaster,
+    world: &WorldFrame,
 ) -> SaveLoadResult<SavedParcelOwners> {
-    let size = raster.size();
-    let texels = i64::from(size[0]) * i64::from(size[1]);
+    let texels = ((world.far[0] - world.origin[0]) / TEXEL_MM)
+        .saturating_mul((world.far[1] - world.origin[1]) / TEXEL_MM);
     let len = usize::try_from(owner_slots)
         .ok()
         .filter(|_| owner_slots <= texels)
@@ -309,7 +308,7 @@ fn load_owners(
     Ok(SavedParcelOwners { len, held })
 }
 
-/// Puts the saved paint and built parcels into `book`, a book just made from the loaded roads,
+/// Puts the saved lines and built parcels into `book`, a book just made from the loaded roads,
 /// after checking them against `allocator`'s buildings (module documentation); a bad one refuses
 /// the load. `O(B + n log n)` and the book's [`ParcelBook::restore_saved`].
 pub(super) fn restore(
@@ -318,7 +317,7 @@ pub(super) fn restore(
     allocator: &BuildingAllocator,
 ) -> SaveLoadResult<()> {
     let SavedParcels {
-        raster,
+        lines,
         built,
         next_built_id,
         releases,
@@ -370,7 +369,7 @@ pub(super) fn restore(
             "parcel_load dropped_built_without_building={orphans}"
         );
     }
-    let left_out = book.restore_saved(raster, kept, next_built_id, releases);
+    let left_out = book.restore_saved(lines, kept, next_built_id, releases);
     match left_out.first() {
         None => Ok(()),
         Some((id, BuiltLeftOut::NoBlock)) => Err(SaveLoadError::custom(format!(
@@ -413,7 +412,7 @@ pub(super) fn attach_buildings(
     Ok(())
 }
 
-// The polygon as little-endian `i64` pairs, world millimetres.
+// The polygon's (or a line's) points as little-endian `i64` pairs, world millimetres.
 fn pack_polygon(polygon: &[Point]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(polygon.len() * 16);
     for p in polygon {
@@ -424,7 +423,16 @@ fn pack_polygon(polygon: &[Point]) -> Vec<u8> {
 }
 
 fn unpack_polygon(bytes: &[u8]) -> Option<Vec<Point>> {
-    if !bytes.len().is_multiple_of(16) || bytes.len() < 3 * 16 {
+    if bytes.len() < 3 * 16 {
+        return None;
+    }
+    unpack_points(bytes)
+}
+
+// Little-endian `i64` pairs (a polygon's or a line's points); `None` for a length that is not
+// whole pairs.
+fn unpack_points(bytes: &[u8]) -> Option<Vec<Point>> {
+    if !bytes.len().is_multiple_of(16) {
         return None;
     }
     let words: Vec<i64> = (bytes.as_chunks::<8>().0.iter())

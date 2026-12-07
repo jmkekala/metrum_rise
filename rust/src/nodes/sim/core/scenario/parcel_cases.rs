@@ -362,14 +362,13 @@ fn pads_overlap(a: &[Vector2], b: &[Vector2], eps: f32) -> bool {
 /// a parcel building's yard).
 #[test]
 fn cells_and_paint_on_the_same_land_keep_their_buildings_apart() {
-    use crate::simulation::parcels::book::tests::gesture;
-    use crate::simulation::parcels::paint::{Paint, PaintTool};
+    use crate::simulation::parcels::book::tests::zone;
+    use crate::simulation::parcels::frontage::LineValue;
     let mut scenario = GrowthScenario::starter_town();
-    let brush = PaintTool::Brush { radius: 32_000 };
-    for x in [-235.0, -165.0] {
+    for x in [-212.0, -188.0] {
         for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
-            let land = Paint::Land(LandUse::ResidentialLow);
-            gesture(&mut scenario.core, brush, land, from, &[to]);
+            let land = LineValue::Land(LandUse::ResidentialLow);
+            assert!(zone(&mut scenario.core, land, from, to));
         }
     }
     run_hours(&mut scenario, 24 * 6, |_| {}, |_, _| {});

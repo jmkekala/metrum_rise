@@ -11,9 +11,9 @@ use super::save_cases::{differing_tables, save, save_and_load};
 use super::*;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::parcels::book::tests::{fill, gesture};
+use crate::simulation::parcels::book::tests::{fill, zone};
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintTool};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -24,12 +24,14 @@ fn temp(name: &str) -> PathBuf {
     ))
 }
 
-// The book as a loaded game must hold it again: the paint, the built parcels with their
+// The book as a loaded game must hold it again: the frontage lines with their ids and counter
+// (round F2), the zoned-land raster cut again from them, the built parcels with their
 // rectangles, the release counts and the counter, the free parcels with their keys and land
 // uses, and supply's owner slots of free land.
 fn book_hash(core: &SimCore) -> u64 {
     let book: &ParcelBook = &core.parcels;
     let mut h = DefaultHasher::new();
+    book.lines().hash().hash(&mut h);
     book.raster().hash().hash(&mut h);
     let built = book.built();
     for (id, record) in built.iter() {
@@ -45,7 +47,7 @@ fn book_hash(core: &SimCore) -> u64 {
     built.release_counts().for_each(|count| count.hash(&mut h));
     built.next_id().hash(&mut h);
     for (key, entry) in book.painted_blocks() {
-        (key, &entry.keys, &entry.cut.zoned).hash(&mut h);
+        (key, &entry.keys, &entry.cut.land_use).hash(&mut h);
         for parcel in entry.free_parcels() {
             parcel.polygon.hash(&mut h);
         }
@@ -247,6 +249,15 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
         |_, _| {},
     );
     assert!(!order.is_empty(), "the town grew on parcels");
+    // bar F2-1: the town zoned by lines (houses, city, shops and industry on their streets, two
+    // cuts in the large land north-west) is cut as `cut_block` cuts it from nothing, and grows
+    crate::simulation::parcels::book::tests::check(&mut town.core, "grown a day");
+    let book = &town.core.parcels;
+    let cuts: std::collections::BTreeSet<LandUse> = (book.painted_blocks())
+        .flat_map(|(_, e)| e.cut.cuts.iter().map(|c| c.cut.least()))
+        .collect();
+    assert_eq!(cuts.len(), 4, "every cut: {cuts:?}");
+    assert!(book.painted_blocks().any(|(_, e)| e.cut.cuts.len() >= 2), "a block of two cuts");
 
     // a queued spawn on free land waiting for its minute
     run_until(&mut town, 72, &mut order, |core| {
@@ -285,13 +296,13 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
     let mut loaded = saved_and_loaded(&mut town.core, "road");
     continue_alike(&mut town.core, &mut loaded, 4, "road", false);
 
-    // right after a paint gesture: the block east of the centre street, north, filled with
-    // houses
+    // right after a line step: the block gesture with houses on the land east of the centre
+    // street, north (round F2; the paint's fill at (100, 150) held no block and wrote nothing)
     fill(
         &mut town.core,
-        Paint::Land(LandUse::ResidentialLow),
+        LineValue::Land(LandUse::ResidentialLow),
+        20.0,
         100.0,
-        150.0,
     );
     let mut loaded = saved_and_loaded(&mut town.core, "paint");
     continue_alike(&mut town.core, &mut loaded, 4, "paint", true);
@@ -314,11 +325,10 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
 #[test]
 fn a_town_of_cells_and_paint_saved_continues_as_the_running_game() {
     let mut town = GrowthScenario::starter_town();
-    let brush = PaintTool::Brush { radius: 32_000 };
-    for x in [-235.0, -165.0] {
+    for x in [-212.0, -188.0] {
         for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
-            let land = Paint::Land(LandUse::ResidentialLow);
-            gesture(&mut town.core, brush, land, from, &[to]);
+            let land = LineValue::Land(LandUse::ResidentialLow);
+            assert!(zone(&mut town.core, land, from, to));
         }
     }
     run_hours(&mut town, 24 * 3, |_| {}, |_, _| {});
@@ -377,38 +387,31 @@ fn a_damaged_parcel_save_is_refused_or_quarantined() {
             .unwrap_or_else(|| panic!("{name}: loaded"));
         assert!(error.contains(why), "{name}: {error}");
     };
-    // the paint: a chunk of the wrong length, a value above 11, an empty chunk, one off the world
+    // the lines (round F2): a value above 10, a line of one point, a segment of no length, an id
+    // at the counter, a point off the world
     refused(
-        "short-chunk",
-        "UPDATE parcel_paint_chunks SET texels = zeroblob(100) WHERE rowid = (SELECT min(rowid) FROM parcel_paint_chunks)",
-        "holds 100 bytes",
-    );
-    let error = edited("value-12", &|c| {
-        let (rowid, mut texels): (i64, Vec<u8>) = c
-            .query_row(
-                "SELECT rowid, texels FROM parcel_paint_chunks ORDER BY rowid LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap();
-        texels[4_000] = 0xC0 | (texels[4_000] & 0xF);
-        c.execute(
-            "UPDATE parcel_paint_chunks SET texels = ?1 WHERE rowid = ?2",
-            rusqlite::params![texels, rowid],
-        )
-        .unwrap();
-    })
-    .err()
-    .unwrap();
-    assert!(error.contains("above 11"), "{error}");
-    refused(
-        "empty-chunk",
-        "UPDATE parcel_paint_chunks SET texels = zeroblob(32768) WHERE rowid = (SELECT min(rowid) FROM parcel_paint_chunks)",
-        "holds no paint",
+        "line-value",
+        "UPDATE parcel_lines SET value = 11 WHERE line_id = (SELECT min(line_id) FROM parcel_lines)",
+        "value above 10",
     );
     refused(
-        "off-world",
-        "UPDATE parcel_paint_chunks SET cell_x = 99 WHERE rowid = (SELECT min(rowid) FROM parcel_paint_chunks)",
+        "line-short",
+        "UPDATE parcel_lines SET points = substr(points, 1, 16) WHERE line_id = (SELECT min(line_id) FROM parcel_lines)",
+        "fewer than two points",
+    );
+    refused(
+        "line-empty-segment",
+        "UPDATE parcel_lines SET points = CAST(substr(points, 1, 16) || points AS BLOB) WHERE line_id = (SELECT min(line_id) FROM parcel_lines)",
+        "segment of no length",
+    );
+    refused(
+        "line-id",
+        "UPDATE parcel_lines SET line_id = (SELECT next_line_id FROM parcel_state) WHERE line_id = (SELECT max(line_id) FROM parcel_lines)",
+        "not below the line counter",
+    );
+    refused(
+        "line-off-world",
+        "UPDATE parcel_lines SET points = CAST(x'00000000000000800000000000000000' || substr(points, 17) AS BLOB) WHERE line_id = (SELECT min(line_id) FROM parcel_lines)",
         "off the world",
     );
     // the counter below an id
@@ -491,3 +494,4 @@ fn a_damaged_parcel_save_is_refused_or_quarantined() {
     assert_eq!(loaded.allocator.buildings.len(), buildings);
     std::fs::remove_file(good).unwrap();
 }
+

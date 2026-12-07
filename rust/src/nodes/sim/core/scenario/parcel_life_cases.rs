@@ -10,7 +10,6 @@
 
 use super::parcel_cases::{hour_hash, run_hours};
 use super::*;
-use crate::nodes::sim::paint::PaintGesture;
 use crate::simulation::buildings::allocator::parcel_slot_tests::{
     HOUSE, HOUSE_LEFT, left_behind, painted_town as grid_town, place_at,
 };
@@ -21,7 +20,8 @@ use crate::simulation::economy::demand::{
 };
 use crate::simulation::parcels::geom::polygons_overlap;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintTool};
+use crate::simulation::parcels::book::tests::{fill, rezone_built, rezone_land, zone};
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::zoning::ZoneDensity;
 use std::path::PathBuf;
 
@@ -30,22 +30,6 @@ fn temp(name: &str) -> PathBuf {
         "metrum-parcel-life-{name}-{}.sqlite",
         std::process::id()
     ))
-}
-
-// Paints `value` with the game's paint gesture (the bridge's flow: press, moves, release):
-// a brush of `radius` metres from `at` through `to`.
-fn paint_with_tool(core: &mut SimCore, radius: f32, value: Paint, at: Vector2, to: &[Vector2]) {
-    let mm = |p: Vector2| [(p.x * 1000.0) as i64, (p.y * 1000.0) as i64];
-    let tool = PaintTool::Brush {
-        radius: (radius * 1000.0) as i64,
-    };
-    let mut gesture = PaintGesture::default();
-    gesture.begin(core, tool, value, mm(at));
-    for &p in to {
-        gesture.move_to(core, mm(p));
-    }
-    let written = gesture.commit(core).expect("the gesture commits");
-    assert!(written > 0, "the gesture painted something at {at:?}");
 }
 
 // The centre of building `index`'s rectangle in world metres: its pose's origin (every need is
@@ -251,7 +235,12 @@ fn reload_with(
 
 // Removes the two houses of a built town by `cause`, and does to the town without them what
 // the cause does to the land: the same paint erased and the same lot rezoned, the same load.
-fn apply(mut core: SimCore, cause: Cause, handles: Option<[u64; 2]>, centre: Vector2) -> SimCore {
+fn apply(
+    mut core: SimCore,
+    cause: Cause,
+    handles: Option<[u64; 2]>,
+    land: &[crate::simulation::parcels::types::Point],
+) -> SimCore {
     match cause {
         Cause::Demolition => {
             if let Some(handles) = handles {
@@ -280,9 +269,10 @@ fn apply(mut core: SimCore, cause: Cause, handles: Option<[u64; 2]>, centre: Vec
             core.adopt_pending_cell_lots();
         }
         Cause::Expired => {
-            // the paint under the parcel house erased with the game's brush; the cell house's
-            // lot rezoned for shops, as the parcel tool's rezone does
-            paint_with_tool(&mut core, 3.0, Paint::None, centre, &[]);
+            // the parcel house's frontage zoned residential medium by a line step (round F2: one
+            // cut, so the parcels stay; the low house is not legal there); the cell house's lot
+            // rezoned for shops, as the parcel tool's rezone does
+            assert!(rezone_land(&mut core, land, LineValue::Land(LandUse::ResidentialMedium)) > 0);
             let commercial = profile(&core, ZoneType::Commercial);
             (core.zoning)
                 .place_or_rezone_default_parcel_at(
@@ -346,13 +336,12 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         let (built, handles) = town(true);
         let parcel = index_of(&built, handles.unwrap()[0]).unwrap();
         let id = built_id(&built, parcel);
-        let centre = centre_of(&built, parcel);
         let polygon = built.parcels.built().get(id).unwrap().polygon.clone();
         let releases: u32 = built.parcels.built().release_counts().map(|(_, n)| n).sum();
         let (control, _) = town(false);
         // a day on, so supply's owner slots of free land are synced at a planning preparation
-        let mut built = apply(built, cause, handles, centre);
-        let mut control = apply(control, cause, None, centre);
+        let mut built = apply(built, cause, handles, &polygon);
+        let mut control = apply(control, cause, None, &polygon);
         run_days(&mut built, 1);
         run_days(&mut control, 1);
         for bits in handles.unwrap() {
@@ -391,16 +380,15 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
 // ---------------------------------------------------------------------------------------------
 // The mixed town: cells and paint (round G2's), grown.
 
-// The starter town's cells with its west street painted again with the parcel system's paint
-// for houses (round G2's mixed town), grown `days` days.
+// The starter town's cells with the land along its west street zoned again with the parcel
+// system's houses (round G2's mixed town; round F2: the block gesture's lines on the large land
+// the paint's brush strips lay in, which the paint's majority cut whole for houses), grown `days`
+// days.
 fn mixed_town(days: u32) -> GrowthScenario {
-    use crate::simulation::parcels::book::tests::gesture;
     let mut town = GrowthScenario::starter_town();
-    let brush = PaintTool::Brush { radius: 32_000 };
     for x in [-235.0, -165.0] {
-        for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
-            let land = Paint::Land(LandUse::ResidentialLow);
-            gesture(&mut town.core, brush, land, from, &[to]);
+        for z in [-100.0, 100.0] {
+            fill(&mut town.core, LineValue::Land(LandUse::ResidentialLow), x, z);
         }
     }
     run_hours(&mut town, 24 * days, |_| {}, |_, _| {});
@@ -464,12 +452,14 @@ fn a_repaint_under_a_building_starts_the_grace_of_a_lot() {
         parcels.len() >= 5 && lots.len() >= 2,
         "{parcels:?} {lots:?}"
     );
+    // round F2: each house's frontage zoned again by a line step (parks are dropped: industry
+    // takes the park's place)
     let paints = [
-        Paint::None,
-        Paint::KeepEmpty,
-        Paint::Park,
-        Paint::Land(LandUse::CommercialLow),
-        Paint::None,
+        LineValue::Erase,
+        LineValue::KeepEmpty,
+        LineValue::Land(LandUse::IndustrialLow),
+        LineValue::Land(LandUse::CommercialLow),
+        LineValue::Erase,
     ];
     let parcel_handles: Vec<u64> = parcels[..5].iter().map(|&i| bits(core, i)).collect();
     let ids: Vec<u64> = parcels[..5].iter().map(|&i| built_id(core, i)).collect();
@@ -478,7 +468,7 @@ fn a_repaint_under_a_building_starts_the_grace_of_a_lot() {
         .map(|&i| centre_of(core, i))
         .collect();
     for (k, &value) in paints.iter().enumerate() {
-        paint_with_tool(core, 3.0, value, centres[k], &[]);
+        assert!(rezone_built(core, ids[k], value) > 0, "house {k} fronts on a street");
     }
     for k in 0..2 {
         paint_cells(core, centres[5 + k], None);
@@ -504,13 +494,7 @@ fn a_repaint_under_a_building_starts_the_grace_of_a_lot() {
         );
     }
     // painted for houses again: the grace ends at the next daily phase
-    paint_with_tool(
-        core,
-        3.0,
-        Paint::Land(LandUse::ResidentialLow),
-        centres[4],
-        &[],
-    );
+    rezone_built(core, ids[4], LineValue::Land(LandUse::ResidentialLow));
     paint_cells(core, centres[6], Some(ZoneType::Residential));
     run_days(core, 1);
     for &h in parcel_handles[..4].iter().chain(&lot_handles[..1]) {
@@ -888,17 +872,16 @@ fn living_town() -> (Vec<u64>, String) {
     let mut hashes = Vec::new();
     let (mut placed, mut removed, mut levels) = (0usize, 0usize, 0usize);
     let mut seen: std::collections::BTreeMap<u64, (String, u8)> = Default::default();
-    let industry = |core: &mut SimCore, value: Paint| {
-        for off in [-35.0, 35.0] {
+    let industry = |core: &mut SimCore, value: LineValue| {
+        for off in [-12.0, 12.0] {
             for (z0, z1) in [(-180.0, -30.0), (30.0, 180.0)] {
-                let (a, b) = (Vector2::new(200.0 + off, z0), Vector2::new(200.0 + off, z1));
-                paint_with_tool(core, 32.0, value, a, &[b]);
+                assert!(zone(core, value, (200.0 + off, z0), (200.0 + off, z1)));
             }
         }
     };
     for day in 1..=LIVING_DAYS {
         match day {
-            5 => industry(&mut town.core, Paint::KeepEmpty),
+            5 => industry(&mut town.core, LineValue::KeepEmpty),
             7 => {
                 let core = &mut town.core;
                 let houses: Vec<u64> = (0..core.allocator.buildings.len())
@@ -911,7 +894,7 @@ fn living_town() -> (Vec<u64>, String) {
                     assert!(core.bulldoze_building(i));
                 }
             }
-            10 => industry(&mut town.core, Paint::Land(LandUse::IndustrialLow)),
+            10 => industry(&mut town.core, LineValue::Land(LandUse::IndustrialLow)),
             11 => {
                 let mut loaded = saved_and_loaded(&mut town.core, "living");
                 continue_alike(&mut town.core, &mut loaded, 6, "living", false);

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The book's free-parcel cache (`PARCEL-06` round W2, `docs/parcels.md` sections 19.4 and
-//! 19.14): against cuts from nothing after mixed lists of road edits made through the game's
-//! own paths, paint gestures through the paint session and built parcels added and released
-//! (bar W2-1); its cost by counters in towns of three lengths (W2-2); the same cache whatever
-//! the adoptions and the workers (W2-6); and the release record on the benchmark city (W2-5).
+//! The book's free-parcel cache on frontage lines (`PARCEL-06` round W2, `PARCEL-09` round F2,
+//! `docs/parcels.md` sections 19.4, 20.2 and 20.8): against cuts from nothing, with the zoned-land
+//! raster against one written from nothing, after a mixed list of more than a hundred steps made
+//! through the game's own paths (line steps, their undo and redo, road edits, built parcels
+//! added and released; bars F2-2 and F2-4); line steps undone and redone exactly, roads that
+//! write no line (F2-3); the same cache whatever the adoptions and the workers (W2-6); its cost
+//! by counters in towns of three lengths (F2-5); and the release record on the benchmark city.
 
 use super::free::{FreeBlock, check_free};
 use super::*;
@@ -15,14 +17,12 @@ use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
-use crate::simulation::network::types::{EdgeClass, NodeType};
+use crate::simulation::network::types::NodeType;
 use crate::simulation::parcels::blocks::bench::{commit_roads, lay_out, split};
 use crate::simulation::parcels::blocks::{RoadBlock, blocks_from_roads};
 use crate::simulation::parcels::check::check_parcels;
+use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters};
 use crate::simulation::parcels::joined::PlotRequest;
-use crate::simulation::parcels::paint::{
-    Paint, PaintCounts, PaintSession, PaintTool, RoadbedLand, ScanScratch, fill_changes,
-};
 use crate::simulation::parcels::slab_check;
 use crate::simulation::parcels::types::Block;
 use godot::prelude::Vector3;
@@ -126,38 +126,75 @@ pub(crate) fn block_at(core: &SimCore, x: f32, z: f32) -> u64 {
         .expect("a block holds the point")
 }
 
-// One paint gesture through the paint session on the book's raster, as the paint tool will
-// make it: begun at `at` (metres) with the blocks near the press, moved through `to`,
-// committed, and its changes noted.
-pub(crate) fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to: &[(f32, f32)]) {
-    core.adopt_pending_cell_lots();
-    let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
-    let press = mm(at);
-    let book = &mut core.parcels;
-    let roadbed = &core.transit_network.roadbed;
-    let mut session = PaintSession::new();
-    let changes = {
-        let store = book.store();
-        let mut keys = Vec::new();
-        store.blocks_in_chunk(book.world().cell_of(press), &mut keys);
-        let near: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
-        let mut land = RoadbedLand::new(roadbed);
-        session.begin(book.raster(), &mut land, &near, tool, value, press);
-        for &p in to {
-            session.move_to(book.raster(), &mut land, mm(p));
+// Metres to world millimetres, as the game's bridge rounds a point.
+fn mm((x, z): (f32, f32)) -> Point {
+    [(x * 1000.0) as i64, (z * 1000.0) as i64]
+}
+
+// One line step through the game's path: the stretch of the street side nearest `from` (in the
+// block holding it), from `from`'s place on it to `to`'s, zoned `value`. False when no block
+// holds `from` (a road was drawn there) or the stretch has no length.
+pub(crate) fn zone(core: &mut SimCore, value: LineValue, from: (f32, f32), to: (f32, f32)) -> bool {
+    match core.zone_stretch(mm(from), mm(to), value) {
+        Some(result) => {
+            result.expect("the game's own stretch is a valid line");
+            true
         }
-        session.preview().to_vec()
-    };
-    session.commit(book.raster_mut());
-    book.note_paint(&changes);
+        None => false,
+    }
 }
 
-// A block fill with `value` at `(x, z)`.
-pub(crate) fn fill(core: &mut SimCore, value: Paint, x: f32, z: f32) {
-    gesture(core, PaintTool::Fill, value, (x, z), &[]);
+// The block gesture with `value` at `(x, z)`: every street side of the block holding the point
+// but its runs kept empty, one line step.
+pub(crate) fn fill(core: &mut SimCore, value: LineValue, x: f32, z: f32) {
+    let done = core.zone_block_at(mm((x, z)), value);
+    assert!(
+        matches!(done, Some(Ok(_))),
+        "a block holds ({x}, {z}): {done:?}"
+    );
 }
 
-// Adopts and compares the cache with cuts from nothing on the live roads (bar W2-1).
+// One line step that zones the frontage of built parcel `id` (its edges on its block's street
+// edges, each run of them one line along the curb) with `value`: the land use read back for it is
+// then `value`'s (section 20.3, step 3). The lines, empty when it has no frontage.
+pub(crate) fn rezone_built(core: &mut SimCore, id: u64, value: LineValue) -> usize {
+    core.adopt_pending_cell_lots();
+    let polygon = core.parcels.built().get(id).expect("a built parcel").polygon.clone();
+    rezone_land(core, &polygon, value)
+}
+
+// One line step that zones the frontage of the land `polygon` (world millimetres, a parcel's) as
+// `rezone_built` does, whether a parcel stands there or not.
+pub(crate) fn rezone_land(core: &mut SimCore, polygon: &[Point], value: LineValue) -> usize {
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    let key = book.blocks_of_built(polygon)[0];
+    let block = book.store().block(key).unwrap();
+    let whole = Block::new(&block.input).unwrap();
+    let local: Vec<Point> = (polygon.iter())
+        .map(|p| [p[0] - block.origin[0], p[1] - block.origin[1]])
+        .collect();
+    let mut flags = Vec::new();
+    crate::simulation::parcels::check::frontage_flags(&whole, &local, &mut flags);
+    let n = polygon.len();
+    // runs of frontage edges, from an edge whose predecessor is no frontage
+    let mut lines = Vec::new();
+    for start in (0..n).filter(|&e| flags[e] && !flags[(e + n - 1) % n]) {
+        let mut points = vec![polygon[start]];
+        let mut e = start;
+        while flags[e] && points.len() <= n {
+            points.push(polygon[(e + 1) % n]);
+            e = (e + 1) % n;
+        }
+        lines.push((value, points));
+    }
+    let count = lines.len();
+    core.zone_lines(lines).expect("valid lines");
+    count
+}
+
+// Adopts and compares the cache and the zoned-land raster with cuts from nothing on the live
+// roads (bars W2-1, F2-2, F2-4).
 pub(crate) fn check(core: &mut SimCore, name: &str) {
     core.adopt_pending_cell_lots();
     assert!(core.parcels.is_current(), "{name}: the book is current");
@@ -172,190 +209,231 @@ pub(crate) fn check(core: &mut SimCore, name: &str) {
         &contents.free,
         &blocks,
         &contents.store,
-        &contents.raster,
+        &contents.lines,
         &contents.built,
         book.world(),
     );
 }
 
-// A built parcel from the free parcel `index` of the painted block at `(x, z)`, as a placement
-// will record it: its polygon in world millimetres, the block's release count.
+// A built parcel from what `pick` takes of the zoned block at `(x, z)` (a polygon in the block's
+// frame and its land use), as a placement records it: in world millimetres, with the block's
+// release count. `None` when no zoned block lies there or `pick` takes nothing.
 fn build_on(
     core: &mut SimCore,
     x: f32,
     z: f32,
-    pick: impl Fn(u64, &FreeBlock) -> Vec<Point>,
-) -> u64 {
+    pick: impl Fn(u64, &FreeBlock) -> Option<(Vec<Point>, LandUse)>,
+) -> Option<u64> {
     core.adopt_pending_cell_lots();
     let key = block_at(core, x, z);
     let book = &mut core.parcels;
-    let entry = book.free_block(key).expect("a painted block");
-    let land_use = entry.cut.land_use;
-    let polygon = book.to_world(key, &pick(key, entry)).unwrap();
+    let (polygon, land_use) = pick(key, book.free_block(key)?)?;
+    let polygon = book.to_world(key, &polygon)?;
     let build_generation = book.built().releases(key);
-    book.add_built(BuiltRecord {
+    Some(book.add_built(BuiltRecord {
         polygon,
         land_use,
         build_generation,
-    })
+    }))
 }
 
-// One step of the mixed list: a road edit through the game's path, a gesture, or a built
-// parcel added or released.
-type Step = (&'static str, fn(&mut SimCore, &mut Vec<u64>));
+// The first free parcel of an entry with a land use, as `build_on` takes it.
+fn first_zoned(_: u64, e: &FreeBlock) -> Option<(Vec<Point>, LandUse)> {
+    let i = (0..e.cut.free as usize).find(|&i| e.cut.land_use[i].is_some())?;
+    Some((e.cut.parcels[i].polygon.clone(), e.cut.land_use[i]?))
+}
 
-fn steps() -> Vec<Step> {
-    vec![
-        ("houses filled in the west blocks", |core, _| {
-            fill(core, Paint::Land(LandUse::ResidentialLow), -100.0, -100.0);
-            fill(core, Paint::Land(LandUse::ResidentialLow), -100.0, 0.0);
-        }),
-        ("industry filled in the middle block", |core, _| {
-            fill(core, Paint::Land(LandUse::IndustrialLow), 0.0, 0.0);
-        }),
-        ("shops brushed over the east blocks", |core, _| {
-            let brush = PaintTool::Brush { radius: 30_000 };
-            let shops = Paint::Land(LandUse::CommercialLow);
-            gesture(
-                core,
-                brush,
-                shops,
-                (100.0, -120.0),
-                &[(100.0, -60.0), (100.0, 60.0)],
-            );
-        }),
-        (
-            "a house built on a parcel of the south-west block",
-            |core, built| {
-                let first = |_, e: &FreeBlock| e.free_parcels()[0].polygon.clone();
-                built.push(build_on(core, -100.0, -100.0, first));
-            },
-        ),
-        (
-            "a joined plot of industry built in the middle block",
-            |core, built| {
-                let id = build_on(core, 0.0, 0.0, |key, e| {
-                    let request = PlotRequest {
-                        rect_width: 40_000,
-                        rect_depth: 30_000,
-                        area: 2_400_000_000,
-                        key: 7,
-                    };
-                    let plot = super::free::plot_for(key, e, &request, LandUse::IndustrialLow);
-                    plot.expect("a joined plot of industry").polygon
-                });
-                built.push(id);
-            },
-        ),
-        (
-            "a street through the painted south-west block",
-            |core, _| {
-                commit(core, (-100.0, -150.0), (-100.0, -50.0));
-            },
-        ),
-        ("undo of that street", |core, _| {
-            assert!(core.undo_action_internal());
-            core.finalize_network_render_products();
-        }),
-        ("the street again", |core, _| {
-            commit(core, (-100.0, -150.0), (-100.0, -50.0));
-        }),
-        ("bulldoze of the street", |core, _| {
-            let edge = edge_between(core, (-100.0, -150.0), (-100.0, -50.0));
+// The centres of the grid city's nine blocks.
+const BLOCKS: [(f32, f32); 9] = [
+    (-100.0, -100.0),
+    (0.0, -100.0),
+    (100.0, -100.0),
+    (-100.0, 0.0),
+    (0.0, 0.0),
+    (100.0, 0.0),
+    (-100.0, 100.0),
+    (0.0, 100.0),
+    (100.0, 100.0),
+];
+
+// A stretch along side `side` (0 south, 1 east, 2 north, 3 west) of the grid block centred at
+// `c`: 40 m from the centre (inside the block, 5 m from that side's curb), from `a` to `b` times
+// 35 m along it from the middle.
+fn stretch(c: (f32, f32), side: usize, a: f32, b: f32) -> ((f32, f32), (f32, f32)) {
+    let at = |t: f32| match side % 4 {
+        0 => (c.0 + 35.0 * t, c.1 - 40.0),
+        1 => (c.0 + 40.0, c.1 + 35.0 * t),
+        2 => (c.0 + 35.0 * t, c.1 + 40.0),
+        _ => (c.0 - 40.0, c.1 + 35.0 * t),
+    };
+    (at(a), at(b))
+}
+
+// What the mixed list keeps between steps: built parcels standing, and released ones with
+// their records and the blocks they were released from.
+#[derive(Default)]
+struct Mixed {
+    built: Vec<u64>,
+    released: Vec<(u64, BuiltRecord)>,
+}
+
+// The number of steps of the mixed list (bar F2-2: at least a hundred).
+const STEPS: usize = 120;
+
+// Step `r` of the mixed list, in a cycle of twelve kinds over ten rounds: lines drawn, rezoned
+// within and across cuts, kept empty, erased, block gestures, undo and redo of line steps,
+// streets drawn through blocks (splits), removed, drawn again in place and undone, a grid street
+// removed and drawn again, built parcels added, released and put back. Returns the step's name.
+fn mixed_step(core: &mut SimCore, r: usize, state: &mut Mixed) -> String {
+    let (q, kind) = (r / 12, r % 12);
+    let uses = LandUse::ALL;
+    let land = |k: usize| LineValue::Land(uses[k % uses.len()]);
+    let ((from, to), name) = match kind {
+        0 => (stretch(BLOCKS[(q * 4) % 9], q % 4, -0.9, 0.9), "a side zoned"),
+        1 => (stretch(BLOCKS[(q * 4) % 9], q % 4, -0.3, 0.6), "part of it rezoned"),
+        4 => (stretch(BLOCKS[(q * 4 + 1) % 9], q + 1, 0.2, 0.8), "a part kept empty"),
+        8 => (stretch(BLOCKS[(q * 4) % 9], q % 4, -0.6, 0.1), "a part erased"),
+        _ => (((0.0, 0.0), (0.0, 0.0)), ""),
+    };
+    match kind {
+        0 | 1 | 4 | 8 => {
+            let value = match kind {
+                0 => land(q),
+                1 => land(q + 4 + (q % 2)),
+                4 => LineValue::KeepEmpty,
+                _ => LineValue::Erase,
+            };
+            let done = zone(core, value, from, to);
+            format!("{r}: {name} with {value:?} ({done})")
+        }
+        2 => format!("{r}: undo ({})", undo(core)),
+        3 => format!("{r}: redo ({})", core.redo_terrain_action_internal()),
+        5 => {
+            let c = BLOCKS[(q * 4 + 1) % 9];
+            fill(core, land(q + 2), c.0 + 20.0, c.1 + 20.0);
+            format!("{r}: a block gesture with {:?}", land(q + 2))
+        }
+        6 => {
+            let c = BLOCKS[(q * 4 + 1) % 9];
+            let id = build_on(core, c.0 + 20.0, c.1 + 20.0, first_zoned);
+            state.built.extend(id);
+            format!("{r}: a built parcel added ({id:?})")
+        }
+        7 => {
+            let c = BLOCKS[(2 + 3 * (q / 4)) % 9];
+            let (a, b) = ((c.0, c.1 - 50.0), (c.0, c.1 + 50.0));
+            match q % 4 {
+                0 => {
+                    commit(core, a, b);
+                    format!("{r}: a street through block {c:?}")
+                }
+                1 => {
+                    let edge = edge_between(core, a, b);
+                    assert!(core.bulldoze_road_edge_for_test(edge));
+                    core.finalize_network_render_products();
+                    format!("{r}: that street removed")
+                }
+                2 => {
+                    commit(core, a, b);
+                    format!("{r}: that street drawn again in place")
+                }
+                _ => {
+                    let c = BLOCKS[(3 * (q / 4)) % 9];
+                    commit(core, (c.0, c.1 - 50.0), (c.0, c.1 + 50.0));
+                    assert!(core.undo_action_internal());
+                    core.finalize_network_render_products();
+                    format!("{r}: a street through block {c:?} and its undo")
+                }
+            }
+        }
+        9 => {
+            core.adopt_pending_cell_lots();
+            if q % 2 == 0 && !state.built.is_empty() {
+                let id = state.built.remove(0);
+                let record = core.parcels.release_built(id).expect("a built parcel stands");
+                state.released.push((id, record));
+                format!("{r}: built parcel {id} released")
+            } else if let Some((id, record)) = state.released.pop() {
+                core.parcels.restore_built(id, record, None, None);
+                state.built.push(id);
+                format!("{r}: built parcel {id} put back")
+            } else {
+                format!("{r}: no built parcel to release")
+            }
+        }
+        10 => {
+            let (a, b) = ((-50.0, -150.0), (-50.0, -50.0));
+            let edge = edge_between(core, a, b);
             assert!(core.bulldoze_road_edge_for_test(edge));
             core.finalize_network_render_products();
-        }),
-        ("no-build flag set beside the middle block", |core, _| {
-            let edge = edge_between(core, (-50.0, -50.0), (50.0, -50.0));
-            core.set_no_building_spawn_internal(edge as i32, true);
-        }),
-        (
-            "a spot of shops that leaves the middle block's majority",
-            |core, _| {
-                let brush = PaintTool::Brush { radius: 5_000 };
-                gesture(
-                    core,
-                    brush,
-                    Paint::Land(LandUse::CommercialLow),
-                    (0.0, 20.0),
-                    &[],
-                );
-            },
-        ),
-        ("the middle block repainted as houses", |core, _| {
-            fill(core, Paint::Land(LandUse::ResidentialLow), 0.0, 0.0);
-        }),
-        ("no-build flag cleared", |core, _| {
-            let edge = edge_between(core, (-50.0, -50.0), (50.0, -50.0));
-            core.set_no_building_spawn_internal(edge as i32, false);
-        }),
-        (
-            "a street of the painted east blocks becomes a bridge",
-            |core, _| {
-                let edge = edge_between(core, (50.0, -50.0), (150.0, -50.0));
-                assert!(core.set_edge_class_internal(edge as i32, 1));
-                core.finalize_network_render_products();
-                assert_eq!(core.region_graph.edge(edge).class, EdgeClass::Bridge);
-            },
-        ),
-        ("the bridge a street again", |core, _| {
-            let edge = edge_between(core, (50.0, -50.0), (150.0, -50.0));
-            assert!(core.set_edge_class_internal(edge as i32, 0));
-            core.finalize_network_render_products();
-        }),
-        ("the first built parcel released", |core, built| {
-            core.adopt_pending_cell_lots();
-            let id = built.remove(0);
-            assert!(core.parcels.release_built(id).is_some());
-        }),
-        ("the north-west block erased", |core, _| {
-            fill(core, Paint::None, -100.0, 0.0);
-        }),
-        ("a street out of the painted east blocks", |core, _| {
-            commit(core, (150.0, 0.0), (230.0, 0.0));
-        }),
-        ("houses brushed across two blocks and a road", |core, _| {
-            let brush = PaintTool::Brush { radius: 20_000 };
-            let houses = Paint::Land(LandUse::ResidentialLow);
-            gesture(core, brush, houses, (-100.0, 100.0), &[(0.0, 100.0)]);
-        }),
-    ]
+            if q % 2 == 0 {
+                format!("{r}: a grid street removed")
+            } else {
+                commit(core, a, b);
+                format!("{r}: a grid street removed and drawn again in place")
+            }
+        }
+        // the removal undone, or the redraw and the removal undone
+        _ if q % 2 == 0 => format!("{r}: undo ({})", undo(core)),
+        _ => format!("{r}: undo twice ({}, {})", undo(core), undo(core)),
+    }
 }
 
-// Runs the list; `adopt` is called after every step that does not adopt by itself. Returns the
-// cache's entries at the end.
-fn run(core: &mut SimCore, mut after: impl FnMut(&mut SimCore, &str)) -> BTreeMap<u64, FreeBlock> {
-    let mut built = Vec::new();
-    for (name, step) in steps() {
-        step(core, &mut built);
-        after(core, name);
+// The game's undo, then the publication the next frame makes (a road edit's undo tells the book
+// there).
+fn undo(core: &mut SimCore) -> bool {
+    let done = core.undo_action_internal();
+    core.finalize_network_render_products();
+    done
+}
+
+// Runs the mixed list; `after` is called after every step. Returns the cache's entries, the
+// lines' hash and the raster's hash at the end.
+fn run(
+    core: &mut SimCore,
+    mut after: impl FnMut(&mut SimCore, usize, &str),
+) -> (BTreeMap<u64, FreeBlock>, u64, u64) {
+    let mut state = Mixed::default();
+    for r in 0..STEPS {
+        let name = mixed_step(core, r, &mut state);
+        after(core, r, &name);
     }
     core.adopt_pending_cell_lots();
-    core.parcels.contents().free.blocks().clone()
+    let book = &core.parcels;
+    (
+        book.contents().free.blocks().clone(),
+        book.lines().hash(),
+        book.raster().hash(),
+    )
 }
 
-// W2-1: after every step of the mixed list the cache equals cuts from nothing on the live
-// roads; in debug test builds the same check also runs inside every update, job and gesture.
+// F2-2 and F2-4: after every step of the mixed list the cache equals cuts from nothing on the
+// live roads and the zoned-land raster one written from nothing; in debug test builds the same
+// check also runs inside every update, job and line step.
 #[test]
-fn the_cache_follows_road_edits_paint_and_built_parcels_in_the_game() {
+fn the_cache_follows_lines_roads_and_built_parcels_in_the_game() {
     let mut core = grid_city();
-    let mut painted = 0;
-    let entries = run(&mut core, |core, name| {
+    let (mut zoned, mut multi) = (0, 0);
+    let (entries, _, _) = run(&mut core, |core, _, name| {
         check(core, name);
-        painted = painted.max(core.parcels.contents().free.blocks().len());
+        let blocks = core.parcels.contents().free.blocks();
+        zoned = zoned.max(blocks.len());
+        multi += blocks.values().filter(|e| e.cut.cuts.len() > 1).count();
     });
-    assert!(painted >= 5, "{painted} painted blocks at most");
+    assert!(zoned >= 5, "{zoned} zoned blocks at most");
+    assert!(multi >= 1, "some block held two cuts");
     assert!(!entries.is_empty());
-    // some cut held built parcels, both methods were cut, and the counts and re-reads moved
     let counters = core.parcels.free_counters();
-    assert!(counters.rereads >= 1, "{counters:?}");
-    assert!(counters.cuts >= 10, "{counters:?}");
+    assert!(counters.kept >= 1, "{counters:?}");
+    assert!(counters.cuts >= 30, "{counters:?}");
     assert!(counters.dropped >= 1, "{counters:?}");
+    assert!(!core.parcels.built().is_empty());
 }
 
-// W2-6: the same list adopted at once on one worker, adopted late (every job sleeps first, the
-// next step's own adoption takes it) on eight, and with the road edits piled up (held, then
-// read by one update) on eight gives the same cache.
+// W2-6 on lines: the same list adopted at once on one worker, adopted late (every job sleeps
+// first, the next step's own adoption takes it) on eight, and with the road edits of the first
+// two rounds piled up (held, then read by one update) on eight gives the same cache, lines and
+// raster.
 #[test]
 fn the_cache_does_not_depend_on_adoptions_or_workers() {
     // 0 adopted at once, 1 late, 2 piled; the three cities side by side, each on its thread
@@ -369,24 +447,22 @@ fn the_cache_does_not_depend_on_adoptions_or_workers() {
             .build()
             .expect("a worker pool");
         pool.install(|| {
-            run(&mut core, |core, name| {
+            run(&mut core, |core, r, _| {
                 if adopted == 0 {
                     core.adopt_pending_cell_lots();
                 }
-                // the road edits from the first street to its bulldoze pile up and are read
-                // by one update
-                if adopted == 2 && name == "a joined plot of industry built in the middle block" {
+                if adopted == 2 && r == 6 {
                     core.adopt_pending_cell_lots();
                     core.parcels.hooks.hold = true;
                 }
-                if adopted == 2 && name == "bulldoze of the street" {
+                if adopted == 2 && r == 22 {
                     let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
                     core.parcels.let_go(graph, roadbed);
                 }
             })
         })
     };
-    let caches: Vec<BTreeMap<u64, FreeBlock>> = std::thread::scope(|scope| {
+    let caches: Vec<_> = std::thread::scope(|scope| {
         let runs: Vec<_> = [(0, 1), (1, 8), (2, 8)]
             .into_iter()
             .map(|(adopted, workers)| scope.spawn(move || final_cache(adopted, workers)))
@@ -395,13 +471,162 @@ fn the_cache_does_not_depend_on_adoptions_or_workers() {
             .map(|run| run.join().expect("a run"))
             .collect()
     });
-    assert!(!caches[0].is_empty());
+    assert!(!caches[0].0.is_empty());
     assert!(caches[1] == caches[0], "adopted late on eight workers");
     assert!(caches[2] == caches[0], "piled up on eight workers");
 }
 
+// Every free parcel of the zoned blocks in world millimetres with its land use: the cache as
+// the ground shows it, whatever the blocks' keys.
+fn ground_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, Option<LandUse>)> {
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    let mut out: Vec<_> = (book.painted_blocks())
+        .flat_map(|(key, e)| {
+            (e.free_parcels().iter().zip(&e.cut.land_use))
+                .map(move |(p, u)| (book.to_world(key, &p.polygon).unwrap(), *u))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+// The lines held, ids included, without the counter.
+fn held(core: &SimCore) -> Vec<crate::simulation::parcels::frontage::FrontageLine> {
+    core.parcels.lines().iter().cloned().collect()
+}
+
+// F2-3: undo and redo restore the lines exactly (ids included; the counter never goes back),
+// the cache and the raster; a street rezoned over and over keeps one line; a road edit writes no
+// line; a line under a removed road is kept and zones again when the road is drawn again.
+#[test]
+fn line_steps_undo_and_redo_exactly_and_roads_write_no_line() {
+    let mut core = grid_city();
+    let snap = |core: &mut SimCore| {
+        core.adopt_pending_cell_lots();
+        let b = &core.parcels;
+        (held(core), b.contents().free.blocks().clone(), b.raster().hash())
+    };
+    let houses = LineValue::Land(LandUse::ResidentialLow);
+    let (south, part) = (
+        stretch((0.0, 0.0), 0, -0.9, 0.9),
+        stretch((0.0, 0.0), 0, 0.1, 0.9),
+    );
+    let mut states = vec![snap(&mut core)];
+    for value in [
+        houses,
+        LineValue::Land(LandUse::CommercialLow),
+        LineValue::Land(LandUse::ResidentialMedium),
+        LineValue::KeepEmpty,
+        LineValue::Erase,
+    ] {
+        let (from, to) = if value == houses { south } else { part };
+        assert!(zone(&mut core, value, from, to));
+        check(&mut core, "a step");
+        states.push(snap(&mut core));
+    }
+    assert_ne!(states[1].1, states[2].1, "the rezoning across cuts cut again");
+    let counter = core.parcels.lines().next_id();
+    let hash = core.parcels.lines().hash();
+    for k in (0..states.len() - 1).rev() {
+        assert!(core.undo_action_internal(), "undo to state {k}");
+        assert!(snap(&mut core) == states[k], "undo to state {k}");
+        assert_eq!(core.parcels.lines().next_id(), counter, "the counter stays");
+    }
+    for (k, state) in states.iter().enumerate().skip(1) {
+        assert!(core.redo_terrain_action_internal(), "redo to state {k}");
+        assert!(snap(&mut core) == *state, "redo to state {k}");
+    }
+    assert_eq!(core.parcels.lines().hash(), hash, "redone, the set hashes the same");
+
+    // a stretch rezoned over and over keeps one line
+    let north = stretch((100.0, 100.0), 2, -0.8, 0.8);
+    for k in 0..6 {
+        let value = LineValue::Land([LandUse::ResidentialLow, LandUse::IndustrialLow][k % 2]);
+        assert!(zone(&mut core, value, north.0, north.1));
+    }
+    let on_north = |core: &SimCore| {
+        (core.parcels.lines().iter())
+            .filter(|l| l.points.iter().all(|p| p[1] > 120_000))
+            .count()
+    };
+    assert_eq!(on_north(&core), 1, "one line on the stretch rezoned six times");
+    check(&mut core, "rezoned over and over");
+
+    // a road edit writes no line: a street through the zoned block, removed, and undone
+    let (lines, parcels) = (core.parcels.lines().hash(), ground_parcels(&mut core));
+    commit(&mut core, (0.0, -50.0), (0.0, 50.0));
+    check(&mut core, "a street through the zoned block");
+    assert_eq!(core.parcels.lines().hash(), lines, "a commit writes no line");
+    assert_ne!(ground_parcels(&mut core), parcels, "the street cut the zoned side");
+    assert!(core.undo_action_internal());
+    core.finalize_network_render_products();
+    check(&mut core, "the street undone");
+    assert_eq!(core.parcels.lines().hash(), lines, "an undo writes no line");
+    assert_eq!(ground_parcels(&mut core), parcels, "the undo gives the parcels back");
+
+    // the zoned side's street removed: its line stays and zones nothing; drawn again: back
+    let edge = edge_between(&core, (-50.0, -50.0), (50.0, -50.0));
+    assert!(core.bulldoze_road_edge_for_test(edge));
+    core.finalize_network_render_products();
+    check(&mut core, "the zoned side's street removed");
+    assert_eq!(core.parcels.lines().hash(), lines, "a removal writes no line");
+    let without = ground_parcels(&mut core);
+    assert!(without.len() < parcels.len(), "the stretch zones nothing");
+    commit(&mut core, (-50.0, -50.0), (50.0, -50.0));
+    check(&mut core, "the street drawn again");
+    assert_eq!(core.parcels.lines().hash(), lines);
+    assert_eq!(ground_parcels(&mut core), parcels, "zoned again, the same parcels");
+}
+
+// A joined plot of each method on lines: industry (the box split's trees, `plot_for`'s box
+// path) and houses (the strips' part, a group of parcels on one side), each of its own cut in a
+// block of two cuts, and built.
+#[test]
+fn joined_plots_come_from_their_own_cut_in_a_block_of_two() {
+    let mut core = grid_city();
+    let (s, e) = (stretch((0.0, 0.0), 0, -0.9, 0.9), stretch((0.0, 0.0), 1, -0.9, 0.9));
+    assert!(zone(&mut core, LineValue::Land(LandUse::ResidentialLow), s.0, s.1));
+    assert!(zone(&mut core, LineValue::Land(LandUse::IndustrialLow), e.0, e.1));
+    check(&mut core, "two cuts");
+    let key = block_at(&core, 0.0, 0.0);
+    assert_eq!(core.parcels.free_block(key).unwrap().cut.cuts.len(), 2);
+    for (land_use, request) in [
+        (
+            LandUse::IndustrialLow,
+            PlotRequest {
+                rect_width: 30_000,
+                rect_depth: 30_000,
+                area: 1_400_000_000,
+                key: 7,
+            },
+        ),
+        (
+            LandUse::ResidentialLow,
+            PlotRequest {
+                rect_width: 20_000,
+                rect_depth: 15_000,
+                area: 500_000_000,
+                key: 3,
+            },
+        ),
+    ] {
+        let plot = core.parcels.plot_for(key, &request, land_use).expect("a plot");
+        let entry = core.parcels.free_block(key).unwrap();
+        for &i in &plot.parcels {
+            assert_eq!(entry.cut.land_use[i as usize], Some(land_use));
+            assert_eq!(entry.cut.cut_of(i as usize), Some(Cut::of(land_use)));
+        }
+        let built = core.parcels.plot_to_build(key, &plot, land_use).expect("its record");
+        assert_eq!(built.land_use, land_use);
+        let id = build_on(&mut core, 0.0, 0.0, |_, _| Some((plot.polygon.clone(), land_use)));
+        assert!(id.is_some());
+        check(&mut core, "a joined plot built");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
-// Towns of three lengths (W2-2).
+// Towns of three lengths (W2-2, F2-5).
 
 // A row of `columns` blocks of 100 m by 80 m, its south-west corner at (-900, 100): node
 // `column + (columns + 1) row` at `(-900 + 100 column, 100 + 80 row)`.
@@ -443,100 +668,87 @@ fn town_world() -> WorldFrame {
     WorldFrame::new((-2048.0, -2048.0), (4096.0, 4096.0))
 }
 
-// A town's book with every closed block filled with houses through the fill gesture.
-fn painted_town(columns: u32) -> (RegionGraph, RoadbedSystem, ParcelBook) {
+// A town's book: its roads, the store from them, and every closed block east of x = -300 m (the
+// world cells past the one the measured steps touch) zoned whole with houses when `zoned`, or as
+// well the blocks of that cell beside the measured one when `near` too.
+fn row_town_book(columns: u32, zoned: bool, near: bool) -> (RegionGraph, RoadbedSystem, ParcelBook) {
     let graph = row_town(columns);
     let mut roadbed = RoadbedSystem::new(512.0);
     roadbed.compile_dirty(&graph);
     let mut book = ParcelBook::from_roads(town_world(), &graph, &roadbed);
     let blocks: Vec<RoadBlock> = book.store().road_blocks().blocks;
     for column in 0..columns {
-        let at = [(-850_000 + 100_000 * column as i64), 140_000];
-        paint_at(&mut book, &blocks, at, Paint::Land(LandUse::ResidentialLow));
+        let x = -850_000 + 100_000 * column as i64;
+        let far = x > -300_000;
+        if (zoned && far) || (near && !far && column != 1) {
+            block_step(&mut book, &blocks, [x, 140_000], LandUse::ResidentialLow);
+        }
     }
     (graph, roadbed, book)
 }
 
-// A block fill at `at` (world millimetres), written and noted.
-fn paint_at(book: &mut ParcelBook, blocks: &[RoadBlock], at: Point, value: Paint) {
-    let refs: Vec<&RoadBlock> = blocks.iter().collect();
-    let mut out = Vec::new();
-    fill_changes(
-        book.raster(),
-        &refs,
-        at,
-        value,
-        &mut ScanScratch::default(),
-        &mut out,
-    );
-    assert!(!out.is_empty());
-    for c in &out {
-        book.raster_mut().set(c.texel, c.new);
-    }
-    book.note_paint(&out);
+// The block gesture with `land_use` on the block of `blocks` holding `at`, written in the book.
+fn block_step(book: &mut ParcelBook, blocks: &[RoadBlock], at: Point, land_use: LandUse) {
+    let block = (blocks.iter())
+        .find(|b| {
+            crate::simulation::parcels::paint::holds(
+                &b.input.outline,
+                [at[0] - b.origin[0], at[1] - b.origin[1]],
+            )
+        })
+        .expect("a block holds the point");
+    let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
+    let step = book.write_lines(lines.into_iter().map(|p| (LineValue::Land(land_use), p)).collect());
+    assert!(!step.expect("valid lines").added.is_empty());
 }
 
-// What the cache did for one edit: the paint's counts, the cuts, the re-reads and the keys cut.
+// What the cache did for one edit: blocks matched, lines read, blocks cut, blocks kept, and the
+// keys cut.
 fn did(book: &ParcelBook, before: &FreeCounters, cut_from: usize) -> ([u64; 4], Vec<u64>) {
     let now = book.free_counters();
     (
         [
-            now.paint.blocks_counted - before.paint.blocks_counted,
-            now.paint.texels_counted - before.paint.texels_counted,
+            now.matching.blocks - before.matching.blocks,
+            now.matching.lines - before.matching.lines,
             now.cuts - before.cuts,
-            now.rereads - before.rereads,
+            now.kept - before.kept,
         ],
         book.cut_log()[cut_from..].to_vec(),
     )
 }
 
-// W2-2: a fill in one block counts and cuts that block and no other; a spot that leaves the
-// majority counts it and reads its land uses again, cutting nothing; a street through a painted
-// block cuts the painted blocks the store reports changed and no other; the same counts in a
-// town twice and four times as long; with nothing changed, nothing is counted or cut.
+// F2-5 by counters: a stretch of the second block's south side zoned with houses, then rezoned
+// with shops, reads and cuts the blocks of the world cell its line touches and no other; a
+// street through the third block cuts the zoned blocks the store reports changed and no other;
+// the same in a town twice and three times as long, and with the rest of the town zoned or bare;
+// with nothing changed, nothing is matched or cut.
 #[test]
-fn the_cache_costs_what_the_edit_touches_in_any_length_of_town() {
+fn a_line_step_costs_what_its_cells_hold_in_any_length_of_town() {
     let mut records = Vec::new();
-    for columns in [4, 8, 16] {
-        let (mut graph, mut roadbed, mut book) = painted_town(columns);
+    for (columns, zoned, near) in [
+        (8, false, false),
+        (16, false, false),
+        (24, false, false),
+        (24, true, false),
+        (24, true, true),
+    ] {
+        let (mut graph, mut roadbed, mut book) = row_town_book(columns, zoned, near);
         let blocks: Vec<RoadBlock> = book.store().road_blocks().blocks;
-        let key_at = |book: &ParcelBook, at: Point| {
-            let store = book.store();
-            let mut keys = Vec::new();
-            store.blocks_in_chunk(book.world().cell_of(at), &mut keys);
-            (keys.into_iter())
-                .find(|&k| {
-                    let b = store.block(k).unwrap();
-                    let local = [at[0] - b.origin[0], at[1] - b.origin[1]];
-                    crate::simulation::parcels::paint::holds(&b.input.outline, local)
-                })
-                .unwrap()
-        };
-        // the second block from the west
-        let second = [-750_000, 140_000];
-        let key = key_at(&book, second);
+        let refs: Vec<&RoadBlock> = blocks.iter().collect();
+        let (from, to) = ([-790_000, 110_000], [-710_000, 110_000]);
+        let (key, points) = stretch_line(&refs, from, to).expect("a stretch");
 
-        let (before, from) = (book.free_counters(), book.cut_log().len());
-        paint_at(
-            &mut book,
-            &blocks,
-            second,
-            Paint::Land(LandUse::IndustrialLow),
-        );
-        let fill = did(&book, &before, from);
-        assert_eq!(fill.1, [key], "the fill cuts its block alone");
-
-        let (before, from) = (book.free_counters(), book.cut_log().len());
-        let t = book.raster().texel_at(second).unwrap();
-        let spot = TexelChange {
-            texel: t,
-            old: book.raster().get(t),
-            new: Paint::Land(LandUse::CommercialLow),
+        let step = |book: &mut ParcelBook, land_use: LandUse| {
+            let (before, at) = (book.free_counters(), book.cut_log().len());
+            let written = book.write_lines(vec![(LineValue::Land(land_use), points.clone())]);
+            written.expect("a valid line");
+            did(book, &before, at)
         };
-        book.raster_mut().set(t, spot.new);
-        book.note_paint(&[spot]);
-        let reread = did(&book, &before, from);
-        assert_eq!(reread.0[2..], [0, 1], "a spot reads the land uses again");
+        let houses = step(&mut book, LandUse::ResidentialLow);
+        assert_eq!(houses.1, [key], "the line cuts its block alone");
+        let shops = step(&mut book, LandUse::CommercialLow);
+        assert_eq!(shops.1, [key], "the rezoning cuts its block alone");
+        assert_eq!(book.lines().iter().filter(|l| l.points == points).count(), 1);
 
         // a street through the third block from the west: the town's own road edit
         let (before, from) = (book.free_counters(), book.cut_log().len());
@@ -562,62 +774,61 @@ fn the_cache_costs_what_the_edit_touches_in_any_length_of_town() {
         book.note_rebuilt(&graph, &rebuilt, roadbed.generation());
         book.update_in_place(&graph, &roadbed);
         let road = did(&book, &before, from);
-        // every painted block the store changed is cut, and nothing else
+        // the changed keys the store still offers are matched, the gone ones dropped
         let changed: Vec<u64> = book.store().changed_keys().to_vec();
-        let mut want: Vec<u64> = (changed.iter().copied())
-            .filter(|k| book.free_block(*k).is_some())
-            .collect();
-        want.sort_unstable();
-        assert_eq!(
-            road.1, want,
-            "the street cuts the painted blocks it changed"
-        );
-        assert!(!want.is_empty());
+        let offered = changed.iter().filter(|&&k| book.store().block(k).is_some()).count();
+        assert_eq!(road.0[0] as usize, offered, "the street matches its changed blocks");
+        assert!(road.1.iter().all(|k| changed.contains(k)), "and cuts no other");
 
-        // nothing changed: nothing counted, looked at or cut
+        // nothing changed: nothing matched or cut
         let before = book.free_counters();
-        book.note_paint(&[]);
         book.update_in_place(&graph, &roadbed);
         assert_eq!(book.free_counters(), before, "idle is free");
-        records.push((fill.0, reread.0, road.0, road.1.len()));
+        records.push((houses.0, shops.0, road.0));
     }
-    // (blocks counted, texels counted, blocks cut, blocks read again) of the fill, the spot and
-    // the street, and the blocks the street cut: its block's two halves
-    let want = ([1, 1573, 1, 0], [1, 1573, 0, 1], [2, 1396, 2, 0], 2);
-    assert_eq!(records[0], want);
-    assert_eq!(records[1], records[0], "twice as long");
-    assert_eq!(records[2], records[0], "four times as long");
+    // (blocks matched, lines read, blocks cut, blocks kept) of the houses' step, the shops' step
+    // and the street
+    eprintln!("F2-5 counters: {records:?}");
+    for (k, name) in [(1, "twice as long"), (2, "three times as long"), (3, "the rest zoned")] {
+        assert_eq!(records[k], records[0], "{name}");
+    }
+    // with the blocks of its cell zoned the step matches the same blocks, reads their lines too
+    // and cuts its block alone
+    let (near, bare) = (records[4], records[0]);
+    assert_eq!((near.0[0], near.0[2], near.1[0], near.1[2]), (bare.0[0], 1, bare.1[0], 1));
 }
 
 // ---------------------------------------------------------------------------------------------
-// The record on the benchmark city (W2-4, W2-5), in release.
+// The record on the benchmark city (W2-4, W2-5, F2-2, F2-5), in release.
 
-// Both checks of the kernel on every cached cut: each root's parcels against the root, the
-// whole cut's against the block. Returns the free parcels, the roots, the cuts given roots and
-// the cuts with parcels outside the whole block.
+// Both checks of the kernel on every cached cut: each part's parcels against the part with its
+// cut's profile, the whole cut's against the block when it was given more than one part or a
+// box split's. Returns the free parcels, the parts, the cuts given more than one part and the
+// cuts with parcels outside the whole block. Meant for blocks of one cut; F1's guarantees for two
+// cuts and built parcels are round F1b's.
 pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
     let mut counts = [0; 4];
     for (key, entry) in book.contents().free.blocks() {
         let cut = &entry.cut;
-        let profile = cut.land_use.profile_in_force();
         let free = cut.free as usize;
         counts[0] += free;
-        counts[1] += cut.roots.len();
-        for (r, root) in cut.roots.iter().enumerate() {
+        counts[1] += cut.parts.len();
+        for (r, part) in cut.parts.iter().enumerate() {
             let end = cut
-                .roots
+                .parts
                 .get(r + 1)
                 .map_or(free, |next| next.first as usize);
-            let parcels = &cut.parcels[root.first as usize..end];
-            let v = check_parcels(&root.block, &profile, parcels);
-            assert_eq!(v, Default::default(), "block {key:#x} root {r}");
+            let parcels = &cut.parcels[part.first as usize..end];
+            let v = check_parcels(&part.block, &part.cut.profile(), parcels);
+            assert_eq!(v, Default::default(), "block {key:#x} part {r}");
             let polygons = parcels.iter().map(|p| &p.polygon[..]);
-            let s = slab_check::check_block(root.block.outline(), polygons);
-            assert!(s.is_clean(), "block {key:#x} root {r}: {s:?}");
+            let s = slab_check::check_block(part.block.outline(), polygons);
+            assert!(s.is_clean(), "block {key:#x} part {r}: {s:?}");
         }
-        if cut.roots.len() > 1 || cut.roots.first().is_some_and(|r| r.tree.is_some()) {
+        if cut.parts.len() > 1 || cut.parts.first().is_some_and(|r| r.tree.is_some()) {
             let whole = Block::new(&book.store().block(*key).unwrap().input).unwrap();
-            counts[2] += usize::from(cut.roots.len() > 1);
+            counts[2] += usize::from(cut.parts.len() > 1);
+            let profile = cut.parts[0].cut.profile();
             let v = check_parcels(&whole, &profile, &cut.parcels);
             counts[3] += usize::from(v != Default::default());
         }
@@ -625,56 +836,25 @@ pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
     counts
 }
 
-// The heap bytes of one entry, as its vectors hold them: what the cache keeps beside the store.
-fn entry_bytes(entry: &FreeBlock) -> usize {
-    use std::mem::size_of;
-    let polygon = |p: &Vec<Point>| p.capacity() * size_of::<Point>();
-    let cut = &entry.cut;
-    let mut bytes = size_of::<FreeBlock>();
-    bytes += cut.parcels.capacity() * size_of::<Parcel>();
-    bytes += cut
-        .parcels
-        .iter()
-        .map(|p| polygon(&p.polygon))
-        .sum::<usize>();
-    bytes += cut.zoned.capacity() * size_of::<Option<LandUse>>();
-    bytes += cut.centres.capacity() * size_of::<Option<crate::simulation::parcels::paint::Texel>>();
-    bytes += entry.keys.capacity() * size_of::<u64>() * 2;
-    for root in &cut.roots {
-        bytes += size_of::<crate::simulation::parcels::paint::CutRoot>();
-        bytes += root.block.outline().len() * (size_of::<Point>() + 1 + size_of::<u32>());
-        bytes += root
-            .block
-            .built()
-            .iter()
-            .map(|b| polygon(&b.polygon))
-            .sum::<usize>();
-        if let Some(split) = &root.tree {
-            bytes += split.tree.capacity()
-                * size_of::<crate::simulation::parcels::box_split::TreeNode>();
-            bytes += split
-                .tree
-                .iter()
-                .map(|n| polygon(&n.polygon))
-                .sum::<usize>();
-        }
-    }
-    bytes
-}
-
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-// W2-4 and W2-5 on the benchmark city (its roads read from the file `PARCEL_CITY_ROADS`, round
-// B5's), in release: every closed block and part of large land filled with one land use of
-// each profile through the fill gesture and noted, the cut of all of them on one worker and on
-// eight, both checks of the kernel on every cached cut (each root against its root), the
-// bytes the cache holds, and for houses and industry the commit's job after one street
-// through a painted block and its adoption. `PARCEL_HEAP_ONLY=houses` (or `industry`) runs
-// that land use alone on eight workers and leaks the painted book with its cache, for a
-// record-only heap capture; `bare-houses` leaks it without noting the paint, so the difference
-// of the two captures' leaked bytes is the cache.
+// The median and worst of `v`.
+fn median(v: &mut [f64]) -> (f64, f64) {
+    v.sort_by(f64::total_cmp);
+    (v[v.len() / 2], v[v.len() - 1])
+}
+
+// The record on the benchmark city (its roads read from the file `PARCEL_CITY_ROADS`, round B5's),
+// in release. W2-4 on lines: every block zoned whole with one land use of each cut through the
+// block gesture's lines, written as one step on one worker and on eight, both checks of the
+// kernel on every cached cut. F2-5: a line step (a stretch of one street side, then its rezoning
+// across cuts, then its undo) on the city bare, and on the city zoned whole, twenty of each: the
+// blocks matched and cut and the milliseconds (median, worst), the book's step being what a line
+// step holds the core for. F2-2 at the end: a mixed list of a hundred steps on the zoned city (line
+// steps across cuts, their undo and redo, streets through blocks as jobs and their removal),
+// then the cache against cuts from nothing.
 #[test]
 #[ignore = "release record on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
 fn free_parcels_record_on_the_benchmark_city() {
@@ -682,9 +862,6 @@ fn free_parcels_record_on_the_benchmark_city() {
     use std::sync::Arc;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
     let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
-    let heap = std::env::var("PARCEL_HEAP_ONLY").ok();
-    let bare = heap.as_deref().is_some_and(|h| h.starts_with("bare-"));
-    let only = heap.map(|h| h.trim_start_matches("bare-").to_owned());
     let mut graph = city.graph;
     lay_out(&mut graph);
     let mut roadbed = RoadbedSystem::new(512.0);
@@ -692,162 +869,148 @@ fn free_parcels_record_on_the_benchmark_city() {
     let _ = roadbed.take_rebuilt_owners();
     let base = ParcelBook::from_roads(city.world, &graph, &roadbed);
     let blocks: Vec<RoadBlock> = base.store().road_blocks().blocks;
-    eprintln!("W2 record: {} blocks", blocks.len());
+    eprintln!("F2 record: {} blocks", blocks.len());
     let pool = |threads: usize| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build()
             .unwrap()
     };
-    let uses = [
+    // every block's lines of the block gesture
+    let whole: Vec<Vec<Point>> = (blocks.iter())
+        .flat_map(|b| block_lines(b, base.lines(), &mut MatchCounters::default()))
+        .collect();
+    let mut zoned_houses = None;
+    for (name, land_use) in [
         ("houses", LandUse::ResidentialLow),
         ("city", LandUse::ResidentialHigh),
         ("shops", LandUse::CommercialLow),
         ("industry", LandUse::IndustrialLow),
-    ];
-    for (name, land_use) in uses {
-        if only.as_deref().is_some_and(|o| o != name) {
-            continue;
-        }
-        // every block filled; the changes written, then noted at once
-        let mut painted = base.clone_for_test();
-        let mut all = Vec::new();
-        let refs: Vec<&RoadBlock> = blocks.iter().collect();
-        let (mut scratch, mut out) = (ScanScratch::default(), Vec::new());
-        for block in &blocks {
-            let Some(at) = inside_point(block) else {
-                continue;
-            };
-            fill_changes(
-                painted.raster(),
-                &refs,
-                at,
-                Paint::Land(land_use),
-                &mut scratch,
-                &mut out,
-            );
-            for c in &out {
-                painted.raster_mut().set(c.texel, c.new);
-            }
-            all.extend_from_slice(&out);
-        }
-        let workers: &[usize] = if only.is_some() { &[8] } else { &[1, 8, 1, 8] };
+    ] {
         let mut book = None;
-        for &threads in workers {
-            let mut b = painted.clone_for_test();
-            if bare {
-                std::mem::forget(b);
-                return;
-            }
+        for threads in [1, 8, 1, 8] {
+            let mut b = base.clone_for_test();
+            let lines = (whole.iter())
+                .map(|p| (LineValue::Land(land_use), p.clone()))
+                .collect();
             let started = Instant::now();
-            pool(threads).install(|| b.note_paint(&all));
+            pool(threads).install(|| b.write_lines(lines).expect("valid lines"));
             eprintln!(
-                "W2 record: {name}: the count and cut of every block on {threads} workers {:.1} ms",
+                "F2 record: {name}: {} lines, every block matched and cut on {threads} workers {:.1} ms",
+                whole.len(),
                 ms(started.elapsed())
             );
             book = Some(b);
         }
-        let mut book = book.unwrap();
-        if only.is_none() {
-            // the cut alone: every block's entry from its counts, without the search and count
-            let contents = painted.contents();
-            let counted: Vec<(&RoadBlock, PaintCounts)> = (blocks.iter())
-                .map(|b| {
-                    (
-                        b,
-                        book.free_block(b.input.key)
-                            .map_or_else(Default::default, |e| e.counts),
-                    )
-                })
-                .collect();
-            for threads in [1, 8, 1, 8] {
-                let started = Instant::now();
-                let made: usize = pool(threads).install(|| {
-                    use rayon::prelude::*;
-                    (counted.par_iter())
-                        .filter_map(|(b, c)| {
-                            super::free::entry_of(
-                                &contents.raster,
-                                b,
-                                *c,
-                                &contents.built,
-                                painted.world(),
-                            )
-                        })
-                        .count()
-                });
-                eprintln!(
-                    "W2 record: {name}: the cut alone of {made} blocks on {threads} workers {:.1} ms",
-                    ms(started.elapsed())
-                );
-            }
-        }
+        let book = book.unwrap();
         let entries = book.contents().free.blocks();
         let parcels: usize = entries.values().map(|e| e.cut.free as usize).sum();
-        let bytes: usize = entries.values().map(entry_bytes).sum();
+        let [free, parts, multi, outside] = check_cuts(&book);
         eprintln!(
-            "W2 record: {name}: {} painted blocks, {parcels} free parcels, {bytes} bytes walked: {:.0} a block, {:.0} a parcel",
-            entries.len(),
-            bytes as f64 / entries.len() as f64,
-            bytes as f64 / parcels.max(1) as f64
+            "F2 record: {name}: {} zoned blocks, {parcels} free parcels; both checks clean on every part: {free} free parcels, {parts} parts, {multi} cuts of more than one part, {outside} cuts with a parcel outside the whole block",
+            entries.len()
         );
-        if only.is_some() {
-            // the cache stays allocated to the end of the capture
-            std::mem::forget(book);
+        if name == "houses" {
+            zoned_houses = Some(book);
+        }
+    }
+
+    // F2-5: a line step on the city bare and zoned whole with houses
+    let mut zoned = zoned_houses.unwrap();
+    let refs: Vec<&RoadBlock> = blocks.iter().collect();
+    let mut stretches: Vec<Vec<Point>> = Vec::new();
+    for b in blocks.iter().step_by(blocks.len().max(20) / 20) {
+        let Some(at) = inside_point(b) else {
             continue;
-        }
-        let [free, roots, rooted, outside] = check_cuts(&book);
-        eprintln!(
-            "W2 record: {name}: both checks clean on every root of every cached cut: {free} free parcels, {roots} roots, {rooted} blocks given roots, {outside} cuts with a parcel outside the whole block"
-        );
-        if !matches!(name, "houses" | "industry") {
-            continue;
-        }
-        // the commit's job after one street through a painted block, and its adoption
-        // the first road the street can be drawn from, as the store's benchmark tries them
-        let after = (CityStreet::Through.candidates(&graph).into_iter())
-            .take(24)
-            .find_map(|edge| {
-                let mut after = graph.clone();
-                CityStreet::Through.draw(&mut after, edge)?;
-                lay_out(&mut after);
-                Some(after)
-            })
-            .expect("a street through a block");
-        let mut live = roadbed.clone();
-        let (mut jobs, mut adopts, mut cuts) = (Vec::new(), Vec::new(), Vec::new());
-        for sample in 0..20 {
-            let drawn = sample % 2 == 0;
-            let restore = commit_roads(
-                if drawn { &graph } else { &after },
-                if drawn { &after } else { &graph },
-                &mut live,
-            );
-            let now = if drawn { &after } else { &graph };
-            let rebuilt = live.take_rebuilt_owners();
-            let before = book.free_counters().cuts;
-            book.note_rebuilt(now, &rebuilt, live.generation());
-            // the job on the background pool, waited for outside the pools as the frame waits
-            book.spawn(Arc::new(now.clone()), Arc::new(live.clone()));
-            if let Some(completion) = book.completion() {
-                completion.wait();
-            }
-            let adoption = book.adopt(now, &live);
-            jobs.push(adoption.job_ms);
-            adopts.push(adoption.adopt_ms);
-            cuts.push(book.free_counters().cuts - before);
-            let _ = restore;
-        }
-        let median = |v: &mut Vec<f64>| {
-            v.sort_by(f64::total_cmp);
-            (v[v.len() / 2], v[v.len() - 1])
         };
-        let ((job, job_worst), (adopt, adopt_worst)) = (median(&mut jobs), median(&mut adopts));
+        let to = [at[0] + 60_000, at[1]];
+        if let Some((_, points)) = stretch_line(&refs, at, to) {
+            stretches.push(points);
+        }
+    }
+    for (name, book) in [("bare", &mut base.clone_for_test()), ("zoned", &mut zoned)] {
+        let (mut times, mut counts) = (Vec::new(), Vec::new());
+        for points in &stretches {
+            let before = book.free_counters();
+            let started = Instant::now();
+            let step = (book.write_lines(vec![(LineValue::Land(LandUse::CommercialLow), points.clone())]))
+                .expect("a valid line");
+            let rezone = (book.write_lines(vec![(LineValue::Land(LandUse::IndustrialLow), points.clone())]))
+                .expect("a valid line");
+            book.apply_lines(&rezone, false);
+            times.push(ms(started.elapsed()) / 3.0);
+            let now = book.free_counters();
+            counts.push((now.matching.blocks - before.matching.blocks, now.cuts - before.cuts));
+            book.apply_lines(&step, false);
+        }
+        let (median_ms, worst_ms) = median(&mut times);
         eprintln!(
-            "W2 record: {name}: a street through a painted block and its removal, 20 jobs on 8 workers: job median {job:.2} ms, worst {job_worst:.2} ms; adoption median {:.4} ms, worst {:.4} ms; blocks cut a job {cuts:?}",
-            adopt, adopt_worst
+            "F2 record: a line step on the city {name}, {} stretches: {median_ms:.2} ms median, {worst_ms:.2} ms worst a step; (blocks matched, blocks cut) of three steps each {counts:?}",
+            stretches.len()
         );
     }
+    let idle = zoned.free_counters();
+    zoned.update_in_place(&graph, &roadbed);
+    assert_eq!(zoned.free_counters(), idle, "an idle update with the city zoned does nothing");
+
+    // F2-2 on the city: a hundred mixed steps, then the cache from nothing
+    let after = (CityStreet::Through.candidates(&graph).into_iter())
+        .take(24)
+        .find_map(|edge| {
+            let mut after = graph.clone();
+            CityStreet::Through.draw(&mut after, edge)?;
+            lay_out(&mut after);
+            Some(after)
+        })
+        .expect("a street through a block");
+    let mut live = roadbed.clone();
+    let (mut jobs, mut undone) = (Vec::new(), Vec::new());
+    let uses = LandUse::ALL;
+    let mut drawn = false;
+    for r in 0..100 {
+        let points = &stretches[r % stretches.len()];
+        match r % 5 {
+            0 | 1 => {
+                let value = match r % 7 {
+                    5 => LineValue::KeepEmpty,
+                    6 => LineValue::Erase,
+                    k => LineValue::Land(uses[(r + k) % uses.len()]),
+                };
+                let step = zoned.write_lines(vec![(value, points.clone())]).unwrap();
+                undone.push(step);
+            }
+            2 => {
+                if let Some(step) = undone.pop() {
+                    zoned.apply_lines(&step, false);
+                    zoned.apply_lines(&step, true);
+                    zoned.apply_lines(&step, false);
+                }
+            }
+            _ => {
+                let (from, to) = if drawn { (&after, &graph) } else { (&graph, &after) };
+                commit_roads(from, to, &mut live);
+                let rebuilt = live.take_rebuilt_owners();
+                zoned.note_rebuilt(to, &rebuilt, live.generation());
+                zoned.spawn(Arc::new(to.clone()), Arc::new(live.clone()));
+                if let Some(completion) = zoned.completion() {
+                    completion.wait();
+                }
+                let adoption = zoned.adopt(to, &live);
+                jobs.push(adoption.job_ms);
+                drawn = !drawn;
+            }
+        }
+    }
+    let now = if drawn { &after } else { &graph };
+    let fresh = blocks_from_roads(now, &live, zoned.world());
+    let contents = zoned.contents();
+    check_free(&contents.free, &fresh, &contents.store, &contents.lines, &contents.built, zoned.world());
+    let (job, job_worst) = median(&mut jobs);
+    eprintln!(
+        "F2 record: a hundred mixed steps on the zoned city, the cache equals cuts from nothing; {} road jobs, median {job:.2} ms, worst {job_worst:.2} ms; {} lines held",
+        jobs.len(),
+        zoned.lines().len()
+    );
 }
 
 // A point of `block` that its outline holds, in world millimetres: the middle of the first

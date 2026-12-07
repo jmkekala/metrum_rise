@@ -166,7 +166,7 @@ impl BuildingAllocator {
             .sum::<usize>();
         let keys: Vec<u64> = (book.painted_blocks())
             .filter(|(_, entry)| {
-                let free = &entry.cut.zoned[..entry.cut.free as usize];
+                let free = &entry.cut.land_use[..entry.cut.free as usize];
                 free.iter()
                     .flatten()
                     .any(|u| table[u.id() as usize].is_some())
@@ -295,7 +295,7 @@ impl BuildingAllocator {
         let mut uses = [false; 10];
         // Single parcels, in the cut's order.
         for i in 0..free {
-            let Some(use_) = cut.zoned[i] else {
+            let Some(use_) = cut.land_use[i] else {
                 continue;
             };
             let Some(ua) = table[use_.id() as usize].as_ref() else {
@@ -446,7 +446,7 @@ impl BuildingAllocator {
         }
         for (i, &state) in s.state.iter().enumerate() {
             if state == 1
-                && let Some(ua) = cut.zoned[i].and_then(|u| table[u.id() as usize].as_ref())
+                && let Some(ua) = cut.land_use[i].and_then(|u| table[u.id() as usize].as_ref())
             {
                 out.availability[ua.zone_index].unusable_lots += 1;
             }
