@@ -16,13 +16,19 @@
 //! a cut does not touch keeps the key it had. Piece `k` of a cut has the key the split gives
 //! the pieces of its own hole cuts.
 
-use super::super::box_split::cut::{CutScratch, Ring, TAG_BLOCKED, cut_along_line};
-use super::super::geom::polygons_overlap;
+use super::super::box_split::cut::{
+    CutPiece, CutScratch, Ring, TAG_BLOCKED, TAG_CUT, cut_along_line,
+};
+use super::super::geom::{
+    Place, cross, cross_properly, dot, is_simple, len2, point_in_polygon, polygons_overlap, sub,
+    twice_area,
+};
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
 use super::BlockLand;
 use super::closed::Draft;
 use super::keys::{Role, hole_cut_key, hole_piece_key};
 use super::loops::bounds_of;
+use super::reach::nearest_edge;
 
 /// One ring of a piece of land, with the land on the left of every edge: the outer ring
 /// counter-clockwise, a hole clockwise.
@@ -270,6 +276,7 @@ pub(super) fn cut_holes_keeping(land: Land, built: &[Vec<Point>]) -> HoleCut {
     let mut made: Vec<(u8, i64, usize, Point)> = Vec::new();
     let mut boxes: Vec<[i64; 4]> = Vec::new();
     let mut blocked: Vec<(i64, i64)> = Vec::new();
+    let mut values: Vec<i64> = Vec::new();
     let mut work = vec![Piece {
         key: land.key,
         rings,
@@ -300,18 +307,44 @@ pub(super) fn cut_holes_keeping(land: Land, built: &[Vec<Point>]) -> HoleCut {
         );
         // square to the longer side of the hole's box: across x when the box is the wider
         let across = usize::from(b[2] - b[0] < b[3] - b[1]);
-        let cut = [across, 1 - across].into_iter().find_map(|axis| {
-            let middle = line_off_built(b[axis], b[axis + 2], axis, &boxes, &mut blocked)?;
-            let pieces = cut_along_line(
-                &piece.rings,
-                &given.edges,
-                [1, 0],
-                axis,
-                i128::from(middle),
-                &mut scratch,
-            )?;
-            Some((axis, pieces))
-        });
+        let cut = [across, 1 - across]
+            .into_iter()
+            .find_map(|axis| {
+                let middle = line_off_built(b[axis], b[axis + 2], axis, &boxes, &mut blocked)?;
+                let pieces = cut_along_line(
+                    &piece.rings,
+                    &given.edges,
+                    [1, 0],
+                    axis,
+                    i128::from(middle),
+                    &mut scratch,
+                )?;
+                Some((axis, pieces))
+            })
+            .or_else(|| {
+                // no line clear of the built parcels on either axis (round F1c): the line nearest
+                // the middle of the box at which each built parcel it divides can be joined whole
+                // to one of its two pieces (`joining_values`); across first, then the other axis
+                [across, 1 - across].into_iter().find_map(|axis| {
+                    joining_values(b[axis], b[axis + 2], axis, &boxes, &mut values);
+                    values.iter().find_map(|&value| {
+                        let mut pieces = cut_along_line(
+                            &piece.rings,
+                            &given.edges,
+                            [1, 0],
+                            axis,
+                            i128::from(value),
+                            &mut scratch,
+                        )?;
+                        for q in
+                            (built.iter()).filter(|q| polygons_overlap(&piece.rings[0].points, q))
+                        {
+                            join_built(&mut pieces, q, axis, value)?;
+                        }
+                        Some((axis, pieces))
+                    })
+                })
+            });
         let Some((axis, pieces)) = cut else {
             out.uncut.push(at);
             continue;
@@ -413,6 +446,24 @@ fn line_off_built(
         .min_by_key(|&v| ((v - middle).abs(), v))
 }
 
+// The values of the line on `axis` tried when every value is blocked (round F1c, `docs/parcels.md`
+// section 3.6), into `out`: the middle of the hole's box from `lo` to `hi` (`(lo + hi)` halved,
+// rounded down), then each value just clear of one built parcel's box (one below its least, its
+// greatest; see `line_off_built`) strictly inside the hole's box, nearest the middle first, the
+// smaller on a tie. `O(b log b)` for `b` boxes.
+fn joining_values(lo: i64, hi: i64, axis: usize, boxes: &[[i64; 4]], out: &mut Vec<i64>) {
+    let middle = (lo + hi).div_euclid(2);
+    out.clear();
+    out.push(middle);
+    out.extend(
+        (boxes.iter())
+            .flat_map(|b| [b[axis] - 1, b[axis + 2]])
+            .filter(|&v| lo < v && v < hi && v != middle),
+    );
+    out[1..].sort_unstable_by_key(|&v| ((v - middle).abs(), v));
+    out.dedup();
+}
+
 // The draft of a piece without a hole, or `None` when it has no street edge. An end that is
 // neither its side's own nor a cut's has no key: the piece is given up, with its smallest
 // vertex. `O(n + s log e)` for `n` vertices, `s` sides and `e` cut ends.
@@ -463,4 +514,261 @@ fn draft_of(
         edge_side,
         sides,
     }))
+}
+
+// A built parcel `q` (counter-clockwise) that the line `axis value = middle` divides, joined
+// whole to one of the two pieces of the cut (round F1c, `docs/parcels.md` section 3.6), when no
+// line through the hole's box runs clear of the built parcels on either axis. The piece on the
+// side the parcel reaches farther past the line (by its box; the negative side on a tie) takes
+// it: the cut segment through the parcel, shared by the two pieces, is replaced in both by the
+// parcel's boundary on the giver's side, between the exact crossings of the segment with the
+// parcel's edges, each rounded off the parcel (`round_off`), so the taker holds the parcel whole
+// and the giver none of it. Where an end of the segment lies on the land's own ring within the
+// parcel (the parcel stands on the curb, or on the hole's edge, where the line leaves the land:
+// that end inside the parcel or within two roundings, 8 mm2, of its edge), the giver's ring
+// leaves the land's ring at the parcel's corner instead, and the stretch of the land's ring
+// between that corner and the segment's end, with its tags, goes to the taker. The new edges
+// are cut edges. `None` when the parcel is not divided by exactly one cut segment, when both
+// ends lie at the parcel, or when either ring is then not simple. `O(v + m^2)` for the parcel's
+// `v` vertices and the rings' `m`: the simple-polygon test of the two rings.
+fn join_built(pieces: &mut [CutPiece], q: &[Point], axis: usize, middle: i64) -> Option<()> {
+    // the cut edges through the parcel's interior: (piece, edge of its outer ring)
+    let through = |a: Point, b: Point| {
+        point_in_polygon(q, a) == Place::Inside
+            || point_in_polygon(q, b) == Place::Inside
+            || (0..q.len()).any(|k| cross_properly(a, b, q[k], q[(k + 1) % q.len()]))
+    };
+    let mut hits: Vec<(usize, usize)> = Vec::new();
+    for (k, piece) in pieces.iter().enumerate() {
+        let ring = &piece.rings[0];
+        let m = ring.points.len();
+        for e in 0..m {
+            if ring.tags[e] == TAG_CUT && through(ring.points[e], ring.points[(e + 1) % m]) {
+                hits.push((k, e));
+            }
+        }
+    }
+    if hits.is_empty() {
+        return Some(());
+    }
+    let [(k1, e1), (k2, e2)] = hits[..] else {
+        return None;
+    };
+    if k1 == k2 {
+        return None;
+    }
+    let lo = q.iter().map(|p| p[axis]).min()?;
+    let hi = q.iter().map(|p| p[axis]).max()?;
+    // the giver: the side the parcel reaches less far past the line
+    let giver_side = if middle - lo <= hi - middle { -1 } else { 1 };
+    let ((kg, eg), (kt, et)) = if pieces[k1].side == giver_side {
+        ((k1, e1), (k2, e2))
+    } else {
+        ((k2, e2), (k1, e1))
+    };
+    let g = pieces[kg].rings[0].clone();
+    let t = pieces[kt].rings[0].clone();
+    let (mg, mt) = (g.points.len(), t.points.len());
+    let (ea, eb) = (g.points[eg], g.points[(eg + 1) % mg]);
+    if t.points[et] != eb || t.points[(et + 1) % mt] != ea {
+        return None;
+    }
+    let v = q.len();
+    let at = |p: Point| {
+        if point_in_polygon(q, p) != Place::Outside {
+            return true;
+        }
+        let k = nearest_edge(q, p);
+        let (a, c) = (q[k], q[(k + 1) % v]);
+        let (d, w) = (sub(c, a), sub(p, a));
+        let (l2, s) = (len2(d), dot(w, d));
+        if s <= 0 {
+            len2(w) <= 8
+        } else if s >= l2 {
+            len2(sub(p, c)) <= 8
+        } else {
+            let x = cross(d, w);
+            x * x <= 8 * l2
+        }
+    };
+    let (at_a, at_b) = (at(ea), at(eb));
+    if at_a && at_b {
+        return None;
+    }
+    // the parcel's edges where the giver's boundary meets it: the entry's and the exit's
+    let (i, c_in) = if at_a {
+        (nearest_edge(q, ea), None)
+    } else {
+        let (i, _, c) = crossing(ea, eb, q, false)?;
+        (i, Some(round_off(c, q)))
+    };
+    let (j, c_out) = if at_b {
+        (nearest_edge(q, eb), None)
+    } else {
+        let (j, _, c) = crossing(ea, eb, q, true)?;
+        (j, Some(round_off(c, q)))
+    };
+    if i == j && !at_a && !at_b {
+        return None;
+    }
+    // the chain in the giver's direction: the entry, the parcel's vertices clockwise from the
+    // entry's edge to the exit's (on the giver's side of the segment), the exit
+    let mut chain: Vec<Point> = c_in.into_iter().collect();
+    let mut k = i;
+    loop {
+        chain.push(q[k]);
+        if k == (j + 1) % v || chain.len() > v + 1 {
+            break;
+        }
+        k = (k + v - 1) % v;
+    }
+    chain.extend(c_out);
+    // the giver's vertices at the parcel before the segment's start and after its end: the land's
+    // ring within the parcel's frontage, handed to the taker
+    let mut before = 0;
+    if at_a {
+        while before + 1 < mg && at(g.points[(eg + mg - before - 1) % mg]) {
+            before += 1;
+        }
+    }
+    let mut after = 0;
+    if at_b {
+        while after + 1 < mg && at(g.points[(eg + 2 + after) % mg]) {
+            after += 1;
+        }
+    }
+    if before + after + 2 >= mg {
+        return None;
+    }
+    // the giver: its ring from the segment's end (or the first vertex past the run handed over
+    // there) round to the segment's start (or the last vertex before the run handed over there),
+    // then the chain back to the first
+    let s0 = if at_b { eg + 2 + after } else { eg + 1 };
+    let s1 = if at_a { eg + mg - before - 1 } else { eg };
+    let mut giver = Ring::default();
+    for x in s0..=s0 + (s1 + mg - s0 % mg) % mg {
+        giver.points.push(g.points[x % mg]);
+        giver.tags.push(g.tags[x % mg]);
+    }
+    let out_of = if at_b {
+        g.tags[(eg + 1 + after) % mg]
+    } else {
+        TAG_CUT
+    };
+    for (n, &p) in chain.iter().enumerate() {
+        giver.points.push(p);
+        giver.tags.push(if n + 1 == chain.len() {
+            out_of
+        } else {
+            TAG_CUT
+        });
+    }
+    // the taker: its own ring from the segment's start `ea` round to its end `eb`, the run the
+    // giver handed over after `eb`, the chain reversed, the run handed over before `ea`
+    let mut taker = Ring::default();
+    for x in et + 1..=et + mt {
+        taker.points.push(t.points[x % mt]);
+        taker.tags.push(t.tags[x % mt]);
+    }
+    *taker.tags.last_mut()? = if at_b { g.tags[(eg + 1) % mg] } else { TAG_CUT };
+    for x in eg + 2..eg + 2 + after {
+        taker.points.push(g.points[x % mg]);
+        taker.tags.push(g.tags[x % mg]);
+    }
+    let into = if at_a { g.tags[s1 % mg] } else { TAG_CUT };
+    for (n, &p) in chain.iter().enumerate().rev() {
+        taker.points.push(p);
+        taker.tags.push(if n == 0 { into } else { TAG_CUT });
+    }
+    for x in eg + mg - before..eg + mg {
+        taker.points.push(g.points[x % mg]);
+        taker.tags.push(g.tags[x % mg]);
+    }
+    for ring in [&mut giver, &mut taker] {
+        let mut k = 0;
+        while k < ring.points.len() && ring.points.len() > 3 {
+            if ring.points[k] == ring.points[(k + 1) % ring.points.len()] {
+                ring.points.remove(k);
+                ring.tags.remove(k);
+            } else {
+                k += 1;
+            }
+        }
+        if ring.points.len() < 3 || twice_area(&ring.points) <= 0 || !is_simple(&ring.points) {
+            return None;
+        }
+    }
+    pieces[kg].rings[0] = giver;
+    pieces[kt].rings[0] = taker;
+    Some(())
+}
+
+// The exact crossing of the segment `p -> q` with the boundary of `b`: the one nearest `q`
+// (`last`) or nearest `p`; its edge of `b`, its place along that edge as a fraction
+// `(numerator, denominator)`, and the point as `(numerator, denominator)`. Edges parallel to the
+// segment are passed over. `O(v)`.
+#[allow(clippy::type_complexity)]
+pub(super) fn crossing(
+    p: Point,
+    q: Point,
+    b: &[Point],
+    last: bool,
+) -> Option<(usize, (i128, i128), ([i128; 2], i128))> {
+    let d = sub(q, p);
+    let v = b.len();
+    let mut best: Option<(usize, (i128, i128), (i128, i128))> = None;
+    for k in 0..v {
+        let (c0, c1) = (b[k], b[(k + 1) % v]);
+        let e = sub(c1, c0);
+        let mut den = cross(d, e);
+        if den == 0 {
+            continue;
+        }
+        let r = sub(c0, p);
+        let (mut t, mut s) = (cross(r, e), cross(r, d));
+        if den < 0 {
+            (den, t, s) = (-den, -t, -s);
+        }
+        if t < 0 || t > den || s < 0 || s > den {
+            continue;
+        }
+        let better = best.is_none_or(|(_, _, (bt, bd))| {
+            let order = (t * bd).cmp(&(bt * den));
+            if last { order.is_gt() } else { order.is_lt() }
+        });
+        if better {
+            best = Some((k, (s, den), (t, den)));
+        }
+    }
+    let (k, along, (t, den)) = best?;
+    let num = [
+        i128::from(p[0]) * den + i128::from(d[0]) * t,
+        i128::from(p[1]) * den + i128::from(d[1]) * t,
+    ];
+    Some((k, along, (num, den)))
+}
+
+// The rational point `num / den` (`den > 0`) rounded off the polygon `b`: of the four corners of
+// its lattice cell, the nearest one not strictly inside `b`; on a tie the smaller point; the
+// cell's lower left corner if all four are inside (a cell narrower than nothing the parcel
+// holds: not met). `O(v)`.
+pub(super) fn round_off((num, den): ([i128; 2], i128), b: &[Point]) -> Point {
+    let floor = |v: i128| v.div_euclid(den) as i64;
+    let (x0, y0) = (floor(num[0]), floor(num[1]));
+    let mut best: Option<(i128, Point)> = None;
+    for dx in 0..2 {
+        for dy in 0..2 {
+            let c = [x0 + dx, y0 + dy];
+            if point_in_polygon(b, c) == Place::Inside {
+                continue;
+            }
+            let ex = i128::from(c[0]) * den - num[0];
+            let ey = i128::from(c[1]) * den - num[1];
+            let d = ex * ex + ey * ey;
+            if best.is_none_or(|(bd, bp)| d < bd || (d == bd && c < bp)) {
+                best = Some((d, c));
+            }
+        }
+    }
+    best.map_or([x0, y0], |b| b.1)
 }

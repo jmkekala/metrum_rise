@@ -539,3 +539,37 @@ fn two_cuts_share_area_on_one_survey_block() {
     assert_eq!(t.faults(), 0, "{}", t.line());
     assert!(t.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", t.line());
 }
+
+
+// Round F1c's two pinned blocks with a third built (bars F1c-1 and F1c-3): the test block whose
+// rezoning on four cuts side by side shared area beside a kept built parcel in round F1b (a
+// crossing on the built parcel's edge, rounded towards the houses parcel along that edge), now
+// clean; and a test block whose hole no line clear of the built parcels cut, now cut with a
+// divided built parcel joined whole to one piece, its roots holding every built parcel whole and
+// the kernel's check clean.
+#[test]
+fn the_pinned_blocks_with_a_third_built() {
+    use crate::simulation::parcels::blocks::split_blocks;
+    use crate::simulation::parcels::types::{Profile, SplitMethod};
+    let blocks = test_blocks();
+    let find = |key: u64| blocks.iter().find(|b| b.input.key == key).unwrap();
+    let houses = |b: &RoadBlock| {
+        let z = zoning_by(b, |_, l| vec![(0, l, 0)]);
+        with_a_third_built(b, &cut_block(b, &z).unwrap())
+    };
+    let shared = houses(find(0xcad6_2d0b_6816_680f));
+    let mut t = Tally::default();
+    cut_and_check(&shared, &zoning_by(&shared, PATTERNS[6].1), &mut t);
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    let holed = find(0x2b24_3f64_0ef0_963c);
+    let with = houses(holed);
+    let given = split_blocks(&with, SplitMethod::BoxSplit);
+    let whole = Block::new(&with.input).unwrap();
+    assert!(given.len() > 1 || given[0].outline() != whole.outline());
+    for g in &given {
+        assert!(g.built().iter().all(|b| inside_land(g.outline(), &b.polygon)));
+        let mut list = crate::simulation::parcels::split_block(g, &Profile::SHOPS);
+        list.extend(g.built().iter().map(Parcel::built));
+        assert_eq!(check_parcels(g, &Profile::SHOPS, &list).total(), 0);
+    }
+}

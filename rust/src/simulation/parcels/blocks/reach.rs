@@ -47,7 +47,7 @@ use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
 };
 use super::closed::{Draft, finish_at};
-use super::holes::{Land, LandRing, cut_holes_keeping};
+use super::holes::{Land, LandRing, crossing, cut_holes_keeping, round_off};
 use super::keys::root_key;
 use super::large::{
     Along, Lookup, PartRing, Piece, apron_reach, cut_return_to_streets, seam_hull, seam_hull_by,
@@ -712,6 +712,9 @@ fn make_roots(
         let mut rings = Vec::with_capacity(part.len());
         for (r, ring) in part.iter().enumerate() {
             let (mut points, mut along) = crossings_inward(ring, &input.outline);
+            if r == 0 && !built.is_empty() {
+                onto_outline(&mut points, &mut along, &input.outline);
+            }
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
                 built_put_back(&mut points, &mut along, &built, &input.outline);
@@ -870,6 +873,48 @@ fn inward_onto(p: Point, a: Point, b: Point) -> Point {
         i128::from(a[1]) * l2 + i128::from(d[1]) * t,
     ];
     round_inward(num, l2, a, b)
+}
+
+// The edges of a part's outer ring that lie on an outline edge, within the lattice rounding and
+// running its way, labelled with it, and neighbouring edges on one outline edge made one again
+// (round F1c, `docs/parcels.md` section 3.10); after `crossings_inward`, for land that holds
+// built parcels. Where a built parcel joined beyond the reach stands on the curb, the 2 mm hull
+// of its side edge ends within a millimetre or two of the curb, and the overlay can keep a few
+// millimetres of the hull's end, or a short rear from it, as the land's edge there; read as a
+// seam or a rear it was a land edge that broke the street side in two, and the root could not be
+// made. Land without built parcels is not touched. `O(h n)` for the ring's `h` edges on no
+// outline edge and the outline's `n`, `O(m)` to join.
+fn onto_outline(points: &mut Vec<Point>, along: &mut Vec<Along>, outline: &[Point]) {
+    let n = outline.len();
+    let m = points.len();
+    let mut moved = false;
+    for k in 0..m {
+        if on_outline(along[k], n).is_some() {
+            continue;
+        }
+        let (p, q) = (points[k], points[(k + 1) % m]);
+        let way = |e: usize| dot(sub(q, p), sub(outline[(e + 1) % n], outline[e])) > 0;
+        if let Some(e) =
+            (0..n).find(|&e| way(e) && lies_on(outline, e, p) && lies_on(outline, e, q))
+        {
+            along[k] = Along::Chain(e as u32);
+            moved = true;
+        }
+    }
+    if !moved {
+        return;
+    }
+    let mut k = 0;
+    while k < points.len() && points.len() > 3 {
+        let m = points.len();
+        let prev = (k + m - 1) % m;
+        if along[prev] == along[k] && on_outline(along[k], n).is_some() {
+            points.remove(k);
+            along.remove(k);
+        } else {
+            k += 1;
+        }
+    }
 }
 
 // The outline's vertices that the overlay's snapping left strictly inside a part's outer ring,
@@ -1094,76 +1139,6 @@ fn around_built(
             along.rotate_left(back);
         }
     }
-}
-
-// The exact crossing of the segment `p -> q` with the boundary of `b`: the one nearest `q`
-// (`last`) or nearest `p`; its edge of `b`, its place along that edge as a fraction
-// `(numerator, denominator)`, and the point as `(numerator, denominator)`. Edges parallel to the
-// segment are passed over. `O(v)`.
-#[allow(clippy::type_complexity)]
-fn crossing(
-    p: Point,
-    q: Point,
-    b: &[Point],
-    last: bool,
-) -> Option<(usize, (i128, i128), ([i128; 2], i128))> {
-    let d = sub(q, p);
-    let v = b.len();
-    let mut best: Option<(usize, (i128, i128), (i128, i128))> = None;
-    for k in 0..v {
-        let (c0, c1) = (b[k], b[(k + 1) % v]);
-        let e = sub(c1, c0);
-        let mut den = cross(d, e);
-        if den == 0 {
-            continue;
-        }
-        let r = sub(c0, p);
-        let (mut t, mut s) = (cross(r, e), cross(r, d));
-        if den < 0 {
-            (den, t, s) = (-den, -t, -s);
-        }
-        if t < 0 || t > den || s < 0 || s > den {
-            continue;
-        }
-        let better = best.is_none_or(|(_, _, (bt, bd))| {
-            let order = (t * bd).cmp(&(bt * den));
-            if last { order.is_gt() } else { order.is_lt() }
-        });
-        if better {
-            best = Some((k, (s, den), (t, den)));
-        }
-    }
-    let (k, along, (t, den)) = best?;
-    let num = [
-        i128::from(p[0]) * den + i128::from(d[0]) * t,
-        i128::from(p[1]) * den + i128::from(d[1]) * t,
-    ];
-    Some((k, along, (num, den)))
-}
-
-// The rational point `num / den` (`den > 0`) rounded off the polygon `b`: of the four corners of
-// its lattice cell, the nearest one not strictly inside `b`; on a tie the smaller point; the
-// cell's lower left corner if all four are inside (a cell narrower than nothing the parcel
-// holds: not met). `O(v)`.
-fn round_off((num, den): ([i128; 2], i128), b: &[Point]) -> Point {
-    let floor = |v: i128| v.div_euclid(den) as i64;
-    let (x0, y0) = (floor(num[0]), floor(num[1]));
-    let mut best: Option<(i128, Point)> = None;
-    for dx in 0..2 {
-        for dy in 0..2 {
-            let c = [x0 + dx, y0 + dy];
-            if point_in_polygon(b, c) == Place::Inside {
-                continue;
-            }
-            let ex = i128::from(c[0]) * den - num[0];
-            let ey = i128::from(c[1]) * den - num[1];
-            let d = ex * ex + ey * ey;
-            if best.is_none_or(|(bd, bp)| d < bd || (d == bd && c < bp)) {
-                best = Some((d, c));
-            }
-        }
-    }
-    best.map_or([x0, y0], |b| b.1)
 }
 
 // The built parcels (`built`, counter-clockwise, in the draft's coordinates) that a piece of the
