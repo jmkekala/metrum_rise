@@ -750,7 +750,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   survey block, options for the user. Round F1b (2026-12-07, for review): a 5 mm take-out seam
   from a stated bound, built parcels held whole by the roots and the copies, the hole cut kept
   off them; kernel faults 0 on every sweep; 9 shared pairs and 4 blocks given whole with built
-  parcels left.
+  parcels left. Round F1c (2026-12-07, for review): no shared area and no fault on any sweep; no
+  free parcel on curb its cut does not zone on any game block; 2 test blocks given whole and 79
+  survey edges left.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
