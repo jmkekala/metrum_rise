@@ -154,6 +154,37 @@ fn a_batch_that_takes_a_lots_house_after_built_parcels_refuses_its_undo_whole() 
     core.audit_every_parking_catchment();
 }
 
+/// Round X1, bar X1-4 (Rust side): a refused undo says why, in the outcome the simulation
+/// thread answers the bridge with, and the player's line for it; an accepted one says nothing.
+/// Round R1b's refused batch is `RoadTakeChanged`; the same stroke's undo after midnight is
+/// `NextDay` (the bulldoze's rule), both refusing whole with the record kept.
+#[test]
+fn a_refused_undo_says_why_and_an_accepted_one_nothing() {
+    use crate::nodes::sim::undo::{UndoOutcome, UndoRefusal};
+    let (mut core, _, _) = town(10);
+    assert_eq!(commit_batch(&mut core, &[SOUTH_HALF, LOT_BRANCH]), "");
+    let depth = core.undo_stack.len();
+    let refused = core.undo_with_outcome();
+    assert_eq!(refused, UndoOutcome::Refused(UndoRefusal::RoadTakeChanged));
+    assert_eq!(core.undo_stack.len(), depth, "the record stays");
+    let line = refused.refusal_text(false).expect("a refusal's line");
+    assert!(line.starts_with("Cannot undo: "), "{line}");
+
+    let (mut core, _, _) = town(10);
+    assert_eq!(commit_batch(&mut core, &[SOUTH_HALF]), "");
+    assert!(group_takes(&core)[0] > 0, "the stroke takes houses on parcels");
+    core.time.day_index += 1;
+    let depth = core.undo_stack.len();
+    let late = core.undo_with_outcome();
+    assert_eq!(late, UndoOutcome::Refused(UndoRefusal::NextDay));
+    assert_eq!(core.undo_stack.len(), depth, "the record stays");
+    assert_ne!(late.refusal_text(false), refused.refusal_text(false));
+    core.time.day_index -= 1;
+    let done = core.undo_with_outcome();
+    assert_eq!(done, UndoOutcome::Done, "the same day, the undo is done");
+    assert_eq!(done.refusal_text(false), None);
+}
+
 // Publishes an in-place edit as the bridge does: the render products, then the book and lots.
 fn publish(core: &mut SimCore) {
     core.finalize_network_render_products();

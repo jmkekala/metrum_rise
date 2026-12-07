@@ -30,24 +30,53 @@ impl SimulationNode {
 
     // ── System ──
 
-    /// Queues the latest authoring action for undo on the simulation thread.
+    /// Queues the latest authoring action for undo on the simulation thread. Its answer is read
+    /// with `take_undo_answer`.
     #[func]
     pub fn undo_action(&mut self) -> bool {
-        if self.cmd_tx.send(SimCommand::Undo).is_err() {
+        let (answer, receiver) = std::sync::mpsc::sync_channel(1);
+        if self.cmd_tx.send(SimCommand::Undo { answer }).is_err() {
             return false;
         }
+        self.undo_answer = Some((receiver, false));
         self.lock_terrain_patch_payload_jobs().abandon();
         true
     }
 
-    /// Queues redo of the latest undone gameplay terrain stroke.
+    /// Queues redo of the latest undone gameplay terrain stroke. Its answer is read with
+    /// `take_undo_answer`.
     #[func]
     pub fn redo_terrain_action(&mut self) -> bool {
-        if self.cmd_tx.send(SimCommand::RedoTerrain).is_err() {
+        let (answer, receiver) = std::sync::mpsc::sync_channel(1);
+        if self.cmd_tx.send(SimCommand::RedoTerrain { answer }).is_err() {
             return false;
         }
+        self.undo_answer = Some((receiver, true));
         self.lock_terrain_patch_payload_jobs().abandon();
         true
+    }
+
+    /// The answer to the last undo or redo queued (round X1, `docs/parcels.md` 19.27), taken
+    /// once: `pending` while the simulation thread has not run it; then `refused` and `reason`,
+    /// the player's line for a refused undo or redo (empty for one done or with nothing to do).
+    /// An undo queued after it replaces it. Never takes the core: `O(1)`.
+    #[func]
+    pub fn take_undo_answer(&mut self) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let answer = (self.undo_answer.as_ref())
+            .map(|(receiver, redo)| (receiver.try_recv(), *redo));
+        let pending = matches!(answer, Some((Err(std::sync::mpsc::TryRecvError::Empty), _)));
+        let reason = match answer {
+            Some((Ok(outcome), redo)) => outcome.refusal_text(redo),
+            _ => None,
+        };
+        if !pending {
+            self.undo_answer = None;
+        }
+        result.set("pending", pending);
+        result.set("refused", reason.is_some());
+        result.set("reason", GString::from(reason.unwrap_or_default().as_str()));
+        result
     }
 
     /// Test hook (`CODE-25`): the simulation thread holds the core, as a long frame would,

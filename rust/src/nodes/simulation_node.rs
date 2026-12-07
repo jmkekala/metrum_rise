@@ -212,6 +212,12 @@ pub struct SimulationNode {
     /// One bounded completion receiver; replacing it abandons feedback, never the queued edit.
     pub(crate) road_commit_result:
         Option<std::sync::mpsc::Receiver<crate::nodes::sim::core::RoadCommitAck>>,
+    /// The answer to the last undo or redo queued, and whether it was a redo (round X1): read
+    /// once by `take_undo_answer`, replaced by the next one.
+    pub(crate) undo_answer: Option<(
+        std::sync::mpsc::Receiver<crate::nodes::sim::undo::UndoOutcome>,
+        bool,
+    )>,
     /// The road tool's published view (cursor picking, hover, terrain jobs) and its preview
     /// context, both read without locking SimCore (`ROAD-68-E`).
     pub(crate) road_tool: Arc<RoadToolShared>,
@@ -582,6 +588,7 @@ impl INode3D for SimulationNode {
             cell_chunk_job: Default::default(),
             road_commit_request_id: 0,
             road_commit_result: None,
+            undo_answer: None,
             road_tool,
             road_tool_session: Default::default(),
             paint: Default::default(),
