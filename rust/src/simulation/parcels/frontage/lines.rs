@@ -112,6 +112,15 @@ impl FrontageLines {
         }
     }
 
+    /// An empty set for `world` whose counter stands at `next_id` (at least 1): a load's set,
+    /// before its saved lines are put back under their ids ([`Self::restore`]). `O(1)`.
+    pub fn with_counter(world: WorldFrame, next_id: u64) -> FrontageLines {
+        FrontageLines {
+            next_id: next_id.max(1),
+            ..FrontageLines::new(world)
+        }
+    }
+
     /// The world the lines are on.
     pub fn world(&self) -> &WorldFrame {
         &self.world
