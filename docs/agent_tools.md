@@ -91,7 +91,7 @@ a `stage` row:
 | `{"op":"commuter","from":{"lot":L},"to":{"lot":M}}` | a resident of the first building on a car commute to the second, departing now (`debug_add_parking_commuter`); `agent` null when the home has no room |
 | `{"op":"drive","seconds":S,"trace":true}` | vehicle movement alone in the parking tests' 0.1 s ticks with the parking retries, the clock standing, for `S` seconds (default 60); each car or truck the snapshot draws within 12 m of its attach (`out`) or detach (`in`) lane point gets a row per tick with its pose as drawn (`posed_car_pose`): `drawn`, `heading` (degrees), `turn` from the tick before, `moved` (simulated metres), `on_lane`, `phase`; then a row per vehicle with each join's largest `max_turn` in one tick, its `at_tick` and its `lane_switches` (`trace: false` keeps only these) |
 | `{"op":"paint","value":V,"tool":"brush","at":[X,Z],"to":[[X,Z],...],"radius":R}` | `PARCEL-08` round G3: the parcel system's paint written by the game's paint gesture (press at `at`, a move to each point of `to`, release; the paint tool's own Rust, `nodes/sim/paint.rs`): `value` a land use (`residential_low` ... `industrial_high`), `keep_empty`, `park` or `none` (erase); `tool` `brush` (radius in metres, default 20, held to 5 to 100 m like the game's; a brush pressed on a road paints nothing), `fill` (the block clicked) or `stroke` (along the road side pressed); the row gives the `texels` written and the `painted_blocks` |
-| `{"op":"place_parcel","asset":ID,"parcel":KEY}` (or `"at":[X,Z]`) | `PARCEL-08` round G3: one building put on an exact free parcel of a painted block, named by its key (`query ... parcels`) or by a point in it, through the placement growth uses (`street_scene::place_on_free_parcel`: the plot of that one parcel with the land use painted at it, `resolve_parcel_slot`'s checks, `place_on_parcel`, built at once); the row: `verdict` `built` with `building`, `built` (its built parcel) and the pose, or `refused` with the slot's `reason` (`NotLegal`, `Site(DrivewayAtJunction)`, ...); a fully qualified asset id |
+| `{"op":"place_parcel","asset":ID,"parcel":KEY}` (or `"at":[X,Z]`) | `PARCEL-08` round G3: one building put on an exact free parcel of a painted block, named by its key (`query ... parcels`) or by a point in it, through the placement growth uses (`street_scene::place_on_free_parcel`: the plot of that one parcel with the land use painted at it, `resolve_parcel_slot`'s checks, `place_on_parcel`, built at once); the row: `verdict` `built` with `building`, `built` (its built parcel), the pose and `parcels` (the free parcels its plot took), or `refused` with the slot's `reason` (`NotLegal`, `Site(DrivewayAtJunction)`, ...); a fully qualified asset id. With `"joined": true` (`PARCEL-11` round X2) the plot is the one growth gives the asset at that free parcel (`free_land_plot`): the parcel when the asset fits it, else the joined plot of section 10 whose first parcel it is (`no plot` otherwise), so a row house or a factory can be put on a joined plot |
 
 An operation on a refused lot is skipped with a `skipped` row, so one spec serves a grade sweep.
 
@@ -449,6 +449,13 @@ script is written by hand. A job file names the builds, the pack copy, the light
   launch of 13 min 28 s a side (W2B: 35 launches for its branch, 57 with the control), with the
   same frame names, 71 of them bitwise equal to W2B's from the day before and the median frame
   0.05 % changed.
+- **Parcels and switches** (`PARCEL-11` round X2). `"parcels": true` (the job's, or a scene's own)
+  shows the parcel system's paint tint and parcel outlines as the paint tool shows them (the tool
+  itself off), and each still waits until both drawings have landed (`settled()` of
+  `parcel_paint_overlay.gd` and `parcel_outlines.gd`; a build without it waits for the terrain
+  alone). `"env": {"NAME": "value"}` is set for every `metrum-game` call and the Godot launch of
+  the job, so one build shoots a variant switched at start-up; `shoot.json` and `INDEX.txt` record
+  both.
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
   eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is

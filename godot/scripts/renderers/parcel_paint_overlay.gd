@@ -294,6 +294,11 @@ func _reallocate(layers: int) -> void:
 	upload_bytes += _capacity * LAYER_BYTES
 	_table_dirty = false
 
+## Whether every ring chunk's mask is as Rust holds it: the ring asked, no chunk left to fetch and
+## the table published (the stills' wait, `docs/agent_tools.md` "Stills"). False while hidden.
+func settled() -> bool:
+	return shown and _ring_revision != -1 and not _check_ring and _pending.is_empty() and not _table_dirty
+
 ## Bytes the array holds on the GPU.
 func resident_bytes() -> int:
 	return _capacity * LAYER_BYTES

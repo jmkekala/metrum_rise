@@ -963,11 +963,14 @@ class LocksTests(Temp):
 
 FAKE_GAME = """\
 #!/usr/bin/env python3
-import json, sys
+import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 if args[0] == "scene":
     out, name = Path(args[args.index("--out") + 1]), args[args.index("--name") + 1]
+    if os.environ.get("METRUM_TEST_MARK"):
+        (out.parent / "scene.mark").parent.mkdir(parents=True, exist_ok=True)
+        (out.parent / "scene.mark").write_text(os.environ["METRUM_TEST_MARK"])
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.sqlite").write_text("save " + name)
     lots = [{"lot": 0, "asset": "k:building.a", "verdict": "refused", "reason": "SiteSupportTieInInvalid"},
@@ -1006,6 +1009,9 @@ script = args[args.index("--script") + 1]
 assert (project / script[len("res://"):]).is_file(), script
 if "METRUM_STILLS_JOB" in os.environ:
     job = json.loads(Path(os.environ["METRUM_STILLS_JOB"]).read_text())
+    with open(os.environ["FAKE_LAUNCHES"] + ".env", "a") as out:
+        out.write(json.dumps({"mark": os.environ.get("METRUM_TEST_MARK"), "parcels": job.get("parcels"),
+                              "shots": [s.get("parcels") for s in job["shots"]]}) + "\\n")
     for shot in job["shots"]:
         out = Path(shot["out"]); out.mkdir(parents=True, exist_ok=True)
         images = []
@@ -1110,6 +1116,26 @@ class StillsTests(StillsBase):
         self.assertNotIn(str(self.temp), index.split("Raw frames")[1])
         record = json.loads((folder / "shoot.json").read_text())
         self.assertEqual(record["launches"], 1)
+
+    def test_a_job_shows_the_parcels_and_passes_its_env_to_every_call(self):
+        # Round X2: `parcels` reaches the capture (the job's default and a scene's own), `env`
+        # each `metrum-game` call and the Godot launch, and both are written in INDEX.txt.
+        job = self.job(parcels=True, env={"METRUM_TEST_MARK": "x2"})
+        spec = json.loads(job.read_text())
+        spec["scenes"][1]["parcels"] = False
+        job.write_text(json.dumps(spec))
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round)], self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        seen = json.loads(Path(str(self.launches) + ".env").read_text().splitlines()[0])
+        self.assertEqual(seen, {"mark": "x2", "parcels": True, "shots": [None, False]})
+        self.assertEqual((self.round / "stills/l3/saves/scene.mark").read_text(), "x2")
+        self.assertNotIn("METRUM_TEST_MARK", os.environ)
+        index = (self.round / "stills/l3/INDEX.txt").read_text()
+        self.assertIn("parcel outlines shown", index)
+        self.assertIn("Environment: METRUM_TEST_MARK=x2.", index)
+        bad = self.job(env={"METRUM_TEST_MARK": 1})
+        with self.assertRaises(game.Failure):
+            game_stills().load_job(bad)
 
     def test_the_launch_takes_run_then_timing_exclusive_on_the_p_cores_in_gamescope(self):
         command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60)]
