@@ -19,7 +19,7 @@ mod matching;
 #[cfg(test)]
 mod tests;
 
-pub use cut::{Cut, CutPart, CutRecord, FrontageCut, cut_block};
+pub use cut::{Cut, CutPart, CutRecord, FrontageCut, NoParcels, cut_block};
 pub use lines::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue};
 pub use matching::{
     BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, side_lengths,
