@@ -39,8 +39,8 @@
 //! cuts took; [`claim_shapes`] lays a strips cut's claim with the same shapes at its depth.
 
 use super::super::geom::{
-    Place, bounds, cross, dot, inside_land, len2, midpoint_in_polygon, orient, point_in_polygon,
-    polygons_overlap, round_inward, sub, twice_area,
+    Place, bounds, boxes_apart, cross, dot, inside_land, len2, midpoint_in_polygon, orient,
+    point_in_polygon, polygons_overlap, round_inward, sub, twice_area,
 };
 use super::super::split_block;
 use super::super::types::{
@@ -429,9 +429,9 @@ fn reach_land(
             else {
                 return fail(counters);
             };
-            make_roots(block, &read_parts(&less, &labels))
+            make_roots(block, &read_parts(&less, &labels), taken.parcels)
         } else {
-            make_roots(block, &parts)
+            make_roots(block, &parts, &[])
         };
         let Some(roots) = made else {
             let mut failed = fail(counters);
@@ -681,8 +681,14 @@ fn beyond_reach(polygon: &[Point], outline: &[Point], region: &[Shape]) -> bool 
 
 // The roots of the parts that have a street edge, in their order, each cut as section 3.6 cuts
 // a hole when it goes round land out of reach, written in the block's frame, with the built
-// parcels each shares area with. `None` when one cannot be made.
-fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBlock>> {
+// parcels each shares area with. `None` when one cannot be made. `kept_off` are the polygons a
+// later cut's land was kept off (section 20.3, step 2.3; empty otherwise): their vertices that a
+// root's outer ring holds are put on it (`kept_off_put_back`).
+fn make_roots(
+    block: &RoadBlock,
+    parts: &[Vec<PartRing>],
+    kept_off: &[Vec<Point>],
+) -> Option<Vec<RoadBlock>> {
     let input = &block.input;
     let n = input.outline.len();
     let world = |p: Point| [p[0] + block.origin[0], p[1] + block.origin[1]];
@@ -709,6 +715,7 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
                 built_put_back(&mut points, &mut along, &built, &input.outline);
+                kept_off_put_back(&mut points, &mut along, kept_off, &input.outline);
             }
             let m = points.len();
             let mut kinds = Vec::with_capacity(m);
@@ -924,43 +931,27 @@ fn lies_on(outline: &[Point], e: usize, p: Point) -> bool {
 // fraction of a millimetre of the parcel can lie outside the ring, or a crossing inside the
 // parcel; so too beside land taken out of a later cut (section 20.3, step 2.3), where the
 // overlay rounds the crossings of the clip with the parcel's edges. For each such parcel, in
-// order: every vertex of the ring strictly inside it is dropped, then every vertex of it
+// order: every run of the ring's vertices strictly inside it is replaced by the parcel's own
+// boundary (`around_built`; round F1c: until then such vertices were dropped, and the chord
+// between their neighbours could cut across an earlier cut's parcel), then every vertex of it
 // strictly outside the ring is put between the two ends of the ring's edge nearest to it (the
 // least squared distance, exact; the first such edge on a tie). A new edge lies on outline edge
 // `i` when both its ends do (`lies_on`; the old edge's own first), else it is a rear.
-// `O(b v (m + n))` for `b` such parcels of `v` vertices, the ring's `m` and the outline's `n`;
-// nothing for a parcel the ring holds whole or not at all.
+// `O(b v (m + n))` for `b` such parcels of `v` vertices, the ring's `m` and the outline's `n`,
+// and `O(r v (m + v))` for the `r` runs of the ring inside a parcel; nothing for a parcel the
+// ring holds whole or not at all.
 fn built_put_back(
     points: &mut Vec<Point>,
     along: &mut Vec<Along>,
     built: &[Vec<Point>],
     outline: &[Point],
 ) {
-    let n = outline.len();
-    let label = |prefer: [Along; 2], p: Point, q: Point| {
-        let both = |e: usize| lies_on(outline, e, p) && lies_on(outline, e, q);
-        (prefer.into_iter())
-            .filter_map(|a| on_outline(a, n))
-            .chain(0..n)
-            .find(|&e| both(e))
-            .map_or(Along::Rear, |e| Along::Chain(e as u32))
-    };
+    let label = |prefer: [Along; 2], p: Point, q: Point| new_edge_label(outline, prefer, p, q);
     for b in built {
         if !polygons_overlap(points, b) || inside_land(points, b) {
             continue;
         }
-        let mut j = 0;
-        while j < points.len() && points.len() > 3 {
-            if point_in_polygon(b, points[j]) != Place::Inside {
-                j += 1;
-                continue;
-            }
-            let m = points.len();
-            let prev = (j + m - 1) % m;
-            along[prev] = label([along[prev], along[j]], points[prev], points[(j + 1) % m]);
-            points.remove(j);
-            along.remove(j);
-        }
+        around_built(points, along, b, &label);
         for &w in b {
             if point_in_polygon(points, w) != Place::Outside {
                 continue;
@@ -974,6 +965,205 @@ fn built_put_back(
             along.insert(best + 1, label([old, old], w, c));
         }
     }
+}
+
+// The label of a new edge of a root's ring from `p` to `q`: the first outline edge both ends lie
+// on (`lies_on`), those of `prefer` (the labels of the edges it takes the place of) first, else a
+// rear. `O(n)`.
+fn new_edge_label(outline: &[Point], prefer: [Along; 2], p: Point, q: Point) -> Along {
+    let n = outline.len();
+    let both = |e: usize| lies_on(outline, e, p) && lies_on(outline, e, q);
+    (prefer.into_iter())
+        .filter_map(|a| on_outline(a, n))
+        .chain(0..n)
+        .find(|&e| both(e))
+        .map_or(Along::Rear, |e| Along::Chain(e as u32))
+}
+
+// The vertices of the polygons a later cut's land was kept off (`kept_off`: the earlier cuts'
+// free parcels and the built parcels in an earlier claim, section 20.3, step 2.3) that a root's
+// outer ring holds strictly inside, each put between the two ends of the ring's edge nearest to
+// it (exact; the first on a tie), round F1c. The take-out seam keeps the land off those polygons
+// by more than the overlay moves a crossing, except along a kept built parcel's edge: that is
+// taken out of the clip exactly, and where it runs within a millimetre of an earlier parcel's
+// edge (a strip's side line or rear on the built parcel's edge, 7.3 step 7) the overlay's
+// rounding of a crossing on it can take the ring's edge a fraction of a millimetre into the
+// earlier parcel, by the parcel's vertex. Put on the ring, the vertex leaves the parcel's edges
+// on the ring's far side. `O(t v (m + n))` for `t` polygons of `v` vertices whose box meets the
+// ring's, the ring's `m` and the outline's `n`.
+fn kept_off_put_back(
+    points: &mut Vec<Point>,
+    along: &mut Vec<Along>,
+    kept_off: &[Vec<Point>],
+    outline: &[Point],
+) {
+    for polygon in kept_off {
+        if boxes_apart(&bounds(points), &bounds(polygon)) {
+            continue;
+        }
+        for &w in polygon {
+            if point_in_polygon(points, w) != Place::Inside {
+                continue;
+            }
+            let m = points.len();
+            let best = nearest_edge(points, w);
+            let (a, c) = (points[best], points[(best + 1) % m]);
+            let old = along[best];
+            along[best] = new_edge_label(outline, [old, old], a, w);
+            points.insert(best + 1, w);
+            along.insert(best + 1, new_edge_label(outline, [old, old], w, c));
+        }
+    }
+}
+
+// The ring's vertices strictly inside the built parcel `b` (counter-clockwise), run by run,
+// replaced by `b`'s own boundary (round F1c, `docs/parcels.md` section 3.10): for a run from
+// `x1` to `xk` between the ring's vertices `u` and `w` outside `b`, the exact crossing of the
+// edge `u -> x1` with `b`'s boundary nearest `x1` and that of `xk -> w` nearest `xk`, each
+// rounded off the parcel (`round_off`), and between them `b`'s vertices counter-clockwise, so
+// that the parcel lies on the ring's land side. The two edges to `u` and `w` keep their labels;
+// the edges along `b` take `label`. Nothing is dropped without its place being taken by the
+// parcel's boundary, so the ring moves only across the parcel and by the rounding off it.
+// `O(v (m + v))` per run for the ring's `m` vertices and `b`'s `v`; at most `m` runs.
+fn around_built(
+    points: &mut Vec<Point>,
+    along: &mut Vec<Along>,
+    b: &[Point],
+    label: &dyn Fn([Along; 2], Point, Point) -> Along,
+) {
+    let v = b.len();
+    for _ in 0..points.len() {
+        let m = points.len();
+        let inside = |j: usize| point_in_polygon(b, points[j % m]) == Place::Inside;
+        let Some(s) = (0..m).find(|&j| inside(j) && !inside(j + m - 1)) else {
+            return;
+        };
+        let mut count = 1;
+        while count < m && inside(s + count) {
+            count += 1;
+        }
+        let (u, x1) = (points[(s + m - 1) % m], points[s]);
+        let (xk, w) = (points[(s + count - 1) % m], points[(s + count) % m]);
+        let (Some((i, ti, p_in)), Some((j, tj, p_out))) =
+            (crossing(u, x1, b, true), crossing(xk, w, b, false))
+        else {
+            return;
+        };
+        let mut chain = vec![round_off(p_in, b)];
+        // `b`'s vertices from the entry's edge `i` to the exit's edge `j`, counter-clockwise;
+        // none when both lie on one edge with the exit no nearer its start than the entry
+        if i != j || tj.0 * ti.1 < ti.0 * tj.1 {
+            let mut k = (i + 1) % v;
+            loop {
+                chain.push(b[k]);
+                if k == j {
+                    break;
+                }
+                k = (k + 1) % v;
+            }
+        }
+        chain.push(round_off(p_out, b));
+        // the ring turned so that `u` is vertex 0 and the run follows it; turned back after to
+        // start at its old first vertex when that is left
+        let first = points[0];
+        let turn = (s + m - 1) % m;
+        points.rotate_left(turn);
+        along.rotate_left(turn);
+        let (into, out_of) = (along[0], along[count]);
+        let mut labels = Vec::with_capacity(chain.len());
+        labels.push(into);
+        for pair in chain.windows(2) {
+            labels.push(label([into, out_of], pair[0], pair[1]));
+        }
+        // the edge from the last new vertex to `w` keeps the run's last edge's label
+        labels.push(out_of);
+        points.splice(1..=count, chain);
+        along.splice(0..=count, labels);
+        // a point repeating the next one goes with its edge of no length
+        let mut k = 0;
+        while k < points.len() && points.len() > 3 {
+            if points[k] == points[(k + 1) % points.len()] {
+                points.remove(k);
+                along.remove(k);
+            } else {
+                k += 1;
+            }
+        }
+        if let Some(back) = points.iter().position(|&p| p == first) {
+            points.rotate_left(back);
+            along.rotate_left(back);
+        }
+    }
+}
+
+// The exact crossing of the segment `p -> q` with the boundary of `b`: the one nearest `q`
+// (`last`) or nearest `p`; its edge of `b`, its place along that edge as a fraction
+// `(numerator, denominator)`, and the point as `(numerator, denominator)`. Edges parallel to the
+// segment are passed over. `O(v)`.
+#[allow(clippy::type_complexity)]
+fn crossing(
+    p: Point,
+    q: Point,
+    b: &[Point],
+    last: bool,
+) -> Option<(usize, (i128, i128), ([i128; 2], i128))> {
+    let d = sub(q, p);
+    let v = b.len();
+    let mut best: Option<(usize, (i128, i128), (i128, i128))> = None;
+    for k in 0..v {
+        let (c0, c1) = (b[k], b[(k + 1) % v]);
+        let e = sub(c1, c0);
+        let mut den = cross(d, e);
+        if den == 0 {
+            continue;
+        }
+        let r = sub(c0, p);
+        let (mut t, mut s) = (cross(r, e), cross(r, d));
+        if den < 0 {
+            (den, t, s) = (-den, -t, -s);
+        }
+        if t < 0 || t > den || s < 0 || s > den {
+            continue;
+        }
+        let better = best.is_none_or(|(_, _, (bt, bd))| {
+            let order = (t * bd).cmp(&(bt * den));
+            if last { order.is_gt() } else { order.is_lt() }
+        });
+        if better {
+            best = Some((k, (s, den), (t, den)));
+        }
+    }
+    let (k, along, (t, den)) = best?;
+    let num = [
+        i128::from(p[0]) * den + i128::from(d[0]) * t,
+        i128::from(p[1]) * den + i128::from(d[1]) * t,
+    ];
+    Some((k, along, (num, den)))
+}
+
+// The rational point `num / den` (`den > 0`) rounded off the polygon `b`: of the four corners of
+// its lattice cell, the nearest one not strictly inside `b`; on a tie the smaller point; the
+// cell's lower left corner if all four are inside (a cell narrower than nothing the parcel
+// holds: not met). `O(v)`.
+fn round_off((num, den): ([i128; 2], i128), b: &[Point]) -> Point {
+    let floor = |v: i128| v.div_euclid(den) as i64;
+    let (x0, y0) = (floor(num[0]), floor(num[1]));
+    let mut best: Option<(i128, Point)> = None;
+    for dx in 0..2 {
+        for dy in 0..2 {
+            let c = [x0 + dx, y0 + dy];
+            if point_in_polygon(b, c) == Place::Inside {
+                continue;
+            }
+            let ex = i128::from(c[0]) * den - num[0];
+            let ey = i128::from(c[1]) * den - num[1];
+            let d = ex * ex + ey * ey;
+            if best.is_none_or(|(bd, bp)| d < bd || (d == bd && c < bp)) {
+                best = Some((d, c));
+            }
+        }
+    }
+    best.map_or([x0, y0], |b| b.1)
 }
 
 // The built parcels (`built`, counter-clockwise, in the draft's coordinates) that a piece of the
