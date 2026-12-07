@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The paint tool in the running game (`PARCEL-09` part 2, `docs/parcels.md` sections 19.3, 19.7
-//! and 20): the line steps of zoning by frontage, their place on the shared undo stack, and the
-//! paint gesture's bridge calls, refused until round F3 builds the drag.
+//! The zoning tool in the running game (`PARCEL-09`, `docs/parcels.md` sections 19.3, 19.7 and
+//! 20): the line steps of zoning by frontage, their place on the shared undo stack, and the drag
+//! that writes them (round F3).
 //!
 //! **Round F2.** The parcel book cuts its free parcels by frontage lines (section 20.2). A line
 //! step ([`SimCore::zone_lines`]: a stretch of one street side, [`SimCore::zone_stretch`], or
 //! every side of a block, [`SimCore::zone_block_at`]) writes the lines in the book, pushes its
 //! undo record on the game's one undo stack as a [`PaintStep`] (Ctrl+Z takes back the last edit
 //! of any kind, section 19.12) and bumps the vegetation patches whose zoned land came or went.
-//! The paint's three gestures ([`PaintGesture`]) are refused with one reason,
-//! [`GESTURE_REFUSED`]: the bridge's calls keep their shapes and answer with an inactive, empty
-//! preview, so the scripts run without errors until round F3 rewrites the session.
+//!
+//! **Round F3.** The drag of section 20.6 ([`ZoningDrag`], `paint/drag.rs`) on the curb a press
+//! takes (`paint/run.rs`): Street (the drag and the recolouring click) and Block; its preview is
+//! the cut of the lines its release writes, off the core (`render/paint_mask/rest.rs`).
 //!
 //! **Undo and redo** apply a step backwards or forwards ([`ParcelBook::apply_lines`]): its new
 //! lines out and its dropped lines back under their ids, or the reverse.
@@ -27,24 +28,15 @@ use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::{LineStep, block_lines, stretch_line};
 use crate::simulation::parcels::frontage::{LineError, LineValue, MatchCounters};
-use crate::simulation::parcels::paint::{Paint, PaintTool, TexelChange, holds};
+use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
 
+mod drag;
+mod run;
 #[cfg(test)]
 mod tests;
 
-/// Why a paint gesture is refused (round F2): zoning is by frontage lines, and the drag that
-/// writes them comes with round F3.
-pub(crate) const GESTURE_REFUSED: &str =
-    "zoning is by street frontage now: the drag along a street comes in the next round";
-
-/// A paint gesture between Godot events. Round F2 refuses every gesture ([`GESTURE_REFUSED`]):
-/// nothing begins, the preview is empty and a commit writes nothing. Not simulation state.
-#[derive(Default)]
-pub(crate) struct PaintGesture {
-    // the reason the last press was refused
-    refused: Option<&'static str>,
-}
+pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag};
 
 /// A line step on the shared undo stack (`docs/parcels.md` section 20.2): the lines it drew and
 /// the lines it dropped. `O(points)` memory.
@@ -54,53 +46,6 @@ impl PaintStep {
     /// The book's undo record of the step.
     pub(crate) fn lines(&self) -> &LineStep {
         &self.0
-    }
-}
-
-impl PaintGesture {
-    /// A press of `tool` painting `value` at `at`: refused ([`GESTURE_REFUSED`], logged on the
-    /// buildings channel); a gesture in progress is cancelled. Returns the empty preview. `O(1)`.
-    pub(crate) fn begin(
-        &mut self,
-        _core: &mut SimCore,
-        tool: PaintTool,
-        value: Paint,
-        _at: Point,
-    ) -> &[TexelChange] {
-        self.refused = Some(GESTURE_REFUSED);
-        crate::debug_log!(
-            "buildings",
-            "paint_gesture refused tool={tool:?} value={value:?}: {GESTURE_REFUSED}"
-        );
-        &[]
-    }
-
-    /// The preview after a move: empty, no gesture runs.
-    pub(crate) fn move_to(&mut self, _core: &mut SimCore, _at: Point) -> &[TexelChange] {
-        &[]
-    }
-
-    /// The changes the gesture in progress would commit: none.
-    pub(crate) fn preview(&self) -> &[TexelChange] {
-        &[]
-    }
-
-    /// Whether a gesture is in progress: never.
-    pub(crate) fn is_active(&self) -> bool {
-        false
-    }
-
-    /// The reason the last press was refused, `None` before any press.
-    pub(crate) fn refusal(&self) -> Option<&'static str> {
-        self.refused
-    }
-
-    /// Ends the gesture in progress without an edit: there is none.
-    pub(crate) fn cancel(&mut self) {}
-
-    /// Commits nothing: returns 0 texels written, as for a gesture that changes nothing.
-    pub(crate) fn commit(&mut self, _core: &mut SimCore) -> Option<usize> {
-        Some(0)
     }
 }
 

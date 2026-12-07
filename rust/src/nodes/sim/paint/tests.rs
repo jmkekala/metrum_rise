@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The paint tool in the running game after round F2 (`PARCEL-09`, `docs/parcels.md` sections
-//! 19.14 and 20.2): the paint's gestures refused with their one reason, a line step on the shared
-//! undo stack among road edits, and why a resting pointer's free parcel stays empty (round X1).
+//! The zoning tool in the running game (`PARCEL-09`, `docs/parcels.md` sections 19.27 and 20):
+//! why a resting pointer's free parcel stays empty (round X1). The drag's own tests are
+//! `paint/drag/tests.rs` (round F3).
 
-use super::{GESTURE_REFUSED, PaintGesture};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintTool, holds};
+use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
 use godot::prelude::Vector2;
 use std::collections::BTreeMap;
@@ -40,47 +39,6 @@ fn town() -> SimCore {
     // the last commit's job: adopted outside the pools, as the frame adopts it
     core.adopt_pending_cell_lots();
     core
-}
-
-// F2, step 4: every paint gesture is refused with the one reason and writes nothing; a line step
-// is one record of the shared undo stack among road edits: the road's undo leaves the lines, the
-// line step's undo takes its line out and its redo puts it back under its id.
-#[test]
-fn a_paint_gesture_is_refused_and_a_line_step_undoes_on_the_shared_stack() {
-    let mut core = town();
-    let mut gesture = PaintGesture::default();
-    for tool in [PaintTool::Brush { radius: 20_000 }, PaintTool::Fill, PaintTool::Stroke] {
-        let preview = gesture.begin(&mut core, tool, Paint::Land(LandUse::ResidentialLow), mm(-60.0, -50.0));
-        assert!(preview.is_empty());
-        assert!(gesture.move_to(&mut core, mm(-20.0, -50.0)).is_empty());
-        assert!(!gesture.is_active());
-        assert_eq!(gesture.refusal(), Some(GESTURE_REFUSED));
-        assert_eq!(gesture.commit(&mut core), Some(0));
-    }
-    core.adopt_pending_cell_lots();
-    assert!(core.parcels.lines().is_empty() && core.parcels.painted_block_count() == 0);
-
-    let houses = LineValue::Land(LandUse::ResidentialLow);
-    let zoned = core.zone_stretch(mm(-110.0, -92.0), mm(-10.0, -92.0), houses);
-    assert_eq!(zoned, Some(Ok(1)));
-    core.adopt_pending_cell_lots();
-    let (lines, parcels) = (core.parcels.lines().hash(), core.parcels.free_revision());
-    assert!(core.parcels.painted_block_count() == 1);
-    add_street(&mut core, &[Vector2::new(-60.0, -100.0), Vector2::new(-60.0, 0.0)]).unwrap();
-    core.adopt_pending_cell_lots();
-    assert_eq!(core.parcels.lines().hash(), lines, "a road writes no line");
-    assert!(core.undo_action_internal(), "the street's undo");
-    core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
-    assert_eq!(core.parcels.lines().hash(), lines);
-    assert!(core.undo_action_internal(), "the line step's undo");
-    core.adopt_pending_cell_lots();
-    assert!(core.parcels.lines().is_empty() && core.parcels.painted_block_count() == 0);
-    assert!(core.redo_terrain_action_internal(), "the line step's redo");
-    core.adopt_pending_cell_lots();
-    assert_eq!(core.parcels.lines().hash(), lines, "back under its id");
-    assert!(core.parcels.free_revision() > parcels);
-    assert_eq!(core.parcels.painted_block_count(), 1);
 }
 
 // A point the parcel `polygon` holds, in its frame: the average of its vertices, when it holds

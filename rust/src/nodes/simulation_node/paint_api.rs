@@ -1,146 +1,256 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The paint tool's bridge (`PARCEL-09` part 2, `docs/parcels.md` section 19.7): the pointer's
-//! press, moves and release in, the preview's texel changes out as packed arrays by chunk.
-//! Godot owns the pointer and decides which events cancel (escape, right-click, a change of tool
-//! or setting, a release over the interface); Rust owns every texel, block and land-use
-//! decision. The gesture lives on the node (main thread only), as the road tool's session does,
-//! and each call that reads or writes the paint holds the core for its own work only: the
-//! preview is packed after the core is released.
+//! The zoning tool's bridge (`PARCEL-09`, `docs/parcels.md` sections 19.7 and 20.6, round F3):
+//! the pointer's press, moves and release in as world points, the drag's answer out as a
+//! Dictionary the scripts draw. Godot owns the pointer and decides which events cancel (escape,
+//! right-click, a change of tool, control or value, a release over the interface); Rust owns
+//! every line, end, snap and parcel (`nodes/sim/paint/drag.rs`). The drag lives on the node (main
+//! thread only), as the road tool's session does. The press and the release wait for the core;
+//! a move does not take it: the press copied what the moves and their previews read.
+//!
+//! **The live preview** (20.6, last paragraph): after a move that changed the drag's lines, the
+//! parcels its release would give are cut off the core on the background pool from the press's
+//! copies (`paint_mask::rest::RestPlan::cut`) and laid on the published ground; one cut is in
+//! flight at a time, the newest lines waiting for it; a newer move drops a landed result that is
+//! not the newest, and the release or a cancel drops the job. The outlines poll
+//! [`SimulationNode::paint_preview`] while the answer says `pending`.
 
+use super::parcel_draw_api::{OUTLINE_LIFT_M, set_mesh};
 use super::*;
-use crate::nodes::sim::paint::PaintGesture;
+use crate::nodes::sim::paint::{Committed, DragControl, PARK_REFUSED, ZoningDrag};
+use crate::nodes::sim::render::paint_mask::{self, OutlineMesh};
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{
-    CHUNK_TEXELS, ChunkKey, PAINT_VALUES, Paint, PaintTool, TexelChange, chunk_of,
-};
+use crate::simulation::parcels::paint::{PAINT_VALUES, Paint};
 use crate::simulation::parcels::types::Point;
 use crate::simulation::zoning::profiles::ZoneProfileRuntime;
+use std::sync::PoisonError;
 
-/// The bridge's paint gesture and the buffers its preview is packed from. Main thread only;
-/// not simulation state, never saved.
+/// A drag's preview as the background pool cut and laid it: the chunks' outline meshes, the
+/// blocks touched, and the milliseconds of the cut and the laying.
+pub(super) struct PreviewLanded {
+    pub(super) chunks: Vec<([i32; 2], OutlineMesh)>,
+    pub(super) touched: usize,
+    pub(super) cut_ms: f64,
+    pub(super) lay_ms: f64,
+}
+
+type PreviewSlot = Arc<Mutex<Option<PreviewLanded>>>;
+
+/// The bridge's zoning drag and its live preview. Main thread only; not simulation state, never
+/// saved.
 #[derive(Default)]
 pub(super) struct PaintBridge {
-    gesture: PaintGesture,
-    // (chunk, the texel's index in its chunk, the value's code), sorted to pack by chunk
-    sorted: Vec<(ChunkKey, i32, u8)>,
-    chunks: Vec<i32>,
-    texels: Vec<i32>,
-    values: Vec<u8>,
-    // rest previews planned (round X1), for the idle tests
-    pub(super) rest_plans: u64,
+    drag: ZoningDrag,
+    // the preview job in flight, if any
+    job: Option<PreviewSlot>,
+    // the drag's lines changed since the last job started
+    wanted: bool,
+    // previews cut since the node was made (round X1's idle tests count them)
+    pub(super) previews: u64,
 }
 
 impl PaintBridge {
-    // The gesture in progress's changes, empty without one.
-    pub(super) fn preview(&self) -> &[TexelChange] {
-        self.gesture.preview()
+    // Drops the preview: the job in flight lands for nothing.
+    fn drop_preview(&mut self) {
+        self.job = None;
+        self.wanted = false;
     }
 
-    // The preview as the bridge returns it: `active`, `count`, and by chunk `chunks` (`[x, z,
-    // first, count]` per chunk, ascending), `texels` (each texel's index in its chunk, row by
-    // row, `CHUNK_TEXELS` a row, ascending in each chunk) and `values` (the codes the commit
-    // writes there). `O(c log c)` for `c` changes; the buffers are kept between calls.
-    fn pack(&mut self) -> VarDictionary {
-        by_chunk(
-            self.gesture.preview(),
-            &mut self.sorted,
-            &mut self.chunks,
-            &mut self.texels,
-            &mut self.values,
-        );
+    // Whether a preview is in flight or waiting for one.
+    pub(super) fn pending(&self) -> bool {
+        self.job.is_some() || self.wanted
+    }
+
+    // Starts the cut of the drag's lines on the background pool when none is in flight and the
+    // lines changed since the last started; `queries` gives the published ground to lay on.
+    fn start_preview(&mut self, queries: &crate::nodes::sim::core::FrameQueries) {
+        if self.job.is_some() || !self.wanted || queries.surface.is_none() {
+            return;
+        }
+        let Some(plan) = self.drag.plan() else {
+            self.wanted = false;
+            return;
+        };
+        self.wanted = false;
+        self.previews += 1;
+        let lines = self.drag.lines().to_vec();
+        let queries = queries.clone();
+        let landed: PreviewSlot = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&landed);
+        crate::thread_pools::spawn(move || {
+            // a newer gesture, the release or a cancel dropped the handle: nothing to draw
+            let dropped = |slot: &PreviewSlot| Arc::strong_count(slot) == 1;
+            if dropped(&slot) {
+                return;
+            }
+            let start = Instant::now();
+            let cut = plan.cut(&lines);
+            let cut_ms = start.elapsed().as_secs_f64() * 1000.0;
+            if dropped(&slot) {
+                return;
+            }
+            let start = Instant::now();
+            let touched = cut.entries.len();
+            let chunks: Vec<([i32; 2], OutlineMesh)> = (cut.chunks.into_iter())
+                .map(|chunk| (chunk.chunk, chunk.lay(&queries, OUTLINE_LIFT_M)))
+                .collect();
+            let landed = PreviewLanded {
+                chunks,
+                touched,
+                cut_ms,
+                lay_ms: start.elapsed().as_secs_f64() * 1000.0,
+            };
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(landed);
+        });
+        self.job = Some(landed);
+    }
+
+    // The landed preview, once (and the next cut started when the lines moved on meanwhile).
+    pub(super) fn take_preview(
+        &mut self,
+        queries: &crate::nodes::sim::core::FrameQueries,
+    ) -> Option<PreviewLanded> {
+        let landed = (self.job.as_ref())
+            .and_then(|slot| slot.lock().unwrap_or_else(PoisonError::into_inner).take());
+        if landed.is_some() {
+            self.job = None;
+        }
+        self.start_preview(queries);
+        // a result the lines moved on from is not drawn: the newer cut follows
+        landed.filter(|_| !self.wanted && self.job.is_none())
+    }
+
+    // The drag's answer: `active`, `control` (0 Street, 1 Block), `length_m` (the stretch along
+    // the run), `least_m` (the chosen value's least stretch, 0 for erase and keep empty),
+    // `long_enough` (the release would write), `lines` (how many), `reason` (the press's or the
+    // release's words, empty for none), `pending` (a preview in flight or waiting) and the
+    // stretch's curb lines laid on the published ground as the outlines' triangle list
+    // (`curb`: `vertices`, `uv`, `uv2`, `custom0`, `indices`; look 3).
+    fn answer(&self, queries: &crate::nodes::sim::core::FrameQueries) -> VarDictionary {
         let mut result = VarDictionary::new();
-        result.set("active", self.gesture.is_active());
-        result.set("count", self.texels.len() as i64);
-        result.set("chunks", PackedInt32Array::from(self.chunks.as_slice()));
-        result.set("texels", PackedInt32Array::from(self.texels.as_slice()));
-        result.set("values", PackedByteArray::from(self.values.as_slice()));
-        // round F2: why the press was refused (zoning is by frontage lines; the drag is F3's)
-        result.set("refusal", self.gesture.refusal().unwrap_or_default());
+        result.set("busy", false);
+        result.set("active", self.drag.is_active());
+        result.set(
+            "control",
+            match self.drag.control() {
+                Some(DragControl::Block) => 1i64,
+                _ => 0,
+            },
+        );
+        result.set("length_m", self.drag.length() as f64 / 1000.0);
+        result.set("least_m", self.drag.least() as f64 / 1000.0);
+        result.set("long_enough", self.drag.long_enough());
+        result.set("lines", self.drag.lines().len() as i64);
+        result.set("reason", self.drag.reason().unwrap_or_default());
+        result.set("pending", self.pending());
+        let lines: Vec<&[Point]> = self.drag.lines().iter().map(|(_, l)| l.as_slice()).collect();
+        let mesh = paint_mask::curb_mesh(&lines, queries, OUTLINE_LIFT_M);
+        let mut curb = VarDictionary::new();
+        set_mesh(&mut curb, &mesh);
+        result.set("curb", curb);
         result
     }
 }
 
 #[godot_api(secondary)]
 impl SimulationNode {
-    /// Begins a paint gesture at the world point `at` (`x`, `z` in metres) and returns its
-    /// preview; a gesture in progress is cancelled first. `tool`: 0 brush, 1 block fill, 2 stroke
-    /// along a road side; `value`: a paint code of `paint_values` (0 erase, 1 to 9 the land uses,
-    /// 10 keep empty, 11 park); `radius_m`: the brush's radius, held to 5 to 100 m, read by the
-    /// brush only. An unknown tool or value, or a point that is not finite, begins nothing and
-    /// returns an inactive, empty preview. Waits for the core.
-    ///
-    /// The preview: `active` (bool), `count` (texels), `chunks` (`PackedInt32Array`, per chunk
-    /// `[x, z, first, count]`, chunks being 512 m world cells, ascending), `texels`
-    /// (`PackedInt32Array`, each changed texel's index in its chunk, `j * 256 + i` for the 2 m
-    /// texel `(i, j)` from the chunk's smallest corner, ascending within a chunk) and `values`
-    /// (`PackedByteArray`, the code the commit writes at each).
+    /// Presses the zoning tool at the world point `at` (`x`, `z` metres) and returns the drag's
+    /// answer (`PaintBridge::answer`: `active`, `control`, `length_m`, `least_m`, `long_enough`,
+    /// `lines`, `reason`, `pending`, `curb`); a drag in progress is dropped first. `control`: 0
+    /// Street (the drag along the street side nearest the press, and the recolouring click), 1
+    /// Block (the press's block, every side but those kept empty); `value`: 0 erase, 1 to 9 the
+    /// land uses, 10 keep empty; 11 (park) is refused with its reason. An unknown control or
+    /// value, a point that is not finite, a press with no street within 50 m or a Block press in
+    /// no block begins nothing: an inactive answer. Waits for the core and holds it only to pick
+    /// the run or block and copy what the drag reads; the rest runs after it is released.
     #[func]
-    pub fn paint_begin(
-        &mut self,
-        tool: i32,
-        value: i32,
-        radius_m: f64,
-        at: Vector2,
-    ) -> VarDictionary {
-        let (Some(tool), Some(value), Some(at)) =
-            (paint_tool(tool, radius_m), paint_value(value), point_mm(at))
-        else {
-            self.paint.gesture.cancel();
-            return self.paint.pack();
+    pub fn paint_begin(&mut self, control: i32, value: i32, at: Vector2) -> VarDictionary {
+        self.paint.drop_preview();
+        self.paint.drag.cancel();
+        let queries = self.frame_queries();
+        let control = match control {
+            0 => Some(DragControl::Street),
+            1 => Some(DragControl::Block),
+            _ => None,
         };
-        {
+        if value == i32::from(Paint::Park.code()) {
+            self.paint.drag.refuse(PARK_REFUSED);
+            return self.paint.answer(&queries);
+        }
+        let value = u8::try_from(value).ok().and_then(LineValue::from_code);
+        let (Some(control), Some(value), Some(at)) = (control, value, point_mm(at)) else {
+            return self.paint.answer(&queries);
+        };
+        let press = {
             let mut core = CoreGuard::new(
                 Self::wait_for_shared_core(&self.core_turnstile, &self.core),
                 &self.snapshot,
             );
-            self.paint.gesture.begin(&mut core, tool, value, at);
+            ZoningDrag::press(&mut core, control, value, at)
+        };
+        if let Some(press) = press {
+            self.paint.drag.begin(press);
+            self.paint.wanted = !self.paint.drag.lines().is_empty();
+            self.paint.start_preview(&queries);
         }
-        self.paint.pack()
+        self.paint.answer(&queries)
     }
 
-    /// Moves the gesture's cursor to `at` (`x`, `z` in metres) and returns the whole preview, as
-    /// `paint_begin` does: the brush paints the way there, the stroke's stretch ends there, a
-    /// fill stays as clicked. Without a gesture, or for a point that is not finite, nothing
-    /// moves and the core is not taken. Waits for the core.
+    /// Moves the drag's cursor to `at` (`x`, `z` metres) and returns its answer, as
+    /// `paint_begin` does: the stretch ends there (put on the run at its nearest point, each end
+    /// snapped within 3 m), the Block control stays as pressed. A move whose lines changed
+    /// starts the preview's cut when none is in flight. Never takes the core.
     #[func]
     pub fn paint_move(&mut self, at: Vector2) -> VarDictionary {
+        let queries = self.frame_queries();
         if let Some(at) = point_mm(at)
-            && self.paint.gesture.is_active()
+            && self.paint.drag.move_to(at)
         {
-            let mut core = CoreGuard::new(
-                Self::wait_for_shared_core(&self.core_turnstile, &self.core),
-                &self.snapshot,
-            );
-            self.paint.gesture.move_to(&mut core, at);
+            self.paint.wanted = true;
+            self.paint.start_preview(&queries);
         }
-        self.paint.pack()
+        self.paint.answer(&queries)
     }
 
-    /// Commits the gesture: writes exactly the last preview, as one step of the game's undo
-    /// history, and ends the gesture. Returns the texels written (0 without a gesture or for one
-    /// that changes nothing, which leaves no undo step), or -1 when the paint changed under the
-    /// gesture (an undo or a load while the pointer was down): nothing is written then. Waits
-    /// for the core.
+    /// Releases the drag at `at` (`x`, `z` metres): a release within 1 m of the press is a click
+    /// (the Street control's recolouring), else the stretch's line or the Block press's lines as
+    /// one step of the game's undo history. Returns `written` (the lines the step wrote, 0 for
+    /// none), `click` and `reason` (why nothing was written, empty when there is nothing to
+    /// say). Without a drag, or for a point that is not finite, nothing is written and the core is
+    /// not taken. The preview is dropped. Waits for the core.
     #[func]
-    pub fn paint_commit(&mut self) -> i64 {
-        if !self.paint.gesture.is_active() {
-            return 0;
-        }
-        let mut core = CoreGuard::new(
-            Self::wait_for_shared_core(&self.core_turnstile, &self.core),
-            &self.snapshot,
-        );
-        self.paint
-            .gesture
-            .commit(&mut core)
-            .map_or(-1, |written| written as i64)
+    pub fn paint_commit(&mut self, at: Vector2) -> VarDictionary {
+        self.paint.drop_preview();
+        let mut result = VarDictionary::new();
+        let outcome = match point_mm(at) {
+            Some(at) if self.paint.drag.is_active() => {
+                let mut core = CoreGuard::new(
+                    Self::wait_for_shared_core(&self.core_turnstile, &self.core),
+                    &self.snapshot,
+                );
+                self.paint.drag.commit(&mut core, at)
+            }
+            _ => {
+                self.paint.drag.cancel();
+                Committed {
+                    written: 0,
+                    click: false,
+                    reason: None,
+                }
+            }
+        };
+        result.set("written", outcome.written as i64);
+        result.set("click", outcome.click);
+        result.set("reason", outcome.reason.unwrap_or_default());
+        result
     }
 
-    /// Ends the gesture in progress without an edit. Never takes the core.
+    /// Ends the drag in progress without an edit and drops its preview. Never takes the core.
     #[func]
     pub fn paint_cancel(&mut self) {
-        self.paint.gesture.cancel();
+        self.paint.drop_preview();
+        self.paint.drag.cancel();
     }
 
     /// Why the zoned free parcel under the world point `at` (`x`, `z` metres) stays empty (round
@@ -267,24 +377,6 @@ const LAND_USE_ICONS: [&str; 9] = [
     "industrial_high",
 ];
 
-// The gesture of a tool code; the brush's radius in millimetres (the brush holds it to its
-// range). `None` for an unknown code or a radius that is not finite.
-fn paint_tool(code: i32, radius_m: f64) -> Option<PaintTool> {
-    match code {
-        0 if radius_m.is_finite() => Some(PaintTool::Brush {
-            radius: (radius_m * 1000.0).round() as i64,
-        }),
-        1 => Some(PaintTool::Fill),
-        2 => Some(PaintTool::Stroke),
-        _ => None,
-    }
-}
-
-// The paint value of a code, `None` outside 0 to 11.
-fn paint_value(code: i32) -> Option<Paint> {
-    u8::try_from(code).ok().and_then(Paint::from_code)
-}
-
 // A world point in millimetres from Godot's `(x, z)` in metres, rounded as the block maker
 // rounds; `None` when not finite.
 fn point_mm(at: Vector2) -> Option<Point> {
@@ -296,83 +388,13 @@ fn point_mm(at: Vector2) -> Option<Point> {
     Some([mm(at.x)?, mm(at.y)?])
 }
 
-// The changes by chunk, as `PaintBridge::pack` describes them.
-fn by_chunk(
-    preview: &[TexelChange],
-    sorted: &mut Vec<(ChunkKey, i32, u8)>,
-    chunks: &mut Vec<i32>,
-    texels: &mut Vec<i32>,
-    values: &mut Vec<u8>,
-) {
-    sorted.clear();
-    sorted.extend(preview.iter().map(|change| {
-        let (i, j) = (
-            change.texel[0].rem_euclid(CHUNK_TEXELS),
-            change.texel[1].rem_euclid(CHUNK_TEXELS),
-        );
-        (
-            chunk_of(change.texel),
-            j * CHUNK_TEXELS + i,
-            change.new.code(),
-        )
-    }));
-    sorted.sort_unstable();
-    chunks.clear();
-    texels.clear();
-    values.clear();
-    for run in sorted.chunk_by(|a, b| a.0 == b.0) {
-        let (x, z) = run[0].0;
-        chunks.extend([x, z, texels.len() as i32, run.len() as i32]);
-        for &(_, index, code) in run {
-            texels.push(index);
-            values.push(code);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn tool_value_and_point_codes_are_checked() {
-        assert_eq!(
-            paint_tool(0, 20.0),
-            Some(PaintTool::Brush { radius: 20_000 })
-        );
-        assert_eq!(paint_tool(1, f64::NAN), Some(PaintTool::Fill));
-        assert_eq!(paint_tool(2, 0.0), Some(PaintTool::Stroke));
-        for (code, radius) in [(0, f64::NAN), (0, f64::INFINITY), (3, 20.0), (-1, 20.0)] {
-            assert_eq!(paint_tool(code, radius), None);
-        }
-        assert_eq!(paint_value(0), Some(Paint::None));
-        assert_eq!(paint_value(11), Some(Paint::Park));
-        assert_eq!(paint_value(4), Some(Paint::Land(LandUse::CommercialLow)));
-        assert_eq!(paint_value(12), None);
-        assert_eq!(paint_value(-1), None);
+    fn points_are_checked() {
         assert_eq!(point_mm(Vector2::new(1.5, -0.0004)), Some([1_500, 0]));
         assert_eq!(point_mm(Vector2::new(f32::NAN, 0.0)), None);
-    }
-
-    #[test]
-    fn the_preview_is_packed_by_chunk() {
-        let change = |texel, new| TexelChange {
-            texel,
-            old: Paint::None,
-            new,
-        };
-        let park = Paint::Park;
-        let preview = [
-            change([257, 3], park),
-            change([-1, 0], Paint::KeepEmpty),
-            change([0, 1], park),
-            change([255, 0], park),
-            change([256, 0], Paint::Land(LandUse::IndustrialHigh)),
-        ];
-        let (mut sorted, mut chunks, mut texels, mut values) = Default::default();
-        by_chunk(&preview, &mut sorted, &mut chunks, &mut texels, &mut values);
-        assert_eq!(chunks, [-1, 0, 0, 1, 0, 0, 1, 2, 1, 0, 3, 2]);
-        assert_eq!(texels, [255, 255, 256, 0, 3 * 256 + 1]);
-        assert_eq!(values, [10, 11, 11, 9, 11]);
     }
 }

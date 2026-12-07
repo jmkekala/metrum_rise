@@ -1,0 +1,664 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The zoning drag at the core's level (`PARCEL-09` round F3, `docs/parcels.md` sections 20.6
+//! and 20.16): every event of the Street control and the Block control on round W2's grid town,
+//! the preview of the last move against the cache after the release, the user's case by
+//! coordinates, and one undo step a gesture.
+
+use super::super::run::{Run, snap};
+use super::*;
+use crate::nodes::sim::render::paint_mask::rest::RestCut;
+use crate::simulation::parcels::book::tests::{block_at, check, commit as road, grid_city};
+use crate::simulation::parcels::land_use::LandUse;
+
+fn mm(x: f64, z: f64) -> Point {
+    [(x * 1000.0).round() as i64, (z * 1000.0).round() as i64]
+}
+
+const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
+const ROWS: LineValue = LineValue::Land(LandUse::ResidentialMedium);
+const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
+const CITY: LineValue = LineValue::Land(LandUse::CommercialMedium);
+const INDUSTRY: LineValue = LineValue::Land(LandUse::IndustrialLow);
+
+// A gesture driven as the bridge drives it: the press at the first point, a move to each point
+// after it, the preview of the last move cut from the press's copies, then the release at the
+// last point.
+struct Dragged {
+    preview: RestCut,
+    lines: Vec<(LineValue, Vec<Point>)>,
+    length: i64,
+    committed: Committed,
+}
+
+fn gesture(
+    core: &mut SimCore,
+    control: DragControl,
+    value: LineValue,
+    points: &[(f64, f64)],
+) -> Dragged {
+    let mut drag = ZoningDrag::default();
+    let press = ZoningDrag::press(core, control, value, mm(points[0].0, points[0].1))
+        .expect("the press takes a run or a block");
+    drag.begin(press);
+    for &(x, z) in &points[1..] {
+        drag.move_to(mm(x, z));
+    }
+    let preview = drag.plan().expect("a plan").cut(drag.lines());
+    let lines = drag.lines().to_vec();
+    let length = drag.length();
+    let last = points[points.len() - 1];
+    let committed = drag.commit(core, mm(last.0, last.1));
+    Dragged {
+        preview,
+        lines,
+        length,
+        committed,
+    }
+}
+
+// F3-1: the previewed entries of the touched blocks are the cache's after the release, polygons,
+// land uses, keys and zoning; the cache equals cuts from nothing.
+fn assert_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &str) {
+    core.adopt_pending_cell_lots();
+    assert!(
+        !dragged.preview.entries.is_empty(),
+        "{name}: blocks touched"
+    );
+    for (key, entry) in &dragged.preview.entries {
+        assert_eq!(
+            entry.as_ref(),
+            core.parcels.free_block(*key),
+            "{name}: block {key:#x} previewed as committed"
+        );
+    }
+    check(core, name);
+}
+
+fn lines_hash(core: &SimCore) -> u64 {
+    core.parcels.lines().hash()
+}
+
+// The block (-100, -100) of the grid town spans x and z -145 to -55 between its curbs; its south
+// curb runs east along z = -145, its east curb north along x = -55. Its west and south curbs are
+// one street side: the grid's corner at (-150, -150) is a bend, no junction.
+const SOUTH_Z: f64 = -147.0;
+const EAST_X: f64 = -53.0;
+
+/// F3-1, preview equals commit, and F3-2, only the marked stretch: a stretch of each cut's land
+/// use, a rezoning across cuts, an erase, a keep empty and a block gesture on the grid town.
+/// The user's case by coordinates: houses dragged along the south street of block (-100, -100)
+/// and shops along its east street give house-sized parcels on the first and shop-sized on the
+/// second, and every free parcel of the touched blocks fronts on curb some line zones.
+#[test]
+fn the_preview_of_the_last_move_is_what_the_release_zones() {
+    let mut core = grid_city();
+    // the user's case
+    let houses = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(-140.0, SOUTH_Z), (-120.0, SOUTH_Z), (-75.0, SOUTH_Z)],
+    );
+    assert_eq!(houses.committed.written, 1, "{:?}", houses.committed);
+    assert_preview_is_commit(&mut core, &houses, "houses");
+    let shops = gesture(
+        &mut core,
+        DragControl::Street,
+        SHOPS,
+        &[(EAST_X, -120.0), (EAST_X, -62.0)],
+    );
+    assert_eq!(shops.committed.written, 1);
+    assert_preview_is_commit(&mut core, &shops, "shops");
+    // only the marked stretches: each line's points lie on its curb between its two ends
+    for (line, (axis, at, lo, hi)) in [
+        (&houses.lines[0].1, (1, -145_000, -140_000, -75_000)),
+        (&shops.lines[0].1, (0, -55_000, -120_000, -62_000)),
+    ] {
+        let other = 1 - axis;
+        for p in line {
+            // the grid's curbs run within 20 mm of their streets' lines
+            assert!((p[axis] - at).abs() <= 25, "{p:?} on the curb");
+            assert!(
+                p[other] >= lo - 1 && p[other] <= hi + 1,
+                "{p:?} within the ends"
+            );
+        }
+    }
+    let key = block_at(&core, -100.0, -100.0);
+    let entry = core.parcels.free_block(key).expect("zoned").clone();
+    let (mut house_widths, mut shop_widths) = (Vec::new(), Vec::new());
+    let near_line = |p: Point, line: &[Point]| {
+        line.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let inside = |v: i64, u: i64, w: i64| v >= u.min(w) - 5 && v <= u.max(w) + 5;
+            inside(p[0], a[0], b[0]) && inside(p[1], a[1], b[1])
+        })
+    };
+    let o = entry.origin;
+    for (i, parcel) in entry.free_parcels().iter().enumerate() {
+        let world: Vec<Point> = (parcel.polygon.iter())
+            .map(|q| [q[0] + o[0], q[1] + o[1]])
+            .collect();
+        let on = |line: &[Point]| world.iter().filter(|&&p| near_line(p, line)).count() >= 2;
+        let (xs, zs): (Vec<i64>, Vec<i64>) = world.iter().map(|p| (p[0], p[1])).unzip();
+        match entry.cut.land_use[i] {
+            Some(LandUse::ResidentialLow) => {
+                assert!(
+                    on(&houses.lines[0].1),
+                    "a house parcel fronts the houses' line"
+                );
+                house_widths.push(xs.iter().max().unwrap() - xs.iter().min().unwrap());
+            }
+            Some(LandUse::CommercialLow) => {
+                assert!(
+                    on(&shops.lines[0].1),
+                    "a shop parcel fronts the shops' line"
+                );
+                shop_widths.push(zs.iter().max().unwrap() - zs.iter().min().unwrap());
+            }
+            other => panic!("a free parcel of {other:?} where no line zones it"),
+        }
+    }
+    eprintln!("F3_USER_CASE house widths {house_widths:?} shop widths {shop_widths:?}");
+    assert!(!house_widths.is_empty() && !shop_widths.is_empty());
+    assert!(house_widths.iter().all(|&w| w < 30_000), "house-sized");
+    assert!(shop_widths.iter().all(|&w| w >= 23_350), "shop-sized");
+    // the other cuts, a rezoning across cuts, erase, keep empty, the block gesture
+    for (name, control, value, points) in [
+        (
+            "city",
+            DragControl::Street,
+            CITY,
+            vec![(-45.0 + 2.0, -140.0), (-47.0, -60.0)],
+        ),
+        (
+            "industry",
+            DragControl::Street,
+            INDUSTRY,
+            vec![(50.0 + 3.0, -60.0), (53.0, -140.0)],
+        ),
+        (
+            "across cuts",
+            DragControl::Street,
+            SHOPS,
+            vec![(-130.0, SOUTH_Z), (-100.0, SOUTH_Z)],
+        ),
+        (
+            "erase",
+            DragControl::Street,
+            LineValue::Erase,
+            vec![(-120.0, SOUTH_Z), (-110.0, SOUTH_Z)],
+        ),
+        (
+            "keep empty",
+            DragControl::Street,
+            LineValue::KeepEmpty,
+            vec![(EAST_X, -110.0), (EAST_X, -100.0)],
+        ),
+        ("block", DragControl::Block, ROWS, vec![(100.0, 100.0)]),
+    ] {
+        let dragged = gesture(&mut core, control, value, &points);
+        assert!(
+            dragged.committed.written >= 1,
+            "{name}: {:?}",
+            dragged.committed
+        );
+        assert_preview_is_commit(&mut core, &dragged, name);
+    }
+    // a cancel writes nothing and the standing parcels stay
+    let (lines, revision) = (lines_hash(&core), core.parcels.free_revision());
+    let mut drag = ZoningDrag::default();
+    let press = ZoningDrag::press(
+        &mut core,
+        DragControl::Street,
+        INDUSTRY,
+        mm(-100.0, SOUTH_Z),
+    );
+    drag.begin(press.expect("a run"));
+    drag.move_to(mm(-60.0, SOUTH_Z));
+    assert!(!drag.lines().is_empty());
+    drag.cancel();
+    assert!(!drag.is_active() && drag.lines().is_empty());
+    core.adopt_pending_cell_lots();
+    assert_eq!(
+        (lines_hash(&core), core.parcels.free_revision()),
+        (lines, revision)
+    );
+}
+
+/// F3-3, the run: the street edge nearest the press, the first block by key on a tie; a run
+/// round a dead end's cap; a run across a world cell's line into the next block; the stretch the
+/// same either way from the press.
+#[test]
+fn the_press_takes_the_run_of_the_nearest_street_edge() {
+    let mut core = grid_city();
+    let world = *core.parcels.world();
+    // between the east curb of block (-100, -100) and the west curb of block (0, -100), on the
+    // street's centre line: equally near, the smaller key's taken
+    let (a, b) = (
+        block_at(&core, -100.0, -100.0),
+        block_at(&core, 0.0, -100.0),
+    );
+    let run = Run::pick(core.parcels.store(), &world, mm(-50.0, -100.0)).expect("a run");
+    assert_eq!(run.pieces[0].block, a.min(b), "the tie to the first block");
+    assert_eq!(run.pieces.len(), 1);
+    // a metre off the centre line, the nearer curb's
+    let run = Run::pick(core.parcels.store(), &world, mm(-49.0, -100.0)).expect("a run");
+    assert_eq!(run.pieces[0].block, b);
+    // nothing within reach of the middle of a large field
+    assert!(Run::pick(core.parcels.store(), &world, mm(-400.0, -400.0)).is_none());
+
+    // across the world cell's lines: the land round the grid is four blocks of large land, cut
+    // at x = 0 and z = 0, and the grid's outer curb one side round its bends
+    let run = Run::pick(core.parcels.store(), &world, mm(-20.0, -157.0)).expect("a run");
+    let blocks: std::collections::BTreeSet<u64> = run.pieces.iter().map(|p| p.block).collect();
+    assert_eq!(
+        blocks.len(),
+        4,
+        "four blocks of large land: {:?}",
+        run.pieces
+    );
+    let (west, east) = (
+        block_at(&core, -20.0, -170.0),
+        block_at(&core, 20.0, -170.0),
+    );
+    assert!(west != east && blocks.contains(&west) && blocks.contains(&east));
+    let dragged = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(-20.0, -157.0), (20.0, -157.0)],
+    );
+    assert_eq!(dragged.committed.written, 1);
+    assert_preview_is_commit(&mut core, &dragged, "across the cell line");
+    let zoned: Vec<u64> = (dragged.preview.entries.iter())
+        .filter(|(_, e)| e.is_some())
+        .map(|(&k, _)| k)
+        .collect();
+    assert!(
+        zoned.contains(&west) && zoned.contains(&east),
+        "both blocks zoned"
+    );
+
+    // the same stretch either way from the press
+    let there = drag_lines(&mut core, (60.0, -47.0), (90.0, -47.0));
+    let back = drag_lines(&mut core, (90.0, -47.0), (60.0, -47.0));
+    assert_eq!(there, back);
+    assert!(!there.is_empty());
+
+    // a dead end into block (-100, -100) from its south street: the run goes up its west curb,
+    // round its cap and down its east curb
+    road(&mut core, (-100.0, -150.0), (-100.0, -110.0));
+    core.adopt_pending_cell_lots();
+    let world = *core.parcels.world();
+    let run = Run::pick(core.parcels.store(), &world, mm(-106.0, -130.0)).expect("a run");
+    let key = run.pieces[0].block;
+    let normal = crate::simulation::parcels::types::Block::new(
+        &core.parcels.store().block(key).unwrap().input,
+    )
+    .unwrap();
+    let flags: Vec<bool> = (run.pieces.iter())
+        .map(|p| normal.sides()[p.side].dead_end)
+        .collect();
+    assert_eq!(
+        flags,
+        [false, true, false],
+        "side, cap, side: {:?}",
+        run.pieces
+    );
+    let dragged = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(-106.0, -140.0), (-94.0, -140.0)],
+    );
+    assert_eq!(dragged.committed.written, 1);
+    assert!(dragged.length > 60_000, "round the cap: {}", dragged.length);
+    assert_preview_is_commit(&mut core, &dragged, "round the cap");
+}
+
+// The lines a drag from `from` to `to` (metres) would write with shops, then cancelled.
+fn drag_lines(
+    core: &mut SimCore,
+    from: (f64, f64),
+    to: (f64, f64),
+) -> Vec<(LineValue, Vec<Point>)> {
+    let mut drag = ZoningDrag::default();
+    drag.begin(ZoningDrag::press(core, DragControl::Street, SHOPS, mm(from.0, from.1)).unwrap());
+    drag.move_to(mm(to.0, to.1));
+    let lines = drag.lines().to_vec();
+    drag.cancel();
+    lines
+}
+
+/// F3-3, the snap: an end within 3 m of the run's end or of a parcel's frontage end there is put
+/// on it, the nearest, the smaller place on a tie; and the least stretch.
+#[test]
+fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
+    assert_eq!(snap(10_000, &[7_000, 12_000], 3_000), 12_000, "the nearest");
+    assert_eq!(
+        snap(10_000, &[8_000, 12_000], 3_000),
+        8_000,
+        "the smaller on a tie"
+    );
+    assert_eq!(
+        snap(10_000, &[6_999, 13_001], 3_000),
+        10_000,
+        "none within reach"
+    );
+    assert_eq!(snap(10_000, &[13_000], 3_000), 13_000, "at the reach");
+
+    let mut core = grid_city();
+    let world = *core.parcels.world();
+    let run = Run::pick(core.parcels.store(), &world, mm(-100.0, SOUTH_Z)).expect("a run");
+    // the run's end: the cursor 1.5 m short of the curb return at x = -57
+    let mut drag = ZoningDrag::default();
+    drag.begin(
+        ZoningDrag::press(&mut core, DragControl::Street, HOUSES, mm(-100.0, SOUTH_Z)).unwrap(),
+    );
+    drag.move_to(mm(-58.5, SOUTH_Z));
+    let press = run.place_of(mm(-100.0, SOUTH_Z));
+    assert_eq!(
+        drag.length(),
+        run.length - press,
+        "snapped to the run's end"
+    );
+    drag.cancel();
+    // a parcel's frontage end: zone the side whole with houses (from 1.5 m inside each of its
+    // ends: both snap), then press 2 m past a parcel's corner on the south curb
+    let metres = |p: Point| (p[0] as f64 / 1000.0, p[1] as f64 / 1000.0);
+    let (start, end) = (run.point_at(1_500), run.point_at(run.length - 1_500));
+    let whole = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[metres(start), metres(end)],
+    );
+    assert_eq!(
+        whole.length, run.length,
+        "both ends snapped to the run's ends"
+    );
+    core.adopt_pending_cell_lots();
+    let key = block_at(&core, -100.0, -100.0);
+    let entry = core.parcels.free_block(key).unwrap();
+    let o = entry.origin;
+    let polygons: Vec<Vec<Point>> = (entry.free_parcels().iter())
+        .map(|p| {
+            p.polygon
+                .iter()
+                .map(|q| [q[0] + o[0], q[1] + o[1]])
+                .collect()
+        })
+        .collect();
+    let ends = run.frontage_ends(&polygons);
+    let inner: Vec<i64> = (ends.iter().copied())
+        .filter(|&e| e > 5_000 && e < run.length - 5_000)
+        .filter(|&e| (run.point_at(e)[1] + 145_000).abs() < 100)
+        .collect();
+    assert!(!inner.is_empty(), "parcel ends along the curb: {ends:?}");
+    let corner = run.point_at(inner[0]);
+    let mut drag = ZoningDrag::default();
+    let from = [corner[0] + 2_000, corner[1] - 2_000];
+    drag.begin(ZoningDrag::press(&mut core, DragControl::Street, SHOPS, from).unwrap());
+    drag.move_to(mm(-60.0, SOUTH_Z));
+    assert_eq!(
+        drag.lines()[0].1[0],
+        corner,
+        "the press 2 m past a parcel's end starts on it"
+    );
+    drag.cancel();
+    // the least stretch: 20 m of shops is under their W of 23.35 m, refused with its words; 20 m
+    // of houses is over their 14 m; erase and keep empty have none
+    let (lines, revision) = (lines_hash(&core), core.parcels.free_revision());
+    let short = gesture(
+        &mut core,
+        DragControl::Street,
+        SHOPS,
+        &[(-120.0, SOUTH_Z), (-100.0, SOUTH_Z)],
+    );
+    assert_eq!(
+        short.committed,
+        Committed {
+            written: 0,
+            click: false,
+            reason: Some(TOO_SHORT)
+        }
+    );
+    core.adopt_pending_cell_lots();
+    assert_eq!(
+        (lines_hash(&core), core.parcels.free_revision()),
+        (lines, revision)
+    );
+    for value in [LineValue::Erase, LineValue::KeepEmpty] {
+        let tiny = gesture(
+            &mut core,
+            DragControl::Street,
+            value,
+            &[(-120.0, SOUTH_Z), (-117.0, SOUTH_Z)],
+        );
+        assert_eq!(tiny.committed.written, 1, "{value:?}: {:?}", tiny.committed);
+    }
+}
+
+/// F3-3, the click: a release within 1 m of the press recolours a parcel of a land use that
+/// shares a cut with the chosen one (one line per part of its frontage; nothing moves), says
+/// "drag along the street to rezone" on a parcel of another cut, and does nothing elsewhere: a
+/// plain click beside a road writes no line. The Block control zones every side of its block,
+/// as one step; the Street control never does.
+#[test]
+fn a_click_recolours_within_a_cut_and_nothing_else() {
+    let mut core = grid_city();
+    let lines = lines_hash(&core);
+    let beside = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(-100.0, SOUTH_Z), (-100.4, SOUTH_Z)],
+    );
+    assert_eq!(
+        beside.committed,
+        Committed {
+            written: 0,
+            click: true,
+            reason: None
+        }
+    );
+    let inside = gesture(&mut core, DragControl::Street, HOUSES, &[(-100.0, -100.0)]);
+    assert_eq!(
+        inside.committed.written, 0,
+        "a click in a block's middle zones nothing"
+    );
+    assert_eq!(lines_hash(&core), lines);
+    // the south side with houses (the side runs on round the block's south-west bend), then a
+    // click on a middle parcel and on the parcels at both ends of the run
+    gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(-142.0, SOUTH_Z), (-58.0, SOUTH_Z)],
+    );
+    core.adopt_pending_cell_lots();
+    let key = block_at(&core, -100.0, -100.0);
+    let before = core.parcels.free_block(key).unwrap().clone();
+    let inside_of = |polygon: &[Point]| {
+        let n = polygon.len() as i64;
+        let s = polygon
+            .iter()
+            .fold([0, 0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        [s[0] / n + before.origin[0], s[1] / n + before.origin[1]]
+    };
+    let parcels = before.free_parcels();
+    let middle = parcels.len() / 2;
+    for i in [middle, 0, parcels.len() - 1] {
+        let at = inside_of(&parcels[i].polygon);
+        let at = (at[0] as f64 / 1000.0, at[1] as f64 / 1000.0);
+        let click = gesture(
+            &mut core,
+            DragControl::Street,
+            ROWS,
+            &[at, (at.0 + 0.5, at.1)],
+        );
+        assert!(click.committed.click);
+        assert!(
+            click.committed.written >= 1,
+            "parcel {i}: {:?}",
+            click.committed
+        );
+        core.adopt_pending_cell_lots();
+        let after = core.parcels.free_block(key).unwrap();
+        let polygons = |e: &crate::simulation::parcels::book::FreeBlock| -> Vec<Vec<Point>> {
+            e.free_parcels().iter().map(|p| p.polygon.clone()).collect()
+        };
+        assert_eq!(
+            polygons(after),
+            polygons(&before),
+            "a recolouring moves no parcel"
+        );
+        assert_eq!(after.cut.land_use[i], Some(LandUse::ResidentialMedium));
+        check(&mut core, "recoloured");
+    }
+    // across cuts: nothing, and the words
+    let lines = lines_hash(&core);
+    let at = inside_of(&parcels[middle].polygon);
+    let at = (at[0] as f64 / 1000.0, at[1] as f64 / 1000.0);
+    let across = gesture(&mut core, DragControl::Street, SHOPS, &[at]);
+    assert_eq!(
+        across.committed,
+        Committed {
+            written: 0,
+            click: true,
+            reason: Some(DRAG_TO_REZONE)
+        }
+    );
+    assert_eq!(lines_hash(&core), lines);
+    // the Block control: every side of block (0, 0), one step
+    let block = gesture(&mut core, DragControl::Block, INDUSTRY, &[(0.0, 0.0)]);
+    assert_eq!(block.committed.written, 4, "{:?}", block.committed);
+    assert_eq!(block.lines.len(), 4);
+}
+
+/// F3-3, cancel and the changed city: a cancel writes nothing; a new press drops the drag in
+/// progress; a road edit while the pointer is down refuses the release with its words; park is
+/// refused at the press.
+#[test]
+fn a_drag_whose_streets_changed_writes_nothing() {
+    let mut core = grid_city();
+    let mut drag = ZoningDrag::default();
+    drag.begin(
+        ZoningDrag::press(&mut core, DragControl::Street, HOUSES, mm(-140.0, SOUTH_Z)).unwrap(),
+    );
+    drag.move_to(mm(-60.0, SOUTH_Z));
+    road(&mut core, (-100.0, -150.0), (-100.0, -50.0));
+    core.adopt_pending_cell_lots();
+    let lines = lines_hash(&core);
+    let outcome = drag.commit(&mut core, mm(-60.0, SOUTH_Z));
+    assert_eq!(
+        outcome,
+        Committed {
+            written: 0,
+            click: false,
+            reason: Some(CHANGED)
+        }
+    );
+    assert_eq!(lines_hash(&core), lines);
+    assert!(!drag.is_active());
+    // a second press drops the first
+    drag.begin(
+        ZoningDrag::press(&mut core, DragControl::Street, HOUSES, mm(60.0, SOUTH_Z)).unwrap(),
+    );
+    drag.move_to(mm(90.0, SOUTH_Z));
+    drag.begin(ZoningDrag::press(&mut core, DragControl::Street, SHOPS, mm(60.0, -53.0)).unwrap());
+    assert!(
+        drag.lines().is_empty(),
+        "the new press's stretch has no length yet"
+    );
+    drag.refuse(PARK_REFUSED);
+    assert!(!drag.is_active());
+    assert_eq!(drag.reason(), Some(PARK_REFUSED));
+}
+
+/// F3-4: one undo step a gesture (a block gesture's lines one step); the lines, the cache and the
+/// raster exact after each undo and redo; a road edit between a gesture and its undo is undone
+/// first and gives the gesture's parcels back.
+#[test]
+fn each_gesture_is_one_undo_step() {
+    let mut core = grid_city();
+    let state = |core: &mut SimCore| {
+        core.adopt_pending_cell_lots();
+        let raster = core.parcels.raster();
+        let mut h = std::hash::DefaultHasher::new();
+        for chunk in raster.chunks() {
+            std::hash::Hash::hash(&chunk, &mut h);
+            std::hash::Hash::hash(raster.chunk_bytes(chunk).unwrap(), &mut h);
+        }
+        let free: Vec<_> = core
+            .parcels
+            .painted_blocks()
+            .map(|(k, e)| (k, e.clone()))
+            .collect();
+        (
+            core.parcels.lines().iter().cloned().collect::<Vec<_>>(),
+            std::hash::Hasher::finish(&h),
+            free,
+        )
+    };
+    let mut states = vec![state(&mut core)];
+    for (control, value, points) in [
+        (
+            DragControl::Street,
+            HOUSES,
+            vec![(-140.0, SOUTH_Z), (-70.0, SOUTH_Z)],
+        ),
+        (DragControl::Block, SHOPS, vec![(100.0, -100.0)]),
+        (
+            DragControl::Street,
+            INDUSTRY,
+            vec![(-120.0, SOUTH_Z), (-90.0, SOUTH_Z)],
+        ),
+    ] {
+        let dragged = gesture(&mut core, control, value, &points);
+        assert!(dragged.committed.written >= 1);
+        check(&mut core, "after a gesture");
+        states.push(state(&mut core));
+    }
+    for at in (0..3).rev() {
+        assert!(core.undo_action_internal(), "the gesture's undo");
+        assert!(state(&mut core) == states[at], "undo to state {at}");
+        check(&mut core, "undone");
+    }
+    for (at, expected) in states.iter().enumerate().skip(1) {
+        assert!(core.redo_terrain_action_internal(), "the gesture's redo");
+        assert!(state(&mut core) == *expected, "redo to state {at}");
+    }
+    // a road through the zoned block after a gesture: the road's undo first, then the gesture's
+    road(&mut core, (-100.0, -150.0), (-100.0, -50.0));
+    core.adopt_pending_cell_lots();
+    assert!(
+        core.parcels.lines().iter().count() == states[3].0.len(),
+        "a road writes no line"
+    );
+    assert!(core.undo_action_internal(), "the road's undo");
+    core.finalize_network_render_products();
+    assert!(state(&mut core) == states[3], "the gesture's parcels back");
+    assert!(core.undo_action_internal(), "the gesture's undo");
+    assert!(state(&mut core) == states[2]);
+}
+
+#[test]
+fn the_area_of_a_run_holds_its_edges() {
+    let core = grid_city();
+    let world = *core.parcels.world();
+    let run = Run::pick(core.parcels.store(), &world, mm(-100.0, SOUTH_Z)).unwrap();
+    let area = run.area(0).unwrap();
+    for e in &run.edges {
+        for p in [e.a, e.b] {
+            assert!(p[0] >= area[0] && p[0] <= area[2] && p[1] >= area[1] && p[1] <= area[3]);
+        }
+    }
+    assert!(
+        run.length > 170_000 && run.length < 180_000,
+        "{}",
+        run.length
+    );
+}

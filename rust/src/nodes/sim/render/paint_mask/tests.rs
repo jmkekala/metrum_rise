@@ -383,42 +383,6 @@ fn revisions_move_only_for_the_chunks_that_changed() {
 // The preview, the palette and the outlines.
 
 #[test]
-fn a_preview_marks_its_texels_over_the_committed_paint() {
-    let world = WorldFrame::new((-512.0, -512.0), (1024.0, 1024.0));
-    let mut raster = PaintRaster::new(world);
-    let houses = Paint::Land(LandUse::ResidentialLow);
-    for i in 250..260 {
-        raster.set([i, 300], houses);
-    }
-    // world cells (0, 1) and (1, 1): render chunks (-1, 0) and (0, 0); texels by index
-    let cells = [0, 1, 0, 2, 1, 1, 2, 1, 9, 9, 99, 5];
-    let texels = [44 * 256 + 255, 44 * 256 + 250, 44 * 256 + 3];
-    let values = [3, 0, 10];
-    let mut out = Vec::new();
-    preview_masks(&raster, &cells, &texels, &values, &mut out);
-    let chunks: Vec<_> = out.iter().map(|(c, _)| *c).collect();
-    assert_eq!(chunks, [[-1, 0], [0, 0]]);
-    let mut committed = Box::new([0u8; MASK_BYTES]);
-    paint_mask(&raster, [-1, 0], &mut committed);
-    let mut want = committed.clone();
-    want[44 * 256 + 255] = 3 | PREVIEW_BIT;
-    want[44 * 256 + 250] = PREVIEW_BIT;
-    assert!(
-        out[0].1[..] == want[..],
-        "the west chunk: committed codes, the two changes marked"
-    );
-    let mut east = [0u8; MASK_BYTES];
-    paint_mask(&raster, [0, 0], &mut east);
-    east[44 * 256 + 3] = 10 | PREVIEW_BIT;
-    assert!(out[1].1[..] == east[..], "the east chunk");
-    // a malformed run (past the arrays) and a code above 15 are skipped
-    preview_masks(&raster, &[0, 1, 0, 9], &texels, &values, &mut out);
-    assert!(out.is_empty());
-    preview_masks(&raster, &[0, 1, 0, 1], &texels[..1], &[200], &mut out);
-    assert!(out.is_empty());
-}
-
-#[test]
 fn the_palette_draws_none_clear_and_previews_stronger() {
     let mut colours = [[0.5; 3]; PAINT_VALUES];
     colours[1] = [1.0, 0.0, 0.0];
