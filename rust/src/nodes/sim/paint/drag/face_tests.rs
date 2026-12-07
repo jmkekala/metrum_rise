@@ -49,20 +49,30 @@ fn curbs_of(parcels: &ChunkParcels) -> Curbs {
 
 // The curb lines chunk `chunk` draws from the cache (`parcels_in_chunk`).
 fn cached(core: &SimCore, chunk: [i32; 2]) -> Curbs {
+    cached_in(&core.parcels, chunk)
+}
+
+fn cached_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
     let mut parcels = ChunkParcels::default();
-    parcels_in_chunk(&core.parcels, chunk, &mut parcels);
+    parcels_in_chunk(book, chunk, &mut parcels);
     curbs_of(&parcels)
 }
 
 // The curb lines of chunk `chunk` from nothing: every block of the store whose smallest outline
 // vertex lies in it, matched to the lines afresh, each zoned piece a line in its value's look.
 fn from_nothing(core: &SimCore, chunk: [i32; 2]) -> Curbs {
-    let book = &core.parcels;
+    from_nothing_in(&core.parcels, chunk)
+}
+
+// `from_nothing` on a book: the blocks of the world cells under the chunk (a block the chunk
+// draws touches them).
+fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
     let (store, world) = (book.store(), *book.world());
     let mut keys = Vec::new();
+    let base = [i64::from(chunk[0]) * CHUNK_MM, i64::from(chunk[1]) * CHUNK_MM];
     let (lo, hi) = (
-        world.cell_of([-600_000, -600_000]),
-        world.cell_of([600_000, 600_000]),
+        world.cell_of(base),
+        world.cell_of([base[0] + CHUNK_MM - 1, base[1] + CHUNK_MM - 1]),
     );
     let mut all = Vec::new();
     for i in lo.0..=hi.0 {
@@ -160,6 +170,9 @@ fn gesture(
     committed
 }
 
+// A gesture of the mixed sequence: its control, value and pointer points (metres).
+type Planned = (DragControl, LineValue, Vec<(f64, f64)>);
+
 // The block (-100, -100) of the grid town spans x and z -145 to -55 between its curbs.
 const SOUTH_Z: f64 = -147.0;
 const EAST_X: f64 = -53.0;
@@ -178,7 +191,7 @@ fn the_curb_lines_equal_a_derivation_from_nothing() {
         0,
         "nothing zoned draws nothing"
     );
-    let gestures: Vec<(DragControl, LineValue, Vec<(f64, f64)>)> = vec![
+    let gestures: Vec<Planned> = vec![
         (
             DragControl::Street,
             HOUSES,
@@ -560,7 +573,7 @@ fn face_record_on_the_benchmark_city() {
                 .collect();
             moved.push(before.iter().zip(&after).filter(|(a, b)| a != b).count());
             // the chunks owning the blocks the step cut
-            let cut_blocks = &book.cut_log()[..];
+            let cut_blocks = book.cut_log();
             let mut owners: Vec<[i32; 2]> = (cut_blocks.iter().rev())
                 .take((book.free_counters().cuts - cuts) as usize)
                 .filter_map(|&key| book.store().block(key))
@@ -657,4 +670,71 @@ fn the_hover_is_the_press_on_the_benchmark_city() {
         }
         eprintln!("F4-1 city {name}: {points} points, {runs} with a run, hover equal to press at every one");
     }
+}
+
+
+/// The play-through's numbers on the benchmark city (`PARCEL_CITY_ROADS`, as the records read
+/// it): a drag of each value from each of 21 sampled presses, 80 m along its run, released as the
+/// line step; after each, the previewed entries are the cache's, every free parcel fronts a line of
+/// its own land use (none stray) and the curb lines of the previewed chunks equal a derivation
+/// from nothing; then every step taken back in turn leaves no line and no zoned block.
+#[test]
+#[ignore = "F4 step 5 on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
+fn a_session_on_the_benchmark_city() {
+    use crate::simulation::network::roadbed::RoadbedSystem;
+    use crate::simulation::parcels::blocks::RoadBlock;
+    use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+    use crate::simulation::parcels::book::tests::inside_point;
+    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
+    let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
+    let mut graph = city.graph;
+    lay_out(&mut graph);
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
+    let blocks: Vec<RoadBlock> = book.store().road_blocks().blocks;
+    let presses: Vec<Point> = (blocks.iter().step_by(blocks.len().max(21) / 21))
+        .filter_map(inside_point)
+        .collect();
+    let values = [HOUSES, SHOPS, CITY, INDUSTRY, LineValue::KeepEmpty, ROWS, LineValue::Erase];
+    let mut steps = Vec::new();
+    let mut said = Vec::new();
+    for (i, &at) in presses.iter().enumerate() {
+        let value = values[i % values.len()];
+        let Some(press) = ZoningDrag::press_on(&book, DragControl::Street, value, at) else {
+            said.push("no street".to_owned());
+            continue;
+        };
+        let mut drag = ZoningDrag::default();
+        drag.begin(press);
+        let (run, from) = {
+            let g = drag.gesture.as_ref().unwrap();
+            (g.run.clone().unwrap(), g.press_place)
+        };
+        drag.move_to(run.point_at((from + 80_000).min(run.length)));
+        let lines = drag.lines().to_vec();
+        if lines.is_empty() || !drag.long_enough() {
+            said.push(drag.status());
+            continue;
+        }
+        let preview = drag.plan().unwrap().cut(&lines);
+        steps.push(book.write_lines(lines.clone()).expect("a valid line"));
+        for (key, entry) in &preview.entries {
+            assert_eq!(entry.as_ref(), book.free_block(*key), "press {i}: block {key:#x}");
+        }
+        assert_eq!(stray_free_parcels(&book), 0, "press {i}: only the marked stretches");
+        for chunk in &preview.chunks {
+            assert_eq!(cached_in(&book, chunk.chunk), from_nothing_in(&book, chunk.chunk));
+            assert_eq!(curbs_of(&chunk.parcels), cached_in(&book, chunk.chunk));
+        }
+        said.push(format!("{} {}", drag.status(), parcels_fronting(&book, &lines)));
+    }
+    eprintln!("F4 city session: {} steps; {said:?}", steps.len());
+    assert!(steps.len() >= 15, "{} steps", steps.len());
+    for step in steps.iter().rev() {
+        book.apply_lines(step, false);
+        assert_eq!(stray_free_parcels(&book), 0);
+    }
+    assert_eq!((book.lines().len(), book.painted_block_count()), (0, 0));
 }

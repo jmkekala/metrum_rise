@@ -14,7 +14,7 @@ use crate::simulation::zoning::profiles::ZoneProfileRuntime;
 /// A press of the Street control with no street edge within reach.
 pub(crate) const NO_STREET: &str = "No street within 50 m: press beside a street";
 /// A press of the Block control outside every block.
-pub(crate) const NOT_IN_BLOCK: &str = "Not inside a block: click inside a block";
+pub(crate) const NOT_IN_BLOCK: &str = "No block here: click inside a block, near its streets";
 /// A click on no parcel.
 pub(crate) const CLICK_NOTHING: &str =
     "Drag along a street to zone it; click a parcel to recolour it";

@@ -336,7 +336,7 @@ pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
             let done = if *undo {
                 core.undo_action_internal()
             } else {
-                core.redo_terrain_action_internal()
+                core.redo_with_outcome() == crate::nodes::sim::undo::UndoOutcome::Done
             };
             json!({"op": if *undo { "undo" } else { "redo" }, "done": done})
         }
