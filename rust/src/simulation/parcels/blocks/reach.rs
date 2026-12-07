@@ -36,7 +36,7 @@
 //! cuts took; [`claim_shapes`] lays a strips cut's claim with the same shapes at its depth.
 
 use super::super::geom::{
-    Place, bounds, cross, dot, len2, midpoint_in_polygon, orient, point_in_polygon,
+    Place, bounds, cross, dot, inside_land, len2, midpoint_in_polygon, orient, point_in_polygon,
     polygons_overlap, round_inward, sub, twice_area,
 };
 use super::super::split_block;
@@ -348,66 +348,92 @@ fn reach_land(
     }
 
     // Built parcels beyond the reach join the land, widened by the seam: the parcel and the
-    // seam's hull of each of its edges (the parcel's Minkowski sum with the seam's square).
-    let beyond: Vec<Vec<Point>> = (input.built.iter())
+    // seam's hull of each of its edges (the parcel's Minkowski sum with the seam's square). A
+    // built parcel that the roots then hold only in part (its vertices and edge middles in the
+    // reach and its land not, or shared by two parts) joins too, by the exact inside test, and
+    // the roots are made once more (round F1).
+    let built: Vec<Vec<Point>> = (input.built.iter())
         .map(|b| counter_clockwise(&b.polygon))
-        .filter(|polygon| beyond_reach(polygon, outline, &region))
         .collect();
-    if !beyond.is_empty() {
-        for polygon in beyond {
-            let v = polygon.len();
-            for j in 0..v {
-                let hull = seam_hull(&[polygon[j], polygon[(j + 1) % v]]);
-                let h = hull.len();
-                // a root runs along the hull's outer edges with the hull on its left
-                pieces.extend((0..h).map(|k| Piece {
-                    a: hull[(k + 1) % h],
-                    b: hull[k],
-                    s: 1,
-                    edge: 0,
-                }));
-                shapes.push(hull);
+    let mut joined = vec![false; built.len()];
+    let mut join: Vec<usize> = (0..built.len())
+        .filter(|&i| beyond_reach(&built[i], outline, &region))
+        .collect();
+    for pass in 0..2 {
+        if !join.is_empty() {
+            for &i in &join {
+                joined[i] = true;
+                let polygon = &built[i];
+                let v = polygon.len();
+                for j in 0..v {
+                    // an edge along the block's own outline needs no seam: the outline bounds
+                    // the land there, and a hull's edges a seam off a long curb run can be
+                    // snapped onto it by the overlay, cutting the land along the curb (round F1)
+                    if on_the_outline(polygon[j], polygon[(j + 1) % v], outline) {
+                        continue;
+                    }
+                    let hull = seam_hull(&[polygon[j], polygon[(j + 1) % v]]);
+                    let h = hull.len();
+                    // a root runs along the hull's outer edges with the hull on its left
+                    pieces.extend((0..h).map(|k| Piece {
+                        a: hull[(k + 1) % h],
+                        b: hull[k],
+                        s: 1,
+                        edge: 0,
+                    }));
+                    shapes.push(hull);
+                }
+                shapes.push(polygon.clone());
             }
-            shapes.push(polygon);
-        }
-        counters.overlays += 1;
-        let Some(again) = intersection(origin, std::slice::from_ref(outline), &shapes) else {
-            return fail(counters);
-        };
-        region = again;
-        parts = read_parts(&region, &pieces);
-        if is_whole(&parts, n) && !taking {
-            return whole(counters);
-        }
-    }
-
-    let reach: Vec<Vec<Point>> = if is_whole(&parts, n) {
-        Vec::new()
-    } else {
-        contours(&region)
-    };
-    if taking {
-        let Some(less) = take_out(origin, &region, taken, &input.built, &mut pieces, counters)
-        else {
-            return fail(counters);
-        };
-        parts = read_parts(&less, &pieces);
-    }
-    match make_roots(block, &parts) {
-        Some(roots) => {
-            counters.trimmed += 1;
-            counters.roots += roots.len() as u64;
-            FrontageLand {
-                given: Given::Roots(roots),
-                reach,
+            counters.overlays += 1;
+            let Some(again) = intersection(origin, std::slice::from_ref(outline), &shapes) else {
+                return fail(counters);
+            };
+            region = again;
+            parts = read_parts(&region, &pieces);
+            if is_whole(&parts, n) && !taking {
+                return whole(counters);
             }
         }
-        None => {
+        let reach: Vec<Vec<Point>> = if is_whole(&parts, n) {
+            Vec::new()
+        } else {
+            contours(&region)
+        };
+        let made = if taking {
+            let mut labels = pieces.clone();
+            let Some(less) = take_out(origin, &region, taken, &input.built, &mut labels, counters)
+            else {
+                return fail(counters);
+            };
+            make_roots(block, &read_parts(&less, &labels))
+        } else {
+            make_roots(block, &parts)
+        };
+        let Some(roots) = made else {
             let mut failed = fail(counters);
             failed.reach = reach;
-            failed
+            return failed;
+        };
+        join = (0..built.len())
+            .filter(|&i| {
+                !joined[i]
+                    && (roots.iter()).any(|r| {
+                        polygons_overlap(&r.input.outline, &built[i])
+                            && !inside_land(&r.input.outline, &built[i])
+                    })
+            })
+            .collect();
+        if join.is_empty() || pass == 1 {
+            counters.trimmed += 1;
+            counters.roots += roots.len() as u64;
+            return FrontageLand {
+                given: Given::Roots(roots),
+                reach,
+            };
         }
     }
+    unreachable!("the second pass returns")
 }
 
 // Every ring of an overlay's result, outer rings and holes.
@@ -824,4 +850,22 @@ fn vertices_put_back(points: &mut Vec<Point>, along: &mut Vec<Along>, outline: &
         points.insert(best + 1, v);
         along.insert(best + 1, second);
     }
+}
+
+// Whether the edge from `p` to `q` lies along an edge of `outline` (land on the left of both):
+// both ends within the lattice rounding of the outline edge's line, on its land side, inside
+// its extent, running the same way, as a frontage edge does (`check::frontage_flags`). `O(n)`.
+fn on_the_outline(p: Point, q: Point, outline: &[Point]) -> bool {
+    let n = outline.len();
+    (0..n).any(|i| {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        let d = sub(b, a);
+        let l2 = len2(d);
+        let on = |x: Point| {
+            let c = cross(d, sub(x, a));
+            let t = dot(sub(x, a), d);
+            c >= 0 && c * c <= 2 * l2 && t >= 0 && t <= l2
+        };
+        dot(sub(q, p), d) > 0 && on(p) && on(q)
+    })
 }

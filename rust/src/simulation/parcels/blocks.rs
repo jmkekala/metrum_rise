@@ -44,7 +44,7 @@ mod overlay_tests;
 mod reach;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::types::{BlockError, BlockInput, Point};
 use crate::simulation::core::config::WorldConfig;

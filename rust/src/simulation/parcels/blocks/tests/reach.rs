@@ -724,9 +724,11 @@ fn input_of(block: &Block) -> BlockInput {
     }
 }
 
-/// The game's blocks the reach records read: the twelve layouts, then the benchmark city's when
-/// `PARCEL_CITY_ROADS` names the file of its roads.
-fn game_block_sets() -> Vec<(String, RoadBlocks)> {
+/// The game's blocks the reach records read (and zoning by frontage's sweeps, section 20.12):
+/// the twelve layouts (the town with bends the last), then the benchmark city's when
+/// `PARCEL_CITY_ROADS` names the file of its roads, then the Kuopio reference save's when
+/// `PARCEL_KUOPIO` is set.
+pub(in crate::simulation::parcels) fn game_block_sets() -> Vec<(String, RoadBlocks)> {
     let mut sets: Vec<(String, RoadBlocks)> = (split_layouts().into_iter())
         .map(|(name, blocks)| (name.to_string(), blocks))
         .collect();
@@ -740,6 +742,20 @@ fn game_block_sets() -> Vec<(String, RoadBlocks)> {
         sets.push((
             "benchmark city".to_string(),
             blocks_from_roads(&graph, &roadbed, &city.world),
+        ));
+    }
+    if std::env::var("PARCEL_KUOPIO").is_ok() {
+        let mut core = crate::nodes::sim::core::street_scene::scene_core();
+        core.load_game_internal(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
+        ))
+        .expect("the reference save loads");
+        let world = WorldFrame::of_world(&core.config);
+        let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
+        sets.push((
+            "Kuopio".to_string(),
+            blocks_from_roads(graph, roadbed, &world),
         ));
     }
     sets

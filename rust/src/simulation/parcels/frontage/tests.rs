@@ -15,7 +15,10 @@ use crate::simulation::parcels::types::{
 };
 
 mod cuts;
+mod edits;
 mod lines;
+mod records;
+mod sweeps;
 
 /// A block of the split as a closed block of the block maker with its origin at `origin`.
 pub(super) fn closed_at(block: &Block, origin: Point) -> RoadBlock {
@@ -202,6 +205,18 @@ pub(super) fn cut_and_check(
         t.kernel += u64::from(v.total());
         let s = slab_check::check_block(part.block.outline(), list.iter().map(|p| &p.polygon[..]));
         t.slab += u64::from(s.overlapping_pairs + s.outside + s.invalid);
+        if (v.total() > 0 || !s.is_clean()) && std::env::var("F1_VERBOSE").is_ok() {
+            eprintln!(
+                "F1_FAULT block {:016x} cut {:?}: {v:?} {s:?}; part of {} vertices, {} built; parcels {:?}; part {:?}; built {:?}",
+                block.input.key,
+                part.cut,
+                part.block.outline().len(),
+                part.block.built().len(),
+                mine.iter().map(|p| &p.polygon).collect::<Vec<_>>(),
+                part.block.outline(),
+                part.block.built()
+            );
+        }
     }
     let outline = whole.outline();
     let s = slab_check::check_block(outline, cut.parcels[..free].iter().map(|p| &p.polygon[..]));
