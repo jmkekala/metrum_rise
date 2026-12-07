@@ -77,21 +77,46 @@ pub(super) fn zoning_by(block: &RoadBlock, pattern: Pattern) -> BlockZoning {
     z
 }
 
-/// What bar F1-4 measures: free parcels with frontage on curb that is not zoned with their cut,
-/// and how far any free parcel lies beyond the side lines at its run's ends (the perpendicular
-/// to the curb at an end inside a side), in millimetres.
+/// What bar F1-4 measures (split by cause in round F1c, bar F1c-4): free parcels' frontage edges
+/// by geometry on the curb of their run's side outside every run of their cut, each by its cause,
+/// and how far a free parcel lies beyond the perpendicular to the curb at an end of its run inside
+/// its side. Causes: (a) `slid`, a strip whose side line slid along the next curb edge where the
+/// curb turns under 135 degrees at its run's end (section 7.3, step 2: by design); (b)
+/// `other_run`, a box-split parcel's edge in the reach of another run of its cut (the box split's
+/// land is the union of its runs' reaches: by design); (c) `on_unzoned`, any other: curb no line
+/// of its cut zones, a fault. The overshoot likewise: a vertex beyond the perpendicular that lies
+/// in the reach of another run of the cut is (b), kept apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Beyond {
     pub(super) on_unzoned: u64,
+    pub(super) slid: u64,
+    pub(super) other_run: u64,
     pub(super) strips_mm: f64,
     pub(super) box_mm: f64,
+    pub(super) other_run_mm: f64,
 }
 
 impl Beyond {
     pub(super) fn add(&mut self, o: &Beyond) {
         self.on_unzoned += o.on_unzoned;
+        self.slid += o.slid;
+        self.other_run += o.other_run;
         self.strips_mm = self.strips_mm.max(o.strips_mm);
         self.box_mm = self.box_mm.max(o.box_mm);
+        self.other_run_mm = self.other_run_mm.max(o.other_run_mm);
+    }
+
+    /// One line: the three causes and the overshoots.
+    pub(super) fn line(&self) -> String {
+        format!(
+            "F1-4: on unzoned curb (c) {}, (a) slid {}, (b) another run's reach {} | beyond the run's end: strips {:.1} mm, box split {:.1} mm, in another run's reach {:.1} mm",
+            self.on_unzoned,
+            self.slid,
+            self.other_run,
+            self.strips_mm,
+            self.box_mm,
+            self.other_run_mm
+        )
     }
 }
 
@@ -104,10 +129,116 @@ fn along(whole: &Block, starts: &[i64], e: usize, p: Point) -> i64 {
     starts[e] + ((2 * t * l + len2(d)) / (2 * len2(d))) as i64
 }
 
-/// Bar F1-4 on one cut: each free parcel's frontage by geometry against the block's own street
-/// edges lies on curb zoned with its cut (within 2 mm at the ends); and every vertex of the
-/// parcel lies on the run's side of the perpendicular at each end of its run that is inside a
-/// side, the greatest overshoot kept apart for the strips and the box split.
+// The point at `m` millimetres along side edge `e`, in floats.
+fn at_along(whole: &Block, starts: &[i64], e: usize, m: i64) -> [f64; 2] {
+    let (a, b) = whole.edge(e);
+    let l = super::super::matching::edge_length(whole, e).max(1);
+    let t = ((m - starts[e]) as f64 / l as f64).clamp(0.0, 1.0);
+    [
+        a[0] as f64 + (b[0] - a[0]) as f64 * t,
+        a[1] as f64 + (b[1] - a[1]) as f64 * t,
+    ]
+}
+
+// Whether `p` lies in the reach of run `run` (`(side, from, to)`): within the apron depth (and
+// the rounding) of a piece of the run's curb, on its land side and within its extent, or of a
+// vertex of the outline inside the run (the triangles of its turns); a run that reaches its
+// side's end carries its reach round the curb returns there (section 3.10). In floats: a test
+// measure. `O(n)`.
+fn in_reach(whole: &Block, starts: &[i64], run: Run, p: Point) -> bool {
+    use crate::simulation::parcels::blocks::APRON_DEPTH_MM;
+    let depth = (APRON_DEPTH_MM + 2) as f64;
+    let n = whole.outline().len();
+    let lengths = side_lengths(whole);
+    let side = whole.sides()[run.0];
+    let p = [p[0] as f64, p[1] as f64];
+    let apron = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        if l2 == 0.0 {
+            return false;
+        }
+        let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2;
+        let c = (dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / l2.sqrt();
+        (-1e-6..=1.0 + 1e-6).contains(&t) && c >= -2.0 && c <= depth
+    };
+    let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) <= depth;
+    let point = |q: Point| [q[0] as f64, q[1] as f64];
+    for k in 0..side.edge_count as usize {
+        let e = (side.first_edge as usize + k) % n;
+        let l = super::super::matching::edge_length(whole, e);
+        let (lo, hi) = (run.1.max(starts[e]), run.2.min(starts[e] + l));
+        if lo >= hi {
+            continue;
+        }
+        let (a, b) = (
+            at_along(whole, starts, e, lo),
+            at_along(whole, starts, e, hi),
+        );
+        if apron(a, b) || (lo > run.1 && near(a)) {
+            return true;
+        }
+    }
+    // the curb returns past a run that reaches its side's end
+    let kinds = whole.edge_kinds();
+    let returns = |from: usize, forward: bool| {
+        (1..n)
+            .map(move |k| {
+                if forward {
+                    (from + k) % n
+                } else {
+                    (from + n - k) % n
+                }
+            })
+            .take_while(|&e| kinds[e] == EdgeKind::CurbReturn)
+    };
+    let first = side.first_edge as usize;
+    let last = (first + side.edge_count as usize + n - 1) % n;
+    let mut ends: Vec<usize> = Vec::new();
+    if run.2 >= lengths[run.0] {
+        ends.extend(returns(last, true));
+    }
+    if run.1 <= 0 {
+        ends.extend(returns(first, false));
+    }
+    ends.into_iter().any(|e| {
+        let (a, b) = whole.edge(e);
+        apron(point(a), point(b)) || near(point(a))
+    })
+}
+
+// The interior angle under 135 degrees at the end of a run at `end` along its side (`at_start`:
+// the run's start), where the curb turns into its next piece: the end at an outline vertex
+// (within 2 mm) at which the counter-clockwise outline turns left by more than 45 degrees.
+fn sharp_turn_at(whole: &Block, starts: &[i64], side: usize, end: i64, at_start: bool) -> bool {
+    let n = whole.outline().len();
+    let s = whole.sides()[side];
+    (0..s.edge_count as usize)
+        .map(|k| (s.first_edge as usize + k) % n)
+        .any(|e| {
+            let l = super::super::matching::edge_length(whole, e);
+            let vertex = if at_start { starts[e] } else { starts[e] + l };
+            if (vertex - end).abs() > 2 {
+                return false;
+            }
+            let (d1, d2) = if at_start {
+                let (a, b) = whole.edge((e + n - 1) % n);
+                let (c, d) = whole.edge(e);
+                (sub(b, a), sub(d, c))
+            } else {
+                let (a, b) = whole.edge(e);
+                let (c, d) = whole.edge((e + 1) % n);
+                (sub(b, a), sub(d, c))
+            };
+            let (x, y) = (
+                crate::simulation::parcels::geom::cross(d1, d2) as f64,
+                dot(d1, d2) as f64,
+            );
+            x.atan2(y).to_degrees() > 45.0
+        })
+}
+
+/// Bar F1-4 on one cut, split by cause (round F1c): see [`Beyond`].
 pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Beyond {
     let whole = Block::new(&block.input).unwrap();
     let starts = edge_starts(&whole);
@@ -135,8 +266,8 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
         }
         frontage_flags(&whole, &p.polygon, &mut flags);
         let v = p.polygon.len();
-        // each frontage edge: its side, where it lies along it, and the run that holds it
-        let mut edges: Vec<(usize, i64, i64, Option<Run>)> = Vec::new();
+        // each frontage edge: its side, where it lies along it, the run that holds it, its ends
+        let mut edges: Vec<(usize, i64, i64, Option<Run>, Point, Point)> = Vec::new();
         for k in (0..v).filter(|&k| flags[k]) {
             let (x0, x1) = (p.polygon[k], p.polygon[(k + 1) % v]);
             let Some(e) = (0..n).find(|&e| {
@@ -153,18 +284,47 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
             let s = whole.edge_sides()[e] as usize;
             let (s0, s1) = (along(&whole, &starts, e, x0), along(&whole, &starts, e, x1));
             let run = (joined.iter()).find(|r| r.0 == s && r.1 - 2 <= s0 && s1 <= r.2 + 2);
-            edges.push((s, s0, s1, run.copied()));
+            edges.push((s, s0, s1, run.copied(), x0, x1));
         }
         // the parcel's run: the one holding its longest frontage edge; an edge on the same
-        // side outside every run of the cut fronts on unzoned curb (an edge along another
-        // side's curb at a corner is the strips' slide along a wall, section 20.3, example 6)
-        let Some(&(_, _, _, Some((s, r0, r1)))) = (edges.iter())
+        // side outside every run of the cut fronts on curb its cut does not zone (an edge along
+        // another side's curb at a corner is the strips' slide along a wall, section 20.3,
+        // example 6, or the box split's land carried round a curb return, 3.10)
+        let Some(&(_, _, _, Some(own), _, _)) = (edges.iter())
             .filter(|x| x.3.is_some())
             .max_by_key(|x| x.2 - x.1)
         else {
             continue;
         };
-        out.on_unzoned += (edges.iter()).filter(|x| x.0 == s && x.3.is_none()).count() as u64;
+        let (s, r0, r1) = own;
+        let strip = matches!(p.kind, ParcelKind::Strip | ParcelKind::DeadEnd);
+        let others: Vec<Run> = joined.iter().copied().filter(|&r| r != own).collect();
+        let in_other = |q: Point| others.iter().any(|&r| in_reach(&whole, &starts, r, q));
+        for x in edges.iter().filter(|x| x.0 == s && x.3.is_none()) {
+            let slid = strip
+                && ((x.1 - r1).abs() <= 2 && sharp_turn_at(&whole, &starts, s, r1, false)
+                    || (x.2 - r0).abs() <= 2 && sharp_turn_at(&whole, &starts, s, r0, true));
+            if slid {
+                out.slid += 1;
+            } else if !strip && in_other(x.4) && in_other(x.5) {
+                out.other_run += 1;
+            } else {
+                out.on_unzoned += 1;
+                if std::env::var("F1_VERBOSE").is_ok() {
+                    eprintln!(
+                        "F1_UNZONED block {:016x} {:?} {:?} side {s} of {} run ({r0}, {r1}) edge ({}, {}) runs {:?} parcel {:?}",
+                        block.input.key,
+                        p.kind,
+                        c,
+                        lengths[s],
+                        x.1,
+                        x.2,
+                        joined.iter().filter(|r| r.0 == s).collect::<Vec<_>>(),
+                        p.polygon
+                    );
+                }
+            }
+        }
         // each end of the run inside its side: the end's point and the edge's direction there
         let side = whole.sides()[s];
         for (end, inward) in [(r0, 1i128), (r1, -1i128)] {
@@ -182,22 +342,24 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
             };
             let (a, b) = whole.edge(e);
             let d = sub(b, a);
-            let l = super::super::matching::edge_length(&whole, e);
-            let t = (end - starts[e]) as f64 / l.max(1) as f64;
-            let at = [a[0] as f64 + d[0] as f64 * t, a[1] as f64 + d[1] as f64 * t];
+            let at = at_along(&whole, &starts, e, end);
             let length = (len2(d) as f64).sqrt();
-            let worst = (p.polygon.iter())
-                .map(|q| {
-                    let along =
-                        (q[0] as f64 - at[0]) * d[0] as f64 + (q[1] as f64 - at[1]) * d[1] as f64;
-                    -(inward as f64) * along / length
-                })
-                .fold(0.0f64, f64::max);
-            let slot = match p.kind {
-                ParcelKind::Strip | ParcelKind::DeadEnd => &mut out.strips_mm,
-                _ => &mut out.box_mm,
-            };
-            *slot = slot.max(worst);
+            for &q in &p.polygon {
+                let along =
+                    (q[0] as f64 - at[0]) * d[0] as f64 + (q[1] as f64 - at[1]) * d[1] as f64;
+                let over = -(inward as f64) * along / length;
+                if over <= 0.0 {
+                    continue;
+                }
+                let slot = if !strip && in_other(q) {
+                    &mut out.other_run_mm
+                } else if strip {
+                    &mut out.strips_mm
+                } else {
+                    &mut out.box_mm
+                };
+                *slot = slot.max(over);
+            }
         }
     }
     out
@@ -232,16 +394,14 @@ pub(super) fn sweep(
             built += z;
         }
         eprintln!(
-            "F1_SWEEP {name}: {label}{}: {} | F1-4: on unzoned curb {}, beyond the run's end: strips {:.1} mm, box split {:.1} mm",
+            "F1_SWEEP {name}: {label}{}: {} | {}",
             if built > 0 {
                 format!(" ({built} built)")
             } else {
                 String::new()
             },
             t.line(),
-            b.on_unzoned,
-            b.strips_mm,
-            b.box_mm
+            b.line()
         );
         all.add(&t);
         far.add(&b);
@@ -453,10 +613,12 @@ fn the_sweeps_of_section_20_12() {
         all.add(&t);
         far.add(&b);
     }
-    eprintln!("F1_SWEEP all: {}", all.line());
+    eprintln!("F1_SWEEP all: {} | {}", all.line(), far.line());
     assert_eq!(all.faults(), 0, "{}", all.line());
     assert!(all.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", all.line());
-    assert_eq!(far.on_unzoned, 0);
+    // bar F1c-4: curb no line of a parcel's cut zones is fronted on nowhere; (a) and (b) are
+    // recorded in the lines above
+    assert_eq!(far.on_unzoned, 0, "{}", far.line());
 }
 
 // The reach rule of section 3.10 alone with built parcels (bar F1b-3): every test block and

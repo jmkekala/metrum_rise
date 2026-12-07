@@ -560,7 +560,7 @@ fn join_built(pieces: &mut [CutPiece], q: &[Point], axis: usize, middle: i64) ->
     let lo = q.iter().map(|p| p[axis]).min()?;
     let hi = q.iter().map(|p| p[axis]).max()?;
     // the giver: the side the parcel reaches less far past the line
-    let giver_side = if middle - lo <= hi - middle { -1 } else { 1 };
+    let giver_side = if middle - lo < hi - middle { -1 } else { 1 };
     let ((kg, eg), (kt, et)) = if pieces[k1].side == giver_side {
         ((k1, e1), (k2, e2))
     } else {
