@@ -271,6 +271,10 @@ func _test_probes() -> void:
 	var preview := {"active": true, "count": 25, "chunks": PackedInt32Array([cell.x, cell.y, 0, 25]), "texels": texels, "values": values}
 	var uploads: int = _overlay.uploads
 	_overlay.set_preview(preview)
+	# The overlay asks again next frame while the simulation thread holds the core.
+	var preview_deadline := Time.get_ticks_msec() + 20000
+	while _overlay.uploads == uploads and Time.get_ticks_msec() < preview_deadline:
+		await process_frame
 	_expect(_overlay.uploads == uploads + 1, "a preview in one chunk uploads that chunk: %d" % (_overlay.uploads - uploads))
 	image = await _capture()
 	var previewed := _pixel(image, Vector3(500, height, 150))
