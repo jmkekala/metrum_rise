@@ -197,7 +197,12 @@ func _test_uploads() -> void:
 # and a preview drawn and taken back.
 func _test_probes() -> void:
 	var palette: PackedByteArray = simulation.get_parcel_paint_palette()
+	# The read answers busy while the simulation thread holds the core: ask again next frame.
 	var parcels: Dictionary = simulation.try_get_parcels_in_chunk(0, 0)
+	var deadline := Time.get_ticks_msec() + 20000
+	while bool(parcels.get("busy", true)) and Time.get_ticks_msec() < deadline:
+		await process_frame
+		parcels = simulation.try_get_parcels_in_chunk(0, 0)
 	_expect(not bool(parcels.get("busy", true)), "the parcels of chunk (0, 0) are read")
 	var points: PackedVector2Array = parcels.points
 	var starts: PackedInt32Array = parcels.starts
