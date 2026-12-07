@@ -9643,12 +9643,10 @@ runs (not a measurement): about 0.9 ms a block for houses alone, 1.4 ms for shop
 8. The user first tries the drag through the paint tile's gestures (F3), before the tool's own
    controls (F4).
 
-**Questions for the user**, shortest first, each with a recommendation:
+**Answered by the user (2026-12-07): the design is accepted, each question as recommended.**
 
-1. *A road removed and drawn again in the same place gets its zoning back?* Recommended: yes, as
-   paint today; no road edit writes zoning.
-2. *Parcels shown live during the drag, rather than after a rest?* Recommended: live, with the
-   rest kept as the fallback.
-3. *At a corner between two land uses of different cuts, the houses take it?* Recommended: yes;
-   the rows of houses are rigid and the box split fits round them, and the player gives a corner
-   to shops by stopping the houses short of it.
+1. A road removed and drawn again in the same place gets its zoning back: no road edit writes
+   zoning.
+2. Parcels are shown live during the drag; the rest is kept as the fallback.
+3. At a corner between two land uses of different cuts the houses take it; the player gives a
+   corner to shops by stopping the houses short of it.
