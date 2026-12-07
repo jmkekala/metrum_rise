@@ -242,46 +242,71 @@ fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u6
 }
 
 /// Step 5's record (bar R1b-5): the benchmark city (`PopulatedCity::build(30_000)`, built in
-/// the run) painted with houses on a strip south of the border trunk west of the grid and grown
-/// with houses on parcels, a family in each; strokes along the strip that take 1, 5 and 10 of
-/// them. Per stroke, the hover's plan, the commit, its first adoption and its undo, the median
-/// of the samples (`METRUM_R1B_SAMPLES`, default 5), with the houses standing and then with them
-/// bulldozed (the same strokes taking nothing): the difference is the take's added time. The
-/// city's build, the paint, the placements and each sample's context capture are setup, not
-/// timed.
+/// the run; `METRUM_R1B_RESIDENTS` names another tier, for a debug check of the record itself)
+/// with a closed block laid south of the border trunk west of the grid (two side streets and a
+/// back street: the open land on either side of the trunk shares one key, which the paint is not
+/// offered, round W1's decision 1), painted with houses along the trunk and grown with houses on
+/// parcels, a family in each; strokes along the row that take 1, 5 and 10 of them. Per stroke,
+/// the hover's plan, the commit, its first adoption and its undo, the median of the samples
+/// (`METRUM_R1B_SAMPLES`, default 5), with the houses standing and then with them bulldozed (the
+/// same strokes taking nothing): the difference is the take's added time. The city's build, the
+/// block, the paint, the placements and each sample's context capture are setup, not timed.
 #[test]
 #[ignore = "release PARCEL-10 R1b record on the benchmark city; builds the city in the run"]
 fn parcel_take_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::land_use::LandUse;
     use crate::simulation::parcels::paint::{Paint, PaintTool};
-    assert!(!cfg!(debug_assertions), "a release record");
+    let residents: u32 = std::env::var("METRUM_R1B_RESIDENTS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(30_000);
+    assert!(
+        residents != 30_000 || !cfg!(debug_assertions),
+        "a release record"
+    );
     crate::debug::work::set_city_checks(false);
     let samples: usize = std::env::var("METRUM_R1B_SAMPLES")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(5);
     let started = Instant::now();
-    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    let (mut core, _) = PopulatedCity::build(residents).into_core();
     core.adopt_pending_cell_lots();
     core.benchmark_mode = false;
     let build_s = started.elapsed().as_secs_f64();
     let (west_x, trunk_z) = west_trunk(&core);
     let setup = Instant::now();
+    // The block: side streets 120 m and 520 m west of the grid's westmost node, 150 m long, and
+    // a back street joining their ends.
+    let (east, west, back) = (west_x - 120.0, west_x - 520.0, trunk_z - 150.0);
+    for line in [
+        [(east, trunk_z), (east, back)],
+        [(west, trunk_z), (west, back)],
+        [(west, back), (east, back)],
+    ] {
+        let points = stroke(&core, &line);
+        assert_eq!(
+            commit(&mut core, &points),
+            "",
+            "the block's street {line:?}"
+        );
+    }
+    // Houses along the trunk: a brush strip 5 to 45 m off its centreline.
     crate::simulation::parcels::book::tests::gesture(
         &mut core,
-        PaintTool::Brush { radius: 32_000 },
+        PaintTool::Brush { radius: 20_000 },
         Paint::Land(LandUse::ResidentialLow),
-        (west_x - 150.0, trunk_z - 35.0),
-        &[(west_x - 650.0, trunk_z - 35.0)],
+        (east - 30.0, trunk_z - 25.0),
+        &[(west + 30.0, trunk_z - 25.0)],
     );
     core.adopt_pending_cell_lots();
     let mut houses = Vec::new();
-    for key in 0..60 {
-        if houses.len() == 16 {
+    for key in 0..80 {
+        if houses.len() == 18 {
             break;
         }
-        if let Ok(index) = place_at(&mut core, HOUSE, (west_x - 400.0, trunk_z - 35.0), key) {
+        if let Ok(index) = place_at(&mut core, HOUSE, ((east + west) / 2.0, trunk_z - 25.0), key) {
             let LandKind::Built(id) = core.allocator.buildings[index].parcel_id.kind() else {
                 panic!("a house on a built parcel");
             };
@@ -293,9 +318,10 @@ fn parcel_take_record_on_the_benchmark_city() {
         let index = index_of(&core, bits).unwrap();
         move_in(&mut core, index);
     }
-    // the houses along the strip from east to west
+    // the houses whose parcels reach the trunk's side of the strip, from east to west
     let mut places: Vec<_> = (houses.iter())
         .map(|&(id, bits)| (parcel_place(&core, id), id, bits))
+        .filter(|((x, _, _, z1), _, _)| *z1 > trunk_z - 15.0 && *x < east - 8.0 && *x > west + 8.0)
         .collect();
     places.sort_by(|a, b| b.0.0.total_cmp(&a.0.0));
     let z = {
@@ -306,17 +332,18 @@ fn parcel_take_record_on_the_benchmark_city() {
     };
     eprintln!(
         "R1B_CITY {}",
-        serde_json::json!({"build_s": build_s, "setup_s": setup.elapsed().as_secs_f64(),
+        serde_json::json!({"residents": residents, "build_s": build_s,
+            "setup_s": setup.elapsed().as_secs_f64(),
             "buildings": core.allocator.buildings.len(), "agents": core.agents.len(),
-            "houses": houses.len(), "trunk_z": trunk_z, "west_x": west_x, "stroke_z": z,
-            "workers": crate::thread_pools::install(rayon::current_num_threads)})
+            "houses": houses.len(), "row": places.len(), "trunk_z": trunk_z, "west_x": west_x,
+            "stroke_z": z, "workers": crate::thread_pools::install(rayon::current_num_threads)})
     );
-    assert!(places.len() > 10, "eleven houses or more on the strip");
+    assert!(places.len() > 10, "eleven houses or more along the trunk");
     // For each wanted count, the stroke from east of the first house to a point between the
     // n-th and the next, the first end whose hover takes exactly n.
     let mut strokes = Vec::new();
     for wanted in [1usize, 5, 10] {
-        let east = places[0].0.0 + 12.0;
+        let east = (places[0].0.0 + 12.0).min(east - 6.0);
         let (a, b) = (places[wanted - 1].0.0, places[wanted].0.0);
         let mut chosen = None;
         for step in 0..=8 {
@@ -338,8 +365,10 @@ fn parcel_take_record_on_the_benchmark_city() {
     let mut rows = Vec::new();
     for standing in [true, false] {
         if !standing {
-            for &(_, bits) in &houses {
-                let index = index_of(&core, bits).expect("standing");
+            // by built id: an undo gives a restored building a new handle
+            for &(id, _) in &houses {
+                let handle = core.allocator.parcel_buildings[&id];
+                let index = core.allocator.building_handles.resolve(handle).expect("standing");
                 assert!(core.bulldoze_building(index));
                 core.adopt_pending_cell_lots();
             }

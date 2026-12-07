@@ -19,6 +19,8 @@ mod household_requests;
 mod lot_adoption;
 pub(crate) mod lot_edges;
 mod parking;
+#[cfg(all(test, debug_assertions))]
+pub(crate) use parking::pause_parking_audit;
 mod populated_city;
 mod road_batch;
 mod road_commit;

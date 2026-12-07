@@ -354,12 +354,25 @@ impl SimCore {
             .map(|&index| self.allocator.building_handles.handle(index))
             .collect();
         let [removals_ms, sites_ms] = self.demolish_for_road(&batch);
+        // A placement's take (no journals) removes buildings on built parcels with the batch:
+        // their parcels are released now, so the land under the placement is free when it is
+        // placed (round R1b). O(1) with nothing noted.
+        if !take.built.is_empty() {
+            self.adopt_parcel_book();
+        }
+        // Test builds audit the parking of each removal's published sites against a rebuild on
+        // the edited roads, whose doors the edit refreshes only after its lane rebuild: the
+        // audit waits for the edit's end (the tests audit every door there).
+        #[cfg(all(test, debug_assertions))]
+        let audit = crate::nodes::sim::core::pause_parking_audit(true);
         let journals: Vec<_> = (on_parcels.into_iter())
             .filter_map(|handle| {
                 let index = self.allocator.building_handles.resolve(handle)?;
                 self.remove_building_journaled(index)
             })
             .collect();
+        #[cfg(all(test, debug_assertions))]
+        crate::nodes::sim::core::pause_parking_audit(audit);
         // A removed authored parcel's halo is regenerated (`remove_parcels_under_road`), so it
         // is released with the edit's own envelopes (round RL1's deviation 5: a road edit's
         // envelopes contain it; a placement's lot or polygon marks need not).

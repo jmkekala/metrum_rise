@@ -15,6 +15,21 @@ use crate::simulation::parking::lots::{
 };
 use rayon::prelude::*;
 use std::borrow::Cow;
+
+// Test builds: whether this thread is inside a road edit's take, whose removals publish their
+// sites before the edit's refresh of the doors its graph change reaches (`PARCEL-10` round R1b).
+#[cfg(all(test, debug_assertions))]
+thread_local! {
+    static PARKING_AUDIT_PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test builds: pauses (or resumes) the parking catchment audit on this thread and returns
+/// whether it was paused, for a road edit's take between its graph change and its own refresh;
+/// the tests audit every door once the edit has finished. O(1).
+#[cfg(all(test, debug_assertions))]
+pub(crate) fn pause_parking_audit(paused: bool) -> bool {
+    PARKING_AUDIT_PAUSED.with(|cell| cell.replace(paused))
+}
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 impl SimCore {
@@ -608,9 +623,14 @@ impl SimCore {
     }
 
     // Test builds: the doors an edit reached, sampled, and a sample of every other door, against
-    // a rebuild from scratch. Beyond the neighbourhood is where rebuilding too little shows.
+    // a rebuild from scratch. Beyond the neighbourhood is where rebuilding too little shows. Not
+    // while a road edit's take removes buildings on built parcels between its graph change and
+    // its own refresh (`pause_parking_audit`): the doors its roads reach are stale until then.
     #[cfg(all(test, debug_assertions))]
     fn audit_parking_catchments(&mut self, near: &[usize]) {
+        if PARKING_AUDIT_PAUSED.with(std::cell::Cell::get) {
+            return;
+        }
         const SAMPLE: usize = 12;
         let every = |doors: usize| doors.div_ceil(SAMPLE).max(1);
         let mut doors: Vec<_> = near.iter().copied().step_by(every(near.len())).collect();
