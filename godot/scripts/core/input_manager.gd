@@ -59,6 +59,8 @@ var agent_inspector: Node3D
 var paint_tool: Node3D
 var parcel_paint_overlay: Node3D
 var parcel_outlines: Node3D
+## The line shown when an undo or a redo is refused (round X1).
+var undo_notice: CanvasLayer
 # Whether the Zoning tool runs the paint tool rather than the cell and parcel tools.
 var _land_paint := false
 
@@ -175,6 +177,10 @@ func _ready():
 
 	if simulation_node != null:
 		_make_land_paint()
+		undo_notice = preload("res://scripts/ui/undo_notice.gd").new()
+		undo_notice.name = "UndoNotice"
+		undo_notice.simulation_node = simulation_node
+		add_child(undo_notice)
 
 	if has_node("../BuildingInspector"):
 		building_inspector = get_node("../BuildingInspector")
@@ -462,6 +468,7 @@ func _unhandled_input(event):
 						simulation_node.redo_terrain_action()
 					else:
 						_handle_undo()
+					if undo_notice: undo_notice.watch()
 					get_viewport().set_input_as_handled()
 				else:
 					if main_ui: main_ui._on_zoning_main_pressed()

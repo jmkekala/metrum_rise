@@ -85,10 +85,17 @@ pub(crate) enum SimCommand {
         /// Single nonblocking acknowledgment after acceptance/refusal and query publication.
         completion: std::sync::mpsc::SyncSender<super::road_commit::RoadCommitAck>,
     },
-    /// Undo the latest authoring operation entirely on the simulation thread.
-    Undo,
-    /// Reapply the latest undone gameplay terrain stroke.
-    RedoTerrain,
+    /// Undo the latest authoring operation entirely on the simulation thread; `answer` gets what
+    /// it did (round X1: a refusal's reason is shown to the player).
+    Undo {
+        /// Single nonblocking answer once the undo ran.
+        answer: std::sync::mpsc::SyncSender<crate::nodes::sim::undo::UndoOutcome>,
+    },
+    /// Reapply the latest undone gameplay terrain stroke or paint gesture; `answer` as for undo.
+    RedoTerrain {
+        /// Single nonblocking answer once the redo ran.
+        answer: std::sync::mpsc::SyncSender<crate::nodes::sim::undo::UndoOutcome>,
+    },
     /// Delete one previously resolved building or road target on the simulation thread.
     Bulldoze {
         /// Immutable target token captured while the cursor still referenced the object.
@@ -220,7 +227,7 @@ pub(crate) fn run_sim_thread(
                     }
                     let _ = completion.try_send(());
                 }
-                Ok(command @ (SimCommand::Undo | SimCommand::RedoTerrain)) => {
+                Ok(command @ (SimCommand::Undo { .. } | SimCommand::RedoTerrain { .. })) => {
                     commands_processed += 1;
                     undo_commands += 1;
                     let road_snapshot = {
@@ -230,11 +237,15 @@ pub(crate) fn run_sim_thread(
                         record_crash_command_for_core(&core, CrashCommand::Undo);
                         record_crash_phase_for_core(&core, "undo command");
                         let generation_before = core.road_tool_surface_generation;
-                        let restored = match command {
-                            SimCommand::Undo => core.undo_action_internal(),
-                            _ => core.redo_terrain_action_internal(),
+                        let (outcome, answer) = match command {
+                            SimCommand::Undo { answer } => (core.undo_with_outcome(), answer),
+                            SimCommand::RedoTerrain { answer } => {
+                                (core.redo_with_outcome(), answer)
+                            }
+                            _ => unreachable!("matched above"),
                         };
-                        if !restored {
+                        let _ = answer.try_send(outcome);
+                        if outcome != crate::nodes::sim::undo::UndoOutcome::Done {
                             None
                         } else if core.road_tool_surface_generation != generation_before {
                             record_crash_phase_for_core(&core, "undo network finalize");

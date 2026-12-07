@@ -18,6 +18,70 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 // The undo history keeps this many groups: actions, a batch commit counting once.
 const UNDO_GROUP_CAP: usize = 30;
 
+/// What an undo or a redo did (round X1, `docs/parcels.md` 19.27): the simulation thread answers
+/// the bridge with it, and a refusal's reason is shown to the player in one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UndoOutcome {
+    /// The edit was taken back, or applied again.
+    Done,
+    /// Nothing to undo or redo.
+    Nothing,
+    /// The edit's record no longer matches the city: nothing changed and the record stays where
+    /// it was.
+    Refused(UndoRefusal),
+}
+
+/// Why an undo or a redo was refused: each check the undo makes before it restores anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UndoRefusal {
+    /// A building removal (a bulldoze, or the buildings on built parcels a road edit took) is
+    /// taken back only on the day it was made: its utility bills closed at midnight.
+    NextDay,
+    /// A bulldoze's journal no longer names the city's buildings: buildings, residents or
+    /// freight changed since, or its land is taken.
+    BuildingsChanged,
+    /// A road edit took buildings on built parcels, and the city's buildings, households or
+    /// residents changed since (round R1b's refused batch among them).
+    RoadTakeChanged,
+    /// The zoning cells a cell gesture changed are reserved or built on now.
+    CellsTaken,
+    /// The zoning a road edit erased (cells or parcels) cannot come back: its land is taken now.
+    ZoningTaken,
+    /// A building placed since needs the sidewalk the undo would take away.
+    SidewalkInUse,
+    /// A redone terrain stroke's roads could not follow the ground (its reason as the terrain
+    /// brush gives it).
+    Terrain(&'static str),
+}
+
+impl UndoOutcome {
+    /// The player's line for a refusal, `None` otherwise: the one place its wording is decided.
+    pub(crate) fn refusal_text(self, redo: bool) -> Option<String> {
+        let UndoOutcome::Refused(refusal) = self else {
+            return None;
+        };
+        let verb = if redo { "redo" } else { "undo" };
+        let why = match refusal {
+            UndoRefusal::NextDay => "the buildings were removed before midnight".to_owned(),
+            UndoRefusal::BuildingsChanged => {
+                "the city has changed since the building was removed".to_owned()
+            }
+            UndoRefusal::RoadTakeChanged => {
+                "the city has changed since the road took the buildings on its parcels".to_owned()
+            }
+            UndoRefusal::CellsTaken => "the zoned land is reserved or built on now".to_owned(),
+            UndoRefusal::ZoningTaken => {
+                "the zoning the road erased cannot come back: its land is taken".to_owned()
+            }
+            UndoRefusal::SidewalkInUse => {
+                "a building placed since needs the sidewalk it would remove".to_owned()
+            }
+            UndoRefusal::Terrain(reason) => reason.to_owned(),
+        };
+        Some(format!("Cannot {verb}: {why}"))
+    }
+}
+
 impl SimCore {
     /// Stores a stroke and its optional pockets as one local inverse (`ROAD-128`): `records` the
     /// stroke's record, then each accepted pocket's, in the order made. The graph and paint
@@ -663,6 +727,11 @@ impl SimCore {
     /// Pops the last state snapshot from the undo stack and restores simulation state.
     /// Returns true if an action was undone.
     pub fn undo_action_internal(&mut self) -> bool {
+        self.undo_with_outcome() == UndoOutcome::Done
+    }
+
+    /// [`Self::undo_action_internal`], saying why an undo was refused (round X1).
+    pub(crate) fn undo_with_outcome(&mut self) -> UndoOutcome {
         // A commit's deferred lots first: the undo restores what they changed (`ROAD-68-G`
         // part 7).
         self.adopt_pending_cell_lots();
@@ -682,25 +751,34 @@ impl SimCore {
                     Some(SimulationRuntimeSnapshot::ParcelPaint(_))
                 )
             });
-            if !self.undo_action_in_pool() {
-                return false;
+            let outcome = self.undo_in_pool();
+            if outcome != UndoOutcome::Done {
+                return outcome;
             }
             if let Some(forward) = forward {
                 self.terrain_redo.push(forward);
             } else if !paint {
                 self.terrain_redo.clear();
             }
-            true
+            UndoOutcome::Done
         })
     }
 
     /// Reapplies the most recently undone gameplay stroke or parcel paint gesture (the redo
     /// history holds both, in the order they were undone), if its history is still current.
+    /// The tests' entry; the simulation thread asks [`Self::redo_with_outcome`].
+    #[cfg(test)]
     pub(crate) fn redo_terrain_action_internal(&mut self) -> bool {
+        self.redo_with_outcome() == UndoOutcome::Done
+    }
+
+    /// [`Self::redo_terrain_action_internal`], saying why a redo was refused (round X1): a
+    /// terrain stroke whose roads cannot follow the ground again.
+    pub(crate) fn redo_with_outcome(&mut self) -> UndoOutcome {
         self.adopt_pending_cell_lots();
         crate::thread_pools::install(|| {
             let Some(forward) = self.terrain_redo.pop() else {
-                return false;
+                return UndoOutcome::Nothing;
             };
             if let Some(SimulationRuntimeSnapshot::ParcelPaint(step)) = &forward.runtime {
                 self.apply_paint_step(step, true);
@@ -708,7 +786,7 @@ impl SimCore {
                 let remaining = std::mem::take(&mut self.terrain_redo);
                 self.push_undo_snapshot(forward);
                 self.terrain_redo = remaining;
-                return true;
+                return UndoOutcome::Done;
             }
             let Some(SimulationRuntimeSnapshot::TerrainStroke(heights)) = &forward.runtime else {
                 unreachable!("redo contains only terrain stroke records");
@@ -719,7 +797,12 @@ impl SimCore {
             // The stroke's roads move with the ground again, in the same group as its terrain.
             let stands = self.record_game_terrain_stroke(backward);
             self.terrain_redo = remaining;
-            stands
+            if stands {
+                UndoOutcome::Done
+            } else {
+                let reason = (self.game_terrain_rejection).unwrap_or("the roads cannot follow");
+                UndoOutcome::Refused(UndoRefusal::Terrain(reason))
+            }
         })
     }
 
@@ -743,10 +826,15 @@ impl SimCore {
     }
 
     pub(super) fn undo_action_in_pool(&mut self) -> bool {
+        self.undo_in_pool() == UndoOutcome::Done
+    }
+
+    // The newest group's undo, with why it was refused.
+    fn undo_in_pool(&mut self) -> UndoOutcome {
         // The newest group, oldest record first (`ROAD-112` round F): one record unless a batch
         // commit pushed several.
         let Some(group) = self.undo_stack.back().map(|record| record.group) else {
-            return false;
+            return UndoOutcome::Nothing;
         };
         let count = self
             .undo_stack
@@ -761,11 +849,11 @@ impl SimCore {
         if let [record] = records.as_slice()
             && let Some(SimulationRuntimeSnapshot::CellZoningEdit(edit)) = &record.runtime
         {
-            let restored = self.restore_cell_gesture_internal(edit);
-            if !restored {
+            if !self.restore_cell_gesture_internal(edit) {
                 self.undo_stack.extend(records);
+                return UndoOutcome::Refused(UndoRefusal::CellsTaken);
             }
-            return restored;
+            return UndoOutcome::Done;
         }
         // A paint gesture always restores: nothing but paint writes the raster, and every paint
         // write is on this stack. Its record waits for redo.
@@ -774,7 +862,7 @@ impl SimCore {
         {
             self.apply_paint_step(step, false);
             self.terrain_redo.extend(records);
-            return true;
+            return UndoOutcome::Done;
         }
         // Every record's checks before anything is restored: a group restores whole or not at
         // all. A batch's strokes place no site, building or door, so no record's check depends
@@ -784,30 +872,34 @@ impl SimCore {
         let taken: Vec<&BuildingRemovalUndo> = (records.iter())
             .flat_map(|record| &record.taken.journals)
             .collect();
-        if !self.can_restore_taken_buildings(&taken)
-            || !records
-                .iter()
-                .all(|record| self.can_restore_undo_record(record))
-        {
+        let refusal = self.taken_buildings_refusal(&taken).or_else(|| {
+            (records.iter()).find_map(|record| self.undo_record_refusal(record))
+        });
+        if let Some(refusal) = refusal {
             self.undo_stack.extend(records);
-            return false;
+            return UndoOutcome::Refused(refusal);
         }
         // Newest first; the oldest restores last and schedules the group's routing rebuild.
         let mut group_synced = false;
         for (index, record) in records.into_iter().enumerate().rev() {
             group_synced |= self.restore_undo_record(record, index == 0, group_synced);
         }
-        true
+        UndoOutcome::Done
     }
 
     // The checks a record's restore must pass now: a building removal's journal, the parcels a
     // bulldoze removed, the paint a stroke erased (only onto free land, `ZONE-09` D5), and no
     // building placed since on a sidewalk the restore takes back (`ROAD-109`).
-    fn can_restore_undo_record(&mut self, state: &SimulationSnapshot) -> bool {
+    // `None` when they pass, else why not.
+    fn undo_record_refusal(&mut self, state: &SimulationSnapshot) -> Option<UndoRefusal> {
         if let Some(SimulationRuntimeSnapshot::BuildingRemoval(removal)) = &state.runtime
             && !self.can_restore_building_removal_undo(removal)
         {
-            return false;
+            return Some(if removal.day_index != self.time.day_index {
+                UndoRefusal::NextDay
+            } else {
+                UndoRefusal::BuildingsChanged
+            });
         }
         // The paint restore removes the lots its inherited cells hold before the parcels come
         // back, so those are not counted.
@@ -820,20 +912,21 @@ impl SimCore {
                     .map_or(0, |cells| self.zoning.inherited_paint_lots(cells).len()),
             )
         {
-            return false;
+            return Some(UndoRefusal::ZoningTaken);
         }
         if let Some(cells) = &state.cells
             && !self.can_restore_road_cell_paint(cells)
         {
-            return false;
+            return Some(UndoRefusal::ZoningTaken);
         }
-        !state.trans_graph.as_ref().is_some_and(|graph| {
+        (state.trans_graph.as_ref().is_some_and(|graph| {
             graph.restored_sidewalks().any(|(edge, sidewalks)| {
                 edge < self.region_graph.edge_count()
                     && !self.region_graph.edge(edge).deleted
                     && self.door_on_lost_sidewalk(edge, sidewalks).is_some()
             })
-        })
+        }))
+        .then_some(UndoRefusal::SidewalkInUse)
     }
 
     // Restores one checked record and refunds what its edit charged (U5). `last` is the group's
@@ -1210,12 +1303,10 @@ impl SimCore {
     // was captured before the next removal of the same edit or of a later stroke of its batch,
     // with nothing placed or removed between (a batch's strokes place nothing; a removal between
     // breaks the chain), so its stores' counts are the next one's plus what its removal took,
-    // which is checked as a chain. A refusal is logged with its reason. O(journals) beside the
-    // newest's check.
-    fn can_restore_taken_buildings(&self, journals: &[&BuildingRemovalUndo]) -> bool {
-        let Some(newest) = journals.last() else {
-            return true;
-        };
+    // which is checked as a chain. A refusal is logged with its reason, which it returns (`None`
+    // when the chain passes). O(journals) beside the newest's check.
+    fn taken_buildings_refusal(&self, journals: &[&BuildingRemovalUndo]) -> Option<UndoRefusal> {
+        let newest = journals.last()?;
         if !self.can_restore_building_removal_undo(newest) {
             crate::debug_log!(
                 "road",
@@ -1226,7 +1317,11 @@ impl SimCore {
                 self.allocator.buildings.len(),
                 newest.original_building_count - 1
             );
-            return false;
+            return Some(if newest.day_index != self.time.day_index {
+                UndoRefusal::NextDay
+            } else {
+                UndoRefusal::RoadTakeChanged
+            });
         }
         let broken = journals.windows(2).position(|pair| {
             let (older, next) = (pair[0], pair[1]);
@@ -1245,7 +1340,7 @@ impl SimCore {
                 at + 1
             );
         }
-        broken.is_none()
+        broken.map(|_| UndoRefusal::RoadTakeChanged)
     }
 
     fn can_restore_building_removal_undo(&self, undo: &BuildingRemovalUndo) -> bool {

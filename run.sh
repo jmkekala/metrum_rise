@@ -626,7 +626,7 @@ godot_main_chain() {
         vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
         zoning_road_tool_test zoning_cells_tool_test zoning_stock_test debug_console_test \
-        paint_tool_test parcel_paint_palette_test \
+        paint_tool_test parcel_paint_palette_test parcel_paint_rest_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
         street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test \
         terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test terrain_backdrop_handover_test terrain_preload_test loading_screen_test water_mesh_upgrade_return_test water_kept_mesh_test; do
@@ -652,6 +652,10 @@ godot_main_chain() {
     run_rust_fixture_generator record_road_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/road_tool_demolition_test.gd || return 1
+    # The same fixture's parcel town: a refused undo's notice and the paint tool's reason line
+    # (`PARCEL-09` round X1).
+    run_guarded_godot_test godot --headless --path "$asset_test_project" \
+        --script res://tests/parcel_paint_notice_test.gd || return 1
     # The T junction with houses along its street the in-place edit demolition test edits
     # (`ZONE-10`), written by Rust with the junction and the widened arm.
     export METRUM_ROAD_EDIT_DEMOLITION_FIXTURE="$asset_test_profile/road-edit-demolition.sqlite"

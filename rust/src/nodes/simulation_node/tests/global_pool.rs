@@ -465,7 +465,9 @@ fn running_the_node_threads(e: &mut Entries, core: SimCore) {
             completion: road_done,
             preview: None,
         },
-        SimCommand::Undo,
+        SimCommand::Undo {
+            answer: std::sync::mpsc::sync_channel(1).0,
+        },
     ] {
         commands.send(command).unwrap();
     }

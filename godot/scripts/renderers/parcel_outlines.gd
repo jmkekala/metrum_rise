@@ -10,9 +10,15 @@
 ## and lays them on the ground off it, on its background pool (round T2b): the start returns a
 ## job, polled each frame; the chunk's old mesh stays drawn until the new one lands.
 ##
+## The parcels of the land being painted (round X1, `docs/parcels.md` 19.27): when the paint
+## tool's pointer rests during a gesture (`rest_changed`), Rust cuts the blocks the gesture touches
+## as its commit will and lays the whole outline mesh of each chunk that draws one; those meshes
+## stand in place of the chunks' standing ones until the pointer moves on, the gesture commits or
+## cancels, and the standing meshes, kept hidden meanwhile, come back as they were.
+##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_chunk_states(),
-##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), get_terrain_world_size(),
-##   get_zoning_cell_chunk_span()
+##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), start_parcel_rest_preview(),
+##   ParcelRestJob.try_take(), get_terrain_world_size(), get_zoning_cell_chunk_span()
 extends Node3D
 
 const LineDepthShader := preload("res://scripts/shaders/road_tool_line_depth.gdshader")
@@ -30,12 +36,18 @@ const UPLOADS_PER_FRAME := 2
 var simulation_node: Node
 ## The streaming core holding the zoning ring; found beside the outlines when left unset.
 var stream_node: Node
+## The paint tool whose rests show the parcels of the land being painted; found beside the
+## outlines when left unset.
+var paint_tool: Node
 ## Whether the outlines are drawn: the tool that shows them sets it (round X0: the paint tool).
 var shown := false
 ## Chunk meshes built, outlines started in Rust, and revision queries (each over the whole ring).
 var uploads := 0
 var fetches := 0
 var state_queries := 0
+## Rest previews started in Rust, and their chunk meshes built (round X1).
+var rest_starts := 0
+var rest_uploads := 0
 
 var _span := 512.0
 var _world := Vector2.ZERO
@@ -52,11 +64,19 @@ var _pending_revisions := {}
 var _pending_grounds := {}
 # Chunks being laid: the start's result (`revision`, `ground`, `job`).
 var _jobs := {}
+# The rest preview: the job being cut and laid, and the chunk meshes shown in place of the
+# standing ones, by chunk.
+var _rest_job: RefCounted = null
+var _rest_meshes := {}
 
 func _ready() -> void:
 	top_level = true
 	if stream_node == null:
 		stream_node = get_node_or_null("../StreamNode")
+	if paint_tool == null:
+		paint_tool = get_node_or_null("../PaintTool")
+	if paint_tool != null:
+		paint_tool.rest_changed.connect(_on_rest_changed)
 	_span = simulation_node.get_zoning_cell_chunk_span()
 	_world = simulation_node.get_terrain_world_size()
 	var colors := PackedColorArray()
@@ -78,6 +98,7 @@ func _ready() -> void:
 
 ## Drops every outline and starts again for the current world (a load or a new world).
 func full_refresh() -> void:
+	clear_rest_preview()
 	for key: Vector2i in _meshes.keys():
 		_remove(key)
 	_epoch = PackedInt64Array()
@@ -91,6 +112,11 @@ func _process(_delta: float) -> void:
 	if not shown:
 		return
 	_follow_ring()
+	if _rest_job != null:
+		var laid: Dictionary = _rest_job.try_take()
+		if bool(laid.get("ready", false)):
+			_rest_job = null
+			_show_rest(laid)
 	var epochs: PackedInt64Array = simulation_node.try_get_parcel_draw_epochs()
 	if epochs.is_empty():
 		return
@@ -172,30 +198,20 @@ func _follow_ring() -> void:
 	_check_ring = true
 
 # The chunk's outline mesh from Rust's arrays, uploaded as they are; `plan` is the start's
-# result (its revisions), `laid` the job's mesh.
+# result (its revisions), `laid` the job's mesh. Kept hidden while a rest preview stands in its
+# place.
 func _replace(key: Vector2i, plan: Dictionary, laid: Dictionary) -> void:
 	var revision := int(plan.revision)
 	var indices: PackedInt32Array = laid.indices
 	if revision == 0 or indices.is_empty():
 		_remove(key)
 		return
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = laid.vertices
-	arrays[Mesh.ARRAY_TEX_UV] = laid.uv
-	arrays[Mesh.ARRAY_TEX_UV2] = laid.uv2
-	arrays[Mesh.ARRAY_CUSTOM0] = laid.custom0
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var instance: MeshInstance3D = _meshes.get(key)
 	if instance == null:
-		instance = MeshInstance3D.new()
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.material_override = _material
-		add_child(instance)
+		instance = _new_instance()
 		_meshes[key] = instance
-	instance.mesh = mesh
+	instance.mesh = _mesh_of(laid)
+	instance.visible = not _rest_meshes.has(key)
 	_revisions[key] = revision
 	_grounds[key] = int(plan.ground)
 	uploads += 1
@@ -209,6 +225,72 @@ func _remove(key: Vector2i) -> void:
 		instance.queue_free()
 		_meshes.erase(key)
 
+# An outline mesh from Rust's arrays (`vertices`, `uv`, `uv2`, `custom0`, `indices`).
+func _mesh_of(laid: Dictionary) -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = laid.vertices
+	arrays[Mesh.ARRAY_TEX_UV] = laid.uv
+	arrays[Mesh.ARRAY_TEX_UV2] = laid.uv2
+	arrays[Mesh.ARRAY_CUSTOM0] = laid.custom0
+	arrays[Mesh.ARRAY_INDEX] = laid.indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return mesh
+
+func _new_instance() -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.material_override = _material
+	add_child(instance)
+	return instance
+
+func _on_rest_changed(resting: bool) -> void:
+	clear_rest_preview()
+	if not resting or not shown:
+		return
+	var started: Dictionary = simulation_node.start_parcel_rest_preview()
+	if bool(started.get("active", false)):
+		rest_starts += 1
+		_rest_job = started.job
+
+# The rest preview's chunk meshes in place of the standing ones. A chunk with no parcel left draws
+# an empty mesh: the standing one stays hidden all the same.
+func _show_rest(laid: Dictionary) -> void:
+	var chunks: PackedInt32Array = laid.chunks
+	var meshes: Array = laid.meshes
+	for i in range(meshes.size()):
+		var key := Vector2i(chunks[2 * i], chunks[2 * i + 1])
+		var instance := _new_instance()
+		var arrays: Dictionary = meshes[i]
+		if not (arrays.indices as PackedInt32Array).is_empty():
+			instance.mesh = _mesh_of(arrays)
+		_rest_meshes[key] = instance
+		var standing: MeshInstance3D = _meshes.get(key)
+		if standing != null:
+			standing.visible = false
+		rest_uploads += 1
+
+## Ends the rest preview: a job not landed is dropped, and the standing meshes come back.
+func clear_rest_preview() -> void:
+	_rest_job = null
+	for key: Vector2i in _rest_meshes.keys():
+		_rest_meshes[key].queue_free()
+		var standing: MeshInstance3D = _meshes.get(key)
+		if standing != null:
+			standing.visible = true
+	_rest_meshes.clear()
+
 ## The chunk meshes resident.
 func resident_chunks() -> int:
 	return _meshes.size()
+
+## The chunks whose rest preview is shown in place of their standing meshes.
+func rest_chunks() -> Array:
+	return _rest_meshes.keys()
+
+## The mesh drawn for `key`: the rest preview's while one is shown there, else the standing one,
+## null for none.
+func drawn_mesh(key: Vector2i) -> Mesh:
+	var instance: MeshInstance3D = _rest_meshes.get(key, _meshes.get(key))
+	return instance.mesh if instance != null else null

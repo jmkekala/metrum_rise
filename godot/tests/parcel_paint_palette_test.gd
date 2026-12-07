@@ -228,6 +228,8 @@ func _test_idle_unchosen() -> void:
 	await _frames(30)
 	_expect(_counters() == before, "the cell tool's frames ask the paint's drawings nothing: %s" % [_counters()])
 	_expect(not _tool.is_processing() and not _tool.is_physics_processing(), "the paint tool has no frame work")
+	# Round X1, bar X1-3: no rest preview is planned or drawn with the paint tool not chosen.
+	_expect(_outlines.rest_starts == 0 and _outlines.rest_uploads == 0 and _simulation.get_parcel_rest_plans() == 0, "no rest preview without the paint tool: %d, %d, %d" % [_outlines.rest_starts, _outlines.rest_uploads, _simulation.get_parcel_rest_plans()])
 
 func _test_paint() -> void:
 	var view: Node = _ui.zoning_combined_hbox

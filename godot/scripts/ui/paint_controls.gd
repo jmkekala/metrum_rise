@@ -6,7 +6,12 @@
 ## zoning palette greys such a profile, and stays paintable. Every change goes to the paint tool,
 ## which cancels a gesture in progress.
 ##
-## Rust methods called: paint_values()
+## Why a parcel stays empty (round X1, `docs/parcels.md` 19.27): when the pointer rests with no
+## gesture, the line asks Rust once for the zoned free parcel under it and shows the reason no
+## building of its land use takes it (worded in Rust; nothing for a parcel that can be built), and
+## clears when the pointer moves on.
+##
+## Rust methods called: paint_values(), paint_refusal_at()
 extends HBoxContainer
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -20,6 +25,9 @@ var _gestures: IconChoice
 var _values: IconChoice
 var _radius: SpinBox
 var _status: Label
+var _reason: Label
+## Reasons asked of Rust, one a rest (for tests).
+var reason_queries := 0
 
 func _ready() -> void:
 	alignment = BoxContainer.ALIGNMENT_CENTER
@@ -51,8 +59,13 @@ func _ready() -> void:
 	_status.custom_minimum_size.x = 140
 	UIStyle.set_font_size(_status, 13)
 	add_child(_status)
+	_reason = Label.new()
+	UIStyle.set_font_size(_reason, 13)
+	_reason.visible = false
+	add_child(_reason)
 	paint_tool.preview_changed.connect(_on_preview)
 	paint_tool.committed.connect(_on_committed)
+	paint_tool.hover_changed.connect(_on_hover)
 	_sync()
 
 ## Reads the values' names, icons, colours and stock again: the enabled packs may have changed
@@ -80,6 +93,19 @@ func _on_preview(preview: Dictionary) -> void:
 
 func _on_committed(texels: int) -> void:
 	_status.text = "Refused: the paint changed" if texels < 0 else "Painted %d texels" % texels
+
+# A rest with no gesture: the reason the zoned free parcel there stays empty; null clears it.
+func _on_hover(at: Variant) -> void:
+	var reason := ""
+	if at is Vector2:
+		reason_queries += 1
+		reason = str(paint_tool.simulation_node.paint_refusal_at(at).get("reason", ""))
+	_reason.text = reason
+	_reason.visible = reason != ""
+
+## The reason line shown, empty when none.
+func reason_text() -> String:
+	return _reason.text if _reason.visible else ""
 
 func _sync() -> void:
 	_gestures.select(paint_tool.gesture)

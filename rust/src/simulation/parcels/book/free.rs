@@ -451,6 +451,24 @@ pub(super) fn entry_of(
     Some(FreeBlock { counts, cut, keys })
 }
 
+/// The entry `block` gets from nothing on `raster`: its count, then [`cut_painted`] with the
+/// built parcels of `built` that lie in it, as every update of the cache makes one. `None` when no
+/// land use is painted in it. A read of nothing but its arguments, so the paint tool's preview
+/// runs it off the core on a copy of the raster with a gesture's changes written and on
+/// [`BuiltParcels::near`] the block's box (`docs/parcels.md` section 2); by the cache's rule
+/// (it equals cuts from nothing, bar W2-1) it is the entry the gesture's commit gives the block.
+/// The count's and the cut's cost.
+pub fn entry_from_nothing(
+    raster: &PaintRaster,
+    block: &RoadBlock,
+    built: &BuiltParcels,
+    world: &WorldFrame,
+    scratch: &mut ScanScratch,
+) -> Option<FreeBlock> {
+    let counts = counted(raster, block, scratch, &mut FreeCounters::default());
+    entry_of(raster, block, counts, built, world)
+}
+
 /// `block` with the built parcels of `built` whose land it shares area with, in its frame, by
 /// ascending id (the order of building), then its taken land ([`taken_in_block`]).
 /// `O(b (v + n))` for the `b` built parcels whose boxes touch the world cells of the block's box

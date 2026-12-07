@@ -522,3 +522,128 @@ fn paint_pointer_record_on_the_benchmark_city() {
     }
     report("cell brush 20 m (cells)", press, &mut moves, cells, 0.0);
 }
+
+// Round T3's free house parcels north of a street (`lot_verdicts/tests.rs`): a blank world on
+// ground rising `across` behind the street, the frozen pack with its kiosk, the large land north
+// of the street filled with houses.
+fn verdict_town(across: f32) -> SimCore {
+    use crate::nodes::sim::core::street_scene::{plane, town_entries_with_kiosk};
+    let mut core: SimCore = blank_world(|core| plane(core, Vector2::new(0.0, across)));
+    core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
+    add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
+    core.adopt_pending_cell_lots();
+    crate::simulation::parcels::book::tests::fill(
+        &mut core,
+        Paint::Land(LandUse::ResidentialLow),
+        40.0,
+        30.0,
+    );
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// The town of four closed blocks with the frozen pack, the south-west block filled with houses,
+// then its south street's sidewalks set to `sides`: one side loses its sidewalk.
+fn sidewalk_town(sides: crate::simulation::network::graph::SidewalkSides) -> SimCore {
+    use crate::nodes::sim::core::street_scene::town_entries_with_kiosk;
+    use crate::simulation::network::road_types::RoadAttributes;
+    let mut core = town();
+    core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
+    crate::simulation::parcels::book::tests::fill(
+        &mut core,
+        Paint::Land(LandUse::ResidentialLow),
+        -60.0,
+        -50.0,
+    );
+    let edge = crate::simulation::parcels::book::tests::edge_between(
+        &core,
+        (-120.0, -100.0),
+        (0.0, -100.0),
+    );
+    let attributes = RoadAttributes::new(50, sides, true);
+    let parking = Default::default();
+    assert!(core.set_edge_cross_section_internal(edge as i32, 1, 1, None, parking, attributes));
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// X1-5, Rust side: a pointer resting on each zoned free parcel reads the lot verdict `query lots`
+// gives the same parcel, found by the parcel under the point: buildable parcels (none), parcels
+// too small for any house (`noplot`) and, on ground rising 45 % behind the street, too steep
+// (`Site(SiteSupportTieInInvalid)`); a point on a road finds no parcel. A street side whose
+// sidewalk is removed after the paint keeps no free parcel (the store makes its block again and
+// the cut offers none there), so no parcel of these towns refuses `NoSidewalk`: the reason's words
+// are tested alone (`refusal_line`).
+#[test]
+fn a_resting_pointer_reads_why_a_free_parcel_stays_empty() {
+    use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandId, LandKind};
+    use crate::simulation::network::graph::SidewalkSides;
+    use std::collections::BTreeSet;
+    let mut seen = BTreeSet::new();
+    for (across, sidewalks) in [
+        (0.0, None),
+        (0.45, None),
+        (0.0, Some(SidewalkSides::LEFT)),
+        (0.0, Some(SidewalkSides::RIGHT)),
+    ] {
+        let mut core = match sidewalks {
+            None => verdict_town(across),
+            Some(sides) => sidewalk_town(sides),
+        };
+        let catalog = core.demand.shared_runtime_catalog();
+        let env = BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+            parcels: Some(&core.parcels),
+        };
+        let rows = (core.allocator)
+            .lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        let queried: BTreeMap<u64, Option<String>> = (rows.into_iter())
+            .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
+            .map(|r| (r.parcel, r.lot_refusal))
+            .collect();
+        let points: Vec<(u64, Point)> = (core.parcels.painted_blocks())
+            .flat_map(|(_, entry)| {
+                let free = entry.cut.free as usize;
+                (0..free)
+                    .filter(|&i| entry.cut.zoned[i].is_some())
+                    .filter_map(|i| Some((entry.keys[i], entry.cut.centres[i]?)))
+                    .collect::<Vec<_>>()
+            })
+            .map(|(key, texel)| (key, core.parcels.raster().centre(texel)))
+            .collect();
+        assert!(!points.is_empty(), "zoned free parcels: {across} {sidewalks:?}");
+        for (key, at) in points {
+            let found = core.empty_parcel_at(at).expect("the parcel under its rectangle's centre");
+            assert_eq!(found.key, key);
+            assert_eq!(Some(&found.refusal), queried.get(&key), "parcel {key:#x}: as query lots");
+            seen.insert(((across * 100.0) as i32, sidewalks.is_some(), found.refusal));
+        }
+        assert_eq!(core.empty_parcel_at(mm(-60.0, -100.0)), None, "a road holds no parcel");
+    }
+    eprintln!("X1 reasons seen: {seen:?}");
+    let reasons: BTreeSet<Option<&str>> = seen.iter().map(|s| s.2.as_deref()).collect();
+    assert!(reasons.contains(&None), "a buildable parcel: {seen:?}");
+    assert!(reasons.contains(&Some("noplot")), "too small: {seen:?}");
+    assert!(
+        reasons.iter().flatten().any(|r| r.contains("Steep") || r.contains("TieIn")),
+        "too steep: {seen:?}"
+    );
+}
+
+// The player's words for each refusal a free parcel can give, decided in one place.
+#[test]
+fn each_refusal_has_the_players_words() {
+    use super::refusal_line;
+    for (refusal, words) in [
+        ("noplot", "Too small for any building of this land use"),
+        ("Site(SiteSupportTieInInvalid)", "Too steep for any building of this land use"),
+        ("Site(SetbackRampTooSteep)", "Too steep for any building of this land use"),
+        ("NoSidewalk", "No sidewalk on this side of the street"),
+        ("DrivewayOffStreet", "A driveway here would miss the street"),
+    ] {
+        assert_eq!(refusal_line(refusal), words);
+    }
+    assert!(refusal_line("Site(Unknown)").contains("(Site(Unknown))"));
+}
