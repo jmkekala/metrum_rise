@@ -379,6 +379,11 @@ held only to copy what the cut reads; the cut and the outlines' heights are work
 with no gesture on a zoned free parcel that no building of its land use takes, the tool's controls
 say why in one line, the reason `metrum-game query lots` gives that parcel.
 
+**Zoning by frontage (round Z0, 2026-12-07, for the user's review):** the paint's three gestures
+for land uses are to give way to a drag along a road side that zones only the stretch marked, each
+stretch cut with its own land use's profile ([section 20](#20-zoning-by-frontage)). This section
+stays the description of the game on the branch until a round builds it.
+
 ---
 
 ## 3. From roads to blocks
@@ -5247,6 +5252,9 @@ How phases 6 to 11 enter the running game, in which rounds and lanes, is the wir
 | later | `PARCEL-15` | A road-tool guide at two plot depths of a chosen land use, in place of "Snap to zoning grid". Decided after play on real parcels. |
 | 12 | `PARCEL-12` | Removal of the old zoning: the parcel workflow, the road-generated cells, their tools, saves, tests and documents; new scenario, benchmark and frozen-stock cities and their recorded baselines. |
 
+Round Z0 (2026-12-07) designed zoning by frontage for `PARCEL-09`: once the user accepts it, it
+replaces the paint's gestures, built in rounds F1 to F5 ([section 20](#20-zoning-by-frontage)).
+
 ---
 
 ## 17. What the old system does and where it goes
@@ -5855,7 +5863,9 @@ the rounds and which of them run side by side. It is read with sections 2, 3.11 
 and 17. Every statement about today's code names the file and routine it was read from (paths
 under `rust/src/` unless they start with `godot/`). Choices made without the user are in
 [19.11](#1911-risks-open-and-decided-for-review); the user's questions in
-[19.12](#1912-questions-for-the-user).
+[19.12](#1912-questions-for-the-user). The paint's parts of this plan (its gestures in 19.3 and
+19.7, and rounds T1, T2, X0 and X1) give way to zoning by frontage once the user accepts it
+([section 20](#20-zoning-by-frontage)).
 
 ### 19.1 What the wiring meets in today's code
 
@@ -9166,3 +9176,479 @@ that nothing can be built on says why beside the paint tool's controls.
 **Left to later rounds.** The user's play and choices: the rest time, the preview's look, the
 lines' words. A refusal of `NoSidewalk` on a parcel (none reachable today) and Godot tests of the
 refusals no test reaches (`CellsTaken`, `ZoningTaken`, `SidewalkInUse`, a redo's `Terrain`).
+
+---
+
+## 20. Zoning by frontage
+
+**Status (round Z0, 2026-12-07): a design for the user's review; nothing is built.** The user
+played the paint ([section 2](#2-what-the-player-does)) and found it the wrong tool for land uses:
+a block is cut whole by one land use, so commercial paint lands on house-sized parcels; the brush
+and the road-side stroke read as a block fill; paint behind the parcels does nothing; a parcel is
+zoned or not by an invisible centre point; paint in one place changes the cut in another. This
+section replaces the paint's three gestures for land uses with zoning by street frontage. Once
+the user accepts it, sections 2, 18.4, 18.5 and the paint's parts of 19 are marked as superseded
+by it; until a round builds it they describe the game on the branch. The kernel (sections 6 to 12)
+is not changed: this section chooses what it is given. Statements about today's code name the
+file and routine (paths under `rust/src/` unless they start with `godot/`). What was tried on the
+kernel is in [20.12](#2012-tried-on-the-kernel); choices made without the user, risks and the
+user's questions in [20.13](#2013-risks-decided-for-review-and-questions).
+
+### 20.1 What the user decided (2026-12-07)
+
+| # | Decision | Held in |
+| --- | --- | --- |
+| 1 | The player marks a stretch of a road side with a land use, and that stretch defines the land that is parcelled: from the curb back to a depth, between straight lines at its two ends. | 20.2, 20.3 |
+| 2 | The land use is chosen first, then the drag: parcels of that land use's size appear at once. No empty parcels given a type afterwards. | 20.6 |
+| 3 | Each stretch is cut with its own land use's profile; land uses in one block do not interfere. | 20.3 |
+| 4 | Rezoning is the same drag with another land use: free parcels there are cut again, buildings stay (today's grace). Erase and keep empty are the same drag. A click in a block zones every side of the block, as a gesture of its own (8). | 20.5, 20.6 |
+| 5 | A click that only changes the land use, between land uses that share a cut, recolours the parcel; nothing moves. Across cuts it is the drag. | 20.6 |
+| 6 | It replaces the paint tool's three gestures for land uses. | 20.6, 20.9 |
+| 7 | Later, as an option: the player sets the depth by pulling back after the drag; the number and width of plots stay the profile's. Room is left; nothing is built. | 20.10 |
+| 8 | Only the marked stretch is zoned and parcelled; the rest of the block's frontage and the land behind it stay without parcels. Zoning a block's sides at once is a separate gesture with its own tile. | 20.3, 20.6 |
+| 9 | Parks are dropped from the tool. | 20.7 |
+
+Earlier decisions stand: shipped assets as they are, profiles in force, a building on a whole
+parcel or a joined plot, residential medium on the houses' cut, free parcels previews until built,
+built parcels never move, no switch between the old system and this, `PARCEL-12` only on the
+user's word, Ctrl+Z takes back any edit, GDScript thin, determinism, the performance rules.
+
+### 20.2 The model: what is stored
+
+Three stores were weighed. A stretch is "a land use on a part of one road side".
+
+| Event or need | (a) The ground raster kept, a drag writing a band, the frontage read back | (b) Intervals on a block's street sides, keyed by the sides' keys | (c) Lines on the ground, matched to street sides by geometry |
+| --- | --- | --- | --- |
+| A road split by a node on its other side; a joint made or dissolved; a road drawn the other way | Unchanged | Unchanged (3.9's keys) | Unchanged: the curb stays on its line |
+| A new street into the zoned side | The rest stays on both sides | The side's keys change at the new node: the stretch matches no side unless the road edit re-keys it, which makes road edits writers of zoning and road undo its restorer | The rest stays on both sides: each block matches its part |
+| Two nodes merged | Unchanged | The alias changes a key: the same re-keying | Unchanged |
+| A road removed and drawn again in the same place | Comes back | Lost unless both end nodes survived | Comes back |
+| A road moved by an in-place edit (a lane added, a handle moved) | Kept while the curb stays in the band | Kept; positions measured from the side's start slide along a changed curb | Kept within 4 m (below); beyond it the stretch zones nothing until a curb comes back |
+| Save | 32 KiB per 512 m chunk touched | Small rows | Small rows |
+| Undo | The texel journal, as today | Zoning steps, and road steps that re-keyed | Zoning steps only; no road edit writes a line |
+| Exactness | Ends fall on 2 m texel lines; at a sharp corner a band reaches the next street's curb | Exact | Exact ends; a stated tolerance says which curb a line belongs to |
+| A depth per stretch (decision 7) | No place for it | A field | A field |
+
+**Chosen: (c), lines on the ground.** It keeps the rule of 2026-12-05 that zoning lives on the
+ground and no road edit writes it, so road edits, their undo and the save stay as they are, and it
+is exact where (a) is not. (b) would make every road edit that splits or merges a zoned side a
+writer of zoning.
+
+**A frontage line** is what a gesture stores.
+
+| Field | Is |
+| --- | --- |
+| `id` | From the book's counter, never reused: ascending id is the order the lines were drawn in. |
+| `value` | 1 to 9 a land use (`LandUse` ids, `parcels/land_use.rs`), 10 keep empty, 0 erase (unzones what it covers). |
+| `points` | Two or more world lattice points in millimetres: the stretch's two ends on the curb and the curb's vertices between them, as the block's outline had them when the line was drawn. The land lies on the left of each segment. |
+
+The book holds them in id order with a cell index of their boxes grown by 4 m, per 512 m world
+cell, as it indexes built parcels (`book/built.rs`, `BuiltParcels::in_box`). No new spatial
+structure.
+
+**What a line zones** (integers only; `T` = 4,000 mm):
+
+1. A segment `p -> q` of a line and a street edge `a -> b` of a block *run together* when their
+   directions differ by at most 45 degrees: `dot > 0` and `|cross| <= dot`.
+2. Where they run together, the points of the edge within the segment's extent
+   (`0 <= dot(x - p, q - p) <= |q - p|^2`) and within `T` of its line
+   (`cross(q - p, x - p)^2 <= T^2 |q - p|^2`) are zoned by the line: one interval of the edge, its
+   ends exact fractions, each put on the side as a length along it (the edge's start on the side
+   plus the fraction of its rounded length, rounded to the nearest millimetre: the lengths of
+   section 7.2).
+3. A line's intervals on one side are joined across gaps shorter than `T` (a curb resampled since
+   the line was drawn leaves gaps of centimetres between two segments' parts on a bend).
+4. At each place of a side, the line of the greatest id that zones it gives the value; erase or no
+   line: unzoned.
+
+`T` is more than a curb moves when a lane is added to its side (3.5 m) and less than the 10 m
+between the two curbs of the narrowest street with sidewalks; the facing curb runs the other way
+and is never zoned, and roads alongside each other are refused ([`roads.md`](roads.md#roads-alongside-are-refused-round-js5d)),
+so no other curb runs the same way within `T`. **Bound:** `O(e l)` for the `e` street edges of a
+block and the `l` segments of the lines in its world cells, then `O(k log k)` for `k` intervals.
+
+**What a gesture writes.** A drag writes one line, the block gesture one line per run of each of
+the block's sides that is not kept empty, the recolouring click one line per part of the parcel's
+frontage ([20.6](#206-the-tool)). Each new line takes the next id. Of the older lines that the new
+ones cover in part, every one that then zones nothing anywhere is dropped; a new erase line that
+hides nothing is not kept. The step's undo record holds the new lines and the dropped ones: undo
+takes the new lines out and puts the dropped ones back under their ids, redo the reverse; the
+counter does not go back. The store only grows by what the player draws, and a street rezoned
+over and over keeps one line.
+
+**When its road goes and comes back.** A line under a removed road zones nothing, has no parcels
+and is not drawn, and stays stored; a road drawn again along the same curb (within `T`, the same
+way) is zoned again, with the same parcels where its blocks are the same. A road moved by more
+than `T` leaves its zoning behind on the ground the same way. A new street into a zoned side cuts
+the stretch: the part under the new road land is in no block, and each block on either side keeps
+its own part.
+
+**The save** (format 136, one step from 135: `save/schema.rs`, `save/parcels.rs`).
+`parcel_paint_chunks` goes. New: `parcel_lines(line_id PRIMARY KEY, value, points BLOB)`, the
+points as little-endian `i64` pairs. `parcel_state` gains `next_line_id`. `parcel_built` (its
+`land_use` as today), `parcel_blocks` and `parcel_supply_owners` are unchanged. A load refuses a
+line of fewer than two points, a segment of no length, a value above 10, an id at or above the
+counter or a point off the world. Nothing derived is saved.
+
+### 20.3 The cut
+
+**The unit stays the block** of the store: one cut, one cache entry and one key range per block
+([19.4](#194-free-parcels-as-a-cache), [19.5](#195-ids-keys-and-seeds)); a free parcel's key stays
+`free_parcel_key(block key, polygon)` (`book/free.rs`). A block with no zoned land use has no
+entry. What the block maker gives is unchanged.
+
+**A cut** is a profile in force; land uses whose profiles in force are equal share it
+(`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
+houses (residential low and medium), city (residential high, commercial medium and high), shops
+(commercial low) and industry (industrial low, medium and high). By the profiles in force
+residential high shares the city cut, so decision 5's recolouring works between it and commercial
+medium and high too.
+
+**The cut of a block**, in this order:
+
+1. **The curb is split** at the ends of the zoned intervals ([20.2](#202-the-model-what-is-stored)):
+   each end is the point at its length along the side by section 7.2's rule (the fraction of the
+   edge, inward rounding), so the new vertex lies on the edge or within the rounding inside it.
+2. **The cuts are made one after another**, in the order of each cut's least land-use id:
+   houses, city, shops, industry. For each cut with frontage zoned with one of its land uses:
+   1. *Its copy of the block.* The outline of step 1. A piece of street edge zoned with a land use
+      of this cut stays a street edge; every other piece of street edge becomes a land edge marked
+      *unzoned curb*. Curb returns, land edges and dead-end flags are the block's. Each run of this
+      cut's street pieces within one side is a side, with that side's dead-end flag; a run's end at
+      the side's end takes the side's key, any other end the key `mix(mix(x) ^ y)` of its point in
+      the block's frame, as a region's side does ([section 9.1](#91-strips), step 5). The block's
+      built parcels and taken land as today (`book/free.rs`, `with_built`).
+   2. *Its land.* The strips are given the copy whole; they stop at their depth. The box split is
+      given the copy's land within the reach of its street edges by [3.10](#310-deep-blocks-under-the-box-split)
+      (`blocks/reach.rs`, `roots_of`), for large land too when the copy has unzoned curb, with one
+      change: where a frontage stops at unzoned curb its apron ends square, with no quarter circle
+      (`large.rs`, `street_shapes`, lays one only where the curb goes on in a land edge of the
+      block itself).
+   3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
+      and its free parcels, and every built parcel or taken land that shares area with an earlier
+      claim. A box split's claim is its land of 2. The strips' claim is the land within the
+      profile's depth (40 m) of the copy's street edges: the shapes of [3.5](#35-large-land), step
+      2, at that depth, square at unzoned curb, and where a run reaches its side's end at a curb
+      return, the strip of its last edge produced through the corner by the depth, up to the next
+      street's curb. Each parcel taken out is widened by the seam of 3.5 (the parcel and the seam's
+      hull of each of its edges) and the edges along it are labelled, not thinned, as 3.10 joins a
+      built parcel; so the overlay's rounding cannot make two cuts' parcels overlap. Land whose
+      outline then fails the exact test, or whose hole no line cuts, gives this cut no parcels in
+      that block (counted).
+   4. *The kernel cuts it*: `split_block` per root, the box split's tree kept (`box_split_tree`), as
+      `paint/zone.rs`, `cut_painted`, cuts today.
+3. **Each parcel's land use** is the land use of its cut with the most zoned frontage along it
+   (its edges on the copy's street edges by the frontage rule of section 6), a tie to the lower id.
+   A built parcel's is the land use of any cut with the most zoned frontage along it on the
+   block's street edges; none when it has none.
+4. **The entry**: the cuts' free parcels in the order of the cuts, then the built parcels, with
+   keys and trees as today.
+
+**A block zoned wholly with one land use gives today's parcels exactly.** Step 1 splits nothing
+(every interval is a whole side), the copy is the block with its own sides and keys, and step 2.3
+takes nothing: the kernel is given today's input, byte for byte. Tried on the 299 test blocks
+([20.12](#2012-tried-on-the-kernel), 1). A closed block keeps 3.10 as today and large land wholly
+zoned is given whole, as today. The prototype's pinned results and the counts of section 2's
+table therefore stand for such blocks; they are checked again by cutting every test block and the
+benchmark city's blocks zoned whole with each land use against the recorded hashes (round F1).
+
+**Worked examples.** Metres; `x` east, `y` is world z. A block of four two-lane streets with
+1.5 m sidewalks, their centre lines on `x = 0`, `x = 160`, `y = 0` and `y = 120`: the curbs are
+`x = 5`, `x = 155`, `y = 5` and `y = 115`, each corner a curb return of 2 m radius in four chords.
+The south side runs from (7, 5) to (153, 5), 146 m; the east side from (155, 7) to (155, 113),
+106 m. Each example is a run of the scratch test of 20.12 with these coordinates; the block
+maker's own returns are sampled finer.
+
+1. *Part of one side.* Houses from 30 to 100 m along the south side. The curb is split at
+   (37, 5) and (107, 5); the strips grow from that piece alone and end at standing walls square to
+   the curb (a moving edge meeting a standing one at 135 degrees or more, 7.3 step 2): three
+   parcels, `x` 37 to 61.4, 61.4 to 80.8 and 80.8 to 107, each from `y = 5` to `y = 45`. The rest
+   of the block has no parcel. Shops from 30 to 100 m along the east side instead: two parcels,
+   `y` 37 to 61.3 and 61.3 to 107, each from `x = 94.5` to the curb (60.5 m, the reach), square
+   at both ends.
+2. *The user's case: houses along the south street, shops along the east street*, the west and
+   north unzoned. Houses first: six parcels along the south curb, `x` 7 to 32.5, 32.5 to 57.7,
+   57.7 to 81.9, 81.9 to 106.1, 106.1 to 133.6 and 133.6 to 153, 40 m deep. The corner parcels
+   take their curb returns and end at `x = 7.4` and `x = 152.6`, 2.4 m short of the unzoned or
+   shop curb (the standing wall at the return's end). The houses' claim is `y` 5 to 45 from the
+   west curb to the east curb. Shops: the east band (`x` 94.5 to 155) less that claim: two
+   parcels, `y` 45 to 69.3 and 69.3 to 113 (with the north-east curb return), both from
+   `x = 94.5` to the east curb. **The line between them** is `y = 45`, the houses' rear, from
+   `x = 94.5` to the east curb; the strip `x` 152.6 to 155, `y` 7.5 to 45 along the east curb is
+   in the houses' claim and in no parcel. Of the shops' 106 m, 68 m front shop parcels.
+3. *The corner.* At a corner between two cuts the earlier cut takes it (houses before shops): its
+   claim reaches the other street's curb, as in example 2. The player who wants a shop on the
+   corner stops the house stretch short of it: the shops' band then reaches the south curb there.
+   Between two stretches of one cut, today's corner rule holds (the outranking side owns,
+   7.3 step 5; the box split has none). With the shops first the six houses of example 2 become
+   three (`x` 7 to 81.9) and the shops take the corner, 60.5 m along the south street: the reason
+   the strips go first ([20.13](#2013-risks-decided-for-review-and-questions)).
+4. *Strips beside box split on one side.* Houses on the first 73 m of the south side, shops on
+   the rest: houses `x` 7 to 32.5, 32.5 to 58.6 and 58.6 to 80; shops `x` 80 to 106 and 106 to
+   the south-east return, from the curb to `y = 65.5`. The line between them is the stretch end,
+   `x = 80`, from the curb to `y = 45`; above `y = 45` the shops reach `x = 80` too, since the
+   houses claim nothing behind their rows.
+5. *A box-split stretch's land* is the reach of its own frontage, 60.5 m, square at its ends and
+   carried round a curb return to the next street's curb at a corner (3.10's cut of a return to its
+   street), less what earlier cuts took. Against a neighbour of a later cut it is bounded by
+   nothing: the later cut takes what is left.
+6. *Unzoned frontage* gives no parcel and moves nothing: in every copy it is a standing land edge.
+   It shapes its neighbours only as the block's edge does: a strip ends square at it or slides
+   along it under 135 degrees, and a box split's land stops at its line.
+7. *Two rows facing.* Houses along the south and north streets alone: six parcels on each, both
+   rows 40 m deep (`y` 5 to 45 and 75 to 115); the land between, `y` 45 to 75, and the west and
+   east frontage have no parcel.
+8. *Large land* is cut as a closed block: the same copy, the same claims; its box split is given
+   the reach of its zoned frontage when some of its curb is unzoned. A stretch can run on across
+   a world cell's line into the next block of large land; each block matches its own part.
+9. *A deep block*: the strips stop at 40 m and the box split at the reach; the land behind is
+   in no parcel (decision 8).
+10. *A dead end*: a dead-end side is zoned like any other; a run within it keeps the dead-end flag
+    (drive-width frontage, one boundary at half its length, 7.3 step 6). The drag follows the
+    curb round a cap ([20.6](#206-the-tool)).
+11. *A stretch too short for one parcel* (shorter than the cut's `W`, or left without room by an
+    earlier cut) is stored and zoned and gives no parcel; it is drawn as its curb line. The drag
+    refuses a stretch shorter than `W`.
+
+**Keys and edits.** A run's keys come from the block's side keys and from the stretch ends'
+points, so an edit of the zoning changes the keys only of the runs whose ends moved, and a road
+edit changes the keys 3.9 says. A run's ends are set by its cut, not by its lines: two lines of
+residential low and medium side by side are one run of the houses' cut, so recolouring moves no
+parcel. The free parcels' hashed widths move only from the side of a run whose end moved (7.2's
+widths are hashed from both ends to the middle).
+
+### 20.4 What is kept of the kernel's guarantees
+
+| Guarantee | Kept by | Proved by |
+| --- | --- | --- |
+| No overlap, within a cut | The kernel, unchanged | Both checks on every cut's own result, as today |
+| No overlap, between cuts and with built parcels | Step 2.3: earlier claims, earlier free parcels widened by the seam, built parcels in earlier claims taken out | The exact overlap test and the slab check on every pair of the block's parcels across cuts (new) |
+| Nothing outside the land | Each copy lies inside the block (inward rounding); each root inside its copy once F1 rounds the overlay's crossings on the outline inward | The inside test and the slab check against the block's own outline, not the root's (new: [20.12](#2012-tried-on-the-kernel), 2, found today's reach rule failing it) |
+| Exact integers | Lines, matching and copies are integers; the kernel as today | As today |
+| Both checks | Unchanged | Run on every sweep of 20.12, made tests |
+| Built parcels byte for byte | Built parcels are inputs; none is cut or moved; one in an earlier claim is taken out of later land, not changed | Every built parcel of a block in the entry equals its record, in every sweep with built parcels |
+| Order of work independent of threads and of edits | Blocks cut in parallel, installed by key (`FreeParcels::recount`, `book/free.rs`); the cuts in the fixed order; lines by id; no cut reads another block | The determinism test of section 13, item 6, on blocks with two cuts; the same lines added in two orders of ids give the same entry where no line overlaps another |
+| Cost follows the edit | A gesture changes the blocks its lines match (by the lines' cell index); a road edit the store's changed keys, matched again | The counters of 19.4 at three backgrounds, as W2 |
+| Joined plots | Within one cut, as today. A plot may span two stretches of one land use that touch (one run); never two cuts (an earlier cut's parcels are not land of a later one) | 10.1's and 10.2's tests on copies with two runs |
+| Question 15 | Within a cut as accepted. Across cuts a later cut reads only the earlier claims and the earlier parcels outside them, so a region's re-cut changes later parcels only where an earlier parcel stands outside its claim | Measured in F1 on generated blocks with two cuts |
+| A block zoned wholly gives today's parcels | Step 1 splits nothing and step 2.3 takes nothing | 598 of 598 ([20.12](#2012-tried-on-the-kernel), 1); then the recorded hashes |
+
+New sweeps for F1: the patterns of 20.12 on the 299 test blocks, on the generated blocks of
+section 13, item 3, and on the benchmark city's and the town with bends' blocks from the block
+maker, each with a third of the parcels built and then rezoned across cuts.
+
+### 20.5 Rezoning and the life of a building
+
+- **Within a cut** (residential low to medium; commercial medium to high; residential high to
+  commercial medium): the copy and the cut do not change; each parcel's land use is read again.
+- **Across cuts**: the free parcels on the stretch are cut again by the new cut, in its order;
+  built parcels stay. The old cut's run is shorter, so its parcels near the new end change; the
+  rest of its run keeps its widths (hashed from its other end).
+- **Erase**: the stretch's free parcels go; built ones stay.
+- **A building whose stretch is rezoned or erased**: its built parcel's land use is read as step 3
+  says (the most zoned frontage along it). One its asset is not accepted by starts today's grace
+  (`allocator/lifecycle.rs`, `compatibility_expired`, three days), and the land use read back ends
+  it, as round G3 built it for the paint ([19.24](#1924-as-built-round-g3)). The read stays where
+  it is: `allocator/parcel_land.rs`, `painted_land_use`, reads the texel at the centre of the
+  building's rectangle, and that texel now holds its parcel's land use ([20.8](#208-drawing)).
+- **A road edit through a stretch** writes no line. The store's changed blocks are matched and cut
+  again; land under the new road is in no block; a built parcel the road covers is taken by
+  round R1's rules ([19.25](#1925-as-built-round-r1)); undo gives the blocks back and with them the
+  same zoning.
+
+### 20.6 The tool
+
+It takes the paint tool's tile and place in the Zoning palette ([19.18](#1918-as-built-round-x0));
+the cell tools stay. Rust decides every line, end and parcel; the script passes pointer events and
+draws what Rust returns. Preview equals commit: both are the same pure function of the lines the
+gesture would write.
+
+| Control | Is |
+| --- | --- |
+| Values | The nine land uses (unstocked ones greyed as today), keep empty, erase. No park. |
+| Street (the default) | The drag and the click below. |
+| Block (its own tile) | A click inside a block writes one line per run of each of its sides that is not kept empty (decision 8). |
+
+| Event | Street |
+| --- | --- |
+| Hover | The road side a press would take is drawn as a line along its curb; the parcel under the pointer is outlined, with its land use, and the reason a zoned free parcel stays empty (round X1's line). |
+| Press | Picks the **run**: the street edge nearest to the press (exact squared distances, the first in outline order on a tie) among the blocks near it, and its side, followed through a dead end's cap and across a world cell's line into the next block, up to a curb return or a land edge. One run per drag. |
+| Move | The cursor is put on the run at its nearest point; the stretch is the curb between the press's place and the cursor's, whichever way. An end within 3 m of the run's end or of a parcel's frontage end there is put on it (the nearest; the smaller length on a tie). The stretch is drawn live as a line in the value's colour, and the parcels the commit would give in place of the touched blocks' parcels. |
+| Release | Commits one line ([20.2](#202-the-model-what-is-stored)) as one undo step. A land use's stretch shorter than its cut's `W` commits nothing and says why. Erase and keep empty have no least length. |
+| Click (press and release within 1 m) | On a parcel of a land use that shares a cut with the chosen one: one line per part of the parcel's frontage, which recolours it (decision 5). On a parcel of another cut: nothing, and the line says "drag along the street to rezone". Elsewhere: nothing. |
+| Escape, right-click, a change of tool or value, a release over the interface | Cancel, as the paint's today ([19.15](#1915-as-built-round-t1)). |
+| Ctrl+Z, Ctrl+Shift+Z | The shared undo and the redo, as the paint's. |
+
+The parcels of the touched blocks are cut off the core as round X1 built it (the core held only to
+copy the lines and the blocks), at every move with one cut in flight; X1's rest of 0.3 s is the
+fallback if that is slow.
+
+### 20.7 Keep empty; parks dropped
+
+**Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
+unzoned curb), the block gesture writes nothing over it (as block fill leaves it today), it takes
+no land from its neighbours, and it is drawn as its curb line. It replaces today's "Free" parcels.
+
+**Parks are dropped** (decision 9). The paint's park value (code 11 of `paint/value.rs`), its tile,
+its colour (`nodes/simulation_node/paint_api.rs`, `paint_colour`) and its open planting (round T3's
+rule read park as painted land, `vegetation_api/painted_land.rs`) go with the paint; the new tool
+has no park value, gesture, storage or drawing. Parks remain a later, separate track (`PARCEL-14`),
+which this design does not touch.
+
+### 20.8 Drawing
+
+The default to build; the options are the user's from pictures later (section 18.5):
+
+- **Free parcels**: a tint in their land use's colour and today's outlines. The tint goes through
+  the paint's ground texture as round T2 built it (`nodes/sim/render/paint_mask.rs`,
+  `renderers/parcel_paint_overlay.gd`), its source now the **zoned-land raster**: the raster type of
+  the paint (`paint/raster.rs`) kept as a derived product of the book, each 2 m texel holding the
+  land use of the parcel whose polygon holds its centre (the row scan of `paint/scan.rs`), written
+  when a block's entry changes and never saved. Edges are those of 2 m texels under the exact
+  outlines; the segment rows of 18.5 stay an option.
+- **Built parcels**: today's quiet outline.
+- **Zoned frontage**: while the tool runs, each line's zoned frontage as a line along the curb in
+  its value's colour, keep empty included: what shows a stretch that has no parcel.
+- **Unzoned frontage**: nothing.
+
+The same raster serves two readers unchanged: the vegetation's rule (`vegetation_api/world.rs`,
+`painted`; `painted_land.rs`, `painted_at`, `paint_window`) now opens stands on zoned parcels, and
+the lifecycle's read above. A block's entry changing bumps the vegetation patches whose squares
+hold a texel whose value came or went (`bump_painted_patches`, today fed by a gesture's texels).
+
+### 20.9 What of today's code stays, changes and goes
+
+| Module | Stays | Changes | Goes |
+| --- | --- | --- | --- |
+| `parcels/paint/raster.rs`, `scan.rs` | The raster and the row scan | The raster becomes derived (20.8) | Its save |
+| `paint/brush.rs`, `fill.rs`, `stroke.rs`, `roads.rs`, `change.rs`, `session.rs` | `fill.rs` `block_at` (the block gesture's pick); `stroke.rs`'s curb places (`CurbPos`, the nearest-point rule) move to the drag | | The brush, the dead band, road land for the brush, the stroke's band, the paint session |
+| `paint/value.rs` | | | Park; the paint values give way to line values |
+| `paint/zone.rs` | `cut_painted`'s shape (roots, trees, centres) | The cut by lines and copies (20.3) | `count_block`, `PaintCounts::majority`, `blocks_to_count`, `rect_centre_texel` |
+| `blocks/reach.rs`, `blocks/large.rs` | Everything | A depth for the claim and square ends at unzoned curb (`ring_shapes`, `street_shapes`); the roots' crossings on the outline rounded inward (20.12, 2) | |
+| `book/free.rs`, `book.rs` | The cache, keys, trees, `plot_for`, `with_built` | Entries made from lines; `note_paint` becomes the lines' step; the derived raster written | Counts |
+| `nodes/sim/paint.rs`, `simulation_node/paint_api.rs`, `core/snapshot.rs`, `sim/undo.rs` | The undo record's place (`ParcelPaint`) | The session draws lines; the bridge's calls (begin, move, commit, cancel, click, block) | Texel previews |
+| `godot/scripts/tools/paint_tool.gd`, `ui/paint_controls.gd`, `ui/zoning_panel.gd` | The tile, rest timer, hover | Values and the two tiles; gestures of 20.6 | Brush radius, the three paint gestures |
+| `nodes/sim/render/paint_mask.rs`, `parcel_draw_api.rs`, `renderers/parcel_outlines.gd` | Mask, upload, outlines | The mask's source; curb lines | |
+| `vegetation_api/painted_land.rs`, `world.rs` | The rule and its reads | What the raster means | |
+| Growth's scan (`placement/parcel_slot/growth.rs`, `supply/parcel_owners.rs`, `placement/lot_verdicts.rs`) | Reads `cut.zoned` as today | | |
+| The lifecycle's grace (`allocator/parcel_land.rs`, `painted_land_use`) | The read | What the texel means | |
+| `save/parcels.rs`, `save/schema.rs` | Built parcels, blocks, owners | `parcel_lines`, the counter, format 136 | `parcel_paint_chunks` |
+| Road edits (`core/road_edit_plan.rs`, R1) | All | | |
+| Agent tools (`game_cli/stage/parcels.rs`, `query/parcels.rs`) | The query, `place_parcel` | `paint` becomes `zone` (`from`, `to` or `block`, `value`) | |
+| Tests and fixtures | The kernel's, the blocks', growth's, the save's | Scenarios that paint (`core/scenario/parcel_*_cases.rs`, `debug_parcel_paint_fill`) zone by lines | `paint/tests/`, `sim/paint/tests.rs`, the four Godot paint tests rewritten |
+
+**Thrown away**, by today's line counts: the gestures and session of `paint/` (about 1,300 lines)
+and their tests (about 1,700), the park value and the brush's road land; rewritten: the core
+session and its tests (about 900), the bridge (about 380), the tool script and controls (about 310)
+and the Godot tests of the paint (about 1,200). Kept unchanged or nearly: the kernel, the block
+maker, the book's cache and keys, growth, the lifecycle, built parcels and their save, the
+drawing's mask and outlines, the vegetation's rule. About 3,000 lines go and 2,800 are rewritten,
+against some 38,000 lines of `simulation/parcels/`.
+
+### 20.10 Room for the depth option
+
+A line gains `depth` (millimetres, or none: the profile's). It enters at one place: step 2's copy
+of the cut, where a run's street pieces would carry their lines' depth. The strips' depth and a
+box split's reach are values of the copy, the claim's shapes take a depth already (20.3), and the
+gesture would set it by a pull after the drag. A run whose lines carry two depths would be split
+at the change as at a stretch end. The save gains one column. Nothing else changes.
+
+### 20.11 Build plan
+
+One round at a time, two to three hours each, timing level F (`simulation/parcels` is unlisted).
+The game on the branch works after each; the user can try the drag after F3.
+
+| Round | Content | Owns | Depends on | Tests and bars | The user after it |
+| --- | --- | --- | --- | --- | --- |
+| F1 (`PARCEL-09`) | Lines, their matching, the cut by lines (20.3: split curb, copies, claims, taking out, land use by frontage); the reach rule's depth and square ends; the roots' crossings rounded inward | `parcels.rs`, `parcels/frontage.rs`, `frontage/` (new), `blocks/reach.rs`, `blocks/large.rs` | Z0 accepted | Every test block and city block zoned whole: today's hashes; the sweeps of 20.12 as tests, both checks clean, nothing outside, no overlap across cuts; determinism; the cost of a two-cut block recorded | Nothing |
+| F2 | The book on lines: the cache from lines, the derived raster, the lines' undo step, the save (format 136), the agent tools' `zone`; the paint's gestures refused | `book.rs`, `book/`, `paint/zone.rs`, `save/parcels.rs`, `save/schema.rs`, `sim/game_cli/` | F1 | A city zoned by lines grows, saves and loads with the same free parcels; the cache equals cuts from nothing after mixed edits; cost follows the edit | Nothing (the agent tools zone) |
+| F3 | The drag in the game: the session (drag, block, recolouring click), the bridge, the undo record; the paint tile's stroke and fill call the drag and the block gesture | `nodes/sim/paint.rs`, `simulation_node/paint_api.rs`, `core/snapshot.rs`, `sim/undo.rs`, `tools/paint_tool.gd` (gesture codes only) | F2 | Preview equals commit through the bridge; undo and redo restore the lines; Godot tests of the drag and the block | **Tries the drag, the cut per stretch and the drawing** |
+| F4 | The tool proper: values, the two tiles, hover, curb lines, live parcels, snap, least stretch | `tools/paint_tool.gd`, `ui/paint_controls.gd`, `ui/zoning_panel.gd`, `renderers/parcel_outlines.gd`, `parcel_draw_api.rs` | F3 | Godot tests by pointer events; idle uploads nothing | Plays the tool |
+| F5 | The paint's gestures, park and their tests removed; sections 2, 18.4, 18.5, 19 marked superseded; the record; pictures of the drawing options | `paint/`, `vegetation_api/`, Godot tests, `docs/` | F4 | The full gate; the F-level timing | Chooses the look |
+
+### 20.12 Tried on the kernel
+
+A scratch test (round Z0, not merged) built the copy of 20.3 from the test blocks' own street sides
+and cut it with the kernel's entry points (`strips`, `box_split`, the reach rule's own routines),
+checking every result with `check_parcels` per cut and with the exact overlap and inside tests and
+`slab_check::check_block` against the block's own outline. The 299 test blocks as closed blocks,
+houses (strips) and shops (box split); the `test` profile, 2026-12-07.
+
+1. **Zoned whole, one cut**: 598 of 598 cuts equal to today's (`strips`; `split_road_block`), the
+   copy equal to the block's input.
+2. **One cut, the middle half of every side** (1,124 sides, 50.3 km): houses 1,948 parcels, both
+   checks clean, 93.1 % of the zoned frontage in parcels, 291 sides too short for any; shops 690
+   parcels, no overlap, 91.6 %, 250 sides with none, but **118 parcels up to a fraction of a
+   millimetre outside the block**. Today's reach rule does the same on these blocks: of 1,179 shop
+   parcels, **85 lie outside the land** by both checks (areas of 95 to 12,000 mm2): a root's
+   vertices where the overlay crosses the outline are rounded to the nearest lattice point, and a
+   parcel on that edge then stands up to 0.71 mm past the curb. The game's blocks on straight
+   streets did not show it (round C2); survey outlines do. F1 owns the fix (crossings on the
+   outline rounded inward, as 8.4 does).
+3. **20 m stretches** at a quarter of every side: houses 876 parcels, clean; shops none (20 m is
+   under their `W` of 23.35 m).
+4. **Two cuts on alternate sides**, houses first (58.8 km of houses, 41.8 km of shops), the rule of
+   20.3: houses 2,207 parcels (90.5 %, as alone), shops 285 (46.9 %; 306 of 498 shop sides have
+   none: the houses take every corner and these blocks are small), no overlap across cuts by
+   either check, 2 cuts whose land could not be made. Taking out without the claim left L-shaped
+   land at corners (example 2 gave one shop of 4,100 m2 instead of two); taking out without the
+   seam gave 199 overlapping pairs by both checks; passing the houses as built land to the box
+   split gave 801 faults of the kernel's check (built parcels partly outside its land). Shops
+   first (the houses then given the shops' parcels as built land, 9.1): houses 1,103 parcels
+   (48.2 %) against 2,207, shops 658 (94.8 %). Parcels outside the block by 2's rounding: 129.
+5. **Houses and shops on halves of each side**: houses 1,921, shops 324 (37.3 %), no overlap;
+   4 cuts whose land could not be made; 171 parcels outside by 2's rounding.
+6. **Rezoned with built parcels**: every block cut for houses, every third parcel built (1,184),
+   then alternate sides rezoned to shops: with every built parcel of another cut taken out of the
+   shops' land, no fault of the kernel's check, no overlap by either check, the built parcels
+   untouched, 55 shop parcels, 67 shop cuts whose land could not be made (no parcels), 51
+   parcels outside by 2's rounding. The rule of 20.3 (only those in an earlier claim taken out) is
+   **not tried**.
+7. **The examples of 20.3** are this test's runs, both checks clean.
+
+**Not tried:** lines matched to real curbs after road edits (the tolerance `T`), the block maker's
+blocks (large land, the city, the town with bends), dead ends, joined plots across two stretches,
+threads and orders of edits, generated blocks, the cost in release builds. Times of the scratch
+runs (not a measurement): about 0.9 ms a block for houses alone, 1.4 ms for shops alone and
+6.5 ms for a block of two cuts with its claims and seams, single-threaded.
+
+### 20.13 Risks, decided for review and questions
+
+**Risks.**
+
+1. *The later cut loses its corners and shallow land.* On small blocks shops kept under half of
+   their zoned frontage (20.12, 4). The player sees it in the preview and can leave corners to the
+   later cut by stopping the earlier stretch short.
+2. *Slivers.* A stretch's end at a corner leaves 2 to 2.5 m along the next street's curb in no
+   parcel (example 2); land behind a strips stretch is in none (decision 8).
+3. *Land that cannot be made* after taking out: 2 to 67 cuts in the sweeps give no parcels; safe,
+   counted, to be watched in F1.
+4. *Today's reach rule leaves parcels outside the land* by under a millimetre (20.12, 2). Every
+   partial box-split stretch goes through it, so F1 must fix it first.
+5. *Cost*: a block of two cuts cost several times one cut (the overlays of the claim and the
+   seams); measured in F1 against the edit path's budget.
+6. *The tolerance `T`* is not tried on real road edits.
+
+**Decided for review.**
+
+1. Lines on the ground (c), not intervals on keys (b) or the raster (a).
+2. `T` = 4 m, a 45-degree direction test, gaps under `T` joined, the latest line wins.
+3. The cuts in the order of their least land-use id, houses first; claims and seams between cuts.
+4. Keep empty takes no land from its neighbours; the block gesture never writes over it.
+5. The drag's run goes round a dead end's cap and across world cell lines; ends snap within 3 m;
+   a land use's least stretch is its cut's `W`.
+6. A parcel's land use is the most zoned frontage along it.
+7. Zoned land is drawn by a derived 2 m raster of parcels, which the vegetation and the grace read
+   unchanged.
+8. The user first tries the drag through the paint tile's gestures (F3), before the tool's own
+   controls (F4).
+
+**Questions for the user**, shortest first, each with a recommendation:
+
+1. *A road removed and drawn again in the same place gets its zoning back?* Recommended: yes, as
+   paint today; no road edit writes zoning.
+2. *Parcels shown live during the drag, rather than after a rest?* Recommended: live, with the
+   rest kept as the fallback.
+3. *At a corner between two land uses of different cuts, the houses take it?* Recommended: yes;
+   the rows of houses are rigid and the box split fits round them, and the player gives a corner
+   to shops by stopping the houses short of it.

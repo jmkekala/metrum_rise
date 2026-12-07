@@ -741,7 +741,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   nothing grows on parcels yet. Round X1 (2026-12-07, for review;
   [`parcels.md` 19.27](parcels.md#1927-as-built-round-x1)): the parcels the paint would zone show
   once the pointer rests, equal to the commit's; a refused undo says why; the paint tool says why
-  a free parcel stays empty. Waiting for the user's play.
+  a free parcel stays empty. Waiting for the user's play. Round Z0 (2026-12-07, for review;
+  [`parcels.md` section 20](parcels.md#20-zoning-by-frontage)): zoning by frontage designed to
+  replace the paint's gestures, the user's decisions of the same day; nothing built.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
