@@ -28,10 +28,14 @@
 //! heights are read from the published surface (`SurfaceView`) in parallel, off the core; a
 //! chunk's ground revision ([`ground_revision`]) moves only with a source height change in the
 //! 512 m regions its outlines meet, so a terrain edit lays again only those chunks.
+//!
+//! **The parcels of the land being painted** (round X1, [`rest`]): when the pointer rests during a
+//! gesture, the blocks it touches are cut as its commit will cut them, off the core, and each
+//! render chunk that draws one is laid whole in place of its standing outlines.
 
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::WorldFrame;
-use crate::simulation::parcels::book::ParcelBook;
+use crate::simulation::parcels::book::{FreeBlock, ParcelBook};
 use crate::simulation::parcels::paint::{
     CHUNK_TEXELS, ChunkKey, PAINT_VALUES, PaintRaster, TEXEL_MM, chunk_of,
 };
@@ -267,6 +271,11 @@ pub(crate) struct ChunkParcels {
     pub(crate) looks: Vec<OutlineLook>,
     /// Each polygon's land use id (1 to 9), or 0: a free parcel not zoned.
     pub(crate) land_uses: Vec<u8>,
+    /// Each painted block drawn, by ascending key, with its first polygon; its polygons run to
+    /// the next block's first, or to [`Self::built_first`] (`parcels_in_chunk` only).
+    pub(crate) blocks: Vec<(u64, u32)>,
+    /// The first built parcel's polygon (`parcels_in_chunk` only).
+    pub(crate) built_first: u32,
     // scratch: the painted blocks or built parcels found
     found: Vec<u64>,
     keys: Vec<u64>,
@@ -278,6 +287,8 @@ impl ChunkParcels {
         self.starts.clear();
         self.looks.clear();
         self.land_uses.clear();
+        self.blocks.clear();
+        self.built_first = 0;
     }
 
     fn push(&mut self, polygon: impl Iterator<Item = Point>, look: OutlineLook, land_use: u8) {
@@ -349,20 +360,11 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         let (Some(block), Some(entry)) = (book.store().block(key), book.free_block(key)) else {
             continue;
         };
-        let origin = block.origin;
-        for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.zoned) {
-            let (look, land_use) = match zoned {
-                Some(use_) => (OutlineLook::Free, use_.id()),
-                None => (OutlineLook::FreeUnzoned, 0),
-            };
-            let polygon = parcel
-                .polygon
-                .iter()
-                .map(|p| [p[0] + origin[0], p[1] + origin[1]]);
-            out.push(polygon, look, land_use);
-        }
+        out.blocks.push((key, out.starts.len() as u32));
+        push_free_parcels(out, block.origin, entry);
     }
     out.keys = keys;
+    out.built_first = out.starts.len() as u32;
     owned_built(book, chunk, out);
     let ids = std::mem::take(&mut out.found);
     for &id in &ids {
@@ -375,6 +377,22 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         }
     }
     out.found = ids;
+}
+
+// The free parcels of the painted block `entry` (origin `origin`) in its cut's order, in world
+// metres, each with its look: zoned or not. `O(points)`.
+fn push_free_parcels(out: &mut ChunkParcels, origin: Point, entry: &FreeBlock) {
+    for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.zoned) {
+        let (look, land_use) = match zoned {
+            Some(use_) => (OutlineLook::Free, use_.id()),
+            None => (OutlineLook::FreeUnzoned, 0),
+        };
+        let polygon = parcel
+            .polygon
+            .iter()
+            .map(|p| [p[0] + origin[0], p[1] + origin[1]]);
+        out.push(polygon, look, land_use);
+    }
 }
 
 /// Chunk `chunk`'s parcels' revision: 0 when it draws none, else a hash of the keys and origins
@@ -695,5 +713,6 @@ impl OutlineMesh {
     }
 }
 
+pub(crate) mod rest;
 #[cfg(test)]
 mod tests;

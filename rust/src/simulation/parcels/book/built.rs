@@ -148,6 +148,31 @@ impl BuiltParcels {
         self.records.insert(id, record);
     }
 
+    /// A copy of the built parcels (under their ids) and the taken land whose boxes touch a
+    /// world cell that the box `b` touches: what a cut of a block inside `b` reads
+    /// (`free::with_built` asks only [`Self::in_box`] and `taken_in_box` for the cells of the
+    /// block's box), so the cut on the copy equals
+    /// the cut on the whole (the paint tool's preview, `docs/parcels.md` section 2). No sites,
+    /// no release counts. `O(c log n + k)` for the `c` cells and the `k` polygons copied.
+    pub fn near(&self, world: &WorldFrame, b: [i64; 4]) -> BuiltParcels {
+        let mut out = BuiltParcels {
+            next_id: self.next_id,
+            ..BuiltParcels::default()
+        };
+        let mut found = Vec::new();
+        self.in_box(world, b, &mut found);
+        for &id in &found {
+            if let Some(record) = self.records.get(&id) {
+                out.restore(world, id, record.clone());
+            }
+        }
+        self.taken_in_box(world, b, &mut found);
+        for &owner in &found {
+            out.set_taken(world, owner, self.taken(owner).to_vec());
+        }
+        out
+    }
+
     /// The rectangle that placed the building of the built parcel `id` (section 18.1, step 5):
     /// what round S1 saves with it. `None` for a built parcel recorded without one (the tests'
     /// hand-made parcels). `O(log n)`.
@@ -280,5 +305,41 @@ mod tests {
         built.remove(&world, b);
         built.in_box(&world, [0, 0, 1_023_999, 511_999], &mut out);
         assert_eq!(out, [a]);
+    }
+
+    // The copy near a box holds, under their ids, the built parcels and the taken land the box's
+    // cells read, so reads by any box inside those cells answer as the whole does.
+    #[test]
+    fn the_copy_near_a_box_answers_its_cells_as_the_whole() {
+        let world = WorldFrame::new((0.0, 0.0), (2048.0, 2048.0));
+        let square = |x: i64, y: i64, side: i64| BuiltRecord {
+            polygon: vec![[x, y], [x + side, y], [x + side, y + side], [x, y + side]],
+            land_use: LandUse::ResidentialLow,
+            build_generation: 0,
+        };
+        let mut built = BuiltParcels::default();
+        let a = built.insert(&world, square(10_000, 10_000, 20_000));
+        let b = built.insert(&world, square(500_000, 20_000, 30_000));
+        let c = built.insert(&world, square(1_100_000, 1_100_000, 20_000));
+        let land = |x: i64| vec![square(x, 40_000, 10_000).polygon];
+        built.set_taken(&world, 7, land(60_000));
+        built.set_taken(&world, 9, land(1_500_000));
+        let near = built.near(&world, [0, 0, 100_000, 100_000]);
+        assert_eq!(near.next_id(), built.next_id());
+        let ids: Vec<u64> = near.iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, [a, b]);
+        assert_eq!(near.get(b), built.get(b));
+        assert!(near.get(c).is_none());
+        assert_eq!(near.taken(7), built.taken(7));
+        assert!(near.taken(9).is_empty());
+        let (mut whole, mut copy) = (Vec::new(), Vec::new());
+        for cell_box in [[0, 0, 511_999, 511_999], [20_000, 20_000, 90_000, 90_000]] {
+            built.in_box(&world, cell_box, &mut whole);
+            near.in_box(&world, cell_box, &mut copy);
+            assert_eq!(whole, copy);
+            built.taken_in_box(&world, cell_box, &mut whole);
+            near.taken_in_box(&world, cell_box, &mut copy);
+            assert_eq!(whole, copy);
+        }
     }
 }

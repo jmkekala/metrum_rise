@@ -27,7 +27,7 @@ use std::time::Instant;
 // The game's core on a flat world of 1,024 m (its corner at -512 m, so render chunks are world
 // cells) with a grid of 3 by 3 blocks of 100 m about the centre, across the four chunks that
 // meet there, committed through the road tool's commit.
-fn grid_town() -> SimCore {
+pub(super) fn grid_town() -> SimCore {
     town(&[])
 }
 
@@ -106,12 +106,12 @@ fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to
     book.note_paint(&changes);
 }
 
-fn fill(core: &mut SimCore, value: LandUse, x: f32, z: f32) {
+pub(super) fn fill(core: &mut SimCore, value: LandUse, x: f32, z: f32) {
     gesture(core, PaintTool::Fill, Paint::Land(value), (x, z), &[]);
 }
 
 // The four render chunks of the town.
-const TOWN_CHUNKS: [[i32; 2]; 4] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
+pub(super) const TOWN_CHUNKS: [[i32; 2]; 4] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
 
 fn paint_revisions(core: &SimCore) -> Vec<u64> {
     let mut scratch = Box::new([0u8; MASK_BYTES]);
@@ -519,7 +519,7 @@ fn heights_under_the_core(core: &mut SimCore, strips: &OutlineStrips) -> Vec<f64
 }
 
 // The latest publication, brought up to the core's state as a core guard's release brings it.
-fn published(core: &mut SimCore) -> FrameQueries {
+pub(super) fn published(core: &mut SimCore) -> FrameQueries {
     core.refresh_frame_queries();
     core.frame_queries().clone()
 }

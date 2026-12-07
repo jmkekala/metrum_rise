@@ -19,11 +19,15 @@
 //! [`ParcelOutlineJob`] the renderer polls. A chunk's ground revision (its regions' latest source
 //! height change, read from that surface's heightmap) moves with a terrain edit there, so the
 //! renderer lays those chunks again and no other.
+//!
+//! **The parcels of the land being painted** (round X1): once the paint tool's pointer rests
+//! during a gesture, [`SimulationNode::start_parcel_rest_preview`] copies under the core what the
+//! cut of the touched blocks reads and returns a [`ParcelRestJob`] that cuts and lays them off it.
 
 use super::paint_api::paint_colour;
 use super::*;
 use crate::nodes::sim::render::paint_mask::{
-    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision,
+    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision, rest,
 };
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::paint::{
@@ -305,6 +309,82 @@ impl SimulationNode {
         result
     }
 
+    /// Starts the parcels of the land being painted, once the pointer rests (round X1,
+    /// `docs/parcels.md` section 2): the blocks the gesture in progress's whole preview touches,
+    /// cut as its commit will cut them, drawn in place of the standing outlines of the render
+    /// chunks that draw them. Returns `active` (false without a gesture or a block near its
+    /// changes: nothing to draw), `plan_ms` (the time the core was held) and `job`, a
+    /// `ParcelRestJob` whose `try_take` gives the chunks' outlines once the background pool laid
+    /// them; `busy` while the published surface is not there yet. Waits for the core, as a paint
+    /// move does, and holds it only for copies (`paint_mask::rest::RestPlan::of`): the count, the
+    /// cuts and the heights run off it. Dropping the job drops its result.
+    #[func]
+    pub fn start_parcel_rest_preview(&mut self) -> VarDictionary {
+        let mut result = busy();
+        result.set("busy", false);
+        result.set("active", false);
+        let Some(texels) = rest::texel_box(self.paint.preview()) else {
+            return result;
+        };
+        let changes = self.paint.preview().to_vec();
+        let start = Instant::now();
+        let plan = {
+            let mut core = CoreGuard::new(
+                Self::wait_for_shared_core(&self.core_turnstile, &self.core),
+                &self.snapshot,
+            );
+            core.adopt_pending_cell_lots();
+            rest::RestPlan::of(&core.parcels, changes, texels)
+        };
+        let plan_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let Some(mut plan) = plan else {
+            return result;
+        };
+        let queries = self.frame_queries();
+        if queries.surface.is_none() {
+            result.set("busy", true);
+            return result;
+        }
+        self.paint.rest_plans += 1;
+        let landed = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&landed);
+        crate::thread_pools::spawn(move || {
+            // a newer rest or a cancel dropped the handle: nothing to draw
+            let dropped = |slot: &Arc<_>| Arc::strong_count(slot) == 1;
+            if dropped(&slot) {
+                return;
+            }
+            let start = Instant::now();
+            let cut = plan.cut();
+            let cut_ms = start.elapsed().as_secs_f64() * 1000.0;
+            if dropped(&slot) {
+                return;
+            }
+            let start = Instant::now();
+            let chunks: Vec<([i32; 2], OutlineMesh)> = (cut.chunks.into_iter())
+                .map(|chunk| (chunk.chunk, chunk.lay(&queries, OUTLINE_LIFT_M)))
+                .collect();
+            let landed = RestLanded {
+                chunks,
+                touched: cut.touched,
+                cut_ms,
+                lay_ms: start.elapsed().as_secs_f64() * 1000.0,
+            };
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(landed);
+        });
+        result.set("active", true);
+        result.set("plan_ms", plan_ms);
+        result.set("job", Gd::from_object(ParcelRestJob { landed }));
+        result
+    }
+
+    /// How many rest previews were planned since the node was made (round X1): the proof, for
+    /// the idle tests, that a pointer that moves on or stays still plans none. `O(1)`.
+    #[func]
+    pub fn get_parcel_rest_plans(&self) -> i64 {
+        self.paint.rest_plans as i64
+    }
+
     // Chunk `chunk`'s outline plan, made under the core and released at once; `None` while
     // busy. Its cost is the plan's (`OutlinePlan::of`).
     fn plan_outlines(&self, chunk: [i32; 2]) -> Option<OutlinePlan> {
@@ -387,6 +467,58 @@ impl ParcelOutlineJob {
         if let Some((mesh, lay_ms)) = taken {
             set_mesh(&mut result, &mesh);
             result.set("lay_ms", lay_ms);
+        }
+        result
+    }
+}
+
+// A rest preview as the background pool laid it.
+struct RestLanded {
+    chunks: Vec<([i32; 2], OutlineMesh)>,
+    touched: usize,
+    cut_ms: f64,
+    lay_ms: f64,
+}
+
+/// The parcels of the land being painted, being cut and laid off the core (round X1,
+/// `docs/parcels.md` section 2), from [`SimulationNode::start_parcel_rest_preview`]: the outlines
+/// keep it and poll [`Self::try_take`] each frame until it lands. Dropping it (a newer rest, the
+/// pointer moving on, a commit or a cancel) drops the result; the work stops at its next step.
+#[derive(GodotClass)]
+#[class(no_init, base = RefCounted)]
+pub struct ParcelRestJob {
+    landed: Arc<Mutex<Option<RestLanded>>>,
+}
+
+#[godot_api]
+impl ParcelRestJob {
+    /// `ready` false while the pool is still at work; once, with `ready` true: `chunks` (`x, z`
+    /// pairs, the render chunks that draw a block the gesture touches, ascending), `meshes` (one
+    /// Dictionary each, the chunk's whole outline mesh as `try_take` of `ParcelOutlineJob` gives
+    /// it: the standing parcels of its other blocks, the touched blocks' as the commit will cut
+    /// them), `blocks` (the blocks touched), `cut_ms` and `lay_ms` (off the core). A later call
+    /// gives `ready` false again. `O(1)` until then, then a copy of the meshes' arrays.
+    #[func]
+    pub fn try_take(&self) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let taken = (self.landed.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        result.set("ready", taken.is_some());
+        if let Some(landed) = taken {
+            let mut chunks = PackedInt32Array::new();
+            let mut meshes = VarArray::new();
+            for (chunk, mesh) in &landed.chunks {
+                chunks.extend(*chunk);
+                let mut arrays = VarDictionary::new();
+                set_mesh(&mut arrays, mesh);
+                meshes.push(&arrays.to_variant());
+            }
+            result.set("chunks", chunks);
+            result.set("meshes", meshes);
+            result.set("blocks", landed.touched as i64);
+            result.set("cut_ms", landed.cut_ms);
+            result.set("lay_ms", landed.lay_ms);
         }
         result
     }

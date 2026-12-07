@@ -27,9 +27,16 @@ pub(super) struct PaintBridge {
     chunks: Vec<i32>,
     texels: Vec<i32>,
     values: Vec<u8>,
+    // rest previews planned (round X1), for the idle tests
+    pub(super) rest_plans: u64,
 }
 
 impl PaintBridge {
+    // The gesture in progress's changes, empty without one.
+    pub(super) fn preview(&self) -> &[TexelChange] {
+        self.gesture.preview()
+    }
+
     // The preview as the bridge returns it: `active`, `count`, and by chunk `chunks` (`[x, z,
     // first, count]` per chunk, ascending), `texels` (each texel's index in its chunk, row by
     // row, `CHUNK_TEXELS` a row, ascending in each chunk) and `values` (the codes the commit
