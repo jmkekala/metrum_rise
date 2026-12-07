@@ -15,6 +15,9 @@ use crate::simulation::parcels::geom::{dot, len2, sub};
 use crate::simulation::parcels::types::BuiltParcel;
 use rayon::prelude::*;
 
+// A run of one cut: its side, where it starts and ends along it.
+type Run = (usize, i64, i64);
+
 /// A pattern: for a side's index and length, its stretches `(start, end, cut index)`.
 pub(super) type Pattern = fn(usize, i64) -> Vec<(i64, i64, usize)>;
 
@@ -115,7 +118,7 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
     for i in 0..cut.free as usize {
         let p = &cut.parcels[i];
         let c = cut.cut_of(i).unwrap();
-        let runs: Vec<(usize, i64, i64)> = (zoning.sides.iter().enumerate())
+        let runs: Vec<Run> = (zoning.sides.iter().enumerate())
             .flat_map(|(s, z)| {
                 z.iter()
                     .filter(|z| z.value.land_use().is_some_and(|u| c.holds(u)))
@@ -123,7 +126,7 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
             })
             .collect();
         // runs of one cut: neighbouring pieces joined
-        let mut joined: Vec<(usize, i64, i64)> = Vec::new();
+        let mut joined: Vec<Run> = Vec::new();
         for r in runs {
             match joined.last_mut() {
                 Some(last) if last.0 == r.0 && last.2 == r.1 => last.2 = r.2,
@@ -133,7 +136,7 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
         frontage_flags(&whole, &p.polygon, &mut flags);
         let v = p.polygon.len();
         // each frontage edge: its side, where it lies along it, and the run that holds it
-        let mut edges: Vec<(usize, i64, i64, Option<(usize, i64, i64)>)> = Vec::new();
+        let mut edges: Vec<(usize, i64, i64, Option<Run>)> = Vec::new();
         for k in (0..v).filter(|&k| flags[k]) {
             let (x0, x1) = (p.polygon[k], p.polygon[(k + 1) % v]);
             let Some(e) = (0..n).find(|&e| {
@@ -494,4 +497,21 @@ fn the_reach_rule_with_a_third_built() {
     eprintln!(
         "F1_REACH_BUILT shops on the test blocks, {built} built: {roots} blocks given, {faults} with a fault"
     );
+}
+
+// The smallest failing case of section 20.4's "no overlap between cuts" found by the sweeps
+// (round F1, for review): a survey block zoned on the quarters of every side with four cuts. A
+// houses parcel's side line meets the houses' claim's rear; the overlay snaps the crossing of
+// the claim's rear with the seam's hull onto the parcel's own edge, two millimetres away, and a
+// shops parcel then shares 50 mm2 with the houses parcel. A take-out seam of 5 mm instead of
+// the 2 mm of section 3.5 clears it (measured, not built: the seam is the design's).
+#[test]
+#[ignore = "fails: the case of 20.13's open question on the take-out seam"]
+fn two_cuts_share_area_on_one_survey_block() {
+    let block = (test_blocks().into_iter())
+        .find(|b| b.input.key == 0x253a_4ba9_5c1c_159f)
+        .unwrap();
+    let mut t = Tally::default();
+    cut_and_check(&block, &zoning_by(&block, PATTERNS[7].1), &mut t);
+    assert_eq!(t.cross_overlap, 0, "{}", t.line());
 }

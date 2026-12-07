@@ -225,12 +225,31 @@ pub(super) fn cut_and_check(
         let p = &cut.parcels[i];
         if !inside_land(outline, &p.polygon) {
             t.outside += 1;
+            if std::env::var("F1_VERBOSE").is_ok() {
+                eprintln!(
+                    "F1_OUTSIDE block {:016x} {:?} {:.1} mm2: parcel {:?} land {outline:?}",
+                    block.input.key,
+                    cut.cut_of(i),
+                    slab_check::area_outside(outline, &p.polygon),
+                    p.polygon
+                );
+            }
         }
         for j in i + 1..free {
             if cut.cut_of(i) != cut.cut_of(j)
                 && polygons_overlap(&p.polygon, &cut.parcels[j].polygon)
             {
                 t.cross_overlap += 1;
+                if std::env::var("F1_VERBOSE").is_ok() {
+                    eprintln!(
+                        "F1_OVERLAP block {:016x} {:?} {:?}: {:?} and {:?}",
+                        block.input.key,
+                        cut.cut_of(i),
+                        cut.cut_of(j),
+                        p.polygon,
+                        cut.parcels[j].polygon
+                    );
+                }
             }
         }
         for b in whole.built() {

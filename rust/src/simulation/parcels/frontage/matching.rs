@@ -248,7 +248,6 @@ fn resolve(zoned: &[(u32, i64, i64, u64, LineValue)], sides: usize) -> BlockZoni
     let mut k = 0;
     while k < events.len() {
         let (side, at) = (events[k].0, events[k].1);
-        let before = open.last().map(|&(_, v)| v);
         while k < events.len() && events[k].0 == side && events[k].1 == at {
             let (_, _, opens, id, value) = events[k];
             if opens {
@@ -260,7 +259,6 @@ fn resolve(zoned: &[(u32, i64, i64, u64, LineValue)], sides: usize) -> BlockZoni
         }
         let next = events.get(k).filter(|e| e.0 == side).map(|e| e.1);
         let now = open.last().map(|&(_, v)| v);
-        let _ = before;
         if let (Some(value), Some(to)) = (now, next)
             && value != LineValue::Erase
             && to > at

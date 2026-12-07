@@ -182,3 +182,46 @@ fn two_rows_facing() {
     assert!(b.iter().all(|b| b[3] <= 45.0 || b[1] >= 75.0), "{b:?}");
     let _ = WEST;
 }
+
+// Two land uses of one cut side by side are one run: the parcels are those of the side zoned
+// with one of them, so a recolouring moves no parcel, and a strips plot joined across their
+// meeting place is one plot of one cut (section 20.4, joined plots); each parcel takes the land
+// use with the most zoned frontage along it, a tie to the lower id.
+#[test]
+fn two_land_uses_of_one_cut_are_one_run() {
+    let (block, lengths) = example_block();
+    let rows = LineValue::Land(LandUse::ResidentialMedium);
+    let one = checked(&block, &zoning(4, &[(SOUTH, 0, lengths[SOUTH], HOUSES)]));
+    let two = checked(
+        &block,
+        &zoning(
+            4,
+            &[
+                (SOUTH, 0, 73_000, HOUSES),
+                (SOUTH, 73_000, lengths[SOUTH], rows),
+            ],
+        ),
+    );
+    assert_eq!(one.parcels, two.parcels);
+    assert_eq!(one.parts, two.parts);
+    let uses: Vec<Option<LandUse>> = two.land_use[..two.free as usize].to_vec();
+    let low = Some(LandUse::ResidentialLow);
+    let medium = Some(LandUse::ResidentialMedium);
+    // x 7 to 32.5, 32.5 to 57.7, 57.7 to 81.9 (66 m of it before 80 m), then medium
+    assert_eq!(uses, vec![low, low, low, medium, medium, medium]);
+    // the strips' joined plots read the run as one side: a plot joins the neighbours across
+    // the meeting place at 80 m, one of each land use, in the one cut
+    let sites = crate::simulation::parcels::strip_sites(
+        &two.parts[0].block,
+        &crate::simulation::parcels::types::Profile::HOUSES,
+        &two.parcels[..6],
+        30_000,
+        18_000,
+    );
+    assert!(
+        (sites.groups.iter()).any(|g| g.parcels[..g.count as usize].contains(&2)
+            && g.parcels[..g.count as usize].contains(&3)),
+        "{:?}",
+        sites.groups.iter().map(|g| g.parcels).collect::<Vec<_>>()
+    );
+}

@@ -744,8 +744,9 @@ fn make_roots(block: &RoadBlock, parts: &[Vec<PartRing>]) -> Option<Vec<RoadBloc
 // up to 0.71 mm outside the land. Every vertex at an end of an edge on outline edge `i` that
 // lies strictly right of that edge (outside) is moved to the inward rounding of its projection
 // onto the edge's line, the projection held to the edge's extent, as a cut of section 8.4
-// rounds its crossing. A vertex that then repeats the next one is dropped with its edge. An
-// outline vertex lies on its edges and never moves. `O(m)` for `m` vertices.
+// rounds its crossing; a vertex then still outside the block is moved so onto its nearest
+// outline edge. A vertex that then repeats the next one is dropped with its edge. An outline
+// vertex lies on its edges and never moves. `O(m n)` for `m` vertices and `n` outline edges.
 fn crossings_inward(ring: &PartRing, outline: &[Point]) -> (Vec<Point>, Vec<Along>) {
     let (n, m) = (outline.len(), ring.points.len());
     let mut points = ring.points.clone();
@@ -759,6 +760,16 @@ fn crossings_inward(ring: &PartRing, outline: &[Point]) -> (Vec<Point>, Vec<Alon
                 *point = inward_onto(*point, a, b);
             }
         }
+        // a vertex still outside the block (near a corner of the outline, or a crossing of
+        // land taken out with the outline, whose edges are on no outline edge): moved the same
+        // way onto its nearest outline edge, at most three times
+        for _ in 0..3 {
+            if point_in_polygon(outline, *point) != Place::Outside {
+                break;
+            }
+            let i = nearest_edge(outline, *point);
+            *point = inward_onto(*point, outline[i], outline[(i + 1) % n]);
+        }
     }
     let mut kept_points = Vec::with_capacity(m);
     let mut kept_along = Vec::with_capacity(m);
@@ -769,6 +780,34 @@ fn crossings_inward(ring: &PartRing, outline: &[Point]) -> (Vec<Point>, Vec<Alon
         }
     }
     (kept_points, kept_along)
+}
+
+// The edge of the closed ring `ring` nearest to `v`: the least squared distance, compared
+// exactly as a fraction; the first such edge on a tie. `O(r)`.
+fn nearest_edge(ring: &[Point], v: Point) -> usize {
+    let m = ring.len();
+    let distance = |j: usize| -> (i128, i128) {
+        let (a, c) = (ring[j], ring[(j + 1) % m]);
+        let d = sub(c, a);
+        let l2 = len2(d);
+        let t = dot(sub(v, a), d);
+        if t <= 0 || l2 == 0 {
+            (len2(sub(v, a)), 1)
+        } else if t >= l2 {
+            (len2(sub(v, c)), 1)
+        } else {
+            let x = cross(d, sub(v, a));
+            (x * x, l2)
+        }
+    };
+    let mut best = 0;
+    for j in 1..m {
+        let (x, y) = (distance(j), distance(best));
+        if x.0 * y.1 < y.0 * x.1 {
+            best = j;
+        }
+    }
+    best
 }
 
 // The inward rounding (against the edge from `a` to `b`, the land on its left) of the projection
@@ -805,28 +844,7 @@ fn vertices_put_back(points: &mut Vec<Point>, along: &mut Vec<Along>, outline: &
             continue;
         }
         let m = points.len();
-        // the nearest edge: squared distance as a fraction, compared exactly
-        let distance = |j: usize| -> (i128, i128) {
-            let (a, c) = (points[j], points[(j + 1) % m]);
-            let d = sub(c, a);
-            let l2 = len2(d);
-            let t = dot(sub(v, a), d);
-            if t <= 0 || l2 == 0 {
-                (len2(sub(v, a)), 1)
-            } else if t >= l2 {
-                (len2(sub(v, c)), 1)
-            } else {
-                let x = cross(d, sub(v, a));
-                (x * x, l2)
-            }
-        };
-        let mut best = 0;
-        for j in 1..m {
-            let (x, y) = (distance(j), distance(best));
-            if x.0 * y.1 < y.0 * x.1 {
-                best = j;
-            }
-        }
+        let best = nearest_edge(points, v);
         let (a, c) = (points[best], points[(best + 1) % m]);
         let old = along[best];
         let on = |e: usize, p: Point| {

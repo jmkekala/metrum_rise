@@ -22,20 +22,22 @@ fn whole_is_today(block: &RoadBlock) -> [u32; 4] {
     let lengths = side_lengths(&normal);
     let mut differ = [0; 4];
     for (k, &u) in CUT_USES.iter().enumerate() {
+        let profile = Cut::of(u).profile();
+        let today = match profile.method {
+            SplitMethod::Strips => strips(&normal, &profile),
+            SplitMethod::BoxSplit => split_road_block(block, &profile),
+        };
+        // a block with no street side has nothing to zone: today's cut must give nothing too
         let Some(cut) = cut_block(block, &BlockZoning::whole(&lengths, u)) else {
+            differ[k] += u32::from(!today.is_empty());
             continue;
         };
-        let profile = Cut::of(u).profile();
         assert_eq!(cut.cuts.len(), 1);
         assert_eq!(
             super::super::cut::input_of(&cut.cuts[0].copy),
             super::super::cut::input_of(&normal),
             "the copy of a block zoned whole is the block"
         );
-        let today = match profile.method {
-            SplitMethod::Strips => strips(&normal, &profile),
-            SplitMethod::BoxSplit => split_road_block(block, &profile),
-        };
         differ[k] += u32::from(cut.parcels[..cut.free as usize] != today[..]);
     }
     differ
@@ -45,7 +47,6 @@ fn whole_is_today(block: &RoadBlock) -> [u32; 4] {
 // on (its guessed dead ends), the cut's list hash is the pinned one; for the box profiles the
 // copy is the block, so the box split of the copy gives the pinned list hashes.
 fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
-    let exp = expected();
     let blocks = crate::simulation::parcels::fixtures::test_blocks();
     let (mut houses, mut hashes) = (0u32, Vec::new());
     let mut boxes = [(0u32, Vec::new()), (0u32, Vec::new()), (0u32, Vec::new())];
@@ -56,12 +57,14 @@ fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
             .unwrap();
         let block = closed_at(&guessed, [0, 0]);
         let lengths = side_lengths(&guessed);
+        // a block with no street side has nothing to zone: no cut, no parcels
         let cut = cut_block(
             &block,
             &BlockZoning::whole(&lengths, LandUse::ResidentialLow),
-        )
-        .unwrap();
-        let free = &cut.parcels[..cut.free as usize];
+        );
+        let free = cut
+            .as_ref()
+            .map_or(&[][..], |c| &c.parcels[..c.free as usize]);
         houses += free.len() as u32;
         hashes.push(block_hash(free));
         let plain = tb.block().unwrap();
@@ -71,13 +74,11 @@ fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
         {
             let u = [CUT_USES[1], CUT_USES[3], CUT_USES[2]][k];
             let lengths = side_lengths(&plain);
-            let cut =
-                cut_block(&closed_at(&plain, [0, 0]), &BlockZoning::whole(&lengths, u)).unwrap();
-            let parcels = box_split(&cut.cuts[0].copy, &tp.profile());
+            let cut = cut_block(&closed_at(&plain, [0, 0]), &BlockZoning::whole(&lengths, u));
+            let parcels = cut.map_or(Vec::new(), |c| box_split(&c.cuts[0].copy, &tp.profile()));
             boxes[k].0 += parcels.len() as u32;
             boxes[k].1.push(block_hash(&parcels));
         }
-        let _ = exp;
     }
     (
         houses,

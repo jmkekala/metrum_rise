@@ -550,8 +550,7 @@ fn land_uses(whole: &Block, zoning: &BlockZoning, cut: &FrontageCut) -> Vec<Opti
 // rounding, running the same way, as `frontage_flags` reads it), and where its ends lie along
 // the side, in order. `O(e)`.
 fn on_side(whole: &Block, starts: &[i64], x0: Point, x1: Point) -> Option<(u32, i64, i64)> {
-    let n = whole.outline().len();
-    for e in 0..n {
+    for (e, &start) in starts.iter().enumerate() {
         if whole.edge_kinds()[e] != EdgeKind::Street {
             continue;
         }
@@ -569,7 +568,7 @@ fn on_side(whole: &Block, starts: &[i64], x0: Point, x1: Point) -> Option<(u32, 
         let l = i128::from(edge_length(whole, e));
         let at = |p: Point| {
             let t = dot(sub(p, a), d);
-            starts[e] + ((2 * t * l + l2) / (2 * l2)) as i64
+            start + ((2 * t * l + l2) / (2 * l2)) as i64
         };
         return Some((whole.edge_sides()[e], at(x0), at(x1)));
     }
