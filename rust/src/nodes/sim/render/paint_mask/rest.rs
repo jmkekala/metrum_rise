@@ -14,12 +14,11 @@
 //!
 //! [`BuiltParcels::near`]: crate::simulation::parcels::book::BuiltParcels::near
 //!
-//! **Off the core** ([`RestPlan::cut`]) the copy of the raster takes the gesture's changes, the
-//! blocks to count again are found as the commit finds them ([`blocks_to_count`] over the copies)
-//! and each is cut from nothing ([`entry_from_nothing`]: its count, the majority, the reach rule's
-//! cut, each parcel's land use at its rectangle's centre), in parallel. By the cache's rule (its
-//! entries equal cuts from nothing, bar W2-1) that is the entry the commit gives each block: a
-//! block whose majority stands keeps its polygons and reads its land uses again. Each render chunk
+//! **Off the core** ([`RestPlan::cut`]) the blocks that hold a changed texel's centre are cut
+//! from nothing ([`entry_from_nothing`]) by the copy of the frontage lines, in parallel. Round F2
+//! moved zoning onto those lines (`docs/parcels.md` section 20) and refuses the paint's gestures,
+//! so a commit writes no paint and no line: the entry is the one the block holds. Round F3
+//! rewrites this preview for the drag's lines. Each render chunk
 //! that draws a touched block then gets its whole parcel list in [`parcels_in_chunk`]'s order,
 //! the touched blocks' parcels in place of their standing ones, so it equals that chunk's list
 //! after the commit, polygon for polygon, and its outlines are laid as the standing ones are.
@@ -30,9 +29,9 @@ use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
 use crate::simulation::parcels::book::free::entry_from_nothing;
 use crate::simulation::parcels::book::{FreeBlock, NearBuilt, ParcelBook};
+use crate::simulation::parcels::frontage::FrontageLines;
 use crate::simulation::parcels::paint::{
-    ChunkKey, PaintBlocks, PaintCounters, PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange,
-    blocks_to_count,
+    PaintRaster, TEXEL_MM, Texel, TexelChange, holds,
 };
 use crate::simulation::parcels::types::Point;
 use rayon::prelude::*;
@@ -45,18 +44,14 @@ pub(crate) struct RestPlan {
     changes: Vec<TexelChange>,
     // the blocks whose boxes meet the changes' box, by key
     blocks: BTreeMap<u64, RoadBlock>,
-    // per world cell the changes' box touches, the keys of those blocks there, as the store
-    // lists them (ascending)
-    cells: Vec<(ChunkKey, Vec<u64>)>,
     // the raster's chunks under those blocks, then the changes written
     raster: PaintRaster,
+    // the frontage lines, copied
+    lines: FrontageLines,
     // the built parcels and taken land of those blocks' world cells, indexed off the core
     built: NearBuilt,
     // the standing parcels of each render chunk that draws one of those blocks, ascending
     standing: Vec<([i32; 2], ChunkParcels)>,
-    // the plan's parts' milliseconds (blocks, raster, built land, standing parcels), for the record
-    #[cfg(test)]
-    pub(crate) parts_ms: [f64; 4],
 }
 
 /// One render chunk's parcels with the touched blocks cut as the commit will cut them.
@@ -101,21 +96,10 @@ impl RestPlan {
         changes: Vec<TexelChange>,
         texels: [Texel; 2],
     ) -> Option<RestPlan> {
-        #[cfg(test)]
-        let (mut parts_ms, mut clock) = ([0.0; 4], std::time::Instant::now());
-        // the milliseconds since the last mark into part `k` (test builds)
-        #[cfg(test)]
-        let mut mark = |k: usize| {
-            parts_ms[k] = clock.elapsed().as_secs_f64() * 1000.0;
-            clock = std::time::Instant::now();
-        };
-        #[cfg(not(test))]
-        let mark = |_: usize| {};
         let world = *book.world();
         let raster = book.raster();
         let (lo, hi) = (raster.centre(texels[0]), raster.centre(texels[1]));
         let store = book.store();
-        let mut cells = Vec::new();
         let mut blocks = BTreeMap::new();
         let mut keys = Vec::new();
         let (first, last) = (world.cell_of(lo), world.cell_of(hi));
@@ -133,7 +117,6 @@ impl RestPlan {
                         blocks.entry(key).or_insert_with(|| block.clone());
                     }
                 }
-                cells.push(((i, j), keys.clone()));
             }
         }
         let union = (blocks.values()).map(block_box).reduce(|a, b| {
@@ -148,11 +131,8 @@ impl RestPlan {
             let axis = |k: usize| (p[k] - world.origin[k]).div_euclid(TEXEL_MM) as i32;
             [axis(0), axis(1)]
         };
-        mark(0);
         let window = raster.window(texel([union[0], union[1]]), texel([union[2], union[3]]));
-        mark(1);
         let built = book.built().near(&world, union);
-        mark(2);
         let mut owners: Vec<[i32; 2]> = blocks.values().map(owner_chunk).collect();
         owners.sort_unstable();
         owners.dedup();
@@ -163,49 +143,43 @@ impl RestPlan {
                 (chunk, parcels)
             })
             .collect();
-        mark(3);
         Some(RestPlan {
             world,
             changes,
             blocks,
-            cells,
             raster: window,
+            lines: book.lines().clone(),
             built,
             standing,
-            #[cfg(test)]
-            parts_ms,
         })
     }
 
-    /// Off the core: writes the changes into the copy of the raster, finds the blocks to count
-    /// again as the commit finds them and cuts each from nothing in parallel on the calling pool
-    /// (the shared pool from a thread outside the pools), then makes the parcel list of every
-    /// render chunk that draws one of them. `O(c log c)` and [`blocks_to_count`]'s tests for the
-    /// `c` changes, a count and a cut per touched block, and `O(P)` for the chunks' points.
+    /// Off the core: writes the changes into the copy of the raster, finds the blocks that
+    /// hold a changed texel's centre and cuts each from nothing by the copied lines in parallel
+    /// on the calling pool (the shared pool from a thread outside the pools), then makes the
+    /// parcel list of every render chunk that draws one of them. `O(c k n)` for the `c` changes
+    /// against the `k` blocks copied of `n` vertices, a match and a cut per touched block, and
+    /// `O(P)` for the chunks' points.
     pub(crate) fn cut(&mut self) -> RestCut {
         for change in &self.changes {
             self.raster.set(change.texel, change.new);
         }
-        let index = Candidates {
-            cells: &self.cells,
-            blocks: &self.blocks,
-        };
-        let mut touched = Vec::new();
-        blocks_to_count(
-            &self.raster,
-            &self.changes,
-            &[],
-            &index,
-            &mut PaintCounters::default(),
-            &mut touched,
-        );
+        let touched: Vec<u64> = (self.blocks.iter())
+            .filter(|(_, block)| {
+                self.changes.iter().any(|c| {
+                    let p = self.raster.centre(c.texel);
+                    holds(&block.input.outline, [p[0] - block.origin[0], p[1] - block.origin[1]])
+                })
+            })
+            .map(|(&key, _)| key)
+            .collect();
         let built = std::mem::take(&mut self.built).index(&self.world);
-        let (raster, built, world, blocks) = (&self.raster, &built, &self.world, &self.blocks);
+        let (lines, built, world, blocks) = (&self.lines, &built, &self.world, &self.blocks);
         let entries: BTreeMap<u64, Option<FreeBlock>> = crate::thread_pools::install(|| {
             (touched.par_iter())
-                .map_init(ScanScratch::default, |scratch, &key| {
+                .map(|&key| {
                     let entry = (blocks.get(&key))
-                        .and_then(|block| entry_from_nothing(raster, block, built, world, scratch));
+                        .and_then(|block| entry_from_nothing(lines, block, built, world));
                     (key, entry)
                 })
                 .collect()
@@ -319,26 +293,3 @@ fn block_box(block: &RoadBlock) -> [i64; 4] {
     })
 }
 
-// The store's blocks as the plan copied them: per world cell of the changes' box the blocks whose
-// boxes meet that box. A block that holds a changed texel's centre is among them, so the blocks
-// to count again are the store's.
-struct Candidates<'a> {
-    cells: &'a [(ChunkKey, Vec<u64>)],
-    blocks: &'a BTreeMap<u64, RoadBlock>,
-}
-
-impl PaintBlocks for Candidates<'_> {
-    fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
-        out.clear();
-        if let Ok(at) = self.cells.binary_search_by_key(&chunk, |(cell, _)| *cell) {
-            out.extend_from_slice(&self.cells[at].1);
-        }
-    }
-
-    fn block(&self, key: u64) -> Option<&RoadBlock> {
-        self.blocks.get(&key)
-    }
-}
-
-#[cfg(test)]
-mod tests;

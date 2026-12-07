@@ -69,7 +69,7 @@ impl BuildingAllocator {
         let mut scratch = crate::simulation::parcels::rect::RectScratch::default();
         for (_, entry) in book.painted_blocks() {
             let free = entry.cut.free as usize;
-            for (&key, zoned) in entry.keys.iter().zip(&entry.cut.zoned[..free]) {
+            for (&key, zoned) in entry.keys.iter().zip(&entry.cut.land_use[..free]) {
                 let Some(use_) = zoned else {
                     continue;
                 };

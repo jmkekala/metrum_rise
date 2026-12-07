@@ -1,29 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `{"op":"paint"}` and `{"op":"place_parcel"}` (`PARCEL-08` round G3, `docs/parcels.md` section
-//! 19.24): the parcel system's paint written by the game's paint gesture (press, moves, release:
-//! `nodes/sim/paint.rs`, the paint tool's own Rust), and one building put on an exact plot of a
-//! painted block, the free parcel named by its key or by a point in it, through growth's
-//! placement (`street_scene::place_on_free_parcel`); with `"joined": true` the plot growth gives
-//! the asset there, a joined plot when the parcel alone does not hold it (round X2).
+//! `{"op":"zone"}` and `{"op":"place_parcel"}` (`PARCEL-08` round G3, `PARCEL-09` round F2,
+//! `docs/parcels.md` sections 19.24 and 20): the parcel system's land zoned by frontage lines
+//! through the game's line step (`nodes/sim/paint.rs`: a stretch of one street side, or every
+//! side of a block, one undo step each), and one building put on an exact plot of a zoned block,
+//! the free parcel named by its key or by a point in it, through growth's placement
+//! (`street_scene::place_on_free_parcel`); with `"joined": true` the plot growth gives the asset
+//! there, a joined plot when the parcel alone does not hold it (round X2).
 
-use super::{Outcome, known, number};
+use super::{Outcome, known};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_land};
-use crate::nodes::sim::paint::PaintGesture;
 use crate::simulation::buildings::allocator::LandKind;
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintTool};
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
 
-/// A paint gesture: the tool, the value, the press and the moves.
+/// A `zone` operation: the value, and a stretch of one street side or a block.
 #[derive(Clone, Debug)]
-pub(super) struct Gesture {
-    tool: PaintTool,
-    value: Paint,
-    at: [f32; 2],
-    to: Vec<[f32; 2]>,
+pub(super) struct Zoning {
+    value: LineValue,
+    place: ZonePlace,
+}
+
+/// Where a `zone` operation writes its lines.
+#[derive(Clone, Debug)]
+enum ZonePlace {
+    // the street side of the block holding `from` nearest to it, from `from`'s place on it to
+    // `to`'s
+    Stretch { from: [f32; 2], to: [f32; 2] },
+    // every street side of the block holding the point, but its runs kept empty
+    Block([f32; 2]),
 }
 
 /// Where a building goes: a free parcel's key, or the free parcel holding a point.
@@ -42,16 +50,15 @@ pub(super) struct Placing {
     pub(super) joined: bool,
 }
 
-/// A paint value by name: a land use (`residential_low` ... `industrial_high`, the land use's
-/// name in snake case), `keep_empty`, `park` or `none` (erase).
-pub(super) fn paint_value(name: &str) -> Option<Paint> {
+/// A line value by name: a land use (`residential_low` ... `industrial_high`, the land use's
+/// name in snake case), `keep_empty` or `erase`.
+pub(super) fn line_value(name: &str) -> Option<LineValue> {
     match name {
-        "none" => Some(Paint::None),
-        "keep_empty" => Some(Paint::KeepEmpty),
-        "park" => Some(Paint::Park),
+        "erase" => Some(LineValue::Erase),
+        "keep_empty" => Some(LineValue::KeepEmpty),
         _ => (LandUse::ALL.into_iter())
             .find(|use_| land_use_name(*use_) == name)
-            .map(Paint::Land),
+            .map(LineValue::Land),
     }
 }
 
@@ -81,42 +88,29 @@ fn point(op: &Value, key: &str) -> Outcome<Option<[f32; 2]>> {
     }
 }
 
-/// `{"op":"paint","value":V,"tool":"brush"|"fill"|"stroke","at":[x,z],"to":[[x,z],...],
-/// "radius":R}`: the brush's radius in metres (default 20, the game's; held to 5 to 100 m).
-pub(super) fn parse_paint(op: &Value) -> Outcome<Gesture> {
-    known(op, &["value", "tool", "at", "to", "radius"])?;
+/// `{"op":"zone","value":V,"from":[x,z],"to":[x,z]}` (a stretch of the street side nearest
+/// `from` in the block holding it) or `{"op":"zone","value":V,"block":[x,z]}` (every street side
+/// of the block holding the point).
+pub(super) fn parse_zone(op: &Value) -> Outcome<Zoning> {
+    known(op, &["value", "from", "to", "block"])?;
     let name = op
         .get("value")
         .and_then(Value::as_str)
-        .ok_or("op paint: `value` names the paint")?;
-    let value = paint_value(name).ok_or_else(|| {
-        format!("op paint: unknown value '{name}' (a land use such as residential_low, keep_empty, park, none)")
+        .ok_or("op zone: `value` names the land use")?;
+    let value = line_value(name).ok_or_else(|| {
+        format!("op zone: unknown value '{name}' (a land use such as residential_low, keep_empty, erase)")
     })?;
-    let radius = (number(op, "radius")?.unwrap_or(20.0) * 1000.0).round() as i64;
-    let tool = match op.get("tool").and_then(Value::as_str).unwrap_or("brush") {
-        "brush" => PaintTool::Brush { radius },
-        "fill" => PaintTool::Fill,
-        "stroke" => PaintTool::Stroke,
-        other => {
-            return Err(format!("op paint: unknown tool '{other}' (brush, fill, stroke)").into());
+    let place = match (point(op, "from")?, point(op, "to")?, point(op, "block")?) {
+        (Some(from), Some(to), None) => ZonePlace::Stretch { from, to },
+        (None, None, Some(at)) => ZonePlace::Block(at),
+        _ => {
+            return Err(
+                "op zone: give `from` and `to` (a stretch of one street side) or `block` (a point in a block)"
+                    .into(),
+            );
         }
     };
-    let at = point(op, "at")?.ok_or("op paint: `at` is the press [x, z]")?;
-    let to = match op.get("to") {
-        None => Vec::new(),
-        Some(list) => list
-            .as_array()
-            .ok_or("op paint: `to` lists points")?
-            .iter()
-            .map(|p| point(&json!({"op": "paint", "p": p}), "p").map(Option::unwrap))
-            .collect::<Outcome<_>>()?,
-    };
-    Ok(Gesture {
-        tool,
-        value,
-        at,
-        to,
-    })
+    Ok(Zoning { value, place })
 }
 
 /// `{"op":"place_parcel","asset":ID,"parcel":KEY}` or `...,"at":[x,z]}`, and `"joined":true`
@@ -143,22 +137,38 @@ pub(super) fn parse_place(op: &Value) -> Outcome<Placing> {
     Ok(Placing { asset: asset.to_owned(), plot, joined })
 }
 
-/// Paints `gesture` through the game's paint gesture; the row: the texels written.
-pub(super) fn paint(core: &mut SimCore, gesture: &Gesture) -> Value {
+/// Zones `zoning` through the game's line step; the row: the `lines` the step kept (0 for a step
+/// that changed nothing), the book's line count and its zoned blocks, or `refused` with the
+/// reason.
+pub(super) fn zone(core: &mut SimCore, zoning: &Zoning) -> Value {
     let mm = |p: [f32; 2]| {
         [
             (f64::from(p[0]) * 1000.0).round() as i64,
             (f64::from(p[1]) * 1000.0).round() as i64,
         ]
     };
-    let mut session = PaintGesture::default();
-    session.begin(core, gesture.tool, gesture.value, mm(gesture.at));
-    for &p in &gesture.to {
-        session.move_to(core, mm(p));
-    }
-    let written = session.commit(core);
+    let written = match zoning.place {
+        ZonePlace::Stretch { from, to } => core.zone_stretch(mm(from), mm(to), zoning.value),
+        ZonePlace::Block(at) => core.zone_block_at(mm(at), zoning.value),
+    };
     core.adopt_pending_cell_lots();
-    json!({"op": "paint", "texels": written, "painted_blocks": core.parcels.painted_block_count()})
+    let mut row = json!({"op": "zone", "value": zoning.value.code()});
+    match written {
+        Some(Ok(lines)) => {
+            row["lines"] = lines.into();
+            row["held"] = core.parcels.lines().len().into();
+            row["zoned_blocks"] = core.parcels.painted_block_count().into();
+        }
+        Some(Err(e)) => {
+            row["verdict"] = "refused".into();
+            row["reason"] = format!("{e:?}").into();
+        }
+        None => {
+            row["verdict"] = "refused".into();
+            row["reason"] = "no block holds the point, or the stretch has no length".into();
+        }
+    }
+    row
 }
 
 /// Places `placing.asset` on its plot; the row: `built` with the building, its built parcel, the

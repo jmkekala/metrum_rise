@@ -246,7 +246,11 @@ fn staging_ops_and_clock_times_are_checked() {
         {"op": "drive", "seconds": 5, "trace": false}]}"#;
     assert!(SceneSpec::parse(ok).is_ok());
     for bad in [
-        r#"{"v": 1, "ops": ["paint"]}"#,
+        r#"{"v": 1, "ops": ["zone"]}"#,
+        r#"{"v": 1, "ops": [{"op": "paint", "value": "residential_low", "at": [0, 0]}]}"#,
+        r#"{"v": 1, "ops": [{"op": "zone", "value": "residential_low", "from": [0, 0]}]}"#,
+        r#"{"v": 1, "ops": [{"op": "zone", "value": "park", "block": [0, 0]}]}"#,
+        r#"{"v": 1, "ops": [{"op": "zone", "value": "erase", "block": [0, 0], "from": [0, 0], "to": [1, 0]}]}"#,
         r#"{"v": 1, "ops": [{"op": "run"}]}"#,
         r#"{"v": 1, "ops": [{"op": "run", "hours": 1, "until": "2:00:00"}]}"#,
         r#"{"v": 1, "ops": [{"op": "door_walkers", "at": [0.5]}]}"#,
@@ -386,29 +390,34 @@ fn drive_follows_each_truck_through_its_joins() {
     }
 }
 
-// `PARCEL-08` round G3 (bar G3-7): a scene paints the land beside its street with the game's
-// paint gesture, puts one building on a named free parcel (by a point in it, then another by
-// its key), and reads the parcels back from its save: the built parcels with their buildings,
-// the free parcels left with their keys and land uses.
+// `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
+// its street by frontage lines through the game's line step (a stretch on each side of the world
+// cell's line at x = 0), puts one building on a named free parcel (by a point in it, then another
+// by its key), and reads the parcels back from its save: the built parcels with their buildings,
+// the free parcels left with their keys and land uses, and the lines.
 #[test]
-fn a_scene_paints_a_block_and_builds_on_a_named_plot() {
+fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
     let dir = scratch("parcels");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
-        "ops": [{"op": "paint", "value": "residential_low", "tool": "brush", "radius": 32,
-                 "at": [-100, 35], "to": [[100, 35]]},
-                {"op": "place_parcel", "asset": "kuopio-test:building.residential.house_1", "at": [-60, 25]},
+        "ops": [{"op": "zone", "value": "residential_low", "from": [-110, 12], "to": [-1, 12]},
+                {"op": "zone", "value": "residential_low", "from": [1, 12], "to": [110, 12]},
+                {"op": "place_parcel", "asset": "kuopio-test:building.residential.house_1", "at": [-75, 25]},
                 {"op": "place_parcel", "asset": "kuopio-test:building.commercial.kiosk_1", "at": [60, 25]}]}"#,
     )
     .unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
     let mut built = build(&spec, &dir, &entries).unwrap();
     let stage = &built.stage;
-    assert_eq!(stage[0]["op"], "paint");
-    assert!(stage[0]["texels"].as_u64() > Some(0), "{}", stage[0]);
+    for row in &stage[..2] {
+        assert_eq!(row["op"], "zone");
+        assert_eq!(row["lines"], 1, "{row}");
+    }
+    assert_eq!(stage[1]["held"], 2, "{}", stage[1]);
+    let stage = &stage[1..];
     assert_eq!(stage[1]["verdict"], "built", "{}", stage[1]);
     let house_key = stage[1]["parcel"].as_u64().unwrap();
-    // a kiosk on land painted for houses is not legal there
+    // a kiosk on land zoned for houses is not legal there
     assert_eq!(stage[2]["verdict"], "refused", "{}", stage[2]);
     assert_eq!(stage[2]["reason"], "NotLegal", "{}", stage[2]);
 
@@ -416,10 +425,13 @@ fn a_scene_paints_a_block_and_builds_on_a_named_plot() {
     let (rows, summary) = query::run(&mut built.core, &built.clock, "parcels", false, None).unwrap();
     assert_eq!(summary["built_parcels"], 1, "{summary}");
     assert!(summary["zoned"].as_u64() > Some(1), "{summary}");
+    // the widest left (the stretch's parcels are as wide as its length allows)
     let free = rows
         .iter()
-        .find(|r| r["kind"] == "free" && r["land_use"] == "residential_low")
+        .filter(|r| r["kind"] == "free" && r["land_use"] == "residential_low")
+        .max_by(|a, b| a["area"].as_f64().unwrap().total_cmp(&b["area"].as_f64().unwrap()))
         .expect("a zoned free parcel");
+    assert_eq!(free["cut"], "residential_low", "{free}");
     assert_ne!(free["parcel"].as_u64(), Some(house_key), "the built parcel is no longer free");
     let key = free["parcel"].as_u64().unwrap();
     let mut report = Vec::new();
@@ -436,6 +448,8 @@ fn a_scene_paints_a_block_and_builds_on_a_named_plot() {
     let mut core = query::load_save(&save, &entries).unwrap();
     let (rows, summary) = query::run(&mut core, &Default::default(), "parcels", false, None).unwrap();
     assert_eq!(summary["built_parcels"], 2, "{summary}");
+    assert_eq!(summary["lines"], 2, "{summary}");
+    assert_eq!(rows.iter().filter(|r| r["kind"] == "line").count(), 2);
     let built_rows: Vec<&serde_json::Value> = rows.iter().filter(|r| r["kind"] == "built").collect();
     for (row, placed) in built_rows.iter().zip([&stage[1], &report[0]]) {
         assert_eq!(row["built"], placed["built"], "{row}");
@@ -458,8 +472,8 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
     let dir = scratch("joined");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test:setback"],
-        "ops": [{"op": "paint", "value": "residential_medium", "tool": "brush", "radius": 40,
-                 "at": [-100, 40], "to": [[100, 40]]}]}"#,
+        "ops": [{"op": "zone", "value": "residential_medium", "block": [-60, 40]},
+                {"op": "zone", "value": "residential_medium", "block": [60, 40]}]}"#,
     )
     .unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
@@ -470,7 +484,7 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
         .filter(|r| r["kind"] == "free" && r["land_use"] == "residential_medium")
         .filter_map(|r| r["parcel"].as_u64())
         .collect();
-    assert!(!keys.is_empty(), "painted parcels");
+    assert!(!keys.is_empty(), "zoned parcels");
     let row_house = "kuopio-test:building.residential.rowhouse_1";
     let place = |built: &mut super::scene::Built, key: u64, joined: bool| {
         let mut report = Vec::new();
@@ -498,3 +512,4 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
     assert!(single.is_some(), "a single parcel refuses the row house");
     assert!(stage::check(&[json!({"op": "place_parcel", "asset": row_house, "at": [0, 20], "joined": 1})]).is_err());
 }
+

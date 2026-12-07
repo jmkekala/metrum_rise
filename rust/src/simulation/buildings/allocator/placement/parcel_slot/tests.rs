@@ -10,7 +10,7 @@ use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city};
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::Paint;
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::types::Point;
 use std::collections::BTreeMap;
 
@@ -99,7 +99,7 @@ pub(crate) fn painted_town() -> SimCore {
         (LandUse::CommercialLow, 100.0, 0.0),
         (LandUse::ResidentialLow, -180.0, -100.0),
     ] {
-        fill(&mut core, Paint::Land(use_), x, z);
+        fill(&mut core, LineValue::Land(use_), x, z);
     }
     core.adopt_pending_cell_lots();
     core
@@ -364,7 +364,7 @@ fn slope_street(gradient: godot::prelude::Vector2, asset: &str) -> SimCore {
     )
     .expect("the street");
     core.adopt_pending_cell_lots();
-    fill(&mut core, Paint::Land(land_use_of(asset)), 40.0, 30.0);
+    fill(&mut core, LineValue::Land(land_use_of(asset)), 40.0, 30.0);
     core
 }
 
@@ -676,7 +676,7 @@ fn explicit_sites_fields_and_extraction_areas_are_taken_land() {
         let land = taken_of(&mut core, owner);
         assert_eq!(land.len(), 2, "{asset}: the lot and the area");
         for x in [-60.0, 60.0] {
-            fill(&mut core, Paint::Land(LandUse::IndustrialLow), x, 30.0);
+            fill(&mut core, LineValue::Land(LandUse::IndustrialLow), x, 30.0);
             let key = block_at(&core, x, 30.0);
             no_free_parcel_across(&mut core, key, &land, asset);
         }
@@ -801,7 +801,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();
     for &(x, z) in &points {
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, z);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
     }
     let (mut book_add, mut alloc_place, mut alloc_remove, mut book_release) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -1132,7 +1132,7 @@ fn the_tapped_book_equals_telling_everything() {
     }
     told_as_everything(&mut core, "the streets");
     for x in [-150.0, 150.0] {
-        fill(&mut core, Paint::Land(LandUse::ResidentialLow), x, 30.0);
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, 30.0);
     }
     let farm = (core.place_industry_building_internal(
         "kuopio-test:building.agricultural.grain_farm_1",

@@ -125,9 +125,11 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // set on the road there; now they are set at its door as it stood before the edit, as the lot
 // batch sets every occupant it evicts (two agents' place along the lane; the buildings, the
 // households, the book and every other part are the same bytes).
+// Round F2 recorded them again: the town zoned by the block gesture's lines (`fill`), its zoned
+// land a raster derived from the parcels, the lines in place of the paint.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x89cc6d3d291645a9, 0xf9461ecb6eade155),
-    ("widening", 0xfb1e135a620050c0, 0xf9461ecb6eade155),
+    ("stroke", 0x1c2d3370a47caa56, 0x48a19360164eb621),
+    ("widening", 0x3a86f6d42d9216ad, 0x48a19360164eb621),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -264,7 +266,7 @@ fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u6
 fn parcel_take_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::land_use::LandUse;
-    use crate::simulation::parcels::paint::{Paint, PaintTool};
+    use crate::simulation::parcels::frontage::LineValue;
     let residents: u32 = std::env::var("METRUM_R1B_RESIDENTS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -300,14 +302,13 @@ fn parcel_take_record_on_the_benchmark_city() {
             "the block's street {line:?}"
         );
     }
-    // Houses along the trunk: a brush strip 5 to 45 m off its centreline.
-    crate::simulation::parcels::book::tests::gesture(
+    // Houses along the trunk: a line step along its south side (round F2).
+    assert!(crate::simulation::parcels::book::tests::zone(
         &mut core,
-        PaintTool::Brush { radius: 20_000 },
-        Paint::Land(LandUse::ResidentialLow),
-        (east - 30.0, trunk_z - 25.0),
-        &[(west + 30.0, trunk_z - 25.0)],
-    );
+        LineValue::Land(LandUse::ResidentialLow),
+        (east - 30.0, trunk_z - 12.0),
+        (west + 30.0, trunk_z - 12.0),
+    ));
     core.adopt_pending_cell_lots();
     let mut houses = Vec::new();
     for key in 0..80 {

@@ -29,10 +29,8 @@ use super::*;
 use crate::nodes::sim::render::paint_mask::{
     self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision, rest,
 };
-use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::paint::{
-    PAINT_VALUES, Paint, PaintSession, PaintTool, RoadbedLand,
-};
+use crate::simulation::parcels::frontage::LineValue;
+use crate::simulation::parcels::paint::{PAINT_VALUES, Paint};
 use std::sync::PoisonError;
 
 /// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
@@ -395,14 +393,15 @@ impl SimulationNode {
         Some(OutlinePlan::of(&core.parcels, chunk))
     }
 
-    /// Fills the block that holds the world point `at` (`x`, `z` metres) with the paint code
-    /// `value` (0 to 11), as the paint tool's block fill does, through the book (`PaintSession`
-    /// on its raster, then `note_paint`); returns the texels written, 0 for none or an unknown
-    /// value. For tests and the agent tools until the paint tool's bridge (round T1) is in the
-    /// tree: the edit is not on the undo history. Waits for the core and adopts first.
+    /// Zones every street side of the block that holds the world point `at` (`x`, `z` metres)
+    /// with the line value `value` (0 erase, 1 to 9 the land uses, 10 keep empty), as the block
+    /// gesture of `docs/parcels.md` section 20.6 does (round F2: `SimCore::zone_block_at`, one
+    /// line step on the undo history); returns the lines written, 0 for none, an unknown value
+    /// or a point in no block. For tests and the agent tools until the drag's bridge (round F3)
+    /// is in the tree. Waits for the core and adopts first.
     #[func]
     pub fn debug_parcel_paint_fill(&self, at: Vector2, value: i32) -> i64 {
-        let Some(value) = u8::try_from(value).ok().and_then(Paint::from_code) else {
+        let Some(value) = u8::try_from(value).ok().and_then(LineValue::from_code) else {
             return 0;
         };
         let press = [
@@ -410,30 +409,10 @@ impl SimulationNode {
             (f64::from(at.y) * 1000.0).round() as i64,
         ];
         let mut core = self.lock_core();
-        core.adopt_pending_cell_lots();
-        let core = &mut *core;
-        let book = &mut core.parcels;
-        let mut session = PaintSession::new();
-        let changes = {
-            let store = book.store();
-            let mut keys = Vec::new();
-            store.blocks_in_chunk(book.world().cell_of(press), &mut keys);
-            let near: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
-            let mut land = RoadbedLand::new(&core.transit_network.roadbed);
-            session.begin(
-                book.raster(),
-                &mut land,
-                &near,
-                PaintTool::Fill,
-                value,
-                press,
-            );
-            session.preview().to_vec()
-        };
-        let written = session.commit(book.raster_mut());
-        book.note_paint(&changes);
-        super::vegetation_api::bump_painted_patches(core, &changes);
-        written as i64
+        match core.zone_block_at(press, value) {
+            Some(Ok(lines)) => lines as i64,
+            _ => 0,
+        }
     }
 }
 

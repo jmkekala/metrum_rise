@@ -55,6 +55,8 @@ impl PaintBridge {
         result.set("chunks", PackedInt32Array::from(self.chunks.as_slice()));
         result.set("texels", PackedInt32Array::from(self.texels.as_slice()));
         result.set("values", PackedByteArray::from(self.values.as_slice()));
+        // round F2: why the press was refused (zoning is by frontage lines; the drag is F3's)
+        result.set("refusal", self.gesture.refusal().unwrap_or_default());
         result
     }
 }

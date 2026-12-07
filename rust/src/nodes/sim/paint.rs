@@ -1,149 +1,106 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The paint tool in the running game (`PARCEL-09` part 2, `docs/parcels.md` sections 19.3 and
-//! 19.7): one gesture on the live paint raster under the core lock, its commit to the raster,
-//! the shared undo stack and the parcel book, and the undo and redo of a committed gesture.
+//! The paint tool in the running game (`PARCEL-09` part 2, `docs/parcels.md` sections 19.3, 19.7
+//! and 20): the line steps of zoning by frontage, their place on the shared undo stack, and the
+//! paint gesture's bridge calls, refused until round F3 builds the drag.
 //!
-//! **The flow.** The bridge holds a [`PaintGesture`] (Godot's main thread, as the road tool's
-//! session) and calls it with the locked core: [`PaintGesture::begin`] at the press,
-//! [`PaintGesture::move_to`] at each pointer move, [`PaintGesture::commit`] at the release or
-//! [`PaintGesture::cancel`]. Each call adopts a road commit's pending book first (the rule of
-//! access, section 19.2), reads the raster, the roadbed's land ([`RoadbedLand`]) and, at the
-//! press, the blocks of the press's world cell (`PaintBlocks` on the block store), and leaves the
-//! preview in the gesture: the texels the commit will write, each with its value before and after.
+//! **Round F2.** The parcel book cuts its free parcels by frontage lines (section 20.2). A line
+//! step ([`SimCore::zone_lines`]: a stretch of one street side, [`SimCore::zone_stretch`], or
+//! every side of a block, [`SimCore::zone_block_at`]) writes the lines in the book, pushes its
+//! undo record on the game's one undo stack as a [`PaintStep`] (Ctrl+Z takes back the last edit
+//! of any kind, section 19.12) and bumps the vegetation patches whose zoned land came or went.
+//! The paint's three gestures ([`PaintGesture`]) are refused with one reason,
+//! [`GESTURE_REFUSED`]: the bridge's calls keep their shapes and answer with an inactive, empty
+//! preview, so the scripts run without errors until round F3 rewrites the session.
 //!
-//! **The commit** writes exactly the preview, pushes it on the game's one undo stack as a
-//! [`PaintStep`] (Ctrl+Z takes back the last edit of any kind, section 19.12) and tells the book
-//! ([`ParcelBook::note_paint`](crate::simulation::parcels::book::ParcelBook::note_paint)) the
-//! texels it changed. The session's own undo history ([`PaintSession::undo`]) is not used in the
-//! game: the commit is applied here, so the session keeps no step. The raster must not change
-//! between a gesture's press and its commit; nothing but a paint commit, undo or redo writes it,
-//! and an undo or redo can come while the pointer is down, so the commit checks every texel's
-//! value before against the raster and refuses the gesture when one differs (`O(changes log
-//! chunks)`, the commit's own bound).
-//!
-//! **Undo and redo** apply a step backwards or forwards, byte for byte, and tell the book the
-//! texels they changed, with the values the other way round for an undo.
+//! **Undo and redo** apply a step backwards or forwards ([`ParcelBook::apply_lines`]): its new
+//! lines out and its dropped lines back under their ids, or the reverse.
 //!
 //! **Why a parcel stays empty** (round X1): with the pointer resting on a zoned free parcel,
 //! [`SimCore::empty_parcel_at`] gives the refusal `query lots` gives it (its first candidate's, in
 //! selection order) and [`refusal_line`] the player's words for it.
+//!
+//! [`ParcelBook::apply_lines`]: crate::simulation::parcels::book::ParcelBook::apply_lines
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::paint::{
-    Paint, PaintSession, PaintTool, RoadbedLand, TexelChange, holds,
-};
+use crate::simulation::parcels::book::{LineStep, block_lines, stretch_line};
+use crate::simulation::parcels::frontage::{LineError, LineValue, MatchCounters};
+use crate::simulation::parcels::paint::{Paint, PaintTool, TexelChange, holds};
 use crate::simulation::parcels::types::Point;
 
 #[cfg(test)]
 mod tests;
 
-/// One paint gesture between Godot events: the parcel paint's session and the press's block
-/// keys. Not simulation state: a gesture in progress, held by the bridge; a load or an undo
-/// while it runs makes its commit refuse rather than write a stale preview.
+/// Why a paint gesture is refused (round F2): zoning is by frontage lines, and the drag that
+/// writes them comes with round F3.
+pub(crate) const GESTURE_REFUSED: &str =
+    "zoning is by street frontage now: the drag along a street comes in the next round";
+
+/// A paint gesture between Godot events. Round F2 refuses every gesture ([`GESTURE_REFUSED`]):
+/// nothing begins, the preview is empty and a commit writes nothing. Not simulation state.
 #[derive(Default)]
 pub(crate) struct PaintGesture {
-    session: PaintSession,
-    // the keys of the blocks near the press, reused between gestures
-    keys: Vec<u64>,
+    // the reason the last press was refused
+    refused: Option<&'static str>,
 }
 
-/// A committed gesture on the shared undo stack: every texel it wrote, with the value before and
-/// after, in the order written. `O(changes)` memory.
-pub(crate) struct PaintStep(Box<[TexelChange]>);
+/// A line step on the shared undo stack (`docs/parcels.md` section 20.2): the lines it drew and
+/// the lines it dropped. `O(points)` memory.
+pub(crate) struct PaintStep(LineStep);
 
 impl PaintStep {
-    /// The texels the gesture wrote.
-    pub(crate) fn changes(&self) -> &[TexelChange] {
+    /// The book's undo record of the step.
+    pub(crate) fn lines(&self) -> &LineStep {
         &self.0
     }
 }
 
 impl PaintGesture {
-    /// Begins a gesture of `tool` painting `value` at the world point `at` (millimetres, `[x,
-    /// z]`); a gesture in progress is cancelled. The blocks near the press are those whose
-    /// bounding boxes touch the press's world cell, which holds every block that holds the press
-    /// (fill and stroke read only that block). Returns the preview. Adopts first. The bounds of
-    /// `docs/parcels.md` section 2 plus `O(k log B)` for the `k` blocks of the cell.
+    /// A press of `tool` painting `value` at `at`: refused ([`GESTURE_REFUSED`], logged on the
+    /// buildings channel); a gesture in progress is cancelled. Returns the empty preview. `O(1)`.
     pub(crate) fn begin(
         &mut self,
-        core: &mut SimCore,
+        _core: &mut SimCore,
         tool: PaintTool,
         value: Paint,
-        at: Point,
+        _at: Point,
     ) -> &[TexelChange] {
-        core.adopt_pending_cell_lots();
-        let core = &*core;
-        let book = &core.parcels;
-        let store = book.store();
-        store.blocks_in_chunk(book.world().cell_of(at), &mut self.keys);
-        let blocks: Vec<&RoadBlock> = self.keys.iter().filter_map(|&k| store.block(k)).collect();
-        let mut roads = RoadbedLand::new(&core.transit_network.roadbed);
-        self.session
-            .begin(book.raster(), &mut roads, &blocks, tool, value, at);
-        self.session.preview()
+        self.refused = Some(GESTURE_REFUSED);
+        crate::debug_log!(
+            "buildings",
+            "paint_gesture refused tool={tool:?} value={value:?}: {GESTURE_REFUSED}"
+        );
+        &[]
     }
 
-    /// Moves the gesture's cursor to `at`: the brush stamps the way there, the stroke's stretch
-    /// ends there, a fill stays as clicked. Returns the preview, empty without a gesture. Adopts
-    /// first. The brush's bound per stamp and the stroke's per move (section 2).
-    pub(crate) fn move_to(&mut self, core: &mut SimCore, at: Point) -> &[TexelChange] {
-        if self.session.is_active() {
-            core.adopt_pending_cell_lots();
-            let core = &*core;
-            let mut roads = RoadbedLand::new(&core.transit_network.roadbed);
-            self.session.move_to(core.parcels.raster(), &mut roads, at);
-        }
-        self.session.preview()
+    /// The preview after a move: empty, no gesture runs.
+    pub(crate) fn move_to(&mut self, _core: &mut SimCore, _at: Point) -> &[TexelChange] {
+        &[]
     }
 
-    /// The changes the gesture in progress would commit; empty without one.
+    /// The changes the gesture in progress would commit: none.
     pub(crate) fn preview(&self) -> &[TexelChange] {
-        self.session.preview()
+        &[]
     }
 
-    /// Whether a gesture is in progress.
+    /// Whether a gesture is in progress: never.
     pub(crate) fn is_active(&self) -> bool {
-        self.session.is_active()
+        false
     }
 
-    /// Ends the gesture in progress without an edit.
-    pub(crate) fn cancel(&mut self) {
-        self.session.cancel();
+    /// The reason the last press was refused, `None` before any press.
+    pub(crate) fn refusal(&self) -> Option<&'static str> {
+        self.refused
     }
 
-    /// Writes the preview to the raster, pushes it on the shared undo stack and tells the book,
-    /// then ends the gesture. Returns the texels written (0 for a gesture that changes nothing,
-    /// which makes no undo step), or `None` when the raster no longer holds the values the
-    /// preview was made on (an undo, a redo or a load came while the pointer was down): nothing
-    /// is written then. Adopts first. `O(changes log chunks)`.
-    pub(crate) fn commit(&mut self, core: &mut SimCore) -> Option<usize> {
-        if !self.session.is_active() {
-            return Some(0);
-        }
-        core.adopt_pending_cell_lots();
-        let raster = core.parcels.raster();
-        if (self.session.preview().iter()).any(|change| raster.get(change.texel) != change.old) {
-            self.session.cancel();
-            return None;
-        }
-        let raster = core.parcels.raster_mut();
-        let step: Box<[TexelChange]> = (self.session.preview().iter())
-            .map(|&change| {
-                raster.set(change.texel, change.new);
-                change
-            })
-            .collect();
-        self.session.cancel();
-        if step.is_empty() {
-            return Some(0);
-        }
-        core.tell_book_of_paint(&step);
-        let written = step.len();
-        core.push_paint_undo(PaintStep(step));
-        Some(written)
+    /// Ends the gesture in progress without an edit: there is none.
+    pub(crate) fn cancel(&mut self) {}
+
+    /// Commits nothing: returns 0 texels written, as for a gesture that changes nothing.
+    pub(crate) fn commit(&mut self, _core: &mut SimCore) -> Option<usize> {
+        Some(0)
     }
 }
 
@@ -200,7 +157,7 @@ impl SimCore {
             }
             let entry = book.free_block(block_key)?;
             let at = (entry.free_parcels().iter()).position(|p| holds(&p.polygon, local))?;
-            Some((entry.keys[at], entry.cut.zoned[at]))
+            Some((entry.keys[at], entry.cut.land_use[at]))
         })?;
         let land_use = land_use?;
         let env = BuildingSiteEnvironment {
@@ -219,50 +176,88 @@ impl SimCore {
         Some(EmptyParcel { key, refusal })
     }
 
-    /// Takes back (`forward` false) or applies again (`forward` true) a committed gesture: the
-    /// values before in reverse order, or the values after in order, so the raster comes back
-    /// byte for byte; then tells the book the texels it changed. The raster must hold the step's
-    /// other side, which the stack's order guarantees: nothing but paint commits, their undo and
-    /// redo write it, and each of them goes through the stack. Adopts first.
-    /// `O(changes log chunks)`; an undo allocates the reversed list for the book.
-    pub(crate) fn apply_paint_step(&mut self, step: &PaintStep, forward: bool) {
+    /// Writes the lines `new` (each a value and its points, world millimetres) as one line step
+    /// of the parcel book (`docs/parcels.md` section 20.2), pushes its undo record on the shared
+    /// stack when it changed a line, and bumps the vegetation patches whose zoned land came or
+    /// went. Returns the lines the step kept, or the reason a line was refused (nothing is
+    /// written then). Adopts first. The book's `write_lines`.
+    pub(crate) fn zone_lines(
+        &mut self,
+        new: Vec<(LineValue, Vec<Point>)>,
+    ) -> Result<usize, LineError> {
         self.adopt_pending_cell_lots();
-        let raster = self.parcels.raster_mut();
-        if forward {
-            for change in step.changes() {
-                debug_assert_eq!(raster.get(change.texel), change.old);
-                raster.set(change.texel, change.new);
-            }
-            self.tell_book_of_paint(step.changes());
-        } else {
-            for change in step.changes().iter().rev() {
-                debug_assert_eq!(raster.get(change.texel), change.new);
-                raster.set(change.texel, change.old);
-            }
-            // in the order written, as a commit's
-            let reverse: Vec<TexelChange> = (step.changes().iter().rev())
-                .map(|change| TexelChange {
-                    texel: change.texel,
-                    old: change.new,
-                    new: change.old,
-                })
-                .collect();
-            self.tell_book_of_paint(&reverse);
+        let step = self.parcels.write_lines(new)?;
+        self.tell_vegetation_of_zoned_land();
+        let added = step.added.len();
+        if !step.is_empty() {
+            self.push_paint_undo(PaintStep(step));
         }
+        Ok(added)
     }
 
-    // The one place the game tells the book of written paint: a commit, an undo, a redo; and
-    // the vegetation, whose generator reads the paint (`docs/parcels.md` section 18.4). Test
-    // builds keep the lists told, so the tests can hold them against the raster.
-    fn tell_book_of_paint(&mut self, changes: &[TexelChange]) {
-        self.parcels.note_paint(changes);
-        crate::nodes::simulation_node::vegetation_api::bump_painted_patches(self, changes);
-        #[cfg(test)]
-        (tests::TOLD
-            .lock()
-            .unwrap()
-            .entry(tests::key(self))
-            .or_default())
-        .push(changes.to_vec());
+    /// Zones the stretch of one street side from `from` to `to` (world millimetres) with `value`
+    /// (the book's `stretch_line`: the block holding `from`, its street edge nearest to it and
+    /// that edge's side, between the places of the two points on it), as one line step. `None`
+    /// when no block holds `from`, it has no street edge, or the stretch has no length; else
+    /// [`Self::zone_lines`]'s result. Adopts first. `O(k log B)` to find the blocks of `from`'s
+    /// world cell, then the step's cost.
+    pub(crate) fn zone_stretch(
+        &mut self,
+        from: Point,
+        to: Point,
+        value: LineValue,
+    ) -> Option<Result<usize, LineError>> {
+        self.adopt_pending_cell_lots();
+        let book = &self.parcels;
+        let store = book.store();
+        let mut keys = Vec::new();
+        store.blocks_in_chunk(book.world().cell_of(from), &mut keys);
+        let blocks: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
+        let (_, points) = stretch_line(&blocks, from, to)?;
+        Some(self.zone_lines(vec![(value, points)]))
+    }
+
+    /// Zones every street side of the block holding `at` (world millimetres) with `value`, but
+    /// its runs kept empty (the block gesture of section 20.6: the book's `block_lines`), as one
+    /// line step. `None` when no block holds `at`; else [`Self::zone_lines`]'s result. Adopts
+    /// first. `O(k log B)` to find the block, one match, then the step's cost.
+    pub(crate) fn zone_block_at(
+        &mut self,
+        at: Point,
+        value: LineValue,
+    ) -> Option<Result<usize, LineError>> {
+        self.adopt_pending_cell_lots();
+        let book = &self.parcels;
+        let store = book.store();
+        let mut keys = Vec::new();
+        store.blocks_in_chunk(book.world().cell_of(at), &mut keys);
+        let block = (keys.iter().filter_map(|&k| store.block(k)))
+            .find(|b| holds(&b.input.outline, [at[0] - b.origin[0], at[1] - b.origin[1]]))?;
+        let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
+        Some(self.zone_lines(lines.into_iter().map(|points| (value, points)).collect()))
+    }
+
+    /// Takes back (`forward` false) or applies again (`forward` true) a line step: its new lines
+    /// out and its dropped lines back under their ids, or the reverse; the blocks of their cells
+    /// are cut again and the vegetation told. The lines must stand as the step left them or found
+    /// them, which the stack's order guarantees: every line step goes through the stack. Adopts
+    /// first. The book's `apply_lines`.
+    pub(crate) fn apply_paint_step(&mut self, step: &PaintStep, forward: bool) {
+        self.adopt_pending_cell_lots();
+        self.parcels.apply_lines(step.lines(), forward);
+        self.tell_vegetation_of_zoned_land();
+    }
+
+    /// Bumps the vegetation patches whose zoned land came or went since the book last gave its
+    /// changes (`docs/parcels.md` section 20.8): after a line step, its undo and redo, and at
+    /// every adoption of the book (a road edit's or a building's re-cut). `O(1)` with none.
+    pub(crate) fn tell_vegetation_of_zoned_land(&mut self) {
+        if self.parcels.in_job() {
+            return;
+        }
+        let changes = self.parcels.take_zoned_changes();
+        if !changes.is_empty() {
+            crate::nodes::simulation_node::vegetation_api::bump_painted_patches(self, &changes);
+        }
     }
 }

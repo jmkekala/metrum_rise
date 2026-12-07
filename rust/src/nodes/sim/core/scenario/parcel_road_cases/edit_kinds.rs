@@ -89,7 +89,7 @@ fn a_batchs_undo_gives_back_what_its_strokes_took() {
     assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the batch");
     check_cuts(&core.parcels);
-    assert_eq!(raster_hash(&core), paint, "the batch wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the batch wrote no line");
     assert_attached(&mut core, "after the batch");
     assert!(undo(&mut core), "one undo takes the batch back");
     assert_same(&city(&mut core), &before, "the batch's undo");
@@ -227,12 +227,12 @@ fn check_kind(
     );
     crate::simulation::parcels::book::tests::check(core, name);
     check_cuts(&core.parcels);
-    assert_eq!(raster_hash(core), paint, "{name}: no paint written");
+    assert_eq!(raster_hash(core), paint, "{name}: no line written");
     assert_attached(core, name);
     // every door's parking against a rebuild, once the edit has finished
     core.audit_every_parking_catchment();
     assert!(undo(core), "{name}: its undo");
-    assert_eq!(raster_hash(core), paint, "{name}: the undo writes no paint");
+    assert_eq!(raster_hash(core), paint, "{name}: the undo writes no line");
     assert_same(&city(core), &before, &format!("{name}'s undo"));
     core.audit_every_parking_catchment();
     assert!(apply(core), "{name}: applied again");

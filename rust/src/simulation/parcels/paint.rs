@@ -11,8 +11,8 @@
 //! - `brush`, `fill`, `stroke`: the three gestures, each a function from the raster and its
 //!   inputs to a list of texel changes ([`TexelChange`]).
 //! - `session`: one gesture at a time, its preview equal to its commit, and gesture undo.
-//! - `zone`: a block's count of paint, the land use that sets its cut, each parcel's land use,
-//!   and which blocks to count again.
+//! - `zone`: what the block store offers the gestures (round F2 moved what paint zoned onto
+//!   frontage lines, `frontage`).
 //!
 //! Nothing in the running game calls this module yet, and the raster is not saved: the wiring
 //! round (`PARCEL-09` part 2) adds the bridge, the tool, the drawing and the save.
@@ -42,7 +42,4 @@ pub use scan::{ScanScratch, holds, outline_spans};
 pub use session::{PaintSession, PaintTool};
 pub use stroke::{Stroke, stroke_changes, stroke_depth};
 pub use value::{PAINT_VALUES, Paint};
-pub use zone::{
-    CutRoot, PaintBlocks, PaintCounters, PaintCounts, PaintedCut, blocks_to_count, count_block,
-    cut_painted, rect_centre_texel, reread_zoned,
-};
+pub use zone::PaintBlocks;

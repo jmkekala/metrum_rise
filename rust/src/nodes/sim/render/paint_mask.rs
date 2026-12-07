@@ -76,15 +76,16 @@ const PREVIEW_ALPHA: f32 = 0.50;
 const ERASE_PREVIEW: [f32; 4] = [0.92, 0.92, 0.92, 0.40];
 
 /// The bridge's change gates: the book's counters as numbers that move whenever the paint, or
-/// the parcels drawn, may have changed. `[world, paint notes]` gate the paint,
-/// `[world, cuts and re-reads and drops, next built id, built count]` the parcels; `world` is
-/// the core's world generation, which a load or a new world advances. `O(1)`.
+/// the parcels drawn, may have changed. `[world, texels of the zoned-land raster written]` gate
+/// the paint (round F2: the raster is derived from the parcels, `docs/parcels.md` 20.8),
+/// `[world, cuts and drops, next built id, built count]` the parcels; `world` is the core's
+/// world generation, which a load or a new world advances. `O(1)`.
 pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 5] {
     let free = book.free_counters();
     [
         world,
-        book.counters().paint_notes,
-        free.cuts + free.rereads + free.dropped,
+        free.texels_written,
+        free.cuts + free.dropped,
         book.built().next_id(),
         book.built().len() as u64,
     ]
@@ -382,7 +383,7 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
 // The free parcels of the painted block `entry` (origin `origin`) in its cut's order, in world
 // metres, each with its look: zoned or not. `O(points)`.
 fn push_free_parcels(out: &mut ChunkParcels, origin: Point, entry: &FreeBlock) {
-    for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.zoned) {
+    for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
         let (look, land_use) = match zoned {
             Some(use_) => (OutlineLook::Free, use_.id()),
             None => (OutlineLook::FreeUnzoned, 0),
@@ -419,7 +420,7 @@ pub(crate) fn parcels_revision(
         h.write_i64(block.origin[0]);
         h.write_i64(block.origin[1]);
         h.write_usize(entry.keys.len());
-        for (&free, zoned) in entry.keys.iter().zip(&entry.cut.zoned) {
+        for (&free, zoned) in entry.keys.iter().zip(&entry.cut.land_use) {
             h.write_u64(free);
             h.write_u8(zoned.map_or(0, |u| u.id()));
         }

@@ -143,18 +143,20 @@ impl GrowthScenario {
         Self::starter_town_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
     }
 
-    /// The starter town's roads, border and frozen stock with the parcel system's paint in
-    /// place of cell paint (`PARCEL-08` round G2, `docs/parcels.md` section 19.21): the brush of
-    /// 32 m drawn 35 m off each street's centreline on both sides (a brush pressed on a road
-    /// paints nothing), along the cell paint's strokes: residential low on the west cross street
-    /// and the centre street's south half, residential medium on its north half (the row
-    /// houses' land), industrial low on the east cross street and commercial low on the main
-    /// street. No cell is painted, so growth reads parcels alone.
+    /// The starter town's roads, border and frozen stock with the parcel system's zoning in
+    /// place of cell paint (`PARCEL-08` round G2, `docs/parcels.md` sections 19.21 and 20; round
+    /// F2: frontage lines, each a line step through the game's path from a point 12 m off the
+    /// street's centreline, inside the land): along the cell paint's strokes, residential low on
+    /// the west cross street and the centre street's south half, residential medium on its north
+    /// half (the row houses' land), industrial low on the east cross street and commercial low on
+    /// the main street, and commercial medium (the city's cut) on the main street east of the
+    /// east cross street. The large land north of the main street between the west and centre
+    /// streets holds two cuts (houses and shops). No cell is painted, so growth reads parcels
+    /// alone.
     #[cfg(test)]
     pub(crate) fn painted_town() -> Self {
-        use crate::simulation::parcels::book::tests::gesture;
+        use crate::simulation::parcels::frontage::LineValue;
         use crate::simulation::parcels::land_use::LandUse;
-        use crate::simulation::parcels::paint::{Paint, PaintTool};
         let mut core = SimCore::new(WorldConfig::new(WORLD_SIZE_M, WORLD_SIZE_M, 40.0, 10.0));
         core.precompute_road_mesh_data();
         install_town_assets(&mut core);
@@ -171,12 +173,11 @@ impl GrowthScenario {
         let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
         assert!(border >= 0, "the trunk must end at the world edge");
         core.set_border_connection_internal(border as i32);
-        let brush = PaintTool::Brush { radius: 32_000 };
         let reach = CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
         let clear = JUNCTION_CLEARANCE_M as f32;
         let [west, centre, east] = CROSS_STREET_X_M;
         let mut strokes = Vec::new();
-        for off in [-35.0, 35.0] {
+        for off in [-12.0, 12.0] {
             strokes.extend([
                 (LandUse::ResidentialLow, (west + off, -reach), (west + off, -clear)),
                 (LandUse::ResidentialLow, (west + off, clear), (west + off, reach)),
@@ -186,10 +187,13 @@ impl GrowthScenario {
                 (LandUse::IndustrialLow, (east + off, clear), (east + off, reach)),
                 (LandUse::CommercialLow, (-170.0, off), (-30.0, off)),
                 (LandUse::CommercialLow, (30.0, off), (170.0, off)),
+                (LandUse::CommercialMedium, (230.0, off), (290.0, off)),
             ]);
         }
         for (land_use, from, to) in strokes {
-            gesture(&mut core, brush, Paint::Land(land_use), from, &[to]);
+            let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
+            let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+            assert!(matches!(done, Some(Ok(1))), "{land_use:?} {from:?}: {done:?}");
         }
         core.adopt_pending_cell_lots();
         core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];

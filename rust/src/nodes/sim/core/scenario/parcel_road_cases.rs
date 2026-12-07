@@ -4,7 +4,8 @@
 //! section 19.25): a road edit takes the buildings on the built parcels its new pieces cover,
 //! as it takes a lot's building, the preview's count equal to the commit's; their parcels are
 //! released through the one release path; the edit's undo gives them back whole, and the same
-//! edit committed again takes them again; paint is never written by a road edit or its undo;
+//! edit committed again takes them again; no frontage line is written by a road edit or its
+//! undo (round F2; the zoned-land raster follows the parcels);
 //! the buildings left along an edited road take the road their rectangle projects onto.
 //! Each edit goes through the game's own entry (the road tool's commit, the bulldoze, the
 //! in-place edits, the undo), beside a cell lot's house that must stand as today.
@@ -132,8 +133,19 @@ fn move_in(core: &mut SimCore, home: usize) {
     }
 }
 
-// The paint raster's hash: every held chunk's bytes, by chunk.
+// The frontage lines' hash, ids included but not the counter, which an undo does not take back
+// (round F2: what a road edit must never write; the zoned-land raster is derived from the
+// parcels and moves with them).
 fn raster_hash(core: &SimCore) -> u64 {
+    let mut h = DefaultHasher::new();
+    for line in core.parcels.lines().iter() {
+        line.hash(&mut h);
+    }
+    h.finish()
+}
+
+// The zoned-land raster's hash: every held chunk's bytes, by chunk.
+fn zoned_land_hash(core: &SimCore) -> u64 {
     let raster = core.parcels.raster();
     let mut h = DefaultHasher::new();
     for chunk in raster.chunks() {
@@ -178,7 +190,8 @@ fn city(core: &mut SimCore) -> Vec<String> {
         base,
         format!("yards {yards:?}"),
         book_hash(core),
-        format!("raster {:016x}", raster_hash(core)),
+        format!("lines {:016x}", raster_hash(core)),
+        format!("zoned land {:016x}", zoned_land_hash(core)),
     ]
 }
 
@@ -384,7 +397,7 @@ fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the stroke");
     check_cuts(&core.parcels);
-    assert_eq!(raster_hash(&core), paint, "the stroke wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the stroke wrote no line");
     assert_attached(&mut core, "after the stroke");
 
     // Undo: the city of before.
@@ -481,7 +494,7 @@ fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the widening");
     check_cuts(&core.parcels);
-    assert_eq!(raster_hash(&core), paint, "the widening wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the widening wrote no line");
     assert_attached(&mut core, "after the widening");
     assert!(undo(&mut core), "the widening's undo");
     assert_same(&city(&mut core), &before, "the widening's undo");
@@ -686,54 +699,31 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
     );
 }
 
-// Paints `value` with the game's paint gesture (the bridge's flow: press, moves, release), a
-// brush of `radius` metres from `at` through `to`; its record goes on the undo stack.
-fn paint_with_tool(
-    core: &mut SimCore,
-    radius: f32,
-    value: crate::simulation::parcels::paint::Paint,
-    at: (f32, f32),
-    to: &[(f32, f32)],
-) {
-    use crate::simulation::parcels::paint::PaintTool;
-    let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
-    let tool = PaintTool::Brush {
-        radius: (radius * 1000.0) as i64,
-    };
-    let mut gesture = crate::nodes::sim::paint::PaintGesture::default();
-    gesture.begin(core, tool, value, mm(at));
-    for &p in to {
-        gesture.move_to(core, mm(p));
-    }
-    let written = gesture.commit(core).expect("the gesture commits");
-    assert!(written > 0, "the gesture painted something at {at:?}");
-}
-
-/// Bar R1-2 interleaved on the one undo stack: a paint gesture (houses painted on the industry
-/// block), the stroke through the house block, and a cell edit (the lot's cells erased with the
-/// cell tool), undone newest first to the town of before, each undo a step back; then the paint
-/// gesture's redo and the stroke committed again, which takes the same built parcels as the
-/// first time. The raster's hash moves only with the paint gesture and its undo and redo.
+/// Bar R1-2 interleaved on the one undo stack: a line step (houses zoned on the industry block by
+/// the block gesture's lines, round F2), the stroke through the house block, and a cell edit (the
+/// lot's cells erased with the cell tool), undone newest first to the town of before, each undo
+/// a step back; then the line step's redo and the stroke committed again, which takes the same
+/// built parcels as the first time. The lines' hash moves only with the line step and its undo
+/// and redo.
 #[test]
 fn road_undo_interleaves_with_paint_and_cell_edits_on_one_stack() {
     use crate::simulation::parcels::land_use::LandUse;
-    use crate::simulation::parcels::paint::Paint;
+    use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::zoning::cells::CellSelectionShape;
     let (mut core, _, built) = town(10);
     let before = city(&mut core);
     let paint = raster_hash(&core);
     let points = stroke(&core, &THROUGH);
-    paint_with_tool(
+    crate::simulation::parcels::book::tests::fill(
         &mut core,
-        20.0,
-        Paint::Land(LandUse::ResidentialLow),
-        (-100.0, 0.0),
-        &[],
+        LineValue::Land(LandUse::ResidentialLow),
+        -100.0,
+        0.0,
     );
     core.adopt_pending_cell_lots();
     let painted = city(&mut core);
     let repainted = raster_hash(&core);
-    assert_ne!(repainted, paint, "the gesture painted");
+    assert_ne!(repainted, paint, "the line step zoned");
     assert_eq!(commit(&mut core, &points), "");
     let standing = parcel_buildings(&core);
     let taken: BTreeSet<u64> = built
@@ -742,7 +732,7 @@ fn road_undo_interleaves_with_paint_and_cell_edits_on_one_stack() {
         .filter(|id| !standing.contains(id))
         .collect();
     assert!(!taken.is_empty());
-    assert_eq!(raster_hash(&core), repainted, "the stroke wrote no paint");
+    assert_eq!(raster_hash(&core), repainted, "the stroke wrote no line");
     let stroked = city(&mut core);
     // cells painted for houses with the cell tool on the far side of the town's north street
     let residential = (core.zoning.profiles)
@@ -753,18 +743,18 @@ fn road_undo_interleaves_with_paint_and_cell_edits_on_one_stack() {
     let selection = core.preview_cell_selection_internal(shape, &path);
     let cells = core.apply_cell_selection_internal(&selection, residential);
     core.adopt_pending_cell_lots();
-    assert_eq!(raster_hash(&core), repainted, "a cell edit writes no paint");
+    assert_eq!(raster_hash(&core), repainted, "a cell edit writes no line");
     if cells {
         assert!(undo(&mut core), "the cell edit's undo");
         assert_same(&city(&mut core), &stroked, "the cell edit's undo");
     }
     assert!(undo(&mut core), "the stroke's undo");
     assert_same(&city(&mut core), &painted, "the stroke's undo");
-    assert!(undo(&mut core), "the gesture's undo");
-    assert_same(&city(&mut core), &before, "the gesture's undo");
+    assert!(undo(&mut core), "the line step's undo");
+    assert_same(&city(&mut core), &before, "the line step's undo");
     assert_eq!(raster_hash(&core), paint);
     // redo the gesture, then the stroke again
-    assert!(core.redo_terrain_action_internal(), "the gesture's redo");
+    assert!(core.redo_terrain_action_internal(), "the line step's redo");
     core.adopt_pending_cell_lots();
     assert_eq!(raster_hash(&core), repainted);
     assert_eq!(commit(&mut core, &points), "");
@@ -794,7 +784,7 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     let free_before = city(&mut core);
     let points = stroke(&core, &[(-150.0, -100.0), (-260.0, -100.0)]);
     assert_eq!(commit(&mut core, &points), "");
-    assert_eq!(raster_hash(&core), paint, "the stroke wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the stroke wrote no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the road over paint");
     check_cuts(&core.parcels);
     assert_ne!(
@@ -810,17 +800,17 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     assert!(core.bulldoze_road_edge_for_test(road), "the road removed");
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
-    assert_eq!(raster_hash(&core), paint, "the removal wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the removal wrote no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the road removed");
     check_cuts(&core.parcels);
     // With the road gone the paint under it counts again: the town's parcels as before. The
     // book's part names no release; the city's parts are compared whole.
     assert_same(&city(&mut core), &free_before, "the road removed");
     assert!(undo(&mut core), "the removal's undo");
-    assert_eq!(raster_hash(&core), paint, "an undo writes no paint");
+    assert_eq!(raster_hash(&core), paint, "an undo writes no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the removal undone");
     assert!(undo(&mut core), "the stroke's undo");
-    assert_eq!(raster_hash(&core), paint, "an undo writes no paint");
+    assert_eq!(raster_hash(&core), paint, "an undo writes no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the stroke undone");
     assert_same(&city(&mut core), &free_before, "the stroke undone");
 }
@@ -947,7 +937,7 @@ fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
         gone, fronting,
         "the houses on the flagged side go, and only they"
     );
-    assert_eq!(raster_hash(&core), paint, "the flag wrote no paint");
+    assert_eq!(raster_hash(&core), paint, "the flag wrote no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the flag");
     check_cuts(&core.parcels);
     for id in &gone {

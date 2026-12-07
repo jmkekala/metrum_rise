@@ -15,8 +15,9 @@ use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::BuiltRecord;
+use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, PaintSession, PaintTool, RoadbedLand, holds};
+use crate::simulation::parcels::paint::{Paint, holds};
 use godot::prelude::{Vector2, Vector3};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -82,32 +83,24 @@ fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
     core.adopt_pending_cell_lots();
 }
 
-// One paint gesture through the paint session on the book's raster, committed and noted, as
-// the paint tool makes it.
-fn gesture(core: &mut SimCore, tool: PaintTool, value: Paint, at: (f32, f32), to: &[(f32, f32)]) {
-    core.adopt_pending_cell_lots();
-    let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
-    let press = mm(at);
-    let book = &mut core.parcels;
-    let mut session = PaintSession::new();
-    let changes = {
-        let store = book.store();
-        let mut keys = Vec::new();
-        store.blocks_in_chunk(book.world().cell_of(press), &mut keys);
-        let near: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
-        let mut land = RoadbedLand::new(&core.transit_network.roadbed);
-        session.begin(book.raster(), &mut land, &near, tool, value, press);
-        for &p in to {
-            session.move_to(book.raster(), &mut land, mm(p));
-        }
-        session.preview().to_vec()
-    };
-    session.commit(book.raster_mut());
-    book.note_paint(&changes);
+// Metres to world millimetres, as the bridge rounds a point.
+fn mm((x, z): (f32, f32)) -> [i64; 2] {
+    [(x * 1000.0) as i64, (z * 1000.0) as i64]
 }
 
+// One line step through the game's path (round F2): the stretch of the street side nearest
+// `from`, to `to`'s place on it, zoned `value`.
+fn zone(core: &mut SimCore, value: LineValue, from: (f32, f32), to: (f32, f32)) {
+    let done = core.zone_stretch(mm(from), mm(to), value);
+    assert!(matches!(done, Some(Ok(_))), "{done:?}");
+    core.adopt_pending_cell_lots();
+}
+
+// The block gesture: every street side of the block at `(x, z)` zoned `value`.
 pub(super) fn fill(core: &mut SimCore, value: LandUse, x: f32, z: f32) {
-    gesture(core, PaintTool::Fill, Paint::Land(value), (x, z), &[]);
+    let done = core.zone_block_at(mm((x, z)), LineValue::Land(value));
+    assert!(matches!(done, Some(Ok(_))), "{done:?}");
+    core.adopt_pending_cell_lots();
 }
 
 // The four render chunks of the town.
@@ -163,16 +156,9 @@ fn what_is_drawn_is_what_the_book_holds() {
     fill(&mut core, LandUse::ResidentialLow, -100.0, -100.0);
     fill(&mut core, LandUse::IndustrialLow, 0.0, 0.0);
     fill(&mut core, LandUse::CommercialLow, 100.0, 100.0);
-    // keep empty over part of the shops: some parcels there are not zoned
-    let brush = PaintTool::Brush { radius: 12_000 };
-    gesture(
-        &mut core,
-        brush,
-        Paint::KeepEmpty,
-        (110.0, 70.0),
-        &[(110.0, 130.0)],
-    );
-    gesture(&mut core, brush, Paint::Park, (-100.0, 100.0), &[]);
+    // keep empty over part of the shops' east side: no parcel fronts on it (round F2: free
+    // parcels on lines always carry their cut's land use, so none is drawn unzoned)
+    zone(&mut core, LineValue::KeepEmpty, (140.0, 70.0), (140.0, 130.0));
     // a built parcel: the first free parcel of the south-west block
     let key = {
         let book = &core.parcels;
@@ -240,7 +226,7 @@ fn what_is_drawn_is_what_the_book_holds() {
     let mm = |p: &[i64; 2]| *p;
     for &key in &keys {
         let entry = book.free_block(key).unwrap();
-        for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.zoned) {
+        for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
             let world_polygon = book.to_world(key, &parcel.polygon).unwrap();
             let look = zoned.map_or(OutlineLook::FreeUnzoned, |_| OutlineLook::Free) as u8;
             want.push((
@@ -271,7 +257,7 @@ fn what_is_drawn_is_what_the_book_holds() {
         .filter(|d| d.1 == OutlineLook::Built as u8)
         .count();
     assert!(
-        unzoned > 0 && built == 1,
+        unzoned == 0 && built == 1,
         "unzoned {unzoned}, built {built}"
     );
     assert!(
@@ -345,10 +331,10 @@ fn revisions_move_only_for_the_chunks_that_changed() {
         (paint.clone(), parcels.clone())
     );
 
-    // a brush inside one block of one chunk: that chunk's paint revision alone moves
-    let brush = PaintTool::Brush { radius: 6_000 };
-    let shops = Paint::Land(LandUse::CommercialMedium);
-    gesture(&mut core, brush, shops, (110.0, 110.0), &[(115.0, 112.0)]);
+    // a stretch of one block's side in one chunk rezoned across cuts: that chunk's paint
+    // revision alone moves
+    let city = LineValue::Land(LandUse::CommercialMedium);
+    zone(&mut core, city, (70.0, 140.0), (130.0, 140.0));
     let paint2 = paint_revisions(&core);
     let moved: Vec<_> = (0..4)
         .filter(|&i| paint2[i] != paint[i])
@@ -356,8 +342,9 @@ fn revisions_move_only_for_the_chunks_that_changed() {
         .collect();
     assert_eq!(moved, [[0, 0]]);
 
-    // a street through the middle block, unpainted: no paint revision moves; a parcels' revision
-    // moves exactly where the chunk's parcels changed
+    // a street through the middle block: a parcels' revision moves exactly where the chunk's
+    // parcels changed, and a paint revision (the zoned-land raster is derived from the parcels,
+    // round F2) only there
     let before: Vec<Drawn> = TOWN_CHUNKS.iter().map(|&c| drawn(&core, c)).collect();
     let parcels2 = parcel_revisions(&core);
     fill(&mut core, LandUse::ResidentialMedium, 0.0, 0.0);
@@ -374,11 +361,7 @@ fn revisions_move_only_for_the_chunks_that_changed() {
     }
     let paint3 = paint_revisions(&core);
     commit(&mut core, (0.0, -50.0), (0.0, 50.0));
-    assert_eq!(
-        paint_revisions(&core),
-        paint3,
-        "a road edit writes no paint"
-    );
+    let paint4 = paint_revisions(&core);
     let after: Vec<Drawn> = TOWN_CHUNKS.iter().map(|&c| drawn(&core, c)).collect();
     let parcels4 = parcel_revisions(&core);
     let mut changed = 0;
@@ -387,6 +370,9 @@ fn revisions_move_only_for_the_chunks_that_changed() {
         assert_eq!(moved, after[i] != before_street[i], "{:?}", TOWN_CHUNKS[i]);
         changed += usize::from(moved);
     }
+    // the street cut the zoned middle block: its zoned land moved (round F2: the raster is the
+    // parcels' land, drawn in every chunk it lies in, while a block's outlines are drawn by one)
+    assert_ne!(paint4, paint3, "the zoned land follows the parcels");
     assert!(
         (1..4).contains(&changed),
         "the street changes some chunks' parcels, not all: {changed}"
@@ -639,7 +625,6 @@ fn a_terrain_edit_lays_again_only_the_chunks_it_touches() {
 fn drawing_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
-    use crate::simulation::parcels::paint::{ScanScratch, fill_changes};
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_pending_cell_lots();
     // the city's builder lays its roads without a publication: its book is made as a load makes
@@ -652,33 +637,20 @@ fn drawing_record_on_the_benchmark_city() {
     );
     core.prepare_site_queries();
     let blocks: Vec<RoadBlock> = core.parcels.store().road_blocks().blocks;
-    let base = core.parcels.raster().clone();
+    let base = core.parcels.clone_for_test();
     for land_use in [LandUse::ResidentialLow, LandUse::IndustrialLow] {
-        // every block filled; the changes written, then noted at once
-        *core.parcels.raster_mut() = base.clone();
-        let refs: Vec<&RoadBlock> = blocks.iter().collect();
-        let (mut scan, mut out, mut all) = (ScanScratch::default(), Vec::new(), Vec::new());
+        // every block zoned whole by the block gesture's lines, written as one step
+        core.parcels = base.clone_for_test();
+        let mut lines = Vec::new();
         for block in &blocks {
-            let outline = &block.input.outline;
-            let Some(local) = inside(outline) else {
-                continue;
-            };
-            let at = [local[0] + block.origin[0], local[1] + block.origin[1]];
-            let raster = core.parcels.raster();
-            fill_changes(
-                raster,
-                &refs,
-                at,
-                Paint::Land(land_use),
-                &mut scan,
-                &mut out,
+            let found = crate::simulation::parcels::book::block_lines(
+                block,
+                core.parcels.lines(),
+                &mut Default::default(),
             );
-            for c in &out {
-                core.parcels.raster_mut().set(c.texel, c.new);
-            }
-            all.extend_from_slice(&out);
+            lines.extend(found.into_iter().map(|p| (LineValue::Land(land_use), p)));
         }
-        core.parcels.note_paint(&all);
+        core.parcels.write_lines(lines).expect("valid lines");
         // the render chunks the paint lies in
         let world = *core.parcels.world();
         let chunks: Vec<[i32; 2]> = (core.parcels.raster().chunks())
@@ -786,23 +758,4 @@ fn drawing_record_on_the_benchmark_city() {
             );
         }
     }
-}
-
-// A texel centre inside `outline` (block frame): the middle of the first span of its middle row.
-pub(super) fn inside(outline: &[Point]) -> Option<Point> {
-    let (lo, hi) = (outline.iter()).fold((i64::MAX, i64::MIN), |(lo, hi), p| {
-        (lo.min(p[1]), hi.max(p[1]))
-    });
-    let y = (lo + hi) / 2;
-    let mut xs: Vec<i128> = Vec::new();
-    for i in 0..outline.len() {
-        let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
-        if (a[1] <= y) != (b[1] <= y) {
-            let t = i128::from(y - a[1]) * i128::from(b[0] - a[0]) / i128::from(b[1] - a[1]);
-            xs.push(i128::from(a[0]) + t);
-        }
-    }
-    xs.sort_unstable();
-    let x = ((xs.first()? + xs.get(1)?) / 2) as i64;
-    holds(outline, [x, y]).then_some([x, y])
 }
