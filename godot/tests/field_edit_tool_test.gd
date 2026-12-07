@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Exercises vertex picking, release commits, rejection rollback and cancellation through the tool,
-## the lots a drag would take outlined and named in the hint (`ZONE-11`), and the industry tool's
+## the lots a drag would take outlined and named in the hint (`ZONE-11`), also when the first
+## check finds the core held and the next frame asks again without a motion, and the industry tool's
 ## close click that the roadbed refuses keeping the polygon for the next click.
 ## Also checks that the farm inspector keeps resident household details beside its business data,
 ## and that inspecting another building replaces the open inspector window.
@@ -20,6 +21,8 @@ class SimulationStub extends Node3D:
 	var updating_roadbed := 0
 	# Houses a field check names, each with a 10 m lot outline.
 	var demolish := 0
+	# Field checks answered pending, as while the simulation thread holds the core.
+	var pending := 0
 	var commits := 0
 	var cancelled_buildings: Array[int] = []
 	var previous := PackedVector2Array()
@@ -59,6 +62,9 @@ class SimulationStub extends Node3D:
 	func get_current_day() -> int:
 		return 0
 	func validate_field_polygon(_id: int, _polygon: PackedVector2Array) -> Dictionary:
+		if pending > 0:
+			pending -= 1
+			return {"ok": false, "pending": true, "error": "Simulation busy; release to validate this move."}
 		var lots := PackedVector3Array()
 		for house in demolish:
 			var x := 10.0 * house
@@ -143,7 +149,11 @@ func _run() -> void:
 	_expect(tool._dragged == 2, "Clicking a handle selects that vertex")
 	sim.hit = Vector3(140, 0, 100)
 	sim.demolish = 2
+	# The motion's check finds the core held; the next frame asks again with the pointer still.
+	sim.pending = 1
 	tool._input(InputEventMouseMotion.new())
+	tool._process(0.016)
+	_expect(not tool._hint.text.contains("Expansion") and not tool._demolish_mesh.visible, "A pending check shows no quote yet: '%s'" % tool._hint.text)
 	tool._process(0.016)
 	_expect(sim.commits == 0 and tool._committed == polygon, "Motion must not mutate the committed field")
 	_expect(tool._hint.text.contains("Expansion $10000") and tool._hint.text.contains("utilities $777/day"), "Resize shows the Rust construction and utility quote before release")

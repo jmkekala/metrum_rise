@@ -281,6 +281,11 @@ func clear_rest_preview() -> void:
 			standing.visible = true
 	_rest_meshes.clear()
 
+## Whether every ring chunk's outlines have landed: the ring asked, no chunk left to lay and no
+## job out (the stills' wait, `docs/agent_tools.md` "Stills"). False while hidden.
+func settled() -> bool:
+	return shown and _ring_revision != -1 and not _check_ring and _pending.is_empty() and _jobs.is_empty()
+
 ## The chunk meshes resident.
 func resident_chunks() -> int:
 	return _meshes.size()

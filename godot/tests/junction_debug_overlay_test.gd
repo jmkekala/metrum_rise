@@ -7,7 +7,7 @@ extends SceneTree
 const DebugConsoleScript := preload("res://scripts/ui/debug_console/debug_console.gd")
 const OverlayScript := preload("res://scripts/renderers/junction_debug_overlay.gd")
 const WORLD_M := 2048.0
-const TIMEOUT_FRAMES := 600
+const TIMEOUT_MS := 20000
 const T_CENTER := Vector3.ZERO
 
 var _failures := 0
@@ -100,10 +100,19 @@ func _run() -> void:
 
 func _add_road(simulation: Node, points: Array) -> void:
 	var request: int = simulation.add_road_with_snap(PackedVector3Array(points), 1, 1, true)
-	for frame in TIMEOUT_FRAMES:
+	var commit_deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while Time.get_ticks_msec() < commit_deadline:
 		var result: Variant = simulation.get_road_commit_result(request)
 		if result != null:
 			_expect(result.get("committed", false), "fixture road must commit: %s" % result)
+			# The answer comes before the simulation frame that publishes the edit's render
+			# generation, and the overlay redraws on that generation: wait for it, or the overlay
+			# settles on the generation before the road.
+			var generation := int(result.get("generation", 0))
+			var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+			while simulation.get_network_render_generation() < generation and Time.get_ticks_msec() < deadline:
+				await process_frame
+			_expect(simulation.get_network_render_generation() >= generation, "the road's render generation %d must publish within %d ms" % [generation, TIMEOUT_MS])
 			return
 		await process_frame
 	_expect(false, "fixture road commit timed out")
@@ -111,7 +120,8 @@ func _add_road(simulation: Node, points: Array) -> void:
 # Built means the overlay has drawn the current network generation for a few frames.
 func _settle(overlay: Node, simulation: Node) -> bool:
 	var stable := 0
-	for frame in TIMEOUT_FRAMES:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var built: bool = not overlay._dirty and overlay._built_generation == simulation.get_network_render_generation()
 		stable = stable + 1 if built else 0

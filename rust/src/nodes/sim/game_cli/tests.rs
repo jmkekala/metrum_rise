@@ -450,3 +450,51 @@ fn a_scene_paints_a_block_and_builds_on_a_named_plot() {
     let (boxed, _) = query::run(&mut core, &Default::default(), "parcels", false, area).unwrap();
     assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
 }
+
+// Round X2: `"joined": true` builds the row house (`test:setback` holds it) on the joined plot
+// growth gives it, where a single parcel of the same land refuses it.
+#[test]
+fn a_scene_builds_a_row_house_on_a_joined_plot() {
+    let dir = scratch("joined");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test:setback"],
+        "ops": [{"op": "paint", "value": "residential_medium", "tool": "brush", "radius": 40,
+                 "at": [-100, 40], "to": [[100, 40]]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (rows, _) = query::run(&mut built.core, &built.clock, "parcels", false, None).unwrap();
+    let keys: Vec<u64> = rows
+        .iter()
+        .filter(|r| r["kind"] == "free" && r["land_use"] == "residential_medium")
+        .filter_map(|r| r["parcel"].as_u64())
+        .collect();
+    assert!(!keys.is_empty(), "painted parcels");
+    let row_house = "kuopio-test:building.residential.rowhouse_1";
+    let place = |built: &mut super::scene::Built, key: u64, joined: bool| {
+        let mut report = Vec::new();
+        let op = json!({"op": "place_parcel", "asset": row_house, "parcel": key, "joined": joined});
+        stage::Stage { core: &mut built.core, lots: &[], clock: &mut built.clock, report: &mut report }
+            .apply(&[op])
+            .unwrap();
+        report.remove(0)
+    };
+    // the first free parcel whose joined plot holds the row house
+    let (key, joined) = keys
+        .iter()
+        .find_map(|&key| {
+            let row = place(&mut built, key, true);
+            (row["verdict"] == "built").then_some((key, row))
+        })
+        .expect("a joined plot holds the row house");
+    assert!(joined["parcels"].as_u64() > Some(1), "{joined}");
+    assert_eq!(joined["parcel"].as_u64(), Some(key));
+    // alone, a parcel of the same land does not hold it
+    let single = keys.iter().filter(|&&k| k != key).find_map(|&k| {
+        let row = place(&mut built, k, false);
+        (row["verdict"] == "refused").then_some(row)
+    });
+    assert!(single.is_some(), "a single parcel refuses the row house");
+    assert!(stage::check(&[json!({"op": "place_parcel", "asset": row_house, "at": [0, 20], "joined": 1})]).is_err());
+}

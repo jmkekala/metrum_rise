@@ -169,7 +169,9 @@ func _on_rest() -> void:
 		_resting = true
 		rest_changed.emit(true)
 		return
-	var at = _mouse_world_pos()
+	# A rest comes once, so its pointer waits for the core as the reason query after it does: a
+	# held core's `false` would end the rest with nothing said until the pointer moved again.
+	var at = _mouse_world_pos(true)
 	_hovering = at is Vector2
 	if _hovering:
 		hover_changed.emit(at)

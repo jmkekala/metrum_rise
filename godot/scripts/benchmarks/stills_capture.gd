@@ -9,7 +9,9 @@
 ##
 ## A view is {name, eye: [x, y, z], target: [x, y, z]} in world metres, {name, h: "cx,cz,eye,tx,tz,at"}
 ## (the rounds' form: heights above the drawn ground at the eye's and target's plan points), or
-## {name: "saved"} for the camera the save restored. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
+## {name: "saved"} for the camera the save restored. With `parcels` (job or shot) the parcel
+## system's paint tint and parcel outlines are shown as the paint tool shows them, and each still
+## waits for both to land. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
 ## when the job has several hours, `_plain` for the walls' flat colour when `walls` is "both".
 ## <out>/capture.json lists every image with whether the terrain settled before it was taken.
 extends SceneTree
@@ -20,6 +22,8 @@ var _sim: SimulationNode
 var _terrain: Node
 var _camera: Camera3D
 var _failed := false
+# The parcel system's two drawings while a shot shows them (`parcels`), else empty.
+var _parcel_drawings: Array = []
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -57,6 +61,7 @@ func _shoot(shot: Dictionary) -> void:
 	var with_grass := bool(shot.get("grass", _job.get("grass", true)))
 	grass.visible = with_grass
 	grass.set_process(with_grass)
+	_show_parcels(bool(shot.get("parcels", _job.get("parcels", false))))
 	for hour in hours:
 		_scene.get_node("SceneLighting").pin_hour_of_day(float(hour))
 		for view: Dictionary in shot.get("views", []):
@@ -81,7 +86,7 @@ func _shoot(shot: Dictionary) -> void:
 				var saved := root.get_texture().get_image().save_png(path) == OK
 				_failed = _failed or not saved
 				records.append({"image": label + ".png", "view": view["name"], "hour": float(hour),
-					"textured": textured, "settled": settled, "saved": saved,
+					"textured": textured, "settled": settled, "saved": saved, "parcels": not _parcel_drawings.is_empty(),
 					"camera": _vector(get_root().get_camera_3d().global_position)})
 				print("STILL %s settled %s saved %s" % [path, settled, saved])
 	var record := {"v": 1, "save": shot["save"], "images": records,
@@ -157,18 +162,39 @@ func _aim(view: Dictionary) -> void:
 	_camera.position = Vector3(eye[0], eye[1], eye[2])
 	_camera.look_at(Vector3(target[0], target[1], target[2]), Vector3.UP)
 
-# Until the terrain is clean and settled three frames running (at most 60 s), then 60 frames more.
+# Until the terrain is clean and settled, and the parcel drawings shown have landed, three frames
+# running (at most 60 s), then 60 frames more.
 func _settle() -> bool:
 	var deadline := Time.get_ticks_msec() + 60000
 	var stable := 0
 	while stable < 3 and Time.get_ticks_msec() < deadline:
 		await process_frame
-		stable = stable + 1 if (not _sim.is_terrain_dirty() and _terrain.is_render_settled()) else 0
+		var ready: bool = not _sim.is_terrain_dirty() and _terrain.is_render_settled()
+		for drawing: Node in _parcel_drawings:
+			ready = ready and (not drawing.has_method("settled") or drawing.settled())
+		stable = stable + 1 if ready else 0
 	for frame in int(_job.get("settle_frames", 60)):
 		await process_frame
 	return stable >= 3
 
+# The paint tint and the parcel outlines shown or hidden, as the paint tool's `_show_land_paint`
+# shows them (the paint tool itself stays off: no cursor, no gesture).
+func _show_parcels(on: bool) -> void:
+	_parcel_drawings = []
+	var manager: Node = _scene.get_node("InputManager")
+	for name in ["parcel_paint_overlay", "parcel_outlines"]:
+		var drawing = manager.get(name)
+		if drawing == null:
+			if on:
+				push_error("STILLS: this build draws no %s" % name)
+				_failed = true
+			continue
+		drawing.shown = on
+		if on:
+			_parcel_drawings.append(drawing)
+
 func _free_scene() -> void:
+	_parcel_drawings = []
 	if _scene != null:
 		_scene.queue_free()
 		_scene = null
