@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The paint tool's rests (`PARCEL-09` part 2, round X1, `docs/parcels.md` 19.27), by pointer events
-## through the input routing on a town of four blocks in the game scene. The parcels of the land
-## being painted, once the pointer rests: a brush drag that turns a block's majority, a block fill
-## and a stroke along a road side, each held still mid-gesture, show in place of the standing
-## outlines the very mesh the commit then lays (bar X1-1); a move and a cancel bring the standing
-## meshes back as they were. Idle (bar X1-3): nothing is planned while the pointer moves faster than the rest
-## time, nothing more once the preview is shown and the pointer stays, nothing with the tool not
-## chosen. Headless.
+## The zoning drag's live preview (`PARCEL-09` rounds X1 and F3, `docs/parcels.md` 20.6), by
+## pointer events through the input routing on a town of four blocks in the game scene. The parcels
+## of the land being zoned, while the button is held: a drag of industry across houses (a rezoning
+## across cuts), a Block click of shops and a drag of residential medium along a street side each
+## show in place of the standing outlines the very mesh the release then lays (bar F3-1); a move
+## that leaves no stretch and a cancel bring the standing meshes back as they were. Idle (bar
+## F3-6): once the preview landed and the pointer stays, nothing more is cut or drawn; nothing with
+## the tool not chosen. Headless.
 extends SceneTree
 
 const TIMEOUT_MS := 30000
@@ -171,15 +171,19 @@ func _settle() -> void:
 			break
 	await _frames(2)
 
-func _rest_counters() -> Array:
-	return [_outlines.rest_starts, _outlines.rest_uploads, _simulation.get_parcel_rest_plans()]
+func _preview_counters() -> Array:
+	return [_outlines.preview_shows, _outlines.preview_uploads, _simulation.get_zone_previews()]
 
-# Waits, the pointer still, until the rest preview lands; returns its chunks.
-func _await_rest() -> Array:
+# Waits, the pointer still, until the tool's preview has landed in the outlines and no newer cut
+# is pending (round FT's rule: the tool asks Rust each frame meanwhile); returns its chunks.
+func _await_preview() -> Array:
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
-	while Time.get_ticks_msec() < deadline and _outlines.rest_chunks().is_empty():
+	while Time.get_ticks_msec() < deadline:
+		if bool(_tool.preview.get("active", false)) and not bool(_tool.preview.get("pending", true)) and not _tool.is_processing():
+			return _outlines.preview_chunks()
 		await process_frame
-	return _outlines.rest_chunks()
+	_expect(false, "the drag's preview settles before the deadline: %s" % [_tool.preview.keys()])
+	return []
 
 # A mesh's arrays as one comparable value.
 func _arrays(mesh: Mesh) -> Array:
@@ -191,72 +195,67 @@ func _test_rest_preview() -> void:
 	await _key(KEY_Z)
 	_view = _ui.zoning_combined_hbox
 	await _click(_view.paint_button)
-	_expect(_input.is_land_paint() and _tool.active and _outlines.shown, "the paint tool runs, its outlines shown")
-	# block NE (x 0 to 120, z -100 to 0) and block SW filled with houses: standing outlines
-	await _click(_view.paint_controls._gestures.button(1))
+	_expect(_input.is_land_paint() and _tool.active and _outlines.shown, "the zoning tool runs, its outlines shown")
+	# block NE (x 0 to 120, z -100 to 0) and block SW zoned with houses by Block clicks
+	await _click(_view.paint_controls._controls.button(1))
 	await _click(_view.paint_controls._values.button(1))
 	for at in [Vector2(60, -50), Vector2(-60, 50)]:
 		await _press_and_drag([at])
 		await _release(at)
 	await _settle()
 	_expect(_outlines.resident_chunks() > 0, "the houses' outlines stand")
-	var idle := _rest_counters()
 
-	# A brush of industry, 45 m, across block NE's middle: moved a frame a step, no rest.
-	await _click(_view.paint_controls._gestures.button(0))
+	# A drag of industry along block NE's south curb (z = -95), pressed on the street.
+	await _click(_view.paint_controls._controls.button(0))
 	await _click(_view.paint_controls._values.button(7))
-	_view.paint_controls._radius.value = 45.0
-	await _press_and_drag([Vector2(20, -50), Vector2(40, -50), Vector2(60, -50), Vector2(80, -50), Vector2(100, -50)])
-	_expect(_rest_counters() == idle, "a pointer moving faster than the rest time plans nothing: %s then %s" % [idle, _rest_counters()])
-	await _rest_and_commit("the brush that turns block NE to industry", Vector2(100, -50))
+	await _press_and_drag([Vector2(15, -97), Vector2(40, -97), Vector2(60, -97), Vector2(80, -97)])
+	await _preview_and_commit("the drag that rezones block NE's south curb to industry", Vector2(80, -97))
 
-	# A block fill of block NW with shops, held still before the release.
-	await _click(_view.paint_controls._gestures.button(1))
+	# A Block click of block NW with shops, held still before the release.
+	await _click(_view.paint_controls._controls.button(1))
 	await _click(_view.paint_controls._values.button(4))
 	await _press_and_drag([Vector2(-60, -50)])
-	await _rest_and_commit("the block fill of block NW", Vector2(-60, -50))
+	await _preview_and_commit("the Block click of block NW", Vector2(-60, -50))
 
-	# A stroke along block SE's south curb, residential medium.
-	await _click(_view.paint_controls._gestures.button(2))
+	# A drag along block SE's north curb (z = 95), residential medium, pressed inside the block.
+	await _click(_view.paint_controls._controls.button(0))
 	await _click(_view.paint_controls._values.button(2))
 	await _press_and_drag([Vector2(20, 88), Vector2(60, 88), Vector2(100, 88)])
-	await _rest_and_commit("the stroke along block SE", Vector2(100, 88))
+	await _preview_and_commit("the drag along block SE", Vector2(100, 88))
 
-	# A cancel brings the standing outlines back as they were.
-	await _click(_view.paint_controls._gestures.button(1))
+	# A move back to the press and a cancel bring the standing outlines back as they were.
 	await _click(_view.paint_controls._values.button(0))
-	await _press_and_drag([Vector2(60, -50)])
 	var standing := {}
 	for key: Vector2i in _outlines._meshes:
 		standing[key] = _outlines._meshes[key].mesh
-	var chunks := await _await_rest()
-	_expect(not chunks.is_empty(), "the erasing fill's rest preview is shown")
-	# the pointer moves on: the standing outlines come back; at the next rest the preview again
-	_move(_screen(Vector2(62, -50)), true)
-	await process_frame
-	_expect(_outlines.rest_chunks().is_empty(), "a move ends the rest preview")
-	for key: Vector2i in standing:
-		_expect(_outlines._meshes[key].visible and _outlines._meshes[key].mesh == standing[key], "chunk %s: the move shows its standing outlines as they were" % key)
-	var starts: int = _outlines.rest_starts
-	chunks = await _await_rest()
-	_expect(not chunks.is_empty() and _outlines.rest_starts == starts + 1, "the next rest previews again")
+	await _press_and_drag([Vector2(30, -97), Vector2(70, -97)])
+	var chunks := await _await_preview()
+	_expect(not chunks.is_empty(), "the erasing drag's preview is shown")
 	for key: Vector2i in chunks:
 		_expect(_outlines._meshes.has(key) and not _outlines._meshes[key].visible, "chunk %s: its standing outlines are hidden under the preview" % key)
+	_move(_screen(Vector2(30, -97)), true)
+	await process_frame
+	await _await_preview()
+	_expect(_outlines.preview_chunks().is_empty(), "a move that leaves no stretch shows no preview")
+	for key: Vector2i in standing:
+		_expect(_outlines._meshes[key].visible and _outlines._meshes[key].mesh == standing[key], "chunk %s: the move shows its standing outlines as they were" % key)
+	_move(_screen(Vector2(70, -97)), true)
+	await process_frame
+	chunks = await _await_preview()
+	_expect(not chunks.is_empty(), "the stretch drawn again previews again")
 	await _key(KEY_ESCAPE)
-	_expect(_outlines.rest_chunks().is_empty(), "Escape ends the rest preview")
+	_expect(_outlines.preview_chunks().is_empty() and _outlines.curb_mesh() == null, "Escape ends the preview")
 	for key: Vector2i in standing:
 		_expect(_outlines._meshes.has(key) and _outlines._meshes[key].visible and _outlines._meshes[key].mesh == standing[key], "chunk %s: the cancel shows its standing outlines as they were" % key)
-	await _release(Vector2(60, -50))
+	await _release(Vector2(70, -97))
 
-# Holds the pointer still mid-gesture until the rest preview lands; then, still, nothing more is
-# planned or drawn; the release commits, and every previewed chunk's standing mesh, once laid,
-# equals the preview's.
-func _rest_and_commit(what: String, at: Vector2) -> void:
-	var before := _rest_counters()
-	var chunks := await _await_rest()
-	_expect(not chunks.is_empty(), "%s: the pointer rests and the parcels are previewed" % what)
-	var shown := _rest_counters()
-	_expect(shown[0] == before[0] + 1 and shown[2] == before[2] + 1 and shown[1] == before[1] + chunks.size(), "%s: one plan, one mesh a chunk: %s then %s" % [what, before, shown])
+# Holds the pointer still mid-drag until the preview lands; then, still, nothing more is cut or
+# drawn; the release commits, and every previewed chunk's standing mesh, once laid, equals the
+# preview's.
+func _preview_and_commit(what: String, at: Vector2) -> void:
+	var chunks := await _await_preview()
+	_expect(not chunks.is_empty(), "%s: the parcels are previewed while the button is held" % what)
+	var shown := _preview_counters()
 	var previewed := {}
 	var vertices := 0
 	for key: Vector2i in chunks:
@@ -265,21 +264,21 @@ func _rest_and_commit(what: String, at: Vector2) -> void:
 			vertices += (previewed[key][Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 	print("parcel_paint_rest_test %s: chunks %s, %d outline vertices, counters %s" % [what, chunks, vertices, shown])
 	await _wait(1.0)
-	_expect(_rest_counters() == shown, "%s: the pointer still after the preview plans and draws nothing more: %s then %s" % [what, shown, _rest_counters()])
+	_expect(_preview_counters() == shown, "%s: the pointer still after the preview cuts and draws nothing more: %s then %s" % [what, shown, _preview_counters()])
 	await _release(at)
-	_expect(_outlines.rest_chunks().is_empty(), "%s: the commit ends the rest preview" % what)
+	_expect(_outlines.preview_chunks().is_empty(), "%s: the release ends the preview" % what)
 	await _settle()
 	for key: Vector2i in previewed:
 		var laid := _arrays(_outlines.drawn_mesh(key))
-		_expect(laid == previewed[key], "%s: chunk %s, the commit lays the mesh the rest previewed (%d and %d arrays)" % [what, key, laid.size(), previewed[key].size()])
+		_expect(laid == previewed[key], "%s: chunk %s, the release lays the mesh the drag previewed (%d and %d arrays)" % [what, key, laid.size(), previewed[key].size()])
 
-# Bar X1-3: with the paint tool not chosen, a still and a moving pointer plan nothing.
+# Bars X1-3 and F3-6: with the zoning tool not chosen, a still and a moving pointer cut nothing.
 func _test_idle_unchosen() -> void:
 	await _key(KEY_ESCAPE)
-	_expect(not _tool.active and not _outlines.shown, "Escape ends the paint tool")
-	var idle := _rest_counters()
+	_expect(not _tool.active and not _outlines.shown, "Escape ends the zoning tool")
+	var idle := _preview_counters()
 	_move(_screen(Vector2(60, 50)))
 	await _wait(1.0)
 	_move(_screen(Vector2(-60, 50)), true)
 	await _wait(1.0)
-	_expect(_rest_counters() == idle, "the paint tool not chosen: nothing planned or drawn: %s then %s" % [idle, _rest_counters()])
+	_expect(_preview_counters() == idle, "the zoning tool not chosen: nothing cut or drawn: %s then %s" % [idle, _preview_counters()])

@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The parcel paint in the game scene (`PARCEL-09` part 2, round X0, `docs/parcels.md` 19.18), by
-## events through the input routing on a town of four blocks: Z opens Zoning with the cell tool;
-## a click on the palette's paint tile runs the paint tool in its place, with the paint overlay and
-## the parcel outlines shown; tiles of its controls pick the gesture and the value; a brush drag, a
-## block fill and a stroke along a road side write texels through the bridge, each preview fed to
-## the overlay and cleared at the release; Ctrl+Z takes the stroke back and Ctrl+Shift+Z paints it
-## again; R in the middle of a drag cancels it, ends the paint tool and hides both drawings; then
-## Zoning's cell tool fills cells as before; the debug console's `paint` opens the paint tool and
-## gives Zoning back to the cell tool. Idle frames with the paint tool not chosen, and with it
-## chosen and nothing changing, ask, fetch and upload nothing. Headless.
+## The zoning tool in the game scene (`PARCEL-09`, rounds X0 and F3, `docs/parcels.md` 19.18 and
+## 20.6), by events through the input routing on a town of four blocks: Z opens Zoning with the
+## cell tool; a click on the palette's paint tile runs the zoning tool in its place, with the
+## zoned-land overlay and the parcel outlines shown; tiles of its controls pick the control and the
+## value; a drag along a street side (its parcels previewed in the outlines while the button is
+## held, cleared at the release), a Block click and a second drag zone through the bridge; Ctrl+Z
+## takes the last drag back and Ctrl+Shift+Z zones it again; R in the middle of a drag cancels it,
+## ends the zoning tool and hides both drawings; then Zoning's cell tool fills cells as before; the
+## debug console's `paint` opens the zoning tool and gives Zoning back to the cell tool. Idle
+## frames with the tool not chosen, and with it chosen and the pointer still, ask, fetch, cut and
+## upload nothing. Headless.
 extends SceneTree
 
 const TIMEOUT_MS := 30000
@@ -23,7 +24,7 @@ var _camera: Camera3D
 var _tool: Node3D
 var _overlay: Node3D
 var _outlines: Node3D
-var _committed: Array[int] = []
+var _committed: Array[Dictionary] = []
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -54,7 +55,7 @@ func _run() -> void:
 	if _tool == null or _overlay == null or _outlines == null:
 		_finish()
 		return
-	_tool.committed.connect(func(texels: int): _committed.append(texels))
+	_tool.committed.connect(func(result: Dictionary): _committed.append(result))
 	_expect(_simulation.create_blank_world(512.0, 512.0, 8.0, 0.0), "the blank world loads")
 	_input._refresh_after_world_load()
 	_input.set_simulation_speed(0.0)
@@ -159,20 +160,31 @@ func _screen(world: Vector2) -> Vector2:
 	return at
 
 # Presses at the first point, moves through the others with the button held, a frame each;
-# releases at the last when `release`. Returns the largest preview the tool published.
-func _drag(points: Array, release := true) -> int:
+# releases at the last when `release`. Returns the drag's longest stretch in metres.
+func _drag(points: Array, release := true) -> float:
 	var at := _screen(points[0])
 	_button(at, true)
 	await process_frame
-	var largest := int(_tool.preview.get("count", 0))
+	var longest := float(_tool.preview.get("length_m", 0.0))
 	for point in points.slice(1):
 		_move(_screen(point), true)
 		await process_frame
-		largest = maxi(largest, int(_tool.preview.get("count", 0)))
+		longest = maxf(longest, float(_tool.preview.get("length_m", 0.0)))
 	if release:
 		_button(_screen(points[-1]), false)
 		await process_frame
-	return largest
+	return longest
+
+# Frames until the outlines show the drag's previewed parcels (the tool polls Rust while the
+# answer is pending; round FT's rule), under the deadline.
+func _await_preview_shown() -> bool:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not _outlines.preview_chunks().is_empty() and not bool(_tool.preview.get("pending", true)):
+			return true
+		await process_frame
+	print("parcel_paint_palette_test preview: tool %s, processing %s, cuts %d, shows %d, uploads %d" % [_tool.preview.keys(), _tool.is_processing(), _simulation.get_zone_previews(), _outlines.preview_shows, _outlines.preview_uploads])
+	return false
 
 # --- The paint raster's chunk revisions, from the bridge ---
 
@@ -228,8 +240,8 @@ func _test_idle_unchosen() -> void:
 	await _frames(30)
 	_expect(_counters() == before, "the cell tool's frames ask the paint's drawings nothing: %s" % [_counters()])
 	_expect(not _tool.is_processing() and not _tool.is_physics_processing(), "the paint tool has no frame work")
-	# Round X1, bar X1-3: no rest preview is planned or drawn with the paint tool not chosen.
-	_expect(_outlines.rest_starts == 0 and _outlines.rest_uploads == 0 and _simulation.get_parcel_rest_plans() == 0, "no rest preview without the paint tool: %d, %d, %d" % [_outlines.rest_starts, _outlines.rest_uploads, _simulation.get_parcel_rest_plans()])
+	# Bars X1-3 and F3-6: no drag preview is cut or drawn with the zoning tool not chosen.
+	_expect(_outlines.preview_shows == 0 and _outlines.preview_uploads == 0 and _simulation.get_zone_previews() == 0, "no drag preview without the zoning tool: %d, %d, %d" % [_outlines.preview_shows, _outlines.preview_uploads, _simulation.get_zone_previews()])
 
 func _test_paint() -> void:
 	var view: Node = _ui.zoning_combined_hbox
@@ -244,62 +256,64 @@ func _test_paint() -> void:
 	_expect(not _overlay._ring.is_empty(), "the paint overlay follows the zoning ring")
 	var unpainted := await _paint_states()
 
-	# A brush drag with shops.
-	await _click(view.paint_controls._gestures.button(0))
+	# A drag with shops along the south curb of block SW (z = -95), pressed on the street.
+	await _click(view.paint_controls._controls.button(0))
 	await _click(view.paint_controls._values.button(4))
-	_expect(_tool.gesture == 0 and _tool.value == 4, "tiles of the controls pick the brush and shops: %d, %d" % [_tool.gesture, _tool.value])
+	_expect(_tool.control == 0 and _tool.value == 4, "tiles of the controls pick Street and shops: %d, %d" % [_tool.control, _tool.value])
 	var counts := _counters()
-	var previewed := await _drag([Vector2(-90, -60), Vector2(-70, -55), Vector2(-50, -45), Vector2(-40, -40)], false)
-	_expect(previewed > 0 and bool(_tool.preview.get("active", false)), "the brush previews texels: %d" % previewed)
-	_expect(not _overlay._previews.is_empty(), "the preview is fed to the paint overlay")
-	var last := int(_tool.preview.get("count", 0))
-	_button(_screen(Vector2(-40, -40)), false)
+	var previewed := await _drag([Vector2(-100, -97), Vector2(-80, -97), Vector2(-60, -97), Vector2(-40, -97)], false)
+	_expect(previewed > 50.0 and bool(_tool.preview.get("active", false)) and bool(_tool.preview.get("long_enough", false)), "the drag measures its stretch: %.1f m" % previewed)
+	_expect(await _await_preview_shown(), "the drag's parcels are previewed in the outlines")
+	_expect(_outlines.curb_mesh() != null, "the stretch is drawn along the curb")
+	_button(_screen(Vector2(-40, -97)), false)
 	await process_frame
-	_expect(_committed.size() == 1 and _committed[-1] == last, "the release commits the last preview through the bridge: %s, %d" % [_committed, last])
-	_expect(_tool.preview.is_empty() and _overlay._previews.is_empty(), "the commit clears the preview")
+	_expect(_committed.size() == 1 and int(_committed[-1].get("written", 0)) == 1, "the release zones the stretch through the bridge: %s" % [_committed])
+	_expect(_tool.preview.is_empty() and _outlines.preview_chunks().is_empty() and _outlines.curb_mesh() == null, "the release clears the preview")
 	await _settle()
 	var after := _counters()
-	_expect(after[0] > counts[0] and after[4] > counts[4], "the brush's paint and parcels are drawn: %s then %s" % [counts, after])
+	_expect(after[0] > counts[0] and after[4] > counts[4], "the stretch's zoned land and parcels are drawn: %s then %s" % [counts, after])
+	var cuts: int = _simulation.get_zone_previews()
 	await _frames(30)
-	_expect(_counters() == after, "idle with the paint tool: nothing asked or uploaded: %s then %s" % [after, _counters()])
+	_expect(_counters() == after and _simulation.get_zone_previews() == cuts, "idle with the zoning tool: nothing asked, cut or uploaded: %s then %s" % [after, _counters()])
+	_expect(not _tool.is_processing(), "the zoning tool has no frame work with the pointer still")
 
-	# A block fill with industry.
-	await _click(view.paint_controls._gestures.button(1))
+	# A Block click with industry.
+	await _click(view.paint_controls._controls.button(1))
 	await _click(view.paint_controls._values.button(7))
 	await _drag([Vector2(60, 50)])
-	_expect(_committed.size() == 2 and _committed[-1] > 0, "the fill paints the block: %s" % [_committed])
+	_expect(_committed.size() == 2 and int(_committed[-1].get("written", 0)) > 0, "the Block click zones the block's sides: %s" % [_committed])
 
-	# A stroke along the north side of block NE, residential.
-	await _click(view.paint_controls._gestures.button(2))
+	# A drag along the south curb of block SE, residential, pressed 7 m inside the block.
+	await _click(view.paint_controls._controls.button(0))
 	await _click(view.paint_controls._values.button(1))
 	var before_stroke := await _paint_states()
 	previewed = await _drag([Vector2(20, -88), Vector2(50, -88), Vector2(80, -88), Vector2(100, -88)])
-	_expect(previewed > 0 and _committed.size() == 3 and _committed[-1] > 0, "the stroke paints a band along the road: %d, %s" % [previewed, _committed])
+	_expect(previewed > 50.0 and _committed.size() == 3 and int(_committed[-1].get("written", 0)) == 1, "the drag zones houses along the street: %.1f m, %s" % [previewed, _committed])
 	var after_stroke := await _paint_states()
 	_expect(after_stroke != before_stroke and before_stroke != unpainted, "the paint's revisions follow the gestures")
 
 	# The shared undo and the terrain strokes' redo, by their shortcuts.
 	await _key(KEY_Z, true)
-	_expect(_input.is_land_paint(), "Ctrl+Z keeps the paint tool")
-	_expect(await _await_states(before_stroke), "Ctrl+Z takes the stroke back")
+	_expect(_input.is_land_paint(), "Ctrl+Z keeps the zoning tool")
+	_expect(await _await_states(before_stroke), "Ctrl+Z takes the drag back")
 	await _key(KEY_Z, true, true)
-	_expect(await _await_states(after_stroke), "Ctrl+Shift+Z paints it again")
+	_expect(await _await_states(after_stroke), "Ctrl+Shift+Z zones it again")
 	await _settle()
 
 # X0-1: another tool chosen in the middle of a drag cancels the gesture and hides the drawings.
 func _test_cancel_on_tool_change() -> void:
 	var view: Node = _ui.zoning_combined_hbox
-	await _click(view.paint_controls._gestures.button(0))
+	await _click(view.paint_controls._controls.button(0))
 	var before := await _paint_states()
 	var commits := _committed.size()
-	var previewed := await _drag([Vector2(-60, 50), Vector2(-40, 60)], false)
-	_expect(previewed > 0 and not _overlay._previews.is_empty(), "a drag in block SW previews: %d" % previewed)
+	var previewed := await _drag([Vector2(-100, 7), Vector2(-60, 7), Vector2(-30, 7)], false)
+	_expect(previewed > 0.0 and await _await_preview_shown(), "a drag along block NW's curb previews: %.1f m" % previewed)
 	await _key(KEY_R)
-	_expect(_input.current_tool == _input.Tool.ROAD and not _input.is_land_paint(), "R picks the road tool and ends the paint tool")
-	_expect(not _tool.active and _tool.preview.is_empty() and _overlay._previews.is_empty(), "the gesture is cancelled and its preview cleared")
+	_expect(_input.current_tool == _input.Tool.ROAD and not _input.is_land_paint(), "R picks the road tool and ends the zoning tool")
+	_expect(not _tool.active and _tool.preview.is_empty() and _outlines.preview_chunks().is_empty(), "the drag is cancelled and its preview cleared")
 	_expect(not _overlay.shown and not _outlines.shown, "both drawings are hidden")
 	_expect(not view.paint_button.button_pressed and not view.paint_controls.visible and view.cell_controls.get_parent().visible, "the tile is unmarked, the cell controls back")
-	_button(_screen(Vector2(-40, 60)), false)
+	_button(_screen(Vector2(-30, 7)), false)
 	await _frames(2)
 	_expect(_committed.size() == commits and await _paint_states() == before, "the release after it writes nothing")
 	_expect(not _outlines.visible, "the outlines are not drawn")
