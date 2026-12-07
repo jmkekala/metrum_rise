@@ -13,6 +13,7 @@ use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::paint::PaintGesture;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::{Paint, PaintTool};
+use std::collections::BTreeMap;
 
 // A chunk's parcels as comparable values: the blocks drawn, then each polygon's points in
 // millimetres with its look and land use.
@@ -107,9 +108,9 @@ fn land_uses(drawn: &Drawn) -> Vec<u8> {
 }
 
 // X1-1: a brush drag that changes a block's majority (houses to industry, the strips to the box
-// split), a block fill of an unpainted block, a stroke along a road side, a spot that changes no
-// majority (the same polygons, new land uses) and an erasing fill; each previewed at rest equals
-// the book after its commit.
+// split), a block fill of an unpainted block, a stroke along a road side, a brush in a block with a
+// building's taken land, a spot that changes no majority (the same polygons, new land uses) and an
+// erasing fill; each previewed at rest equals the book after its commit.
 #[test]
 fn the_parcels_previewed_at_rest_are_those_the_commit_gives() {
     let mut core = grid_town();
@@ -159,6 +160,27 @@ fn the_parcels_previewed_at_rest_are_those_the_commit_gives() {
     );
     assert!(stroked.touched >= 1);
     assert!(more(&stroked) > 0, "the stroke's band zones a block");
+
+    // a building's land in the north-east houses (taken land, as a lot's building holds it), and
+    // one in the same world cell outside every block the next gestures touch: the preview's copy
+    // of the built land holds the first, not the second, and cuts as the cache does
+    let square = |x: i64, z: i64| {
+        vec![vec![
+            [x, z],
+            [x + 12_000, z],
+            [x + 12_000, z + 12_000],
+            [x, z + 12_000],
+        ]]
+    };
+    core.parcels.set_taken_land(1, square(120_000, 120_000));
+    core.parcels.set_taken_land(2, square(300_000, 300_000));
+    let taken = rest_then_commit(
+        &mut core,
+        PaintTool::Brush { radius: 30_000 },
+        Paint::Land(LandUse::ResidentialMedium),
+        &[(110.0, 100.0)],
+    );
+    assert!(taken.previewed.iter().any(|(c, _)| *c == [0, 0]));
 
     // a spot of another land use on the building rectangle's centre of a north-east house parcel:
     // no majority changes, the same polygons with new land uses
@@ -210,4 +232,169 @@ fn a_preview_that_touches_no_block_draws_nothing() {
     let texels = texel_box(&changes).unwrap();
     let cut = RestPlan::of(&core.parcels, changes, texels).map(|mut plan| plan.cut());
     assert!(cut.is_none_or(|cut| cut.touched == 0 && cut.chunks.is_empty()));
+}
+
+// Bar X1-2, the release record (`docs/parcels.md` 19.27): the benchmark city (`PopulatedCity`,
+// 30,000 residents, its book made from its roads as a load makes it), every block filled with
+// houses; then four rests through the game's paint gesture: a 20 m spot of industry in the closed
+// block nearest the city's middle (one block), a 100 m press there (the most one stamp touches: the
+// roads hold the brush to its block), round T1's 600 m drag of a 100 m brush through that block's
+// middle row, 3 m a frame, and the same drag across the streets (every block it crossed, the most
+// of the four). And the reason line's read on the central block's free parcels. For each, 21
+// samples: the plan (what
+// the core is held for), the cut off the core and the laying on the background pool (the job),
+// with the chunks and vertices uploaded. Run alone, in release.
+#[test]
+#[ignore = "release record: builds the 30k benchmark city"]
+fn rest_preview_record_on_the_benchmark_city() {
+    use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::parcels::blocks::BlockLand;
+    use crate::simulation::parcels::book::ParcelBook;
+    use crate::simulation::parcels::paint::{ScanScratch, fill_changes};
+    use std::time::Instant;
+    let start = Instant::now();
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    let world = *core.parcels.world();
+    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    core.prepare_site_queries();
+    let blocks: Vec<RoadBlock> = core.parcels.store().road_blocks().blocks;
+    let refs: Vec<&RoadBlock> = blocks.iter().collect();
+    let (mut scan, mut out, mut all) = (ScanScratch::default(), Vec::new(), Vec::new());
+    for block in &blocks {
+        let Some(local) = super::super::tests::inside(&block.input.outline) else {
+            continue;
+        };
+        let at = [local[0] + block.origin[0], local[1] + block.origin[1]];
+        let value = Paint::Land(LandUse::ResidentialLow);
+        fill_changes(core.parcels.raster(), &refs, at, value, &mut scan, &mut out);
+        for c in &out {
+            core.parcels.raster_mut().set(c.texel, c.new);
+        }
+        all.extend_from_slice(&out);
+    }
+    core.parcels.note_paint(&all);
+    eprintln!(
+        "X1 record: city built and painted in {:.1} s, {} blocks",
+        start.elapsed().as_secs_f64(),
+        blocks.len()
+    );
+    // the closed block nearest the city's middle, as round T1's record picks it
+    let [lo, hi] = (blocks.iter())
+        .filter(|b| b.land == BlockLand::Closed)
+        .map(|b| {
+            let b = block_box(b);
+            [[b[0], b[1]], [b[2], b[3]]]
+        })
+        .min_by_key(|[lo, hi]| ((lo[0] + hi[0]) / 2).abs() + ((lo[1] + hi[1]) / 2).abs())
+        .expect("a closed block");
+    let middle = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+    let across: Vec<Point> = (0..=200)
+        .map(|k| [-300_000 + 3_000 * k, middle[1]])
+        .collect();
+    let down: Vec<Point> = (0..=200)
+        .map(|k| [middle[0], middle[1] - 300_000 + 3_000 * k])
+        .collect();
+    // the reason line's read (round X1, step 3): the zoned free parcels of the central block's
+    // entry, at their rectangles' centres; what the core is held for once a rest. The adoption
+    // first, as a frame makes it before a rest: it tells the book the buildings' land, which
+    // cuts the painted blocks again round them.
+    let start = Instant::now();
+    core.adopt_pending_cell_lots();
+    core.prepare_cell_lots_internal();
+    eprintln!(
+        "X1 record: the painted city adopted in {:.1} ms (setup)",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let centres: Vec<Point> = (core.parcels.painted_blocks())
+        .filter(|(_, entry)| entry.cut.free > 0)
+        .flat_map(|(_, entry)| entry.cut.centres[..entry.cut.free as usize].to_vec())
+        .flatten()
+        .map(|t| core.parcels.raster().centre(t))
+        .filter(|p| p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1])
+        .collect();
+    assert!(!centres.is_empty(), "free parcels in the central block");
+    let mut reasons: Vec<f64> = Vec::new();
+    let (mut found, mut refused) = (0, 0);
+    for &at in centres.iter().cycle().take(21.max(centres.len())) {
+        let t = Instant::now();
+        let empty = core.empty_parcel_at(at);
+        reasons.push(t.elapsed().as_secs_f64() * 1000.0);
+        found += usize::from(empty.is_some());
+        refused += usize::from(empty.is_some_and(|e| e.refusal.is_some()));
+    }
+    reasons.sort_by(f64::total_cmp);
+    eprintln!(
+        "X1 record the reason line's read, under the core: {} parcels of the central block, \
+         {found} found, {refused} refused, median {:.3} ms, worst {:.3} ms, {} samples",
+        centres.len(),
+        reasons[reasons.len() / 2],
+        reasons[reasons.len() - 1],
+        reasons.len()
+    );
+    let queries = super::super::tests::published(&mut core);
+    let industry = Paint::Land(LandUse::IndustrialLow);
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    for (name, radius, samples) in [
+        ("a 20 m spot", 20_000, vec![middle]),
+        ("a 100 m press", 100_000, vec![middle]),
+        ("a 100 m drag of 600 m", 100_000, across),
+        ("a 100 m drag of 600 m across the streets", 100_000, down),
+    ] {
+        let mut gesture = PaintGesture::default();
+        gesture.begin(&mut core, PaintTool::Brush { radius }, industry, samples[0]);
+        for &at in &samples[1..] {
+            gesture.move_to(&mut core, at);
+        }
+        let changes = gesture.preview().to_vec();
+        gesture.cancel();
+        let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        let (mut touched, mut chunks, mut vertices) = (0, 0, 0);
+        for _ in 0..21 {
+            let t = Instant::now();
+            let texels = texel_box(&changes).expect("changes");
+            let copied = changes.clone();
+            times
+                .entry("box and copy, before the core")
+                .or_default()
+                .push(ms(t));
+            let t = Instant::now();
+            let mut plan = RestPlan::of(&core.parcels, copied, texels).expect("blocks");
+            times.entry("plan, under the core").or_default().push(ms(t));
+            for (part, at) in ["blocks", "raster", "built land", "standing parcels"]
+                .into_iter()
+                .zip(plan.parts_ms)
+            {
+                times.entry(part).or_default().push(at);
+            }
+            let t = Instant::now();
+            let cut = crate::thread_pools::install_background(|| plan.cut());
+            times.entry("cut, off the core").or_default().push(ms(t));
+            touched = cut.touched;
+            chunks = cut.chunks.len();
+            let t = Instant::now();
+            let meshes: Vec<OutlineMesh> = crate::thread_pools::install_background(|| {
+                (cut.chunks.into_iter())
+                    .map(|chunk| chunk.lay(&queries, 0.15))
+                    .collect()
+            });
+            times.entry("lay, off the core").or_default().push(ms(t));
+            vertices = meshes.iter().map(|m| m.vertices.len()).sum::<usize>();
+        }
+        eprintln!(
+            "X1 record {name}: {} texels, {touched} blocks touched, {chunks} chunks uploaded, \
+             {vertices} outline vertices ({:.0} kB)",
+            changes.len(),
+            vertices as f64 * 38.0 / 1000.0
+        );
+        for (row, mut values) in times {
+            values.sort_by(f64::total_cmp);
+            eprintln!(
+                "X1 record {name} {row}: median {:.3} ms, worst {:.3} ms, {} samples",
+                values[values.len() / 2],
+                values[values.len() - 1],
+                values.len()
+            );
+        }
+    }
 }

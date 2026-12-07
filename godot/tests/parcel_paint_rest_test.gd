@@ -4,8 +4,8 @@
 ## through the input routing on a town of four blocks in the game scene. The parcels of the land
 ## being painted, once the pointer rests: a brush drag that turns a block's majority, a block fill
 ## and a stroke along a road side, each held still mid-gesture, show in place of the standing
-## outlines the very mesh the commit then lays (bar X1-1); a cancel brings the standing meshes back
-## as they were. Idle (bar X1-3): nothing is planned while the pointer moves faster than the rest
+## outlines the very mesh the commit then lays (bar X1-1); a move and a cancel bring the standing
+## meshes back as they were. Idle (bar X1-3): nothing is planned while the pointer moves faster than the rest
 ## time, nothing more once the preview is shown and the pointer stays, nothing with the tool not
 ## chosen. Headless.
 extends SceneTree
@@ -231,6 +231,15 @@ func _test_rest_preview() -> void:
 		standing[key] = _outlines._meshes[key].mesh
 	var chunks := await _await_rest()
 	_expect(not chunks.is_empty(), "the erasing fill's rest preview is shown")
+	# the pointer moves on: the standing outlines come back; at the next rest the preview again
+	_move(_screen(Vector2(62, -50)), true)
+	await process_frame
+	_expect(_outlines.rest_chunks().is_empty(), "a move ends the rest preview")
+	for key: Vector2i in standing:
+		_expect(_outlines._meshes[key].visible and _outlines._meshes[key].mesh == standing[key], "chunk %s: the move shows its standing outlines as they were" % key)
+	var starts: int = _outlines.rest_starts
+	chunks = await _await_rest()
+	_expect(not chunks.is_empty() and _outlines.rest_starts == starts + 1, "the next rest previews again")
 	for key: Vector2i in chunks:
 		_expect(_outlines._meshes.has(key) and not _outlines._meshes[key].visible, "chunk %s: its standing outlines are hidden under the preview" % key)
 	await _key(KEY_ESCAPE)

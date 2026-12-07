@@ -8,8 +8,11 @@
 //! **Under the core** ([`RestPlan::of`]) only copies are made: the blocks of the store whose
 //! bounding boxes meet the box of the changed texels (every block that holds a changed texel's
 //! centre is among them), the raster's chunks under those blocks, the built parcels and taken
-//! land of their world cells ([`BuiltParcels::near`]), and, for each render chunk that draws one
-//! of them, its standing parcels by block ([`parcels_in_chunk`]). No count, no cut.
+//! land of their world cells ([`BuiltParcels::near`], indexed off the core), and, for each render
+//! chunk that draws one of them, its standing parcels by block ([`parcels_in_chunk`]). No count,
+//! no cut.
+//!
+//! [`BuiltParcels::near`]: crate::simulation::parcels::book::BuiltParcels::near
 //!
 //! **Off the core** ([`RestPlan::cut`]) the copy of the raster takes the gesture's changes, the
 //! blocks to count again are found as the commit finds them ([`blocks_to_count`] over the copies)
@@ -26,7 +29,7 @@ use super::{CHUNK_MM, ChunkParcels, OutlineMesh, OutlinePlan, OutlineStrips, par
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
 use crate::simulation::parcels::book::free::entry_from_nothing;
-use crate::simulation::parcels::book::{BuiltParcels, FreeBlock, ParcelBook};
+use crate::simulation::parcels::book::{FreeBlock, NearBuilt, ParcelBook};
 use crate::simulation::parcels::paint::{
     ChunkKey, PaintBlocks, PaintCounters, PaintRaster, ScanScratch, TEXEL_MM, Texel, TexelChange,
     blocks_to_count,
@@ -47,9 +50,13 @@ pub(crate) struct RestPlan {
     cells: Vec<(ChunkKey, Vec<u64>)>,
     // the raster's chunks under those blocks, then the changes written
     raster: PaintRaster,
-    built: BuiltParcels,
+    // the built parcels and taken land of those blocks' world cells, indexed off the core
+    built: NearBuilt,
     // the standing parcels of each render chunk that draws one of those blocks, ascending
     standing: Vec<([i32; 2], ChunkParcels)>,
+    // the plan's parts' milliseconds (blocks, raster, built land, standing parcels), for the record
+    #[cfg(test)]
+    pub(crate) parts_ms: [f64; 4],
 }
 
 /// One render chunk's parcels with the touched blocks cut as the commit will cut them.
@@ -94,6 +101,16 @@ impl RestPlan {
         changes: Vec<TexelChange>,
         texels: [Texel; 2],
     ) -> Option<RestPlan> {
+        #[cfg(test)]
+        let (mut parts_ms, mut clock) = ([0.0; 4], std::time::Instant::now());
+        // the milliseconds since the last mark into part `k` (test builds)
+        #[cfg(test)]
+        let mut mark = |k: usize| {
+            parts_ms[k] = clock.elapsed().as_secs_f64() * 1000.0;
+            clock = std::time::Instant::now();
+        };
+        #[cfg(not(test))]
+        let mark = |_: usize| {};
         let world = *book.world();
         let raster = book.raster();
         let (lo, hi) = (raster.centre(texels[0]), raster.centre(texels[1]));
@@ -131,8 +148,11 @@ impl RestPlan {
             let axis = |k: usize| (p[k] - world.origin[k]).div_euclid(TEXEL_MM) as i32;
             [axis(0), axis(1)]
         };
+        mark(0);
         let window = raster.window(texel([union[0], union[1]]), texel([union[2], union[3]]));
+        mark(1);
         let built = book.built().near(&world, union);
+        mark(2);
         let mut owners: Vec<[i32; 2]> = blocks.values().map(owner_chunk).collect();
         owners.sort_unstable();
         owners.dedup();
@@ -143,6 +163,7 @@ impl RestPlan {
                 (chunk, parcels)
             })
             .collect();
+        mark(3);
         Some(RestPlan {
             world,
             changes,
@@ -151,6 +172,8 @@ impl RestPlan {
             raster: window,
             built,
             standing,
+            #[cfg(test)]
+            parts_ms,
         })
     }
 
@@ -176,7 +199,8 @@ impl RestPlan {
             &mut PaintCounters::default(),
             &mut touched,
         );
-        let (raster, built, world, blocks) = (&self.raster, &self.built, &self.world, &self.blocks);
+        let built = std::mem::take(&mut self.built).index(&self.world);
+        let (raster, built, world, blocks) = (&self.raster, &built, &self.world, &self.blocks);
         let entries: BTreeMap<u64, Option<FreeBlock>> = crate::thread_pools::install(|| {
             (touched.par_iter())
                 .map_init(ScanScratch::default, |scratch, &key| {

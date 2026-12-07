@@ -789,7 +789,7 @@ fn drawing_record_on_the_benchmark_city() {
 }
 
 // A texel centre inside `outline` (block frame): the middle of the first span of its middle row.
-fn inside(outline: &[Point]) -> Option<Point> {
+pub(super) fn inside(outline: &[Point]) -> Option<Point> {
     let (lo, hi) = (outline.iter()).fold((i64::MAX, i64::MIN), |(lo, hi), p| {
         (lo.min(p[1]), hi.max(p[1]))
     });

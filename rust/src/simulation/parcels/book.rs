@@ -42,7 +42,7 @@ pub mod free;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use built::{BuiltParcels, BuiltRecord};
+pub use built::{BuiltParcels, BuiltRecord, NearBuilt};
 use super::place::SavedSite;
 pub use free::{FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key};
 

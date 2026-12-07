@@ -525,12 +525,8 @@ fn paint_pointer_record_on_the_benchmark_city() {
 
 // Round T3's free house parcels north of a street (`lot_verdicts/tests.rs`): a blank world on
 // ground rising `across` behind the street, the frozen pack with its kiosk, the large land north
-// of the street filled with houses; then `sidewalks` the street's sidewalk sides (`None`: as
-// drawn).
-fn verdict_town(
-    across: f32,
-    sidewalks: Option<crate::simulation::network::graph::SidewalkSides>,
-) -> SimCore {
+// of the street filled with houses.
+fn verdict_town(across: f32) -> SimCore {
     use crate::nodes::sim::core::street_scene::{plane, town_entries_with_kiosk};
     let mut core: SimCore = blank_world(|core| plane(core, Vector2::new(0.0, across)));
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
@@ -542,7 +538,6 @@ fn verdict_town(
         40.0,
         30.0,
     );
-    let _ = sidewalks;
     core.adopt_pending_cell_lots();
     core
 }
@@ -593,7 +588,7 @@ fn a_resting_pointer_reads_why_a_free_parcel_stays_empty() {
         (0.0, Some(SidewalkSides::RIGHT)),
     ] {
         let mut core = match sidewalks {
-            None => verdict_town(across, sidewalks),
+            None => verdict_town(across),
             Some(sides) => sidewalk_town(sides),
         };
         let catalog = core.demand.shared_runtime_catalog();
