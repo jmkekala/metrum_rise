@@ -23,6 +23,8 @@ var _committed := PackedVector2Array()
 var _preview := PackedVector2Array()
 var _dragged := -1
 var _mouse_dirty := false
+# The last drag check found the core held: the next frame asks again, the pointer moved or not.
+var _check_pending := false
 var _valid := true
 var _outline := ImmediateMesh.new()
 var _material := StandardMaterial3D.new()
@@ -84,6 +86,7 @@ func cancel_edit() -> void:
 	active = false
 	_dragged = -1
 	_mouse_dirty = false
+	_check_pending = false
 	_outline.clear_surfaces()
 	_demolish_mesh.visible = false
 	for handle in _handles:
@@ -128,7 +131,7 @@ func _input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if not active:
 		return
-	if _mouse_dirty:
+	if _mouse_dirty or _check_pending:
 		_update_drag()
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
@@ -142,7 +145,8 @@ func _process(_delta: float) -> void:
 		handle.scale = Vector3.ONE * maxf(world_height * 6.0 / viewport_height, 0.1)
 
 # Moves the dragged vertex to the pointer. A frame's update skips while the simulation thread
-# holds the core; the release's waits for it.
+# holds the core; the release's waits for it. A check the held core left pending is asked again
+# on the next frame, so the hint and the outline follow a pointer that stopped.
 func _update_drag(release := false) -> void:
 	_mouse_dirty = false
 	var camera := get_viewport().get_camera_3d()
@@ -153,11 +157,12 @@ func _update_drag(release := false) -> void:
 	if hit == null:
 		return
 	var point := Vector2(hit.x, hit.z)
-	if _preview[_dragged] == point:
+	if _preview[_dragged] == point and not _check_pending:
 		return
 	_preview[_dragged] = point
 	var validation: Dictionary = simulation_node.validate_field_polygon(_building_id, _preview)
 	var pending := bool(validation.get("pending", false))
+	_check_pending = pending
 	var ok := bool(validation.get("ok", false))
 	_valid = pending or ok
 	_hint.text = (HELP if _valid and not pending else str(validation.get("error", "Invalid field"))) + "\n" + ProductionPlotOverlay.LEGEND
@@ -175,6 +180,7 @@ func _update_drag(release := false) -> void:
 
 func _release_drag() -> void:
 	_dragged = -1
+	_check_pending = false
 	_demolish_mesh.visible = false
 	if _preview == _committed:
 		return
