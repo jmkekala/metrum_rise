@@ -31,7 +31,7 @@
 use super::run::{Run, frontage_parts, snap};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, line_box};
-use crate::simulation::parcels::book::block_lines;
+use crate::simulation::parcels::book::{ParcelBook, block_lines};
 use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters};
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
@@ -128,7 +128,16 @@ impl ZoningDrag {
         at: Point,
     ) -> Option<Press> {
         core.adopt_pending_cell_lots();
-        let book = &core.parcels;
+        Self::press_on(&core.parcels, control, value, at)
+    }
+
+    // The press's work on an adopted book: what the core is held for.
+    fn press_on(
+        book: &ParcelBook,
+        control: DragControl,
+        value: LineValue,
+        at: Point,
+    ) -> Option<Press> {
         let store = book.store();
         let world = *book.world();
         let line_steps = book.counters().line_steps;

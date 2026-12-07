@@ -662,3 +662,133 @@ fn the_area_of_a_run_holds_its_edges() {
         run.length
     );
 }
+
+fn median(values: &mut [f64]) -> (f64, f64) {
+    values.sort_by(f64::total_cmp);
+    (values[values.len() / 2], values[values.len() - 1])
+}
+
+/// Bar F3-5's record (release, the benchmark city's roads from `PARCEL_CITY_ROADS`, as round F2's
+/// record reads them): per drag, what the core is held for at the press (the run's pick and the
+/// copies), each move's own work and its preview's cut off the core, and the release's line step,
+/// on the city bare and zoned whole with houses; a stretch on one block (20 moves of 3 m) and the
+/// run across the most blocks a sampled press takes, dragged whole. A move takes no core.
+#[test]
+#[ignore = "release F3 record on the benchmark city: PARCEL_CITY_ROADS names the file of its roads"]
+fn drag_record_on_the_benchmark_city() {
+    use crate::simulation::network::roadbed::RoadbedSystem;
+    use crate::simulation::parcels::blocks::RoadBlock;
+    use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+    use crate::simulation::parcels::book::tests::inside_point;
+    use std::time::Instant;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
+    let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
+    let mut graph = city.graph;
+    lay_out(&mut graph);
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let base = ParcelBook::from_roads(city.world, &graph, &roadbed);
+    let blocks: Vec<RoadBlock> = base.store().road_blocks().blocks;
+    let mut zoned = base.clone_for_test();
+    let whole: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
+        .flat_map(|b| block_lines(b, base.lines(), &mut MatchCounters::default()))
+        .map(|points| (HOUSES, points))
+        .collect();
+    zoned.write_lines(whole).expect("valid lines");
+    let presses: Vec<Point> = (blocks.iter().step_by(blocks.len().max(21) / 21))
+        .filter_map(inside_point)
+        .collect();
+    for (name, mut book) in [("bare", base.clone_for_test()), ("zoned", zoned)] {
+        let (mut press_ms, mut begin_ms, mut move_ms, mut cut_ms, mut commit_ms) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut chunks, mut touched) = (Vec::new(), Vec::new());
+        let mut longest: Option<(usize, Point)> = None;
+        for &at in &presses {
+            let started = Instant::now();
+            let Some(press) = ZoningDrag::press_on(&book, DragControl::Street, SHOPS, at) else {
+                continue;
+            };
+            press_ms.push(ms(started));
+            let mut drag = ZoningDrag::default();
+            let started = Instant::now();
+            drag.begin(press);
+            begin_ms.push(ms(started));
+            let (run, from) = {
+                let g = drag.gesture.as_ref().unwrap();
+                (g.run.clone().unwrap(), g.press_place)
+            };
+            if longest.is_none_or(|(n, _)| run.pieces.len() > n) {
+                longest = Some((run.pieces.len(), at));
+            }
+            let plan = drag.plan().unwrap();
+            for k in 1..=20 {
+                let cursor = run.point_at((from + 3_000 * k).min(run.length));
+                let started = Instant::now();
+                drag.move_to(cursor);
+                move_ms.push(ms(started));
+                let started = Instant::now();
+                let cut = plan.cut(drag.lines());
+                cut_ms.push(ms(started));
+                chunks.push(cut.chunks.len());
+                touched.push(cut.entries.len());
+            }
+            let lines = drag.lines().to_vec();
+            if lines.is_empty() {
+                continue;
+            }
+            let started = Instant::now();
+            let step = book.write_lines(lines).expect("a valid line");
+            commit_ms.push(ms(started));
+            book.apply_lines(&step, false);
+        }
+        let report = |values: &mut Vec<f64>| {
+            let (m, w) = median(values);
+            format!("{m:.3} median, {w:.3} worst")
+        };
+        eprintln!(
+            "F3 record {name}: {} drags; press (core held) {}; begin (off) {}; move (no core) {}; cut a move (off) {}; release's step (core held) {}; chunks a preview {:?}..{:?}, blocks touched {:?}..{:?}",
+            press_ms.len(),
+            report(&mut press_ms),
+            report(&mut begin_ms),
+            report(&mut move_ms),
+            report(&mut cut_ms),
+            report(&mut commit_ms),
+            chunks.iter().min(),
+            chunks.iter().max(),
+            touched.iter().min(),
+            touched.iter().max()
+        );
+        // the run across the most blocks of the sampled presses, dragged whole
+        let (pieces, at) = longest.unwrap();
+        let mut probe = ZoningDrag::default();
+        probe.begin(ZoningDrag::press_on(&book, DragControl::Street, SHOPS, at).unwrap());
+        let run = probe.gesture.as_ref().unwrap().run.clone().unwrap();
+        // pressed half a metre from the run's start (snapped to it), released at its end
+        let start = run.point_at(500);
+        let mut times = Vec::new();
+        let mut shape = (0, 0, 0);
+        for _ in 0..5 {
+            let started = Instant::now();
+            let press = ZoningDrag::press_on(&book, DragControl::Street, SHOPS, start).unwrap();
+            let held = ms(started);
+            let mut drag = ZoningDrag::default();
+            drag.begin(press);
+            drag.move_to(run.point_at(run.length));
+            let started = Instant::now();
+            let cut = drag.plan().unwrap().cut(drag.lines());
+            times.push((held, ms(started)));
+            shape = (run.length, cut.entries.len(), cut.chunks.len());
+        }
+        let (mut held, mut cut): (Vec<f64>, Vec<f64>) = times.into_iter().unzip();
+        eprintln!(
+            "F3 record {name}: the longest run, {pieces} sides, {} m, {} blocks touched, {} chunks: press {}; cut {}",
+            shape.0 / 1000,
+            shape.1,
+            shape.2,
+            report(&mut held),
+            report(&mut cut)
+        );
+    }
+}
