@@ -73,51 +73,102 @@ impl BuildingAllocator {
                 let Some(use_) = zoned else {
                     continue;
                 };
-                let (zone_type, density) = use_.zoning();
-                let Some(candidates) = (zoning.profiles)
-                    .runtime_id_for_zone_density(zone_type, density)
-                    .and_then(|profile| by_profile.get(&profile))
-                else {
-                    continue;
+                let rows_of = FreeParcelRows {
+                    book,
+                    zoning,
+                    graph,
+                    catalog,
+                    env,
+                    by_profile,
                 };
-                for candidate in &candidates.candidates {
-                    let asset = candidate.qualified_id.clone();
-                    let need = self.registry.get(&asset).and_then(|e| e.plot_need());
-                    let plot = need.and_then(|need| {
-                        parcel_slot::free_land_plot(book, key, &need, &mut scratch)
-                    });
-                    let block = plot.as_ref().and_then(|p| book.store().block(p.block));
-                    let (Some(plot), Some(block)) = (plot, block) else {
-                        rows.push(LotVerdict {
-                            parcel: key,
-                            asset,
-                            refusal: Some("noplot".into()),
-                            support_m: 0.0,
-                            lot_refusal: None,
-                        });
-                        continue;
-                    };
-                    let slot = self.resolve_parcel_slot(
-                        &asset,
-                        &plot,
-                        block,
-                        zoning,
-                        graph,
-                        env.road_surface,
-                        env.terrain,
-                        catalog,
-                    );
-                    rows.push(LotVerdict {
-                        parcel: key,
-                        asset,
-                        refusal: slot.as_ref().err().map(|e| format!("{e:?}")),
-                        support_m: slot.map_or(0.0, |slot| slot.support_height_m()),
-                        lot_refusal: None,
-                    });
-                }
+                self.free_parcel_rows(&rows_of, key, *use_, &mut scratch, &mut rows);
             }
         }
         rows
+    }
+
+    /// Why the zoned free parcel `key` of land use `land_use` stays empty (round X1,
+    /// `docs/parcels.md` 19.27): the lot verdict `query lots` gives it, its first candidate's
+    /// refusal in selection order (`noplot`, or the placement's refusal by name), `None` when
+    /// some candidate of the land use stands on it or it has none. The same rows as
+    /// [`Self::lot_verdicts`] for that parcel: `O(A)` placements for its `A` candidates.
+    pub(crate) fn free_parcel_refusal(
+        &self,
+        key: u64,
+        land_use: crate::simulation::parcels::land_use::LandUse,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        env: BuildingSiteEnvironment<'_>,
+    ) -> Option<String> {
+        let book = env.parcels?;
+        let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
+        let rows_of = FreeParcelRows {
+            book,
+            zoning,
+            graph,
+            catalog,
+            env,
+            by_profile: &by_profile,
+        };
+        let mut rows = Vec::new();
+        let mut scratch = crate::simulation::parcels::rect::RectScratch::default();
+        self.free_parcel_rows(&rows_of, key, land_use, &mut scratch, &mut rows);
+        set_lot_refusals(&mut rows);
+        rows.into_iter().next().and_then(|row| row.lot_refusal)
+    }
+
+    // The free parcel `key`'s rows, one for each legal asset of `land_use` on the plot its need
+    // takes, in selection order, appended to `rows`.
+    fn free_parcel_rows(
+        &self,
+        of: &FreeParcelRows<'_>,
+        key: u64,
+        land_use: crate::simulation::parcels::land_use::LandUse,
+        scratch: &mut crate::simulation::parcels::rect::RectScratch,
+        rows: &mut Vec<LotVerdict>,
+    ) {
+        let book = of.book;
+        let (zone_type, density) = land_use.zoning();
+        let Some(candidates) = (of.zoning.profiles)
+            .runtime_id_for_zone_density(zone_type, density)
+            .and_then(|profile| of.by_profile.get(&profile))
+        else {
+            return;
+        };
+        for candidate in &candidates.candidates {
+            let asset = candidate.qualified_id.clone();
+            let need = self.registry.get(&asset).and_then(|e| e.plot_need());
+            let plot = need.and_then(|need| parcel_slot::free_land_plot(book, key, &need, scratch));
+            let block = plot.as_ref().and_then(|p| book.store().block(p.block));
+            let (Some(plot), Some(block)) = (plot, block) else {
+                rows.push(LotVerdict {
+                    parcel: key,
+                    asset,
+                    refusal: Some("noplot".into()),
+                    support_m: 0.0,
+                    lot_refusal: None,
+                });
+                continue;
+            };
+            let slot = self.resolve_parcel_slot(
+                &asset,
+                &plot,
+                block,
+                of.zoning,
+                of.graph,
+                of.env.road_surface,
+                of.env.terrain,
+                of.catalog,
+            );
+            rows.push(LotVerdict {
+                parcel: key,
+                asset,
+                refusal: slot.as_ref().err().map(|e| format!("{e:?}")),
+                support_m: slot.map_or(0.0, |slot| slot.support_height_m()),
+                lot_refusal: None,
+            });
+        }
     }
 
     // One free lot's candidates with their verdicts.
@@ -167,6 +218,17 @@ impl BuildingAllocator {
             })
             .collect()
     }
+}
+
+// What a free parcel's rows read: the book, the zoning, the graph, the catalog, the site's
+// environment and the candidates by profile.
+struct FreeParcelRows<'a> {
+    book: &'a crate::simulation::parcels::book::ParcelBook,
+    zoning: &'a ZoningSystem,
+    graph: &'a RegionGraph,
+    catalog: &'a RuntimeEconomyCatalog,
+    env: BuildingSiteEnvironment<'a>,
+    by_profile: &'a BTreeMap<u16, SpawnProfileAssetCandidates>,
 }
 
 // Each row's lot verdict (`LotVerdict::lot_refusal`): a lot's rows are consecutive, in its

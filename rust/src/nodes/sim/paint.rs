@@ -24,10 +24,17 @@
 //!
 //! **Undo and redo** apply a step backwards or forwards, byte for byte, and tell the book the
 //! texels they changed, with the values the other way round for an undo.
+//!
+//! **Why a parcel stays empty** (round X1): with the pointer resting on a zoned free parcel,
+//! [`SimCore::empty_parcel_at`] gives the refusal `query lots` gives it (its first candidate's, in
+//! selection order) and [`refusal_line`] the player's words for it.
 
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::paint::{Paint, PaintSession, PaintTool, RoadbedLand, TexelChange};
+use crate::simulation::parcels::paint::{
+    Paint, PaintSession, PaintTool, RoadbedLand, TexelChange, holds,
+};
 use crate::simulation::parcels::types::Point;
 
 #[cfg(test)]
@@ -140,7 +147,78 @@ impl PaintGesture {
     }
 }
 
+/// The zoned free parcel under a point and why it stays empty (round X1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EmptyParcel {
+    /// The free parcel's key, as `query lots` names it.
+    pub(crate) key: u64,
+    /// Its lot verdict as `query lots` gives it: `None` when some building of its land use can
+    /// take it, else its first candidate's refusal (`noplot`, or the placement's refusal by name).
+    pub(crate) refusal: Option<String>,
+}
+
+/// The player's words for a free parcel's refusal (`EmptyParcel::refusal`, the names of
+/// `ParcelSlotRejection` and of the site support's refusals): the one place they are decided.
+pub(crate) fn refusal_line(refusal: &str) -> String {
+    let line = match refusal {
+        "noplot" | "NoFit" => "Too small for any building of this land use",
+        "NoStreet" => "No street frontage for a building of this land use",
+        "NoSidewalk" => "No sidewalk on this side of the street",
+        "DrivewayOffStreet" => "A driveway here would miss the street",
+        "Overlaps" => "Another building or a field stands in the way",
+        "NotLegal" | "AssetUnavailable" => "No building of this land use is available",
+        "Site(SiteSupportTieInInvalid)"
+        | "Site(SetbackRampTooSteep)"
+        | "Site(NeighborSiteHeightConflict)" => "Too steep for any building of this land use",
+        "Site(WallsOnRoad)" => "A building here would stand on the road",
+        "Site(DrivewayAtJunction)" => "A driveway here would reach into a junction",
+        other => return format!("No building of this land use can stand here ({other})"),
+    };
+    line.to_owned()
+}
+
 impl SimCore {
+    /// The zoned free parcel under the world point `at` (millimetres) and its lot verdict as
+    /// `query lots` computes it ([`BuildingAllocator::free_parcel_refusal`]); `None` where no
+    /// zoned free parcel lies (a road, a built parcel, land in no parcel, a parcel on keep empty
+    /// or park). Adopts first. `O(k (log B + n))` to find it among the `k` painted blocks of the
+    /// point's world cell, then one placement per candidate asset of its land use: once per rest
+    /// of the pointer, never per frame.
+    ///
+    /// [`BuildingAllocator::free_parcel_refusal`]:
+    /// crate::simulation::buildings::allocator::BuildingAllocator::free_parcel_refusal
+    pub(crate) fn empty_parcel_at(&mut self, at: Point) -> Option<EmptyParcel> {
+        self.adopt_pending_cell_lots();
+        let book = &self.parcels;
+        let mut keys = Vec::new();
+        book.painted_blocks_in_chunk(book.world().cell_of(at), &mut keys);
+        let (key, land_use) = keys.iter().find_map(|&block_key| {
+            let block = book.store().block(block_key)?;
+            let local = [at[0] - block.origin[0], at[1] - block.origin[1]];
+            if !holds(&block.input.outline, local) {
+                return None;
+            }
+            let entry = book.free_block(block_key)?;
+            let at = (entry.free_parcels().iter()).position(|p| holds(&p.polygon, local))?;
+            Some((entry.keys[at], entry.cut.zoned[at]))
+        })?;
+        let land_use = land_use?;
+        let env = BuildingSiteEnvironment {
+            road_surface: &self.transit_network.roadbed,
+            terrain: &self.heightmap,
+            parcels: Some(&self.parcels),
+        };
+        let refusal = self.allocator.free_parcel_refusal(
+            key,
+            land_use,
+            &self.zoning,
+            &self.region_graph,
+            self.demand.runtime_catalog(),
+            env,
+        );
+        Some(EmptyParcel { key, refusal })
+    }
+
     /// Takes back (`forward` false) or applies again (`forward` true) a committed gesture: the
     /// values before in reverse order, or the values after in order, so the raster comes back
     /// byte for byte; then tells the book the texels it changed. The raster must hold the step's

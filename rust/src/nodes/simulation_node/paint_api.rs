@@ -141,6 +141,38 @@ impl SimulationNode {
         self.paint.gesture.cancel();
     }
 
+    /// Why the zoned free parcel under the world point `at` (`x`, `z` metres) stays empty (round
+    /// X1, `docs/parcels.md` 19.27), for the paint tool's controls once the pointer rests: `found`
+    /// (a zoned free parcel lies there), `key` (its free key, as `query lots` names it), `refusal`
+    /// (its lot verdict as `query lots` gives it: its first candidate's refusal, empty when a
+    /// building of its land use can take it), `reason` (the player's words for it, empty for
+    /// none) and `ms` (the time the core was held). Waits for the core: the parcel's lookup and
+    /// one placement per candidate asset of its land use. Once per rest, never per frame.
+    #[func]
+    pub fn paint_refusal_at(&mut self, at: Vector2) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let start = Instant::now();
+        let empty = point_mm(at).and_then(|at| {
+            let mut core = CoreGuard::new(
+                Self::wait_for_shared_core(&self.core_turnstile, &self.core),
+                &self.snapshot,
+            );
+            core.empty_parcel_at(at)
+        });
+        let refusal = (empty.as_ref()).and_then(|e| e.refusal.clone()).unwrap_or_default();
+        let reason = if refusal.is_empty() {
+            String::new()
+        } else {
+            crate::nodes::sim::paint::refusal_line(&refusal)
+        };
+        result.set("found", empty.is_some());
+        result.set("key", empty.map_or(0, |e| e.key as i64));
+        result.set("refusal", GString::from(refusal.as_str()));
+        result.set("reason", GString::from(reason.as_str()));
+        result.set("ms", start.elapsed().as_secs_f64() * 1000.0);
+        result
+    }
+
     /// The twelve paint values in code order, each a Dictionary: `code` (0 to 11), `name`,
     /// `color`, `icon` (a HUD icon name), `zones` (true for the nine land uses) and `stocked` (false for a land use whose
     /// zoning profile no enabled pack has a building for, which the palette greys as it greys

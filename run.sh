@@ -652,6 +652,10 @@ godot_main_chain() {
     run_rust_fixture_generator record_road_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/road_tool_demolition_test.gd || return 1
+    # The same fixture's parcel town: a refused undo's notice and the paint tool's reason line
+    # (`PARCEL-09` round X1).
+    run_guarded_godot_test godot --headless --path "$asset_test_project" \
+        --script res://tests/parcel_paint_notice_test.gd || return 1
     # The T junction with houses along its street the in-place edit demolition test edits
     # (`ZONE-10`), written by Rust with the junction and the widened arm.
     export METRUM_ROAD_EDIT_DEMOLITION_FIXTURE="$asset_test_profile/road-edit-demolition.sqlite"
