@@ -9166,3 +9166,54 @@ that nothing can be built on says why beside the paint tool's controls.
 **Left to later rounds.** The user's play and choices: the rest time, the preview's look, the
 lines' words. A refusal of `NoSidewalk` on a parcel (none reachable today) and Godot tests of the
 refusals no test reaches (`CellsTaken`, `ZoningTaken`, `SidewalkInUse`, a redo's `Terrain`).
+
+### 19.28 The visual choices pictured (round X2)
+
+**Round X2 (`PARCEL-11` 11e, 2026-12-07, branch `parcel-x2`, for review).** Side-by-side pictures
+of the visual choices of 18.5, 18.8 and 19.23 for the user, who chooses looks from pictures; the
+round's picture page holds them. Nothing is chosen and nothing of the game changed: each
+alternative was a throwaway build of the one place named below, switched at start-up, and is not
+merged. Two choices were dropped on the user's word of the same day, since the tool that zones
+land is being replaced by zoning along street frontage: how zoned land is drawn (the 2 m texels at
+30 %, softened edges, an outline only, 15 % and 50 %) and how a block's parcels that the zoning
+does not reach are outlined (the unzoned look). Below, "zoned land" is land a land use is given
+to, whatever the tool.
+
+| Choice | Built today, where | Alternatives pictured | What adopting each would take |
+| --- | --- | --- | --- |
+| Free parcels | White outlines at 85 %, 2 px (`parcel_outlines.gd` `LOOKS`, the look from `paint_mask.rs` `OutlineLook`) | A tint per parcel, no outline; outline and tint | A tint needs the parcels in the ground mask: a Rust pass per chunk that finds each texel's parcel (pictured on the 2 m texels, so its edges step by 2 m) or 18.5's segment rows for exact edges, the chunk's mask made again when its parcels change, and a shader change in `zoning_ground.gdshaderinc`. No save matter. |
+| Built parcels | Quiet outlines, near-black at 30 %, 1.5 px (the same two places) | Nothing; a 15 % tint in the land use's colour in place of the zoned land's 30 % | Nothing: the built look's opacity in `LOOKS` (a constant). The tint: the free tint's mask pass and shader change. No save matter. |
+| Trees on zoned land | The generator's open rate (`simulation/vegetation.rs` `canopy_accept`, `understory_accept`; the rule's line in `vegetation_api.rs` `generated_candidate`) | A town rate four times the open rate; none | One constant and one branch on the zoning in `generated_candidate`, which then reads the zoning for every candidate, not only inside a stand (`O(log C)` a candidate). No save matter: generated plants are not saved. |
+| Hedges | Along the building's own rectangle (`allocator/yard.rs` `yard_hedge_rows`, the lot from `width_cells` and `depth_cells`) | Along the parcel's lines | Hedge rows planned from the built parcel's polygon (pictured: on the parcel's box in the building's frame, which is the parcel for the four-sided parcels shown; a polygon of more sides needs rows on its edges, `PARCEL-13`'s kind of work). Touches saves: hedge modules are saved yard records; no format change, but a city saved before keeps its rectangle hedges. |
+| Zoned land with no building yet | Opened (stand off) from the moment it is zoned (the same rule's line) | Wild forest until built: open only on built parcels | A rule change in `generated_candidate`, the patch snapshot (`VegetationPatchInputs::take`) carrying the built parcels it meets, and the vegetation patches bumped when a building is placed or released. As pictured, park and keep-empty land, which hold no building, also keep their stand. No save matter. |
+| A small building on a large parcel | At the first place, against one side line (`parcels/place.rs` `place_site`, through `rect.rs` `rect_fit`) | Centred along the frontage in the slack of the first gap that holds it | One more step over the search's intervals for the placement only (where a free parcel's land use is read is unchanged), and section 6's sentence changed. Touches saves: the placing rectangle is saved; no format change, but a city saved before keeps its buildings' places. |
+
+**The scenes** (specs, jobs and commands with the round's picture page): a town of six blocks of
+the street scene's 512 m world, each zoned whole (houses, shops, industry, a park, houses, row
+houses), with frozen test pack buildings on some parcels: houses on single parcels, a grocery, a
+food factory and a row house on joined plots of two parcels, a kiosk and a pharmacy, and level-2
+houses that author hedges; the same town on a 5 % slope for trees, hedges and land left wild. Near
+views about 60 m from their target, far views about 400 m, 11:00, clear sky, 1920 by 1080.
+
+**Found in the pictures.** Built today against no built outlines: 1.1 % of the near view's
+pixels differ (at most 76 of 255) and 0.6 % of the far view's; the quiet outlines are hard to
+see. The town rate shows few more plants than the open rate in these views (5.6 % of the near
+view's pixels, 3.0 % of the far view's). Every other pair differs plainly.
+
+**The tools, extended** (kept): `metrum-game` `place_parcel` takes `"joined": true`, the plot
+growth gives the asset at that free parcel (`free_land_plot`), so a scene can put a row house or a
+factory on a joined plot; stills jobs take `"parcels": true`, which shows the parcel system's
+drawings as its tool shows them and waits for both to land before each still, and `"env"`, set
+for every `metrum-game` call and the Godot launch ([`agent_tools.md`](agent_tools.md#stills)).
+
+**The record** (fresh): with no switch set, the alternatives' build draws all 13 built-today
+stills of the town, the slope and the partly zoned scene bit for bit as a build of the tools'
+commits alone (`tools/game.py stills diff`: 13 of 13 identical). Every rendered run was isolated
+(`tools/game.py stills shoot`: a throwaway profile, a headless compositor, the run lock and the
+exclusive timing lock, a timeout).
+
+**Decided for review.** The tint per parcel is drawn in the land use's colour at 40 %, lighter and
+darker by the parcel's place in its block's cut so that neighbours differ; the town rate is four
+times the open rate; hedges on the parcel's lines use the parcel's box; land left wild keeps the
+stand on park and keep-empty land too; the centred building is centred in the first gap that
+holds it.
