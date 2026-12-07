@@ -26,7 +26,7 @@
 //! entry is made or dropped (the old entry's texels cleared, then the new one's written, every
 //! clear before every write, so blocks that changed shape never clear each other) and never
 //! saved. The texels whose value came or went are kept for the vegetation
-//! ([`FreeParcels::take_changes`]).
+//! (`FreeParcels::take_changes`).
 //!
 //! **Cost.** An update matches and cuts only the blocks named: the store's changed keys, the
 //! blocks of a line step's cells, the blocks a built parcel lies in. The matches and cuts run in

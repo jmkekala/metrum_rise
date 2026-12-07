@@ -16,7 +16,8 @@
 //!
 //! **Cost.** A step reads the older lines whose boxes meet a new line's box (the lines' cell
 //! index) and, for each of them and each new line, the store's blocks of the world cells its box
-//! touches (`blocks_of_line`), matched twice. No other block or line is read.
+//! touches (`blocks_of_line`) whose own boxes meet it, matched twice. No other block or line is
+//! read.
 
 use super::super::blocks::{BlockStore, RoadBlock};
 use super::super::frontage::{
@@ -58,6 +59,31 @@ pub(super) fn zoning_of(
     Some(match_block(block, &normal, lines, counters))
 }
 
+// The blocks a line can zone: those of the cells its grown box touches (`blocks_of_line`) whose
+// bounding boxes meet that box, as `match_block` reads a line only for such a block. Exact: no
+// other block's zoning depends on the line. `O(c log B + k (log B + n))` for the `c` cells, the
+// `k` blocks they hold and each one's `n` outline vertices.
+fn blocks_near(
+    lines: &FrontageLines,
+    line: &FrontageLine,
+    store: &BlockStore,
+    out: &mut Vec<u64>,
+    counters: &mut MatchCounters,
+) {
+    blocks_of_line(lines, line, store, out, counters);
+    let b = grown_box(&line.points);
+    out.retain(|&key| {
+        store.block(key).is_some_and(|block| {
+            let mut c = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+            for p in &block.input.outline {
+                let p = [p[0] + block.origin[0], p[1] + block.origin[1]];
+                c = [c[0].min(p[0]), c[1].min(p[1]), c[2].max(p[0]), c[3].max(p[1])];
+            }
+            boxes_meet(b, c)
+        })
+    });
+}
+
 // The zonings of the blocks `keys`, in order.
 fn zonings(
     store: &BlockStore,
@@ -84,7 +110,7 @@ fn wins(
         return false;
     };
     let mut keys = Vec::new();
-    blocks_of_line(lines, &line, store, &mut keys, counters);
+    blocks_near(lines, &line, store, &mut keys, counters);
     let before = zonings(store, lines, &keys, counters);
     let other = match line.value {
         LineValue::Erase => LineValue::KeepEmpty,
@@ -108,7 +134,7 @@ fn hides(
         return false;
     };
     let mut keys = Vec::new();
-    blocks_of_line(lines, &line, store, &mut keys, counters);
+    blocks_near(lines, &line, store, &mut keys, counters);
     let before = zonings(store, lines, &keys, counters);
     lines.remove(id);
     let after = zonings(store, lines, &keys, counters);
@@ -261,7 +287,7 @@ fn touched_by(
     touched.clear();
     let mut keys = Vec::new();
     for line in step.added.iter().chain(&step.dropped) {
-        blocks_of_line(lines, line, store, &mut keys, counters);
+        blocks_near(lines, line, store, &mut keys, counters);
         touched.extend_from_slice(&keys);
     }
     touched.sort_unstable();
