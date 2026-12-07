@@ -8819,3 +8819,125 @@ this city); the plan reads 2.1 to 3.5 ms either way, so the take adds nothing me
 hover. Each taken building now adds about 1 ms to the commit (round R1: about 3 ms), the bulldoze's
 capture and removal of item 1; the undo's restore keeps round R1's cost. One-time setup apart: the
 city's build 36 s, the block, paint and placements 1.2 s.
+
+### 19.26 Landing-level timing of the branch (round L1)
+
+**Round L1 (2026-12-07, branch `parcel-l1` at `30403630f`, a measurement, no code change).** The
+project's level-L session (`PERF-19`, [`simulation.md`](simulation.md#timing-levels-and-the-session-runner-perf-19))
+on the whole branch, every parcel round merged up to R1b, against the commit it grew from,
+`39e078622`. Every row is for the benchmark cities with nothing painted, where the parcel system
+idles; the path rule reads F (the branch touches per-frame and unlisted paths), so L covers it.
+
+*Build identity.* Release library test executables (`cargo test --release --lib --no-run`, one
+codegen unit, `CODE-39`), each built from its own checkout with its own target directory, one
+after the other through the build slot (15 min 18 s and 15 min 17 s): control `39e078622`,
+SHA-256 `118a99dad6bdc1e4`, save format 134; branch `30403630f`, SHA-256 `387f95ecb72548e3`,
+save format 135. The format step gives the two sides different snapshot keys (control
+`0fda03d4553ce124`, branch `f21e05c4f0659b2a`): each side prepared its own cities, in parallel,
+from nothing (baseline and fiscal at 10k and 30k, the K22 commit city at 30k; 267 s).
+
+*The session.* One boot, 04:37 to 04:50 (prepare from 04:33), at night, no build, Godot, cargo or
+backup running before or after (the runner's pre- and post-checks; load average 6.7 at the start,
+the prepare's tail). The merge form, so
+that the control is timed in the session on every row rather than read from a cache it has no
+rows in (its binary is new and its rows would be keyed by another format). Eight workers pinned to
+the performance cores (`0,2,4,6,8,10,12,14`), `RAYON_NUM_THREADS=8`, `METRUM_DEBUG=0`, the runner's
+exclusive locks; both sides' snapshots in one directory of the round's own:
+
+```bash
+./run.sh --timing --level L --merge --base 39e078622 \
+    --control <the control's $TEST_BINARY> --branch "$TEST_BINARY" \
+    --control-cache "$ARTIFACTS/snapshots" --branch-cache "$ARTIFACTS/snapshots" \
+    --artifacts "$ARTIFACTS/session"
+```
+
+The timed phase took 12.6 min (32x days 13 s, 1x days 147 to 150 s, K22 5.5 s, the contract
+48 s a side). The runner exited 2: branch acceptance misses that are not a known exception.
+
+*The rows* (ms unless named; acceptance is `PERF-07`'s 8 ms on the worst unpreempted frame, the
+p99.9 and the worst preempted frame less its wait):
+
+| Row | Side | Mean | p99 | p99.9 | Worst unpreempted | Preempted less wait | Over 8 ms (unpreempted + preempted) | Preempted frames | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| p07-1, 30k 32x | control | 3.943 | 9.54 | 15.20 | 15.42 | 15.24 | 33 + 2 | 129 | fail (all three) |
+| p07-2, 30k 32x | branch | 3.954 | 9.58 | 15.13 | 15.92 | 6.16 | 36 + 0 | 121 | fail (unpreempted, p99.9) |
+| p07-3, 30k 32x | branch | 3.962 | 9.75 | 15.54 | 15.99 | 9.81 | 36 + 2 | 133 | fail (all three) |
+| p07-4, 30k 32x | control | 3.947 | 9.86 | 15.63 | 15.73 | 12.17 | 33 + 1 | 124 | fail (all three) |
+| p07-5, 30k 1x | control | 1.691 | 2.88 | 4.78 | 13.79 | 3.26 | 24 + 1 | 1,644 | fail (unpreempted) |
+| p07-6, 30k 1x | branch | 1.673 | 2.84 | 4.71 | 14.16 | 10.21 | 23 + 4 | 1,672 | fail (unpreempted, preempted) |
+| p07-7, 30k 1x | branch | 1.659 | 2.84 | 4.56 | 13.64 | 13.30 | 23 + 2 | 1,523 | fail (unpreempted, preempted) |
+| p07-8, 30k 1x | control | 1.675 | 2.83 | 4.57 | 13.88 | 2.86 | 24 + 1 | 1,565 | fail (unpreempted) |
+
+The comparison (the runner's tolerance 2σ·√(1/n_ctl + 1/n_br), two runs a side; no group noisy):
+
+| Metric | 32x control | 32x branch | Delta | Tolerance | 1x control | 1x branch | Delta | Tolerance |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `mean_ms` | 3.945 | 3.958 | +0.3% | 1.4% | 1.683 | 1.666 | -1.0% | 1.4% |
+| `p99_ms` | 9.699 | 9.666 | -0.3% | 3.4% | 2.859 | 2.842 | -0.6% | 3.4% |
+| `p999_ms` | 15.42 | 15.34 | -0.5% | 8.0% | 4.673 | 4.632 | -0.9% | 8.0% |
+| `max_unpreempted_ms` | 15.57 | 15.96 | +2.5% | 6.0% | 13.83 | 13.90 | +0.5% | 6.0% |
+| `mean_agent_ms` | 1.939 | 1.942 | +0.1% | 2.5% | 1.185 | 1.171 | -1.2% | 2.5% |
+| `mean_snapshot_ms` | 0.7070 | 0.7064 | -0.1% | 2.5% | 0.4094 | 0.4061 | -0.8% | 2.5% |
+| `mean_slot_ms` | 1.239 | 1.249 | +0.8% | 2.5% | 0.05021 | 0.0505 | +0.6% | 2.5% |
+| `mean_pathing_ms` | 0.002727 | 0.002835 | +4.0% | 2.5% | 0.000261 | 0.000306 | +17.3% | 2.5% |
+| `load_s` | 2.277 | 2.303 | +1.2% | 7.0% | 2.283 | 2.296 | +0.5% | 7.0% |
+| Raw maximum (reported) | 15.75 | 15.96 | | | 13.98 | 14.01 | | |
+| Frames over 8 ms (reported, mean a day) | 34.5 | 37 | | | 25 | 26 | | |
+
+Every compared metric is level; the runner gives the pathing rows (a few microseconds a frame)
+"level" under their absolute floor. The day's own records are equal on both sides at each speed
+(`GrowthDayRecord` of day 13: 17,167 households, 10,462 buildings, the same treasury to the
+cent): with nothing painted the branch runs the control's day.
+
+| Row | Control | Branch | Limit | Verdict |
+| --- | --- | --- | --- | --- |
+| K22 at 30k, click to acknowledgement (median of three commits) | 6.25 | 6.42 (the median sample preempted, 0.66 ms wait) | none at L (compared) | reported: +0.17 ms, inside the control spread of 0.20 ms round R1b recorded (19.25); `COMMIT_PRODUCTS` the same bytes |
+| K22 at 30k, commit | 6.22 | 6.39 | none at L | as above |
+| Economy contract, 10k hour mean; day mean | 1.98; 0.009 | 2.00; 0.001 | 40; 10 | met |
+| Economy contract, 30k hour mean; day mean | 13.38; 0.001 | 13.32; 0.001 | 120; 30 | met |
+| Economy contract, fiscal 10k and 30k hour means | 4.70, 78.97 | 4.78, 76.62 | 40, 120 | met |
+| Economy contract, work scaling | `buyer_sites_built` per rebuild 1.50 to 2,278.71; fiscal `cch_searches` 3,576 to 17,088 | the same numbers | 3.4981x (1.2x the household ratio) | fail on both sides |
+
+The contract's work counters are equal on both sides, every one; only its times differ.
+
+*Attribution.* Every acceptance miss is **also in the control**, frame for frame. The runner names
+one known exception (`PERF-17`, minute 4 of an hour at 32x); no frame over the limit for a
+missed key is a minute-4 frame, so it covers none. Each day's two lists of its 12 worst frames
+(all, and unpreempted) hold, on both sides and at both speeds, the frames at minute 1 of an hour
+(hh:01) and nothing else but four preempted frames whose time less their wait is under 2.5 ms:
+the hourly work of that minute is 7.6 to 12.7 ms (`hourly_ms`), with 0.7 to 3.0 ms of agent
+tick and 0.3 to 1.4 ms of snapshot. The worst
+six of every day are the same hours on both sides (02:01, 03:01, 07:01, 11:01, 16:01, 20:01), at
+11.3 to 12.7 ms of hourly work (control 12.94 to 15.77 ms whole, branch 13.29 to 15.99 ms). The
+branch's 1x misses of the preempted key are two of those hh:01 frames that a wait happened to
+touch (17:01, 11.54 ms less 1.33 ms; 16:01, 13.87 less 0.56); the control's 1x lists have them
+unpreempted at the same size, and its 32x run p07-1 misses the same key on 02:01 (15.77 less
+0.52). The frames over 8 ms outside the lists (22 to 26 more a day at 32x, 13 to 15 at 1x) are not in
+the records; the over-8 counts are reported only. The 1x counts (23 to 24 unpreempted a day) are
+consistent with the day's 24 minute-1 frames, which the lists show at 10 to 14 ms. This class of frame is the open `PERF-38` (the 30k frozen-stock
+city's 8 ms misses at the hourly minute-1 planning); nothing in it is the branch's. The contract's
+two work-scaling failures are the same counters with the same values on both sides (the kind
+`PERF-42` records). `load_s`: level (+1.2% and +0.5% against 7%), with the branch writing and
+reading its empty parcel tables.
+
+*The painted day was not run.* The runner's day rows load only the prepared baseline city (its
+`perf_fixture_meta` revision, tier and fixed clock checked by every load, and the file checked to
+be the prepared one by the runner), and no parcel round left a saved painted city: rounds W2, G2,
+S1 and R1b each built `PopulatedCity::build(30_000)` inside their own record test, painted it in
+memory and dropped it (S1's save went to a temporary file it removed), and none grew buildings on
+parcels in the 30k city. A painted day needs a fourth fixture beside the baseline, fiscal and
+commit cities: the baseline painted by the records' block fill with each land use (or a recipe of
+them), run until growth has built on parcels, saved at a fixed clock with its own revision (the
+paint recipe in the key), prepared by `perf_contract_prepare`, and a way for
+`perf07_frame_budget` and the runner to choose it (an environment variable and a runner option).
+That is code and a new fixture, outside a measurement round.
+
+**Decided for review.**
+
+1. The merge form (`--merge`) rather than the landing form: the control binary had no cached rows
+   in this boot, so the landing form would have timed its 1x day but skipped its K22 and contract
+   rows as cache-only; the merge form times every control row in the same session.
+2. Both sides' snapshots in a directory of the round's own (`--control-cache` and
+   `--branch-cache`, one directory), not the shared cache, so the round left no cities behind;
+   each side generated its own, as two keys require anyway. The runner's row cache (keyed by
+   binary and boot) is in the main checkout's target directory and cannot be moved by an option.

@@ -769,6 +769,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   whole-city entrance rebuild per building, a batch's undo gives back what all its strokes took,
   every tool draws the built parcels a demolition takes, each kind of road edit is tested, and
   the K22 commit breakdown is level with the control.
+  Round L1 (2026-12-07; [`parcels.md` 19.26](parcels.md#1926-landing-level-timing-of-the-branch-round-l1)):
+  the level-L timing of the whole branch against `39e078622`, nothing painted, is level with the
+  control on every compared row; its 30k `PERF-07` misses (minute-1 hourly work, `PERF-38`) and
+  the contract's two work-scaling failures are the control's too; a painted day needs a new fixture.
   `PARCEL-11` round T3 (2026-12-06, for review; [`parcels.md` 19.23](parcels.md#1923-as-built-round-t3)):
   painted land, keep-empty land and parks take the generator's open planting instead of its
   stands, and a building on a parcel gets its hedges and yard planting as on a lot; where
