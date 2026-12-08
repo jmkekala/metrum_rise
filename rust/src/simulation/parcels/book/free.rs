@@ -46,7 +46,7 @@ use super::super::joined::sites::{StripPlot, pick_strip_plot, strip_sites};
 use super::super::joined::tree::{TreeScratch, is_free_piece, node_is_sound, rect_fits_node};
 use super::super::joined::{Candidate, PlotRequest, pick_plot};
 use super::super::land_use::LandUse;
-use super::super::paint::{Paint, PaintRaster, ScanScratch, TexelChange, outline_spans};
+use super::super::paint::{PaintRaster, ScanScratch, TexelChange, outline_spans};
 use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
 use super::built::BuiltParcels;
@@ -347,7 +347,7 @@ impl FreeParcels {
         written.sort_by_key(|c| c.texel);
         for run in written.chunk_by(|a, b| a.texel == b.texel) {
             let (old, new) = (run[0].old, run[run.len() - 1].new);
-            if (old == Paint::None) != (new == Paint::None) {
+            if old.is_none() != new.is_none() {
                 self.changes.push(TexelChange {
                     texel: run[0].texel,
                     old,
@@ -370,8 +370,8 @@ impl FreeParcels {
     ) {
         for (parcel, land_use) in entry.cut.parcels.iter().zip(&entry.cut.land_use) {
             let value = match (set, land_use) {
-                (false, _) => Paint::None,
-                (true, Some(u)) => Paint::Land(*u),
+                (false, _) => None,
+                (true, Some(u)) => Some(*u),
                 (true, None) => continue,
             };
             spans.clear();

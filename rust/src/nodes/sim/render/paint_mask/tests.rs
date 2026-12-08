@@ -17,7 +17,7 @@ use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, holds};
+use crate::simulation::parcels::paint::holds;
 use godot::prelude::{Vector2, Vector3};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -135,12 +135,12 @@ fn drawn(core: &SimCore, chunk: [i32; 2]) -> Drawn {
                     (p[1] * 1000.0).round() as i64,
                 ]
             });
-            (mm.collect(), parcels.looks[i] as u8, parcels.land_uses[i])
+            (mm.collect(), parcels.looks[i].number(), parcels.land_uses[i])
         })
         .collect()
 }
 
-fn epochs(core: &SimCore) -> [u64; 5] {
+fn epochs(core: &SimCore) -> [u64; 6] {
     draw_epochs(&core.parcels, core.terrain_payload_global_generation)
 }
 
@@ -208,7 +208,8 @@ fn what_is_drawn_is_what_the_book_holds() {
             for u in 0..MASK_SIDE as i32 {
                 let t = [cell.0 * CHUNK_TEXELS + u, cell.1 * CHUNK_TEXELS + v];
                 let at = v as usize * MASK_SIDE + u as usize;
-                assert_eq!(mask[at], raster.get(t).code(), "{chunk:?} ({u}, {v})");
+                let code = raster.get(t).map_or(0, LandUse::id);
+                assert_eq!(mask[at], code, "{chunk:?} ({u}, {v})");
             }
         }
     }
@@ -228,7 +229,7 @@ fn what_is_drawn_is_what_the_book_holds() {
         let entry = book.free_block(key).unwrap();
         for (parcel, zoned) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
             let world_polygon = book.to_world(key, &parcel.polygon).unwrap();
-            let look = zoned.map_or(OutlineLook::FreeUnzoned, |_| OutlineLook::Free) as u8;
+            let look = zoned.map_or(OutlineLook::FreeUnzoned, |_| OutlineLook::Free).number();
             want.push((
                 world_polygon.iter().map(mm).collect(),
                 look,
@@ -238,7 +239,7 @@ fn what_is_drawn_is_what_the_book_holds() {
     }
     for (_, record) in book.built().iter() {
         let polygon = record.polygon.iter().map(mm).collect();
-        want.push((polygon, OutlineLook::Built as u8, record.land_use.id()));
+        want.push((polygon, OutlineLook::Built.number(), record.land_use.id()));
     }
     let mut got: Drawn = TOWN_CHUNKS.iter().flat_map(|&c| drawn(&core, c)).collect();
     // nothing outside the town's chunks draws a parcel
@@ -250,11 +251,11 @@ fn what_is_drawn_is_what_the_book_holds() {
     assert_eq!(got, want);
     let unzoned = got
         .iter()
-        .filter(|d| d.1 == OutlineLook::FreeUnzoned as u8)
+        .filter(|d| d.1 == OutlineLook::FreeUnzoned.number())
         .count();
     let built = got
         .iter()
-        .filter(|d| d.1 == OutlineLook::Built as u8)
+        .filter(|d| d.1 == OutlineLook::Built.number())
         .count();
     assert!(
         unzoned == 0 && built == 1,
@@ -262,7 +263,7 @@ fn what_is_drawn_is_what_the_book_holds() {
     );
     assert!(
         got.iter()
-            .any(|d| d.0 == polygon && d.1 == OutlineLook::Built as u8)
+            .any(|d| d.0 == polygon && d.1 == OutlineLook::Built.number())
     );
     assert_eq!(core.parcels.built().get(built_id).unwrap().polygon, polygon);
 }
@@ -276,8 +277,8 @@ fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
     let mut value = 0u8;
     for j in (0..512).step_by(7) {
         for i in (0..512).step_by(5) {
-            value = value % 11 + 1;
-            raster.set([i, j], Paint::from_code(value).unwrap());
+            value = value % 9 + 1;
+            raster.set([i, j], LandUse::from_id(value));
         }
     }
     let mut mask = Box::new([0u8; MASK_BYTES]);
@@ -287,7 +288,8 @@ fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
         for u in 0..MASK_SIDE {
             let centre = [2_000 * u as i64 + 1_000, 2_000 * v as i64 + 1_000];
             let t = raster.texel_at(centre).unwrap();
-            assert_eq!(mask[v * MASK_SIDE + u], raster.get(t).code(), "({u}, {v})");
+            let code = raster.get(t).map_or(0, LandUse::id);
+            assert_eq!(mask[v * MASK_SIDE + u], code, "({u}, {v})");
         }
     }
     // chunk (1, 1) lies half in the world (its far side is at 768 m); chunk (2, 2) wholly past it
@@ -383,18 +385,17 @@ fn revisions_move_only_for_the_chunks_that_changed() {
 // The preview, the palette and the outlines.
 
 #[test]
-fn the_palette_draws_none_clear_and_previews_stronger() {
-    let mut colours = [[0.5; 3]; PAINT_VALUES];
+fn the_palette_draws_none_clear() {
+    let mut colours = [[0.5; 3]; RASTER_CODES];
     colours[1] = [1.0, 0.0, 0.0];
     let p = palette(&colours);
     assert_eq!(p[3], 0, "none is clear");
     assert_eq!(&p[4..8], &[255, 0, 0, (PAINT_ALPHA * 255.0).round() as u8]);
-    assert_eq!(
-        &p[17 * 4..18 * 4],
-        &[255, 0, 0, (PREVIEW_ALPHA * 255.0).round() as u8]
+    assert!(p[9 * 4 + 3] > 0, "the last land use shows");
+    assert!(
+        (RASTER_CODES..PALETTE_ENTRIES).all(|e| p[e * 4 + 3] == 0),
+        "entries past the codes are clear"
     );
-    assert!(p[16 * 4 + 3] > 0, "an erasing preview shows");
-    assert_eq!(p[12 * 4 + 3], 0, "codes past the values are clear");
 }
 
 // A 20 m by 10 m square as strips and quads: edges cut at 8 m, closed, four vertices and six
@@ -433,7 +434,7 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
     assert_eq!(mesh.custom0[0], 0.0);
     assert_eq!(
         *mesh.custom0.last().unwrap(),
-        OutlineLook::Built as u8 as f32
+        f32::from(OutlineLook::Built.number())
     );
     // the last piece of the square ends where its outline is 60 m long
     let last = 10 * 4 - 1;

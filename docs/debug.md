@@ -766,7 +766,10 @@ rule for game code (`CODE-25`):
   so a pointer that stopped on a pending check kept the previous point's hint and outline until
   the release. The zoning drag (round F3) asks again on the next frame for a move whose hover a
   held core answered with `false`, and polls `paint_preview` each frame while its answer says
-  `pending`; a test waits on that flag in the tool's last answer. The paint tool's rest comes once, so its pointer waits for the core as the reason
+  `pending`; a test waits on that flag in the tool's last answer. Its hover (round F4) asks
+  `paint_hover` at most once a frame after a pointer move, under a try-lock: a held core (the
+  ground query's `false` or the hover's `busy`) is asked again on the next frame, an unchanged
+  answer lays nothing, and a test waits until the tool stops processing. The paint tool's rest comes once, so its pointer waits for the core as the reason
   query after it does (round `FT`: it read a held core as no ground and said nothing until the
   pointer moved). Such a hover readies only the site part of a stale site index, so when
   it runs never changes the simulation's order
@@ -1002,12 +1005,13 @@ available in every build and scene.
     backdrop cell, or nothing (sky). The backdrop's cells lie beyond the distance haze's end
     whenever they lie outside the wanted square (the haze ends at the square's radius), so a cell
     counted in view there shows as haze.
-  - `paint` opens the Zoning palette with the parcel paint tool (`PARCEL-09`,
-    [`parcels.md` 19.18](parcels.md#1918-as-built-round-x0)), as its "Paint land" tile does, and
-    gives Zoning back to the cell tool when the paint tool runs. Since round F3 the tile runs the
-    zoning drag ([`parcels.md` 20.16](parcels.md#2016-as-built-round-f3)): Street (press by a
-    street and drag along it) or Block (click inside a block); the controls show the stretch's
-    length and Rust's words when a release writes nothing.
+  - `paint` turns zoning by street on or off (`PARCEL-09`, the parcel system's tool,
+    [`parcels.md` 20.6](parcels.md#206-the-tool)): it opens the Zoning palette with the tool, as
+    its "Zone by street" tile does, and gives Zoning back to the cell tool when the tool runs. The
+    tool is the zoning drag ([`parcels.md` 20.16](parcels.md#2016-as-built-round-f3) to
+    [20.18](parcels.md#2018-as-built-round-f5)): Street (press by a street and drag along it) or
+    Block (click inside a block); the controls show the stretch's length and Rust's words. The
+    command keeps its name from the paint tool, which round F5 removed.
   - `dump`
   - `clear`
 - **Copy** puts the visible, filtered lines on the clipboard.

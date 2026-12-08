@@ -198,7 +198,7 @@ func _test_rest_preview() -> void:
 	_expect(_input.is_land_paint() and _tool.active and _outlines.shown, "the zoning tool runs, its outlines shown")
 	# block NE (x 0 to 120, z -100 to 0) and block SW zoned with houses by Block clicks
 	await _click(_view.paint_controls._controls.button(1))
-	await _click(_view.paint_controls._values.button(1))
+	await _click(_view.paint_controls.value_tile(1))
 	for at in [Vector2(60, -50), Vector2(-60, 50)]:
 		await _press_and_drag([at])
 		await _release(at)
@@ -207,24 +207,24 @@ func _test_rest_preview() -> void:
 
 	# A drag of industry along block NE's south curb (z = -95), pressed on the street.
 	await _click(_view.paint_controls._controls.button(0))
-	await _click(_view.paint_controls._values.button(7))
+	await _click(_view.paint_controls.value_tile(7))
 	await _press_and_drag([Vector2(15, -97), Vector2(40, -97), Vector2(60, -97), Vector2(80, -97)])
 	await _preview_and_commit("the drag that rezones block NE's south curb to industry", Vector2(80, -97))
 
 	# A Block click of block NW with shops, held still before the release.
 	await _click(_view.paint_controls._controls.button(1))
-	await _click(_view.paint_controls._values.button(4))
+	await _click(_view.paint_controls.value_tile(4))
 	await _press_and_drag([Vector2(-60, -50)])
 	await _preview_and_commit("the Block click of block NW", Vector2(-60, -50))
 
 	# A drag along block SE's north curb (z = 95), residential medium, pressed inside the block.
 	await _click(_view.paint_controls._controls.button(0))
-	await _click(_view.paint_controls._values.button(2))
+	await _click(_view.paint_controls.value_tile(2))
 	await _press_and_drag([Vector2(20, 88), Vector2(60, 88), Vector2(100, 88)])
 	await _preview_and_commit("the drag along block SE", Vector2(100, 88))
 
 	# A move back to the press and a cancel bring the standing outlines back as they were.
-	await _click(_view.paint_controls._values.button(0))
+	await _click(_view.paint_controls.value_tile(0))
 	var standing := {}
 	for key: Vector2i in _outlines._meshes:
 		standing[key] = _outlines._meshes[key].mesh

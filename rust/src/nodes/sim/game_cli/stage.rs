@@ -11,7 +11,9 @@
 //! a truck or a resident's car between two buildings and `{"op":"drive"}` ticks vehicle
 //! movement, following each vehicle's drawn pose through its joins with the road (`PARK-41`);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
-//! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3).
+//! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
+//! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
+//! as a player does (`PARCEL-09` round F4).
 
 mod drive;
 mod parcels;
@@ -48,6 +50,7 @@ enum Op {
     Drive { seconds: f32, trace: bool },
     Zone(parcels::Zoning),
     PlaceParcel(parcels::Placing),
+    Gesture(parcels::Gesture),
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -162,13 +165,14 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
+        "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
         "free_lots" | "fill_parking" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
         other => Err(format!(
             "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, zone, \
-             place_parcel, free_lots, fill_parking, bulldoze:I)"
+             place_parcel, drag, hover, undo, redo, free_lots, fill_parking, bulldoze:I)"
         )
         .into()),
     }
@@ -287,6 +291,10 @@ impl Stage<'_> {
                 }
                 Op::PlaceParcel(placing) => {
                     let row = parcels::place(self.core, &placing);
+                    self.report.push(row);
+                }
+                Op::Gesture(gesture) => {
+                    let row = parcels::gesture(self.core, &gesture);
                     self.report.push(row);
                 }
             }

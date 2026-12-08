@@ -368,6 +368,34 @@ impl Run {
         out
     }
 
+    /// A mark across the curb at `place` (world millimetres): from the place's point `length`
+    /// millimetres into the land, square to the edge it lies on (the land on the left of the
+    /// run's edges). The snap's mark (round F4). `O(e)`.
+    pub(crate) fn tick(&self, place: i64, length: i64) -> Vec<Point> {
+        let p = self.point_at(place);
+        let Some(edge) = (self.edges.iter())
+            .find(|e| place <= e.to)
+            .or(self.edges.last())
+        else {
+            return Vec::new();
+        };
+        let d = sub(edge.b, edge.a);
+        let l = ((d[0] as f64).hypot(d[1] as f64)).max(1.0);
+        let k = length as f64 / l;
+        let n = [(-(d[1] as f64) * k).round() as i64, ((d[0] as f64) * k).round() as i64];
+        vec![p, [p[0] + n[0], p[1] + n[1]]]
+    }
+
+    /// Whether `q` (world millimetres) lies within [`ON_RUN_MM`] of one of the segments of the
+    /// line `line`: a parcel's vertex on a stretch. `O(points)`.
+    pub(crate) fn on_line(line: &[Point], q: Point) -> bool {
+        let t = i128::from(ON_RUN_MM) * i128::from(ON_RUN_MM);
+        line.windows(2).any(|w| {
+            let (num, den) = dist2(w[0], w[1], q);
+            num <= t * den
+        })
+    }
+
     /// The box of the run's edges grown by `grow` millimetres on every side, `None` for a run of
     /// no edge. `O(e)`.
     pub(crate) fn area(&self, grow: i64) -> Option<[i64; 4]> {
@@ -443,6 +471,60 @@ pub(crate) fn frontage_parts(store: &BlockStore, key: u64, polygon: &[Point]) ->
         k = j + 1;
     }
     out
+}
+
+/// The block of the store that holds `at` (world millimetres): the first by ascending key among
+/// the blocks of `at`'s world cell whose outline holds it, with its key. The Block control's
+/// press, its hover and the line step of the block gesture all take their block here. `O(k (log
+/// B + n))` for the `k` blocks of the cell with `n` outline vertices.
+pub(crate) fn block_at<'a>(
+    store: &'a BlockStore,
+    world: &WorldFrame,
+    at: Point,
+) -> Option<(u64, &'a RoadBlock)> {
+    let mut keys = Vec::new();
+    store.blocks_in_chunk(world.cell_of(at), &mut keys);
+    keys.into_iter().find_map(|key| {
+        let block = store.block(key)?;
+        let local = [at[0] - block.origin[0], at[1] - block.origin[1]];
+        crate::simulation::parcels::paint::holds(&block.input.outline, local)
+            .then_some((key, block))
+    })
+}
+
+/// The zoned frontage of `road` (store key `key`) as curb lines in world millimetres: one line
+/// per zoned piece of `zoning` (a value and its points), in side order then along each side, the
+/// points as the drag's stretch over the same places puts them ([`Run::stretch`] on the side's
+/// own run). What the outlines draw along the curb (`docs/parcels.md` 20.8: zoned frontage, keep
+/// empty included; erase and unzoned frontage give no piece). Empty for a block whose outline has
+/// no normal form. `O(n + q e)` for the block's `n` vertices and `q` pieces over sides of `e`
+/// edges.
+pub(crate) fn zoned_curbs(
+    road: &RoadBlock,
+    key: u64,
+    zoning: &crate::simulation::parcels::frontage::BlockZoning,
+    out: &mut Vec<(crate::simulation::parcels::frontage::LineValue, Vec<Point>)>,
+) {
+    if zoning.sides.iter().all(Vec::is_empty) {
+        return;
+    }
+    let Ok(block) = Block::new(&road.input) else {
+        return;
+    };
+    let held = Held {
+        key,
+        origin: road.origin,
+        block,
+    };
+    for (side, pieces) in zoning.sides.iter().enumerate() {
+        if pieces.is_empty() || side >= held.block.sides().len() {
+            continue;
+        }
+        let run = Run::of(&[(&held, side)]);
+        for piece in pieces {
+            out.push((piece.value, run.stretch(piece.start, piece.end)));
+        }
+    }
 }
 
 /// `place` put on the nearest of `ends` (ascending) within `reach` millimetres of it, the smaller

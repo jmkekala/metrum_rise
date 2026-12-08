@@ -16,8 +16,8 @@ use crate::simulation::vegetation::edits::VegetationLayer;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use std::collections::{BTreeMap, BTreeSet};
 
-const HOUSES: Paint = Paint::Land(LandUse::ResidentialLow);
-const SHOPS: Paint = Paint::Land(LandUse::CommercialLow);
+const HOUSES: Option<LandUse> = Some(LandUse::ResidentialLow);
+const SHOPS: Option<LandUse> = Some(LandUse::CommercialLow);
 
 // The 2,560 m vegetation world with the shipped generator, an empty book on its frame and the
 // site index ready.
@@ -37,7 +37,12 @@ fn scatter(world: &impl VegetationWorld, origin: Vector2, span: f32) -> Vec<u32>
 
 // Writes `value` on every texel whose square lies in `[lo, hi)` (whole even metres) and returns
 // the texels it changed, as a commit would tell them.
-fn paint(core: &mut SimCore, lo: Vector2, hi: Vector2, value: Paint) -> Vec<TexelChange> {
+fn paint(
+    core: &mut SimCore,
+    lo: Vector2,
+    hi: Vector2,
+    value: Option<LandUse>,
+) -> Vec<TexelChange> {
     let raster = core.parcels.raster_mut_for_test();
     let (a, b) = (
         texel_of(raster, lo.x, lo.y),
@@ -125,8 +130,8 @@ fn a_painted_stand_takes_the_open_rate_cell_by_cell() {
     }
 }
 
-/// Bar T3-2: erasing the paint brings the stand back bit for bit; keep empty and park give
-/// what a land use gives; a snapshot's patches equal the live ones whatever order they are
+/// Bar T3-2: erasing the paint brings the stand back bit for bit; every land use gives what
+/// another gives; a snapshot's patches equal the live ones whatever order they are
 /// taken and built in; two worlds built alike give the same products.
 #[test]
 fn erasing_brings_the_stand_back_and_every_paint_opens_it_alike() {
@@ -135,7 +140,7 @@ fn erasing_brings_the_stand_back_and_every_paint_opens_it_alike() {
     paint(&mut core, PAINTED_LO, PAINTED_HI, HOUSES);
     let houses = scatter(&core, ORIGIN, SPAN);
     assert_ne!(houses, unpainted);
-    for value in [Paint::KeepEmpty, Paint::Park, SHOPS] {
+    for value in [SHOPS, Some(LandUse::IndustrialHigh)] {
         paint(&mut core, PAINTED_LO, PAINTED_HI, value);
         assert_eq!(scatter(&core, ORIGIN, SPAN), houses, "{value:?}");
     }
@@ -168,7 +173,7 @@ fn erasing_brings_the_stand_back_and_every_paint_opens_it_alike() {
         }
     }
     // erased: the stand is back exactly
-    paint(&mut core, PAINTED_LO, PAINTED_HI, Paint::None);
+    paint(&mut core, PAINTED_LO, PAINTED_HI, None);
     assert_eq!(core.parcels.raster().chunks().count(), 0);
     assert_eq!(scatter(&core, ORIGIN, SPAN), unpainted);
     // a second world painted alike gives the same products
@@ -220,7 +225,7 @@ fn touched(core: &SimCore, before: &PaintRaster, after: &PaintRaster) -> BTreeSe
     let size = after.size();
     let mut out = BTreeSet::new();
     after.scan([0, 0], [size[0] - 1, size[1] - 1], |t, new| {
-        if (before.get(t) == Paint::None) == (new == Paint::None) {
+        if before.get(t).is_none() == new.is_none() {
             return;
         }
         let lo = [0, 1].map(|a| (origin[a] + i64::from(t[a]) * TEXEL_MM) as f32 / 1000.0);

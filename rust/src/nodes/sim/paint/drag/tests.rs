@@ -539,8 +539,8 @@ fn a_click_recolours_within_a_cut_and_nothing_else() {
 }
 
 /// F3-3, cancel and the changed city: a cancel writes nothing; a new press drops the drag in
-/// progress; a road edit while the pointer is down refuses the release with its words; park is
-/// refused at the press.
+/// progress; a road edit while the pointer is down refuses the release with its words; a press
+/// the bridge refuses (no street within reach) drops the drag and keeps its words.
 #[test]
 fn a_drag_whose_streets_changed_writes_nothing() {
     let mut core = grid_city();
@@ -573,9 +573,9 @@ fn a_drag_whose_streets_changed_writes_nothing() {
         drag.lines().is_empty(),
         "the new press's stretch has no length yet"
     );
-    drag.refuse(PARK_REFUSED);
+    drag.refuse(words::NO_STREET);
     assert!(!drag.is_active());
-    assert_eq!(drag.reason(), Some(PARK_REFUSED));
+    assert_eq!(drag.reason(), Some(words::NO_STREET));
 }
 
 /// F3-4: one undo step a gesture (a block gesture's lines one step); the lines, the cache and the
