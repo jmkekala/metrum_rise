@@ -70,6 +70,13 @@ impl PaintBridge {
         self.job.is_some() || self.wanted
     }
 
+    // The drag's status line as the last landed preview left it (`ZoningDrag::status`): what
+    // `paint_preview`'s ready answer carries, so the words follow a preview that lands while
+    // the pointer is still. `O(1)` beside the words' own.
+    pub(super) fn drag_status(&self) -> String {
+        self.drag.status()
+    }
+
     // Starts the cut of the drag's lines on the background pool when none is in flight and the
     // lines changed since the last started; `queries` gives the published ground to lay on.
     fn start_preview(&mut self, queries: &crate::nodes::sim::core::FrameQueries) {

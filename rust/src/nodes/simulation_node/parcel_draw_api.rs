@@ -199,8 +199,9 @@ impl SimulationNode {
     /// chunks that draw a block the drag's lines touch, ascending), `meshes` (one Dictionary
     /// each, the chunk's whole outline mesh as `ParcelOutlineJob.try_take` gives it: the standing
     /// parcels of its other blocks, the touched blocks' as the release will cut them), `blocks`
-    /// (the blocks touched), `cut_ms` and `lay_ms` (off the core). `pending` says whether a newer
-    /// cut is in flight or waits. A result the drag's lines moved on from is not given. Never
+    /// (the blocks touched), `cut_ms` and `lay_ms` (off the core), `status` (the drag's status
+    /// line with this preview's word on a stretch that gives no parcel, round F6: the pointer may
+    /// be still when it lands). `pending` says whether a newer cut is in flight or waits. A result the drag's lines moved on from is not given. Never
     /// takes the core; `O(1)` until a result lands, then a copy of its meshes' arrays.
     #[func]
     pub fn paint_preview(&mut self) -> VarDictionary {
@@ -222,6 +223,7 @@ impl SimulationNode {
             result.set("blocks", landed.touched as i64);
             result.set("cut_ms", landed.cut_ms);
             result.set("lay_ms", landed.lay_ms);
+            result.set("status", GString::from(self.paint.drag_status().as_str()));
         }
         result.set("pending", self.paint.pending());
         result

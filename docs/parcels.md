@@ -11930,10 +11930,10 @@ town's built houses rezoned with shops, now says the land is too narrow or too s
 
 *The status between previews.* The drag's status says the last landed preview's word from its
 landing until the next one lands; while a newer cut is in flight it is one preview behind. The
-script shows the status of `paint_begin` and `paint_move` answers; `paint_preview` gives none,
-so a preview that lands after the pointer stopped is shown at the pointer's next move. Left for
-the looks round's files: a `status` key in `paint_preview`'s ready answer and one line in
-`paint_controls.gd` that shows it.
+script shows the status of `paint_begin` and `paint_move` answers and, since the merge with the
+looks round, of `paint_preview`'s ready answer (its `status` key), so a preview that lands after
+the pointer stopped says its word at once (`parcel_paint_rest_test` holds the status line to the
+landed preview's).
 
 **A drag round a road end of large land (step 3, round F4's rough edge 5).** *Analysis.* Large
 land is the union of the shapes its curb edges lay (3.5, step 2): an apron square to each edge,
