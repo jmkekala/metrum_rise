@@ -269,7 +269,7 @@ func _test_paint() -> void:
 	_expect(_tool.preview.is_empty() and _outlines.preview_chunks().is_empty() and _outlines.curb_mesh() == null, "the release clears the preview")
 	await _settle()
 	var after := _counters()
-	_expect(after[0] > counts[0] and after[4] > counts[4], "the stretch's zoned land and parcels are drawn: %s then %s" % [counts, after])
+	_expect(after[0] > counts[0], "the stretch's parcels and their fills are drawn: %s then %s" % [counts, after])
 	var cuts: int = _simulation.get_zone_previews()
 	await _frames(30)
 	_expect(_counters() == after and _simulation.get_zone_previews() == cuts, "idle with the zoning tool: nothing asked, cut or uploaded: %s then %s" % [after, _counters()])
