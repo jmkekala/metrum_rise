@@ -13026,8 +13026,11 @@ Each two to three hours for one agent. Timing levels as `CLAUDE.md` defines them
 
 **Order:** P13a and P13b side by side; P13c (first playable, about six hours of wall time after the
 start); then P13d beside P13e; P13f beside P13g; P13h last. `PARCEL-12` (on the user's word only)
-removes the cell lots and with them the spawned assets' authored sites, the corner tools, the yard
-preview and the `_left`/`_right` variants. A models round would be asked for: a sidecar for every
+removes the cell lots and with them the spawned assets' authored sites, the corner tools and the
+yard preview. **The `_left` and `_right` houses stay** (the user, 2026-12-08): each is its own
+asset, the model turned so that its door is on a side face, and its parking stands on that side,
+the left one's on the left and the right one's on the right; step 2's rule (i) of 21.3 gives
+exactly that, as their authored sites do today. A models round would be asked for: a sidecar for every
 shipped model (doors by kind), a fence module if the user picks a fence, a garage or carport shell,
 and the small house already wanted (section 5).
 
@@ -13092,4 +13095,5 @@ a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13
 - `PARCEL-12`: tight needs and the re-trim of spawned assets' authored sites are needless (the
   need is the recipe rectangle and the authored site is not read on a parcel); `width_cells` and
   `depth_cells` stop being read for parcel buildings in P13b; the cell-lot fields, corner assets,
-  `yard_hedge`, `yard_planting`, the yard preview and the `_left`/`_right` variants go there.
+  `yard_hedge`, `yard_planting` and the yard preview go there; the `_left` and `_right` houses
+  stay as assets (21.7).
