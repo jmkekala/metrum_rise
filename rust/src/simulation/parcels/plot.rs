@@ -19,9 +19,11 @@
 //!
 //! Integers throughout. Three reads of floats ([`HouseInputs::read`]: the building box, the door,
 //! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).
-//! Nothing the running game calls reads this yet (round P13c wires it).
+//! Wired in round P13c: a house asset's plots are made once, at its registration
+//! ([`HousePlot`]), and growth places a residential-low building on a parcel by [`plot_on`].
 
 pub mod border;
+mod house;
 mod inputs;
 mod layout;
 #[cfg(test)]
@@ -30,11 +32,14 @@ mod site;
 #[cfg(test)]
 mod tests;
 
+pub use house::HousePlot;
 pub use inputs::HouseInputs;
 pub use layout::PlotLayout;
 pub use site::PlotSite;
 
-use super::geom::{cross, dot, sub};
+use super::geom::{cross, dot, inside_land, sub};
+use super::types::Point;
+use crate::assets::asset::PlotNeed;
 use super::hash::mix;
 use super::place::{PlacedSite, Plot, SavedSite};
 use super::rect::{FoundRect, RectScratch, rect_fit_room};
@@ -85,6 +90,22 @@ pub enum Refusal {
     NoWalk,
     /// A saved drive side byte that is neither side.
     BadSaved,
+}
+
+impl Refusal {
+    /// The refusal in plain words, as `metrum-game query lots` gives it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Refusal::NotAHouse => "not a building with a frontage on an axis",
+            Refusal::NoBox => "no model box to place",
+            Refusal::NoDoor => "no single main entrance",
+            Refusal::BackDoor => "the main door faces away from the street",
+            Refusal::Households => "no households, or more than 255",
+            Refusal::NoFit => "the recipe rectangle fits no place at the frontage",
+            Refusal::NoWalk => "the walk from the door crosses a wall",
+            Refusal::BadSaved => "a saved drive side that is neither side",
+        }
+    }
 }
 
 /// The side of `R`, seen from the street, the drive's band stands on. Saved as one byte.
@@ -219,4 +240,34 @@ pub fn drive_side(
             }
         }
     }
+}
+
+/// Whether the rectangle `saved` makes for `need` lies inside the land `polygon` (world
+/// millimetres, counter-clockwise), by the exact test (`inside_land`) in the frame's integer
+/// coordinates, a turn and a scaling of the block's: what a level change and a load ask of a
+/// house's recipe rectangle resized in place (`docs/parcels.md` sections 21.3 and 21.12). `O(n)`
+/// for the polygon's `n` vertices, plus `inside_land`'s cost; allocates the turned polygon.
+pub fn rect_stands_in(polygon: &[Point], saved: &SavedSite, need: &PlotNeed) -> bool {
+    let rect = saved.rect(need);
+    let frame = |x: Point| {
+        let d = sub([x[0] - saved.block_origin[0], x[1] - saved.block_origin[1]], rect.anchor);
+        [dot(rect.dir, d), cross(rect.dir, d)]
+    };
+    let land: Option<Vec<Point>> = polygon
+        .iter()
+        .map(|&x| {
+            let [t, h] = frame(x);
+            Some([i64::try_from(t).ok()?, i64::try_from(h).ok()?])
+        })
+        .collect();
+    let corners = (|| {
+        let (t0, h0) = (i64::try_from(rect.along).ok()?, i64::try_from(rect.across).ok()?);
+        let (t1, h1) = (
+            t0.checked_add(i64::try_from(rect.width).ok()?)?,
+            h0.checked_add(i64::try_from(rect.depth).ok()?)?,
+        );
+        Some([[t0, h0], [t1, h0], [t1, h1], [t0, h1]])
+    })();
+    land.zip(corners)
+        .is_some_and(|(land, corners)| inside_land(&land, &corners))
 }

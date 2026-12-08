@@ -133,10 +133,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // vertex (-144.988, -106.908) 0.06 mm outside it. Before F1b that block's houses' cut gave no
 // free parcel at all; F1b puts the vertex on the curb, and the cut gives four free house
 // parcels along the new south curb on the land of the taken houses (x -145 to -55, z -141.5
-// to -106.9). The stroke's products and both undos are the same bytes.
+// to -106.9). The stroke's products and both undos are the same bytes. Recorded again in round
+// P13c (`PARCEL-13`): the block's houses stand on generated plots (five of them, centred in
+// their parcels' rooms, each with one place), so the city's products changed; the same
+// comparisons hold. A pin of the house cut in force.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x1c2d3370a47caa56, 0x48a19360164eb621),
-    ("widening", 0x3f247c8fe72baea6, 0x48a19360164eb621),
+    ("stroke", 0x84ff9d94c337abe0, 0xcb8f8f2f52229a76),
+    ("widening", 0x35efe6617e43438e, 0xcb8f8f2f52229a76),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

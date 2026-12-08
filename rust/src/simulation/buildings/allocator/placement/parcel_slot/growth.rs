@@ -20,7 +20,7 @@
 //! `ParcelUnavailable`, as a retired lot's is (section 15, row 15: free parcels are previews).
 
 use super::super::super::geometry::frontage_side_offset_m;
-use super::{ParcelPose, ParcelSlotRejection, parcel_pose, plot_of};
+use super::{NeedKey, ParcelNeed, ParcelPose, ParcelSlotRejection, parcel_need, parcel_pose, plot_of};
 use crate::assets::asset::PlotNeed;
 use crate::simulation::buildings::allocator::placement::{
     BuildingSiteEnvironment, DemandSpawnCandidateSortBuckets, DemandSpawnCandidateSortKey,
@@ -41,6 +41,7 @@ use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::plot::DriveSide;
 use crate::simulation::parcels::place::{Plot, place_site};
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::Block;
@@ -96,13 +97,13 @@ fn joined_request(need: &PlotNeed, block: u64) -> PlotRequest {
 }
 
 // One land use's assets as the scan reads them: its zoning profile, its zone, and the legal
-// assets with a need, each with its place in the profile's candidates, its need and its
-// commercial priority.
-struct UseAssets {
+// assets with a need, each with its place in the profile's candidates, its need on the land use
+// (a house's generated plot on residential low) and its commercial priority.
+struct UseAssets<'a> {
     profile: u16,
     zone_type: ZoneType,
     zone_index: usize,
-    assets: Vec<(usize, PlotNeed, usize)>,
+    assets: Vec<(usize, ParcelNeed<'a>, usize)>,
     // where this land use's assets start in a block's `fits` flags
     offset: usize,
 }
@@ -114,7 +115,7 @@ struct Scratch {
     rect: RectScratch,
     front: Vec<bool>,
     // the poses of the distinct needs tried on one parcel
-    poses: Vec<(PlotNeed, Result<ParcelPose, ParcelSlotRejection>)>,
+    poses: Vec<(NeedKey, Result<ParcelPose, ParcelSlotRejection>)>,
     // per asset of the block's land uses: whether its need fits a single free parcel
     fits: Vec<bool>,
     // per free parcel of the block: 0 not offered, 1 offered and unresolved, 2 resolved (a
@@ -220,8 +221,8 @@ impl BuildingAllocator {
         priorities: &[(ResourceRuntimeId, f32)],
         assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
         only: Option<ZoneType>,
-    ) -> [Option<UseAssets>; 10] {
-        let mut table: [Option<UseAssets>; 10] = Default::default();
+    ) -> [Option<UseAssets<'_>>; 10] {
+        let mut table: [Option<UseAssets<'_>>; 10] = Default::default();
         let mut offset = 0;
         for use_ in LandUse::ALL {
             let (zone_type, density) = use_.zoning();
@@ -237,11 +238,11 @@ impl BuildingAllocator {
                 continue;
             };
             let candidates = assets_by_profile.get(&profile);
-            let assets: Vec<(usize, PlotNeed, usize)> = (candidates.into_iter())
+            let assets: Vec<(usize, ParcelNeed<'_>, usize)> = (candidates.into_iter())
                 .flat_map(|c| c.candidates.iter().enumerate())
                 .filter(|(_, c)| c.params.corner_side.is_none())
                 .filter_map(|(i, c)| {
-                    let need = self.registry.get(&c.qualified_id)?.plot_need()?;
+                    let need = parcel_need(self.registry.get(&c.qualified_id)?, use_)?;
                     let priority = if zone_type == ZoneType::Commercial {
                         self.commercial_priority(catalog, priorities, &c.qualified_id)
                     } else {
@@ -269,7 +270,7 @@ impl BuildingAllocator {
         &self,
         key: u64,
         book: &ParcelBook,
-        table: &[Option<UseAssets>; 10],
+        table: &[Option<UseAssets<'_>>; 10],
         total: usize,
         zone_cell_m: f32,
         graph: &RegionGraph,
@@ -327,14 +328,17 @@ impl BuildingAllocator {
             s.poses.clear();
             let mut best: Option<Best> = None;
             for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
-                let pose = match s.poses.iter().find(|(n, _)| *n == need) {
+                let need_key = need.key();
+                let pose = match s.poses.iter().find(|(n, _)| *n == need_key) {
                     Some((_, pose)) => *pose,
                     None => {
-                        let pose = parcel_pose(&need, &plot, road_block, graph, &mut s.rect);
-                        s.poses.push((need, pose));
+                        let land = (land, generation);
+                        let pose = parcel_pose(&need, &plot, land, road_block, graph, &mut s.rect);
+                        s.poses.push((need_key, pose));
                         pose
                     }
                 };
+
                 if !matches!(pose, Err(ParcelSlotRejection::NoFit)) {
                     s.fits[ua.offset + k] = true;
                 }
@@ -359,6 +363,8 @@ impl BuildingAllocator {
                     &mut best,
                 );
             }
+            #[cfg(test)]
+            ScanCounts::add(ua.assets.len(), s.poses.len());
             if let Some((ci, _, sort_key)) = best {
                 let asset_id = candidates.candidates[ci].qualified_id.clone();
                 out.push_zone_type(ua.zone_type, sort_key, candidate_of(land, asset_id));
@@ -378,22 +384,26 @@ impl BuildingAllocator {
             };
             // by land: the best asset and the plot's parcels; each distinct need asks once
             let mut joined: Vec<(u64, Best, Vec<u32>)> = Vec::new();
-            let mut asked: Vec<(PlotNeed, Option<(PlotToBuild, ParcelPose)>)> = Vec::new();
+            let mut asked: Vec<(NeedKey, Option<(PlotToBuild, ParcelPose)>)> = Vec::new();
             for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
                 if s.fits[ua.offset + k] {
                     continue;
                 }
-                let at = match asked.iter().position(|(n, _)| *n == need) {
+                let need_key = need.key();
+                let at = match asked.iter().position(|(n, _)| *n == need_key) {
                     Some(at) => at,
                     None => {
-                        let plot = (book.plot_for(key, &joined_request(&need, key), use_))
+                        let rect = need.rect();
+                        let plot = (book.plot_for(key, &joined_request(&rect, key), use_))
                             .and_then(|plot| book.plot_to_build(key, &plot, use_))
                             .and_then(|plot| {
                                 let at = plot_of(&plot);
-                                let pose = parcel_pose(&need, &at, road_block, graph, &mut s.rect);
+                                let land = (plot.key, plot.generation);
+                                let pose =
+                                    parcel_pose(&need, &at, land, road_block, graph, &mut s.rect);
                                 Some((plot, pose.ok()?))
                             });
-                        asked.push((need, plot));
+                        asked.push((need_key, plot));
                         asked.len() - 1
                     }
                 };
@@ -534,9 +544,13 @@ impl BuildingAllocator {
         let LandKind::Free(key) = action.parcel_id.kind() else {
             return Err(DemandSpawnPlacementRejection::ParcelUnavailable);
         };
-        let need = (self.registry.get(&action.asset_id))
-            .and_then(|entry| entry.plot_need())
+        let entry = (self.registry.get(&action.asset_id))
             .ok_or(DemandSpawnPlacementRejection::AssetUnavailable)?;
+        let land_use = (book.free_parcel(key).and_then(|found| found.land_use))
+            .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
+        let need = parcel_need(entry, land_use)
+            .ok_or(DemandSpawnPlacementRejection::AssetUnavailable)?
+            .rect();
         let plot = free_land_plot(book, key, &need, &mut RectScratch::default())
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
         let block = (book.store().block(plot.block))
@@ -578,7 +592,8 @@ impl BuildingAllocator {
         mut accepts: impl FnMut(&str) -> bool,
     ) -> Option<DemandSpawnAction> {
         let found = book.free_parcel(key)?;
-        let (zone_type, density) = found.land_use?.zoning();
+        let land_use = found.land_use?;
+        let (zone_type, density) = land_use.zoning();
         let profile = zoning
             .profiles
             .runtime_id_for_zone_density(zone_type, density)?;
@@ -593,13 +608,16 @@ impl BuildingAllocator {
             if candidate.params.corner_side.is_some() || id == preferred.asset_id || !accepts(id) {
                 continue;
             }
-            let Some(need) = self.registry.get(id).and_then(|entry| entry.plot_need()) else {
+            let Some(need) = (self.registry.get(id)).and_then(|entry| parcel_need(entry, land_use))
+            else {
                 continue;
             };
-            let Some(plot) = free_land_plot(book, key, &need, &mut scratch) else {
+            let Some(plot) = free_land_plot(book, key, &need.rect(), &mut scratch) else {
                 continue;
             };
-            let Ok(pose) = parcel_pose(&need, &plot_of(&plot), block, graph, &mut scratch) else {
+            let land = (plot.key, plot.generation);
+            let Ok(pose) = parcel_pose(&need, &plot_of(&plot), land, block, graph, &mut scratch)
+            else {
                 continue;
             };
             let priority = if zone_type == ZoneType::Commercial {
@@ -636,20 +654,25 @@ impl BuildingAllocator {
     /// documentation): its centre, the direction to its street, and its road edge and side, as
     /// the placement at its minute would stand it if nothing changes. What a proposed site's
     /// door is derived from (19.16 site 1). `None` when the land is gone or the asset does not
-    /// stand on its plot. The cost of [`free_land_plot`] and one pose.
+    /// stand on its plot. A house on residential-low land stands on its generated plot: its
+    /// drive side comes with the pose (`None` for an authored site). The cost of
+    /// [`free_land_plot`] and one pose.
+    #[allow(clippy::type_complexity)]
     pub(crate) fn free_land_pose(
         &self,
         book: &ParcelBook,
         key: u64,
         asset_id: &str,
         graph: &RegionGraph,
-    ) -> Option<(Vector2, Vector2, (usize, i8))> {
-        let need = self.registry.get(asset_id)?.plot_need()?;
+    ) -> Option<(Vector2, Vector2, (usize, i8), Option<DriveSide>)> {
+        let land_use = book.free_parcel(key)?.land_use?;
+        let need = parcel_need(self.registry.get(asset_id)?, land_use)?;
         let mut scratch = RectScratch::default();
-        let plot = free_land_plot(book, key, &need, &mut scratch)?;
+        let plot = free_land_plot(book, key, &need.rect(), &mut scratch)?;
         let block = book.store().block(plot.block)?;
-        let pose = parcel_pose(&need, &plot_of(&plot), block, graph, &mut scratch).ok()?;
-        Some((pose.center, pose.facing, (pose.edge_idx, pose.side)))
+        let land = (plot.key, plot.generation);
+        let pose = parcel_pose(&need, &plot_of(&plot), land, block, graph, &mut scratch).ok()?;
+        Some((pose.center, pose.facing, (pose.edge_idx, pose.side), pose.drive))
     }
 }
 
@@ -692,6 +715,7 @@ fn parcel_placement(
         side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
         front_gap_m: [0.0; 3],
         side_road: None,
+        drive_side: pose.drive,
         plot: None,
     }
 }
@@ -717,5 +741,60 @@ fn candidate_of(land: u64, asset_id: String) -> DemandSpawnCandidate {
             parcel_id: LandId::free(land),
             asset_id,
         },
+    }
+}
+
+/// What growth's scan tried on single free parcels (`docs/parcels.md` section 21.12, the record
+/// of risk 2): parcels, assets tried and poses placed (one `rect_fit` and an attachment each,
+/// the distinct needs). Counted only while a record has switched it on ([`ScanCounts::start`]),
+/// so the suite's other tests add nothing.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ScanCounts {
+    /// Free parcels offered an asset.
+    pub(crate) parcels: u64,
+    /// Assets tried on them.
+    pub(crate) assets: u64,
+    /// Poses placed: distinct needs a parcel.
+    pub(crate) poses: u64,
+}
+
+#[cfg(test)]
+mod scan_counts {
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    pub(super) static ON: AtomicBool = AtomicBool::new(false);
+    pub(super) static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+}
+
+#[cfg(test)]
+impl ScanCounts {
+    /// Zeroes the counts and starts counting.
+    pub(crate) fn start() {
+        use std::sync::atomic::Ordering::SeqCst;
+        for count in &scan_counts::COUNTS {
+            count.store(0, SeqCst);
+        }
+        scan_counts::ON.store(true, SeqCst);
+    }
+
+    /// Stops counting and gives the counts since [`Self::start`].
+    pub(crate) fn stop() -> ScanCounts {
+        use std::sync::atomic::Ordering::SeqCst;
+        scan_counts::ON.store(false, SeqCst);
+        let [parcels, assets, poses] = scan_counts::COUNTS.each_ref().map(|c| c.load(SeqCst));
+        ScanCounts {
+            parcels,
+            assets,
+            poses,
+        }
+    }
+
+    fn add(assets: usize, poses: usize) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if scan_counts::ON.load(Relaxed) {
+            for (count, n) in scan_counts::COUNTS.iter().zip([1, assets as u64, poses as u64]) {
+                count.fetch_add(n, Relaxed);
+            }
+        }
     }
 }

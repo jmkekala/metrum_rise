@@ -37,9 +37,13 @@ pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
 pub(crate) use parcel_land::placed_need;
 #[allow(unused_imports)]
-pub(crate) use placement::{ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot};
+pub(crate) use placement::{
+    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
+};
 #[cfg(test)]
 pub(crate) use placement::parcel_slot_tests;
+#[cfg(test)]
+pub(crate) use placement::check_generated_house;
 #[cfg(test)]
 pub(crate) use parcel_land::PAINT_READS;
 #[cfg(test)]
@@ -257,6 +261,11 @@ pub struct Building {
     /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
     /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
     pub side_road: Option<crate::simulation::zoning::SideRoad>,
+    /// The drive side of a house standing on a generated plot (`PARCEL-13` round P13c,
+    /// `docs/parcels.md` section 21.12): set at placement on a residential-low parcel and read
+    /// back from the save's built parcel; the building's site is then its asset's generated site
+    /// for this side. `None` for every other building, whose site is its asset's own.
+    pub drive_side: Option<crate::simulation::parcels::plot::DriveSide>,
     /// Column index (along the road) of the building's leading cell.
     pub cell_x: usize,
     /// Depth offset of the building's leading cell (0 = frontage row).

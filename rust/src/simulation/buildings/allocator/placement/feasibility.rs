@@ -37,6 +37,9 @@ struct PoseKey {
     profile: u16,
     width: usize,
     depth: usize,
+    // a house's drive side on a generated plot, whose Driveway the solve reads: 0 none, else
+    // its byte + 1 (`docs/parcels.md` section 21.2)
+    drive: u8,
     bits: [u32; 6],
 }
 
@@ -50,6 +53,7 @@ impl PoseKey {
             profile: p.zone_profile_runtime_id,
             width: p.width_cells,
             depth: p.depth_cells,
+            drive: p.drive_side.map_or(0, |side| side.byte() + 1),
             bits: [
                 p.center_2d.x.to_bits(),
                 p.center_2d.y.to_bits(),

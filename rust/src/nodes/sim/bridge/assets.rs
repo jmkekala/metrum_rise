@@ -132,6 +132,17 @@ impl SimCore {
                 .register(&pack_id, manifest, asset_dir);
         }
         self.rebuild_vehicle_catalogue();
+        // the houses on generated plots stand by their layouts made again (`PARCEL-13` P13c),
+        // read from the book once its job is adopted; a city with no building on a parcel
+        // reads nothing
+        if !self.allocator.parcel_buildings.is_empty() {
+            self.adopt_parcel_book();
+            self.allocator.repose_generated_plots(
+                &self.parcels,
+                &self.region_graph,
+                self.zoning.config.zone_cell_m,
+            );
+        }
         self.allocator
             .refresh_building_sites_after_asset_reload(self.zoning.config.zone_cell_m);
         self.zoning.invalidate_cell_lot_assets();

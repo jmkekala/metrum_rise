@@ -1182,14 +1182,7 @@ impl BuildingAllocator {
             building.center_y = center_2d.y;
             building.facing_dir = normal * -1.0;
             building.side_offset = side_offset;
-            let [half_width, half_depth] = sites.lot_of(building, zone_cell_m).half_size();
-            building.front_gap_m = super::geometry::lot_front_gaps(
-                graph,
-                center_2d,
-                building.facing_dir,
-                half_width,
-                half_depth,
-            );
+            building.front_gap_m = sites.front_gaps_of(building, graph, zone_cell_m);
         }
 
         self.dirty = true;
@@ -1906,16 +1899,8 @@ impl BuildingAllocator {
             building.center_y = center_2d.y;
             building.facing_dir = parcel.normal() * -1.0;
             building.frontage_t = parcel.frontage_center_t();
-            let [half_width, half_depth] = super::SiteSource::new(&self.registry)
-                .lot_of(building, zone_cell_m)
-                .half_size();
-            building.front_gap_m = super::geometry::lot_front_gaps(
-                graph,
-                center_2d,
-                building.facing_dir,
-                half_width,
-                half_depth,
-            );
+            building.front_gap_m =
+                super::SiteSource::new(&self.registry).front_gaps_of(building, graph, zone_cell_m);
             let old_site = self.site_change(index);
             self.rebuild_building_site_client(index, zone_cell_m);
             self.record_building_site_change(index, old_site);
@@ -2052,16 +2037,8 @@ impl BuildingAllocator {
         building.frontage_t = target_frontage_t;
         building.side_offset = frontage_side_offset_m(edge, target_side);
         let zone_cell_m = zoning.config.zone_cell_m;
-        let [half_width, half_depth] = super::SiteSource::new(&self.registry)
-            .lot_of(building, zone_cell_m)
-            .half_size();
-        let front_gap_m = super::geometry::lot_front_gaps(
-            graph,
-            Vector2::new(building.center_x, building.center_y),
-            building.facing_dir,
-            half_width,
-            half_depth,
-        );
+        let front_gap_m =
+            super::SiteSource::new(&self.registry).front_gaps_of(building, graph, zone_cell_m);
         if building.front_gap_m != front_gap_m {
             building.front_gap_m = front_gap_m;
             let old_site = self.site_change(building_idx);
@@ -2401,9 +2378,22 @@ impl BuildingAllocator {
         // section 19.24): the target must need the plot the standing asset needs, as on a lot
         // it must take the lot. Equal cells give an equal need but for a frontage on the other
         // axis, which would turn the rectangle.
+        //
+        // A house on a generated plot (`PARCEL-13` round P13c, rebuild path 4 of section 21.2)
+        // keeps its rectangle, its pose and its drive side: the target must be a house the
+        // recipe serves whose layout on that side needs the same rectangle with the asset's
+        // origin at the same place, so the new layout lies in the built parcel exactly where the
+        // old one did; any other target is refused and the building stands as it is.
+        let need_of = |entry: &crate::assets::AssetEntry| match building.drive_side {
+            Some(side) => (entry.house_plot.as_ref())
+                .and_then(|house| house.as_ref().ok())
+                .map(|house| house.layout(side).need()),
+            None => entry.plot_need(),
+        };
+        let standing = self.registry.get(&building.asset_id).and_then(need_of);
         if matches!(building.parcel_id.kind(), LandKind::Built(_))
-            && (self.registry.get(&building.asset_id)).and_then(|entry| entry.plot_need())
-                != target_entry.plot_need()
+            && ((building.drive_side.is_some() && standing.is_none())
+                || standing != need_of(target_entry))
         {
             return None;
         }
@@ -2470,9 +2460,14 @@ impl BuildingAllocator {
         // The standing building's site, and the target's as it would stand (`PARCEL-13` P13b).
         let has_yard =
             |site: super::Site<'_>| site.yard_hedge.is_some() || !site.yard_planting.is_empty();
+        let drive = self.buildings[building_idx].drive_side;
         let refresh_yard = self.site_of(building_idx).is_some_and(has_yard)
             || (self.registry.get(target_asset_id))
-                .map(super::Site::of_asset)
+                .map(|entry| match drive {
+                    // a house on a generated plot takes the target's generated site
+                    Some(_) => super::Site::of_placed(entry, drive, [0, 0]),
+                    None => super::Site::of_asset(entry),
+                })
                 .is_some_and(has_yard);
         let old_site = self.site_change(building_idx);
         let indexed = self.index_entry(building_idx);

@@ -341,7 +341,10 @@ fn parcel_buildings(core: &SimCore) -> BTreeSet<u64> {
 #[test]
 fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     let (mut core, lot, built) = town(10);
-    assert!(built.len() >= 6, "houses on parcels: {built:?}");
+    // five houses on generated plots (`PARCEL-13` round P13c; six authored): the sixth parcel
+    // of the cut in force takes its recipe rectangle on the block's corner chord, its drive
+    // 4.75 m off the curb (`DrivewayOffStreet`)
+    assert!(built.len() >= 5, "houses on parcels: {built:?}");
     let before = city(&mut core);
     let paint = raster_hash(&core);
     let residents: usize = (built.iter())
@@ -833,7 +836,7 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
     let mut rows = Vec::new();
     for extra in [0, 4, 8] {
         let (mut core, _, built) = town(10);
-        assert!(built.len() >= 6);
+        assert!(built.len() >= 5);
         let mut placed = 0;
         for key in 0..extra {
             if place_at(&mut core, HOUSE, (-180.0, -100.0), 100 + key).is_ok() {

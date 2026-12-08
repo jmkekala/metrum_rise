@@ -12750,24 +12750,32 @@ explicit one `LandKind::None`, and every reader above reaches its building's lan
 lot keeps its authored site exactly as today, and a building on a parcel gets a generated plot once
 its land use's recipe lands; kinds without one keep the rigid authored site of 18.1.
 
-The generated plot is kept compact: `PlotLayout`, about 48 bytes of integers per building
-(21.3's choices and rectangles), in a map by built parcel id beside `parcel_buildings`. The
-accessor expands it into anchors, surfaces and ways on demand. Every reader above runs at an edit,
-a publication or a load (the entrance cache, walk ways, places and site clients are made from it
-and kept), so the expansion's small allocations are boundary work, with two exceptions found in
-round P13b ([21.11](#2111-as-built-round-p13b)): a candidate's door and door way are read in the
-hourly demand pass's supply rows, and growth's placement checks read a candidate's anchors,
-surfaces and lot in the hour's actions; both are keyed or cached, and both read an asset's site,
-not a placed building's.
+The generated plot is kept compact. As built in round P13c
+([21.12](#2112-as-built-round-p13c)): a layout depends on the asset and the drive side alone, so
+each house asset's two layouts and their expanded sites are made once, at its registration
+(`AssetEntry::house_plot`, a `HousePlot`), and a building holds only its drive side
+(`Building::drive_side`, one byte); a generated `Site` borrows its side's expanded site, as an
+authored one borrows the manifest. No reader expands a layout, so the two readers that run in the
+hour's work (round P13b, [21.11](#2111-as-built-round-p13b): a candidate's door and door way in
+the demand pass's supply rows, growth's placement checks) allocate nothing more for a generated
+site.
 
-**The explicit rebuild paths.** A layout is made (1) at placement (`place_on_parcel`, from the
-slot); (2) at a load, from the saved built parcel and rectangle, where `recompute_derived_transforms`
-makes the pose; (3) at an asset reload (`refresh_building_sites_after_asset_reload`), before the
-site clients; (4) at a level change on the parcel (`level_change_target`, which already demands the
-same need); (5) dropped at removal. A road edit makes none: the plot stands as placed, and only the
-attachment follows the road (R1). Each path then runs what a placement runs today:
-`rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways, the
-parking site hooks, the lot rows' marks. The feasibility cache's key gains the drive side (21.3
+**The explicit rebuild paths** (as built in round P13c, [21.12](#2112-as-built-round-p13c)). The
+layouts are made at an asset's registration; a building's generated site is its drive side's.
+(1) At placement the slot's drive side goes to the building (`resolve_parcel_slot`,
+`place_building_instance`); (2) at a load the saved side is given to the building before its pose
+is made from the saved rectangle and the layout's need (`save/parcels.rs` `attach_buildings`, before
+`recompute_derived_transforms`); (3) at an asset reload the registration makes the plots again and
+each house takes its layout's pose on its saved rectangle (`repose_generated_plots`, in
+`replace_asset_registry` before the site clients); (4) at a level change the target must give the
+same layout need on the building's side, so the new layout lies where the old one did
+(`level_change_target`); any other target is refused and the house stands as it is; (5) at removal
+the side goes with the building (an undo gives it back with it). A plot that no longer stands at a
+load or a reload (its asset's recipe refuses it, or its resized rectangle leaves the built parcel
+by the exact test) takes the missing-asset path. A road edit makes none: the plot stands as
+placed, and only the attachment follows the road (R1). Each path then runs what a placement runs
+today: `rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways,
+the parking site hooks, the lot rows' marks. The feasibility cache's key gains the drive side (21.3
 step 2), since the support solve reads the Driveways.
 
 ### 21.3 The house recipe (stage 1)
@@ -12857,7 +12865,9 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    or outside the face.
    Stop way of place `k`, `a_k` its middle: with a front door `(a_k, F + 2,500)`, `(a_k, F - 600)`,
    `(a_d, F - 600)`, the door (`a_d` the door's `a`); with a side door `(a_k, F + 2,500)`,
-   `(a_k, f)`, the foot, the door.
+   `(a_k, f)`, the foot, the door. A way's door point is the main entrance's own position, not its
+   millimetre reading (round P13c: the entrance cache places the door from the anchor, and a way
+   must start where the door is, to the bit).
 8. **The border** (world rows; laid at publication as today's yards, kind `low` until the visual
    choice). For each polygon edge from its smallest vertex:
    - a frontage edge: a row on the edge moved 750 inward (the normal's offset rounded to the

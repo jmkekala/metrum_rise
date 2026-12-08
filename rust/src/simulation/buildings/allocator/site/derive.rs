@@ -261,16 +261,17 @@ impl BuildingAllocator {
             .map(|[x, z]| center + basis_x * x + basis_z * z);
         let footprint_world =
             Self::support_footprint_world(site.as_ref(), lot, center, building.facing_dir);
-        // The verge tuck below measures the lot's front along the facing by its z half and its
-        // run along the front by its x half: a centred lot fronting +Z, as every authored site
-        // is (`docs/parcels.md` section 21.11).
-        let [lot_half_width, lot_half_depth] = lot.half_size();
+        // The verge tuck below measures from the lot's front centre along the front
+        // (`Site::world_front`): an authored site's centred lot fronting +Z by its halves, as
+        // before; a generated site's recipe rectangle (`docs/parcels.md` section 21.12).
         let surfaces = site
             .as_ref()
             .map(|site| {
                 let front_dir = asset_frontage_dir_local(&site.asset.manifest);
                 let front_limit = lot.reach([front_dir.x, front_dir.y]);
-                let lot_front = center + building.facing_dir * lot_half_depth;
+                let world_front =
+                    site.world_front(zone_cell_m, center, building.facing_dir);
+                let (lot_front, lot_half_width) = (world_front.front, world_front.half_width);
                 site.surfaces
                     .iter()
                     .map(|surface| BuildingSiteSurfaceClient {

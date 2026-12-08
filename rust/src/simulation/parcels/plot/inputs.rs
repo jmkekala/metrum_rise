@@ -236,6 +236,10 @@ impl HouseInputs {
         face: DoorFace,
         places: u8,
     ) -> HouseInputs {
+        // the door back in asset-local metres: the turn is its own inverse up to signs
+        let [fx, fz] = front.map(i64::from);
+        let [a, b] = door;
+        let local = [a * fz - b * fx, -a * fx - b * fz].map(|v| (v as f64 / 1000.0) as f32);
         HouseInputs {
             front,
             box_lo,
@@ -246,7 +250,7 @@ impl HouseInputs {
             entrance: Anchor {
                 anchor_type: crate::assets::AnchorType::Entrance,
                 name: "main".into(),
-                position: [0.0; 3],
+                position: [local[0], 0.0, local[1]],
                 forward: [0.0, 0.0, 1.0],
                 width_m: None,
                 length_m: None,

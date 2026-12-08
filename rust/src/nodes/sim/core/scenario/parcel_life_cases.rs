@@ -583,7 +583,23 @@ fn pack_change(frames: bool) {
     for deeper in [false, true] {
         let pack = changed_pack(core, &asset, deeper);
         let mut loaded = reload_with(core, pack.clone(), "changed").expect("the load succeeds");
-        assert_eq!(kept(&loaded), kept(&unchanged), "deeper {deeper}: as saved");
+        // a house on a generated plot whose asset is gone has no layout to stand by (round
+        // P13c): it loads broken on its saved rectangle with its saved lot as the need, so its
+        // pose is not the running game's; the day's cleanup clears it as before
+        let unposed = |mut rows: Vec<(u64, String, [u32; 3], u32, u64)>| {
+            for row in &mut rows {
+                let built = matches!(LandId::from_raw(row.0).kind(), LandKind::Built(_));
+                if !deeper && built && row.1 == asset {
+                    row.2 = [0; 3];
+                }
+            }
+            rows
+        };
+        assert_eq!(
+            unposed(kept(&loaded)),
+            unposed(kept(&unchanged)),
+            "deeper {deeper}: as saved"
+        );
         let gone: Vec<(u64, LandId)> = (0..loaded.allocator.buildings.len())
             .filter(|&i| loaded.allocator.buildings[i].asset_id == asset)
             .map(|i| (bits(&loaded, i), loaded.allocator.buildings[i].parcel_id))
@@ -738,6 +754,12 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
             "{k}: changed a level"
         );
         assert_eq!(what(core, h), before[k], "in place, on the same land");
+        // a house on a generated plot keeps its drive side and stands on the new asset's
+        // generated site (rebuild path 4, `PARCEL-13` round P13c)
+        if core.allocator.buildings[i].drive_side.is_some() {
+            core.publish_pending_building_site_changes();
+            crate::simulation::buildings::allocator::check_generated_house(core, i, "level change");
+        }
     }
 }
 
@@ -963,7 +985,9 @@ fn a_painted_town_lives_for_weeks() {
 // Freight gates and walls that meet a road on parcels (the inventory's rows, step 6).
 
 // A 2 x 2 house with a freight gate 6 m wide on its front edge at local x `gate_x` and one
-// loading bay in from it (the `ZONE-23` fixture's yard), its walls the part's box `walls`.
+// loading bay in from it (the `ZONE-23` fixture's yard), its walls the part's box `walls`. Of
+// medium density: a house on residential-low land stands on a generated plot (`PARCEL-13`
+// round P13c), so the authored gate is proven on residential-medium land, which has no recipe.
 fn gated_house(name: &str, gate_x: f32) -> String {
     format!(
         r#"
@@ -973,7 +997,7 @@ display_name = "Gated"
 [building]
 placement_mode = "zoned_private"
 zone_type = "residential"
-density = "low"
+density = "medium"
 lot_width_cells = 2
 lot_depth_cells = 2
 frontage_forward = [0, 0, -1]
@@ -1022,7 +1046,8 @@ vertices = [[-10, -10], [10, -10], [10, 10], [-10, 10]]
 }
 
 /// The inventory's freight gate and wall rows on parcels (`ZONE-19`, `ZONE-23`, step 6): placed
-/// on every free parcel of round G1b's house block through the tool's exact placement, a house
+/// on every free parcel of round G1b's row-house block (round P13c: a house block's houses take
+/// generated plots) through the tool's exact placement, a house
 /// whose freight gate's kerb cut would reach into a junction is refused for that parcel
 /// (`DrivewayAtJunction`), and one whose walls reach over its street is refused
 /// (`WallsOnRoad`), by the support solve lots and parcels share; the same house with its gate
@@ -1047,8 +1072,9 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             .registry
             .register("fixture", manifest, String::new());
     }
+    // the row houses' block, whose land use keeps authored sites (round P13c)
     core.adopt_pending_cell_lots();
-    let block = crate::simulation::parcels::book::tests::block_at(&core, -100.0, -100.0);
+    let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, -100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
     // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
     for (parcel, &key) in (core.parcels.free_parcels(block).to_vec().iter()).zip(&keys) {
