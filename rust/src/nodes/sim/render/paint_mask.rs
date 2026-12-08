@@ -39,8 +39,9 @@ use crate::nodes::sim::paint::zoned_curbs;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{FreeBlock, ParcelBook};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters, match_block};
+use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::{
-    CHUNK_TEXELS, ChunkKey, PAINT_VALUES, PaintRaster, TEXEL_MM, chunk_of,
+    CHUNK_TEXELS, ChunkKey, PaintRaster, RASTER_CODES, TEXEL_MM, chunk_of,
 };
 use crate::simulation::parcels::types::{Block, Point};
 use crate::simulation::terrain::TerrainSystem;
@@ -52,11 +53,8 @@ use std::hash::{BuildHasher, Hash, Hasher};
 pub(crate) const MASK_SIDE: usize = CHUNK_TEXELS as usize;
 /// Bytes of one chunk's mask: one paint code a texel, row by row (`v * 256 + u`).
 pub(crate) const MASK_BYTES: usize = MASK_SIDE * MASK_SIDE;
-/// Set on a mask byte that a gesture's preview changes: the shader draws `code | PREVIEW_BIT`
-/// in the preview's look of `code`.
-pub(crate) const PREVIEW_BIT: u8 = 0x10;
-/// Entries of the palette: a committed and a previewed look for each of the 16 codes four bits
-/// hold (12 are paint values).
+/// Entries of the palette: the shader's palette row reads entry `code & 31`; the raster's codes
+/// ([`RASTER_CODES`]) take the first ten, the rest stay clear.
 pub(crate) const PALETTE_ENTRIES: usize = 32;
 /// Metres of a render chunk.
 const CHUNK_MM: i64 = 512_000;
@@ -71,12 +69,9 @@ fn revision_hasher() -> impl Hasher {
     foldhash::fast::FixedState::with_seed(REVISION_SEED).build_hasher()
 }
 
-/// The visual choices of the paint's tint (`docs/parcels.md` 19.15): its opacity committed and
-/// in a preview, and the colour of a preview that erases. Each value's colour is the palette's
-/// (the land use's zoning profile, as `paint_values` gives it).
+/// The visual choice of the zoned land's tint (`docs/parcels.md` 19.15 and 20.8): its opacity.
+/// Each land use's colour is the palette's (its zoning profile's, as `paint_values` gives it).
 const PAINT_ALPHA: f32 = 0.30;
-const PREVIEW_ALPHA: f32 = 0.50;
-const ERASE_PREVIEW: [f32; 4] = [0.92, 0.92, 0.92, 0.40];
 
 /// The bridge's change gates: the book's counters as numbers that move whenever the paint, or
 /// the parcels drawn, may have changed. `[world, texels of the zoned-land raster written]` gate
@@ -114,7 +109,7 @@ pub(crate) fn paint_mask(raster: &PaintRaster, chunk: [i32; 2], out: &mut [u8; M
             first[0],
             first[0] + MASK_SIDE as i32 - 1,
             |t, p| {
-                let code = p.code();
+                let code = p.map_or(0, LandUse::id);
                 row[(t[0] - first[0]) as usize] = code;
                 painted += u32::from(code != 0);
             },
@@ -144,10 +139,10 @@ pub(crate) fn mask_revision(mask: &[u8; MASK_BYTES]) -> u64 {
 }
 
 /// The palette the shader reads a mask byte's look from: [`PALETTE_ENTRIES`] RGBA8 entries,
-/// linear light, alpha the tint's opacity. Entry `c` is code `c` committed, entry
-/// `16 + c` the same code in a preview; "none" committed is clear. `colours` are the twelve
-/// values' colours in code order, sRGB (as `paint_values` gives them). `O(1)`.
-pub(crate) fn palette(colours: &[[f32; 3]; PAINT_VALUES]) -> [u8; PALETTE_ENTRIES * 4] {
+/// linear light, alpha the tint's opacity. Entry `c` is the land use of id `c`; "none" (0) and
+/// every entry past the codes are clear. `colours` are the codes' colours in code order, sRGB (as
+/// `paint_values` gives them). `O(1)`.
+pub(crate) fn palette(colours: &[[f32; 3]; RASTER_CODES]) -> [u8; PALETTE_ENTRIES * 4] {
     let mut out = [0u8; PALETTE_ENTRIES * 4];
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut put = |entry: usize, [r, g, b]: [f32; 3], alpha: f32| {
@@ -160,10 +155,7 @@ pub(crate) fn palette(colours: &[[f32; 3]; PAINT_VALUES]) -> [u8; PALETTE_ENTRIE
     };
     for (code, &colour) in colours.iter().enumerate().skip(1) {
         put(code, colour, PAINT_ALPHA);
-        put(PREVIEW_BIT as usize + code, colour, PREVIEW_ALPHA);
     }
-    let [r, g, b, a] = ERASE_PREVIEW;
-    put(PREVIEW_BIT as usize, [r, g, b], a);
     out
 }
 

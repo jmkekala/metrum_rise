@@ -43,7 +43,7 @@ pub(crate) mod words;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use drag::{Committed, DragControl, PARK_REFUSED, ZoningDrag, stray_free_parcels};
+pub(crate) use drag::{Committed, DragControl, ZoningDrag, stray_free_parcels};
 pub(crate) use hover::Hover;
 pub(crate) use run::{block_at, zoned_curbs};
 
@@ -91,8 +91,7 @@ pub(crate) fn refusal_line(refusal: &str) -> String {
 impl SimCore {
     /// The zoned free parcel under the world point `at` (millimetres) and its lot verdict as
     /// `query lots` computes it ([`BuildingAllocator::free_parcel_refusal`]); `None` where no
-    /// zoned free parcel lies (a road, a built parcel, land in no parcel, a parcel on keep empty
-    /// or park). Adopts first. `O(k (log B + n))` to find it among the `k` painted blocks of the
+    /// zoned free parcel lies (a road, a built parcel, land in no parcel). Adopts first. `O(k (log B + n))` to find it among the `k` painted blocks of the
     /// point's world cell, then one placement per candidate asset of its land use: once per rest
     /// of the pointer, never per frame.
     ///

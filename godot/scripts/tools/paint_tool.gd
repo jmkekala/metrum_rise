@@ -4,10 +4,9 @@
 ## zoning bridge and nothing else. Two controls: Street (the default: the press takes the street
 ## side nearest it, the drag zones the stretch of curb between the press and the pointer, a click
 ## recolours a parcel within its cut) and Block (a click inside a block zones each of its sides).
-## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty; 11, park,
-## is refused by Rust with its reason). Every pointer move goes to Rust, which answers with the
-## stretch, its curb line and whether the release would write (`SimulationNode.paint_begin`); the
-## release commits it as one undo step. Escape, right-click, a change of control or value, a
+## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty). Every
+## pointer move goes to Rust, which answers with the stretch, its curb line and whether the
+## release would write (`SimulationNode.paint_begin`); the release commits it as one undo step. Escape, right-click, a change of control or value, a
 ## release over the interface and the tool's deactivation cancel. Rust decides every line, end,
 ## snap and parcel; the script keeps only the last answer and hands it on (`preview_changed`).
 ##

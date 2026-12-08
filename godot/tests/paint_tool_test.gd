@@ -4,9 +4,10 @@
 ## click and the click through the native bridge on a town of four blocks (each answer drawn as
 ## Rust gives it: the stretch's length and curb line, whether the release writes, the parcels
 ## previewed once the poll lands; the release zones; undo and redo through the simulation thread
-## take it back and zone it again; a short stretch, a click across cuts and park are refused with
-## Rust's words), the eleven values (round F4: no park), and the tool script's events against a recording stub: a
-## release commits once at the release point; escape, right-click, a change of control or value, a
+## take it back and zone it again; a short stretch and a click across cuts are refused with
+## Rust's words; code 11, the paint's removed park, begins nothing), the eleven values (round F4),
+## and the tool script's events against a recording stub: a release commits once at the release
+## point; escape, right-click, a change of control or value, a
 ## release over the interface and deactivation cancel without a commit; a held core's move is
 ## asked again on the next frame, and a pending preview is polled until it lands.
 extends SceneTree
@@ -287,8 +288,9 @@ func _test_bridge() -> void:
 	var outside: Dictionary = simulation.paint_begin(7, 1, Vector2(0, 0))
 	_expect(not bool(outside.get("active", true)), "An unknown control begins nothing")
 	_expect(int(simulation.paint_commit(Vector2(0, 0)).get("written", -1)) == 0, "Nothing to commit without a drag")
-	var park: Dictionary = simulation.paint_begin(0, 11, Vector2(-60, -97))
-	_expect(not bool(park.get("active", true)) and str(park.get("reason", "")) != "", "Park is refused with its words: %s" % [park.get("reason")])
+	# code 11 was the paint's park (round F5 removed it): an unknown value, as any other
+	var eleven: Dictionary = simulation.paint_begin(0, 11, Vector2(-60, -97))
+	_expect(not bool(eleven.get("active", true)), "An unknown value (11, the park's old code) begins nothing")
 
 	# A drag of shops along block SW's south curb (z = -95), pressed on the street.
 	var landed := []

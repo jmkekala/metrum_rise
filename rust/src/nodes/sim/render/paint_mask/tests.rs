@@ -17,7 +17,7 @@ use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{Paint, holds};
+use crate::simulation::parcels::paint::holds;
 use godot::prelude::{Vector2, Vector3};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -208,7 +208,8 @@ fn what_is_drawn_is_what_the_book_holds() {
             for u in 0..MASK_SIDE as i32 {
                 let t = [cell.0 * CHUNK_TEXELS + u, cell.1 * CHUNK_TEXELS + v];
                 let at = v as usize * MASK_SIDE + u as usize;
-                assert_eq!(mask[at], raster.get(t).code(), "{chunk:?} ({u}, {v})");
+                let code = raster.get(t).map_or(0, LandUse::id);
+                assert_eq!(mask[at], code, "{chunk:?} ({u}, {v})");
             }
         }
     }
@@ -276,8 +277,8 @@ fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
     let mut value = 0u8;
     for j in (0..512).step_by(7) {
         for i in (0..512).step_by(5) {
-            value = value % 11 + 1;
-            raster.set([i, j], Paint::from_code(value).unwrap());
+            value = value % 9 + 1;
+            raster.set([i, j], LandUse::from_id(value));
         }
     }
     let mut mask = Box::new([0u8; MASK_BYTES]);
@@ -287,7 +288,8 @@ fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
         for u in 0..MASK_SIDE {
             let centre = [2_000 * u as i64 + 1_000, 2_000 * v as i64 + 1_000];
             let t = raster.texel_at(centre).unwrap();
-            assert_eq!(mask[v * MASK_SIDE + u], raster.get(t).code(), "({u}, {v})");
+            let code = raster.get(t).map_or(0, LandUse::id);
+            assert_eq!(mask[v * MASK_SIDE + u], code, "({u}, {v})");
         }
     }
     // chunk (1, 1) lies half in the world (its far side is at 768 m); chunk (2, 2) wholly past it
@@ -383,18 +385,17 @@ fn revisions_move_only_for_the_chunks_that_changed() {
 // The preview, the palette and the outlines.
 
 #[test]
-fn the_palette_draws_none_clear_and_previews_stronger() {
-    let mut colours = [[0.5; 3]; PAINT_VALUES];
+fn the_palette_draws_none_clear() {
+    let mut colours = [[0.5; 3]; RASTER_CODES];
     colours[1] = [1.0, 0.0, 0.0];
     let p = palette(&colours);
     assert_eq!(p[3], 0, "none is clear");
     assert_eq!(&p[4..8], &[255, 0, 0, (PAINT_ALPHA * 255.0).round() as u8]);
-    assert_eq!(
-        &p[17 * 4..18 * 4],
-        &[255, 0, 0, (PREVIEW_ALPHA * 255.0).round() as u8]
+    assert!(p[9 * 4 + 3] > 0, "the last land use shows");
+    assert!(
+        (RASTER_CODES..PALETTE_ENTRIES).all(|e| p[e * 4 + 3] == 0),
+        "entries past the codes are clear"
     );
-    assert!(p[16 * 4 + 3] > 0, "an erasing preview shows");
-    assert_eq!(p[12 * 4 + 3], 0, "codes past the values are clear");
 }
 
 // A 20 m by 10 m square as strips and quads: edges cut at 8 m, closed, four vertices and six

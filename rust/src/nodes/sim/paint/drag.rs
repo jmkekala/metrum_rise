@@ -52,8 +52,6 @@ pub(crate) const SNAP_MM: i64 = 3_000;
 pub(crate) const SNAP_MARK_MM: i64 = 4_000;
 /// The click's words on a parcel of another cut, or with a value that is no land use.
 pub(crate) const DRAG_TO_REZONE: &str = "Drag along the street to rezone";
-/// Parks are dropped from zoning (decision 9); the value goes with round F5.
-pub(crate) const PARK_REFUSED: &str = "Parks are not zoned along streets";
 /// A gesture whose blocks or lines changed while the pointer was down.
 pub(crate) const CHANGED: &str = "The streets or the zoning changed during the drag: nothing zoned";
 /// A land use's stretch shorter than its cut's least width.
@@ -372,7 +370,8 @@ impl ZoningDrag {
         (&self.said, self.gave)
     }
 
-    /// Refuses a press with `reason` (the bridge's park value): any gesture is dropped.
+    /// Refuses a press with `reason` (the bridge's: no street within reach, or not in a block):
+    /// any gesture is dropped.
     pub(crate) fn refuse(&mut self, reason: &'static str) {
         self.gesture = None;
         self.reason = Some(reason);

@@ -1,45 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Paint (`PARCEL-09`, `docs/parcels.md` section 2): the ground raster the player paints land
-//! uses on, the three gestures that write it, and what the paint zones.
+//! The zoned-land raster (`PARCEL-09`, `docs/parcels.md` sections 20.8 and 20.15): one land use
+//! or none per 2 m texel, derived by the parcel book from its parcels and never saved, and the
+//! exact row scan of a block's outline that writes it.
 //!
-//! - `value`: the paint values, none, the nine land uses
-//!   ([`LandUse`](super::land_use::LandUse)), "keep empty" and "park", and their codes.
-//! - `raster`: one value per 2 m texel, fixed to the world, in sparse 512 m chunks.
-//! - `scan`: the row scan of a block's outline over the texel centres, exact.
-//! - `roads`: road land's edge as the brush reads it, and whether a point is road land.
-//! - `brush`, `fill`, `stroke`: the three gestures, each a function from the raster and its
-//!   inputs to a list of texel changes ([`TexelChange`]).
-//! - `session`: one gesture at a time, its preview equal to its commit, and gesture undo.
-//! - `zone`: what the block store offers the gestures (round F2 moved what paint zoned onto
-//!   frontage lines, `frontage`).
+//! - `raster`: one land use or none per 2 m texel, fixed to the world, in sparse 512 m chunks.
+//! - `scan`: the row scan of a block's outline over the texel centres, exact; its half-open
+//!   rule ([`holds`]) is also the test of which block holds a point.
+//! - `change`: a texel whose land use came, went or changed, as the book hands them on.
+//! - `zone`: what the block store offers by world cell (the blocks of a chunk, a block by key).
 //!
-//! Nothing in the running game calls this module yet, and the raster is not saved: the wiring
-//! round (`PARCEL-09` part 2) adds the bridge, the tool, the drawing and the save.
+//! Round F5 removed the paint's gestures (brush, block fill, the stroke along a road side, the
+//! paint session) and the park: zoning is by frontage lines (`frontage`, section 20). The module
+//! keeps its `paint` name; a rename is listed as open in section 20.18.
 
-mod brush;
 mod change;
-mod fill;
 mod raster;
-mod roads;
 mod scan;
-mod session;
-mod stroke;
-#[cfg(test)]
-mod tests;
-mod value;
 mod zone;
 
-pub use brush::{
-    BRUSH_DEFAULT_RADIUS_MM, BRUSH_MAX_RADIUS_MM, BRUSH_MIN_RADIUS_MM, Brush, BrushCounters,
-    DEAD_BAND_MM, brush_changes, trace,
+pub use change::TexelChange;
+pub use raster::{
+    CHUNK_BYTES, CHUNK_TEXELS, ChunkKey, PaintRaster, RASTER_CODES, TEXEL_MM, Texel, chunk_of,
 };
-pub use change::{TexelChange, TexelSet};
-pub use fill::{block_at, fill_changes};
-pub use raster::{CHUNK_BYTES, CHUNK_TEXELS, ChunkKey, PaintRaster, TEXEL_MM, Texel, chunk_of};
-pub use roads::{Dist2, Near, ROAD_REACH_MM, RoadEdge, RoadLand, RoadbedLand, near_road};
 pub use scan::{ScanScratch, holds, outline_spans};
-pub use session::{PaintSession, PaintTool};
-pub use stroke::{Stroke, stroke_changes, stroke_depth};
-pub use value::{PAINT_VALUES, Paint};
 pub use zone::PaintBlocks;
