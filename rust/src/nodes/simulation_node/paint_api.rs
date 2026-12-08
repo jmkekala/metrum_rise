@@ -18,11 +18,10 @@
 use super::parcel_draw_api::{OUTLINE_LIFT_M, set_mesh};
 use super::*;
 use crate::nodes::sim::paint::words::{self, CONTROL_TILES, TOOL_VALUES};
-use crate::nodes::sim::paint::{Committed, DragControl, Hover, PARK_REFUSED, ZoningDrag};
+use crate::nodes::sim::paint::{Committed, DragControl, Hover, ZoningDrag};
 use crate::nodes::sim::render::paint_mask::{self, OutlineLook, OutlineMesh};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::Paint;
 use crate::simulation::parcels::types::Point;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::PoisonError;
@@ -174,8 +173,7 @@ impl SimulationNode {
     /// `lines`, `reason`, `pending`, `curb`); a drag in progress is dropped first. `control`: 0
     /// Street (the drag along the street side nearest the press, and the recolouring click), 1
     /// Block (the press's block, every side but those kept empty); `value`: 0 erase, 1 to 9 the
-    /// land uses, 10 keep empty; 11 (park) is refused with its reason. An unknown control or
-    /// value, a point that is not finite, a press with no street within 50 m or a Block press in
+    /// land uses, 10 keep empty. An unknown control or value, a point that is not finite, a press with no street within 50 m or a Block press in
     /// no block begins nothing: an inactive answer. Waits for the core and holds it only to pick
     /// the run or block and copy what the drag reads; the rest runs after it is released.
     #[func]
@@ -188,10 +186,6 @@ impl SimulationNode {
             1 => Some(DragControl::Block),
             _ => None,
         };
-        if value == i32::from(Paint::Park.code()) {
-            self.paint.drag.refuse(PARK_REFUSED);
-            return self.paint.answer(&queries);
-        }
         let value = u8::try_from(value).ok().and_then(LineValue::from_code);
         let (Some(control), Some(value), Some(at)) = (control, value, point_mm(at)) else {
             return self.paint.answer(&queries);
@@ -417,14 +411,14 @@ impl SimulationNode {
                 LineValue::KeepEmpty => (true, "free_lots"),
                 LineValue::Land(land_use) => land_use_entry(&core, land_use),
             };
-            let paint = Paint::from_code(value.code()).unwrap_or(Paint::None);
-            let [r, g, b] = paint_colour(&core, paint);
+            let [r, g, b] = paint_colour(&core, value);
             let name = words::value_name(&core, value);
             let mut entry = VarDictionary::new();
             entry.set("code", i64::from(value.code()));
             entry.set("name", GString::from(name.as_str()));
             entry.set("icon", GString::from(icon));
-            entry.set("tooltip", words::value_tooltip(value, stocked));
+            let tooltip = words::value_tooltip(value, stocked);
+            entry.set("tooltip", GString::from(tooltip.as_str()));
             entry.set("color", Color::from_rgb(r, g, b));
             entry.set("zones", value.land_use().is_some());
             entry.set("stocked", stocked);
@@ -461,21 +455,19 @@ impl SimulationNode {
     }
 }
 
-// The colours of the three values that zone nothing, sRGB.
+// The colours of the two values that zone nothing, sRGB.
 const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
 const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
-const PARK_COLOUR: [f32; 3] = [0.3, 0.68, 0.32];
 
-/// A paint value's colour, sRGB: the one definition that the zoning tool's values
+/// A line value's colour, sRGB: the one definition that the zoning tool's values
 /// (`paint_values`: the tiles, the stretch's and the curb lines' colours) and the ground's tint
-/// (`get_parcel_paint_palette`, round T2) all read. A land use's is its zoning profile's, keep
-/// empty's when no profile is loaded for it. `O(1)` lookups.
-pub(super) fn paint_colour(core: &SimCore, paint: Paint) -> [f32; 3] {
-    match paint {
-        Paint::None => ERASE_COLOUR,
-        Paint::KeepEmpty => KEEP_EMPTY_COLOUR,
-        Paint::Park => PARK_COLOUR,
-        Paint::Land(land_use) => words::land_use_profile(core, land_use)
+/// (`get_parcel_paint_palette`, round T2: the land uses') all read. A land use's is its zoning
+/// profile's, keep empty's when no profile is loaded for it. `O(1)` lookups.
+pub(super) fn paint_colour(core: &SimCore, value: LineValue) -> [f32; 3] {
+    match value {
+        LineValue::Erase => ERASE_COLOUR,
+        LineValue::KeepEmpty => KEEP_EMPTY_COLOUR,
+        LineValue::Land(land_use) => words::land_use_profile(core, land_use)
             .map_or(KEEP_EMPTY_COLOUR, |profile| {
                 profile.ui_color_rgb.map(|c| f32::from(c) / 255.0)
             }),
@@ -486,14 +478,7 @@ pub(super) fn paint_colour(core: &SimCore, paint: Paint) -> [f32; 3] {
 // the icon the palette's for that zone type and density.
 fn land_use_entry(core: &SimCore, land_use: LandUse) -> (bool, &'static str) {
     let icon = LAND_USE_ICONS[usize::from(land_use.id() - 1)];
-    let Some(profile) = words::land_use_profile(core, land_use) else {
-        return (false, icon);
-    };
-    let stocked = core
-        .stocked_zone_profiles
-        .binary_search(&profile.runtime_id)
-        .is_ok();
-    (stocked, icon)
+    (words::land_use_stocked(core, land_use), icon)
 }
 
 // The palette's icon of each land use, by id: the zone type's, with its density's silhouette

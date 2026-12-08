@@ -31,7 +31,8 @@ use crate::nodes::sim::render::paint_mask::{
     self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision,
 };
 use crate::simulation::parcels::frontage::LineValue;
-use crate::simulation::parcels::paint::{PAINT_VALUES, Paint};
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::paint::RASTER_CODES;
 use std::sync::PoisonError;
 
 /// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
@@ -117,17 +118,17 @@ impl SimulationNode {
         result
     }
 
-    /// The paint's palette for the shader (`paint_mask::palette`): 32 RGBA8 entries, linear
-    /// light, alpha the tint's opacity; entry `c` is code `c` committed, `16 + c` in a preview.
-    /// The colours are the paint tool's palette's (`paint_api::paint_colour`, their one
-    /// definition). Waits for the core. `O(values)`.
+    /// The zoned land's palette for the shader (`paint_mask::palette`): 32 RGBA8 entries, linear
+    /// light, alpha the tint's opacity; entry `c` is the land use of id `c`, the rest clear. The
+    /// colours are the zoning tool's (`paint_api::paint_colour`, their one definition). Waits for
+    /// the core. `O(values)`.
     #[func]
     pub fn get_parcel_paint_palette(&self) -> PackedByteArray {
         let core = self.lock_core();
-        let mut colours = [[0.0; 3]; PAINT_VALUES];
+        let mut colours = [[0.0; 3]; RASTER_CODES];
         for (code, colour) in colours.iter_mut().enumerate() {
-            if let Some(paint) = Paint::from_code(code as u8) {
-                *colour = paint_colour(&core, paint);
+            if let Some(land_use) = LandUse::from_id(code as u8) {
+                *colour = paint_colour(&core, LineValue::Land(land_use));
             }
         }
         PackedByteArray::from(&paint_mask::palette(&colours)[..])

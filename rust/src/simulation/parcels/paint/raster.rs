@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The paint raster (`docs/parcels.md` section 2): one paint value per 2 m texel, fixed to the
-//! world, held in sparse 512 m chunks.
+//! The zoned-land raster (`docs/parcels.md` sections 20.8 and 20.15): one land use or none per
+//! 2 m texel, fixed to the world, held in sparse 512 m chunks. The parcel book derives it from its
+//! parcels; it is never saved.
 //!
 //! Texel `(i, j)` covers the half-open square from `origin + 2000 (i, j)` to
 //! `origin + 2000 (i + 1, j + 1)` in world millimetres, where `origin` is the world's smallest
 //! corner ([`WorldFrame`]). Its centre is `origin + 2000 (i, j) + (1000, 1000)`, a whole
 //! millimetre. A chunk is 256 by 256 texels and lies exactly on a world cell. A chunk holds a
-//! value in four bits per texel (32,768 bytes) and the count of its texels that are not "none";
-//! a chunk whose count falls to zero is given up, so the raster's bytes follow the painted land.
+//! texel's code in four bits (32,768 bytes: 0 none, 1 to 9 the land use of that id) and the count
+//! of its texels that are not "none"; a chunk whose count falls to zero is given up, so the
+//! raster's bytes follow the zoned land.
 
 use super::super::blocks::{WORLD_CELL_MM, WorldFrame};
 use super::super::hash::Fnv1a;
+use super::super::land_use::LandUse;
 use super::super::types::Point;
-use super::value::Paint;
 use std::collections::BTreeMap;
 
 /// Side of a texel in millimetres.
@@ -22,8 +24,16 @@ pub const TEXEL_MM: i64 = 2_000;
 pub const CHUNK_TEXELS: i32 = (WORLD_CELL_MM / TEXEL_MM) as i32;
 /// Texels in one chunk.
 const CHUNK_AREA: usize = (CHUNK_TEXELS as usize) * (CHUNK_TEXELS as usize);
-/// Bytes of texel values in one chunk: four bits a texel.
+/// Bytes of texel codes in one chunk: four bits a texel.
 pub const CHUNK_BYTES: usize = CHUNK_AREA / 2;
+/// The codes a texel can hold: 0 none, 1 to 9 the land use of that id. The drawing's palette has
+/// an entry per code (`render/paint_mask.rs`).
+pub const RASTER_CODES: usize = 10;
+
+// A texel's code: 0 for none, else the land use's id.
+fn code_of(value: Option<LandUse>) -> u8 {
+    value.map_or(0, LandUse::id)
+}
 
 /// A texel `[i, j]`, counted in texels from the world's smallest corner.
 pub type Texel = [i32; 2];
@@ -61,7 +71,7 @@ impl Chunk {
     }
 }
 
-/// The world's paint: a value per 2 m texel in sparse 512 m chunks.
+/// The world's zoned land: a land use or none per 2 m texel in sparse 512 m chunks.
 ///
 /// Two rasters with the same values hold the same chunks and have the same
 /// [`hash`](PaintRaster::hash), whatever order the texels were written in. Texels outside the
@@ -85,7 +95,7 @@ impl std::fmt::Debug for PaintRaster {
 }
 
 impl PaintRaster {
-    /// An unpainted raster over `world`. The world's sides are whole multiples of 128 m in the
+    /// An empty raster over `world`. The world's sides are whole multiples of 128 m in the
     /// game, so whole texels; a part texel at the far side is no texel.
     pub fn new(world: WorldFrame) -> PaintRaster {
         let size = [
@@ -147,27 +157,26 @@ impl PaintRaster {
         ]
     }
 
-    /// The paint of texel `t`; "none" outside the world. `O(log C)` for `C` held chunks.
-    pub fn get(&self, t: Texel) -> Paint {
+    /// The land use of texel `t`; none outside the world. `O(log C)` for `C` held chunks.
+    pub fn get(&self, t: Texel) -> Option<LandUse> {
         if !self.contains(t) {
-            return Paint::None;
+            return None;
         }
         self.chunks
             .get(&chunk_of(t))
-            .and_then(|c| Paint::from_code(c.get(index_in_chunk(t))))
-            .unwrap_or(Paint::None)
+            .and_then(|c| LandUse::from_id(c.get(index_in_chunk(t))))
     }
 
     /// Writes `value` at texel `t` and returns the value it replaces, or `None` (nothing
-    /// written) outside the world. A chunk is made at its first painted texel and given up
-    /// when its last one becomes "none". `O(log C)`; a new chunk allocates its 32,768 bytes.
-    pub fn set(&mut self, t: Texel, value: Paint) -> Option<Paint> {
+    /// written) outside the world. A chunk is made at its first zoned texel and given up when
+    /// its last one becomes "none". `O(log C)`; a new chunk allocates its 32,768 bytes.
+    pub fn set(&mut self, t: Texel, value: Option<LandUse>) -> Option<Option<LandUse>> {
         if !self.contains(t) {
             return None;
         }
         let key = chunk_of(t);
         let index = index_in_chunk(t);
-        let code = value.code();
+        let code = code_of(value);
         let Some(chunk) = self.chunks.get_mut(&key) else {
             if code != 0 {
                 let mut chunk = Chunk {
@@ -177,11 +186,11 @@ impl PaintRaster {
                 chunk.set(index, code);
                 self.chunks.insert(key, chunk);
             }
-            return Some(Paint::None);
+            return Some(None);
         };
         let old = chunk.get(index);
         if old == code {
-            return Paint::from_code(old);
+            return Some(LandUse::from_id(old));
         }
         chunk.set(index, code);
         match (old == 0, code == 0) {
@@ -192,12 +201,18 @@ impl PaintRaster {
         if chunk.painted == 0 {
             self.chunks.remove(&key);
         }
-        Paint::from_code(old)
+        Some(LandUse::from_id(old))
     }
 
     /// Visits the texels `i0 ..= i1` of row `j` that lie in the world, in ascending `i`, with
-    /// their paint. One chunk lookup per chunk the run passes: `O(run + chunks log C)`.
-    pub fn scan_row(&self, j: i32, i0: i32, i1: i32, mut visit: impl FnMut(Texel, Paint)) {
+    /// their land use. One chunk lookup per chunk the run passes: `O(run + chunks log C)`.
+    pub fn scan_row(
+        &self,
+        j: i32,
+        i0: i32,
+        i1: i32,
+        mut visit: impl FnMut(Texel, Option<LandUse>),
+    ) {
         if j < 0 || j >= self.size[1] {
             return;
         }
@@ -210,12 +225,12 @@ impl PaintRaster {
                     let base = index_in_chunk([i, j]);
                     for (k, x) in (i..=end).enumerate() {
                         let code = chunk.get(base + k);
-                        visit([x, j], Paint::from_code(code).unwrap_or(Paint::None));
+                        visit([x, j], LandUse::from_id(code));
                     }
                 }
                 None => {
                     for x in i..=end {
-                        visit([x, j], Paint::None);
+                        visit([x, j], None);
                     }
                 }
             }
@@ -225,7 +240,7 @@ impl PaintRaster {
 
     /// Visits the texels of the rectangle `lo ..= hi` that lie in the world, row by row in
     /// ascending `j`, each row in ascending `i`. `O(texels + rows x chunks log C)`.
-    pub fn scan(&self, lo: Texel, hi: Texel, mut visit: impl FnMut(Texel, Paint)) {
+    pub fn scan(&self, lo: Texel, hi: Texel, mut visit: impl FnMut(Texel, Option<LandUse>)) {
         for j in lo[1].max(0)..=hi[1].min(self.size[1] - 1) {
             self.scan_row(j, lo[0], hi[0], &mut visit);
         }
@@ -236,15 +251,16 @@ impl PaintRaster {
         self.chunks.keys().copied()
     }
 
-    /// The count of texels in chunk `key` that are not "none"; 0 for a chunk not held.
+    /// The count of zoned texels in chunk `key`; 0 for a chunk not held.
     pub fn painted_in(&self, key: ChunkKey) -> u32 {
         self.chunks.get(&key).map_or(0, |c| c.painted)
     }
 
     /// The bytes of chunk `key` as the raster keeps them, `None` for a chunk not held: four bits
-    /// a texel, the texel of an even place in the low half of its byte, places row-major from the
-    /// chunk's smallest corner (rows by `j`). What the save writes (`docs/parcels.md` section
-    /// 19.6). `O(log C)`.
+    /// a texel (its code), the texel of an even place in the low half of its byte, places
+    /// row-major from the chunk's smallest corner (rows by `j`). What the recorded products of
+    /// the road-edit scenarios and the drag's undo test hash (the raster is no longer saved,
+    /// round F2). `O(log C)`.
     pub fn chunk_bytes(&self, key: ChunkKey) -> Option<&[u8; CHUNK_BYTES]> {
         self.chunks.get(&key).map(|c| &*c.nibbles)
     }
@@ -297,7 +313,14 @@ mod tests {
         WorldFrame::new((-300.0, 100.0), (1100.0, 600.0))
     }
 
-    const HOUSES: Paint = Paint::Land(LandUse::ResidentialLow);
+    const HOUSES: Option<LandUse> = Some(LandUse::ResidentialLow);
+    const SHOPS: Option<LandUse> = Some(LandUse::CommercialLow);
+
+    #[test]
+    fn texel_centres_never_lie_on_a_world_cell_line() {
+        // large land is cut at the cell lines; no texel centre can be counted in two cells' blocks
+        assert_eq!((512_000 - TEXEL_MM / 2) % TEXEL_MM, TEXEL_MM / 2);
+    }
 
     #[test]
     fn texels_are_half_open_squares_from_the_worlds_corner() {
@@ -332,11 +355,11 @@ mod tests {
             [549, 0],
         ];
         for (k, &t) in edge.iter().enumerate() {
-            let v = Paint::from_code(1 + (k % 11) as u8).unwrap();
-            assert_eq!(r.set(t, v), Some(Paint::None));
+            let v = LandUse::from_id(1 + (k % 9) as u8);
+            assert_eq!(r.set(t, v), Some(None));
         }
         for (k, &t) in edge.iter().enumerate() {
-            assert_eq!(r.get(t), Paint::from_code(1 + (k % 11) as u8).unwrap());
+            assert_eq!(r.get(t), LandUse::from_id(1 + (k % 9) as u8));
         }
         // the neighbours across each border are untouched
         for t in [
@@ -347,20 +370,20 @@ mod tests {
             [548, 299],
             [510, 299],
         ] {
-            assert_eq!(r.get(t), Paint::None, "{t:?}");
+            assert_eq!(r.get(t), None, "{t:?}");
         }
         // outside the world nothing is written and nothing is read
         for t in [[-1, 0], [0, -1], [550, 0], [0, 300]] {
             assert_eq!(r.set(t, HOUSES), None);
-            assert_eq!(r.get(t), Paint::None);
+            assert_eq!(r.get(t), None);
         }
         let chunks: Vec<ChunkKey> = r.chunks().collect();
         assert_eq!(chunks, [(0, 0), (1, 0), (1, 1), (2, 0), (2, 1)]);
         // a scan over two chunk borders sees every value in row order
         let mut seen = Vec::new();
         r.scan([254, 254], [257, 257], |t, v| {
-            if v != Paint::None {
-                seen.push((t, v.code()));
+            if let Some(u) = v {
+                seen.push((t, u.id()));
             }
         });
         assert_eq!(seen, [([255, 255], 4), ([256, 256], 5)]);
@@ -374,18 +397,18 @@ mod tests {
         let mut r = PaintRaster::new(world());
         let empty = r.hash();
         r.set([300, 10], HOUSES);
-        r.set([301, 10], Paint::Park);
+        r.set([301, 10], SHOPS);
         assert_eq!(r.painted_in((1, 0)), 2);
-        assert_eq!(r.set([300, 10], Paint::None), Some(HOUSES));
+        assert_eq!(r.set([300, 10], None), Some(HOUSES));
         assert_eq!(r.chunks().count(), 1);
         // writing a value over itself changes no count
-        assert_eq!(r.set([301, 10], Paint::Park), Some(Paint::Park));
+        assert_eq!(r.set([301, 10], SHOPS), Some(SHOPS));
         assert_eq!(r.painted_in((1, 0)), 1);
-        assert_eq!(r.set([301, 10], Paint::None), Some(Paint::Park));
+        assert_eq!(r.set([301, 10], None), Some(SHOPS));
         assert_eq!(r.chunks().count(), 0);
         assert_eq!(r.hash(), empty);
-        // erasing where nothing is painted makes no chunk
-        assert_eq!(r.set([5, 5], Paint::None), Some(Paint::None));
+        // erasing where nothing is zoned makes no chunk
+        assert_eq!(r.set([5, 5], None), Some(None));
         assert_eq!(r.chunks().count(), 0);
         assert_eq!(r, PaintRaster::new(world()));
     }
@@ -393,10 +416,10 @@ mod tests {
     #[test]
     fn the_hash_does_not_depend_on_the_order_of_writing() {
         // 600 texels over four chunks, a value each, some written twice and some erased
-        let writes: Vec<(Texel, Paint)> = (0..600)
+        let writes: Vec<(Texel, Option<LandUse>)> = (0..600)
             .map(|k: i32| {
                 let t = [(k * 37) % 550, (k * 91) % 300];
-                (t, Paint::from_code((k % 12) as u8).unwrap())
+                (t, LandUse::from_id((k % 10) as u8))
             })
             .collect();
         let mut forward = PaintRaster::new(world());
@@ -410,28 +433,28 @@ mod tests {
         }
         let mut backward = PaintRaster::new(world());
         for (&t, _) in last.iter().rev() {
-            backward.set(t, Paint::Park);
+            backward.set(t, SHOPS);
         }
         for (&t, &v) in last.iter().rev() {
             backward.set(t, v);
         }
         assert_eq!(forward.hash(), backward.hash());
         assert!(forward == backward);
-        backward.set([0, 0], Paint::KeepEmpty);
+        backward.set([0, 0], Some(LandUse::IndustrialHigh));
         assert_ne!(forward.hash(), backward.hash());
     }
 
-    // A chunk's bytes name each texel's value at its place: the low half of a byte for an even
+    // A chunk's bytes name each texel's code at its place: the low half of a byte for an even
     // place, rows by `j`; a chunk not held has none.
     #[test]
     fn a_chunks_bytes_hold_each_texel_at_its_place() {
         let mut r = PaintRaster::new(world());
         assert!(r.chunk_bytes((0, 0)).is_none());
         r.set([256 + 2, 3], HOUSES);
-        r.set([256 + 3, 3], Paint::Park);
+        r.set([256 + 3, 3], SHOPS);
         let bytes = r.chunk_bytes((1, 0)).unwrap();
         let place = 3 * CHUNK_TEXELS as usize + 2;
-        assert_eq!(bytes[place / 2], HOUSES.code() | (Paint::Park.code() << 4));
+        assert_eq!(bytes[place / 2], 1 | (4 << 4));
         assert_eq!(bytes.iter().filter(|&&b| b != 0).count(), 1);
         assert!(r.chunk_bytes((0, 0)).is_none());
     }
@@ -449,10 +472,7 @@ mod tests {
         let w = r.window([250, 0], [260, 20]);
         assert_eq!(w.chunks().collect::<Vec<_>>(), [(0, 0), (1, 0)]);
         assert_eq!((w.get([10, 10]), w.get([300, 10])), (HOUSES, HOUSES));
-        assert_eq!(
-            (w.get([300, 280]), w.get([520, 10])),
-            (Paint::None, Paint::None)
-        );
+        assert_eq!((w.get([300, 280]), w.get([520, 10])), (None, None));
         assert_eq!(w.world(), r.world());
         // the whole world: equal to the raster
         assert!(r.window([-5, -5], [600, 400]) == r);

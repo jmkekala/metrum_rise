@@ -38,7 +38,7 @@ const READ_BATCH := 512
 const MAX_MODEL_LINES := 4096
 const DUMP_DIR := "user://debug"
 
-const HELP_TEXT := "help | channel | channel <name> on|off | visual | visual <mode> <value> | visual off | relief [<strength> [add|ratio] [sun|all] | clear] | parking | terrain | paint | dump | clear"
+const HELP_TEXT := "help | channel | channel <name> on|off | visual | visual <mode> <value> | visual off | relief [<strength> [add|ratio] [sun|all] | clear] | parking | terrain | paint (zoning by street on or off) | dump | clear"
 # The ground's relief light (`RENDER-78`), the `terrain_relief_light` shader global
 # (terrain_relief_light.gdshaderinc): x the strength, y the form (0 add, 1 ratio, plus 2 for the
 # sun only, the moon keeping the plain light). Precedence: this command or METRUM_TERRAIN_RELIEF
@@ -309,7 +309,7 @@ func _run_command(text: String) -> void:
 		"terrain", "terrain_memory":
 			_terrain_command()
 		"paint":
-			# The parcel paint tool until the palette offers it (`PARCEL-09` round X0).
+			# Zoning by street (the parcel system's tool, `PARCEL-09`) on or off, as the palette's tile.
 			_view.set_status(load("res://scripts/tools/paint_tool.gd").toggle(get_tree().current_scene))
 		"dump":
 			_dump()

@@ -42,6 +42,8 @@ use std::sync::Arc;
 mod face_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 /// A release within this of the press is a click, millimetres.
 pub(crate) const CLICK_MM: i64 = 1_000;
@@ -52,8 +54,6 @@ pub(crate) const SNAP_MM: i64 = 3_000;
 pub(crate) const SNAP_MARK_MM: i64 = 4_000;
 /// The click's words on a parcel of another cut, or with a value that is no land use.
 pub(crate) const DRAG_TO_REZONE: &str = "Drag along the street to rezone";
-/// Parks are dropped from zoning (decision 9); the value goes with round F5.
-pub(crate) const PARK_REFUSED: &str = "Parks are not zoned along streets";
 /// A gesture whose blocks or lines changed while the pointer was down.
 pub(crate) const CHANGED: &str = "The streets or the zoning changed during the drag: nothing zoned";
 /// A land use's stretch shorter than its cut's least width.
@@ -372,7 +372,8 @@ impl ZoningDrag {
         (&self.said, self.gave)
     }
 
-    /// Refuses a press with `reason` (the bridge's park value): any gesture is dropped.
+    /// Refuses a press with `reason` (the bridge's: no street within reach, or not in a block):
+    /// any gesture is dropped.
     pub(crate) fn refuse(&mut self, reason: &'static str) {
         self.gesture = None;
         self.reason = Some(reason);
@@ -429,6 +430,7 @@ impl ZoningDrag {
             g.stretch.1 - g.stretch.0,
             least_of(g.value),
             outcome.1,
+            (g.value.land_use()).is_none_or(|u| words::land_use_stocked(core, u)),
         );
         Committed {
             written: outcome.0,

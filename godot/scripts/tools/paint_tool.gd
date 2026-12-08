@@ -4,10 +4,9 @@
 ## zoning bridge and nothing else. Two controls: Street (the default: the press takes the street
 ## side nearest it, the drag zones the stretch of curb between the press and the pointer, a click
 ## recolours a parcel within its cut) and Block (a click inside a block zones each of its sides).
-## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty; 11, park,
-## is refused by Rust with its reason). Every pointer move goes to Rust, which answers with the
-## stretch, its curb line and whether the release would write (`SimulationNode.paint_begin`); the
-## release commits it as one undo step. Escape, right-click, a change of control or value, a
+## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty). Every
+## pointer move goes to Rust, which answers with the stretch, its curb line and whether the
+## release would write (`SimulationNode.paint_begin`); the release commits it as one undo step. Escape, right-click, a change of control or value, a
 ## release over the interface and the tool's deactivation cancel. Rust decides every line, end,
 ## snap and parcel; the script keeps only the last answer and hands it on (`preview_changed`).
 ##
@@ -275,7 +274,7 @@ func _mouse_world_pos(click := false) -> Variant:
 static func toggle(scene: Node) -> String:
 	var ui: Node = scene.get_node_or_null("MainUI") if scene != null else null
 	if ui == null or not ui.has_method("toggle_land_paint"):
-		return "Paint needs a running game."
+		return "Zoning by street needs a running game."
 	if not ui.toggle_land_paint():
-		return "Paint tool off: Zoning's cell tool again."
-	return "Zoning tool on: press by a street and drag along it. Escape or right-click cancels; Ctrl+Z undoes."
+		return "Zoning by street off: Zoning's cell tool again."
+	return "Zoning by street on: choose a land use, press by a street and drag along it. Escape or right-click cancels; Ctrl+Z undoes."
