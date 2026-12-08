@@ -12909,7 +12909,13 @@ side, each `2,500 x ceil(m / (2 x modules)) + 2,500` deep (the last 2,500 the ca
 `parking/validation.rs` `CLASS_TABLE`). The court stands in front of the building (the front gap
 is the court's depth), the walk as 21.3's front door. **Delivery without a loading door** is
 the kerb stop (`PARK-36`), derived from the door: nothing generated (kiosk, barber, salon).
-**A loading door on the front face** (grocery; the pharmacy's dock, read as one): a dock lane
+**Decided (the user, 2026-12-08): the loading doors a building has decide it.** A building with
+no loading door gets no dock: its goods are set down in front of it, as today; not every
+building has a loading bay, shops least of all, and no model is changed to gain one. So the
+pharmacy, whose model has no loading door, takes the kerb stop once its doors come from the
+model's facts (round P13f); while today's manifests are read unedited its authored bay still
+reads as a loading door.
+**A loading door on the front face** (grocery; until round P13f the pharmacy's bay): a dock lane
 4.5 m wide (a freight Driveway over the 4.0 m `min_gate`) straight from the curb to the door,
 the bay 3.5 by 8 m against the door, the truck backing straight in from the gate (`stand = tail_in`; no bend, so no envelope; the truck's
 turn is made on the road, `turn_at_gate` false). The court takes the side of `R` away from the
@@ -13025,8 +13031,11 @@ Each two to three hours for one agent. Timing levels as `CLAUDE.md` defines them
 
 **Order:** P13a and P13b side by side; P13c (first playable, about six hours of wall time after the
 start); then P13d beside P13e; P13f beside P13g; P13h last. `PARCEL-12` (on the user's word only)
-removes the cell lots and with them the spawned assets' authored sites, the corner tools, the yard
-preview and the `_left`/`_right` variants. A models round would be asked for: a sidecar for every
+removes the cell lots and with them the spawned assets' authored sites, the corner tools and the
+yard preview. **The `_left` and `_right` houses stay** (the user, 2026-12-08): each is its own
+asset, the model turned so that its door is on a side face, and its parking stands on that side,
+the left one's on the left and the right one's on the right; step 2's rule (i) of 21.3 gives
+exactly that, as their authored sites do today. A models round would be asked for: a sidecar for every
 shipped model (doors by kind), a fence module if the user picks a fence, a garage or carport shell,
 and the small house already wanted (section 5).
 
@@ -13091,7 +13100,8 @@ a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13
 - `PARCEL-12`: tight needs and the re-trim of spawned assets' authored sites are needless (the
   need is the recipe rectangle and the authored site is not read on a parcel); `width_cells` and
   `depth_cells` stop being read for parcel buildings in P13b; the cell-lot fields, corner assets,
-  `yard_hedge`, `yard_planting`, the yard preview and the `_left`/`_right` variants go there.
+  `yard_hedge`, `yard_planting` and the yard preview go there; the `_left` and `_right` houses
+  stay as assets (21.7).
 
 ### 21.11 As built: round P13b
 
