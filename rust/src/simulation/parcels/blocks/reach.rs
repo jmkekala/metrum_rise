@@ -844,11 +844,10 @@ fn make_roots(
     for (k, (_, _, mut land)) in lands.into_iter().enumerate() {
         land.key = root_key(input.key, k as u32);
         if land.rings.len() == 1 {
-            let mut draft = land.into_draft();
-            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
-                continue;
+            let draft = land.into_draft();
+            for draft in mended_parts(draft, input, block.origin, mend) {
+                roots.push(finish_at(draft, block.origin)?);
             }
-            roots.push(finish_at(draft, block.origin)?);
             continue;
         }
         let built_world: Vec<Vec<Point>> = (built.iter())
@@ -860,10 +859,9 @@ fn make_roots(
         }
         for mut draft in cut.drafts {
             draft_put_back(&mut draft, &built_world);
-            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
-                continue;
+            for draft in mended_parts(draft, input, block.origin, mend) {
+                roots.push(finish_at(draft, block.origin)?);
             }
-            roots.push(finish_at(draft, block.origin)?);
         }
     }
     if !input.built.is_empty() {
@@ -937,10 +935,16 @@ fn off_the_seams(
         // the run's edges are `s .. s + count`; its vertices `p` (at `s`) to `q` (at `s + count`)
         let (a, p) = (points[(s + m - 1) % m], points[s]);
         let (q, w) = (points[(s + count) % m], points[(s + count + 1) % m]);
-        // the edge before the run produced past `p`, or else the edge itself where it meets
-        // the parcel (it ends on the parcel's edge, beside land taken out); likewise after
-        let entry = crossing(p, produced(a, p), b, false).or_else(|| crossing(a, p, b, true));
-        let exit = crossing(q, produced(w, q), b, false).or_else(|| crossing(w, q, b, true));
+        // the edge before the run where it runs along an edge of the parcel (round F6: the ring
+        // follows the parcel's own boundary up to the run, which is a nub of the seam at its
+        // corner), or produced past `p`, or else the edge itself where it meets the parcel (it
+        // ends on the parcel's edge, beside land taken out); likewise after
+        let entry = on_parcel_edge(b, a, p)
+            .or_else(|| crossing(p, produced(a, p), b, false))
+            .or_else(|| crossing(a, p, b, true));
+        let exit = on_parcel_edge(b, w, q)
+            .or_else(|| crossing(q, produced(w, q), b, false))
+            .or_else(|| crossing(w, q, b, true));
         let (Some((i, ti, p_in)), Some((j, tj, p_out))) = (entry, exit) else {
             // left as it was: its labels moved off the seam so that the search goes on
             for k in 0..count {
@@ -988,6 +992,36 @@ fn off_the_seams(
             along.rotate_left(back);
         }
     }
+}
+
+// Where the ring's edge from `u` to `x` runs along an edge of the parcel `b` (`u` on it within the
+// lattice rounding, `lies_on`; `x` within the rounding of it and between its ends; the first such
+// edge): that edge, `x`'s place along it as a fraction, and `x` itself, as `crossing` gives a
+// crossing. The ring reaches the run at `x` on the parcel's own boundary, so the run is replaced
+// from `x` (round F6: on the benchmark city rezoned at every tenth, block `c10c1ef8ca02c403`, a
+// 2 mm nub of the seam at a parcel's corner where the ring came up the parcel's east edge to
+// (296077, 238998) took the corner on the next edge as its entry, and its chain went round the
+// whole parcel). A vertex past the edge's end is not on the parcel (block `bf0a56c84d0ebfce`:
+// (143500, 101895), 2 mm below a parcel's corner): F1d's rule holds there. `O(v)`.
+#[allow(clippy::type_complexity)]
+fn on_parcel_edge(
+    b: &[Point],
+    u: Point,
+    x: Point,
+) -> Option<(usize, (i128, i128), ([i128; 2], i128))> {
+    let v = b.len();
+    let between = |k: usize| {
+        let (c0, c1) = (b[k], b[(k + 1) % v]);
+        let e = sub(c1, c0);
+        let (c, t, l2) = (cross(e, sub(x, c0)), dot(sub(x, c0), e), len2(e));
+        (c * c <= 2 * l2 && (0..=l2).contains(&t)).then_some((t, l2))
+    };
+    let (k, along) = (0..v).find_map(|k| {
+        (lies_on(b, k, u).then(|| between(k)))
+            .flatten()
+            .map(|t| (k, t))
+    })?;
+    Some((k, along, ([i128::from(x[0]), i128::from(x[1])], 1)))
 }
 
 // Whether a root holds one of `built` (counter-clockwise, the block's frame) only in part: shares
@@ -1068,6 +1102,147 @@ fn runs_of(edge_side: &[u32], side: u32) -> Vec<(usize, usize)> {
     runs
 }
 
+// The roots `draft` gives (`mend`: land a later cut took from, or a copy with unzoned curb):
+// itself when it finishes or `mend` is off; else, as `mended` leaves it, itself when it then
+// finishes, none when it has no area or street edge left, else its parts (`parted`) when they
+// can be made, else itself, which `finish_at` refuses as before. So every root made before round
+// F6 is made as it was. `O(m (n + m))` as `mended`, and `parted`'s cost only for a root that
+// would fail.
+fn mended_parts(mut draft: Draft, input: &BlockInput, origin: Point, mend: bool) -> Vec<Draft> {
+    if !mend || finishes(&draft) {
+        return vec![draft];
+    }
+    if !mended(&mut draft, input, origin) {
+        return Vec::new();
+    }
+    if finishes(&draft) {
+        return vec![draft];
+    }
+    parted(draft, input, origin).unwrap_or_else(|draft| vec![draft])
+}
+
+// The width of the take-out's seam: a taken polygon is widened by `TAKE_OUT_SEAM_MM` on each side
+// of each edge (`widened_by_seam`), so land between two taken polygons, or between one and the
+// curb, can be left as a sliver no wider than this.
+const SEAM_WIDTH_MM: i64 = 2 * TAKE_OUT_SEAM_MM;
+
+// A root that `mended` left not simple, parted where the take-out and the rounding left it
+// touching itself (round F6, `docs/parcels.md` section 3.10, (4)): (1) needles no wider than the
+// seam's width are taken out (`needles` at `SEAM_WIDTH_MM`: a spike of land between two taken
+// polygons' seams, up to 50 m long on Kuopio); (2) when the ring is still not simple, the
+// overlay reads it by the non-zero rule (`difference` with nothing taken): where the ring runs
+// back along its own edge (a land edge laid on the curb the other way, the land on both sides of
+// it taken), that edge and the run of the other under it cancel, and the land comes out as the
+// simple parts that touched there, each edge labelled by the ring's edge it lies on (`lies_on`,
+// running its way), else a land edge; each part is mended as a root is (`mended`) and kept when it
+// finishes. The root as it was when a part has a hole, the overlay is out of range, or a part
+// does not finish: it fails as before. The first part keeps the root's key; part `j` after it takes
+// `root_key(key, j)`. `O(m^2)` for the needles, `O(m log m)` for the overlay and `O(q m)` for the
+// labels of its `q` vertices, then `mended` per part.
+fn parted(draft: Draft, input: &BlockInput, origin: Point) -> Result<Vec<Draft>, Draft> {
+    let mut whole = Draft {
+        land: draft.land,
+        key: draft.key,
+        outline: draft.outline.clone(),
+        kinds: draft.kinds.clone(),
+        edge_side: draft.edge_side.clone(),
+        sides: draft.sides.clone(),
+    };
+    needles(&mut whole, i128::from(SEAM_WIDTH_MM) * i128::from(SEAM_WIDTH_MM));
+    if whole.outline.len() < 3 || twice_area(&whole.outline) <= 0 {
+        return Err(draft);
+    }
+    if finishes(&whole) {
+        return Ok(vec![whole]);
+    }
+    let Some(shapes) = difference(origin, std::slice::from_ref(&whole.outline), &[]) else {
+        return Err(draft);
+    };
+    let mut parts = Vec::with_capacity(shapes.len());
+    for shape in shapes {
+        if !shape.holes.is_empty() {
+            return Err(draft);
+        }
+        let m = whole.outline.len();
+        let q = shape.outer.len();
+        let (mut kinds, mut edge_side) = (Vec::with_capacity(q), Vec::with_capacity(q));
+        for k in 0..q {
+            let (p, r) = (shape.outer[k], shape.outer[(k + 1) % q]);
+            let on = (0..m).find(|&j| {
+                let (a, b) = (whole.outline[j], whole.outline[(j + 1) % m]);
+                dot(sub(r, p), sub(b, a)) > 0
+                    && lies_on(&whole.outline, j, p)
+                    && lies_on(&whole.outline, j, r)
+            });
+            kinds.push(on.map_or(EdgeKind::Land, |j| whole.kinds[j]));
+            edge_side.push(on.map_or(NO_SIDE, |j| whole.edge_side[j]));
+        }
+        let mut part = Draft {
+            land: whole.land,
+            key: whole.key,
+            outline: shape.outer,
+            kinds,
+            edge_side,
+            sides: whole.sides.clone(),
+        };
+        if !mended(&mut part, input, origin) {
+            continue;
+        }
+        if !finishes(&part) {
+            return Err(draft);
+        }
+        if !parts.is_empty() {
+            part.key = root_key(whole.key, parts.len() as u32);
+        }
+        parts.push(part);
+    }
+    Ok(parts)
+}
+
+// Step (2) of `mended`: needles and repeated points taken out, a needle a vertex where the ring
+// turns back along its own line (the next edge's far end within `width` of the longer edge's
+// line, the two running opposite ways), the two edges made one of the longer one's kind and
+// side. `w2` is that width squared: the lattice rounding's 2 mm^2 (`mended`, as round F1d built
+// it) or the seam's width (`parted`, round F6). `O(m^2)` for the ring's `m` vertices at worst.
+fn needles(draft: &mut Draft, w2: i128) {
+    let mut j = 0;
+    let mut quiet = 0;
+    while draft.outline.len() >= 3 && quiet < draft.outline.len() {
+        let m = draft.outline.len();
+        let (i, k) = ((j + m - 1) % m, (j + 1) % m);
+        let (u, v, w) = (draft.outline[i], draft.outline[j], draft.outline[k]);
+        let (d1, d2) = (sub(v, u), sub(w, v));
+        let back = |a: Point, b: Point, x: Point| {
+            let d = sub(b, a);
+            let c = cross(d, sub(x, a));
+            c * c <= w2 * len2(d)
+        };
+        let needle = v == w
+            || u == v
+            || (dot(d1, d2) < 0
+                && if len2(d1) >= len2(d2) {
+                    back(u, v, w)
+                } else {
+                    back(v, w, u)
+                });
+        if !needle {
+            j = k;
+            quiet += 1;
+            continue;
+        }
+        // edge `i` (u -> v) and edge `j` (v -> w) become one edge from `u` to `w`
+        let keep = if len2(d1) >= len2(d2) { i } else { j };
+        let (kind, side) = (draft.kinds[keep], draft.edge_side[keep]);
+        draft.kinds[i] = kind;
+        draft.edge_side[i] = side;
+        draft.outline.remove(j);
+        draft.kinds.remove(j);
+        draft.edge_side.remove(j);
+        j = i.min(draft.outline.len().saturating_sub(1));
+        quiet = 0;
+    }
+}
+
 // A root of a cut's land that `finish_at` would refuse, mended where the rounding of the
 // overlays and the take-out left it so (round F1d, `docs/parcels.md` section 3.10); only for
 // land a later cut took from or a copy with unzoned curb, and only for a root that would fail,
@@ -1114,42 +1289,7 @@ fn mended(draft: &mut Draft, input: &BlockInput, origin: Point) -> bool {
         draft.edge_side[j] = number as u32;
     }
     // (2) needles, and repeated points
-    let mut j = 0;
-    let mut quiet = 0;
-    while draft.outline.len() >= 3 && quiet < draft.outline.len() {
-        let m = draft.outline.len();
-        let (i, k) = ((j + m - 1) % m, (j + 1) % m);
-        let (u, v, w) = (draft.outline[i], draft.outline[j], draft.outline[k]);
-        let (d1, d2) = (sub(v, u), sub(w, v));
-        let back = |a: Point, b: Point, x: Point| {
-            let d = sub(b, a);
-            let c = cross(d, sub(x, a));
-            c * c <= 2 * len2(d)
-        };
-        let needle = v == w
-            || u == v
-            || (dot(d1, d2) < 0
-                && if len2(d1) >= len2(d2) {
-                    back(u, v, w)
-                } else {
-                    back(v, w, u)
-                });
-        if !needle {
-            j = k;
-            quiet += 1;
-            continue;
-        }
-        // edge `i` (u -> v) and edge `j` (v -> w) become one edge from `u` to `w`
-        let keep = if len2(d1) >= len2(d2) { i } else { j };
-        let (kind, side) = (draft.kinds[keep], draft.edge_side[keep]);
-        draft.kinds[i] = kind;
-        draft.edge_side[i] = side;
-        draft.outline.remove(j);
-        draft.kinds.remove(j);
-        draft.edge_side.remove(j);
-        j = i.min(draft.outline.len().saturating_sub(1));
-        quiet = 0;
-    }
+    needles(draft, 2);
     // (3) no area left
     if draft.outline.len() < 3 || twice_area(&draft.outline) <= 0 {
         return false;
