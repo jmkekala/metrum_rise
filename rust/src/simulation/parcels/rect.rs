@@ -106,13 +106,17 @@ fn inside_doubled(q: &[Frame], p: Frame) -> bool {
 
 // One search: the leftmost whole `t0` in `tlo ..= thi - wn` at which the rectangle
 // `t0 .. t0 + wn` by `h0 .. h0 + dn` lies in the polygon `q` (frame coordinates,
-// counter-clockwise), if there is one.
+// counter-clockwise), if there is one; with it the last whole start of the same gap, `room`:
+// every start in `t0 ..= room` passes too (the room a generated plot is centred in,
+// `docs/parcels.md` section 21.3 step 1).
 //
 // Every polygon edge with a point strictly inside the band `h0 < h < h0 + dn` forbids the open
 // interval `(a - wn, b)` of `t0`, where `a .. b` is the extent along `t` of the edge's part in
 // the closed band (`a` rounded down, `b` rounded up to whole frame units). Where no interval
 // forbids, no edge enters the open rectangle, and the rectangle is inside exactly when its
-// centre is. `O(n log n)` for `n` vertices: the intervals are sorted once and walked.
+// centre is. The gap ends at the next interval's open start, or at `thi - wn`: no edge enters
+// the open rectangle anywhere in it, so its centre crosses no edge and every start passes.
+// `O(n log n)` for `n` vertices: the intervals are sorted once and walked.
 fn place(
     q: &[Frame],
     wn: i128,
@@ -121,7 +125,7 @@ fn place(
     tlo: i128,
     thi: i128,
     intervals: &mut Vec<Frame>,
-) -> Option<i128> {
+) -> Option<(i128, i128)> {
     if thi - tlo < wn {
         return None;
     }
@@ -175,14 +179,14 @@ fn place(
         }
         if lo >= cur {
             if inside_doubled(q, centre(cur)) {
-                return Some(cur);
+                return Some((cur, lo.min(last)));
             }
             cur = cur.max(hi);
         } else if hi > cur {
             cur = hi;
         }
     }
-    (cur <= last && inside_doubled(q, centre(cur))).then_some(cur)
+    (cur <= last && inside_doubled(q, centre(cur))).then_some((cur, last))
 }
 
 fn to_frame(polygon: &[Point], anchor: Point, u: Point, out: &mut Vec<Frame>) {
@@ -215,7 +219,7 @@ fn search_run(
     w: i64,
     d: i64,
     scratch: &mut RectScratch,
-) -> Option<FoundRect> {
+) -> Option<(FoundRect, i128)> {
     let l2 = len2(u);
     if l2 == 0 {
         return None;
@@ -240,9 +244,8 @@ fn search_run(
         depth: dn,
     };
     match heights {
-        Heights::Line => {
-            place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals).map(|t0| found(t0, 0))
-        }
+        Heights::Line => place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals)
+            .map(|(t0, room)| (found(t0, 0), room)),
         Heights::RunVertices { floor } => {
             let hs = &mut scratch.heights;
             hs.clear();
@@ -255,8 +258,8 @@ fn search_run(
             hs.sort_unstable();
             hs.dedup();
             for &h0 in hs.iter() {
-                if let Some(t0) = place(q, wn, dn, h0, tlo, thi, &mut scratch.intervals) {
-                    return Some(found(t0, h0));
+                if let Some((t0, room)) = place(q, wn, dn, h0, tlo, thi, &mut scratch.intervals) {
+                    return Some((found(t0, h0), room));
                 }
             }
             None
@@ -296,6 +299,23 @@ pub fn rect_fit(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<FoundRect> {
+    rect_fit_room(polygon, front, w, d, scratch).map(|(found, _)| found)
+}
+
+/// [`rect_fit`] with the room the rectangle found stands in: the last whole start `room` along
+/// its frame's direction, in frame units, such that the rectangle fits at every whole start in
+/// `found.along ..= room` at the same height (the gap of the one search that found it, within the
+/// run's extent). The rectangle found is the same as [`rect_fit`]'s, bit for bit.
+///
+/// A generated plot stands centred in this room (`docs/parcels.md` section 21.3, step 1). The
+/// cost of [`rect_fit`].
+pub fn rect_fit_room(
+    polygon: &[Point],
+    front: &[bool],
+    w: i64,
+    d: i64,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
     let m = polygon.len();
     if m < 3 || front.len() != m || twice_area(polygon) < 2 * w as i128 * d as i128 {
         return None;
@@ -373,7 +393,7 @@ pub fn rect_any(polygon: &[Point], w: i64, d: i64, scratch: &mut RectScratch) ->
             tlo = tlo.min(x.0);
             thi = thi.max(x.0);
         }
-        if let Some(t0) = place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals) {
+        if let Some((t0, _)) = place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals) {
             return Some(FoundRect {
                 anchor: ea,
                 dir: u,
