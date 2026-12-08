@@ -966,6 +966,18 @@ value. If no value on either axis is taken, the piece is a defect as before. `O(
 on such a piece, each with `O(v + m^2)` per joined parcel for its `v` vertices and the rings' `m`
 (the simple-polygon test); nothing changes where a clear value exists.
 
+**Thin holes closed (round F1d, `reach::thin`).** In the land of a cut by frontage that a later
+cut took from, or whose copy has unzoned curb ([20.3](#203-the-cut), step 2.3), a hole of the
+land with fewer than three vertices after its crossings are rounded inward, or no thicker than
+the lattice rounding (twice its area at most 2 mm times its perimeter: a mean width of 2 mm or
+less), is closed before the hole cut, as land: no line of the hole cut could keep such a hole
+off the built parcel beside it. Both Kuopio city cuts that F1c newly gave no parcels were this
+(block `e116bf90b10afc2d` rezoned at every tenth: a needle (259585, 1249357), (278711, 1214229),
+(278709, 1214229) along a kept built parcel's edge from (259585, 1249357) to (278711, 1214227),
+left by the overlay's rounding of the take-out clip less the parcel; block `2601750aea9c4f86`: a
+hole of two vertices). The reach rule's own land (3.10: nothing taken, no unzoned curb) is not
+touched.
+
 ### 3.7 Edges that are not roads
 
 | Edge | Rule | Reason |
@@ -1247,6 +1259,40 @@ exactly as before.
   the curb beside the parcel and left a 2 mm strip of land along it, which the box split gave to
   a free parcel fronting on curb its cut does not zone; the parcel's own edge is labelled
   instead, and the put-back holds the parcel whole there.
+  *Round F1d.* (1) *The seam strips taken off* (`reach::off_the_seams`): where a joined built
+  parcel's seam hull lies beyond the reach, a root's ring runs along the hull's outer edges, and
+  the 2 mm strip between them and the parcel's edges was land the box split gave to a free
+  parcel (benchmark city `1aadf92f0810ad5a` rezoned at every tenth: a city parcel's arm
+  (343561, 95002) to (366065, 95002), 2 mm over a built parcel's rear (339129, 95000) to
+  (366063, 95000), 32.0 m past its stretch's end). Each run of the ring's edges on one parcel's
+  seam pieces is replaced by the parcel's own boundary, from the crossing of the ring's edge
+  before the run, produced past it by at most 1 m, with the parcel's boundary, along the
+  parcel's vertices counter-clockwise, to the crossing of the edge after the run produced back;
+  each crossing rounded off the parcel; where the produced edge meets none, the edge's own
+  crossing (an edge of land taken out that ends on the parcel's edge: benchmark city
+  `ba332059a198af1d`, (556803, 287000) to (556803, 287002), 23.1 m). The seam is still laid, so
+  the overlay's rounding still cannot cut into the parcel (laying none, tried again in F1d: a
+  needle-shaped built parcel's tip was lost to the rounding and 2 rezonings had a built parcel
+  outside its part), and the surgery is taken back where the ring would not be simple or would
+  no longer hold a built parcel whole. This holds for the reach rule's own roots with built
+  parcels too. (2) *Always the surgery in land a later
+  cut took from or with unzoned curb*: a run of a root's ring inside a built parcel is always
+  replaced by the parcel's boundary (`around_built`), not dropped: a dropped run's chord left a
+  sliver of land past the reach to a free parcel (benchmark city `da2e914933f0f108`: the chord
+  (383600, 89000) to (364151, 91000) over the land of a built parcel's corner, 19.4 m past the
+  stretch's end). It is taken back to F1c's rule where the ring would not be simple (made
+  everywhere it gave 58 benchmark city cuts a ring that is not simple, F1c 84).
+  (3) *A root that would fail is mended* (`reach::mended`), in that land only and only where
+  `finish_at` would refuse it, so every root made before is made as it was: a land edge on a
+  street edge of the block takes its kind and side (the take-out's clip met the curb there); a
+  needle (the ring turning back along its own line within the lattice rounding) is taken out; a
+  part left without three vertices or area is dropped (land too thin for a parcel); a side the
+  ring meets in more than one run is that many sides, the first keeping the side's keys and
+  each other run the keys of its end points, as a copy's run has them
+  ([20.3](#203-the-cut), step 2.1). `O(m (n + m))` for the ring's `m` vertices and the
+  outline's `n`; nothing where a root is made. In that land, roots that after the last join
+  pass still hold a built parcel only in part are land that could not be made (`Failed`, the
+  outline's cause), not a part the kernel's check refuses (`reach::holds_in_part`).
   Blocks without built parcels do not move. The hole
   cut of a closed block with a road in it (round B3) is given no built parcels: the block maker
   cuts before any is known.
@@ -9485,6 +9531,13 @@ medium and high too.
       cannot be made with nothing taken: given whole, as 3.10 gives a block, its land would
       front on curb its cut does not zone (test block `a5f20824c7459573`, shops on the middle
       half of every side: 44 parcel edges on unzoned curb).
+      *As built (F1d):* such land is first mended where the overlays' rounding, not the land,
+      made it fail (3.10, round F1d: a land edge on the curb, a needle, a part without area, a
+      side in two runs, a hole no thicker than the rounding; 3.6); a cut's record says why it
+      gave no free parcels (`CutRecord::no_parcels`, `frontage::NoParcels`): `Taken` (no land
+      was left reached from its frontage), `TooSmall` (land was left and no parcel of the
+      cut's least width and depth fits it), or `Failed` with the cause (`DefectCause`: the
+      outline not simple, a side not one run, a hole no line cuts); `None` when it gave some.
    4. *The kernel cuts it*: `split_block` per root, the box split's tree kept (`box_split_tree`), as
       `paint/zone.rs`, `cut_painted`, cuts today.
 3. **Each parcel's land use** is the land use of its cut with the most zoned frontage along it
@@ -9574,6 +9627,7 @@ widths are hashed from both ends to the middle).
 | No overlap, within a cut | The kernel, unchanged | Both checks on every cut's own result, as today |
 | No overlap, between cuts and with built parcels | Step 2.3: earlier claims, earlier free parcels widened by the take-out seam (5 mm, wider than the overlay's bound), built parcels in earlier claims taken out; kept built parcels taken out of the clip exactly and held whole by the roots (round F1b); the kept-off polygons' vertices a root holds put on its ring (round F1c) | The exact overlap test and the slab check on every pair of the block's parcels across cuts (new); the seam shift measured on every later cut's part against the bound |
 | Nothing outside the land | Each copy lies inside the block (inward rounding); each root inside its copy once F1 rounds the overlay's crossings on the outline inward | The inside test and the slab check against the block's own outline, not the root's (new: [20.12](#2012-tried-on-the-kernel), 2, found today's reach rule failing it) |
+| Only the marked stretch (round F1d) | No parcel on curb its cut does not zone (F1c); a parcel past its stretch's end only within its cut's land of step 2 (the strips' claim with the mitred caps of their rear at bends, the box split's reach) or where a strip's side line slides along the next curb at a turn under 135 degrees; a joined built parcel's seam strip and a dropped run's chord no longer give land past the reach | The sweeps of 20.14 split by cause; on the game's sets the overshoot outside those at most 2 mm, asserted |
 | Exact integers | Lines, matching and copies are integers; the kernel as today | As today |
 | Both checks | Unchanged | Run on every sweep of 20.12, made tests |
 | Built parcels byte for byte | Built parcels are inputs; none is cut or moved; one in an earlier claim is taken out of later land, not changed | Every built parcel of a block in the entry equals its record, in every sweep with built parcels |
@@ -10402,6 +10456,211 @@ to the P-cores under the exclusive timing lock):
 `Given::Failed` now also comes from a copy with unzoned curb whose roots cannot be made
 (`CutRecord::failed`). `holes::crossing` and `holes::round_off` are shared by the hole cut's join
 and the reach rule's surgery.
+
+**Round F1d (2026-12-08, branch `parcel-f1d`, for review; Rust and tests only).** What F1c left:
+zoned stretches that give no parcels, parcels past their stretch's end, unexplained edges on the
+survey sets, two test blocks given whole. Analysis first: every case by coordinates from the
+sweeps' printed cases (`F1_FAILED` with its cause, `F1_EMPTY`, `F1_UNZONED`, `F1_OVERSHOOT`).
+
+*The causes, by coordinates.*
+
+1. *Failed cuts.* `Given::Failed` now carries its cause (`DefectCause`). On F1c's code (debug,
+   the same sweeps) the 2,402 failed cuts (city 128, shops 1,166, industry 1,108) were: the
+   outline not simple 1,319, a side not one run 1,028, a hole no line cuts 55. None of the
+   first two kinds examined was land too narrow, too shallow or taken: each was land of the
+   cut's least width and depth that the overlays' rounding, the take-out or the put-back left in
+   a form the split refuses:
+   - *a part without area* (test block `8a477bc155c95fe0`, city on three cuts side by side: a
+     root of two vertices, (17514, 188461) and (17748, 187185), a sliver the rounding closed);
+   - *a needle* (test block `f7faeef7e50334ba`, the same: the ring runs down the curb to
+     (4874, 97546) and back 3 m up the same line to (5011, 100581); benchmark city
+     `609621854e544697` rezoned at every tenth, one of the 39 city cuts: (-447500, -1452177) to
+     (-407500, -1452177) and back 2 m to (-409500, -1452177), left by the put-back's chord);
+   - *a land edge on the curb* (test block `ac2ed74b93f1ca86`, shops on three cuts side by
+     side: the edge (75154, 91268) to (70394, 84130) lies on the curb and was labelled by the
+     take-out's clip, splitting the side, with a needle at (74583, 90411));
+   - *a side in two runs* (test block `8557aaee4b181fb3`, shops on three cuts side by side: the
+     houses' claim cuts side 0's frontage at (136961, 93336) to (145348, 72794) and the land
+     behind joins both runs);
+   - *a hole no thicker than the rounding* (Kuopio's two new city cuts, 3.6, round F1d);
+   - *a hole no line cuts* on the survey blocks without built parcels (`a5f20824c7459573` and
+     others: F1c's strict rule for a copy with unzoned curb) and with built parcels: honest
+     faults of the hole cut, listed below.
+2. *The overshoot (i), the town with bends on quarters* (block `fa3bd3966d4f39f3`, houses):
+   the parcel is the kernel's own corner strip. Its frontage is side 1's run (49526, 66035),
+   16.5 m from (124976, 171461) to the curb return, the return, and side 0's run (0, 21892) to
+   (138792, 143313) (two runs of one cut meeting at a corner, the outranking side owning, 7.3
+   step 5); the side line at side 0's run end (138792, 143313) to (159781, 177364) is square to
+   the curb and 40.0 m long. The far vertices (158321, 178264) and (154244, 180666) are the
+   mitred rear of side 0's strip where its curb bends: the claim of 20.3 fills a turn away from
+   the land with the triangle of the vertex and its two aprons' far corners, the skeleton's rear
+   reaches the mitre point beyond that triangle's chord (7.3), and the measure, which took side
+   1's 16.5 m edge as the parcel's run, read them past side 1's run start's half-plane by
+   19.3 m and 19.9 m. It is the measure.
+3. *The overshoot (ii), the benchmark city rezoned at every tenth* (block `1aadf92f0810ad5a`):
+   a city parcel's arm (343561, 95002) to (366065, 95002), 2 mm over a built parcel's rear
+   (339129, 95000) to (366063, 95000): the seam hull of a built parcel joined beyond the reach
+   (3.10), land the box split gave to a free parcel 32.0 m past its stretch's end. A second kind
+   behind it (block `da2e914933f0f108`, 19.4 m): F1b's drop of a run of the ring inside a built
+   parcel left the chord (383600, 89000) to (364151, 91000) over land past the reach.
+4. *The (c) edges.* 35 were a strip slid along the standing wall at a closed side's start
+   (generated: run (0, 93732) of a side of 374,929 mm, the edge (334819, 374929) up to the
+   side's end, which is its start); the measure did not join a closed side's two ends.
+   Of the other 44, the strips' rows that reach their own side's curb within the cut's claim
+   where the side bends back on itself (test block `8a477bc155c95fe0`: run (264960, 353280),
+   edge (205255, 236283) inside the claim; and the generated blocks' cases), which F1c's
+   measure read only for curb facing the row (antiparallel): the strips' rule (7.3, steps 2
+   and 3), counted as (a). What is left is listed below.
+5. *The two blocks given whole* (F1c's 2): not taken up (step 4 of the brief comes after steps
+   1 to 3); pinned as today's outcome (`two_test_blocks_are_given_whole_with_a_third_built`).
+
+*The rules as built.*
+
+- *The reason a cut gave no parcels*, in its record (20.3, step 2.3, as built F1d):
+  `CutRecord::no_parcels: Option<NoParcels>`, `NoParcels::{Taken, TooSmall, Failed(cause)}`. An
+  additive field; the book compiles unchanged.
+- *Land that fails only by the rounding is mended* (3.10, round F1d, (3)), in land a later cut
+  took from or a copy with unzoned curb, and only where `finish_at` would refuse a root.
+- *Thin holes closed* (3.6, round F1d).
+- *The seam strips taken off* (3.10, round F1d, (1)): a run of a root's ring on a joined
+  parcel's seam replaced by the parcel's boundary; taken back where the ring would not be simple
+  or would no longer hold a built parcel whole (a needle-shaped built parcel whose tip only the
+  seam kept in the land: 2 rezonings, the ring road with a road in a block and a generated
+  block, had a built parcel outside its part without this).
+- *A run inside a built parcel replaced by its boundary* (3.10, round F1d, (2)) in the same
+  land; taken back to F1c's rule, on the ring as F1c had it (without the seam surgery), where
+  the ring would not be simple (made everywhere it gave 58 city cuts on the benchmark city a
+  ring that is not simple; the drop on the surgery's ring left 14 parts holding a built parcel
+  in part).
+- *Roots that after the last join pass still hold a built parcel only in part*, in that land,
+  give no parcels (`Failed`), not a part the kernel's check refuses: on the benchmark city
+  rezoned, a ring that leaves a built parcel on a corner's curb return by a 2 m by 19 m wedge
+  (`bf6a2c02ad2530f5`: (664500, 15000) to (662500, 53000) over a parcel whose edge runs up the
+  curb from (664500, 15000) to (664500, 53000)), 14 cuts.
+- *The measure* (`frontage/tests/sweeps.rs`, `beyond`): a closed side's two ends joined; the
+  strips' land of step 2 holds the mitred caps of their rear (at each turn away from the land
+  between two edges that lay shapes, the vertex, the two aprons' far corners and the mitre
+  point, `depth / cos(theta / 2)` from the vertex; turns past 140 degrees left out); a strip's
+  edge on its own side's curb within that land is (a). Runs without a parcel are counted by
+  kind (`empty_runs`).
+
+*The bars, as run* (sweeps: debug build of `parcel-f1d` at its last code commit, which gives the
+release build's products (F1c's code gave the same counts in both); records and cost: release
+build of an earlier F1d commit, the commits after it changing only land with built parcels
+that a later cut took from or with unzoned curb, which neither the records nor the cost's blocks
+hold (the records run again in debug on the last commit: the same); `$TEST_BINARY --ignored
+--exact <test> --nocapture` as round F1c ran them):
+
+- *F1d-1, failed cuts*, all cuts over every set, pattern and rezoning (F1c on its code; the
+  causes above):
+
+| Blocks | F1c, plain / rezoned | F1d, plain / rezoned | Left, by cause |
+| --- | --- | --- | --- |
+| 299 test | 219 / 169 | 9 / 6 | the outline not simple, a hole no line cuts |
+| 1,000 generated | 564 / 913 | 34 / 31 | the same |
+| layouts (11) | 0 / 14 | 0 / 1 | a hole no line cuts (the ring road with a road in a block) |
+| town with bends | 32 / 23 | 1 / 2 | the outline not simple, a hole no line cuts |
+| benchmark city (630) | 0 / 430 | 0 / 14 | a root holding a built parcel in part after the last join pass |
+| Kuopio (78) | 21 / 17 | 4 / 0 | the outline not simple |
+| All, by cut: city / shops / industry | 128 / 1,166 / 1,108 | 32 / 41 / 29 | |
+
+  On the game's sets without built parcels 5 cuts still fail, none of land too narrow or taken: a needle thicker than the
+  rounding (Kuopio `81dfa846be4ac062`, industry on quarters: a tip of two vertices 3 mm apart,
+  (-1181401, -1339073) and (-1181400, -1339070); `733ff2ae8c776d2b`: a wedge from
+  (502131, 242091) to (504486, 292799) and back to (502123, 242091), 8 mm at its base), and a
+  ring crossing itself (town `d43923f50e3b2260`, industry on four cuts side by side): they need
+  the needle rule widened to any spike thinner than the take-out seam. The runs (zoned stretches of one cut)
+  without a parcel on the game's sets without built parcels, by kind (`empty_runs`: the cut
+  failed / the run shorter than the cut's `W` / the cut's land taken / too small / the cut gave
+  parcels elsewhere): layouts 0 / 2,830 / 14 / 357 / 58, the town with bends 2 / 2,323 / 38 /
+  330 / 69, the benchmark city 0 / 11,831 / 434 / 2,954 / 4,455, Kuopio 14 / 1,620 / 16 / 123 /
+  77. The last kind is mostly a short run at a corner whose land the corner rule (7.3 step 5) or
+  an earlier cut's claim gave to another run (benchmark city `06e53017da6bedcb`, houses on the
+  quarters: side 0's run (0, 14000) and side 3's run (14000, 28000) at one corner); it is
+  counted, not classified case by case.
+- *F1d-2, the overshoot*: (i) settled as the measure (above); the strips' overshoot proper on
+  the game's sets **0** (F1c 24.9 m) and asserted (at most 2 mm). (ii) the seam strips and the
+  drop's chord gone from the blocks named above; **not met**: one benchmark city block keeps a
+  2 mm strip, `c10c1ef8ca02c403` rezoned at every tenth (a city parcel holds (225428, 238998) to
+  (248000, 238998), 2 mm under a joined built parcel's edge (225430, 239000) to (249290, 239000),
+  and a 2 mm by 4 mm nub at its corner, 22.6 m past its stretch's end; the run on the seam was
+  left in place, not root-caused), so the box split's overshoot proper on the game's sets is
+  22.6 m (F1c 32.0 m) and the assertion fails on it. Off the game's sets: the test blocks
+  rezoned 41.9 m (F1c 56.4 m), the generated blocks rezoned 70.1 m (F1c 72.0 m).
+  **The bound, as a player could be told it**: *a parcel lies past the end of its stretch only
+  on land its own cut's stretches reach (behind another stretch of the same cut, round a corner
+  to the next street's curb, or across a narrow block) or where a row of houses turns a sharp
+  corner (under 135 degrees) and its side runs along the next street's curb for at most the
+  row's depth (40 m); anywhere else it stops at the line square to the curb at the stretch's
+  end.* Held on every game set but the one benchmark city block above.
+- *F1d-3, (c)*: **0** on the game's sets in every pattern (as F1c); on the survey and generated
+  sets **3** (F1c 79): the 35 at a closed side's ends are (a), as are the slides along a
+  curved wall read edge after edge (F1c counted only the edge at the run's end) and the rows
+  within the claim; the 3 left are one parcel of test block `9e6e0702cdae137b` (houses on the
+  middle half): run (35837, 107512) of side 1, edges from 113,636 to 143,350 mm, outside the
+  claim; its run ends 6 m before a notch of land edges in the curb (27241, 46057), (26469,
+  45206), (27297, 44455), and the strip's side line slides across the notch and on along the
+  unzoned curb to the corner: a slide at a turn the measure's sharp-turn test does not reach,
+  not root-caused further.
+- *F1d-4, nothing lost*: over all 16 sets, nine patterns and three rezonings **0** shared
+  pairs, **0** parcels outside the land, **0** faults of both checks, **0** built parcels moved
+  (F1c the same); every block zoned whole is today's block (15 sets, no cut differing); the
+  reach products of every block without built parcels the same as F1c's record, 3,402 of 3,402;
+  the reach rule with a third built holds no built parcel in part and has no fault on any set,
+  and gives the same 2 test blocks whole (pinned).
+- *F1d-5, counts and cost*: parcels over all rows city 57,362 (F1c 57,169), shops 39,406 (37,477),
+  industry 14,667 (13,656), houses unchanged; every row's parcels beside F1c's are in the
+  sweeps' log. Rows that lose parcels: the benchmark city rezoned on four cuts side by side,
+  city 2,665 (-44, 9 cuts refused for a root holding a built parcel in part, the rest the
+  boundary in place of a dropped run, which keeps a built parcel's corner out of the land);
+  the test blocks on three cuts side by side, shops 109 (-1, the city cut's 11 more parcels
+  take its land). Every other row keeps or gains parcels (shops on the generated blocks
+  rezoned on four cuts +524, the benchmark city rezoned +410 and +273: cuts that failed). The cost (release, one thread pinned to the P-cores, the
+  best of three per block):
+
+| Blocks | One cut | Two cuts | Three cuts | F1c: one / two / three |
+| --- | --- | --- | --- | --- |
+| 299 test blocks, median / worst | 143 us / 180 ms | 473 us / 373 ms | 675 us / 704 ms | 144 us / 180 ms, 461 us / 373 ms, 676 us / 704 ms |
+| The benchmark city (630), median / worst | 78 / 188 us | 639 / 941 us | 1,243 / 1,383 us | 78 / 190, 634 / 939, 1,240 / 1,380 us |
+| The town with bends (42), median / worst | 521 us / 2.4 ms | 1.40 / 7.1 ms | 2.46 / 6.2 ms | 517 us / 2.4 ms, 1.39 / 7.0 ms, 2.45 / 6.2 ms |
+
+  The two-cut medians 2.6 %, 0.8 % and 0.2 % over F1c's (bar: 10 %). The bounds of the new
+  routines: `mended` `O(m (n + m))` and only on a root that would fail; `thin` `O(m)` per hole;
+  `off_the_seams` `O(r (v + m))` for `r` runs on a joined parcel's seam; `holds` and the
+  simple-polygon tests of the guards `O(m^2)` per ring with joined or kept built parcels.
+
+- *F1d-6*: the debug suite (`cargo test --lib`): 4,033 passed, 0 failed, 328 ignored; the
+  parcels module 251 passed in 6.7 s. No pinned hash or fixture moved.
+- *F1d-7 and F1d-8*: `parcels/frontage/`, `blocks/reach.rs`, the tests and the docs; no
+  `unsafe`, no dependency; `CutRecord` gained one field, `frontage::NoParcels` is new, the book
+  compiles unchanged.
+
+**Not met, and why (round F1d).**
+
+1. *F1d-2*: one benchmark city block's seam strip (22.6 m); 41.9 m and 70.1 m off the game's
+   sets, not classified. What it needs: the run on the seam found where the seam pieces of two
+   edges of one parcel meet at its corner (the nub) and the surgery's guard's reason printed.
+2. *F1d-1*: 5 cuts on the game's sets without built parcels still fail (above), and 14
+   benchmark city cuts with built parcels are refused for a root holding a built parcel in part
+   (F1c refused 39 there by its outline); the survey sets' 65 fail by the same two causes and
+   the hole cut.
+3. *F1d-3*: 3 edges of one survey block (above).
+4. *Step 4*: the two test blocks given whole, pinned as they are.
+
+**Decided for review (round F1d).**
+
+1. The reason a cut gave no parcels is one field on the cut's record (`NoParcels`), not per
+   stretch: the book can tell a player why a cut's stretches stay empty; per stretch is the
+   sweeps' `empty_runs`.
+2. Mending only where a root would fail, so every root made before is made as it was; land
+   whose roots still hold a built parcel in part after the last join pass refused, not given
+   to the kernel.
+3. The seam is kept and taken off the ring after, not left out (left out, the overlay lost a
+   needle-shaped built parcel's tip).
+4. The measure's changes (a closed side's ends joined; the strips' land with their mitred
+   caps; a row within the claim and a slide read edge after edge as (a)), each shown by
+   coordinates above; the claim of 20.3 itself is unchanged (it need not hold the mitred caps:
+   the earlier free parcels are taken out of later land whole, widened by the take-out seam).
 ### 20.15 As built: round F2
 
 **Status (round F2, 2026-12-07, branch `parcel-f2`, for review; landed with F3).** The parcel book

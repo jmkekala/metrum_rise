@@ -752,7 +752,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   off them; kernel faults 0 on every sweep; 9 shared pairs and 4 blocks given whole with built
   parcels left. Round F1c (2026-12-07, for review): no shared area and no fault on any sweep; no
   free parcel on curb its cut does not zone on any game block; 2 test blocks given whole and 79
-  survey edges left.
+  survey edges left. Round F1d (2026-12-08, for review): a cut says why it gave no parcels;
+  failed cuts 2,402 to 102 (land the rounding broke, mended); the seam strips and the drop's
+  chord no longer give land past the reach; the town's 24.9 m was the measure; one 22.6 m seam
+  strip on the benchmark city and 3 survey edges left, the overshoot bound not met.
   Round F2 (2026-12-07, for review;
   [`parcels.md` 20.15](parcels.md#2015-as-built-round-f2)): the parcel book cuts every block by
   frontage lines (line steps with undo, a zoned-land raster derived from the parcels, save format
