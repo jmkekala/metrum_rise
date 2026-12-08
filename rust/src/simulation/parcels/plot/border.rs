@@ -5,11 +5,14 @@
 //! mm inside the edge; any other edge's row stands on it, less every stretch a built parcel of
 //! lower id with a generated plot lies across, so one hedge stands on a shared line whatever the
 //! order of building. The cut at the paving and the walls, the laying and the hand-over at
-//! removal are round P13d's.
+//! removal (round P13d) are the yard's (`buildings/allocator/yard.rs`,
+//! `nodes/simulation_node/vegetation_api/yard_border.rs`).
 
+use super::super::book::ParcelBook;
+use super::super::check::road_edge_flags;
 use super::super::geom::{cross, dot, len2, sub};
 use super::super::place::{nearest_over, nearest_over_root};
-use super::super::types::Point;
+use super::super::types::{Block, Point};
 
 /// The street row's inset from a frontage edge, millimetres (`FRONT_INSET_M`).
 pub const STREET_INSET_MM: i64 = 750;
@@ -133,6 +136,35 @@ pub fn border_stretches(
                 });
             }
             cur = cur.max(hi);
+        }
+    }
+}
+
+/// The frontage of a built parcel's polygon (world millimetres) as the border reads it when it
+/// is laid: `out[i]` set when edge `i` lies on a street edge or a curb return of a block under
+/// the polygon (`check::road_edge_flags`, the plot's own test of frontage by geometry with the
+/// curb returns), so a corner parcel's side street and its curb return are frontage too and
+/// their rows stand 750 mm in (a return's chords under a metre lay nothing: `cut_row`'s least
+/// piece). Read from the roads as they stand, not saved. Adopt the book first. `O(b (s + n s))` for the `b` blocks under the polygon,
+/// their `s` outline edges and the polygon's `n` vertices, at a placement only.
+pub fn frontage_of(book: &ParcelBook, polygon: &[Point], out: &mut Vec<bool>) {
+    out.clear();
+    out.resize(polygon.len(), false);
+    let mut flags = Vec::new();
+    let mut local = Vec::with_capacity(polygon.len());
+    for key in book.blocks_of_built(polygon) {
+        let Some(road_block) = book.store().block(key) else {
+            continue;
+        };
+        let Ok(block) = Block::new(&road_block.input) else {
+            continue;
+        };
+        let origin = road_block.origin;
+        local.clear();
+        local.extend(polygon.iter().map(|p| [p[0] - origin[0], p[1] - origin[1]]));
+        road_edge_flags(&block, &local, &mut flags);
+        for (o, f) in out.iter_mut().zip(&flags) {
+            *o |= *f;
         }
     }
 }

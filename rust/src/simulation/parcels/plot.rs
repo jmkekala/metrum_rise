@@ -32,6 +32,8 @@ mod inputs;
 mod layout;
 #[cfg(test)]
 mod price;
+#[cfg(test)]
+mod realism;
 mod recipe;
 mod site;
 pub mod shops;

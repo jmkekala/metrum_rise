@@ -2471,7 +2471,10 @@ impl BuildingAllocator {
         let has_yard =
             |site: super::Site<'_>| site.yard_hedge.is_some() || !site.yard_planting.is_empty();
         let drive = self.buildings[building_idx].plot_choice;
-        let refresh_yard = self.site_of(building_idx).is_some_and(has_yard)
+        // a building on a generated plot lays its border again on the plot it keeps (round P13d):
+        // the target's drive may stand elsewhere in the same rectangle
+        let refresh_yard = self.site_of(building_idx).is_some_and(|site| site.is_generated())
+            || self.site_of(building_idx).is_some_and(has_yard)
             || (self.registry.get(target_asset_id))
                 .map(|entry| match drive {
                     // a building on a generated plot takes the target's generated site

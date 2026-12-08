@@ -352,9 +352,11 @@ fn the_zoning_lookups_give_free_lands_answer() {
     let authored = (core.allocator.registry.get(&b.asset_id))
         .and_then(|entry| entry.manifest.building.as_ref())
         .is_some_and(|data| data.yard_hedge.is_some() || !data.yard_planting.is_empty());
+    // a house on a generated plot lays its border instead (round P13d)
+    let generated = core.allocator.site_of(index).unwrap().is_generated();
     assert_eq!(
         core.vegetation_edits.yard_record(key) != [None, None],
-        authored
+        authored || generated
     );
     let _ = LandId::NONE;
 }

@@ -777,6 +777,14 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
             );
             core.publish_pending_building_site_changes();
             crate::simulation::buildings::allocator::check_generated_plot(core, i, "level change");
+            // its border stands on the plot it keeps (round P13d)
+            let b = &core.allocator.buildings[i];
+            let key = (b.parcel_id.raw(), b.build_generation);
+            assert!(
+                core.vegetation_edits.yard_record(key)[0].is_some_and(|r| !r.is_empty()),
+                "the level change's hedge"
+            );
+            super::border_cases::check_borders(core, "level change");
             (now.3, was.3) = ([0; 4], [0; 4]);
         }
         assert_eq!(now, was, "in place, on the same land");

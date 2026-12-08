@@ -179,12 +179,20 @@ fn run(observed: u32, after: u32) -> Run {
     let [_, indices] = generated(core);
     // rebuild path 3: an asset reload makes every shop's plot again at registration, and its
     // pose, site, entrance and way again, to the bit
+    // round P13d's border on every generated plot, the shops' among the houses' (before the
+    // reload: a reload lays every border again in another order, and where two rows meet end to
+    // end on one line the joint may leave a hole under a module's length, 21.16)
+    super::border_cases::check_borders(core, "the shops' town");
     let before = plot_products(core, &indices);
     let registry = &core.allocator.registry;
     let entries: Vec<_> = (registry.qualified_ids())
         .map(|id| {
             let entry = registry.get(id).unwrap();
-            (entry.pack_id.clone(), entry.manifest.clone(), entry.asset_dir.clone())
+            (
+                entry.pack_id.clone(),
+                entry.manifest.clone(),
+                entry.asset_dir.clone(),
+            )
         })
         .collect();
     core.replace_asset_registry(entries);
@@ -206,6 +214,7 @@ fn run(observed: u32, after: u32) -> Run {
         );
         shops.push((asset, places, docks));
     }
+
     shops.sort();
     Run {
         hashes,
