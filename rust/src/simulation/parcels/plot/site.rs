@@ -24,7 +24,7 @@ pub struct PlotSite {
     /// The paving, in [`PlotLayout::surfaces`]' order, each wound positively in `[x, z]`.
     pub surfaces: Vec<SiteSurface>,
     /// The main entrance's way to the street, the door first (`AssetEntry::door_way`'s form):
-    /// `None` for a house's front door, which keeps the straight line.
+    /// `None` for a house's front door with its own walk, which keeps the straight line.
     pub door_way: Option<Box<[[f32; 2]]>>,
     /// Each place's way to the door, by anchor index, the stop first and the door last
     /// (`AssetEntry::stop_ways`' form).

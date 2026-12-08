@@ -42,7 +42,9 @@ use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
-use crate::simulation::parcels::plot::{AssetPlots, DriveSide, PlotChoice, PlotsKey, Recipe};
+use crate::simulation::parcels::plot::{
+    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotsKey, Recipe, Walk, ladder,
+};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::RectScratch;
@@ -132,13 +134,13 @@ impl BuildingAllocator {
             block,
             (zoning, graph, road_surface, terrain),
             catalog,
-            None,
+            Forced::default(),
         )
     }
 
-    // `resolve_parcel_slot`, a house's drive side forced to `force` when given (the tests that
-    // prove both sides of a house, `plot_tests.rs`): the pose its layout on that side takes on
-    // the same rectangle, the attachment unchanged.
+    // `resolve_parcel_slot`, with what `force` forces of a house's plot (the tests that prove
+    // every side and form of a house, `plot_tests.rs`): its forms' poses on the same rectangle,
+    // the attachment unchanged.
     fn resolve_parcel_slot_on(
         &self,
         asset_id: &str,
@@ -151,7 +153,7 @@ impl BuildingAllocator {
             &TerrainSystem,
         ),
         catalog: &RuntimeEconomyCatalog,
-        force: Option<DriveSide>,
+        force: Forced,
     ) -> Result<ParcelSlot, ParcelSlotRejection> {
         let params = self
             .asset_placement_params(asset_id, catalog)
@@ -170,37 +172,23 @@ impl BuildingAllocator {
             graph,
             &mut RectScratch::default(),
         )?;
-        if let (ParcelNeed::Generated(AssetPlots::House(house)), Some(side)) = (need, force) {
-            pose.on_side(house, side);
-        }
-        let mut placement = ResolvedPlacement {
-            replaced_building: None,
-            asset_id: asset_id.to_owned(),
-            build_generation: plot.generation,
-            zone_profile_runtime_id: profile_id,
-            zone_type: params.zone_type,
-            initial_level: params.initial_level,
-            // the land until the built parcel is recorded (`place_on_parcel`)
-            parcel_id: LandId::free(plot.key),
-            edge_idx: pose.edge_idx,
-            side: pose.side,
-            cell_x: 0,
-            width_cells: params.width_cells,
-            depth_cells: params.depth_cells,
-            zone_cell_m: zoning.config.zone_cell_m,
-            center_2d: pose.center,
-            support_height_m: 0.0,
-            facing_dir: pose.facing,
-            frontage_t: pose.frontage_t,
-            side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
-            front_gap_m: [0.0; 3],
-            side_road: None,
-            plot_choice: pose.choice,
-            plot: None,
-        };
-        self.check_parcel_placement(&placement, graph)?;
-        self.prepare_site_support(&mut placement, &[], graph, road_surface, terrain, &mut None)
-            .map_err(ParcelSlotRejection::Site)?;
+        let only = force.apply(&need, &mut pose)?;
+        // the ladder's rungs in order (21.18), the first the site's tests pass taken: the same
+        // answer growth's scan found, from the same pose and ground
+        let placement = climb(&need, &mut pose, only, |pose| {
+            let mut placement = self.parcel_placement_at(
+                asset_id,
+                plot,
+                (&params, profile_id),
+                pose,
+                graph,
+                zoning.config.zone_cell_m,
+            );
+            self.check_parcel_placement(&placement, graph)?;
+            self.prepare_site_support(&mut placement, &[], graph, road_surface, terrain, &mut None)
+                .map_err(ParcelSlotRejection::Site)?;
+            Ok(placement)
+        })?;
         let polygon = (plot.polygon.iter())
             .map(|p| [p[0] + plot.origin[0], p[1] + plot.origin[1]])
             .collect();
@@ -214,6 +202,43 @@ impl BuildingAllocator {
             },
             saved: pose.placed.saved,
         })
+    }
+
+    // A resolved placement of `asset_id` on `plot` at `pose`, before its checks and site solve.
+    fn parcel_placement_at(
+        &self,
+        asset_id: &str,
+        plot: &PlotToBuild,
+        (params, profile_id): (&AssetPlacementParams, u16),
+        pose: &ParcelPose,
+        graph: &RegionGraph,
+        zone_cell_m: f32,
+    ) -> ResolvedPlacement {
+        ResolvedPlacement {
+            replaced_building: None,
+            asset_id: asset_id.to_owned(),
+            build_generation: plot.generation,
+            zone_profile_runtime_id: profile_id,
+            zone_type: params.zone_type,
+            initial_level: params.initial_level,
+            // the land until the built parcel is recorded (`place_on_parcel`)
+            parcel_id: LandId::free(plot.key),
+            edge_idx: pose.edge_idx,
+            side: pose.side,
+            cell_x: 0,
+            width_cells: params.width_cells,
+            depth_cells: params.depth_cells,
+            zone_cell_m,
+            center_2d: pose.center,
+            support_height_m: 0.0,
+            facing_dir: pose.facing,
+            frontage_t: pose.frontage_t,
+            side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
+            front_gap_m: [0.0; 3],
+            side_road: None,
+            plot_choice: pose.choice,
+            plot: None,
+        }
     }
 
     // The checks of a resolved placement on a plot after its pose and attachment (section
@@ -368,7 +393,8 @@ pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<Parce
 
 // Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
 // 18.2): the pose in floats, the road edge, side and place along it, and a generated plot's
-// choice.
+// choice with, for a recipe with a ladder (the houses'), its street's line and its depth's top
+// step (21.18).
 #[derive(Clone, Copy)]
 pub(super) struct ParcelPose {
     pub(super) placed: PlacedSite,
@@ -378,19 +404,120 @@ pub(super) struct ParcelPose {
     pub(super) edge_idx: usize,
     pub(super) side: i8,
     pub(super) frontage_t: f32,
+    line: u8,
+    top: u8,
 }
 
 impl ParcelPose {
-    // The pose of `house` on the same rectangle with its drive on `side`: its layout's need on
-    // the saved rectangle; the attachment, which reads the rectangle alone, unchanged. O(1).
-    fn on_side(&mut self, house: &crate::simulation::parcels::plot::HousePlot, side: DriveSide) {
-        let pose = self.placed.saved.pose(&house.layout(side).need());
+    // The pose of `plots` on the same rectangle's start for the layout `choice` names: its
+    // need on the saved rectangle (deeper for a house's longer front gap, its street side where
+    // it was); the attachment, which reads the rectangle's front alone, unchanged. O(1); nothing
+    // for a choice the recipe does not keep.
+    fn on_choice(&mut self, plots: &AssetPlots, choice: PlotChoice) {
+        let Some(need) = plots.layout_need(choice) else {
+            return;
+        };
+        let pose = self.placed.saved.pose(&need);
         let engine = pose.to_engine();
+        self.placed.rect = self.placed.saved.rect(&need);
         self.placed.pose = pose;
         self.center = Vector2::new(engine.center_x, engine.center_y);
         self.facing = Vector2::new(engine.facing_dir[0], engine.facing_dir[1]);
-        self.choice = Some(PlotChoice::side(side));
+        self.choice = Some(choice);
     }
+}
+
+// What a test forces of a house's plot (`plot_tests.rs`): its drive side, its street's line
+// (still limited by the depth's room), or one form tried alone in place of the ladder.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Forced {
+    pub(super) side: Option<DriveSide>,
+    pub(super) line: Option<u8>,
+    pub(super) only: Option<(Walk, u8)>,
+}
+
+impl Forced {
+    // Applies the forced side and line to a house's pose; the form tried alone, when one is
+    // forced (`NoFit` when its gap is past the depth's room). Nothing for an authored need.
+    fn apply(
+        self,
+        need: &ParcelNeed<'_>,
+        pose: &mut ParcelPose,
+    ) -> Result<Option<PlotChoice>, ParcelSlotRejection> {
+        let (ParcelNeed::Generated(plots @ AssetPlots::House(_)), Some(form)) =
+            (need, pose.choice.and_then(PlotChoice::form))
+        else {
+            return Ok(None);
+        };
+        if self.side.is_none() && self.line.is_none() && self.only.is_none() {
+            return Ok(None);
+        }
+        let side = self.side.unwrap_or(form.side());
+        pose.line = self.line.unwrap_or(pose.line).min(pose.top);
+        pose.on_choice(plots, PlotChoice::house(PlotForm::new(side, Walk::Own, pose.line)));
+        let Some((walk, step)) = self.only else {
+            return Ok(None);
+        };
+        if step > pose.top {
+            return Err(ParcelSlotRejection::NoFit);
+        }
+        Ok(Some(PlotChoice::house(PlotForm::new(side, walk, step))))
+    }
+}
+
+// The ladder of a generated plot whose recipe has one, the houses' (`docs/parcels.md` section
+// 21.18; another recipe's plots take one call): `rung` on `pose` at each rung
+// of `plot::ladder` in order, the first answer that is not a refusal of the slope taken (the
+// support solve's `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, the two the ground's
+// grade gives; any other refusal, a junction or a neighbour, is the plot's answer as before
+// round P13s). Then the least form: where the ladder stood above 6 m and its answer is a refusal
+// that a shallower plot can escape (the slope's, across the street, or a standing pad's, an
+// overlap or a neighbour's height), the own walk at 6 m once, so no parcel that holds a house at
+// the least gap loses it to its street's line. `pose` is left at the rung answered. The first
+// rung is `pose` as given, so a plot the first passes, or refuses for anything else, costs
+// nothing more; at most `LADDER_RUNGS + 1` calls. An authored need, or `only` (a choice tried
+// alone), one call.
+pub(super) fn climb<T>(
+    need: &ParcelNeed<'_>,
+    pose: &mut ParcelPose,
+    only: Option<PlotChoice>,
+    mut rung: impl FnMut(&ParcelPose) -> Result<T, ParcelSlotRejection>,
+) -> Result<T, ParcelSlotRejection> {
+    let (ParcelNeed::Generated(plots), Some(choice)) = (need, pose.choice) else {
+        return rung(pose);
+    };
+    if let Some(only) = only {
+        pose.on_choice(plots, only);
+        return rung(pose);
+    }
+    let (AssetPlots::House(house), Some(form)) = (plots, choice.form()) else {
+        return rung(pose);
+    };
+    use DemandSpawnPlacementRejection::{
+        NeighborSiteHeightConflict, SetbackRampTooSteep, SiteSupportTieInInvalid,
+    };
+    use ParcelSlotRejection::{Overlaps, Site};
+    let face = house.inputs.face();
+    let mut answer = Err(Site(SetbackRampTooSteep));
+    for (k, next) in ladder(face, form.side(), pose.line, pose.top).enumerate() {
+        if k > 0 {
+            pose.on_choice(plots, PlotChoice::house(next));
+        }
+        answer = rung(pose);
+        if !matches!(answer, Err(Site(SetbackRampTooSteep | SiteSupportTieInInvalid))) {
+            break;
+        }
+    }
+    let shallower = matches!(
+        answer,
+        Err(Overlaps
+            | Site(SetbackRampTooSteep | SiteSupportTieInInvalid | NeighborSiteHeightConflict))
+    );
+    if pose.line > 0 && shallower {
+        pose.on_choice(plots, PlotChoice::side(form.side()));
+        answer = rung(pose);
+    }
+    answer
 }
 
 // A plot to build as `place_site` reads it.
@@ -416,12 +543,14 @@ pub(super) fn parcel_pose(
     graph: &RegionGraph,
     scratch: &mut RectScratch,
 ) -> Result<ParcelPose, ParcelSlotRejection> {
-    let (placed, choice) = match need {
-        ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None),
-        ParcelNeed::Generated(plots) => match plots.plot_on(plot, key, generation, scratch) {
-            Some((placed, choice)) => (Some(placed), Some(choice)),
-            None => (None, None),
-        },
+    let (placed, choice, line, top) = match need {
+        ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, 0, 0),
+        ParcelNeed::Generated(plots) => {
+            match plots.plot_on(plot, &block.input, key, generation, scratch) {
+                Some(on) => (Some(on.placed), Some(on.choice), on.line, on.top),
+                None => (None, None, 0, 0),
+            }
+        }
     };
     let placed = placed.ok_or(ParcelSlotRejection::NoFit)?;
     let engine = placed.pose.to_engine();
@@ -438,6 +567,8 @@ pub(super) fn parcel_pose(
         edge_idx,
         side,
         frontage_t,
+        line,
+        top,
     })
 }
 

@@ -143,10 +143,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // `f9cf5d7835417538` and `3c8b49d1e825f982`), so the city's products changed; the same
 // comparisons hold. Round P13d recorded them again: the houses on generated plots lay their
 // border hedges, which the products' vegetation edits hold (P13c's were `122e56fccdf9a2e6`,
-// `3763844a4dc721d7` and `d895c63c46a97a4e`); the two undos still give the same bytes.
+// `3763844a4dc721d7` and `d895c63c46a97a4e`); the two undos still give the same bytes. Round
+// P13s recorded them again: the houses stand at their street sides' lines with a court each
+// (P13d's were `cc78992eef3b7211`, `746a87835c91f3f2` and `d0adebb690ec281e`); the two undos
+// still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xcc78992eef3b7211, 0xd0adebb690ec281e),
-    ("widening", 0x746a87835c91f3f2, 0xd0adebb690ec281e),
+    ("stroke", 0x2820c67e528daf57, 0xd784c7431018b7f6),
+    ("widening", 0xa47708abdc1fcfe7, 0xd784c7431018b7f6),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

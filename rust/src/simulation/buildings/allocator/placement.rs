@@ -14,7 +14,7 @@ pub(crate) use parcel_slot::tests as parcel_slot_tests;
 // The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
 // junction tally (round P13e2), for the core's scenarios.
 #[cfg(test)]
-pub(crate) use parcel_slot::plot_tests::check_generated_plot;
+pub(crate) use parcel_slot::plot_tests::{check_generated_plot, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_slot::shop_tests::junction_tally;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};

@@ -674,7 +674,8 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     eprintln!(
         "{label} scan: painted blocks {}, free parcels {free}, candidates offered {} (on \
          parcels {} {by_asset:?}); \
-         single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel); \
+         single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
+         ladder rungs beyond the first {}; \
          assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
         core.parcels.painted_block_count(),
         offered.len(),
@@ -683,6 +684,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         counts.assets,
         counts.poses,
         counts.poses as f64 / counts.parcels.max(1) as f64,
+        counts.rungs,
         assets[&profile].candidates.len(),
         authored.len(),
         generated.len(),

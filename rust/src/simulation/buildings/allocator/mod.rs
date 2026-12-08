@@ -43,7 +43,7 @@ pub(crate) use placement::{
 #[cfg(test)]
 pub(crate) use placement::parcel_slot_tests;
 #[cfg(test)]
-pub(crate) use placement::{check_generated_plot, junction_tally};
+pub(crate) use placement::{check_generated_plot, junction_tally, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_land::PAINT_READS;
 #[cfg(test)]
@@ -262,8 +262,9 @@ pub struct Building {
     /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
     pub side_road: Option<crate::simulation::zoning::SideRoad>,
     /// The one byte a building standing on a generated plot keeps of its layout (`PARCEL-13`
-    /// rounds P13c and P13e2, `docs/parcels.md` sections 21.12 and 21.16): a house's drive side,
-    /// 0 for a shop. Set at placement on a parcel of a land use with a recipe and read back from
+    /// rounds P13c, P13e2 and P13s, `docs/parcels.md` sections 21.12, 21.16 and 21.18): a
+    /// house's plot form (its drive side, walk's form and front gap), 0 for a shop. Set at
+    /// placement on a parcel of a land use with a recipe, kept while it stands and read back from
     /// the save's built parcel; the building's site is then its asset's generated site for this
     /// choice. `None` for every other building, whose site is its asset's own.
     pub plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,

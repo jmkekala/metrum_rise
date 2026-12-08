@@ -40,6 +40,9 @@ struct Placed {
     // how many there are
     openings_m: f64,
     crossings: usize,
+    // the front gap the layout stands at (round P13s: its street's line within its depth's
+    // room; no slope here)
+    gap_m: f64,
 }
 
 fn m(p: Point) -> P {
@@ -107,6 +110,7 @@ fn inside(p: P, ring: &[P]) -> bool {
 fn place_block(block: &Block, houses: &[&PackHouse]) -> Vec<Placed> {
     let profile = ProfileName::Houses.in_force();
     let mut scratch = RectScratch::default();
+    let streets = super::tests::streets_of(block);
     let mut out = Vec::new();
     for p in split_block(block, &profile) {
         if p.kind == ParcelKind::Built {
@@ -122,7 +126,8 @@ fn place_block(block: &Block, houses: &[&PackHouse]) -> Vec<Placed> {
         let key = point_key(p.polygon[0]);
         let fits: Vec<(usize, super::PlotOnLand)> = (houses.iter().enumerate())
             .filter_map(|(h, house)| {
-                Some((h, plot_on(&plot, key, 0, &house.inputs, &mut scratch).ok()?))
+                let on = plot_on(&plot, &streets, key, 0, &house.inputs, &mut scratch).ok()?;
+                Some((h, on))
             })
             .collect();
         if fits.is_empty() {
@@ -152,6 +157,7 @@ fn place_block(block: &Block, houses: &[&PackHouse]) -> Vec<Placed> {
                 .map(|s| (s.rect[2] - s.rect[0]) as f64 / 1000.0)
                 .sum(),
             crossings: surfaces.iter().filter(|s| s.setback).count(),
+            gap_m: layout.gap() as f64 / 1000.0,
             street: [r.dir[0] as f64 / l, r.dir[1] as f64 / l],
             polygon: p.polygon.clone(),
             front,
@@ -213,6 +219,7 @@ struct Numbers {
     paving: Vec<f64>,
     green: Vec<f64>,
     hedge: Vec<f64>,
+    gap: Vec<f64>,
 }
 
 impl Numbers {
@@ -228,6 +235,7 @@ impl Numbers {
             (&mut self.paving, o.paving),
             (&mut self.green, o.green),
             (&mut self.hedge, o.hedge),
+            (&mut self.gap, o.gap),
         ] {
             x.extend(y);
         }
@@ -246,6 +254,7 @@ fn measure(placed: &[Placed]) -> Numbers {
         })
         .collect();
     for (i, p) in placed.iter().enumerate() {
+        n.gap.push(p.gap_m);
         // neighbours side by side share a line across the street's direction; back to back,
         // one along it
         for q in &placed[i + 1..] {
@@ -368,4 +377,13 @@ fn generated_house_plot_realism_record() {
     summary("share under paving", &mut n.paving);
     summary("share left green", &mut n.green);
     summary("hedge a house (m)", &mut n.hedge);
+    let at = |g: f64| n.gap.iter().filter(|&&x| x == g).count();
+    eprintln!(
+        "P13S_REALISM front gaps (the street's line within the depth's room): 6 m {}, 8 m {}, \
+         10 m {}, 12 m {}",
+        at(6.0),
+        at(8.0),
+        at(10.0),
+        at(12.0)
+    );
 }

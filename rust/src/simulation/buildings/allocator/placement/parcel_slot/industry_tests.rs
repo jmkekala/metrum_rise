@@ -22,7 +22,7 @@ const FACTORIES: [&str; 2] = [MACHINERY, FOOD];
 // places and docks, else the refusal's name.
 fn on_slope(asset: &str, gradient: Vector2) -> Result<(usize, usize), String> {
     let mut core = slope_street(gradient, asset);
-    let index = place_generated(&mut core, asset, LandUse::IndustrialLow, None)?;
+    let index = place_generated(&mut core, asset, LandUse::IndustrialLow, Default::default())?;
     Ok(checked(&core, index, &format!("{asset} {gradient:?}")))
 }
 

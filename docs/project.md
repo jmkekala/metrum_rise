@@ -862,6 +862,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   shops grown on painted shop land stand on generated plots (a parking court in front, a dock lane
   to the pharmacy's and the grocery's loading bay, the low hedge on the border); one table names
   each land use's recipe; save format 137 kept; houses, cell lots and explicit sites unchanged.
+  Round P13s (2026-12-08, for review; [`parcels.md` 21.18](parcels.md#2118-as-built-round-p13s)):
+  each street side's houses stand at one line, 6, 8 or 10 m from the street, further back on a
+  slope; a front door joins its walk to the drive on steep land; every house has a paved court;
+  kept in the drive side's byte (format 137, older saves read as 6 m with the walk).
   Round P13g2 (2026-12-09, for review; [`parcels.md` 21.17](parcels.md#2117-as-built-round-p13g2)):
   factories grown on painted industrial land stand on generated plots (a workers' court in front,
   a truck lane and turning yard to the side loading door, the low hedge on the border); save
