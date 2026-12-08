@@ -752,7 +752,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   off them; kernel faults 0 on every sweep; 9 shared pairs and 4 blocks given whole with built
   parcels left. Round F1c (2026-12-07, for review): no shared area and no fault on any sweep; no
   free parcel on curb its cut does not zone on any game block; 2 test blocks given whole and 79
-  survey edges left.
+  survey edges left. Round F1d (2026-12-08, for review): a cut says why it gave no parcels;
+  failed cuts 2,402 to 102 (land the rounding broke, mended); the seam strips and the drop's
+  chord no longer give land past the reach; the town's 24.9 m was the measure; one 22.6 m seam
+  strip on the benchmark city and 3 survey edges left, the overshoot bound not met.
   Round F2 (2026-12-07, for review;
   [`parcels.md` 20.15](parcels.md#2015-as-built-round-f2)): the parcel book cuts every block by
   frontage lines (line steps with undo, a zoned-land raster derived from the parcels, save format
@@ -771,6 +774,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` 20.19](parcels.md#2019-as-built-round-v1)): the tool's look from pictures: zoned
   parcels filled exactly (the 2 m texel tint gone), frontage, stretch and hover as bands on the
   land's side, fills lighter at night; a picture page holds every choice beside its options.
+  Round F6 (2026-12-08, for review; [`parcels.md` 20.20](parcels.md#2020-as-built-round-f6)): a stretch with no parcel says
+  why at the release, in the drag's status and in the hover; no failed cut on the game's sets
+  without built parcels (102 to 33 over all sweeps) and the 22.6 m seam strip gone; the drag goes
+  round a road end on large land.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
