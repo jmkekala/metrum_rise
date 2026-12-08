@@ -13,13 +13,22 @@
 //! it is free (`docs/debug.md`, Busy Core): a held core or a road commit's job holding the book
 //! answers busy and the tool asks again on the next frame. The pick reads the store's blocks
 //! within 50 m of the pointer, as the press does; nothing is adopted or written.
+//!
+//! **The parcels a Block click gives, before the click** (round F8, `docs/parcels.md` 20.23):
+//! with the Block control in force, the hover's lines are exactly the lines its click writes, so
+//! the bridge cuts their parcels as it cuts a drag's ([`ask_preview`]: the copies under the core,
+//! the cut on the background pool). A preview is keyed by what its cut reads ([`preview_key`]:
+//! the lines, their value and the book's stamp), so a pointer that stays in one run, a still
+//! pointer and a refused hover cut nothing; a Block press with the same key takes the landed
+//! preview over ([`takes_over`]).
 
 use super::DragControl;
-use super::drag::fronting;
+use super::drag::{fronting, lines_area};
 use super::run::{Run, block_at};
 use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
+use crate::nodes::sim::render::paint_mask::rest::RestCopy;
 use crate::simulation::parcels::book::{EmptyStretch, ParcelBook, block_fill, empty_stretch};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters};
 use crate::simulation::parcels::land_use::LandUse;
@@ -130,6 +139,106 @@ impl Hover {
         let empty = empty.as_ref().map(|(n, w)| (n.as_str(), w.as_str()));
         words::hover_status(parcel, self.found(), control, empty, self.refusal)
     }
+
+    /// The lines a Block click here writes, each with `value` (the press's own, round F7): what
+    /// the hover's parcel preview cuts. Empty for the Street control, a refused click or no
+    /// block. `O(points)`.
+    pub(crate) fn click_lines(&self, value: LineValue) -> Vec<(LineValue, Vec<Point>)> {
+        (self.block.iter())
+            .flat_map(|(_, lines)| lines.iter().map(|l| (value, l.clone())))
+            .collect()
+    }
+}
+
+/// The book's stamp a parcel preview is cut at: its line steps (a zoning step, an undo or a redo
+/// moves them) and the block store's updates (a road edit that changed a block). Growth's built
+/// parcels move neither: a preview does not wait for them, as a drag's does not (20.16, decided
+/// 6). `O(1)`.
+pub(crate) fn preview_stamp(book: &ParcelBook) -> [u64; 2] {
+    [book.counters().line_steps, book.store().counters().updates]
+}
+
+/// The key of a parcel preview of `lines` (each a value and its points) cut at `stamp`: equal
+/// keys cut equal parcels. `O(points)`, no allocation.
+pub(crate) fn preview_key<'a>(
+    lines: impl IntoIterator<Item = (LineValue, &'a [Point])>,
+    stamp: [u64; 2],
+) -> u64 {
+    use std::hash::{BuildHasher, Hash, Hasher};
+    let mut h = foldhash::fast::FixedState::with_seed(0x5052_4556_4945_5746).build_hasher();
+    for (value, points) in lines {
+        h.write_u8(value.code());
+        points.hash(&mut h);
+    }
+    stamp.hash(&mut h);
+    h.finish()
+}
+
+/// What the hover's question decides for its parcel preview (round F8).
+pub(crate) enum PreviewAsk {
+    /// The standing preview has this key: nothing to cut.
+    Keep,
+    /// No preview here: the Street control, a refused click, no block, or no block near the
+    /// lines to copy.
+    End,
+    /// A new preview: its key, its lines and the copies its cut reads, made under the core and
+    /// indexed off it ([`RestCopy::index`]).
+    Cut {
+        /// [`preview_key`] of the lines at the book's stamp.
+        key: u64,
+        /// The lines the click writes, each with its value.
+        lines: Vec<(LineValue, Vec<Point>)>,
+        /// What the cut reads: the blocks near the lines, the lines, the built land, the
+        /// standing chunk lists (boxed: the other answers are a word).
+        copy: Box<RestCopy>,
+    },
+}
+
+/// The hover's parcel preview for `hover` with `value` on `book` (under the core, the hover's
+/// question), `standing` the key of the preview standing, if any. Copies only when the key
+/// changed: what a Block press copies over the same lines ([`RestCopy::of`] over their boxes
+/// grown by `T`), `O(c log B + k v + b + s)` and a copy of the lines; a key the standing preview
+/// has costs the hash of the lines, `O(points)`, and allocates nothing.
+pub(crate) fn ask_preview(
+    hover: &Hover,
+    value: LineValue,
+    book: &ParcelBook,
+    standing: Option<u64>,
+) -> PreviewAsk {
+    let points = hover.block.as_ref().map_or(&[][..], |(_, lines)| lines.as_slice());
+    if points.is_empty() {
+        return PreviewAsk::End;
+    }
+    let key = preview_key(
+        points.iter().map(|l| (value, l.as_slice())),
+        preview_stamp(book),
+    );
+    if standing == Some(key) {
+        return PreviewAsk::Keep;
+    }
+    let lines = hover.click_lines(value);
+    let Some(copy) = lines_area(lines.iter().map(|(_, l)| l.as_slice()))
+        .and_then(|area| RestCopy::of(book, area))
+    else {
+        return PreviewAsk::End;
+    };
+    PreviewAsk::Cut {
+        key,
+        lines,
+        copy: Box::new(copy),
+    }
+}
+
+/// Whether a Block press whose lines are `lines` at `stamp` takes over the hover's preview of
+/// key `standing`: the same lines, value and stamp, so the same parcels; no second cut.
+/// `O(points)`.
+pub(crate) fn takes_over(
+    standing: Option<u64>,
+    lines: &[(LineValue, Vec<Point>)],
+    stamp: [u64; 2],
+) -> bool {
+    let key = preview_key(lines.iter().map(|(v, l)| (*v, l.as_slice())), stamp);
+    !lines.is_empty() && standing == Some(key)
 }
 
 // The zoned piece of the run's side at the pointer's place (the place a press there starts

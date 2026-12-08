@@ -21,7 +21,7 @@
 // a faint fill. Marks are unlit, so at night their opacity is `night_dim` of the day's, following
 // the sun as the parcels' fills do (`parcel_fill.gdshader`).
 
-const int LOOKS = 17;
+const int LOOKS = 18;
 uniform vec4 colors[LOOKS] : source_color;
 // Line width in pixels; a band's least width on the screen.
 uniform float widths_px[LOOKS];

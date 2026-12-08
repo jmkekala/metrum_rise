@@ -785,6 +785,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Block click fills only the unzoned run of curb at the pointer, round the corners up to zoned
   frontage, never rewriting it (an empty block still whole); Ctrl with the Street control clicks
   as Block.
+  Round F8 (2026-12-08, for review; [`parcels.md` 20.23](parcels.md#2023-as-built-round-f8)): the
+  Block hover (and Ctrl with Street) shows the parcels a click gives before any click, quieter
+  than standing zoning; one cut per changed lines and value, kept by the press.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).

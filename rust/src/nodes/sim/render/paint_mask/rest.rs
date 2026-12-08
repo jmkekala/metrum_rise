@@ -22,9 +22,16 @@
 //! then gets its whole parcel list in [`parcels_in_chunk`]'s order, the touched blocks' parcels
 //! in place of their standing ones, so it equals that chunk's list after the commit, polygon for
 //! polygon, and its outlines are laid as the standing ones are.
+//!
+//! **The hover's preview** (round F8) is the same cut of a Block click's lines
+//! ([`RestPlan::cut_hover`]), with each zoned free parcel that the click adds or changes (none
+//! of its block's standing parcels has its polygon and land use) in [`OutlineLook::FreePreview`],
+//! so it is drawn quieter than standing zoning; the drag's preview keeps the standing looks.
 
 use super::push_free_parcels;
-use super::{CHUNK_MM, ChunkParcels, OutlineMesh, OutlinePlan, OutlineStrips, parcels_in_chunk};
+use super::{
+    CHUNK_MM, ChunkParcels, OutlineLook, OutlineMesh, OutlinePlan, OutlineStrips, parcels_in_chunk,
+};
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
 use crate::simulation::parcels::book::free::entry_from_nothing;
@@ -181,6 +188,18 @@ impl RestPlan {
     /// as the commit refuses it. With no line, nothing is touched. `O(L)` for the copy of the `L`
     /// lines, a match and a cut per touched block, and `O(P)` for the chunks' points.
     pub(crate) fn cut(&self, new: &[(LineValue, Vec<Point>)]) -> RestCut {
+        self.cut_marked(new, false)
+    }
+
+    /// [`Self::cut`] for the hover's preview (round F8): the same parcels, each zoned free one
+    /// the lines add or change marked [`OutlineLook::FreePreview`] (module documentation), at
+    /// `O(p q v)` more a touched block for its `p` new and `q` standing parcels of `v` vertices.
+    pub(crate) fn cut_hover(&self, new: &[(LineValue, Vec<Point>)]) -> RestCut {
+        self.cut_marked(new, true)
+    }
+
+    // The cut, its new zoned free parcels marked when `mark`.
+    fn cut_marked(&self, new: &[(LineValue, Vec<Point>)], mark: bool) -> RestCut {
         let mut lines = self.lines.clone();
         let mut boxes = Vec::with_capacity(new.len());
         for (value, points) in new {
@@ -241,7 +260,7 @@ impl RestPlan {
             }
             chunks.push(RestChunk {
                 chunk: *chunk,
-                parcels: merged(standing, &mine, &entries, &kept, blocks),
+                parcels: merged(standing, &mine, &entries, &kept, blocks, mark),
             });
         }
         RestCut { chunks, entries }
@@ -269,13 +288,16 @@ impl RestChunk {
 // draws (`mine`), by ascending key, each touched one with its new entry's free parcels (none
 // when the block is no longer zoned), the others as they stand; then its built parcels; then the
 // curb lines the same way, a touched block's from its new entry's zoning or its kept zoning.
-// `O(P + k log k)` and the curb lines' points.
+// With `mark`, a touched block's zoned free parcels that none of its standing parcels equals
+// (polygon and land use) are marked [`OutlineLook::FreePreview`]. `O(P + k log k)` and the curb
+// lines' points, and with `mark` `O(p q v)` a touched block.
 fn merged(
     standing: &ChunkParcels,
     mine: &[u64],
     entries: &BTreeMap<u64, Option<FreeBlock>>,
     kept: &BTreeMap<u64, BlockZoning>,
     blocks: &BTreeMap<u64, RoadBlock>,
+    mark: bool,
 ) -> ChunkParcels {
     let mut out = ChunkParcels::default();
     let ends = |at: usize| {
@@ -289,8 +311,14 @@ fn merged(
     for key in keys {
         if mine.binary_search(&key).is_ok() {
             if let (Some(Some(entry)), Some(block)) = (entries.get(&key), blocks.get(&key)) {
-                out.blocks.push((key, out.starts.len() as u32));
+                let first = out.starts.len();
+                out.blocks.push((key, first as u32));
                 push_free_parcels(&mut out, block.origin, entry);
+                if mark {
+                    let was = (standing.blocks.binary_search_by_key(&key, |&(k, _)| k))
+                        .map_or(0..0, |at| standing.blocks[at].1 as usize..ends(at));
+                    mark_new(&mut out, first, standing, was);
+                }
             }
         } else if let Ok(at) = standing.blocks.binary_search_by_key(&key, |&(k, _)| k) {
             out.blocks.push((key, out.starts.len() as u32));
@@ -337,6 +365,29 @@ fn merged(
         }
     }
     out
+}
+
+// The zoned free parcels of `out` from polygon `first` on that no polygon `was` of `standing`
+// equals (points and land use): marked [`OutlineLook::FreePreview`]. `O(p q v)` for `p` and `q`
+// polygons of `v` points; a pair differing in length or first point costs `O(1)`.
+fn mark_new(
+    out: &mut ChunkParcels,
+    first: usize,
+    standing: &ChunkParcels,
+    was: std::ops::Range<usize>,
+) {
+    for index in first..out.starts.len() {
+        if out.looks[index] != OutlineLook::Free {
+            continue;
+        }
+        let polygon = out.polygon(index);
+        let stands = was.clone().any(|j| {
+            standing.land_uses[j] == out.land_uses[index] && standing.polygon(j) == polygon
+        });
+        if !stands {
+            out.looks[index] = OutlineLook::FreePreview;
+        }
+    }
 }
 
 // Polygons `range` of `from`, with their looks and land uses, appended to `out`.

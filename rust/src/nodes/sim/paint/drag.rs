@@ -50,6 +50,8 @@ mod face_tests;
 #[cfg(test)]
 mod fill_tests;
 #[cfg(test)]
+mod preview_tests;
+#[cfg(test)]
 mod road_end_tests;
 #[cfg(test)]
 mod tests;
@@ -224,15 +226,7 @@ impl ZoningDrag {
                 let (_, block) = block_at(store, &world, at)?;
                 let fill = block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
                 // a refused click copies its block alone: nothing is cut, the release checks it
-                let area = (fill.lines.iter().filter_map(|l| line_box(l)))
-                    .reduce(|a, b| {
-                        [
-                            a[0].min(b[0]),
-                            a[1].min(b[1]),
-                            a[2].max(b[2]),
-                            a[3].max(b[3]),
-                        ]
-                    })
+                let area = lines_area(fill.lines.iter().map(Vec::as_slice))
                     .or_else(|| fill.zoned.then(|| block_box(block)))?;
                 let copy = RestCopy::of(book, area)?;
                 Some(Press {
@@ -533,15 +527,21 @@ impl ZoningDrag {
 // p l))` for the `k` blocks found, their `P` free parcels of `p` vertices and the lines' `l`
 // points; at a release only.
 fn parcels_fronting(book: &ParcelBook, lines: &[(LineValue, Vec<Point>)]) -> usize {
-    let Some(area) = (lines.iter().filter_map(|(_, l)| line_box(l))).reduce(|a, b| {
-        [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
-    }) else {
+    let Some(area) = lines_area(lines.iter().map(|(_, l)| l.as_slice())) else {
         return 0;
     };
     (super::run::blocks_meeting(book.store(), book.world(), area).into_iter())
         .filter_map(|key| book.free_block(key))
         .map(|entry| fronting(entry, lines).count())
         .sum()
+}
+
+/// The box holding every line of `lines` grown by `T` ([`line_box`]'s union), world
+/// millimetres: what a Block press and the hover's parcel preview copy the blocks of (round F8:
+/// the same area, so the same copies). `None` for no point. `O(points)`.
+pub(crate) fn lines_area<'a>(lines: impl IntoIterator<Item = &'a [Point]>) -> Option<[i64; 4]> {
+    (lines.into_iter().filter_map(line_box))
+        .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
 }
 
 /// The free parcels of `entry` (a zoned block's) of the lines' land uses that front a line: two

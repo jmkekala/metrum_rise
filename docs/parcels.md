@@ -9773,6 +9773,19 @@ writes nothing; the status and the release say the whole block or the metres zon
 Street control chosen, **Ctrl held** puts the Block control in force for the hover and the press
 (the tile stays Street); a gesture keeps the control it was pressed with.
 
+*As built (F8, [20.23](#2023-as-built-round-f8)):* **with the Block control in force the hover
+shows the parcels a click there gives, before any click.** The hover's lines are the click's, so
+their parcels are cut as a drag's preview is (copied under the core, cut and laid on the
+background pool, one cut in flight) and drawn in place of the standing ones, each zoned free
+parcel the click adds or changes drawn at half a standing parcel's opacity (its frame and its
+fill). The cut is keyed by the lines, the value and the book's stamp (its line steps and the
+block store's updates): a pointer within one run or a still pointer cuts nothing. A Block press
+on the hovered place keeps the landed parcels as its own preview, undimmed, with no second cut,
+and the release commits them. They go over the interface, off every block, on a refused place,
+with the Street control (or Ctrl released), at a change of tool, control or value and at a
+load; an edit under them (a zoning step, an undo, a road edit) asks the hover again and cuts them
+again, or ends them when the place is refused.
+
 ### 20.7 Keep empty; parks dropped
 
 **Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
@@ -12432,5 +12445,176 @@ asks it once more.
    test), not to a Street stretch: the state they test is the block zoned whole, as before.
 
 **Left.** The Block control's and Ctrl's parcel preview before a click (the next round, on this
-hover: its lines are the click's). The user's play of the rule and the choice between the two
-rules. No timing record of the Block press or hover (by reasoning only).
+hover: its lines are the click's; built by round F8, [20.23](#2023-as-built-round-f8)). The
+user's play of the rule and the choice between the two rules. No timing record of the Block
+press or hover (by reasoning only).
+
+### 20.23 As built: round F8
+
+**Status (round F8, 2026-12-08, branch `parcel-f8`, for review).** With the Block control in
+force (chosen, or the Street control with Ctrl held) the hover shows the parcels a click there
+gives, before any click, quieter than standing zoning. Built on round F7's hover (its lines are
+the click's) and round V2's looks (merged into the branch before the mark of step 3).
+
+**What the user said** after playing the build: "also, the preview for the fill tool (and ctrl
+drag) should so preview without clicking". The fill tool is the Block control; "ctrl drag" is
+the Street control with Ctrl held, which round F7 made act as Block. Before this round the Block
+hover drew only the curb a click zones; the parcels showed only while the button was held.
+
+**What is built.**
+
+| Thing | Where |
+| --- | --- |
+| The key and the question: `preview_stamp` (the book's line steps and the block store's updates), `preview_key` (the lines' values and points and the stamp), `ask_preview` (keep, end or a new cut with its copies, under the core), `takes_over` (a press with the hover's key), `Hover::click_lines` | `nodes/sim/paint/hover.rs` |
+| The lines' area shared by the Block press and the hover's copy (`lines_area`) | `nodes/sim/paint/drag.rs` |
+| The bridge: the hover's preview in the drag's slot (`HoverPreview`, `end_hover_preview`; the job cuts the drag's lines, or with no drag the hover's), `paint_hover`'s `previewing` and `pending`, `paint_begin`'s `hover_kept`, `paint_hover_preview_end()`, `paint_preview`'s `hover`; `paint_cancel` drops the hover's too | `simulation_node/paint_api.rs`, `parcel_draw_api.rs` |
+| The mark: `OutlineLook::FreePreview` (look 17) for each zoned free parcel of the hover's cut that none of its block's standing parcels equals (polygon and land use), its fill's land use flagged with `FILL_PREVIEW` (16 more); `RestPlan::cut_hover` | `render/paint_mask.rs`, `paint_mask/rest.rs` (`mark_new`), `paint_mask/fill.rs` |
+| The tool: polls `paint_preview` while the hover's answer says `pending`, hands the parcels on through `parcels_previewed`, ends them (`hover_preview_ended`), asks the hover again when the outlines see the book change under them (`hover_again`) | `godot/scripts/tools/paint_tool.gd` |
+| The drawing: the hover's parcels in place of the standing chunk meshes, dropped at their end, kept by a press; look 17's row and `HOVER_PREVIEW_DIM`; the fill shader's `preview_dim` | `renderers/parcel_outlines.gd`, `shaders/parcel_fill.gdshader`, `shaders/parcel_line.gdshaderinc` (18 looks) |
+
+**The key.** A preview is cut for its lines (each value and its points, the click's own:
+`block_fill` at the pointer, round F7) and the book's stamp: `[line steps, block store updates]`.
+A land use changes the cut without changing the lines, so the value is in the key; a zoning
+step, an undo or a redo moves the line steps; a road edit that changed a block moves the store's
+updates. Growth's built parcels move neither: a hover's preview does not wait for them, as a
+drag's does not (20.16, decided 6). Within one run the hover's lines are the same wherever the
+pointer is (an empty block is zoned whole from anywhere in it; a run goes round its corners up
+to zoned frontage), so a pointer moving within a run asks the same key and cuts nothing; a still
+pointer asks nothing (round F4). The key is hashed from the hover's lines without copying them;
+the lines and the copies are made only for a new key.
+
+**The slot.** The hover's cut runs in the drag's slot: one job in flight; a newer key waits for
+it, and the landed result it moved on from is passed over, as a drag's move does. A cut is
+started by a hover question whose key changed, or by the poll after a landed one.
+
+**The take-over.** A Block press computes its lines and the stamp under the core, as before;
+when they hash to the hover's key (`takes_over`), the press keeps the hover's preview (in
+flight, waiting or landed) and starts no cut; the answer says `hover_kept`. Any other press
+drops it and cuts its own. The press still copies what its release checks (the copied blocks
+stand as they were), as every press does. The landed parcels stay drawn through the press and the
+release; while the press holds them they are drawn as the drag's preview (undimmed), and the
+release lays the same parcels standing.
+
+**The ways out.** The hover's preview ends when the hover's answer has none (the Street control,
+Ctrl released, a place in no block, a refused place), when the pointer goes over the interface
+(the hover's words and curb line stay there, round F4; its parcels go) or off the ground, at a
+change of tool, control or value, at a deactivation (a load deactivates the tool), and at a
+cancel. A job in flight then lands for nothing. While the hover's parcels are shown, a move of
+the book's change gates (the outlines read them every shown frame) asks the hover once more: a
+zoning step, an undo or a road edit under it moves the stamp and cuts again, or ends the preview
+where the place is now refused; growth asks again and cuts nothing.
+
+**The mark** (step 3, in round V2's language: one constant and the row it sets). Each zoned
+free parcel of the hover's cut that the click adds or changes (no standing parcel of its block
+has its polygon and land use) is look 17 (`FreePreview`): look 0's soft white frame at
+`HOVER_PREVIEW_DIM` (0.5) of its opacity; its fill's land use carries 16 more and the fill shader
+draws it at `preview_dim` (the same 0.5) of the standing fill's opacity, by day and at night.
+Parcels of the touched blocks that stand unchanged, built parcels, unzoned free parcels and the
+chunk's other blocks keep their looks; the new curb bands lie under the hover's own halo (round
+V2). The drag's preview carries no mark (`RestPlan::cut`). A press that keeps the hover's parcels
+sets look 17 to look 0's colour and `preview_dim` to 1 until the drag ends: the drag's preview
+keeps today's look.
+
+**Cost (by reasoning and counters; no timing session, the user was at the machine).** A hover
+question whose key is unchanged adds the hash of the hover's lines (`O(points)`, no allocation)
+to round F4's question (0.003 ms at the median, 0.076 ms worst, on the benchmark city zoned with
+houses, 20.17); a pointer within one run asks exactly that. A question whose key changed adds,
+under the core, the Block press's own copy over the same lines (`RestCopy::of`: the blocks near
+the lines, the lines, the built land, the standing chunk lists; a press holds the core for its
+pick and this copy 0.012 to 0.111 ms at the median and 0.153 ms at worst in round F3's record of
+Street presses on the benchmark city, 20.16, F3-5; no Block press was timed), and indexes it on
+the main thread off the core (`O(b log b)`, the press's `begin`). The cut and the laying are the drag preview's (0.015 to 0.958 ms at the median, 1.130
+ms worst for a move's cut, round F3's record), with the mark's comparison added for the touched
+blocks (`O(p q v)` for `p` new and `q` standing parcels of `v` vertices, off the core). At most
+one cut is in flight, and a cut starts only when the key changed (another run, block or value,
+or an edit under the preview) or at the poll after one landed: cuts per second are bounded by
+one job in flight and by the pointer's changes of run. The take-over press holds the core no
+longer than any press. Nothing is asked, cut or laid while the pointer is still.
+
+**Expectations changed, each with its cause.** None of the existing tests' expectations moved:
+the face test's idle counters (120 frames, the tool off and on with the pointer still) are taken
+after the Street hover, where nothing is cut; its Block hover now cuts once before them, which
+no expectation counts. Changed beside the tests: `paint_tool_test.gd`'s stand-in bridge gains
+`paint_hover_preview_end`; the looks table test names look 17. A change of control no longer asks
+the hover while the pointer is over the interface (the tile just clicked): that question asked
+the ground behind the tiles and would have cut a preview there (round F4's rule, the hover keeps
+its last answer over the interface).
+
+**The bars as run** (the round's code, debug builds; no timing session):
+
+- *F8-1, the parcels without a click equal the click's:* Rust
+  (`preview_tests::a_block_press_takes_the_hover_preview_over_and_commits_it`, round W2's grid
+  town): the rest of a block beside houses with shops, an empty block whole with houses, keep
+  empty and erase: the hover's cut of each touched block equals the cache's entry after the
+  click, and the cache equals cuts from nothing. Godot (`parcel_paint_rest_test`, the step
+  `_test_hover_preview`): the Block hover over block SE shows its parcels with no click and no
+  drag, the standing meshes of their chunks hidden; the press and release there lay, per chunk,
+  the mesh the hover showed (its marks taken off). **Met.**
+- *F8-2, one cut per changed lines and value:* Rust (`the_hover_cuts_once_per_lines_and_value`):
+  the first hover cuts once, four pointers in the empty block and a still pointer none, another
+  value one, another block one, the Street control and a refused hover none (both end the
+  preview), a pointer anywhere in the run round a zoned stretch none. Godot: one cut for the
+  hover, none for three moves along the run and a second of stillness, one on coming back from
+  the interface, none for the Street control's hover, one for Ctrl with the Street control.
+  **Met.**
+- *F8-3, the ways out:* Godot: the parcels go over the interface, off every block (the street
+  between two blocks), with the Street control and at Ctrl up, and the standing meshes show
+  again; an undo under the hover cuts once more and shows the whole block's parcels; a zoning
+  step that zones the hovered place ends them, and the hover says the place is zoned. Rust: a
+  zoning step elsewhere and an undo move the key (two more cuts). **Met** (a road edit and a
+  load by reasoning: the store's updates are in the stamp; a load deactivates the tool).
+- *F8-4, the take-over:* Rust: a Block press with the hovered value at the hovered place takes the
+  preview over (the same key, its lines the hover's); another value or the Street control does
+  not. Godot: the press answers `hover_kept`, keeps the shown chunks undimmed, and no cut is
+  made from the press to the release. The drag's preview (the Street control) is unchanged: the
+  rest test's three drags, the move back and the cancel pass as before. **Met.**
+- *F8-5, the mark:* Rust (in the take-over test): the hover's cut equals the drag's cut of the
+  same lines polygon for polygon, curb line for curb line, but for the marks, which fall only on
+  zoned free parcels of the clicked value (beside the houses, none on the houses' parcels); the
+  drag's cut marks none. Godot: the hover's meshes carry marked vertices, look 17 is drawn at a
+  lower opacity than look 0, and the press undims them. **Met.**
+- *F8-6, nothing else moved:* `cargo test --lib` in debug: **4,037 passed, 0 failed, 331
+  ignored** (303 s); against the branch point two tests added (`paint/drag/preview_tests.rs`),
+  none removed, no expectation changed; the paint's, the drawing's and the bridge's modules 160
+  passed, 14 ignored, 7.0 s. The six Godot tests of the tool (`parcel_zoning_face_test`,
+  `paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test` with its new step and
+  `parcel_paint_notice_test` headless, `parcel_draw_test` in gamescope's headless backend) each
+  passed three times on the round's last debug library, and three times before on the library
+  before its last two behaviour-free edits, through `tools/godot_isolated.py` in throwaway
+  profiles, under the run lock, with `DISPLAY` and `WAYLAND_DISPLAY` unset; no `SCRIPT ERROR` or
+  shader error in any log. `cargo clippy --all-targets`: round F7's 13 warnings, none in a
+  touched file; `cargo doc --no-deps`: no `missing_docs` warning. **Met.**
+- *F8-7, cost:* above. **Met by reasoning.**
+- *F8-8, scope:* the brief's files, `nodes/sim/paint.rs` (the re-exports), and for step 3
+  `render/paint_mask.rs`, `paint_mask/rest.rs`, `paint_mask/fill.rs` and the looks table test,
+  `parcel_fill.gdshader` and `parcel_line.gdshaderinc` (the palette's size). No `unsafe`, no
+  dependency, no new `docs/*.md`, no save format step; nothing of the block maker, the kernel,
+  the book's rules or the Block click's rule.
+
+**Decided for review (round F8).**
+
+1. *The stamp:* the book's line steps and the block store's updates, not growth's counters; a
+   building grown under the hover's parcels shows once the hover changes, as in a drag.
+2. *A preview per key, not per pointer:* re-asked on coming back from the interface (one cut),
+   since its parcels went there.
+3. *The mark:* look 17 and a fill flag at `HOVER_PREVIEW_DIM` = 0.5 of a standing parcel's
+   opacity; only parcels the click adds or changes (by polygon and land use against the block's
+   standing ones); the new curb bands are not dimmed (the hover's halo lies over them). Other
+   values: 0.35 (fainter) or 0.65; a dashed frame for previewed parcels (a dash in look 17's row).
+4. *The take-over shows the kept parcels undimmed* (the drag's look) from the press to the
+   release, by the material (look 17's colour and `preview_dim`), not by a second cut.
+5. *An edit under the hover's parcels* asks the hover again from the outlines' change gates;
+   with no hover preview shown, an edit does not ask the hover (round F7's rule: its words wait
+   for the next pointer event).
+6. *A change of control asks no hover over the interface* (above).
+
+**Left.** The user's eye on the mark in the game. No timing record of a hover's cut (by
+reasoning; the drag's record stands). The V2 note of a hard land edge of the previewed frontage
+under a drag was not looked at.
+
+**What the next round needs.** The hover's preview is `PaintBridge::hover_preview` in the drag's
+slot; `paint_hover` answers `previewing` and `pending` on every answer that is not busy; the tool
+polls while `_pending`; `paint_preview`'s `hover` says whose result landed; `parcel_outlines.gd`
+keeps `_preview_is_hover` and `_marks_dimmed`. Look 17 is `OutlineLook::FreePreview` (18 looks:
+the Rust count, the shader's and the script's must move together; the looks table test holds
+them). A fill vertex's code 16 and above is a previewed parcel.

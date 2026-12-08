@@ -44,7 +44,7 @@ pub(crate) mod words;
 mod tests;
 
 pub(crate) use drag::{Committed, DragControl, ZoningDrag, preview_empty, stray_free_parcels};
-pub(crate) use hover::Hover;
+pub(crate) use hover::{Hover, PreviewAsk, ask_preview, preview_stamp, takes_over};
 pub(crate) use run::{block_at, zoned_curbs};
 
 /// A line step on the shared undo stack (`docs/parcels.md` section 20.2): the lines it drew and

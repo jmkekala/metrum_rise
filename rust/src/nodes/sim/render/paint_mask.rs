@@ -95,11 +95,20 @@ pub(crate) enum OutlineLook {
     /// The zoning drag's stretch while it is too short for a parcel of its land use (round V1):
     /// the stretch's band hollow, so it says so before the words do.
     StretchShort,
+    /// A zoned free parcel of the hover's parcel preview that the click would add or change
+    /// (round F8): [`Self::Free`]'s frame, quieter, and its fill flagged ([`FILL_PREVIEW`]), so
+    /// it reads as not yet zoned.
+    FreePreview,
 }
 
 /// The looks there are: the outline material's palette holds this many (`parcel_outlines.gd`,
 /// `LOOKS`; `parcel_line.gdshaderinc`, `LOOKS`).
-pub(crate) const LOOK_COUNT: u8 = 17;
+pub(crate) const LOOK_COUNT: u8 = 18;
+
+/// What a fill vertex of an [`OutlineLook::FreePreview`] parcel adds to its land use id in
+/// [`OutlineMesh::fill_custom0`]: the fill shader draws it at its `preview_dim` share of the
+/// opacity (`parcel_fill.gdshader`; `parcel_outlines.gd`, `HOVER_PREVIEW_DIM`).
+pub(crate) const FILL_PREVIEW: u8 = 16;
 
 /// The look number of the first curb look: a curb of value code `c` (1 to 10) is look
 /// `CURB_LOOK_BASE + c`.
@@ -108,7 +117,7 @@ pub(crate) const CURB_LOOK_BASE: u8 = 4;
 impl OutlineLook {
     /// The look's number in the outline material's palette: 0 to 4 the looks above
     /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14), 15 a snap,
-    /// 16 a stretch too short.
+    /// 16 a stretch too short, 17 a free parcel of the hover's preview.
     pub(crate) fn number(self) -> u8 {
         match self {
             OutlineLook::Free => 0,
@@ -119,6 +128,7 @@ impl OutlineLook {
             OutlineLook::Curb(value) => CURB_LOOK_BASE + value.code().max(1),
             OutlineLook::Snap => 15,
             OutlineLook::StretchShort => 16,
+            OutlineLook::FreePreview => 17,
         }
     }
 }
@@ -773,7 +783,8 @@ pub(crate) struct OutlineMesh {
     pub(crate) indices: Vec<i32>,
     /// The fills' positions.
     pub(crate) fill_vertices: Vec<[f32; 3]>,
-    /// Each fill vertex's land use id (1 to 9).
+    /// Each fill vertex's land use id (1 to 9), plus [`FILL_PREVIEW`] for a parcel of the
+    /// hover's preview.
     pub(crate) fill_custom0: Vec<f32>,
     /// Three a fill triangle, counter-clockwise seen from above.
     pub(crate) fill_indices: Vec<i32>,

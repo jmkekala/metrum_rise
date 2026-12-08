@@ -461,7 +461,7 @@ script is written by hand. A job file names the builds, the pack copy, the light
   20.19](parcels.md#2019-as-built-round-v1)). A named view (`eye` and `target`, or `h`; never a
   preset's) may drive the zoning tool as a player does: `"pointer": {"control": "street"|"block",
   "value": CODE, "hover": [X, Z]}` moves the pointer to that ground point and waits for the
-  hover's answer; `"drag": [[X, Z], ...]` presses at the first point and moves through the others
+  hover's answer (with `block`, until the parcels the click gives have landed: round F8, 20.23); `"drag": [[X, Z], ...]` presses at the first point and moves through the others
   with the button held, a frame each, and is held open at the shot with its live parcels landed,
   then cancelled by a right-click; `"release": true` commits it instead, as the player's release
   (a scene zoned in the game, as the round's city was). Values are the bridge's codes (0 erase, 1

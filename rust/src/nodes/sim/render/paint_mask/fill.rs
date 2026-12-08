@@ -13,7 +13,7 @@
 //! [`OUTLINE_STEP_M`] long: the outlines' step, so a fill's points are as far apart as an
 //! outline's and the fill follows the ground between them as the line does.
 
-use super::{ChunkParcels, OUTLINE_STEP_M, OutlineLook};
+use super::{ChunkParcels, FILL_PREVIEW, OUTLINE_STEP_M, OutlineLook};
 
 // Below this (square metres, twice a triangle's area) three points count as on one line.
 const FLAT_M2: f64 = 1e-6;
@@ -37,25 +37,29 @@ pub(crate) struct FillTriangles {
 }
 
 impl FillTriangles {
-    /// The fills of `parcels`' zoned free parcels ([`OutlineLook::Free`]). `O(sum v^3 + A / 32 m2)`
-    /// for polygons of `v` vertices (an ear search is `O(v^2)`, parcels have tens of vertices)
-    /// and the area `A` filled: about one vertex and two triangles per 32 m2.
+    /// The fills of `parcels`' zoned free parcels ([`OutlineLook::Free`], and
+    /// [`OutlineLook::FreePreview`] with its land use flagged by [`FILL_PREVIEW`]).
+    /// `O(sum v^3 + A / 32 m2)` for polygons of `v` vertices (an ear search is `O(v^2)`, parcels
+    /// have tens of vertices) and the area `A` filled: about one vertex and two triangles per
+    /// 32 m2.
     pub(crate) fn fill(&mut self, parcels: &ChunkParcels) {
         self.points.clear();
         self.starts.clear();
         self.land_uses.clear();
         self.indices.clear();
         for index in 0..parcels.starts.len() {
-            if parcels.looks[index] != OutlineLook::Free {
-                continue;
-            }
+            let flag = match parcels.looks[index] {
+                OutlineLook::Free => 0,
+                OutlineLook::FreePreview => FILL_PREVIEW,
+                _ => continue,
+            };
             let polygon = parcels.polygon(index);
             ears(polygon, &mut self.ring, &mut self.ears);
             if self.ears.is_empty() {
                 continue;
             }
             self.starts.push(self.points.len() as u32);
-            let land_use = parcels.land_uses[index];
+            let land_use = parcels.land_uses[index] + flag;
             for k in 0..self.ears.len() {
                 let [a, b, c] = self.ears[k];
                 self.subdivide(polygon[a], polygon[b], polygon[c], land_use);

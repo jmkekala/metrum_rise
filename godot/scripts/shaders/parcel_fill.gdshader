@@ -14,6 +14,9 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_dis
 uniform vec4 colors[16] : source_color;
 uniform float alpha_day = 0.3;
 uniform float alpha_night = 0.22;
+// A parcel of the hover's preview (round F8, `docs/parcels.md` 20.23) carries 16 more in
+// CUSTOM0.x and is drawn at this share of its opacity: not yet zoned.
+uniform float preview_dim = 1.0;
 // The hour and the sun's elevation in degrees (`scene_lighting.gd`): the key light's direction
 // follows the moon at night, the elevation is the sun's.
 global uniform vec2 scene_window_clock;
@@ -22,11 +25,13 @@ varying vec3 tint;
 varying float opacity;
 
 void vertex() {
-	int code = clamp(int(CUSTOM0.x + 0.5), 0, 15);
+	int raw = int(CUSTOM0.x + 0.5);
+	bool previewed = raw >= 16;
+	int code = clamp(previewed ? raw - 16 : raw, 0, 15);
 	tint = colors[code].rgb;
 	// the sun from 3 degrees below the horizon to 15 degrees up: night to day
 	float day = smoothstep(-3.0, 15.0, scene_window_clock.y);
-	opacity = colors[code].a * mix(alpha_night, alpha_day, day);
+	opacity = colors[code].a * mix(alpha_night, alpha_day, day) * (previewed ? preview_dim : 1.0);
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	float distance_m = length(view.xyz);
 	view.xyz *= max(distance_m - 0.05 - 0.002 * distance_m, 0.0) / max(distance_m, 1e-4);
