@@ -11,9 +11,12 @@ pub(crate) use parcel_slot::{
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 #[cfg(test)]
 pub(crate) use parcel_slot::tests as parcel_slot_tests;
-// The checks of a house on a generated plot (round P13c), for the core's scenarios.
+// The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
+// junction tally (round P13e2), for the core's scenarios.
 #[cfg(test)]
-pub(crate) use parcel_slot::plot_tests::{check_generated_house, street_line_of};
+pub(crate) use parcel_slot::plot_tests::{check_generated_plot, street_line_of};
+#[cfg(test)]
+pub(crate) use parcel_slot::shop_tests::junction_tally;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
@@ -652,7 +655,7 @@ impl BuildingAllocator {
             side_offset_m,
             front_gap_m: [0.0; 3],
             side_road: params.side_road(parcel),
-            drive_side: None,
+            plot_choice: None,
             plot: plot.trim.map(|lot| (lot, geometry)),
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
@@ -1182,7 +1185,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, projection.side),
             front_gap_m: [0.0; 3],
             side_road: None,
-            drive_side: None,
+            plot_choice: None,
             plot: None,
         })
     }
@@ -1647,7 +1650,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, building.side),
             front_gap_m: [0.0; 3],
             side_road: building.side_road,
-            drive_side: building.drive_side,
+            plot_choice: building.plot_choice,
             plot: None,
         })
     }
@@ -1928,7 +1931,7 @@ impl BuildingAllocator {
     fn placement_site(&self, placement: &ResolvedPlacement) -> Option<Site<'_>> {
         let entry = self.registry.get(&placement.asset_id)?;
         let cells = [placement.width_cells, placement.depth_cells].map(|c| c as u16);
-        Some(Site::of_placed(entry, placement.drive_side, cells))
+        Some(Site::of_placed(entry, placement.plot_choice, cells))
     }
 
     // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
@@ -2343,7 +2346,7 @@ impl BuildingAllocator {
             is_deserted: false,
             budget_distress: false,
             side_road: placement.side_road,
-            drive_side: placement.drive_side,
+            plot_choice: placement.plot_choice,
         });
         self.building_handles
             .register_appended(self.buildings.len());
@@ -2763,8 +2766,8 @@ struct ResolvedPlacement {
     front_gap_m: [f32; 3],
     // See `Building::side_road`.
     side_road: Option<crate::simulation::zoning::SideRoad>,
-    // See `Building::drive_side`: a house on a generated plot, its plot form.
-    drive_side: Option<crate::simulation::parcels::plot::PlotForm>,
+    // See `Building::plot_choice`: a building on a generated plot.
+    plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
     // The plot a free cell lot is trimmed to when this placement commits, and its geometry
     // (`ZONE-21`); `None` when the building keeps its whole lot or site.
     plot: Option<(
@@ -3143,7 +3146,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
-            drive_side: None,
+            plot_choice: None,
             plot: None,
         };
         let overlapping = ResolvedPlacement {
@@ -3167,7 +3170,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
-            drive_side: None,
+            plot_choice: None,
             plot: None,
         };
 

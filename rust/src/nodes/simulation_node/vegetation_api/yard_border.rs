@@ -97,15 +97,17 @@ fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
         })
         .collect();
     let mut stretches = Vec::new();
-    // Every standing neighbour with a generated plot keeps its stretch: at a placement each was
-    // built first (ids only rise: the lower-id rule), and when a standing house lays its border
-    // again (a level change, an asset reload, a road edit) or an undo gives a house back, the
-    // neighbour holds the line, handed to it at the removal. So the house is given as of the
-    // highest id.
+    // The lower-id rule: a neighbour with a generated plot of lower id keeps its stretch, built
+    // first (ids only rise). Two plots placed before one publication (a shop set beside a shop
+    // in the same frame, round P13e2) each find the other standing, so a plot given as of the
+    // highest id (as round P13d had it) left their shared line bare. When a standing house lays
+    // its border again (a level change, an asset reload, a road edit) or an undo gives a house
+    // back, a higher-id neighbour holds the line, handed to it at the removal, and the rows'
+    // `YARD_SHARE_M` test lays no module beside it.
     border_stretches(
         polygon,
         &front,
-        u64::MAX,
+        id,
         &neighbours,
         &mut BorderScratch::default(),
         &mut stretches,
@@ -136,6 +138,12 @@ pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout)
             Some(&laid),
         );
         for (cell, plant) in modules {
+            // Two rows meeting on a straight line (a vertex between collinear edges, as a joined
+            // plot's polygon has where its parcels met) both end on the same module: it is laid
+            // and recorded once (round P13e2). O(m) a module for the `m` laid, at a placement.
+            if laid.iter().any(|&(c, p)| c == cell && p == plant) {
+                continue;
+            }
             core.vegetation_edits.add(cell, plant);
             core.vegetation_edits
                 .bump_patch(layout.key(plant.x, plant.z));
@@ -228,4 +236,18 @@ fn on_an_edge(polygon: &[Point], plant: &Plant) -> bool {
             && (-ON_LINE_M..=length + ON_LINE_M).contains(&t)
             && (along.0 * ux + along.1 * uz).abs() >= WITH_EDGE_COS
     })
+}
+
+/// Whether the game lays a low hedge module like `plant` at `at` with `yaw` (`authored_clear`:
+/// on no road, building site or ground too steep), for the border tests' gap rule (round
+/// P13e2). O(1) samples.
+#[cfg(test)]
+pub(crate) fn hedge_module_clear(core: &SimCore, plant: &Plant, at: [f32; 2], yaw: f32) -> bool {
+    let plant = Plant {
+        x: at[0],
+        z: at[1],
+        yaw,
+        ..*plant
+    };
+    placement::authored_clear(core, &plant)
 }

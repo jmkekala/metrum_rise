@@ -37,12 +37,16 @@ pub struct AssetEntry {
     /// W3), by anchor index, ascending, asset-local `[x, z]`, the stop first and the door last.
     /// Derived at registration with `door_way`, never saved.
     pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
-    /// The house recipe's plots of a residential-low asset (`PARCEL-13` round P13c,
-    /// `docs/parcels.md` section 21.12): its inputs and both drive sides' sites, or why the
-    /// recipe refuses it (it then grows on no parcel); `None` for any other asset. Made at
-    /// registration, never saved.
-    pub(crate) house_plot: Option<
-        Result<Box<crate::simulation::parcels::plot::HousePlot>, crate::simulation::parcels::plot::Refusal>,
+    /// The generated plots of an asset a recipe serves (`PARCEL-13` rounds P13c and P13e2,
+    /// `docs/parcels.md` sections 21.12 and 21.16): a house's both drive sides' sites, a shop's
+    /// one site, or why the recipe refuses it (it then grows on no parcel of its land use);
+    /// `None` for an asset no recipe serves (`Recipe::serving`). Made at registration, never
+    /// saved.
+    pub(crate) plots: Option<
+        Result<
+            Box<crate::simulation::parcels::plot::AssetPlots>,
+            crate::simulation::parcels::plot::PlotRefusal,
+        >,
     >,
 }
 
@@ -237,11 +241,11 @@ impl AssetRegistry {
             door_way: ways.door,
             stop_ways: ways.stops,
             walls,
-            house_plot: None,
+            plots: None,
         };
-        // And a house's generated plots (`PARCEL-13` round P13c), from the walls above.
-        use crate::simulation::parcels::plot::HousePlot;
-        entry.house_plot = HousePlot::serves(&entry).then(|| HousePlot::read(&entry).map(Box::new));
+        // And the generated plots of the recipe its kind takes (`PARCEL-13` rounds P13c and
+        // P13e2), from the walls above.
+        entry.plots = crate::simulation::parcels::plot::AssetPlots::read(&entry);
         self.entries.insert(qid, entry);
     }
 

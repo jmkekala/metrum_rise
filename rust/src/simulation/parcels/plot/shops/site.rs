@@ -11,27 +11,14 @@ use super::super::court::{
 };
 use super::{BAY_LENGTH_MM, BAY_WIDTH_MM, LANE_MM, ShopInputs, ShopLayout};
 use crate::assets::asset::BayStand;
-use crate::assets::{Anchor, AnchorType, SiteSurface};
-use crate::simulation::buildings::walk_plan::AssetStopWays;
+use crate::assets::AnchorType;
 
-/// A shop's generated plot as a site's readers take it, asset-local `[x, z]` metres (21.2):
-/// what an authored site gives from its manifest, made from the layout instead.
-#[derive(Clone, Debug)]
-pub struct ShopSite {
-    /// The lot: the recipe rectangle `R` (its need `W x D`) as its `[min, max]` corners.
-    pub lot: [[f32; 2]; 2],
-    /// The anchors in a fixed order, so saved place and dock indices stay stable: the main
-    /// entrance (the building's own, as authored), the car Driveways by aisle, the freight
-    /// Driveway when docked, the places `0 .. m`, the loading bay when docked.
-    pub anchors: Vec<Anchor>,
-    /// The paving, in [`ShopLayout::surfaces`]' order, each wound positively in `[x, z]`.
-    pub surfaces: Vec<SiteSurface>,
-    /// The main entrance's way to the street, the door first (`AssetEntry::door_way`'s form).
-    pub door_way: Option<Box<[[f32; 2]]>>,
-    /// Each place's way to the door, by anchor index, the stop first and the door last
-    /// (`AssetEntry::stop_ways`' form).
-    pub stop_ways: AssetStopWays,
-}
+/// A shop's generated plot as a site's readers take it: the house recipe's `PlotSite`, one
+/// shape for every recipe, so the site source borrows one type (round P13e2). The anchors in a
+/// fixed order, so saved place and dock indices stay stable: the main entrance (the building's
+/// own, as authored), the car Driveways by aisle, the freight Driveway when docked, the places
+/// `0 .. m`, the loading bay when docked.
+pub use super::super::PlotSite as ShopSite;
 
 impl ShopLayout {
     /// The asset-local point, millimetres, of the point `[a, b]` of `R`: the inverse of
@@ -107,16 +94,30 @@ impl ShopLayout {
         let mut rects = Vec::new();
         self.surfaces(&mut rects);
         let surfaces = rects.iter().map(|s| site_surface(&need, s)).collect();
+        // A way's door end is the main entrance's own position, not its millimetre reading:
+        // the walkers' way starts where the entrance cache puts the door, bit for bit
+        // (`walk_ways.rs`), as round P13c fixed for the house recipe (round P13e2).
+        let door = [shop.entrance.position[0], shop.entrance.position[2]];
         let way = |points: &[[i64; 2]]| site_way(&need, points);
         let first_place = 1 + u32::from(aisles) + u32::from(docked);
         let stop_ways = (0..self.places())
-            .map(|i| (first_place + u32::from(i), way(&self.stop_way(i))))
+            .map(|i| {
+                let mut way = way(&self.stop_way(i));
+                if let Some(last) = way.last_mut() {
+                    *last = door;
+                }
+                (first_place + u32::from(i), way)
+            })
             .collect();
+        let mut door_way = way(&self.door_way());
+        if let Some(first) = door_way.first_mut() {
+            *first = door;
+        }
         ShopSite {
             lot,
             anchors,
             surfaces,
-            door_way: Some(way(&self.door_way())),
+            door_way: Some(door_way),
             stop_ways,
         }
     }

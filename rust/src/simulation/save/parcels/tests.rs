@@ -134,7 +134,7 @@ fn built_parcels_releases_counter_and_slots_round_trip() {
 /// other byte is refused.
 #[test]
 fn a_rectangles_byte_carries_the_plot_form_and_reads_round_p13cs_bytes() {
-    use crate::simulation::parcels::plot::{DriveSide, Walk};
+    use crate::simulation::parcels::plot::{DriveSide, PlotForm, Walk};
     let world = part_world();
     let site = SavedSite {
         block_origin: [0, 128_000],
@@ -144,17 +144,18 @@ fn a_rectangles_byte_carries_the_plot_form_and_reads_round_p13cs_bytes() {
         across: 0,
     };
     for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
-        let bytes = pack_site(&site, Some(form));
+        let choice = PlotChoice::house(form);
+        let bytes = pack_site(&site, Some(choice));
         assert_eq!(bytes.len(), SITE_BYTES);
-        assert_eq!(unpack_site(&bytes, &world), Some((site, Some(form))));
+        assert_eq!(unpack_site(&bytes, &world), Some((site, Some(choice))));
     }
     let mut bytes = pack_site(&site, None);
     assert_eq!(bytes[SITE_BYTES - 1], 0xFF);
     assert_eq!(unpack_site(&bytes, &world), Some((site, None)));
     for (byte, side) in [(0u8, DriveSide::Right), (1, DriveSide::Left)] {
         bytes[SITE_BYTES - 1] = byte;
-        let (_, form) = unpack_site(&bytes, &world).unwrap();
-        let form = form.unwrap();
+        let (_, choice) = unpack_site(&bytes, &world).unwrap();
+        let form = choice.and_then(PlotChoice::form).unwrap();
         assert_eq!((form.side(), form.walk(), form.gap_mm()), (side, Walk::Own, 6_000));
     }
     for byte in 16..0xFF {

@@ -30,6 +30,8 @@ mod placement;
 mod tree_clearance;
 mod world;
 mod yard_border;
+#[cfg(test)]
+pub(crate) use yard_border::hedge_module_clear;
 mod yard_planting;
 pub(crate) mod yard_preview;
 #[cfg(test)]

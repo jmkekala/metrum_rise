@@ -45,7 +45,7 @@ fn medium(kind: &str) -> String {
 // Every kind of the frozen pack with its land use and the steepest grades it takes along the
 // street and across it (section 18.3's table, round G1c; a level-2 house as its level-1 one).
 // The houses stand on generated plots (round P13c): their grades are the generated plots' with
-// the ladder of round P13s (21.16) at any street's line and on either drive side, the lower of
+// the ladder of round P13s (21.18) at any street's line and on either drive side, the lower of
 // each: along, a front door's walk joined at a longer gap (30 %) and a side door's longest gap
 // (31 %), so the borders are laid round a joined walk and deep plots; across, the least form's
 // (36 % and 37 %), which a line over 6 m reaches by the ladder's last try.
@@ -87,14 +87,16 @@ const KINDS: [(&str, LandUse, f32, f32); 13] = [
         0.08,
         0.35,
     ),
-    ("commercial.kiosk_1", LandUse::CommercialLow, 0.25, 0.40),
-    ("commercial.barber_1", LandUse::CommercialLow, 0.15, 0.35),
-    ("commercial.pharmacy_1", LandUse::CommercialLow, 0.11, 0.30),
+    // the shops on parcels stand on generated plots (round P13e2): their grades are
+    // `shop_tests.rs`'s
+    ("commercial.kiosk_1", LandUse::CommercialLow, 0.11, 0.38),
+    ("commercial.barber_1", LandUse::CommercialLow, 0.11, 0.34),
+    ("commercial.pharmacy_1", LandUse::CommercialLow, 0.04, 0.30),
     (
         "commercial.grocery_store_1",
         LandUse::CommercialLow,
-        0.18,
-        0.25,
+        0.02,
+        0.30,
     ),
     (
         "industrial.machinery_factory_1",
@@ -373,8 +375,9 @@ fn every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes() {
             laid += hedge.len() + planted.len();
             // a house this steep along the street stands past its ladder's first rung (round
             // P13s): its walk joined or its gap longer than its line, its border round that
-            if let Some(form) = core.allocator.buildings[index].drive_side
+            if let Some(form) = core.allocator.buildings[index].plot_choice.and_then(|c| c.form())
                 && ground == "along"
+                && land_use == LandUse::ResidentialLow
             {
                 let first = crate::simulation::buildings::allocator::street_line_of(&core, index)
                     .map(|(_, line, top)| line.min(top));
@@ -665,7 +668,7 @@ fn a_painted_town_grows_with_yards() {
         ) {
             let (hedge, planted) = checked_yard(core, index, &format!("building {index}"));
             yards += usize::from(!hedge.is_empty() && !planted.is_empty());
-            generated += usize::from(core.allocator.buildings[index].drive_side.is_some());
+            generated += usize::from(core.allocator.buildings[index].plot_choice.is_some());
         }
     }
     // round P13c: the houses stand on generated plots and lay none; the row houses lay theirs

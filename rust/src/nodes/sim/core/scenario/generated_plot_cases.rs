@@ -4,7 +4,7 @@
 //! 21.12): the painted town grows its houses on generated plots, its residents park on the
 //! generated places and walk home, and the town runs alike on one worker and on eight, after a
 //! save and a load in the middle, and beside a road edit, which moves no standing drive; each
-//! street side's houses at its street's line (round P13s, section 21.16).
+//! street side's houses at its street's line (round P13s, section 21.18).
 //!
 //! Every bar is proven by properties (each house's checks, runs compared with each other), not
 //! by pinned digests of the town's parcels, which the houses' cut in force decides.
@@ -13,43 +13,52 @@ use super::parcel_cases::{hour_hash, run_hours};
 use super::border_cases::{assert_hedges_equal, check_borders};
 use super::parcel_save_cases::{continue_alike, saved_and_loaded};
 use super::*;
-use crate::simulation::buildings::allocator::{LandKind, check_generated_house, street_line_of};
-use crate::simulation::parcels::plot::Walk;
+use crate::simulation::buildings::allocator::{LandKind, check_generated_plot, street_line_of};
+use crate::simulation::parcels::plot::{Recipe, Walk};
 use std::collections::BTreeMap;
-use crate::simulation::parcels::land_use::LandUse;
 use std::collections::BTreeSet;
 
-// The buildings on generated plots, with bar P13c-1 checked on every building: a building has
-// a generated site exactly when its land is a built parcel of residential low and its asset is
-// a house the recipe serves; none on a cell lot, an explicit site or another land use.
-fn generated_houses(core: &SimCore) -> Vec<usize> {
-    let mut houses = Vec::new();
+// The buildings on generated plots, with bars P13c-1 and P13e2-1 checked on every building: a
+// building has a generated site exactly when its land is a built parcel of a land use with a
+// recipe and its asset is served by that recipe (`docs/parcels.md` 21.16: residential low the
+// houses, commercial low the shops); none on a cell lot, an explicit site or another land use.
+// The houses, then the shops.
+pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 2] {
+    let mut found = [Vec::new(), Vec::new()];
     for (index, b) in core.allocator.buildings.iter().enumerate() {
         let land_use = match b.parcel_id.kind() {
             LandKind::Built(id) => core.parcels.built().get(id).map(|r| r.land_use),
             _ => None,
         };
-        let served = (core.allocator.registry.get(&b.asset_id))
-            .is_some_and(|entry| matches!(entry.house_plot, Some(Ok(_))));
-        let want = land_use == Some(LandUse::ResidentialLow) && served;
+        let recipe = (core.allocator.registry.get(&b.asset_id))
+            .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.recipe()));
+        let want = recipe.is_some() && land_use.and_then(Recipe::of_land_use) == recipe;
         let site = core.allocator.site_of(index).expect("a registered asset");
         assert_eq!(site.is_generated(), want, "{} on {land_use:?}", b.asset_id);
         assert_eq!(
-            b.drive_side.is_some(),
+            b.plot_choice.is_some(),
             want,
             "{} on {land_use:?}",
             b.asset_id
         );
-        if want {
-            houses.push(index);
+        match recipe.filter(|_| want) {
+            Some(Recipe::House) => found[0].push(index),
+            Some(Recipe::Shop) => found[1].push(index),
+            None => {}
         }
     }
+    found
+}
+
+// The houses on generated plots (`generated`).
+fn generated_houses(core: &SimCore) -> Vec<usize> {
+    let [houses, _] = generated(core);
     houses
 }
 
 // The cars parked on the places of the buildings `houses`, read from the parking system's own
 // rows (its saved form: each place's source and occupant).
-fn parked_on(core: &SimCore, houses: &[usize]) -> usize {
+pub(super) fn parked_on(core: &SimCore, houses: &[usize]) -> usize {
     let handles: BTreeSet<u64> = (houses.iter())
         .map(|&i| core.allocator.building_handles.handle(i).to_bits())
         .collect();
@@ -72,7 +81,7 @@ fn parked_on(core: &SimCore, houses: &[usize]) -> usize {
 // gap, round P13s) and pose's bits.
 fn drives(core: &SimCore) -> Vec<(u64, u8, [u32; 4])> {
     (core.allocator.buildings.iter())
-        .filter_map(|b| match (b.parcel_id.kind(), b.drive_side) {
+        .filter_map(|b| match (b.parcel_id.kind(), b.plot_choice) {
             (LandKind::Built(id), Some(side)) => Some((
                 id,
                 side.byte(),
@@ -94,7 +103,7 @@ pub(super) fn check_street_lines(core: &SimCore, moved: &BTreeSet<u64>) -> ([usi
     let mut sides: BTreeMap<u64, BTreeSet<u8>> = BTreeMap::new();
     for index in generated_houses(core) {
         let b = &core.allocator.buildings[index];
-        let form = b.drive_side.expect("a plot form");
+        let form = (b.plot_choice).and_then(|c| c.form()).expect("a plot form");
         assert!(form.gap_mm() >= 6_000, "{}: under 6 m", b.asset_id);
         gaps[usize::from(form.step())] += 1;
         let (key, line, top) = street_line_of(core, index).expect("a street side");
@@ -182,7 +191,7 @@ fn run(hours: u32, save_at: u32) -> Run {
     core.publish_pending_building_site_changes();
     let mut places = 0;
     for &index in &houses {
-        places += check_generated_house(core, index, &core.allocator.buildings[index].asset_id);
+        places += check_generated_plot(core, index, &core.allocator.buildings[index].asset_id);
     }
     let (gaps, sides) = check_street_lines(core, &BTreeSet::new());
     eprintln!("P13S town: houses at 6, 8, 10 and 12 m {gaps:?} on {sides} street sides");
@@ -195,7 +204,7 @@ fn run(hours: u32, save_at: u32) -> Run {
     }
 }
 
-fn in_pool<T: Send>(threads: usize, op: impl FnOnce() -> T + Send) -> T {
+pub(super) fn in_pool<T: Send>(threads: usize, op: impl FnOnce() -> T + Send) -> T {
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build()
@@ -247,7 +256,7 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
     let sides_before = side_keys(&town.core);
     town.core.publish_pending_building_site_changes();
     for index in generated_houses(&town.core) {
-        check_generated_house(&town.core, index, "before the road edit");
+        check_generated_plot(&town.core, index, "before the road edit");
     }
     commit_road(&mut town.core, (-200.0, -100.0), (-320.0, -100.0));
     let core = &mut town.core;
@@ -277,7 +286,7 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
             in_mouth += 1;
             continue;
         }
-        check_generated_house(core, index, "after the road edit");
+        check_generated_plot(core, index, "after the road edit");
     }
     eprintln!("P13C road edit: drives in the new junction's mouth {in_mouth}");
     // the street's lines (round P13s): every standing house keeps its gap and walk (above);
@@ -321,16 +330,16 @@ fn drive_in_a_junction_mouth(core: &SimCore, index: usize) -> bool {
         })
 }
 
-// The products a house's site feeds, by building: its drive side, pose, site client, entrance
-// and walked way.
-fn house_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
+// The products a generated site feeds, by building: its plot choice, pose, site client,
+// entrance and walked way.
+pub(super) fn plot_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
     (houses.iter())
         .map(|&i| {
             let b = &core.allocator.buildings[i];
             format!(
                 "{} {:?} {:?} {:?} {:?} {:?}",
                 b.asset_id,
-                b.drive_side,
+                b.plot_choice,
                 [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
                 core.allocator.building_sites[i],
                 core.allocator.entrances[i],
@@ -342,7 +351,7 @@ fn house_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
 
 /// Rebuild paths 3 and 5 of `docs/parcels.md` section 21.2 (round P13c): an asset reload makes
 /// every house's plots again at registration and its site, entrance and way again, equal to the
-/// bit; a removal takes the house with its drive side, and its undo gives it back with it, its
+/// bit (a shop's: `generated_shop_cases.rs`); a removal takes the house with its drive side, and its undo gives it back with it, its
 /// checks held. (A level change, path 4: `a_level_change_keeps_the_parcel_as_a_lot`; a load,
 /// path 2, and placement, path 1: above.)
 #[test]
@@ -361,7 +370,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     core.rebuild_building_entrances_internal();
     let houses = generated_houses(core);
     assert!(!houses.is_empty());
-    let before = house_products(core, &houses);
+    let before = plot_products(core, &houses);
     let hedges = super::border_cases::hedges(core).1;
     check_borders(core, "before the reload");
     let registry = &core.allocator.registry;
@@ -379,7 +388,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     assert_eq!(generated_houses(core), houses, "the reload");
-    assert_eq!(house_products(core, &houses), before, "the reload");
+    assert_eq!(plot_products(core, &houses), before, "the reload");
     // every border laid again on its plot as made now (round P13d), whole; the modules that
     // moved are those whose joints met a neighbour's rows laid in another order
     let again = super::border_cases::hedges(core).1;
@@ -393,7 +402,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     let index = houses[0];
     let (asset, side) = {
         let b = &core.allocator.buildings[index];
-        (b.asset_id.clone(), b.drive_side)
+        (b.asset_id.clone(), b.plot_choice)
     };
     let count = core.allocator.buildings.len();
     assert!(core.bulldoze_building(index));
@@ -406,11 +415,11 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     let back = (core.allocator.buildings.iter())
         .position(|b| {
             b.asset_id == asset
-                && b.drive_side == side
+                && b.plot_choice == side
                 && matches!(b.parcel_id.kind(), LandKind::Built(_))
         })
         .expect("the house given back");
     assert_eq!(generated_houses(core).len(), houses.len(), "the undo");
-    check_generated_house(core, back, "given back");
+    check_generated_plot(core, back, "given back");
     check_borders(core, "given back");
 }

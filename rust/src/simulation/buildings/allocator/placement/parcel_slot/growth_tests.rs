@@ -560,6 +560,26 @@ fn parcel_scan_record_on_the_benchmark_city() {
 #[test]
 #[ignore = "record of PARCEL-13 round P13c on the 30k benchmark city"]
 fn generated_plot_scan_record_on_the_benchmark_city() {
+    scan_record(LandUse::ResidentialLow, ZoneType::Residential, "P13C");
+}
+
+/// The record of `PARCEL-13` round P13e2 (`docs/parcels.md` section 21.16), round P13c's
+/// method on shop land: the commercial zone slot's scan on the 30k benchmark city, every block
+/// painted commercial low, the shops on generated plots: free parcels, shop candidates offered
+/// (by asset), assets tried and poses placed on single parcels; then the docked shops tried on
+/// every free parcel as growth places them (`junction_tally`): poses, refused by the freight
+/// junction rule (`ZONE-23`), placed. Run by hand:
+/// `$TEST_BINARY ...generated_shop_scan_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-13 round P13e2 on the 30k benchmark city"]
+fn generated_shop_scan_record_on_the_benchmark_city() {
+    let core = scan_record(LandUse::CommercialLow, ZoneType::Commercial, "P13E2");
+    let tally = super::shop_tests::junction_tally(&core);
+    eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): {tally:?}");
+}
+
+// The scan record of rounds P13c and P13e2 on `land_use` (zone slot `zone`), the city returned.
+fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use super::ScanCounts;
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
@@ -581,15 +601,15 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();
     for &(x, z) in &points {
-        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
+        fill(&mut core, LineValue::Land(land_use), x, z);
     }
     let free: usize = (core.parcels.painted_blocks())
         .map(|(_, e)| e.cut.free as usize)
         .sum();
-    // the residential-low assets: their distinct authored needs and generated keys
-    let (zone, density) = LandUse::ResidentialLow.zoning();
+    // the land use's assets: their distinct authored needs and generated keys
+    let (zone_type, density) = land_use.zoning();
     let profile = (core.zoning.profiles)
-        .runtime_id_for_zone_density(zone, density)
+        .runtime_id_for_zone_density(zone_type, density)
         .unwrap();
     let mut authored = Vec::new();
     let mut generated = Vec::new();
@@ -599,7 +619,7 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
         if let Some(need) = entry.plot_need().filter(|n| !authored.contains(n)) {
             authored.push(need);
         }
-        match super::parcel_need(entry, LandUse::ResidentialLow) {
+        match super::parcel_need(entry, land_use) {
             Some(need) if !generated.contains(&need.key()) => generated.push(need.key()),
             Some(_) => {}
             None => refused.push(candidate.qualified_id.clone()),
@@ -617,16 +637,30 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
             parcels: Some(&core.parcels),
         },
         &assets,
-        Some(ZoneType::Residential),
+        Some(zone),
     );
     let counts = ScanCounts::stop();
+    let offered = match zone {
+        ZoneType::Commercial => &found.commercial,
+        ZoneType::Industrial => &found.industrial,
+        _ => &found.residential,
+    };
+    // the parcels' candidates (free land, single or joined) by asset; the rest are cell lots
+    let mut by_asset = std::collections::BTreeMap::<&str, usize>::new();
+    for candidate in offered {
+        if matches!(candidate.action.parcel_id.kind(), LandKind::Free(_)) {
+            *by_asset.entry(candidate.action.asset_id.as_str()).or_default() += 1;
+        }
+    }
     eprintln!(
-        "P13C scan: painted blocks {}, free parcels {free}, house candidates offered {}; \
+        "{label} scan: painted blocks {}, free parcels {free}, candidates offered {} (on \
+         parcels {} {by_asset:?}); \
          single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
          ladder rungs beyond the first {}; \
          assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
         core.parcels.painted_block_count(),
-        found.residential.len(),
+        offered.len(),
+        by_asset.values().sum::<usize>(),
         counts.parcels,
         counts.assets,
         counts.poses,
@@ -636,4 +670,5 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
         authored.len(),
         generated.len(),
     );
+    core
 }

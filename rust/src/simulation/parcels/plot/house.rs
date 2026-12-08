@@ -1,38 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A house asset's generated plots, made once per asset (`docs/parcels.md` sections 21.2, 21.12
-//! and 21.16): the recipe's inputs, the layout for each plot form (drive side, walk's form and
-//! front gap) and its site in the manifest's types. A layout depends only on the asset and the
-//! form, so the sixteen sites are made at the asset's registration (`AssetRegistry::register`,
-//! which an asset reload runs again) and every building on a generated plot borrows its form's:
-//! no reader expands a layout.
+//! and 21.18): the recipe's inputs, the layout for each plot form (drive side, walk's form and
+//! front gap, round P13s) and its site in the manifest's types. A layout depends only on the
+//! asset and the form, so the sixteen sites are made at the asset's registration
+//! (`AssetPlots::read` in `AssetRegistry::register`, which an asset reload runs again) and every
+//! building on a generated plot borrows its form's: no reader expands a layout. Which assets
+//! the recipe serves is `Recipe::serving`'s table.
 
 use super::{DriveSide, HouseInputs, PlotForm, PlotLayout, PlotSite, Refusal};
 use crate::assets::AssetEntry;
-use crate::assets::asset::{PlacementMode, PlotNeed, ZoneClass};
+use crate::assets::asset::PlotNeed;
 
 /// A house asset's generated plots: its inputs and, for each plot form, the layout and its
-/// expanded site, indexed by [`PlotForm::index`].
+/// expanded site, indexed by [`PlotForm::index`] (on the heap: sixteen of each).
 #[derive(Clone, Debug)]
 pub struct HousePlot {
     /// The recipe's inputs of the asset.
     pub inputs: HouseInputs,
-    layouts: [PlotLayout; PlotForm::COUNT],
-    sites: [PlotSite; PlotForm::COUNT],
+    layouts: Box<[PlotLayout; PlotForm::COUNT]>,
+    sites: Box<[PlotSite; PlotForm::COUNT]>,
 }
 
 impl HousePlot {
-    /// Whether the house recipe serves `entry`'s kind: a zoned building of residential low
-    /// density, the assets legal on the residential-low land use, the one land use with a recipe
-    /// (stage 1). O(1).
-    pub fn serves(entry: &AssetEntry) -> bool {
-        entry.manifest.building.as_ref().is_some_and(|b| {
-            b.placement_mode == PlacementMode::ZonedPrivate
-                && b.zone_type == Some(ZoneClass::Residential)
-                && b.density_key().unwrap_or("low") == "low"
-        })
-    }
-
     /// The asset's plots: [`HouseInputs::read`], then the layout and its site for every plot
     /// form. `O(parts + wall points + places)`, once per asset; allocates the sixteen sites.
     pub fn read(entry: &AssetEntry) -> Result<HousePlot, Refusal> {
@@ -42,8 +32,8 @@ impl HousePlot {
         let sites = layouts.each_ref().map(|layout| layout.to_site(&inputs));
         Ok(HousePlot {
             inputs,
-            layouts,
-            sites,
+            layouts: Box::new(layouts),
+            sites: Box::new(sites),
         })
     }
 

@@ -43,7 +43,7 @@ use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::plot::PlotForm;
+use crate::simulation::parcels::plot::PlotChoice;
 use crate::simulation::parcels::place::{Plot, place_site};
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::Block;
@@ -467,7 +467,7 @@ impl BuildingAllocator {
 
     // Tries the candidate `ci` of `tried` with `need` at `pose`: the placement's checks and the
     // cached site solve, and keeps it in `best` when its selection key is the least so far. A
-    // house climbs its plot's ladder (`climb`, `docs/parcels.md` section 21.16): a rung the
+    // house climbs its plot's ladder (`climb`, `docs/parcels.md` section 21.18): a rung the
     // slope refuses tries the next, at most `LADDER_RUNGS`; on ground the first rung passes,
     // nothing more than before. The asset id is written into `asset`, which is reused:
     // nothing is allocated here once it has grown.
@@ -675,10 +675,11 @@ impl BuildingAllocator {
     /// documentation): its centre, the direction to its street, and its road edge and side, as
     /// the placement at its minute would stand it if nothing changes. What a proposed site's
     /// door is derived from (19.16 site 1). `None` when the land is gone or the asset does not
-    /// stand on its plot. A house on residential-low land stands on its generated plot: its
-    /// plot form comes with the pose (`None` for an authored site), the ladder's first rung (its
-    /// street's line with its own walk); on a slope the placement may take a later rung, further
-    /// back on the same street side (`docs/parcels.md` section 21.16). The cost of
+    /// stand on its plot. A house or a shop on its recipe's land stands on its generated plot:
+    /// its plot choice comes with the pose (`None` for an authored site), a house's the ladder's
+    /// first rung (its street's line with its own walk); on a slope the placement may take a
+    /// later rung, further back on the same street side (`docs/parcels.md` section 21.18). The
+    /// cost of
     /// [`free_land_plot`] and one pose.
     #[allow(clippy::type_complexity)]
     pub(crate) fn free_land_pose(
@@ -687,7 +688,7 @@ impl BuildingAllocator {
         key: u64,
         asset_id: &str,
         graph: &RegionGraph,
-    ) -> Option<(Vector2, Vector2, (usize, i8), Option<PlotForm>)> {
+    ) -> Option<(Vector2, Vector2, (usize, i8), Option<PlotChoice>)> {
         let land_use = book.free_parcel(key)?.land_use?;
         let need = parcel_need(self.registry.get(asset_id)?, land_use)?;
         let mut scratch = RectScratch::default();
@@ -695,7 +696,7 @@ impl BuildingAllocator {
         let block = book.store().block(plot.block)?;
         let land = (plot.key, plot.generation);
         let pose = parcel_pose(&need, &plot_of(&plot), land, block, graph, &mut scratch).ok()?;
-        Some((pose.center, pose.facing, (pose.edge_idx, pose.side), pose.drive))
+        Some((pose.center, pose.facing, (pose.edge_idx, pose.side), pose.choice))
     }
 }
 
@@ -738,7 +739,7 @@ fn parcel_placement(
         side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
         front_gap_m: [0.0; 3],
         side_road: None,
-        drive_side: pose.drive,
+        plot_choice: pose.choice,
         plot: None,
     }
 }

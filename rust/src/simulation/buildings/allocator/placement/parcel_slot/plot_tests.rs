@@ -34,7 +34,12 @@ const HOUSES: [&str; 6] = [
 // door, both for a front door.
 fn sides_of(core: &SimCore, asset: &str) -> Vec<DriveSide> {
     let entry = core.allocator.registry.get(asset).unwrap();
-    let house = entry.house_plot.as_ref().unwrap().as_ref().unwrap();
+    let Some(Ok(plots)) = entry.plots.as_ref() else {
+        panic!("{asset}: plots");
+    };
+    let crate::simulation::parcels::plot::AssetPlots::House(house) = &**plots else {
+        panic!("{asset}: a house");
+    };
     match house.inputs.face() {
         DoorFace::Front => vec![DriveSide::Right, DriveSide::Left],
         DoorFace::Right => vec![DriveSide::Right],
@@ -47,8 +52,20 @@ fn sides_of(core: &SimCore, asset: &str) -> Vec<DriveSide> {
 // the slope street (`slope_street`), through the allocator's slot and placement; the building's
 // index, or the refusal by name.
 fn place_house(core: &mut SimCore, asset: &str, force: Forced) -> Result<usize, String> {
+    place_generated(core, asset, LandUse::ResidentialLow, force)
+}
+
+// Places `asset` on the parcel (or joined plot) the book picks for its recipe rectangle on
+// `land_use` in the block of the slope street (`slope_street`), through the allocator's slot and
+// placement, with what `force` forces of a house's plot; the building's index, or the refusal by
+// name. Shared with the shops' tests (`shop_tests.rs`, round P13e2).
+pub(super) fn place_generated(
+    core: &mut SimCore,
+    asset: &str,
+    land_use: LandUse,
+    force: Forced,
+) -> Result<usize, String> {
     core.adopt_pending_cell_lots();
-    let land_use = LandUse::ResidentialLow;
     let block = block_at(core, 40.0, 30.0);
     let need = parcel_need(core.allocator.registry.get(asset).unwrap(), land_use)
         .unwrap()
@@ -95,20 +112,21 @@ fn place_house(core: &mut SimCore, asset: &str, force: Forced) -> Result<usize, 
 }
 
 // Whether `p` lies in `lot` within a millimetre.
-fn in_lot(lot: LotRect, p: [f32; 2]) -> bool {
+pub(super) fn in_lot(lot: LotRect, p: [f32; 2]) -> bool {
     (0..2).all(|c| p[c] >= lot.min[c] - 1e-3 && p[c] <= lot.max[c] + 1e-3)
 }
 
-/// What a house on a generated plot must hold (bars P13c-1 and P13c-2): its site generated for
-/// its drive side, every place proven by the game's lot proof (the automatic route from the
-/// Driveway), no rejection, the entrance on its own road and side with walking
-/// lanes, and the door way and every stop way inside the lot, which lies in its built parcel.
-/// Returns the places proven.
-pub(crate) fn check_generated_house(core: &SimCore, index: usize, name: &str) -> usize {
+/// What a building on a generated plot must hold (bars P13c-1, P13c-2, P13e2-2): its site
+/// generated for its plot choice, every place proven by the game's lot proof (the automatic
+/// route from its Driveway) and every loading bay by its dock proof (round P13e2: a shop's
+/// dock through its freight gate), no rejection, the entrance on its own road and side with
+/// walking lanes, and the door way and every stop way inside the lot, which lies in its built
+/// parcel. Returns the places proven.
+pub(crate) fn check_generated_plot(core: &SimCore, index: usize, name: &str) -> usize {
     let b = &core.allocator.buildings[index];
     let site = core.allocator.site_of(index).expect("a registered asset");
     assert!(site.is_generated(), "{name}: a generated site");
-    assert!(b.drive_side.is_some(), "{name}: a drive side");
+    assert!(b.plot_choice.is_some(), "{name}: a plot choice");
     let places = (site.anchors.iter())
         .filter(|a| a.anchor_type == crate::assets::AnchorType::Parking)
         .count();
@@ -121,6 +139,9 @@ pub(crate) fn check_generated_house(core: &SimCore, index: usize, name: &str) ->
     );
     assert!(proof.issues.is_empty(), "{name}: {:?}", proof.issues);
     assert_eq!(proof.bays.len(), places, "{name}: every place proven");
+    let docks = crate::simulation::parking::lots::dock_anchor_count(&site.anchors);
+    assert!(proof.dock_issues.is_empty(), "{name}: {:?}", proof.dock_issues);
+    assert_eq!(proof.docks.len(), docks, "{name}: every dock proven");
     assert!(
         core.parking_rejections(index).is_empty(),
         "{name}: {:?}",
@@ -186,12 +207,13 @@ pub(crate) fn street_line_of(core: &SimCore, index: usize) -> Option<(u64, u8, u
     use crate::simulation::parcels::rect::rect_depth_room;
     use crate::simulation::parcels::types::Block;
     let b = &core.allocator.buildings[index];
-    let (LandKind::Built(id), Some(form)) = (b.parcel_id.kind(), b.drive_side) else {
+    let form = b.plot_choice.and_then(|choice| choice.form());
+    let (LandKind::Built(id), Some(form)) = (b.parcel_id.kind(), form) else {
         return None;
     };
     let (record, saved) = (core.parcels.built().get(id)?, core.parcels.built().site(id)?);
-    let house = (core.allocator.registry.get(&b.asset_id))?.house_plot.as_ref()?.as_ref().ok()?;
-    let least = house.layout(PlotForm::of_side(form.side())).need();
+    let plots = (core.allocator.registry.get(&b.asset_id))?.plots.as_ref()?.as_ref().ok()?;
+    let least = plots.layout_need(crate::simulation::parcels::plot::PlotChoice::side(form.side()))?;
     let rect = saved.rect(&least);
     let o = saved.block_origin;
     let polygon: Vec<_> = record.polygon.iter().map(|p| [p[0] - o[0], p[1] - o[1]]).collect();
@@ -219,8 +241,9 @@ pub(crate) fn street_line_of(core: &SimCore, index: usize) -> Option<(u64, u8, u
 fn on_slope(asset: &str, gradient: Vector2, force: Forced) -> Result<PlotForm, String> {
     let mut core = slope_street(gradient, HOUSE);
     let index = place_house(&mut core, asset, force)?;
-    check_generated_house(&core, index, &format!("{asset} {gradient:?}"));
-    Ok(core.allocator.buildings[index].drive_side.expect("a plot form"))
+    check_generated_plot(&core, index, &format!("{asset} {gradient:?}"));
+    let choice = core.allocator.buildings[index].plot_choice;
+    Ok(choice.and_then(|c| c.form()).expect("a plot form"))
 }
 
 // The ladder on the drive side `side`, at the street's line of `line` steps.
@@ -391,7 +414,12 @@ fn every_street_side_of_the_painted_town_has_one_line() {
     let mut core = super::tests::painted_town();
     core.adopt_pending_cell_lots();
     let entry = core.allocator.registry.get(HOUSE).unwrap();
-    let house = entry.house_plot.as_ref().unwrap().as_ref().unwrap();
+    let Some(Ok(plots)) = entry.plots.as_ref() else {
+        panic!("{HOUSE}: plots");
+    };
+    let crate::simulation::parcels::plot::AssetPlots::House(house) = &**plots else {
+        panic!("{HOUSE}: a house");
+    };
     let (mut scratch, mut front) = (RectScratch::default(), Vec::new());
     let mut sides: BTreeMap<u64, BTreeSet<u8>> = BTreeMap::new();
     let (mut plots, mut held_back) = (0, 0);

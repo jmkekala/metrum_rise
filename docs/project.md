@@ -858,7 +858,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13d (2026-12-08, for review; [`parcels.md` 21.15](parcels.md#2115-as-built-round-p13d)):
   those houses stand in a low hedge on their parcel's border, open at the drive and the walk, one
   hedge on a line two houses share whatever the order of building and removal; no save change.
-  Round P13s (2026-12-08, for review; [`parcels.md` 21.16](parcels.md#2116-as-built-round-p13s)):
+  Round P13e2 (2026-12-08, for review; [`parcels.md` 21.16](parcels.md#2116-as-built-round-p13e2)):
+  shops grown on painted shop land stand on generated plots (a parking court in front, a dock lane
+  to the pharmacy's and the grocery's loading bay, the low hedge on the border); one table names
+  each land use's recipe; save format 137 kept; houses, cell lots and explicit sites unchanged.
+  Round P13s (2026-12-08, for review; [`parcels.md` 21.18](parcels.md#2118-as-built-round-p13s)):
   each street side's houses stand at one line, 6, 8 or 10 m from the street, further back on a
   slope; a front door joins its walk to the drive on steep land; every house has a paved court;
   kept in the drive side's byte (format 137, older saves read as 6 m with the walk).

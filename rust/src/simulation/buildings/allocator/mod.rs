@@ -43,7 +43,7 @@ pub(crate) use placement::{
 #[cfg(test)]
 pub(crate) use placement::parcel_slot_tests;
 #[cfg(test)]
-pub(crate) use placement::{check_generated_house, street_line_of};
+pub(crate) use placement::{check_generated_plot, junction_tally, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_land::PAINT_READS;
 #[cfg(test)]
@@ -261,13 +261,13 @@ pub struct Building {
     /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
     /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
     pub side_road: Option<crate::simulation::zoning::SideRoad>,
-    /// The plot form of a house standing on a generated plot (`PARCEL-13` rounds P13c and P13s,
-    /// `docs/parcels.md` sections 21.12 and 21.16): its drive side, walk's form and front gap,
-    /// chosen at placement on a residential-low parcel, kept while it stands and read back from
-    /// the save's built parcel (the drive side's byte); the building's site is then its asset's
-    /// generated site of this form. `None` for every other building, whose site is its asset's
-    /// own.
-    pub drive_side: Option<crate::simulation::parcels::plot::PlotForm>,
+    /// The one byte a building standing on a generated plot keeps of its layout (`PARCEL-13`
+    /// rounds P13c, P13e2 and P13s, `docs/parcels.md` sections 21.12, 21.16 and 21.18): a
+    /// house's plot form (its drive side, walk's form and front gap), 0 for a shop. Set at
+    /// placement on a parcel of a land use with a recipe, kept while it stands and read back from
+    /// the save's built parcel; the building's site is then its asset's generated site for this
+    /// choice. `None` for every other building, whose site is its asset's own.
+    pub plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
     /// Column index (along the road) of the building's leading cell.
     pub cell_x: usize,
     /// Depth offset of the building's leading cell (0 = frontage row).
@@ -1661,7 +1661,19 @@ impl BuildingAllocator {
         asset_id: &str,
         catalog: &RuntimeEconomyCatalog,
     ) -> Option<u32> {
-        if let Some(profile_id) = self.registry.economy_profile(asset_id) {
+        Self::worker_capacity_of(self.registry.get(asset_id), catalog)
+    }
+
+    /// [`Self::worker_capacity_for_asset_with_catalog`] of a registry entry (`None`: an asset not
+    /// registered, which has no workers): its economy profile's worker capacity in `catalog`,
+    /// `None` for a profile that does not resolve; else the manifest's own count, 0 without one.
+    /// What the shop recipe's places read at registration (`AssetPlots::read`). O(1).
+    pub(crate) fn worker_capacity_of(
+        entry: Option<&crate::assets::AssetEntry>,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> Option<u32> {
+        let building = entry.and_then(|entry| entry.manifest.building.as_ref());
+        if let Some(profile_id) = building.and_then(|b| b.economy_profile.as_deref()) {
             if let Some(profile) = catalog.profile_for_id(profile_id)
                 && profile.runtime_supported
             {
@@ -1669,7 +1681,7 @@ impl BuildingAllocator {
             }
             return None;
         }
-        Some(self.registry.worker_capacity(asset_id))
+        Some(building.and_then(|b| b.worker_capacity).unwrap_or(0))
     }
 
     /// Returns physical worker slots for a placed building, including its committed work area.

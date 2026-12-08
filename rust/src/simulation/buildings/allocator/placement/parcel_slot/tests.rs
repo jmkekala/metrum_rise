@@ -450,9 +450,10 @@ fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
         for (name, direction, (steepest, next, why)) in directions {
             for (grade, want) in [(steepest, Ok(())), (next, Err(why.to_owned()))] {
                 let (parcel, lot) = on_ground(asset, direction * grade);
-                // a house on a parcel stands on a generated plot (round P13c), whose grades
-                // `plot_tests.rs` records; its authored site on a lot keeps this table's
-                if land_use_of(asset) != LandUse::ResidentialLow {
+                // a house or a shop on a parcel stands on a generated plot (rounds P13c and
+                // P13e2), whose grades `plot_tests.rs` and `shop_tests.rs` record; its authored
+                // site on a lot keeps this table's
+                if !super::has_recipe(land_use_of(asset)) {
                     assert_eq!(parcel, want, "{asset} on a parcel, {name} {grade}");
                 }
                 assert_eq!(lot, want, "{asset} on a lot, {name} {grade}");

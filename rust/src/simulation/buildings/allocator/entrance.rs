@@ -650,19 +650,19 @@ impl BuildingAllocator {
                 let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
                 let building = self.buildings.get(index)?;
                 let mut center = Vector2::new(building.center_x, building.center_y);
-                // A house on a generated plot: the asked asset's generated site for the
-                // building's drive side, its pose its layout's on the saved rectangle (a level
+                // A building on a generated plot: the asked asset's generated site for the
+                // building's plot choice, its pose its layout's on the saved rectangle (a level
                 // change lays the new layout there, `docs/parcels.md` section 21.12).
-                let generated = (building.drive_side)
-                    .and_then(|side| Some((side, Site::generated(asset, side)?)));
+                let generated = (building.plot_choice)
+                    .and_then(|choice| Some((choice, Site::generated(asset, choice)?)));
                 let candidate = match generated {
-                    Some((side, site)) => {
+                    Some((choice, site)) => {
                         if building.asset_id != asset_id
                             && let Some(saved) = parcels.and_then(|book| book.built().site(id))
-                            && let Some(house) =
-                                asset.house_plot.as_ref().and_then(|h| h.as_ref().ok())
+                            && let Some(need) = (asset.plots.as_ref())
+                                .and_then(|p| p.as_ref().ok()?.layout_need(choice))
                         {
-                            let pose = saved.pose(&house.layout(side).need()).to_engine();
+                            let pose = saved.pose(&need).to_engine();
                             center = Vector2::new(pose.center_x, pose.center_y);
                         }
                         site

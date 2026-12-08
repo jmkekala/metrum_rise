@@ -49,6 +49,10 @@ fn owners(core: &SimCore) -> BTreeMap<ModuleKey, (u64, u32)> {
     owner
 }
 
+// How far across a line a standing hedge keeps a row from being laid beside it (`YARD_SHARE_M`),
+// with the rows' `f32` rounding.
+const SHARE_M: f64 = 2.5 + 0.05;
+
 // The distance from `p` to the segment `a`-`b`, metres.
 fn to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
@@ -92,7 +96,9 @@ fn to_polygon(p: [f64; 2], ring: &[[f64; 2]]) -> f64 {
 /// - every yard record of a built parcel names a standing building of that build; every
 ///   recorded module stands, none is recorded twice, and no hedge module stands unrecorded;
 /// - on each side or rear edge of a house's parcel, modules stand along the whole edge (centres
-///   at most a module apart, the ends within 1.6 m of the corners) and two modules within a
+///   at most a module apart, the ends within 1.6 m of the corners), its own or, within
+///   `YARD_SHARE_M` across, a standing hedge it is not laid beside, a longer gap only where the
+///   game refuses a module at its middle (round P13e2), and two modules within a
 ///   quarter of a module of each other belong to one record: one hedge on the line, whoever
 ///   laid it;
 /// - on each frontage edge the row stands 750 mm inside, and it is open only where the house's
@@ -108,14 +114,16 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
             assert!(standing, "{name}: the record {key:?} of a building gone");
         }
     }
-    // each hedge module's centre, direction and record
+    // each hedge module's centre, direction and record, and one module as the low hedge's plant
     let mut modules: Vec<(Point2, Point2, (u64, u32))> = Vec::new();
+    let mut template: Option<AuthoredPlant> = None;
     for cell in core.vegetation_edits.sorted_cells() {
         for plant in core.vegetation_edits.cell(cell).1 {
             if crate::nodes::simulation_node::vegetation_api::is_hedge(plant) {
                 let key = *owner
                     .get(&module_key(cell, plant))
                     .unwrap_or_else(|| panic!("{name}: a hedge module no yard records: {plant:?}"));
+                template.get_or_insert(*plant);
                 let yaw = f64::from(plant.yaw);
                 modules.push((
                     [f64::from(plant.x), f64::from(plant.z)],
@@ -197,24 +205,66 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
                 }
                 continue;
             }
+            // an edge shorter than a module (a seam's 5 mm jog between land uses, 20.3) holds
+            // none: its corners' modules close it (round P13e2)
+            if length < 1.0 {
+                continue;
+            }
             let on = line(0.0, 0.6);
-            assert!(!on.is_empty(), "{name}: built id {id} edge {i} bare");
+            // The line is covered by this record's row or by a hedge standing within
+            // `YARD_SHARE_M` across it, which the row is not laid beside (round P13e2: an
+            // authored neighbour's yard hedge on a line a shop shares with it).
+            let cover: Vec<f64> = {
+                let mut cover: Vec<f64> = (modules.iter())
+                    .filter(|(_, along, _)| (along[0] * u[0] + along[1] * u[1]).abs() >= 0.97)
+                    .filter_map(|&(p, _, _)| {
+                        let q = [p[0] - a[0], p[1] - a[1]];
+                        let t = q[0] * u[0] + q[1] * u[1];
+                        let left = u[0] * q[1] - u[1] * q[0];
+                        (left.abs() <= SHARE_M && t >= -0.6 && t <= length + 0.6).then_some(t)
+                    })
+                    .collect();
+                cover.sort_by(f64::total_cmp);
+                cover
+            };
+            // A stretch the row leaves where the game refuses a module (`authored_clear`: an
+            // authored neighbour's site or its graded ground reaching the line, round P13e2):
+            // the low hedge's module at the gap's middle, running with the edge, is refused.
+            let refused = |t0: f64, t1: f64| {
+                let t = (t0 + t1) / 2.0;
+                template.is_some_and(|plant| {
+                    let at = [(a[0] + u[0] * t) as f32, (a[1] + u[1] * t) as f32];
+                    let yaw = (-u[1]).atan2(u[0]) as f32;
+                    !crate::nodes::simulation_node::vegetation_api::hedge_module_clear(
+                        core, &plant, at, yaw,
+                    )
+                })
+            };
+            if cover.is_empty() {
+                assert!(
+                    refused(0.0, length),
+                    "{name}: built id {id} edge {i} of {length} bare"
+                );
+                continue;
+            }
             assert!(
-                on[0].0 <= 1.6,
+                cover[0] <= 1.6 || refused(0.0, cover[0]),
                 "{name}: built id {id} edge {i} starts at {}",
-                on[0].0
+                cover[0]
             );
-            let last = on[on.len() - 1].0;
+            let last = cover[cover.len() - 1];
             assert!(
-                last >= length - 1.6,
+                last >= length - 1.6 || refused(last, length),
                 "{name}: built id {id} edge {i} ends at {last} of {length}"
             );
-            for w in on.windows(2) {
+            for w in cover.windows(2) {
                 assert!(
-                    w[1].0 - w[0].0 <= 1.0 + 1e-3,
+                    w[1] - w[0] <= 1.0 + 1e-3 || refused(w[0], w[1]),
                     "{name}: built id {id} edge {i} gap at {}",
-                    w[0].0
+                    w[0]
                 );
+            }
+            for w in on.windows(2) {
                 if w[1].0 - w[0].0 < 0.25 {
                     assert_eq!(
                         w[0].1, w[1].1,
@@ -268,7 +318,7 @@ pub(super) fn assert_hedges_equal(a: &SimCore, b: &SimCore, name: &str) {
 // The free parcel of the painted town's house block holding the world point `at` (metres): its
 // key.
 fn free_parcel_at(core: &SimCore, at: [f64; 2]) -> Option<u64> {
-    let block = crate::simulation::parcels::book::tests::block_at(core, -100.0, -100.0);
+    let block = crate::simulation::parcels::book::tests::block_at(core, at[0] as f32, at[1] as f32);
     let entry = core.parcels.free_block(block)?;
     let o = entry.origin;
     let local = [
@@ -280,16 +330,17 @@ fn free_parcel_at(core: &SimCore, at: [f64; 2]) -> Option<u64> {
     Some(entry.keys[i])
 }
 
-// The slot of `HOUSE` on the free parcel `key`, resolved and not placed.
+// The slot of `asset` on the free parcel `key`, resolved and not placed.
 fn slot_on(
     core: &SimCore,
+    asset: &str,
     key: u64,
 ) -> Option<crate::simulation::buildings::allocator::ParcelSlot> {
     let plot = core.parcels.free_parcel_to_build(key)?;
     let road_block = core.parcels.store().block(plot.block)?;
     core.allocator
         .resolve_parcel_slot(
-            HOUSE,
+            asset,
             &plot,
             road_block,
             &core.zoning,
@@ -301,12 +352,12 @@ fn slot_on(
         .ok()
 }
 
-// Builds `HOUSE` on the free parcel holding `at` through the slot and the placement, publishes
+// Builds `asset` on the free parcel holding `at` through the slot and the placement, publishes
 // it; its handle's bits.
-fn build(core: &mut SimCore, at: [f64; 2]) -> u64 {
+fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
     core.adopt_pending_cell_lots();
     let key = free_parcel_at(core, at).expect("a free parcel there");
-    let slot = slot_on(core, key).expect("the house fits");
+    let slot = slot_on(core, asset, key).expect("the asset fits");
     let index = core.allocator.place_on_parcel(
         &mut core.parcels,
         slot,
@@ -330,10 +381,15 @@ fn remove(core: &mut SimCore, handle: u64) {
     core.publish_pending_building_site_changes();
 }
 
-// Four free parcels of the house block in a row, each sharing a line with the next: a point
-// inside each (its vertices' mean, the parcels being convex).
-fn row_of_four(core: &SimCore) -> [[f64; 2]; 4] {
-    let block = crate::simulation::parcels::book::tests::block_at(core, -100.0, -100.0);
+// `N` free parcels of the block holding `at` in a row, each sharing a line with the next and
+// taking the asset of its place in `assets`: a point inside each (its vertices' mean, the
+// parcels being convex). `None` without such a row.
+fn row_of<const N: usize>(
+    core: &SimCore,
+    at: [f32; 2],
+    assets: [&str; N],
+) -> Option<[[f64; 2]; N]> {
+    let block = crate::simulation::parcels::book::tests::block_at(core, at[0], at[1]);
     let entry = core.parcels.free_block(block).unwrap();
     let o = entry.origin;
     let world: Vec<Vec<Point>> = (entry.free_parcels().iter())
@@ -368,24 +424,24 @@ fn row_of_four(core: &SimCore) -> [[f64; 2]; 4] {
             s[1] / p.len() as f64 / 1000.0,
         ]
     };
-    for start in (0..world.len()).filter(|&i| slot_on(core, entry.keys[i]).is_some()) {
+    for start in (0..world.len()).filter(|&i| slot_on(core, assets[0], entry.keys[i]).is_some()) {
         let mut chain = vec![start];
-        while chain.len() < 4 {
+        while chain.len() < N {
             let last = chain[chain.len() - 1];
             let Some(next) = (0..world.len()).find(|j| {
                 !chain.contains(j)
                     && shares(&world[last], &world[*j])
-                    && slot_on(core, entry.keys[*j]).is_some()
+                    && slot_on(core, assets[chain.len()], entry.keys[*j]).is_some()
             }) else {
                 break;
             };
             chain.push(next);
         }
-        if chain.len() == 4 {
-            return [0, 1, 2, 3].map(|k| centre(&world[chain[k]]));
+        if chain.len() == N {
+            return Some(std::array::from_fn(|k| centre(&world[chain[k]])));
         }
     }
-    panic!("no row of four parcels");
+    None
 }
 
 /// Bar P13d-2: a row of four house parcels built in every order of two neighbours and removed in
@@ -405,12 +461,12 @@ fn a_row_of_four_house_parcels_keeps_one_hedge_on_each_shared_line_in_every_orde
     ];
     for (s, (builds, removals)) in SEQUENCES.iter().enumerate() {
         let mut core = painted_town();
-        let row = row_of_four(&core);
+        let row = row_of(&core, [-100.0, -100.0], [HOUSE; 4]).expect("a row of four parcels");
         let mut handles = [0u64; 4];
         let records = |core: &SimCore| core.vegetation_edits.yard_hedges().count();
         for &k in *builds {
             let epoch = core.vegetation_edits.epoch();
-            handles[k] = build(&mut core, row[k]);
+            handles[k] = build(&mut core, HOUSE, row[k]);
             let (openings, shared) = check_borders(&core, &format!("{s} built {k}"));
             eprintln!(
                 "P13D border {s} built {k}: patch bumps {}, records {}, street openings {openings}, modules on shared lines {shared}",
@@ -436,7 +492,7 @@ fn a_row_of_four_house_parcels_keeps_one_hedge_on_each_shared_line_in_every_orde
             );
             // the first parcel removed is built again among its standing neighbours, then goes
             if step == 0 {
-                handles[k] = build(&mut core, row[k]);
+                handles[k] = build(&mut core, HOUSE, row[k]);
                 check_borders(&core, &format!("{s} built {k} again"));
                 let path = temp(&format!("row{s}b"));
                 let loaded = save_and_load(&mut core, &path);
@@ -452,4 +508,141 @@ fn a_row_of_four_house_parcels_keeps_one_hedge_on_each_shared_line_in_every_orde
             "{s}: no hedge left on the empty row"
         );
     }
+}
+
+// Builds `assets` on the row `row` in `builds`' order and removes them in `removals`' order,
+// checking every border after each step and the yard records and the standing hedge after a
+// save and a load; no hedge is left at the end.
+fn build_and_remove(
+    core: &mut SimCore,
+    row: &[[f64; 2]],
+    assets: &[&str],
+    (builds, removals): (&[usize], &[usize]),
+    name: &str,
+) {
+    let mut handles = vec![0u64; row.len()];
+    for &k in builds {
+        handles[k] = build(core, assets[k], row[k]);
+        let (openings, shared) = check_borders(core, &format!("{name} built {k}"));
+        eprintln!(
+            "P13E2 border {name} built {k}: street openings {openings}, modules on shared lines {shared}"
+        );
+    }
+    let path = temp(&format!("p13e2-{name}"));
+    let loaded = save_and_load(core, &path);
+    std::fs::remove_file(path).unwrap();
+    assert_hedges_equal(core, &loaded, name);
+    for &k in removals {
+        remove(core, handles[k]);
+        check_borders(core, &format!("{name} removed {k}"));
+    }
+    assert_eq!(hedges(core).1.len(), 0, "{name}: no hedge left");
+}
+
+/// Round P13e2 with round P13d's border: a shop on a generated plot lays the low hedge on its
+/// parcel's border by the house's path, open where its aisles' and lane's paving crosses the
+/// street row; one hedge on a line a shop shares with a shop (a row of the grid town's shop
+/// block: kiosk, barber, kiosk, barber) and with a house (the house block with one parcel's
+/// frontage rezoned for shops), in both orders of building and removal; the records and the
+/// hedge the same after a save and a load.
+#[test]
+fn a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::{BARBER, KIOSK};
+    let shops = [KIOSK, BARBER];
+    for (s, order) in [
+        (&[0usize, 1][..], &[0usize, 1][..]),
+        (&[1, 0][..], &[1, 0][..]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut core = painted_town();
+        let row = row_of(&core, [100.0, -100.0], shops).expect("a row of shop parcels");
+        build_and_remove(
+            &mut core,
+            &row,
+            &shops,
+            (order.0, order.1),
+            &format!("shops {s}"),
+        );
+    }
+    // the house block, the second parcel of a row of two rezoned for shops
+    for (s, (builds, removals)) in [
+        (&[0usize, 1][..], &[0usize, 1][..]),
+        (&[1, 0][..], &[1, 0][..]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // a street whose north side is zoned for houses on its west half and for shops on its
+        // east half, so a shop parcel and a house parcel meet across the land uses' 5 mm seam
+        // (20.3): one hedge on the line, the second row not laid beside the first
+        // (`YARD_SHARE_M`)
+        let mut core = mixed_street();
+        let mixed = across_the_seam(&core);
+        build_and_remove(
+            &mut core,
+            &mixed,
+            &[KIOSK, HOUSE],
+            (builds, removals),
+            &format!("mixed {s}"),
+        );
+    }
+}
+
+// A blank world with one street along x from -80 to 80 m, its north side zoned by two frontage
+// lines 12 m off the centreline: houses from -75 to 0 m, shops from 0 to 75 m.
+fn mixed_street() -> SimCore {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    let mut core = blank_world(|core| plane(core, Vector2::ZERO));
+    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    add_street(
+        &mut core,
+        &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
+    )
+    .expect("the street");
+    core.adopt_pending_cell_lots();
+    let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
+    for (land_use, from, to) in [
+        (LandUse::ResidentialLow, (-75.0, 12.0), (0.0, 12.0)),
+        (LandUse::CommercialLow, (0.0, 12.0), (75.0, 12.0)),
+    ] {
+        let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+        assert!(matches!(done, Some(Ok(_))), "{land_use:?}: {done:?}");
+    }
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// On `mixed_street`, the shop parcel nearest the houses' land that takes the kiosk and the house
+// parcel nearest the shops' land that takes the house: a point inside each.
+fn across_the_seam(core: &SimCore) -> [[f64; 2]; 2] {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::KIOSK;
+    use crate::simulation::parcels::land_use::LandUse;
+    let block = crate::simulation::parcels::book::tests::block_at(core, 0.0, 30.0);
+    let entry = core.parcels.free_block(block).unwrap();
+    let o = entry.origin;
+    let mut best: [Option<(i64, [f64; 2])>; 2] = [None, None];
+    for (i, parcel) in entry.free_parcels().iter().enumerate() {
+        let xs = parcel.polygon.iter().map(|q| q[0] + o[0]);
+        let (lo, hi) = (xs.clone().min().unwrap(), xs.max().unwrap());
+        let n = parcel.polygon.len() as f64;
+        let s = (parcel.polygon.iter()).fold([0.0, 0.0], |s, q| {
+            [s[0] + (q[0] + o[0]) as f64, s[1] + (q[1] + o[1]) as f64]
+        });
+        let centre = [s[0] / n / 1000.0, s[1] / n / 1000.0];
+        let key = entry.keys[i];
+        // the shop parcel with the least x, the house parcel with the greatest
+        let (k, rank, asset) = match entry.cut.land_use[i] {
+            Some(LandUse::CommercialLow) => (0, lo, KIOSK),
+            Some(LandUse::ResidentialLow) => (1, -hi, HOUSE),
+            _ => continue,
+        };
+        if best[k].is_none_or(|(x, _)| rank < x) && slot_on(core, asset, key).is_some() {
+            best[k] = Some((rank, centre));
+        }
+    }
+    best.map(|b| b.expect("a shop parcel and a house parcel at the seam").1)
 }

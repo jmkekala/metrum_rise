@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The form of a house's plot (`docs/parcels.md` sections 21.3 and 21.16, round P13s): its drive
+//! The form of a house's plot (`docs/parcels.md` sections 21.3 and 21.18, round P13s): its drive
 //! side, its walk's form and its front gap, chosen at placement and kept, saved in one byte; the
 //! street's line a street side's houses share; and the fixed ladder of forms a placement tries
 //! on a slope.
@@ -125,7 +125,7 @@ impl PlotForm {
     }
 }
 
-/// The street's line of the plot's street side (`docs/parcels.md` section 21.16): the step of
+/// The street's line of the plot's street side (`docs/parcels.md` section 21.18): the step of
 /// the front gap every house of one street side takes where its slope and depth allow, picked
 /// from [`STREET_LINES`] by `mix(key ^ mix(STREET_LINE_SALT))` over the weights' sum, `key`
 /// the side's stable start key (section 3.9, in the counter-clockwise direction the split
@@ -205,7 +205,7 @@ pub fn street_side_key(streets: &BlockInput, plot: &Plot<'_>, rect: &FoundRect) 
     None
 }
 
-/// The ladder of forms a placement tries on a slope (`docs/parcels.md` section 21.16), in
+/// The ladder of forms a placement tries on a slope (`docs/parcels.md` section 21.18), in
 /// order, the first that the site's ramp and support tests pass taken: the street's line
 /// `line` with the form's own walk; for a front door the same gap with the walk joined; then
 /// each longer gap up to `top` (the parcel's depth's room, at most 12 m), with the walk joined
