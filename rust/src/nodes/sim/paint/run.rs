@@ -44,6 +44,10 @@ pub(crate) struct RunPiece {
     pub(crate) block: u64,
     /// The street side, in the block's normal form.
     pub(crate) side: usize,
+    /// The place along the run where the side starts.
+    pub(crate) from: i64,
+    /// The place where it ends: the next side's start.
+    pub(crate) to: i64,
 }
 
 /// One street edge of a run, in world millimetres, with its places.
@@ -215,6 +219,7 @@ impl Run {
     // The run of `pieces` in order: their street edges in world millimetres and their places.
     fn of(pieces: &[(&Held, usize)]) -> Run {
         let mut edges = Vec::new();
+        let mut runs = Vec::with_capacity(pieces.len());
         let mut offset = 0;
         for &(h, s) in pieces {
             let block = &h.block;
@@ -238,16 +243,16 @@ impl Run {
                     to: offset + end,
                 });
             }
+            runs.push(RunPiece {
+                block: h.key,
+                side: s,
+                from: offset,
+                to: offset + length,
+            });
             offset += length;
         }
         Run {
-            pieces: pieces
-                .iter()
-                .map(|&(h, s)| RunPiece {
-                    block: h.key,
-                    side: s,
-                })
-                .collect(),
+            pieces: runs,
             edges,
             length: offset,
         }
@@ -321,6 +326,27 @@ impl Run {
         points.push(self.point_at(hi));
         points.dedup();
         points
+    }
+
+    /// The store keys of the blocks whose sides share a length with the stretch from `lo` to
+    /// `hi` along the run, ascending, each once (a run through a cap holds one block twice).
+    /// `O(s log s)` for the run's `s` sides.
+    pub(crate) fn blocks_along(&self, lo: i64, hi: i64) -> Vec<u64> {
+        let mut keys: Vec<u64> = (self.pieces.iter())
+            .filter(|p| p.from < hi && lo < p.to)
+            .map(|p| p.block)
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+
+    /// The side of the run at `place` and the place along that side: the first side whose
+    /// places hold it. `None` for a run of no side. `O(s)`.
+    pub(crate) fn side_at(&self, place: i64) -> Option<(RunPiece, i64)> {
+        (self.pieces.iter())
+            .find(|p| p.from <= place && place <= p.to)
+            .map(|&p| (p, place - p.from))
     }
 
     /// Whether `q` (world millimetres) lies within [`ON_RUN_MM`] of one of the run's edges.

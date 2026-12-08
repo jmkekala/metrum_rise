@@ -7,7 +7,8 @@
 
 use super::DragControl;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::parcels::frontage::LineValue;
+use crate::simulation::parcels::book::EmptyStretch;
+use crate::simulation::parcels::frontage::{Cut, LineValue, NoParcels};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::zoning::profiles::ZoneProfileRuntime;
 
@@ -24,6 +25,18 @@ pub(crate) const NOTHING_CHANGED: &str = "Nothing changed here";
 /// when the cut's record says why (a reason on `CutRecord`, round F1d), the release line names
 /// it here.
 pub(crate) const NO_PARCEL_FITS: &str = "no parcel fits there";
+/// Why a stretch has no parcel (round F6, [`no_parcel_words`]): the cut found no land behind it
+/// that buildings or earlier land uses' parcels had not taken.
+pub(crate) const NO_PARCEL_TAKEN: &str = "the land behind it is taken by buildings or other zoning";
+/// Why a stretch has no parcel: land was left, but no parcel of its land use fits it.
+pub(crate) const NO_PARCEL_TOO_SMALL: &str =
+    "the land behind it is too narrow or too shallow for a parcel";
+/// Why a stretch has no parcel: the cut could not be made (a fault, whose cause goes to the
+/// `events` debug channel, never to the player).
+pub(crate) const NO_PARCEL_FAILED: &str = "no parcel could be cut here";
+/// Why a stretch has no parcel: its land use gave parcels elsewhere in the block, none on this
+/// stretch, or the blocks it zones disagree; no reason is named that may be wrong.
+pub(crate) const NO_PARCEL_HERE: &str = "no parcel fits on this stretch";
 /// A land use whose zoning profile no enabled pack has a building for: the tile's tooltip and
 /// the release line say it alike.
 pub(crate) const NO_STOCK: &str = "no buildings for this land use in the enabled packs";
@@ -118,15 +131,37 @@ fn metres(mm: i64) -> i64 {
     (mm + 500).div_euclid(1000)
 }
 
+/// The words for why a stretch of `land_use` has no parcel (round F6), as the release, the
+/// drag's status and the hover say them: [`NO_PARCEL_TAKEN`], [`NO_PARCEL_TOO_SMALL`] with the
+/// least parcel of the land use's cut ("at least 23 m wide and 33 m deep"), [`NO_PARCEL_FAILED`]
+/// or [`NO_PARCEL_HERE`]. `O(1)`.
+pub(crate) fn no_parcel_words(why: EmptyStretch, land_use: LandUse) -> String {
+    match why {
+        EmptyStretch::Cut(NoParcels::Taken) => NO_PARCEL_TAKEN.to_owned(),
+        EmptyStretch::Cut(NoParcels::TooSmall) => {
+            let profile = Cut::of(land_use).profile();
+            format!(
+                "{NO_PARCEL_TOO_SMALL} (at least {} m wide and {} m deep)",
+                metres(profile.rect_width),
+                metres(profile.rect_depth)
+            )
+        }
+        EmptyStretch::Cut(NoParcels::Failed(_)) => NO_PARCEL_FAILED.to_owned(),
+        EmptyStretch::NotHere => NO_PARCEL_HERE.to_owned(),
+    }
+}
+
 /// The status line during a drag: the value, the stretch's length and, for a land use's stretch
-/// too short for a parcel, the least length ("12 m of at least 16 m"). The Block control names
-/// the sides it zones.
+/// too short for a parcel, the least length ("12 m of at least 16 m"); once the drag's preview
+/// landed with no parcel on a long enough stretch, why (`empty`, [`no_parcel_words`]). The Block
+/// control names the sides it zones.
 pub(crate) fn drag_status(
     name: &str,
     control: DragControl,
     length: i64,
     least: i64,
     lines: usize,
+    empty: Option<&str>,
 ) -> String {
     match control {
         DragControl::Block => format!("{name}: {lines} sides of this block"),
@@ -137,14 +172,19 @@ pub(crate) fn drag_status(
                 metres(least)
             )
         }
-        DragControl::Street => format!("{name}: {} m", metres(length)),
+        DragControl::Street => match empty {
+            Some(why) if length > 0 => format!("{name}: {} m, but {why}", metres(length)),
+            _ => format!("{name}: {} m", metres(length)),
+        },
     }
 }
 
 /// The line a release leaves (round F4): what happened, in one short line. `written` lines were
 /// written and the touched blocks give `parcels` parcels of the value fronting them; `reason` is
-/// the drag's reason when nothing was written; `click` a recolouring click; `stocked` false for a
-/// land use no enabled pack builds, which the line then says, as the tile's tooltip does.
+/// the drag's reason when nothing was written; `click` a recolouring click; `empty` why a land
+/// use's stretch gave no parcel ([`no_parcel_words`], [`NO_PARCEL_FITS`] without one); `stocked`
+/// false for a land use no enabled pack builds, which the line then says, as the tile's tooltip
+/// does.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn release_line(
     name: &str,
@@ -156,10 +196,11 @@ pub(crate) fn release_line(
     length: i64,
     least: i64,
     reason: Option<&'static str>,
+    empty: Option<&str>,
     stocked: bool,
 ) -> String {
     let line = release_words(
-        name, value, control, click, written, parcels, length, least, reason,
+        name, value, control, click, written, parcels, length, least, reason, empty,
     );
     if written > 0 && value.land_use().is_some() && !stocked {
         format!("{line}; {NO_STOCK}")
@@ -179,6 +220,7 @@ fn release_words(
     length: i64,
     least: i64,
     reason: Option<&'static str>,
+    empty: Option<&str>,
 ) -> String {
     if let Some(reason) = reason {
         if reason == super::drag::TOO_SHORT {
@@ -216,7 +258,11 @@ fn release_words(
             plural(parcels, "parcel", "parcels")
         ),
         (_, DragControl::Street) if parcels == 0 => {
-            format!("{name}: {} m zoned, but {NO_PARCEL_FITS}", metres(length))
+            format!(
+                "{name}: {} m zoned, but {}",
+                metres(length),
+                empty.unwrap_or(NO_PARCEL_FITS)
+            )
         }
         (_, DragControl::Street) => format!(
             "{name}: {} on {} m",
@@ -227,11 +273,14 @@ fn release_words(
 }
 
 /// The hover's status line: the parcel under the pointer, its land use (or "Not zoned") and
-/// whether it is built; with no parcel, what a press there takes.
+/// whether it is built; with no parcel, over zoned frontage with no parcel of its land use, that
+/// land use's name and why (`empty`, round F6: "Shops zoned here, but ..."); else what a press
+/// there takes.
 pub(crate) fn hover_status(
     parcel: Option<(Option<String>, bool)>,
     found: bool,
     control: DragControl,
+    empty: Option<(&str, &str)>,
 ) -> String {
     match parcel {
         Some((name, built)) => format!(
@@ -239,7 +288,9 @@ pub(crate) fn hover_status(
             name.as_deref().unwrap_or("Not zoned"),
             if built { "built" } else { "free" }
         ),
-        None if found => String::new(),
+        None if found => {
+            empty.map_or_else(String::new, |(name, why)| format!("{name} zoned here, but {why}"))
+        }
         None => match control {
             DragControl::Street => NO_STREET.to_owned(),
             DragControl::Block => NOT_IN_BLOCK.to_owned(),
@@ -271,6 +322,7 @@ mod tests {
                 60_000,
                 23_000,
                 None,
+                None,
                 stocked,
             )
         };
@@ -294,6 +346,7 @@ mod tests {
             10_000,
             0,
             None,
+            None,
             false,
         );
         assert_eq!(erase, "Unzoned 10 m");
@@ -307,6 +360,7 @@ mod tests {
             10_000,
             23_000,
             Some(super::super::drag::TOO_SHORT),
+            None,
             false,
         );
         assert!(!refused.contains(NO_STOCK), "{refused}");

@@ -13,11 +13,12 @@
 //! within 50 m of the pointer, as the press does; nothing is adopted or written.
 
 use super::DragControl;
+use super::drag::fronting;
 use super::run::{Run, block_at};
 use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
-use crate::simulation::parcels::book::{ParcelBook, block_lines};
+use crate::simulation::parcels::book::{EmptyStretch, ParcelBook, block_lines, empty_stretch};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::holds;
@@ -43,6 +44,10 @@ pub(crate) struct Hover {
     pub(crate) block: Option<(u64, Vec<Vec<Point>>)>,
     /// The parcel under the pointer.
     pub(crate) parcel: Option<HoverParcel>,
+    /// With no parcel under the pointer, the Street control's run zoned at the pointer's place
+    /// with a land use that has no parcel along that zoned piece: the land use and why (round
+    /// F6).
+    pub(crate) empty: Option<(LandUse, EmptyStretch)>,
 }
 
 impl Hover {
@@ -64,10 +69,16 @@ impl Hover {
                 (None, block)
             }
         };
+        let parcel = parcel_at(book, at);
+        let empty = match (&run, &parcel) {
+            (Some(run), None) => empty_frontage(book, run, at),
+            _ => None,
+        };
         Hover {
             run,
             block,
-            parcel: parcel_at(book, at),
+            parcel,
+            empty,
         }
     }
 
@@ -94,15 +105,43 @@ impl Hover {
         out
     }
 
-    /// The status line: the parcel's land use and "built" or "free", else what a press here
-    /// takes (`words::hover_status`).
+    /// The status line: the parcel's land use and "built" or "free", else why the zoned frontage
+    /// at the pointer has no parcel, else what a press here takes (`words::hover_status`).
     pub(crate) fn status(&self, core: &SimCore, control: DragControl) -> String {
         let parcel = (self.parcel.as_ref()).map(|p| {
             let name = (p.land_use).map(|u| words::value_name(core, LineValue::Land(u)));
             (name, p.built)
         });
-        words::hover_status(parcel, self.found(), control)
+        let empty = (self.empty).map(|(u, why)| {
+            (
+                words::value_name(core, LineValue::Land(u)),
+                words::no_parcel_words(why, u),
+            )
+        });
+        let empty = empty.as_ref().map(|(n, w)| (n.as_str(), w.as_str()));
+        words::hover_status(parcel, self.found(), control, empty)
     }
+}
+
+// The zoned piece of the run's side at the pointer's place (the place a press there starts
+// from), when it is zoned with a land use and no free parcel of it in its block fronts the piece:
+// that land use and why ([`empty_stretch`] of the block's entry). Reads the cache's entry, makes
+// no cut. `O(s + z + e)` for the run's `s` sides, the side's `z` pieces and the run's `e` edges,
+// then `O(P (v + p l))` for the block's free parcels against the piece's line.
+fn empty_frontage(book: &ParcelBook, run: &Run, at: Point) -> Option<(LandUse, EmptyStretch)> {
+    let (piece, along) = run.side_at(run.place_of(at))?;
+    let entry = book.free_block(piece.block)?;
+    let zoned = (entry.zoning.sides.get(piece.side)?.iter())
+        .find(|z| z.start <= along && along <= z.end)?;
+    let land_use = zoned.value.land_use()?;
+    let line = [(
+        zoned.value,
+        run.stretch(piece.from + zoned.start, piece.from + zoned.end),
+    )];
+    if fronting(entry, &line).next().is_some() {
+        return None;
+    }
+    Some((land_use, empty_stretch([entry], land_use)))
 }
 
 // The parcel under `at`: a parcel of the cut of the zoned block holding it (free or built), else

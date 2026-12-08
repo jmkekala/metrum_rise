@@ -49,7 +49,10 @@ pub(crate) mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord, NearBuilt};
 use super::place::SavedSite;
-pub use free::{FreeBlock, FreeCounters, FreeParcelRef, FreePlot, free_parcel_key};
+pub use free::{
+    EmptyStretch, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, empty_stretch,
+    free_parcel_key,
+};
 pub use lines::{LineStep, block_lines, stretch_line};
 
 use super::blocks::{BlockStore, WorldFrame};
