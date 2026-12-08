@@ -774,6 +774,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` 20.19](parcels.md#2019-as-built-round-v1)): the tool's look from pictures: zoned
   parcels filled exactly (the 2 m texel tint gone), frontage, stretch and hover as bands on the
   land's side, fills lighter at night; a picture page holds every choice beside its options.
+  Round V2 (2026-12-08, for review; [`parcels.md` 20.21](parcels.md#2021-as-built-round-v2)):
+  softer, quieter lines after the user's test drive: feathered bands, long soft dashes, the marks
+  dimmed at night, the drag's stretch and the hover as halos in the road selection's language.
   Round F6 (2026-12-08, for review; [`parcels.md` 20.20](parcels.md#2020-as-built-round-f6)): a stretch with no parcel says
   why at the release, in the drag's status and in the hover; no failed cut on the game's sets
   without built parcels (102 to 33 over all sweeps) and the 22.6 m seam strip gone; the drag goes
