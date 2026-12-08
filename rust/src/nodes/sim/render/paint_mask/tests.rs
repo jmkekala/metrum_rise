@@ -106,13 +106,6 @@ pub(super) fn fill(core: &mut SimCore, value: LandUse, x: f32, z: f32) {
 // The four render chunks of the town.
 pub(super) const TOWN_CHUNKS: [[i32; 2]; 4] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
 
-fn paint_revisions(core: &SimCore) -> Vec<u64> {
-    let mut scratch = Box::new([0u8; MASK_BYTES]);
-    (TOWN_CHUNKS.iter())
-        .map(|&c| paint_revision(core.parcels.raster(), c, &mut scratch))
-        .collect()
-}
-
 fn parcel_revisions(core: &SimCore) -> Vec<u64> {
     let mut scratch = ChunkParcels::default();
     (TOWN_CHUNKS.iter())
@@ -147,9 +140,8 @@ fn epochs(core: &SimCore) -> [u64; 6] {
 // ---------------------------------------------------------------------------------------------
 // T2-2: what is drawn is what the book holds.
 
-// Every chunk's mask is its raster chunk's values byte for byte; the parcels the chunks draw are,
-// together, every painted block's free parcels with their land uses and every built parcel,
-// each once.
+// The parcels the chunks draw are, together, every painted block's free parcels with their land
+// uses and every built parcel, each once. (Round V1 removed the masks' half: the texel tint.)
 #[test]
 fn what_is_drawn_is_what_the_book_holds() {
     let mut core = grid_town();
@@ -186,35 +178,14 @@ fn what_is_drawn_is_what_the_book_holds() {
         build_generation: 0,
     });
 
-    // the masks against the raster, texel by texel
+    // the parcels the chunks draw against the cache and the built parcels
     let book = &core.parcels;
     let raster = book.raster();
     let held: Vec<_> = raster.chunks().collect();
     assert!(
         held.len() >= 3,
-        "the town's paint lies in several chunks: {held:?}"
+        "the town's zoned land lies in several chunks: {held:?}"
     );
-    let mut mask = Box::new([0u8; MASK_BYTES]);
-    let world = book.world();
-    for &chunk in &TOWN_CHUNKS {
-        let painted = paint_mask(raster, chunk, &mut mask);
-        // the world cell under the chunk: the world's corner is on the 512 m lattice
-        let cell = world.cell_of([i64::from(chunk[0]) * 512_000, i64::from(chunk[1]) * 512_000]);
-        assert_eq!(painted, raster.painted_in(cell), "{chunk:?}");
-        if painted == 0 {
-            continue;
-        }
-        for v in 0..MASK_SIDE as i32 {
-            for u in 0..MASK_SIDE as i32 {
-                let t = [cell.0 * CHUNK_TEXELS + u, cell.1 * CHUNK_TEXELS + v];
-                let at = v as usize * MASK_SIDE + u as usize;
-                let code = raster.get(t).map_or(0, LandUse::id);
-                assert_eq!(mask[at], code, "{chunk:?} ({u}, {v})");
-            }
-        }
-    }
-
-    // the parcels the chunks draw against the cache and the built parcels
     let mut want: Drawn = Vec::new();
     let mut keys: Vec<u64> = Vec::new();
     for cell in raster.chunks() {
@@ -268,35 +239,6 @@ fn what_is_drawn_is_what_the_book_holds() {
     assert_eq!(core.parcels.built().get(built_id).unwrap().polygon, polygon);
 }
 
-// A world whose corner is off the 512 m lattice (the editor sandbox's, -256 m): a chunk's mask
-// reads the raster texel under each of its texels' centres, across four raster chunks.
-#[test]
-fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
-    let world = WorldFrame::new((-256.0, -256.0), (1024.0, 1024.0));
-    let mut raster = PaintRaster::new(world);
-    let mut value = 0u8;
-    for j in (0..512).step_by(7) {
-        for i in (0..512).step_by(5) {
-            value = value % 9 + 1;
-            raster.set([i, j], LandUse::from_id(value));
-        }
-    }
-    let mut mask = Box::new([0u8; MASK_BYTES]);
-    let chunk = [0, 0];
-    assert!(paint_mask(&raster, chunk, &mut mask) > 0);
-    for v in 0..MASK_SIDE {
-        for u in 0..MASK_SIDE {
-            let centre = [2_000 * u as i64 + 1_000, 2_000 * v as i64 + 1_000];
-            let t = raster.texel_at(centre).unwrap();
-            let code = raster.get(t).map_or(0, LandUse::id);
-            assert_eq!(mask[v * MASK_SIDE + u], code, "({u}, {v})");
-        }
-    }
-    // chunk (1, 1) lies half in the world (its far side is at 768 m); chunk (2, 2) wholly past it
-    assert!(paint_mask(&raster, [1, 1], &mut mask) > 0);
-    assert_eq!(paint_mask(&raster, [2, 2], &mut mask), 0);
-}
-
 // ---------------------------------------------------------------------------------------------
 // T2-1, the Rust side: revisions follow the edit; nothing changed, nothing read.
 
@@ -304,8 +246,7 @@ fn a_mask_off_the_lattice_reads_the_texels_under_its_centres() {
 fn revisions_move_only_for_the_chunks_that_changed() {
     let mut core = grid_town();
     let idle = epochs(&core);
-    assert_eq!(paint_revisions(&core), [0, 0, 0, 0], "an unpainted town");
-    assert_eq!(parcel_revisions(&core), [0, 0, 0, 0]);
+    assert_eq!(parcel_revisions(&core), [0, 0, 0, 0], "an unzoned town");
     fill(&mut core, LandUse::ResidentialLow, -100.0, -100.0);
     fill(&mut core, LandUse::CommercialLow, 100.0, 100.0);
     fill(&mut core, LandUse::IndustrialLow, -100.0, 100.0);
@@ -316,11 +257,10 @@ fn revisions_move_only_for_the_chunks_that_changed() {
         "a gesture moves the paint's gate"
     );
     assert_ne!(after_fills[2..], idle[2..], "and the parcels' gate");
-    let (paint, parcels) = (paint_revisions(&core), parcel_revisions(&core));
-    // chunks (-1, -1), (-1, 0) and (0, 0) hold paint and parcels; (0, -1) neither
+    let parcels = parcel_revisions(&core);
+    // chunks (-1, -1), (-1, 0) and (0, 0) draw parcels; (0, -1) none
     for (i, chunk) in TOWN_CHUNKS.iter().enumerate() {
         let painted = *chunk != [0, -1];
-        assert_eq!(paint[i] != 0, painted, "{chunk:?} paint");
         assert_eq!(parcels[i] != 0, painted, "{chunk:?} parcels");
     }
 
@@ -328,25 +268,21 @@ fn revisions_move_only_for_the_chunks_that_changed() {
     // revision
     core.adopt_pending_cell_lots();
     assert_eq!(epochs(&core), after_fills);
-    assert_eq!(
-        (paint_revisions(&core), parcel_revisions(&core)),
-        (paint.clone(), parcels.clone())
-    );
+    assert_eq!(parcel_revisions(&core), parcels);
 
-    // a stretch of one block's side in one chunk rezoned across cuts: that chunk's paint
+    // a stretch of one block's side in one chunk rezoned across cuts: that chunk's parcels'
     // revision alone moves
     let city = LineValue::Land(LandUse::CommercialMedium);
     zone(&mut core, city, (70.0, 140.0), (130.0, 140.0));
-    let paint2 = paint_revisions(&core);
+    let parcels1 = parcel_revisions(&core);
     let moved: Vec<_> = (0..4)
-        .filter(|&i| paint2[i] != paint[i])
+        .filter(|&i| parcels1[i] != parcels[i])
         .map(|i| TOWN_CHUNKS[i])
         .collect();
     assert_eq!(moved, [[0, 0]]);
 
     // a street through the middle block: a parcels' revision moves exactly where the chunk's
-    // parcels changed, and a paint revision (the zoned-land raster is derived from the parcels,
-    // round F2) only there
+    // parcels changed
     let before: Vec<Drawn> = TOWN_CHUNKS.iter().map(|&c| drawn(&core, c)).collect();
     let parcels2 = parcel_revisions(&core);
     fill(&mut core, LandUse::ResidentialMedium, 0.0, 0.0);
@@ -361,9 +297,7 @@ fn revisions_move_only_for_the_chunks_that_changed() {
             TOWN_CHUNKS[i]
         );
     }
-    let paint3 = paint_revisions(&core);
     commit(&mut core, (0.0, -50.0), (0.0, 50.0));
-    let paint4 = paint_revisions(&core);
     let after: Vec<Drawn> = TOWN_CHUNKS.iter().map(|&c| drawn(&core, c)).collect();
     let parcels4 = parcel_revisions(&core);
     let mut changed = 0;
@@ -372,9 +306,6 @@ fn revisions_move_only_for_the_chunks_that_changed() {
         assert_eq!(moved, after[i] != before_street[i], "{:?}", TOWN_CHUNKS[i]);
         changed += usize::from(moved);
     }
-    // the street cut the zoned middle block: its zoned land moved (round F2: the raster is the
-    // parcels' land, drawn in every chunk it lies in, while a block's outlines are drawn by one)
-    assert_ne!(paint4, paint3, "the zoned land follows the parcels");
     assert!(
         (1..4).contains(&changed),
         "the street changes some chunks' parcels, not all: {changed}"
@@ -382,24 +313,8 @@ fn revisions_move_only_for_the_chunks_that_changed() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The preview, the palette and the outlines.
+// The preview and the outlines.
 
-#[test]
-fn the_palette_draws_none_clear() {
-    let mut colours = [[0.5; 3]; RASTER_CODES];
-    colours[1] = [1.0, 0.0, 0.0];
-    let p = palette(&colours);
-    assert_eq!(p[3], 0, "none is clear");
-    assert_eq!(&p[4..8], &[255, 0, 0, (PAINT_ALPHA * 255.0).round() as u8]);
-    assert!(p[9 * 4 + 3] > 0, "the last land use shows");
-    assert!(
-        (RASTER_CODES..PALETTE_ENTRIES).all(|e| p[e * 4 + 3] == 0),
-        "entries past the codes are clear"
-    );
-}
-
-// A 20 m by 10 m square as strips and quads: edges cut at 8 m, closed, four vertices and six
-// indices a piece, the stations running along the outline.
 #[test]
 fn outlines_are_strips_on_the_ground_and_line_quads() {
     let mut parcels = ChunkParcels::default();
@@ -431,10 +346,12 @@ fn outlines_are_strips_on_the_ground_and_line_quads() {
     assert_eq!(mesh.uv2[1], [0.0, -1.0]);
     // the far end of the first piece: its station, the side flipped
     assert!((mesh.uv2[2][1] + (20.0 / 3.0 + 1.0)).abs() < 1e-5);
+    // the look, plus a half at a segment's far end (round V1: a band knows its line's left)
     assert_eq!(mesh.custom0[0], 0.0);
+    assert_eq!(&mesh.custom0[..4], &[0.0, 0.0, super::FAR_END, super::FAR_END]);
     assert_eq!(
         *mesh.custom0.last().unwrap(),
-        f32::from(OutlineLook::Built.number())
+        f32::from(OutlineLook::Built.number()) + super::FAR_END
     );
     // the last piece of the square ends where its outline is 60 m long
     let last = 10 * 4 - 1;
@@ -577,12 +494,12 @@ fn a_terrain_edit_lays_again_only_the_chunks_it_touches() {
 // T2-3: the record on the benchmark city.
 
 // The release record (`docs/parcels.md` 19.15, 19.17): the benchmark city (`PopulatedCity`,
-// 30,000 residents, its own terrain), every block filled with each of two land uses through the
-// fill gesture's changes and noted, then per chunk the paint mask's build, its revision's hash,
-// the parcels' revision, the parcels with their strips, the outline plan (what the core is held
-// for since round T2b), the ground revision, the strips laid on the published surface on the
-// background pool (the renderer's job) and the outline quads, median and worst of 21 passes, and
-// the bytes; in the first pass also the work of the laying on one thread, and the old path's
+// 30,000 residents, its own terrain), every block zoned whole with each of two land uses by the
+// block gesture's lines, then per chunk the parcels' revision, the parcels with their strips,
+// the outline plan (what the core is held for since round T2b), the ground revision, the strips
+// and (round V1) the fills laid on the published surface on the background pool (the renderer's
+// job) and the outline quads, median and worst of 21 passes, and the bytes of the outlines and
+// the fills; in the first pass also the work of the laying on one thread, and the old path's
 // heights under the core with the count of points whose height differs from them. Run alone, in
 // release.
 #[test]
@@ -632,13 +549,13 @@ fn drawing_record_on_the_benchmark_city() {
             crate::thread_pools::JoinedPool::build(rayon::ThreadPoolBuilder::new().num_threads(1))
                 .expect("a one-thread pool");
         let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
-        let mut mask = Box::new([0u8; MASK_BYTES]);
         let (mut parcels, mut strips, mut mesh) = (
             ChunkParcels::default(),
             OutlineStrips::default(),
             OutlineMesh::default(),
         );
-        let (mut polygons, mut points, mut vertices, mut painted) = (0, 0, 0, 0u64);
+        let (mut polygons, mut points, mut vertices) = (0, 0, 0);
+        let (mut fill_vertices, mut fill_indices) = (0, 0);
         let (mut differing, mut worst) = (0usize, 0.0f64);
         let mut timed = |name: &'static str, start: Instant| {
             times
@@ -649,12 +566,6 @@ fn drawing_record_on_the_benchmark_city() {
         for pass in 0..21 {
             for &chunk in &chunks {
                 let book = &core.parcels;
-                let start = Instant::now();
-                let count = paint_mask(book.raster(), chunk, &mut mask);
-                timed("paint mask", start);
-                let start = Instant::now();
-                std::hint::black_box(mask_revision(&mask));
-                timed("paint revision's hash", start);
                 let start = Instant::now();
                 std::hint::black_box(parcels_revision(book, chunk, &mut parcels));
                 timed("parcels revision", start);
@@ -682,15 +593,14 @@ fn drawing_record_on_the_benchmark_city() {
                     }
                 }
                 let start = Instant::now();
-                std::hint::black_box(crate::thread_pools::install_background(|| {
-                    plan.lay(&queries, 0.15)
-                }));
-                timed("heights and quads off the core, the pool", start);
+                let laid = crate::thread_pools::install_background(|| plan.lay(&queries, 0.15));
+                timed("heights, quads and fills off the core, the pool", start);
                 let start = Instant::now();
                 mesh.fill(&plan.strips, 0.15);
                 timed("outline quads", start);
                 if pass == 0 {
-                    painted += u64::from(count);
+                    fill_vertices += laid.fill_vertices.len();
+                    fill_indices += laid.fill_indices.len();
                     polygons += plan.parcels.starts.len();
                     points += plan.strips.points.len();
                     vertices += mesh.vertices.len();
@@ -703,15 +613,18 @@ fn drawing_record_on_the_benchmark_city() {
             crate::thread_pools::install_background(rayon::current_num_threads)
         );
         // a vertex: 12 bytes of position, 8 of UV, 8 of UV2, 4 of CUSTOM0; 6 indices of 4 bytes
-        // a quad of 4 vertices
+        // a quad of 4 vertices; a fill vertex 12 bytes of position and 4 of CUSTOM0, an index 4
         let bytes = vertices as f64 * (32.0 + 6.0);
+        let fill_bytes = fill_vertices as f64 * 16.0 + fill_indices as f64 * 4.0;
         eprintln!(
-            "T2 record {land_use:?}: {} blocks, {} chunks, {painted} texels painted, {polygons} \
-             parcels, {points} outline points, {vertices} quad vertices, {:.0} kB of outlines a \
-             chunk, 65.5 kB of paint a chunk",
+            "T2 record {land_use:?}: {} blocks, {} chunks, {polygons} parcels, {points} outline \
+             points, {vertices} quad vertices, {:.0} kB of outlines a chunk; V1: {fill_vertices} \
+             fill vertices, {} fill triangles, {:.0} kB of fills a chunk",
             blocks.len(),
             chunks.len(),
-            bytes / chunks.len() as f64 / 1000.0
+            bytes / chunks.len() as f64 / 1000.0,
+            fill_indices / 3,
+            fill_bytes / chunks.len() as f64 / 1000.0
         );
         for (name, mut ms) in times {
             ms.sort_by(f64::total_cmp);
@@ -722,5 +635,51 @@ fn drawing_record_on_the_benchmark_city() {
                 ms.len()
             );
         }
+    }
+}
+
+// Round V1: every look the drawing shows is the tree's. The script's `LOOKS` table holds one row a
+// look, in Rust's numbers, each row naming its look; the shader and the script hold
+// `LOOK_COUNT` slots, so no slot is read past the table.
+#[test]
+fn the_scripts_looks_are_rusts_in_count_and_order() {
+    let godot = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/scripts");
+    let script = std::fs::read_to_string(godot.join("renderers/parcel_outlines.gd")).unwrap();
+    let shader = std::fs::read_to_string(godot.join("shaders/parcel_line.gdshaderinc")).unwrap();
+    assert!(shader.contains(&format!("const int LOOKS = {LOOK_COUNT};")));
+    assert!(script.contains(&format!("const SHADER_LOOKS := {LOOK_COUNT}\n")));
+    let table = script.split("const LOOKS := [\n").nth(1).unwrap();
+    let rows: Vec<&str> = table.lines().take_while(|l| *l != "]").collect();
+    assert_eq!(rows.len(), usize::from(LOOK_COUNT));
+    // every look Rust draws, with the word its row names it by
+    let mut looks = vec![
+        (OutlineLook::Free, "free:"),
+        (OutlineLook::FreeUnzoned, "not zoned"),
+        (OutlineLook::Built, "built"),
+        (OutlineLook::Stretch, "stretch"),
+        (OutlineLook::Hover, "hover"),
+        (OutlineLook::Snap, "snap"),
+        (OutlineLook::StretchShort, "stretch too short"),
+        (OutlineLook::Curb(LineValue::KeepEmpty), "curb: keep empty"),
+    ];
+    let names = [
+        "residential low", "residential medium", "residential high", "commercial low",
+        "commercial medium", "commercial high", "industrial low", "industrial medium",
+        "industrial high",
+    ];
+    for (land_use, name) in LandUse::ALL.into_iter().zip(names) {
+        looks.push((OutlineLook::Curb(LineValue::Land(land_use)), name));
+    }
+    let mut numbers: Vec<u8> = looks.iter().map(|(look, _)| look.number()).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, (0..LOOK_COUNT).collect::<Vec<_>>(), "Rust's looks are 0 to {LOOK_COUNT}, once each");
+    for (look, word) in looks {
+        let row = rows[usize::from(look.number())];
+        let comment = row.split("# ").nth(1).unwrap_or_default();
+        assert!(
+            comment.starts_with(&format!("{} ", look.number())) && comment.contains(word),
+            "row {} of LOOKS is {look:?} ({word}): {row}",
+            look.number()
+        );
     }
 }

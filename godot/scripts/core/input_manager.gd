@@ -9,8 +9,9 @@
 ##
 ## The parcel paint (`PARCEL-09` part 2, round X0, `docs/parcels.md` 19.18): the Zoning palette's
 ## paint tile runs PaintTool as the Zoning tool in place of the cell and parcel tools
-## (`set_land_paint`), with ParcelPaintOverlay and ParcelOutlines shown only meanwhile (round F3:
-## the tool is the zoning drag; the outlines draw its preview). Every way out of Zoning ends it too.
+## (`set_land_paint`), with ParcelOutlines shown only meanwhile (round F3: the tool is the zoning
+## drag; the outlines draw its preview; round V1: they fill the zoned parcels too). Every way out
+## of Zoning ends it too.
 ##
 ## The Building Inspector helper is always present in the scene and can be
 ## opened by the active selection workflow. With no tool active, a click on an agent opens the
@@ -55,9 +56,8 @@ var select_tool: Node3D
 var building_inspector: Node
 var junction_debug_overlay: Node3D
 var agent_inspector: Node3D
-## The parcel paint tool and its two drawings (round X0); made in _ready beside the other tools.
+## The parcel paint tool and its drawing (round X0); made in _ready beside the other tools.
 var paint_tool: Node3D
-var parcel_paint_overlay: Node3D
 var parcel_outlines: Node3D
 ## The line shown when an undo or a redo is refused (round X1).
 var undo_notice: CanvasLayer
@@ -695,18 +695,16 @@ func _activate_tool_logic(tool_type: Tool, enabled: bool):
 func _toggle_zoning_overlay():
 	_toggle_tool(Tool.ZONING)
 
-# The zoning tool and its two drawings beside the cell overlay: the zoned land's tint and the
-# parcels' outlines, which find the tool beside them for the drag's preview (round F3).
+# The zoning tool and its drawing beside the cell overlay: the parcels' fills and outlines, which
+# find the tool beside them for the drag's preview (round F3).
 func _make_land_paint() -> void:
 	var stream := get_node_or_null("../StreamNode")
 	paint_tool = preload("res://scripts/tools/paint_tool.gd").new()
 	paint_tool.name = "PaintTool"
 	paint_tool.simulation_node = simulation_node
-	parcel_paint_overlay = preload("res://scripts/renderers/parcel_paint_overlay.gd").new()
-	parcel_paint_overlay.name = "ParcelPaintOverlay"
 	parcel_outlines = preload("res://scripts/renderers/parcel_outlines.gd").new()
 	parcel_outlines.name = "ParcelOutlines"
-	for node in [paint_tool, parcel_paint_overlay, parcel_outlines]:
+	for node in [paint_tool, parcel_outlines]:
 		if node != paint_tool:
 			node.simulation_node = simulation_node
 			node.stream_node = stream
@@ -731,11 +729,9 @@ func set_land_paint(enabled: bool) -> void:
 	if enabled:
 		land_paint_changed.emit(true)
 
-# The paint tool with its drawings on or off. While they are shown the ground draws the paint,
-# never the cells.
+# The paint tool with its drawing on or off (the cells' overlay fades out while it runs).
 func _show_land_paint(enabled: bool) -> void:
 	paint_tool.active = enabled
-	parcel_paint_overlay.shown = enabled
 	parcel_outlines.shown = enabled
 
 func _handle_undo():
@@ -791,8 +787,7 @@ func _refresh_after_world_load(preload_terrain := false):
 	if buildings_node:
 		buildings_node.reload_asset_packs()
 	if zoning_overlay: zoning_overlay.full_refresh()
-	if parcel_paint_overlay:
-		parcel_paint_overlay.full_refresh()
+	if parcel_outlines:
 		parcel_outlines.full_refresh()
 	if agents_node:
 		agents_node.update_swarm()

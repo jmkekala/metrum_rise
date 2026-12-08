@@ -3,7 +3,8 @@
 ## The zoning tool in the game scene (`PARCEL-09`, rounds X0 and F3, `docs/parcels.md` 19.18 and
 ## 20.6), by events through the input routing on a town of four blocks: Z opens Zoning with the
 ## cell tool; a click on the palette's paint tile runs the zoning tool in its place, with the
-## zoned-land overlay and the parcel outlines shown; tiles of its controls pick the control and the
+## parcels' drawing shown (round V1: their fills and outlines; the texel tint and its overlay are
+## gone, so the zoning is read from the parcels' chunk revisions); tiles of its controls pick the control and the
 ## value; a drag along a street side (its parcels previewed in the outlines while the button is
 ## held, cleared at the release), a Block click and a second drag zone through the bridge; Ctrl+Z
 ## takes the last drag back and Ctrl+Shift+Z zones it again; R in the middle of a drag cancels it,
@@ -22,7 +23,6 @@ var _input: Node
 var _ui: Node
 var _camera: Camera3D
 var _tool: Node3D
-var _overlay: Node3D
 var _outlines: Node3D
 var _committed: Array[Dictionary] = []
 
@@ -49,10 +49,9 @@ func _run() -> void:
 	_ui = _main.get_node("MainUI")
 	_camera = _main.get_node("CameraNode")
 	_tool = _main.get_node_or_null("PaintTool")
-	_overlay = _main.get_node_or_null("ParcelPaintOverlay")
 	_outlines = _main.get_node_or_null("ParcelOutlines")
-	_expect(_tool != null and _overlay != null and _outlines != null, "the scene holds PaintTool, ParcelPaintOverlay and ParcelOutlines")
-	if _tool == null or _overlay == null or _outlines == null:
+	_expect(_tool != null and _outlines != null and _main.get_node_or_null("ParcelPaintOverlay") == null, "the scene holds PaintTool and ParcelOutlines, and no texel tint's overlay")
+	if _tool == null or _outlines == null:
 		_finish()
 		return
 	_tool.committed.connect(func(result: Dictionary): _committed.append(result))
@@ -63,12 +62,12 @@ func _run() -> void:
 	while not _input.is_world_ready() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	_expect(_input.is_world_ready(), "the world is handed over")
-	# The paint's colours as the palette lists them and as the ground's tint gets them (X0-3: one
-	# definition, the same bytes as before it).
+	# The values' colours as the palette lists them (X0-3: one definition; round V1: the fills and
+	# lines take them from the same list).
 	var colours: Array = []
 	for entry in _simulation.paint_values():
 		colours.append(entry["color"])
-	print("parcel_paint_palette_test colours: values %s, palette %s" % [var_to_bytes(colours).hex_encode(), _simulation.get_parcel_paint_palette().hex_encode()])
+	print("parcel_paint_palette_test colours: values %s" % var_to_bytes(colours).hex_encode())
 	for z in [-100.0, 0.0, 100.0]:
 		if not await _commit_road(Vector2(-120, z), Vector2(120, z)):
 			_finish()
@@ -186,20 +185,20 @@ func _await_preview_shown() -> bool:
 	print("parcel_paint_palette_test preview: tool %s, processing %s, cuts %d, shows %d, uploads %d" % [_tool.preview.keys(), _tool.is_processing(), _simulation.get_zone_previews(), _outlines.preview_shows, _outlines.preview_uploads])
 	return false
 
-# --- The paint raster's chunk revisions, from the bridge ---
+# --- The zoning's chunk revisions (the parcels drawn), from the bridge ---
 
 func _paint_states() -> PackedInt64Array:
 	var packed := PackedInt32Array()
-	for key: Vector2i in _overlay._ring:
+	for key: Vector2i in _outlines._ring:
 		packed.append(key.x)
 		packed.append(key.y)
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	while Time.get_ticks_msec() < deadline:
-		var result: Dictionary = _simulation.try_get_parcel_paint_chunk_states(packed)
+		var result: Dictionary = _simulation.try_get_parcel_chunk_states(packed)
 		if not bool(result.get("busy", true)):
 			return result.states
 		await process_frame
-	_expect(false, "the paint's chunk revisions are read")
+	_expect(false, "the parcels' chunk revisions are read")
 	return PackedInt64Array()
 
 func _await_states(expected: PackedInt64Array) -> bool:
@@ -217,13 +216,12 @@ func _settle() -> void:
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		frame += 1
-		if _overlay._pending.is_empty() and _outlines._pending.is_empty() and frame > 4:
+		if _outlines._pending.is_empty() and frame > 4:
 			break
 	await _frames(2)
 
 func _counters() -> Array:
-	return [_overlay.uploads, _overlay.fetches, _overlay.state_queries, _overlay.table_uploads,
-		_outlines.uploads, _outlines.fetches, _outlines.state_queries]
+	return [_outlines.uploads, _outlines.fetches, _outlines.state_queries]
 
 # --- The steps ---
 
@@ -232,11 +230,11 @@ func _counters() -> Array:
 func _test_idle_unchosen() -> void:
 	var before := _counters()
 	await _frames(30)
-	_expect(_counters() == before and before == [0, 0, 0, 0, 0, 0, 0], "idle without the paint tool: nothing asked or uploaded: %s then %s" % [before, _counters()])
-	_expect(not _overlay.shown and not _outlines.shown and not _tool.active, "the paint tool and its drawings start off")
+	_expect(_counters() == before and before == [0, 0, 0], "idle without the paint tool: nothing asked or uploaded: %s then %s" % [before, _counters()])
+	_expect(not _outlines.shown and not _tool.active, "the paint tool and its drawing start off")
 	await _key(KEY_Z)
 	_expect(_input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and _ui.zoning_combined_hbox.visible, "Z opens Zoning with the cell tool")
-	_expect(not _input.is_land_paint() and not _overlay.shown and not _outlines.shown, "the cell tool shows no paint")
+	_expect(not _input.is_land_paint() and not _outlines.shown, "the cell tool shows no parcels")
 	await _frames(30)
 	_expect(_counters() == before, "the cell tool's frames ask the paint's drawings nothing: %s" % [_counters()])
 	_expect(not _tool.is_processing() and not _tool.is_physics_processing(), "the paint tool has no frame work")
@@ -250,10 +248,10 @@ func _test_paint() -> void:
 	_expect(_input.is_land_paint() and _input.current_tool == _input.Tool.ZONING, "the paint tile runs the paint tool as the Zoning tool")
 	# The cells' overlay fades out over a few frames; it is no longer asked for.
 	_expect(_tool.active and not _input.zoning_tool.active and _input.zoning_overlay._tool_active_target == 0.0, "the paint tool replaces the cell tool and the cells' overlay")
-	_expect(_overlay.shown and _outlines.shown, "both drawings are shown")
+	_expect(_outlines.shown, "the parcels' drawing is shown")
 	_expect(view.paint_button.button_pressed and view.paint_controls.is_visible_in_tree() and not view.cell_controls.is_visible_in_tree(), "the tile is marked, its controls replace the cell controls")
 	await _frames(3)
-	_expect(not _overlay._ring.is_empty(), "the paint overlay follows the zoning ring")
+	_expect(not _outlines._ring.is_empty(), "the parcels' drawing follows the zoning ring")
 	var unpainted := await _paint_states()
 
 	# A drag with shops along the south curb of block SW (z = -95), pressed on the street.
@@ -311,7 +309,7 @@ func _test_cancel_on_tool_change() -> void:
 	await _key(KEY_R)
 	_expect(_input.current_tool == _input.Tool.ROAD and not _input.is_land_paint(), "R picks the road tool and ends the zoning tool")
 	_expect(not _tool.active and _tool.preview.is_empty() and _outlines.preview_chunks().is_empty(), "the drag is cancelled and its preview cleared")
-	_expect(not _overlay.shown and not _outlines.shown, "both drawings are hidden")
+	_expect(not _outlines.shown, "the parcels' drawing is hidden")
 	_expect(not view.paint_button.button_pressed and not view.paint_controls.visible and view.cell_controls.get_parent().visible, "the tile is unmarked, the cell controls back")
 	_button(_screen(Vector2(-30, 7)), false)
 	await _frames(2)
@@ -330,7 +328,7 @@ func _test_cells_after() -> void:
 		await _key(KEY_ESCAPE)
 	await _key(KEY_Z)
 	_expect(_input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _input.is_land_paint(), "Z gives Zoning's cell tool, not the paint")
-	_expect(not _overlay.shown and _input.zoning_overlay.is_overlay_requested(), "the cells' overlay is requested, the paint's is not")
+	_expect(not _outlines.shown and _input.zoning_overlay.is_overlay_requested(), "the cells' overlay is requested, the parcels' drawing is not")
 	await _key(KEY_1)
 	var profile: int = _input.zoning_tool.current_profile_runtime_id
 	_expect(profile != 0, "1 picks a residential profile")
@@ -357,12 +355,12 @@ func _test_cells_after() -> void:
 		await process_frame
 	_expect(changed, "the cell fill commits")
 	_expect(await _paint_states() == paint, "the cell fill leaves the paint as it was")
-	_expect(not _overlay.shown, "the paint is still not drawn")
+	_expect(not _outlines.shown, "the parcels are still not drawn")
 
 # The debug console's `paint`: a second way in, through the palette.
 func _test_console() -> void:
 	var paint := load("res://scripts/tools/paint_tool.gd")
 	paint.toggle(_main)
-	_expect(_input.is_land_paint() and _tool.active and _overlay.shown and _ui.zoning_combined_hbox.visible, "the console's paint runs the paint tool in the Zoning palette")
+	_expect(_input.is_land_paint() and _tool.active and _outlines.shown and _ui.zoning_combined_hbox.visible, "the console's paint runs the paint tool in the Zoning palette")
 	paint.toggle(_main)
-	_expect(not _input.is_land_paint() and _input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _overlay.shown, "paint again gives Zoning back to the cell tool")
+	_expect(not _input.is_land_paint() and _input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _outlines.shown, "paint again gives Zoning back to the cell tool")

@@ -1,23 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the ground draws of the parcel system (`PARCEL-09` part 2, `PARCEL-11`; `docs/parcels.md`
-//! sections 18.5, 19.7 and 19.15): the zoned land per 512 m chunk as one byte a 2 m texel, the
-//! free and built parcels of a chunk as polygons, their outlines and the zoning drag's curb lines
-//! as the road tool's line quads. Rendering data only: nothing here writes the book or the raster.
+//! sections 19.7, 19.15 and 20.19): the free and built parcels of a chunk as polygons, their
+//! outlines, the zoned free parcels' exact fills ([`fill`], round V1) and the zoning drag's curb
+//! lines as the road tool's line quads with the parcel system's bands. Rendering data only:
+//! nothing here writes the book or the raster. (Until round V1 the zoned land was also drawn as a
+//! tint of the zoned-land raster's 2 m texels; its stair edges stood beside the exact outlines,
+//! and the fills replaced it.)
 //!
 //! **Chunks.** A chunk is the render chunk the zoning ground mask uses: chunk `(x, z)` is the
-//! square from `512 (x, z)` metres, `(0, 0)` at the world's centre, so the paint and the cell
-//! masks share the shader's chunk table bounds and the streaming core's ring. Its mask texel
-//! `(u, v)` is the raster texel that holds the centre of the 2 m square from
-//! `512 (x, z) + 2 (u, v)` metres: on the game's worlds, whose smallest corner is a multiple of
-//! 512 m, a chunk is one world cell of the raster and its mask is that cell's values, byte for
-//! byte.
+//! square from `512 (x, z)` metres, `(0, 0)` at the world's centre, the streaming core's ring.
 //!
-//! **Revisions.** A chunk's paint revision is a hash of its 65,536 values (0 for a chunk with
-//! none), its parcels' revision a hash of what names them (block keys and origins, free parcel
-//! keys and land uses, built parcel ids). Nothing is kept between calls: the bridge reads the
-//! book's counters first ([`draw_epochs`]) and asks for revisions only when they moved, so with
-//! nothing changed no chunk is read and no mask built.
+//! **Revisions.** A chunk's parcels' revision is a hash of what names them (block keys and
+//! origins, free parcel keys and land uses, built parcel ids). Nothing is kept between calls: the
+//! bridge reads the book's counters first ([`draw_epochs`]) and asks for revisions only when they
+//! moved, so with nothing changed no chunk is read.
 //!
 //! **Which chunk draws a parcel.** A free parcel is drawn by the chunk that holds its block's
 //! smallest outline vertex, a built parcel by the chunk that holds its own first vertex (its
@@ -36,26 +33,14 @@
 
 use crate::nodes::sim::core::FrameQueries;
 use crate::nodes::sim::paint::zoned_curbs;
-use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{FreeBlock, ParcelBook};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters, match_block};
-use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::{
-    CHUNK_TEXELS, ChunkKey, PaintRaster, RASTER_CODES, TEXEL_MM, chunk_of,
-};
 use crate::simulation::parcels::types::{Block, Point};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
 use rayon::prelude::*;
 use std::hash::{BuildHasher, Hash, Hasher};
 
-/// Texels along one side of a chunk's mask.
-pub(crate) const MASK_SIDE: usize = CHUNK_TEXELS as usize;
-/// Bytes of one chunk's mask: one paint code a texel, row by row (`v * 256 + u`).
-pub(crate) const MASK_BYTES: usize = MASK_SIDE * MASK_SIDE;
-/// Entries of the palette: the shader's palette row reads entry `code & 31`; the raster's codes
-/// ([`RASTER_CODES`]) take the first ten, the rest stay clear.
-pub(crate) const PALETTE_ENTRIES: usize = 32;
 /// Metres of a render chunk.
 const CHUNK_MM: i64 = 512_000;
 /// The longest piece of an outline edge, metres: edges are cut at most this long so the line
@@ -69,13 +54,9 @@ fn revision_hasher() -> impl Hasher {
     foldhash::fast::FixedState::with_seed(REVISION_SEED).build_hasher()
 }
 
-/// The visual choice of the zoned land's tint (`docs/parcels.md` 19.15 and 20.8): its opacity.
-/// Each land use's colour is the palette's (its zoning profile's, as `paint_values` gives it).
-const PAINT_ALPHA: f32 = 0.30;
-
-/// The bridge's change gates: the book's counters as numbers that move whenever the paint, or
-/// the parcels drawn, may have changed. `[world, texels of the zoned-land raster written]` gate
-/// the paint (round F2: the raster is derived from the parcels, `docs/parcels.md` 20.8),
+/// The bridge's change gates: the book's counters as numbers that move whenever the zoned-land
+/// raster, or the parcels drawn, may have changed. `[world, texels of the zoned-land raster
+/// written]` gate the raster (round F2: it is derived from the parcels, `docs/parcels.md` 20.8),
 /// `[world, cuts and drops, next built id, built count, line steps]` the parcels and their curb
 /// lines (round F4: a step that zones only frontage kept empty cuts nothing); `world` is the
 /// core's world generation, which a load or a new world advances. `O(1)`.
@@ -91,107 +72,9 @@ pub(crate) fn draw_epochs(book: &ParcelBook, world: u64) -> [u64; 6] {
     ]
 }
 
-/// The paint of chunk `chunk` into `out` (65,536 codes, row by row): returns the count of
-/// texels that are not "none", and leaves `out` untouched and returns 0 when no raster chunk
-/// under it holds paint. `O(65,536 + 256 c log C)` for the `c` (one to four) raster chunks it
-/// lies on; nothing for a chunk with no paint but the `c` lookups.
-pub(crate) fn paint_mask(raster: &PaintRaster, chunk: [i32; 2], out: &mut [u8; MASK_BYTES]) -> u32 {
-    let first = first_texel(raster.world(), chunk);
-    if raster_chunks(first).all(|key| raster.painted_in(key) == 0) {
-        return 0;
-    }
-    out.fill(0);
-    let mut painted = 0;
-    for v in 0..MASK_SIDE as i32 {
-        let row = &mut out[v as usize * MASK_SIDE..(v as usize + 1) * MASK_SIDE];
-        raster.scan_row(
-            first[1] + v,
-            first[0],
-            first[0] + MASK_SIDE as i32 - 1,
-            |t, p| {
-                let code = p.map_or(0, LandUse::id);
-                row[(t[0] - first[0]) as usize] = code;
-                painted += u32::from(code != 0);
-            },
-        );
-    }
-    painted
-}
-
-/// Chunk `chunk`'s paint revision: 0 when it holds no paint, else a hash of its codes (never
-/// 0). `scratch` takes the mask. The cost of [`paint_mask`] and a hash of 64 KiB.
-pub(crate) fn paint_revision(
-    raster: &PaintRaster,
-    chunk: [i32; 2],
-    scratch: &mut [u8; MASK_BYTES],
-) -> u64 {
-    if paint_mask(raster, chunk, scratch) == 0 {
-        return 0;
-    }
-    mask_revision(scratch)
-}
-
-/// The revision of a mask that holds paint: a hash of its codes, never 0. `O(64 KiB)`.
-pub(crate) fn mask_revision(mask: &[u8; MASK_BYTES]) -> u64 {
-    let mut h = revision_hasher();
-    h.write(&mask[..]);
-    h.finish() | 1
-}
-
-/// The palette the shader reads a mask byte's look from: [`PALETTE_ENTRIES`] RGBA8 entries,
-/// linear light, alpha the tint's opacity. Entry `c` is the land use of id `c`; "none" (0) and
-/// every entry past the codes are clear. `colours` are the codes' colours in code order, sRGB (as
-/// `paint_values` gives them). `O(1)`.
-pub(crate) fn palette(colours: &[[f32; 3]; RASTER_CODES]) -> [u8; PALETTE_ENTRIES * 4] {
-    let mut out = [0u8; PALETTE_ENTRIES * 4];
-    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let mut put = |entry: usize, [r, g, b]: [f32; 3], alpha: f32| {
-        out[entry * 4..entry * 4 + 4].copy_from_slice(&[
-            byte(linear(r)),
-            byte(linear(g)),
-            byte(linear(b)),
-            byte(alpha),
-        ]);
-    };
-    for (code, &colour) in colours.iter().enumerate().skip(1) {
-        put(code, colour, PAINT_ALPHA);
-    }
-    out
-}
-
-// sRGB to linear light, as the cell overlay's colours are converted (`cell_zoning_api.rs`).
-fn linear(v: f32) -> f32 {
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-// The raster texel that holds the centre of chunk `chunk`'s first mask texel; mask texel
-// `(u, v)` is then raster texel `first + (u, v)`, since the centres step by one texel.
-fn first_texel(world: &WorldFrame, chunk: [i32; 2]) -> [i32; 2] {
-    let axis = |c: usize| {
-        let centre = i64::from(chunk[c]) * CHUNK_MM + TEXEL_MM / 2;
-        (centre - world.origin[c]).div_euclid(TEXEL_MM) as i32
-    };
-    [axis(0), axis(1)]
-}
-
-// The raster chunks a chunk's mask reads, from its first texel: one on the game's worlds, up to
-// four where the world's corner is not on the 512 m lattice.
-fn raster_chunks(first: [i32; 2]) -> impl Iterator<Item = ChunkKey> {
-    let side = MASK_SIDE as i32 - 1;
-    let (lo, hi) = (
-        chunk_of(first),
-        chunk_of([first[0] + side, first[1] + side]),
-    );
-    (lo.0..=hi.0).flat_map(move |i| (lo.1..=hi.1).map(move |j| (i, j)))
-}
-
 /// How a line on the ground is drawn: the look's number ([`Self::number`]) picks its colour,
 /// width and dashes in the outline material's palette (`parcel_outlines.gd`, `LOOKS`; the
-/// values' colours from `paint_values`). Sixteen numbers, the shader's palette.
+/// values' colours from `paint_values`). [`LOOK_COUNT`] numbers, the shader's palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutlineLook {
     /// A free parcel zoned with a land use.
@@ -209,7 +92,14 @@ pub(crate) enum OutlineLook {
     Curb(LineValue),
     /// A mark across the curb where a stretch's end snapped (round F4), in the stretch's colour.
     Snap,
+    /// The zoning drag's stretch while it is too short for a parcel of its land use (round V1):
+    /// the stretch's band hollow, so it says so before the words do.
+    StretchShort,
 }
+
+/// The looks there are: the outline material's palette holds this many (`parcel_outlines.gd`,
+/// `LOOKS`; `parcel_line.gdshaderinc`, `LOOKS`).
+pub(crate) const LOOK_COUNT: u8 = 17;
 
 /// The look number of the first curb look: a curb of value code `c` (1 to 10) is look
 /// `CURB_LOOK_BASE + c`.
@@ -217,7 +107,8 @@ pub(crate) const CURB_LOOK_BASE: u8 = 4;
 
 impl OutlineLook {
     /// The look's number in the outline material's palette: 0 to 4 the looks above
-    /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14), 15 a snap.
+    /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14), 15 a snap,
+    /// 16 a stretch too short.
     pub(crate) fn number(self) -> u8 {
         match self {
             OutlineLook::Free => 0,
@@ -227,6 +118,7 @@ impl OutlineLook {
             OutlineLook::Hover => 4,
             OutlineLook::Curb(value) => CURB_LOOK_BASE + value.code().max(1),
             OutlineLook::Snap => 15,
+            OutlineLook::StretchShort => 16,
         }
     }
 }
@@ -681,23 +573,34 @@ impl OutlineStrips {
     where
         W: Fn(&mut dyn FnMut(&GradedSurface<'_>, &mut QueryScratch)) + Sync,
     {
-        let total = self.points.len();
-        let mut strips = Vec::with_capacity(self.starts.len());
-        let mut rest = self.points.as_mut_slice();
-        for index in 0..self.starts.len() {
-            let end = self.starts.get(index + 1).map_or(total, |&e| e as usize);
-            let (strip, tail) = rest.split_at_mut(end - self.starts[index] as usize);
-            strips.push(strip);
-            rest = tail;
-        }
-        // inline on the pool a caller already runs on (the background pool's job), else the
-        // shared pool
-        crate::thread_pools::install(|| {
-            strips.into_par_iter().for_each(|strip| {
-                with_surface(&mut |surface, scratch| drape_strip(strip, surface, scratch));
-            });
-        });
+        drape_pieces(&mut self.points, &self.starts, with_surface);
     }
+}
+
+// Lays `points` on the graded ground in pieces starting at `starts` (a strip, or one polygon's
+// fill), the pieces in parallel on the calling pool, or the shared pool from a thread outside
+// the pools: each point's height is its own exact query, so the result is the same whatever the
+// threads. One buffer of the pieces' slices a call; `O(points)` queries.
+pub(super) fn drape_pieces<W>(points: &mut [[f64; 3]], starts: &[u32], with_surface: &W)
+where
+    W: Fn(&mut dyn FnMut(&GradedSurface<'_>, &mut QueryScratch)) + Sync,
+{
+    let total = points.len();
+    let mut pieces = Vec::with_capacity(starts.len());
+    let mut rest = points;
+    for index in 0..starts.len() {
+        let end = starts.get(index + 1).map_or(total, |&e| e as usize);
+        let (piece, tail) = rest.split_at_mut(end - starts[index] as usize);
+        pieces.push(piece);
+        rest = tail;
+    }
+    // inline on the pool a caller already runs on (the background pool's job), else the shared
+    // pool
+    crate::thread_pools::install(|| {
+        pieces.into_par_iter().for_each(|piece| {
+            with_surface(&mut |surface, scratch| drape_strip(piece, surface, scratch));
+        });
+    });
 }
 
 // Lays one strip's points on the graded ground: one gather of the surface about the strip, then
@@ -803,10 +706,18 @@ impl OutlinePlan {
     /// `O(points)` graded queries, off the core.
     pub(crate) fn lay(&mut self, queries: &FrameQueries, lift: f64) -> OutlineMesh {
         let surface = (queries.surface.as_deref()).expect("a published surface");
-        self.strips
-            .drape(&|query| surface.with_graded_surface(|ground, scratch| query(ground, scratch)));
+        let with_surface =
+            |query: &mut dyn FnMut(&GradedSurface<'_>, &mut QueryScratch)| {
+                surface.with_graded_surface(|ground, scratch| query(ground, scratch))
+            };
+        self.strips.drape(&with_surface);
+        // the zoned free parcels' fills (round V1), triangulated here, off the core
+        let mut fills = fill::FillTriangles::default();
+        fills.fill(&self.parcels);
+        drape_pieces(&mut fills.points, &fills.starts, &with_surface);
         let mut mesh = OutlineMesh::default();
         mesh.fill(&self.strips, lift);
+        mesh.fill_parcels(&fills, lift);
         mesh
     }
 }
@@ -840,11 +751,14 @@ pub(crate) fn published_ground_revision(queries: &FrameQueries, bounds: Option<[
     (queries.surface.as_deref()).map_or(0, |surface| ground_revision(surface.terrain(), bounds))
 }
 
-/// Outline strips as a triangle list for `road_tool_line_depth.gdshader` (the road tool's lines,
-/// a constant width on screen, depth-tested): four vertices a segment with the layout of
-/// `road_tool_line.gdshaderinc` (UV and UV2.x the segment's other end, UV2.y the side's sign
-/// times the station in metres plus one, CUSTOM0.x the look) and six indices, two triangles. Each
-/// point lifted `lift` metres. Buffers reused; uploaded as they are.
+/// Outline strips as a triangle list for `parcel_line_depth.gdshader` (the road tool's lines with
+/// the parcel system's bands, depth-tested): four vertices a segment with the layout of
+/// `parcel_line.gdshaderinc` (UV and UV2.x the segment's other end, UV2.y the side's sign times
+/// the station in metres plus one, CUSTOM0.x the look, plus a half at the segment's far end, so a
+/// band can lie on one side of its line) and six indices, two triangles; and the zoned free
+/// parcels' fills (round V1) as a second triangle list for `parcel_fill.gdshader`, CUSTOM0.x
+/// each vertex's land use id. Each point lifted `lift` metres. Buffers reused; uploaded as they
+/// are.
 #[derive(Default)]
 pub(crate) struct OutlineMesh {
     /// Positions.
@@ -857,6 +771,12 @@ pub(crate) struct OutlineMesh {
     pub(crate) custom0: Vec<f32>,
     /// Two triangles a segment.
     pub(crate) indices: Vec<i32>,
+    /// The fills' positions.
+    pub(crate) fill_vertices: Vec<[f32; 3]>,
+    /// Each fill vertex's land use id (1 to 9).
+    pub(crate) fill_custom0: Vec<f32>,
+    /// Three a fill triangle, counter-clockwise seen from above.
+    pub(crate) fill_indices: Vec<i32>,
 }
 
 impl OutlineMesh {
@@ -868,7 +788,10 @@ impl OutlineMesh {
         self.custom0.clear();
         self.indices.clear();
         let at = |p: [f64; 3]| [p[0] as f32, (p[1] + lift) as f32, p[2] as f32];
+        // the far end's corners carry the look plus a half (`FAR_END`)
         for index in 0..strips.starts.len() {
+            // the shader's palette holds `LOOK_COUNT` looks: none is read past it
+            debug_assert!(strips.looks[index].number() < LOOK_COUNT);
             let look = f32::from(strips.looks[index].number());
             let mut station = 0.0;
             for pair in strips.strip(index).windows(2) {
@@ -879,16 +802,16 @@ impl OutlineMesh {
                 // view, so it flips at the far end, whose other end points back
                 // (`road_tool::draw::lines`): corners 0 and 2 lie on the left of a -> b, 1 and 3
                 // on its right.
-                for (point, other, side, s) in [
-                    (a, b, 1.0, station),
-                    (a, b, -1.0, station),
-                    (b, a, -1.0, station + length),
-                    (b, a, 1.0, station + length),
+                for (point, other, side, s, end) in [
+                    (a, b, 1.0, station, 0.0),
+                    (a, b, -1.0, station, 0.0),
+                    (b, a, -1.0, station + length, FAR_END),
+                    (b, a, 1.0, station + length, FAR_END),
                 ] {
                     self.vertices.push(point);
                     self.uv.push([other[0], other[1]]);
                     self.uv2.push([other[2], side * (s + 1.0)]);
-                    self.custom0.push(look);
+                    self.custom0.push(look + end);
                 }
                 self.indices
                     .extend([base, base + 1, base + 3, base, base + 3, base + 2]);
@@ -896,8 +819,26 @@ impl OutlineMesh {
             }
         }
     }
+
+    /// The fills of `fills` (heights laid), `lift` metres up: positions, land uses and
+    /// indices as they are. `O(vertices)`.
+    pub(crate) fn fill_parcels(&mut self, fills: &fill::FillTriangles, lift: f64) {
+        self.fill_vertices.clear();
+        self.fill_custom0.clear();
+        self.fill_indices.clear();
+        (self.fill_vertices)
+            .extend((fills.points.iter()).map(|p| [p[0] as f32, (p[1] + lift) as f32, p[2] as f32]));
+        self.fill_custom0.extend(fills.land_uses.iter().map(|&u| f32::from(u)));
+        self.fill_indices.extend(fills.indices.iter().map(|&i| i as i32));
+    }
 }
 
+/// What a segment's far-end corners add to their look in [`OutlineMesh::custom0`]: the shader
+/// reads the look as the whole part and the end from the half, so a band laid on one side of its
+/// line knows which side is the line's left at both ends.
+pub(crate) const FAR_END: f32 = 0.5;
+
+pub(crate) mod fill;
 pub(crate) mod rest;
 #[cfg(test)]
 mod tests;

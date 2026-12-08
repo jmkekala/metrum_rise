@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The parcel system's drawing bridge (`PARCEL-09` part 2, `PARCEL-11`; `docs/parcels.md`
-//! sections 19.7 and 19.15): the paint per chunk, a gesture's preview over it and the free and
-//! built parcels of a chunk, for `parcel_paint_overlay.gd` and `parcel_outlines.gd`. Rust decides
-//! every byte and line (`nodes/sim/render/paint_mask.rs`); the scripts upload.
+//! sections 19.7 and 19.15): the free and built parcels of a chunk, their fills and the zoned
+//! frontage's curb lines, for `parcel_outlines.gd`. Rust decides every line and triangle
+//! (`nodes/sim/render/paint_mask.rs`); the script uploads. Round V1 (20.19) drew the zoned land
+//! with the parcels' exact fills and dropped the 2 m texel tint and its calls.
 //!
 //! Every `try_` call takes the core without waiting and gives `busy` while another thread holds
 //! it or a road commit's job holds the book (its "try", as the cell chunk calls). The scripts
@@ -25,14 +26,11 @@
 //! the touched chunks' outline meshes once the background pool cut and laid them
 //! (`paint_api.rs`).
 
-use super::paint_api::paint_colour;
 use super::*;
 use crate::nodes::sim::render::paint_mask::{
-    self, ChunkParcels, MASK_BYTES, OutlineMesh, OutlinePlan, published_ground_revision,
+    self, ChunkParcels, OutlineMesh, OutlinePlan, published_ground_revision,
 };
 use crate::simulation::parcels::frontage::LineValue;
-use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::paint::RASTER_CODES;
 use std::sync::PoisonError;
 
 /// How far above the graded ground the outlines lie, metres; the line shader pulls them towards
@@ -42,9 +40,9 @@ pub(super) const OUTLINE_LIFT_M: f64 = 0.15;
 #[godot_api(secondary)]
 impl SimulationNode {
     /// The book's change gates as seven numbers (`paint_mask::draw_epochs`): `[0, 2)` move when
-    /// the paint may have changed, `[0]` and `[2, 6)` when the parcels drawn or their curb lines
-    /// may have (`[5]` the line steps, round F4), and `[6]` (the published surface's heightmap
-    /// generation) when their ground may have. Empty while busy. `O(1)`.
+    /// the zoned-land raster may have changed, `[0]` and `[2, 6)` when the parcels drawn or their
+    /// curb lines may have (`[5]` the line steps, round F4), and `[6]` (the published surface's
+    /// heightmap generation) when their ground may have. Empty while busy. `O(1)`.
     #[func]
     pub fn try_get_parcel_draw_epochs(&self) -> PackedInt64Array {
         let epochs = {
@@ -60,78 +58,6 @@ impl SimulationNode {
         let ground = (self.frame_queries().surface)
             .map_or(0, |surface| surface.terrain().source_generation());
         epochs.iter().chain([&ground]).map(|&e| e as i64).collect()
-    }
-
-    /// The paint revision of each chunk of `chunks` (`x, z` pairs, render chunks of 512 m from
-    /// the world's centre): `busy`, `states` (one `int` a chunk: 0 for no paint, else a hash of
-    /// its codes) and `read` (chunks whose texels were read). `O(65,536)` a chunk with paint.
-    #[func]
-    pub fn try_get_parcel_paint_chunk_states(&self, chunks: PackedInt32Array) -> VarDictionary {
-        let mut result = busy();
-        let Some(core) = self.try_lock_core() else {
-            return result;
-        };
-        if core.parcels.in_job() {
-            return result;
-        }
-        let raster = core.parcels.raster();
-        let mut scratch = Box::new([0u8; MASK_BYTES]);
-        let mut read = 0;
-        let mut states = PackedInt64Array::new();
-        for chunk in chunks.as_slice().as_chunks::<2>().0 {
-            let revision = paint_mask::paint_revision(raster, *chunk, &mut scratch);
-            read += i64::from(revision != 0);
-            states.push(revision as i64);
-        }
-        result.set("busy", false);
-        result.set("states", states);
-        result.set("read", read);
-        result
-    }
-
-    /// Chunk `(x, z)`'s paint: `busy`, `revision` (as the states give it), `painted` (texels not
-    /// "none") and `mask` (65,536 bytes, one paint code a 2 m texel, row by row along x, rows
-    /// along z; empty for a chunk with no paint). The mask is made under the core, copied after.
-    /// `O(65,536)`.
-    #[func]
-    pub fn try_get_parcel_paint_chunk(&self, chunk_x: i32, chunk_z: i32) -> VarDictionary {
-        let mut result = busy();
-        let mut mask = Box::new([0u8; MASK_BYTES]);
-        let painted = {
-            let Some(core) = self.try_lock_core() else {
-                return result;
-            };
-            if core.parcels.in_job() {
-                return result;
-            }
-            paint_mask::paint_mask(core.parcels.raster(), [chunk_x, chunk_z], &mut mask)
-        };
-        result.set("busy", false);
-        result.set("painted", i64::from(painted));
-        if painted == 0 {
-            result.set("revision", 0i64);
-            result.set("mask", PackedByteArray::new());
-        } else {
-            result.set("revision", paint_mask::mask_revision(&mask) as i64);
-            result.set("mask", PackedByteArray::from(&mask[..]));
-        }
-        result
-    }
-
-    /// The zoned land's palette for the shader (`paint_mask::palette`): 32 RGBA8 entries, linear
-    /// light, alpha the tint's opacity; entry `c` is the land use of id `c`, the rest clear. The
-    /// colours are the zoning tool's (`paint_api::paint_colour`, their one definition). Waits for
-    /// the core. `O(values)`.
-    #[func]
-    pub fn get_parcel_paint_palette(&self) -> PackedByteArray {
-        let core = self.lock_core();
-        let mut colours = [[0.0; 3]; RASTER_CODES];
-        for (code, colour) in colours.iter_mut().enumerate() {
-            if let Some(land_use) = LandUse::from_id(code as u8) {
-                *colour = paint_colour(&core, LineValue::Land(land_use));
-            }
-        }
-        PackedByteArray::from(&paint_mask::palette(&colours)[..])
     }
 
     /// The parcels' revision of each chunk of `chunks` (`x, z` pairs): `busy`, `states` (0 for
@@ -398,6 +324,16 @@ pub(super) fn set_mesh(result: &mut VarDictionary, mesh: &OutlineMesh) {
     );
     result.set("custom0", PackedFloat32Array::from(mesh.custom0.as_slice()));
     result.set("indices", PackedInt32Array::from(mesh.indices.as_slice()));
+    // the zoned free parcels' fills (round V1): a second surface, empty for a mesh of lines only
+    result.set(
+        "fill_vertices",
+        mesh.fill_vertices
+            .iter()
+            .map(vector3)
+            .collect::<PackedVector3Array>(),
+    );
+    result.set("fill_custom0", PackedFloat32Array::from(mesh.fill_custom0.as_slice()));
+    result.set("fill_indices", PackedInt32Array::from(mesh.fill_indices.as_slice()));
 }
 
 // A result that says busy until filled.

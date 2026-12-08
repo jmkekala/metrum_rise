@@ -8,14 +8,6 @@ global uniform bool zoning_mask_enabled;
 global uniform vec4 zoning_mask_bounds;
 global uniform sampler2DArray zoning_masks : filter_nearest, repeat_disable;
 global uniform sampler2DArray zoning_rows : filter_nearest, repeat_disable;
-// The parcel system's paint (`docs/parcels.md` 19.15), drawn instead of the cells while its
-// overlay shows (`parcel_paint_overlay.gd`). Layers of 64 x 256 RGBA8, four paint codes a pixel
-// (texel `(u, v)` of a 512 m chunk at pixel `(u / 4, v)`, channel `u % 4`); layer 0 holds the
-// chunk table (pixel `i` of the chunk at `zoning_mask_bounds` index `i`: its layer in red and
-// green) and in its last row the palette (entry `c`: code `c`, linear RGB and opacity).
-global uniform bool parcel_paint_enabled;
-global uniform sampler2DArray parcel_paint_masks : filter_nearest, repeat_disable;
-
 vec4 zoning_row(int index, int layer) {
 	return texelFetch(zoning_rows, ivec3(index & 255, index >> 8, layer), 0);
 }
@@ -59,31 +51,9 @@ vec4 zoning_layer(int layer, vec2 point, float pixel_m, float distance_m) {
 	return vec4(0.0);
 }
 
-// The paint at a world point: its texel's code looked up in the palette; clear where the chunk
-// holds no paint. Three fetches; texels are drawn as they are, 2 m squares.
-vec4 parcel_paint_ground(vec3 world) {
-	vec2 chunk = floor(world.xz / 512.0);
-	ivec2 address = ivec2(chunk - zoning_mask_bounds.xy);
-	if (any(lessThan(address, ivec2(0))) || any(greaterThanEqual(address, ivec2(zoning_mask_bounds.zw)))) {
-		return vec4(0.0);
-	}
-	int index = address.y * int(zoning_mask_bounds.z) + address.x;
-	vec4 entry = texelFetch(parcel_paint_masks, ivec3(index & 63, index >> 6, 0), 0);
-	int layer = int(round(entry.r * 255.0)) | (int(round(entry.g * 255.0)) << 8);
-	if (layer == 0) { return vec4(0.0); }
-	ivec2 texel = clamp(ivec2(floor((world.xz - chunk * 512.0) * 0.5)), ivec2(0), ivec2(255));
-	vec4 four = texelFetch(parcel_paint_masks, ivec3(texel.x >> 2, texel.y, layer), 0);
-	int code = int(round(four[texel.x & 3] * 255.0));
-	if (code == 0) { return vec4(0.0); }
-	return texelFetch(parcel_paint_masks, ivec3(code & 31, 255, 0), 0);
-}
-
 vec4 zoning_ground(vec3 world, vec3 eye) {
 	// Coherent global branch: hidden zoning performs no texture reads or derivatives.
 	if (!zoning_mask_enabled) { return vec4(0.0); }
-	// Cells and parcels are never drawn at once (`docs/parcels.md` 18.5): the paint's overlay,
-	// shown with the paint tool, takes the ground.
-	if (parcel_paint_enabled) { return parcel_paint_ground(world); }
 	vec2 chunk = floor(world.xz / 512.0);
 	ivec2 address = ivec2(chunk - zoning_mask_bounds.xy);
 	if (any(lessThan(address, ivec2(0))) || any(greaterThanEqual(address, ivec2(zoning_mask_bounds.zw)))) {

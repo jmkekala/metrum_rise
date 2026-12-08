@@ -133,7 +133,7 @@ impl PaintBridge {
     // `words::drag_status`), `pending` (a preview in flight or waiting), `snaps` (the stretch's
     // ends on a snap place) and the stretch's curb lines with the snaps' marks laid on the
     // published ground as the outlines' triangle list (`curb`: `vertices`, `uv`, `uv2`,
-    // `custom0`, `indices`; looks 3 and 15).
+    // `custom0`, `indices`; looks 3, or 16 while too short, and 15).
     fn answer(&self, queries: &crate::nodes::sim::core::FrameQueries) -> VarDictionary {
         let mut result = VarDictionary::new();
         result.set("busy", false);
@@ -154,8 +154,14 @@ impl PaintBridge {
         result.set("pending", self.pending());
         let marks = self.drag.marks();
         result.set("snaps", marks.len() as i64);
+        // a stretch too short for a parcel of its land use is drawn hollow (round V1)
+        let stretch = if self.drag.long_enough() {
+            OutlineLook::Stretch
+        } else {
+            OutlineLook::StretchShort
+        };
         let lines: Vec<(&[Point], OutlineLook)> = (self.drag.lines().iter())
-            .map(|(_, l)| (l.as_slice(), OutlineLook::Stretch))
+            .map(|(_, l)| (l.as_slice(), stretch))
             .chain(marks.iter().map(|m| (m.as_slice(), OutlineLook::Snap)))
             .collect();
         let mesh = paint_mask::curb_mesh(&lines, queries, OUTLINE_LIFT_M);
@@ -456,7 +462,7 @@ impl SimulationNode {
 }
 
 // The colours of the two values that zone nothing, sRGB.
-const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
+const ERASE_COLOUR: [f32; 3] = [0.86, 0.3, 0.27];
 const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
 
 /// A line value's colour, sRGB: the one definition that the zoning tool's values

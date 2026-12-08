@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+
+// The zoned free parcels filled exactly (`PARCEL-09` round V1, `docs/parcels.md` 20.19): Rust's
+// triangles of each parcel's polygon laid on the graded ground (`paint_mask/fill.rs`), CUSTOM0.x
+// the land use id, coloured from `colors` (the values' colours, as the lines' are) at an opacity
+// that follows the light: `alpha_day` in sunlight, `alpha_night` once the sun is down, so the
+// annotation reads on dark ground without glowing. Unlit, like the lines: map annotation, not a
+// lit surface (no cloud shadow). Pulled towards the camera as the lines are, so the ground does
+// not cover it while a hill in front still does.
+
+uniform vec4 colors[16] : source_color;
+uniform float alpha_day = 0.3;
+uniform float alpha_night = 0.22;
+global uniform vec3 scene_sun_direction;
+
+varying vec3 tint;
+varying float opacity;
+
+void vertex() {
+	int code = clamp(int(CUSTOM0.x + 0.5), 0, 15);
+	tint = colors[code].rgb;
+	// sun height from just below the horizon to 15 degrees up: night to day
+	float day = smoothstep(-0.05, 0.25, scene_sun_direction.y);
+	opacity = colors[code].a * mix(alpha_night, alpha_day, day);
+	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	float distance_m = length(view.xyz);
+	view.xyz *= max(distance_m - 0.05 - 0.002 * distance_m, 0.0) / max(distance_m, 1e-4);
+	POSITION = PROJECTION_MATRIX * view;
+}
+
+void fragment() {
+	ALBEDO = tint;
+	ALPHA = opacity;
+}
