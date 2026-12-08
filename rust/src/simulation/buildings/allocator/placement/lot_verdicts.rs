@@ -139,10 +139,10 @@ impl BuildingAllocator {
         for candidate in &candidates.candidates {
             let asset = candidate.qualified_id.clone();
             let entry = self.registry.get(&asset);
-            // A house the recipe refuses grows on no residential-low parcel: its reason in
-            // plain words (`docs/parcels.md` section 21.12).
+            // An asset its land use's recipe refuses grows on no parcel of it: its reason in
+            // plain words (`docs/parcels.md` sections 21.12 and 21.16).
             if parcel_slot::has_recipe(land_use)
-                && let Some(Some(Err(refusal))) = entry.map(|e| e.house_plot.as_ref())
+                && let Some(Some(Err(refusal))) = entry.map(|e| e.plots.as_ref())
             {
                 rows.push(LotVerdict {
                     parcel: key,

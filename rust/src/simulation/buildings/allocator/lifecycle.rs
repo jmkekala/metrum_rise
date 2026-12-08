@@ -2384,11 +2384,12 @@ impl BuildingAllocator {
         // it must take the lot. Equal cells give an equal need but for a frontage on the other
         // axis, which would turn the rectangle.
         //
-        // A house on a generated plot (`PARCEL-13` round P13c, rebuild path 4 of section 21.2)
-        // keeps its rectangle's corner and its drive side: the target's layout stands in the
+        // A building on a generated plot (`PARCEL-13` rounds P13c and P13e2, rebuild path 4 of
+        // section 21.2) keeps its rectangle's corner and its plot choice (a house's drive side),
+        // and the target must be of its recipe: the target's layout stands in the
         // same saved rectangle where that lies in the built parcel (`level_change_pose`), else
         // the target is refused and the building stands as it is.
-        let generated = match building.drive_side {
+        let generated = match building.plot_choice {
             Some(_) => Some(self.level_change_pose(
                 building_idx,
                 target_entry,
@@ -2469,11 +2470,11 @@ impl BuildingAllocator {
         // The standing building's site, and the target's as it would stand (`PARCEL-13` P13b).
         let has_yard =
             |site: super::Site<'_>| site.yard_hedge.is_some() || !site.yard_planting.is_empty();
-        let drive = self.buildings[building_idx].drive_side;
+        let drive = self.buildings[building_idx].plot_choice;
         let refresh_yard = self.site_of(building_idx).is_some_and(has_yard)
             || (self.registry.get(target_asset_id))
                 .map(|entry| match drive {
-                    // a house on a generated plot takes the target's generated site
+                    // a building on a generated plot takes the target's generated site
                     Some(_) => super::Site::of_placed(entry, drive, [0, 0]),
                     None => super::Site::of_asset(entry),
                 })

@@ -21,6 +21,8 @@
 //! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).
 //! Wired in round P13c: a house asset's plots are made once, at its registration
 //! ([`HousePlot`]), and growth places a residential-low building on a parcel by [`plot_on`].
+//! Made general in round P13e2: the land uses with a recipe and an asset's plots for its recipe
+//! ([`Recipe`], [`AssetPlots`], [`PlotChoice`]), the shop recipe the second row.
 
 pub mod border;
 mod court;
@@ -30,6 +32,7 @@ mod inputs;
 mod layout;
 #[cfg(test)]
 mod price;
+mod recipe;
 mod site;
 pub mod shops;
 #[cfg(test)]
@@ -38,6 +41,7 @@ mod tests;
 pub use house::HousePlot;
 pub use inputs::HouseInputs;
 pub use layout::PlotLayout;
+pub use recipe::{AssetPlots, PlotChoice, PlotRefusal, PlotsKey, RECIPES, Recipe};
 pub use site::PlotSite;
 
 use super::geom::{cross, dot, inside_land, sub};
