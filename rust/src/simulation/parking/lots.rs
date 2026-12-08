@@ -115,13 +115,15 @@ pub(crate) fn lot_proof(
     roads: &RoadbedSystem,
 ) -> LotProof {
     let building = &allocator.buildings[index];
-    let Some(asset) = allocator.registry.get(&building.asset_id) else {
+    // The building's site (`PARCEL-13` round P13b): its anchors and streets; `site` below is
+    // its derived client, placed in the world.
+    let Some(parts) = allocator.site_of(index) else {
         return LotProof::default();
     };
     let Some(site) = allocator.building_sites.get(index) else {
         return LotProof::default();
     };
-    let anchors = &asset.manifest.anchors;
+    let anchors = &parts.anchors[..];
     let has_parking = anchors.iter().any(|a| a.anchor_type == AnchorType::Parking);
     let has_freight = has_freight_anchors(anchors);
     if !has_parking && !has_freight {
@@ -142,7 +144,7 @@ pub(crate) fn lot_proof(
             ..LotProof::default()
         };
     }
-    let frontage = asset.manifest.building_frontage_forward();
+    let frontage = parts.asset.manifest.building_frontage_forward();
     let local_outward = Vector2::new(frontage[0], frontage[2]).normalized();
     let (bx, bz) = building_local_xz_basis(building.facing_dir, frontage);
     let center = Vector2::new(building.center_x, building.center_y);
@@ -181,7 +183,7 @@ pub(crate) fn lot_proof(
     // joins the support only for an asset that can reach it.
     let side_access = building
         .side_road
-        .filter(|_| asset.manifest.street_edge(AnchorStreet::Side).is_some());
+        .filter(|_| parts.street_edge(AnchorStreet::Side).is_some());
     let spans = std::iter::once(building.edge_idx).chain(side_access.map(|road| road.edge_idx()));
     for span in spans.filter_map(|edge| roads.span_piece(edge)) {
         let mesh = span.mesh();
@@ -197,21 +199,20 @@ pub(crate) fn lot_proof(
     // A street's outward direction: the frontage's, or the side street's lot side.
     let street_outward = |street: AnchorStreet| match street {
         AnchorStreet::Front => Some(building.facing_dir),
-        AnchorStreet::Side => asset
-            .manifest
+        AnchorStreet::Side => parts
             .street_edge(street)
             .map(|([x, z], _)| direction([x, 0.0, z])),
     };
     // A Driveway's road, its length and the Driveway's station on it, and whether its kerb cut
     // lies clear of the junctions where the junction rule applies to it.
     let driveway_station = |driveway: &Anchor, start: Vector2| {
-        let (edge_idx, side) = building.street_road(driveway_street(&asset.manifest, driveway))?;
+        let (edge_idx, side) = building.street_road(parts.driveway_street(driveway))?;
         let edge = graph
             .get_edge(edge_idx)
             .filter(|e| !e.deleted && e.allowed_types & TransitFlags::CAR != 0)?;
         let station =
             BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, start);
-        let clear = !obeys_junction_rule(&asset.manifest, driveway)
+        let clear = !obeys_junction_rule(&parts.asset.manifest, driveway)
             || kerb_cut_clear_of_junctions(edge, station, driveway.width_m.unwrap_or(3.0));
         Some((edge_idx, side, edge.physical_length, station, clear))
     };
@@ -234,7 +235,7 @@ pub(crate) fn lot_proof(
         }
         let start = position(driveway.position);
         let inward = direction(driveway.forward);
-        let street = driveway_street(&asset.manifest, driveway);
+        let street = parts.driveway_street(driveway);
         if !driveway_points_inward(inward, street_outward(street)?) {
             return None;
         }
@@ -351,7 +352,7 @@ pub(crate) fn lot_proof(
             let outward = match street {
                 AnchorStreet::Front => local_outward,
                 AnchorStreet::Side => {
-                    let ([x, z], _) = asset.manifest.street_edge(street)?;
+                    let ([x, z], _) = parts.street_edge(street)?;
                     Vector2::new(x, z)
                 }
             };

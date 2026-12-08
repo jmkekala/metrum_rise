@@ -431,11 +431,11 @@ impl SimCore {
     // `O(segments + chunks + candidates log candidates)`; stale, `O(B / P)`.
     fn buildings_fronting(&self, edge: usize, sides: SidewalkSides) -> usize {
         let buildings = &self.allocator.buildings;
-        let registry = &self.allocator.registry;
+        let sites = self.allocator.sites();
         // A corner building's door may open onto its side street (`ZONE-15`).
         let fronts = |building: &Building| {
             let (door_edge, door_side) =
-                crate::simulation::buildings::allocator::door_road(building, registry);
+                crate::simulation::buildings::allocator::door_road(building, sites);
             (building.edge_idx == edge && sides.on_building_side(building.side))
                 || (door_edge == edge && sides.on_building_side(door_side))
         };

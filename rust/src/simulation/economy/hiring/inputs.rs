@@ -583,7 +583,7 @@ impl CensusInputs {
             &copy.buildings,
             graph,
             lanes,
-            &live.registry,
+            live.sites(),
             &mut copy.entrances,
         );
         self.entrances_taken = None;

@@ -239,10 +239,15 @@ impl BuildingAllocator {
     // connection point on its road (section 18.1, the drive on the street within the parcel's
     // frontage). `O(Driveways x knots of the road)`.
     fn driveway_off_street(&self, placement: &ResolvedPlacement, graph: &RegionGraph) -> bool {
-        let half_depth = placement.depth_cells as f32 * placement.zone_cell_m * 0.5;
+        let Some(site) = self.placement_site(placement) else {
+            return false;
+        };
+        // The lot's front centre along the facing, by the lot's z half: a centred lot fronting
+        // +Z, as every authored site is (`docs/parcels.md` section 21.11).
+        let half_depth = site.lot(placement.zone_cell_m).half_size()[1];
         let front_centre = placement.center_2d + placement.facing_dir * half_depth;
         let along = Vector2::new(placement.facing_dir.y, -placement.facing_dir.x);
-        self.placement_driveways(placement, graph).any(|driveway| {
+        self.placement_driveways(&site, placement, graph).any(|driveway| {
             let on_front = front_centre + along * (driveway.pos - front_centre).dot(along);
             Self::claimed_road_side_connection_pos(
                 graph,
@@ -427,13 +432,14 @@ impl BuildingAllocator {
                 continue;
             };
             let side_offset = frontage_side_offset_m(graph.edge(edge_idx), side);
-            let half_m = |cells: u16| f32::from(cells) * zone_cell_m * 0.5;
+            let [half_width, half_depth] =
+                self.sites().lot_of(building, zone_cell_m).half_size();
             let front_gap_m = super::super::geometry::lot_front_gaps(
                 graph,
                 Vector2::new(building.center_x, building.center_y),
                 building.facing_dir,
-                half_m(building.width_cells),
-                half_m(building.depth_cells),
+                half_width,
+                half_depth,
             );
             let same = building.edge_idx == edge_idx
                 && building.side == side

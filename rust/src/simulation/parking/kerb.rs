@@ -196,12 +196,12 @@ pub(crate) fn kerb_blockers(
     if graph.get_edge(building.edge_idx).is_none_or(|e| e.deleted) {
         return Vec::new();
     }
-    let Some(asset) = allocator.registry.get(&building.asset_id) else {
+    let Some(parts) = allocator.site_of(index) else {
         return Vec::new();
     };
     let (bx, bz) = building_local_xz_basis(
         building.facing_dir,
-        asset.manifest.building_frontage_forward(),
+        parts.asset.manifest.building_frontage_forward(),
     );
     let center = Vector2::new(building.center_x, building.center_y);
     let blocker = |street: AnchorStreet, point: Vector2, half_m: f32| {
@@ -214,13 +214,13 @@ pub(crate) fn kerb_blockers(
             half_m,
         })
     };
-    let anchors = &asset.manifest.anchors;
+    let anchors = &parts.anchors[..];
     let at = |a: &crate::assets::Anchor| center + bx * a.position[0] + bz * a.position[2];
     let mut out: Vec<_> = anchors
         .iter()
         .filter(|a| a.anchor_type == AnchorType::Driveway)
         .filter_map(|a| {
-            let street = super::lots::driveway_street(&asset.manifest, a);
+            let street = parts.driveway_street(a);
             blocker(street, at(a), 0.5 * a.width_m.unwrap_or(DRIVEWAY_WIDTH_M))
         })
         .collect();

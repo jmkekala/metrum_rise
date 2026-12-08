@@ -14,7 +14,7 @@
 //! buildings, their entrances and the registry; never saved.
 
 use super::{Building, BuildingEntrance, building_local_xz_pos};
-use crate::assets::AssetRegistry;
+use super::site_source::SiteSource;
 use crate::simulation::buildings::walk_plan::MAX_WAY_POINTS;
 use godot::prelude::Vector2;
 
@@ -63,23 +63,23 @@ pub(crate) fn way_length(points: &[Vector2]) -> f32 {
 }
 
 // Building `building`'s walked way into `out`, door first, its kerb point last; 0 points where
-// its entrance walks the straight line. O(way points) and one registry lookup.
+// its entrance walks the straight line. O(way points) and one site lookup.
 fn building_way(
     building: &Building,
     entrance: &BuildingEntrance,
-    registry: &AssetRegistry,
+    sites: SiteSource<'_>,
     out: &mut [Vector2; WALK_WAY_POINTS],
 ) -> usize {
     if entrance.walk_m <= 0.0 {
         return 0;
     }
-    let Some(asset) = registry.get(&building.asset_id) else {
+    let Some(site) = sites.site_of(building) else {
         return 0;
     };
-    let Some(way) = asset.door_way.as_deref() else {
+    let Some(way) = site.door_way.as_deref() else {
         return 0;
     };
-    let frontage = asset.manifest.building_frontage_forward();
+    let frontage = site.asset.manifest.building_frontage_forward();
     debug_assert_eq!(
         building_local_xz_pos(building, [way[0][0], 0.0, way[0][1]], frontage),
         entrance.door_pos,
@@ -133,13 +133,13 @@ impl WalkWays {
         &mut self,
         buildings: &[Building],
         entrances: &[BuildingEntrance],
-        registry: &AssetRegistry,
+        sites: SiteSource<'_>,
     ) {
         self.clear();
         self.spans.reserve(buildings.len());
         let mut buf = [Vector2::ZERO; WALK_WAY_POINTS];
         for (building, entrance) in buildings.iter().zip(entrances) {
-            let count = building_way(building, entrance, registry, &mut buf);
+            let count = building_way(building, entrance, sites, &mut buf);
             let start = self.points.len() as u32;
             self.points.extend_from_slice(&buf[..count]);
             self.spans.push(Span {
@@ -157,12 +157,12 @@ impl WalkWays {
         changed: &[usize],
         buildings: &[Building],
         entrances: &[BuildingEntrance],
-        registry: &AssetRegistry,
+        sites: SiteSource<'_>,
     ) {
         debug_assert_eq!(self.spans.len(), buildings.len());
         let mut buf = [Vector2::ZERO; WALK_WAY_POINTS];
         for &index in changed {
-            let count = building_way(&buildings[index], &entrances[index], registry, &mut buf);
+            let count = building_way(&buildings[index], &entrances[index], sites, &mut buf);
             self.set(index, &buf[..count]);
         }
     }
@@ -172,11 +172,11 @@ impl WalkWays {
         &mut self,
         building: &Building,
         entrance: &BuildingEntrance,
-        registry: &AssetRegistry,
+        sites: SiteSource<'_>,
     ) {
         self.spans.push(Span::default());
         let mut buf = [Vector2::ZERO; WALK_WAY_POINTS];
-        let count = building_way(building, entrance, registry, &mut buf);
+        let count = building_way(building, entrance, sites, &mut buf);
         self.set(self.spans.len() - 1, &buf[..count]);
     }
 

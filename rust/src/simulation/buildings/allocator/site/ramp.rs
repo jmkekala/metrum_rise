@@ -229,26 +229,26 @@ pub(crate) fn setback_support_band(
     (low, high)
 }
 
-/// [`setback_support_band`] of `manifest`'s setback surfaces at a placement pose (`BUILD-05`):
+/// [`setback_support_band`] of `site`'s setback surfaces at a placement pose (`BUILD-05`):
 /// its lot centred at `center` facing `facing_dir`, its `lot` corners and support `footprint`.
 /// Unbounded, with no allocation, for an asset without a setback surface; otherwise
 /// `O(setback surfaces x resolve)` with one small allocation, at placement only.
 pub(crate) fn placement_setback_band(
-    manifest: &crate::assets::AssetManifest,
+    site: &crate::simulation::buildings::allocator::site_source::Site<'_>,
     center: Vector2,
     facing_dir: Vector2,
     lot: &[Vector2; 4],
     footprint: &[Vector2],
     roadbed: &RoadbedSystem,
 ) -> (f32, f32) {
-    if !manifest.site_surfaces.iter().any(|surface| surface.setback) {
+    if !site.surfaces.iter().any(|surface| surface.setback) {
         return (f32::NEG_INFINITY, f32::INFINITY);
     }
     use crate::simulation::buildings::allocator::entrance::building_local_xz_basis;
     let (basis_x, basis_z) =
-        building_local_xz_basis(facing_dir, manifest.building_frontage_forward());
-    let surfaces: Vec<BuildingSiteSurfaceClient> = manifest
-        .site_surfaces
+        building_local_xz_basis(facing_dir, site.asset.manifest.building_frontage_forward());
+    let surfaces: Vec<BuildingSiteSurfaceClient> = site
+        .surfaces
         .iter()
         .filter(|surface| surface.setback)
         .map(|surface| BuildingSiteSurfaceClient {

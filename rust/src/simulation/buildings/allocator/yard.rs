@@ -6,10 +6,10 @@
 //! The allocator only plans and queues; SimCore lays and removes the plants, because they are
 //! vegetation edits and the allocator does not own vegetation.
 
-use super::BuildingAllocator;
+use super::{BuildingAllocator, Site};
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
-    AnchorType, LotEdge, YardHedge, YardHedgeKind, YardLot, YardPlantKind, plan_yard_hedge,
+    AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, plan_yard_hedge,
     structure_footprint,
 };
 use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
@@ -183,28 +183,21 @@ impl BuildingAllocator {
         let Some(building) = self.buildings.get(building_idx) else {
             return;
         };
-        let Some(manifest) = self
-            .registry
-            .get(&building.asset_id)
-            .map(|entry| &entry.manifest)
-        else {
-            return;
-        };
-        let Some(data) = manifest.building.as_ref() else {
+        let Some(site) = self.sites().site_of(building) else {
             return;
         };
         if building.parcel_id.is_none()
-            || (data.yard_hedge.is_none() && data.yard_planting.is_empty())
+            || (site.yard_hedge.is_none() && site.yard_planting.is_empty())
         {
             return;
         }
-        let frontage = manifest.building_frontage_forward();
+        let frontage = site.asset.manifest.building_frontage_forward();
         // The lot's street sides beyond its front are found against the roads when the yard is
         // laid (`publish_yards`), which plans the rows again for a corner lot.
         let rows = self.yard_hedge_rows(building_idx, zone_cell_m, &[]);
         let (basis_x, basis_z) = building_local_xz_basis(building.facing_dir, frontage);
         let origin = Vector2::new(building.center_x, building.center_y);
-        let planting = data
+        let planting = site
             .yard_planting
             .iter()
             .map(|area| YardPlantingArea {
@@ -217,22 +210,18 @@ impl BuildingAllocator {
             .collect();
         let event = YardEvent::Placed {
             key: (building.parcel_id.raw(), building.build_generation),
-            hedge: data.yard_hedge.as_ref().map(|yard| yard.hedge),
+            hedge: site.yard_hedge.as_ref().map(|yard| yard.hedge),
             rows,
             planting,
         };
         self.pending_yards.push(event);
     }
 
-    // The building at `building_idx` with its asset's manifest and yard hedge, if it authors one.
-    fn yard_hedge_of(
-        &self,
-        building_idx: usize,
-    ) -> Option<(&super::Building, &crate::assets::AssetManifest, &YardHedge)> {
+    // The building at `building_idx` with its site, if the site has a yard hedge.
+    fn yard_hedge_of(&self, building_idx: usize) -> Option<(&super::Building, Site<'_>)> {
         let building = self.buildings.get(building_idx)?;
-        let manifest = &self.registry.get(&building.asset_id)?.manifest;
-        let yard = manifest.building.as_ref()?.yard_hedge.as_ref()?;
-        Some((building, manifest, yard))
+        let site = self.sites().site_of(building)?;
+        site.yard_hedge.is_some().then_some((building, site))
     }
 
     /// The yard hedge rows of the building at `building_idx` in world metres, the rows of
@@ -244,12 +233,16 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         street_edges: &[LotEdge],
     ) -> Vec<YardHedgeRowWorld> {
-        let Some((building, manifest, yard)) = self.yard_hedge_of(building_idx) else {
+        let Some((building, site)) = self.yard_hedge_of(building_idx) else {
             return Vec::new();
         };
+        let Some(yard) = site.yard_hedge.as_deref() else {
+            return Vec::new();
+        };
+        let manifest = &site.asset.manifest;
         let frontage = manifest.building_frontage_forward();
-        let surfaces: Vec<Vec<[f32; 2]>> = manifest
-            .site_surfaces
+        let surfaces: Vec<Vec<[f32; 2]>> = site
+            .surfaces
             .iter()
             .map(|surface| surface.vertices.clone())
             .collect();
@@ -259,21 +252,19 @@ impl BuildingAllocator {
             .filter_map(structure_footprint)
             .collect();
         // The footprint's walls (`BUILD-06` F3), derived once at registration.
-        let walls = self
-            .registry
-            .get(&building.asset_id)
-            .and_then(|entry| entry.walls.as_deref())
-            .filter(|walls| walls.has_footprint());
+        let walls = site.asset.walls.as_deref().filter(|walls| walls.has_footprint());
         let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
         let solids: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.solids()).collect();
-        let entrance = manifest
+        let entrance = site
             .anchors
             .iter()
             .find(|anchor| anchor.anchor_type == AnchorType::Entrance && anchor.name == "main")
             .map(|anchor| [anchor.position[0], anchor.position[2]]);
+        // The hedge plan's lot is centred on the origin (`YardLot`): an authored site's is.
+        let [half_width_m, half_depth_m] = site.lot(zone_cell_m).half_size();
         let lot = YardLot {
-            half_width_m: f32::from(building.width_cells) * zone_cell_m * 0.5,
-            half_depth_m: f32::from(building.depth_cells) * zone_cell_m * 0.5,
+            half_width_m,
+            half_depth_m,
             frontage: [frontage[0], frontage[2]],
             surfaces: &surfaces,
             entrance,
@@ -305,13 +296,17 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         mut meets_road: impl FnMut(&[[f64; 2]; 4]) -> bool,
     ) -> Vec<LotEdge> {
-        let Some((building, manifest, yard)) = self.yard_hedge_of(building_idx) else {
+        let Some((building, site)) = self.yard_hedge_of(building_idx) else {
             return Vec::new();
         };
-        let frontage = manifest.building_frontage_forward();
+        let Some(yard) = site.yard_hedge.as_deref() else {
+            return Vec::new();
+        };
+        let frontage = site.asset.manifest.building_frontage_forward();
+        let [half_width_m, half_depth_m] = site.lot(zone_cell_m).half_size();
         let lot = YardLot {
-            half_width_m: f32::from(building.width_cells) * zone_cell_m * 0.5,
-            half_depth_m: f32::from(building.depth_cells) * zone_cell_m * 0.5,
+            half_width_m,
+            half_depth_m,
             frontage: [frontage[0], frontage[2]],
             surfaces: &[],
             entrance: None,
