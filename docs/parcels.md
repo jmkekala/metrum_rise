@@ -12904,7 +12904,13 @@ side, each `2,500 x ceil(m / (2 x modules)) + 2,500` deep (the last 2,500 the ca
 `parking/validation.rs` `CLASS_TABLE`). The court stands in front of the building (the front gap
 is the court's depth), the walk as 21.3's front door. **Delivery without a loading door** is
 the kerb stop (`PARK-36`), derived from the door: nothing generated (kiosk, barber, salon).
-**A loading door on the front face** (grocery; the pharmacy's dock, read as one): a dock lane
+**Decided (the user, 2026-12-08): the loading doors a building has decide it.** A building with
+no loading door gets no dock: its goods are set down in front of it, as today; not every
+building has a loading bay, shops least of all, and no model is changed to gain one. So the
+pharmacy, whose model has no loading door, takes the kerb stop once its doors come from the
+model's facts (round P13f); while today's manifests are read unedited its authored bay still
+reads as a loading door.
+**A loading door on the front face** (grocery; until round P13f the pharmacy's bay): a dock lane
 4.5 m wide (a freight Driveway over the 4.0 m `min_gate`) straight from the curb to the door,
 the bay 3.5 by 8 m against the door, the truck backing straight in from the gate (`stand = tail_in`; no bend, so no envelope; the truck's
 turn is made on the road, `turn_at_gate` false). The court takes the side of `R` away from the
