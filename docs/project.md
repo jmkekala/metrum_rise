@@ -767,7 +767,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` 20.18](parcels.md#2018-as-built-round-f5)): zoning by frontage is the parcel
   system's one tool: the paint's brush, fill, stroke, session, values and park removed (2,521
   lines), nothing the game computes moved; undo and redo of every gesture tested among road edits
-  (a road edit's undo ends the redo history: proposed `UI-18`).
+  (a road edit's undo ends the redo history: proposed `UI-18`). Round V1 (2026-12-08, for review;
+  [`parcels.md` 20.19](parcels.md#2019-as-built-round-v1)): the tool's look from pictures: zoned
+  parcels filled exactly (the 2 m texel tint gone), frontage, stretch and hover as bands on the
+  land's side, fills lighter at night; a picture page holds every choice beside its options.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
