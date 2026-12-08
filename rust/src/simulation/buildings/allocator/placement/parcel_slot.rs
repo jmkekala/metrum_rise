@@ -56,6 +56,8 @@ mod growth;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
+mod industry_tests;
+#[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
 pub(crate) mod shop_tests;
@@ -371,7 +373,8 @@ pub(super) enum NeedKey {
 }
 
 /// Whether `land_use` has a recipe (`docs/parcels.md` section 21.16, the table `RECIPES`):
-/// residential low, the houses; commercial low, the shops. O(1).
+/// residential low, the houses; commercial low, the shops; the industrial densities, the
+/// factories (round P13g2). O(1).
 pub(crate) fn has_recipe(land_use: LandUse) -> bool {
     Recipe::of_land_use(land_use).is_some()
 }

@@ -126,6 +126,8 @@ struct Run {
     joined: BTreeMap<u64, bool>,
     // per queued land: the parcels its plot took and the plot's area over the need's
     plots: BTreeMap<u64, (usize, f64)>,
+    // the applicant seed of the food factory set before the town grows (round P13g2)
+    set: u64,
     scenario: GrowthScenario,
 }
 
@@ -133,6 +135,10 @@ const HOURS: u32 = 24 * 8;
 
 fn run_painted_town(checks: bool) -> Run {
     let mut scenario = GrowthScenario::painted_town();
+    // the food factory first: on generated plots growth's draw gives the town's industry to the
+    // machinery factory alone (round P13g2)
+    let set = super::generated_industry_cases::with_food_factory(&mut scenario.core);
+    let set = scenario.core.allocator.buildings[set].applicant_seed;
     let mut hashes = Vec::new();
     let mut joined = BTreeMap::new();
     let mut plots = BTreeMap::new();
@@ -181,6 +187,7 @@ fn run_painted_town(checks: bool) -> Run {
         hashes,
         joined,
         plots,
+        set,
         scenario,
     }
 }
@@ -234,7 +241,7 @@ fn a_painted_town_grows_on_parcels_of_every_land_use() {
     let mut kinds: BTreeMap<(bool, bool), usize> = BTreeMap::new();
     for b in &on_parcels {
         let row = b.asset_id == ROW || b.asset_id == ROW_2;
-        if row || b.zone_type == ZoneType::Industrial {
+        if (row || b.zone_type == ZoneType::Industrial) && b.applicant_seed != run.set {
             let joined = run.joined.get(&b.applicant_seed);
             let joined =
                 *joined.unwrap_or_else(|| panic!("{}: its queued land was read", b.asset_id));

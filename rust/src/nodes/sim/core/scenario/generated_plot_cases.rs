@@ -21,10 +21,10 @@ use std::collections::BTreeSet;
 // The buildings on generated plots, with bars P13c-1 and P13e2-1 checked on every building: a
 // building has a generated site exactly when its land is a built parcel of a land use with a
 // recipe and its asset is served by that recipe (`docs/parcels.md` 21.16: residential low the
-// houses, commercial low the shops); none on a cell lot, an explicit site or another land use.
-// The houses, then the shops.
-pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 2] {
-    let mut found = [Vec::new(), Vec::new()];
+// houses, commercial low the shops, industrial land the factories); none on a cell lot, an
+// explicit site or another land use. The houses, the shops, then the factories.
+pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 3] {
+    let mut found = [Vec::new(), Vec::new(), Vec::new()];
     for (index, b) in core.allocator.buildings.iter().enumerate() {
         let land_use = match b.parcel_id.kind() {
             LandKind::Built(id) => core.parcels.built().get(id).map(|r| r.land_use),
@@ -44,6 +44,7 @@ pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 2] {
         match recipe.filter(|_| want) {
             Some(Recipe::House) => found[0].push(index),
             Some(Recipe::Shop) => found[1].push(index),
+            Some(Recipe::Industry) => found[2].push(index),
             None => {}
         }
     }
@@ -52,7 +53,7 @@ pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 2] {
 
 // The houses on generated plots (`generated`).
 fn generated_houses(core: &SimCore) -> Vec<usize> {
-    let [houses, _] = generated(core);
+    let [houses, ..] = generated(core);
     houses
 }
 
@@ -264,13 +265,17 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
-    let after = drives(core);
+    let mut after = drives(core);
     let standing: BTreeSet<u64> = after.iter().map(|d| d.0).collect();
-    let kept: Vec<_> = before
+    let mut kept: Vec<_> = before
         .iter()
         .filter(|d| standing.contains(&d.0))
         .cloned()
         .collect();
+    // by built id: a removal moves the last building (since round P13g2 a factory with a plot
+    // choice) into the removed one's index
+    kept.sort_unstable();
+    after.sort_unstable();
     assert_eq!(kept, after, "standing drives and poses");
     eprintln!(
         "P13C road edit: generated plots {} before, {} standing after",
