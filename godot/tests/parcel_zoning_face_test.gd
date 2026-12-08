@@ -8,8 +8,9 @@
 ## empty, their change at a release and at undo; a too-short stretch's words during the drag and at
 ## the release; the snap's mark; Escape and right-click leaving no line on the ground; the value
 ## and control kept when the tool is left and chosen again; and idle frames, with the tool on and
-## the pointer still and with it off, that ask, cut and upload nothing. Every answer is waited for
-## until settled (`docs/debug.md`). Headless.
+## the pointer still and with it off, that ask, cut and upload nothing; round F7's Ctrl with the
+## Street control, which hovers and clicks as Block, keeps a Street drag a Street drag, and
+## leaves Ctrl+Z the undo. Every answer is waited for until settled (`docs/debug.md`). Headless.
 extends SceneTree
 
 const TIMEOUT_MS := 30000
@@ -84,6 +85,7 @@ func _run() -> void:
 	await _test_hover()
 	await _test_curbs_and_words()
 	await _test_cancels()
+	await _test_ctrl_block()
 	await _test_kept_choice()
 	_finish()
 
@@ -125,17 +127,19 @@ func _key(keycode: Key, ctrl := false) -> void:
 		_send(event)
 	await process_frame
 
-func _move(at: Vector2, held := false) -> void:
+func _move(at: Vector2, held := false, ctrl := false) -> void:
 	var event := InputEventMouseMotion.new()
 	event.position = at
 	event.global_position = at
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+	event.ctrl_pressed = ctrl
 	_send(event)
 
-func _button(at: Vector2, pressed: bool, index := MOUSE_BUTTON_LEFT) -> void:
+func _button(at: Vector2, pressed: bool, index := MOUSE_BUTTON_LEFT, ctrl := false) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = index
 	event.pressed = pressed
+	event.ctrl_pressed = ctrl
 	event.position = at
 	event.global_position = at
 	event.button_mask = (MOUSE_BUTTON_MASK_LEFT if index == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT) if pressed else 0
@@ -349,6 +353,98 @@ func _test_cancels() -> void:
 		await process_frame
 		_expect(_committed.size() == commits, "%s: the release after it writes nothing" % how)
 		_expect(_input.is_land_paint(), "%s keeps the zoning tool" % how)
+
+# The Ctrl key alone going down or up, a frame after it.
+func _ctrl(down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_CTRL
+	event.pressed = down
+	event.ctrl_pressed = down
+	_send(event)
+	await process_frame
+
+# Whether two curb meshes of Rust's answers hold the same vertices.
+func _same_curb(a: Dictionary, b: Dictionary) -> bool:
+	var va: PackedVector3Array = a.get("vertices", PackedVector3Array())
+	var vb: PackedVector3Array = b.get("vertices", PackedVector3Array())
+	return not va.is_empty() and va == vb
+
+# Round F7: with the Street control chosen, Ctrl held makes the hover and the click the Block
+# control's (the tile unchanged); Ctrl+Z still undoes and starts nothing; Ctrl going down during
+# a Street drag leaves it a Street drag; Ctrl up gives the Street control back at the next event.
+# Block SE (x 0 to 120, z -100 to 0) is unzoned here.
+func _test_ctrl_block() -> void:
+	var controls: Node = _view.paint_controls
+	var at := Vector2(60, -90)
+	await _click(controls.control_tile(1))
+	await _hover_at(at)
+	var block_curb: Dictionary = _tool.hover.get("curb", {})
+	_expect(bool(_tool.hover.get("found", false)) and not block_curb.is_empty(), "the Block hover at %s draws the block's curb" % at)
+	await _click(controls.control_tile(0))
+	await _hover_at(at)
+	var street_curb: Dictionary = _tool.hover.get("curb", {})
+	_expect(not _same_curb(street_curb, block_curb), "the Street hover there is the run, not the block")
+	# Ctrl held: the hover is the Block hover, the tile stays Street
+	await _ctrl(true)
+	_move(_screen(at), false, true)
+	await _settle_tool()
+	_expect(_tool.control == 0 and controls.control_tile(0).button_pressed and _tool.control_in_force() == 1, "Ctrl puts Block in force and changes no tile")
+	_expect(_same_curb(_tool.hover.get("curb", {}), block_curb), "the Ctrl hover is the Block hover")
+	# a Ctrl click zones the block; Ctrl+Z takes it back and starts nothing
+	var commits := _committed.size()
+	_button(_screen(at), true, MOUSE_BUTTON_LEFT, true)
+	await process_frame
+	_expect(int(_tool.preview.get("control", -1)) == 1, "a Ctrl press is a Block press: %s" % [_tool.preview.get("control")])
+	_button(_screen(at), false, MOUSE_BUTTON_LEFT, true)
+	await process_frame
+	_expect(_committed.size() == commits + 1, "the Ctrl click releases")
+	var by_ctrl: Dictionary = _committed[-1]
+	_expect(int(by_ctrl.get("written", 0)) >= 1 and str(by_ctrl.get("line", "")).contains("whole block"), "the Ctrl click zones the whole empty block: %s" % [by_ctrl])
+	await _settle_outlines()
+	_move(_screen(at), false, true)
+	await _settle_tool()
+	_expect(controls.status_text().contains("zoned already"), "a second Ctrl click there would write nothing, and the hover says so: '%s'" % controls.status_text())
+	await _key(KEY_Z, true)
+	await _settle_tool()
+	_expect(_committed.size() == commits + 1 and _tool.preview.is_empty(), "Ctrl+Z starts no gesture")
+	_move(_screen(at), false, true)
+	await _settle_tool()
+	_expect(_same_curb(_tool.hover.get("curb", {}), block_curb), "Ctrl+Z undid the Ctrl click: the block is whole again")
+	# the Block control's click there zones what the Ctrl click zoned
+	await _ctrl(false)
+	await _click(controls.control_tile(1))
+	_move(_screen(at))
+	_button(_screen(at), true)
+	await process_frame
+	_button(_screen(at), false)
+	await process_frame
+	var by_block: Dictionary = _committed[-1]
+	_expect(_committed.size() == commits + 2 and int(by_block.get("written", -1)) == int(by_ctrl.get("written", -2)) and str(by_block.get("line", "")) == str(by_ctrl.get("line", "")), "the Block click zones what the Ctrl click zoned: %s and %s" % [by_block, by_ctrl])
+	await _settle_outlines()
+	await _key(KEY_Z, true)
+	await _settle_tool()
+	# Ctrl up: the Street control's hover again at the next pointer event
+	await _click(controls.control_tile(0))
+	await _ctrl(false)
+	await _hover_at(at)
+	_expect(_tool.control_in_force() == 0 and _same_curb(_tool.hover.get("curb", {}), street_curb), "Ctrl up: the Street hover again")
+	# Ctrl going down during a Street drag leaves it a Street drag
+	var a := _screen(Vector2(20, -98))
+	_move(a)
+	_button(a, true)
+	await process_frame
+	await _ctrl(true)
+	_move(_screen(Vector2(100, -98)), true, true)
+	await process_frame
+	await _settle_tool()
+	_expect(int(_tool.preview.get("control", -1)) == 0 and float(_tool.preview.get("length_m", 0.0)) > 50.0, "Ctrl during a drag keeps the Street drag: %s" % [_tool.preview.get("control")])
+	_button(_screen(Vector2(100, -98)), false, MOUSE_BUTTON_LEFT, true)
+	await process_frame
+	_expect(int(_committed[-1].get("written", 0)) == 1 and not str(_committed[-1].get("line", "")).contains("block"), "the drag writes its one stretch: %s" % [_committed[-1]])
+	await _settle_outlines()
+	await _key(KEY_Z, true)
+	await _ctrl(false)
+	await _settle_tool()
 
 # Step 3: the chosen value and control survive leaving the tool and choosing it again.
 func _test_kept_choice() -> void:

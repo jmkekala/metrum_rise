@@ -8,6 +8,7 @@
 use super::super::run::{Run, snap};
 use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
+use crate::simulation::parcels::book::block_lines;
 use crate::simulation::parcels::book::tests::{block_at, check, commit as road, grid_city};
 use crate::simulation::parcels::land_use::LandUse;
 

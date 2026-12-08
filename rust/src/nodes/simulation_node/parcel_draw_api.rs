@@ -247,10 +247,11 @@ impl SimulationNode {
         Some(OutlinePlan::of(&core.parcels, chunk))
     }
 
-    /// Zones every street side of the block that holds the world point `at` (`x`, `z` metres)
-    /// with the line value `value` (0 erase, 1 to 9 the land uses, 10 keep empty), as the block
-    /// gesture of `docs/parcels.md` section 20.6 does (round F2: `SimCore::zone_block_at`, one
-    /// line step on the undo history); returns the lines written, 0 for none, an unknown value
+    /// The Block click at the world point `at` (`x`, `z` metres) with the line value `value` (0
+    /// erase, 1 to 9 the land uses, 10 keep empty), as the block gesture of `docs/parcels.md`
+    /// section 20.6 does (`SimCore::zone_block_at`, one line step on the undo history; since
+    /// round F7 the unzoned run of curb nearest the point, the whole block when nothing is
+    /// zoned, nothing on zoned curb; erase clears every run not kept empty); returns the lines written, 0 for none, an unknown value
     /// or a point in no block. For tests that zone a town before they drive the tool. Waits for
     /// the core and adopts first.
     #[func]

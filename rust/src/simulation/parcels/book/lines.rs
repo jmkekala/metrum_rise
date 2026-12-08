@@ -2,7 +2,8 @@
 
 //! The book's frontage lines (`docs/parcels.md` section 20.2, round F2): the step that writes a
 //! gesture's lines, its undo record, and the lines of the two gestures the agent tools and the
-//! tests make (a stretch of one street side, every side of a block).
+//! tests make (a stretch of one street side, every side of a block) and the lines of a Block
+//! click (`lines/fill.rs`, round F7: the unzoned run of curb at the pointer).
 //!
 //! **The step.** Each new line takes the next id. Of the older lines that the new ones cover in
 //! part, every one that then zones nothing anywhere is dropped; a new erase line that hides
@@ -28,6 +29,10 @@ use super::super::geom::{cmp_products, cross, dot, len2, sub};
 use super::super::paint::holds;
 use super::super::types::{Block, EdgeKind, Point};
 use std::cmp::Ordering;
+
+mod fill;
+
+pub use fill::{BlockFill, block_fill};
 
 /// One line step as the undo history keeps it (`docs/parcels.md` section 20.2): the lines it
 /// drew and kept, and the older lines it dropped, each with its id.
@@ -294,69 +299,76 @@ fn touched_by(
     touched.dedup();
 }
 
-// The points of side `side` of `block` (normal form, origin `origin`) from `from` to `to`
-// millimetres along it (section 7.2's lengths): the point at `from`, the side's vertices between,
-// the point at `to`, in world millimetres. A place inside an edge is the nearest lattice point to
-// its fraction of the edge; the side's own ends are its vertices. `O(n)`.
-fn side_points(block: &Block, origin: Point, side: usize, from: i64, to: i64) -> Vec<Point> {
-    let n = block.outline().len();
-    let s = block.sides()[side];
-    let starts = edge_starts(block);
-    let length = side_lengths(block)[side];
-    let edges: Vec<usize> = (0..s.edge_count as usize)
-        .map(|k| (s.first_edge as usize + k) % n)
-        .collect();
-    // the end of each edge along the side
-    let end_of = |k: usize| edges.get(k + 1).map_or(length, |&next| starts[next]);
-    let at = |l: i64| -> Point {
-        let k = (0..edges.len())
-            .find(|&k| l <= end_of(k))
-            .unwrap_or(edges.len() - 1);
-        let e = edges[k];
-        let (a, b) = block.edge(e);
-        let (start, end) = (starts[e], end_of(k));
-        let p = if l <= start {
-            a
-        } else if l >= end {
-            b
-        } else {
-            let (num, den) = (i128::from(l - start), i128::from(end - start));
-            let step = |u: i64, v: i64| {
-                let d = i128::from(v - u) * num;
-                // the nearest whole millimetre, half away from zero
-                let q = (d.abs() * 2 + den) / (2 * den);
-                u + (q * d.signum()) as i64
-            };
-            [step(a[0], b[0]), step(a[1], b[1])]
-        };
-        [p[0] + origin[0], p[1] + origin[1]]
-    };
-    let mut points = vec![at(from)];
-    for &e in edges.iter().skip(1) {
-        if starts[e] > from && starts[e] < to {
-            let v = block.outline()[e];
-            points.push([v[0] + origin[0], v[1] + origin[1]]);
-        }
-    }
-    points.push(at(to));
-    points.dedup();
-    points
+// A block in normal form with its sides measured as section 7.2 measures them: where each
+// edge starts along its side and each side's length. `O(n)` to make, once a block.
+struct Measured<'a> {
+    block: &'a Block,
+    starts: Vec<i64>,
+    lengths: Vec<i64>,
 }
 
-/// The lines of a block click with any value (`docs/parcels.md` section 20.6, the block
-/// gesture): one per run of each street side of `block` that is not kept empty by `lines`, each
-/// from the run's start to its end along the curb, in world millimetres. Empty for a block the
-/// split's normal form refuses or one with no street side. `O(n + k)` and one match.
-pub fn block_lines(
-    block: &RoadBlock,
-    lines: &FrontageLines,
-    counters: &mut MatchCounters,
-) -> Vec<Vec<Point>> {
-    let Ok(normal) = Block::new(&block.input) else {
-        return Vec::new();
-    };
-    let zoning = match_block(block, &normal, lines, counters);
-    let lengths = side_lengths(&normal);
+impl<'a> Measured<'a> {
+    fn of(block: &'a Block) -> Measured<'a> {
+        Measured {
+            block,
+            starts: edge_starts(block),
+            lengths: side_lengths(block),
+        }
+    }
+
+    // The points of side `side` (origin `origin`) from `from` to `to` millimetres along it: the
+    // point at `from`, the side's vertices between, the point at `to`, in world millimetres. A
+    // place inside an edge is the nearest lattice point to its fraction of the edge; the side's
+    // own ends are its vertices. `O(e)` for the side's `e` edges.
+    fn side_points(&self, origin: Point, side: usize, from: i64, to: i64) -> Vec<Point> {
+        let (block, starts) = (self.block, &self.starts);
+        let n = block.outline().len();
+        let s = block.sides()[side];
+        let length = self.lengths[side];
+        let edges: Vec<usize> = (0..s.edge_count as usize)
+            .map(|k| (s.first_edge as usize + k) % n)
+            .collect();
+        // the end of each edge along the side
+        let end_of = |k: usize| edges.get(k + 1).map_or(length, |&next| starts[next]);
+        let at = |l: i64| -> Point {
+            let k = (0..edges.len())
+                .find(|&k| l <= end_of(k))
+                .unwrap_or(edges.len() - 1);
+            let e = edges[k];
+            let (a, b) = block.edge(e);
+            let (start, end) = (starts[e], end_of(k));
+            let p = if l <= start {
+                a
+            } else if l >= end {
+                b
+            } else {
+                let (num, den) = (i128::from(l - start), i128::from(end - start));
+                let step = |u: i64, v: i64| {
+                    let d = i128::from(v - u) * num;
+                    // the nearest whole millimetre, half away from zero
+                    let q = (d.abs() * 2 + den) / (2 * den);
+                    u + (q * d.signum()) as i64
+                };
+                [step(a[0], b[0]), step(a[1], b[1])]
+            };
+            [p[0] + origin[0], p[1] + origin[1]]
+        };
+        let mut points = vec![at(from)];
+        for &e in edges.iter().skip(1) {
+            if starts[e] > from && starts[e] < to {
+                let v = block.outline()[e];
+                points.push([v[0] + origin[0], v[1] + origin[1]]);
+            }
+        }
+        points.push(at(to));
+        points.dedup();
+        points
+    }
+}
+
+// The runs of each street side not kept empty by `zoning`, `(side, from, to)` in side order and
+// along each side: round F2's block gesture, the Block click's erase. `O(s + k)`.
+fn not_kept_empty(zoning: &BlockZoning, lengths: &[i64]) -> Vec<(usize, i64, i64)> {
     let mut out = Vec::new();
     for (side, &length) in lengths.iter().enumerate() {
         let mut at = 0;
@@ -368,12 +380,32 @@ pub fn block_lines(
             value: LineValue::KeepEmpty,
         })) {
             if z.start > at {
-                out.push(side_points(&normal, block.origin, side, at, z.start));
+                out.push((side, at, z.start));
             }
             at = at.max(z.end);
         }
     }
     out
+}
+
+/// The lines of round F2's block gesture: one per run of each street side of `block` that is not
+/// kept empty by `lines`, each from the run's start to its end along the curb, in world
+/// millimetres. A Block click writes these with erase ([`block_fill`]); fixtures zone a bare
+/// block whole by them. Empty for a block the split's normal form refuses or one with no street
+/// side. `O(n + k)` and one match.
+pub fn block_lines(
+    block: &RoadBlock,
+    lines: &FrontageLines,
+    counters: &mut MatchCounters,
+) -> Vec<Vec<Point>> {
+    let Ok(normal) = Block::new(&block.input) else {
+        return Vec::new();
+    };
+    let zoning = match_block(block, &normal, lines, counters);
+    let measured = Measured::of(&normal);
+    (not_kept_empty(&zoning, &measured.lengths).into_iter())
+        .map(|(side, from, to)| measured.side_points(block.origin, side, from, to))
+        .collect()
 }
 
 // The squared distance from `q` to the segment from `a` to `b`, as a fraction.
@@ -456,6 +488,6 @@ pub fn stretch_line(blocks: &[&RoadBlock], from: Point, to: Point) -> Option<(u6
     if lo == hi {
         return None;
     }
-    let points = side_points(&normal, block.origin, side, lo, hi);
+    let points = Measured::of(&normal).side_points(block.origin, side, lo, hi);
     (points.len() >= 2).then_some((block.input.key, points))
 }

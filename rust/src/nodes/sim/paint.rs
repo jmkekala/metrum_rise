@@ -6,7 +6,7 @@
 //!
 //! **Round F2.** The parcel book cuts its free parcels by frontage lines (section 20.2). A line
 //! step ([`SimCore::zone_lines`]: a stretch of one street side, [`SimCore::zone_stretch`], or
-//! every side of a block, [`SimCore::zone_block_at`]) writes the lines in the book, pushes its
+//! a Block click, [`SimCore::zone_block_at`]) writes the lines in the book, pushes its
 //! undo record on the game's one undo stack as a [`PaintStep`] (Ctrl+Z takes back the last edit
 //! of any kind, section 19.12) and bumps the vegetation patches whose zoned land came or went.
 //!
@@ -31,7 +31,7 @@
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::book::{LineStep, block_lines, stretch_line};
+use crate::simulation::parcels::book::{LineStep, block_fill, stretch_line};
 use crate::simulation::parcels::frontage::{LineError, LineValue, MatchCounters};
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
@@ -170,10 +170,14 @@ impl SimCore {
         Some(self.zone_lines(vec![(value, points)]))
     }
 
-    /// Zones every street side of the block holding `at` (world millimetres) with `value`, but
-    /// its runs kept empty (the block gesture of section 20.6: the book's `block_lines`), as one
-    /// line step. `None` when no block holds `at`; else [`Self::zone_lines`]'s result. Adopts
-    /// first. `O(k log B)` to find the block, one match, then the step's cost.
+    /// The Block click at `at` (world millimetres) with `value`, as one line step: the book's
+    /// `block_fill` in the block holding `at` (`docs/parcels.md` 20.6, round F7: with a land use
+    /// or keep empty the unzoned run of curb at the place nearest `at`, never zoned frontage, the
+    /// whole block when nothing is zoned; with erase every run not kept empty). The rule of the
+    /// tool's Block control, which the agent tools, scenes and fixtures share. `None` when no
+    /// block holds `at`; else [`Self::zone_lines`]'s result (0 lines kept, nothing on the undo
+    /// stack, when the place nearest `at` is zoned). Adopts first. `O(k log B)` to find the
+    /// block, one match, then the step's cost.
     pub(crate) fn zone_block_at(
         &mut self,
         at: Point,
@@ -182,8 +186,8 @@ impl SimCore {
         self.adopt_pending_cell_lots();
         let book = &self.parcels;
         let (_, block) = block_at(book.store(), book.world(), at)?;
-        let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
-        Some(self.zone_lines(lines.into_iter().map(|points| (value, points)).collect()))
+        let fill = block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
+        Some(self.zone_lines(fill.lines.into_iter().map(|points| (value, points)).collect()))
     }
 
     /// Takes back (`forward` false) or applies again (`forward` true) a line step: its new lines

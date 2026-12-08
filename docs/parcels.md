@@ -9485,7 +9485,8 @@ so no other curb runs the same way within `T`. **Bound:** `O(e l)` for the `e` s
 block and the `l` segments of the lines in its world cells, then `O(k log k)` for `k` intervals.
 
 **What a gesture writes.** A drag writes one line, the block gesture one line per run of each of
-the block's sides that is not kept empty, the recolouring click one line per part of the parcel's
+the block's sides that is not kept empty (*as built, F7:* one line per side's part of the
+unzoned run at the pointer, [20.22](#2022-as-built-round-f7)), the recolouring click one line per part of the parcel's
 frontage ([20.6](#206-the-tool)). Each new line takes the next id. Of the older lines that the new
 ones cover in part, every one that then zones nothing anywhere is dropped; a new erase line that
 hides nothing is not kept. The step's undo record holds the new lines and the dropped ones: undo
@@ -9718,7 +9719,7 @@ gesture would write.
 | --- | --- |
 | Values | The nine land uses (unstocked ones greyed as today), keep empty, erase. No park. |
 | Street (the default) | The drag and the click below. |
-| Block (its own tile) | A click inside a block writes one line per run of each of its sides that is not kept empty (decision 8). |
+| Block (its own tile) | A click inside a block writes one line per run of each of its sides that is not kept empty (decision 8). *As built (F7):* the unzoned run of curb at the pointer, never zoned frontage (below). |
 
 | Event | Street |
 | --- | --- |
@@ -9758,6 +9759,19 @@ status once its preview landed, and the hover over zoned curb with no parcel of 
 behind it ("Shops zoned here, but ..."). The run goes on round a road end on large land, from
 the end of one side of the road to the start of the other where large land's curb runs between
 them over the road end's cap alone; nothing is zoned past the end.
+
+*As built (F7, [20.22](#2022-as-built-round-f7)):* **the Block click never rewrites zoned
+frontage.** With a land use or keep empty it zones the unzoned run of curb at the pointer: from
+the place on the block's curb nearest the pointer, both ways round the block's outline (through
+curb returns, a dead end's cap and land edges, which hold no frontage) up to zoned frontage of
+any value, within the block. A block with nothing zoned is zoned whole, line for line as before;
+a gap between two zoned stretches is filled alone; with one zoned stretch the rest of the
+block's curb. A click whose nearest place is zoned writes nothing and says so ("The nearest curb
+is zoned already: drag along the street to rezone it"). Erase with Block clears every run not
+kept empty, as before. The hover draws the lines the click writes, or only the words when it
+writes nothing; the status and the release say the whole block or the metres zoned. With the
+Street control chosen, **Ctrl held** puts the Block control in force for the hover and the press
+(the tile stays Street); a gesture keeps the control it was pressed with.
 
 ### 20.7 Keep empty; parks dropped
 
@@ -12175,3 +12189,248 @@ shops' blue. `cargo clippy --all-targets`: 15 warnings, none in a touched file (
   about as bright as it (both transient, under the pointer).
 - The hard land edge of the previewed frontage under a drag (above).
 - Band ends (where a line stops) stay square: the shader does not know a strip's end.
+
+### 20.22 As built: round F7
+
+**Status (round F7, 2026-12-08, branch `parcel-f7`, for review).** The Block click fills only
+the unzoned run of curb at the pointer, and Ctrl held with the Street control clicks as Block.
+Round V2 takes 20.21; this is the next number after it.
+
+**What the user said** after playing the build: "block fill should not re-paint already painted
+parcels. also, it should be limited between the painted parcels. not continue to fill parcels
+"behind" and "past" already painted parcels." Asked which unzoned curb a Block click fills when
+the block already has zoned stretches, the user chose **the run at the pointer**: "From the curb
+nearest the pointer, along the curb both ways, round corners, until zoned frontage. Empty
+block: whole block. Gap between two zoned stretches: only that gap. One zoned stretch in the
+block: all the rest of the block." The other rule shown, **pointed side only** ("Only the
+street side nearest the pointer, between zoned frontage or that side's corners. Never goes
+round a corner once the block has any zoning. Empty block: still the whole block."), is kept
+as an option until the user has tried the game: "pointed side only we keep as an option. not
+sure about this before i can test this in game". Then: "also, the normal drag tool if held ctrl
+it should work similar to block tool."
+
+**Analysis: the curb of a block in normal form** (3.9, 7.2; `types.rs`, `Block::new`). The
+outline runs counter-clockwise from its smallest vertex. Each street side is one unbroken run of
+street edges, its places measured in millimetres from its start by its edges' rounded lengths
+(`edge_starts`, `side_lengths`). Going round the outline, what lies between one side's last edge
+and the next side's first edge is one of:
+
+| Between two sides | Is | Frontage |
+| --- | --- | --- |
+| Curb return edges | A corner at a junction | None: a return is no street edge |
+| Nothing (two street edges of different sides meet) | A dead end's cap: 3.9 breaks a side only there between two street edges | Both sides are street |
+| Land edges | A block's edge with no curb: a world cell's line cutting large land, the land round a road end on large land (round F6: "a road end lays none"), a road that stops being a street | None |
+
+Since each side's edges are its own, ordering the sides by their first edge puts them in the
+outline's order; the side after the last is the first. A side on every edge is **closed** (a
+ring: a block inside a loop of one road): it is its own next side, its end and its start
+meeting at vertex 0, which is no corner. **Large land** is cut at the world's 512 m cell lines
+into blocks whose outlines run along the cut as land edges; a road end on large land leaves the
+road's two sides as two sides of one block joined by land edges, or of two blocks where a cell
+line falls between them. **A Block click stays within its block**: it never follows the Street
+control's run across a cut into another block (3.9's run, round F3), so on large land it zones
+up to the cell line, and round a road end only where both sides are its block's.
+
+**The rule built** (`parcels/book/lines/fill.rs`, `block_fill`; with a land use or keep empty):
+
+1. *The block* is the one under the pointer, as before (`run.rs`, `block_at`: the first by
+   ascending key of the pointer's world cell whose outline holds it).
+2. *The place nearest the pointer:* the block's street edge nearest the pointer by exact squared
+   distances, the first in outline order on a tie (the book's stretch line's measure, 20.15), and
+   the nearest point of that edge, as millimetres along its side: the edge's start plus its share
+   of the edge's rounded length, rounded down (the drag's `Run::place_of`).
+3. *Zoned frontage* is every piece of the block's zoning (`match_block`, the cache's own match):
+   a land use or keep empty. Each side's unzoned **gaps** are what its pieces leave, ends exact.
+4. *The run:* the gap of the pointer's side that holds the place (its ends included). It goes on
+   from a gap that ends its side into a gap that begins the next side round the outline, and back
+   the same way, until a gap ends short of its side's end (zoned frontage stops it), or it comes
+   round to itself. Each side's part of the run is one line, from its start to its end along the
+   curb (the points of the book's `side_points`); the lines in side order, then along each side.
+5. *A place zoned:* no gap holds it (inside a piece, or where two pieces meet): nothing is
+   written, and the tool says "The nearest curb is zoned already: drag along the street to
+   rezone it".
+
+So a block with nothing zoned is one run, every side whole: round F2's `block_lines`, line for
+line and point for point (tested). A ring's run may pass its vertex 0: then two lines, one each
+side of it. **Bound:** one match of the block, then `O(n + k + s log s)` for its `n` outline
+vertices, `k` zoned pieces and `s` sides (the side lengths and edge starts measured once a
+block, `Measured`; F2's `block_lines` measured them once a line).
+
+**The other rule, one line away.** The run's walk asks one predicate at each boundary between
+two sides that is not a ring's vertex 0 (`fill.rs`, `passes`): go on when `ROUND_CORNERS` is
+true or the block has no zoned frontage. `ROUND_CORNERS = true` is the rule built. Setting it
+to `false` gives "pointed side only": the pointer's side between zoned frontage or its own ends,
+round no corner, cap or land edge once the block has any zoning, a block with nothing zoned still
+whole. The switch is that one constant and the expectations of the tests that pin a run round a
+corner (`fill_tests.rs`: cases (c), (e) and (f)); the test
+`the_other_rule_takes_the_pointed_side_alone` already pins the other rule's outcome on case (c)
+through the private routine's parameter.
+
+**Erase with the Block control** is unchanged: every run of each side not kept empty
+(`block_lines`, round F2): it clears the block's land uses and leaves keep empty. The user did
+not ask for a change; listed for review.
+
+**`SimCore::zone_block_at`** (the agent tools' `zone` with `block`, scenes, fixtures and the
+stills) is the same routine at its point: one rule in the game. On a block with nothing zoned it
+writes what it wrote before. A click whose nearest place is zoned is a step that writes nothing
+(0 lines kept, nothing on the undo stack).
+
+**The words** (`words.rs`), as the tests read them on the grid town's middle block (344 m of
+curb; a part is the rest beside a 60 m stretch; "Shops" stands for the profile's name, here "Low
+Density Commercial"; metres rounded; a land use without stock adds round F5's "; no buildings
+for this land use in the enabled packs"):
+
+| Case | The drag's status while the pointer is down | The release | The hover's status |
+| --- | --- | --- | --- |
+| Nothing zoned: the whole block | Shops: the whole block, 344 m | Shops: the whole block zoned, 4 parcels | The parcel under the pointer, as before |
+| A part | Shops: 284 m of this block's curb | Shops: 284 m zoned, 2 parcels | As before |
+| The nearest place zoned (any value but erase) | The nearest curb is zoned already: drag along the street to rezone it | The same | The same |
+| Keep empty | Keep empty: 284 m of this block's curb (whole: Keep empty: the whole block, 344 m) | Kept 284 m empty (whole: Kept the whole block empty) | As before |
+| Erase | Erase: 284 m of this block's curb (whole: Erase: the whole block, 344 m) | Unzoned 284 m (whole: Unzoned the whole block; nothing to clear: Nothing changed here) | As before |
+
+Before F7 the status named the sides ("Shops: 4 sides of this block") and the release "Shops: 4
+sides zoned, 12 parcels"; a Block erase said "Unzoned 0 m" (the stretch's length, 0 for Block),
+now the metres. The Block control's tooltip says what it zones; the Street control's ends "Hold
+Ctrl to click as Block."
+
+**The hover equals the press** (round F4's rule): the Block hover asks `block_fill` with the
+same block, value and point as the press (`Hover::at` now takes the value: `paint_hover(control,
+value, at)`, the agent tools' `hover` an optional `value`), so its lines are the click's; when the
+click would write nothing the hover draws no curb line and its status is the refusal's words
+(over the parcel's). The parcel under the pointer is still outlined. The bridge's answer is laid
+again only when its hash changes: the lines' points, their looks and the status (F4); a still
+pointer asks nothing. For a later parcel preview in the hover: the answer's lines are exactly the
+lines the click writes, and they change only with the block's lines in the book, the pointer's
+run or the value.
+
+**Ctrl with the Street control** (`godot/scripts/tools/paint_tool.gd`, `control_in_force`): with
+Street chosen and Ctrl held, the control in force is Block: the hover asks and draws the Block's
+answer, a press is a Block click, and the status and the release words are the Block's. Ctrl's
+state is read from every pointer and key event (the Ctrl key's own event by its `pressed`, every
+other by its modifiers); a change with no drag asks the hover again. A gesture keeps the control
+it was pressed with: Ctrl going down or up during a Street drag changes nothing. The chosen
+control and its tile stay. The tool takes no key as handled, so Ctrl+Z and Ctrl+Shift+Z reach
+the undo and redo; holding Ctrl to undo starts nothing.
+
+**Where it lives.**
+
+| What | Where |
+| --- | --- |
+| The rule, its one decision (`ROUND_CORNERS`, `passes`), the place nearest the pointer, the run | `simulation/parcels/book/lines/fill.rs` (`block_fill`, `BlockFill`) |
+| Round F2's lines (erase, and fixtures that zone a bare block whole); the sides measured once a block | `book/lines.rs` (`block_lines`, `Measured`, `not_kept_empty`) |
+| The Block press, its status, the refused release | `nodes/sim/paint/drag.rs` (`press_on`, `status`, `drag`) |
+| The Block hover and its refusal | `nodes/sim/paint/hover.rs` (`Hover::at`, `refusal`) |
+| The words | `nodes/sim/paint/words.rs` (`BLOCK_ZONED`, `block_status`, `release_line`'s `whole`, the two controls' tooltips) |
+| The line step at a point | `nodes/sim/paint.rs` (`SimCore::zone_block_at`) |
+| The hover's value | `simulation_node/paint_api.rs` (`paint_hover(control, value, at)`); the agent tools' `hover` (`game_cli/stage/parcels.rs`, `value` optional, residential low when left out) |
+| Ctrl | `godot/scripts/tools/paint_tool.gd` (`control_in_force`, `_note_ctrl`) |
+
+**Expectations changed, each with its cause** (every one a test that rezoned zoned frontage by a
+Block click, or the Block click's words):
+
+1. `parcel_road_cases::road_undo_interleaves_with_paint_and_cell_edits_on_one_stack`: its Block
+   click at (-100, 0) of the painted town fell on commercial frontage and now writes nothing
+   ("the line step zoned" failed). The block's zoning is erased first with the Block control
+   (unchanged), as part of the town before the steps; the line step then zones it whole, as it
+   did.
+2. `growth_tests::a_queued_spawn_reads_its_land_again_after_a_repaint`: its Block click on a
+   house parcel's block wrote nothing; a Block erase first, then the click zones the block whole
+   with shops or keep empty, as before.
+3. `face_tests::the_tool_says_what_it_does`: the Block click's words ("4 sides of this block",
+   "4 sides zoned") are now "the whole block".
+4. Call sites only, no expectation: `Hover::at` takes the value (five tests), `drag_status`,
+   `hover_status` and `release_line` their new arguments (`empty_tests.rs`, `words.rs`), and
+   three tests import `block_lines` themselves.
+5. Godot: `parcel_draw_test.gd` refilled block A with shops over its houses by a Block click
+   (through `debug_parcel_paint_fill`, which is `zone_block_at`), which now writes nothing: the
+   houses are erased first with the Block control, then the shops fill it whole as before (its
+   first run on the round's code failed three expectations on this; the test's other steps and
+   probes unchanged). `paint_tool_test.gd`'s stand-in bridge takes `paint_hover`'s value;
+   `parcel_zoning_face_test.gd` gains the Ctrl step (below). No other Godot test changed.
+
+**Cost (F7-5; by reasoning and the existing counters, no timing session).** The Block press and
+the Block hover each find the block as before (`block_at`: the blocks of the pointer's world
+cell, `O(k (log B + n))`) and match it once (`match_block`, as F2's `block_lines`); `block_fill`
+then costs `O(n + k + s log s)`: the normal form and the sides' measures once (`O(n)`), the
+nearest street edge (`O(n)`), the gaps and the walk (`O(k + s log s)` for `k` zoned pieces and
+`s` sides), and the lines' points (each side's edges once, `O(n)` in all). F2's `block_lines`
+measured the sides again for every line (`O(n)` a line); it now measures them once a block too.
+No allocation per edge or piece beyond the lines returned and three vectors of `s` or `k + s`
+entries. A refused click copies its block's box for the release's check, as a click with lines
+copied their box. The hover is still asked once after a pointer event, at most once a frame;
+the face test's idle counters (120 frames, the tool on and off) are unchanged; a Ctrl change
+asks it once more.
+
+**The bars as run** (2026-12-08, the round's code, debug builds; no timing session):
+
+- *F7-1, the rule by the lines before and after* (`nodes/sim/paint/drag/fill_tests.rs`, five
+  tests on the grid town's middle block, each click asking the hover first): (a) nothing zoned:
+  the click's and the hover's lines equal `block_lines` point for point from three pointers, four
+  lines written; (b) houses at x -30 to -10 and shops at 10 to 30 on the south curb, industry
+  clicked at (0, -40): one line, on the south curb between x -10 and 10, the far sides unzoned,
+  the south side houses, industry, shops; (c) houses at x -30 to 30, shops clicked by the north
+  curb: five lines (the south side's two ends and three sides), every side zoned, the houses'
+  line standing; (d) a click nearest the houses with shops, industry or keep empty: nothing
+  written, the refusal's words in the status, the release and the hover; (e) keep empty in place
+  of the houses: the same five lines, the kept stretch standing, and a keep-empty click writes
+  the same run; (f) houses on the south and shops on the north curb, industry clicked by the east
+  curb: three lines east of both stretches, neither stretch rewritten; (g) the step of (c) undone
+  gives the lines before exactly, redone the lines after; a refused click puts nothing on the
+  stack. **Met.**
+- *F7-2, the hover equals the press:* in every case above the hover's lines are the press's
+  and its refusal the press's; `face_tests::the_hover_is_the_press` (225 points of the grid
+  town, Street and Block) and the benchmark city's sampled presses unchanged. A still pointer asks
+  nothing more (the face test's idle counters). **Met.**
+- *F7-3, the words* (the table above), each asserted: the whole block (a), a part (b, c), the
+  refused click (d), keep empty (e); no internal name is shown (the profile's display name;
+  round F5's fallback to the land use's Rust name stays for a town without profiles). **Met.**
+- *F7-4, nothing else moved:* `cargo test --lib` in debug: **4,035 passed, 0 failed, 331
+  ignored** (291 s); against the branch point six tests added (five in `fill_tests.rs`, one in
+  `lines/fill.rs`), three expectations changed (listed above), none removed;
+  `simulation::parcels` 236 passed, 28 ignored, 6.1 s; `nodes::sim::paint` 24 passed, 4 ignored,
+  3.5 s. The six Godot tests of the tool (`parcel_zoning_face_test` with the Ctrl step,
+  `paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test` and
+  `parcel_paint_notice_test` headless, `parcel_draw_test` in gamescope's headless backend) each
+  passed three times through `tools/godot_isolated.py` in throwaway profiles, under the run lock,
+  with `DISPLAY` and `WAYLAND_DISPLAY` unset, on the round's debug library, no `SCRIPT ERROR` in
+  any log; `parcel_draw_test` failed its first run (the Block refill above), was updated, then
+  passed five times; the face test passed seven times. **Met.**
+- *F7-5, cost:* above; no timing session (the user was at the machine). **Met by reasoning.**
+- *F7-6, scope:* the brief's files, and `simulation_node/paint_api.rs` (`paint_hover` takes the
+  value), `simulation_node/parcel_draw_api.rs` (a doc comment), `docs/agent_tools.md` (the
+  `zone` and `hover` rows), the two Rust tests and one Godot test moved off a Block rezoning, and
+  `paint_tool.gd` for Ctrl only. No `unsafe`, no dependency, no new `docs/*.md`, no save format
+  step, nothing of `render/`, the shaders, the scripts' looks, the kernel or the block maker.
+- *F7-7:* this section, 20.6, 20.2's gesture line, the roadmap row and the dashboard line.
+- *F7-8:* `cargo clippy --all-targets`: the branch point's 13 warnings, the same set, none in a
+  touched file; `cargo doc --no-deps`: no `missing_docs` warning.
+
+**Decided for review (round F7).**
+
+1. *The rule:* "the run at the pointer", the user's choice; "pointed side only" is
+   `ROUND_CORNERS = false` (above).
+2. *The place nearest the pointer* is on the pointer's own block's curb (exact squared distances,
+   the first edge in outline order), not the Street control's pick among the blocks within 50 m:
+   a Block click stays in its block. A place at a gap's end belongs to the gap; where two zoned
+   pieces meet it is zoned.
+3. *No least length for a Block fill:* a gap shorter than the cut's `W` is zoned and gives no
+   parcel (the Street drag refuses it as too short). Other option: refuse a run shorter than `W`
+   with the drag's words.
+4. *The refused click's words* are a new line naming why and how ("The nearest curb is zoned
+   already: drag along the street to rezone it"), not round F3's "Drag along the street to
+   rezone" alone; in the hover they stand over the parcel's words; the parcel under the pointer
+   is still outlined.
+5. *Erase with Block* keeps round F2's rule (every run not kept empty); its words now give the
+   metres or "the whole block" where they gave "Unzoned 0 m".
+6. *A ring's run across its vertex 0* is two lines, one each side of it.
+7. *`paint_hover` takes the value*, so the erase hover equals the erase press; the agent tools'
+   `hover` takes an optional `value` (residential low when left out).
+8. *Ctrl:* the control is fixed at the press (Ctrl during a drag changes nothing); Ctrl is read
+   from every pointer and key event and a change asks the hover once; the Street tile's tooltip
+   ends "Hold Ctrl to click as Block."; the Block tile's tooltip says what it zones.
+9. *The fixtures moved* to a Block erase before their Block click (two Rust tests, the draw
+   test), not to a Street stretch: the state they test is the block zoned whole, as before.
+
+**Left.** The Block control's and Ctrl's parcel preview before a click (the next round, on this
+hover: its lines are the click's). The user's play of the rule and the choice between the two
+rules. No timing record of the Block press or hover (by reasoning only).

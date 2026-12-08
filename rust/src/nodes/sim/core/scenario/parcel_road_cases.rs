@@ -700,7 +700,7 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
 }
 
 /// Bar R1-2 interleaved on the one undo stack: a line step (houses zoned on the industry block by
-/// the block gesture's lines, round F2), the stroke through the house block, and a cell edit (the
+/// the block gesture's lines, round F2, its zoning erased first since round F7), the stroke through the house block, and a cell edit (the
 /// lot's cells erased with the cell tool), undone newest first to the town of before, each undo
 /// a step back; then the line step's redo and the stroke committed again, which takes the same
 /// built parcels as the first time. The lines' hash moves only with the line step and its undo
@@ -711,6 +711,11 @@ fn road_undo_interleaves_with_paint_and_cell_edits_on_one_stack() {
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::zoning::cells::CellSelectionShape;
     let (mut core, _, built) = town(10);
+    // round F7: a Block click no longer rewrites zoned frontage, so the block's zoning is erased
+    // first with the Block control (unchanged: every run not kept empty), part of the town; the
+    // line step then zones the block whole, as it did over the zoning before
+    crate::simulation::parcels::book::tests::fill(&mut core, LineValue::Erase, -100.0, 0.0);
+    core.adopt_pending_cell_lots();
     let before = city(&mut core);
     let paint = raster_hash(&core);
     let points = stroke(&core, &THROUGH);

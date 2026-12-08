@@ -164,6 +164,8 @@ func _test_uploads() -> void:
 
 	# a gesture in one chunk: that chunk uploads, no other
 	var outline_revisions: Dictionary = _outlines._revisions.duplicate()
+	# round F7: a Block click no longer rewrites zoned frontage: the houses are erased first
+	_expect(simulation.debug_parcel_paint_fill(Vector2(400, 150), 0) > 0, "block A's houses are erased")
 	_expect(simulation.debug_parcel_paint_fill(Vector2(400, 150), 4) > 0, "block A is filled with shops")
 	await _settle()
 	_expect(_outlines.uploads == counts[0] + 1 and _outlines._revisions[Vector2i(1, 0)] == outline_revisions[Vector2i(1, 0)], "its parcels upload in chunk (0, 0) alone: %d" % (_outlines.uploads - counts[0]))
