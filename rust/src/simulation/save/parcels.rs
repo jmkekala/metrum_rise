@@ -48,7 +48,7 @@ use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::TEXEL_MM;
 use crate::simulation::parcels::place::SavedSite;
-use crate::simulation::parcels::plot::DriveSide;
+use crate::simulation::parcels::plot::PlotForm;
 use crate::simulation::parcels::types::Point;
 use godot::prelude::Vector2;
 use rusqlite::{Connection, Transaction, params};
@@ -58,9 +58,11 @@ use std::collections::{BTreeMap, BTreeSet};
 mod tests;
 
 // A rectangle's bytes: the block's origin, the anchor and the direction (two `i64` each), then
-// `along` and `across`, little-endian; then one byte, the drive side of a house on a generated
-// plot (`DriveSide::byte`) or `NO_DRIVE` for an authored site (format 137, `PARCEL-13` round
-// P13c).
+// `along` and `across`, little-endian; then one byte, the plot form of a house on a generated
+// plot (`PlotForm::byte`, `0 ..= 15`: the drive side in bit 0, the walk's form in bit 1, the
+// front gap's steps in bits 2 and 3) or `NO_DRIVE` for an authored site (format 137, `PARCEL-13`
+// round P13c; round P13s gave the byte's free values their meaning, so a byte of round P13c, 0
+// or 1, reads as that drive side with the own walk at 6 m and no format step was needed).
 const SITE_BYTES: usize = 8 * 8 + 1;
 const NO_DRIVE: u8 = 0xFF;
 // Bounds a loaded rectangle must keep, so its pose's integer steps cannot overflow: frame
@@ -77,9 +79,9 @@ pub(super) struct SavedParcels {
     releases: BTreeMap<u64, u32>,
     /// Supply's owner slots of free land, put back in the loaded demand.
     pub(super) owners: SavedParcelOwners,
-    /// The drive side of each built parcel's house on a generated plot, by built id, given to
-    /// its building by [`attach_buildings`].
-    pub(super) drives: BTreeMap<u64, DriveSide>,
+    /// The plot form (drive side, walk, front gap) of each built parcel's house on a generated
+    /// plot, by built id, given to its building by [`attach_buildings`].
+    pub(super) drives: BTreeMap<u64, PlotForm>,
 }
 
 /// Writes the parcel tables of `book` and supply's `owners`. `O(L p + n v + R + S)` for the `L`
@@ -87,8 +89,8 @@ pub(super) struct SavedParcels {
 /// the `S` held slots: nothing grows with the city but the lines, the built parcels and the
 /// slots of the free parcels zoned land holds. The book must not be in a job.
 ///
-/// Each built parcel's rectangle carries its building's drive side (`allocator`), so a road
-/// edit after the load moves no standing drive (`docs/parcels.md` section 21.3, "Saved").
+/// Each built parcel's rectangle carries its building's plot form (`allocator`), so a road
+/// edit after the load moves no standing drive, walk or front gap (`docs/parcels.md` section 21.3, "Saved").
 pub(super) fn save(
     tx: &Transaction<'_>,
     book: &ParcelBook,
@@ -219,13 +221,13 @@ fn load_lines(
 }
 
 // The built parcels by ascending id, each below the counter, with its polygon, land use,
-// generation and rectangle, and the drive sides of the generated plots. `O(n v)`.
+// generation and rectangle, and the plot forms of the generated plots. `O(n v)`.
 #[allow(clippy::type_complexity)]
 fn load_built(
     conn: &Connection,
     world: &WorldFrame,
     next_built_id: u64,
-) -> SaveLoadResult<(Vec<SavedBuilt>, BTreeMap<u64, DriveSide>)> {
+) -> SaveLoadResult<(Vec<SavedBuilt>, BTreeMap<u64, PlotForm>)> {
     let mut stmt = conn.prepare(
         "SELECT parcel_id, polygon, land_use, build_generation, site FROM parcel_built ORDER BY parcel_id",
     )?;
@@ -408,7 +410,7 @@ pub(super) fn restore(
 /// by its built id (`BuildingAllocator::parcel_buildings`). Call after [`restore`] and before the
 /// derived transforms, which keep a built parcel's pose. `O(B log n)`.
 ///
-/// A house on a generated plot takes its saved drive side first (`drives`, rebuild path 2 of
+/// A house on a generated plot takes its saved plot form first (`drives`, rebuild path 2 of
 /// `docs/parcels.md` section 21.2): its pose is its layout's on the saved rectangle and its site
 /// its asset's generated site. Where its asset's recipe no longer serves it, or its resized
 /// recipe rectangle leaves its built parcel (the exact `inside_land` test), the building takes
@@ -418,7 +420,7 @@ pub(super) fn attach_buildings(
     allocator: &mut BuildingAllocator,
     book: &ParcelBook,
     registry: &AssetRegistry,
-    drives: &BTreeMap<u64, DriveSide>,
+    drives: &BTreeMap<u64, PlotForm>,
 ) -> SaveLoadResult<()> {
     allocator.parcel_buildings.clear();
     for index in 0..allocator.buildings.len() {
@@ -489,15 +491,15 @@ fn polygon_fits(polygon: &[Point], world: &WorldFrame) -> bool {
     polygon.iter().all(on_world) && twice_area(polygon) > 0
 }
 
-// The drive side of the building on the built parcel `id`, when it stands on a generated plot.
-fn drive_of(allocator: &BuildingAllocator, id: u64) -> Option<DriveSide> {
+// The plot form of the building on the built parcel `id`, when it stands on a generated plot.
+fn drive_of(allocator: &BuildingAllocator, id: u64) -> Option<PlotForm> {
     let index = allocator
         .building_handles
         .resolve(*allocator.parcel_buildings.get(&id)?)?;
     allocator.buildings.get(index)?.drive_side
 }
 
-fn pack_site(site: &SavedSite, drive: Option<DriveSide>) -> Vec<u8> {
+fn pack_site(site: &SavedSite, drive: Option<PlotForm>) -> Vec<u8> {
     let words = [
         site.block_origin[0],
         site.block_origin[1],
@@ -509,13 +511,13 @@ fn pack_site(site: &SavedSite, drive: Option<DriveSide>) -> Vec<u8> {
         site.across,
     ];
     let mut bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    bytes.push(drive.map_or(NO_DRIVE, DriveSide::byte));
+    bytes.push(drive.map_or(NO_DRIVE, PlotForm::byte));
     bytes
 }
 
 // A loaded rectangle: its block's origin on the world, a direction that is not zero, and every
 // number within the bounds its pose's integer steps need.
-fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<(SavedSite, Option<DriveSide>)> {
+fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<(SavedSite, Option<PlotForm>)> {
     if bytes.len() != SITE_BYTES {
         return None;
     }
@@ -524,7 +526,7 @@ fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<(SavedSite, Option<Dr
     };
     let drive = match drive {
         NO_DRIVE => None,
-        byte => Some(DriveSide::from_byte(byte)?),
+        byte => Some(PlotForm::from_byte(byte)?),
     };
     let w: Vec<i64> = (bytes.as_chunks::<8>().0.iter())
         .map(|word| i64::from_le_bytes(*word))

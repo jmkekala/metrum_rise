@@ -344,7 +344,7 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
     let drive_side = match reader.u8()? {
         0 => None,
         byte => Some(
-            crate::simulation::parcels::plot::DriveSide::from_byte(byte - 1)
+            crate::simulation::parcels::plot::PlotForm::from_byte(byte - 1)
                 .ok_or("census input building has an unknown drive side")?,
         ),
     };

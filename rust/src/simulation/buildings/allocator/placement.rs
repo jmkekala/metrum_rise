@@ -13,7 +13,7 @@ pub(crate) use parcel_slot::{
 pub(crate) use parcel_slot::tests as parcel_slot_tests;
 // The checks of a house on a generated plot (round P13c), for the core's scenarios.
 #[cfg(test)]
-pub(crate) use parcel_slot::plot_tests::check_generated_house;
+pub(crate) use parcel_slot::plot_tests::{check_generated_house, street_line_of};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
@@ -2763,8 +2763,8 @@ struct ResolvedPlacement {
     front_gap_m: [f32; 3],
     // See `Building::side_road`.
     side_road: Option<crate::simulation::zoning::SideRoad>,
-    // See `Building::drive_side`: a house on a generated plot.
-    drive_side: Option<crate::simulation::parcels::plot::DriveSide>,
+    // See `Building::drive_side`: a house on a generated plot, its plot form.
+    drive_side: Option<crate::simulation::parcels::plot::PlotForm>,
     // The plot a free cell lot is trimmed to when this placement commits, and its geometry
     // (`ZONE-21`); `None` when the building keeps its whole lot or site.
     plot: Option<(

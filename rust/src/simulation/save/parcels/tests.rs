@@ -128,6 +128,41 @@ fn built_parcels_releases_counter_and_slots_round_trip() {
 
 /// Bad rows of the lines and the built parcels are refused with their reason (bars S1-4 and
 /// F2's load refusals of section 20.2).
+/// Bar P13s-5: the drive side's byte of format 137 carries the plot form (round P13s) with no
+/// format step: every form round-trips through a rectangle's bytes; the bytes round P13c wrote,
+/// 0 and 1, read as that drive side with the own walk at 6 m; `0xFF` is an authored site; any
+/// other byte is refused.
+#[test]
+fn a_rectangles_byte_carries_the_plot_form_and_reads_round_p13cs_bytes() {
+    use crate::simulation::parcels::plot::{DriveSide, Walk};
+    let world = part_world();
+    let site = SavedSite {
+        block_origin: [0, 128_000],
+        anchor: [1_000, 2_000],
+        dir: [25_000, -3],
+        along: 77,
+        across: 0,
+    };
+    for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+        let bytes = pack_site(&site, Some(form));
+        assert_eq!(bytes.len(), SITE_BYTES);
+        assert_eq!(unpack_site(&bytes, &world), Some((site, Some(form))));
+    }
+    let mut bytes = pack_site(&site, None);
+    assert_eq!(bytes[SITE_BYTES - 1], 0xFF);
+    assert_eq!(unpack_site(&bytes, &world), Some((site, None)));
+    for (byte, side) in [(0u8, DriveSide::Right), (1, DriveSide::Left)] {
+        bytes[SITE_BYTES - 1] = byte;
+        let (_, form) = unpack_site(&bytes, &world).unwrap();
+        let form = form.unwrap();
+        assert_eq!((form.side(), form.walk(), form.gap_mm()), (side, Walk::Own, 6_000));
+    }
+    for byte in 16..0xFF {
+        bytes[SITE_BYTES - 1] = byte;
+        assert_eq!(unpack_site(&bytes, &world), None, "byte {byte}");
+    }
+}
+
 #[test]
 fn bad_parcel_rows_are_refused() {
     let world = part_world();

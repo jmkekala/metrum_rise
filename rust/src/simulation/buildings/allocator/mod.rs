@@ -43,7 +43,7 @@ pub(crate) use placement::{
 #[cfg(test)]
 pub(crate) use placement::parcel_slot_tests;
 #[cfg(test)]
-pub(crate) use placement::check_generated_house;
+pub(crate) use placement::{check_generated_house, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_land::PAINT_READS;
 #[cfg(test)]
@@ -261,11 +261,13 @@ pub struct Building {
     /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
     /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
     pub side_road: Option<crate::simulation::zoning::SideRoad>,
-    /// The drive side of a house standing on a generated plot (`PARCEL-13` round P13c,
-    /// `docs/parcels.md` section 21.12): set at placement on a residential-low parcel and read
-    /// back from the save's built parcel; the building's site is then its asset's generated site
-    /// for this side. `None` for every other building, whose site is its asset's own.
-    pub drive_side: Option<crate::simulation::parcels::plot::DriveSide>,
+    /// The plot form of a house standing on a generated plot (`PARCEL-13` rounds P13c and P13s,
+    /// `docs/parcels.md` sections 21.12 and 21.16): its drive side, walk's form and front gap,
+    /// chosen at placement on a residential-low parcel, kept while it stands and read back from
+    /// the save's built parcel (the drive side's byte); the building's site is then its asset's
+    /// generated site of this form. `None` for every other building, whose site is its asset's
+    /// own.
+    pub drive_side: Option<crate::simulation::parcels::plot::PlotForm>,
     /// Column index (along the road) of the building's leading cell.
     pub cell_x: usize,
     /// Depth offset of the building's leading cell (0 = frontage row).

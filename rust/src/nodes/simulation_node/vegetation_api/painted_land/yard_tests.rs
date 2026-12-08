@@ -44,38 +44,41 @@ fn medium(kind: &str) -> String {
 
 // Every kind of the frozen pack with its land use and the steepest grades it takes along the
 // street and across it (section 18.3's table, round G1c; a level-2 house as its level-1 one).
-// The houses stand on generated plots (round P13c): their grades are the generated plots' on
-// the drive side the hash gives a front door (the lower of the two, 21.12).
+// The houses stand on generated plots (round P13c): their grades are the generated plots' with
+// the ladder of round P13s (21.16) at any street's line and on either drive side, the lower of
+// each: along, a front door's walk joined at a longer gap (30 %) and a side door's longest gap
+// (31 %), so the borders are laid round a joined walk and deep plots; across, the least form's
+// (36 % and 37 %), which a line over 6 m reaches by the ladder's last try.
 const KINDS: [(&str, LandUse, f32, f32); 13] = [
-    ("residential.house_1", LandUse::ResidentialLow, 0.06, 0.36),
+    ("residential.house_1", LandUse::ResidentialLow, 0.30, 0.36),
     (
         "residential.house_1_left",
         LandUse::ResidentialLow,
-        0.18,
+        0.31,
         0.37,
     ),
     (
         "residential.house_1_right",
         LandUse::ResidentialLow,
-        0.18,
+        0.31,
         0.37,
     ),
     (
         "residential.house_1_level_2",
         LandUse::ResidentialLow,
-        0.06,
+        0.30,
         0.36,
     ),
     (
         "residential.house_1_left_level_2",
         LandUse::ResidentialLow,
-        0.18,
+        0.31,
         0.37,
     ),
     (
         "residential.house_1_right_level_2",
         LandUse::ResidentialLow,
-        0.18,
+        0.31,
         0.37,
     ),
     (
@@ -368,6 +371,17 @@ fn every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes() {
                 .unwrap_or_else(|why| panic!("{name}: {why}"));
             let (hedge, planted) = checked_yard(&core, index, &name);
             laid += hedge.len() + planted.len();
+            // a house this steep along the street stands past its ladder's first rung (round
+            // P13s): its walk joined or its gap longer than its line, its border round that
+            if let Some(form) = core.allocator.buildings[index].drive_side
+                && ground == "along"
+            {
+                let first = crate::simulation::buildings::allocator::street_line_of(&core, index)
+                    .map(|(_, line, top)| line.min(top));
+                let past = form.walk() == crate::simulation::parcels::plot::Walk::Joined
+                    || Some(form.step()) > first;
+                assert!(past, "{name}: {form:?} past the first rung");
+            }
             // the pad within the need's rectangle (section 18.3): every corner of the level
             // support inside the lot the rectangle gives
             let site = &core.allocator.building_sites[index];

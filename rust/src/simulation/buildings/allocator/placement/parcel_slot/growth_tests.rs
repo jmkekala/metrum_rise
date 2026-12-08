@@ -622,7 +622,8 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
     let counts = ScanCounts::stop();
     eprintln!(
         "P13C scan: painted blocks {}, free parcels {free}, house candidates offered {}; \
-         single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel); \
+         single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
+         ladder rungs beyond the first {}; \
          assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
         core.parcels.painted_block_count(),
         found.residential.len(),
@@ -630,6 +631,7 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
         counts.assets,
         counts.poses,
         counts.poses as f64 / counts.parcels.max(1) as f64,
+        counts.rungs,
         assets[&profile].candidates.len(),
         authored.len(),
         generated.len(),

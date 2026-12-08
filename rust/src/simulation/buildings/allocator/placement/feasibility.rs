@@ -53,7 +53,7 @@ impl PoseKey {
             profile: p.zone_profile_runtime_id,
             width: p.width_cells,
             depth: p.depth_cells,
-            drive: p.drive_side.map_or(0, |side| side.byte() + 1),
+            drive: p.drive_side.map_or(0, |form| form.byte() + 1),
             bits: [
                 p.center_2d.x.to_bits(),
                 p.center_2d.y.to_bits(),

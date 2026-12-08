@@ -12880,7 +12880,8 @@ The generated plot is kept compact. As built in round P13c
 each house asset's two layouts and their expanded sites are made once, at its registration
 (`AssetEntry::house_plot`, a `HousePlot`), and a building holds only its drive side
 (`Building::drive_side`, one byte); a generated `Site` borrows its side's expanded site, as an
-authored one borrows the manifest. No reader expands a layout, so the two readers that run in the
+authored one borrows the manifest. Since round P13s ([21.16](#2116-as-built-round-p13s)) the byte is the plot
+form (drive side, walk's form, front gap) and each house asset has sixteen layouts and sites. No reader expands a layout, so the two readers that run in the
 hour's work (round P13b, [21.11](#2111-as-built-round-p13b): a candidate's door and door way in
 the demand pass's supply rows, growth's placement checks) allocate nothing more for a generated
 site.
@@ -12908,7 +12909,10 @@ step 2), since the support solve reads the Driveways.
 ### 21.3 The house recipe (stage 1)
 
 Residential low. One recipe rectangle `R`, found by section 6's test, and fixed steps in it.
-Integers in millimetres throughout; every rule below is exact. Amended in round P13a where the
+Integers in millimetres throughout; every rule below is exact. Round P13s (the user, 2026-12-08;
+[21.16](#2116-as-built-round-p13s)) rewrote steps 1, 3, 4, 6 and 7 and what is saved for the
+front gap (the street's line and the slope), the walk's form chosen by the grade and the court.
+Amended in round P13a where the
 design was not exact enough to build from or could not hold as written (each amendment is listed
 in [21.10](#2110-as-built-round-p13a)); built in `simulation/parcels/plot.rs`.
 
@@ -12933,16 +12937,20 @@ the turn of 18.1 included (`along` against the frame's `t`). An asset-local poin
 4. *The plot*: its polygon, its frontage flags (`PlotToBuild`), its free key and generation.
 
 **Constants** (mm, *for review*): side gap `S = 2,000`; band clearance `C = 2,000` (the pad's
-tie-in inset, `site/derive.rs` `lot_support_inset_m`); front gap `F = 6,000`; landing `E = 2,250`
-(the entrance support length and margin, `site/derive.rs`); rear gap `K = 3,000`; a place 2,500 by
-5,000; the band `Bd = 2,500 m + 500` (3,000 for one place); a walk 1,200 wide; the street row's
-inset 750 (`FRONT_INSET_M`). The setback run is `F - E = 3,750`, over the 3 m `SETBACK_MIN_RUN_M`
-(`assets/asset/validation.rs`); the pad stays 2 m inside `R` on every side.
+tie-in inset, `site/derive.rs` `lot_support_inset_m`); the least front gap `F0 = 6,000` (the gap of
+growth's legality test); the front gap `F` of a plot `F0 + 2,000 k`, `k` in `0 ..= 3` (6, 8, 10 or
+12 m, round P13s); the street's lines 6,000, 8,000 and 10,000, of equal weight; landing `E =
+2,250` (the entrance support length and margin, `site/derive.rs`); the court's depth `c = E + (F -
+F0) / 2` (2,250, 3,250, 4,250 and 5,250); the court past a front door's middle 1,200 and a side
+door's court 3,000 in from its face; rear gap `K = 3,000`; a place 2,500 by 5,000; the band `Bd =
+2,500 m + 500` (3,000 for one place); a walk 1,200 wide; the street row's inset 750
+(`FRONT_INSET_M`). The setback run is `F - c` (3,750, 4,750, 5,750 and 6,750), over the 3 m
+`SETBACK_MIN_RUN_M` (`assets/asset/validation.rs`); the pad stays 2 m inside `R` on every side.
 
 **Steps** (drive on the right first; on the left every rectangle goes to `W - a`, its ends swapped,
 while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 
-1. **The rectangle.** `W = S + w + Bd + C`, `D = F + d + K`; `R` by `rect_fit_room(polygon,
+1. **The rectangle.** `W = S + w + Bd + C`, `D = F0 + d + K`; `R` by `rect_fit_room(polygon,
    frontage, W, D)`: the first rectangle `rect_fit` finds (section 6), bit for bit, with its room,
    the last whole start `room` of the same gap of the one search that found it (at its height,
    along its frame, within the run's extent), so that `R` fits at every whole start in `along ..=
@@ -12951,6 +12959,24 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    end. None: the asset does not take the parcel (`NoFit`), as today; another asset may. This is
    growth's legality test, one search an asset's need, run anyway (19.21). A dead-end parcel is
    tried at its frontage, its cap, as any parcel (the user, 21.8 question 4).
+   **The front gap** (round P13s, [21.16](#2116-as-built-round-p13s)). The plot stands deeper in
+   the same place: `R` keeps its start and street side and grows back to `D = F + d + K`. The
+   *depth's room* `rect_depth_room(polygon, R)` is the greatest depth at which `W` by that depth
+   still lies in the parcel at `R`'s start (exact, `O(n)`, section 6); the top step `t` is the
+   whole steps of 2,000 it holds beyond `F0`, at most 3. The *street's line* `l` is the step
+   `mix(key ^ mix(STREET_LINE_SALT))` picks among the street's lines by their weights, `key` the
+   stable start key (3.9) of the street side under `R`'s front: of the plot's frontage edges the
+   one whose extent along `R`'s frame overlaps `R`'s width most (ties to the lowest index), on the
+   street edge of the block that holds it (`check::frontage_flags`' test). No side found: `l =
+   0`. The plot's form is the first rung of the *ladder* the site's tests pass at placement: `(l',
+   own walk)`, for a front door `(l', joined walk)`, then `(k, joined walk)` for a front door or
+   `(k, own way)` for a side door for each `k` in `l' + 1 ..= t`, where `l' = min(l, t)`; a rung is
+   passed over only when the support solve refuses it for the slope (`SetbackRampTooSteep` or
+   `SiteSupportTieInInvalid`). Where `l' > 0` and the ladder ends refused for the slope or by a
+   standing pad (`Overlaps`, `NeighborSiteHeightConflict`), the least form `(0, own walk)` is
+   tried once: no parcel that holds a house at 6 m loses it to its street's line. At most six
+   tries, each one pose on the saved rectangle and one site solve; on ground where the first
+   passes, nothing more than before.
 2. **The drive side** (one bit, saved, *for review*), the first rule that decides: (i) a door on a
    side face: that side; (ii) a corner: a frontage edge of the plot *turns* when it and `R`'s frame
    direction do not run together by 20.2's rule 1 (`dot > 0` and `|cross| <= dot`); in `R`'s frame
@@ -12960,13 +12986,16 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    mirror case right; turning edges at both ends, or only across `R`, decide nothing; `O(n)`; (iii)
    otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`; `DRIVE =
    0x4452_4956_455F_5349`), lowest bit 0 right, 1 left.
-3. **The building and the drive.** Building `a in [S, S + w]`, `b in [F, F + d]`; band
+3. **The building and the drive.** `F` the form's front gap. Building `a in [S, S + w]`, `b in
+   [F, F + d]`; band
    `a in [S + w, S + w + Bd]`; the asset's origin `p = S - A0`, `q = F - B0`. One car Driveway
    on `b = 0` at the band's middle, pointing in, `Bd` wide (Driveways first in the anchor list).
-4. **Paving of the drive.** Asphalt over the band: `b in [0, F - E]` as a setback surface (an eased
-   ramp from the pad to the road, `BUILD-05`), `b in [F - E, max(F + 5,000, f + 600)]` on the pad,
-   `f` the foot of a door on the band's side (step 6; `f + 600 <= F + d + 600`, inside the pad's
-   inset).
+4. **Paving of the drive and the court.** Asphalt over the band: `b in [0, F - c]` as a setback
+   surface (an eased ramp from the pad to the road, `BUILD-05`), `b in [F - c, max(F + 5,000, f +
+   600)]` on the pad, `f` the foot of a door on the band's side (step 6; `f + 600 <= F + d + 600`,
+   inside the pad's inset). **The court** (round P13s, asphalt, on the pad), `b in [F - c, F]`,
+   from the band across the building's front: for a front door to 1,200 past the door's `a`, for
+   a side door 3,000 in from its face beside the band; never past the box's faces.
 5. **The places.** `m` places side by side across the band: place `k` (from `a`'s low end) spans
    `a in [S + w + 250 + 2,500 k, S + w + 2,750 + 2,500 k]`, `b in [F, F + 5,000]`; its anchor at
    the middle of its entry edge on `b = F`, forward `+b`, class car, no route (the lot proof's
@@ -12977,18 +13006,21 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 6. **The walk.** A porch strip 1,200 wide (concrete) from the door straight along its face's axis
    to the box's face, centred on the door (pad paving: an L-shaped model's door in its notch,
    `house_4`, reaches the face through it); none when the door stands on or outside the face; with
-   a front door, a walk on to `b = 0` (concrete, setback over `[0, F - E]`, pad over `[F - E, F]`)
-   and a front path along `b in [F - 1,200, F]` from the walk to the band (pad, concrete); with a
-   side door the strip ends on the band. The asset is refused (`NoWalk`, new) when an edge of the
+   a front door and its own walk (round P13s) a walk from the court to `b = 0` (concrete, setback
+   over `[0, F - c]`; the court replaced round P13c's walk pad and front path); with the walk
+   joined, none: one entry, down the drive; with a side door the strip ends on the band. The asset
+   is refused (`NoWalk`, new) when an edge of the
    yard's walls (`AssetEntry::walls`: the outer rings and solids, the boxes without a footprint;
    each point rounded to the millimetre) has a point strictly inside the strip less its first
    600 mm from the door (a porch's recess: `house_3`'s door stands 360 mm inside its ring,
    `house_1`'s 90 mm, so the strip as first written refused both). The test reads the asset alone
    and is made once per asset, when its inputs are read.
 7. **The ways**, made, not searched. Door way: the door, its foot on the box face, its point on
-   `b = 0` (a front door: straight, given as none as `AssetEntry::door_way` gives a straight way,
-   so the entrance keeps today's bits, `walk_ways.rs`); a side door: the door, the foot, the band's
-   middle at the foot's `b`, the band's middle at `b = 0`. The foot is the door when it stands on
+   `b = 0` (a front door with its own walk: straight, given as none as `AssetEntry::door_way`
+   gives a straight way, so the entrance keeps today's bits, `walk_ways.rs`); a front door with
+   the walk joined: the door, `(a_d, F - 600)` in the court, the band's middle there, the band's
+   middle at `b = 0`; a side door: the door, the foot, the band's middle at the foot's `b`, the
+   band's middle at `b = 0`. The foot is the door when it stands on
    or outside the face.
    Stop way of place `k`, `a_k` its middle: with a front door `(a_k, F + 2,500)`, `(a_k, F - 600)`,
    `(a_d, F - 600)`, the door (`a_d` the door's `a`); with a side door `(a_k, F + 2,500)`,
@@ -13035,13 +13067,16 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
-**Bounds.** Step 2 (ii) is `O(n)` for the polygon's `n` edges; step 8 is `O(n k + s log s)` for
+**Bounds.** Step 2 (ii) is `O(n)` for the polygon's `n` edges; step 1's depth's room `O(n)` and
+its street's line `O(n + m)` for the block's `m` vertices; the ladder at most five rungs at
+placement, each one pose and one site solve (round P13s); step 8 is `O(n k + s log s)` for
 the `k` edges of the neighbours found and the `s` overlaps (each edge is tested against every
 neighbour edge; both are small), with `O(c log B)` for the index's `c` cells, `O(b s n)` for the
 frontage against the `b` blocks under the parcel, the rows' cut today's `O(L / 0.25 x V)` a row
 and one `plan_row` a row; a removal's hand-over `O(m k)` for its `m` modules;
-every other step `O(1)`. No search but step 1's, no retry. Growth runs step 1 for each candidate,
-as today; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at a
+every other step `O(1)`. No search but step 1's, no retry but the ladder's bounded rungs. Growth
+runs step 1 for each candidate, as today, and the ladder where its first rung is refused for the
+slope; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at a
 placement, a removal, a level change, an undo, an asset reload and a road edit that moved the
 house's attachment, never in a tick or a frame; a load restores the saved records and plans
 nothing.
@@ -13063,13 +13098,18 @@ converted in the same function.
 | Joined plot | One polygon (section 10); the same steps. A turned variant (21.08 m wide) asks for one where no single parcel holds it. |
 | Parcel much larger than `R` | `R` at its place, the border on the whole polygon, the rest open planting. |
 | Just large enough | `S` and `C` are minimums, nothing narrower is tried: the walls 2 m from one side line, the band 2 m from the other. |
-| Flat and on a slope | 18.3's rule unchanged: the pad is the hull of the box, the landing and the pad paving, 2 m inside `R`; the drive and the walk are setback ramps over 3.75 m (today's `house_1` lot has 7 m, the 2 x 2 houses about 3.75 m: expect the along-street limit near the 2 x 2 houses' 13 %, measured in round P13c); the rest of the parcel is graded ground; hedges stand on it. |
+| Flat and on a slope | 18.3's rule unchanged: the pad is the hull of the box, the landing and the pad paving (the court included), 2 m inside `R`; the drive and the walk are setback ramps over `F - c`; on level ground the house stands at its street's line with its own walk, on a slope the ladder's first rung the site's tests pass (front door: the walk joined at the line, then longer gaps; side door: longer gaps), measured in [21.16](#2116-as-built-round-p13s); the rest of the parcel is graded ground; hedges stand on it. |
+| Shallow parcel | The depth's room limits the front gap: a parcel that holds `R` at 6 m but not 2 m more stands at 6 m whatever its street's line, never less. |
 
-**Saved.** One byte more per built parcel: the drive side, in the `site` BLOB of `parcel_built`
-(format 137, one step). Step 2's rule (ii) reads the frontage of the block when the building is
-placed; saving its answer keeps a later road edit from moving a standing drive. Everything else is
-made again from the built parcel, its rectangle and the asset. The hedges are saved as yard edits,
-as today.
+**Saved.** One byte more per built parcel: the plot form, in the `site` BLOB of `parcel_built`
+(format 137): the drive side in bit 0, the walk joined in bit 1, the front gap's step `k` in
+bits 2 and 3 (`PlotForm::byte`, 0 to 15; `0xFF` an authored site). Round P13c wrote 0 and 1, the
+drive side alone; they read as that side with the own walk at 6 m, so round P13s needed no
+format step. Step 2's rule (ii) and the street's line read the block when the building is
+placed and the ladder reads the ground; saving their answer keeps a later road or terrain edit
+from moving a standing drive, walk or gap. The saved rectangle holds `R`'s start, not its depth:
+the depth comes from the form's gap. Everything else is made again from the built parcel, its
+rectangle and the asset. The hedges are saved as yard edits, as today.
 
 **A recipe's change and standing plots.** At the next load the layout is made by the new numbers
 from the saved rectangle and side. Where the resized `R` still lies in the built parcel (the exact
@@ -14514,3 +14554,269 @@ refreshed (today's all-or-nothing removal), so a refresh can lay a second row be
 An authored neighbour's hedge within 2.5 m keeps the net's gap on the generated house's line, and
 when that neighbour goes the gap stays (the hand-over reads lines exactly). The fence, garage and
 yard props wait for models. The front gap stays 6 m (the recommendation above).
+
+### 21.16 As built: round P13s
+
+**Status (round P13s, 2026-12-08, branch `parcel-13s`, for review).** Houses on generated plots
+stand at their street side's line, further back where the slope needs it, with their walk's
+form chosen by the grade and a paved court between drive and door; what is chosen is kept for a
+standing house and read back from the drive side's byte. Paths are under `rust/src/`.
+
+**The user's decisions (2026-12-08).** On the distance from the street: "the closer the building
+is to the road the less grading it probably supports"; "street line 6 / 8 / 10 m, sides
+independent, combined with slope rule after numbers". On the walk: "if the grading is high then
+we could unify the entry and the drive. in low grade the two entries is fine". On the yard: "the
+yard only allows the walkpath and the driveway but nothing much else"; "there should be court";
+"the court should be with left/right buildings as well". Confirmed as: one line a street side by
+a hash of its stable key; a longer gap where the slope needs it, never under 6 m, limited by the
+parcel's depth; two walk forms for a front door chosen by the game's ramp test; a court for every
+house, deeper with the gap; a standing house keeps what it was given; growth's legality
+rectangle stays the 6 m one.
+
+**The analysis.** What limits a house on a slope (round P13d's tables, this round's record):
+every single form's next grade along and across is refused by the setback ramps
+(`SetbackRampTooSteep`: the support solve's band from the rulings of every setback surface, each
+within the 12 % cap over its length from the pad's edge to the road); the pad's tie-in, the
+support solve's rays and the lot proof never limited a single form. Along the street the road
+climbs under the front: each ramp's foot meets the road at its own height, and one pad height
+must serve every ramp, so the spread of the ramps along the street and their run decide. A
+separate walk 4 to 8 m from the drive is the worst case (6 to 8 % at 6 m); joining it to the
+drive leaves one ramp, the band's 3 m (19 to 22 %); a side door has one ramp already (18 %). A
+metre of front gap lengthens the run: round P13d measured 2 to 2.75 points a metre with the whole
+gap in the ramp; across the street it costs about a third of a point a metre (the pad stands
+further up or down the slope from the road). A court is flat: it is pad paving, so it moves the
+pad's front edge toward the street and shortens the ramps by its depth beyond the landing; a
+court as deep as the gap allows would leave the run at 3.75 m and buy no grade at any gap.
+
+**No closed form.** The setback band alone has one (each ruling's budget `cap (L - e)` at the
+road's height under it), but the answer is that band intersected with the support solve's
+intervals, which sample the terrain along rays from the pad's outline and read the roads' seams
+and the neighbours; none of those is a function of the heights at the parcel's corners alone.
+So the ladder tries each rung with the game's own test; a closed form that disagreed with the
+test at the margin would place a house the placement then refuses.
+
+**The ladder** (`simulation/parcels/plot/form.rs` `ladder`, `placement/parcel_slot.rs` `climb`),
+fixed: at most five rungs and one last try, the first the site's checks and support solve pass
+taken:
+
+1. the street's line `l` (limited by the depth's room `t`) with the own walk (a front door's
+   separate walk, a side door's way down the drive);
+2. for a front door, the same gap with the walk joined to the drive;
+3. to 5. each longer gap, 2 m at a time up to `t` (12 m at most), with the walk joined for a front
+   door, the own way for a side door;
+6. where the line stood above 6 m and the ladder ended refused for the slope or by a standing pad
+   (`Overlaps`, `NeighborSiteHeightConflict`), the least form, the own walk at 6 m, once.
+
+The sixth try keeps bar P13s-6. The scan record on the benchmark city first ran without it: 3,306
+house candidates offered against round P13c's 3,317, none refused for the slope (no rung tried
+beyond the first); with every street's line set to 6 m in a scratch edit, 3,317 again, so 11
+parcels lost their house to a deeper plot's pad meeting a standing one. A slope across the street
+also wants it: a longer gap loses about a third of a point a metre across, so a parcel on a 10 m
+line that held a house at 36 % across would lose it.
+
+A rung is passed over only for the slope's refusals, `SetbackRampTooSteep` and
+`SiteSupportTieInInvalid` (a first record that advanced on the setback ramp alone stopped the
+ladder at 28 % for `house_1`, where a shorter rung met the steeper ground with the tie-in's
+refusal before a longer one could pass: 30 % with both). Any other refusal (a junction, a
+neighbour's height, walls on a road) is the plot's answer at the first rung, as before. Each
+rung is one pose on the same saved rectangle (`ParcelPose::on_form`: the need of the form's
+layout, the attachment unchanged since the rectangle's front is) and one site solve. On ground
+where the first rung passes, growth's scan pays nothing more than before; on a slope at most five
+more poses and solves for a candidate the slope refuses. Rejected orders: longer gaps with the
+separate walk before joining (a front-door house would leave its street's line before it gives up
+its second entry, against "in low grade the two entries is fine" and one line a side); a slope
+rule by a closed form (above).
+
+**The depth's room** (`simulation/parcels/rect.rs` `rect_depth_room`): the greatest depth at which
+`R`'s width still lies in the parcel at `R`'s start, in whole millimetres, exact in `R`'s frame:
+the lowest point above the street side of any polygon edge over the open slab of `R`'s width,
+rounded down, then the greatest depth whose frame size (`ceil(D |dir|)`) holds; `O(n)`, no
+search, no allocation. Tested by coordinates against `inside_land` (one millimetre more refused)
+on a plain parcel, a slanted rear line, a notch, a spike, a vertex touching the side line and a
+turned frame. Existing callers of section 6 are untouched.
+
+**The street's line** (`form.rs` `street_line`, `street_side_key`, `line_of_key`). The key is the
+stable start key of 3.9 of the street side under `R`'s front: of the plot's frontage edges the one
+whose extent along `R`'s frame overlaps `R`'s width most (ties to the lowest index), matched to
+the street edge of the block (its split input, `RoadBlock::input`) that holds it by
+`check::frontage_flags`' test; the start key in the block's counter-clockwise direction. A corner
+plot so takes the side its rectangle stands along; a plot whose frontage runs over two sides (an
+arm and a dead end's cap) the one under most of its front. The line is `mix(key ^
+mix(STREET_LINE_SALT))` over the weights' sum: 6, 8 and 10 m, weight 1 each (*for review*). A
+road edit that gives a side a new key (a new corner at its start, 3.9) gives the houses built
+after it the new key's line; standing ones keep theirs. The start key, not the end key: a street
+drawn across the middle of a side keeps the start key of its first part. Sides that start at one
+node with the same role and visit (the sides of the blocks round a junction that start there)
+share a key and so a line; they front different streets.
+
+**The court** (`plot/layout.rs` `surfaces`, *for review*). Asphalt on the pad, `b in [F - c, F]`,
+`c = 2,250 + (F - 6,000) / 2`; for a front door from the band across the front to 1,200 past the
+door's middle (in place of round P13c's 1.2 m front path and walk pad), for a side door 3,000 in
+from its face beside the band ("the drive widened beside the door": the band is between the
+house and the 2 m tie-in clearance, so the only land to widen it into is the front); never past
+the box's faces. The setback run is `F - c`: half of every metre of gap goes to the court, half to
+the ramps (the rule that caps the court: with all of it in the court the run stays 3.75 m and a
+longer gap buys no grade). A separate walk runs from the court to the street.
+
+| House | Court, m (6 / 8 / 10 / 12 m gap) | Pad, m (box, landing and pad paving, at 6 / 12 m) | Setback run, m |
+| --- | --- | --- | --- |
+| `house_1` | 7.81 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 13.70 x 16.33 / 13.70 x 19.33 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_1_left` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 17.08 x 12.95 / 17.08 x 15.95 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_1_right` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 17.08 x 12.95 / 17.08 x 15.95 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_2` | 5.65 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 12.08 x 17.23 / 12.08 x 20.23 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_3` | 7.65 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 13.70 x 15.93 / 13.70 x 18.93 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_3_left` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 16.68 x 12.95 / 16.68 x 15.95 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_3_right` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 16.68 x 12.95 / 16.68 x 15.95 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_4` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 13.70 x 14.69 / 13.70 x 17.69 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_4_left` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 13.70 x 14.69 / 13.70 x 17.69 | 3.75 / 4.75 / 5.75 / 6.75 |
+| `house_4_right` | 3.00 wide, 2.25 / 3.25 / 4.25 / 5.25 deep | 13.70 x 14.69 / 13.70 x 17.69 | 3.75 / 4.75 / 5.75 / 6.75 |
+
+**What is kept at placement and how.** The form (drive side, walk, gap step) is one byte, the
+drive side's byte of format 137: bit 0 the side, bit 1 the walk joined, bits 2 and 3 the step
+(`PlotForm::byte`, 0 to 15; `0xFF` an authored site). The saved rectangle holds `R`'s start,
+not its depth, so the gap is in the byte and the depth follows from it. Round P13c's bytes, 0 and
+1, read as that side with the own walk at 6 m: no format step, no migration. `Building::drive_side`
+(its name kept, its type now `PlotForm`) moves with the building; the census copy's byte and the
+feasibility cache's key carry the form. The rebuild paths of 21.2 read the form where they read
+the side: a load gives the saved form before the pose is made from the saved rectangle and the
+form's layout need (`generated_plot_stands` tests the deeper rectangle by `rect_stands_in`); an
+asset reload poses each house by its form; a level change lays the target's layout of the same
+form in the same rectangle; an undo restores it. Nothing chooses a form again after placement.
+The house's sixteen layouts and sites are made once at its registration (`HousePlot`), so no
+reader expands one.
+
+**The hedge.** Unchanged (round P13d's cut at the paving): a joined walk leaves the street row
+closed at the door, a separate one opens it; the court stands 2.25 m or more behind the street
+line and opens nothing.
+
+**Slope limits** (`generated_plot_slope_record`, round P13c's fixture street, debug build of this
+branch; whole per cents, along, then across rising and falling (equal); `street` where the
+fixture's street itself is refused at the next grade, 34 %):
+
+| House, drive | Own walk, `F` 6 / 8 / 10 / 12 m | Walk joined, 6 / 8 / 10 / 12 m | Ladder at the street's line of 6 / 8 / 10 m | Before (rounds P13c and P13d, no court) | Authored lot |
+| --- | --- | --- | --- | --- | --- |
+| `house_1`, right | 6, 36 / 8, 35 / 10, 34 / 11, 34 | 19, 36 / 23, 35 / 27, 34 / 30, 34 | 30, 36 / 30, 36 / 30, 36 | 6, 36 (P13c); 12 m: 18, 34; joined 6 m: 22, 36, 12 m: 33*, 34 | 14, 30 |
+| `house_1`, left | 8, 36 / 11, 35 / 13, 34 / 15, 34 | 22, 36 / 27, 35 / 31, 34 / 33*, 34 | 33*, 36 / 33*, 36 / 33*, 36 | 8, 36 (P13c); 12 m: 24, 34; joined 6 m: 22, 36, 12 m: 33*, 34 | 14, 30 |
+| `house_1_left`, left | 18, 37 / 23, 36 / 28, 36 / 33*, 35 | (no walk to join) | 33*, 37 / 33*, 37 / 33*, 37 | 18, 37 (P13c); 12 m: 33*, 35 | 13, 35 |
+| `house_1_right`, right | 18, 37 / 23, 36 / 27, 36 / 31, 35 | (no walk to join) | 31, 37 / 31, 37 / 31, 37 | 18, 37 (P13c); 12 m: 32, 35 | 13, 35 |
+
+`_level_2` equal to its level-1 house in every case; `*` the fixture's street refused at the next
+grade. The ladder's form at its limit along: `house_1` the walk joined at 12 m, the side-door
+houses their own way at 12 m; across, the least form at 6 m (the first rung at the 6 m line, the
+last try at 8 and 10 m: a longer gap loses grade across).
+
+Bar P13s-3: every front-door house reaches its authored 14 % along with the ladder (30 to 33 %),
+already at its street's line with the walk joined (19 to 22 %); no house's limit across falls under
+its authored one (`house_1` 36 % against 30 %, the turned houses 37 % against 35 %, at every
+line, by the least form's last try; without it 34 % at a 10 m line).
+What the court cost: at 6 m, `house_1` with its drive on the right and the walk joined reaches 19
+% (round P13d's scratch joined walk without a court: 22 %); with the separate walk at 12 m 11 %
+(round P13d with the whole gap in the ramp: 18 %); the side-door houses lost at most a point.
+
+**Counts.** The benchmark city by the realism record of round P13d, extended
+(`generated_house_plot_realism_record`, pure, no terrain: every one of the 20,652 free house
+parcels built with a level-1 house of the Kuopio pack, on level ground, so every house stands at
+its first rung; debug test build of this branch, 0.7 s): front gaps 6 m 6,911, 8 m 6,602, 10 m
+7,139, 12 m none (the street's line within the depth's room; a third each, as the weights say);
+street line to front wall at the median 8.00 m (was 6.00); share under paving 0.07 at the median
+(was 0.05), left green 0.76 (was 0.78); rear line at the median 17.0 m (was 19.9); neighbours back
+to back 20.3 m wall to wall at the median (was 24.0); side by side unchanged (12.2 m). The forms
+on the city's own terrain need the game's support solve on its ground, which this record does
+not run: the coordinator's run is growth on the benchmark city's terrain with the houses'
+profile painted, the census of `Building::drive_side` by walk and gap (the scan record below
+counts the rungs the scan tries). The scan record (`generated_plot_scan_record_on_the_benchmark_city`, round
+P13c's, now counting the ladder's tries; debug test build of this branch, 236 s; the 30,000-
+resident city, every block painted with houses over its standing cell-lot buildings): 4,406 free
+parcels, 13,218 assets tried, 13,218 poses placed (3.00 a parcel, as round P13c), **3,317**
+house candidates offered (round P13c's 3,317). Its tries beyond the first rung: 0 for the slope
+(the city's ground refuses no first rung for its grade); 1,852 (0.42 a parcel) are the least
+form's last try, each where a standing cell lot's pad or height refused a plot deeper than 6 m.
+Without that try the record offered 3,306, and 3,317 again with every line at 6 m (a scratch
+edit): 11 parcels lost their house to the deeper plot. On land of parcels alone no standing pad
+lies within another parcel, so there the scan pays nothing more.
+
+The price list (`the_house_recipe_price_list`, debug, this branch) is unchanged in which parcels
+hold a house, by construction (growth's test is the 6 m rectangle) and by the record: test blocks
+2,913 free parcels, 2,843 holding a house; the city 20,652 of 20,652; the recipe cut 2,888 and
+20,653; every layout placed checked by `check_site` with every point of its site, 368,796 in the
+city and 50,895 on the test blocks in force, none failed.
+
+The painted towns (bar P13s-1): the growth scenario's town grows 12 houses on 2 street sides, both
+at 8 m; the grid town's 20 house plots stand on 3 street sides at 8 and 10 m. 6 m does not occur
+in either town (two and three sides, each a third); it does in the city (6,911 houses).
+
+**Tests** (debug, no Godot): `rect.rs` `the_depth_room_is_the_greatest_depth_that_still_lies_in_the_parcel`
+(above); `plot/form.rs`: every byte round-trips, 0 and 1 read as the own walk at 6 m, the ladder's
+rungs for each face, line and top; `plot/tests.rs`
+`a_street_side_has_one_line_and_a_shallow_parcel_takes_its_depths_room` (each key's line at its
+weight's share over 3,000 keys, every width on a side at its line, parcels with 2.999, 1.999 and
+0 m of spare depth at 8, 6 and 6 m, a corner plot's side by its rectangle, the key swapped and the
+line with it) and `every_house_has_its_court_in_every_form` (every pack house in all sixteen
+forms: the court's place and depth, the run at least 3 m, the own walk from the court, the joined
+way down the band, every pad paving 2 m inside `R`, the pads printed); `save/parcels/tests.rs`
+`a_rectangles_byte_carries_the_plot_form_and_reads_round_p13cs_bytes`;
+`parcel_slot/plot_tests.rs` `every_house_stands_on_a_generated_plot_flat_and_on_its_slopes`
+(each house of the frozen pack on each side its door allows: flat at its first rung, every single
+form flat, and at the ladder's limits along and across with the form taken, each passing
+`check_generated_house`, the next grade refused) and
+`every_street_side_of_the_painted_town_has_one_line` (the grid town's 20 house plots on 3 street
+sides, one line a side); `generated_plot_cases.rs`: the painted town grown 36 hours on 1 and 8
+workers, saved and loaded at hour 18 and run on beside (the forms equal after the load, the same
+save bytes at the end), every house at its side's line on level ground (`check_street_lines`); the
+road edit beside standing plots keeps every standing form and pose, and every side whose key the
+edit left still picks its houses' gap; `parcel_life_cases.rs` `a_level_change_keeps_the_parcel_as_a_lot`
+(the form kept); `yard_tests.rs` `every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes`
+(the houses at the ladder's grades, past their first rung, their borders round a joined walk and
+deep plots). A terrain edit beside a standing house changes nothing of it by reading: the form is
+written only at placement, at a load from the save and by the census copy's codec. Round P13b's probe `site_source_products` (`$TEST_BINARY --ignored --exact
+nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 1 and 8
+workers, 53 s) against round P13d's record: the cell town's 16 digests (its sites, yards and save
+among them), the parking fixture's zoned city and the populated city equal, so authored sites are
+unchanged to the bit; the painted town's hours, buildings, sites, entrances, walk ways, places,
+lot edges, save and loaded sites changed (its houses stand at their lines with courts), equal on
+1 and 8 workers. The Godot tests that load a parcel town (`road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`), their
+fixtures written by this build, each through `tools/godot_isolated.py` in a throwaway profile,
+headless, under the run lock: all pass, no `SCRIPT ERROR`.
+
+**Changed expectations, with causes.** Every one in a painted or parcel town; no cell lot or explicit site
+expectation moved.
+
+- `parcel_slot/plot_tests.rs` `LIMITS` and `generated_plot_slope_record`: the limits are the
+  ladder's at the 6 m line (`house_1` 30 and 33 % along, 36 % across; the turned houses 31 and
+  33 %, 37 %), the next grade refused by the setback ramp or the fixture's street; the record
+  gives every single form and the ladder at each line. The helper forces a side, a line or one
+  form (`Forced`) in place of round P13c's drive side.
+- `yard_tests.rs` `KINDS`: the houses' grades are the ladder's (30 or 31 % along, 34 or 36 %
+  across), the lowest over the lines and sides: the slope fixture's street side picks a line over
+  6 m, so round P13c's 36 % across for `house_1` (its 6 m limit) was refused (34 % at 10 m).
+- `parcel_road_cases/take_cost.rs` `PRODUCTS` recorded again: the town's houses stand at their
+  street sides' lines with courts; the two undos still give the same bytes.
+- `plot/tests.rs`: `from_saved(2)` is a form now (the walk joined); 16 is refused.
+- The price list's `check_site` of every layout placed: round P13a's check read the found 6 m
+  rectangle against the layout's pose; `plot_on` now gives the rectangle the plot stands on (`R`
+  deepened at its start), so the saved form gives it again.
+
+**What the player sees.** Houses on one street side stand in a row at 6, 8 or 10 m from the
+street, the other side of the street at its own line; every house has a paved court before its
+door beside the drive, deeper where it stands further back; on gentle land a front door keeps its
+own walk to the street beside the drive, on steep land the walk joins the drive (one gap in the
+hedge) and the house may stand further back. To try: grow houses along a long street, on level
+ground and up a hillside; save and load; change a house's level.
+
+**Decided for review.** (1) The street's lines and weights: 6, 8 and 10 m, equal. (2) The side's
+start key, not its end key or both. (3) The court's depth `E + (F - 6 m) / 2` (half the gap) and
+its sizes (1.2 m past a front door, 3 m into a side door's front), asphalt. (4) The ladder
+advances on the two slope refusals, not on any refusal. (5) Gaps in 2 m steps only, so a shallow
+parcel stands at the step its depth holds (8 m where 9.9 m would fit), two bits in the byte.
+(7) The least form tried last where the line stood above 6 m (bar P13s-6): such a house stands
+nearer the street than its side's line; the other option, refusing it, loses the parcel's house.
+(6) The field keeps its name `drive_side` (renaming it touches nine files outside this round's
+list).
+
+**Left.** The forms the benchmark city's houses take on its own terrain need growth on that
+terrain, which the pure record does not run (the scan record counts the rungs it tries). The
+proposed site's door of a free land (`free_land_pose`, the demand pass's supply rows) stands at
+the ladder's first rung; on a slope the placed house may stand up to 6 m further back on the same
+street side and road. A side whose key changes keeps its standing houses' gaps until they are
+rebuilt.

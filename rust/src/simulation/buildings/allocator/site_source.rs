@@ -20,7 +20,7 @@ use super::Building;
 use crate::assets::asset::{YardHedge, YardPlanting};
 use crate::assets::registry::AssetEntry;
 use crate::assets::{Anchor, AnchorStreet, AssetRegistry, SiteSurface};
-use crate::simulation::parcels::plot::DriveSide;
+use crate::simulation::parcels::plot::PlotForm;
 
 /// A lot rectangle in asset-local metres `[x, z]`, by its two corners, `min` below `max` on both
 /// axes (`docs/parcels.md` section 21.2). An authored site's lot is its cells centred on the
@@ -219,13 +219,13 @@ impl<'a> Site<'a> {
         }
     }
 
-    /// The generated site of the house `asset` with the drive on `side` (`docs/parcels.md`
-    /// section 21.12): the expanded site made once at the asset's registration, borrowed, its
-    /// lot the recipe rectangle; no hedge and no planting of the asset (the border's hedge is
-    /// round P13d's). `None` when the recipe refuses the asset or does not serve its kind.
-    /// O(1), no allocation, no copy.
-    pub(crate) fn generated(asset: &'a AssetEntry, side: DriveSide) -> Option<Self> {
-        let plot = asset.house_plot.as_ref()?.as_ref().ok()?.site(side);
+    /// The generated site of the house `asset` of the plot form `form` (`docs/parcels.md`
+    /// sections 21.12 and 21.16): the expanded site made once at the asset's registration,
+    /// borrowed, its lot the recipe rectangle; no hedge and no planting of the asset (the
+    /// border's hedge is round P13d's). `None` when the recipe refuses the asset or does not
+    /// serve its kind. O(1), no allocation, no copy.
+    pub(crate) fn generated(asset: &'a AssetEntry, form: PlotForm) -> Option<Self> {
+        let plot = asset.house_plot.as_ref()?.as_ref().ok()?.site(form);
         Some(Self {
             asset,
             anchors: Cow::Borrowed(&plot.anchors),
@@ -241,17 +241,17 @@ impl<'a> Site<'a> {
         })
     }
 
-    /// The site a building or a placement with the drive side `drive` stands on: the generated
-    /// site for `Some` side (a house on a parcel), else the authored one on `lot_cells`. A side
+    /// The site a building or a placement with the plot form `drive` stands on: the generated
+    /// site for `Some` form (a house on a parcel), else the authored one on `lot_cells`. A form
     /// whose asset the recipe no longer serves falls back to the authored site; the load and
     /// the asset reload clear such a building (21.12). O(1), no allocation.
     pub(crate) fn of_placed(
         asset: &'a AssetEntry,
-        drive: Option<DriveSide>,
+        drive: Option<PlotForm>,
         lot_cells: [u16; 2],
     ) -> Self {
         drive
-            .and_then(|side| Self::generated(asset, side))
+            .and_then(|form| Self::generated(asset, form))
             .unwrap_or_else(|| Self::authored(asset, lot_cells))
     }
 

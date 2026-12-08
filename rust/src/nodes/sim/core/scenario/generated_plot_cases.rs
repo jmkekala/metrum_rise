@@ -3,7 +3,8 @@
 //! Generated plots in the running game (`PARCEL-13` round P13c, `docs/parcels.md` section
 //! 21.12): the painted town grows its houses on generated plots, its residents park on the
 //! generated places and walk home, and the town runs alike on one worker and on eight, after a
-//! save and a load in the middle, and beside a road edit, which moves no standing drive.
+//! save and a load in the middle, and beside a road edit, which moves no standing drive; each
+//! street side's houses at its street's line (round P13s, section 21.16).
 //!
 //! Every bar is proven by properties (each house's checks, runs compared with each other), not
 //! by pinned digests of the town's parcels, which the houses' cut in force decides.
@@ -12,7 +13,9 @@ use super::parcel_cases::{hour_hash, run_hours};
 use super::border_cases::{assert_hedges_equal, check_borders};
 use super::parcel_save_cases::{continue_alike, saved_and_loaded};
 use super::*;
-use crate::simulation::buildings::allocator::{LandKind, check_generated_house};
+use crate::simulation::buildings::allocator::{LandKind, check_generated_house, street_line_of};
+use crate::simulation::parcels::plot::Walk;
+use std::collections::BTreeMap;
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::BTreeSet;
 
@@ -65,7 +68,8 @@ fn parked_on(core: &SimCore, houses: &[usize]) -> usize {
         .count()
 }
 
-// Every house on a generated plot with its built id, drive side and pose's bits.
+// Every house on a generated plot with its built id, plot form's byte (drive side, walk and front
+// gap, round P13s) and pose's bits.
 fn drives(core: &SimCore) -> Vec<(u64, u8, [u32; 4])> {
     (core.allocator.buildings.iter())
         .filter_map(|b| match (b.parcel_id.kind(), b.drive_side) {
@@ -74,6 +78,51 @@ fn drives(core: &SimCore) -> Vec<(u64, u8, [u32; 4])> {
                 side.byte(),
                 [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
             )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Bar P13s-1 on every house on a generated plot (round P13s): its front gap at least 6 m; on
+/// the town's level ground its form the ladder's first rung, its own walk at its street side's
+/// line limited by its parcel's depth's room; and one street side, one gap, for every house
+/// whose depth holds the line. Houses whose side's key `moved` names (a road edit gave their
+/// side a new key) keep their own gap and are left out. Returns the houses at each front gap,
+/// 6, 8, 10 and 12 m, and the street sides.
+pub(super) fn check_street_lines(core: &SimCore, moved: &BTreeSet<u64>) -> ([usize; 4], usize) {
+    let mut gaps = [0; 4];
+    let mut sides: BTreeMap<u64, BTreeSet<u8>> = BTreeMap::new();
+    for index in generated_houses(core) {
+        let b = &core.allocator.buildings[index];
+        let form = b.drive_side.expect("a plot form");
+        assert!(form.gap_mm() >= 6_000, "{}: under 6 m", b.asset_id);
+        gaps[usize::from(form.step())] += 1;
+        let (key, line, top) = street_line_of(core, index).expect("a street side");
+        if moved.contains(&key) {
+            continue;
+        }
+        assert_eq!(
+            (form.walk(), form.step()),
+            (Walk::Own, line.min(top)),
+            "{} at {:?}: the first rung on level ground",
+            b.asset_id,
+            (b.center_x, b.center_y)
+        );
+        if top >= line {
+            sides.entry(key).or_default().insert(form.step());
+        }
+    }
+    for (key, steps) in &sides {
+        assert_eq!(steps.len(), 1, "street side {key:#x}: one line, {steps:?}");
+    }
+    (gaps, sides.len())
+}
+
+// Every house on a generated plot's street side key, by built id.
+fn side_keys(core: &SimCore) -> BTreeMap<u64, u64> {
+    (generated_houses(core).into_iter())
+        .filter_map(|i| match core.allocator.buildings[i].parcel_id.kind() {
+            LandKind::Built(id) => Some((id, street_line_of(core, i)?.0)),
             _ => None,
         })
         .collect()
@@ -135,6 +184,8 @@ fn run(hours: u32, save_at: u32) -> Run {
     for &index in &houses {
         places += check_generated_house(core, index, &core.allocator.buildings[index].asset_id);
     }
+    let (gaps, sides) = check_street_lines(core, &BTreeSet::new());
+    eprintln!("P13S town: houses at 6, 8, 10 and 12 m {gaps:?} on {sides} street sides");
     Run {
         hashes,
         hedges,
@@ -193,6 +244,7 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
     );
     let before = drives(&town.core);
     assert!(!before.is_empty(), "houses on generated plots");
+    let sides_before = side_keys(&town.core);
     town.core.publish_pending_building_site_changes();
     for index in generated_houses(&town.core) {
         check_generated_house(&town.core, index, "before the road edit");
@@ -228,6 +280,17 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
         check_generated_house(core, index, "after the road edit");
     }
     eprintln!("P13C road edit: drives in the new junction's mouth {in_mouth}");
+    // the street's lines (round P13s): every standing house keeps its gap and walk (above);
+    // where the edit left its side's key, the key still picks its gap; a side whose key the
+    // edit changed keeps the gaps its houses stand at, and a house built after takes the new
+    // key's line
+    let moved: BTreeSet<u64> = (side_keys(core).into_iter())
+        .filter(|(id, key)| sides_before.get(id) != Some(key))
+        .map(|(_, key)| key)
+        .collect();
+    let (gaps, sides) = check_street_lines(core, &moved);
+    let renamed = moved.len();
+    eprintln!("P13S road edit: gaps {gaps:?} on {sides} sides, {renamed} sides with a new key");
     // the taken houses' hedges went, the standing ones' borders whole (round P13d)
     check_borders(core, "after the road edit");
 }

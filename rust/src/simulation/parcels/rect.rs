@@ -407,6 +407,75 @@ pub fn rect_any(polygon: &[Point], w: i64, d: i64, scratch: &mut RectScratch) ->
     None
 }
 
+/// The depth's room of a rectangle found in `polygon` (`docs/parcels.md` section 21.3, round
+/// P13s): the greatest depth, in whole millimetres, at which a rectangle of `rect`'s width still
+/// lies in the polygon at `rect`'s start (`along`, `across`, its street side kept), so how far
+/// back the rectangle may grow at its place. `rect` must lie in the polygon, as
+/// [`rect_fit`] found it; the answer is then at least its own depth in millimetres.
+///
+/// Exact, no search. In the rectangle's frame (`t` along, `h` across, frame units) a rectangle
+/// `t0 ..= t1` by `h0 ..= h0 + dn` that holds an inside point lies in a simple polygon exactly
+/// when no polygon edge has a point strictly inside it (its open inside is connected and crosses
+/// no edge, so its closure is in the closed polygon). Growing `dn` from the found depth, the
+/// first edge met is the one whose part over the open slab `t0 < t < t1` reaches lowest above
+/// `h0`: over each edge's part within the slab's closure (`h` linear in `t` there; an edge along
+/// `t = const` inside the slab by its ends) the least height above `h0`, a fraction, rounded
+/// down. The least of those over all edges is the room in frame units `rn`; the depth in
+/// millimetres is the greatest `D` with `ceil(D |dir|) <= rn`, `isqrt(rn^2 / |dir|^2)`, so the
+/// rectangle a need of depth `D` gives in this frame ([`FoundRect::depth`]'s rounding) holds.
+///
+/// `O(n)` for the polygon's `n` vertices, no allocation; numbers as [`rect_fit`]'s.
+pub fn rect_depth_room(polygon: &[Point], rect: &FoundRect) -> i64 {
+    let (u, n) = (rect.dir, polygon.len());
+    let frame = |x: Point| -> Frame {
+        let d = sub(x, rect.anchor);
+        (dot(u, d), cross(u, d))
+    };
+    let (t0, t1, h0) = (rect.along, rect.along + rect.width, rect.across);
+    let mut room = i128::MAX;
+    for i in 0..n {
+        let (p, r) = (frame(polygon[i]), frame(polygon[(i + 1) % n]));
+        // the edge's least and greatest height over its part in the closed slab, as fractions
+        // (numerator, positive denominator)
+        let (low, high): ((i128, i128), (i128, i128)) = if p.0 == r.0 {
+            if p.0 <= t0 || p.0 >= t1 {
+                continue;
+            }
+            ((p.1.min(r.1), 1), (p.1.max(r.1), 1))
+        } else {
+            let (lo, hi) = (t0.max(p.0.min(r.0)), t1.min(p.0.max(r.0)));
+            if lo >= hi {
+                continue;
+            }
+            // h(t) = p.h + (t - p.t) (r.h - p.h) / (r.t - p.t), over a positive denominator
+            let (mut den, mut dh) = (r.0 - p.0, r.1 - p.1);
+            if den < 0 {
+                (den, dh) = (-den, -dh);
+            }
+            let at = |t: i128| (p.1 * den + (t - p.0) * dh, den);
+            let (a, b) = (at(lo), at(hi));
+            if a.0 <= b.0 { (a, b) } else { (b, a) }
+        };
+        // nothing of the edge above the street side over the slab
+        if high.0 <= h0 * high.1 {
+            continue;
+        }
+        // the least height above `h0`, rounded down: `h0` itself when the edge reaches below it
+        let least = if low.0 <= h0 * low.1 {
+            h0
+        } else {
+            low.0.div_euclid(low.1)
+        };
+        room = room.min(least - h0);
+    }
+    debug_assert!(room >= rect.depth, "the rectangle lies in its polygon");
+    let room = room.max(rect.depth);
+    let l2 = len2(u);
+    // the greatest D with D^2 l2 <= room^2: floor(sqrt(floor(room^2 / l2)))
+    let depth = isqrt((room * room / l2) as u128);
+    i64::try_from(depth).unwrap_or(i64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,5 +570,92 @@ mod tests {
         assert_eq!((r.along, r.across), (5_000 * 35_000, 0));
         let (num, den) = r.centre();
         assert_eq!([num[0] / den, num[1] / den], [7_000, 9_000]);
+    }
+
+    // The rectangle `rect` grown to `depth` millimetres in its frame (the need's rounding).
+    fn deeper(rect: &FoundRect, depth: i64) -> FoundRect {
+        FoundRect {
+            depth: ceil_sqrt(i128::from(depth) * i128::from(depth) * len2(rect.dir)),
+            ..*rect
+        }
+    }
+
+    // Whether the rectangle lies in the polygon by the exact test of `geom::inside_land`, in
+    // the frame's coordinates.
+    fn inside(polygon: &[Point], rect: &FoundRect) -> bool {
+        let land: Vec<Point> = polygon
+            .iter()
+            .map(|&x| {
+                let d = sub(x, rect.anchor);
+                [dot(rect.dir, d) as i64, cross(rect.dir, d) as i64]
+            })
+            .collect();
+        let (t0, h0) = (rect.along as i64, rect.across as i64);
+        let (t1, h1) = (t0 + rect.width as i64, h0 + rect.depth as i64);
+        super::super::geom::inside_land(&land, &[[t0, h0], [t1, h0], [t1, h1], [t0, h1]])
+    }
+
+    /// Round P13s, the depth's room: by coordinates, on a plain parcel, under a slanted rear
+    /// line, a notch over one end of the rectangle, a point reaching down between its ends and a
+    /// turned frame; each room the greatest depth the exact test passes, one millimetre more
+    /// refused.
+    #[test]
+    fn the_depth_room_is_the_greatest_depth_that_still_lies_in_the_parcel() {
+        let mut scratch = RectScratch::default();
+        let cases: [(&str, Vec<Point>, i64); 5] = [
+            ("plain", rectangle(20_000, 40_000), 40_000),
+            // the rear line falls from 40 m at x = 0 to 30 m at x = 20 m: under the rectangle's
+            // right end at x = 14 m it stands at 33 m
+            ("slanted rear", vec![[0, 0], [20_000, 0], [20_000, 30_000], [0, 40_000]], 33_000),
+            // a notch from the right side over x in 10 .. 20 m down to y = 25 m
+            (
+                "notch",
+                vec![
+                    [0, 0],
+                    [20_000, 0],
+                    [20_000, 25_000],
+                    [10_000, 25_000],
+                    [10_000, 40_000],
+                    [0, 40_000],
+                ],
+                25_000,
+            ),
+            // a spike of the rear line down to y = 31 m at x = 7 m
+            (
+                "spike",
+                vec![[0, 0], [20_000, 0], [20_000, 40_000], [7_000, 31_000], [0, 40_000]],
+                31_000,
+            ),
+            // a wedge cut from the rear down to a vertex at y = 28 m exactly on the rectangle's
+            // side line x = 14 m: touching the side is no hindrance, the rear line is
+            (
+                "touching",
+                vec![
+                    [0, 0],
+                    [20_000, 0],
+                    [20_000, 40_000],
+                    [14_000, 28_000],
+                    [14_000, 40_000],
+                    [0, 40_000],
+                ],
+                40_000,
+            ),
+        ];
+        for (name, polygon, want) in cases {
+            let front = (0..polygon.len()).map(|i| i == 0).collect::<Vec<_>>();
+            let r = rect_fit(&polygon, &front, 14_000, 18_000, &mut scratch).unwrap();
+            let room = rect_depth_room(&polygon, &r);
+            assert_eq!(room, want, "{name}");
+            assert!(inside(&polygon, &deeper(&r, room)), "{name}");
+            assert!(!inside(&polygon, &deeper(&r, room + 1)), "{name}");
+        }
+        // a turned frame: the 20 x 30 m rectangle turned by 3-4-5; the room, rounded down to
+        // the millimetre, passes and one more does not
+        let p: Vec<Point> = vec![[0, 0], [16_000, 12_000], [-2_000, 36_000], [-18_000, 24_000]];
+        let r = rect_fit(&p, &[true, false, false, false], 14_000, 18_000, &mut scratch).unwrap();
+        let room = rect_depth_room(&p, &r);
+        assert_eq!(room, 30_000);
+        assert!(inside(&p, &deeper(&r, room)));
+        assert!(!inside(&p, &deeper(&r, room + 1)));
     }
 }
