@@ -696,7 +696,7 @@ fn loading_doors_the_recipe_does_not_serve_are_refused() {
 
 // A factory's manifest of one box 30 x 20 m, its main door on the front face and loading bays
 // as given (`position`, `forward`), registered so its walls are made.
-fn factory_entry(bays: &[([f32; 2], [f32; 2])]) -> crate::assets::AssetEntry {
+pub(super) fn factory_entry(bays: &[([f32; 2], [f32; 2])]) -> crate::assets::AssetEntry {
     let mut text = String::from(
         r#"asset_id = "factory_test"
 display_name = "Factory"

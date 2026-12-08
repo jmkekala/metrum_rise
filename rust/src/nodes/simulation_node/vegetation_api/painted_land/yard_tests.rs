@@ -95,17 +95,18 @@ const KINDS: [(&str, LandUse, f32, f32); 13] = [
         0.02,
         0.30,
     ),
+    // and the factories (round P13g2): `industry_tests.rs`'s
     (
         "industrial.machinery_factory_1",
         LandUse::IndustrialLow,
-        0.15,
-        0.30,
+        0.02,
+        0.29,
     ),
     (
         "industrial.food_processing_factory_1",
         LandUse::IndustrialLow,
-        0.11,
-        0.30,
+        0.01,
+        0.28,
     ),
 ];
 

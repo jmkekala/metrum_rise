@@ -578,7 +578,26 @@ fn generated_shop_scan_record_on_the_benchmark_city() {
     eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): {tally:?}");
 }
 
-// The scan record of rounds P13c and P13e2 on `land_use` (zone slot `zone`), the city returned.
+/// The record of `PARCEL-13` round P13g2 (`docs/parcels.md` section 21.17), round P13e2's
+/// method on industrial land: the industrial zone slot's scan on the 30k benchmark city, every
+/// block painted industrial low, the factories on generated plots: free parcels, factory
+/// candidates offered (by asset), assets tried and poses placed on single parcels; then both
+/// factories tried on every free parcel as growth places them (`junction_tally_on`, the single
+/// parcel or the joined plot it starts): poses, refused by the freight junction rule
+/// (`ZONE-23`), placed. Run by hand:
+/// `$TEST_BINARY ...generated_factory_scan_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-13 round P13g2 on the 30k benchmark city"]
+fn generated_factory_scan_record_on_the_benchmark_city() {
+    use super::tests::{FOOD, MACHINERY};
+    let core = scan_record(LandUse::IndustrialLow, ZoneType::Industrial, "P13G2");
+    let tally =
+        super::shop_tests::junction_tally_on(&core, LandUse::IndustrialLow, &[MACHINERY, FOOD]);
+    eprintln!("P13G2 junction (asset, poses, refused at the junction, placed): {tally:?}");
+}
+
+// The scan record of rounds P13c, P13e2 and P13g2 on `land_use` (zone slot `zone`), the city
+// returned.
 fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use super::ScanCounts;
     use crate::nodes::sim::core::PopulatedCity;

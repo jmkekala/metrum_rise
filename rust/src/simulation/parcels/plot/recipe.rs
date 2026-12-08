@@ -7,10 +7,12 @@
 //! A building grown on a parcel of a land use with a recipe stands on its asset's generated plot
 //! and keeps one byte of it ([`PlotChoice`]: a house's drive side; 0 for a recipe that chooses
 //! nothing); every other building keeps its authored site. A recipe is one row of [`RECIPES`],
-//! one variant of [`Recipe`] and [`AssetPlots`], and its plots type (`HousePlot`, `ShopPlot`):
+//! one variant of [`Recipe`] and [`AssetPlots`], and its plots type (`HousePlot`, `ShopPlot`,
+//! `IndustryPlot`, round P13g2):
 //! growth, the site source, the save and the rebuild paths read the plots through
 //! [`AssetPlots`] alone.
 
+use super::industry::{IndustryPlot, IndustryRefusal};
 use super::shops::{ShopPlot, ShopRefusal};
 use super::{DriveSide, HousePlot, PlotSite, Refusal};
 use crate::assets::AssetEntry;
@@ -26,13 +28,18 @@ pub enum Recipe {
     House,
     /// The shop recipe (21.4): commercial low.
     Shop,
+    /// The industry recipe (21.4): the three industrial densities, cut alike (section 5).
+    Industry,
 }
 
 /// The land uses with a recipe, and the recipe each takes: the one place this is said. A land
 /// use not listed keeps its assets' authored sites (18.1).
-pub const RECIPES: [(LandUse, Recipe); 2] = [
+pub const RECIPES: [(LandUse, Recipe); 5] = [
     (LandUse::ResidentialLow, Recipe::House),
     (LandUse::CommercialLow, Recipe::Shop),
+    (LandUse::IndustrialLow, Recipe::Industry),
+    (LandUse::IndustrialMedium, Recipe::Industry),
+    (LandUse::IndustrialHigh, Recipe::Industry),
 ];
 
 impl Recipe {
@@ -57,7 +64,7 @@ impl Recipe {
 
 /// The one byte a building on a generated plot keeps of its layout (21.3 and 21.4, "Saved"),
 /// beside its built parcel's rectangle: a house's drive side ([`DriveSide::byte`]); 0 for a
-/// shop, whose layout chooses nothing. Saved in the built parcel's site and in the census copy.
+/// shop or a factory, whose layouts choose nothing. Saved in the built parcel's site and in the census copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlotChoice(u8);
 
@@ -94,6 +101,8 @@ pub enum PlotRefusal {
     House(Refusal),
     /// The shop recipe's refusal.
     Shop(ShopRefusal),
+    /// The industry recipe's refusal.
+    Industry(IndustryRefusal),
 }
 
 impl PlotRefusal {
@@ -102,19 +111,22 @@ impl PlotRefusal {
         match self {
             PlotRefusal::House(refusal) => refusal.words(),
             PlotRefusal::Shop(refusal) => refusal.words(),
+            PlotRefusal::Industry(refusal) => refusal.words(),
         }
     }
 }
 
 /// What makes two assets' plots place alike on one plot of land: growth's scan tries each
 /// distinct key once a parcel. A house's: both layouts' needs and its door's face (the rectangle,
-/// the drive side and the pose follow from them); a shop's: its layout's need.
+/// the drive side and the pose follow from them); a shop's or a factory's: its layout's need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlotsKey {
     /// A house's two layouts' needs, by [`DriveSide`], and its door's face.
     House([PlotNeed; 2], super::DoorFace),
     /// A shop's need.
     Shop(PlotNeed),
+    /// A factory's need.
+    Industry(PlotNeed),
 }
 
 /// An asset's generated plots for the recipe its kind takes, made once at its registration (an
@@ -126,32 +138,39 @@ pub enum AssetPlots {
     House(HousePlot),
     /// A shop's plot.
     Shop(ShopPlot),
+    /// A factory's plot.
+    Industry(IndustryPlot),
 }
 
 impl AssetPlots {
     /// The plots of `entry` for the recipe its kind takes ([`Recipe::serving`]), or why the
     /// recipe refuses it (it then grows on no parcel of that land use); `None` for an asset no
-    /// recipe serves. A shop's places are its economy profile's workers in the shipped catalog
-    /// (`BuildingAllocator::worker_capacity_of`, the catalog the game runs). Once per asset:
-    /// `O(parts + wall points + places)`; allocates the sites.
+    /// recipe serves. A shop's and a factory's places are its economy profile's workers in the
+    /// shipped catalog (`BuildingAllocator::worker_capacity_of`, the catalog the game runs). Once
+    /// per asset: `O(parts + wall points + places)`; allocates the sites.
     pub fn read(entry: &AssetEntry) -> Option<Result<Box<AssetPlots>, PlotRefusal>> {
-        let plots = match Recipe::serving(entry)? {
-            Recipe::House => HousePlot::read(entry)
-                .map(AssetPlots::House)
-                .map_err(PlotRefusal::House),
-            Recipe::Shop => {
-                let catalog =
-                    crate::simulation::economy::definitions::load_runtime_economy_catalog().ok();
-                let workers = catalog.and_then(|catalog| {
+        let workers = || {
+            let catalog =
+                crate::simulation::economy::definitions::load_runtime_economy_catalog().ok();
+            catalog
+                .and_then(|catalog| {
                     crate::simulation::buildings::allocator::BuildingAllocator::worker_capacity_of(
                         Some(entry),
                         &catalog,
                     )
-                });
-                ShopPlot::read(entry, workers.unwrap_or(0))
-                    .map(AssetPlots::Shop)
-                    .map_err(PlotRefusal::Shop)
-            }
+                })
+                .unwrap_or(0)
+        };
+        let plots = match Recipe::serving(entry)? {
+            Recipe::House => HousePlot::read(entry)
+                .map(AssetPlots::House)
+                .map_err(PlotRefusal::House),
+            Recipe::Shop => ShopPlot::read(entry, workers())
+                .map(AssetPlots::Shop)
+                .map_err(PlotRefusal::Shop),
+            Recipe::Industry => IndustryPlot::read(entry, workers())
+                .map(AssetPlots::Industry)
+                .map_err(PlotRefusal::Industry),
         };
         Some(plots.map(Box::new))
     }
@@ -161,6 +180,7 @@ impl AssetPlots {
         match self {
             AssetPlots::House(_) => Recipe::House,
             AssetPlots::Shop(_) => Recipe::Shop,
+            AssetPlots::Industry(_) => Recipe::Industry,
         }
     }
 
@@ -171,16 +191,19 @@ impl AssetPlots {
         match self {
             AssetPlots::House(house) => house.need(),
             AssetPlots::Shop(shop) => shop.need(),
+            AssetPlots::Industry(factory) => factory.need(),
         }
     }
 
     /// The need the layout of `choice` stands by: the pose of the asset on `R` is
-    /// `SavedSite::pose` with it. `None` for a byte the recipe does not keep (a shop's is 0).
+    /// `SavedSite::pose` with it. `None` for a byte the recipe does not keep (a shop's and a
+    /// factory's is 0).
     /// O(1).
     pub fn layout_need(&self, choice: PlotChoice) -> Option<PlotNeed> {
         match self {
             AssetPlots::House(house) => Some(house.layout(choice.drive_side()?).need()),
             AssetPlots::Shop(shop) => (choice == PlotChoice::NONE).then(|| shop.need()),
+            AssetPlots::Industry(factory) => (choice == PlotChoice::NONE).then(|| factory.need()),
         }
     }
 
@@ -189,6 +212,7 @@ impl AssetPlots {
         match self {
             AssetPlots::House(house) => Some(house.site(choice.drive_side()?)),
             AssetPlots::Shop(shop) => (choice == PlotChoice::NONE).then(|| shop.site()),
+            AssetPlots::Industry(factory) => (choice == PlotChoice::NONE).then(|| factory.site()),
         }
     }
 
@@ -200,6 +224,7 @@ impl AssetPlots {
                 house.inputs.face(),
             ),
             AssetPlots::Shop(shop) => PlotsKey::Shop(shop.need()),
+            AssetPlots::Industry(factory) => PlotsKey::Industry(factory.need()),
         }
     }
 
@@ -225,6 +250,11 @@ impl AssetPlots {
             AssetPlots::Shop(shop) => super::shops::plot_shop_on(plot, &shop.inputs, scratch)
                 .ok()
                 .map(|on| (on.placed, PlotChoice::NONE)),
+            AssetPlots::Industry(factory) => {
+                super::industry::plot_industry_on(plot, &factory.inputs, scratch)
+                    .ok()
+                    .map(|on| (on.placed, PlotChoice::NONE))
+            }
         }
     }
 }
