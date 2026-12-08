@@ -11144,6 +11144,8 @@ the four `paint` Godot tests); 253 lines naming those paths or the types `PaintR
   log. The draw test's tint probe reads (0.0863, 0.2745, 0.5647), the outline (0.9882, 0.9922,
   0.9922) and unzoned ground (0, 0, 0), as round F3 read them. Every signal of the tool has a
   listener, every bridge call a script reader, every variable a reader.
+- *F5-6, the timing:* the session and the extra row below; every miss attributed (`PERF-38`,
+  the control's too).
 - *F5-7, scope:* `simulation/parcels/paint*`, `parcels/book/free.rs` (three lines of the removed
   type), `nodes/sim/paint*`, `render/paint_mask*`, `paint_api.rs`, `parcel_draw_api.rs`,
   `vegetation_api/painted_land*`, the tool's scripts and tests, `debug_console.gd` (the command's
@@ -11157,7 +11159,87 @@ the four `paint` Godot tests); 253 lines naming those paths or the types `PaintR
 
 **The timing, as run.**
 
-TIMING-PENDING: the session runs after this record is committed.
+*Build identity.* Release library test executables (`cargo test --release --lib --no-run`, one
+codegen unit), each in its own target directory, through the build slot: control `a338890a4`
+(the branch point, built from an export of that commit; 19 min 16 s), SHA-256 `9ffceeb308fd0e9c`;
+branch `f40a02bad` (the round's last code commit; the records after it change no code), SHA-256
+`e0379ef47d59788f` (17 min 28 s). Both save format 136, one snapshot key (`c5b8d07cac90b6df`):
+the control's prepare generated the 30k baseline city in the shared cache, the branch read it
+(`--prepare-only` first, 02:37 to 02:40, outside the locks).
+
+*The session.* One boot, 2026-12-08, level F (the path rule's too: unlisted parcel paths fail
+closed, `render/paint_mask.rs` and `allocator/parcel_land.rs` are per-frame). Started at 02:47
+after five minutes with the load under 2 (1.02 at the start); another round's release build and
+record held the exclusive lock, and the timed phase ran 02:57:08 to 03:02:54 (5.8 min). Eight
+workers pinned to the performance cores (`0,2,4,6,8,10,12,14`), `RAYON_NUM_THREADS=8`,
+`METRUM_DEBUG=0`, the runner's locks; the control had no cached row in this boot, so its 1x day
+was timed; a second branch day was not needed.
+
+```bash
+./run.sh --timing --level F --base a338890a4 --control <the control's $TEST_BINARY> \
+    --branch "$TEST_BINARY" --artifacts "$ARTIFACTS/session"
+```
+
+The runner exited 2: branch acceptance misses that are not a known exception (as the control's).
+
+| Row | Side | Mean | p99 | p99.9 | Worst unpreempted | Preempted less wait | Preempted frames | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| p07-1, 30k 32x | control | 3.896 | 10.66 | 15.22 | 15.34 | 8.50 | 158 | fail (all three) |
+| p07-2, 30k 32x | branch | 3.949 | 9.77 | 15.38 | 15.58 | 10.71 | 138 | fail (all three) |
+| p07-3, 30k 32x | branch | 3.924 | 9.67 | 15.27 | 15.59 | 12.14 | 130 | fail (all three) |
+| p07-4, 30k 32x | control | 3.916 | 9.76 | 15.35 | 16.10 | 5.60 | 136 | fail (unpreempted, p99.9) |
+| p07-5, 30k 1x | control | 1.663 | 2.86 | 4.67 | 13.79 | 4.04 | 1,890 | fail (unpreempted) |
+| p07-6, 30k 1x | branch | 1.639 | 2.81 | 4.58 | 13.60 | 8.75 | 1,748 | fail (unpreempted, preempted) |
+
+The comparison (2σ·√(1/n_ctl + 1/n_br); no group noisy): 32x mean 3.906 against 3.937 (+0.8%,
+tolerance 1.4%), p99 10.21 against 9.72 (-4.8%, "better", one control run's p99), p99.9 +0.3%,
+worst unpreempted -0.9%, agent +0.7%, snapshot +0.7%, slot +1.1%, `load_s` +0.1%: level. 1x mean
+1.663 against 1.639 (-1.5%, tolerance 2.0%), p99 -1.8%, p99.9 -2.0%, worst unpreempted -1.4%,
+agent -1.3%, snapshot -1.9%, slot -0.1%, `load_s` -1.0%: level. Frames over 8 ms, reported: 37.5
+and 37 a 32x day, 25 and 24 a 1x day.
+
+*Attribution.* Every miss is the control's too. Each run's lists of its 12 worst frames (all, and
+unpreempted) hold only minute 1 of an hour (hh:01, the hourly planning: 121, 181, 421, 661, 961,
+1201 at 13 to 16 ms, then 61, 301, 361, 841, 1321 and others at 10 to 13 ms) on both sides and at
+both speeds, but one preempted control frame (minute 666): the open `PERF-38`, as round L1 found
+it (19.26). The branch's 1x preempted miss (8.75 ms less its wait) is one of those hh:01 frames
+that a wait touched. With nothing zoned the parcel system idles in these cities: nothing of it is
+in a frame, and the round removed code only from paths no frame runs.
+
+*The extra row: the 30k city zoned whole* (a record, not a bar). The runner's day rows load only
+the prepared baseline city, its revision and file checked at every load; a zoned scratch city
+would need a fourth fixture with its own key, a prepare and a runner option (19.26, "The painted
+day was not run"), more than a few lines. So it was timed by the existing ignored release records
+of rounds F2, G2 and T2 on the branch's executable, each building the city zoned whole in its own
+run, after the session, under the exclusive timing lock and then the run lock, eight workers on
+the performance cores (03:13 to 03:42, each record alone):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city --exact --ignored --nocapture
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SCAN_SAMPLES=15 \
+  $TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city --exact --ignored --nocapture
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
+  $TEST_BINARY nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| What a zoned city costs | Zoned whole (houses unless named) | Unzoned or before | Read from |
+| --- | --- | --- | --- |
+| A tick: the book's update with nothing changed | nothing: every counter equal (asserted) | nothing | F2's record |
+| A line step, the core held (20 stretches) | 1.44 ms median, 1.57 worst | bare 0.12, 0.15 | F2's record; F4's 1.452, 1.605 |
+| The whole city zoned as one step, 2,366 lines | 222 to 258 ms on eight workers (houses, city, shops, industry) | | F2's record |
+| Road jobs among a hundred mixed steps | 1.35 ms median, 3.00 worst | | F2's record |
+| An hour: the residential zone slot's scan | 7.67 ms warm (7.52 to 8.48), 58.6 ms the first scan | cells 0.159, the book unzoned 0.125 | G2's record (19.21: 8.66 warm, 47.3 first) |
+| An hour: commercial, industrial | 1.63, 0.11 ms warm | cells 1.53, 0.089 | G2's record |
+| A frame at rest | nothing asked, cut or uploaded | nothing | the Godot idle tests (F3-6, F4-3), passed this round |
+| A chunk whose zoning changed: its mask; the plan under the core | 0.091 ms (0.206 worst); 0.045 ms (0.206) | | T2's record |
+| The same chunk's heights and quads, off the core on the pool | 39.6 ms median, 82.4 worst; 65.5 kB of mask, 569 kB of outlines | | T2's record (industry 38.5, 89.8) |
+
+Read: a city zoned whole costs nothing a tick and nothing a frame at rest; a line step holds the
+core 1.4 to 1.6 ms; the hourly zone slot's residential scan pays about 7.5 ms more than the cell
+scan, in the minute-1 frame that `PERF-38` already holds at 13 to 16 ms (G2's known cost,
+reported there, not changed by this round). None of these paths changed in F5 but the raster's
+value type, which the mask's build (0.091 ms, T2's 0.11) shows no cost for.
 
 **What the visual round needs.** *Where every look is set* (values, not code): the outline looks
 by number in `OutlineLook::number` (`nodes/sim/render/paint_mask.rs`: 0 free, 1 free not zoned, 2
