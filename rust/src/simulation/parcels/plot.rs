@@ -22,6 +22,8 @@
 //! Nothing the running game calls reads this yet (round P13c wires it).
 
 pub mod border;
+mod court;
+pub mod industry;
 mod inputs;
 mod layout;
 #[cfg(test)]

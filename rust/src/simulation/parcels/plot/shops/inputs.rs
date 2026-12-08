@@ -11,9 +11,9 @@ use crate::assets::{Anchor, AnchorType, AssetEntry};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
 // No input of a shop lies over a kilometre from its origin; the layout keeps `i32`.
-const LIMIT_MM: i64 = 1_000_000;
+pub(in crate::simulation::parcels::plot) const LIMIT_MM: i64 = 1_000_000;
 // A loading bay's length when its anchor states none: the lot proof's default (`lots.rs`).
-const DEFAULT_BAY_LENGTH_M: f32 = 5.0;
+pub(in crate::simulation::parcels::plot) const DEFAULT_BAY_LENGTH_M: f32 = 5.0;
 
 /// What the shop recipe reads of an asset, in the need's frame `(along, back)` from the asset's
 /// origin, millimetres. Read once per asset ([`ShopInputs::read`]); a plot reads it for every
@@ -21,24 +21,27 @@ const DEFAULT_BAY_LENGTH_M: f32 = 5.0;
 #[derive(Clone, Debug)]
 pub struct ShopInputs {
     // the asset-local frontage axis (`PlotNeed::front`)
-    pub(super) front: [i8; 2],
+    pub(in crate::simulation::parcels::plot) front: [i8; 2],
     // the building box [A0, A1] x [B0, B1]; B0 the front face
-    pub(super) box_lo: [i64; 2],
-    pub(super) box_hi: [i64; 2],
+    pub(in crate::simulation::parcels::plot) box_lo: [i64; 2],
+    pub(in crate::simulation::parcels::plot) box_hi: [i64; 2],
     // the main door's position; it opens on the front face
-    pub(super) door: [i64; 2],
+    pub(in crate::simulation::parcels::plot) door: [i64; 2],
     // the places, `m` = the economy profile's worker capacity
-    pub(super) places: u8,
+    pub(in crate::simulation::parcels::plot) places: u8,
     // the loading door on the front face, when the asset has one: its position
-    pub(super) dock: Option<[i64; 2]>,
+    pub(in crate::simulation::parcels::plot) dock: Option<[i64; 2]>,
     // the main entrance anchor as authored, the building's own (21.2)
-    pub(super) entrance: Anchor,
+    pub(in crate::simulation::parcels::plot) entrance: Anchor,
 }
 
 // The box `[lo, hi]` of an asset's structure parts in `(along, back)` for the frontage `front`,
 // lower ends `floor(1000 x)`, upper ends `ceil(1000 x)`: input 1 of 21.3, read the same way.
 // `None` without a part over the dressing height. O(parts).
-fn building_box(entry: &AssetEntry, front: [i8; 2]) -> Option<([i64; 2], [i64; 2])> {
+pub(in crate::simulation::parcels::plot) fn building_box(
+    entry: &AssetEntry,
+    front: [i8; 2],
+) -> Option<([i64; 2], [i64; 2])> {
     let ff = front.map(f64::from);
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for [[x0, z0], [x1, z1]] in entry
@@ -65,12 +68,12 @@ fn building_box(entry: &AssetEntry, front: [i8; 2]) -> Option<([i64; 2], [i64; 2
 }
 
 // An asset-local float point to whole millimetres, halves away from zero.
-fn mm(v: f32) -> i64 {
+pub(in crate::simulation::parcels::plot) fn mm(v: f32) -> i64 {
     (f64::from(v) * 1000.0).round() as i64
 }
 
 // Whether a forward `[x, z]` seen from the street opens on the front face: `-fb >= |fa|`.
-fn faces_front(front: [i8; 2], forward: [f32; 2]) -> bool {
+pub(in crate::simulation::parcels::plot) fn faces_front(front: [i8; 2], forward: [f32; 2]) -> bool {
     let [fa, fb] = turn(front.map(f64::from), forward.map(f64::from));
     -fb >= fa.abs()
 }
@@ -177,7 +180,7 @@ impl ShopInputs {
     }
 
     // The box's width `w` and depth `d`.
-    pub(super) fn size(&self) -> (i64, i64) {
+    pub(in crate::simulation::parcels::plot) fn size(&self) -> (i64, i64) {
         (
             self.box_hi[0] - self.box_lo[0],
             self.box_hi[1] - self.box_lo[1],
@@ -187,7 +190,7 @@ impl ShopInputs {
     // The walk test's strip (21.3 step 6 for a front door): from the box's face to the door, less
     // `DOOR_RECESS_MM` at the door's end, `WALK_WIDTH_MM` wide; empty when the door stands on or
     // outside the face.
-    fn walk_test_strip(&self) -> [i64; 4] {
+    pub(in crate::simulation::parcels::plot) fn walk_test_strip(&self) -> [i64; 4] {
         let ([a, b], h) = (self.door, super::super::WALK_WIDTH_MM / 2);
         let b0 = self.box_lo[1].min(b);
         [a - h, b0, a + h, (b - super::super::DOOR_RECESS_MM).max(b0)]
@@ -197,7 +200,7 @@ impl ShopInputs {
 #[cfg(test)]
 impl ShopInputs {
     // A shop of the given inputs, for tests by coordinates; front `+Z`.
-    pub(super) fn of(
+    pub(in crate::simulation::parcels::plot) fn of(
         box_lo: [i64; 2],
         box_hi: [i64; 2],
         door: [i64; 2],
