@@ -129,11 +129,9 @@ fn lots(core: &SimCore, scene: Option<&Value>, buildings: Option<&[usize]>) -> V
         None => (0..core.allocator.buildings.len())
             .map(|idx| {
                 let asset = &core.allocator.buildings[idx].asset_id;
-                let drive_x = core
-                    .allocator
-                    .registry
-                    .get(asset)
-                    .and_then(|entry| entry.manifest.site_surfaces.iter().find(|s| s.setback))
+                let site = core.allocator.site_of(idx);
+                let drive_x = (site.as_ref())
+                    .and_then(|site| site.surfaces.iter().find(|s| s.setback))
                     .map(|s| s.vertices.iter().map(|v| v[0]).sum::<f32>() / s.vertices.len() as f32);
                 Lot { index: idx, name: short(asset), verdict: "built".into(), frame: LotFrame::of_building(core, idx), drive_x }
             })

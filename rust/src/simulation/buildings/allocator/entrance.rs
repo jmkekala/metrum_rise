@@ -3,6 +3,7 @@
 //! Derived entrance/access cache built from building placement, asset anchors, and live lanes.
 
 use crate::assets::AnchorType;
+use crate::simulation::buildings::allocator::site_source::{Site, SiteSource};
 use crate::config::AGENT_DRIVEWAY_SPEED_MS;
 use crate::simulation::buildings::allocator::walk_ways::{
     WALK_WAY_POINTS, place_way, way_length,
@@ -378,17 +379,15 @@ impl BuildingAllocator {
             self.work_for_test[0] += 1;
         }
         reserve_entrance_rows(&mut self.entrances, self.buildings.len());
+        let sites = SiteSource::new(&self.registry);
         // Main-thread network and asset edits reach here outside any pool (CODE-17).
         crate::thread_pools::install(|| {
             self.buildings
                 .par_iter()
-                .map(|building| {
-                    Self::derive_building_entrance(building, graph, lanes, &self.registry)
-                })
+                .map(|building| Self::derive_building_entrance(building, graph, lanes, sites))
                 .collect_into_vec(&mut self.entrances)
         });
-        self.walk_ways
-            .rebuild(&self.buildings, &self.entrances, &self.registry);
+        self.walk_ways.rebuild(&self.buildings, &self.entrances, sites);
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
         // Entrances choose the flow fields' source nodes (`SIM-02-I`): each zone's sources
@@ -407,7 +406,7 @@ impl BuildingAllocator {
     #[cfg(debug_assertions)]
     fn check_doors_are_walked(&self, graph: &RegionGraph) {
         for (index, building) in self.buildings.iter().enumerate() {
-            let door = door_road(building, &self.registry);
+            let door = door_road(building, self.sites());
             for (edge_idx, side) in [(building.edge_idx, building.side), door] {
                 if let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) {
                     assert!(
@@ -448,7 +447,7 @@ impl BuildingAllocator {
                         &self.buildings[building_idx],
                         graph,
                         lanes,
-                        &self.registry,
+                        SiteSource::new(&self.registry),
                     )
                 })
                 .collect()
@@ -458,10 +457,10 @@ impl BuildingAllocator {
         }
         if self.walk_ways.len() == self.buildings.len() {
             self.walk_ways
-                .update(changed, &self.buildings, &self.entrances, &self.registry);
+                .update(changed, &self.buildings, &self.entrances, SiteSource::new(&self.registry));
         } else {
             self.walk_ways
-                .rebuild(&self.buildings, &self.entrances, &self.registry);
+                .rebuild(&self.buildings, &self.entrances, SiteSource::new(&self.registry));
         }
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
@@ -474,7 +473,8 @@ impl BuildingAllocator {
         {
             let mut full = Vec::new();
             crate::thread_pools::install(|| {
-                Self::derive_entrances_of(&self.buildings, graph, lanes, &self.registry, &mut full)
+                let sites = SiteSource::new(&self.registry);
+                Self::derive_entrances_of(&self.buildings, graph, lanes, sites, &mut full)
             });
             if let Some(missed) = (0..full.len()).find(|&i| full[i] != self.entrances[i]) {
                 panic!(
@@ -483,7 +483,7 @@ impl BuildingAllocator {
                 );
             }
             let mut ways = super::walk_ways::WalkWays::default();
-            ways.rebuild(&self.buildings, &full, &self.registry);
+            ways.rebuild(&self.buildings, &full, SiteSource::new(&self.registry));
             if let Some(missed) =
                 (0..full.len()).find(|&i| ways.way(i) != self.walk_ways.way(i))
             {
@@ -508,17 +508,17 @@ impl BuildingAllocator {
         &mut self,
         graph: &RegionGraph,
         lanes: &LaneSystem,
-        registry: &crate::assets::AssetRegistry,
+        sites: SiteSource<'_>,
     ) {
         reserve_entrance_rows(&mut self.entrances, self.buildings.len());
         let (buildings, entrances) = (&self.buildings, &mut self.entrances);
         crate::thread_pools::install(|| {
             buildings
                 .par_iter()
-                .map(|building| Self::derive_building_entrance(building, graph, lanes, registry))
+                .map(|building| Self::derive_building_entrance(building, graph, lanes, sites))
                 .collect_into_vec(entrances)
         });
-        self.walk_ways.rebuild(&self.buildings, &self.entrances, registry);
+        self.walk_ways.rebuild(&self.buildings, &self.entrances, sites);
         self.entrances_dirty = false;
         self.bump_entrance_ref_revision();
     }
@@ -530,13 +530,13 @@ impl BuildingAllocator {
         buildings: &[Building],
         graph: &RegionGraph,
         lanes: &LaneSystem,
-        registry: &crate::assets::AssetRegistry,
+        sites: SiteSource<'_>,
         out: &mut Vec<BuildingEntrance>,
     ) {
         crate::thread_pools::install(|| {
             buildings
                 .par_iter()
-                .map(|building| Self::derive_building_entrance(building, graph, lanes, registry))
+                .map(|building| Self::derive_building_entrance(building, graph, lanes, sites))
                 .collect_into_vec(out)
         });
     }
@@ -558,16 +558,16 @@ impl BuildingAllocator {
             &self.buildings[building_idx],
             graph,
             lanes,
-            &self.registry,
+            SiteSource::new(&self.registry),
         );
         if self.walk_ways.len() == building_idx {
             self.walk_ways
-                .push(&self.buildings[building_idx], &entrance, &self.registry);
+                .push(&self.buildings[building_idx], &entrance, SiteSource::new(&self.registry));
         }
         self.entrances.push(entrance);
         if self.walk_ways.len() != self.entrances.len() {
             self.walk_ways
-                .rebuild(&self.buildings, &self.entrances, &self.registry);
+                .rebuild(&self.buildings, &self.entrances, SiteSource::new(&self.registry));
         }
         self.entrances_dirty = self.entrances.len() != self.buildings.len();
         self.bump_entrance_ref_revision();
@@ -583,23 +583,23 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> BuildingEntrance {
-        Self::derive_building_entrance(&self.buildings[building_idx], graph, lanes, &self.registry)
+        Self::derive_building_entrance(&self.buildings[building_idx], graph, lanes, self.sites())
     }
 
     fn derive_building_entrance(
         building: &Building,
         graph: &RegionGraph,
         lanes: &LaneSystem,
-        registry: &crate::assets::AssetRegistry,
+        sites: SiteSource<'_>,
     ) -> BuildingEntrance {
-        let asset = registry.get(&building.asset_id);
-        let (edge_idx, side) = door_road(building, registry);
+        let site = sites.site_of(building);
+        let (edge_idx, side) = door_road(building, sites);
         Self::derive_site_entrance(
             Vector2::new(building.center_x, building.center_y),
             building.facing_dir,
             edge_idx,
             side,
-            asset,
+            site.as_ref(),
             graph,
             lanes,
         )
@@ -638,6 +638,9 @@ impl BuildingAllocator {
     ) -> Option<(DemandSiteEntranceKey, BuildingEntrance)> {
         let asset = self.registry.get(asset_id)?;
         let authored = asset.manifest.building.as_ref()?;
+        // The site the asked asset would have here, not yet placed (a candidate, or a variant of
+        // a standing building): the asset's own on its own lot (`PARCEL-13` round P13b).
+        let candidate = Site::of_asset(asset);
         // A built parcel's building: its door from its pose and its street from its
         // attachment (`docs/parcels.md` section 18.2); it is found by handle. A free parcel
         // key's proposed site: the pose and street its plot gives the asset now (round G2),
@@ -647,13 +650,13 @@ impl BuildingAllocator {
                 let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
                 let building = self.buildings.get(index)?;
                 let center = Vector2::new(building.center_x, building.center_y);
-                let door = Self::site_door_position(center, building.facing_dir, Some(asset));
+                let door = Self::site_door_position(center, building.facing_dir, Some(&candidate));
                 return Some(self.demand_site_entrance_at(
                     door,
                     center,
                     building.facing_dir,
                     (building.edge_idx, building.side),
-                    asset,
+                    &candidate,
                     graph,
                     lanes,
                     topology,
@@ -663,9 +666,9 @@ impl BuildingAllocator {
             super::LandKind::Free(key) => {
                 let (center, facing, road) =
                     self.free_land_pose(parcels?, key, asset_id, graph)?;
-                let door = Self::site_door_position(center, facing, Some(asset));
+                let door = Self::site_door_position(center, facing, Some(&candidate));
                 return Some(self.demand_site_entrance_at(
-                    door, center, facing, road, asset, graph, lanes, topology, previous,
+                    door, center, facing, road, &candidate, graph, lanes, topology, previous,
                 ));
             }
             super::LandKind::Zoning(_) | super::LandKind::None => {
@@ -690,25 +693,25 @@ impl BuildingAllocator {
                     graph,
                 )?
                 .geometry;
-            let depth = authored.lot_depth_cells as f32 * zoning.config.zone_cell_m;
+            let [_, depth] = candidate.lot(zoning.config.zone_cell_m).size();
             (
                 plot.front_center + plot.normal * (depth * 0.5),
                 -plot.normal,
                 (plot.edge_idx, plot.side),
             )
         };
-        let door = Self::site_door_position(center, facing, Some(asset));
+        let door = Self::site_door_position(center, facing, Some(&candidate));
         // A corner asset's side-street door opens onto the side street its lot records
         // (`ZONE-15`), as the placed building's will.
         let road = authored
             .corner_side
             .filter(|_| {
-                main_entrance_anchor(&asset.manifest.anchors).is_some_and(|d| d.on_side_street())
+                candidate.main_entrance().is_some_and(|d| d.on_side_street())
             })
             .and_then(|hand| parcel.corner_roads().on(hand))
             .map_or(road, |road| (road.edge_idx(), road.side()));
         Some(self.demand_site_entrance_at(
-            door, center, facing, road, asset, graph, lanes, topology, previous,
+            door, center, facing, road, &candidate, graph, lanes, topology, previous,
         ))
     }
 
@@ -722,7 +725,7 @@ impl BuildingAllocator {
         center: Vector2,
         facing: Vector2,
         (edge, side): (usize, i8),
-        asset: &crate::assets::registry::AssetEntry,
+        site: &Site<'_>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
         topology: u32,
@@ -730,12 +733,12 @@ impl BuildingAllocator {
     ) -> (DemandSiteEntranceKey, BuildingEntrance) {
         // The way the placed building's walkers will walk, placed as its own is (`PARK-40`).
         let mut way = [Vector2::ZERO; WALK_WAY_POINTS];
-        let count = match (door, asset.door_way.as_deref()) {
+        let count = match (door, site.door_way.as_deref()) {
             (Some(_), Some(local)) => place_way(
                 local,
                 center,
                 facing,
-                asset.manifest.building_frontage_forward(),
+                site.asset.manifest.building_frontage_forward(),
                 &mut way,
             ),
             _ => 0,
@@ -761,18 +764,17 @@ impl BuildingAllocator {
         facing: Vector2,
         edge_idx: usize,
         side: i8,
-        asset_entry: Option<&crate::assets::registry::AssetEntry>,
+        site: Option<&Site<'_>>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> BuildingEntrance {
-        let door = Self::site_door_position(center, facing, asset_entry);
+        let door = Self::site_door_position(center, facing, site);
         let mut way = [Vector2::ZERO; WALK_WAY_POINTS];
-        let count = asset_entry
+        let count = site
             .zip(door)
-            .and_then(|(asset, _)| {
-                let frontage = asset.manifest.building_frontage_forward();
-                asset
-                    .door_way
+            .and_then(|(site, _)| {
+                let frontage = site.asset.manifest.building_frontage_forward();
+                site.door_way
                     .as_deref()
                     .map(|local| place_way(local, center, facing, frontage, &mut way))
             })
@@ -808,12 +810,12 @@ impl BuildingAllocator {
     fn site_door_position(
         center: Vector2,
         facing: Vector2,
-        asset_entry: Option<&crate::assets::registry::AssetEntry>,
+        site: Option<&Site<'_>>,
     ) -> Option<Vector2> {
-        let asset = asset_entry?;
-        let anchor = main_entrance_anchor(asset.manifest.anchors.as_slice())?;
+        let site = site?;
+        let anchor = site.main_entrance()?;
         let (basis_x, basis_z) =
-            building_local_xz_basis(facing, asset.manifest.building_frontage_forward());
+            building_local_xz_basis(facing, site.asset.manifest.building_frontage_forward());
         Some(center + basis_x * anchor.position[0] + basis_z * anchor.position[2])
     }
 
@@ -1136,14 +1138,10 @@ fn entrance_has_foot_access_debug(entrance: &BuildingEntrance) -> bool {
 /// The road `(edge, side)` building's door opens onto: a corner asset's side street when its main
 /// entrance says `street = "side"` and the building records one (`ZONE-15`), else its front road.
 /// O(the asset's anchors).
-pub(crate) fn door_road(
-    building: &Building,
-    registry: &crate::assets::AssetRegistry,
-) -> (usize, i8) {
-    registry
-        .get(&building.asset_id)
-        .and_then(|asset| main_entrance_anchor(&asset.manifest.anchors))
-        .filter(|door| door.on_side_street())
+pub(crate) fn door_road(building: &Building, sites: SiteSource<'_>) -> (usize, i8) {
+    sites
+        .site_of(building)
+        .filter(|site| site.main_entrance().is_some_and(|door| door.on_side_street()))
         .and(building.side_road)
         .map_or((building.edge_idx, building.side), |road| (road.edge_idx(), road.side()))
 }

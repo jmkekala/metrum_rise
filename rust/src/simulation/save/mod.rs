@@ -884,7 +884,8 @@ pub(crate) fn load_from_sqlite(
     parcels::attach_buildings(&mut allocator, &parcel_book, registry)?;
 
     allocator.recompute_derived_transforms(&graph, &zoning)?;
-    allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, registry);
+    let sites = crate::simulation::buildings::allocator::SiteSource::new(registry);
+    allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, sites);
     let lane_remap = agents::restore_lane_references(
         &conn,
         &mut agents,

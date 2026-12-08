@@ -24,7 +24,7 @@ pub(crate) use walkers::{
 use super::SimCore;
 use super::road_commit::RoadCommitRequest;
 use crate::assets::AssetManifest;
-use crate::simulation::buildings::allocator::{BuildingAllocator, LandId};
+use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, Site};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -231,8 +231,9 @@ pub(crate) fn kind_frame(
     side: f32,
     out_m: Option<f32>,
 ) -> (Vector2, Vector2) {
-    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
+    // The lot of the asset's site, not yet placed (`PARCEL-13` round P13b).
+    let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
+    let [_, depth] = site.lot(core.config.zone_cell_m).size();
     let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
     // The parameter whose point lies `along_m` from the middle in plan: the parameter follows the
     // road's length in 3D, and its grade is not uniform near the ends.
@@ -266,8 +267,8 @@ pub(crate) fn kind_lot(
     let Some(zone) = building.zone_type else {
         return Ok(None);
     };
-    let width = building.lot_width_cells as f32 * core.config.zone_cell_m;
-    let depth = building.lot_depth_cells as f32 * core.config.zone_cell_m;
+    let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
+    let [width, depth] = site.lot(core.config.zone_cell_m).size();
     let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
     let density = match building.density_key() {
         Some("medium") => ZoneDensity::Medium,

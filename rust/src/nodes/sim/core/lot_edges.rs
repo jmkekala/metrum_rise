@@ -21,7 +21,7 @@ use crate::assets::{AnchorType, SiteSurfaceEdge};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
 use crate::simulation::buildings::allocator::{
-    Building, building_local_xz_pos, main_entrance_anchor, site_footprint_contains,
+    Building, building_local_xz_pos, site_footprint_contains,
 };
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::core::handles::Handle;
@@ -215,16 +215,15 @@ impl SimCore {
             return Vec::new();
         }
         let building = &allocator.buildings[index];
-        let manifest = allocator
-            .registry
-            .get(&building.asset_id)
-            .map(|a| &a.manifest);
+        // The building's site (`PARCEL-13` round P13b): its surfaces' edges, Driveways, door
+        // and lot; `site` above is its derived client.
+        let parts = allocator.site_of(index);
         let kinds: Vec<SiteSurfaceEdge> = site
             .surfaces
             .iter()
             .enumerate()
             .map(|(i, surface)| {
-                manifest.and_then(|m| m.site_surfaces.get(i)).map_or(
+                parts.as_ref().and_then(|p| p.surfaces.get(i)).map_or(
                     match surface.material {
                         crate::assets::SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
                         crate::assets::SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
@@ -247,21 +246,23 @@ impl SimCore {
         });
         let mut driveways = Vec::new();
         let mut entrance_walk = None;
-        if let Some(manifest) = manifest {
-            let forward = manifest.building_frontage_forward();
+        if let Some(parts) = &parts {
+            let forward = parts.asset.manifest.building_frontage_forward();
             let world = |[x, z]: [f32; 2]| building_local_xz_pos(building, [x, 0.0, z], forward);
             driveways.extend(
-                manifest
+                parts
                     .anchors
                     .iter()
                     .filter(|a| a.anchor_type == AnchorType::Driveway)
                     .filter_map(crate::assets::asset::validation::site_anchor_footprint)
                     .map(|corners| corners.map(world)),
             );
-            entrance_walk = main_entrance_anchor(&manifest.anchors).and_then(|door| {
+            entrance_walk = parts.main_entrance().and_then(|door| {
                 let door = building_local_xz_pos(building, door.position, forward);
                 let facing = building.facing_dir.normalized();
-                let half_depth = building.depth_cells as f32 * self.config.zone_cell_m * 0.5;
+                // The lot's front along the facing by its z half: a centred lot fronting +Z,
+                // as every authored site is (`docs/parcels.md` section 21.11).
+                let half_depth = parts.lot(self.config.zone_cell_m).half_size()[1];
                 let lot_front =
                     Vector2::new(building.center_x, building.center_y) + facing * half_depth;
                 let run = (lot_front - door).dot(facing);

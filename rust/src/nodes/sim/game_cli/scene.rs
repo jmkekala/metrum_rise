@@ -17,6 +17,7 @@ use super::output::{answer, sha256};
 use super::packs::{Entry, find_asset, guard_path, load_packs, resolve};
 use super::stage::{Clock, Stage};
 use super::{Args, Outcome};
+use crate::simulation::buildings::allocator::Site;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world, kind_frame, place_kind_at, plane};
 use crate::simulation::terrain::graded::eased_steepest_grade;
@@ -182,17 +183,11 @@ pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome
     Built { core, lots, clock: Clock::default(), stage: Vec::new() }.staged(&spec.ops)
 }
 
-// A registered asset's lot width and depth, metres.
+// A registered asset's lot width and depth, metres: its site's lot, not yet placed.
 fn lot_size(core: &SimCore, asset: &str) -> (f32, f32) {
-    let building = core
-        .allocator
-        .registry
-        .get(asset)
-        .and_then(|entry| entry.manifest.building.as_ref());
-    let cell = core.config.zone_cell_m;
-    building.map_or((0.0, 0.0), |b| {
-        (b.lot_width_cells as f32 * cell, b.lot_depth_cells as f32 * cell)
-    })
+    let site = core.allocator.registry.get(asset).map(Site::of_asset);
+    let [width, depth] = site.map_or([0.0, 0.0], |site| site.lot(core.config.zone_cell_m).size());
+    (width, depth)
 }
 
 // Places one lot and describes it.
@@ -210,8 +205,9 @@ fn place_lot(
     let facing = -outward;
     let front = centre + facing * (depth * 0.5);
     let right = Vector2::new(facing.y, -facing.x);
-    let manifest = &core.allocator.registry.get(asset).expect("registered").manifest;
-    let marked: Vec<&crate::assets::SiteSurface> = manifest.site_surfaces.iter().filter(|s| s.setback).collect();
+    let site = Site::of_asset(core.allocator.registry.get(asset).expect("registered"));
+    let marked: Vec<&crate::assets::SiteSurface> =
+        site.surfaces.iter().filter(|s| s.setback).collect();
     // The first marked surface's centre across, asset-local x (the asset's +x is `right`).
     let drive_x = marked
         .first()

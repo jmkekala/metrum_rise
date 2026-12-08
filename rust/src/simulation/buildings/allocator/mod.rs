@@ -17,6 +17,7 @@ mod placement;
 mod production_changes;
 mod reseat;
 mod site;
+pub(crate) mod site_source;
 pub(crate) mod walk_ways;
 pub(crate) mod yard;
 
@@ -63,6 +64,7 @@ pub(crate) use site::setback_ramp_cap;
 #[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
+pub(crate) use site_source::{LotRect, Site, SiteSource};
 pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout};
 
 use crate::assets::{AssetEntry, AssetRegistry, ZoneClass};

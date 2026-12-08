@@ -236,9 +236,11 @@ impl SimCore {
             else {
                 unreachable!("three kinds a zone")
             };
-            construction_site_pad_rows(pads, cell_m, building);
-            construction_foundation_rows(foundations, cell_m, building);
-            construction_scaffold_rows(scaffolds, cell_m, building);
+            // The lot the building's site states (`PARCEL-13` round P13b).
+            let lot = self.allocator.sites().lot_of(building, cell_m);
+            construction_site_pad_rows(pads, lot, building);
+            construction_foundation_rows(foundations, lot, building);
+            construction_scaffold_rows(scaffolds, lot, building);
         }
 
         let published = &publisher.published;
