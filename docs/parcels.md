@@ -13049,10 +13049,11 @@ goes.
 
 ### 21.4 Shops and industry
 
-Industry is shorter: enough to fix the contract; it reuses steps 1, 2, 7, 8 and 9 of 21.3. The
-shop recipe was written to 21.3's standard in round P13e1 (every departure from the design's
+The shop recipe was written to 21.3's standard in round P13e1 (every departure from the design's
 outline is listed in [21.13](#2113-as-built-round-p13e1), with its numbers); built in
-`simulation/parcels/plot/shops.rs`.
+`simulation/parcels/plot/shops.rs`. The industry recipe was written to the same standard in round
+P13g1 (its departures in [21.14](#2114-as-built-round-p13g1)); built in
+`simulation/parcels/plot/industry.rs`. Both call one court of places (`plot/court.rs`).
 
 **Shops** (commercial low; the city centre later). One recipe rectangle `R`, found by section
 6's test, and fixed steps in it. Integers in millimetres throughout; the frame is 21.3's (`a`
@@ -13174,26 +13175,117 @@ shop's is 0 and any other is refused.
 | `pharmacy_1` | 25.980 x 18.480 | 6 | 2 x 3 | 17.060 | 31.030 x 38.540 | lane 17.000 to its bay's far end, court on its right |
 | `grocery_store_1` | 35.000 x 21.181 | 15 | 3 x 5 | 17.500 | 39.000 x 41.681 | lane 17.490, court on its right |
 
-**Industry** (all industrial densities). Both shipped factories load from a side face; their
-authored side yards are 15.70 m and 17.02 m wide. **The generated side apron**: on the door's side,
-`8,000` (the bay) `+ 8,450` (the truck's turn envelope, `CLASS_TABLE`) `= 16,450` wide, from the
-curb to `1,750 + 4,250` past the door (half the bay, the lead); a 6 m freight gate on `b = 0` at the
-apron's outer lane; the route one waypoint, the turn point level with the door at the envelope's
-centre: the truck backs from the gate along the lane, round the one envelope, into the bay
-square to the wall (`tail_in`, leaving forward the same way), the shape the authored factories
-draw with eight waypoints. The apron is pad paving (bay and route on paving). Places as the shops'
-court, `m` = `worker_capacity` (food 10, machinery 4), in front of the building. Served: one
-loading door on a side face; with doors on both side faces an apron on each; a back-face door is
-not served.
+**Industry** (all industrial densities). One recipe rectangle `R`, found by section 6's test, and
+fixed steps in it, in the shop recipe's frame and integers. The shop recipe's court, front path,
+walk and dock lane are called as they are. Every rule below is exact; where it departs from the
+design's outline (an apron of 8,000 + 8,450 mm, a 6 m gate at its outer lane, one waypoint) the
+departure is listed in [21.14](#2114-as-built-round-p13g1) with its numbers.
 
-**Industry's yard, generated or authored** (*for review*). Authored-rigid for a first stage costs
-nothing: industry keeps its whole authored site through the site source until its recipe lands,
-as every kind without a recipe does. Generated costs one round and carries the risk of the dock
-proof's envelope on slopes (the apron widens the pad by 16 m: the factories' slope limits, 15 %
-and 11 % along today, may fall). It is what the user's "loading doors only" asks: with it no
-spawned asset states a route, a bay or a yard surface, and the editor drops its site tools for
-every spawned asset. **Recommended: generated, as the last stage; no intermediate stage that
-places an authored yard by recipe.**
+**Decided (the user, 2026-12-08): industry's truck yard is generated**, as the last stage of
+generated plots, with no stage that places an authored yard by recipe. The loading doors decide
+the delivery as for shops: no loading door, no dock, the kerb stop.
+
+**Inputs**, each read once (`IndustryInputs::read`):
+
+1. *The building box* `[A0, A1] x [B0, B1]`: 21.3's input 1. `w = A1 - A0`, `d = B1 - B0`.
+2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
+   `NoWalk`).
+3. *The places* `m` = the economy profile's `worker_capacity` (machinery 4, food processing 10;
+   *for review*); 1 to 255, else `Workers`.
+4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
+   facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward
+   direction `(fa, fb)`: front when `-fb >= |fa|`, back when `fb >= |fa|` (the 45 degree ties go
+   to the front and the back), else right (`fa > 0`) or left. Served: none (the kerb stop); one on
+   the front face, as the shop recipe's (on or in front of `B0`, at least 2,850 from the main
+   door along `a`); one on the right face on or outside it (`a >= A1`), one on the left (`a <=
+   A0`), or one on each, the main door at least 600 (half the walk) inside the box's end on each
+   such side (`a_d + 600 <= A1` with a right door). On the back face: `BackDoor` (a truck would
+   need a lane round the building and a second turn behind it). Any other (two on one face, a
+   front door with a side door, a door behind its face, one wider than a bay): `LoadingDoor`.
+   With a door on each side face the court may be no wider than the box (`Court`).
+5. *The plot*: its polygon and frontage flags.
+
+**Constants** (mm, *for review*): the shop recipe's (the side gap 2,000, a place 2,500 by 5,000,
+an aisle 6,000, a column 5,000, at most five rows, the setback run `RUN = 3,750`, the front room
+1,250, the lane 4,500, the bay 3,500 by 8,000, the dock reach 17,000, the rear gap 3,000); from
+`parking/validation.rs` `CLASS_TABLE`'s freight row, the truck's lead `4,250` and its turn envelope
+`8,450` (its half 4,225), `min_gate` 4.0 m, the least bay 3.0 by 8.0 m and `turn_at_gate` false;
+from them the apron's reach from its door `APRON_REACH = 8,000 + 4,250 + 4,225 = 16,475` and the
+gate's offset from the door `GATE_OFFSET = 8,000 + 4,250 = 12,250`; 2,000 of land beyond every
+yard (the pad's tie-in inset).
+
+**Steps** (`IndustryLayout::make` for 1 to 3 and 5 to 8, `plot_industry_on` for 4):
+
+1. **The court's size.** The shop recipe's step 1: `c` columns, `r` rows, the court `5,000 c +
+   6,000 ceil(c / 2)` wide and `Dc = 3,750 + 2,500 r + 1,250` deep.
+2. **The front gap** `Fs = max(Dc, 17,000 + B0 - b_l` for a front door, `3,750 + 4,225 + B0 - b_l`
+   for each side door`)`, `b_l` the door's `b`: a front lane at least the dock reach, a side yard's
+   street side at the setback run or further in.
+3. **Across.** From the box's left end, `x = a - p0`: the shop recipe's step 3 gives the court's
+   left edge `x_c` (centred on the box, `floor((w - court) / 2)`, or beside a front lane on the
+   main door's side) and a front lane's ends. Then with a right door `x_c = min(x_c, w - court)`,
+   with a left door `x_c = max(x_c, 0)`: the court stays in front of the box, off the face an
+   apron stands beside. With `lo` the least and `hi` the greatest of `0`, `w`, the court's ends, a
+   front lane's ends, the left door's `x_l - 16,475` and the right door's `x_r + 16,475`: `p0 =
+   2,000 - lo`, `W = p0 + hi + 2,000`, `D = max(Fs + d + 3,000, Fs + b_l - B0 + 4,225 + 2,000` for
+   each side door`)`; the asset's origin `p = p0 - A0`, `q = Fs - B0`. No search.
+4. **The rectangle.** 21.3's step 1 with `W x D`: `rect_fit_room`, `R` centred in its room, the
+   odd unit at the frame's high-`t` end; none: `NoFit`.
+5. **The court.** The shop recipe's step 5 (places, their anchors, a car Driveway `aisle` a group).
+6. **The docks**, in a fixed order: the front door's alone, else the left door's, then the
+   right's. A loading door at `(a_l, b)` in `R`:
+   - *on the front face*: the shop recipe's step 6 (the lane `[a_l - 2,250, 0, a_l + 2,250, b]`,
+     its gate, the bay against the door, one straight way);
+   - *on the right face*: the bay `[a_l, b - 1,750, a_l + 8,000, b + 1,750]`, square to the wall,
+     its anchor `dock` at the middle of its entry edge `(a_l + 8,000, b)`, forward `-a`, class
+     freight, `stand = tail_in`, no route, no exit; the gate, a freight Driveway on `b = 0` at `g
+     = a_l + 12,250`, pointing in, 4,500 wide; the lane `[g - 2,250, 0, g + 2,250, b - 4,225]`;
+     the yard `[A1', b - 4,225, a_l + 16,475, b + 4,225]`, `A1'` the box's right face in `R`. The
+     truck's way is the lot proof's stage A, unchanged: the gate's road connection, the approach
+     `(g, 4,250)`, the aisle point `(g, b)` one lead before the bay's entry edge, the stop `(a_l +
+     4,000, b)`. Straight in from the gate to the aisle point (no square at the approach: a
+     truck's `turn_at_gate` is false), a square turn there inside the envelope `[g - 4,225, g +
+     4,225] x [b - 4,225, b + 4,225]` (squared to the bay), the leg into the stop along the bay.
+     The truck backs into the bay from the aisle point and leaves forward the way it came;
+   - *on the left face*: the mirror: the bay `[a_l - 8,000, .., a_l, ..]`, forward `+a`, `g = a_l -
+     12,250`, the yard `[a_l - 16,475, b - 4,225, A0', b + 4,225]`.
+7. **The paving**, in this order, none overlapping: the court's (the shop recipe's step 7: the
+   aisles, the columns, the front path, the porch); then for each dock in step 6's order its lane
+   (asphalt, a setback surface over `[0, RUN]`, on the pad over `[RUN, end]`, `end` the door's `b`
+   on the front face, `b - 4,225` on a side) and a side face's yard (asphalt on the pad,
+   `apron`). Every pad surface lies at least `RUN` from the street line and 2,000 inside `R`'s
+   sides and back.
+8. **The ways**: the shop recipe's step 8 (along the front path and down the nearest aisle).
+9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
+10. **The land left over**: 21.3's step 9.
+
+Anchors in a fixed order: the main entrance (the building's own), the car Driveways by aisle, the
+freight Driveways `gate` in step 6's order, the places `0 .. m`, the bays `dock` in the same order.
+
+**Bounds.** Steps 1 to 3, 5, 6 and 8 `O(1)` (the door's aisle `O(g)`, at most two docks); step 7
+`O(c)`; step 4 one `rect_fit_room`, growth's legality test as for houses and shops; step 9 as 21.3's.
+No search but step 4's, no retry.
+
+**Floats.** Four reads (the box, the main door, the loading doors, the walls of the walk test) and
+one conversion out, `IndustryLayout::to_site`, millimetres to `f64` metres to `f32`, into the shop
+recipe's `ShopSite`.
+
+**Saved.** Nothing: a factory's layout chooses nothing. Where the wiring keeps 21.3's byte for
+every generated plot, a factory's is 0 and any other is refused.
+
+**The two factories** (metres; the pad is the hull of the box and every pad surface, 18.3's rule;
+the authored pad is today's `required_flat_support_footprint_local` on the authored lot):
+
+| Factory | Box `w x d` | `m` | Court `c x r` | `Fs` | `R` | Dock | Yard from the face | Pad: generated, authored |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `machinery_factory_1` | 32.968 x 25.594 | 4 | 1 x 4 | 15.000 | 53.459 x 43.594 | right face; door 0.016 outside it, 12.194 behind the front face; gate 12.25 beyond the door | 16.491 x 8.450 | 49.459 x 36.844; 47.984 x 30.000 |
+| `food_processing_factory_1` | 42.600 x 28.250 | 10 | 2 x 5 | 17.500 | 63.175 x 48.750 | left face; door 0.100 outside it, 12.625 behind the front face; gate 12.25 beyond the door | 16.575 x 8.450 | 59.175 x 42.000; 56.300 x 29.425 |
+
+**Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
+stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset
+states a route, a bay or a yard surface, and the editor drops its site tools for every spawned
+asset. Built as pure code in round P13g1; the slope concern (the apron widens the pad) is put in
+numbers in [21.14](#2114-as-built-round-p13g1) for the wiring round's slope tests.
 
 ### 21.5 The building's manifest contract
 
@@ -13778,3 +13870,199 @@ box read of input 1 (`HouseInputs::read`'s loop, `shops/inputs.rs` `building_box
 and `ShopSite`, one shape, which the site source should take as one type, with `to_site`'s lot
 corners and the surfaces' winding; `plot_on`'s step 1 (the search, the centring, the saved site
 and the pose); the walk test's strip.
+
+### 21.14 As built: round P13g1
+
+Built 2026-12-08 on branch `parcel-13g1`, for review (numbered after round P13e1's 21.13; the
+coordinator renumbers at the merge if needed). The industry recipe of 21.4, pure, as rounds P13a
+and P13e1 built the house's and the shop's: nothing the running game calls reads it; no save format
+changed.
+
+**What was built** (`simulation/parcels/plot/industry.rs`, split files under `plot/industry/`):
+
+- `IndustryInputs::read(entry, workers)`: inputs 1 to 4 of 21.4's industry part from a registered
+  asset, the walk test with them (once per asset); `workers` is the economy profile's
+  `worker_capacity`, which the caller reads. It holds the shop recipe's `ShopInputs` (the box, the
+  main door, the places, a front loading door) and the side doors.
+- `plot_industry_on(plot, factory, scratch) -> Result<IndustryOnLand, IndustryRefusal>`: steps 1 to
+  8 and 10 without neighbours; `IndustryOnLand` holds the layout and the placed site of 18.1.
+- `IndustryLayout` (88 bytes), `IndustryLayout::make(factory)` (steps 1 to 3 and 5 to 8),
+  `from_saved(0, factory)` and `saved()`, its court parts (`court`, `aisle`, `column`, `place`,
+  `place_anchor`, `driveway`, `door_way`, `stop_way`), `surfaces`, and `docks()`, an iterator of
+  `IndustryDock` (face, door, gate, lane, yard, bay, entry, forward, approach, aisle point).
+- `IndustryLayout::to_site(factory) -> ShopSite`: the one conversion, in the shop recipe's form.
+- **Shared with the shop recipe** (`plot/court.rs`, new): the court (`Court`: its size, extent,
+  aisles, columns, places, Driveways, paving, door way and stop ways), step 3's rule across, and the
+  conversion's helpers (the asset-local point and direction, the lot, an anchor, a surface wound
+  positively, a way). Moved out of `plot/shops/layout.rs` and `plot/shops/site.rs` unchanged, the
+  shop's methods now calling them. **The shop recipe's outputs are the same to the bit**: a digest
+  of every output of the five shops, the pharmacy mirrored and without its dock, and the grocery
+  with 1, 3, 7, 11, 23, 40 and 255 places (layouts, surfaces, places, anchors, aisles, columns,
+  courts, lanes, bays, ways, `to_site`) was `10417185f307aca0` before and after (a temporary test,
+  not kept); the shop tests pass unchanged. A few of `plot/shops/inputs.rs`' helpers (the box read,
+  the millimetre rounding, the front test, the walk strip, `ShopInputs`' fields) and of its tests
+  (rectangles, the coverage and corridor checks) are widened to the plot module; nothing of round
+  P13a's files changed but one `mod` line in `plot.rs`.
+- **One tolerance in the shared site check** (`parcels/place/tests.rs` `check_site`, test code):
+  the pose rounds the rectangle's centre and the need's offset to the millimetre each, so its
+  origin may lie exactly 1 mm off the exact reading on an axis (an odd need width on an
+  axis-aligned frame puts both at a half); the check's `f64` reading at world scale adds about
+  1e-10 mm, and 21 of the record's placements failed `> 1.0` by that. The bound is now `1.0 +
+  1e-6`. Both factories' `W` are odd (53.459 and 63.175 m); every shop's is even, so round P13e1
+  never met it. *For review*: the check, not the pose, was wrong.
+
+**The two factories walked through the outline.** Their authored docks pass today's dock proof by
+a drive-through route of their own (`PARK-21`, `parking/validation/route.rs` `validate_dock`): the
+machinery factory's 6 m gate at `x = 19` on the lot's street edge, straight in to `(19, -0.6)`,
+then a quarter arc of 6 m radius in seven chords (each bend under the truck's 15 degrees, so no
+envelope is needed anywhere) to `(13, -6.6)` and the stop; the food factory's from `x = -24` to
+`(-24, 1.2)`, an arc of 5 m radius to `(-19, -3.8)`. Their yards reach 15.11 m (machinery, `x`
+7.89 to 23.00) and 15.50 m (food, `x` -14.0 to -29.5) beyond the walls. The outline's apron was
+tried against the proof the generated plot will meet, stage A (`validate_bay`, no authored route):
+
+1. *The apron's reach is 16,475, not 16,450.* Stage A's aisle point lies one truck lead (4,250)
+   before the bay's entry edge, and the square turn there needs the 8,450 envelope centred on it:
+   8,000 + 4,250 + 4,225. The outline's 8,000 + 8,450 holds only with an authored waypoint 4,225
+   out, a stage B route saved with the dock for 25 mm.
+2. *No waypoint, no route, no exit.* The turn point is stage A's derived aisle point, level with
+   the door; the dock has no `route_in` and no exit (`tail_in`): the truck backs in from the aisle
+   point and leaves forward the way it came. The outline's "one waypoint" is that derived point.
+3. *The gate on the turn point's line, 12,250 beyond the door, not at the apron's outer edge*: the
+   way from the approach to the aisle point is then one straight line (a truck's `turn_at_gate` is
+   false, so no square at the approach), and the envelope is the only one.
+4. *The gate 4.5 m, not 6 m*: the shop recipe's lane, over the truck's `min_gate` of 4.0 m; the
+   narrower cut lies further from a junction mouth.
+5. *A lane and a yard, not an apron paved from the curb*: the lane 4.5 m wide from the curb to the
+   yard, the yard the bay and the envelope (8,450 deep, centred on the door), not 16.45 m paved
+   from the curb to 6,000 past the door. What reaches furthest past the door is the envelope's
+   half, 4,225 (the corridor 4,000, the bay 1,750). Machinery: 103 m2 of lane and 139 m2 of yard
+   against 518 m2 for the whole apron.
+6. *A side door's front gap*: `Fs` at least `3,750 + 4,225 + B0 - b_l`, so the yard starts at the
+   setback run; binding for neither factory (doors 12.19 m and 12.63 m behind the front face).
+7. *The court kept off the apron's face* (in front of the box on the apron's side), and a court
+   wider than the box refused with doors on both side faces (`Court`); the main door at least 600
+   inside the box's end on a side door's side (`LoadingDoor`). Binding for neither factory.
+8. *Doors on both side faces: an apron and a gate each*, built and tested. **Today's dock proof
+   refuses the second**: `dock_ways` (`parking/validation/route.rs`) lets a building have one
+   arrival gate; a later dock that only another gate proves is rejected ("its Driveway differs
+   from the building's first loading bay's"). Options for the wiring round (*for review*): (a) let
+   a `tail_in` dock without an exit arrive and leave by its own gate (one rule in `parking/`,
+   recommended); (b) prove only the first door's dock; (c) refuse two side doors. No shipped asset
+   has two loading doors.
+9. *A door on the back face is refused* (`BackDoor`): a lane round the building and a second turn
+   behind it, which the outline does not make.
+
+The outline's places ("as the shops' court, in front of the building") hold as written.
+
+**The corner.** The gate's side is fixed by the loading door and `R` stands centred in its room
+(the user's decision); with no search and no off-centre `R` no rule keeps the gate off the
+junction, so none is built. On the test corner (a 64 m side-street run, `R` 53.459 m wide centred
+in its 10.541 m of room) the right apron's gate stands 11.50 m from the run's far end, away from
+the junction; the mirrored factory's left apron's gate 17.50 m from the front street's curb line,
+its kerb cut ending 9.25 m past the curb return. On a corner just large enough the cut ends 3.975
+m past `R`'s side (2,000 of land, the yard's 4,225 beyond the gate's line, less half the cut).
+**The wiring round must apply the freight Driveway's junction rule (`ZONE-23`,
+`kerb_cut_clear_of_junctions`) at growth's legality test** and refuse the parcel for that asset
+when the cut reaches a mouth, or the dock is refused after placement.
+
+**The lot proof and the dock proof** are not called (`pub(super)` in `parking/`, which this round
+does not touch; `lot_proof` reads a placed building). The tests prove their stage A geometry in
+integers on every placed layout, as round P13e1's do: every place through its aisle; every dock
+through its own gate: the bay 3,500 by 8,000 (at least `CLASS_TABLE`'s 3.0 by 8.0), on paving,
+clear of the building's whole box, the places and the other dock's bay; the corridors 2.6 m wide
+reaching 4 m past each leg's ends (the gate's leg, the approach to the aisle point, the aisle point
+to the stop), paved and clear the same way; the aisle point one lead before the entry, on the
+gate's line and at least 100 mm past the approach; at a side dock's aisle point the 8.45 m square,
+paved and clear; a front dock one straight line; the bay's far end the loading door. All pass.
+What only the game's proofs show is the wiring round's: the walls (the corridor into a side bay
+reaches the loading door, 16 and 100 mm outside the factories' boxes, as the authored routes'
+corridors do), the verge's support under the gates' legs (clipped to `R` in the tests), the
+junction rule, and `dock_ways` for two doors.
+
+**Tests** (`plot/industry/tests.rs` and `inputs.rs`, debug, 18 tests): both factories on a plain
+parcel (`R`, the front gap, the court's size and edge, the dock's face and gate, the box and the
+doors where the asset has them, `R` centred); each factory by coordinates (box, court, aisle,
+places and anchors, the dock in full, every surface, the door way, a stop way); the left face the
+right face's mirror; doors on both side faces (two aprons, two gates, the anchor order, a court
+too wide refused); a front door equal to the shop recipe's plot to the bit (need, box, court, lane,
+bay, surfaces, `to_site`); no loading door (the shop recipe's plot, no freight anchor); the doors
+refused (behind a face, front with side, the main door 599 and 601 mm from the corner); faces read
+from a manifest (right, left, both, front, a back door refused, two on one face, no workers); a
+corner; a joined plot holding the food factory no single parcel holds; a much larger parcel; just
+large enough and one millimetre less in width and depth; the layout from its saved byte to the bit;
+determinism; `to_site` in the manifest's types; a factory's border. Every placed layout is checked
+by `check_site` and against `R` as the shop tests check theirs.
+
+**The price list** (`plot/industry/price.rs`, `the_industry_recipe_price_list`, an ignored record),
+the method of rounds P13a and P13e1 on the box split: the 299 test blocks and the benchmark city's
+630 blocks; a free parcel holds a factory when `plot_industry_on` places it, its authored need when
+`rect_fit` finds it; joined plots are the split's free nodes above leaf height (section 10.1),
+each placed by `plot_industry_on`; "at once" is round 11a's. The pack is Kuopio 0.3.1 read where it
+is, the places from the shipped economy catalog; the record asserts the fast tests' table and
+checks every layout placed on a parcel or a tree node with `check_site`: 86,518 on the five cuts,
+none failed; every joined node took its plot. The authored counts in force equal round 11a's
+(1,242 and 428 alone, 3,767 and 3,115 at once in the city). Run fresh on 2026-12-08 in the debug
+test build (`PLOT_PACK=$HOME/.../mods/kuopio PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
+$TEST_BINARY --exact --ignored --nocapture
+simulation::parcels::plot::industry::price::the_industry_recipe_price_list`, branch
+`parcel-13g1` at the commit that adds it), 0.74 s in all, the counting 0.01 to 0.09 s a list; the
+counting loop allocates nothing per parcel.
+
+On the cut in force (21.1 x 27.5 m, grain 2,000 m2; 1,468 free parcels on the test blocks, 10,764
+in the city):
+
+| Factory | Recipe `R`, m | Authored need | Recipe alone: test blocks / city | Authored alone | Recipe joined: valid, at once | Recipe at once, alone or joined | Authored at once |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `machinery_factory_1` | 53.459 x 43.594 | 50 x 40 | 114 / 809 | 170 / 1,242 | 870, 381 / 8,039, 3,028 | 434 / 3,287 | 489 / 3,767 |
+| `food_processing_factory_1` | 63.175 x 48.750 | 60 x 40 | 48 / 228 | 78 / 428 | 673, 305 / 6,702, 2,443 | 328 / 2,494 | 421 / 3,115 |
+
+Industry's rectangle and grain cut otherwise, test blocks / city (the grain set to the rectangle's
+area gave the same counts on both rectangles):
+
+| Cut: rectangle, grain | Free parcels | Machinery alone; at once | Food alone; at once |
+| --- | --- | --- | --- |
+| In force: 21.1 x 27.5 m, 2,000 m2 | 1,468 / 10,764 | 114, 434 / 809, 3,287 | 48, 328 / 228, 2,494 |
+| 53.459 x 43.594 m (the smallest recipe, 5.2's rule), 2,000 m2 | 420 / 3,362 | all | 309, 321 / 2,434, 2,514 |
+| 63.5 x 49 m (the largest recipe, rounded up), 2,000 m2 | 311 / 2,468 | all | all |
+
+**What the numbers say about industry's profile.** The rectangle in force holds neither factory:
+8 % of its parcels (test blocks) and 7.5 % (city) hold the machinery factory, 3.3 % and 2.1 % the
+food factory; both stand on joined plots. The recipes need more land than the authored lots: at
+once 11 % and 13 % fewer machinery factories than its 50 x 40 m lot, 22 % and 20 % fewer food
+factories than its 60 x 40 m lot (the court in front, 15.0 and 17.5 m deep, against the authored
+lots' parking beside and behind). Cut at the machinery's recipe, every parcel holds the machinery
+factory and 74 % and 72 % the food factory alone, and as many of each stand at once as with the
+placeholder (machinery 3 % fewer on the test blocks, 2 % more in the city; food 2 % fewer, 1 %
+more). Cut at 63.5 x 49 m every parcel holds both, but a quarter fewer machinery factories stand
+at once. The grain does not bind at either rectangle. **Recommended (for review, nothing changed):
+if industry's profile is put in force from the recipes, the machinery's recipe rectangle, 53.459 x
+43.594 m (53.5 x 44 m rounded up, not measured), with the grain left at 2,000 m2**; else keep the
+placeholder, on which the factories live on joined plots.
+
+**The slope concern** (21.4: the apron widens the pad). The pads, hull of the box and every pad
+surface (18.3's rule), against today's authored pads (`required_flat_support_footprint_local` on
+the authored lots): machinery 49.459 x 36.844 m against 47.984 x 30.000 m (1,822 m2 against 1,440,
++27 %); food 59.175 x 42.000 m against 56.300 x 29.425 m (2,485 m2 against 1,657, +50 %). The
+pads hardly widen (1.5 and 2.9 m: the authored lots already hold a 15 m side yard) but deepen by
+6.8 and 12.6 m: the court's paving stands on the pad from the setback run, 3.75 m from the street
+line, where the authored pads start 10 m in (behind their 10 m setback drive), and the food
+factory's box stands 6.3 m further back (front gap 17.5 m against 11.2 m on its lot; the
+machinery's 15.0 m against 14.4 m). Today's slope limits (15 % and 11 % along) were measured on
+the authored pads; the wiring round tests these sizes.
+
+**Decided for review.** The reach of 16,475 and stage A with no route (rules 1 to 3). The 4.5 m
+gate (rule 4). The lane and yard instead of a whole apron (rule 5). A side door's front gap, the
+court off the apron's face, the main door 600 inside (rules 6 and 7). Two side doors built with a
+gate each, `dock_ways` left to the wiring (rule 8, option (a) recommended). The back door refused
+(rule 9). The 45 degree ties of a loading door's face. The places from `worker_capacity`. Anchor
+names `aisle`, `gate`, `dock` (the shop recipe's). The `check_site` tolerance.
+
+**For the wiring round.** Entry points: `IndustryInputs::read` once per asset with the workers from
+`worker_capacity_for_asset_with_catalog`; `plot_industry_on` as growth's legality test and
+placement; `IndustryLayout::make` or `from_saved(0, ..)` at a load; `to_site` (a `ShopSite`) for
+the site source; `border_stretches` for step 9. Traps: `dock_ways`' one gate a building (rule 8);
+the freight junction rule on a corner (above); the real `lot_proof` on placed factories (the walls
+against the corridor into a side bay, the verge under the gates' legs); each factory's door way and
+pad change (the box stands 15.0 and 17.5 m from the street line, against 14.4 and 11.2 m on the
+authored lots). `PlotSite`, `ShopSite` and the factory's `ShopSite` are one shape: the site
+source can take one type.
