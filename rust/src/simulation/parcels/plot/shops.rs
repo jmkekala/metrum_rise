@@ -32,10 +32,12 @@ mod layout;
 mod price;
 mod site;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};
+pub(super) use layout::SETBACK_RUN_MM;
+pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_front, mm};
 pub use site::ShopSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
