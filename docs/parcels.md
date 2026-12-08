@@ -12876,33 +12876,37 @@ lot keeps its authored site exactly as today, and a building on a parcel gets a 
 its land use's recipe lands; kinds without one keep the rigid authored site of 18.1.
 
 The generated plot is kept compact. As built in round P13c
-([21.12](#2112-as-built-round-p13c)): a layout depends on the asset and the drive side alone, so
-each house asset's two layouts and their expanded sites are made once, at its registration
-(`AssetEntry::house_plot`, a `HousePlot`), and a building holds only its drive side
-(`Building::drive_side`, one byte); a generated `Site` borrows its side's expanded site, as an
-authored one borrows the manifest. No reader expands a layout, so the two readers that run in the
+([21.12](#2112-as-built-round-p13c)) and made general in round P13e2
+([21.16](#2116-as-built-round-p13e2)): a layout depends on the asset and its one choice alone (a
+house's drive side; a shop chooses nothing), so each asset's layouts and their expanded sites are
+made once, at its registration, for the recipe its kind takes (`AssetEntry::plots`, an
+`AssetPlots`: a `HousePlot` or a `ShopPlot`), and a building holds only its choice
+(`Building::plot_choice`, one byte: the drive side, 0 for a shop); a generated `Site` borrows its
+choice's expanded site, as an authored one borrows the manifest. Which land use takes which recipe
+is one table (`plot/recipe.rs` `RECIPES`: residential low the houses, commercial low the shops). No reader expands a layout, so the two readers that run in the
 hour's work (round P13b, [21.11](#2111-as-built-round-p13b): a candidate's door and door way in
 the demand pass's supply rows, growth's placement checks) allocate nothing more for a generated
 site.
 
-**The explicit rebuild paths** (as built in round P13c, [21.12](#2112-as-built-round-p13c)). The
-layouts are made at an asset's registration; a building's generated site is its drive side's.
-(1) At placement the slot's drive side goes to the building (`resolve_parcel_slot`,
-`place_building_instance`); (2) at a load the saved side is given to the building before its pose
-is made from the saved rectangle and the layout's need (`save/parcels.rs` `attach_buildings`, before
-`recompute_derived_transforms`); (3) at an asset reload the registration makes the plots again and
-each house takes its layout's pose on its saved rectangle (`repose_generated_plots`, in
-`replace_asset_registry` before the site clients); (4) at a level change the target's layout on
-the building's side stands in the same saved rectangle (from the same corner, at the target's
-size) where that lies inside the built parcel by the exact test, and the building takes that
-layout's pose (`level_change_pose`, read in `level_change_target`); else the target is refused and
-the house stands as it is; (5) at removal
-the side goes with the building (an undo gives it back with it). A plot that no longer stands at a
-load or a reload (its asset's recipe refuses it, or its resized rectangle leaves the built parcel
-by the exact test) takes the missing-asset path. A road edit makes none: the plot stands as
+**The explicit rebuild paths** (as built in round P13c, [21.12](#2112-as-built-round-p13c), for
+every recipe since round P13e2). The layouts are made at an asset's registration; a building's
+generated site is its choice's. (1) At placement the slot's choice goes to the building
+(`resolve_parcel_slot`, `place_building_instance`); (2) at a load the saved choice is given to
+the building before its pose is made from the saved rectangle and the layout's need
+(`save/parcels.rs` `attach_buildings`, before `recompute_derived_transforms`); (3) at an asset
+reload the registration makes the plots again and each building on a generated plot takes its
+layout's pose on its saved rectangle (`repose_generated_plots`, in `replace_asset_registry` before
+the site clients); (4) at a level change the target, of the standing asset's recipe, lays its
+layout for the building's choice in the same saved rectangle (from the same corner, at the
+target's size) where that lies inside the built parcel by the exact test, and the building takes
+that layout's pose (`level_change_pose`, read in `level_change_target`); else the target is
+refused and the building stands as it is; (5) at removal the choice goes with the building (an
+undo gives it back with it). A plot that no longer stands at a load or a reload (its asset's
+recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, or its
+resized rectangle leaves the built parcel by the exact test) takes the missing-asset path. A road edit makes none: the plot stands as
 placed, and only the attachment follows the road (R1). Each path then runs what a placement runs
 today: `rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways,
-the parking site hooks, the lot rows' marks. The feasibility cache's key gains the drive side (21.3
+the parking site hooks, the lot rows' marks. The feasibility cache's key gains the choice (21.3
 step 2), since the support solve reads the Driveways.
 
 ### 21.3 The house recipe (stage 1)
@@ -13158,7 +13162,9 @@ its way in is one straight line); the rear gap 3,000.
    `(m*, 0)`, `m*` the middle of the aisle nearest the door along `a` (the lower on a tie): along
    the front path and down the aisle. Stop way of place `i`: its middle, its aisle's middle at the
    place's middle `b`, that aisle's middle at `Fs - 600`, `(a_d, Fs - 600)`, the door. A point
-   equal to the one before it is left out at the conversion.
+   equal to the one before it is left out at the conversion. A way's door point is the main
+   entrance's own position, not its millimetre reading (round P13e2, as round P13c fixed for the
+   house recipe: the walkers' way must start where the entrance cache puts the door, to the bit).
 9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
 10. **The land left over**: 21.3's step 9.
 
@@ -13174,8 +13180,9 @@ one `rect_fit_room`, growth's legality test as for houses; step 9 as 21.3's. No 
 one conversion out, `ShopLayout::to_site`, millimetres to `f64` metres to `f32`, as 21.3's.
 
 **Saved.** Nothing: a shop's layout chooses nothing, so a load makes it again from the built
-parcel's rectangle and the asset. Where the wiring keeps 21.3's byte for every generated plot, a
-shop's is 0 and any other is refused.
+parcel's rectangle and the asset. The wiring keeps 21.3's byte for every generated plot (round
+P13e2, `PlotChoice`): a shop's is 0, and a shop saved with any other loads broken (the
+missing-asset path).
 
 **The five shops** (metres; `c x r` columns by rows):
 
@@ -14283,3 +14290,186 @@ against the corridor into a side bay, the verge under the gates' legs); each fac
 pad change (the box stands 15.0 and 17.5 m from the street line, against 14.4 and 11.2 m on the
 authored lots). `PlotSite`, `ShopSite` and the factory's `ShopSite` are one shape: the site
 source can take one type.
+
+### 21.16 As built: round P13e2
+
+**Status (round P13e2, 2026-12-08, branch `parcel-13e2`): built, for review.** Every
+commercial-low building that grows on a parcel stands on a generated plot: its court, places,
+aisles, dock lane and bay where it has a loading door, paving, walk and ways made by
+`plot/shops.rs` (21.4), read by every consumer through `Site`. Houses stand as round P13c built
+them; cell lots, explicit sites and land uses without a recipe (row houses, industry) keep their
+authored sites to the bit; the save stays format 137. Paths are under `rust/src/`.
+
+**What was made general** (one place for every recipe; industry is one more row):
+
+| Thing | Where |
+| --- | --- |
+| Which land use takes which recipe | `simulation/parcels/plot/recipe.rs` `RECIPES` (residential low the houses, commercial low the shops), `Recipe::of_land_use`; which recipe an asset's kind takes, `Recipe::serving` (a zoned building whose zone type and density, none read as low, are such a land use). `parcel_slot.rs` `has_recipe` reads the table. |
+| An asset's plots, made once at registration | `AssetPlots` (`House(HousePlot)`, `Shop(ShopPlot)`), `AssetPlots::read`; `AssetEntry::plots` (was `house_plot`); `plot/shops/plot.rs` `ShopPlot` (inputs, layout, expanded site). A shop's places are its economy profile's workers read in the shipped catalog the game runs (`BuildingAllocator::worker_capacity_of`, which `worker_capacity_for_asset_with_catalog` now calls). |
+| What a reader asks of the plots | `AssetPlots::need` (growth's rectangle), `layout_need(choice)` (the pose's need), `site(choice)`, `key()` (`PlotsKey`, growth's distinct needs), `plot_on` (legality and placement: `plot_on` for a house, `plot_shop_on` for a shop). |
+| The one byte a building keeps | `PlotChoice` (a house's drive side, 0 for a shop): `Building::plot_choice` (was `drive_side`), `ResolvedPlacement::plot_choice`, the census copy (byte + 1, as before), the feasibility key, the built parcel's site byte in the save (`SITE_BYTES` 65, `0xFF` authored, as before). |
+| One site shape | `ShopSite` is `PlotSite` (`pub use .. as ShopSite`); `Site::generated(asset, choice)` borrows it for any recipe. |
+| The readers that named the house | `parcel_need` (a land use's recipe, which must be the asset's), `ParcelNeed::Generated`, `NeedKey::Generated`, `parcel_pose`, `generated_plot_stands` (also: the recipe is the built parcel's land use's), `level_change_pose` (the target of the standing asset's recipe), `repose_generated_plots`, `placed_need`, `demand_site_entrance_reusing`, `attach_buildings`, `lot_verdicts.rs` (`recipe: <words>` for a shop too, `ShopRefusal::words`). |
+
+The industry round adds: a variant `Industry(IndustryPlot)` of `AssetPlots` with its read, need,
+layout need (byte 0), site, key and `plot_on` (`plot_industry_on`); a `PlotsKey` variant; the
+row `(LandUse::IndustrialLow, Recipe::Industry)` and the medium and high rows its land uses take;
+a `PlotRefusal` variant. `IndustryLayout::to_site` must set a way's door end to the entrance's own
+position (below), and `dock_ways` must prove two side doors (21.14 rule 8) before a factory with
+two loading doors grows.
+
+**The proofs, real.** Every shop of the frozen pack (kiosk, barber, pharmacy, grocery; the pack
+has no hair salon) placed on a commercial-low parcel of the hillside fixture's street passes
+`check_generated_plot` (was `check_generated_house`, now also the docks): its site generated with
+the byte 0, every place proven by the game's `lot_proof` (kiosk 2, barber 4, pharmacy 6, grocery
+15), the pharmacy's and the grocery's dock proven by the dock proof through its freight gate (1
+each, no dock issue), no rejection, its entrance on its own road and side with walking lanes, the
+door way and every stop way inside the lot, the lot inside its built parcel. The walls, the
+verge's support under the gates' legs and the junction rule, which round P13e1 could not check,
+pass with the recipe as written.
+
+**Rule fixed** (written into 21.4 step 8): a way's door point is the main entrance's own position,
+not its millimetre reading. `walk_ways.rs`' debug assertion caught the shops' ways starting 0.1
+mm from the door (round P13c's fix for houses, not yet in the shop recipe). Round P13e1's tests
+pass unchanged; the shops' `to_site` outputs changed in those two points only.
+
+**The freight junction rule on corners** (`ZONE-23`). No new code: growth's legality test is
+the site solve (`prepare_site_support`), which refuses a placement whose freight Driveway cuts its
+kerb into a junction mouth (`placement_driveway_at_junction`), and it reads the generated site.
+`junction_tally` (`parcel_slot/shop_tests.rs`) checks it pose by pose: for every free
+commercial-low parcel and each docked shop, the gate's kerb cut is measured on the pose's road
+(`kerb_cut_clear_of_junctions`) and the slot must be refused `DrivewayAtJunction` exactly when
+the cut is in a mouth (and no earlier check refused it). On the benchmark city painted commercial
+low (the record below): pharmacy 25 of 1,360 poses refused at the junction (1.8 %), grocery 14 of
+720 (1.9 %); placed 1,058 and 523 (the rest refused by the site solve's other checks). On the grid
+town, the painted town and three corner scenes (a cross street at 0, 10 and 25 m) no pose's gate
+reaches a mouth: the frontage cut keeps parcels back from junctions and the lane stands at least
+4.25 m inside `R`.
+
+**Deliveries.** A shop with a loading door is delivered at its dock: the dock is published as
+any authored dock, `tail_in`, through the freight gate; trucks back into the bay from the aisle
+point and leave forward by the lane. A shop without one is delivered at its kerb stop
+(`kerb_stop_entrance`, `PARK-36`): the stop stands on the door's road at the station of the door
+way's street end, which is now the middle of the aisle nearest the door on the street line, 1.4
+m inside the kerb (`FREIGHT_KERB_INSET_M`), as before. It is the same kerb place a stop always
+takes, so it blocks no lane it did not block before; while it unloads it stands across the shop's
+own aisle kerb cut. The pharmacy's economy profile takes no freight and the barber's is a
+service: only the grocery (dock) and the kiosk (kerb) receive stock in the pack.
+
+**Tests** (debug; no Godot needed):
+
+- `parcel_slot/shop_tests.rs`: `every_shop_stands_on_a_generated_plot_flat` (above);
+  `every_shop_stands_on_its_slopes_and_is_refused_steeper` (each shop at its limit, one per cent
+  steeper refused `SetbackRampTooSteep`); `a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth`
+  (the grid town and the corner scenes); the ignored `generated_shop_slope_record`.
+- `nodes/sim/core/scenario/generated_shop_cases.rs`:
+  `a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them`: the painted town (with
+  the pack's kiosk registered) grown 12 hours, every shop of the pack that did not grow set on its
+  land (the kiosk grew; the barber, pharmacy and grocery were set), three days observed, a save
+  and a load and six hours beside the running game (`continue_alike`: the same city and book hour
+  by hour, the same save bytes at the load and at the end), an asset reload (rebuild path 3: every
+  shop's choice, pose, site client, entrance and way equal to the bit), then every shop on a
+  generated plot checked by `check_generated_plot`; on 1 worker and on 8, equal in everything (the
+  hour hashes, the shops, the cars parked, the trucks at docks, the deliveries). Cars park on the
+  shops' places (at most 4 at an hour's end); two trucks held the grocery's dock; deliveries: the
+  grocery 2, the kiosk 1 (at its kerb stop). The same run with authored shops, on the base
+  commit with the same schedule (a scratch build, not kept): the grocery 2 with two trucks at its
+  dock, the kiosk 1, and the town's other deliveries (machinery 12, food 3) equal: the shops'
+  stock arrives as in the authored town. `the_painted_towns_docked_shops_keep_their_gates_out_of_junction_mouths`.
+- Every building has a generated site exactly when its land is a built parcel of a land use with a
+  recipe and its asset is served by that recipe (`generated_plot_cases.rs` `generated`, checked
+  every hour in both towns' tests).
+- Rebuild paths: placement (1) and a load (2) by the town test; an asset reload (3) for shops in
+  the town test and for houses in round P13c's; a level change (4): no shop of the pack has a
+  level, so the generalised path is tested by the houses only; removal (5) by round P13c's test
+  (the choice travels with the building, whatever the recipe).
+
+**The save** stays format 137: a shop's byte is 0; a shop saved with any other loads broken. A
+second save after a load is byte-equal (the town test; the probe below).
+
+**Products to the bit** (P13e2-5). Round P13b's probe `site_source_products` (126 digests), run
+on the base commit `66bbf62bc` and on this branch, 1 and 8 workers: the cell town's 16 digests a
+run (its save included), the parking fixture's zoned city's 12 and the populated city's 19 equal;
+12 of the painted town's 16 changed, since its shops now stand on generated plots (buildings,
+docks, entrances, freight gates, hours, loaded sites, lot edges, parking counts, places, save,
+sites, walk ways); 1 and 8 workers equal for every digest. Round P13c's house tests and
+records are unchanged and pass (the painted town: 12 houses on generated plots, 12 places, at
+most 8 cars parked, as recorded in 21.12).
+
+**Slope limits** (`generated_shop_slope_record`, debug, 4 s; the steepest whole per cent, the
+next refused by the setback ramp; 18.3's fixture street; authored from `parcel_slot/tests.rs`):
+
+| Shop | Along, generated (authored lot) | Across, rising and falling, generated (authored lot) |
+| --- | --- | --- |
+| `kiosk_1` | 11 % (25 %) | 38 % (40 %) |
+| `barber_1` | 11 % (15 %) | 34 % (35 %) |
+| `pharmacy_1` | 4 % (11 %) | 30 % (30 %) |
+| `grocery_store_1` | 2 % (18 %) | 30 % (25 %) |
+
+Along the street every shop loses, the docked ones most: the court's aisles and the dock lane are
+setback ramps of 3.75 m that meet the climbing road at stations as far apart as they stand (the
+grocery's two aisles and lane across 39 m of `R`), and one pad serves them all, the same cause
+as the front-door house's 6 to 8 % (21.12). Across, the shops keep or gain.
+
+**Counts** (by counters, no timing; `generated_shop_scan_record_on_the_benchmark_city`, debug, 3
+min 19 s, and the same record on the base commit with authored sites, 4 min 29 s; 19.21's method:
+the 30,000-resident benchmark city, every one of its 630 blocks painted commercial low, the
+commercial zone slot's scan; the frozen pack's four shops). Free parcels 1,682 (the city's cell
+buildings hold the rest). Shop candidates offered on parcels: **1,302 with generated plots**
+(barber 685, pharmacy 438, grocery 170, kiosk 9) against **1,407 with authored sites** (barber
+665, pharmacy 484, grocery 148, kiosk 110); the commercial slot's candidates in all (cell lots
+too) 2,949 and 3,054. Growth's scan on single parcels: 1,682 parcels, 6,728 assets tried, 6,728
+poses placed, 4.00 a parcel, before and after (the four shops' needs are distinct either way).
+Each pose is one `rect_fit_room` and the attachment, as a `rect_fit` and the attachment were.
+
+**No allocation added to the hour's work** (P13e2-6), by reading: the two readers in the hour's
+work (round P13b) are `demand_site_entrance_reusing` (a built parcel's shop: `Site::generated`
+borrows, the variant's need is `layout_need`, integers) and growth's checks (`parcel_pose`:
+`AssetPlots::plot_on`, which for a shop is `ShopLayout::make`, integers, and one `rect_fit_room`
+in the scan's reused scratch; `NeedKey` is `Copy`). `Recipe::of_land_use` scans a two-row table.
+`ShopPlot::read` runs once per asset at registration: `O(parts + anchors + wall points + places)`.
+
+**Changed expectations, with causes** (none of a cell lot or an explicit site):
+
+- `parcel_slot/tests.rs` `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper`: a
+  shop's parcel verdicts are no longer compared with its lot's (a generated plot, its grades are
+  `shop_tests.rs`'); the lots keep the table.
+- `vegetation_api/painted_land/yard_tests.rs` `KINDS`: the shops' grades on parcels are the
+  generated plots' (11, 11, 4, 2 % along; 38, 34, 30, 30 % across).
+- `generated_plot_cases.rs`: the rule "a generated site exactly where" covers the shops
+  (`generated`); `plot_tests.rs` `check_generated_house` is `check_generated_plot` and checks the
+  docks; `place_house` calls `place_generated`.
+- `growth_tests.rs`: round P13c's scan record shares `scan_record` with the shops' (its counts
+  unchanged).
+- `shops/site.rs`: the ways' door ends (rule fixed above).
+- The probe's painted-town digests (above).
+
+**Decided for review.**
+
+1. One site shape: `ShopSite` is `PlotSite` (the recommendation of 21.13); the industry round's
+   `to_site` keeps returning it.
+2. The places read at registration from the shipped economy catalog (the catalog the game runs;
+   a test that swaps the demand system's catalog does not change the plots).
+3. `Building::drive_side` renamed `plot_choice` (`PlotChoice`), with every struct literal that set
+   it to `None` (fourteen constructors in the economy, network, grid and save tests and code); the
+   saved bytes are the same.
+4. A plot whose recipe is not its built parcel's land use's loads broken (a guard; no such plot
+   can be placed).
+5. The along-street slope limits of the docked shops (pharmacy 4 %, grocery 2 %): recorded, not
+   changed. Options: a longer setback run for the aisles and the lane (the court further back, `R`
+   deeper), or one shared entrance ramp for the court and the lane; for the user.
+6. An undocked shop's kerb stop stands in front of its aisle (above): kept; the truck blocks the
+   shop's own car entry while it unloads.
+
+**What the player sees.** Shops grown on painted shop land stand centred on their parcels behind
+an asphalt court of places in columns of up to five, entered by 6 m aisles from the street, with
+a concrete path along the shop's face; the pharmacy and the grocery have a 4.5 m lane beside the
+court from the kerb to a truck bay at the loading door, into which trucks back. Customers and
+workers park in the court and walk along the path to the door; the kiosk's goods are set down at
+the kerb in front of its aisle. Houses, row houses and industry look as before. To try: paint shop
+land on flat ground and on a gentle slope; on a street steeper than 2 to 4 % the grocery and the
+pharmacy do not grow there.
+
+**Left.** The border's hedge for a shop (round P13d's path; this round's merge). The slope limits
+along the street (decided for review 5). The hair salon's proofs in the game (not in the frozen
+pack; its plot was proven by round P13e1's geometry only).

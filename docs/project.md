@@ -855,6 +855,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13c (2026-12-08, for review; [`parcels.md` 21.12](parcels.md#2112-as-built-round-p13c)):
   houses grown on painted house land stand on generated plots (centred, a drive with one place a
   household, a walk, no hedge yet); save format 137; cell lots and explicit sites unchanged.
+  Round P13e2 (2026-12-08, for review; [`parcels.md` 21.16](parcels.md#2116-as-built-round-p13e2)):
+  shops grown on painted shop land stand on generated plots (a parking court in front, a dock lane
+  to the pharmacy's and the grocery's loading bay); one table names each land use's recipe; save
+  format 137 kept; houses, cell lots and explicit sites unchanged.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
