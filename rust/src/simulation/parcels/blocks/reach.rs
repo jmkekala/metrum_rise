@@ -772,11 +772,25 @@ fn make_roots(
             // past its stretch's end
             if r == 0 {
                 vertices_put_back(&mut points, &mut along, &input.outline);
+                // each step tried, and taken back where its ring is not simple or no longer
+                // holds a built parcel whole it held: the seams kept, the drop of F1b and F1c
+                let before = (points.clone(), along.clone());
                 off_the_seams(&mut points, &mut along, &built, seams, &input.outline);
-                built_put_back(&mut points, &mut along, &built, kept_off, &input.outline, mend);
-                if !kept_off.is_empty() {
-                    kept_off_put_back(&mut points, &mut along, kept_off, &input.outline);
-                    built_put_back(&mut points, &mut along, &built, kept_off, &input.outline, mend);
+                if !seams.is_empty() && !holds(&before.0, &points, &built) {
+                    (points, along) = before;
+                }
+                let before = (points.clone(), along.clone());
+                let put_back = |points: &mut Vec<Point>, along: &mut Vec<Along>, around: bool| {
+                    built_put_back(points, along, &built, kept_off, &input.outline, around);
+                    if !kept_off.is_empty() {
+                        kept_off_put_back(points, along, kept_off, &input.outline);
+                        built_put_back(points, along, &built, kept_off, &input.outline, around);
+                    }
+                };
+                put_back(&mut points, &mut along, mend);
+                if mend && !is_simple(&points) {
+                    (points, along) = before;
+                    put_back(&mut points, &mut along, false);
                 }
             }
             let m = points.len();
@@ -853,6 +867,18 @@ fn make_roots(
                 .map(|(b, _)| b.clone())
                 .collect();
         }
+        // a mended root, or one whose put-back fell back to the drop, that holds a built parcel
+        // only in part is land that could not be made (round F1d): its cut gives no parcels
+        // there, as F1c's refused outline did, rather than a part the kernel's check refuses
+        if mend
+            && roots.iter().any(|r| {
+                (built.iter()).any(|b| {
+                    polygons_overlap(&r.input.outline, b) && !inside_land(&r.input.outline, b)
+                })
+            })
+        {
+            return Err(DefectCause::OutlineNotSimple);
+        }
     }
     Ok(roots)
 }
@@ -866,8 +892,9 @@ fn make_roots(
 // ring's edges on one parcel's seam pieces (`seams`: the parcel and its pieces' index range)
 // from `p` to `q` is replaced by the parcel's own boundary: from the crossing of the ring's
 // edge before the run, produced past `p` by at most `SEAM_REACH_MM`, with the parcel's
-// boundary nearest `p`, along the parcel's vertices counter-clockwise (the parcel on the
-// ring's land side), to the crossing of the edge after the run, produced back past `q`, nearest
+// boundary nearest `p` (or, where it meets none, the edge's own crossing nearest `p`: an edge
+// of land taken out ending on the parcel), along the parcel's vertices counter-clockwise (the
+// parcel on the ring's land side), to the crossing of the edge after the run so found nearest
 // `q`; each crossing rounded off the parcel (`round_off`). A run whose edges produced meet no
 // edge of the parcel within that length is left as it was. The new edges along the parcel
 // take `new_edge_label`. `O(r (v + m))` for the `r` runs, the parcel's `v` vertices and the
@@ -916,10 +943,11 @@ fn off_the_seams(
         // the run's edges are `s .. s + count`; its vertices `p` (at `s`) to `q` (at `s + count`)
         let (a, p) = (points[(s + m - 1) % m], points[s]);
         let (q, w) = (points[(s + count) % m], points[(s + count + 1) % m]);
-        let (Some((i, ti, p_in)), Some((j, tj, p_out))) = (
-            crossing(p, produced(a, p), b, false),
-            crossing(q, produced(w, q), b, false),
-        ) else {
+        // the edge before the run produced past `p`, or else the edge itself where it meets
+        // the parcel (it ends on the parcel's edge, beside land taken out); likewise after
+        let entry = crossing(p, produced(a, p), b, false).or_else(|| crossing(a, p, b, true));
+        let exit = crossing(q, produced(w, q), b, false).or_else(|| crossing(w, q, b, true));
+        let (Some((i, ti, p_in)), Some((j, tj, p_out))) = (entry, exit) else {
             // left as it was: its labels moved off the seam so that the search goes on
             for k in 0..count {
                 along[(s + k) % m] = Along::Rear;
@@ -966,6 +994,16 @@ fn off_the_seams(
             along.rotate_left(back);
         }
     }
+}
+
+// Whether the ring `after` is simple and holds whole every built parcel the ring `before` held
+// whole (`off_the_seams` taken back otherwise: a needle-shaped parcel whose tip the seam alone
+// kept in the land). `O(b (v + m)^2)` at worst for the exact tests.
+fn holds(before: &[Point], after: &[Point], built: &[Vec<Point>]) -> bool {
+    is_simple(after)
+        && built.iter().all(|b| {
+            !polygons_overlap(before, b) || !inside_land(before, b) || inside_land(after, b)
+        })
 }
 
 // How far the ring's edge next to a run on a joined parcel's seam is produced to meet the
