@@ -660,6 +660,7 @@ fn the_scripts_looks_are_rusts_in_count_and_order() {
         (OutlineLook::Hover, "hover"),
         (OutlineLook::Snap, "snap"),
         (OutlineLook::StretchShort, "stretch too short"),
+        (OutlineLook::FreePreview, "hover's preview"),
         (OutlineLook::Curb(LineValue::KeepEmpty), "curb: keep empty"),
     ];
     let names = [

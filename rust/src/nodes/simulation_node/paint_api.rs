@@ -14,11 +14,21 @@
 //! flight at a time, the newest lines waiting for it; a newer move drops a landed result that is
 //! not the newest, and the release or a cancel drops the job. The outlines poll
 //! [`SimulationNode::paint_preview`] while the answer says `pending`.
+//!
+//! **The hover's preview** (round F8, `docs/parcels.md` 20.23): with the Block control in force
+//! and no drag, the hover's lines (its click's) are cut the same way, in the same slot, when
+//! their key (`paint::ask_preview`: the lines, the value, the book's stamp) changed since the
+//! last; a Block press with the same key keeps it (no second cut), and the hover's end, a
+//! refusal, the Street control or a cancel drops it.
 
 use super::parcel_draw_api::{OUTLINE_LIFT_M, set_mesh};
 use super::*;
 use crate::nodes::sim::paint::words::{self, CONTROL_TILES, TOOL_VALUES};
-use crate::nodes::sim::paint::{Committed, DragControl, Hover, ZoningDrag, preview_empty};
+use crate::nodes::sim::paint::{
+    Committed, DragControl, Hover, PreviewAsk, ZoningDrag, ask_preview, preview_empty,
+    preview_stamp, takes_over,
+};
+use crate::nodes::sim::render::paint_mask::rest::RestPlan;
 use crate::simulation::parcels::book::EmptyStretch;
 use crate::nodes::sim::render::paint_mask::{self, OutlineLook, OutlineMesh};
 use crate::simulation::parcels::frontage::LineValue;
@@ -40,15 +50,25 @@ pub(super) struct PreviewLanded {
 
 type PreviewSlot = Arc<Mutex<Option<PreviewLanded>>>;
 
+// The hover's parcel preview (round F8): the key it was cut for, the lines the Block click
+// writes and the copies their cut reads.
+struct HoverPreview {
+    key: u64,
+    lines: Vec<(LineValue, Vec<Point>)>,
+    plan: Arc<RestPlan>,
+}
+
 /// The bridge's zoning drag and its live preview. Main thread only; not simulation state, never
 /// saved.
 #[derive(Default)]
 pub(super) struct PaintBridge {
     drag: ZoningDrag,
-    // the preview job in flight, if any
+    // the preview job in flight, if any: the drag's, or with no drag the hover's
     job: Option<PreviewSlot>,
-    // the drag's lines changed since the last job started
+    // the drag's (or the hover's) lines changed since the last job started
     wanted: bool,
+    // the hover's parcel preview, `None` for none (round F8)
+    hover_preview: Option<HoverPreview>,
     // previews cut since the node was made (round X1's idle tests count them)
     pub(super) previews: u64,
     // the hover's last answer drawn: a hash of its lines, looks and words, `None` for none
@@ -65,9 +85,22 @@ impl PaintBridge {
         self.wanted = false;
     }
 
+    // Ends the hover's parcel preview; with no drag its job in flight lands for nothing.
+    fn end_hover_preview(&mut self) {
+        self.hover_preview = None;
+        if !self.drag.is_active() {
+            self.drop_preview();
+        }
+    }
+
     // Whether a preview is in flight or waiting for one.
     pub(super) fn pending(&self) -> bool {
         self.job.is_some() || self.wanted
+    }
+
+    // Whether a drag is in progress: a landed preview is then the drag's, else the hover's.
+    pub(super) fn drag_active(&self) -> bool {
+        self.drag.is_active()
     }
 
     // The drag's status line as the last landed preview left it (`ZoningDrag::status`): what
@@ -77,20 +110,28 @@ impl PaintBridge {
         self.drag.status()
     }
 
-    // Starts the cut of the drag's lines on the background pool when none is in flight and the
-    // lines changed since the last started; `queries` gives the published ground to lay on.
+    // Starts the cut of the drag's lines (with no drag, the hover's) on the background pool when
+    // none is in flight and the lines changed since the last started; `queries` gives the
+    // published ground to lay on.
     fn start_preview(&mut self, queries: &crate::nodes::sim::core::FrameQueries) {
         if self.job.is_some() || !self.wanted || queries.surface.is_none() {
             return;
         }
-        let Some(plan) = self.drag.plan() else {
+        // the hover's cut marks the parcels its click adds or changes (round F8)
+        let hover = !self.drag.is_active();
+        let source = if !hover {
+            (self.drag.plan())
+                .map(|plan| (plan, self.drag.lines().to_vec(), self.drag.stretch_blocks()))
+        } else {
+            (self.hover_preview.as_ref())
+                .map(|h| (Arc::clone(&h.plan), h.lines.clone(), Vec::new()))
+        };
+        let Some((plan, lines, keys)) = source else {
             self.wanted = false;
             return;
         };
         self.wanted = false;
         self.previews += 1;
-        let lines = self.drag.lines().to_vec();
-        let keys = self.drag.stretch_blocks();
         let queries = queries.clone();
         let landed: PreviewSlot = Arc::new(Mutex::new(None));
         let slot = Arc::clone(&landed);
@@ -101,7 +142,11 @@ impl PaintBridge {
                 return;
             }
             let start = Instant::now();
-            let cut = plan.cut(&lines);
+            let cut = if hover {
+                plan.cut_hover(&lines)
+            } else {
+                plan.cut(&lines)
+            };
             let cut_ms = start.elapsed().as_secs_f64() * 1000.0;
             if dropped(&slot) {
                 return;
@@ -193,15 +238,19 @@ impl PaintBridge {
 impl SimulationNode {
     /// Presses the zoning tool at the world point `at` (`x`, `z` metres) and returns the drag's
     /// answer (`PaintBridge::answer`: `active`, `control`, `length_m`, `least_m`, `long_enough`,
-    /// `lines`, `reason`, `pending`, `curb`); a drag in progress is dropped first. `control`: 0
+    /// `lines`, `reason`, `pending`, `curb`, and `hover_kept`: the press took the hover's parcel
+    /// preview over, round F8); a drag in progress is dropped first. `control`: 0
     /// Street (the drag along the street side nearest the press, and the recolouring click), 1
     /// Block (the press's block, every side but those kept empty); `value`: 0 erase, 1 to 9 the
     /// land uses, 10 keep empty. An unknown control or value, a point that is not finite, a press with no street within 50 m or a Block press in
     /// no block begins nothing: an inactive answer. Waits for the core and holds it only to pick
-    /// the run or block and copy what the drag reads; the rest runs after it is released.
+    /// the run or block and copy what the drag reads; the rest runs after it is released. A
+    /// Block press whose lines, value and book stamp are the hover's parcel preview's keeps that
+    /// preview, landed or in flight, and cuts nothing (`paint::takes_over`); any other press
+    /// drops it.
     #[func]
     pub fn paint_begin(&mut self, control: i32, value: i32, at: Vector2) -> VarDictionary {
-        self.paint.drop_preview();
+        let hover = self.paint.hover_preview.take();
         self.paint.drag.cancel();
         let queries = self.frame_queries();
         let control = match control {
@@ -211,28 +260,42 @@ impl SimulationNode {
         };
         let value = u8::try_from(value).ok().and_then(LineValue::from_code);
         let (Some(control), Some(value), Some(at)) = (control, value, point_mm(at)) else {
+            self.paint.drop_preview();
             return self.paint.answer(&queries);
         };
-        let press = {
+        let (press, stamp) = {
             let mut core = CoreGuard::new(
                 Self::wait_for_shared_core(&self.core_turnstile, &self.core),
                 &self.snapshot,
             );
-            ZoningDrag::press(&mut core, control, value, at)
+            let press = ZoningDrag::press(&mut core, control, value, at);
+            (press, preview_stamp(&core.parcels))
         };
+        let mut kept = false;
         match press {
             Some(press) => {
                 self.paint.drag.begin(press);
-                self.paint.wanted = !self.paint.drag.lines().is_empty();
+                let lines = self.paint.drag.lines();
+                kept = takes_over(hover.map(|h| h.key), lines, stamp);
+                let wanted = !lines.is_empty();
+                if !kept {
+                    self.paint.drop_preview();
+                    self.paint.wanted = wanted;
+                }
                 self.paint.start_preview(&queries);
             }
-            None => self.paint.drag.refuse(match control {
-                DragControl::Street => words::NO_STREET,
-                DragControl::Block => words::NOT_IN_BLOCK,
-            }),
+            None => {
+                self.paint.drop_preview();
+                self.paint.drag.refuse(match control {
+                    DragControl::Street => words::NO_STREET,
+                    DragControl::Block => words::NOT_IN_BLOCK,
+                });
+            }
         }
         self.paint.hover_drawn = None;
-        self.paint.answer(&queries)
+        let mut answer = self.paint.answer(&queries);
+        answer.set("hover_kept", kept);
+        answer
     }
 
     /// Moves the drag's cursor to `at` (`x`, `z` metres) and returns its answer, as
@@ -300,6 +363,13 @@ impl SimulationNode {
     /// the block's lines and the parcel's outline in look 4, as `paint_begin`'s `curb`). An
     /// unknown control or value, or a point that is not finite, answers `changed` with nothing
     /// found. `O(c log B + k n)` under the core for the pick and the parcel's lookup (`Hover::at`).
+    ///
+    /// The parcels the click gives (round F8): with the Block control and lines to write, the
+    /// hover's parcel preview is cut on the background pool when its key changed
+    /// (`paint::ask_preview`: the copies under the core, as a Block press makes them; one cut in
+    /// flight, as the drag's), polled through [`Self::paint_preview`]; with no lines it ends.
+    /// Every answer that is not busy gives `previewing` (the hover has a parcel preview, landed or
+    /// not) and `pending` (its cut in flight or waiting).
     #[func]
     pub fn paint_hover(&mut self, control: i32, value: i32, at: Vector2) -> VarDictionary {
         let mut result = VarDictionary::new();
@@ -309,8 +379,9 @@ impl SimulationNode {
             _ => None,
         };
         let value = u8::try_from(value).ok().and_then(LineValue::from_code);
+        let standing = self.paint.hover_preview.as_ref().map(|h| h.key);
         let start = Instant::now();
-        let asked = match (control, value, point_mm(at)) {
+        let (asked, preview) = match (control, value, point_mm(at)) {
             (Some(control), Some(value), Some(at)) => {
                 let Some(core) = self.try_lock_core() else {
                     result.set("busy", true);
@@ -322,11 +393,30 @@ impl SimulationNode {
                 }
                 let hover = Hover::at(&core.parcels, control, value, at);
                 let status = hover.status(&core, control);
-                Some((hover, status))
+                let preview = ask_preview(&hover, value, &core.parcels, standing);
+                (Some((hover, status)), preview)
             }
-            _ => None,
+            _ => (None, PreviewAsk::End),
         };
         let ms = start.elapsed().as_secs_f64() * 1000.0;
+        match preview {
+            PreviewAsk::Keep => {}
+            PreviewAsk::End => self.paint.end_hover_preview(),
+            PreviewAsk::Cut { key, lines, copy } => {
+                // indexed off the core, as a press's copy is (`ZoningDrag::begin`)
+                self.paint.hover_preview = Some(HoverPreview {
+                    key,
+                    lines,
+                    plan: Arc::new((*copy).index()),
+                });
+                // a cut in flight lands first and is passed over: one in flight at a time
+                self.paint.wanted = true;
+                let queries = self.frame_queries();
+                self.paint.start_preview(&queries);
+            }
+        }
+        result.set("previewing", self.paint.hover_preview.is_some());
+        result.set("pending", self.paint.pending());
         self.paint.hover_asks += 1;
         let (lines, status, found, parcel) = match &asked {
             Some((hover, status)) => (
@@ -368,9 +458,19 @@ impl SimulationNode {
 
     /// Forgets the hover's last answer, so the next `paint_hover` is drawn whatever it holds:
     /// the tool calls it when it hides the hover (a press, the tool's end). Never takes the core.
+    /// The hover's parcel preview stays: a press may take it over (`paint_begin`).
     #[func]
     pub fn paint_hover_clear(&mut self) {
         self.paint.hover_drawn = None;
+    }
+
+    /// Ends the hover's parcel preview (round F8): the tool calls it when the hover clears (the
+    /// pointer over the interface or off the ground, the tool, control or value changed) and its
+    /// cut in flight lands for nothing; the next hover with lines cuts again. A drag in progress
+    /// keeps its own preview. Never takes the core; `O(1)`.
+    #[func]
+    pub fn paint_hover_preview_end(&mut self) {
+        self.paint.end_hover_preview();
     }
 
     /// The hover's counters since the node was made: `[questions answered, meshes laid]` (the
@@ -380,9 +480,11 @@ impl SimulationNode {
         PackedInt64Array::from(&[self.paint.hover_asks as i64, self.paint.hover_meshes as i64][..])
     }
 
-    /// Ends the drag in progress without an edit and drops its preview. Never takes the core.
+    /// Ends the drag in progress without an edit and drops its preview (and the hover's, round
+    /// F8). Never takes the core.
     #[func]
     pub fn paint_cancel(&mut self) {
+        self.paint.hover_preview = None;
         self.paint.drop_preview();
         self.paint.drag.cancel();
     }

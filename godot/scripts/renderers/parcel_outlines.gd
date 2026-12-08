@@ -18,6 +18,15 @@
 ## along the curb in the value's colour (`preview_changed`'s `curb`, look 3), with a mark across
 ## the curb where an end snapped (look 15).
 ##
+## The hover's parcels (round F8, `docs/parcels.md` 20.23): with the Block control in force the
+## tool hands on the parcels a click at the pointer gives (`parcels_previewed` with `hover` true);
+## they stand in place of the chunks' standing meshes as a drag's do until the hover's preview
+## ends (`hover_preview_ended`) or a press keeps them as its own. While they stand, a move of the
+## book's change gates asks the hover again (`hover_again`), so an edit under them cuts them again.
+## They read as not yet zoned: Rust marks each zoned free parcel the click adds or changes (look
+## 17, its fill flagged), drawn at `HOVER_PREVIEW_DIM` of a standing parcel's opacity; a press
+## that keeps them shows them as the drag's preview, undimmed.
+##
 ## The zoned frontage (round F4, `docs/parcels.md` 20.8): every zoned piece of a street side, keep
 ## empty included, is a line along the curb in its value's look (5 to 14), laid by Rust in the
 ## same chunk mesh as the parcels' outlines and revised with them, so a drag's previewed chunks
@@ -59,6 +68,9 @@ const FillShader := preload("res://scripts/shaders/parcel_fill.gdshader")
 # opacity, feather (the share of each half that fades to the edge) and glow (above 0: the band
 # is a halo, its glow's opacity at the core). Round V2's pick (`docs/parcels.md` 20.21); the
 # options it was shown beside are its record's values.
+# Round F8: the share of a standing zoned parcel's opacity (its frame, look 0, and its fill) that
+# a parcel of the hover's preview is drawn at, so the hover does not read as zoning.
+const HOVER_PREVIEW_DIM := 0.5
 const LOOKS := [
 	[Color.WHITE, 1.0, 0.3, 0.0, 0.0, 0.6, 0.8, 0.0], # 0 free: a soft white band inside the parcel
 	[Color.WHITE, 1.0, 0.0, 0.0, 0.0, 0.35, 1.0, 0.0], # 1 free, not zoned
@@ -77,6 +89,7 @@ const LOOKS := [
 	[null, 3.0, 2.0, 3.0, 1.5, 0.55, 0.7, 0.0], # 14 curb: keep empty, long soft dashes
 	[Color.WHITE, 4.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0], # 15 snap: a soft white mark across the curb
 	[null, 4.0, 2.0, 3.0, 2.0, 0.8, 0.5, 0.5], # 16 stretch too short: a narrower halo, dashed
+	[Color.WHITE, 1.0, 0.3, 0.0, 0.0, 0.6 * HOVER_PREVIEW_DIM, 0.8, 0.0], # 17 free, on the hover's preview: look 0, quieter
 ]
 # The halo's shape (looks with a glow), after the road selection ribbon's
 # (`road_highlight.gdshaderinc`: its edge 0.35 m, glow falling off 1.1 a metre, fill 0.1, edge
@@ -97,10 +110,11 @@ const STRETCH_LOOK := 3
 const HOVER_LOOK := 4
 const SHORT_LOOK := 16
 const SNAP_LOOK := 15
+const FREE_PREVIEW_LOOK := 17
 # A value of code `c`'s curb look is `CURB_LOOK_BASE + c` (Rust's `CURB_LOOK_BASE`).
 const CURB_LOOK_BASE := 4
 # The shader's palette size (`parcel_line.gdshaderinc`, Rust's `LOOK_COUNT`).
-const SHADER_LOOKS := 17
+const SHADER_LOOKS := 18
 # How much lighter than its value the drag's stretch is drawn: it stands out from the standing
 # frontage of the same value.
 const STRETCH_LIGHTEN := 0.3
@@ -150,6 +164,10 @@ var _jobs := {}
 # The drag's preview: the chunk meshes shown in place of the standing ones, by chunk; the
 # stretch's curb line; the values' colours by code.
 var _rest_meshes := {}
+# The meshes in `_rest_meshes` are the hover's parcels, no drag's (round F8).
+var _preview_is_hover := false
+# The hover's marked parcels drawn quieter (`HOVER_PREVIEW_DIM`): false while a press keeps them.
+var _marks_dimmed := true
 var _curb: MeshInstance3D = null
 var _hover: MeshInstance3D = null
 var _colours := {}
@@ -165,6 +183,7 @@ func _ready() -> void:
 		paint_tool.parcels_previewed.connect(_on_parcels_previewed)
 		paint_tool.preview_changed.connect(_on_drag_answer)
 		paint_tool.hover_drawn.connect(_on_hover_drawn)
+		paint_tool.hover_preview_ended.connect(_on_hover_preview_ended)
 	_span = simulation_node.get_zoning_cell_chunk_span()
 	_world = simulation_node.get_terrain_world_size()
 	_colors.resize(SHADER_LOOKS)
@@ -194,6 +213,7 @@ func _ready() -> void:
 	_fill_material.set_shader_parameter("colors", _fill_colors)
 	_fill_material.set_shader_parameter("alpha_day", FILL_ALPHA_DAY)
 	_fill_material.set_shader_parameter("alpha_night", FILL_ALPHA_NIGHT)
+	_fill_material.set_shader_parameter("preview_dim", HOVER_PREVIEW_DIM)
 	# Under the lines.
 	_fill_material.render_priority = 7
 
@@ -229,6 +249,9 @@ func _process(_delta: float) -> void:
 		if bool(result.get("busy", true)):
 			return
 		state_queries += 1
+		# the book changed under the hover's parcels: the hover is asked again (round F8)
+		if epoch != _epoch and _preview_is_hover and paint_tool != null:
+			paint_tool.hover_again()
 		_epoch = epoch
 		_check_ring = false
 		var states: PackedInt64Array = result.states
@@ -363,6 +386,9 @@ func _on_drag_answer(answer: Dictionary) -> void:
 	if not bool(answer.get("active", false)):
 		clear_rest_preview()
 		return
+	# a press that kept the hover's parcels shows them as its own preview, undimmed
+	_preview_is_hover = false
+	_dim_marks(false)
 	if not shown:
 		return
 	var curb: Dictionary = answer.get("curb", {})
@@ -425,9 +451,11 @@ func _on_hover_drawn(answer: Dictionary) -> void:
 # The drag's previewed chunk meshes in place of the standing ones, the last preview's dropped. A
 # chunk with no parcel left draws an empty mesh: the standing one stays hidden all the same.
 func _on_parcels_previewed(laid: Dictionary) -> void:
-	if not shown or not paint_tool.preview.get("active", false):
+	var hover := bool(laid.get("hover", false))
+	if not shown or not (hover or paint_tool.preview.get("active", false)):
 		return
 	_clear_preview_meshes()
+	_preview_is_hover = hover
 	preview_shows += 1
 	var chunks: PackedInt32Array = laid.chunks
 	var meshes: Array = laid.meshes
@@ -446,11 +474,29 @@ func _on_parcels_previewed(laid: Dictionary) -> void:
 ## Ends the drag's preview: the standing meshes come back and the curb line goes.
 func clear_rest_preview() -> void:
 	_clear_preview_meshes()
+	_dim_marks(true)
 	if _curb != null:
 		_curb.queue_free()
 		_curb = null
 
+# The hover's marked parcels (look 17 and the flagged fills) at `HOVER_PREVIEW_DIM` of the
+# standing opacity, or as look 0 and plain fills while a press keeps them as its preview.
+func _dim_marks(dimmed: bool) -> void:
+	if dimmed == _marks_dimmed:
+		return
+	_marks_dimmed = dimmed
+	var look := FREE_PREVIEW_LOOK if dimmed else 0
+	_colors[FREE_PREVIEW_LOOK] = _look_colour(look, LOOKS[look][0])
+	_set_line_parameter("colors", _colors)
+	_fill_material.set_shader_parameter("preview_dim", HOVER_PREVIEW_DIM if dimmed else 1.0)
+
+# The hover's parcels ended with no press keeping them (round F8): the standing meshes again.
+func _on_hover_preview_ended() -> void:
+	if _preview_is_hover:
+		_clear_preview_meshes()
+
 func _clear_preview_meshes() -> void:
+	_preview_is_hover = false
 	for key: Vector2i in _rest_meshes.keys():
 		_rest_meshes[key].queue_free()
 		var standing: MeshInstance3D = _meshes.get(key)
@@ -467,9 +513,14 @@ func settled() -> bool:
 func resident_chunks() -> int:
 	return _meshes.size()
 
-## The chunks whose drag preview is shown in place of their standing meshes.
+## The chunks whose drag preview (or the hover's parcels) is shown in place of their standing
+## meshes.
 func preview_chunks() -> Array:
 	return _rest_meshes.keys()
+
+## Whether the preview shown is the hover's parcels, no drag's (round F8).
+func preview_is_hover() -> bool:
+	return _preview_is_hover and not _rest_meshes.is_empty()
 
 ## The drag's curb line mesh, null for none.
 func curb_mesh() -> Mesh:

@@ -26,6 +26,15 @@
 ## handed on (`hover_drawn`) to the outlines (its curb line) and the controls (its words). A press,
 ## the tool's end and a change of control clear it. With the pointer still the tool asks nothing.
 ##
+## The hover's parcels (round F8, `docs/parcels.md` 20.23): with the Block control in force, Rust
+## cuts the parcels the click there gives when the hover's lines or the value changed; the answer
+## says `pending`, and the tool polls `paint_preview` as for a drag and hands the parcels on
+## through `parcels_previewed` (`hover` true). A press on the same place keeps them (the answer's
+## `hover_kept`). The preview ends (`hover_preview_ended`) when an answer has none (the Street
+## control, a refused or empty hover), over the interface, off the ground, and at a change of tool,
+## control or value; the outlines ask the hover again when the book changed under it
+## (`hover_again`), and Rust cuts again only if its key moved.
+##
 ## The pointer's rest (round X1, `docs/parcels.md` 19.27): with no drag, a pointer that stays still
 ## for `REST_S` emits `hover_changed` with the ground point (the controls then say why a parcel
 ## there stays empty) and the next move `hover_changed(null)`. One one-shot timer, restarted by
@@ -36,8 +45,8 @@
 ## The debug console's `paint` command is a second way in (`toggle`).
 ##
 ## Rust methods called: paint_begin(), paint_move(), paint_commit(), paint_cancel(),
-## paint_preview(), paint_hover(), paint_hover_clear(), hover_world_surface(),
-## intersect_world_surface()
+## paint_preview(), paint_hover(), paint_hover_clear(), paint_hover_preview_end(),
+## hover_world_surface(), intersect_world_surface()
 extends Node3D
 
 ## The drag's last answer from Rust; empty when no drag runs.
@@ -52,6 +61,8 @@ signal hover_changed(at: Variant)
 ## The hover's answer changed: `paint_hover`'s result (`status`, `curb`, `found`, `parcel`), or
 ## an empty Dictionary when the hover clears.
 signal hover_drawn(answer: Dictionary)
+## The hover's parcel preview ended without a press taking it over: the standing parcels again.
+signal hover_preview_ended()
 
 ## Seconds the pointer must stay still with no drag before the reason a parcel stays empty is
 ## asked: to tune in play.
@@ -82,6 +93,8 @@ var _rest := Timer.new()
 var _hovering := false
 # Ctrl as the last pointer or key event gave it (round F7).
 var _ctrl := false
+# Rust holds a parcel preview for the hover, landed or not (round F8).
+var _hover_previewing := false
 # The pointer's place in the viewport as its last event gave it: the place each event happened,
 # which is where the window's pointer is for a player and where a synthetic event puts it (the
 # stills' pointer views, `docs/agent_tools.md` "Stills"); none until an event comes.
@@ -101,6 +114,7 @@ func set_active(enabled: bool) -> void:
 		cancel()
 		_end_rest()
 		_clear_hover()
+		_end_hover_preview()
 		_pointer = null
 	active = enabled
 
@@ -108,13 +122,21 @@ func set_control(code: int) -> void:
 	if code != control:
 		cancel()
 		_clear_hover()
-		_hover_wanted = active
+		_end_hover_preview()
+		# asked where the pointer is on the ground: over the interface (the tile just chosen) the
+		# hover keeps its last answer and shows no parcels behind the tiles
+		_hover_wanted = active and not _over_interface()
 		_update_processing()
 	control = code
 
 func set_value(code: int) -> void:
 	if code != value:
 		cancel()
+		# the hover's parcels hang on the value: asked again where the pointer is on the ground
+		_end_hover_preview()
+		if active and not _dragging and _pointer != null and not _over_interface():
+			_hover_wanted = true
+			_update_processing()
 	value = code
 
 ## The control a press or a hover takes now: the chosen one, or Block while Ctrl is held with
@@ -146,6 +168,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var answer: Dictionary = simulation_node.paint_begin(control_in_force(), value, at)
 		_dragging = bool(answer.get("active", false))
 		_last_at = at
+		# a Block press on the hovered place keeps the hover's parcels as its own preview
+		if _hover_previewing and not bool(answer.get("hover_kept", false)):
+			hover_preview_ended.emit()
+		_hover_previewing = false
 		_publish(answer)
 		get_viewport().set_input_as_handled()
 
@@ -158,8 +184,10 @@ func _input(event: InputEvent) -> void:
 		_note_ctrl(event)
 	if event is InputEventMouseMotion and not _dragging:
 		_restart_rest()
-		# over the interface the hover keeps its last answer
+		# over the interface the hover keeps its last answer, but not its parcels
 		_hover_wanted = get_viewport().gui_get_hovered_control() == null
+		if not _hover_wanted:
+			_end_hover_preview()
 		_update_processing()
 	if not _dragging:
 		return
@@ -212,8 +240,9 @@ func _process(_delta: float) -> void:
 	if _pending:
 		var laid: Dictionary = simulation_node.paint_preview()
 		_pending = bool(laid.get("pending", false))
-		# the answer's `pending` follows the poll, for whoever reads the last answer
-		preview["pending"] = _pending
+		# the drag's answer's `pending` follows the poll, for whoever reads the last answer
+		if not preview.is_empty():
+			preview["pending"] = _pending
 		if bool(laid.get("ready", false)):
 			parcels_previewed.emit(laid)
 	_update_processing()
@@ -230,15 +259,44 @@ func _ask_hover() -> void:
 	if at == null:
 		_hover_wanted = false
 		_clear_hover()
+		_end_hover_preview()
 		return
 	var answer: Dictionary = simulation_node.paint_hover(control_in_force(), value, at)
 	hover_queries += 1
 	if bool(answer.get("busy", false)):
 		return
 	_hover_wanted = false
+	# the hover's parcels: polled while their cut is pending; Rust ended them when it has none
+	var previewing := bool(answer.get("previewing", false))
+	if _hover_previewing and not previewing:
+		hover_preview_ended.emit()
+	_hover_previewing = previewing
+	if bool(answer.get("pending", false)):
+		_pending = true
 	if bool(answer.get("changed", false)):
 		hover = answer
 		hover_drawn.emit(answer)
+
+## Asks the hover again at the next frame (round F8): the outlines call it when the book changed
+## under the hover's parcel preview; Rust cuts again only if the preview's key moved.
+func hover_again() -> void:
+	if active and not _dragging and _pointer != null and not _over_interface():
+		_hover_wanted = true
+		_update_processing()
+
+# Whether the pointer is over the interface (out of the tree: not).
+func _over_interface() -> bool:
+	return is_inside_tree() and get_viewport().gui_get_hovered_control() != null
+
+# The hover's parcel preview ends: Rust drops it (its cut in flight lands for nothing) and the
+# outlines show the standing parcels again.
+func _end_hover_preview() -> void:
+	if not _hover_previewing:
+		return
+	_hover_previewing = false
+	if simulation_node != null:
+		simulation_node.paint_hover_preview_end()
+	hover_preview_ended.emit()
 
 # The hover drawn goes, and Rust forgets it, so the next answer is drawn whatever it holds.
 func _clear_hover() -> void:

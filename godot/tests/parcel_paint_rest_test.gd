@@ -8,6 +8,13 @@
 ## that leaves no stretch and a cancel bring the standing meshes back as they were. Idle (bar
 ## F3-6): once the preview landed and the pointer stays, nothing more is cut or drawn; nothing with
 ## the tool not chosen. Headless.
+##
+## The hover's parcels (round F8, `docs/parcels.md` 20.23): with the Block control (or Street with
+## Ctrl held) the parcels a click gives show on the hover, before any click, marked quieter; one
+## cut per changed lines and value; gone over the interface, off every block, with the Street
+## control and at a zoning step that refuses the place; cut again at an undo under them; a press
+## on the hovered place keeps them with no second cut and the release lays them (bars F8-1 to
+## F8-5).
 extends SceneTree
 
 const TIMEOUT_MS := 30000
@@ -72,6 +79,7 @@ func _run() -> void:
 	_camera.focus_on(Vector3.ZERO, 150.0)
 	await _frames(3)
 	await _test_rest_preview()
+	await _test_hover_preview()
 	await _test_idle_unchosen()
 	_finish()
 
@@ -110,20 +118,31 @@ func _send(event: InputEvent) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
-func _key(keycode: Key) -> void:
+func _key(keycode: Key, ctrl := false) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = keycode
 		event.pressed = pressed
+		event.ctrl_pressed = ctrl
 		_send(event)
 	await process_frame
 
-func _move(at: Vector2, held := false) -> void:
+func _move(at: Vector2, held := false, ctrl := false) -> void:
 	var event := InputEventMouseMotion.new()
 	event.position = at
 	event.global_position = at
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+	event.ctrl_pressed = ctrl
 	_send(event)
+
+# The Ctrl key alone going down or up, a frame after it.
+func _ctrl(down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_CTRL
+	event.pressed = down
+	event.ctrl_pressed = down
+	_send(event)
+	await process_frame
 
 func _button(at: Vector2, pressed: bool) -> void:
 	var event := InputEventMouseButton.new()
@@ -277,6 +296,160 @@ func _preview_and_commit(what: String, at: Vector2) -> void:
 	for key: Vector2i in previewed:
 		var laid := _arrays(_outlines.drawn_mesh(key))
 		_expect(laid == previewed[key], "%s: chunk %s, the release lays the mesh the drag previewed (%d and %d arrays)" % [what, key, laid.size(), previewed[key].size()])
+
+# Frames until the tool has no frame work left and the outlines show the hover's parcels when
+# `shown` (none when not), under the deadline; `cuts` the cut count to reach first (-1: any).
+func _await_hover_preview(shown: bool, cuts := -1) -> bool:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	await process_frame
+	while Time.get_ticks_msec() < deadline:
+		if not _tool.is_processing() and _outlines.preview_is_hover() == shown and (cuts < 0 or _simulation.get_zone_previews() == cuts):
+			return true
+		await process_frame
+	return false
+
+# The pointer to world point `at` with no button held, `ctrl` as given.
+func _hover(at: Vector2, ctrl := false) -> void:
+	_move(_screen(at), false, ctrl)
+	await process_frame
+
+# A mesh's surfaces as one comparable value, the hover's quieter marks taken off (look 17 is look
+# 0's frame, a fill's land use flagged with 16 more): what the release lays for the same parcels.
+func _unmarked(mesh: Mesh) -> Array:
+	var surfaces := []
+	if mesh == null:
+		return surfaces
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var fill: bool = arrays[Mesh.ARRAY_TEX_UV] == null
+		var custom := PackedFloat32Array(arrays[Mesh.ARRAY_CUSTOM0])
+		for i in custom.size():
+			if fill and custom[i] >= 16.0:
+				custom[i] -= 16.0
+			elif not fill and custom[i] >= 17.0 and custom[i] < 18.0:
+				custom[i] -= 17.0
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		surfaces.append(arrays)
+	return surfaces
+
+# How many of a mesh's vertices carry the hover's marks (look 17, a flagged fill).
+func _marks(mesh: Mesh) -> int:
+	var count := 0
+	if mesh == null:
+		return count
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var fill: bool = arrays[Mesh.ARRAY_TEX_UV] == null
+		for value in PackedFloat32Array(arrays[Mesh.ARRAY_CUSTOM0]):
+			if (fill and value >= 16.0) or (not fill and value >= 17.0 and value < 18.0):
+				count += 1
+	return count
+
+func _standing_shown(what: String) -> void:
+	_expect(_outlines.preview_chunks().is_empty(), "%s: no preview shown" % what)
+	for key: Vector2i in _outlines._meshes:
+		_expect(_outlines._meshes[key].visible, "%s: chunk %s shows its standing parcels" % [what, key])
+
+# Round F8 on block SE (x 0 to 120, z 0 to 100), whose curb by z = 95 holds the residential
+# medium stretch of x 20 to 100 from the step before: a hover at (60, 10) is nearest its unzoned
+# curb by z = 5, whose run is the rest of the block.
+func _test_hover_preview() -> void:
+	var at := Vector2(60, 10)
+	var controls: Node = _view.paint_controls
+	await _click(controls._controls.button(1))
+	await _click(controls.value_tile(4))
+	# F8-1: the hover alone shows the click's parcels, marked quieter
+	var cuts: int = _simulation.get_zone_previews()
+	await _hover(at)
+	_expect(await _await_hover_preview(true, cuts + 1), "the Block hover shows the click's parcels without a click: %d cuts" % (_simulation.get_zone_previews() - cuts))
+	_expect(_tool.preview.is_empty() and not _tool._dragging, "no drag runs")
+	var chunks: Array = _outlines.preview_chunks()
+	var marked := 0
+	for key: Vector2i in chunks:
+		marked += _marks(_outlines.drawn_mesh(key))
+		_expect(_outlines._meshes.has(key) and not _outlines._meshes[key].visible, "chunk %s: its standing parcels are hidden under the hover's" % key)
+	_expect(marked > 0, "the hover's parcels carry the quieter marks: %d vertices" % marked)
+	var frame: Array = _outlines.look_of(17)
+	_expect((frame[0] as Color).a < (_outlines.look_of(0)[0] as Color).a, "look 17 is drawn quieter than a standing parcel's frame: %s" % [frame])
+	# F8-2: a pointer within the run and a still pointer cut nothing more
+	cuts = _simulation.get_zone_previews()
+	for x in [70.0, 80.0, 90.0]:
+		await _hover(Vector2(x, 10))
+	await _await_hover_preview(true)
+	await _wait(1.0)
+	_expect(_simulation.get_zone_previews() == cuts and _outlines.preview_is_hover(), "a pointer along the run and a still one cut nothing more: %d then %d" % [cuts, _simulation.get_zone_previews()])
+	# F8-3: over the interface the parcels go; back on the block they are cut again
+	var tile: Control = controls.value_tile(4)
+	var over: Vector2 = root.get_final_transform() * (tile.get_global_transform_with_canvas() * (tile.size * 0.5))
+	for i in 2:
+		_move(over)
+		await process_frame
+	_expect(await _await_hover_preview(false), "over the interface the hover's parcels go")
+	_standing_shown("over the interface")
+	await _hover(at)
+	_expect(await _await_hover_preview(true, cuts + 1), "back on the block they are cut again, once")
+	# off every block (the street between blocks SE and NE): gone
+	await _hover(Vector2(60, 0))
+	_expect(await _await_hover_preview(false), "off every block the hover's parcels go")
+	_standing_shown("off every block")
+	# the Street control: none; Ctrl held with it: the Block's, then gone at Ctrl up
+	await _click(controls._controls.button(0))
+	cuts = _simulation.get_zone_previews()
+	await _hover(at)
+	await _await_hover_preview(false)
+	_expect(_simulation.get_zone_previews() == cuts and not _outlines.preview_is_hover(), "the Street control's hover cuts nothing")
+	await _ctrl(true)
+	await _hover(at, true)
+	_expect(await _await_hover_preview(true, cuts + 1), "Ctrl with the Street control shows the Block's parcels: %d cuts" % (_simulation.get_zone_previews() - cuts))
+	await _ctrl(false)
+	_expect(await _await_hover_preview(false, cuts + 1), "Ctrl up: the Street control again, the parcels gone")
+	_standing_shown("Ctrl up")
+	# the Block control again; an undo under the hover (the residential medium stretch goes): the
+	# block's revision moves, the hover is asked again and its parcels cut again
+	await _click(controls._controls.button(1))
+	cuts = _simulation.get_zone_previews()
+	await _hover(at)
+	_expect(await _await_hover_preview(true, cuts + 1), "the Block hover again")
+	var before: Array = []
+	for key: Vector2i in _outlines.preview_chunks():
+		before.append(_unmarked(_outlines.drawn_mesh(key)))
+	await _key(KEY_Z, true)
+	_expect(await _await_hover_preview(true, cuts + 2), "an undo under the hover cuts its parcels again: %d cuts" % (_simulation.get_zone_previews() - cuts))
+	var after: Array = []
+	for key: Vector2i in _outlines.preview_chunks():
+		after.append(_unmarked(_outlines.drawn_mesh(key)))
+	_expect(after != before, "the parcels after the undo are the whole block's")
+	# a zoning step on the block (houses, the whole of it): the hovered place is zoned, so the
+	# hover refuses and its parcels go
+	_expect(_simulation.debug_parcel_paint_fill(Vector2(60, 90), 1) > 0, "the block is zoned with houses")
+	_expect(await _await_hover_preview(false), "a zoning step under the hover: its parcels go")
+	_standing_shown("a zoning step")
+	_expect(_view.paint_controls.status_text().contains("zoned already"), "the hover says the place is zoned: '%s'" % _view.paint_controls.status_text())
+	await _settle()
+	await _key(KEY_Z, true)
+	await _settle()
+	# F8-4: the hover's parcels, then a press and release on the place: no second cut, and the
+	# release lays what the hover showed
+	cuts = _simulation.get_zone_previews()
+	await _hover(Vector2(61, 10))
+	_expect(await _await_hover_preview(true, cuts + 1), "the hover on the empty block")
+	var previewed := {}
+	for key: Vector2i in _outlines.preview_chunks():
+		previewed[key] = _unmarked(_outlines.drawn_mesh(key))
+	var counters := _preview_counters()
+	_button(_screen(Vector2(61, 10)), true)
+	await process_frame
+	_expect(bool(_tool.preview.get("hover_kept", false)) and _outlines.preview_chunks().size() == previewed.size() and not _outlines.preview_is_hover(), "the press keeps the hover's parcels as its preview: %s" % [_tool.preview.keys()])
+	_expect(not _outlines._marks_dimmed, "the kept parcels are drawn as the drag's preview, undimmed")
+	await _frames(3)
+	_expect(_simulation.get_zone_previews() == cuts + 1, "the press cuts nothing more: %d" % (_simulation.get_zone_previews() - cuts))
+	await _release(Vector2(61, 10))
+	_expect(_outlines.preview_chunks().is_empty() and _outlines._marks_dimmed, "the release ends the preview")
+	await _settle()
+	for key: Vector2i in previewed:
+		var laid := _unmarked(_outlines.drawn_mesh(key))
+		_expect(laid == previewed[key], "chunk %s: the release lays the parcels the hover showed (%d and %d surfaces)" % [key, laid.size(), previewed[key].size()])
+	_expect(_preview_counters()[2] == counters[2], "no cut from the press to the release")
 
 # Bars X1-3 and F3-6: with the zoning tool not chosen, a still and a moving pointer cut nothing.
 func _test_idle_unchosen() -> void:

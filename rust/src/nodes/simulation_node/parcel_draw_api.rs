@@ -201,8 +201,10 @@ impl SimulationNode {
     /// parcels of its other blocks, the touched blocks' as the release will cut them), `blocks`
     /// (the blocks touched), `cut_ms` and `lay_ms` (off the core), `status` (the drag's status
     /// line with this preview's word on a stretch that gives no parcel, round F6: the pointer may
-    /// be still when it lands). `pending` says whether a newer cut is in flight or waits. A result the drag's lines moved on from is not given. Never
-    /// takes the core; `O(1)` until a result lands, then a copy of its meshes' arrays.
+    /// be still when it lands), `hover` (round F8: the hover's parcel preview, no drag in
+    /// progress; a press that took it over gets it as the drag's). `pending` says whether a newer
+    /// cut is in flight or waits. A result the lines moved on from is not given. Never takes the
+    /// core; `O(1)` until a result lands, then a copy of its meshes' arrays.
     #[func]
     pub fn paint_preview(&mut self) -> VarDictionary {
         let queries = self.frame_queries();
@@ -210,6 +212,7 @@ impl SimulationNode {
         let mut result = VarDictionary::new();
         result.set("ready", landed.is_some());
         if let Some(landed) = landed {
+            result.set("hover", !self.paint.drag_active());
             let mut chunks = PackedInt32Array::new();
             let mut meshes = VarArray::new();
             for (chunk, mesh) in &landed.chunks {
