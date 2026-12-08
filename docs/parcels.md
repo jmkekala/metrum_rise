@@ -2947,7 +2947,7 @@ Values in force:
 
 | Profile | Building rectangle | Other values | Standing |
 | --- | --- | --- | --- |
-| Houses | 14 x 18 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | Decided 2026-12-05 as the floor for a house placed with generated surroundings (`PARCEL-13`). With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
+| Houses | 18 x 22 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | The user, 2026-12-08: the smallest generated house plot (17.70 x 21.44 m, `PARCEL-13` round P13a) with a margin, in round numbers ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). Was 14 x 18 m, decided 2026-12-05 as the floor for a house placed with generated surroundings. With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
 | City centre, apartment blocks | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no apartment or office model exists yet. |
 | Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
@@ -2955,7 +2955,8 @@ Values in force:
 Each profile has an id that is mixed into the strips' hashed widths
 ([section 7.2](#72-preparation)); the box split does not read it, nor any value but `W`, `D` and
 `Amax`. As recorded with the prototype's results ([section 13.1](#131-as-built-parcel-02)), in
-whole millimetres and square metres: houses id 1, 14,000 x 18,000; city centre and apartment
+whole millimetres and square metres: houses id 1, 14,000 x 18,000 (18,000 x 22,000 since round
+P7b, [section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)); city centre and apartment
 blocks id 12, 24,710 x 15,000, grain 1,300; industry id 13, 21,100 x 27,500, grain 2,000; shops
 id 16, 23,350 x 32,500, grain 2,200. The drive width is 5,000 in every profile.
 
@@ -3078,7 +3079,11 @@ parcel the rectangle fits holds at least that asset). A box split's grain is tha
 "the grain of a land use is the need of its smallest building" says; the strips keep their widths,
 depth and re-cut limit. A profile with no asset keeps its values in force. The function is pure,
 in integers and `O(assets)`. It replaces nothing: `Profile::HOUSES` and the others keep their
-values, and the kernel's recorded hashes still hold on them.
+values, and the kernel's recorded hashes still hold on them. (Since round P7b the houses'
+rectangle in force is 18 x 22 m, the user's choice from round P13a's recipe rectangles, and the
+recorded hashes were re-recorded on it: section 5.3. `profiles_from_assets` still reads the
+authored cell lots and so reports 20 x 20 m for the houses; a house's need on a parcel is now its
+recipe rectangle, which it does not read. Not rewired, as decided for review in 5.3.)
 
 **The report on the shipped pack** (`metrum-asset plot-needs`, read only,
 [agent tools](agent_tools.md)), run on 2026-12-06 on a copy of the manifests of the Kuopio pack
@@ -3103,7 +3108,7 @@ medium or high, or industrial medium or high.
 
 | Profile | From the assets: building rectangle, grain | Set by | In force |
 | --- | --- | --- | --- |
-| Houses (22 assets) | 20 x 20 m (strips: no grain of their own) | `house_1_left` | 14 x 18 m |
+| Houses (22 assets) | 20 x 20 m (strips: no grain of their own) | `house_1_left` | 14 x 18 m (18 x 22 m since round P7b) |
 | Shops (5 assets) | 10 x 10 m, grain 100 m2 | `kiosk_1` | 23.35 x 32.5 m, grain 2,200 m2 |
 | Industry (2 assets) | 50 x 40 m, grain 2,000 m2 | `machinery_factory_1` | 21.1 x 27.5 m, grain 2,000 m2 |
 | Apartment blocks, city centre | placeholder | none | 24.71 x 15 m, grain 1,300 m2 |
@@ -3209,6 +3214,100 @@ Read plainly:
   the city's shop parcels alone, and with joined nodes 3,837 can stand at once.
 - **Row houses** stand only on joined plots, as before; the houses' own 20 m lots gain 4 % (city)
   to 8 % (test blocks) from joined plots where no single parcel holds them.
+
+
+### 5.3 As built: the houses' rectangle of 18 by 22 m (`PARCEL-07` round P7b)
+
+Built 2026-12-08 on branch `parcel-07b`. **The user's decision (2026-12-08):** the houses'
+building rectangle in force is 18 x 22 m. Round P13a found that the smallest plot a house of the
+pack needs with its generated drive, place and gaps is 17.70 x 21.44 m
+([section 21.10](#2110-as-built-round-p13a)), so the cut of 14 x 18 m made street parcels that no
+house fits; 18 x 22 m is the smallest round rectangle that holds that plot. The strips' widths (18
+to 28 m round 23 m, at most 40 m), depth (40 m), drive width and re-cut limit stay; larger houses
+take the wider parcels and joined plots, and the width range is raised only if such houses become
+the majority. Residential low and medium share the profile, so both change.
+
+**What changed.** One value, `Profile::HOUSES` (`simulation/parcels/types.rs`): 14,000 x 18,000
+mm became 18,000 x 22,000 mm. No rule, order of work or tie-break of sections 6 to 12 changed. The
+split reads `W` and `D` where those sections say (the rectangle test, the shallow-block limit
+`2 x D`, the bend's `1.5 x W`, the prototype's dead-end guess on the test blocks), so the cut
+moves with them. Every other statement of the houses' rectangle in the code now reads the
+constant: the asset tool's report test, the joined plots' first test rectangle, a placement test's
+need, the price list's comments. `profiles_from_assets` still reports 20 x 20 m for the houses: it
+reads the authored cell lots, while a house's need on a parcel is now its recipe rectangle
+(`plot_on`), which it does not read. It is not rewired (decided for review below).
+
+**The counts** (`the_house_recipe_price_list`, extended to print the land in parcels, blocks with
+no parcel and street parcels that hold no house; debug test build, branch `parcel-07b`; the
+"before" column with the constant set back to 14 x 18 m in a scratch edit of the same tree):
+
+```bash
+PLOT_PACK=$HOME/.../mods/kuopio PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $TEST_BINARY \
+  --exact --ignored --nocapture simulation::parcels::plot::price::the_house_recipe_price_list
+```
+
+| House land, cut with | 14 x 18 m: test blocks | city | 18 x 22 m: test blocks | city |
+| --- | --- | --- | --- | --- |
+| Free parcels | 3,348 | 20,753 | 2,913 | 20,652 |
+| Of them at a dead end | 109 | 0 | 73 | 0 |
+| Holding a house (some recipe rectangle, `plot_on`) | 2,909 | 20,581 | 2,843 | 20,652 |
+| Street parcels holding no house | 333 | 172 | **0** | **0** |
+| Dead-end parcels holding no house at their cap | 106 | | 70 | |
+| Holding an authored cell lot | 2,249 | 16,820 | 2,329 | 16,829 |
+| Land of the blocks in free parcels | 66.1 % | 84.4 % | 63.2 % | 84.4 % |
+| Blocks with no parcel (of 299 and 630) | 18 | 1 | 21 | 1 |
+
+Every street parcel of the city and of the test blocks now holds a house. What stays empty: the
+dead-end parcels, whose cap is about a drive's width, so the recipe stands at the cap of 3 of 73
+(dead ends stay empty until a flag recipe, 21.8 question 4); the blocks with no parcel are those
+too small or too thin for an 18 x 22 m rectangle at their street. The city loses 101 parcels (0.5 %)
+and gains 71 houses; the test blocks lose 435 parcels (13 %) and 66 houses (2.3 %). Every layout
+placed was checked by 18.1's `check_site` (50,895 on the test blocks, 368,796 in the city, none
+failed). The smallest recipe rectangle, 17.70 x 21.44 m, is kept as the record's second set: it
+differs from the value in force (2,956 and 20,653 parcels).
+
+**The prototype agrees on the new value.** The research prototype was run with the new values
+(`$PROTOTYPE hash --list $BLOCKS --profile-values 1,23000,5000,18000,40000,40000,22000 --v2
+--v9-strips`, and `run`, `join9`, `fit9` with the same flags, round A4's scratch driver for the
+joined plots): 2,913 parcels, list hash `98f496b4937d0672`, its checker clean on every block and
+case. The port gives its count and hash on every one of the 299 blocks, its counters block for
+block summed (grown twice 36, joins 286, flat rears 224, last resorts 0, unbuilt 308, one slice
+not a polygon on `049_060_0127`, dropped 6), its 881 built cases (2,848 built parcels, 5,741
+free), its joined plots (40 x 24 m: 1,055 chosen of 1,775 valid groups; 45 x 24 m: 905 of
+1,533) and its 3,818 joined built cases. The tools that turned the prototype's output into the
+stored files reproduced the old files byte for byte from the old runs first.
+
+**Re-recorded expectations**, each depending on the house cut (28):
+
+| Group | Test or file | What it pins |
+| --- | --- | --- |
+| The value (1) | `types.rs` `the_shipped_profiles_hold_the_values_in_force` | the rectangle in force, now 18,000 x 22,000 |
+| Follow the constant (3) | `plot_needs.rs` `the_frozen_packs_needs_...`; `joined/tests.rs` `STRIP_RECTS[0]`; `place/tests.rs` the flag parcel's need | the houses' rectangle written as a number |
+| The prototype's records (5) | `expected.txt` (houses column, list line), `outputs.txt` (the 40 house results), `expected_built_strips.txt`, `expected_joined_strips.txt`, `expected_joined_built.txt` | the prototype's cuts of the houses; re-run by the prototype |
+| Counts beside them (9) | the houses' list hash (`tests.rs`); `StripsStats` and `DEAD_END_AND_BOX_PARCELS` (73, 26); `BUILT_COUNTS`; `SITE_TOTALS`; `BUILT_SITE_COUNTS`; the stored results' counts and kinds (618 parcels); `rect_audit`'s count (618) and its floor of fits and fails worth comparing (800 to 750: 771 fits now); the box split's built strips parcels (130 a cut) | sums over the houses' cut |
+| The port's own pins (5) | `FLAGGED_AND_DIFFERING` (52 blocks flagged by the guess, 44 differ: the guess reads `D`); `MIXED_COUNTS`; the dead-end placements on the stub blocks ([16, 0], 57 of 59); the layouts' parcels (`the_strips_are_clean_on_every_block_of_the_layouts`); the take-cost scenario's three products | counts and digests of cuts of house land |
+| Hand-made inputs sized for 14 x 18 m (5) | `a_parcel_without_frontage_is_caught` (strips of `W - 1` and `W + 1`); `overlapping_parcels_are_caught_by_both_checks` (a 15 m strip made 20 m); `a_flagged_side_gives_parcels_with_drive_width_frontage` (block 60 x 50 m made 60 x 60 m: the old one left the road end no parcel); `ends_snap_within_three_metres_...` (the 3 m erase and keep-empty stretches set in the middle of their own parcels: the old places had a parcel end within 3 m after the erase); `the_zoning_lookups_give_free_lands_answer` (lookup 8 on the first house candidate whose land holds another asset: the first one now stands on a corner parcel only its own asset fits) | the verdict or property each asserts is unchanged |
+
+Unchanged and passing: the determinism test of the strips (order, threads, outline written
+otherwise), the checker and the separate check on every test block, built case and generated
+case of the default suite, 1 and 8 workers equal, and `a_block_zoned_whole_is_todays_block`
+(the frontage cut against the new pinned hashes). The ignored long sweeps and records that count
+house cuts (`generated_sweep_full`, the joined sweeps, `cost_record`, section 5.2's price lists,
+the split benchmark's houses row) were not re-run in this round; their recorded numbers are of
+14 x 18 m.
+
+**Run record** (2026-12-08, debug test profile, on the final sources). `cargo test --lib`: 4,061
+pass, none fail, 334 ignored (the same counts as at the branch point); `simulation::parcels`
+alone 254 pass, 29 ignored, 7.0 s. The six Godot tests of the zoning tool (`parcel_zoning_face`,
+`paint_tool`, `parcel_paint_palette`, `parcel_paint_rest`, `parcel_paint_notice`, `parcel_draw`)
+pass three times each in throwaway profiles, headless, with no script error; none of their
+expectations moved. `cargo clippy --all-targets`: no warning beyond the branch point's set;
+`cargo doc --no-deps`: no missing documentation.
+
+**Decided for review.** The constant's own test still states 18,000 x 22,000 (the guard against
+an unnoticed change). `profiles_from_assets` is left reading the cell lots. The five hand-made
+inputs were resized rather than given a profile of their own with the old values, so that no
+other number states the houses' rectangle.
 
 ---
 
@@ -4117,6 +4216,11 @@ $PROTOTYPE hash --list $BLOCKS --profile-values 16,46700,17300,23350,90800,65000
 | Industry | box split | 299 | 1,468 | `5939bb87f5105848` |
 | Shops | box split | 299 | 1,216 | `8a8a307f6249be5f` |
 
+*Since round P7b (2026-12-08)* the houses' rectangle is 18 x 22 m and `expected.txt`'s houses
+column is the prototype's run with `--profile-values 1,23000,5000,18000,40000,40000,22000 --v2
+--v9-strips` in place of the first command: 2,913 parcels, `98f496b4937d0672` ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). The
+houses' row above, and the houses' counts of 13.2 to 13.5, are of 14 x 18 m.
+
 The prototype's own checker counted no fault in any of the 1,196 results. The first command with
 the house profile is the prototype's default profile (id 1, middle 23 m, spread 5 m, `W` 14 m,
 greatest 40 m, depth 40 m) with `D` set to 18 m.
@@ -4413,6 +4517,11 @@ profile). A record, not a budget: nothing in the game calls the split.
 The strips (`strips.rs`, `strips/`) and their tests. Records are of 2026-12-06, branch
 `parcel-04`. Nothing in the game calls them.
 
+*Note of 2026-12-08 (round P7b):* the houses' rectangle in force became 18 x 22 m. The counts and
+hashes below are of 14 x 18 m and stand as the record of this round; the stored files and the
+pinned counts were re-recorded from the prototype's run with the new values, and the port gives
+them all ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
+
 | File | Holds |
 | --- | --- |
 | `strips.rs` | the entry points `strips` and `strips_with_stats`, built parcels ([section 9.1](#91-strips)), the re-cut of large parcels (7.3, step 14) |
@@ -4643,6 +4752,10 @@ record, not a budget: nothing in the game calls the split.
 - `cargo doc --no-deps`: no item without documentation.
 
 ### 13.4 As built (`PARCEL-05`)
+
+*Note of 2026-12-08 (round P7b):* the strips' joined plots below are on the houses' cut of
+14 x 18 m; `expected_joined_strips.txt` and `expected_joined_built.txt` were re-recorded by the
+prototype on 18 x 22 m ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
 
 Joined plots (`joined.rs`, `joined/`) and their tests. Records are of 2026-12-06, branch
 `parcel-05`. Nothing in the game calls them.
@@ -4905,6 +5018,9 @@ The cost and the allocations of the kernel (`geom`, `rect`, `box_split`, `strips
 measured and then cleaned by changes that keep every result. Records are of 2026-12-06, branch
 `parcel-kernel-cost`. Nothing in the game calls the kernel, so the times are a record, not a
 frame budget.
+
+*Note of 2026-12-08 (round P7b):* the houses' rows below cut 14 x 18 m (3,348 parcels on the test
+blocks); with 18 x 22 m the test blocks give 2,913. Not measured again ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
 
 **No result changed.** After every change the default suite of the module passed, and with it
 every pinned product: the 1,196 block results and four list hashes of `expected.txt`
@@ -5890,6 +6006,10 @@ a round of the wiring plan. Paths as in 18.1.
 
 ### 18.8 Risks, measurements and questions
 
+*Note of 2026-12-08 (round P7b):* the counts of this section are on the houses' cut of 14 x 18 m.
+On 18 x 22 m the test blocks' stub blocks have 59 dead-end parcels; a 10 x 10 m need stands at
+the cap of 16, a 20 x 20 m house at none and further in on 57 ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
+
 **Risks.**
 
 - Mapping the need's `along` onto the frame's `t` mirrors every site; 11a's test with a `_left`
@@ -6019,6 +6139,11 @@ round an authored yard.
 ---
 
 ## 19. Wiring plan
+
+*Note of 2026-12-08 (round P7b):* the house counts of this section's as-built records (20,731 and
+20,753 house parcels in the benchmark city, the painted towns' parcels) are on the houses' cut of
+14 x 18 m. With 18 x 22 m the city has 20,652 house parcels; the scenario digests that grow houses
+on painted land were re-recorded ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
 
 > **Superseded in part by section 20 (round F5).** Section 19's paint rounds (T1, T2, S1, X0, X1:
 > the gestures, the texel preview, the raster's save in `parcel_paint_chunks`, the "Paint land"
@@ -13095,6 +13220,9 @@ a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13
 5. Industry's yard generated (21.4)? Recommended: yes, as the last stage.
 6. The houses' profile rectangle in force against the recipe rectangles: keep 14 by 18 m, or the
    smallest recipe rectangle (section 5's rule)? Recommended: decide on P13a's numbers.
+   **Answered (the user, 2026-12-08): 18 x 22 m**, round numbers just over the smallest recipe
+   rectangle (17.70 x 21.44 m); put in force by round P7b ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)): every street parcel
+   holds a house.
 7. *(visual)* Garage shells over places: none exist; a models round would make one.
 
 **Where this design departs from the coordinator's recommendations or 18.9.**
@@ -13226,6 +13354,7 @@ allocates nothing per parcel (its flags, the search's buffers and the taken flag
 | Hold some house's recipe rectangle | 2,909 (86.9 %) | 20,581 (99.2 %) |
 | Hold some house's authored need | 2,249 (67.2 %) | 16,820 (81.0 %) |
 | Hold the profile's 14 x 18 m rectangle | 3,247 (97.0 %) | 20,753 (100 %) |
+| Since round P7b, cut with 18 x 22 m: hold some recipe | 2,843 of 2,913 (the 70 others dead ends) | 20,652 of 20,652 |
 | Dead-end parcels holding a recipe at their cap | 2 to 3 a house | none |
 
 **Question 6 on these numbers.** The smallest recipe rectangle by section 5.2's rule (area, then
