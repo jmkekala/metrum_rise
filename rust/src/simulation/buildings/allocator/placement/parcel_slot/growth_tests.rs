@@ -46,9 +46,12 @@ fn key_of(action: &DemandSpawnAction) -> u64 {
 
 // The land's plot as a placement would read it now.
 fn plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>> {
+    // a house on residential-low land reads its recipe rectangle (`PARCEL-13` round P13c)
+    let land_use = core.parcels.free_parcel(key_of(action))?.land_use?;
     let need = (core.allocator.registry.get(&action.asset_id))
-        .and_then(|entry| entry.plot_need())
-        .unwrap();
+        .and_then(|entry| super::parcel_need(entry, land_use))
+        .unwrap()
+        .rect();
     let plot = free_land_plot(
         &core.parcels,
         key_of(action),
@@ -232,7 +235,7 @@ fn the_zoning_lookups_give_free_lands_answer() {
         &core.region_graph,
         lanes,
     );
-    let (_, _, road) = core
+    let (_, _, road, _) = core
         .allocator
         .free_land_pose(
             &core.parcels,
@@ -542,5 +545,91 @@ fn parcel_scan_record_on_the_benchmark_city() {
         core.parcels.free_counters().cuts,
         cuts,
         "the scans cut no block"
+    );
+}
+
+/// The record of `PARCEL-13` round P13c (`docs/parcels.md` section 21.12, risk 2 of 21.8), by
+/// counters, no timing: the residential zone slot's scan on the 30k benchmark city, every block
+/// painted with houses (bar G2-5's method), with the houses on generated plots: free parcels
+/// read, house candidates offered (the houses growth would place, one a parcel), and the scan's
+/// work on single parcels: assets tried and poses placed (distinct needs a parcel), against the
+/// distinct authored needs the same assets would have asked. Run by hand:
+/// `$TEST_BINARY ...generated_plot_scan_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-13 round P13c on the 30k benchmark city"]
+fn generated_plot_scan_record_on_the_benchmark_city() {
+    use super::ScanCounts;
+    use crate::nodes::sim::core::PopulatedCity;
+    use crate::simulation::parcels::book::ParcelBook;
+    use crate::simulation::parcels::book::tests::{fill, inside_point};
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    core.adopt_pending_cell_lots();
+    let world = *core.parcels.world();
+    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    core.adopt_pending_cell_lots();
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    let catalog = core.demand.shared_runtime_catalog();
+    let assets = core
+        .allocator
+        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+        .filter_map(inside_point)
+        .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
+        .collect();
+    for &(x, z) in &points {
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
+    }
+    let free: usize = (core.parcels.painted_blocks())
+        .map(|(_, e)| e.cut.free as usize)
+        .sum();
+    // the residential-low assets: their distinct authored needs and generated keys
+    let (zone, density) = LandUse::ResidentialLow.zoning();
+    let profile = (core.zoning.profiles)
+        .runtime_id_for_zone_density(zone, density)
+        .unwrap();
+    let mut authored = Vec::new();
+    let mut generated = Vec::new();
+    let mut refused = Vec::new();
+    for candidate in &assets[&profile].candidates {
+        let entry = core.allocator.registry.get(&candidate.qualified_id).unwrap();
+        if let Some(need) = entry.plot_need().filter(|n| !authored.contains(n)) {
+            authored.push(need);
+        }
+        match super::parcel_need(entry, LandUse::ResidentialLow) {
+            Some(need) if !generated.contains(&need.key()) => generated.push(need.key()),
+            Some(_) => {}
+            None => refused.push(candidate.qualified_id.clone()),
+        }
+    }
+    ScanCounts::start();
+    let found = core.allocator.collect_demand_spawn_candidates_from_assets(
+        &core.zoning,
+        &core.region_graph,
+        &catalog,
+        &[],
+        BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+            parcels: Some(&core.parcels),
+        },
+        &assets,
+        Some(ZoneType::Residential),
+    );
+    let counts = ScanCounts::stop();
+    eprintln!(
+        "P13C scan: painted blocks {}, free parcels {free}, house candidates offered {}; \
+         single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel); \
+         assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
+        core.parcels.painted_block_count(),
+        found.residential.len(),
+        counts.parcels,
+        counts.assets,
+        counts.poses,
+        counts.poses as f64 / counts.parcels.max(1) as f64,
+        assets[&profile].candidates.len(),
+        authored.len(),
+        generated.len(),
     );
 }

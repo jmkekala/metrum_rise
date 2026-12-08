@@ -1048,6 +1048,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         front_gap_m: [0.0; 3],
         budget_distress: false,
         side_road: None,
+        drive_side: None,
         is_deserted: false,
         edge_idx: 0,
         side: 1,

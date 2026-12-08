@@ -40,7 +40,9 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
+use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
+use crate::simulation::parcels::plot::{DoorFace, DriveSide, HousePlot, plot_on};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::RectScratch;
@@ -52,9 +54,13 @@ mod growth;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
+pub(crate) mod plot_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 pub(crate) use growth::{free_land_available, free_land_plot};
+#[cfg(test)]
+pub(crate) use growth::ScanCounts;
 
 /// Why an asset is not placed on a free plot (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,20 +122,53 @@ impl BuildingAllocator {
         terrain: &TerrainSystem,
         catalog: &RuntimeEconomyCatalog,
     ) -> Result<ParcelSlot, ParcelSlotRejection> {
+        self.resolve_parcel_slot_on(
+            asset_id,
+            plot,
+            block,
+            (zoning, graph, road_surface, terrain),
+            catalog,
+            None,
+        )
+    }
+
+    // `resolve_parcel_slot`, a house's drive side forced to `force` when given (the tests that
+    // prove both sides of a house, `plot_tests.rs`): the pose its layout on that side takes on
+    // the same rectangle, the attachment unchanged.
+    fn resolve_parcel_slot_on(
+        &self,
+        asset_id: &str,
+        plot: &PlotToBuild,
+        block: &RoadBlock,
+        (zoning, graph, road_surface, terrain): (
+            &ZoningSystem,
+            &RegionGraph,
+            &RoadbedSystem,
+            &TerrainSystem,
+        ),
+        catalog: &RuntimeEconomyCatalog,
+        force: Option<DriveSide>,
+    ) -> Result<ParcelSlot, ParcelSlotRejection> {
         let params = self
             .asset_placement_params(asset_id, catalog)
             .ok_or(ParcelSlotRejection::AssetUnavailable)?;
-        let need = (self.registry.get(asset_id))
-            .and_then(|entry| entry.plot_need())
+        let entry = self
+            .registry
+            .get(asset_id)
             .ok_or(ParcelSlotRejection::AssetUnavailable)?;
         let profile_id = self.parcel_profile_id(&params, plot.land_use, zoning)?;
-        let pose = parcel_pose(
+        let need = parcel_need(entry, plot.land_use).ok_or(ParcelSlotRejection::AssetUnavailable)?;
+        let mut pose = parcel_pose(
             &need,
             &plot_of(plot),
+            (plot.key, plot.generation),
             block,
             graph,
             &mut RectScratch::default(),
         )?;
+        if let (ParcelNeed::House(house), Some(side)) = (need, force) {
+            pose.on_side(house, side);
+        }
         let mut placement = ResolvedPlacement {
             replaced_building: None,
             asset_id: asset_id.to_owned(),
@@ -152,6 +191,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
             front_gap_m: [0.0; 3],
             side_road: None,
+            drive_side: pose.drive,
             plot: None,
         };
         self.check_parcel_placement(&placement, graph)?;
@@ -242,10 +282,14 @@ impl BuildingAllocator {
         let Some(site) = self.placement_site(placement) else {
             return false;
         };
-        // The lot's front centre along the facing, by the lot's z half: a centred lot fronting
-        // +Z, as every authored site is (`docs/parcels.md` section 21.11).
-        let half_depth = site.lot(placement.zone_cell_m).half_size()[1];
-        let front_centre = placement.center_2d + placement.facing_dir * half_depth;
+        // The lot's front centre (`docs/parcels.md` section 21.12): an authored site's centred
+        // lot fronting +Z by its z half, as before; a generated site's recipe rectangle.
+        let front_centre = (site.world_front(
+            placement.zone_cell_m,
+            placement.center_2d,
+            placement.facing_dir,
+        ))
+        .front;
         let along = Vector2::new(placement.facing_dir.y, -placement.facing_dir.x);
         self.placement_driveways(&site, placement, graph).any(|driveway| {
             let on_front = front_centre + along * (driveway.pos - front_centre).dot(along);
@@ -260,16 +304,88 @@ impl BuildingAllocator {
     }
 }
 
+/// What an asset needs of a parcel of a land use (`docs/parcels.md` sections 18.1 and 21.12):
+/// its authored site's need, or, on a land use with a recipe, its generated plot.
+#[derive(Clone, Copy)]
+pub(crate) enum ParcelNeed<'a> {
+    /// The asset's own need (`AssetEntry::plot_need`), its authored site placed rigidly.
+    Authored(PlotNeed),
+    /// A house on the residential-low land use: its recipe rectangle, placed by `plot_on`.
+    House(&'a HousePlot),
+}
+
+impl ParcelNeed<'_> {
+    /// The rectangle the need asks of a plot: what the fit test, the joined plots' request and
+    /// a queued spawn's land read. A house's is its recipe rectangle `W x D`. O(1).
+    pub(crate) fn rect(&self) -> PlotNeed {
+        match self {
+            ParcelNeed::Authored(need) => *need,
+            ParcelNeed::House(house) => house.need(),
+        }
+    }
+
+    // What makes two needs place alike on one plot (the scan's distinct needs): an authored
+    // need, or a house's two layouts' needs and its door's face (the rectangle, the drive side
+    // and the pose follow from these alone).
+    pub(super) fn key(&self) -> NeedKey {
+        match self {
+            ParcelNeed::Authored(need) => NeedKey::Authored(*need),
+            ParcelNeed::House(house) => NeedKey::House(
+                [DriveSide::Right, DriveSide::Left].map(|side| house.layout(side).need()),
+                house.inputs.face(),
+            ),
+        }
+    }
+}
+
+// See `ParcelNeed::key`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NeedKey {
+    Authored(PlotNeed),
+    House([PlotNeed; 2], DoorFace),
+}
+
+/// The land uses with a recipe (`docs/parcels.md` section 21.12): residential low, the houses
+/// (stage 1). O(1).
+pub(crate) fn has_recipe(land_use: LandUse) -> bool {
+    land_use == LandUse::ResidentialLow
+}
+
+/// What `entry` needs of a parcel of `land_use` ([`ParcelNeed`]): its generated plot on a land
+/// use with a recipe; `None` when the recipe refuses it (it then grows on no such parcel, its
+/// reason in `AssetEntry::house_plot`) or the asset has no need. O(1).
+pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<ParcelNeed<'_>> {
+    if has_recipe(land_use) {
+        let house = entry.house_plot.as_ref()?.as_ref().ok()?;
+        return Some(ParcelNeed::House(house));
+    }
+    entry.plot_need().map(ParcelNeed::Authored)
+}
+
 // Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
-// 18.2): the pose in floats, the road edge, side and place along it.
+// 18.2): the pose in floats, the road edge, side and place along it, and a house's drive side.
 #[derive(Clone, Copy)]
 pub(super) struct ParcelPose {
     pub(super) placed: PlacedSite,
+    pub(super) drive: Option<DriveSide>,
     pub(super) center: Vector2,
     pub(super) facing: Vector2,
     pub(super) edge_idx: usize,
     pub(super) side: i8,
     pub(super) frontage_t: f32,
+}
+
+impl ParcelPose {
+    // The pose of `house` on the same rectangle with its drive on `side`: its layout's need on
+    // the saved rectangle; the attachment, which reads the rectangle alone, unchanged. O(1).
+    fn on_side(&mut self, house: &HousePlot, side: DriveSide) {
+        let pose = self.placed.saved.pose(&house.layout(side).need());
+        let engine = pose.to_engine();
+        self.placed.pose = pose;
+        self.center = Vector2::new(engine.center_x, engine.center_y);
+        self.facing = Vector2::new(engine.facing_dir[0], engine.facing_dir[1]);
+        self.drive = Some(side);
+    }
 }
 
 // A plot to build as `place_site` reads it.
@@ -283,16 +399,26 @@ fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
 
 // The pose of `need` on `plot` of `block` and its street attachment, with the first refusal of
 // these steps: the need fits at the frontage (`NoFit`), a ground road near its front
-// (`NoStreet`), whose side takes buildings (`NoSidewalk`). One `rect_fit` and the attachment;
-// no allocation beyond `scratch`'s.
+// (`NoStreet`), whose side takes buildings (`NoSidewalk`). An authored need stands where
+// `place_site` puts it; a house by `plot_on` (its recipe rectangle centred in its room, the
+// drive side by step 2 from the plot's free key and generation `land`). One `rect_fit` (or
+// `rect_fit_room`) and the attachment; no allocation beyond `scratch`'s.
 pub(super) fn parcel_pose(
-    need: &PlotNeed,
+    need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
+    (key, generation): (u64, u32),
     block: &RoadBlock,
     graph: &RegionGraph,
     scratch: &mut RectScratch,
 ) -> Result<ParcelPose, ParcelSlotRejection> {
-    let placed = place_site(plot, need, scratch).ok_or(ParcelSlotRejection::NoFit)?;
+    let (placed, drive) = match need {
+        ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None),
+        ParcelNeed::House(house) => match plot_on(plot, key, generation, &house.inputs, scratch) {
+            Ok(on) => (Some(on.placed), Some(on.layout.side())),
+            Err(_) => (None, None),
+        },
+    };
+    let placed = placed.ok_or(ParcelSlotRejection::NoFit)?;
     let engine = placed.pose.to_engine();
     let (edge_idx, side, frontage_t) = street_attachment(block.origin, &placed.rect, graph)
         .ok_or(ParcelSlotRejection::NoStreet)?;
@@ -301,6 +427,7 @@ pub(super) fn parcel_pose(
     }
     Ok(ParcelPose {
         placed,
+        drive,
         center: Vector2::new(engine.center_x, engine.center_y),
         facing: Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
         edge_idx,
@@ -432,15 +559,7 @@ impl BuildingAllocator {
                 continue;
             };
             let side_offset = frontage_side_offset_m(graph.edge(edge_idx), side);
-            let [half_width, half_depth] =
-                self.sites().lot_of(building, zone_cell_m).half_size();
-            let front_gap_m = super::super::geometry::lot_front_gaps(
-                graph,
-                Vector2::new(building.center_x, building.center_y),
-                building.facing_dir,
-                half_width,
-                half_depth,
-            );
+            let front_gap_m = self.sites().front_gaps_of(building, graph, zone_cell_m);
             let same = building.edge_idx == edge_idx
                 && building.side == side
                 && building.frontage_t.to_bits() == frontage_t.to_bits()
@@ -469,6 +588,113 @@ impl BuildingAllocator {
             self.bump_building_ref_revision();
         }
         changed
+    }
+}
+
+/// Whether the house `building` on the built parcel `id` stands on its generated plot (rebuild
+/// paths 2 and 3 of `docs/parcels.md` section 21.2, round P13c): it has a drive side, its
+/// asset's recipe serves it, and the recipe rectangle its layout gives on the saved rectangle
+/// lies inside the built parcel (`rect_stands_in`, the exact test; 21.3, "A recipe's change
+/// and standing plots"). `O(v)` for the parcel's `v` vertices.
+pub(crate) fn generated_plot_stands(
+    building: &crate::simulation::buildings::allocator::Building,
+    book: &ParcelBook,
+    id: u64,
+    registry: &crate::assets::AssetRegistry,
+) -> bool {
+    let (Some(side), Some(site), Some(record)) =
+        (building.drive_side, book.built().site(id), book.built().get(id))
+    else {
+        return false;
+    };
+    let Some(house) = (registry.get(&building.asset_id))
+        .and_then(|entry| entry.house_plot.as_ref()?.as_ref().ok())
+    else {
+        return false;
+    };
+    crate::simulation::parcels::plot::rect_stands_in(
+        &record.polygon,
+        site,
+        &house.layout(side).need(),
+    )
+}
+
+impl BuildingAllocator {
+    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (round P13c): the pose `target` would
+    /// take in place of the house `building_idx` on its generated plot, its layout on the
+    /// building's drive side in the same saved rectangle (`SavedSite::rect` with the target's
+    /// need, from the same corner); `None` where the building stands on no generated plot, the
+    /// recipe refuses the target, the book is not at hand, or the target's rectangle leaves the
+    /// built parcel by the exact test (`rect_stands_in`). A rectangle no larger than the standing
+    /// one lies in it and needs no test. `O(1)`, or `O(v)` and one allocation for a larger one.
+    pub(crate) fn level_change_pose(
+        &self,
+        building_idx: usize,
+        target: &AssetEntry,
+        book: Option<&ParcelBook>,
+    ) -> Option<(Vector2, Vector2)> {
+        let building = self.buildings.get(building_idx)?;
+        let side = building.drive_side?;
+        let crate::simulation::buildings::allocator::LandKind::Built(id) = building.parcel_id.kind()
+        else {
+            return None;
+        };
+        let need = target.house_plot.as_ref()?.as_ref().ok()?.layout(side).need();
+        let book = book?;
+        let (saved, record) = (book.built().site(id)?, book.built().get(id)?);
+        let standing = super::super::placed_need(building, &self.registry);
+        let within = need.width <= standing.width && need.depth <= standing.depth;
+        if !within
+            && !crate::simulation::parcels::plot::rect_stands_in(&record.polygon, saved, &need)
+        {
+            return None;
+        }
+        let engine = saved.pose(&need).to_engine();
+        Some((
+            Vector2::new(engine.center_x, engine.center_y),
+            Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+        ))
+    }
+
+    /// Rebuild path 3 of `docs/parcels.md` section 21.2 (round P13c): after an asset reload,
+    /// which made every house's plots again at its registration, each house on a generated plot
+    /// takes the pose its layout gives on its saved rectangle, and its front verges with it;
+    /// one whose plot no longer stands ([`generated_plot_stands`]) is broken, so the day's
+    /// cleanup clears it as a building whose asset is gone (`BUILD-08`). Call before the site
+    /// clients are made again. `O(P (log n + v))` for the `P` built parcels.
+    pub(crate) fn repose_generated_plots(
+        &mut self,
+        book: &ParcelBook,
+        graph: &RegionGraph,
+        zone_cell_m: f32,
+    ) {
+        let built: Vec<(u64, usize)> = (self.parcel_buildings.iter())
+            .filter_map(|(&id, &handle)| Some((id, self.building_handles.resolve(handle)?)))
+            .collect();
+        for (id, index) in built {
+            let building = &self.buildings[index];
+            let Some(side) = building.drive_side else {
+                continue;
+            };
+            if !generated_plot_stands(building, book, id, &self.registry) {
+                self.buildings[index].broken = true;
+                continue;
+            }
+            let (Some(site), Some(house)) = (
+                book.built().site(id),
+                (self.registry.get(&building.asset_id))
+                    .and_then(|entry| entry.house_plot.as_ref()?.as_ref().ok()),
+            ) else {
+                continue;
+            };
+            let pose = site.pose(&house.layout(side).need()).to_engine();
+            let building = &mut self.buildings[index];
+            building.center_x = pose.center_x;
+            building.center_y = pose.center_y;
+            building.facing_dir = Vector2::new(pose.facing_dir[0], pose.facing_dir[1]);
+            let gaps = self.sites().front_gaps_of(&self.buildings[index], graph, zone_cell_m);
+            self.buildings[index].front_gap_m = gaps;
+        }
     }
 }
 

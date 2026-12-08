@@ -557,6 +557,15 @@ re-saved at format 136 as at 135: the new table and column put into the format-1
 `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same bytes; against
 the format-135 file only `save_meta` and `parcel_state` differ.
 
+Save format 137 (`PARCEL-13` round P13c, 2026-12-08, branch `parcel-13c`) adds one byte to each
+built parcel's rectangle in `parcel_built.site`: the drive side of the house standing on its
+generated plot, or `0xFF` for an authored site ([`parcels.md` 21.12](parcels.md#2112-as-built-round-p13c)),
+and one byte to each building of the census input copy (`census_inputs`), the same drive side.
+No older save loads. The Kuopio reference save (no buildings) is re-saved at format 137 as at 136:
+its `save_meta` set to 137, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run
+writes the same bytes; against the format-136 file only `save_meta` differs; `placements.json`
+re-pinned with `tools/road_terrain_replay.py --pin-reference`.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

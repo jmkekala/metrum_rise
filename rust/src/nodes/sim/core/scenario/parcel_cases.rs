@@ -142,9 +142,18 @@ fn run_painted_town(checks: bool) -> Run {
             let LandKind::Free(key) = spawn.action.parcel_id.kind() else {
                 continue;
             };
+            // a house on residential-low land asks its recipe rectangle (round P13c)
+            let land_use = core.parcels.free_parcel(key).and_then(|f| f.land_use);
             let need = (core.allocator.registry.get(&spawn.action.asset_id))
-                .and_then(|entry| entry.plot_need())
-                .unwrap();
+                .zip(land_use)
+                .and_then(|(entry, land_use)| {
+                    crate::simulation::buildings::allocator::parcel_slot_tests::parcel_need_of(
+                        entry, land_use,
+                    )
+                });
+            let Some(need) = need else {
+                continue;
+            };
             let plot = crate::simulation::buildings::allocator::free_land_plot(
                 &core.parcels,
                 key,

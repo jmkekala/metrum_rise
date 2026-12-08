@@ -1888,6 +1888,7 @@ impl SimCore {
                 &self.region_graph,
                 &self.transit_network,
                 &self.heightmap,
+                (!self.parcels.in_job()).then_some(&self.parcels),
                 absolute_operational_minute(day_index, minute_of_day),
                 &self.fiscal_policy,
             );

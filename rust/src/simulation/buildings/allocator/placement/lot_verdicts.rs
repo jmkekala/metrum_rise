@@ -138,7 +138,22 @@ impl BuildingAllocator {
         };
         for candidate in &candidates.candidates {
             let asset = candidate.qualified_id.clone();
-            let need = self.registry.get(&asset).and_then(|e| e.plot_need());
+            let entry = self.registry.get(&asset);
+            // A house the recipe refuses grows on no residential-low parcel: its reason in
+            // plain words (`docs/parcels.md` section 21.12).
+            if parcel_slot::has_recipe(land_use)
+                && let Some(Some(Err(refusal))) = entry.map(|e| e.house_plot.as_ref())
+            {
+                rows.push(LotVerdict {
+                    parcel: key,
+                    asset,
+                    refusal: Some(format!("recipe: {}", refusal.words())),
+                    support_m: 0.0,
+                    lot_refusal: None,
+                });
+                continue;
+            }
+            let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use)).map(|n| n.rect());
             let plot = need.and_then(|need| parcel_slot::free_land_plot(book, key, &need, scratch));
             let block = plot.as_ref().and_then(|p| book.store().block(p.block));
             let (Some(plot), Some(block)) = (plot, block) else {

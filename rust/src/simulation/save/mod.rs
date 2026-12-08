@@ -559,7 +559,12 @@ fn write_snapshot(
         maps,
     )?;
     scheduler::save(tx, &view.scheduler)?;
-    parcels::save(tx, view.parcels, &view.demand.saved_parcel_owners())?;
+    parcels::save(
+        tx,
+        view.parcels,
+        &view.demand.saved_parcel_owners(),
+        view.allocator,
+    )?;
     handles::save(
         tx,
         handles::HandleKind::Buildings,
@@ -880,8 +885,9 @@ pub(crate) fn load_from_sqlite(
     let mut saved_parcels = parcels::load(&conn, &world_frame)?;
     demand.restore_parcel_owners(&std::mem::take(&mut saved_parcels.owners));
     let mut parcel_book = ParcelBook::from_roads(world_frame, &graph, &transit_network.roadbed);
+    let drives = std::mem::take(&mut saved_parcels.drives);
     parcels::restore(&mut parcel_book, saved_parcels, &allocator)?;
-    parcels::attach_buildings(&mut allocator, &parcel_book, registry)?;
+    parcels::attach_buildings(&mut allocator, &parcel_book, registry, &drives)?;
 
     allocator.recompute_derived_transforms(&graph, &zoning)?;
     let sites = crate::simulation::buildings::allocator::SiteSource::new(registry);

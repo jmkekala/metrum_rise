@@ -641,9 +641,12 @@ fn to_site_gives_the_layout_in_the_manifests_types_inside_its_lot() {
             }
             assert_eq!(site.stop_ways.len(), 1);
             assert_eq!(site.stop_ways[0].0, 2);
-            // the stop way ends at the door
+            // the stop way ends at the door: the main entrance's own position (round P13c),
+            // which the layout reads to the millimetre
+            let end = *site.stop_ways[0].1.last().unwrap();
+            assert_eq!(end, [house.entrance.position[0], house.entrance.position[2]]);
             let door = layout.local_m(layout.door());
-            assert_eq!(*site.stop_ways[0].1.last().unwrap(), door);
+            assert!((0..2).all(|c| (end[c] - door[c]).abs() <= 0.0005), "{end:?} {door:?}");
         }
     }
 }

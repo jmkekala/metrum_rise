@@ -10,8 +10,9 @@
 //! [`SiteSource::site_of`] (or [`super::BuildingAllocator::site_of`]), a building not yet placed
 //! (a candidate, a placement's preview) through [`Site::authored`] on its asset and lot. Today
 //! every site is its asset's own, borrowed: building one allocates and copies nothing. Each part
-//! is a [`Cow`], so a site generated for a building's parcel (round P13c) is the same type,
-//! owned, and its readers do not change.
+//! is a [`Cow`]. A house grown on a parcel (round P13c) stands on a generated site: its asset's
+//! expanded plot for the building's drive side, made once at the asset's registration and
+//! borrowed too ([`Site::generated`]), its lot the recipe rectangle.
 
 use std::borrow::Cow;
 
@@ -19,6 +20,7 @@ use super::Building;
 use crate::assets::asset::{YardHedge, YardPlanting};
 use crate::assets::registry::AssetEntry;
 use crate::assets::{Anchor, AnchorStreet, AssetRegistry, SiteSurface};
+use crate::simulation::parcels::plot::DriveSide;
 
 /// A lot rectangle in asset-local metres `[x, z]`, by its two corners, `min` below `max` on both
 /// axes (`docs/parcels.md` section 21.2). An authored site's lot is its cells centred on the
@@ -122,8 +124,78 @@ pub(crate) struct Site<'a> {
     pub(crate) yard_hedge: Option<Cow<'a, YardHedge>>,
     /// The yard's planting areas.
     pub(crate) yard_planting: Cow<'a, [YardPlanting]>,
-    // The lot in whole cells `[x, z]`, centred on the origin: an authored site's lot.
-    lot_cells: [u16; 2],
+    // The lot: an authored site's whole cells `[x, z]` centred on the origin, or a generated
+    // site's stated rectangle.
+    lot: SiteLot,
+}
+
+// A site's lot (`docs/parcels.md` sections 21.2 and 21.12).
+#[derive(Clone, Copy, Debug)]
+enum SiteLot {
+    // whole cells `[x, z]` centred on the asset's origin, scaled by the world's cell
+    Cells([u16; 2]),
+    // a generated plot's recipe rectangle, asset-local metres
+    Stated(LotRect),
+}
+
+/// Where a lot's street line stands, asset-local (`docs/parcels.md` section 21.12): the lot's
+/// centre, and its half sides across and along the street. What the readers that measure from
+/// the lot's front centre take (the verge, the Driveways' frontage, the lot edges' walk).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LotFront {
+    /// The lot's centre `[x, z]`: the origin, exactly, for an authored site.
+    pub(crate) centre: [f32; 2],
+    /// Half the lot's run along the street.
+    pub(crate) half_width: f32,
+    /// Half the lot's depth from the street.
+    pub(crate) half_depth: f32,
+}
+
+/// A lot's front placed in the world ([`Site::world_front`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WorldFront {
+    /// The lot's centre.
+    pub(crate) centre: godot::prelude::Vector2,
+    /// The centre of its street line.
+    pub(crate) front: godot::prelude::Vector2,
+    /// Half its run along the street.
+    pub(crate) half_width: f32,
+    /// Half its depth.
+    pub(crate) half_depth: f32,
+}
+
+impl WorldFront {
+    /// The lot's front verges (`geometry::lot_front_gaps`) on `graph`, measured on this front.
+    /// O(road points near the line).
+    pub(crate) fn gaps(
+        &self,
+        graph: &crate::simulation::network::graph::RegionGraph,
+        facing_dir: godot::prelude::Vector2,
+    ) -> [f32; 3] {
+        super::geometry::lot_front_gaps(
+            graph,
+            self.centre,
+            facing_dir,
+            self.half_width,
+            self.half_depth,
+        )
+    }
+}
+
+impl LotFront {
+    /// The world point of the lot's centre for a building at `center` whose asset-local axes
+    /// are `basis` (`building_local_xz_basis`): `center` itself, bit for bit, for a centred lot.
+    /// O(1).
+    pub(crate) fn centre_world(
+        &self,
+        center: godot::prelude::Vector2,
+        (basis_x, basis_z): (godot::prelude::Vector2, godot::prelude::Vector2),
+    ) -> godot::prelude::Vector2 {
+        if self.centre == [0.0, 0.0] {
+            return center;
+        }
+        center + basis_x * self.centre[0] + basis_z * self.centre[1]
+    }
 }
 
 impl<'a> Site<'a> {
@@ -143,7 +215,100 @@ impl<'a> Site<'a> {
                 .and_then(|b| b.yard_hedge.as_ref())
                 .map(Cow::Borrowed),
             yard_planting: Cow::Borrowed(building.map_or(&[][..], |b| &b.yard_planting)),
-            lot_cells,
+            lot: SiteLot::Cells(lot_cells),
+        }
+    }
+
+    /// The generated site of the house `asset` with the drive on `side` (`docs/parcels.md`
+    /// section 21.12): the expanded site made once at the asset's registration, borrowed, its
+    /// lot the recipe rectangle; no hedge and no planting of the asset (the border's hedge is
+    /// round P13d's). `None` when the recipe refuses the asset or does not serve its kind.
+    /// O(1), no allocation, no copy.
+    pub(crate) fn generated(asset: &'a AssetEntry, side: DriveSide) -> Option<Self> {
+        let plot = asset.house_plot.as_ref()?.as_ref().ok()?.site(side);
+        Some(Self {
+            asset,
+            anchors: Cow::Borrowed(&plot.anchors),
+            surfaces: Cow::Borrowed(&plot.surfaces),
+            door_way: plot.door_way.as_deref().map(Cow::Borrowed),
+            stop_ways: Cow::Borrowed(&plot.stop_ways),
+            yard_hedge: None,
+            yard_planting: Cow::Borrowed(&[]),
+            lot: SiteLot::Stated(LotRect {
+                min: plot.lot[0],
+                max: plot.lot[1],
+            }),
+        })
+    }
+
+    /// The site a building or a placement with the drive side `drive` stands on: the generated
+    /// site for `Some` side (a house on a parcel), else the authored one on `lot_cells`. A side
+    /// whose asset the recipe no longer serves falls back to the authored site; the load and
+    /// the asset reload clear such a building (21.12). O(1), no allocation.
+    pub(crate) fn of_placed(
+        asset: &'a AssetEntry,
+        drive: Option<DriveSide>,
+        lot_cells: [u16; 2],
+    ) -> Self {
+        drive
+            .and_then(|side| Self::generated(asset, side))
+            .unwrap_or_else(|| Self::authored(asset, lot_cells))
+    }
+
+    /// The lot's front in the world for a building at `center` facing its street along
+    /// `facing_dir` ([`Site::lot_front`] placed): the lot's centre, its front centre (the
+    /// centre moved `half_depth` along the facing) and the half sides. For an authored site the
+    /// centre is `center` and the front `center + facing_dir * half_z`, bit for bit as the
+    /// centred readers measured. O(1).
+    pub(crate) fn world_front(
+        &self,
+        zone_cell_m: f32,
+        center: godot::prelude::Vector2,
+        facing_dir: godot::prelude::Vector2,
+    ) -> WorldFront {
+        let front = self.lot_front(zone_cell_m);
+        let basis = super::entrance::building_local_xz_basis(
+            facing_dir,
+            self.asset.manifest.building_frontage_forward(),
+        );
+        let centre = front.centre_world(center, basis);
+        WorldFront {
+            centre,
+            front: centre + facing_dir * front.half_depth,
+            half_width: front.half_width,
+            half_depth: front.half_depth,
+        }
+    }
+
+    /// Whether the site is a generated plot's. O(1).
+    pub(crate) fn is_generated(&self) -> bool {
+        matches!(self.lot, SiteLot::Stated(_))
+    }
+
+    /// The lot's front frame ([`LotFront`]): for an authored site the centred lot read as
+    /// fronting `+Z` (its `x` half along the street, its `z` half deep), bit for bit as every
+    /// centred reader took it; for a generated site the stated rectangle, measured along the
+    /// asset's frontage axis. O(1).
+    pub(crate) fn lot_front(&self, zone_cell_m: f32) -> LotFront {
+        let lot = self.lot(zone_cell_m);
+        let [hx, hz] = lot.half_size();
+        match self.lot {
+            SiteLot::Cells(_) => LotFront {
+                centre: [0.0, 0.0],
+                half_width: hx,
+                half_depth: hz,
+            },
+            SiteLot::Stated(_) => {
+                let [fx, _, fz] = self.asset.manifest.building_frontage_forward();
+                // a cardinal frontage (`PlotNeed`): the half along it is the depth
+                let along_x = fx.abs() > fz.abs();
+                let (half_width, half_depth) = if along_x { (hz, hx) } else { (hx, hz) };
+                LotFront {
+                    centre: lot.centre(),
+                    half_width,
+                    half_depth,
+                }
+            }
         }
     }
 
@@ -161,7 +326,10 @@ impl<'a> Site<'a> {
     /// The lot rectangle in asset-local metres, the world's zoning cell being `zone_cell_m`
     /// metres. O(1).
     pub(crate) fn lot(&self, zone_cell_m: f32) -> LotRect {
-        LotRect::centred(self.lot_cells, zone_cell_m)
+        match self.lot {
+            SiteLot::Cells(cells) => LotRect::centred(cells, zone_cell_m),
+            SiteLot::Stated(lot) => lot,
+        }
     }
 
     /// The main entrance: the one anchor that is an entrance named `main`; `None` with none or
@@ -173,13 +341,31 @@ impl<'a> Site<'a> {
     /// The lot edge facing `street` (`ZONE-15`), asset-local: its outward unit normal and its
     /// distance from the lot's centre; what [`crate::assets::AssetManifest::street_edge`] gives
     /// for the asset's own lot. O(1).
+    ///
+    /// A generated site has one street, the front: its edge is the recipe rectangle's street
+    /// line, at the rectangle's reach along the frontage from the asset's origin; no side
+    /// street (corner assets grow on no parcel).
     pub(crate) fn street_edge(&self, street: AnchorStreet) -> Option<([f32; 2], f32)> {
-        self.asset.manifest.street_edge(street)
+        match (self.lot, street) {
+            (SiteLot::Cells(_), _) => self.asset.manifest.street_edge(street),
+            (SiteLot::Stated(lot), AnchorStreet::Front) => {
+                let [x, _, z] = self.asset.manifest.building_frontage_forward();
+                let front = [x.round(), z.round()];
+                Some((front, lot.reach(front)))
+            }
+            (SiteLot::Stated(_), AnchorStreet::Side) => None,
+        }
     }
 
-    /// The street a Driveway `driveway` of this site lies on (`ZONE-15`). O(1).
+    /// The street a Driveway `driveway` of this site lies on (`ZONE-15`): the front for every
+    /// Driveway of a generated site. O(1).
     pub(crate) fn driveway_street(&self, driveway: &Anchor) -> AnchorStreet {
-        crate::simulation::parking::driveway_street(&self.asset.manifest, driveway)
+        match self.lot {
+            SiteLot::Cells(_) => {
+                crate::simulation::parking::driveway_street(&self.asset.manifest, driveway)
+            }
+            SiteLot::Stated(_) => AnchorStreet::Front,
+        }
     }
 }
 
@@ -206,12 +392,47 @@ impl<'a> SiteSource<'a> {
         )
     }
 
+    /// The front verges of `building`'s lot where it stands on `graph`
+    /// (`geometry::lot_front_gaps`), measured on its site's lot front ([`Site::world_front`]),
+    /// or its whole cells' when its asset is missing. O(road points near the line).
+    pub(crate) fn front_gaps_of(
+        self,
+        building: &Building,
+        graph: &crate::simulation::network::graph::RegionGraph,
+        zone_cell_m: f32,
+    ) -> [f32; 3] {
+        let center = godot::prelude::Vector2::new(building.center_x, building.center_y);
+        match self.site_of(building) {
+            Some(site) => site
+                .world_front(zone_cell_m, center, building.facing_dir)
+                .gaps(graph, building.facing_dir),
+            None => {
+                let [half_width, half_depth] = self.lot_of(building, zone_cell_m).half_size();
+                super::geometry::lot_front_gaps(
+                    graph,
+                    center,
+                    building.facing_dir,
+                    half_width,
+                    half_depth,
+                )
+            }
+        }
+    }
+
     /// The site of `building`: its asset's own on its lot of `width_cells` x `depth_cells`;
     /// `None` when its asset is not registered. O(1) (one registry lookup), no allocation.
+    ///
+    /// A building on a built parcel that stands on a generated plot (its drive side is set,
+    /// `PARCEL-13` round P13c) gets its asset's generated site for that side, borrowed: still
+    /// O(1) and no allocation.
     pub(crate) fn site_of(self, building: &Building) -> Option<Site<'a>> {
         let asset = self.registry.get(&building.asset_id)?;
-        Some(Site::authored(
+        let drive = building
+            .drive_side
+            .filter(|_| matches!(building.parcel_id.kind(), super::LandKind::Built(_)));
+        Some(Site::of_placed(
             asset,
+            drive,
             [building.width_cells, building.depth_cells],
         ))
     }

@@ -18,7 +18,7 @@ fn round_trip(
     let mut conn = Connection::open_in_memory()?;
     conn.execute_batch(SCHEMA)?;
     let tx = conn.transaction()?;
-    save(&tx, book, owners)?;
+    save(&tx, book, owners, &BuildingAllocator::new())?;
     tx.commit()?;
     load(&conn, world)
 }
@@ -135,7 +135,7 @@ fn bad_parcel_rows_are_refused() {
     conn.execute_batch(SCHEMA).unwrap();
     {
         let tx = conn.transaction().unwrap();
-        save(&tx, &ParcelBook::new(world), &SavedParcelOwners::default()).unwrap();
+        save(&tx, &ParcelBook::new(world), &SavedParcelOwners::default(), &BuildingAllocator::new()).unwrap();
         tx.commit().unwrap();
     }
     let refused = |sql: &str, why: &str| {
@@ -287,7 +287,7 @@ fn parcel_save_record_on_the_benchmark_city() {
             memory.execute_batch(SCHEMA).unwrap();
             let tx = memory.transaction().unwrap();
             let t = Instant::now();
-            save(&tx, &core.parcels, &owners).unwrap();
+            save(&tx, &core.parcels, &owners, &core.allocator).unwrap();
             writer_ms.push(ms(t));
             tx.commit().unwrap();
         }

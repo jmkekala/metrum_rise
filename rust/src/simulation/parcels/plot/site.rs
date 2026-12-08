@@ -110,9 +110,20 @@ impl PlotLayout {
         let way = |points: [[i64; 2]; 4]| -> Box<[[f32; 2]]> {
             points.iter().map(|&p| self.local_m(p)).collect()
         };
-        let door_way = self.door_way().map(way);
+        // A way's door end is the main entrance's own position, not its millimetre reading:
+        // the walkers' way starts where the entrance cache puts the door, bit for bit
+        // (`walk_ways.rs`), as an authored way does (round P13c).
+        let door = [house.entrance.position[0], house.entrance.position[2]];
+        let door_way = self.door_way().map(way).map(|mut way| {
+            way[0] = door;
+            way
+        });
         let stop_ways = (0..self.places())
-            .map(|k| (2 + u32::from(k), way(self.stop_way(k))))
+            .map(|k| {
+                let mut way = way(self.stop_way(k));
+                way[3] = door;
+                (2 + u32::from(k), way)
+            })
             .collect();
         PlotSite {
             lot,

@@ -191,6 +191,7 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         side,
         // The census reads no side street (`ZONE-15`); the copy's buildings have none.
         side_road: _,
+        drive_side,
         cell_x,
         cell_y,
         occupancy,
@@ -253,6 +254,8 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         edge(*edge_idx)
     });
     out.u8(*side as u8);
+    // a generated plot's drive side, which its site and door read: 0 none, else its byte + 1
+    out.u8(drive_side.map_or(0, |side| side.byte() + 1));
     out.index(*cell_x);
     out.u16(*cell_y);
     out.u32(*occupancy);
@@ -338,6 +341,13 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
     let budget_distress = reader.bool()?;
     let edge_idx = reader.index()?;
     let side = reader.u8()? as i8;
+    let drive_side = match reader.u8()? {
+        0 => None,
+        byte => Some(
+            crate::simulation::parcels::plot::DriveSide::from_byte(byte - 1)
+                .ok_or("census input building has an unknown drive side")?,
+        ),
+    };
     let cell_x = reader.index()?;
     let cell_y = reader.u16()?;
     let occupancy = reader.u32()?;
@@ -427,6 +437,7 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         edge_idx,
         side,
         side_road: None,
+        drive_side,
         cell_x,
         cell_y,
         occupancy,
