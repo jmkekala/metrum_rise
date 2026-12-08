@@ -175,7 +175,7 @@ fn every_test_block_gives_the_prototypes_sites() {
 /// Over the 299 test blocks, per rectangle: chosen groups, every valid group, parcels that
 /// carry the rectangle alone at their side and leg, windows over the cap, parcels in which the
 /// rectangle fits by section 6. The prototype's `join9` and `fit9` print the same sums.
-const SITE_TOTALS: [[u32; 5]; 2] = [[1_086, 1_849, 0, 28, 17], [917, 1_607, 0, 27, 8]];
+const SITE_TOTALS: [[u32; 5]; 2] = [[1_055, 1_775, 2, 51, 24], [905, 1_533, 0, 38, 9]];
 
 // ---------------------------------------------------------------------------------------------
 // The prototype's results: the box split's tree on every test block, with twelve wanted
@@ -430,8 +430,8 @@ fn joined_plots_of_the_strips_built_give_the_prototypes_cut() {
 /// with a group, plots built, other parcels of the free cut, those of them unchanged, parcels
 /// that are new. Then every valid group built alone: cases, plots, and the same three.
 const BUILT_SITE_COUNTS: [[u32; 10]; 2] = [
-    [250, 1_086, 910, 910, 0, 1_849, 1_849, 31_545, 31_545, 0],
-    [247, 917, 1_045, 1_045, 0, 1_607, 1_607, 27_466, 27_466, 0],
+    [256, 1_055, 699, 699, 0, 1_775, 1_775, 27_646, 27_646, 0],
+    [254, 905, 847, 847, 0, 1_533, 1_533, 23_829, 23_829, 0],
 ];
 
 // Writes the cases of `joined_plots_of_the_strips_built_give_the_prototypes_cut` for the
@@ -1236,7 +1236,7 @@ fn box_picks(raw: &RawBlock, key: u64) -> Vec<Option<(u32, Vec<Point>)>> {
 /// The rectangles the strips' picks are tried with: the houses' own, two between, and the
 /// research's two row-house rectangles.
 const STRIP_RECTS: [(i64, i64); 5] = [
-    (14_000, 18_000),
+    (HOUSES.rect_width, HOUSES.rect_depth),
     (25_000, 20_000),
     (32_000, 22_000),
     (40_000, 24_000),

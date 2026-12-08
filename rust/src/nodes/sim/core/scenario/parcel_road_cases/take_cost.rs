@@ -134,9 +134,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // free parcel at all; F1b puts the vertex on the curb, and the cut gives four free house
 // parcels along the new south curb on the land of the taken houses (x -145 to -55, z -141.5
 // to -106.9). The stroke's products and both undos are the same bytes.
+// Round P7b recorded all three again: the houses' building rectangle in force grew from 14 x 18 m
+// to 18 x 22 m, so the town's house land is cut into other parcels and grows other houses
+// before, after and without the edits (F3's products were `1c2d3370a47caa56`,
+// `3f247c8fe72baea6` and `48a19360164eb621`); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x1c2d3370a47caa56, 0x48a19360164eb621),
-    ("widening", 0x3f247c8fe72baea6, 0x48a19360164eb621),
+    ("stroke", 0xf981aa6f5218d0a4, 0x3c8b49d1e825f982),
+    ("widening", 0xf9cf5d7835417538, 0x3c8b49d1e825f982),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

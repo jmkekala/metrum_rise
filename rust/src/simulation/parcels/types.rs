@@ -445,8 +445,10 @@ impl Profile {
         }
     }
 
-    /// Houses: 14 x 18 m, widths 18 to 28 m round 23 m, at most 40 m, strips 40 m deep.
-    pub const HOUSES: Profile = Profile::strips(1, 14_000, 18_000, 23_000, 5_000, 40_000, 40_000);
+    /// Houses: 18 x 22 m (the user's decision of 2026-12-08: the smallest generated house plot,
+    /// 17.70 x 21.44 m, with a margin), widths 18 to 28 m round 23 m, at most 40 m, strips 40 m
+    /// deep.
+    pub const HOUSES: Profile = Profile::strips(1, 18_000, 22_000, 23_000, 5_000, 40_000, 40_000);
     /// City centre and apartment blocks: 24.71 x 15 m, grain 1,300 m2 (placeholder values).
     pub const CITY: Profile = Profile::box_split(12, 24_710, 15_000, 1_300_000_000);
     /// Industry: 21.1 x 27.5 m, grain 2,000 m2 (placeholder values).
@@ -710,7 +712,7 @@ mod tests {
     fn the_shipped_profiles_hold_the_values_in_force() {
         let h = Profile::HOUSES;
         assert_eq!(h.method, SplitMethod::Strips);
-        assert_eq!((h.rect_width, h.rect_depth), (14_000, 18_000));
+        assert_eq!((h.rect_width, h.rect_depth), (18_000, 22_000));
         // the re-cut limit: greatest width x depth = 1,600 m2
         assert_eq!(h.greatest_area, 1_600_000_000);
         assert_eq!(h.drive_width, 5_000);

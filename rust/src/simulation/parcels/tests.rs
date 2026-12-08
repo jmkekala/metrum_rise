@@ -634,10 +634,11 @@ fn a_valid_result_passes_both_checks() {
 #[test]
 fn overlapping_parcels_are_caught_by_both_checks() {
     let block = street_block();
+    // each strip at least the houses' W wide, so that the overlap is the only fault
     let parcels = [
         strip(0, 20_000),
-        strip(19_000, 45_000),
-        strip(45_000, 60_000),
+        strip(19_000, 40_000),
+        strip(40_000, 60_000),
     ];
     let v = check_parcels(&block, &Profile::HOUSES, &parcels);
     assert_eq!((v.overlap, v.total()), (1, 1));
@@ -797,9 +798,10 @@ fn an_overlap_with_a_built_parcel_is_caught_by_both_checks() {
 fn a_parcel_without_frontage_is_caught() {
     let block = street_block();
     let houses = Profile::HOUSES;
-    // a strips parcel states its frontage: 13.999 m is under the rectangle's 14 m
-    let v = check_parcels(&block, &houses, &[strip(0, 13_999), strip(13_999, 28_000)]);
-    // (and a parcel 13.999 m wide holds no rectangle 14 m wide)
+    let w = houses.rect_width;
+    // a strips parcel states its frontage: 1 mm under the rectangle's width is too little
+    let v = check_parcels(&block, &houses, &[strip(0, w - 1), strip(w - 1, 2 * w)]);
+    // (and a parcel 1 mm narrower than the rectangle holds none)
     assert_eq!((v.frontage, v.rectangle, v.total()), (1, 1, 2));
     // at a dead end the drive width is enough, and less than it is not; the rectangle may
     // stand anywhere, here in the room behind a 5 m drive
@@ -971,7 +973,7 @@ fn the_expected_results_are_whole_and_their_list_hashes_are_the_prototypes() {
     }
     let lists: Vec<(u32, u64)> = exp.lists.iter().map(|l| (l.parcels, l.hash)).collect();
     let want = [
-        (3_348, 0x440f_3f8b_e3bd_b5a2),
+        (2_913, 0x98f4_96b4_937d_0672),
         (1_672, 0x22bf_c6e0_63e5_5eb7),
         (1_468, 0x5939_bb87_f510_5848),
         (1_216, 0x8a8a_307f_6249_be5f),
@@ -1053,8 +1055,8 @@ fn the_stored_prototype_results_pass_both_checks_and_hash_as_recorded() {
             }] += 1;
         }
     }
-    assert_eq!((results, parcels, built_parcels), (80, 669, 216));
-    assert_eq!(kinds, [444, 3, 222]);
+    assert_eq!((results, parcels, built_parcels), (80, 618, 197));
+    assert_eq!(kinds, [398, 4, 216]);
 }
 
 // ---------------------------------------------------------------------------------------------

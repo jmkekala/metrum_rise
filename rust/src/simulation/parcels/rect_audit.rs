@@ -530,7 +530,9 @@ fn every_stored_prototype_parcel_holds_its_profiles_rectangle() {
             }
         }
     }
-    assert_eq!((parcels, held), (669, 669));
+    assert_eq!((parcels, held), (618, 618));
     assert_eq!((c.disagree, c.unsound), (0, 0), "{c:?}");
-    assert!(c.street_fits > 800 && c.street_fails > 800, "{c:?}");
+    // both answers often enough to be worth comparing (on the houses' cut of round P7b, 771
+    // fits and 1,701 fails at the street; 800 each before, on 669 stored parcels)
+    assert!(c.street_fits > 750 && c.street_fails > 750, "{c:?}");
 }

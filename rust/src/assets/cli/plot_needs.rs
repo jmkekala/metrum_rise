@@ -163,7 +163,8 @@ mod tests {
         let houses = &report["profiles"][0];
         assert_eq!(houses["profile"], "houses");
         assert_eq!(houses["from_assets"]["rect_mm"], json!([20_000, 20_000]));
-        assert_eq!(houses["in_force"]["rect_mm"], json!([14_000, 18_000]));
+        let h = Profile::HOUSES;
+        assert_eq!(houses["in_force"]["rect_mm"], json!([h.rect_width, h.rect_depth]));
         assert!(text(&report).lines().count() > assets.len());
     }
 }

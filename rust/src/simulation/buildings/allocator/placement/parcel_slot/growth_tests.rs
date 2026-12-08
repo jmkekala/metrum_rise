@@ -262,19 +262,26 @@ fn the_zoning_lookups_give_free_lands_answer() {
         terrain: &core.heightmap,
         parcels: Some(&core.parcels),
     };
-    let other = core.allocator.select_demand_spawn_alternative(
-        &house,
-        &assets,
-        &core.zoning,
-        &core.region_graph,
-        &catalog,
-        &[],
-        environment,
-        |_| true,
-    );
-    let other = other.expect("another house on the same land");
-    assert_eq!(other.parcel_id, house.parcel_id);
-    assert_ne!(other.asset_id, house.asset_id);
+    // the first house candidate whose land holds another asset (round P7b: on the houses' larger
+    // cut the first candidate stands on a corner parcel that only its own asset fits)
+    let alternative = |action: &DemandSpawnAction| {
+        core.allocator.select_demand_spawn_alternative(
+            action,
+            &assets,
+            &core.zoning,
+            &core.region_graph,
+            &catalog,
+            &[],
+            environment,
+            |_| true,
+        )
+    };
+    let (with_other, other) = (found.residential.iter())
+        .filter(|c| c.action.asset_id.starts_with(HOUSE))
+        .find_map(|c| Some((c.action.clone(), alternative(&c.action)?)))
+        .expect("another house on the same land");
+    assert_eq!(other.parcel_id, with_other.parcel_id);
+    assert_ne!(other.asset_id, with_other.asset_id);
     let without = BuildingSiteEnvironment {
         parcels: None,
         ..environment
@@ -282,7 +289,7 @@ fn the_zoning_lookups_give_free_lands_answer() {
     assert!(
         core.allocator
             .select_demand_spawn_alternative(
-                &house,
+                &with_other,
                 &assets,
                 &core.zoning,
                 &core.region_graph,

@@ -403,7 +403,7 @@ fn a_dead_end_parcel_is_placed_at_its_cap_or_not_at_all() {
         polygon: &polygon,
         front: &front,
     };
-    let need = centred(14_000, 18_000);
+    let need = centred(Profile::HOUSES.rect_width, Profile::HOUSES.rect_depth);
     assert!(
         rect_any(
             &polygon,
@@ -415,9 +415,9 @@ fn a_dead_end_parcel_is_placed_at_its_cap_or_not_at_all() {
     );
     assert!(place_site(&plot, &need, &mut RectScratch::default()).is_none());
     // the test blocks' dead-end stubs: a dead-end parcel has about a drive's width of cap
-    // (5 to 27 m), so of their 97 a 10 x 10 m need stands at the cap of 12 and a 20 x 20 m house
-    // at the cap of none, though it fits further in on 50 (`docs/parcels.md` section 18.8). Each
-    // pose found at a real cap holds.
+    // (5 to 27 m), so of their 59 a 10 x 10 m need stands at the cap of 16 and a 20 x 20 m house
+    // at the cap of none, though it fits further in on 57 (`docs/parcels.md` section 18.8; 97, 12
+    // and 50 on the houses' cut before round P7b). Each pose found at a real cap holds.
     let houses = Profile::HOUSES;
     let mut taken = [0; 2];
     let mut away = 0;
@@ -455,7 +455,7 @@ fn a_dead_end_parcel_is_placed_at_its_cap_or_not_at_all() {
             }
         }
     }
-    assert_eq!((taken, away), ([12, 0], 50));
+    assert_eq!((taken, away), ([16, 0], 57));
 }
 
 fn street_side(key: u64) -> StreetSide {
