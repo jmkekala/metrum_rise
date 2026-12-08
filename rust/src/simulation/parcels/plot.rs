@@ -23,7 +23,9 @@
 //! ([`HousePlot`]), and growth places a residential-low building on a parcel by [`plot_on`].
 
 pub mod border;
+mod court;
 mod house;
+pub mod industry;
 mod inputs;
 mod layout;
 #[cfg(test)]

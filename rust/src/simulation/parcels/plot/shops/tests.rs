@@ -144,17 +144,20 @@ fn bay_rect(layout: &ShopLayout) -> Option<[i64; 4]> {
     ])
 }
 
-fn rectangle(w: i64, d: i64) -> Vec<Point> {
+pub(in crate::simulation::parcels::plot) fn rectangle(w: i64, d: i64) -> Vec<Point> {
     vec![[0, 0], [w, 0], [w, d], [0, d]]
 }
 
-fn street_first(n: usize) -> Vec<bool> {
+pub(in crate::simulation::parcels::plot) fn street_first(n: usize) -> Vec<bool> {
     let mut front = vec![false; n];
     front[0] = true;
     front
 }
 
-fn plot<'a>(polygon: &'a [Point], front: &'a [bool]) -> Plot<'a> {
+pub(in crate::simulation::parcels::plot) fn plot<'a>(
+    polygon: &'a [Point],
+    front: &'a [bool],
+) -> Plot<'a> {
     Plot {
         origin: [1_000_000, 2_000_000],
         polygon,
@@ -167,14 +170,14 @@ fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand
 }
 
 // Open overlap of two rectangles: touching edges do not overlap.
-fn overlaps(r: [i64; 4], s: [i64; 4]) -> bool {
+pub(in crate::simulation::parcels::plot) fn overlaps(r: [i64; 4], s: [i64; 4]) -> bool {
     r[0] < s[2] && s[0] < r[2] && r[1] < s[3] && s[1] < r[3]
 }
 
 // Whether `r` is covered by the union of `paving`, exactly: every cell of the grid made by the
 // rectangles' edges inside `r` lies in some paving rectangle (tested at its middle, doubled to
 // stay whole).
-fn covered(r: [i64; 4], paving: &[[i64; 4]]) -> bool {
+pub(in crate::simulation::parcels::plot) fn covered(r: [i64; 4], paving: &[[i64; 4]]) -> bool {
     let cuts = |lo: i64, hi: i64, c: usize| {
         let mut v: Vec<i64> = (paving.iter())
             .flat_map(|p| [p[c], p[c + 2]])
@@ -198,7 +201,12 @@ fn covered(r: [i64; 4], paving: &[[i64; 4]]) -> bool {
 
 // The bounding box, outward to the millimetre, of a corridor of `width` along the leg `p q`
 // reaching `reach` past both ends (the lot proof's swept body): a box holding the true corridor.
-fn corridor(p: [i64; 2], q: [i64; 2], width: f64, reach: f64) -> [i64; 4] {
+pub(in crate::simulation::parcels::plot) fn corridor(
+    p: [i64; 2],
+    q: [i64; 2],
+    width: f64,
+    reach: f64,
+) -> [i64; 4] {
     let (dx, dy) = ((q[0] - p[0]) as f64, (q[1] - p[1]) as f64);
     let len = dx.hypot(dy);
     let (ux, uy) = (dx / len, dy / len);
@@ -213,7 +221,7 @@ fn corridor(p: [i64; 2], q: [i64; 2], width: f64, reach: f64) -> [i64; 4] {
     ]
 }
 
-fn square(c: [i64; 2], side: f64) -> [i64; 4] {
+pub(in crate::simulation::parcels::plot) fn square(c: [i64; 2], side: f64) -> [i64; 4] {
     let h = side / 2.0;
     [
         (c[0] as f64 - h).floor() as i64,

@@ -147,7 +147,10 @@ pub(crate) fn check_site(
     let mut check = SiteCheck::default();
     let exact_origin = need_reading(&saved, &rect, need, [0, 0]);
     let origin_error = [0, 1].map(|c| (pose.origin[c] as f64 - exact_origin[c]).abs());
-    if origin_error.iter().any(|&e| e > 1.0) {
+    // The pose rounds the centre and the offset to the millimetre each, so 1 mm is reached
+    // exactly when both stand at a half (an odd need width on an axis-aligned frame); the
+    // reading in `f64` at world scale adds about 1e-10 mm to it.
+    if origin_error.iter().any(|&e| e > 1.0 + 1e-6) {
         return Err(format!("the origin {pose:?} is off {origin_error:?} mm"));
     }
     check.origin_mm = origin_error[0].hypot(origin_error[1]);

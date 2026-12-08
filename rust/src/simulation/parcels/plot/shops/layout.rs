@@ -5,14 +5,11 @@
 //! bit. Rectangles are `[a0, b0, a1, b1]` in `R`'s frame, millimetres: `a` along the street from
 //! `R`'s left street corner seen from the street, `b` back from its street line.
 
+use super::super::court::{Court, across, court_extent, court_size};
 use super::super::{
-    BAND_CLEARANCE_MM, FRONT_GAP_MM, LANDING_MM, PLACE_WIDTH_MM, REAR_GAP_MM, Refusal, SIDE_GAP_MM,
-    WALK_WIDTH_MM,
+    BAND_CLEARANCE_MM, FRONT_GAP_MM, LANDING_MM, REAR_GAP_MM, Refusal, SIDE_GAP_MM,
 };
-use super::{
-    AISLE_MM, BAY_LENGTH_MM, COLUMN_MM, DOCK_REACH_MM, FRONT_ROOM_MM, LANE_GAP_MM, LANE_MM,
-    ROWS_MAX, ShopInputs,
-};
+use super::{BAY_LENGTH_MM, DOCK_REACH_MM, LANE_MM, ShopInputs};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
 
@@ -57,11 +54,6 @@ pub struct ShopSurface {
     pub name: &'static str,
 }
 
-// `ceil(x / y)` for positive integers.
-fn ceil_div(x: i64, y: i64) -> i64 {
-    (x + y - 1) / y
-}
-
 impl ShopLayout {
     /// The layout of `shop` (21.4 steps 1 to 3 and 5 to 8; step 4 places it):
     ///
@@ -78,26 +70,16 @@ impl ShopLayout {
     /// Integers only; O(1).
     pub fn make(shop: &ShopInputs) -> ShopLayout {
         let (w, d) = shop.size();
-        let m = i64::from(shop.places);
-        let columns = ceil_div(m, ROWS_MAX);
-        let rows = ceil_div(m, columns);
-        let court_w = COLUMN_MM * columns + AISLE_MM * ceil_div(columns, 2);
-        let court_d = SETBACK_RUN_MM + PLACE_WIDTH_MM * rows + FRONT_ROOM_MM;
+        let (columns, rows) = court_size(shop.places);
+        let (court_w, court_d) = court_extent(columns, rows);
         let [a0, b0] = shop.box_lo;
         // the lane's ends and the court's left edge from the box's left end
-        let (lane, court) = match shop.dock {
-            None => (None, (w - court_w).div_euclid(2)),
-            Some([la, _]) => {
-                let (xl, xd) = (la - a0, shop.door[0] - a0);
-                let (l0, l1) = (xl - LANE_MM / 2, xl + LANE_MM / 2);
-                let court = if xd >= xl {
-                    l1 + LANE_GAP_MM
-                } else {
-                    l0 - LANE_GAP_MM - court_w
-                };
-                (Some((l0, l1)), court)
-            }
-        };
+        let (lane, court) = across(
+            w,
+            court_w,
+            shop.door[0] - a0,
+            shop.dock.map(|[la, _]| la - a0),
+        );
         let front_gap = match shop.dock {
             None => court_d,
             Some([_, lb]) => court_d.max(DOCK_REACH_MM + b0 - lb),
@@ -183,47 +165,33 @@ impl ShopLayout {
 
     /// The number of aisles, `ceil(c / 2)`, each with its car Driveway.
     pub fn aisles(&self) -> u8 {
-        self.columns.div_ceil(2)
+        self.court_plan().aisles()
+    }
+
+    // The court as placed: its left edge, columns, rows and the front gap.
+    fn court_plan(&self) -> Court {
+        Court {
+            left: i64::from(self.court),
+            columns: self.columns,
+            rows: self.rows,
+            front_gap: self.front_gap(),
+        }
     }
 
     /// The court's extent `[a0, Fs - b, a1, Fs]`: its columns and aisles, from the street side of
     /// its first row to the front face (the aisles run on to the street line). O(1).
     pub fn court(&self) -> [i64; 4] {
-        let c = i64::from(self.columns);
-        let w = COLUMN_MM * c + AISLE_MM * ceil_div(c, 2);
-        let a0 = i64::from(self.court);
-        [a0, self.first_row(), a0 + w, self.front_gap()]
-    }
-
-    // The street side of the court's first row: the rows end `FRONT_ROOM` before the face.
-    fn first_row(&self) -> i64 {
-        self.front_gap() - FRONT_ROOM_MM - PLACE_WIDTH_MM * i64::from(self.rows)
-    }
-
-    // Column `k`'s group start, and whether it is its group's right column: groups of
-    // [column, aisle, column] from the court's left edge, the last of an odd count [column,
-    // aisle].
-    fn group_of(&self, k: u8) -> (i64, bool) {
-        let width = 2 * COLUMN_MM + AISLE_MM;
-        (i64::from(self.court) + width * i64::from(k / 2), k % 2 == 1)
+        self.court_plan().extent()
     }
 
     /// Aisle `g` across the whole depth it is paved: `[a0, 0, a0 + 6,000, Fs]`. O(1).
     pub fn aisle(&self, g: u8) -> [i64; 4] {
-        let (x, _) = self.group_of(2 * g);
-        [x + COLUMN_MM, 0, x + COLUMN_MM + AISLE_MM, self.front_gap()]
+        self.court_plan().aisle(g)
     }
 
     /// Column `k` of places: `[a0, first row, a0 + 5,000, Fs - FRONT_ROOM]`. O(1).
     pub fn column(&self, k: u8) -> [i64; 4] {
-        let (x, right) = self.group_of(k);
-        let a0 = if right { x + COLUMN_MM + AISLE_MM } else { x };
-        [
-            a0,
-            self.first_row(),
-            a0 + COLUMN_MM,
-            self.front_gap() - FRONT_ROOM_MM,
-        ]
+        self.court_plan().column(k)
     }
 
     /// Place `i`: column `i / r`, row `i % r` counted from the building outward, 2,500 along `b`
@@ -231,30 +199,19 @@ impl ShopLayout {
     /// entry edge on the aisle's side, forward away from the aisle (`-a` in a left column, `+a`
     /// in a right one). O(1).
     pub fn place(&self, i: u8) -> ([i64; 4], u8) {
-        let (k, row) = (i / self.rows, i64::from(i % self.rows));
-        let [a0, _, a1, end] = self.column(k);
-        let b1 = end - PLACE_WIDTH_MM * row;
-        ([a0, b1 - PLACE_WIDTH_MM, a1, b1], k / 2)
+        self.court_plan().place(i)
     }
 
     /// Place `i`'s anchor: its entry edge's middle on its aisle's side and its forward along `a`
     /// (`-1` or `+1`). O(1).
     pub fn place_anchor(&self, i: u8) -> ([i64; 2], i64) {
-        let ([a0, b0, a1, b1], aisle) = self.place(i);
-        let [g0, ..] = self.aisle(aisle);
-        let mid = (b0 + b1) / 2;
-        if a1 <= g0 {
-            ([a1, mid], -1)
-        } else {
-            ([a0, mid], 1)
-        }
+        self.court_plan().place_anchor(i)
     }
 
     /// Aisle `g`'s car Driveway: on `b = 0` at the aisle's middle, pointing in, 6,000 wide;
     /// `([a, b], width)`. O(1).
     pub fn driveway(&self, g: u8) -> ([i64; 2], i64) {
-        let [a0, _, a1, _] = self.aisle(g);
-        ([(a0 + a1) / 2, 0], AISLE_MM)
+        self.court_plan().driveway(g)
     }
 
     /// The dock, when the shop has a loading door: the lane `[a - 2,250, 0, a + 2,250, b]` from
@@ -278,15 +235,6 @@ impl ShopLayout {
         self.docked.then_some(self.dock.map(i64::from))
     }
 
-    // The middle of the aisle nearest the main door along `a`; the lower on a tie.
-    fn door_aisle_middle(&self) -> i64 {
-        let ad = self.door()[0];
-        (0..self.aisles())
-            .map(|g| self.driveway(g).0[0])
-            .min_by_key(|&mid| ((mid - ad).abs(), mid))
-            .unwrap_or(ad)
-    }
-
     /// The paved surfaces (step 7) in a fixed order, those of zero area left out:
     ///
     /// - each aisle: asphalt, a setback surface over `b in [0, RUN]`, on the pad over `[RUN,
@@ -301,8 +249,6 @@ impl ShopLayout {
     /// O(columns); writes into `out` (cleared).
     pub fn surfaces(&self, out: &mut Vec<ShopSurface>) {
         out.clear();
-        let fs = self.front_gap();
-        let path = fs - WALK_WIDTH_MM;
         let mut push = |rect: [i64; 4], material, setback, name| {
             if rect[0] < rect[2] && rect[1] < rect[3] {
                 out.push(ShopSurface {
@@ -313,26 +259,9 @@ impl ShopLayout {
                 });
             }
         };
-        use SiteSurfaceMaterial::{Asphalt, Concrete};
-        for g in 0..self.aisles() {
-            let [a0, _, a1, _] = self.aisle(g);
-            push([a0, 0, a1, SETBACK_RUN_MM], Asphalt, true, "aisle");
-            push([a0, SETBACK_RUN_MM, a1, path], Asphalt, false, "aisle pad");
-        }
-        for k in 0..self.columns {
-            let [a0, b0, a1, _] = self.column(k);
-            push([a0, b0, a1, path], Asphalt, false, "places");
-        }
-        let [c0, _, c1, _] = self.court();
-        let ([ad, bd], h) = (self.door(), WALK_WIDTH_MM / 2);
-        push(
-            [c0.min(ad - h), path, c1.max(ad + h), fs],
-            Concrete,
-            false,
-            "front path",
-        );
-        push([ad - h, fs, ad + h, bd], Concrete, false, "porch");
+        self.court_plan().paving(self.door(), &mut push);
         if let Some([l0, _, l1, lb]) = self.lane() {
+            use SiteSurfaceMaterial::Asphalt;
             push([l0, 0, l1, SETBACK_RUN_MM], Asphalt, true, "lane");
             push([l0, SETBACK_RUN_MM, l1, lb], Asphalt, false, "lane pad");
         }
@@ -342,25 +271,13 @@ impl ShopLayout {
     /// 600` at the door's `a`, the same line at the middle of the aisle nearest the door, and
     /// that aisle's middle on `b = 0`. O(aisles).
     pub fn door_way(&self) -> [[i64; 2]; 4] {
-        let (door, mid) = (self.door(), self.door_aisle_middle());
-        let path = self.front_gap() - WALK_WIDTH_MM / 2;
-        [door, [door[0], path], [mid, path], [mid, 0]]
+        self.court_plan().door_way(self.door())
     }
 
     /// The stop way of place `i` (step 8), the stop first and the door last: the place's
     /// middle, its aisle's middle at the place's middle `b`, that aisle's middle on the front
     /// path's line, the door's `a` on that line, the door. O(1).
     pub fn stop_way(&self, i: u8) -> [[i64; 2]; 5] {
-        let ([a0, b0, a1, b1], g) = self.place(i);
-        let (mid, bm) = (self.driveway(g).0[0], (b0 + b1) / 2);
-        let path = self.front_gap() - WALK_WIDTH_MM / 2;
-        let door = self.door();
-        [
-            [(a0 + a1) / 2, bm],
-            [mid, bm],
-            [mid, path],
-            [door[0], path],
-            door,
-        ]
+        self.court_plan().stop_way(i, self.door())
     }
 }
