@@ -42,6 +42,8 @@ use std::sync::Arc;
 mod face_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 /// A release within this of the press is a click, millimetres.
 pub(crate) const CLICK_MM: i64 = 1_000;
