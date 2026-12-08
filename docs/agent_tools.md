@@ -304,7 +304,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 
 | Command | Example | Does |
 |---|---|---|
-| `build --wt WT --tag T [--what bins,so,test]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, and `needs_worktree` |
+| `build --wt WT --tag T [--what bins,so,test] [--debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--debug` copies the worktree's warm debug profile instead (`PARCEL-09` round V1: a round's own stills without a quarter of an hour's release build; slower to run, never a timing side) |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
@@ -451,12 +451,28 @@ script is written by hand. A job file names the builds, the pack copy, the light
   same frame names, 71 of them bitwise equal to W2B's from the day before and the median frame
   0.05 % changed.
 - **Parcels and switches** (`PARCEL-11` round X2). `"parcels": true` (the job's, or a scene's own)
-  shows the parcel system's paint tint and parcel outlines as the paint tool shows them (the tool
-  itself off), and each still waits until both drawings have landed (`settled()` of
-  `parcel_paint_overlay.gd` and `parcel_outlines.gd`; a build without it waits for the terrain
-  alone). `"env": {"NAME": "value"}` is set for every `metrum-game` call and the Godot launch of
+  shows the parcel system's drawing as the zoning tool shows it (the tool itself off): since
+  round V1 the parcels' fills and outlines and the zoned frontage, one drawing; each still waits
+  until it has landed (`settled()` of `parcel_outlines.gd`; a build without it waits for the
+  terrain alone). `"env": {"NAME": "value"}` is set for every `metrum-game` call and the Godot launch of
   the job, so one build shoots a variant switched at start-up; `shoot.json` and `INDEX.txt` record
   both.
+- **The zoning tool's pointer and the interface** (`PARCEL-09` round V1, [`parcels.md`
+  20.19](parcels.md#2019-as-built-round-v1)). A named view (`eye` and `target`, or `h`; never a
+  preset's) may drive the zoning tool as a player does: `"pointer": {"control": "street"|"block",
+  "value": CODE, "hover": [X, Z]}` moves the pointer to that ground point and waits for the
+  hover's answer; `"drag": [[X, Z], ...]` presses at the first point and moves through the others
+  with the button held, a frame each, and is held open at the shot with its live parcels landed,
+  then cancelled by a right-click; `"release": true` commits it instead, as the player's release
+  (a scene zoned in the game, as the round's city was). Values are the bridge's codes (0 erase, 1
+  to 9 the land uses, 10 keep empty). The tool runs as the Zoning palette's tile runs it, and the
+  events go through its own script (`paint_tool.gd` reads the pointer from its events), so the
+  stills show the tool's own drawing. `"ui": true` shows the game's interface over the world for
+  the view; `"tooltip": "tool"|"control:N"|"value:N"` puts the pointer on that tile and shows its
+  tooltip card (`HudIcons.flash_tooltip`: a synthetic pointer does not raise the hover's timer).
+  Each image's `capture.json` row records what the tool said (`tool`: the status line, the
+  hover's and the drag's words, the snaps, the previewed chunks). The job's views are checked
+  before any build is read (`tools/test_game.py`, `test_a_view_drives_the_zoning_tool_and_shows_the_interface`).
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
   eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is

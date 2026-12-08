@@ -70,6 +70,13 @@ impl PaintBridge {
         self.job.is_some() || self.wanted
     }
 
+    // The drag's status line as the last landed preview left it (`ZoningDrag::status`): what
+    // `paint_preview`'s ready answer carries, so the words follow a preview that lands while
+    // the pointer is still. `O(1)` beside the words' own.
+    pub(super) fn drag_status(&self) -> String {
+        self.drag.status()
+    }
+
     // Starts the cut of the drag's lines on the background pool when none is in flight and the
     // lines changed since the last started; `queries` gives the published ground to lay on.
     fn start_preview(&mut self, queries: &crate::nodes::sim::core::FrameQueries) {
@@ -143,7 +150,7 @@ impl PaintBridge {
     // `words::drag_status`), `pending` (a preview in flight or waiting), `snaps` (the stretch's
     // ends on a snap place) and the stretch's curb lines with the snaps' marks laid on the
     // published ground as the outlines' triangle list (`curb`: `vertices`, `uv`, `uv2`,
-    // `custom0`, `indices`; looks 3 and 15).
+    // `custom0`, `indices`; looks 3, or 16 while too short, and 15).
     fn answer(&self, queries: &crate::nodes::sim::core::FrameQueries) -> VarDictionary {
         let mut result = VarDictionary::new();
         result.set("busy", false);
@@ -164,8 +171,14 @@ impl PaintBridge {
         result.set("pending", self.pending());
         let marks = self.drag.marks();
         result.set("snaps", marks.len() as i64);
+        // a stretch too short for a parcel of its land use is drawn hollow (round V1)
+        let stretch = if self.drag.long_enough() {
+            OutlineLook::Stretch
+        } else {
+            OutlineLook::StretchShort
+        };
         let lines: Vec<(&[Point], OutlineLook)> = (self.drag.lines().iter())
-            .map(|(_, l)| (l.as_slice(), OutlineLook::Stretch))
+            .map(|(_, l)| (l.as_slice(), stretch))
             .chain(marks.iter().map(|m| (m.as_slice(), OutlineLook::Snap)))
             .collect();
         let mesh = paint_mask::curb_mesh(&lines, queries, OUTLINE_LIFT_M);
@@ -466,13 +479,13 @@ impl SimulationNode {
 }
 
 // The colours of the two values that zone nothing, sRGB.
-const ERASE_COLOUR: [f32; 3] = [0.92, 0.92, 0.92];
+const ERASE_COLOUR: [f32; 3] = [0.86, 0.3, 0.27];
 const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
 
-/// A line value's colour, sRGB: the one definition that the zoning tool's values
-/// (`paint_values`: the tiles, the stretch's and the curb lines' colours) and the ground's tint
-/// (`get_parcel_paint_palette`, round T2: the land uses') all read. A land use's is its zoning
-/// profile's, keep empty's when no profile is loaded for it. `O(1)` lookups.
+/// A line value's colour, sRGB: the one definition that the zoning tool's values read
+/// (`paint_values`: the tiles, and the drawing's stretch, curb bands and the parcels' fills,
+/// round V1). A land use's is its zoning profile's, keep empty's when no profile is loaded for
+/// it. `O(1)` lookups.
 pub(super) fn paint_colour(core: &SimCore, value: LineValue) -> [f32; 3] {
     match value {
         LineValue::Erase => ERASE_COLOUR,

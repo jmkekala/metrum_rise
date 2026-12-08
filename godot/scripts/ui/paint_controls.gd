@@ -75,6 +75,7 @@ func _ready() -> void:
 	_reason.visible = false
 	add_child(_reason)
 	paint_tool.preview_changed.connect(_on_preview)
+	paint_tool.parcels_previewed.connect(_on_parcels_previewed)
 	paint_tool.committed.connect(_on_committed)
 	paint_tool.hover_changed.connect(_on_hover)
 	paint_tool.hover_drawn.connect(_on_hover_drawn)
@@ -112,6 +113,14 @@ func value_codes() -> Array[int]:
 func control_tile(code: int) -> Button:
 	return _controls.button(code)
 
+## Chooses control `control_code` and value `value_code` as their tiles do (the stills' pointer
+## views, `docs/agent_tools.md` "Stills"); a value the tool does not offer is left as it is.
+func choose(control_code: int, value_code: int) -> void:
+	paint_tool.control = control_code
+	if _codes.has(value_code):
+		paint_tool.value = value_code
+	_sync()
+
 func _on_control(index: int) -> void:
 	paint_tool.control = index
 	_sync()
@@ -121,6 +130,13 @@ func _on_preview(answer: Dictionary) -> void:
 	if bool(answer.get("active", false)):
 		_set_status(str(answer.get("status", "")), false)
 	_show_reason(str(answer.get("reason", "")))
+
+# A drag's preview landed: Rust's status line as that preview left it (why the stretch gives no
+# parcel), shown though the pointer has not moved since.
+func _on_parcels_previewed(laid: Dictionary) -> void:
+	var words := str(laid.get("status", ""))
+	if words != "":
+		_set_status(words, false)
 
 # The release's line, as Rust words it.
 func _on_committed(result: Dictionary) -> void:

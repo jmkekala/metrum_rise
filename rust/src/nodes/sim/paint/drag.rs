@@ -58,7 +58,7 @@ pub(crate) const CLICK_MM: i64 = 1_000;
 /// millimetres.
 pub(crate) const SNAP_MM: i64 = 3_000;
 /// How far a snap's mark reaches into the land from the curb, millimetres.
-pub(crate) const SNAP_MARK_MM: i64 = 4_000;
+pub(crate) const SNAP_MARK_MM: i64 = 5_500;
 /// The click's words on a parcel of another cut, or with a value that is no land use.
 pub(crate) const DRAG_TO_REZONE: &str = "Drag along the street to rezone";
 /// A gesture whose blocks or lines changed while the pointer was down.

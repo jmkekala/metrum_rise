@@ -77,6 +77,10 @@ var _pending := false
 var _move_waiting := false
 var _rest := Timer.new()
 var _hovering := false
+# The pointer's place in the viewport as its last event gave it: the place each event happened,
+# which is where the window's pointer is for a player and where a synthetic event puts it (the
+# stills' pointer views, `docs/agent_tools.md` "Stills"); none until an event comes.
+var _pointer: Variant = null
 
 func _ready() -> void:
 	if simulation_node == null:
@@ -92,6 +96,7 @@ func set_active(enabled: bool) -> void:
 		cancel()
 		_end_rest()
 		_clear_hover()
+		_pointer = null
 	active = enabled
 
 func set_control(code: int) -> void:
@@ -135,6 +140,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _input(event: InputEvent) -> void:
 	if not active:
 		return
+	if event is InputEventMouse:
+		_pointer = event.position
 	if event is InputEventMouseMotion and not _dragging:
 		_restart_rest()
 		# over the interface the hover keeps its last answer
@@ -260,7 +267,7 @@ func _mouse_world_pos(click := false) -> Variant:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return null
-	var mouse := get_viewport().get_mouse_position()
+	var mouse: Vector2 = _pointer if _pointer is Vector2 else get_viewport().get_mouse_position()
 	var origin := camera.project_ray_origin(mouse)
 	var direction := camera.project_ray_normal(mouse)
 	var hit = (simulation_node.intersect_world_surface(origin, direction, true) if click

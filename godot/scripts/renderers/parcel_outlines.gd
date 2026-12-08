@@ -25,45 +25,62 @@
 ## what a press at the pointer takes and the parcel under it (`hover_drawn`).
 ##
 ## Every look's colour, width and dashes is the one table `LOOKS` below, but the values' colours,
-## which are Rust's (`paint_values`: the tiles' colours): the stretch, the snap marks and each
-## value's curb look take them.
+## which are Rust's (`paint_values`: the tiles' colours): the stretch and each value's curb look
+## take them.
+##
+## The look (round V1, `docs/parcels.md` 20.19): one language of bands on the land's side. Zoned
+## frontage is a band painted on the ground along the curb, on the land's side, in its value's
+## colour (keep empty dashed grey); the drag's stretch a wider, lighter band of the value (dashed
+## while too short); the hover a narrow pale dashed band; each zoned free parcel is filled exactly
+## in its land use's colour (Rust's triangles, `parcel_fill.gdshader`, its opacity lower at night)
+## and framed by a white band inside its edge; built parcels keep a quiet ink line and no fill. A
+## band is so many metres on the ground near the camera and never thinner than its pixels far
+## away (`parcel_line.gdshaderinc`).
 ##
 ## Rust methods called: try_get_parcel_draw_epochs(), try_get_parcel_chunk_states(),
 ##   try_start_parcel_outlines(), ParcelOutlineJob.try_take(), paint_values(),
 ##   get_terrain_world_size(), get_zoning_cell_chunk_span()
 extends Node3D
 
-const LineDepthShader := preload("res://scripts/shaders/road_tool_line_depth.gdshader")
-# The looks by the number Rust gives each line (`OutlineLook::number`): colour, width in pixels,
-# dash and gap in pixels (0 for a solid line). The visual choice of the early look (19.15): a free
-# parcel plain white, one not zoned fainter, a built one quiet; the drag's stretch (round F3) in
-# the value's colour, set per drag; round F4's hover, the zoned frontage of each value (codes 1 to
-# 10 at looks 5 to 14; keep empty dashed) and the snap marks. A colour of `null` is the value's,
-# from Rust.
+const LineDepthShader := preload("res://scripts/shaders/parcel_line_depth.gdshader")
+const FillShader := preload("res://scripts/shaders/parcel_fill.gdshader")
+# The looks by the number Rust gives each line (`OutlineLook::number`): colour (`null`: the
+# value's, from Rust, lightened by `STRETCH_LIGHTEN` for the stretch), width in pixels (a band's
+# least), width on the ground in metres (0: a line of that many pixels; above 0: a band on the
+# line's left, the land's side), dash and gap in pixels (0: solid). Round V1's pick
+# (`docs/parcels.md` 20.19); the options it was shown beside are its record's values.
 const LOOKS := [
-	[Color(1.0, 1.0, 1.0, 0.85), 2.0, 0.0, 0.0],
-	[Color(1.0, 1.0, 1.0, 0.4), 1.5, 0.0, 0.0],
-	[Color(0.1, 0.1, 0.1, 0.3), 1.5, 0.0, 0.0],
-	[null, 4.0, 0.0, 0.0],
-	[Color(1.0, 0.95, 0.6, 0.9), 2.5, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 0.0, 0.0],
-	[null, 3.0, 8.0, 6.0],
-	[null, 3.0, 0.0, 0.0],
+	[Color(1.0, 1.0, 1.0, 0.9), 1.25, 0.45, 0.0, 0.0], # 0 free: a white band inside the parcel
+	[Color(1.0, 1.0, 1.0, 0.45), 1.0, 0.0, 0.0, 0.0], # 1 free, not zoned
+	[Color(0.08, 0.08, 0.08, 0.4), 1.25, 0.0, 0.0, 0.0], # 2 built: a quiet ink line
+	[null, 6.0, 3.5, 0.0, 0.0], # 3 stretch
+	[Color(1.0, 0.97, 0.8, 0.95), 3.0, 1.8, 12.0, 6.0], # 4 hover: a pale dashed band
+	[null, 3.0, 2.0, 0.0, 0.0], # 5 curb: residential low
+	[null, 3.0, 2.0, 0.0, 0.0], # 6 curb: residential medium
+	[null, 3.0, 2.0, 0.0, 0.0], # 7 curb: residential high
+	[null, 3.0, 2.0, 0.0, 0.0], # 8 curb: commercial low
+	[null, 3.0, 2.0, 0.0, 0.0], # 9 curb: commercial medium
+	[null, 3.0, 2.0, 0.0, 0.0], # 10 curb: commercial high
+	[null, 3.0, 2.0, 0.0, 0.0], # 11 curb: industrial low
+	[null, 3.0, 2.0, 0.0, 0.0], # 12 curb: industrial medium
+	[null, 3.0, 2.0, 0.0, 0.0], # 13 curb: industrial high
+	[null, 3.0, 2.0, 9.0, 6.0], # 14 curb: keep empty, dashed
+	[Color(1.0, 1.0, 1.0, 1.0), 4.0, 0.0, 0.0, 0.0], # 15 snap: a white mark across the curb
+	[null, 6.0, 3.5, 7.0, 7.0], # 16 stretch too short: the stretch dashed
 ]
 const STRETCH_LOOK := 3
+const SHORT_LOOK := 16
 const SNAP_LOOK := 15
 # A value of code `c`'s curb look is `CURB_LOOK_BASE + c` (Rust's `CURB_LOOK_BASE`).
 const CURB_LOOK_BASE := 4
-# The shader's palette size (`road_tool_line.gdshaderinc`).
-const SHADER_LOOKS := 16
+# The shader's palette size (`parcel_line.gdshaderinc`, Rust's `LOOK_COUNT`).
+const SHADER_LOOKS := 17
+# How much lighter than its value the drag's stretch is drawn: it stands out from the standing
+# frontage of the same value.
+const STRETCH_LIGHTEN := 0.3
+# The fills' opacity in sunlight and once the sun is down (`parcel_fill.gdshader`).
+const FILL_ALPHA_DAY := 0.3
+const FILL_ALPHA_NIGHT := 0.2
 const UPLOADS_PER_FRAME := 2
 
 var simulation_node: Node
@@ -87,6 +104,9 @@ var hover_uploads := 0
 var _span := 512.0
 var _world := Vector2.ZERO
 var _material := ShaderMaterial.new()
+var _fill_material := ShaderMaterial.new()
+# The fills' colours by land use id (the values' colours).
+var _fill_colors := PackedColorArray()
 var _meshes := {}
 var _revisions := {}
 var _grounds := {}
@@ -121,25 +141,36 @@ func _ready() -> void:
 	_world = simulation_node.get_terrain_world_size()
 	var colors := PackedColorArray()
 	var widths := PackedFloat32Array()
+	var widths_m := PackedFloat32Array()
 	var dashes := PackedFloat32Array()
 	var gaps := PackedFloat32Array()
 	colors.resize(SHADER_LOOKS)
 	widths.resize(SHADER_LOOKS)
+	widths_m.resize(SHADER_LOOKS)
 	dashes.resize(SHADER_LOOKS)
 	gaps.resize(SHADER_LOOKS)
 	for look in range(LOOKS.size()):
 		colors[look] = LOOKS[look][0] if LOOKS[look][0] != null else Color.WHITE
 		widths[look] = LOOKS[look][1]
-		dashes[look] = LOOKS[look][2]
-		gaps[look] = LOOKS[look][3]
+		widths_m[look] = LOOKS[look][2]
+		dashes[look] = LOOKS[look][3]
+		gaps[look] = LOOKS[look][4]
 	_colors = colors
 	_material.shader = LineDepthShader
 	_material.set_shader_parameter("colors", colors)
 	_material.set_shader_parameter("widths_px", widths)
+	_material.set_shader_parameter("widths_m", widths_m)
 	_material.set_shader_parameter("dashes_px", dashes)
 	_material.set_shader_parameter("gaps_px", gaps)
 	# As the road tool's depth-tested lines.
 	_material.render_priority = 8
+	_fill_colors.resize(16)
+	_fill_material.shader = FillShader
+	_fill_material.set_shader_parameter("colors", _fill_colors)
+	_fill_material.set_shader_parameter("alpha_day", FILL_ALPHA_DAY)
+	_fill_material.set_shader_parameter("alpha_night", FILL_ALPHA_NIGHT)
+	# Under the lines.
+	_fill_material.render_priority = 7
 
 ## Drops every outline and starts again for the current world (a load or a new world).
 func full_refresh() -> void:
@@ -246,7 +277,7 @@ func _follow_ring() -> void:
 func _replace(key: Vector2i, plan: Dictionary, laid: Dictionary) -> void:
 	var revision := int(plan.revision)
 	var indices: PackedInt32Array = laid.indices
-	if revision == 0 or indices.is_empty():
+	if revision == 0 or (indices.is_empty() and (laid.get("fill_indices", PackedInt32Array()) as PackedInt32Array).is_empty()):
 		_remove(key)
 		return
 	var instance: MeshInstance3D = _meshes.get(key)
@@ -268,23 +299,35 @@ func _remove(key: Vector2i) -> void:
 		instance.queue_free()
 		_meshes.erase(key)
 
-# An outline mesh from Rust's arrays (`vertices`, `uv`, `uv2`, `custom0`, `indices`).
+# An outline mesh from Rust's arrays (`vertices`, `uv`, `uv2`, `custom0`, `indices`), and the
+# fills' surface after it when Rust laid one (`fill_vertices`, `fill_custom0`, `fill_indices`).
 func _mesh_of(laid: Dictionary) -> ArrayMesh:
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = laid.vertices
-	arrays[Mesh.ARRAY_TEX_UV] = laid.uv
-	arrays[Mesh.ARRAY_TEX_UV2] = laid.uv2
-	arrays[Mesh.ARRAY_CUSTOM0] = laid.custom0
-	arrays[Mesh.ARRAY_INDEX] = laid.indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var custom := Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not (laid.indices as PackedInt32Array).is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = laid.vertices
+		arrays[Mesh.ARRAY_TEX_UV] = laid.uv
+		arrays[Mesh.ARRAY_TEX_UV2] = laid.uv2
+		arrays[Mesh.ARRAY_CUSTOM0] = laid.custom0
+		arrays[Mesh.ARRAY_INDEX] = laid.indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, custom)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _material)
+	var fill: PackedInt32Array = laid.get("fill_indices", PackedInt32Array())
+	if not fill.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = laid.fill_vertices
+		arrays[Mesh.ARRAY_CUSTOM0] = laid.fill_custom0
+		arrays[Mesh.ARRAY_INDEX] = fill
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, custom)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _fill_material)
 	return mesh
 
 func _new_instance() -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	instance.material_override = _material
 	add_child(instance)
 	return instance
 
@@ -303,7 +346,8 @@ func _on_drag_answer(answer: Dictionary) -> void:
 	_curb.mesh = null if indices.is_empty() else _mesh_of(curb)
 	_set_stretch_colour()
 
-# The values' colours from Rust's list (read once a world), into each value's curb look.
+# The values' colours from Rust's list (read once a world), into each value's curb look and the
+# fills (by land use id: codes 1 to 9).
 func _read_colours() -> void:
 	for entry in simulation_node.paint_values():
 		_colours[int(entry["code"])] = entry["color"]
@@ -311,16 +355,21 @@ func _read_colours() -> void:
 		var look: int = CURB_LOOK_BASE + code
 		if code > 0 and look < SHADER_LOOKS and LOOKS[look][0] == null:
 			_colors[look] = _colours[code]
+		if code > 0 and code < _fill_colors.size():
+			_fill_colors[code] = _colours[code]
 	_material.set_shader_parameter("colors", _colors)
+	_fill_material.set_shader_parameter("colors", _fill_colors)
 
-# The value's colour for the stretch's look and the snap marks'.
+# The value's colour, lightened, for the stretch's looks (and the snap marks' when their look
+# takes the value's).
 func _set_stretch_colour() -> void:
 	if _colours.is_empty():
 		_read_colours()
-	var colour: Color = _colours.get(int(paint_tool.value), Color.WHITE)
+	var colour: Color = (_colours.get(int(paint_tool.value), Color.WHITE) as Color).lightened(STRETCH_LIGHTEN)
 	if _colors[STRETCH_LOOK] != colour:
-		_colors[STRETCH_LOOK] = colour
-		_colors[SNAP_LOOK] = colour
+		for look in [STRETCH_LOOK, SHORT_LOOK, SNAP_LOOK]:
+			if LOOKS[look][0] == null:
+				_colors[look] = colour
 		_material.set_shader_parameter("colors", _colors)
 
 # The hover's answer: its mesh in place of the last, or none when it clears.
@@ -350,7 +399,7 @@ func _on_parcels_previewed(laid: Dictionary) -> void:
 		var key := Vector2i(chunks[2 * i], chunks[2 * i + 1])
 		var instance := _new_instance()
 		var arrays: Dictionary = meshes[i]
-		if not (arrays.indices as PackedInt32Array).is_empty():
+		if not (arrays.indices as PackedInt32Array).is_empty() or not (arrays.get("fill_indices", PackedInt32Array()) as PackedInt32Array).is_empty():
 			instance.mesh = _mesh_of(arrays)
 		_rest_meshes[key] = instance
 		var standing: MeshInstance3D = _meshes.get(key)
@@ -394,7 +443,7 @@ func curb_mesh() -> Mesh:
 func hover_mesh() -> Mesh:
 	return _hover.mesh if _hover != null else null
 
-## The colour and width of look `look` as the material holds them.
+## The colour, width in pixels and width on the ground of look `look` as the material holds them.
 func look_of(look: int) -> Array:
 	return [_colors[look], LOOKS[look][1], LOOKS[look][2]]
 

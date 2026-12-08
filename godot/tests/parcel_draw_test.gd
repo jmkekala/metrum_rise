@@ -1,19 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The parcel system's drawing (`PARCEL-09` part 2, rounds T2 and F3, `docs/parcels.md` 19.15 and
-## 20.8): a test town zoned through the book; the zoned-land overlay and the outlines upload the
-## chunks that changed and no other, nothing while idle; a road edit through a zoned block uploads
-## the zoned land and outlines of its chunk alone; a terrain edit lays again the outlines of the
-## chunk it touches alone (round T2b, outlines laid off the core); pixel probes find the tint and an
-## outline where the book says, unzoned ground clear, and the zoning drag's stretch drawn along its
-## curb in the value's colour and taken back by a cancel. Needs a rendering display (gamescope's
-## headless backend).
+## The parcel system's drawing (`PARCEL-09` part 2, rounds T2, F3 and V1, `docs/parcels.md` 19.15,
+## 20.8 and 20.19): a test town zoned through the book; the outlines, with the zoned parcels'
+## fills in the same chunk meshes (round V1: the texel tint is gone), upload the chunks that
+## changed and no other, nothing while idle; a road edit through a zoned block uploads its chunk
+## alone; a terrain edit lays again the chunk it touches alone (round T2b, laid off the core);
+## pixel probes find a parcel's fill and outline where the book says, unzoned ground clear, and
+## the zoning drag's stretch drawn along its curb in the value's colour and taken back by a
+## cancel. Needs a rendering display (gamescope's headless backend).
 extends SceneTree
-
-const OverlayScript := preload("res://scripts/renderers/parcel_paint_overlay.gd")
 const OutlinesScript := preload("res://scripts/renderers/parcel_outlines.gd")
 const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
-# The ground the probes look at: unshaded, black, with the zoning ground include's tint.
+# The ground the probes look at: unshaded, black, with the zoning ground include (the cells,
+# none here).
 const GROUND_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled;
@@ -38,7 +37,6 @@ var _failures := 0
 var simulation: SimulationNode
 var _viewport: SubViewport
 var _camera: Camera3D
-var _overlay: Node3D
 var _outlines: Node3D
 var _tool: Node3D
 
@@ -64,11 +62,11 @@ func _commit(a: Vector2, b: Vector2) -> bool:
 	_expect(false, "a street of the test town must commit")
 	return false
 
-# Frames until both renderers have nothing left to fetch (at most `limit`), then two more.
+# Frames until the outlines have nothing left to fetch (at most `limit`), then two more.
 func _settle(limit := 240) -> void:
 	for frame in range(limit):
 		await process_frame
-		if _overlay._pending.is_empty() and _outlines._pending.is_empty() and frame > 4:
+		if _outlines._pending.is_empty() and _outlines._jobs.is_empty() and frame > 4:
 			break
 	await process_frame
 	await process_frame
@@ -109,7 +107,6 @@ func _run() -> void:
 	_build_scene()
 	await _test_uploads()
 	await _test_probes()
-	_overlay.shown = false
 	_outlines.shown = false
 	await process_frame
 	simulation.queue_free()
@@ -144,10 +141,6 @@ func _build_scene() -> void:
 	ground.material_override = material
 	_viewport.add_child(ground)
 	ground.position = Vector3(440, height, 150)
-	_overlay = OverlayScript.new()
-	_overlay.simulation_node = simulation
-	_overlay.stream_node = stream
-	_viewport.add_child(_overlay)
 	_tool = PaintToolScript.new()
 	_tool.simulation_node = simulation
 	_viewport.add_child(_tool)
@@ -159,54 +152,46 @@ func _build_scene() -> void:
 
 # T2-1, Godot side: changed chunks only; idle uploads nothing.
 func _test_uploads() -> void:
-	_overlay.shown = true
 	_outlines.shown = true
 	await _settle()
-	_expect(_overlay.uploads == 2 and _overlay.fetches == 2, "the paint of chunks (0, 0) and (1, 0) uploads once each: %d uploads, %d fetches" % [_overlay.uploads, _overlay.fetches])
-	_expect(_overlay._revisions.keys().size() == 2 and _overlay._revisions.has(Vector2i(0, 0)) and _overlay._revisions.has(Vector2i(1, 0)), "the painted chunks are resident: %s" % [_overlay._revisions.keys()])
 	_expect(_outlines.uploads == 2 and _outlines.resident_chunks() == 2, "the parcels of blocks A and C: two chunk meshes, %d" % _outlines.uploads)
-	var counts := [_overlay.uploads, _overlay.fetches, _overlay.state_queries, _overlay.table_uploads, _outlines.uploads, _outlines.fetches, _outlines.state_queries]
+	var counts := [_outlines.uploads, _outlines.fetches, _outlines.state_queries]
 	for frame in range(30):
 		await process_frame
-	var idle := [_overlay.uploads, _overlay.fetches, _overlay.state_queries, _overlay.table_uploads, _outlines.uploads, _outlines.fetches, _outlines.state_queries]
+	var idle := [_outlines.uploads, _outlines.fetches, _outlines.state_queries]
 	_expect(idle == counts, "idle frames upload, fetch and ask nothing: %s then %s" % [counts, idle])
-	print("parcel_draw_test settled: paint uploads %d (%d bytes, %d table), outlines %d; idle %s" % [_overlay.uploads, _overlay.upload_bytes, _overlay.table_uploads, _outlines.uploads, idle])
+	print("parcel_draw_test settled: outlines %d; idle %s" % [_outlines.uploads, idle])
 
 	# a gesture in one chunk: that chunk uploads, no other
-	var revisions: Dictionary = _overlay._revisions.duplicate()
 	var outline_revisions: Dictionary = _outlines._revisions.duplicate()
 	_expect(simulation.debug_parcel_paint_fill(Vector2(400, 150), 4) > 0, "block A is filled with shops")
 	await _settle()
-	_expect(_overlay.uploads == counts[0] + 1 and _overlay.fetches == counts[1] + 1, "one gesture in one chunk uploads that chunk alone: %d, %d" % [_overlay.uploads - counts[0], _overlay.fetches - counts[1]])
-	_expect(_overlay._revisions[Vector2i(0, 0)] != revisions[Vector2i(0, 0)] and _overlay._revisions[Vector2i(1, 0)] == revisions[Vector2i(1, 0)], "the chunk uploaded is (0, 0)")
-	_expect(_outlines.uploads == counts[4] + 1 and _outlines._revisions[Vector2i(1, 0)] == outline_revisions[Vector2i(1, 0)], "its parcels upload in chunk (0, 0) alone: %d" % (_outlines.uploads - counts[4]))
+	_expect(_outlines.uploads == counts[0] + 1 and _outlines._revisions[Vector2i(1, 0)] == outline_revisions[Vector2i(1, 0)], "its parcels upload in chunk (0, 0) alone: %d" % (_outlines.uploads - counts[0]))
 
-	# a road edit writes no line, but the zoned land follows the parcels it cuts (round F2): the
-	# zoned land and the outlines of the chunk whose parcels changed, no other
-	var paint_before := [_overlay.uploads, _overlay.fetches]
-	revisions = _overlay._revisions.duplicate()
+	# a road edit writes no line, but the parcels it cuts follow (round F2): the chunk whose
+	# parcels changed, no other
 	var outlines_before: int = _outlines.uploads
 	outline_revisions = _outlines._revisions.duplicate()
 	await _commit(Vector2(600, 100), Vector2(600, 200))
 	await _settle()
-	_expect(_overlay.uploads == paint_before[0] + 1 and _overlay._revisions[Vector2i(0, 0)] == revisions[Vector2i(0, 0)] and _overlay._revisions[Vector2i(1, 0)] != revisions[Vector2i(1, 0)], "a street through block C uploads the zoned land of chunk (1, 0) alone: %d" % (_overlay.uploads - paint_before[0]))
 	_expect(_outlines.uploads == outlines_before + 1 and _outlines._revisions[Vector2i(0, 0)] == outline_revisions[Vector2i(0, 0)] and _outlines._revisions[Vector2i(1, 0)] != outline_revisions[Vector2i(1, 0)], "a street through block C uploads the outlines of chunk (1, 0) alone: %d" % (_outlines.uploads - outlines_before))
 
 	# T2b-3: a terrain edit inside the 512 m region of chunk (1, 0), more than the regions' 96 m
-	# margin from its sides, lays that chunk's outlines again and no other; no paint moves
-	paint_before = [_overlay.uploads, _overlay.fetches]
+	# margin from its sides, lays that chunk's outlines again and no other
 	outlines_before = _outlines.uploads
 	outline_revisions = _outlines._revisions.duplicate()
 	var grounds: Dictionary = _outlines._grounds.duplicate()
 	simulation.sculpt_terrain(Vector2(800, 300), 20.0, 2.0)
 	await _settle()
-	_expect([_overlay.uploads, _overlay.fetches] == paint_before, "a terrain edit uploads no paint")
 	_expect(_outlines.uploads == outlines_before + 1 and _outlines._revisions == outline_revisions and _outlines._grounds[Vector2i(0, 0)] == grounds[Vector2i(0, 0)] and _outlines._grounds[Vector2i(1, 0)] != grounds[Vector2i(1, 0)], "a terrain edit in chunk (1, 0) lays its outlines again alone: %d, grounds %s then %s" % [_outlines.uploads - outlines_before, grounds, _outlines._grounds])
 
-# T2-2, the pixel probes: the tint and an outline where the book says, clear ground elsewhere,
+# T2-2, the pixel probes: the fill and an outline where the book says, clear ground elsewhere,
 # and a preview drawn and taken back.
 func _test_probes() -> void:
-	var palette: PackedByteArray = simulation.get_parcel_paint_palette()
+	var shops := Color.BLACK
+	for entry in simulation.paint_values():
+		if int(entry["code"]) == 4:
+			shops = entry["color"]
 	# The read answers busy while the simulation thread holds the core: ask again next frame.
 	var parcels: Dictionary = simulation.try_get_parcels_in_chunk(0, 0)
 	var deadline := Time.get_ticks_msec() + 20000
@@ -260,9 +245,8 @@ func _test_probes() -> void:
 	var tint := _pixel(image, Vector3(centre.x, height, centre.y))
 	var line := _pixel(image, Vector3(edge.x, height, edge.y))
 	var clear := _pixel(image, Vector3(500, height, 150))
-	var shops := Color8(palette[16], palette[17], palette[18])
-	print("parcel_draw_test probes: tint %s (palette %s), outline %s, unpainted %s" % [tint, shops, line, clear])
-	_expect(tint.get_luminance() > 0.01 and _dominant(tint.r, tint.g, tint.b) == _dominant(shops.r, shops.g, shops.b), "the shop tint lies inside the parcel")
+	print("parcel_draw_test probes: fill %s (shops %s), outline %s, unzoned %s" % [tint, shops, line, clear])
+	_expect(tint.get_luminance() > 0.01 and _dominant(tint.r, tint.g, tint.b) == _dominant(shops.r, shops.g, shops.b), "the shops' fill lies inside the parcel")
 	_expect(line.get_luminance() > 0.45 and line.get_luminance() > tint.get_luminance() + 0.3, "an outline lies on the parcel's edge")
 	_expect(clear.r < 0.02 and clear.g < 0.02 and clear.b < 0.02, "unpainted block B is clear")
 

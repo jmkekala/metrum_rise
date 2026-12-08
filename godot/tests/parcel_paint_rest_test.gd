@@ -21,6 +21,8 @@ var _camera: Camera3D
 var _tool: Node3D
 var _outlines: Node3D
 var _view: Node
+# The last landed preview's answer (`parcels_previewed`).
+var _last_preview := {}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -45,6 +47,8 @@ func _run() -> void:
 	_ui = _main.get_node("MainUI")
 	_camera = _main.get_node("CameraNode")
 	_tool = _main.get_node_or_null("PaintTool")
+	if _tool != null:
+		_tool.parcels_previewed.connect(func(laid: Dictionary): _last_preview = laid)
 	_outlines = _main.get_node_or_null("ParcelOutlines")
 	_expect(_tool != null and _outlines != null and _outlines.paint_tool == _tool, "the outlines follow the scene's paint tool")
 	if _tool == null or _outlines == null:
@@ -255,6 +259,8 @@ func _test_rest_preview() -> void:
 func _preview_and_commit(what: String, at: Vector2) -> void:
 	var chunks := await _await_preview()
 	_expect(not chunks.is_empty(), "%s: the parcels are previewed while the button is held" % what)
+	var said: String = _view.paint_controls.status_text()
+	_expect(said != "" and said == str(_last_preview.get("status", "")), "%s: the status line shows the landed preview's words: '%s'" % [what, said])
 	var shown := _preview_counters()
 	var previewed := {}
 	var vertices := 0

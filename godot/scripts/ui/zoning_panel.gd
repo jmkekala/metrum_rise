@@ -60,8 +60,9 @@ func build() -> void:
 	profile_panel.hide()
 	paint_row = HBoxContainer.new()
 	paint_row.add_theme_constant_override("separation", 6)
-	# Its name and tooltip are Rust's, set by the controls once they have their tool.
-	paint_button = HudIcons.icon_button("brush", "", "")
+	# Its name and tooltip are Rust's, set by the controls once they have their tool. The icon is
+	# the set's parcel plan (round V1): the tool lays parcels along a street, it paints nothing.
+	paint_button = HudIcons.icon_button("parcel", "", "")
 	paint_button.toggle_mode = true
 	paint_row.add_child(paint_button)
 	paint_controls = preload("res://scripts/ui/paint_controls.gd").new()

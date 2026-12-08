@@ -10,11 +10,23 @@
 ## A view is {name, eye: [x, y, z], target: [x, y, z]} in world metres, {name, h: "cx,cz,eye,tx,tz,at"}
 ## (the rounds' form: heights above the drawn ground at the eye's and target's plan points), or
 ## {name: "saved"} for the camera the save restored. With `parcels` (job or shot) the parcel
-## system's paint tint and parcel outlines are shown as the paint tool shows them, and each still
-## waits for both to land. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
+## system's drawing (the parcels' fills and outlines, the zoned frontage) is shown as the zoning
+## tool shows it, and each still waits for it to land. Each image is <out>/<view>[_h<hour>][_plain].png: the hour suffix
 ## when the job has several hours, `_plain` for the walls' flat colour when `walls` is "both".
 ## <out>/capture.json lists every image with whether the terrain settled before it was taken.
+##
+## The zoning tool's pointer states and the interface (round V1, `docs/parcels.md` 20.19): a view
+## with `pointer` runs the zoning tool as the Zoning palette's tile runs it and drives it as a
+## player does, by pointer events at the screen places of ground points through the tool's own
+## script: `hover` moves the pointer there and waits for the hover's answer; `drag` presses at
+## the first point and moves through the others with the button held, a frame each, and is held
+## open at the shot (its live parcels landed), then cancelled, or with `release` committed as the
+## player's release does (a scene zoned in the game). `ui` shows the game's interface
+## over the world for the view; `tooltip` (`tool`, `control:N`, `value:N`) then puts the pointer
+## on that tile and shows its tooltip card. Each image records what the tool said (`tool`).
 extends SceneTree
+
+const HudIcons = preload("res://scripts/ui/hud_icons.gd")
 
 var _job: Dictionary
 var _scene: Node3D
@@ -22,8 +34,11 @@ var _sim: SimulationNode
 var _terrain: Node
 var _camera: Camera3D
 var _failed := false
-# The parcel system's two drawings while a shot shows them (`parcels`), else empty.
+# The parcel system's drawing while a shot shows it (`parcels`), else empty.
 var _parcel_drawings: Array = []
+# The game's interface layer, and the zoning tool once a view has run it.
+var _ui: CanvasLayer
+var _tool: Node3D
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -75,6 +90,7 @@ func _shoot(shot: Dictionary) -> void:
 				var material := _wall_material()
 				if material != null and walls != "textured":
 					material.set_shader_parameter(&"textured", textured)
+				var said := await _pose(view)
 				var settled := await _settle()
 				await RenderingServer.frame_post_draw
 				var label := str(view["name"])
@@ -87,8 +103,9 @@ func _shoot(shot: Dictionary) -> void:
 				_failed = _failed or not saved
 				records.append({"image": label + ".png", "view": view["name"], "hour": float(hour),
 					"textured": textured, "settled": settled, "saved": saved, "parcels": not _parcel_drawings.is_empty(),
-					"camera": _vector(get_root().get_camera_3d().global_position)})
+					"camera": _vector(get_root().get_camera_3d().global_position), "tool": said})
 				print("STILL %s settled %s saved %s" % [path, settled, saved])
+				await _unpose(view)
 	var record := {"v": 1, "save": shot["save"], "images": records,
 		"seconds": float(Time.get_ticks_msec() - started) / 1000.0}
 	var file := FileAccess.open(out.path_join("capture.json"), FileAccess.WRITE)
@@ -136,6 +153,8 @@ func _load(save: String) -> bool:
 	for child in _scene.get_children():
 		if child is CanvasLayer:
 			child.visible = false
+	_ui = _scene.get_node("MainUI")
+	_tool = null
 	_terrain = _scene.get_node("Terrain")
 	manager.terrain_brush.set_process(false)
 	for frame in int(_job.get("load_frames", 120)):
@@ -177,12 +196,12 @@ func _settle() -> bool:
 		await process_frame
 	return stable >= 3
 
-# The paint tint and the parcel outlines shown or hidden, as the paint tool's `_show_land_paint`
-# shows them (the paint tool itself stays off: no cursor, no gesture).
+# The parcels' drawing shown or hidden, as the zoning tool's `_show_land_paint` shows it (the tool
+# itself stays off: no cursor, no gesture).
 func _show_parcels(on: bool) -> void:
 	_parcel_drawings = []
 	var manager: Node = _scene.get_node("InputManager")
-	for name in ["parcel_paint_overlay", "parcel_outlines"]:
+	for name in ["parcel_outlines"]:
 		var drawing = manager.get(name)
 		if drawing == null:
 			if on:
@@ -193,8 +212,124 @@ func _show_parcels(on: bool) -> void:
 		if on:
 			_parcel_drawings.append(drawing)
 
+# --- The zoning tool's pointer states and the interface (round V1) ---
+
+# Sets the view's pointer state and interface; returns what the tool says (its status line, the
+# hover's and the drag's answers), empty for a view without either.
+func _pose(view: Dictionary) -> Dictionary:
+	var pointer: Dictionary = view.get("pointer", {})
+	var ui := bool(view.get("ui", false)) or view.has("tooltip")
+	if pointer.is_empty() and not ui:
+		return {}
+	var controls: Node = _ui.zoning_combined_hbox.paint_controls
+	if _tool == null:
+		# As the Zoning palette's tile starts it: the palette shown, the tool and its drawings on.
+		if not _ui.toggle_land_paint():
+			push_error("STILLS: the zoning tool did not start")
+			_failed = true
+			return {}
+		_tool = _scene.get_node("InputManager").paint_tool
+		await process_frame
+	_tool.active = true
+	controls.choose(1 if str(pointer.get("control", "street")) == "block" else 0, int(pointer.get("value", _tool.value)))
+	_ui.visible = ui
+	root.set_disable_input(false)
+	if pointer.has("hover"):
+		_pointer_to(_screen(pointer["hover"]), false)
+		await _tool_settled()
+	elif pointer.has("drag"):
+		var points: Array = pointer["drag"]
+		var first := _screen(points[0])
+		_pointer_to(first, false)
+		await process_frame
+		_button(first, true)
+		await process_frame
+		for point in points.slice(1):
+			_pointer_to(_screen(point), true)
+			await process_frame
+		await _tool_settled()
+		if bool(pointer.get("release", false)):
+			# a release commits the drag as the player's does, and its words stay on the line
+			_button(_screen(points[-1]), false)
+			await process_frame
+			await _tool_settled()
+	if view.has("tooltip"):
+		var tile := _tile(controls, str(view["tooltip"]))
+		if tile != null:
+			# The tile's centre in the window.
+			var at := root.get_final_transform() * (tile.get_global_transform_with_canvas() * (tile.size * 0.5))
+			_pointer_to(at, false)
+			# the tile's own card, as a hover shows it (`HudIcons.flash_tooltip`): a synthetic
+			# pointer does not raise the GUI's hover timer in the headless window
+			HudIcons.flash_tooltip(tile)
+			for frame in 12:
+				await process_frame
+	var hover: Dictionary = _tool.hover
+	var drag: Dictionary = _tool.preview
+	return {"status": controls.status_text(), "hover_found": bool(hover.get("found", false)),
+		"hover_status": str(hover.get("status", "")), "drag_active": bool(drag.get("active", false)),
+		"drag_status": str(drag.get("status", "")), "snaps": drag.get("snaps", 0),
+		"previewed": _scene.get_node("InputManager").parcel_outlines.preview_chunks().size()}
+
+# Ends the view's pointer state: a drag cancelled by a right-click, the hover cleared, the
+# interface hidden and input off again.
+func _unpose(view: Dictionary) -> void:
+	if not (view.has("pointer") or view.has("ui") or view.has("tooltip")) or _tool == null:
+		return
+	if bool(_tool.preview.get("active", false)):
+		_button(_screen(view["pointer"]["drag"][-1]), true, MOUSE_BUTTON_RIGHT)
+		await process_frame
+	_tool.active = false
+	_ui.visible = false
+	root.set_disable_input(true)
+	await process_frame
+
+# A ground point's place in the window: the camera's projection, through the root's transform.
+func _screen(point: Array) -> Vector2:
+	var world := Vector2(float(point[0]), float(point[1]))
+	var at := _camera.unproject_position(Vector3(world.x, _sim.get_height_at(world), world.y))
+	return root.get_final_transform() * at
+
+func _send(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func _pointer_to(at: Vector2, held: bool) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = at
+	event.global_position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if held else 0
+	_send(event)
+
+func _button(at: Vector2, pressed: bool, index := MOUSE_BUTTON_LEFT) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = index
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	event.button_mask = (MOUSE_BUTTON_MASK_LEFT if index == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT) if pressed else 0
+	_send(event)
+
+# Frames until the tool has no frame work left (its hover asked, its moves placed, its preview
+# landed), at most 30 s.
+func _tool_settled() -> void:
+	var deadline := Time.get_ticks_msec() + 30000
+	await process_frame
+	while _tool.is_processing() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if _tool.is_processing():
+		push_error("STILLS: the zoning tool did not settle")
+
+func _tile(controls: Node, name: String) -> Control:
+	if name == "tool":
+		return _ui.zoning_combined_hbox.paint_button
+	var code := int(name.get_slice(":", 1))
+	return controls.control_tile(code) if name.begins_with("control:") else controls.value_tile(code)
+
 func _free_scene() -> void:
 	_parcel_drawings = []
+	_tool = null
+	root.set_disable_input(true)
 	if _scene != null:
 		_scene.queue_free()
 		_scene = null

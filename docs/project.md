@@ -770,8 +770,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   [`parcels.md` 20.18](parcels.md#2018-as-built-round-f5)): zoning by frontage is the parcel
   system's one tool: the paint's brush, fill, stroke, session, values and park removed (2,521
   lines), nothing the game computes moved; undo and redo of every gesture tested among road edits
-  (a road edit's undo ends the redo history: proposed `UI-18`). Round F6 (2026-12-08, for
-  review; [`parcels.md` 20.20](parcels.md#2020-as-built-round-f6)): a stretch with no parcel says
+  (a road edit's undo ends the redo history: proposed `UI-18`). Round V1 (2026-12-08, for review;
+  [`parcels.md` 20.19](parcels.md#2019-as-built-round-v1)): the tool's look from pictures: zoned
+  parcels filled exactly (the 2 m texel tint gone), frontage, stretch and hover as bands on the
+  land's side, fills lighter at night; a picture page holds every choice beside its options.
+  Round F6 (2026-12-08, for review; [`parcels.md` 20.20](parcels.md#2020-as-built-round-f6)): a stretch with no parcel says
   why at the release, in the drag's status and in the hover; no failed cut on the game's sets
   without built parcels (102 to 33 over all sweeps) and the 22.6 m seam strip gone; the drag goes
   round a road end on large land.

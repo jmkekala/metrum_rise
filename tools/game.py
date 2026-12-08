@@ -386,11 +386,14 @@ def command_build(args, machine):
         raise Failure(f"--what {','.join(unknown)}: choose from {','.join(BUILD_KINDS)}")
     out = rnd / "bin" / args.tag
     log = rnd / "logs" / f"build-{args.tag}.log"
-    release = wt / "rust/target/release"
+    # `--debug`: the worktree's warm debug profile, for a round that shoots stills of its own
+    # tree without a release build (minutes, not a quarter of an hour; slower to run).
+    profile = "debug" if args.debug else "release"
+    release = wt / "rust/target" / profile
     files = {}
     started = time.monotonic()
     if "bins" in what or "so" in what:
-        cargo = ["build", "--release"] + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
+        cargo = ["build"] + ([] if args.debug else ["--release"]) + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
         if run_logged(slot(machine, cargo), log, cwd=wt / "rust"):
             raise Failure(f"build failed; see {log}")
         if "bins" in what:
@@ -399,7 +402,7 @@ def command_build(args, machine):
             files["libmetrum_rise.so"] = release / "libmetrum_rise.so"
     if "test" in what:
         messages = rnd / "logs" / f"build-{args.tag}-test.jsonl"
-        command = slot(machine, ["test", "--release", "--lib", "--no-run", "--message-format=json"])
+        command = slot(machine, ["test"] + ([] if args.debug else ["--release"]) + ["--lib", "--no-run", "--message-format=json"])
         with messages.open("w") as stdout, log.open("a") as stderr:
             if subprocess.run(command, cwd=wt / "rust", stdout=stdout, stderr=stderr).returncode:
                 raise Failure(f"test build failed; see {log}")
@@ -409,7 +412,7 @@ def command_build(args, machine):
         files["lib-test"] = Path(executable)
     out.mkdir(parents=True, exist_ok=True)
     record = {"v": 1, "tag": args.tag, "worktree": str(wt), "commit": git(wt, "rev-parse", "HEAD").strip(),
-              "dirty": rust_changes(wt), "profile": "release", "built": now(),
+              "dirty": rust_changes(wt), "profile": profile, "built": now(),
               "seconds": round(time.monotonic() - started, 1), "log": str(log), "files": {},
               # A test executable reads fixtures through its worktree's path (CARGO_MANIFEST_DIR);
               # `clean` keeps that worktree while the executable is kept.
@@ -2103,8 +2106,9 @@ A round's folder: --round DIR, METRUM_ROUND, or the current folder when it is on
 
 HELP = {
     "build": """\
-build --wt WT --tag T [--what bins,so,test] [--round DIR]
-  Builds the worktree in release through the build slot (shared .timing.lock) and copies into
+build --wt WT --tag T [--what bins,so,test] [--debug] [--round DIR]
+  Builds the worktree in release (or its debug profile with --debug: a round's own stills
+  without a release build) through the build slot (shared .timing.lock) and copies into
   <round>/bin/T/: bins (every [[bin]]: metrum-game, metrum-asset), so (libmetrum_rise.so),
   test (the library test executable, as lib-test). build.json records the commit, the changed
   rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
@@ -2300,6 +2304,7 @@ def parser():
     build.add_argument("--wt")
     build.add_argument("--tag")
     build.add_argument("--what", default="bins")
+    build.add_argument("--debug", action="store_true")
     worktree = sub("worktree")
     worktree.add_argument("action", nargs="?", choices=("new", "import", "rebase"))
     worktree.add_argument("name", nargs="?")

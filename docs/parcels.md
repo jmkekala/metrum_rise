@@ -9792,6 +9792,12 @@ each block's zoning, in its value's look (keep empty dashed), laid in the chunk'
 revised with it; a block zoned only with keep empty has no cache entry, so its pieces are matched
 when its chunk is planned. The previewed chunks of a drag carry the lines the release gives.
 
+*As built (V1, [20.19](#2019-as-built-round-v1)):* the tint went. Each zoned free parcel is
+filled exactly in its land use's colour (Rust's triangles in the chunk's outline mesh, laid off
+the core; 30 % by day, 20 % at night), framed by a white band inside its edge; built parcels keep
+a quiet line and no fill; the zoned frontage is a band of 2 m on the land's side of the curb,
+never under 3 px. The zoned-land raster stays for its two readers below; nothing draws it.
+
 The same raster serves two readers unchanged: the vegetation's rule (`vegetation_api/world.rs`,
 `painted`; `painted_land.rs`, `painted_at`, `paint_window`) now opens stands on zoned parcels, and
 the lifecycle's read above. A block's entry changing bumps the vegetation patches whose squares
@@ -11642,6 +11648,239 @@ stretch, the live preview, the snap marks) and the hover are pointer states the 
 not drive; the tiles and the status line are interface, not world. Pictures of those need the
 stills tool to hold a drag (press and moves through the bridge) or a Godot test's capture.
 
+### 20.19 As built: round V1
+
+**Status (round V1, 2026-12-08, branch `parcel-v1`, for review).** The tool's look, designed from
+pictures: the zoned free parcels are filled exactly, every line the tool draws is one kind of band
+on the land's side of its line, the drag and the hover read apart from the standing zoning, and
+the 2 m texel tint is gone. Nothing the game computes moved (the products below). Every choice is
+the user's to change from the round's picture page under `$ARTIFACTS`, which shows each beside
+what was not chosen at the same camera and hour.
+
+**How it was judged.** The stills tool now drives the tool as a player does (below, and
+[`agent_tools.md`](agent_tools.md#stills)): a baseline set was shot on the branch point's look and
+the same set on the round's: the starter town zoned as round F4's play-through zoned it (houses,
+shops opposite, a city stretch, flats, industry across the world cell's line, a dead end's
+shops, keep empty, a Block click, three days' growth, then the built houses rezoned to shops
+where no parcel fits), near (a street), middle (a block) and far (the district) at noon, dusk
+(19:00) and night (23:00); the benchmark city (its 30k save) zoned in part in the game by eleven
+drags and a Block click, middle and far at the three hours; and the pointer's states (hover by
+Street and Block, a drag held open with its live parcels, a snapped end, a stretch too short, an
+erase, the interface with the drag's words and a tile's tooltip), at noon and three of them at
+night.
+
+**The baseline's faults** (picture by picture; the first set of the page):
+
+1. *Stair edges:* the tint's 2 m texels showed outside the exact outlines wherever an edge ran
+   off the texel lattice: around the pharmacy's built parcel at the near view, along every
+   slanted frontage at the middle view.
+2. *The drag's parcels did not look like the standing ones:* the live parcels were outlines only
+   (the tint is the raster, which a preview does not write), so a stretch changed look at its
+   release.
+3. *Thin lines lost with distance:* the curb lines (3 px) and outlines (2 px) were gone at the far
+   view and faint at the middle; the curb line lay centred on the curb, half on the road.
+4. *The hover* (a 2.5 px pale line) was hard to find against the kerb; the Block hover drew the
+   same line.
+5. *The stretch* (4 px) was barely wider than the standing curb line of the same colour; a stretch
+   too short looked the same as one long enough; erase (near white) vanished on the kerb and
+   looked like keep empty (pale grey, dashed).
+6. *Built parcels* were tinted like free ones, with the same stair edges round their buildings.
+7. *White outlines over a pale tint at noon* read weakly on the light land uses (shops).
+8. *The tool's tile* showed a brush: the tool lays parcels along a street; it paints nothing.
+9. *Commercial low and medium* share a blue (the zoning profiles' colours) and read alike on the
+   ground: listed, not solved (below).
+
+**The choices** (each built, each option on the page; what changing it costs):
+
+| Choice | Options | Pick | Why | To change |
+| --- | --- | --- | --- | --- |
+| Zoned land's fill | (a) the texel tint (2 m stairs); (b) a tint with smooth edges (the mask filtered and cut in the shader); (c) the parcels filled exactly by Rust | (c), 30 % by day, 20 % at night | (a) fails the stair bar by its nature; (b) still wanders up to 1.4 m from the outline (a texel holds the land use at its centre), which shows at the near view: not built or shot, as the bar rules it out; (c) is exact, comes with the outlines' mesh, so the drag's live parcels are filled as the standing ones (fault 2) | Opacity: `FILL_ALPHA_DAY`, `FILL_ALPHA_NIGHT` (`parcel_outlines.gd`); the page shows 15 % beside it. Back to (a): a round (the overlay, masks and calls were removed, below) |
+| Built parcels' fill | (a) as free ones; (b) none | (b) | The building shows the land use; a fill round it fights the model and its yard | A round's few lines (`fill.rs` fills `OutlineLook::Free` only) |
+| Parcel outlines | (a) a white 2 px line; (b) a white band 0.45 m inside each parcel, never under 1.25 px; (c) a dark ink line | (b) | Each parcel is framed inside its own edge, so two neighbours read as two plots, and the frame holds at every distance; ink (c) reads well at noon and is lost at night over the dark ground | `LOOKS[0]` |
+| Free parcel not zoned; built | Kept from F4: a faint white line; a quiet ink line | As before | They should stay quiet beside the zoned ones | `LOOKS[1]`, `LOOKS[2]` |
+| Zoned frontage | (a) a 3 px line on the curb; (b) a band of 2 m on the land's side, never under 3 px; (c) a band of 4 m | (b) | The frontage is painted on the ground near and stays a line far away; on the land's side it never covers the road; 4 m covers the front yards and fights the fill near | `LOOKS[5..14]`'s metres |
+| Keep empty | Kept: grey, dashed | Dashed band | It reads as "reserved", apart from every land use and from erase (now red) | `LOOKS[14]`, `KEEP_EMPTY_COLOUR` |
+| The drag's stretch | (a) a 4 px line in the value's colour; (b) a band of 3.5 m, never under 6 px, the value's colour lightened by 30 % | (b) | Wider and lighter than the standing frontage of the same value, so the drag reads over it | `LOOKS[3]`, `STRETCH_LIGHTEN` |
+| A stretch too short | (a) as long enough; (b) the stretch's band dashed (look 16, Rust's `OutlineLook::StretchShort` while the release would write nothing) | (b) | The stretch says it before the words do | `LOOKS[16]` |
+| Snap | (a) a 4 m line in the stretch's colour; (b) a white 4 px mark 5.5 m into the land | (b) | It crosses the 3.5 m band and shows against it | `LOOKS[15]`, `SNAP_MARK_MM` |
+| Erase | (a) near white; (b) red | (b) | "What will go" reads as going, and apart from keep empty; the parcels it removes are gone from the live preview, as at the release | `ERASE_COLOUR` (`paint_api.rs`): not a zoning profile's colour |
+| The hover | (a) a pale 2.5 px line; (b) a pale dashed band of 1.8 m, never under 3 px; (c) the same band solid | (b) | Quiet (pale, broken) under the pointer all the time, wide enough to aim by; solid (c) is as heavy as standing frontage | `LOOKS[4]` |
+| Distance and light | (a) lines of fixed pixels; (b) bands in metres with a least width in pixels; fills lighter at night | (b) | Near, the bands are ground paint; far, they stay lines; at night the unlit fill at day opacity glows over dark ground (the page shows 30 % at night beside 20 %) | `widths_m`, `widths_px`, `FILL_ALPHA_NIGHT` |
+| The tool's tile | (a) the brush icon; (b) the set's parcel plan icon | (b) | The tool lays parcels; it paints nothing | `ui/zoning_panel.gd` |
+| Tiles and status line | Kept: the game's icon tiles (`IconChoice`, `HudIcons`), the values tinted with their colours, no-stock greyed, the tooltip cards; the status line beside them | As before | They are already the palette's own tiles; the interface pictures show them over the world | — |
+
+**Where every value is set now.** The looks by number in `OutlineLook::number`
+(`nodes/sim/render/paint_mask.rs`, `LOOK_COUNT` = 17: 0 free, 1 free not zoned, 2 built, 3
+stretch, 4 hover, 5 to 14 the curb of value codes 1 to 10, 15 snap, 16 stretch too short); their
+colour, width in pixels, width in metres, dash and gap in the one table `LOOKS` of
+`godot/scripts/renderers/parcel_outlines.gd` (each row named by a comment; a `null` colour the
+value's); `STRETCH_LIGHTEN`, `FILL_ALPHA_DAY`, `FILL_ALPHA_NIGHT` beside it; the values' colours
+in `paint_api.rs`, `paint_colour` (the zoning profiles' colours, `KEEP_EMPTY_COLOUR`,
+`ERASE_COLOUR`); `SNAP_MARK_MM` (`drag.rs`); `OUTLINE_LIFT_M` (`parcel_draw_api.rs`); the tool
+tile's icon (`ui/zoning_panel.gd`). The shaders: `parcel_line.gdshaderinc` (the road tool's line
+quads extended under the parcel system's name with `widths_m`: a band on the line's left,
+`LOOKS` = 17; `road_tool_line.gdshaderinc` and the road tools' pixels are unchanged),
+`parcel_line_depth.gdshader`, `parcel_fill.gdshader` (unlit, its opacity following the sun's
+elevation from 3 degrees below the horizon to 15 degrees up, `scene_window_clock`; the key light's
+direction is the moon's at night).
+
+**What Rust lays now.**
+
+- *The fills* (`nodes/sim/render/paint_mask/fill.rs`, `FillTriangles`): each zoned free parcel's
+  polygon cut into triangles by ear clipping (a vertex repeated or on its neighbours' line
+  dropped), each triangle into `n x n` equal triangles with edges at most 8 m (the outlines' step,
+  so the fill follows the graded ground as the lines do), laid on the published surface with the
+  outlines, off the core (`OutlinePlan::lay`), and added to the chunk's mesh as a second surface
+  (`OutlineMesh::fill_vertices`, `fill_custom0` the land use, `fill_indices`). Nothing under the
+  core changed: the plan is as before. **Bound:** `O(sum v^3 + A / 32 m2)` a chunk for polygons of
+  `v` vertices (tens) and the filled area `A`: about one vertex and two triangles per 32 m2. Laid
+  only for the chunks whose revision moved, as the outlines are; a drag's previewed chunks carry
+  their fills, so the live parcels look as the release's.
+- *The far end of a segment* carries its look plus a half in `custom0` (`FAR_END`), so a band laid
+  on one side of its line knows that side at both ends.
+- *A stretch too short* is laid in `OutlineLook::StretchShort` (the drag's `long_enough`).
+
+**Removed with the tint** (no switch, no dead option): `parcel_paint_overlay.gd`; the ground
+include's paint branch and its two global uniforms (`zoning_ground.gdshaderinc`,
+`project.godot`; the cells' pixels unchanged); the bridge's `try_get_parcel_paint_chunk_states`,
+`try_get_parcel_paint_chunk` and `get_parcel_paint_palette`; `paint_mask`, `paint_revision`,
+`mask_revision`, `palette`, `PAINT_ALPHA` and the mask sizes (`render/paint_mask.rs`). The
+zoned-land raster stays: the vegetation's rule and the lifecycle's grace read it (20.8). The cells'
+overlay fades out while the tool runs, as it did.
+
+**The stills tool's new reach** ([`agent_tools.md`](agent_tools.md#stills)): a named view's
+`pointer` hovers or drags (held open, or released to zone a scene in the game), `ui` shows the
+interface, `tooltip` a tile's card; each image records what the tool said; `tools/game.py build
+--debug` gives a round its own stills without a release build. The tool reads the pointer from its
+events (`paint_tool.gd`, the same place a player's pointer is), and the controls choose a control
+and value as their tiles do (`paint_controls.gd`, `choose`). Tested by
+`test_a_view_drives_the_zoning_tool_and_shows_the_interface` and
+`test_a_debug_build_copies_the_debug_profile` (`tools/test_game.py`); every shot of the round's
+sets drove it (the pointer's words in each `capture.json`).
+
+**Tests.** *Added:* `the_ears_cover_a_polygon_exactly_whatever_its_shape` and
+`a_parcel_is_filled_by_triangles_no_longer_than_the_outline_step` (`paint_mask/fill.rs`: the ears
+sum to the polygon's area on four shapes, a reflex comb and a clockwise ring with repeats among
+them; a parcel's fill covers exactly its 1,000 m2 with counter-clockwise triangles of edges at
+most 8 m, only the zoned free parcel filled); `the_scripts_looks_are_rusts_in_count_and_order`
+(`paint_mask/tests.rs`: the script's `LOOKS` rows and the shader's and script's slot counts equal
+`LOOK_COUNT`, each Rust look's number names its row); the face test's short stretch in its own
+look (`parcel_zoning_face_test.gd`). *Removed with the tint* (each tested only what went):
+`a_mask_off_the_lattice_reads_the_texels_under_its_centres`, `the_palette_draws_none_clear`.
+*Expectations changed, each a look, none a behaviour:* `outlines_are_strips_on_the_ground_and_line_quads`
+reads a segment's far-end corners as the look plus `FAR_END`; `what_is_drawn_is_what_the_book_holds`
+and `revisions_move_only_for_the_chunks_that_changed` lost their masks' halves (the parcels'
+halves unchanged); the drawing record times no mask and counts the fills' bytes;
+`parcel_draw_test.gd` builds no overlay, counts the outlines' uploads alone and probes a parcel's
+fill where it probed the tint (the shops' colour, read from `paint_values`); `parcel_paint_palette_test.gd`
+finds no overlay in the scene, counts the outlines alone and follows the zoning by the parcels'
+chunk revisions (`try_get_parcel_chunk_states`) where it read the raster's (`try_get_parcel_paint_chunk_states`,
+removed). The idle and upload counters of F3 and F4 (`parcel_zoning_face_test`, `paint_tool_test`,
+`parcel_paint_rest_test`, `parcel_paint_notice_test`) are unchanged.
+
+**Decided for review.**
+
+1. *The picks of the table above*, each with its options on the page.
+2. *The texel tint removed, not kept beside the fills:* the brief allows no dead option; its
+   raster stays for the vegetation and the lifecycle.
+3. *Unlit fills and bands*, as the lines were: map annotation over the lit ground, no cloud
+   shadow; the fill's opacity follows the sun instead (`parcel_fill.gdshader`).
+4. *Bands on the left of their lines:* the land's side of a curb and the inside of a
+   counter-clockwise parcel, so no band covers the road or a neighbour; the shader makes the band
+   from the line (one table holds its width), Rust offsets nothing.
+5. *Erase is red* (`ERASE_COLOUR`), not a zoning profile's colour.
+6. *The road tools' line shader copied, not changed* (`parcel_line.gdshaderinc` beside
+   `road_tool_line.gdshaderinc`): their pixels are untouched; the two can be one include later.
+7. *The stretch over its preview:* while a drag's parcels are previewed, the previewed chunk
+   carries the frontage band the release will give (2 m, the value's colour), which lies over
+   the inner part of the stretch's 3.5 m light band: the stretch reads as the coming frontage
+   with a light rim (the draw test's probe at the curb reads the value's own colour). Kept: it
+   shows what will stand; drawing the stretch on top is a second material for the drag's line.
+8. *The benchmark city was zoned in the game by drags in its stills*, not by a scene: its saved
+   snapshot does not save again in a debug build (`retained parking endpoint is not reciprocal`,
+   a debug assertion of the populated city's parking, not the parcel system's), and most of its
+   stretches give no parcel (its land is taken by the cell zoning's buildings): it shows the
+   frontage at district scale.
+9. *Scope:* `core/input_manager.gd` (the overlay's three lines) and `project.godot` (its two global
+   uniforms) are outside the brief's list: removing the tint needed them. `parcel_zoning_face_test.gd`
+   gained one check.
+
+**Left.**
+
+- The user's picks from the page.
+- Commercial low and medium share a blue (the profiles' colours; the brief keeps them): telling
+  them apart on the ground would need a pattern or an inner line per land use (`OutlineLook` would
+  carry the land use on the free parcel's frame: nine more looks).
+- The texel tint's smoothed option was argued, not shot.
+- The outline shader and the road tools' are two copies.
+
+**The record** (V1-5; release test build of commit `df9b77d0b`, 16 min 18 s through the build
+slot, SHA-256 `1d0978c0c5babb3e`; eight workers on the performance cores under the exclusive
+timing lock and then the run lock, alone, 05:31 to 05:38 with the city's build; ms, median and
+worst of 21 passes over 113 chunks):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
+  $TEST_BINARY nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --exact --ignored --nocapture
+```
+
+| Zoned whole with | The plan, under the core | Heights, quads and fills off the core, the pool | Outlines a chunk | Fills a chunk | Fill vertices; triangles (the city) |
+| --- | --- | --- | --- | --- | --- |
+| Houses | 0.044; 0.160 (T2: 0.045) | 55.3; 117.8 (T2, no fills: 39.6; 82.4) | 569 kB (T2: 569) | 407 kB | 1,483,646; 1,855,584 |
+| Industry | 0.047; 0.231 | 58.4; 123.0 (T2: 38.5; 89.8) | 462 kB | 428 kB | 1,445,837; 2,101,611 |
+
+Read: the core's share is unchanged (the fills are triangulated and laid off the core); the
+bytes a chunk grow by 72 % (houses) and 93 % (industry), under double. **Finding:** laying a
+chunk off the core takes 40 % (houses) and 52 % (industry) longer at the median, on the
+background pool: the fills' vertices are 3.3 and 4.1 times the outlines' points, each an exact
+height query (the outlines' 446,025 and 356,469 points still lay at the old path's heights,
+0 differing). A frame does not wait for it (the old mesh stays drawn until the new one lands);
+a coarser fill (16 m) would quarter its queries, at the price of fills cutting into the graded
+ground between points. Not done: it is the user's to weigh.
+
+**The bars, as run** (2026-12-08; debug builds of the round's commits unless named).
+
+- *V1-1, the stills tool:* the hover (Street and Block), a drag held open with its live parcels,
+  a snap, a stretch too short, an erase, the interface with a drag's words and a tile's tooltip
+  card, each shot through the tool's own script (every `capture.json` row names what the tool
+  said: "Low Density Industrial: 12 m of at least 21 m", 1 snap, 1 previewed chunk, ...); the two
+  tool tests pass (`tools/test_game.py`, 63 tests in all). The baseline set: 20 frames of the town
+  and its pointer states, 39 of the city (six of its views, the rest its zoning drags).
+- *V1-2, the choices:* each decided and built, each option shown beside its pick on the page at
+  the same camera and hour, but the fill's smoothed-tint option, argued and not shot (it fails the
+  stair bar by the texel rule); no runtime switch; the tint's code removed, not left beside the
+  fills.
+- *V1-3, read by eye:* in every picture of the final set the land use reads by colour family
+  (green houses, blue shops and city, ochre industry, grey dashed keep empty, red erase), but
+  commercial low against medium (one blue: listed); no stair edge anywhere (the fills are the
+  parcels' polygons); no shimmer or gap on the slope scene (8 % and 4 %, near and a block away,
+  noon and night); the frontage (2 m solid band), the hover (pale dashed band) and the stretch
+  (3.5 m light band) apart at noon and at night.
+- *V1-4, nothing computed moved:* `cargo test --lib` in debug: 4,023 passed, 0 failed, 331
+  ignored (308 s); the parcel system's, the drawing's and the vegetation rule's modules 265
+  passed, 33 ignored, 9.3 s. Against the branch point, 2 tests removed and 3 added (above); the
+  recorded products (`take_cost.rs`'s, the cache and raster from nothing, the save cases) pass
+  unchanged.
+- *V1-5, cost:* the record above; idle with the tool on and off, the face test's and the palette
+  test's counters unchanged (nothing asked, cut or uploaded over 120 and 30 frames).
+- *V1-6, the Godot tests:* `parcel_zoning_face_test`, `paint_tool_test`,
+  `parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_paint_notice_test` (headless)
+  and `parcel_draw_test` (gamescope's headless backend, 640 by 480) each passed five times
+  through `tools/godot_isolated.py` in throwaway profiles under the run lock, with `DISPLAY` and
+  `WAYLAND_DISPLAY` unset, on the round's debug library; no `SCRIPT ERROR` in any log. (A first
+  five of the palette test logged one: its counters' old index for the outlines' uploads, fixed in
+  `d73f1ebf4`, then five clean runs.) The draw test's probes read the shops' fill (0.0902, 0.2745,
+  0.5608) inside the parcel, the white frame (0.9569, 0.9569, 0.9686) on its edge and unzoned
+  ground black.
+- *V1-7, the page:* 50 pictures, 42 files, every link present (`check_page.py`), 5.5 MB with the
+  page.
+- *V1-8, scope:* the brief's files, and `core/input_manager.gd` and `project.godot` (the tint's
+  overlay and globals; Decided 9); no `unsafe`, no dependency, no save format step (136),
+  nothing of the cell zoning but the ground include's paint branch (its cells' code unchanged),
+  `frontage/`, `blocks/`, the kernel or the book.
+- *V1-9, the gate:* `cargo clippy --all-targets`: the branch point's warnings, in the same 12
+  files, none in a touched file; `cargo doc --no-deps`: no `missing_docs` warning.
+
 ### 20.20 As built: round F6
 
 **Status (round F6, 2026-12-08, branch `parcel-f6`, for review).** The last polish of zoning by
@@ -11691,10 +11930,10 @@ town's built houses rezoned with shops, now says the land is too narrow or too s
 
 *The status between previews.* The drag's status says the last landed preview's word from its
 landing until the next one lands; while a newer cut is in flight it is one preview behind. The
-script shows the status of `paint_begin` and `paint_move` answers; `paint_preview` gives none,
-so a preview that lands after the pointer stopped is shown at the pointer's next move. Left for
-the looks round's files: a `status` key in `paint_preview`'s ready answer and one line in
-`paint_controls.gd` that shows it.
+script shows the status of `paint_begin` and `paint_move` answers and, since the merge with the
+looks round, of `paint_preview`'s ready answer (its `status` key), so a preview that lands after
+the pointer stopped says its word at once (`parcel_paint_rest_test` holds the status line to the
+landed preview's).
 
 **A drag round a road end of large land (step 3, round F4's rough edge 5).** *Analysis.* Large
 land is the union of the shapes its curb edges lay (3.5, step 2): an apron square to each edge,
