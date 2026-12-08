@@ -9798,6 +9798,11 @@ the core; 30 % by day, 20 % at night), framed by a white band inside its edge; b
 a quiet line and no fill; the zoned frontage is a band of 2 m on the land's side of the curb,
 never under 3 px. The zoned-land raster stays for its two readers below; nothing draws it.
 
+*As built (V2, [20.21](#2021-as-built-round-v2)):* every line and band feathered to its edges and
+quieter (the frontage at 55 % opacity), dashes in band widths on the ground with soft ends, the
+marks at 35 % of their opacity at night; the drag's stretch and the hover are halos in the road
+selection ribbon's language, the hover in the value's colour.
+
 The same raster serves two readers unchanged: the vegetation's rule (`vegetation_api/world.rs`,
 `painted`; `painted_land.rs`, `painted_at`, `paint_window`) now opens stands on zoned parcels, and
 the lifecycle's read above. A block's entry changing bumps the vegetation patches whose squares
@@ -11692,20 +11697,23 @@ night.
 
 **The choices** (each built, each option on the page; what changing it costs):
 
+*Superseded by round V2 where marked: the looks' values, the hover's colour and the night are
+in [20.21](#2021-as-built-round-v2).*
+
 | Choice | Options | Pick | Why | To change |
 | --- | --- | --- | --- | --- |
 | Zoned land's fill | (a) the texel tint (2 m stairs); (b) a tint with smooth edges (the mask filtered and cut in the shader); (c) the parcels filled exactly by Rust | (c), 30 % by day, 20 % at night | (a) fails the stair bar by its nature; (b) still wanders up to 1.4 m from the outline (a texel holds the land use at its centre), which shows at the near view: not built or shot, as the bar rules it out; (c) is exact, comes with the outlines' mesh, so the drag's live parcels are filled as the standing ones (fault 2) | Opacity: `FILL_ALPHA_DAY`, `FILL_ALPHA_NIGHT` (`parcel_outlines.gd`); the page shows 15 % beside it. Back to (a): a round (the overlay, masks and calls were removed, below) |
 | Built parcels' fill | (a) as free ones; (b) none | (b) | The building shows the land use; a fill round it fights the model and its yard | A round's few lines (`fill.rs` fills `OutlineLook::Free` only) |
-| Parcel outlines | (a) a white 2 px line; (b) a white band 0.45 m inside each parcel, never under 1.25 px; (c) a dark ink line | (b) | Each parcel is framed inside its own edge, so two neighbours read as two plots, and the frame holds at every distance; ink (c) reads well at noon and is lost at night over the dark ground | `LOOKS[0]` |
-| Free parcel not zoned; built | Kept from F4: a faint white line; a quiet ink line | As before | They should stay quiet beside the zoned ones | `LOOKS[1]`, `LOOKS[2]` |
-| Zoned frontage | (a) a 3 px line on the curb; (b) a band of 2 m on the land's side, never under 3 px; (c) a band of 4 m | (b) | The frontage is painted on the ground near and stays a line far away; on the land's side it never covers the road; 4 m covers the front yards and fights the fill near | `LOOKS[5..14]`'s metres |
-| Keep empty | Kept: grey, dashed | Dashed band | It reads as "reserved", apart from every land use and from erase (now red) | `LOOKS[14]`, `KEEP_EMPTY_COLOUR` |
-| The drag's stretch | (a) a 4 px line in the value's colour; (b) a band of 3.5 m, never under 6 px, the value's colour lightened by 30 % | (b) | Wider and lighter than the standing frontage of the same value, so the drag reads over it | `LOOKS[3]`, `STRETCH_LIGHTEN` |
-| A stretch too short | (a) as long enough; (b) the stretch's band dashed (look 16, Rust's `OutlineLook::StretchShort` while the release would write nothing) | (b) | The stretch says it before the words do | `LOOKS[16]` |
-| Snap | (a) a 4 m line in the stretch's colour; (b) a white 4 px mark 5.5 m into the land | (b) | It crosses the 3.5 m band and shows against it | `LOOKS[15]`, `SNAP_MARK_MM` |
+| Parcel outlines | (a) a white 2 px line; (b) a white band 0.45 m inside each parcel, never under 1.25 px; (c) a dark ink line | (b) *(V2: [20.21](#2021-as-built-round-v2))* | Each parcel is framed inside its own edge, so two neighbours read as two plots, and the frame holds at every distance; ink (c) reads well at noon and is lost at night over the dark ground | `LOOKS[0]` |
+| Free parcel not zoned; built | Kept from F4: a faint white line; a quiet ink line | As before *(V2: [20.21](#2021-as-built-round-v2))* | They should stay quiet beside the zoned ones | `LOOKS[1]`, `LOOKS[2]` |
+| Zoned frontage | (a) a 3 px line on the curb; (b) a band of 2 m on the land's side, never under 3 px; (c) a band of 4 m | (b) *(V2: [20.21](#2021-as-built-round-v2))* | The frontage is painted on the ground near and stays a line far away; on the land's side it never covers the road; 4 m covers the front yards and fights the fill near | `LOOKS[5..14]`'s metres |
+| Keep empty | Kept: grey, dashed | Dashed band *(V2: [20.21](#2021-as-built-round-v2))* | It reads as "reserved", apart from every land use and from erase (now red) | `LOOKS[14]`, `KEEP_EMPTY_COLOUR` |
+| The drag's stretch | (a) a 4 px line in the value's colour; (b) a band of 3.5 m, never under 6 px, the value's colour lightened by 30 % | (b) *(V2: [20.21](#2021-as-built-round-v2))* | Wider and lighter than the standing frontage of the same value, so the drag reads over it | `LOOKS[3]`, `STRETCH_LIGHTEN` |
+| A stretch too short | (a) as long enough; (b) the stretch's band dashed (look 16, Rust's `OutlineLook::StretchShort` while the release would write nothing) | (b) *(V2: [20.21](#2021-as-built-round-v2))* | The stretch says it before the words do | `LOOKS[16]` |
+| Snap | (a) a 4 m line in the stretch's colour; (b) a white 4 px mark 5.5 m into the land | (b) *(V2: [20.21](#2021-as-built-round-v2))* | It crosses the 3.5 m band and shows against it | `LOOKS[15]`, `SNAP_MARK_MM` |
 | Erase | (a) near white; (b) red | (b) | "What will go" reads as going, and apart from keep empty; the parcels it removes are gone from the live preview, as at the release | `ERASE_COLOUR` (`paint_api.rs`): not a zoning profile's colour |
-| The hover | (a) a pale 2.5 px line; (b) a pale dashed band of 1.8 m, never under 3 px; (c) the same band solid | (b) | Quiet (pale, broken) under the pointer all the time, wide enough to aim by; solid (c) is as heavy as standing frontage | `LOOKS[4]` |
-| Distance and light | (a) lines of fixed pixels; (b) bands in metres with a least width in pixels; fills lighter at night | (b) | Near, the bands are ground paint; far, they stay lines; at night the unlit fill at day opacity glows over dark ground (the page shows 30 % at night beside 20 %) | `widths_m`, `widths_px`, `FILL_ALPHA_NIGHT` |
+| The hover | (a) a pale 2.5 px line; (b) a pale dashed band of 1.8 m, never under 3 px; (c) the same band solid | (b) *(V2: [20.21](#2021-as-built-round-v2))* | Quiet (pale, broken) under the pointer all the time, wide enough to aim by; solid (c) is as heavy as standing frontage | `LOOKS[4]` |
+| Distance and light | (a) lines of fixed pixels; (b) bands in metres with a least width in pixels; fills lighter at night | (b) *(V2: [20.21](#2021-as-built-round-v2))* | Near, the bands are ground paint; far, they stay lines; at night the unlit fill at day opacity glows over dark ground (the page shows 30 % at night beside 20 %) | `widths_m`, `widths_px`, `FILL_ALPHA_NIGHT` |
 | The tool's tile | (a) the brush icon; (b) the set's parcel plan icon | (b) | The tool lays parcels; it paints nothing | `ui/zoning_panel.gd` |
 | Tiles and status line | Kept: the game's icon tiles (`IconChoice`, `HudIcons`), the values tinted with their colours, no-stock greyed, the tooltip cards; the status line beside them | As before | They are already the palette's own tiles; the interface pictures show them over the world | — |
 
@@ -12046,3 +12054,124 @@ parcels; no parcel vertex lies past z = 250 m.
 7. *The seam's width for needles* (10 mm, both sides of the 5 mm take-out seam) in parting a root
    that would fail, F1d's recommendation taken as the seam's whole width: the Kuopio wedge is
    8 mm at its base.
+
+### 20.21 As built: round V2
+
+**Status (round V2, 2026-12-08, branch `parcel-v2`, for review).** The tool's look after the
+user's first test drive of round V1's build. Shader and script only
+(`parcel_line.gdshaderinc`, `parcel_outlines.gd`): no Rust, no mesh, no upload and no test
+expectation moved. The user judges the look in the game (2026-12-08: no picture page this round);
+each choice below has its pick and the values to set for the options not built.
+
+**What the user said** (after playing round V1): "the UI is a bit blocky. lines are too strong,
+especially dashed lines. also, the "frontage" drag could be nicer with halo effect", with three
+screenshots: the Block hover over a built parcel at night (a pale dashed band read as a row of
+bright square tiles), the Street hover along both curbs by day (hard cream squares, each as wide
+as it is long) and a drag over industry by day (the stretch a flat pale slab with hard edges).
+
+**Traced to.**
+
+1. *Blocky:* every band had one pixel of antialiasing and a flat inside, so a band 2 m wide
+   read as a slab; a dash ended square.
+2. *Dashes as squares:* a dash was 12 px (the hover) or 9 px (keep empty) at the depth of
+   `dash_focus`, which nothing set for the parcel material: the world origin's depth, so its
+   length on the screen followed the camera's distance from the origin, not the band's width; at
+   the user's zoom a 1.8 m band and a 12 px dash were the same size.
+3. *Too strong:* every look at full or near full opacity (the frontage at the value's colour
+   opaque, the frame 0.9, the hover 0.95).
+4. *Glare at night:* the lines are unlit; only the fills followed the sun.
+5. *The drag:* a flat band of the lightened value, drawn in the same material as the standing
+   frontage, so the previewed frontage could lie over it.
+
+**The choices** (one pick each; the options as values to set):
+
+| Choice | Pick, values | Why | Options as values |
+| --- | --- | --- | --- |
+| Edges | Every line and band fades to nothing at both edges over `feathers` of its half width (at least a pixel): bands 0.7, the frame 0.8, lines 1.0 (`LOOKS` column 6) | The marks read as soft paint on the ground, at every distance (the ramp is in pixels of the band as shown) | Harder: 0.3; softest (no flat middle): 1.0 |
+| Dashes | In the band's own widths on the ground (`LOOKS` columns 3 and 4, was pixels), with feathered ends; where a dash would be under 2.5 band widths on the screen (`DASH_LEAST`: far away, or a line running away from the camera) the dashes merge into an even band of their mean cover | A dash never reads as a square at any zoom; the pattern lies on the ground and does not slide | Shorter: 1.5 and 1.0 (merges into an even band at most views); none: 0 |
+| Keep empty | Long soft dashes: 3 widths (6 m) and gaps of 1.5 (3 m), opacity 0.55 (`LOOKS[14]`) | Still "reserved", quieter, never squares | Solid: dash 0 |
+| Zoned frontage | 2 m band, opacity 0.55, feather 0.7 (`LOOKS[5..13]`) | An annotation on the scene, not over it; still the land use's colour | Stronger: opacity 0.75; narrower: 1.5 m |
+| The free parcel's frame | A white band 0.3 m inside, at least 1 px, opacity 0.6, feather 0.8 (`LOOKS[0]`; was 0.45 m, 1.25 px, 0.9) | Two neighbours still read as two plots; the frame no longer outshines the fill | V1's: 0.45, 1.25, 0.9 |
+| Not zoned; built | Opacity 0.35 each, feather 1.0 (`LOOKS[1]`, `LOOKS[2]`) | Quieter than the zoned frames | — |
+| The drag's stretch | A halo, 3.5 m into the land (at least 6 px): a core 0.5 m wide (at least 1.5 px) at the curb, whitened 35 %, opaque; a glow from 0.5 falling off 0.8 a metre into the land and 0.5 m onto the street side; a fill of 0.12 fading out over the band's outer 60 % (`LOOKS[3]`, `HALO_*`); the value's colour lightened 30 % (`STRETCH_LIGHTEN`, as V1) | The road selection ribbon's language (an edge whitened 35 % over a glow and a faint fill, `road_highlight.gdshaderinc`), one-sided as the band is; drawn in a material of its own after the chunks' (`render_priority` 9), so the previewed frontage never lies over it | The ribbon's own values: `HALO_CORE_M` 0.35, `HALO_FALLOFF` 1.1, `HALO_FILL` 0.1, glow 0.3; glow both sides: `HALO_STREET_M` 1.5 |
+| The hover | The stretch's halo, quieter: 3 m, opacity 0.6, glow 0.35 (`LOOKS[4]`), in the value's colour lightened as the stretch (was a fixed pale colour) | It previews what a press takes, in the colour it will take; the pale colour vanished on the kerb | A soft solid band: glow 0, feather 1.0, opacity 0.45; V1's pale colour as a halo: colour `Color(1.0, 0.97, 0.8)` |
+| A stretch too short | A narrower halo, 2 m, opacity 0.8, glow 0.5, dashed: 3 widths (6 m) and gaps of 2 (4 m) (`LOOKS[16]`) | It reads apart from a stretch long enough (narrower, broken) without square dashes | The core alone, solid: width 0.5 m, glow 0, feather 0.6, opacity 1.0 |
+| Snap | A soft white mark, 4 px, feather 0.5 (`LOOKS[15]`) | As V1, softened | — |
+| Erase | The stretch's halo in red (`ERASE_COLOUR`, unchanged) | Apart from the stretch by colour, from the snap by direction | — |
+| Night | Every line's, band's and halo's opacity at night is `LINE_NIGHT_DIM` = 0.35 of the day's, following the sun's elevation from 3 degrees below the horizon to 15 up (`scene_window_clock`, as the fills) | The marks are unlit: at day opacity they glared over the dark ground | 0.5 (the halo's core then about as bright as V1's bands); 1.0 (V1) |
+
+**Where every value is set.** The table `LOOKS` in `parcel_outlines.gd` grew three columns
+(opacity, feather, glow; the opacity is folded into the colour's alpha the shader takes), and
+dash and gap are now in band widths; `HALO_CORE_M`, `HALO_CORE_PX`, `HALO_FALLOFF`, `HALO_FILL`,
+`HALO_CORE_WHITE`, `HALO_STREET_M` and `LINE_NIGHT_DIM` beside it; `DASH_LEAST` in
+`parcel_line.gdshaderinc`. The shader lost `dash_focus` (never set for the parcel material) and
+takes `dashes`, `gaps`, `feathers`, `glows` and the halo's uniforms. `road_highlight.gdshaderinc`,
+`road_tool_line.gdshaderinc` and every road tool file are untouched: the halo is the ribbon's
+falloff written again in the parcel shader on the lines' own quads, as the ribbon's include
+reads UV across a ribbon mesh the lines do not have. No colour of a profile moved.
+
+**The cost** (V2-6, by reasoning; no timing this round). No new mesh and no new upload: the
+counters of rounds F3, F4 and V1 in the six Godot tests are unchanged (below). Per vertex: one
+`smoothstep` and one `mix` (the night). Per fragment, every look: three derivatives
+(`dFdx`/`dFdy` of the station, `fwidth` of the across distance), a division and a `smoothstep` in
+place of a `clamp`; a halo adds five `smoothstep`s, one `exp` and a `mix`; a dashed look a `mod`,
+three `smoothstep`s and a `mix` in place of a `mod` and a compare. The halo's quad reaches 0.5 m
+past its line (the stretch's and the hover's quads 14 % and 17 % wider). One more material, the
+same shader at `render_priority` 9, holds the drag's curb mesh and the hover's.
+
+**The stills** (for this round's own eye only, the stills tool's headless path in throwaway
+profiles, the round's debug build): the user's three views (the Block hover over a free parcel
+at night, the Street hover by day, a drag over industry by day), each before (V1) and after, the
+town from a block away at noon and at night, a drag at night, a snap, too short, erase, keep
+empty on the slope scene. What they showed:
+
+- No square dash anywhere (keep empty: 6 m dashes on a 2 m band; the hover no longer dashed); the
+  bands fade at their edges near, and at the middle and far views read as thin soft lines.
+- The industry drag by day: across the stretch the colour runs from the grass to the whitened
+  core at the curb (luminance 121 to 197 over 12 px), where V1 drew one flat value (194, 177,
+  122) to a hard edge.
+- At night: over the stretch the brightest pixel fell from 177 (V1) to 153; the free parcel's
+  frame and the frontage bands are faint lines. The Block hover's halo round a parcel at night
+  stays the brightest mark (its core whitened over the fill).
+- A stretch too short: its dashes show only where the stretch is seen side on; along a street
+  running away from the camera they merge (the rule above), and its narrower halo then reads as a
+  quieter stretch. Under it, the previewed chunk's frontage band ends on its land side in a hard
+  edge in the drag views (the band's own feather is there by day on standing frontage, luminance
+  ramping over 8 to 12 px): likely the graded ground of the previewed parcels covering the band's
+  outer part (the lines are pulled 5 cm plus 0.2 % of the distance towards the camera); not
+  traced further.
+
+**Tests** (fresh, the round's commits). `cargo test --lib` in debug: 4,029 passed, 0 failed, 331
+ignored (297 s); `the_scripts_looks_are_rusts_in_count_and_order` passes on the final table (the
+rows' count and names unchanged). The six Godot tests (`parcel_draw_test` in gamescope's headless
+backend at 640 by 480, `parcel_zoning_face_test`, `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_paint_notice_test` headless) passed
+three times each through `tools/godot_isolated.py` in throwaway profiles under the run lock,
+`DISPLAY` and `WAYLAND_DISPLAY` unset, no `SCRIPT ERROR`; no expectation changed. The draw test's
+probes: the shops' fill (0.0902, 0.2745, 0.5608) as V1, the frame on the parcel's edge (0.8667,
+0.8745, 0.9059; V1 0.9569) above its bar, the stretch at the curb (0.6627, 0.7686, 0.9804) in the
+shops' blue. `cargo clippy --all-targets`: 15 warnings, none in a touched file (no Rust touched);
+`cargo doc --no-deps`: no `missing_docs`.
+
+**Decided for review.**
+
+1. *The picks of the table above*, the options as values.
+2. *The hover in the value's colour* (was a fixed pale colour): it shows what a press takes.
+3. *Dashes in band widths on the ground, merging far away*, not pixels at a focus depth: the
+   focus was never set for the parcel material.
+4. *The night as one factor of the marks' opacity* (0.35), not a darker colour: a dimmed colour
+   over lamp-lit ground would read as a dark hole.
+5. *The halo written again in the parcel shader*, not the ribbon's include: the include's
+   fragment reads UV across a ribbon mesh; the lines' quads carry their band in other attributes,
+   and the road tools' files stay untouched.
+6. *The stretch and the hover drawn after the chunks* (a second material, priority 9).
+
+**Left.**
+
+- The user's eye in the game; the alternatives above on request.
+- V2-2 by the factor and by eye only: no still without the marks was shot, so the lit ground
+  under each mark was not measured. By eye the frames, frontage and keep empty sit well under the
+  lamp-lit ground; the stretch's core under a lamp and the Block hover's core round a parcel are
+  about as bright as it (both transient, under the pointer).
+- The hard land edge of the previewed frontage under a drag (above).
+- Band ends (where a line stops) stay square: the shader does not know a strip's end.
