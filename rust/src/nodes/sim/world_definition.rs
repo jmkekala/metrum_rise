@@ -620,6 +620,7 @@ impl SimCore {
     pub(crate) fn clear_world_transient_state(&mut self) {
         self.undo_stack.clear();
         self.terrain_redo.clear();
+        self.redo_ended = false;
         self.world_lake_fills.clear();
         self.world_open_water_fills.clear();
         self.world_lake_fill_preview = None;

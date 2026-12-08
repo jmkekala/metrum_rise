@@ -9210,6 +9210,7 @@ takes no lock), then stop. What is refused and what stays on the stack is unchan
 | `CellsTaken` | A cell gesture whose cells are reserved or built on now | Cannot undo: the zoned land is reserved or built on now |
 | `ZoningTaken` | A road edit whose erased cells or parcels cannot come back | Cannot undo: the zoning the road erased cannot come back: its land is taken |
 | `SidewalkInUse` | A building placed since needs the sidewalk the undo takes away | Cannot undo: a building placed since needs the sidewalk it would remove |
+| `UndoOutcome::RedoEnded` (`UI-18`, 2026-12-08) | A redo with nothing to redo after an undo that took back an edit with no redo (a road commit or removal, a bulldoze, a cell gesture), which ended the redo history; cleared by a new edit, by an undo that can be redone and by a new world | Nothing to redo: the last undo took back an edit that cannot be redone |
 | `Terrain` | A redone terrain stroke whose roads cannot follow the ground | Cannot redo: (the terrain brush's reason) |
 
 A done undo, or nothing to undo, shows nothing.
