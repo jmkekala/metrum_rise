@@ -13589,13 +13589,20 @@ start where the door is to the bit (a debug assertion of `walk_ways.rs` caught 0
   (`house_1_left`, its drive 1.3 m from the new junction) has its place refused by the lot proof's
   junction reach and parks at the kerb, as an authored house's Driveway there would (`ZONE-19`:
   an ordinary Driveway is not moved or refused for it).
+- P13c-7, the Godot tests that load a parcel town (`<fixture>.parcels.sqlite`, written by
+  `record_road_demolition_fixture`, `record_road_edit_demolition_fixture` and
+  `record_placement_demolition_fixture` on this branch): `road_tool_demolition_test`,
+  `parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`, each
+  through `tools/godot_isolated.py` in a throwaway profile, headless, under the run lock: all
+  pass, no `SCRIPT ERROR`.
 - Rebuild paths 3 and 5: `an_asset_reload_and_a_removal_rebuild_a_generated_plot` (the reload
   gives every house's drive side, pose, site client, entrance and way again to the bit; a removal
   and its undo give the house back with its side). Path 4: `a_level_change_keeps_the_parcel_as_a_lot`
   checks the changed house on its generated plot.
 - P13c-5: round P13b's probe `site_source_products` (`$TEST_BINARY --ignored --exact
   nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 1 and 8
-  workers, 51.5 s): against round P13b's record, the cell town's 15 product digests equal and its
+  workers, 51.5 s; run again after the merge of the 18 x 22 m cut, the same): against round P13b's
+  record, the cell town's 15 product digests equal and its
   save's digest changed (the format's number and the census copy's drive byte per building, the
   format step's own bytes; the second save after a load still byte-equal); the parking fixture's
   zoned city (24 digests) and the populated city (38) equal; the painted town's changed (its houses
@@ -13608,7 +13615,10 @@ start where the door is to the bit (a debug assertion of `walk_ways.rs` caught 0
   the layout is integers, `NeedKey` is `Copy`, the poses' list reused). No allocation added.
   `HousePlot::read` once per asset at registration: `O(parts + wall points + places)`.
 
-**Slope limits** (`generated_plot_slope_record`, debug, 6 s; the steepest whole per cent, the next
+- The gate: `cargo test --lib` in debug, 4,065 passed, 0 failed, 336 ignored (on the merged
+  tree); `cargo clippy --all-targets` adds no warning; `cargo doc --no-deps` no `missing_docs`.
+
+**Slope limits** (`generated_plot_slope_record`, debug, 6 s, the same before and after the merge; the steepest whole per cent, the next
 refused by the setback ramp; 18.3's fixture street):
 
 | House | Drive side | Along, generated (authored lot) | Across, rising and falling, generated (authored lot) |
@@ -13623,7 +13633,20 @@ its two setback ramps over 3.75 m, the drive at one end of `R` and the walk at t
 climbing road at heights some 8 m apart along it, which one pad must serve; the side-door houses
 have one ramp (their walk ends on the band) and gain. Across, every house gains.
 
-RECORD_SCAN
+**Counts** (by counters, no timing; `generated_plot_scan_record_on_the_benchmark_city`, `$TEST_BINARY
+--ignored --exact --nocapture ...parcel_slot::growth_tests::generated_plot_scan_record_on_the_benchmark_city`,
+debug, 3 min 46 s; 19.21's method: the 30,000-resident benchmark city, every one of its 630 blocks
+filled with houses, one residential zone slot's scan; on the 18 x 22 m house cut). Free parcels
+4,406; house candidates offered (the houses growth would place, one a parcel) 3,259 on the 14 x 18 m
+cut before the merge and **3,317** on the 18 x 22 m cut (75.3 % of the free parcels). Against
+authored sites: 19.21's record, on its branch and the 14 x 18 m cut, offered 2,899 of 4,891 (59.3
+%); the authored count on the 18 x 22 m cut was not measured (it needs a build without generated
+plots). Growth's scan on single parcels (risk 2): 4,406 parcels, 13,218 assets tried, **13,218
+poses placed, 3.00 a parcel**, against 2.00 with authored sites by reading (the frozen pack's three
+level-1 houses have two distinct authored needs, three distinct generated ones: the turned houses'
+layouts differ). Each pose is one `rect_fit_room` and the attachment, as a `rect_fit` and the
+attachment were; the milliseconds are measured later. No house of the pack is refused by the
+recipe.
 
 **Changed expectations, with causes** (every one in a painted or parcel town; no cell lot or
 explicit site expectation moved):

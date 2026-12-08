@@ -161,6 +161,10 @@ impl BuildingAllocator {
     }
 }
 
+// What a level change that fits gives: the target's level, its economy binding and, for a house
+// on a generated plot, the centre and facing its layout takes in the same rectangle.
+type LevelChangeTarget = (u8, super::EconomyProfileBinding, Option<(Vector2, Vector2)>);
+
 /// A queued building removal: the slot that queued it, the building and why (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildingRemovalRequest {
@@ -2358,7 +2362,7 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: super::BuildingSiteEnvironment<'_>,
-    ) -> Option<(u8, super::EconomyProfileBinding, Option<(Vector2, Vector2)>)> {
+    ) -> Option<LevelChangeTarget> {
         let building = self.buildings.get(building_idx)?;
         if building.broken || building.pending_redevelopment {
             return None;
