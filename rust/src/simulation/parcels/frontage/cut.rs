@@ -8,7 +8,9 @@
 //! The kernel is not changed: a block zoned whole with one land use is given to it byte for
 //! byte as today.
 
-use super::super::blocks::{Given, RoadBlock, Taken, claim_shapes, frontage_land, nearest_edge};
+use super::super::blocks::{
+    DefectCause, Given, RoadBlock, Taken, claim_shapes, frontage_land, nearest_edge,
+};
 use super::super::box_split::{BoxSplit, box_split_tree};
 use super::super::check::frontage_flags;
 use super::super::geom::{
@@ -93,6 +95,22 @@ pub struct CutRecord {
     pub zoned_mm: i64,
     /// Its land, once the earlier cuts' were taken out, could not be made: no parcels.
     pub failed: bool,
+    /// Why the cut gave no free parcels in this block, or `None` when it gave some (round F1d):
+    /// what a player can be told of zoned frontage that stays empty.
+    pub no_parcels: Option<NoParcels>,
+}
+
+/// Why a cut of a block gave no free parcels (`docs/parcels.md` section 20.3, round F1d).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoParcels {
+    /// The earlier cuts' claims and parcels, and the built parcels, left the cut no land
+    /// reached from its frontage: the stretch's land is taken.
+    Taken,
+    /// Land was left, but no parcel of the cut's least width and depth fits it: the stretch is
+    /// too short, or its land too narrow or too shallow.
+    TooSmall,
+    /// The land could not be made (a fault of the cut, counted in the sweeps), with the cause.
+    Failed(DefectCause),
 }
 
 /// A block's cut by its zoning (`docs/parcels.md` section 20.3).
@@ -206,7 +224,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             origin: block.origin,
             input: input_of(&copy),
         };
-        let mut failed = false;
+        let mut failed = None;
         let given: Vec<Block> = match profile.method {
             SplitMethod::Strips => {
                 claim_shapes(&copy_block.input, &unzoned, profile.depth, &mut claims);
@@ -231,14 +249,15 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                     Given::Roots(roots) => (roots.iter())
                         .filter_map(|r| Block::new(&r.input).ok())
                         .collect(),
-                    Given::Failed => {
-                        failed = true;
+                    Given::Failed(cause) => {
+                        failed = Some(cause);
                         Vec::new()
                     }
                 }
             }
         };
         let from = parcels.len();
+        let given_any = !given.is_empty();
         for g in given {
             let first = parcels.len() as u32;
             let tree = match profile.method {
@@ -260,12 +279,19 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             });
         }
         taken.extend(parcels[from..].iter().map(|p| p.polygon.clone()));
+        let no_parcels = match failed {
+            Some(cause) => Some(NoParcels::Failed(cause)),
+            None if parcels.len() > from => None,
+            None if given_any => Some(NoParcels::TooSmall),
+            None => Some(NoParcels::Taken),
+        };
         records.push(CutRecord {
             cut,
             copy,
             unzoned,
             zoned_mm,
-            failed,
+            failed: failed.is_some(),
+            no_parcels,
         });
     }
     let free = parcels.len() as u32;
