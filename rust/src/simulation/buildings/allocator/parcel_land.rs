@@ -279,12 +279,11 @@ impl BuildingAllocator {
         let (basis_x, basis_z) =
             super::entrance::building_local_xz_basis(building.facing_dir, frontage_forward);
         let centre = godot::prelude::Vector2::new(building.center_x, building.center_y);
-        let half_width = f32::from(building.width_cells) * zone_cell_m * 0.5;
-        let half_depth = f32::from(building.depth_cells) * zone_cell_m * 0.5;
-        let lot: Vec<Point> = [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)]
+        // The lot rectangle its site states (`PARCEL-13` round P13b).
+        let lot: Vec<Point> = (self.sites().lot_of(building, zone_cell_m).corners())
             .into_iter()
-            .map(|(a, b)| {
-                let p = centre + basis_x * (a * half_width) + basis_z * (b * half_depth);
+            .map(|[x, z]| {
+                let p = centre + basis_x * x + basis_z * z;
                 [mm(f64::from(p.x)), mm(f64::from(p.y))]
             })
             .collect();

@@ -12,6 +12,7 @@ pub(crate) use parcel_slot::tests as parcel_slot_tests;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
+use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
 use crate::debug_log;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
@@ -1739,13 +1740,14 @@ impl BuildingAllocator {
         let (preferred_height, connections) =
             self.resolve_site_support_connections(placement, graph, road_surface)?;
         placement.support_height_m = preferred_height;
-        let half_m = |cells: usize| cells as f32 * placement.zone_cell_m * 0.5;
+        let [half_width, half_depth] =
+            placement_lot(self.placement_site(placement).as_ref(), placement).half_size();
         placement.front_gap_m = super::geometry::lot_front_gaps(
             graph,
             placement.center_2d,
             placement.facing_dir,
-            half_m(placement.width_cells),
-            half_m(placement.depth_cells),
+            half_width,
+            half_depth,
         );
         self.finalize_site_support(
             placement,
@@ -1885,17 +1887,25 @@ impl BuildingAllocator {
         graph: &RegionGraph,
     ) -> bool {
         use crate::simulation::parking::obeys_junction_rule;
-        let Some(manifest) = self.registry.get(&placement.asset_id).map(|entry| &entry.manifest)
-        else {
+        let Some(site) = self.placement_site(placement) else {
             return false;
         };
         let ruled = |anchor: &crate::assets::Anchor| {
-            anchor.anchor_type == AnchorType::Driveway && obeys_junction_rule(manifest, anchor)
+            anchor.anchor_type == AnchorType::Driveway
+                && obeys_junction_rule(&site.asset.manifest, anchor)
         };
-        manifest.anchors.iter().any(ruled)
+        site.anchors.iter().any(ruled)
             && self
-                .placement_driveways(placement, graph)
+                .placement_driveways(&site, placement, graph)
                 .any(|driveway| ruled(driveway.anchor) && !driveway.clear_of_junctions)
+    }
+
+    // The site the placement's asset would stand on, on the placement's lot (`PARCEL-13` round
+    // P13b): its asset's own, borrowed. O(1).
+    fn placement_site(&self, placement: &ResolvedPlacement) -> Option<Site<'_>> {
+        let entry = self.registry.get(&placement.asset_id)?;
+        let cells = [placement.width_cells, placement.depth_cells].map(|c| c as u16);
+        Some(Site::authored(entry, cells))
     }
 
     // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
@@ -1903,25 +1913,21 @@ impl BuildingAllocator {
     // street, or on a dead or degenerate road, is left out. O(anchors).
     fn placement_driveways<'a>(
         &'a self,
+        site: &'a Site<'_>,
         placement: &'a ResolvedPlacement,
         graph: &'a RegionGraph,
     ) -> impl Iterator<Item = PlacedDriveway<'a>> + 'a {
-        let entry = self.registry.get(&placement.asset_id);
-        let manifest = entry.map(|entry| &entry.manifest);
-        let basis = manifest.map(|manifest| {
+        let (basis_x, basis_z) =
             crate::simulation::buildings::allocator::entrance::building_local_xz_basis(
                 placement.facing_dir,
-                manifest.building_frontage_forward(),
-            )
-        });
-        manifest
-            .into_iter()
-            .flat_map(|manifest| manifest.anchors.iter().enumerate())
+                site.asset.manifest.building_frontage_forward(),
+            );
+        site.anchors
+            .iter()
+            .enumerate()
             .filter(|(_, anchor)| anchor.anchor_type == AnchorType::Driveway)
             .filter_map(move |(authored_order, anchor)| {
-                let manifest = manifest?;
-                let (basis_x, basis_z) = basis?;
-                let street = crate::simulation::parking::driveway_street(manifest, anchor);
+                let street = site.driveway_street(anchor);
                 let (edge_idx, side) = match street {
                     crate::assets::AnchorStreet::Front => (placement.edge_idx, placement.side),
                     crate::assets::AnchorStreet::Side => {
@@ -1952,17 +1958,11 @@ impl BuildingAllocator {
     }
 
     fn driveway_anchor_count(&self, placement: &ResolvedPlacement) -> usize {
-        self.registry
-            .get(&placement.asset_id)
-            .map(|entry| {
-                entry
-                    .manifest
-                    .anchors
-                    .iter()
-                    .filter(|anchor| anchor.anchor_type == AnchorType::Driveway)
-                    .count()
-            })
-            .unwrap_or(0)
+        self.placement_site(placement).map_or(0, |site| {
+            (site.anchors.iter())
+                .filter(|anchor| anchor.anchor_type == AnchorType::Driveway)
+                .count()
+        })
     }
 
     fn driveway_connection_candidates(
@@ -1977,8 +1977,13 @@ impl BuildingAllocator {
         if edge.deleted || edge.physical_length <= 1e-6 || edge.physical_geometry.len() < 2 {
             return Vec::new();
         };
-        let frontage_center = placement.center_2d
-            + placement.facing_dir * (placement.depth_cells as f32 * placement.zone_cell_m * 0.5);
+        let Some(site) = self.placement_site(placement) else {
+            return Vec::new();
+        };
+        // The lot's front centre along the facing, by the lot's z half: a centred lot fronting
+        // +Z, as every authored site is (`docs/parcels.md` section 21.11).
+        let half_depth = site.lot(placement.zone_cell_m).half_size()[1];
+        let frontage_center = placement.center_2d + placement.facing_dir * half_depth;
         let inward_dir = if placement.facing_dir.length_squared() > 1e-12 {
             -placement.facing_dir.normalized()
         } else {
@@ -1986,7 +1991,7 @@ impl BuildingAllocator {
         };
         // Each Driveway connects to the road of the street it serves (`ZONE-15`).
         let mut driveways = self
-            .placement_driveways(placement, graph)
+            .placement_driveways(&site, placement, graph)
             .filter_map(|driveway| {
                 let connection_pos = Self::claimed_road_side_connection_pos(
                     graph,
@@ -2075,24 +2080,18 @@ impl BuildingAllocator {
     }
 
     fn placement_site_corners(&self, placement: &ResolvedPlacement) -> [Vector2; 4] {
-        let frontage_forward = self
-            .registry
-            .get(&placement.asset_id)
-            .map(|entry| entry.manifest.building_frontage_forward())
+        let site = self.placement_site(placement);
+        let frontage_forward = (site.as_ref())
+            .map(|site| site.asset.manifest.building_frontage_forward())
             .unwrap_or([0.0, 0.0, 1.0]);
         let (basis_x, basis_z) =
             crate::simulation::buildings::allocator::entrance::building_local_xz_basis(
                 placement.facing_dir,
                 frontage_forward,
             );
-        let half_width = placement.width_cells as f32 * placement.zone_cell_m * 0.5;
-        let half_depth = placement.depth_cells as f32 * placement.zone_cell_m * 0.5;
-        [
-            placement.center_2d + basis_x * -half_width + basis_z * -half_depth,
-            placement.center_2d + basis_x * -half_width + basis_z * half_depth,
-            placement.center_2d + basis_x * half_width + basis_z * half_depth,
-            placement.center_2d + basis_x * half_width + basis_z * -half_depth,
-        ]
+        placement_lot(site.as_ref(), placement)
+            .corners()
+            .map(|[x, z]| placement.center_2d + basis_x * x + basis_z * z)
     }
 
     fn placement_site_bounds(&self, placement: &ResolvedPlacement) -> (f32, f32, f32, f32) {
@@ -2120,10 +2119,9 @@ impl BuildingAllocator {
         placement: &ResolvedPlacement,
         road_surface: &RoadbedSystem,
     ) -> bool {
-        let lot_m = Vector2::new(
-            placement.width_cells as f32 * placement.zone_cell_m,
-            placement.depth_cells as f32 * placement.zone_cell_m,
-        );
+        let site = self.placement_site(placement);
+        let [width, depth] = placement_lot(site.as_ref(), placement).size();
+        let lot_m = Vector2::new(width, depth);
         self.any_wall_world(
             &placement.asset_id,
             placement.center_2d,
@@ -2137,14 +2135,9 @@ impl BuildingAllocator {
         &self,
         placement: &ResolvedPlacement,
     ) -> Vec<Vector2> {
-        self.required_flat_support_footprint_world(
-            &placement.asset_id,
-            placement.center_2d,
-            placement.facing_dir,
-            placement.width_cells,
-            placement.depth_cells,
-            placement.zone_cell_m,
-        )
+        let site = self.placement_site(placement);
+        let lot = placement_lot(site.as_ref(), placement);
+        Self::support_footprint_world(site.as_ref(), lot, placement.center_2d, placement.facing_dir)
     }
 
     // The pad heights the placement's setback ramps allow (`BUILD-05`): unbounded for an asset
@@ -2155,11 +2148,11 @@ impl BuildingAllocator {
         footprint: &[Vector2],
         road_surface: &RoadbedSystem,
     ) -> (f32, f32) {
-        let Some(entry) = self.registry.get(&placement.asset_id) else {
+        let Some(site) = self.placement_site(placement) else {
             return (f32::NEG_INFINITY, f32::INFINITY);
         };
         super::site::placement_setback_band(
-            &entry.manifest,
+            &site,
             placement.center_2d,
             placement.facing_dir,
             &self.placement_site_corners(placement),
@@ -2445,6 +2438,17 @@ const BUILDING_SITE_NEIGHBOR_EPS_M: f32 = 0.05;
 // How far inside the sidewalk's outer edge a Driveway's road connection lies; the asset editor
 // assumes the same connection on its street (`PARK-18`).
 pub(crate) const BUILDING_SITE_ROAD_SAMPLE_INSET_M: f32 = 0.05;
+
+// The lot rectangle of a placement: its site's, or its whole cells when its asset is missing.
+fn placement_lot(site: Option<&Site<'_>>, placement: &ResolvedPlacement) -> LotRect {
+    site.map_or_else(
+        || {
+            let cells = [placement.width_cells, placement.depth_cells].map(|c| c as u16);
+            LotRect::centred(cells, placement.zone_cell_m)
+        },
+        |site| site.lot(placement.zone_cell_m),
+    )
+}
 
 // One Driveway of a placement on its street's road (`ZONE-15`).
 struct PlacedDriveway<'a> {

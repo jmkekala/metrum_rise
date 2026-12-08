@@ -325,13 +325,12 @@ fn a_painted_town_grows_the_same_way_twice() {
 
 // A building's flat support (its pad) in world metres.
 fn pad(core: &SimCore, b: &crate::simulation::buildings::allocator::Building) -> Vec<Vector2> {
-    core.allocator.required_flat_support_footprint_world(
-        &b.asset_id,
+    let sites = core.allocator.sites();
+    crate::simulation::buildings::allocator::BuildingAllocator::support_footprint_world(
+        sites.site_of(b).as_ref(),
+        sites.lot_of(b, core.zoning.config.zone_cell_m),
         Vector2::new(b.center_x, b.center_y),
         b.facing_dir,
-        b.width_cells as usize,
-        b.depth_cells as usize,
-        core.zoning.config.zone_cell_m,
     )
 }
 

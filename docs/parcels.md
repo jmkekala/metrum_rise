@@ -12739,7 +12739,8 @@ the pose: `entrance.rs`, `placement.rs`, `site/derive.rs`, `site/ramp.rs`, `yard
 `lifecycle.rs`, `walk_ways.rs`, `parking/lots.rs`, `kerb.rs`, `docks.rs`, `yard_walks.rs`,
 `nodes/sim/core/parking.rs` and `nodes/sim/core/lot_edges.rs` (and `metrum-game`'s
 `game_cli/views.rs`). They read through one accessor instead,
-`BuildingAllocator::site_of(index)`: for a building whose land is a built parcel
+`BuildingAllocator::site_of(index)` (as built in round P13b, with more readers than these:
+[21.11](#2111-as-built-round-p13b)): for a building whose land is a built parcel
 (`LandId::kind() == LandKind::Built`) and whose land use has a recipe, the generated plot; for
 every other building (a cell lot, an explicit site, a land use with no recipe yet) the asset's own
 fields, borrowed, bit for bit as today. **The difference lies in where the building grows and what
@@ -12752,8 +12753,12 @@ its land use's recipe lands; kinds without one keep the rigid authored site of 1
 The generated plot is kept compact: `PlotLayout`, about 48 bytes of integers per building
 (21.3's choices and rectangles), in a map by built parcel id beside `parcel_buildings`. The
 accessor expands it into anchors, surfaces and ways on demand. Every reader above runs at an edit,
-a publication or a load (read: none is in a tick's loop; the entrance cache, walk ways, places and
-site clients are made from it and kept), so the expansion's small allocations are boundary work.
+a publication or a load (the entrance cache, walk ways, places and site clients are made from it
+and kept), so the expansion's small allocations are boundary work, with two exceptions found in
+round P13b ([21.11](#2111-as-built-round-p13b)): a candidate's door and door way are read in the
+hourly demand pass's supply rows, and growth's placement checks read a candidate's anchors,
+surfaces and lot in the hour's actions; both are keyed or cached, and both read an asset's site,
+not a placed building's.
 
 **The explicit rebuild paths.** A layout is made (1) at placement (`place_on_parcel`, from the
 slot); (2) at a load, from the saved built parcel and rectangle, where `recompute_derived_transforms`
@@ -13097,3 +13102,120 @@ a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13
   `depth_cells` stop being read for parcel buildings in P13b; the cell-lot fields, corner assets,
   `yard_hedge`, `yard_planting` and the yard preview go there; the `_left` and `_right` houses
   stay as assets (21.7).
+
+### 21.11 As built: round P13b
+
+**Status (round P13b, 2026-12-08): built, for review.** One accessor through which every game
+reader takes a building's site; behaviour unchanged, every product equal to the bit with 1 and 8
+workers. Paths are under `rust/src/`.
+
+**The inventory.** Searched with `grep` over the crate's non-test code for every read of a
+manifest's `anchors`, `site_surfaces`, `building.yard_hedge`, `building.yard_planting`,
+`lot_width_cells` and `lot_depth_cells`, of an entry's `door_way` and `stop_ways`, of the helpers
+built on them (`main_entrance_anchor`, `street_edge`, `lot_edge_street`, `driveway_street`,
+`required_flat_support_footprint_*`), and of a building's `width_cells` and `depth_cells` scaled
+by the zoning cell; each hit's routine was read and followed to its callers. The readers, all now
+through the site source:
+
+| File, routine | Parts | Runs at |
+| --- | --- | --- |
+| `allocator/site/derive.rs` `derive_building_site_client`, `support_footprint_world` | anchors, surfaces, planting, lot | placement, a site change, a load, an asset reload |
+| `allocator/placement.rs` `placement_driveway_at_junction`, `placement_driveways`, `driveway_anchor_count`, `driveway_connection_candidates`, `placement_site_corners`, `placement_walls_meet_roads`, `placement_required_flat_support_footprint`, `placement_setback_band`, `prepare_site_support` (front verge) | anchors, surfaces, lot | placement; growth's site feasibility in the hour's actions (cached by `placement/feasibility.rs`) |
+| `allocator/site/ramp.rs` `placement_setback_band` | surfaces | placement |
+| `allocator/placement/parcel_slot.rs` `driveway_off_street`, `rederive_parcel_attachments` | anchors, lot | placement on a parcel; a road edit |
+| `allocator/entrance.rs` `derive_building_entrance`, `derive_site_entrance`, `site_door_position`, `door_road`, `check_doors_are_walked` | main entrance, door way | the entrance cache: an edit, a load |
+| `allocator/entrance.rs` `demand_site_entrance_reusing`, `demand_site_entrance_at` | main entrance, door way, lot | **the hourly demand pass**: supply rows (`economy/demand/supply.rs`, `supply/doors.rs`), per row whose key changed; and placement execution |
+| `allocator/walk_ways.rs` `building_way` | door way | with the entrance cache |
+| `allocator/yard.rs` `queue_yard`, `yard_hedge_rows`, `yard_street_edges` | hedge, planting, surfaces, main entrance, lot | placement; yard publication (`vegetation_api/placement.rs` `publish_yards`) |
+| `allocator/lifecycle.rs` level change's yard refresh; `recompute_derived_transforms`, `follow_parcel_geometries`, the attachment realign (front verge) | hedge, planting, lot | a level change; a load; a road edit |
+| `allocator/parcel_land.rs` `land_of` | lot | the parcel book's telling (an edit) |
+| `parking/lots.rs` `lot_proof`; `parking/kerb.rs` `kerb_blockers`; `parking/docks.rs` dock streets; `parking/yard_walks.rs` `derive_yard_way` | anchors, streets, stop ways | parking publication (an edit, a load) |
+| `nodes/sim/core/parking.rs` `dock_lines`, `dock_drive_lines`, `unrecorded_rejections` | anchors | the inspector and the parking panel |
+| `nodes/sim/core/lot_edges.rs` `lot_edge_stretches` | surfaces, Driveways, main entrance, lot | lot edge publication |
+| `nodes/sim/render/building_sites.rs` `refresh_site_rows` with `render/buildings.rs` `construction_*_rows` | lot | a building revision change |
+| `nodes/sim/cross_section.rs` `buildings_fronting` (by `door_road`) | main entrance | the road tool's cross-section |
+| `economy/hiring/inputs.rs` (census copy) and `save/mod.rs` (load), by `derive_entrances_of` and `rebuild_loaded_entrance_cache` | main entrance, door way | the census copy; a load |
+| `nodes/sim/game_cli/views.rs`, `game_cli/scene.rs`, `nodes/sim/core/street_scene.rs` `kind_frame`, `kind_lot` (`metrum-game`) | surfaces, lot | the tool |
+
+Readers beyond 21.2's thirteen files: `parcel_land.rs`, `cross_section.rs`, the census copy and
+the load (through the entrance functions), `render/building_sites.rs`, and `metrum-game`'s scene
+building. **In a tick:** no reader runs in an agent's or a frame's loop, but two run in the hour's
+work, against 21.2's first reading: `demand_site_entrance_reusing` for each supply row whose key
+moved, and growth's placement checks for candidates whose verdict is not kept. Both read an
+asset's site (a candidate, or a standing building's variant), not a placed building's, so the
+P13c expansion reaches them only for a candidate's generated site; P13c keeps them allocation-free
+or caches the expanded site with the row.
+
+Not moved, by decision *(for review)*: the readers of the asset document being authored, which
+hold a manifest or the editor's JSON and no registered asset (`metrum-asset` `assets/cli/check.rs`
+`pad`, through `required_flat_support_footprint_local`, now the same pad code on the manifest's own
+parts; asset validation; the editor's `parking/validation/editor.rs`, `walk_plan/document.rs`,
+`vegetation_api/yard_preview.rs`, `asset_document/`, `asset_export.rs`, `asset_authoring.rs`):
+P13f and P13h own them. The registration's `walk_plan/manifest.rs` `asset_ways`, which makes the
+authored door way and stop ways once per asset: the authored site's source. The cell lot's own
+rules, which `PARCEL-12` removes: a cell lot's pose and frontage cells (`lifecycle.rs`,
+`demand_site_entrance`'s `building_plot`), the attachment repair's sizes
+(`closest_repair_frontage`), the placement parameters that set a building's cells, the lot
+identity checks (`placed_building_asset`, the level change, `viability.rs`, the feasibility key),
+the explicit build cost per lot cell (`editing.rs`) and the zoning panel's lot sizes
+(`zoning_api.rs`); and growth's need (`PlotNeed`), P13c's.
+
+**The accessor** (`allocator/site_source.rs`). `Site<'a>` holds `asset: &AssetEntry` (the
+building's own parts: model, walls, frontage, corner side) and each site part as a `Cow`: anchors,
+surfaces, door way, stop ways, yard hedge, planting; the lot is `Site::lot(zone_cell_m)`, a
+`LotRect` of two corners in asset-local metres. `Site::main_entrance`, `street_edge` and
+`driveway_street` answer for the site. `SiteSource<'a>` (a copyable view of the registry) gives
+`site_of(&Building)` and `lot_of` (the site's lot, or a building's whole cells when its asset is
+missing); `BuildingAllocator::sites()` and `site_of(index)` wrap it. The shape is the code's:
+the parallel rebuilds (entrance cache, walk ways, the load's transforms) borrow the buildings and
+the registry apart, so the source is a small value over the fields rather than only a method on
+the allocator; the lot takes the world's cell because the allocator holds none (tests use 8, 10
+and 16 m cells). Readers with no building (placement, a candidate's or variant's door, a level
+change's target yard, `metrum-game` scenes) take `Site::authored(asset, lot_cells)` or
+`Site::of_asset(asset)`: the same type.
+
+**The seam for P13c.** An authored site borrows every part (`Cow::Borrowed`; the test
+`an_authored_site_borrows_its_parts_and_states_its_cell_lot` checks each pointer); a generated one
+will own them (`Cow::Owned`, from `plot.rs` `to_site` in the manifest's own types), and readers
+deref both the same. P13c adds the plot layouts by built parcel id to `SiteSource`, answers in
+`site_of` a building on `LandKind::Built` land whose land use has a recipe from its layout, adds
+the generated constructor, and replaces `Site`'s private cell count by the stated rectangle, which
+`lot`, `street_edge` and `driveway_street` then answer. Nothing of that exists today: no flag, no
+branch, no unused constructor.
+
+**The lot rectangle.** In general form on the rectangle, equal to the bit for a centred lot: the
+pad's clamp (`LocalLotSupport` on a `LotRect`, its frontage limit `LotRect::reach`, which is
+`max(-a, a)` per axis), the default pad, `lot_footprint_world`, `placement_site_corners`, the
+corner cut's lot size, the parcel book's land of a lot building, the construction site's box (its
+centre the lot's centre, `building_lot_size_m` kept only as the test oracle of the published
+rows), `metrum-game`'s lot sizes; `site_radius_m` reads `lot_footprint_world`. Kept in their
+centred, front-at-+Z form on the half sides the site states, because the general form (the front
+edge's centre through `building_local_xz_basis`, which normalises and turns `facing_dir`) rounds
+differently: the verge tuck of the paving and `lot_front_gaps`' callers, the frontage centre of
+`driveway_connection_candidates` and `driveway_off_street`, `lot_edges`' entrance walk, and the
+yard hedge plan (`YardLot` is centred by its contract). P13c rewrites these for a generated lot
+and records their products then; `street_edge` reads the asset's lot at the validation's 10 m
+cell, not the building's lot at the world's cell, and moves with them.
+
+**Cost.** `site_of` is the registry lookup each reader made before plus pointer copies, with no
+allocation and no copy (bar P13b-2, by reading: `Site::authored` builds only borrows). New
+lookups where there were none, each O(1) at an edit or a publication: the construction rows (one
+per building under construction, only when a building revision moved), the front verge in the
+load's transforms, the road edit's realign and follow, and the book's land. The hourly supply
+rows and growth's checks do the same lookups as before. No reader is in a loop it was not in.
+
+**The proof.** Before the first edit, at `9c402ddef` with only the probe added, and after:
+`site_source_products` (`nodes/sim/core/scenario/site_source_cases.rs`, ignored), run as
+`$TEST_BINARY --ignored --exact nodes::sim::core::scenario::site_source_cases::site_source_products
+--nocapture`, in a pool of 1 and then 8 workers: the cell town (the starter town, 48 hours, each
+hour's `hour_hash`), the painted town (48 hours), the parking fixture's zoned city (800 m) and a
+populated city of 3,000 residents after a day (`semantic_fingerprint`); for each, digests of the
+site clients, the buildings' poses and front verges, the entrance cache, the walk ways, the freight
+gates, the places (`place_product_hash`), docks, parking counts, rejections and dock lines, the lot
+edge stretches, the yards and the construction rows; for the towns, the save's bytes after a save,
+a load and a save again (equal), and the loaded game's site products. 126 digests, equal before
+and after and between 1 and 8 workers (debug test build, 47 s). The pinned tests that cover these
+already ran unchanged in the debug suite: `the_fixtures_car_bays_and_rejections_keep_their_recorded_digest`
+(places, rejections, the editor), `a_town_saves_the_same_bytes_twice_and_after_a_load`, and the
+painted town's runs in `parcel_cases.rs` and `parcel_save_cases.rs`. One test helper changed its
+call (`parcel_cases.rs` `pad`), no expectation.

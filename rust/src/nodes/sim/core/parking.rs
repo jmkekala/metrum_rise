@@ -408,8 +408,8 @@ impl SimCore {
     /// (a load keeps no reason) is validated here when it publishes fewer docks than it has
     /// such bays. O(its anchors and docks), plus one lot validation for such a lot.
     pub(crate) fn dock_lines(&self, index: usize) -> Option<(usize, usize, Cow<'_, [String]>)> {
-        let building = &self.allocator.buildings[index];
-        let anchors = &self.allocator.registry.get(&building.asset_id)?.manifest.anchors;
+        let parts = self.allocator.site_of(index)?;
+        let anchors = &parts.anchors[..];
         if !has_freight_anchors(anchors) {
             return None;
         }
@@ -437,15 +437,14 @@ impl SimCore {
     /// and so does one backed into (`PARK-23`).
     /// Empty for a building without docks. O(its docks).
     pub(crate) fn dock_drive_lines(&self, index: usize) -> Vec<String> {
-        let building = &self.allocator.buildings[index];
-        let Some(asset) = self.allocator.registry.get(&building.asset_id) else {
+        let Some(parts) = self.allocator.site_of(index) else {
             return Vec::new();
         };
         let handle = self.allocator.building_handles.handle(index).to_bits();
         self.parking
             .building_docks(handle)
             .filter_map(|dock| {
-                let bay = asset.manifest.anchors.get(self.parking.dock_anchor(dock)? as usize)?;
+                let bay = parts.anchors.get(self.parking.dock_anchor(dock)? as usize)?;
                 let name = if bay.name.is_empty() { "loading bay" } else { bay.name.as_str() };
                 Some(match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
                     Some(exit) => format!("{name}: drive-through, leaves forward by '{exit}'"),
@@ -504,9 +503,8 @@ impl SimCore {
     // under construction publishes no bay whatever its lot (`holds_parking`), so a site with
     // parking anchors is validated. O(the asset's anchors), plus one lot validation.
     fn unrecorded_rejections(&self, index: usize, handle: u64) -> Vec<String> {
-        let building = &self.allocator.buildings[index];
-        let anchors = self.allocator.registry.get(&building.asset_id).map_or(0, |asset| {
-            let anchors = asset.manifest.anchors.iter();
+        let anchors = self.allocator.site_of(index).map_or(0, |parts| {
+            let anchors = parts.anchors.iter();
             anchors.filter(|a| a.anchor_type == AnchorType::Parking).count()
         });
         let published =

@@ -354,13 +354,13 @@ impl ParkingSystem {
             .filter(|way| !way.route_out.as_slice().is_empty())
             .and_then(|_| {
                 let host = allocator.building_handles.resolve(Handle::from_bits(building))?;
-                let manifest = &allocator.registry.get(&allocator.buildings[host].asset_id)?.manifest;
-                let exit = manifest.anchors.get(anchor as usize)?.exit.as_deref()?.trim();
-                let gate = manifest
+                let parts = allocator.site_of(host)?;
+                let exit = parts.anchors.get(anchor as usize)?.exit.as_deref()?.trim();
+                let gate = parts
                     .anchors
                     .iter()
                     .find(|a| a.anchor_type == AnchorType::Driveway && a.name.trim() == exit)?;
-                Some(super::lots::driveway_street(manifest, gate))
+                Some(parts.driveway_street(gate))
             })
             .unwrap_or(arrive);
         Some((arrive, leave))

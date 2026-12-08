@@ -1110,6 +1110,7 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         zoning: &ZoningSystem,
     ) -> Result<(), String> {
+        let sites = super::SiteSource::new(&self.registry);
         for building in &mut self.buildings {
             // An explicitly placed site can outlive its driveway road. Its saved rigid pose
             // remains authoritative while disconnected; it offers no vehicle parking access.
@@ -1181,12 +1182,13 @@ impl BuildingAllocator {
             building.center_y = center_2d.y;
             building.facing_dir = normal * -1.0;
             building.side_offset = side_offset;
+            let [half_width, half_depth] = sites.lot_of(building, zone_cell_m).half_size();
             building.front_gap_m = super::geometry::lot_front_gaps(
                 graph,
                 center_2d,
                 building.facing_dir,
-                f32::from(building.width_cells) * zone_cell_m * 0.5,
-                depth_cells * zone_cell_m * 0.5,
+                half_width,
+                half_depth,
             );
         }
 
@@ -1904,12 +1906,15 @@ impl BuildingAllocator {
             building.center_y = center_2d.y;
             building.facing_dir = parcel.normal() * -1.0;
             building.frontage_t = parcel.frontage_center_t();
+            let [half_width, half_depth] = super::SiteSource::new(&self.registry)
+                .lot_of(building, zone_cell_m)
+                .half_size();
             building.front_gap_m = super::geometry::lot_front_gaps(
                 graph,
                 center_2d,
                 building.facing_dir,
-                f32::from(building.width_cells) * zone_cell_m * 0.5,
-                depth_m * 0.5,
+                half_width,
+                half_depth,
             );
             let old_site = self.site_change(index);
             self.rebuild_building_site_client(index, zone_cell_m);
@@ -2047,13 +2052,15 @@ impl BuildingAllocator {
         building.frontage_t = target_frontage_t;
         building.side_offset = frontage_side_offset_m(edge, target_side);
         let zone_cell_m = zoning.config.zone_cell_m;
-        let half_m = |cells: u16| f32::from(cells) * zone_cell_m * 0.5;
+        let [half_width, half_depth] = super::SiteSource::new(&self.registry)
+            .lot_of(building, zone_cell_m)
+            .half_size();
         let front_gap_m = super::geometry::lot_front_gaps(
             graph,
             Vector2::new(building.center_x, building.center_y),
             building.facing_dir,
-            half_m(building.width_cells),
-            half_m(building.depth_cells),
+            half_width,
+            half_depth,
         );
         if building.front_gap_m != front_gap_m {
             building.front_gap_m = front_gap_m;
@@ -2460,13 +2467,13 @@ impl BuildingAllocator {
         )?;
         // Yards are laid from the asset's hedge, planting, surfaces and structures, so a
         // replacement that touches any authored yard clears the old one and lays the target's.
-        let refresh_yard = [
-            self.buildings[building_idx].asset_id.as_str(),
-            target_asset_id,
-        ]
-        .into_iter()
-        .filter_map(|asset| self.registry.get(asset)?.manifest.building.as_ref())
-        .any(|data| data.yard_hedge.is_some() || !data.yard_planting.is_empty());
+        // The standing building's site, and the target's as it would stand (`PARCEL-13` P13b).
+        let has_yard =
+            |site: super::Site<'_>| site.yard_hedge.is_some() || !site.yard_planting.is_empty();
+        let refresh_yard = self.site_of(building_idx).is_some_and(has_yard)
+            || (self.registry.get(target_asset_id))
+                .map(super::Site::of_asset)
+                .is_some_and(has_yard);
         let old_site = self.site_change(building_idx);
         let indexed = self.index_entry(building_idx);
         let building = &mut self.buildings[building_idx];

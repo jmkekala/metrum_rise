@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A building place's yard way (`PARK-40` round W3): the walk across its plot's paving between
-//! the place and its building's door, with no street in between. The asset's stop way
-//! ([`crate::assets::AssetEntry::stop_ways`], solved once per asset) placed in the world with
-//! the building, the place first and the door last. Kept in the place's `yard` column and the
-//! [`ways::YardWays`] pool, derived with the place's access and never saved. A walker between
-//! a place with one and the door of its building walks it (as stored to the door, reversed to
-//! the car) and is priced as walked; every other walk from or to a place is the network walk it
-//! was.
+//! the place and its building's door, with no street in between. The building site's stop way
+//! ([`crate::simulation::buildings::allocator::Site::stop_ways`], an authored asset's solved
+//! once per asset) placed in the world with the building, the place first and the door last.
+//! Kept in the place's `yard` column and the [`ways::YardWays`] pool, derived with the place's
+//! access and never saved. A walker between a place with one and the door of its building walks
+//! it (as stored to the door, reversed to the car) and is priced as walked; every other walk from
+//! or to a place is the network walk it was.
 
 use super::*;
 use crate::assets::asset::validation::MAX_ROUTE_POINTS;
@@ -34,19 +34,19 @@ impl ParkingSystem {
         else {
             return out;
         };
-        let host = &allocator.buildings[host];
-        let Some(asset) = allocator.registry.get(&host.asset_id) else {
+        let Some(parts) = allocator.site_of(host) else {
             return out;
         };
-        let Ok(k) = asset.stop_ways.binary_search_by_key(&anchor, |(a, _)| *a) else {
+        let host = &allocator.buildings[host];
+        let Ok(k) = parts.stop_ways.binary_search_by_key(&anchor, |(a, _)| *a) else {
             return out;
         };
         let mut placed = [Vector2::ZERO; WALK_WAY_POINTS];
         let count = place_way(
-            &asset.stop_ways[k].1,
+            &parts.stop_ways[k].1,
             Vector2::new(host.center_x, host.center_y),
             host.facing_dir,
-            asset.manifest.building_frontage_forward(),
+            parts.asset.manifest.building_frontage_forward(),
             &mut placed,
         )
         .min(MAX_ROUTE_POINTS);
