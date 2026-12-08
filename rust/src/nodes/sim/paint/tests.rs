@@ -52,7 +52,7 @@ fn inside(polygon: &[Point]) -> Option<Point> {
 
 // Round T3's free house parcels north of a street (`lot_verdicts/tests.rs`): a blank world on
 // ground rising `across` behind the street, the frozen pack with its kiosk, the large land north
-// of the street filled with houses.
+// of the street filled with houses, the land south of it with industry.
 fn verdict_town(across: f32) -> SimCore {
     use crate::nodes::sim::core::street_scene::{plane, town_entries_with_kiosk};
     let mut core: SimCore = blank_world(|core| plane(core, Vector2::new(0.0, across)));
@@ -64,6 +64,14 @@ fn verdict_town(across: f32) -> SimCore {
         LineValue::Land(LandUse::ResidentialLow),
         40.0,
         30.0,
+    );
+    // and industry south of it: every house parcel takes a house on its generated plot
+    // (`PARCEL-13` round P13c), while a factory leaves parcels too small for any building
+    crate::simulation::parcels::book::tests::fill(
+        &mut core,
+        LineValue::Land(LandUse::IndustrialLow),
+        40.0,
+        -30.0,
     );
     core.adopt_pending_cell_lots();
     core

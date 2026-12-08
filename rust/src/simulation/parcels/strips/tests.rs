@@ -100,15 +100,15 @@ fn every_test_block_gives_the_prototypes_count_and_hash() {
         all,
         StripsStats {
             skeleton_failed: 0,
-            grown_twice: 20,
+            grown_twice: 36,
             no_rear: 0,
-            joins: 152,
-            flat_rears: 259,
-            last_resorts: 1,
-            unbuilt: 110,
+            joins: 286,
+            flat_rears: 224,
+            last_resorts: 0,
+            unbuilt: 308,
             not_polygon: 1,
-            dropped: 5,
-            recut: 25,
+            dropped: 6,
+            recut: 13,
             lost: 0,
             regions: 0,
         }
@@ -116,8 +116,8 @@ fn every_test_block_gives_the_prototypes_count_and_hash() {
     assert_eq!((dead_end_parcels, box_pieces), DEAD_END_AND_BOX_PARCELS);
 }
 
-/// Parcels at a dead end and pieces of re-cut parcels among the 3,348 of the test blocks.
-const DEAD_END_AND_BOX_PARCELS: (usize, usize) = (109, 50);
+/// Parcels at a dead end and pieces of re-cut parcels among the 2,913 of the test blocks.
+const DEAD_END_AND_BOX_PARCELS: (usize, usize) = (73, 26);
 
 // ---------------------------------------------------------------------------------------------
 // Dead ends: the split reads what the block says and guesses nothing.
@@ -153,21 +153,23 @@ fn a_dead_end_is_what_the_block_says_never_a_guess() {
 
 /// Test blocks on which the prototype's guess flags a side, and those of them whose parcels
 /// differ from the unflagged block's.
-const FLAGGED_AND_DIFFERING: (u32, u32) = (50, 50);
+const FLAGGED_AND_DIFFERING: (u32, u32) = (52, 44);
 
 #[test]
 fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
-    // A 60 x 50 m block with a street along its bottom and a 9 m road end let into its top
-    // edge: a notch 9 m wide and 12 m deep whose three edges are one street side.
+    // A 60 x 60 m block with a street along its bottom and a 9 m road end let into its top
+    // edge: a notch 9 m wide and 12 m deep whose three edges are one street side. (60 x 50 m
+    // until round P7b: with that round's larger house rectangle such a block leaves the road end
+    // no parcel.)
     let outline = vec![
         [0, 0],
         [60_000, 0],
-        [60_000, 50_000],
-        [34_500, 50_000],
-        [34_500, 38_000],
-        [25_500, 38_000],
-        [25_500, 50_000],
-        [0, 50_000],
+        [60_000, 60_000],
+        [34_500, 60_000],
+        [34_500, 48_000],
+        [25_500, 48_000],
+        [25_500, 60_000],
+        [0, 60_000],
     ];
     let input = |dead_end: bool| BlockInput {
         key: 5,
@@ -208,7 +210,7 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
     assert_eq!(at_dead_end.len(), 2, "{parcels:#?}");
     for p in &at_dead_end {
         assert!(p.front_end - p.front_start >= HOUSES.drive_width);
-        assert_eq!(p.anchor, [34_500, 50_000]);
+        assert_eq!(p.anchor, [34_500, 60_000]);
     }
     // the same block without the flag: the same curb is ordinary frontage
     let plain = Block::new(&input(false)).expect("a valid block");
@@ -525,7 +527,7 @@ fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
 /// the free cut kept in the edited cases, parcels given up, regions cut and parcels given up
 /// though they share no built land (section 9.1, step 3) over the test blocks, as recorded
 /// with the prototype's results.
-const BUILT_COUNTS: [u32; 8] = [881, 3_251, 6_652, 2_237, 3_801, 3_807, 446, 119];
+const BUILT_COUNTS: [u32; 8] = [881, 2_848, 5_741, 1_942, 3_284, 3_305, 418, 114];
 
 // Writes the built cases of the test blocks for the prototype. Its `hash` command on the
 // fixtures made from them gives `expected_built_strips.txt`.
@@ -610,7 +612,7 @@ fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
 /// Every second test block, each box profile: cuts, built parcels, free parcels, parcels given
 /// up and regions with box-split parcels built and the strips cutting; cuts, built parcels and
 /// free parcels the other way round.
-const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 664, 3_298, 2_412, 394], [450, 1_593, 1_231]);
+const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 664, 2_805, 2_189, 389], [450, 1_368, 1_270]);
 
 // ---------------------------------------------------------------------------------------------
 // Generated blocks (`docs/parcels.md` section 13, item 3): each case cut free, then with a

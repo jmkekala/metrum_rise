@@ -133,13 +133,18 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // vertex (-144.988, -106.908) 0.06 mm outside it. Before F1b that block's houses' cut gave no
 // free parcel at all; F1b puts the vertex on the curb, and the cut gives four free house
 // parcels along the new south curb on the land of the taken houses (x -145 to -55, z -141.5
-// to -106.9). The stroke's products and both undos are the same bytes. Recorded again in round
-// P13c (`PARCEL-13`): the block's houses stand on generated plots (five of them, centred in
-// their parcels' rooms, each with one place), so the city's products changed; the same
-// comparisons hold. A pin of the house cut in force.
+// to -106.9). The stroke's products and both undos are the same bytes.
+// Round P7b recorded all three again: the houses' building rectangle in force grew from 14 x 18 m
+// to 18 x 22 m, so the town's house land is cut into other parcels and grows other houses
+// before, after and without the edits (F3's products were `1c2d3370a47caa56`,
+// `3f247c8fe72baea6` and `48a19360164eb621`); the two undos still give the same bytes. Round
+// P13c recorded them again on that cut: the block's houses stand on generated plots (five,
+// centred in their parcels' rooms, each with one place; P7b's were `f981aa6f5218d0a4`,
+// `f9cf5d7835417538` and `3c8b49d1e825f982`), so the city's products changed; the same
+// comparisons hold.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x84ff9d94c337abe0, 0xcb8f8f2f52229a76),
-    ("widening", 0x35efe6617e43438e, 0xcb8f8f2f52229a76),
+    ("stroke", 0x122e56fccdf9a2e6, 0xd895c63c46a97a4e),
+    ("widening", 0x3763844a4dc721d7, 0xd895c63c46a97a4e),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

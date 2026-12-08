@@ -276,18 +276,18 @@ fn the_strips_are_clean_on_every_block_of_the_layouts() {
         })
         .collect();
     let want: [Housed; 12] = [
-        ("four streets", [9, 39, 0, 0]),
-        ("a lone road in a block", [10, 39, 0, 0]),
-        ("a ring road alone", [3, 55, 0, 0]),
-        ("a grid town", [6, 64, 0, 0]),
-        ("a block of 400 m", [9, 141, 0, 0]),
-        ("a ring road and a road in a block", [12, 211, 0, 4]),
-        ("two roads in a block", [11, 33, 1, 0]),
-        ("a tunnel's approach", [2, 14, 0, 0]),
-        ("a cap at a border node", [9, 40, 0, 0]),
-        ("a cap with a footpath", [9, 40, 0, 0]),
-        ("a roundabout beside a block", [5, 48, 0, 0]),
-        ("a town with bends", [42, 462, 0, 5]),
+        ("four streets", [9, 34, 0, 0]),
+        ("a lone road in a block", [10, 30, 0, 0]),
+        ("a ring road alone", [3, 51, 0, 0]),
+        ("a grid town", [6, 59, 0, 0]),
+        ("a block of 400 m", [9, 133, 0, 0]),
+        ("a ring road and a road in a block", [12, 198, 0, 4]),
+        ("two roads in a block", [11, 28, 1, 0]),
+        ("a tunnel's approach", [2, 13, 0, 0]),
+        ("a cap at a border node", [9, 34, 0, 0]),
+        ("a cap with a footpath", [9, 34, 0, 0]),
+        ("a roundabout beside a block", [5, 45, 0, 0]),
+        ("a town with bends", [42, 422, 0, 6]),
     ];
     assert_eq!(got, want);
 }

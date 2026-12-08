@@ -3,14 +3,15 @@
 //! What the house recipe costs in parcels (`PARCEL-13` round P13a, `docs/parcels.md` section
 //! 21.10): on the kernel's test blocks and the benchmark city's blocks, cut with the houses'
 //! profile in force, how many free parcels hold each house's recipe rectangle (`plot_on`), its
-//! authored need (`PlotNeed`) and the profile's 14 by 18 m rectangle, alone and as a set; and
-//! the strips' joined plots for each recipe rectangle. Ignored records on the Kuopio pack (read
-//! where it is: `PLOT_PACK` names the pack folder, whose models give the boxes), run once in
-//! release. Test support only.
+//! authored need (`PlotNeed`) and the profile's rectangle in force, alone and as a set; the
+//! land in parcels and the street parcels no house takes; and the strips' joined plots for each
+//! recipe rectangle. Ignored records on the Kuopio pack (read where it is: `PLOT_PACK` names the
+//! pack folder, whose models give the boxes), run once in release. Test support only.
 
 use super::super::blocks::split_input;
 use super::super::check::frontage_flags;
 use super::super::fixtures::test_blocks;
+use super::super::geom::twice_area;
 use super::super::hash::point_key;
 use super::super::joined::strip_sites;
 use super::super::land_use::ProfileName;
@@ -71,11 +72,18 @@ pub(super) fn pack_houses() -> Vec<PackHouse> {
 // need alone, dead-end parcels holding the recipe at the cap, the strips' valid joined plots
 // for the recipe and a set of them built at once, and the plots at once (alone, plus the chosen
 // groups that hold no parcel taken alone). For the set: parcels that hold any recipe, any
-// authored need, the profile's rectangle.
+// authored need, the profile's rectangle. For the land: blocks, blocks without a free parcel,
+// street parcels that hold no recipe, and twice the area of the blocks and of their free
+// parcels.
 #[derive(Clone, Debug, Default)]
 struct Price {
     parcels: u64,
     dead_ends: u64,
+    blocks: u64,
+    blocks_without: u64,
+    street_without: u64,
+    block_area2: i128,
+    parcel_area2: i128,
     recipe: Vec<u64>,
     authored: Vec<u64>,
     dead_recipe: Vec<u64>,
@@ -107,6 +115,11 @@ impl Price {
         }
         self.parcels += o.parcels;
         self.dead_ends += o.dead_ends;
+        self.blocks += o.blocks;
+        self.blocks_without += o.blocks_without;
+        self.street_without += o.street_without;
+        self.block_area2 += o.block_area2;
+        self.parcel_area2 += o.parcel_area2;
         for (a, b) in [
             (&mut self.recipe, &o.recipe),
             (&mut self.authored, &o.authored),
@@ -141,11 +154,14 @@ fn price_block(block: &Block, origin: Point, profile: &Profile, houses: &[PackHo
     let mut buf = Buffers::default();
     // per house, which parcels took the recipe alone: one flag a parcel, house by house
     buf.taken.resize(parcels.len() * houses.len(), false);
+    price.blocks = 1;
+    price.block_area2 = twice_area(block.outline());
     for (i, p) in parcels.iter().enumerate() {
         if p.kind == ParcelKind::Built {
             continue;
         }
         price.parcels += 1;
+        price.parcel_area2 += twice_area(&p.polygon);
         let dead = p.kind == ParcelKind::DeadEnd;
         price.dead_ends += u64::from(dead);
         frontage_flags(block, &p.polygon, &mut buf.flags);
@@ -178,11 +194,13 @@ fn price_block(block: &Block, origin: Point, profile: &Profile, houses: &[PackHo
             }
         }
         price.any_recipe += u64::from(any_recipe);
+        price.street_without += u64::from(!any_recipe && !dead);
         price.any_authored += u64::from(any_authored);
         let (w, d) = (profile.rect_width, profile.rect_depth);
         price.profile +=
             u64::from(rect_fit(&p.polygon, &buf.flags, w, d, &mut buf.scratch).is_some());
     }
+    price.blocks_without = u64::from(price.parcels == 0);
     for (h, house) in houses.iter().enumerate() {
         let (w, d) = house.inputs.recipe_size();
         let sites = strip_sites(block, profile, &parcels, w, d);
@@ -242,6 +260,14 @@ fn print(list: &str, houses: &[PackHouse], p: &Price) {
         "P13A_PRICE {list} free {} dead_ends {} any_recipe {} any_authored {} profile_rect {}",
         p.parcels, p.dead_ends, p.any_recipe, p.any_authored, p.profile
     );
+    eprintln!(
+        "P13A_LAND {list} blocks {} without_parcel {} street_parcels_without_house {} \
+         land_in_parcels {:.4}",
+        p.blocks,
+        p.blocks_without,
+        p.street_without,
+        p.parcel_area2 as f64 / p.block_area2 as f64
+    );
     for (h, house) in houses.iter().enumerate() {
         let (w, d) = house.inputs.recipe_size();
         eprintln!(
@@ -279,7 +305,8 @@ fn the_house_recipe_price_list() {
         );
     }
     super::tests::assert_pack_table(&houses);
-    // the houses' profile in force (14 by 18 m), and the same with the smallest recipe rectangle
+    // the houses' profile in force (`Profile::HOUSES`), and the same with the smallest recipe
+    // rectangle
     // as its building rectangle (by area, then width, then depth: section 5.2's rule), the strips'
     // widths kept, as section 5.2's record tried the authored needs
     let in_force = ProfileName::Houses.in_force();

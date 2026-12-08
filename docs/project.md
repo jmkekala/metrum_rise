@@ -841,6 +841,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13b (2026-12-08, for review; [`parcels.md` 21.11](parcels.md#2111-as-built-round-p13b)):
   every reader of a building's site now reads one accessor, ready for a generated site; the game
   is unchanged to the bit.
+  `PARCEL-07` round P7b (2026-12-08, for review; [`parcels.md` 5.3](parcels.md#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)):
+  house land is cut for an 18 x 22 m house (was 14 x 18 m), the user's choice from round P13a's
+  numbers: every street parcel now holds a house, in the city 20,652 of 20,652.
   Round P13c (2026-12-08, for review; [`parcels.md` 21.12](parcels.md#2112-as-built-round-p13c)):
   houses grown on painted house land stand on generated plots (centred, a drive with one place a
   household, a walk, no hedge yet); save format 137; cell lots and explicit sites unchanged.

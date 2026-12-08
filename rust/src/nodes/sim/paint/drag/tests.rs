@@ -410,7 +410,7 @@ fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
     );
     drag.cancel();
     // the least stretch: 20 m of shops is under their W of 23.35 m, refused with its words; 20 m
-    // of houses is over their 14 m; erase and keep empty have none
+    // of houses is over their W; erase and keep empty have none
     let (lines, revision) = (lines_hash(&core), core.parcels.free_revision());
     let short = gesture(
         &mut core,
@@ -431,12 +431,21 @@ fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
         (lines_hash(&core), core.parcels.free_revision()),
         (lines, revision)
     );
-    for value in [LineValue::Erase, LineValue::KeepEmpty] {
+    // each 3 m stretch stands in the middle of its own parcel of the south curb, more than 3 m
+    // from every parcel end, so that no end snaps it (round P7b: at fixed places the cut decides
+    // where the ends fall, and the houses' larger rectangle left no end there after the erase)
+    assert!(inner.len() >= 3, "two parcels along the south curb: {inner:?}");
+    for (value, pair) in [LineValue::Erase, LineValue::KeepEmpty]
+        .into_iter()
+        .zip(inner.windows(2))
+    {
+        let mid = (pair[0] + pair[1]) / 2;
+        let x = |e: i64| run.point_at(e)[0] as f64 / 1_000.0;
         let tiny = gesture(
             &mut core,
             DragControl::Street,
             value,
-            &[(-120.0, SOUTH_Z), (-117.0, SOUTH_Z)],
+            &[(x(mid - 1_500), SOUTH_Z), (x(mid + 1_500), SOUTH_Z)],
         );
         assert_eq!(tiny.committed.written, 1, "{value:?}: {:?}", tiny.committed);
     }
