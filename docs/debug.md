@@ -1005,12 +1005,13 @@ available in every build and scene.
     backdrop cell, or nothing (sky). The backdrop's cells lie beyond the distance haze's end
     whenever they lie outside the wanted square (the haze ends at the square's radius), so a cell
     counted in view there shows as haze.
-  - `paint` opens the Zoning palette with the parcel paint tool (`PARCEL-09`,
-    [`parcels.md` 19.18](parcels.md#1918-as-built-round-x0)), as its "Paint land" tile does, and
-    gives Zoning back to the cell tool when the paint tool runs. Since round F3 the tile runs the
-    zoning drag ([`parcels.md` 20.16](parcels.md#2016-as-built-round-f3)): Street (press by a
-    street and drag along it) or Block (click inside a block); the controls show the stretch's
-    length and Rust's words when a release writes nothing.
+  - `paint` turns zoning by street on or off (`PARCEL-09`, the parcel system's tool,
+    [`parcels.md` 20.6](parcels.md#206-the-tool)): it opens the Zoning palette with the tool, as
+    its "Zone by street" tile does, and gives Zoning back to the cell tool when the tool runs. The
+    tool is the zoning drag ([`parcels.md` 20.16](parcels.md#2016-as-built-round-f3) to
+    [20.18](parcels.md#2018-as-built-round-f5)): Street (press by a street and drag along it) or
+    Block (click inside a block); the controls show the stretch's length and Rust's words. The
+    command keeps its name from the paint tool, which round F5 removed.
   - `dump`
   - `clear`
 - **Copy** puts the visible, filtered lines on the clipboard.

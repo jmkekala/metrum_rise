@@ -82,6 +82,14 @@ document "parcel" always has the meaning in the table.
 
 ## 2. What the player does
 
+> **Superseded in part by [section 20](#20-zoning-by-frontage) (round F5, 2026-12-08).** The
+> paint's gestures (brush, block fill, the stroke along a road side), the park, the paint values
+> and the saved raster are gone: the player zones by street frontage (20.6) and a block is cut
+> once per stretch's profile (20.3), not by its majority. What still holds: zoning lives on the
+> ground and no road edit writes it; land under a road zones nothing; keep empty; the land-use
+> and profile rules; built parcels never move. The text below is kept as the record of the
+> paint.
+
 Painting replaces both of today's zoning tools.
 
 - **Paint lives on the ground.** A world-fixed raster holds one paint value per 2 m texel, in
@@ -5682,6 +5690,11 @@ gave the row houses and the factories 4 % and flat only:
 
 ### 18.4 The yard and land in no parcel
 
+> **Superseded in part by section 20 (round F5).** The vegetation's rule now reads the zoned-land
+> raster that the parcel book derives from its parcels (20.8): "painted" below means a texel
+> whose centre lies in a zoned parcel; keep empty and park no longer exist as raster values.
+> The facts of the generator, the yard and the clearances still hold.
+
 | Fact | Read from |
 | --- | --- |
 | Wild vegetation is the generator's: one candidate per cell of the canopy (16 m) and understory (4 m) grids, accepted at the stand rate (0.78, 0.62) inside a stand and at the open rate (0.06, 0.05) outside, rocks at 0.01. Only its parameters and the player's edits are saved. | `simulation/vegetation.rs` `VegetationGenerator::in_stand`, `canopy_accept`; `nodes/simulation_node/vegetation_api.rs` `generated_candidate` |
@@ -5728,6 +5741,11 @@ worker, which may not, the snapshot is refused (Godot asks again) and the yards 
 publication; the pick preview answers busy. So nothing saved depends on when a job ends.
 
 ### 18.5 Drawing parcels and paint
+
+> **Superseded in part by section 20 (round F5).** The paint's tint is the zoned land's (20.8),
+> derived and never saved; there is no paint preview (the drag's preview is the parcels'
+> outlines, 20.16) and no park look. The cell overlay's facts and the drawing's budgets still
+> hold.
 
 | Fact | Read from |
 | --- | --- |
@@ -5929,6 +5947,13 @@ round an authored yard.
 ---
 
 ## 19. Wiring plan
+
+> **Superseded in part by section 20 (round F5).** Section 19's paint rounds (T1, T2, S1, X0, X1:
+> the gestures, the texel preview, the raster's save in `parcel_paint_chunks`, the "Paint land"
+> tile) describe the paint that section 20 replaced; F2 to F5 rewrote or removed them (20.15 to
+> 20.18). What still holds: the book and its cache, the block store, growth on parcels (G1 to
+> G3), the shared undo stack's place for zoning steps, the road edits' take (R1), the drawing's
+> mask and outlines, and the records of 19.26.
 
 **Status (round W0, 2026-12-06): a plan, nothing built.** It says how blocks, paint, free
 parcels and growth enter the running game: where each thing lives, who owns it, the order of
@@ -9717,6 +9742,21 @@ maker, the book's cache and keys, growth, the lifecycle, built parcels and their
 drawing's mask and outlines, the vegetation's rule. About 3,000 lines go and 2,800 are rewritten,
 against some 38,000 lines of `simulation/parcels/`.
 
+*As built (rounds F2 to F5, [20.18](#2018-as-built-round-f5)):* every item of the "Goes"
+column is gone. F2: the raster's save (`parcel_paint_chunks`), `count_block`,
+`PaintCounts::majority`, `blocks_to_count`, `rect_centre_texel`, the book's counts. F3: the texel
+previews (`preview_masks`), the brush radius and the three paint gestures in the scripts. F5: the
+brush (`brush.rs`) and its dead band, the brush's road land (`roads.rs`), block fill
+(`fill.rs`: its `block_at` had only the stroke as reader; the Block gesture's pick is
+`nodes/sim/paint/run.rs`, `block_at`, since F4), the stroke's band and its curb places
+(`stroke.rs`; the drag's own are `run.rs`'s since F3), the paint session (`session.rs`) and its
+texel set (`change.rs`, `TexelSet`), the park and the paint values (`value.rs`: the raster holds
+a land use or none, `RASTER_CODES`; the colours are read by line value), the palette's preview
+entries, and the paint's tests. What stays of `parcels/paint/`: the raster (`raster.rs`), the
+row scan (`scan.rs`), the texel change the book nets for the vegetation (`change.rs`,
+`TexelChange`) and the store's by-cell offer (`zone.rs`, `PaintBlocks`): 761 lines with the
+router and their tests, from 3,060 before F5. The modules and the bridge's calls keep their `paint` names (20.18).
+
 ### 20.10 Room for the depth option
 
 A line gains `depth` (millimetres, or none: the profile's). It enters at one place: step 2's copy
@@ -10940,3 +10980,200 @@ hover is asked by `_process` only after a pointer move with no drag and stops wh
 waits until the tool stops processing (`docs/debug.md`). Blocks zoned only with keep empty have no
 cache entry; their curb lines come from `kept_blocks` at the chunk's plan and its revision. The
 draw gates are seven numbers now.
+
+### 20.18 As built: round F5
+
+**Status (round F5, 2026-12-08, branch `parcel-f5`, for review).** What was left of the paint is
+gone: the brush, block fill, the stroke along a road side, the paint session, the paint values
+and the park. The parcel system has one zoning model, the frontage lines of 20.2, and one tool,
+the drag of 20.6. Nothing the game computes moved (the products below). The undo trap round F4's
+play-through met is the shared undo stack's rule, not the lines' record; it is reproduced,
+tested and left with a proposed row. The modules and the bridge's calls keep their `paint` names.
+
+**The inventory** (every item of 20.9's "Goes" column and every park read of the parcel system
+under `simulation/parcels/`, `nodes/` and `godot/`; the cell zoning's and the assets' own parks
+are not the parcel system's):
+
+| Item | Where it was | State |
+| --- | --- | --- |
+| The brush, its radii, counters and trace; the dead band | `parcels/paint/brush.rs` | Removed now (no reader outside its tests since F3) |
+| Road land for the brush (`RoadEdge`, `RoadLand`, `RoadbedLand`, `near_road`, `ROAD_REACH_MM`) | `paint/roads.rs` | Removed now (read only by the brush) |
+| Block fill (`fill_changes`) and its `block_at` | `paint/fill.rs` | Removed now; the Block gesture's pick is `nodes/sim/paint/run.rs`, `block_at` (F4), the old one's only reader was the stroke |
+| The stroke's band and its curb places (`Stroke`, `stroke_changes`, `stroke_depth`) | `paint/stroke.rs` | Removed now; the drag's places are `run.rs`'s (F3) |
+| The paint session (`PaintSession`, `PaintTool`) and its texel set (`TexelSet`) | `paint/session.rs`, `paint/change.rs` | Removed now (no reader since F2 refused the gestures) |
+| The paint values (`Paint`, `PAINT_VALUES`, `kept_by_fill`) and park (code 11) | `paint/value.rs` | Removed now: the raster holds a land use or none (`RASTER_CODES`, 10 codes); `TexelChange` holds land uses |
+| The park's refusal (`PARK_REFUSED`, the bridge's code 11) | `nodes/sim/paint/drag.rs`, `paint_api.rs` `paint_begin` | Removed now: code 11 is an unknown value, as 12 is |
+| The park's colour (`PARK_COLOUR`, `Paint::Park` in `paint_colour`) and the palette's entries 10 and 11 | `paint_api.rs`, `parcel_draw_api.rs` `get_parcel_paint_palette` | Removed now: `paint_colour` takes a `LineValue`; the palette gives the nine land uses |
+| The texel previews' palette entries (`PREVIEW_BIT`, `PREVIEW_ALPHA`, `ERASE_PREVIEW`) | `render/paint_mask.rs` | Removed now (no mask byte carries the preview bit since F3); the palette keeps its 32 entries, the shader's row |
+| Park in the lifecycle's read and the vegetation's rule | `allocator/parcel_land.rs` `painted_land_use`; `vegetation_api/painted_land.rs` | Removed now (the match arm and the doc lines); the reads are unchanged |
+| Park in the scripts' headers; the Godot test's "Park is refused with its words" | `tools/paint_tool.gd`, `ui/paint_controls.gd`, `tests/paint_tool_test.gd` | Removed now; the test asks that code 11 begins nothing |
+| "No park" in the face test and `words::TOOL_VALUES`' doc; the agent tools' parse test of `"value": "park"` | `parcel_zoning_face_test.gd`, `words.rs`, `game_cli/tests.rs` | Stay: they test that the tool offers no park and that a scene naming it is refused |
+| The gesture refusal (`GESTURE_REFUSED`) | `nodes/sim/paint.rs` | Gone already (F3) |
+| The raster's save, the counts and the majority, `rect_centre_texel` | `save/`, `paint/zone.rs`, `book/` | Gone already (F2) |
+| The texel previews, the brush radius, the three gestures in the scripts | `render/paint_mask.rs`, `tools/paint_tool.gd`, `ui/paint_controls.gd` | Gone already (F3) |
+| `debug_parcel_paint_fill` | `parcel_draw_api.rs`; read by `parcel_draw_test.gd` (three calls) | Stays: the block gesture for tests (F2); its name is the open rename's |
+| Dead bridge calls, signals and variables | `paint_api.rs`, `parcel_draw_api.rs`; the tool's scripts | None found: each of the 16 `paint` calls and 6 draw calls has a script reader; each of the tool's five signals a listener |
+| The raster's lattice accessors (`texel_at`, `centre`, `size`, `scan`, `chunk_bytes`) | `paint/raster.rs` | Stay: `texel_at_fraction` is the lifecycle's read, `scan`, `size` and `texel_at` the tests', `chunk_bytes` the bytes the recorded products of the road-edit scenarios and the drag's undo test hash |
+
+**Removed, by line counts** (`git diff --numstat` of the removal commit): 2,521 lines out, 208 in,
+27 files. `simulation/parcels/paint/` went from 3,060 lines to 761: `brush.rs` 365, `roads.rs`
+291, `stroke.rs` 259, `session.rs` 207, `value.rs` 75 and `fill.rs` 63 whole (1,260 lines of
+code), the paint's tests 957 (`tests.rs` 213, `tests/gestures.rs` 454, `tests/session.rs` 290),
+`change.rs` 105 to 20.
+
+**Tests removed** (16; each tested only what went; what stayed is covered as named):
+`a_point_is_road_or_land_with_its_distance`, `a_wedge_at_a_vertex_tells_road_from_land` (the
+brush's road land); `the_disc_holds_the_texel_centres_within_its_radius_at_three_radii`,
+`a_segment_stamps_every_texel_it_touches_in_order`, `a_drag_gives_the_same_texels_at_two_sampling_rates`,
+`a_road_between_cursor_and_texel_holds_the_brush`, `after_crossing_a_road_the_brush_waits_out_the_dead_band`,
+`a_brush_through_real_roads_paints_one_side` (the brush); `block_fill_paints_the_block_and_never_keep_empty_or_park`,
+`block_fill_on_large_land` (block fill; the Block gesture is F3's `a_click_recolours_within_a_cut_and_nothing_else`
+and F2's `the_cache_follows_lines_roads_and_built_parcels_in_the_game`);
+`the_stroke_paints_a_band_beside_the_curb_clipped_to_the_block` (the stroke; the drag is F3's
+`the_press_takes_the_run_of_the_nearest_street_edge`); `preview_equals_commit_and_undo_and_redo_restore_the_raster`,
+`a_cancelled_gesture_changes_nothing_and_a_commit_clears_redo`,
+`a_brush_gesture_after_the_first_allocates_nothing_per_texel` (the paint session; the drag's
+preview, cancel and undo are F3's `the_preview_of_the_last_move_is_what_the_release_zones`,
+`a_drag_whose_streets_changed_writes_nothing`, `each_gesture_is_one_undo_step` and this round's
+matrix); `every_code_names_one_value` (the paint values; the line values' is F1's);
+`a_set_holds_each_texel_once_and_keeps_its_memory` (the texel set). Moved, not removed:
+`texel_centres_never_lie_on_a_world_cell_line` into `raster.rs`.
+
+**Expectations changed, all in removed code's tests:** the raster's tests write land uses where
+they wrote park and keep empty (`raster.rs`); the vegetation rule's bar T3-2 checks that another
+land use (industrial high) gives what houses give, where it checked keep empty and park, which the
+raster no longer holds (`painted_land/tests.rs`); the palette's test checks entries past the nine
+land uses clear, where it checked the preview entries (`the_palette_draws_none_clear`); the mask
+off the lattice writes codes 1 to 9, not 1 to 11; the drag's test refuses a press with
+`NO_STREET` where it refused park; the Godot `paint_tool_test` asks that code 11 begins nothing.
+
+**The products that must stay, and stayed** (the debug suite of the round's commits, unchanged
+expectations): the road-edit scenarios' recorded products (`take_cost.rs`, `PRODUCTS`: the
+stroke's and the widening's edit hashes, their zoned land hashed from the raster's chunk bytes as
+before); the book's cache and raster against cuts from nothing (F2's 120 mixed steps, F3's and
+F4's drag and face tests); the painted town's growth and save (`parcel_save_cases`,
+`parcel_life_cases`); the vegetation rule's stands; the save's round trip (format 136, no step);
+the six Godot tests of the tool (below). The first suite run after the removal failed one
+product, the take's city: the test hash had been rewritten to the raster's own FNV hash; the
+chunk bytes and the test's own hash were put back, and the product equals the recorded one.
+
+**The undo trap** (round F4's play-through: "undoing past the zoning steps into the town's own
+edits leaves later redos failing"). *Cause, from the undo records:* the game's redo history holds
+only terrain strokes and line steps (`nodes/sim/undo.rs`, `undo_with_outcome` and
+`redo_with_outcome`); a road commit or removal has no redo, and its undo clears the history,
+since a redo history must replay in order. In the play-through the tenth undo took the starter
+town's last road edit; every redo after it answered "nothing to redo" (`done` false), silently.
+*Not a fault of the lines:* every line step's undo and redo restored the lines (ids, values and
+points), every zoned block's entry and the raster exactly, before and after road edits. *Tests*
+(`nodes/sim/paint/drag/undo_tests.rs`): `undoing_past_the_zoning_into_a_road_edit_ends_the_redo_history`
+(three line steps undone and redone short of the road; then a fourth undo takes the grid town's
+last road commit, four redos do nothing and change nothing, the book exact) and the matrix
+`every_gesture_undoes_and_redoes_among_road_edits_and_buildings`: a stretch, a Block step, a
+recolouring click, an erase and a keep empty on two blocks, four times, between a road commit
+through a zoned block, a grid street's removal joining two zoned blocks and a building's parcel
+added on a zoned block (as a placement records it; buildings are no undo step); then every step
+undone from the top, each zoning step redone and undone again at its place, the last five undone
+and redone together: the lines equal the recorded state at every step both ways, the cache and
+the raster equal cuts and a raster from nothing at every step, and above the building every
+entry and the raster's hash too; a road edit's undo leaves nothing to redo. 23 steps, 2.1 s
+together in debug. *Left, with a proposed row* (`UI-18`): a road commit or removal gets a redo
+(its record kept for the redo history, as a terrain stroke's is), or the HUD says that the
+history ended ("Nothing to redo: a road edit was undone"); the user's choice.
+
+**The polish of the tool.** *Words* (`nodes/sim/paint/words.rs`, read as a player): the Street
+tile's "recolour it within its kind" is "recolour it with a land use of the same parcel size";
+the Block tile's "but the frontage kept empty" is "except the stretches kept empty"; no word says
+"paint" or a code. *A stretch with no parcel:* the release line's "but no parcel fits there" is
+one constant, `NO_PARCEL_FITS`, the single place where the cut's reason will be read (round F1d
+may add a reason code to `CutRecord`; it was not on `parcel` when this round began). *A land use
+without stock:* the tile's tooltip and the release line say it with one constant, `NO_STOCK`
+("no buildings for this land use in the enabled packs"); the release of such a land use's lines
+ends with it (`words::land_use_stocked`, shared with `paint_values`). Test:
+`a_land_use_without_stock_says_so_on_its_tile_and_at_the_release`. *The debug console:* `paint`
+is listed as "paint (zoning by street on or off)" and its answers say "Zoning by street"
+(`debug_console.gd`, `paint_tool.gd` `toggle`). *Headers:* `parcels/paint.rs` names the module
+the zoned-land raster; `paint/zone.rs` and `paint/change.rs` say what reads them; the vegetation
+rule's header reads the zoned land; the tool's scripts no longer name park.
+
+**Names left** (the open rename, 20.11's "the modules keep their `paint` names"): 16 bridge calls
+(`paint_begin` ... `paint_preview`, `try_get_parcel_paint_chunk_states`, `try_get_parcel_paint_chunk`,
+`get_parcel_paint_palette`, `debug_parcel_paint_fill`) named on 99 lines in 13 Rust and GDScript
+files; 12 modules and scripts (`parcels/paint`, `nodes/sim/paint`, `render/paint_mask`,
+`paint_api`, `painted_land`, `paint_tool.gd`, `paint_controls.gd`, `parcel_paint_overlay.gd` and
+the four `paint` Godot tests); 253 lines naming those paths or the types `PaintRaster`,
+`PaintStep`, `PaintBlocks`, `PaintBridge` and `ParcelPaint`. No behaviour hangs on them.
+
+**Decided for review.**
+
+1. *The raster's values are land uses* (`Option<LandUse>`, codes 0 to 9), not a line value: the
+   raster is derived from parcels, and a parcel's land use is a land use or none (20.3 step 3);
+   keep empty and erase never reach it.
+2. *The palette keeps 32 entries*, the shader's palette row, with entries past the nine land uses
+   clear: the shader and the overlay script are unchanged.
+3. *`chunk_bytes` stays* with a reader: the recorded products hash the raster's bytes; rewriting
+   the hash would change a recorded product for no behaviour.
+4. *The undo trap is left* (the shared stack's rule) with the proposed row `UI-18`.
+5. *The matrix's building* is a built parcel added to the book as a placement records it, not a
+   placed asset: the grid town loads no pack, and a placement is no undo step either way.
+6. *The no-stock words join the release line* after its own words ("; no buildings for this land
+   use in the enabled packs"), for a land use's release that wrote lines.
+
+**The bars, as run** (2026-12-08; debug builds of the round's commits unless named).
+
+- *F5-1, the inventory:* the table above. In the parcel system's code and scripts
+  (`simulation/parcels/`, `nodes/sim/paint*`, `render/paint_mask*`, `paint_api.rs`,
+  `parcel_draw_api.rs`, `vegetation_api/painted_land*`, `allocator/parcel_land.rs`, the tool's
+  scripts) `grep` finds no line for the brush (`Brush`, `brush_changes`, `BRUSH_`), the dead band,
+  the stroke's band (`Stroke`, `stroke_changes`, `stroke_depth`), the paint session
+  (`PaintSession`; `PaintTool` is the Godot node's name), the gesture refusals
+  (`GESTURE_REFUSED`, `PARK_REFUSED`), `fill_changes`, `TexelSet`, `kept_by_fill` or
+  `PAINT_VALUES`; `park` on three doc lines that say there is none (`words.rs`, `paint_api.rs`,
+  `parcels/paint.rs`). 2,521 lines removed, 208 added (the removal commit).
+- *F5-2, nothing moved:* `cargo test --lib` in debug, the round's last code commit: 4,022 passed,
+  0 failed, 331 ignored (318 s); `simulation::parcels`, the paint's, the drawing's, the bridge's
+  and the vegetation rule's modules 265 passed, 33 ignored, 9.8 s. Against the branch point's
+  list, 16 tests removed (above), 3 added (the two undo tests and the words test), one renamed
+  (the palette's), one moved (the texel centres'). The recorded products listed above equal.
+- *F5-3, the undo trap:* reproduced, its cause stated (the shared stack's rule), left with
+  `UI-18`; the matrix passes (2.1 s with the trap's test).
+- *F5-4, the Godot tests:* `parcel_zoning_face_test`, `paint_tool_test`,
+  `parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_paint_notice_test` (headless)
+  and `parcel_draw_test` (gamescope's headless backend, 640 by 480) each passed five times in a
+  row through `tools/godot_isolated.py` in throwaway profiles, under the run lock, with
+  `DISPLAY` and `WAYLAND_DISPLAY` unset, on the round's debug library; no `SCRIPT ERROR` in any
+  log. The draw test's tint probe reads (0.0863, 0.2745, 0.5647), the outline (0.9882, 0.9922,
+  0.9922) and unzoned ground (0, 0, 0), as round F3 read them. Every signal of the tool has a
+  listener, every bridge call a script reader, every variable a reader.
+- *F5-7, scope:* `simulation/parcels/paint*`, `parcels/book/free.rs` (three lines of the removed
+  type), `nodes/sim/paint*`, `render/paint_mask*`, `paint_api.rs`, `parcel_draw_api.rs`,
+  `vegetation_api/painted_land*`, the tool's scripts and tests, `debug_console.gd` (the command's
+  words), `docs/`; and `simulation/buildings/allocator/parcel_land.rs`, outside the brief's list:
+  its match named `Paint::Park` and `Paint::KeepEmpty`, so removing the type changed its read to
+  the raster's land use (the same value). No `unsafe`, no dependency, no save format step (136),
+  nothing of the cell zoning, `frontage/` or `blocks/`.
+- *F5-8, the gate:* `cargo clippy --all-targets`: the warnings of the branch point, at the same
+  places (12 files, none touched by the round); `cargo doc --no-deps`: no `missing_docs`
+  warning, none in a touched file.
+
+**The timing, as run.**
+
+TIMING-PENDING: the session runs after this record is committed.
+
+**What the visual round needs.** *Where every look is set* (values, not code): the outline looks
+by number in `OutlineLook::number` (`nodes/sim/render/paint_mask.rs`: 0 free, 1 free not zoned, 2
+built, 3 stretch, 4 hover, 5 to 14 the curb of value codes 1 to 10, 15 snap; all 16 of the
+shader's slots used); their colour, width in pixels, dash and gap in the one table `LOOKS` of
+`godot/scripts/renderers/parcel_outlines.gd`, a `null` colour being the value's; the values'
+colours in `paint_api.rs`, `paint_colour` (a land use's zoning profile colour, `KEEP_EMPTY_COLOUR`,
+`ERASE_COLOUR`), read by the tiles, the stretch, the snap, the curb lines and the ground tint;
+the tint's opacity `PAINT_ALPHA` (`paint_mask.rs`); the snap mark's length `SNAP_MARK_MM`
+(`drag.rs`); the lines' lift `OUTLINE_LIFT_M` (`parcel_draw_api.rs`); the status line's width
+`STATUS_WIDTH` and the no-stock ink `NO_STOCK_INK` (`paint_controls.gd`); the tool tile's icon
+("brush", `ui/zoning_panel.gd`) and the controls' and values' icons (`words::CONTROL_TILES`,
+`paint_api.rs` `LAND_USE_ICONS`); every word in `words.rs`. *What a still can show today:* the
+stills tool (`stills_capture.gd`) shows the tint and the standing outlines as the tool shows them,
+the curb lines of standing zoning included (they are laid in the chunk's outline mesh); a scene
+zoned by `zone` or `drag` gives the town to shoot. *What it cannot:* a drag in progress (the
+stretch, the live preview, the snap marks) and the hover are pointer states the stills tool does
+not drive; the tiles and the status line are interface, not world. Pictures of those need the
+stills tool to hold a drag (press and moves through the bridge) or a Godot test's capture.
