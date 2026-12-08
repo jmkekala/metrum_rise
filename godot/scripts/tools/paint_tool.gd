@@ -274,7 +274,7 @@ func _mouse_world_pos(click := false) -> Variant:
 static func toggle(scene: Node) -> String:
 	var ui: Node = scene.get_node_or_null("MainUI") if scene != null else null
 	if ui == null or not ui.has_method("toggle_land_paint"):
-		return "Paint needs a running game."
+		return "Zoning by street needs a running game."
 	if not ui.toggle_land_paint():
-		return "Paint tool off: Zoning's cell tool again."
-	return "Zoning tool on: press by a street and drag along it. Escape or right-click cancels; Ctrl+Z undoes."
+		return "Zoning by street off: Zoning's cell tool again."
+	return "Zoning by street on: choose a land use, press by a street and drag along it. Escape or right-click cancels; Ctrl+Z undoes."

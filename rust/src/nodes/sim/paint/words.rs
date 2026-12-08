@@ -20,6 +20,13 @@ pub(crate) const CLICK_NOTHING: &str =
     "Drag along a street to zone it; click a parcel to recolour it";
 /// An erase or keep empty whose line changed nothing.
 pub(crate) const NOTHING_CHANGED: &str = "Nothing changed here";
+/// A land use's stretch that zoned land but gave no parcel. The one place its words are read:
+/// when the cut's record says why (a reason on `CutRecord`, round F1d), the release line names
+/// it here.
+pub(crate) const NO_PARCEL_FITS: &str = "no parcel fits there";
+/// A land use whose zoning profile no enabled pack has a building for: the tile's tooltip and
+/// the release line say it alike.
+pub(crate) const NO_STOCK: &str = "no buildings for this land use in the enabled packs";
 
 /// The tool's values in the order of its tiles (round F4): the nine land uses by id, then keep
 /// empty, then erase. No park (decision 9).
@@ -48,14 +55,24 @@ pub(crate) const CONTROL_TILES: [(&str, &str, &str); 2] = [
     (
         "road",
         "Street",
-        "Drag along a street to zone that stretch of its curb; click a parcel to recolour it within its kind.",
+        "Drag along a street to zone that stretch of its curb; click a parcel to recolour it with a land use of the same parcel size.",
     ),
     (
         "fill",
         "Block",
-        "Click inside a block to zone every side of it, but the frontage kept empty.",
+        "Click inside a block to zone every side of it, except the stretches kept empty.",
     ),
 ];
+
+/// Whether an enabled pack has a building for `land_use`'s zoning profile (the palette greys a
+/// land use without). `O(log P)` for `P` stocked profiles.
+pub(crate) fn land_use_stocked(core: &SimCore, land_use: LandUse) -> bool {
+    land_use_profile(core, land_use).is_some_and(|profile| {
+        (core.stocked_zone_profiles)
+            .binary_search(&profile.runtime_id)
+            .is_ok()
+    })
+}
 
 /// The zoning profile of a land use's zone type and density, when one is loaded.
 pub(crate) fn land_use_profile(core: &SimCore, land_use: LandUse) -> Option<&ZoneProfileRuntime> {
@@ -77,15 +94,23 @@ pub(crate) fn value_name(core: &SimCore, value: LineValue) -> String {
 }
 
 /// A value tile's tooltip: one line.
-pub(crate) fn value_tooltip(value: LineValue, stocked: bool) -> &'static str {
+pub(crate) fn value_tooltip(value: LineValue, stocked: bool) -> String {
     match value {
-        LineValue::Erase => "Drag along a street to unzone that stretch; buildings stay.",
-        LineValue::KeepEmpty => "Drag along a street to keep that stretch free of parcels.",
+        LineValue::Erase => "Drag along a street to unzone that stretch; buildings stay.".into(),
+        LineValue::KeepEmpty => "Drag along a street to keep that stretch free of parcels.".into(),
         LineValue::Land(_) if !stocked => {
-            "No buildings for this land use in the enabled packs; it can still be zoned."
+            capitalised(&format!("{NO_STOCK}; it can still be zoned."))
         }
-        LineValue::Land(_) => "Drag along a street to zone that stretch with this land use.",
+        LineValue::Land(_) => "Drag along a street to zone that stretch with this land use.".into(),
     }
+}
+
+// `words` with its first letter upper case.
+fn capitalised(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 // Metres, rounded, from millimetres.
@@ -118,9 +143,33 @@ pub(crate) fn drag_status(
 
 /// The line a release leaves (round F4): what happened, in one short line. `written` lines were
 /// written and the touched blocks give `parcels` parcels of the value fronting them; `reason` is
-/// the drag's reason when nothing was written; `click` a recolouring click.
+/// the drag's reason when nothing was written; `click` a recolouring click; `stocked` false for a
+/// land use no enabled pack builds, which the line then says, as the tile's tooltip does.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn release_line(
+    name: &str,
+    value: LineValue,
+    control: DragControl,
+    click: bool,
+    written: usize,
+    parcels: usize,
+    length: i64,
+    least: i64,
+    reason: Option<&'static str>,
+    stocked: bool,
+) -> String {
+    let line = release_words(
+        name, value, control, click, written, parcels, length, least, reason,
+    );
+    if written > 0 && value.land_use().is_some() && !stocked {
+        format!("{line}; {NO_STOCK}")
+    } else {
+        line
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn release_words(
     name: &str,
     value: LineValue,
     control: DragControl,
@@ -166,10 +215,9 @@ pub(crate) fn release_line(
             plural(written, "side", "sides"),
             plural(parcels, "parcel", "parcels")
         ),
-        (_, DragControl::Street) if parcels == 0 => format!(
-            "{name}: {} m zoned, but no parcel fits there",
-            metres(length)
-        ),
+        (_, DragControl::Street) if parcels == 0 => {
+            format!("{name}: {} m zoned, but {NO_PARCEL_FITS}", metres(length))
+        }
         (_, DragControl::Street) => format!(
             "{name}: {} on {} m",
             plural(parcels, "parcel", "parcels"),
@@ -196,5 +244,71 @@ pub(crate) fn hover_status(
             DragControl::Street => NO_STREET.to_owned(),
             DragControl::Block => NOT_IN_BLOCK.to_owned(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round F5: a land use without stock says so alike on its tile and at the release; a
+    /// stretch that gives no parcel names it with the one reason's words.
+    #[test]
+    fn a_land_use_without_stock_says_so_on_its_tile_and_at_the_release() {
+        let shops = LineValue::Land(LandUse::CommercialLow);
+        let tooltip = value_tooltip(shops, false);
+        assert!(tooltip.to_lowercase().contains(NO_STOCK), "{tooltip}");
+        assert!(tooltip.starts_with('N'), "{tooltip}");
+        assert!(!value_tooltip(shops, true).contains(NO_STOCK));
+        let release = |stocked, parcels| {
+            release_line(
+                "Shops",
+                shops,
+                DragControl::Street,
+                false,
+                1,
+                parcels,
+                60_000,
+                23_000,
+                None,
+                stocked,
+            )
+        };
+        assert_eq!(release(true, 3), "Shops: 3 parcels on 60 m");
+        assert_eq!(
+            release(false, 3),
+            format!("Shops: 3 parcels on 60 m; {NO_STOCK}")
+        );
+        assert_eq!(
+            release(true, 0),
+            format!("Shops: 60 m zoned, but {NO_PARCEL_FITS}")
+        );
+        // erase and keep empty, and a release that wrote nothing, never speak of stock
+        let erase = release_line(
+            "Erase",
+            LineValue::Erase,
+            DragControl::Street,
+            false,
+            1,
+            0,
+            10_000,
+            0,
+            None,
+            false,
+        );
+        assert_eq!(erase, "Unzoned 10 m");
+        let refused = release_line(
+            "Shops",
+            shops,
+            DragControl::Street,
+            false,
+            0,
+            0,
+            10_000,
+            23_000,
+            Some(super::super::drag::TOO_SHORT),
+            false,
+        );
+        assert!(!refused.contains(NO_STOCK), "{refused}");
     }
 }

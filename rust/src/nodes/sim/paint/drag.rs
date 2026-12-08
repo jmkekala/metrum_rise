@@ -430,6 +430,7 @@ impl ZoningDrag {
             g.stretch.1 - g.stretch.0,
             least_of(g.value),
             outcome.1,
+            (g.value.land_use()).is_none_or(|u| words::land_use_stocked(core, u)),
         );
         Committed {
             written: outcome.0,

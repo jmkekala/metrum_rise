@@ -417,7 +417,8 @@ impl SimulationNode {
             entry.set("code", i64::from(value.code()));
             entry.set("name", GString::from(name.as_str()));
             entry.set("icon", GString::from(icon));
-            entry.set("tooltip", words::value_tooltip(value, stocked));
+            let tooltip = words::value_tooltip(value, stocked);
+            entry.set("tooltip", GString::from(tooltip.as_str()));
             entry.set("color", Color::from_rgb(r, g, b));
             entry.set("zones", value.land_use().is_some());
             entry.set("stocked", stocked);
@@ -477,14 +478,7 @@ pub(super) fn paint_colour(core: &SimCore, value: LineValue) -> [f32; 3] {
 // the icon the palette's for that zone type and density.
 fn land_use_entry(core: &SimCore, land_use: LandUse) -> (bool, &'static str) {
     let icon = LAND_USE_ICONS[usize::from(land_use.id() - 1)];
-    let Some(profile) = words::land_use_profile(core, land_use) else {
-        return (false, icon);
-    };
-    let stocked = core
-        .stocked_zone_profiles
-        .binary_search(&profile.runtime_id)
-        .is_ok();
-    (stocked, icon)
+    (words::land_use_stocked(core, land_use), icon)
 }
 
 // The palette's icon of each land use, by id: the zone type's, with its density's silhouette
