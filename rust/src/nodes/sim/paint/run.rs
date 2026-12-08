@@ -9,9 +9,11 @@
 //! both ways: through a dead end's cap (the outline goes on in a street edge of another side of
 //! the same block: section 3.9 breaks a side only there between two street edges) and across a
 //! cut of the land (a world cell's line or a hole cut: the outline goes on in a land edge, and
-//! another block's street side begins within [`JOIN_MM`] of the end, running the same way). It
-//! stops at a curb return and at any other land edge (a road that stops being a street, a block's
-//! edge). A side that is a whole ring is a run of its own, from its first edge.
+//! another block's street side begins within [`JOIN_MM`] of the end, running the same way), and
+//! round a road end on large land (round F6: the side ends where large land's curb goes on over
+//! the road end's cap alone to the start of the road's other side). It stops at a curb return and
+//! at any other land edge (a road that stops being a street, a block's edge). A side that is a
+//! whole ring is a run of its own, from its first edge.
 //!
 //! **Places** along the run are millimetres from its start: each side's lengths as section 7.2
 //! measures them (`edge_starts`, `side_lengths`), the sides one after another. A point's place is
@@ -315,11 +317,20 @@ impl Run {
 
     /// The points of the stretch from `lo` to `hi` along the run (`lo < hi`), world millimetres:
     /// the point at `lo`, the run's vertices strictly between, the point at `hi`; a point
-    /// repeated next to itself once. The line a drag writes. `O(e)`.
+    /// repeated next to itself once. Where the run goes on round a road end (an edge that does
+    /// not begin within [`JOIN_MM`] of the last one's end), both ends are vertices: the line
+    /// crosses the road's end from one side's curb to the other's. The line a drag writes.
+    /// `O(e)`.
     pub(crate) fn stretch(&self, lo: i64, hi: i64) -> Vec<Point> {
         let mut points = vec![self.point_at(lo)];
-        for edge in &self.edges {
+        for (k, edge) in self.edges.iter().enumerate() {
             if edge.from > lo && edge.from < hi {
+                if let Some(last) = k.checked_sub(1).map(|j| self.edges[j])
+                    && ((last.b[0] - edge.a[0]).abs() > JOIN_MM
+                        || (last.b[1] - edge.a[1]).abs() > JOIN_MM)
+                {
+                    points.push(last.b);
+                }
                 points.push(edge.a);
             }
         }
@@ -609,6 +620,9 @@ fn next_piece(
                 let (a, b) = block.edge(first);
                 (held[h].world(a), sub(b, a))
             };
+            if let Some(next) = round_road_end(store, world, held, end, forward) {
+                return Some(next);
+            }
             let j = JOIN_MM;
             let area = [end[0] - j, end[1] - j, end[0] + j, end[1] + j];
             let this = held[h].key;
@@ -633,6 +647,55 @@ fn next_piece(
             None
         }
     }
+}
+
+// Round a road end on large land (round F6, `docs/parcels.md` 20.6; F4's rough edge 5): where
+// the run's end `end` (world millimetres) is one end of a road end's cap on large land's curb
+// (`BlockStore::across_cap`: the curb runs from `end` to the cap's other end over cap edges
+// alone, so both ends lie on the roadbed's end and nothing but the road's end lies between
+// them), the side of a block of the store that begins there (forwards) or ends there
+// (backwards) after or before a land edge: the same road's other side. The curb runs with the
+// road on its left, against the outline, so a run's end is reached going back along the curb and
+// a run's start going forward. Nothing past the road end is land of any block (3.5, "a road end
+// lays none"), so the run, and a stretch on it, holds the two sides' curb alone. `O(t + k (log B
+// + n))` for the cell's curb vertices and the blocks at the other end.
+fn round_road_end(
+    store: &BlockStore,
+    world: &WorldFrame,
+    held: &mut Vec<Held>,
+    end: Point,
+    forward: bool,
+) -> Option<(usize, usize)> {
+    let other = store.across_cap(end, !forward)?;
+    for key in blocks_meeting(store, world, [other[0], other[1], other[0], other[1]]) {
+        let at = match held.iter().position(|x| x.key == key) {
+            Some(at) => at,
+            None => {
+                let Some(x) = hold(store, key) else {
+                    continue;
+                };
+                held.push(x);
+                held.len() - 1
+            }
+        };
+        let block = &held[at].block;
+        let (n, kinds) = (block.outline().len(), block.edge_kinds());
+        let side = (0..block.sides().len()).find(|&t| {
+            let side = block.sides()[t];
+            let first = side.first_edge as usize;
+            let last = (first + side.edge_count as usize - 1) % n;
+            let (vertex, beyond) = if forward {
+                (block.edge(first).0, (first + n - 1) % n)
+            } else {
+                (block.edge(last).1, (last + 1) % n)
+            };
+            !side.closed && kinds[beyond] == EdgeKind::Land && held[at].world(vertex) == other
+        });
+        if let Some(side) = side {
+            return Some((at, side));
+        }
+    }
+    None
 }
 
 // The side of `other` that continues a run across a cut at `end` (world millimetres) whose edge

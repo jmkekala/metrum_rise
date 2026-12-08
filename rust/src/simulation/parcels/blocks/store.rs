@@ -1278,6 +1278,34 @@ impl BlockStore {
         }
     }
 
+    /// The other end of a road end's cap on large land's curb at `at` (world millimetres): from
+    /// a vertex of the curb of `at`'s world cell at `at`, the curb's edges followed while each is
+    /// a cap's (section 3.5: a cap on large land is land, nothing lies round a road end), forward
+    /// along the curb (the road on its left) or back, to the vertex where they stop. `None` when
+    /// no such vertex has a cap edge on that way. The zoning drag's run goes on round a road end
+    /// from one side of the road to the other through it (round F6). `O(t)` for the cell's `t`
+    /// curb vertices; no allocation.
+    pub fn across_cap(&self, at: Point, forward: bool) -> Option<Point> {
+        let curb = self.curbs.get(&self.world.cell_of(at))?;
+        curb.stretches.iter().find_map(|s| {
+            let (n, m) = (s.points.len(), s.edges.len());
+            let i = s.points.iter().position(|&p| p == at)?;
+            // edge `k` runs from point `k` to point `k + 1` (round the end when closed)
+            let mut k = i;
+            let mut steps = 0;
+            loop {
+                let edge = if forward { k } else { (k + n - 1) % n };
+                let open_end = if forward { edge >= m } else { k == 0 && m < n };
+                if open_end || steps == m || !s.edges[edge].sections.iter().all(|x| x.cap) {
+                    break;
+                }
+                k = if forward { (k + 1) % n } else { edge };
+                steps += 1;
+            }
+            (steps > 0).then(|| s.points[k])
+        })
+    }
+
     // Whether exactly one block holds `key`.
     fn unique(&self, key: u64) -> bool {
         let mut held = (self.by_key.range((key, FIRST_ENTRY, 0)..)).take_while(|at| at.0 == key);

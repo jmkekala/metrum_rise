@@ -46,6 +46,8 @@ mod empty_tests;
 #[cfg(test)]
 mod face_tests;
 #[cfg(test)]
+mod road_end_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod undo_tests;
