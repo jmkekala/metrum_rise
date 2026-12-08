@@ -778,6 +778,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   why at the release, in the drag's status and in the hover; no failed cut on the game's sets
   without built parcels (102 to 33 over all sweeps) and the 22.6 m seam strip gone; the drag goes
   round a road end on large land.
+  Round F7 (2026-12-08, for review; [`parcels.md` 20.22](parcels.md#2022-as-built-round-f7)): the
+  Block click fills only the unzoned run of curb at the pointer, round the corners up to zoned
+  frontage, never rewriting it (an empty block still whole); Ctrl with the Street control clicks
+  as Block.
   `PARCEL-08` round G1a (2026-12-06, for review; [`parcels.md` 19.16](parcels.md#1916-the-audit-of-parcel_id-round-g1a)):
   a building's land is a `LandId`, and every reader of `parcel_id` says what it means; nothing the
   game does changed (a populated day and a loaded save hash the same).
