@@ -5969,6 +5969,10 @@ round 11e; each says what its options cost.
 
 ### 18.9 Generated plots (`PARCEL-13`, later)
 
+> **Designed in [section 21](#21-generated-plots-parcel-13) (round D13, 2026-12-08).** This
+> section is the research sketch it started from; where the two differ, section 21 says so
+> ([21.8](#218-risks-measurements-questions-and-disagreements)).
+
 **A recipe, not a search.** A layout found by search has no cost bound and no guarantee. The plot
 is built by a short fixed list of steps, each placing one thing in a rectangle worked out from
 the parcel, with no retry. Whether a recipe fits a parcel is known before the building is chosen:
@@ -12619,3 +12623,467 @@ polls while `_pending`; `paint_preview`'s `hover` says whose result landed; `par
 keeps `_preview_is_hover` and `_marks_dimmed`. Look 17 is `OutlineLook::FreePreview` (18 looks:
 the Rust count, the shader's and the script's must move together; the looks table test holds
 them). A fill vertex's code 16 and above is a previewed parcel.
+
+---
+
+## 21. Generated plots (`PARCEL-13`)
+
+**Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
+parcel is generated: the building is placed, the drive and the parking are made, the unloading
+place is placed, the entrance and the exit are made, and the plot uses the whole parcel, its
+hedge or fence on the parcel's border (the user, 2026-12-08). The frame is the user's: prototype
+with the assets that spawn; player-placed buildings (services, extractors, fields, parking lots)
+keep their authored sites; the asset editor is redesigned for this method; a parcel-branch save
+need not load after it. **The target is the parcel system only** (the user, 2026-12-08): no rule,
+test or round here makes a recipe work on a lot of whole cells, and no constraint comes from the
+cell lots. A cell lot is a rectangle with one street edge, so the house recipe would run on it
+unchanged; that is a side effect, promised and tested nowhere.
+
+Facts were read on 2026-12-08 at `f533d6cb3`. Paths are under `rust/src/` unless they begin with
+`godot/` or `docs/`. Choices made without the user are marked *(for review)*; where this design
+departs from the coordinator's recommendations or from section 18.9 it says so in
+[21.8](#218-risks-measurements-questions-and-disagreements).
+
+### 21.1 Today, as read
+
+**What a spawned asset's manifest holds** (`assets/asset/model.rs` `AssetManifest`, `MeshPart`,
+`Anchor`, `SiteSurface`; `assets/asset/building.rs` `BuildingData`). "Building" is kept as the
+building's own; "site" is generated from now on, for a building grown on a parcel.
+
+| Field | Part | Read by (file, routine) |
+| --- | --- | --- |
+| `asset_id`, `display_name`, `tags`, `thumbnail`, `icon` | building | `assets/registry.rs` `AssetRegistry::register`; the browser (`assets/browser.rs`) |
+| `asset_set`, `[building] level` | building | `assets/registry.rs` `upgrade_index`; `buildings/allocator/lifecycle.rs` `level_change_target` (level is wealth) |
+| `[[mesh_parts]]`: transform, `lods` | building | `nodes/sim/render/buildings.rs` `building_part_pose`; `assets/lod_policy.rs`; the plan box `assets/asset/yard_hedge.rs` `structure_footprint` |
+| `mesh_parts.footprint` (rings, `BUILD-06`) | building | `assets/asset/walls.rs` (`AssetEntry::walls`, made in `register`): parking proofs (`parking/geometry.rs` `structure_collision`), walk plan, plant clearance |
+| `mesh_parts.passages` (`PARK-19`) | building | `assets/asset/walls.rs`: the walls each vehicle class meets |
+| `[building] placement_mode`, `zone_type`, `density` | building | `allocator/placement.rs` `asset_placement_params`; `parcels/land_use.rs`; `parking/trips.rs` `owns_car` (cars by density) |
+| `household_capacity`, `flat_size_m2` | building | `BuildingData::effective_household_capacity`, `effective_flat_size_m2`; `allocator/admission_order.rs` `rebuild_admission_order` |
+| `worker_capacity`, `economy_profile`, `service_class` | building | the economy catalog (`economy/profiles.toml` `worker_capacity`); `asset_placement_params` |
+| `appearance`, `window_brightness` | building | `assets/asset/appearance.rs` `scheme_for`; `nodes/simulation_node/building_lod_api.rs` `get_building_lod_catalog` |
+| `frontage_forward` | building | `AssetManifest::building_frontage_forward`, `street_edge`; `PlotNeed` (`assets/asset/plot_need.rs`); `entrance.rs` `building_local_xz_basis` |
+| `[[anchors]]` `entrance` `main` | building | `entrance.rs` `site_door_position`, `door_road`, `main_entrance_anchor`; the pad's landing (`site/derive.rs` `append_anchor_support_points`) |
+| `[[anchors]]` `driveway` | site | `placement.rs` `placement_driveways`, `driveway_connection_candidates`, `placement_driveway_at_junction`; `placement/parcel_slot.rs` `driveway_off_street`; `parking/lots.rs` `lot_proof`; `parking/kerb.rs` (kerb places kept off a drive) |
+| `[[anchors]]` `parking` (`route_in`) | site | `parking/lots.rs` `lot_proof` through `SimCore::site_lot` and `publish_parking_sites` (`nodes/sim/core/parking.rs`) |
+| `[[anchors]]` `loading_bay` (`exit`, `route_in`, `route_out`, `stand`) | site | `lot_proof` (docks, `dock_ways`); `parking/docks.rs`; `SimCore::dock_lines`, `rebuild_freight_gate` |
+| entrance `street` (`ZONE-15`), `[building] corner_side` | site | `door_road`; `site/model.rs` `corner_side_dir`; refused on parcels (`parcel_slot.rs` `parcel_profile_id`) |
+| `[[site_surfaces]]` (material, `edge`, `setback`) | site | `site/derive.rs` `derive_building_site_client`, `required_flat_support_footprint_local` (the pad); `site/ramp.rs` `placement_setback_band`, `resolve_ramps`; `site/edging.rs` through `nodes/sim/core/lot_edges.rs` (which reads the Driveways and the door too); `lot_proof` (support) |
+| `[building] yard_hedge`, `yard_planting` | site | `allocator/yard.rs` `queue_yard`, `yard_hedge_rows`; `allocator/lifecycle.rs` (a level change's yard refresh); `nodes/simulation_node/vegetation_api/placement.rs` `publish_yards`; `vegetation_api/yard_planting.rs` `plant_area` |
+| `lot_width_cells`, `lot_depth_cells`, `min_zone_*_cells` | site (cell lot) | section 5.1's table; `PlotNeed`; the building's `width_cells`, `depth_cells`; `nodes/sim/render/buildings.rs` `building_lot_size_m` (the construction site) |
+| derived at registration: `door_way`, `stop_ways` | site | `buildings/walk_plan/manifest.rs` `asset_ways` (once per asset); `allocator/walk_ways.rs`; `parking/yard_walks.rs` |
+
+**The inventory** (2026-12-08, read only: the four packs of the player's profile copied by reading,
+the profile's modification time the same before and after; each building asset's model bounds
+from `metrum-asset check --json` on the copy, through each part's transform; numbers in metres,
+width along the frontage by depth). The game's bundled entries (`godot/bootstrap/manifest.sha256`)
+are the `parking` and `vehicles` packs: two explicit parking lots and two vehicles, **no spawned
+asset**. Kuopio 0.3.1 holds 32 assets, 29 of them spawned; the player's own `kenney` pack holds 10,
+7 of them spawned.
+
+| Pack, kind (land use) | Assets | Building box (model) | Entry door | Loading | Places | Garage, passage, touching sides |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kuopio houses (residential low) | 20: `house_1` to `_4`, `_left`, `_right`, each with `_level_2` | 9.08 to 10.70 by 12.44 to 14.98; the turned `_left`/`_right` of `house_1` and `house_3` 13.68 to 14.08 by 10.70 | 1 main each; 14 face sideways (`house_4`'s six, L-shaped, door in the notch; the eight turned variants) | none | 2 (the ten on 2 x 3 lots), 1 (the ten on 2 x 2) | none |
+| Kuopio row houses (residential medium) | 2 | 36.78 by 15.12; 31.38 by 15.44 | 1 main (`rowhouse_1`'s model sidecar holds 6 entrances, one a dwelling) | none | 0 (6 and 4 households) | no garage, no passage; fence rings in the footprint (9 and 7 rings) |
+| Kuopio shops (commercial low) | 5: kiosk, barber, hair salon, pharmacy, grocery | 6.76 by 5.35; 10.90 by 9.48; 10.12 by 10.40; 25.98 by 18.48; 35.00 by 21.18 | 1 main each (the grocery's diagonal) | pharmacy and grocery: 1 bay each on the front face (4 m and 6 m freight gate) | 0, 2, 2, 6, 17 (workers 2, 4, 4, 6, 15) | none |
+| Kuopio industry (industrial low) | 2: machinery factory, food processing factory | 32.96 by 25.59; 42.60 by 28.25 | 1 main each | 1 bay each on a side face (right, left), tail in, 8 waypoints, 6 m gate | 6, 8 (workers 4, 10) | none |
+| Kuopio explicit | 3: grain farm, coal mine, power plant | | | | | passages on the coal mine (1) and power plant (2); not spawned |
+| Kenney spawned | 7: 2 houses, 3 shops, 2 industry, all 2 x 2 | 6.18 to 12.80 by 7.20 to 9.10 | 1 main each | small grocery and both industry: 1 bay | 2 to 6 | none; no footprint rings |
+
+Headline numbers. Spawned assets: 29 (Kuopio) and 7 (Kenney). Every one states one main entrance;
+**15 of the 29 Kuopio doors do not face the frontage**. Loading bays: 4 Kuopio assets (2 on the
+front face, 2 on a side face) and 3 Kenney. Garages: 0. Passages on spawned assets: 0. Touching
+sides: no field exists. Parking places: 0 to 17, not proportional to households or workers. No
+pack holds an apartment block, an office or a city-centre building (residential high, commercial
+medium and high, industrial medium and high: none).
+
+What lacks something a recipe needs: the row houses state one main entrance for 6 and 4
+dwellings (`rowhouse_1`'s sidecar holds one entrance a dwelling); the pharmacy's dock has no
+loading door in its model (its sidecar holds none) and its economy profile has no freight input;
+the 7 Kenney spawned assets are refused by today's Validate & export (`metrum-asset check`), every
+one for its authored parking places (no way to drive in, off the paving, or over the building),
+which a generated plot no longer reads. A house, a shop or a factory states everything its recipe
+needs: the model's box, the main door and its face, the
+loading bays (read as loading doors, 21.5), households or workers. Model sidecars (`facts`,
+version 4, `assets/authoring/model_draft/sidecar.rs` `Facts`) state doors by kind (`entrance`,
+`service`, `vehicle`, `store`, `balcony`), `dwellings` and storeys; the shipped pack keeps no
+ledger, the test pack (`godot/tests/mods/kuopio-test/model_sources/`) 9 of them.
+
+### 21.2 The output contract
+
+Everything the game takes from a site today, the consumer, and whether the generated plot keeps
+the form. "Site source" is the one new reader below. Bounds of the consumers are unchanged.
+
+| Item | Consumers (file, routine) | Houses: given by | Form |
+| --- | --- | --- | --- |
+| Pose: centre, `facing_dir` | `parcel_slot.rs` `parcel_pose` from `parcels/place.rs` `place_site` | 21.3 steps 1 and 3 | Stays (18.1's conversion) |
+| Attachment: `edge_idx`, `side`, `frontage_t`, `side_offset` | `parcel_slot.rs` `street_attachment`; R1's `rederive_parcel_attachments` | the recipe rectangle's front centre, as 18.2 | Stays |
+| Front verge `front_gap_m` | `allocator/geometry.rs` `lot_front_gaps`; `site/derive.rs` (paving tucked across the verge) | the recipe rectangle | Changes: measured on the rectangle, which is not centred on the asset's origin |
+| Lot rectangle: `lot_footprint_world`, the pad's clamp, `site_radius_m`, `site_cells`, the terrain snapshot's lot centre, the construction site | `site/derive.rs` `derive_building_site_client`, `required_flat_support_footprint_local` (`LocalLotSupport`, centred); `site/geometry.rs` `site_radius_m`; `site/cells.rs`; `site/ramp.rs` (front strip); `nodes/sim/core/lot_edges.rs`; `nodes/sim/render/buildings.rs` `building_lot_size_m` | the recipe rectangle (step 1) | Changes: a rectangle in asset-local metres by its two corners, not `width_cells` x `depth_cells` centred on the origin |
+| Pad (`footprint_world`) | `site/grading.rs` `solve_building_site_support_height`; `site/neighbours.rs`; `placement.rs` `placement_overlaps_existing_flat_support`; the graded terrain's `SiteBuffer`; `vegetation_api.rs` `check_site` | today's rule (hull of parts, landing, pad paving, 2 m inside the lot) over generated paving | Stays |
+| Surfaces | `site/derive.rs`; `site/ramp.rs`; `site/edging.rs` and `nodes/sim/core/lot_edges.rs`; `lot_proof` (support); vegetation clearance | steps 4 and 6 | Stays (`SiteSurface`) |
+| Walls | `AssetEntry::walls` placed (`site/derive.rs`) | the building's own | Stays |
+| Door | `entrance.rs` `site_door_position`, `door_road` | the building's own main entrance | Stays |
+| Door way (the walk) | `entrance.rs` `derive_site_entrance`; `allocator/walk_ways.rs` | step 7 | Changes: per building, not per asset (same points) |
+| Driveways | `placement.rs` `placement_driveways`, `driveway_connection_candidates`, `placement_driveway_at_junction`, `prepare_site_support` (road heights); `parcel_slot.rs` `driveway_off_street`; `lot_proof` `driveway_path`; `parking/kerb.rs`; `site/edging.rs` | step 3 | Stays (`Anchor`) |
+| Parking places | `lot_proof`; `SimCore::site_lot`, `publish_parking_sites`, `paint_buildings`, `parking_rejections` (`nodes/sim/core/parking.rs`) | step 5 | Stays (`Anchor`, no route: the automatic route) |
+| Stop ways (place to door) | `parking/yard_walks.rs` from `AssetEntry::stop_ways` | step 7 | Changes: per building |
+| Docks, dock ways, gates | `lot_proof`; `parking/docks.rs`; `SimCore::dock_lines`, `rebuild_freight_gate` | not needed: no house has a loading door; a delivery stops at the kerb stop | Stays (21.4) |
+| Kerb stop (delivery without a dock) | `economy/agents/tick/access/geometry.rs` `kerb_stop_entrance`, from the door | nothing: derived from the door | Stays |
+| Hedge rows | `yard.rs` `queue_yard`; `publish_yards`, `plan_row` | step 8, on the parcel's polygon | Stays (`YardHedgeRowWorld`); new: the shared-stretch rule and its hand-over |
+| Planting areas, `planting_world` | `plant_area`; the site client (a yard tree nearer the house) | not needed: the land left over takes the generator's open planting (18.4, T3's rule) | Stays, empty |
+| Corner side, `side_road` | `site/model.rs`; `door_road`; `lot_proof` | not needed: corner assets are refused on parcels (G1b) | Stays, none |
+
+**The site source.** Thirteen files of the game take a building's anchors, surfaces, ways or yard
+straight from `registry.get(asset_id).manifest` (or `door_way`, `stop_ways`) and transform them by
+the pose: `entrance.rs`, `placement.rs`, `site/derive.rs`, `site/ramp.rs`, `yard.rs`,
+`lifecycle.rs`, `walk_ways.rs`, `parking/lots.rs`, `kerb.rs`, `docks.rs`, `yard_walks.rs`,
+`nodes/sim/core/parking.rs` and `nodes/sim/core/lot_edges.rs` (and `metrum-game`'s
+`game_cli/views.rs`). They read through one accessor instead,
+`BuildingAllocator::site_of(index)`: for a building whose land is a built parcel
+(`LandId::kind() == LandKind::Built`) and whose land use has a recipe, the generated plot; for
+every other building (a cell lot, an explicit site, a land use with no recipe yet) the asset's own
+fields, borrowed, bit for bit as today. **The difference lies in where the building grows and what
+it is, not in a switch**: tested against the code, a cell lot's building has `LandKind::Zoning`, an
+explicit one `LandKind::None`, and every reader above reaches its building's land
+(`Building::parcel_id`). So while cell zoning lives (until `PARCEL-12`), a building grown on a cell
+lot keeps its authored site exactly as today, and a building on a parcel gets a generated plot once
+its land use's recipe lands; kinds without one keep the rigid authored site of 18.1.
+
+The generated plot is kept compact: `PlotLayout`, about 48 bytes of integers per building
+(21.3's choices and rectangles), in a map by built parcel id beside `parcel_buildings`. The
+accessor expands it into anchors, surfaces and ways on demand. Every reader above runs at an edit,
+a publication or a load (read: none is in a tick's loop; the entrance cache, walk ways, places and
+site clients are made from it and kept), so the expansion's small allocations are boundary work.
+
+**The explicit rebuild paths.** A layout is made (1) at placement (`place_on_parcel`, from the
+slot); (2) at a load, from the saved built parcel and rectangle, where `recompute_derived_transforms`
+makes the pose; (3) at an asset reload (`refresh_building_sites_after_asset_reload`), before the
+site clients; (4) at a level change on the parcel (`level_change_target`, which already demands the
+same need); (5) dropped at removal. A road edit makes none: the plot stands as placed, and only the
+attachment follows the road (R1). Each path then runs what a placement runs today:
+`rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways, the
+parking site hooks, the lot rows' marks. The feasibility cache's key gains the drive side (21.3
+step 2), since the support solve reads the Driveways.
+
+### 21.3 The house recipe (stage 1)
+
+Residential low. One recipe rectangle `R`, found by section 6's test, and fixed steps in it.
+Integers in millimetres throughout; every rule below is exact.
+
+**Frame.** The need's frame of section 5.2: `a` along the street from `R`'s left street corner as
+seen from the street, `b` back from `R`'s street line. A layout is a need (`R`'s size and where the
+asset's origin stands in it, `[p, q]`), so `place_site` places it as it places an authored site,
+the turn of 18.1 included (`along` against the frame's `t`). An asset-local point is `(x, z) =
+(a - p, q - b)` for a `+Z` frontage; the other three frontages turn by `PlotNeed::place`'s axes.
+
+**Inputs**, each read once:
+
+1. *The building box* `[A0, A1] x [B0, B1]` in `(along, back)` from the asset's origin: the union of
+   `structure_footprint(part)` (parts over 0.15 m tall), seen from the street. Read from `f32`
+   metres once: lower ends `floor(1000 x)`, upper ends `ceil(1000 x)` (an `f32` times 1000 is
+   exact in `f64`). `w = A1 - A0`, `d = B1 - B0`; `B0` is the front face.
+2. *The door*: `main_entrance_anchor`'s position, rounded to the millimetre (halves away from
+   zero), and its face from its forward `(fa, fb)` in `(along, back)`: front when `-fb >= |fa|`,
+   right when `fa > 0`, left when `fa < 0`, back otherwise. An asset whose door faces back is not
+   served (none shipped).
+3. *Households* `n` (`effective_household_capacity`); the places `m = n` (21.8, question 3).
+4. *The plot*: its polygon, its frontage flags (`PlotToBuild`), its free key and generation.
+
+**Constants** (mm, *for review*): side gap `S = 2,000`; band clearance `C = 2,000` (the pad's
+tie-in inset, `site/derive.rs` `lot_support_inset_m`); front gap `F = 6,000`; landing `E = 2,250`
+(the entrance support length and margin, `site/derive.rs`); rear gap `K = 3,000`; a place 2,500 by
+5,000; the band `Bd = 2,500 m + 500` (3,000 for one place); a walk 1,200 wide; the street row's
+inset 750 (`FRONT_INSET_M`). The setback run is `F - E = 3,750`, over the 3 m `SETBACK_MIN_RUN_M`
+(`assets/asset/validation.rs`); the pad stays 2 m inside `R` on every side.
+
+**Steps** (drive on the right first; on the left every rectangle goes to `W - a`, its ends swapped,
+while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
+
+1. **The rectangle.** `W = S + w + Bd + C`, `D = F + d + K`; `R` by `rect_fit(polygon, frontage,
+   W, D)`, the first rectangle found (section 6). None: the asset does not take the parcel
+   (`NoFit`), as today; another asset may. This is growth's legality test, one search an asset's
+   need, run anyway (19.21).
+2. **The drive side** (one bit, saved, *for review*), the first rule that decides: (i) a door on a
+   side face: that side; (ii) a corner: a frontage edge of the plot *turns* when it and `R`'s frame
+   direction do not run together by 20.2's rule 1 (`dot > 0` and `|cross| <= dot`); in `R`'s frame
+   (section 6's `t`, frame units), if turning edges lie wholly at `t <= along` and none wholly at
+   `t >= along + width`, the junction is at `R`'s low-`t` end, its right side seen from the street
+   (`along` runs against `t`, 18.1), and the drive goes left; the mirror case right; `O(n)`; (iii)
+   otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`, `DRIVE` a fixed
+   constant), lowest bit 0 right, 1 left.
+3. **The building and the drive.** Building `a in [S, S + w]`, `b in [F, F + d]`; band
+   `a in [S + w, S + w + Bd]`; the asset's origin `p = S - A0`, `q = F - B0`. One car Driveway
+   on `b = 0` at the band's middle, pointing in, `Bd` wide (Driveways first in the anchor list).
+4. **Paving of the drive.** Asphalt over the band: `b in [0, F - E]` as a setback surface (an eased
+   ramp from the pad to the road, `BUILD-05`), `b in [F - E, max(F + 5,000, f + 600)]` on the pad,
+   `f` the foot of a door on the band's side (step 6; `f + 600 <= F + d + 600`, inside the pad's
+   inset).
+5. **The places.** `m` places side by side across the band: place `k` (from `a`'s low end) spans
+   `a in [S + w + 250 + 2,500 k, S + w + 2,750 + 2,500 k]`, `b in [F, F + 5,000]`; its anchor at
+   the middle of its entry edge on `b = F`, forward `+b`, class car, no route (the lot proof's
+   automatic route). Anchors in a fixed order (entrance, Driveway, places), so saved place indices
+   stay stable.
+6. **The walk.** A porch strip 1,200 wide from the door straight along its face direction to the
+   box's face (pad paving: an L-shaped model's door in its notch, `house_4`, reaches the face
+   through it); with a front door, a walk on to `b = 0` (concrete, setback over `[0, F - E]`, pad
+   over `[F - E, F]`) and a front path along `b in [F - 1,200, F]` from the walk to the band (pad);
+   with a side door the strip ends on the band. A strip that crosses a wall ring of
+   `AssetEntry::walls` refuses the asset (`NoWalk`, new).
+7. **The ways**, made, not searched. Door way: the door, its foot on the box face, its point on
+   `b = 0` (a front door: straight, so the entrance keeps today's bits, `walk_ways.rs`); a side
+   door: the door, the foot, the band's middle at the foot's `b`, the band's middle at `b = 0`.
+   Stop way of place `k`, `a_k` its middle: with a front door `(a_k, F + 2,500)`, `(a_k, F - 600)`,
+   `(a_d, F - 600)`, the door (`a_d` the door's `a`); with a side door `(a_k, F + 2,500)`,
+   `(a_k, f)`, the foot, the door.
+8. **The border** (world rows; laid at publication as today's yards, kind `low` until the visual
+   choice). For each polygon edge from its smallest vertex:
+   - a frontage edge: a row on the edge moved 750 inward (the normal's offset rounded to the
+     millimetre by an integer square root, halves away from zero, as 18.1's second term);
+   - any other edge: a row on the line, split into stretches; **a stretch is laid unless a built
+     parcel of lower id with a generated plot lies across it**: an edge of that parcel on the same
+     line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
+     other way, the stretch being the overlap of the two. Neighbours from `BuiltParcels::in_box`
+     (the cell index). Built ids only rise, so a placement never changes a standing yard;
+   - every row is cut where it comes within 0.6 m of a surface or the walls, today's sampled test
+     (`assets/asset/yard_hedge.rs` `plan_yard_hedge`'s `blocked`, 0.25 m samples): the drive's and
+     the walk's openings follow. Join flags are set at polygon vertices, never at a cut; `plan_row`'s
+     joints close the corners.
+   - **At removal** a yard's modules on a stretch shared with a standing built parcel that has a
+     generated plot are not taken away: they are added to that neighbour's yard record, which owns
+     the stretch now (`VegetationEdits::record_yard_hedge` of its key). So one hedge stands on a
+     shared line, built and removed in any order. Today's `YARD_SHARE_M` test in `plan_row` stays
+     as the net against an authored neighbour's hedge.
+9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
+   asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
+
+**Bounds.** Steps 2 (ii) and 8 are `O(n + k)` for the polygon's `n` edges and the `k` edges of the
+neighbours found, with `O(log B)` for the index; the rows' cut is today's `O(L / 0.25 x V)` a row;
+every other step `O(1)`. No search but step 1's, no retry. Growth runs step 1 for each candidate,
+as today; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at placement.
+
+**Floats.** Two reads (the model's box and the door, above) and one conversion out:
+`PlotLayout::to_site`, millimetres to `f64` metres to `f32`, for the anchors, surfaces and ways in
+asset-local metres; the pose keeps 18.1's `SitePose::to_engine`; the border rows' end points are
+converted in the same function.
+
+**The cases** (`house_1`: box 10.70 by 14.08, `W = 17.70`, `D = 23.08`):
+
+| Case | What the steps give |
+| --- | --- |
+| Plain parcel, 23 by 40 m | `R` at the first place (21.8, question 2), 5.3 m of lawn on one side; drive side by hash; a hedge all round, open at the drive and the walk; 17 m of rear lawn. |
+| Corner parcel | The strips' corner parcel holds its curb return: turning frontage edges on one side put the drive on the other (step 2 ii); the side street's edges are frontage, so their row stands 750 inside. A side door outranks the corner (rule i). |
+| Dead-end parcel | Tested at its cap, a drive wide (5 to 27 m): `R` (16 to 21 m wide) fits few caps; the rest stay empty, as 18.8 question 7. A flag variant (a drive strip from the cap to a building found by `rect_any`) is a later recipe (question 4). |
+| Curved frontage | `R` on the run's chord or an edge's line (section 6); the Driveway's point within 4 m of its road (`DrivewayOffStreet`); the drive's paving runs on across the verge (`front_gap_at`, measured on `R`); the street rows follow each curb edge. |
+| Joined plot | One polygon (section 10); the same steps. A turned variant (21.08 m wide) asks for one where no single parcel holds it. |
+| Parcel much larger than `R` | `R` at its place, the border on the whole polygon, the rest open planting. |
+| Just large enough | `S` and `C` are minimums, nothing narrower is tried: the walls 2 m from one side line, the band 2 m from the other. |
+| Flat and on a slope | 18.3's rule unchanged: the pad is the hull of the box, the landing and the pad paving, 2 m inside `R`; the drive and the walk are setback ramps over 3.75 m (today's `house_1` lot has 7 m, the 2 x 2 houses about 3.75 m: expect the along-street limit near the 2 x 2 houses' 13 %, measured in round P13c); the rest of the parcel is graded ground; hedges stand on it. |
+
+**Saved.** One byte more per built parcel: the drive side, in the `site` BLOB of `parcel_built`
+(format 137, one step). Step 2's rule (ii) reads the frontage of the block when the building is
+placed; saving its answer keeps a later road edit from moving a standing drive. Everything else is
+made again from the built parcel, its rectangle and the asset. The hedges are saved as yard edits,
+as today.
+
+**A recipe's change and standing plots.** At the next load the layout is made by the new numbers
+from the saved rectangle and side. Where the resized `R` still lies in the built parcel (the exact
+`inside_land` test), the plot changes in place (drive, places and walk move; the places are
+published again as for an asset whose anchors changed); else the building is cleared by the
+missing-asset path (G3, as `BUILD-08` for a changed lot). Laid hedges stay until their building
+goes.
+
+### 21.4 Shops and industry
+
+Shorter: enough to fix the contract. Both reuse steps 1, 2, 7, 8 and 9 of 21.3.
+
+**Shops** (commercial low; the city centre later). Places `m` = the profile's `worker_capacity`
+(kiosk 2, barber and salon 4, pharmacy 6, grocery 15; *for review*). **A court in whole modules**:
+a 6 m aisle straight in from the curb (one car Driveway 6 m wide on `b = 0`), a row of places
+square to it on each side (2.5 by 5 m), so a module is 16 m wide; `ceil(m / 20)` modules side by
+side, each `2,500 x ceil(m / (2 x modules)) + 2,500` deep (the last 2,500 the car row's `lead`,
+`parking/validation.rs` `CLASS_TABLE`). The court stands in front of the building (the front gap
+is the court's depth), the walk as 21.3's front door. **Delivery without a loading door** is
+the kerb stop (`PARK-36`), derived from the door: nothing generated (kiosk, barber, salon).
+**A loading door on the front face** (grocery; the pharmacy's dock, read as one): a dock lane
+4.5 m wide (a freight Driveway over the 4.0 m `min_gate`) straight from the curb to the door,
+the bay 3.5 by 8 m against the door, the truck backing straight in from the gate (`stand = tail_in`; no bend, so no envelope; the truck's
+turn is made on the road, `turn_at_gate` false). The court takes the side of `R` away from the
+lane; `W = max(w + 2S, 16,000 + 2C + 5,100)` with a lane. Not served by the shop recipe: a loading
+door on a side or back face (none among the shops).
+
+**Industry** (all industrial densities). Both shipped factories load from a side face; their
+authored side yards are 15.70 m and 17.02 m wide. **The generated side apron**: on the door's side,
+`8,000` (the bay) `+ 8,450` (the truck's turn envelope, `CLASS_TABLE`) `= 16,450` wide, from the
+curb to `1,750 + 4,250` past the door (half the bay, the lead); a 6 m freight gate on `b = 0` at the
+apron's outer lane; the route one waypoint, the turn point level with the door at the envelope's
+centre: the truck backs from the gate along the lane, round the one envelope, into the bay
+square to the wall (`tail_in`, leaving forward the same way), the shape the authored factories
+draw with eight waypoints. The apron is pad paving (bay and route on paving). Places as the shops'
+court, `m` = `worker_capacity` (food 10, machinery 4), in front of the building. Served: one
+loading door on a side face; with doors on both side faces an apron on each; a back-face door is
+not served.
+
+**Industry's yard, generated or authored** (*for review*). Authored-rigid for a first stage costs
+nothing: industry keeps its whole authored site through the site source until its recipe lands,
+as every kind without a recipe does. Generated costs one round and carries the risk of the dock
+proof's envelope on slopes (the apron widens the pad by 16 m: the factories' slope limits, 15 %
+and 11 % along today, may fall). It is what the user's "loading doors only" asks: with it no
+spawned asset states a route, a bay or a yard surface, and the editor drops its site tools for
+every spawned asset. **Recommended: generated, as the last stage; no intermediate stage that
+places an authored yard by recipe.**
+
+### 21.5 The building's manifest contract
+
+What a spawned building states once every land use has its recipe. The user's list (households
+or workers, economy, entry doors, loading doors) is the core; each addition names its consumer.
+
+| Field | State or derive | Consumer |
+| --- | --- | --- |
+| Households (`household_capacity`) or the economy profile (`economy_profile`; its `worker_capacity`) | stated | `effective_household_capacity`, `rebuild_admission_order`; the economy catalog; the places rule (21.3 input 3, 21.4) |
+| Land use: `zone_type`, `density` | stated | `parcel_slot.rs` `parcel_profile_id` (legality); `parking/trips.rs` `owns_car` |
+| `level`, `asset_set` | stated | `lifecycle.rs` `level_change_target` (wealth); `AssetRegistry` `upgrade_index` |
+| The main entrance (an `entrance` anchor, `main`) | stated, or drafted from the sidecar's main door | `entrance.rs` `site_door_position`; 21.3 input 2 and step 2 |
+| Loading doors (new anchor type `loading_door`: position on a wall, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors | 21.4's dock lane or apron; the dock count (one per door) |
+| The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
+| `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
+| Looks: `appearance`, `window_brightness` | stated | `scheme_for`; `get_building_lod_catalog` |
+| Identity: `asset_id`, `display_name`, `tags`, `thumbnail`, `icon` | stated | `AssetRegistry::register`; the browser |
+| The building box, the recipe's need, places, docks, Driveways, routes, surfaces, walk, border | derived | 21.2 |
+
+Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
+the house recipe would put its place in front of it; no shipped model has one) and **sides that
+may touch a neighbour** (a row-house or city-centre recipe; no field exists today).
+
+**Fields that go**, each with what replaces it. With `PARCEL-12`, since cell lots read them until
+then: `lot_width_cells`, `lot_depth_cells`, `min_zone_width_cells`, `min_zone_depth_cells` (the
+recipe rectangle); `corner_side` and the entrance's `street` (any building takes a corner parcel
+facing its first frontage run, 18.1). With the last recipe (for spawned assets; explicit assets
+keep them): `driveway`, `parking`, `loading_bay` anchors with `route_in`, `route_out`, `exit`,
+`stand` (steps 3 and 5, 21.4); `site_surfaces` (steps 4 and 6); `yard_hedge` (step 8);
+`yard_planting` (the open planting).
+
+**Today's manifests read unedited** in the prototype: the box from the model's bounds, the main
+entrance as it is, a loading door read from each `loading_bay` anchor as its far end (position
+plus forward times length, facing back along it), households and workers as stated; the authored
+drive, places, paving and yard are not read on a parcel. **Authored sites beside generated plots,
+no switch**: the site source answers from the asset for a cell lot, an explicit site and a land use
+without a recipe; validation of authored sites stays for those.
+
+### 21.6 The asset editor and `metrum-asset`
+
+The user's terms for a spawned building: mark the doors, state the capacities and the economy, and
+see the result. **Recommended: a preview of the recipe on five sample parcels in the editor**
+(plain, corner, curved, just large enough, much larger: polygons from the kernel's test blocks),
+made by the game's Rust (`PlotLayout` and the site source), drawn by the editor's existing preview
+of surfaces and anchors (`document_adapter.gd`), with the lot proof's verdict for each place and
+dock. It needs a pure entry `plot_on(polygon, frontage, asset) -> Result<PlotLayout, refusal>` (21.3
+steps 1 to 9 without the neighbours), the sample set embedded, and one bridge call. `metrum-asset
+plot` gives the same as JSON and as `plan` images.
+
+Player-placed assets keep their authored sites, so **most site tools stay**: they stop being shown
+for a spawned asset once `PARCEL-12` removes the cell lots that read its authored site.
+
+| File (lines) | Stays, goes or changes | When |
+| --- | --- | --- |
+| `godot/scripts/editors/asset_editor.gd` (2,149), `editor_view.gd` (498), `task_panels.gd` (267), `authoring_session.gd` (671) | change: a spawned asset's page (doors, capacities, economy, land use, level, the preview) | round P13h |
+| `document_adapter.gd` (137) | changes: projects a generated plot too | P13h |
+| `asset_browser.gd` (175), `library_actions.gd` (134), `pack_dialogs.gd` (214), `creation_dialog.gd` (158), `thumbnail_capture.gd` (145), `thumbnail_frame.gd` (71), `preview_lod.gd` (122), `preview_materials.gd` (106), `colour_schemes.gd` (517), `mesh_part.gd` (125), `mesh_pick_geometry.gd` (48), `workspace_layout.gd` (133), `editor_spacing.gd` (55), `preview_geometry.gd` (36), `preview_panel.gd` (300), `model_draft.gd` (23), `../mesh_import_dialog.gd` (625), `passage_panel.gd` (157) | stay: the shell, the model, looks, passages | |
+| `asset_selection.gd` (443), `asset_picker.gd` (319), `context_actions.gd` (425), `context_menus.gd` (302), `picking_overlay.gd` (50) | stay (explicit sites; door marking on a spawned asset) | |
+| `surface_panel.gd` (124), `route_panel.gd` (331), `door_bay_panel.gd` (81), `site_move_panel.gd` (48) | stay for explicit assets; hidden for spawned ones | `PARCEL-12` |
+| `yard_preview.gd` (72), `street_panel.gd` (61) | go: zoned-only yards and corner assets, replaced by the preview | `PARCEL-12` |
+| `assets/authoring.rs` (806) | changes: a spawned preset holds no site | P13h |
+| `assets/authoring/corner.rs` (194) | goes | `PARCEL-12` |
+| `site_move.rs` (253), `surface_edit.rs` (90), `door_bay.rs` (160) | stay for explicit assets | |
+| `export_issues.rs` (279) | changes: no lot checks for a spawned asset | `PARCEL-12` |
+| `document.rs` (219), `edits.rs` (95), `files.rs` (984), `colours.rs` (374), `glb_bounds.rs` (348) | stay (`glb_bounds` gives the box) | |
+| `model_draft.rs` (290) with `rules.rs` (275), `sidecar.rs` (739), `acceptance.rs` (366), `report.rs` (641), `vehicle.rs` (652) | change: a spawned draft writes doors and loading doors from the sidecar and no site | P13f |
+| `nodes/asset_document.rs` (255), `nodes/asset_document/commands.rs` (859) | change: door commands, the preview call | P13h |
+| `nodes/sim/asset_export.rs` (2,239) | changes: writes `loading_door`; stops writing lot cells for spawned assets | P13f, `PARCEL-12` |
+| `parking/validation/editor.rs` (1,217), `editor/propose.rs` (430), `buildings/walk_plan/document.rs` (322) | stay for explicit assets; the preview proves a spawned asset's plot with the game's `lot_proof` | |
+| `nodes/simulation_node/vegetation_api/yard_preview.rs` (314) | goes (zoned yards) | `PARCEL-12` |
+| `assets/cli/plot_needs.rs` (169), `check.rs` (351), `plan.rs` (364) | change: recipe needs, the plot's verdicts, its image; new `plot` command | P13f |
+
+### 21.7 Rounds
+
+Each two to three hours for one agent. Timing levels as `CLAUDE.md` defines them.
+
+| Round | Content | Owns | Needs | Tests and bars | Timing | User |
+| --- | --- | --- | --- | --- | --- | --- |
+| P13a | The house recipe, pure: inputs, steps 1 to 9 (step 8 given its neighbours), `PlotLayout`, `to_site`. Records: house parcels holding each house's `R`, alone and at once, on the test blocks and the city (the price list). | new `simulation/parcels/plot.rs` and its tests; one line in `parcels.rs` | nothing new | Each case of 21.3 by coordinates; `_left` mirror check; the layout from the saved form equal to the bit; no allocation per parcel in the record's loop | none (own record) | no |
+| P13b | The site source: `site_of` and the thirteen files through it; the lot rectangle replacing the centred cell-lot reads (`LocalLotSupport`, `lot_front_gaps`, `driveway_off_street`, `site_radius_m`, `building_lot_size_m`). Authored answers only. | the thirteen files of 21.2, `parcel_slot.rs`, `site/geometry.rs`, `nodes/sim/render/buildings.rs` | nothing new | Products bit for bit: the cell town's and painted town's hour hashes, parking digests, yards, the populated day | R | no |
+| P13c | **First playable**: residential-low buildings on parcels take the generated plot (growth's need, the drive side saved, format 137, the five rebuild paths, the feasibility key, the yard event without the asset's yard). | `parcel_slot.rs` and `growth.rs`, `lifecycle.rs`, `save/parcels.rs`, `placement/feasibility.rs`, `plot.rs` wiring | P13a, P13b | Every house kind flat and on its slopes (18.3's fixture); every place proven, every entrance valid; save, load and continue equal; 1 and 8 threads equal; cell lots unchanged; growth's scan record (19.21) | R | plays |
+| P13d | The border: rows on the polygon, the lower-id rule, the hand-over at removal. | `yard.rs`, `vegetation_api/placement.rs`, `parcels/plot/border.rs` | P13c | No stretch hedged twice in any build order; a removal keeps the neighbour's hedge; openings at drive and walk; corner inset | R | visual (hedge or fence) |
+| P13e | Shops: the court, the front dock lane, the kerb stop unchanged. | `parcels/plot/shops.rs`, the site source's land-use table | P13c | Every shop kind on a parcel, flat and sloped; places and docks proven; deliveries reach the dock | R | plays |
+| P13f | The contract: `loading_door`, the draft from the sidecar, `metrum-asset plot`, validation of a spawned asset's doors. | `assets/asset/`, `model_draft/`, `assets/cli/`, `nodes/sim/asset_export.rs` | P13a | Every shipped asset reads the same doors from both forms; the tool's plot equals the game's | none | no |
+| P13g | Industry: the side apron. | `parcels/plot/industry.rs` | P13e | Both factories on parcels, flat and sloped; docks proven; freight delivered | R | plays |
+| P13h | The editor: a spawned asset's page and the preview on sample parcels. | the editor files of 21.6 marked P13h | P13f | The preview's layout equals the game's on the samples; the shell unchanged | none | tries the editor |
+
+**Order:** P13a and P13b side by side; P13c (first playable, about six hours of wall time after the
+start); then P13d beside P13e; P13f beside P13g; P13h last. `PARCEL-12` (on the user's word only)
+removes the cell lots and with them the spawned assets' authored sites, the corner tools, the yard
+preview and the `_left`/`_right` variants. A models round would be asked for: a sidecar for every
+shipped model (doors by kind), a fence module if the user picks a fence, a garage or carport shell,
+and the small house already wanted (section 5).
+
+### 21.8 Risks, measurements, questions and disagreements
+
+**Risks.** (1) Recipe rectangles (16.08 to 21.08 by 19.70 to 23.98 m for the houses) are larger
+than the houses' profile rectangle in force (14 by 18 m): some house parcels hold no house.
+(2) Growth's scan places one pose per distinct need on a parcel: the houses go from 2 needs to
+about 6 (to the millimetre), so the residential scan (8.7 ms warm on the benchmark city, 19.21)
+may triple. (3) One place per house where 2 x 3 lots had two: more kerb parking. (4) The setback
+run halves on the 2 x 3 houses: a lower slope limit along the street. (5) The site source touches
+thirteen files at once: P13b proves it by bitwise products before any plot is generated. (6) The
+hand-over at removal edits a neighbour's saved yard record.
+
+**To be measured before a choice is safe:** risk 1's counts, alone and at once, on the test blocks
+and the city, against today's authored needs (P13a); risk 2 on 19.21's scan record (P13c); the
+placed-building count on the benchmark city's blocks with generated against authored sites (P13c);
+a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13e, P13g).
+
+**What the prototype cannot show:** shops, industry, row houses (stage 1 is houses); dead ends
+(empty); fences and garages (no models); the editor's preview.
+
+**Questions for the user**, shortest first:
+
+1. *(visual)* Fence or hedge on the border, and which? The game draws today only the three hedge
+   modules (low, medium, tall); a fence needs a model. Recommended: the low hedge until a fence is
+   modelled.
+2. *(visual)* A house in a wide parcel: at the first place (built) or centred in the room
+   `rect_fit` found (one more value from its search)? Recommended: centred.
+3. One parking place per household (low density owns one car each, `owns_car`)? Recommended: yes.
+4. Dead-end parcels empty until a flag recipe? Recommended: yes, after P13a's count.
+5. Industry's yard generated (21.4)? Recommended: yes, as the last stage.
+6. The houses' profile rectangle in force against the recipe rectangles: keep 14 by 18 m, or the
+   smallest recipe rectangle (section 5's rule)? Recommended: decide on P13a's numbers.
+7. *(visual)* Garage shells over places: none exist; a models round would make one.
+
+**Where this design departs from the coordinator's recommendations or 18.9.**
+
+- *The front side from the main door:* no. 15 of 29 doors face sideways or diagonally (`house_4`'s
+  six, the eight turned variants, the grocery); `frontage_forward` stays stated.
+- *The editor cut after the contract:* the cut of spawned assets' site tools waits for `PARCEL-12`,
+  since cell lots read those sites until then (the user's addition), and player-placed assets keep
+  the tools anyway. What comes before `PARCEL-12` is the new page and the preview.
+- *Gaps "4 m, or 2 m where 4 m does not fit"* (sections 5, 18.9) are two tries: one size, 2 m, and
+  the slack placed by question 2.
+- *"Mirrored, by hash"* (18.9): never a mirror of the model (18.1); the drive side flips instead.
+- *"Nothing saved beyond today"* (18.9): one byte, the drive side (21.3).
+- *Industry's yard authored and rigid* (18.9): recommended generated; authored meanwhile needs no
+  stage of its own.
+- *Recipes first on today's manifests:* agreed, after P13b: thirteen files read the manifest
+  directly and need the site source before any recipe can feed them.
+- *Garage doors and touching sides in the contract:* not until a model or recipe reads them.
+
+### 21.9 The rows
+
+`PARCEL-13`: designed on paper in round D13 (this section). Proposals, not edits of those rows:
+
+- `PARCEL-07`: put the houses' profile rectangle in force from the smallest recipe rectangle if
+  question 6 says so; the shops' grain question (5.2) is the same question for 21.4.
+- `PARCEL-11`: 18.8's question 2 (hedges on the parcel's lines) is answered for generated plots by
+  step 8; question 7 stands until question 4 here; round 11f (drawing) is not touched.
+- `PARCEL-12`: tight needs and the re-trim of spawned assets' authored sites are needless (the
+  need is the recipe rectangle and the authored site is not read on a parcel); `width_cells` and
+  `depth_cells` stop being read for parcel buildings in P13b; the cell-lot fields, corner assets,
+  `yard_hedge`, `yard_planting`, the yard preview and the `_left`/`_right` variants go there.
