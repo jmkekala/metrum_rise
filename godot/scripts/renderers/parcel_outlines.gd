@@ -76,7 +76,7 @@ const LOOKS := [
 	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 13 curb: industrial high
 	[null, 3.0, 2.0, 3.0, 1.5, 0.55, 0.7, 0.0], # 14 curb: keep empty, long soft dashes
 	[Color.WHITE, 4.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0], # 15 snap: a soft white mark across the curb
-	[null, 4.0, 2.0, 3.0, 1.0, 0.8, 0.5, 0.5], # 16 stretch too short: a narrower halo, dashed
+	[null, 4.0, 2.0, 3.0, 2.0, 0.8, 0.5, 0.5], # 16 stretch too short: a narrower halo, dashed
 ]
 # The halo's shape (looks with a glow), after the road selection ribbon's
 # (`road_highlight.gdshaderinc`: its edge 0.35 m, glow falling off 1.1 a metre, fill 0.1, edge
@@ -92,7 +92,7 @@ const HALO_CORE_WHITE := 0.35
 const HALO_STREET_M := 0.5
 # Every line's, band's and halo's opacity at night as a share of the day's: the marks are unlit
 # (the fills' own is `FILL_ALPHA_NIGHT`).
-const LINE_NIGHT_DIM := 0.5
+const LINE_NIGHT_DIM := 0.35
 const STRETCH_LOOK := 3
 const HOVER_LOOK := 4
 const SHORT_LOOK := 16
