@@ -24,16 +24,18 @@
 //! empty chosen, nothing and [`DRAG_TO_REZONE`]; elsewhere nothing. Otherwise the stretch's line
 //! as one undo step ([`SimCore::zone_lines`]), or nothing with [`TOO_SHORT`] when a land use's
 //! stretch is shorter than its cut's `W` (erase and keep empty have none). The Block control
-//! writes the press's block's lines (one per run of each side not kept empty) as one step. A
+//! writes the press's lines ([`block_fill`], round F7: the unzoned run of curb at the place
+//! nearest the press, never zoned frontage; with erase every run not kept empty) as one step, or
+//! nothing with [`words::BLOCK_ZONED`] when that place is zoned. A
 //! gesture whose blocks or lines changed under it (a road edit, an undo or a load while the
 //! pointer was down) writes nothing ([`CHANGED`]).
 
 use super::run::{Run, block_at, frontage_parts, snap};
 use super::words;
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, line_box};
+use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, block_box, line_box};
 use crate::simulation::parcels::book::{
-    EmptyStretch, FreeBlock, ParcelBook, block_lines, empty_stretch,
+    EmptyStretch, FreeBlock, ParcelBook, block_fill, empty_stretch,
 };
 use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters, NoParcels};
 use crate::simulation::parcels::paint::holds;
@@ -45,6 +47,8 @@ use std::sync::Arc;
 mod empty_tests;
 #[cfg(test)]
 mod face_tests;
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod road_end_tests;
 #[cfg(test)]
@@ -82,8 +86,12 @@ pub(crate) struct Press {
     value: LineValue,
     press: Point,
     run: Option<Run>,
-    // the lines of a Block press
+    // the lines of a Block press, the curb they zone and whether that is every side whole
     block_lines: Vec<Vec<Point>>,
+    block_length: i64,
+    block_whole: bool,
+    // why a Block press writes nothing (the place nearest it is zoned)
+    refusal: Option<&'static str>,
     // the run's blocks' parcels, world millimetres, for the snaps
     parcels: Vec<Vec<Point>>,
     copy: RestCopy,
@@ -103,11 +111,25 @@ struct Gesture {
     press_place: i64,
     stretch: (i64, i64),
     lines: Vec<(LineValue, Vec<Point>)>,
+    // a Block press's curb zoned, whether every side whole, and why it writes nothing
+    block_length: i64,
+    block_whole: bool,
+    refusal: Option<&'static str>,
     plan: Arc<RestPlan>,
     line_steps: u64,
     // why the last landed preview's stretch gives no parcel (round F6), `None` before one or
     // when it gives some
     empty: Option<EmptyStretch>,
+}
+
+impl Gesture {
+    // The stretch's length along the run, or the curb a Block press zones.
+    fn length(&self) -> i64 {
+        match self.control {
+            DragControl::Street => self.stretch.1 - self.stretch.0,
+            DragControl::Block => self.block_length,
+        }
+    }
 }
 
 /// The release's outcome.
@@ -189,6 +211,9 @@ impl ZoningDrag {
                     press: at,
                     run: Some(run),
                     block_lines: Vec::new(),
+                    block_length: 0,
+                    block_whole: false,
+                    refusal: None,
                     parcels,
                     copy,
                     line_steps,
@@ -197,22 +222,28 @@ impl ZoningDrag {
             }
             DragControl::Block => {
                 let (_, block) = block_at(store, &world, at)?;
-                let lines = block_lines(block, book.lines(), &mut MatchCounters::default());
-                let area = (lines.iter().filter_map(|l| line_box(l))).reduce(|a, b| {
-                    [
-                        a[0].min(b[0]),
-                        a[1].min(b[1]),
-                        a[2].max(b[2]),
-                        a[3].max(b[3]),
-                    ]
-                })?;
+                let fill = block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
+                // a refused click copies its block alone: nothing is cut, the release checks it
+                let area = (fill.lines.iter().filter_map(|l| line_box(l)))
+                    .reduce(|a, b| {
+                        [
+                            a[0].min(b[0]),
+                            a[1].min(b[1]),
+                            a[2].max(b[2]),
+                            a[3].max(b[3]),
+                        ]
+                    })
+                    .or_else(|| fill.zoned.then(|| block_box(block)))?;
                 let copy = RestCopy::of(book, area)?;
                 Some(Press {
                     control,
                     value,
                     press: at,
                     run: None,
-                    block_lines: lines,
+                    block_lines: fill.lines,
+                    block_length: fill.length,
+                    block_whole: fill.whole,
+                    refusal: fill.zoned.then_some(words::BLOCK_ZONED),
                     parcels: Vec::new(),
                     copy,
                     line_steps,
@@ -233,6 +264,9 @@ impl ZoningDrag {
             press: at,
             run,
             block_lines,
+            block_length,
+            block_whole,
+            refusal,
             parcels,
             copy,
             line_steps,
@@ -248,7 +282,7 @@ impl ZoningDrag {
             press_place = snap(run.place_of(at), &ends, SNAP_MM);
         }
         let lines = block_lines.into_iter().map(|l| (value, l)).collect();
-        self.reason = None;
+        self.reason = refusal;
         self.gesture = Some(Gesture {
             control,
             value,
@@ -259,6 +293,9 @@ impl ZoningDrag {
             press_place,
             stretch: (press_place, press_place),
             lines,
+            block_length,
+            block_whole,
+            refusal,
             plan: Arc::new(copy.index()),
             line_steps,
             empty: None,
@@ -304,11 +341,9 @@ impl ZoningDrag {
         self.gesture.as_ref().map_or(&[], |g| g.lines.as_slice())
     }
 
-    /// The stretch's length along the run, millimetres (0 for the Block control).
+    /// The stretch's length along the run, or the curb a Block press zones, millimetres.
     pub(crate) fn length(&self) -> i64 {
-        self.gesture
-            .as_ref()
-            .map_or(0, |g| g.stretch.1 - g.stretch.0)
+        self.gesture.as_ref().map_or(0, Gesture::length)
     }
 
     /// The least stretch of the chosen value: its cut's least width for a land use, 0 for erase
@@ -343,21 +378,22 @@ impl ZoningDrag {
     }
 
     /// The status line of the gesture in progress (`words::drag_status`), with why the stretch
-    /// gives no parcel once the last landed preview said so ([`Self::landed`]); empty without
-    /// a gesture.
+    /// gives no parcel once the last landed preview said so ([`Self::landed`]); a Block press's
+    /// (`words::block_status`); empty without a gesture.
     pub(crate) fn status(&self) -> String {
         let Some(g) = &self.gesture else {
             return String::new();
         };
+        if g.control == DragControl::Block {
+            return words::block_status(&g.name, g.block_length, g.block_whole, g.refusal);
+        }
         let empty = (g.empty)
             .zip(g.value.land_use())
             .map(|(why, u)| words::no_parcel_words(why, u));
         words::drag_status(
             &g.name,
-            g.control,
             g.stretch.1 - g.stretch.0,
             least_of(g.value),
-            g.lines.len(),
             empty.as_deref(),
         )
     }
@@ -477,7 +513,8 @@ impl ZoningDrag {
             click,
             outcome.0,
             self.gave,
-            g.stretch.1 - g.stretch.0,
+            g.length(),
+            g.control == DragControl::Block && g.block_whole,
             least_of(g.value),
             outcome.1,
             empty.as_deref(),
@@ -605,7 +642,7 @@ fn least_of(value: LineValue) -> i64 {
 // A drag's or a Block click's release: its lines as one step, when it may write.
 fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
     if g.lines.is_empty() {
-        return (0, None);
+        return (0, g.refusal);
     }
     if g.control == DragControl::Street && g.stretch.1 - g.stretch.0 < least_of(g.value) {
         return (0, Some(TOO_SHORT));

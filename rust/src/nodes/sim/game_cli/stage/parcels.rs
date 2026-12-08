@@ -94,8 +94,9 @@ fn point(op: &Value, key: &str) -> Outcome<Option<[f32; 2]>> {
 }
 
 /// `{"op":"zone","value":V,"from":[x,z],"to":[x,z]}` (a stretch of the street side nearest
-/// `from` in the block holding it) or `{"op":"zone","value":V,"block":[x,z]}` (every street side
-/// of the block holding the point).
+/// `from` in the block holding it) or `{"op":"zone","value":V,"block":[x,z]}` (the Block click
+/// there: the unzoned run of curb nearest the point, the whole block when nothing is zoned;
+/// round F7).
 pub(super) fn parse_zone(op: &Value) -> Outcome<Zoning> {
     known(op, &["value", "from", "to", "block"])?;
     let name = op
@@ -222,7 +223,11 @@ pub(super) enum Gesture {
         points: Vec<[f32; 2]>,
     },
     // what a press of `control` at the point would take, and the parcel under it
-    Hover { control: DragControl, at: [f32; 2] },
+    Hover {
+        control: DragControl,
+        value: LineValue,
+        at: [f32; 2],
+    },
     // the shared undo, or the redo, of one step
     Undo(bool),
 }
@@ -236,7 +241,8 @@ fn control(op: &Value) -> Outcome<DragControl> {
 }
 
 /// `{"op":"drag","value":V,"control":"street"|"block","points":[[x,z],...]}`,
-/// `{"op":"hover","control":C,"at":[x,z]}`, `{"op":"undo"}` and `{"op":"redo"}`.
+/// `{"op":"hover","control":C,"at":[x,z]}` (with `"value":V`, residential_low when left out:
+/// the Block control's lines hang on it), `{"op":"undo"}` and `{"op":"redo"}`.
 pub(super) fn parse_gesture(op: &Value) -> Outcome<Gesture> {
     match op["op"].as_str() {
         Some("drag") => {
@@ -260,9 +266,15 @@ pub(super) fn parse_gesture(op: &Value) -> Outcome<Gesture> {
             Ok(Gesture::Drag { control: control(op)?, value, points })
         }
         Some("hover") => {
-            known(op, &["control", "at"])?;
+            known(op, &["control", "value", "at"])?;
             let at = point(op, "at")?.ok_or("op hover: `at` is a point [x, z]")?;
-            Ok(Gesture::Hover { control: control(op)?, at })
+            let value = match op.get("value").and_then(Value::as_str) {
+                None => LineValue::Land(LandUse::ResidentialLow),
+                Some(name) => {
+                    line_value(name).ok_or_else(|| format!("op hover: unknown value '{name}'"))?
+                }
+            };
+            Ok(Gesture::Hover { control: control(op)?, value, at })
         }
         Some(kind) => {
             known(op, &[])?;
@@ -314,9 +326,9 @@ pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
             row["parcels"] = parcels.into();
             row
         }
-        Gesture::Hover { control, at } => {
+        Gesture::Hover { control, value, at } => {
             core.adopt_pending_cell_lots();
-            let hover = Hover::at(&core.parcels, *control, mm(*at));
+            let hover = Hover::at(&core.parcels, *control, *value, mm(*at));
             let mut row = json!({"op": "hover", "found": hover.found()});
             if let Some(run) = &hover.run {
                 row["run_m"] = (run.length as f64 / 1000.0).into();

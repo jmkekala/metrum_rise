@@ -60,7 +60,7 @@ class PaintSimulationStub extends Node3D:
 	# The hover's questions, counted apart from the drag's calls.
 	var hovers := 0
 
-	func paint_hover(_control: int, _at: Vector2) -> Dictionary:
+	func paint_hover(_control: int, _value: int, _at: Vector2) -> Dictionary:
 		hovers += 1
 		return {"busy": false, "changed": false}
 
