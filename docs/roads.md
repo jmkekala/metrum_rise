@@ -84,6 +84,64 @@ The native orthogonal zoning-block fixture caught the earlier sideways drift at 
 that drift changed the road's tangent and produced incompatible zoning frames. Verification is
 recorded with the [zoning references](zoning.md#native-road-transactions-and-rendered-references).
 
+#### Crossing a road twice or crossing the stroke itself (`ROAD-147`)
+
+Routes name nodes, so each unordered pair of nodes can have one live edge and an edge must
+connect two different nodes. When a stroke crosses a C-shaped road twice, both paths between
+the junctions survive. The stroke's piece gets a degree-two node halfway along its centreline.
+If the competing pieces both come from the stroke or both predate it, the higher edge ID
+gets the node.
+A self-crossing records both visits to the crossing. The resulting loop gets two degree-two
+nodes at its one-third and two-thirds length stations. The crossing itself uses the standard
+four-arm roadbed layout. Roundabouts already satisfy the same graph rule with at least three
+ring nodes.
+
+Preview and direct graph insertion use the same local repair and the existing edge split with
+its frontage, occupancy and rule migration. The commit adopts the preview's topology and undo
+restores the original graph. Contact validation can refuse overlapping roads as `roads_overlap`.
+A redraw whose ends already stand on the centreline can reach topology. It discards the retraced
+piece when both centrelines' samples lie within the existing 5 cm capture tolerance of each other.
+A fully retraced stroke is refused. A direct placement between already adjacent nodes keeps its
+existing refusal. Each conflicting piece gets at most two cuts. The lookup uses incidence at the
+edited nodes and a geometric comparison only between pieces with the same endpoints. Save loading
+restores the stored pieces and rebuilds derived state from them.
+
+Beside road ends and structure joints (`ROAD-145`): a cut's degree-two node joins two halves of
+one class, so it is never a road end or a structure joint, and a pair's end nodes meet three or
+more edges while both pieces stand, so neither is a joint either; both halves of a cut go on the
+edit's bulk ledger, which lays out the ends of each again, and the road ends and joints recorded
+before the edit still name their nodes one hop beyond. Automatic bridges are cut from the draft
+before topology (round H, `ROAD-143`): the cleanup only splits a bridge stroke whose two ends
+snapped onto one road, leaving a deck joint, and moves no bridge end nor shortens its run
+(`a_stroke_through_a_c_beside_a_structure_joint`).
+
+Release locality on an Apple M2 Pro with eight Rayon workers, at the `ROAD-147` change on
+`da291e5cd`: `$TEST_BINARY populated_self_crossing_road_plan_scaling --ignored --nocapture --test-threads=1`.
+With 0, 1,000, 10,000 and 30,000 remote buildings and parcels on 0, 4, 40 and 118 remote roads,
+the local preview meshes matched at each tier. Across 100 measured previews per tier, median
+time was 0.94, 0.94, 0.91 and 0.96 ms. The separate snapshot and replica capture took at most
+0.055 ms combined.
+
+The matched level-F session used one 30,000-resident snapshot and eight workers. Control and
+branch p99 were 3.46 and 3.28 ms at 1× and 11.29 and 11.47 ms at 32×. Both builds exceeded the
+absolute frame budget. A separate four-load run per build with both binaries in the same directory
+measured median load times of 2.45 s on the control and 2.82 s on the branch, all of it inside the
+test snapshot loader, which reaches none of the changed code (neither does the game's save
+loader); it reads as a build layout difference, not a cost of the repair.
+
+**Record on `dev`** (2026-12-06, merged onto `dev` `c81bf6621` with `ROAD-143`/`ROAD-145`, fresh,
+release, eight workers on the performance cores, same boot): the debug `cargo test --lib` 3,688
+passed; the gate passed; `SIM-02` 56 of 56 day fingerprints equal dev's record; no golden moved
+on the merge (the follow-ground branch point's and `continuous_chain`'s values above hold beside
+`ROAD-143`'s). Locality (`populated_self_crossing_road_plan_scaling`): local products identical
+at 0, 1,000, 10,000 and 30,000 remote buildings, preview p50 1.08, 0.94, 0.96 and 1.03 ms. The
+30k snapshot load, eight alternated loads (the timing runner's `PERF-07` row cut to one minute):
+median 2.296 s on the control and 2.296 s on the branch (2.28-2.47 and 2.29-2.31 s), so the load
+difference above does not reproduce here. K22 at 30k: the commit's plan stage 0.464 / 0.381 /
+0.347 ms (control) against 0.480 / 0.391 / 0.354 ms, `COMMIT_PRODUCTS` identical;
+`benchmark_road_preview_stages`, `benchmark_populated_batch_preview` and
+`benchmark_populated_batch_commit` level (bars within 2 %).
+
 Splitting an edge at a junction merges any control knot within 5 cm of the junction, the
 intersection node capture distance, into the junction on either side (`ROAD-51`, fixed
 2026-10-04). Before, only the knot before the junction merged, and only within 1 mm. An endpoint
@@ -18698,8 +18756,9 @@ chips) and what Rust's answer to a sent stroke says (round R2-1). It keeps no st
   middle (outside the curve), the total plan length when there is more than one piece, the angle
   where the stroke meets a road (180° straight on out of a dead end; a road through the point
   reads its acute angle) or bends at a freeform corner, the steepest grade from 0.5 %, and at the
-  end the cost (the preview's, class-priced), the bearing and the design speed (amber under the
-  type's limit). No upkeep (user, 2026-11-14). One notice chip near the end: red with the
+  end the cost (the preview's, class-priced), the bearing and, only when the tightest curve is
+  slower than the type's limit, its design speed in amber (a faster curve's speed tells the
+  player nothing; a near-straight freeform stroke read billions of km/h). No upkeep (user, 2026-11-14). One notice chip near the end: red with the
   refusal, amber for a steep grade, demolitions, a plan being checked or a stroke being sent.
   The road tool's tick reads the camera, projects the anchors and handles and places the chips
   (`labels::place_chips`; round V2, sized in the font the HUD sends once with its placement
