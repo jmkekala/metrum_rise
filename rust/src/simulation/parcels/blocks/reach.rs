@@ -776,12 +776,12 @@ fn make_roots(
                 vertices_put_back(&mut points, &mut along, &input.outline);
                 // each step tried, and taken back where its ring is not simple or no longer
                 // holds a built parcel whole it held: the seams kept, the drop of F1b and F1c
+                // on the ring as F1c had it
                 let before = (points.clone(), along.clone());
                 off_the_seams(&mut points, &mut along, &built, seams, &input.outline);
                 if !seams.is_empty() && !holds(&before.0, &points, &built) {
-                    (points, along) = before;
+                    (points, along) = before.clone();
                 }
-                let before = (points.clone(), along.clone());
                 let put_back = |points: &mut Vec<Point>, along: &mut Vec<Along>, around: bool| {
                     built_put_back(points, along, &built, kept_off, &input.outline, around);
                     if !kept_off.is_empty() {
